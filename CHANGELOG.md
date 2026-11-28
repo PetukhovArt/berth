@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Changed buttons, tabs, menus and tree rows so a click or drag on them no longer selects their text; chat messages, the prompt box, the terminal, diffs, logs and error messages still select (#73)
+- Fixed a reopened Codex session, or any other agent in a terminal, silently starting a new conversation: when Berth has no saved conversation ID, or the agent cannot resume the old conversation, a notice under the session header now says why (#71)
 
 ## 0.26.2 (2026-11-30)
 

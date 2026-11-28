@@ -13,7 +13,7 @@ import { BaseNotice, NewSessionForm, cancelCreate, creatingIn, onCreated } from 
 import { ArchitectureView } from '../../../features/architecture';
 import { SessionViews } from '../../../features/session-view-switch';
 import { DockArea } from '../../../widgets/dock';
-import { SessionHeader } from '../../../widgets/session-header';
+import { ResumeNotice, SessionHeader } from '../../../widgets/session-header';
 import { SessionInspector } from '../../../widgets/session-inspector';
 import { FirstRun, LaunchScreen, isFirstRun, useLaunch } from '../../../widgets/first-run';
 
@@ -50,6 +50,7 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
       <template #panel-session="{ params, api }">
         <div class="session">
           <SessionHeader :panel="api" :active="activeKey === api.id" />
+          <ResumeNotice :panel="api" />
           <SessionViews class="body" :panel-id="api.id">
             <template #terminal><SessionPanel v-if="isSessionRef(params.session)" class="vr-fade-in" :session="params.session" :panel="api" /></template>
             <template #chat="{ harness, sessionId, terminal }"><ConversationView :key="`${harness}:${sessionId}`" class="pane" :harness="harness" :session-id="sessionId" :terminal="terminal" :panel-id="api.id" data-testid="session-chat-view" /></template>

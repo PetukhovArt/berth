@@ -157,6 +157,16 @@ pub struct Agent {
     pub routed_from: Option<AgentId>,
     #[serde(default)]
     pub route_suggestion: Option<RouteSuggestion>,
+    #[serde(default)]
+    pub resume_failure: Option<ResumeFailure>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResumeFailure {
+    NoSessionId,
+    NoTranscript,
+    CliExited,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

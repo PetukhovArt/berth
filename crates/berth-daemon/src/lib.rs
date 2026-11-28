@@ -185,6 +185,7 @@ async fn serve() -> Result<()> {
                 // (and ignored) while the relocation is still pending.
                 daemon.complete_pending_move(&agent_id, &event);
                 daemon.route_hook_event(&agent_id, &event, provider_error);
+                daemon.forget_resume_failure(&agent_id, &event);
                 daemon.complete_pending_end(&agent_id, &event);
             }
         });

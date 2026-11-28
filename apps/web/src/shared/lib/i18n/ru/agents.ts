@@ -235,6 +235,11 @@ export const agents: Translation<typeof en> = {
     offline: 'Демон berth не запущен',
     incompatible: 'несовместимая версия berth',
   },
+  resumeFailure: {
+    no_session_id: 'У Berth нет сохранённого ID разговора этой сессии, поэтому агент начал новый разговор. Если прежний разговор был, он остался в истории CLI.',
+    no_transcript: 'Агент не сохранил прежний разговор, поэтому начал новый.',
+    cli_exited: 'Агент не смог продолжить прежний разговор и завершился, поэтому Berth начал новый разговор.',
+  },
   sessionView: {
     switcher: 'Вид сессии',
     terminal: 'Терминал',

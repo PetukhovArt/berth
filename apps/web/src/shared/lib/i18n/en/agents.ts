@@ -232,6 +232,11 @@ export const agents = {
     offline: 'berth daemon is not running',
     incompatible: 'incompatible berth version',
   },
+  resumeFailure: {
+    no_session_id: 'Berth has no saved conversation ID for this session, so the agent started a new conversation. If there was an earlier conversation, it is still in the CLI history.',
+    no_transcript: 'The agent did not save the previous conversation, so it started a new one.',
+    cli_exited: 'The agent could not resume the previous conversation and exited, so Berth started a new conversation.',
+  },
   sessionView: {
     switcher: 'Session view',
     terminal: 'Terminal',

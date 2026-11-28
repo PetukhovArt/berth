@@ -1616,6 +1616,7 @@ fn row_to_agent(r: &rusqlite::Row) -> rusqlite::Result<Agent> {
         provider_error: None,
         routed_from: None,
         route_suggestion: None,
+        resume_failure: None,
         acp_provider,
     })
 }
@@ -1695,6 +1696,7 @@ mod tests {
             provider_error: None,
             routed_from: None,
             route_suggestion: None,
+            resume_failure: None,
             acp_provider: None,
             backend: Backend::Terminal,
         };
@@ -1722,6 +1724,7 @@ mod tests {
             provider_error: None,
             routed_from: None,
             route_suggestion: None,
+            resume_failure: None,
             acp_provider: None,
             backend: Backend::Terminal,
         };
@@ -1746,6 +1749,7 @@ mod tests {
             provider_error: None,
             routed_from: None,
             route_suggestion: None,
+            resume_failure: None,
             acp_provider: None,
             backend: Backend::Terminal,
         };
@@ -2215,6 +2219,7 @@ mod tests {
             provider_error: None,
             routed_from: None,
             route_suggestion: None,
+            resume_failure: None,
             acp_provider: None,
             backend: Backend::Terminal,
         };
@@ -2368,6 +2373,7 @@ mod tests {
                     provider_error: None,
                     routed_from: None,
                     route_suggestion: None,
+                    resume_failure: None,
                     acp_provider: None,
                     backend: Backend::Terminal,
                 })
@@ -2441,6 +2447,7 @@ mod tests {
                 provider_error: None,
                 routed_from: None,
                 route_suggestion: None,
+                resume_failure: None,
                 acp_provider: None,
                 backend: Backend::Terminal,
             };
@@ -2559,6 +2566,7 @@ mod tests {
             provider_error: None,
             routed_from: None,
             route_suggestion: None,
+            resume_failure: None,
             acp_provider: None,
             backend: Backend::Terminal,
         };

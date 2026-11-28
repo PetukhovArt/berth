@@ -40,8 +40,10 @@ type Agent = {
   provider_error?: ProviderError | null;
   routed_from?: string | null;
   route_suggestion?: RouteSuggestion | null;
+  resume_failure?: ResumeFailure | null;
   acp_provider?: string | null;
 };
+type ResumeFailure = 'no_session_id' | 'no_transcript' | 'cli_exited';
 type ProviderErrorKind = 'overloaded' | 'server' | 'network' | 'usage_limit' | 'auth' | 'model' | 'other';
 export type ProviderError = { kind: ProviderErrorKind; since_ms: number; message: string; resets_at_ms?: number | null };
 type RouteAction = { type: 'switch_model'; model: string | null } | { type: 'continue_in'; kind: AgentKind; model: string | null };

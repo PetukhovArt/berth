@@ -14,8 +14,8 @@ use berth_core::env;
 use berth_core::paths;
 use berth_core::{
     Agent, AgentId, AgentKind, AgentStatus, Backend, EnterOutcome, Entity, EntityId,
-    MetricsSnapshot, OrphanedSession, PrewarmInfo, Project, ProjectId, ServerEvent, SessionRef,
-    TerminalId, TerminalTab, Workspace, WorkspaceId, Worktree, WorktreeId,
+    MetricsSnapshot, OrphanedSession, PrewarmInfo, Project, ProjectId, ResumeFailure, ServerEvent,
+    SessionRef, TerminalId, TerminalTab, Workspace, WorkspaceId, Worktree, WorktreeId,
     MAX_STARTING_PROMPT_BYTES,
 };
 use std::collections::{HashMap, HashSet};
@@ -490,6 +490,7 @@ impl Daemon {
             for a in &mut agents {
                 a.alive = sessions.contains_key(&SessionRef::Agent(a.id.clone()));
                 self.decorate_route(a);
+                resume_check::decorate(a);
             }
             for t in &mut terminals {
                 t.alive = sessions.contains_key(&SessionRef::Terminal(t.id.clone()));
@@ -519,6 +520,7 @@ impl Daemon {
             .get(&SessionRef::Agent(id.clone()))
             .and_then(|session| session.suggested_prompt());
         self.decorate_route(&mut agent);
+        resume_check::decorate(&mut agent);
         Ok(agent)
     }
 
@@ -1049,6 +1051,7 @@ impl Daemon {
             provider_error: None,
             routed_from: None,
             route_suggestion: None,
+            resume_failure: None,
             acp_provider: None,
             backend: Backend::Terminal,
         };
@@ -1595,9 +1598,11 @@ impl Daemon {
         }
         self.kill_session(&SessionRef::Agent(id.clone()));
         self.spawn_agent_session(&agent, &worktree, DEFAULT_COLS, DEFAULT_ROWS)?;
+        self.note_reopen(&agent);
         let mut broadcast_agent = agent.clone();
         broadcast_agent.alive = true;
         broadcast_agent.ended_at = 0;
+        resume_check::decorate(&mut broadcast_agent);
         self.broadcast(ServerEvent::EntityUpserted {
             entity: Entity::Agent(Box::new(broadcast_agent)),
         });
@@ -1688,9 +1693,11 @@ impl Daemon {
                     .get_worktree(&agent.worktree_id)?
                     .context("worktree not found")?;
                 let session = self.spawn_agent_session(&agent, &worktree, cols, rows)?;
+                self.note_reopen(&agent);
                 let mut broadcast_agent = agent;
                 broadcast_agent.alive = true;
                 broadcast_agent.ended_at = 0;
+                resume_check::decorate(&mut broadcast_agent);
                 self.broadcast(ServerEvent::EntityUpserted {
                     entity: Entity::Agent(Box::new(broadcast_agent)),
                 });
@@ -1758,6 +1765,7 @@ impl Daemon {
             .agent_pr_url(&agent.id)?
             .as_deref()
             .map(agent::claude::pr_system_prompt);
+        resume_check::record(&agent.id, None);
         let unsaved_conversation = crate::orphans::claude_projects_dir().is_some_and(|root| {
             resume_check::claude_transcript_missing(agent.kind, agent.session_id.as_deref(), &root)
         });
@@ -1817,6 +1825,7 @@ impl Daemon {
         self.leave_ended(&agent.id);
         if unsaved_conversation {
             session.print_notice(resume_check::FRESH_START_NOTICE);
+            resume_check::record(&agent.id, Some(ResumeFailure::NoTranscript));
         }
         if terminal.suggestion_scan {
             session.arm_suggestion_scan();
@@ -1870,9 +1879,11 @@ impl Daemon {
             let mut fresh = agent.clone();
             fresh.session_id = None;
             if let Ok(_session) = daemon.spawn_agent_session(&fresh, &worktree, cols, rows) {
+                resume_check::record(&fresh.id, Some(ResumeFailure::CliExited));
                 let mut broadcast_agent = fresh;
                 broadcast_agent.alive = true;
                 broadcast_agent.ended_at = 0;
+                resume_check::decorate(&mut broadcast_agent);
                 daemon.broadcast(ServerEvent::EntityUpserted {
                     entity: Entity::Agent(Box::new(broadcast_agent)),
                 });
@@ -2201,6 +2212,7 @@ pub(crate) mod tests {
                 provider_error: None,
                 routed_from: None,
                 route_suggestion: None,
+                resume_failure: None,
                 acp_provider: None,
                 backend: Backend::Terminal,
             })
@@ -2392,6 +2404,7 @@ pub(crate) mod tests {
                     provider_error: None,
                     routed_from: None,
                     route_suggestion: None,
+                    resume_failure: None,
                     acp_provider: None,
                     backend: Backend::Terminal,
                 },

@@ -205,6 +205,7 @@ impl Daemon {
             provider_error: None,
             routed_from: None,
             route_suggestion: None,
+            resume_failure: None,
             acp_provider: None,
             backend: Backend::Terminal,
         };
