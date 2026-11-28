@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Changed buttons, tabs, menus and tree rows so a click or drag on them no longer selects their text; chat messages, the prompt box, the terminal, diffs, logs and error messages still select (#73)
+
 ## 0.26.2 (2026-11-30)
 
 - Fixed the worktree cleanup list: the status pills, reasons such as "MR !140 merged" and sizes now line up in columns, and long branch names are shortened in the middle

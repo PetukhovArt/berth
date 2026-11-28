@@ -152,6 +152,8 @@ function onClose() {
   height: 100%;
   box-sizing: border-box;
   padding: 0 var(--vr-space-1) 0 var(--vr-space-3);
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .tab:focus {

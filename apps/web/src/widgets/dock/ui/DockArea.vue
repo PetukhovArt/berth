@@ -100,6 +100,8 @@ onBeforeUnmount(() => {
 
 .dock :deep(.dv-tabs-and-actions-container) {
   border-bottom: 1px solid var(--vr-color-border);
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .dock :deep(.dv-right-actions-container) {

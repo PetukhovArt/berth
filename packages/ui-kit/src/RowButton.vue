@@ -46,6 +46,8 @@ defineExpose({ focus: (options?: FocusOptions) => button.value?.focus(options), 
   border: 0;
   border-radius: var(--vr-radius-md);
   cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .row-button[data-align='start'] {

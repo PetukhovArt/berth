@@ -168,6 +168,8 @@ function onWheel(event: WheelEvent) {
   font: inherit;
   font-size: var(--vr-font-size-label);
   cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .chip:hover {

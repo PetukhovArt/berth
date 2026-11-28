@@ -293,6 +293,14 @@ const moreItems = computed(() => {
   flex-direction: column;
   min-height: 0;
   font-size: var(--vr-font-size-label);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.project-tree :is(input, textarea, [contenteditable]:not([contenteditable='false'])),
+.project-tree :deep(.p-message) {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .filter {

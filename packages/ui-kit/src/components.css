@@ -179,3 +179,14 @@
   min-height: var(--vr-size-control);
   padding-inline: var(--vr-space-3);
 }
+
+:root :is(.p-button, .p-togglebutton, .p-tab, .p-tablist, .p-menu, .p-tieredmenu, .p-contextmenu, .p-listbox-option, .p-select-label, .p-select-overlay, .p-multiselect-label, .p-multiselect-overlay, .p-checkbox, .vr-checkbox-label, .p-tooltip, .p-tag.vr-tag-control) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:root :is(.p-select-overlay, .p-multiselect-overlay) :is(input, textarea),
+:root :is(.p-button, .p-togglebutton, .p-tab, .p-menu, .p-tieredmenu, .p-contextmenu) :is(input, textarea, [contenteditable]:not([contenteditable='false'])) {
+  -webkit-user-select: text;
+  user-select: text;
+}
