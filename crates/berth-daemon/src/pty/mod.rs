@@ -103,7 +103,7 @@ pub struct PtySession {
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     /// Child pid: drives the SIGHUP → SIGKILL escalation (the child is its
     /// PTY session's leader — portable-pty does setsid — so pgid == pid)
-    /// and the metrics modal's process-tree sums.
+    /// and the metrics panel's process-tree sums.
     pub child_pid: Option<u32>,
     pub ring: Mutex<ScrollbackRing>,
     pub events: broadcast::Sender<PtyEvent>,

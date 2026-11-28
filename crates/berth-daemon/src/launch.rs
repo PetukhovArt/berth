@@ -199,8 +199,8 @@ mod platform {
 #[cfg(windows)]
 mod platform {
     use super::*;
-    // this module keeps the daemon-only policy (shell
-    // choice, `.cmd` shim wrapping).
+    // The PATH x PATHEXT lookup lives in berth-core; this module keeps the
+    // daemon-only policy (shell choice, `.cmd` shim wrapping).
     use berth_core::platform::resolve_program;
 
     pub fn interactive_shell() -> (String, Vec<String>) {

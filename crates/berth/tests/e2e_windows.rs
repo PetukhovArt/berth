@@ -1,8 +1,8 @@
 //! The Windows smoke grid: end-to-end cover for what the Windows port
 //! *replaced*, run against the real `berth` binary and a real daemon.
 //!
-//! The pre-existing grids (`e2e_pty.rs`, `e2e_tui.rs`) are `#![cfg(unix)]` —
-//! they assert AF_UNIX sockets, `#!/bin/sh` STUB AGENTs, `chmod` bits and
+//! The pre-existing grid (`e2e_pty.rs`) is `#![cfg(unix)]` —
+//! it asserts AF_UNIX sockets, `#!/bin/sh` STUB AGENTs, `chmod` bits and
 //! `$SHELL -l -i -c` wrapping, none of which this platform has. They stay the
 //! protocol's regression net on a Unix host. This file is the complement: the
 //! mechanisms that only exist here, so that the parts of the port with no

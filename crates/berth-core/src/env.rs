@@ -27,7 +27,7 @@ pub const WORKTREE_SYNC_MS: &str = "BERTH_WORKTREE_SYNC_MS";
 pub const METRICS_SAMPLE_MS: &str = "BERTH_METRICS_SAMPLE_MS";
 /// `RUST_LOG`-style tracing filter.
 pub const LOG: &str = "BERTH_LOG";
-/// Overrides the install script URL `berth upgrade`
+/// Overrides the install script URL `berth upgrade` fetches.
 pub const INSTALL_URL: &str = "BERTH_INSTALL_URL";
 pub const REMOTE: &str = "BERTH_REMOTE";
 

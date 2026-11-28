@@ -1,4 +1,6 @@
-//! Panic capture to a log file.
+//! Panic capture to a log file. The daemon runs with stderr on /dev/null, so a
+//! hook that appends to the process's log file is the only way a crash leaves
+//! a trace.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
