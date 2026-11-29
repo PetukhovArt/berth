@@ -8,9 +8,10 @@ import { lookupChanges } from '../model/worktreeChanged';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useBerth } from '../../../entities/session';
 import { VSelectButton, useIsPhone } from '../../../shared/ui/kit';
+import { FileDiff, GitPullRequest, MessageSquare, SquareTerminal } from '../../../shared/ui/icons';
 import { isAvailable, sessionViewModes, showView, viewOf, worktreeOf, type SessionView, type SessionViewMode } from '../model/sessionView';
 
-const props = defineProps<{ panel: DockviewPanelApi; active: boolean }>();
+const props = defineProps<{ panel: DockviewPanelApi; active: boolean; compact?: boolean }>();
 
 const berth = useBerth();
 const worktree = computed(() => worktreeOf(props.panel.id));
@@ -56,13 +57,16 @@ const selected = computed({
 const modeOf = (view: string) => sessionViewModes.find((mode) => mode.view === view);
 const actionOf = (view: string) => modeOf(view)?.action ?? '';
 const letterOf = (view: string) => modeOf(view)?.letter ?? '';
+const ICONS = { terminal: SquareTerminal, chat: MessageSquare, mr: GitPullRequest, diff: FileDiff };
+const iconOf = (view: string) => ICONS[view as SessionView];
 </script>
 
 <template>
-  <span v-if="modes.length > 1" class="modes" data-testid="tab-mr" @pointerdown.stop @dblclick.stop @click.stop="panel.setActive()">
+  <span v-if="modes.length > 1" class="modes" :data-compact="compact || undefined" data-testid="tab-mr" @pointerdown.stop @dblclick.stop @click.stop="panel.setActive()">
     <VSelectButton v-model="selected" class="switch" :options="options" :label="t('agents.sessionView.switcher')">
       <template #option="{ option }">
         <span class="mode" :data-pending="active && pendingLeadsTo(actionOf(option.value)) || undefined">
+          <component :is="iconOf(option.value)" class="glyph" :size="14" aria-hidden="true" />
           <span class="name">{{ option.label }}</span>
           <span class="key">{{ letterOf(option.value) }}</span>
         </span>
@@ -85,6 +89,20 @@ const letterOf = (view: string) => modeOf(view)?.letter ?? '';
   padding: 0 var(--vr-space-1);
   white-space: nowrap;
   border-radius: var(--vr-radius-sm);
+}
+
+.glyph {
+  display: none;
+  flex: none;
+}
+
+.modes[data-compact] .glyph {
+  display: block;
+}
+
+.modes[data-compact] .name,
+.modes[data-compact] .key {
+  display: none;
 }
 
 .key {

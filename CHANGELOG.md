@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed the session header collapsing in a narrow pane: the Chat, Merge request and Changes switch now shrinks to icons, the extra actions move into a `...` menu, and the title keeps a minimum width instead of the buttons squeezing to nothing or running past the edge
+
 ## 0.26.1 (2026-11-28)
 
 - Fixed the mouse wheel over the tab strip stopping between tabs: it now moves one whole tab per step and can scroll past the active tab

@@ -20,6 +20,7 @@ import { useDock } from '../../../shared/model/dock';
 import type { MenuAction } from '../../../shared/lib/menuAction';
 import { isDesktop } from '../../../bridge';
 import { inspectorShown } from '../../../shared/model/inspector';
+import { useHeaderFit } from '../model/headerFit';
 
 const props = defineProps<{ panel: DockviewPanelApi; active: boolean }>();
 const { t, formatTime } = useI18n();
@@ -105,19 +106,24 @@ const share = useTemplateRef<InstanceType<typeof ShareButton>>('share');
 const taskNote = useTemplateRef<InstanceType<typeof TaskNoteButton>>('taskNote');
 const agentLog = useTemplateRef<InstanceType<typeof AgentLogButton>>('agentLog');
 const gitStep = useTemplateRef<InstanceType<typeof GitStepButton>>('gitStep');
+const header = useTemplateRef<HTMLElement>('header');
+const fit = useHeaderFit(header, computed(() => !phone.value));
 let menuAnchor: HTMLElement | null = null;
 
 function defer(entry: MenuAction, anchor: HTMLElement | null) {
   if (anchor) window.setTimeout(() => entry.run(anchor));
 }
 
-const menuGroups = computed<MenuAction[][]>(() =>
-  [
-    [continueAs.value?.item, backend.value?.item],
-    [route.value?.item, checkpoints.value?.item, share.value?.item, taskNote.value?.item, agentLog.value?.item],
-    [gitStep.value?.item],
-  ].map((group) => group.filter((entry): entry is MenuAction => !!entry)).filter((group) => group.length),
-);
+const menuGroups = computed<MenuAction[][]>(() => {
+  if (!phone.value && fit.value < 2) return [];
+  const all = phone.value || fit.value >= 3;
+  const pick = (entries: [MenuAction | null | undefined, boolean][]) => entries.filter((entry): entry is [MenuAction, boolean] => !!entry[0] && (all || !entry[1])).map(([entry]) => entry);
+  return [
+    pick([[continueAs.value?.item, false], [backend.value?.item, true]]),
+    pick([[route.value?.item, true], [checkpoints.value?.item, false], [share.value?.item, false], [taskNote.value?.item, false], [agentLog.value?.item, false]]),
+    phone.value ? pick([[gitStep.value?.item, false]]) : [],
+  ].filter((group) => group.length);
+});
 const menuModel = computed(() =>
   menuGroups.value.flatMap((group, index) => [
     ...(index ? [{ separator: true }] : []),
@@ -140,7 +146,7 @@ watch(
 </script>
 
 <template>
-  <header v-if="node" class="session-header" data-testid="session-header">
+  <header v-if="node" ref="header" class="session-header" :data-fit="fit" data-testid="session-header">
     <div v-if="phone" class="phone-bar" data-testid="session-header-bar">
       <VButton class="bar-button" text severity="secondary" :aria-label="t('mobile.back')" data-testid="mobile-back" @click="detail = false">
         <template #icon><ChevronLeft :size="22" /></template>
@@ -153,14 +159,13 @@ watch(
       <VButton v-if="menuModel.length" class="bar-button" text severity="secondary" :aria-label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-header-menu" @click="openMenu">
         <template #icon><Ellipsis :size="20" /></template>
       </VButton>
-      <VMenu ref="menu" :model="menuModel" :label="t('agents.session.actions')" />
     </div>
     <div v-else class="identity">
       <div class="title-row">
         <span v-tooltip="node.name" class="title" data-testid="session-header-title">{{ node.name }}</span>
-        <span v-if="status" class="pill" :data-tone="tone" data-testid="session-header-status">
-          <StatusIcon class="icon" :status="status" :unseen="state?.unseen ?? node.unseen" />
-          {{ statusText }}
+        <span v-if="status" v-tooltip="statusText" class="pill" :data-tone="tone" data-testid="session-header-status">
+          <StatusIcon class="icon":status="status" :unseen="state?.unseen ?? node.unseen" />
+          <span class="status-text">{{ statusText }}</span>
         </span>
         <OverlapChip v-if="agent && !inspectorShown" :agent-id="agent.id" />
       </div>
@@ -169,14 +174,18 @@ watch(
     <div class="actions">
       <BackendSwitchButton v-if="agent" ref="backend" :agent-id="agent.id" />
       <RouteButton v-if="agent" ref="route" :agent-id="agent.id" :kind="agent.kind" :model="agent.model" :resumable="!!agent.session_id" :error="agent.provider_error ?? null" />
-      <CheckpointsButton v-if="agent && !inspectorShown" ref="checkpoints" :agent-id="agent.id" :name="agent.name" :kind="agent.kind" :refresh-key="status" />
-      <AgentLogButton v-if="agent && isChat(agent)" ref="agentLog" :agent-id="agent.id" />
-      <ShareButton v-if="agent && isDesktop" ref="share" :agent-id="agent.id" :name="node.name" />
-      <ContinueAsAgentButton v-if="terminalId && lapsed" ref="continueAs" :terminal="terminalId" :terminal-key="panel.id" :conversation="lapsed" />
-      <TaskNoteButton v-if="worktree && !inspectorShown" ref="taskNote" :worktree-id="worktree.id" :branch="worktree.branch" />
+      <CheckpointsButton v-if="agent && !inspectorShown" ref="checkpoints" class="low" :agent-id="agent.id" :name="agent.name" :kind="agent.kind" :refresh-key="status" />
+      <AgentLogButton v-if="agent && isChat(agent)" ref="agentLog" class="low" :agent-id="agent.id" />
+      <ShareButton v-if="agent && isDesktop" ref="share" class="low" :agent-id="agent.id" :name="node.name" />
+      <ContinueAsAgentButton v-if="terminalId && lapsed" ref="continueAs" class="low" :terminal="terminalId" :terminal-key="panel.id" :conversation="lapsed" />
+      <TaskNoteButton v-if="worktree && !inspectorShown" ref="taskNote" class="low" :worktree-id="worktree.id" :branch="worktree.branch" />
     </div>
+    <VButton v-if="!phone" v-show="menuModel.length" class="more" text severity="secondary" size="small" :aria-label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-header-menu" @click="openMenu">
+      <template #icon><Ellipsis :size="16" /></template>
+    </VButton>
     <GitStepButton v-if="worktree && worktree.branch" ref="gitStep" :path="worktree.path" :branch="worktree.branch" :has-request="!!mr" :refresh-key="status" />
-    <SessionViewSwitch :panel="panel" :active="active" />
+    <SessionViewSwitch :panel="panel" :active="active" :compact="fit >= 1" />
+    <VMenu ref="menu" :model="menuModel" :label="t('agents.session.actions')" />
   </header>
 </template>
 
@@ -243,13 +252,30 @@ watch(
 }
 
 :root[data-vr-viewport='phone'] .session-header .actions {
-  position: absolute;
-  top: 3rem;
-  left: var(--vr-space-3);
-  display: flex;
-  height: 0;
-  overflow: hidden;
-  visibility: hidden;
+  display: none;
+}
+
+.session-header :deep(.git-step) {
+  flex: none;
+}
+
+.session-header .more,
+.session-header .modes {
+  flex: none;
+}
+
+.session-header[data-fit='2'] .low,
+.session-header[data-fit='3'] .actions,
+.session-header[data-fit='4'] .actions {
+  display: none;
+}
+
+.session-header[data-fit='4'] .identity {
+  min-width: 7rem;
+}
+
+.session-header[data-fit='4'] .status-text {
+  display: none;
 }
 
 .phone-bar {
@@ -289,6 +315,10 @@ watch(
   display: contents;
 }
 
+.actions > * {
+  flex: none;
+}
+
 .identity {
   display: flex;
   flex: 1;
@@ -305,6 +335,7 @@ watch(
 }
 
 .title {
+  min-width: 4rem;
   overflow: hidden;
   font-size: var(--vr-font-size-title);
   font-weight: 600;
@@ -316,6 +347,7 @@ watch(
   display: flex;
   flex: none;
   align-items: center;
+  max-width: 14rem;
   gap: 5px;
   height: 22px;
   padding: 0 8px;
@@ -327,8 +359,15 @@ watch(
 }
 
 .icon {
+  flex: none;
   width: 12px;
   height: 12px;
+}
+
+.status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pill[data-tone='running'] {
