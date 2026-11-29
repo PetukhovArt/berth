@@ -216,7 +216,6 @@ function onClose() {
 .name {
   flex: 1 1 auto;
   min-width: 0;
-  max-width: 200px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;

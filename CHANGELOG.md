@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed the hidden tab count on the tab strip menu being one too high on scaled displays such as 125%
+- Fixed session tab titles being cut at 200px while the tab had room for more
 - Fixed the session header collapsing in a narrow pane: the Chat, Merge request and Changes switch now shrinks to icons, the extra actions move into a `...` menu, and the title keeps a minimum width instead of the buttons squeezing to nothing or running past the edge
 
 ## 0.26.1 (2026-11-28)

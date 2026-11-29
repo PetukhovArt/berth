@@ -158,7 +158,8 @@ onBeforeUnmount(() => {
 
 .dock[data-tabs='scroll'] :deep(.dv-tabs-container .dv-tab) {
   flex: none;
-  width: var(--dock-tab-width, auto);
+  width: calc(var(--dock-tab-width) - 2 * var(--dock-tab-edge, 0px));
+  margin: 0 var(--dock-tab-edge, 0px);
   box-sizing: border-box;
   overflow: hidden;
 }
@@ -182,6 +183,7 @@ onBeforeUnmount(() => {
 }
 
 .dock[data-tabs='wrap'] :deep(.dv-tabs-container .dv-tab) {
+  max-width: 100%;
   height: var(--dv-tabs-and-actions-container-height);
 }
 

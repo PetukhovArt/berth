@@ -7,6 +7,8 @@ const SLACK = 2;
 const FLOOR_WIDTH = 120;
 const WHEEL_STEP = 40;
 const WIDTH_VAR = '--dock-tab-width';
+const EDGE_VAR = '--dock-tab-edge';
+const EDGE_PHYSICAL_PX = 0.0625;
 
 const MENU = '.dv-tabs-overflow-dropdown-root';
 
@@ -26,6 +28,10 @@ function measureBar(bar: HTMLElement, tabs: HTMLElement): { other: number; menu:
   return { other, menu: menu || MENU_RESERVE };
 }
 
+function onDevicePixels(width: number, ratio: number): number {
+  return Number((Math.floor(width * ratio + 1e-6) / ratio).toFixed(4));
+}
+
 function fit(tabs: HTMLElement, bar: HTMLElement, clip: boolean): boolean {
   const count = tabs.querySelectorAll(':scope > .dv-tab').length;
   if (!count) return false;
@@ -42,7 +48,10 @@ function fit(tabs: HTMLElement, bar: HTMLElement, clip: boolean): boolean {
     shown = Math.max(1, Math.floor(usable / MIN_WIDTH));
     width = Math.max(FLOOR_WIDTH, Math.min(MAX_WIDTH, Math.floor(usable / shown)));
   }
+  const ratio = tabs.ownerDocument.defaultView?.devicePixelRatio ?? 1;
+  if (clip && !Number.isInteger(ratio)) width = onDevicePixels(width, ratio);
   tabs.style.setProperty(WIDTH_VAR, `${width}px`);
+  tabs.style.setProperty(EDGE_VAR, `${EDGE_PHYSICAL_PX / ratio}px`);
   if (clip) {
     tabs.style.maxWidth = `${shown * width}px`;
     snapScroll(tabs, width, shown, count);
