@@ -169,7 +169,7 @@ onMounted(() => input.value?.focus());
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 36px;
+  min-height: max(36px, var(--vr-row-min));
   box-sizing: border-box;
   padding: var(--vr-space-1) 10px;
   white-space: nowrap;

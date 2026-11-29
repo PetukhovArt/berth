@@ -55,7 +55,7 @@ const summary = computed(() => {
 
 .head {
   gap: var(--vr-space-2);
-  min-height: 36px;
+  min-height: max(36px, var(--vr-row-min));
   padding-block: 0;
   padding-inline: var(--vr-space-3);
   color: var(--vr-color-text-muted);

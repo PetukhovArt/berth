@@ -6,6 +6,7 @@
 
 - Fixed the mouse wheel over the tab strip stopping between tabs: it now moves one whole tab per step and can scroll past the active tab
 - Fixed menu items on the phone being smaller than the other touch targets
+- Fixed command palette rows, tool and subagent group headers and the small project menu button being smaller than 40px on the phone
 
 ## 0.26.0 (2026-11-28)
 

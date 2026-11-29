@@ -134,6 +134,10 @@
   min-height: var(--vr-size-control);
 }
 
+:root .p-button-sm:not(.p-button-link) {
+  min-width: var(--vr-row-min);
+}
+
 :root :is(.p-inputtext-sm, .p-select-sm, .p-multiselect-sm) {
   height: var(--vr-size-control);
 }
