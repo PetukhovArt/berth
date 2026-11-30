@@ -27,7 +27,7 @@ use telegram::Link;
 
 const SEND_TIMEOUT_SECS: u64 = 15;
 const NOTE_MAX_CHARS: usize = 300;
-const ANSWER_SETTLE: Duration = Duration::from_millis(1500);
+pub(crate) const ANSWER_SETTLE: Duration = Duration::from_millis(1500);
 const TEST_TEXT: &str =
     "Berth chat bridge test: this chat gets a message when an Agent needs feedback or finishes.";
 

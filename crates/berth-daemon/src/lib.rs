@@ -54,6 +54,7 @@ pub mod team_overlaps;
 mod team_pending;
 pub mod terminal_resume;
 pub mod triggers;
+pub mod turn_summary;
 pub mod usage;
 pub mod usage_limits;
 pub mod worktree_base;
@@ -210,6 +211,7 @@ async fn serve() -> Result<()> {
     tokio::spawn(daemon.clone().run_channel_delivery(hub_push.clone()));
     tokio::spawn(daemon.clone().run_presence_report());
     tokio::spawn(daemon.clone().run_messenger_bridge());
+    tokio::spawn(daemon.clone().run_turn_summary());
     tokio::spawn(daemon.clone().run_touched_report());
     tokio::spawn(daemon.clone().run_channel_requests(hub_push.clone()));
     tokio::spawn(daemon.clone().run_channel_posts(hub_push));

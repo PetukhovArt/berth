@@ -151,6 +151,9 @@ pub async fn post_to_channel(
     let hub = hub()?;
     let member = agent_member(&hub, agent).await?;
     let event = hub.post(channel, content, member.as_deref()).await?;
+    if let Some(agent) = agent {
+        crate::turn_summary::note_post(agent);
+    }
     mark(event, &own(store, &hub).await)
 }
 

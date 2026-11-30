@@ -315,6 +315,13 @@ export const SETTINGS = {
     description: 'settings.def.daemonCheckpointsClaude.description',
     category: 'sessions',
   },
+  'daemon.turnSummary': {
+    type: 'boolean',
+    default: DAEMON_DEFAULTS.turn_summary,
+    label: 'settings.def.daemonTurnSummary.label',
+    description: 'settings.def.daemonTurnSummary.description',
+    category: 'sessions',
+  },
   'sessions.unloadIdleAfter': {
     type: 'enum',
     default: DAEMON_DEFAULTS.session_idle_timeout,

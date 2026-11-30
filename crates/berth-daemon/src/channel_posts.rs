@@ -284,6 +284,9 @@ impl Daemon {
         let event = hub
             .publish(&key, wire_kind, &content, &tags, member.as_deref())
             .await?;
+        if let Some(agent) = &agent {
+            crate::turn_summary::note_post(agent);
+        }
         if let (true, Some(agent), Some(member)) = (kind.asks(), agent, member) {
             let pending = Pending {
                 channel: key,
