@@ -1,8 +1,8 @@
 use crate::config::Config;
+use crate::embedded_hub;
 use crate::registry::Daemon;
 use crate::store::Store;
 use anyhow::{anyhow, bail, Result};
-use berth_core::host_text;
 use berth_core::{AgentId, ChannelEvent, ChannelPresent, ChannelSummary, ChannelTouching};
 use berth_hub::client::HubClient;
 use berth_hub::{Event, MENTION_TAG};
@@ -13,19 +13,17 @@ use std::sync::Mutex;
 
 pub(crate) fn hub() -> Result<HubClient> {
     let config = Config::load();
-    let url = config.hub_url.ok_or_else(|| {
-        anyhow!(host_text!(
-            "daemon.noHub",
-            "no team hub: set \"hub_url\" and \"hub_token\" in the config file"
-        ))
-    })?;
-    let token = config.hub_token.ok_or_else(|| {
-        anyhow!(host_text!(
-            "daemon.noHubToken",
-            "no hub token: set \"hub_token\" in the config file"
-        ))
-    })?;
-    HubClient::trusting(&url, &token, config.hub_ca.as_deref().map(Path::new))
+    match embedded_hub::team(&config) {
+        Some((url, token)) => {
+            HubClient::trusting(url, token, config.hub_ca.as_deref().map(Path::new))
+        }
+        None => embedded_hub::client(),
+    }
+}
+
+pub(crate) fn hub_key() -> String {
+    let config = Config::load();
+    embedded_hub::team(&config).map_or_else(|| embedded_hub::KEY.to_string(), |(url, _)| url.into())
 }
 
 pub(crate) fn convert<T: Serialize, U: DeserializeOwned>(value: T) -> Result<U> {
@@ -67,11 +65,10 @@ fn live_agents(store: &Store) -> Vec<AgentId> {
 
 pub(crate) async fn own(store: &Store, hub: &HubClient) -> Own {
     let config = Config::load();
-    let key = format!(
-        "{}\n{}",
-        config.hub_url.unwrap_or_default(),
-        config.hub_token.unwrap_or_default()
-    );
+    let key = match embedded_hub::team(&config) {
+        Some((url, token)) => format!("{url}\n{token}"),
+        None => embedded_hub::KEY.to_string(),
+    };
     let cached = HUB_IDS
         .lock()
         .unwrap()

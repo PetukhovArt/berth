@@ -13,7 +13,6 @@ use rusqlite::params;
 use tokio::sync::broadcast;
 
 use crate::channels::{hub, mark, own};
-use crate::config::Config;
 use crate::hub_stream::HubPush;
 use crate::registry::Daemon;
 use crate::store::Store;
@@ -256,7 +255,7 @@ struct Tracked {
 
 impl Tracked {
     fn follow_hub(&mut self, store: &Store) {
-        let url = Config::load().hub_url.unwrap_or_default();
+        let url = crate::channels::hub_key();
         if self.hub_url.as_deref() == Some(url.as_str()) {
             return;
         }

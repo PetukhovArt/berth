@@ -20,6 +20,10 @@ onMounted(() => void refreshHub());
       <p class="muted">{{ t('hub.state.off') }}</p>
       <p class="keys"><code>hub_url</code><code>hub_token</code></p>
     </div>
+    <div v-else-if="state === 'local'" class="block" data-testid="hub-admin-state-local">
+      <p class="muted">{{ t('hub.state.local') }}</p>
+      <p class="keys"><code>hub_url</code><code>hub_token</code></p>
+    </div>
     <p v-else-if="state === 'legacy'" class="muted" data-testid="hub-admin-state-legacy">{{ t('hub.state.legacy') }}</p>
     <div v-else-if="state === 'unreachable'" class="block" data-testid="hub-admin-state-unreachable">
       <VMessage severity="error" size="small" data-testid="hub-admin-error">{{ t('hub.state.unreachable', { error: failure ?? '' }) }}</VMessage>

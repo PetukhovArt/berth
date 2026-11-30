@@ -12,7 +12,7 @@ type HubMemberStatus = 'pending' | 'approved' | 'revoked';
 export type HubMember = { id: string; name: string; status: HubMemberStatus; role: string | null };
 export type HubAuditEntry = { seq: number; at: number; actor: string; actor_name: string; action: string; target: string; detail: unknown };
 export type HubAdmin = { catalog: string[]; roles: HubRole[]; members: HubMember[]; audit: HubAuditEntry[] };
-export type HubView = { state: 'off' } | { state: 'legacy' } | { state: 'joined'; me: HubMe; admin: HubAdmin | null };
+export type HubView = { state: 'off' } | { state: 'local' } | { state: 'legacy' } | { state: 'joined'; me: HubMe; admin: HubAdmin | null };
 
 export type HubChange =
   | { SaveRole: { id: string | null; name: string; permissions: string[] } }
@@ -21,7 +21,7 @@ export type HubChange =
   | { Revoke: { member: string } };
 
 type Verdict = { ok: true } | { ok: false; reason: string };
-type HubState = 'loading' | 'off' | 'legacy' | 'unreachable' | 'member' | 'admin';
+type HubState = 'loading' | 'off' | 'local' | 'legacy' | 'unreachable' | 'member' | 'admin';
 
 const view = shallowRef<HubView | null>(null);
 const failure = shallowRef<string | null>(null);
@@ -31,7 +31,7 @@ let generation = 0;
 function parseView(json: string): HubView {
   const value: unknown = JSON.parse(json);
   const record = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
-  const known = record.state === 'off' || record.state === 'legacy' || (record.state === 'joined' && typeof record.me === 'object' && record.me !== null);
+  const known = record.state === 'off' || record.state === 'local' || record.state === 'legacy' || (record.state === 'joined' && typeof record.me === 'object' && record.me !== null);
   if (!known) throw new BerthCallError(t('agents.errors.unexpectedReply', { reply: json }));
   return value as HubView;
 }

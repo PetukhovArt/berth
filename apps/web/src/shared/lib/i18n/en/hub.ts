@@ -50,6 +50,7 @@ export const hub = {
   state: {
     loading: 'Loading the team hub…',
     off: 'No team hub is connected. Set these keys in config.json:',
+    local: 'Channels are kept on this machine. To share them with a team, connect a team hub: set these keys in config.json:',
     legacy: 'This hub is older than roles. Update the hub to manage members and roles here.',
     unreachable: 'Cannot reach the team hub: {error}',
   },

@@ -5,11 +5,12 @@ use serde::Serialize;
 
 use crate::channels::hub;
 use crate::config::Config;
+use crate::embedded_hub;
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
 pub(crate) enum HubView {
-    Off,
+    Local,
     Legacy,
     Joined {
         me: Me,
@@ -18,9 +19,9 @@ pub(crate) enum HubView {
 }
 
 pub(crate) async fn view() -> Result<HubView> {
-    let config = Config::load();
-    if config.hub_url.is_none() || config.hub_token.is_none() {
-        return Ok(HubView::Off);
+    if embedded_hub::team(&Config::load()).is_none() {
+        embedded_hub::client()?;
+        return Ok(HubView::Local);
     }
     let hub = hub()?;
     let me = hub.me().await?;
@@ -60,8 +61,8 @@ mod tests {
     #[test]
     fn the_view_is_tagged_by_state_as_the_app_reads_it() {
         assert_eq!(
-            serde_json::to_value(HubView::Off).unwrap(),
-            json!({ "state": "off" })
+            serde_json::to_value(HubView::Local).unwrap(),
+            json!({ "state": "local" })
         );
         assert_eq!(
             serde_json::to_value(HubView::Legacy).unwrap(),

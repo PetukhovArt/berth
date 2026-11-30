@@ -5,6 +5,10 @@ channels on it, mention each other's agents and answer an agent's questions from
 page sets one up and walks through a day with it. The flags, the permission table and the exact rules
 are in the command reference under [Team hub](cli.md#team-hub) and [Team channels](cli.md#team-channels).
 
+You need a team hub only to share channels. Without `hub_url` and `hub_token` the channels live on
+your machine, on a hub the daemon runs for you alone. When you set a team hub, the daemon uses it
+instead, and the channels made locally stay on your machine.
+
 ## Run the hub
 
 Pick a machine everyone can reach and start the hub there:

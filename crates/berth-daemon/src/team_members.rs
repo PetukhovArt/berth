@@ -4,7 +4,6 @@ use berth_core::AgentId;
 use berth_hub::client::HubClient;
 use berth_hub::Mention;
 
-use crate::config::Config;
 use crate::registry::Daemon;
 use crate::store::Store;
 
@@ -19,7 +18,7 @@ pub(crate) struct MentionCursor {
 
 impl MentionCursor {
     pub(crate) async fn after(&mut self, store: &Store, hub: &HubClient) -> Option<i64> {
-        let url = Config::load().hub_url.unwrap_or_default();
+        let url = crate::channels::hub_key();
         if url != self.hub_url {
             self.hub_url = url;
             self.seq = None;

@@ -60,7 +60,7 @@ file or a missing key means the default.
 | `webhooks` | `false` | listen for webhook prompts (`berth webhook`); read when the daemon starts |
 | `webhook_port` | `47821` | the port the webhook listener uses |
 | `webhook_expose` | `false` | listen on all interfaces instead of `127.0.0.1` only; put it behind something you trust, since the secret is the only check |
-| `hub_url` | none | the team hub the `berth channel` commands talk to, like `http://hub.example:7843`, or `https://hub.example:7843` for a hub started with `--cert` and `--key`. The certificate must be trusted by the operating system or by `hub_ca` |
+| `hub_url` | none | the team hub the `berth channel` commands talk to; with `hub_url` and `hub_token` unset, channels live on your machine, on a hub the daemon runs itself. For example `http://hub.example:7843`, or `https://hub.example:7843` for a hub started with `--cert` and `--key`. The certificate must be trusted by the operating system or by `hub_ca` |
 | `hub_ca` | none | path to a PEM file with the CA certificate (or the self-signed certificate itself) of an `https://` hub. berth trusts it in addition to the operating system's certificates, so a hub with a company-made certificate works without installing anything system-wide. `berth hub pair`, `devices`, `approve` and `revoke` read it too |
 | `hub_token` | none | this device's token on the hub, from `berth hub pair` once an admin ran `berth hub approve` |
 | `messenger_telegram_token`, `messenger_telegram_chat` | none | a Telegram bot token and the chat id to post to; both set turns the chat bridge on (see below) |
@@ -271,7 +271,7 @@ Linux sends the text only.
 
 ## Mentions in team channels
 
-With `hub_url` and `hub_token` set, the daemon registers every Agent on the hub under its session
+With a hub in use, team or local, the daemon registers every Agent on the hub under its session
 name, and a channel message that writes `@<name>` reaches that Agent. The name is matched in lower
 case with spaces and punctuation as dashes, so the Agent "Fix Login Redirect" is
 `@fix-login-redirect`. When people on the team have Agents with the same name, a mention goes to

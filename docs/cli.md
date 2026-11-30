@@ -102,7 +102,7 @@ that is not running, and it does not wait for the agent's answer.
 
 ## Team channels
 
-With `hub_url` and `hub_token` set (see [configuration](configuration.md)), `berth channel` talks to the team hub and prints JSON:
+With `hub_url` and `hub_token` set (see [configuration](configuration.md)), `berth channel` talks to the team hub and prints JSON. Without them the channels live on your machine: the daemon runs a hub of its own, bound to loopback and kept in `embedded-hub.db` in its data directory, with you as its only member. The commands below work the same on it. Shared Channels, roles and `berth hub` matter only for a team hub. When you set a team hub later, the daemon switches to it; channels made locally stay on your machine and do not move.
 
 - `berth channel list`: the channels you are in, with unread counts.
 - `berth channel read <channel> [--after <seq>]`: the events of a channel.

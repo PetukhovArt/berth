@@ -1,0 +1,131 @@
+use crate::config::Config;
+use crate::registry::Daemon;
+use crate::store::Store;
+use anyhow::{anyhow, Result};
+use berth_core::{host_text, paths};
+use berth_hub::client::HubClient;
+use berth_hub::{AdminChange, Hub, Permission};
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+pub(crate) const KEY: &str = "embedded";
+const OWNER: &str = "owner";
+const OWNER_ROLE: &str = "admin";
+const RECHECK: Duration = Duration::from_secs(5);
+
+struct Running {
+    client: HubClient,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Running {
+    fn up(&self) -> bool {
+        !self.task.is_finished()
+    }
+}
+
+static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
+
+pub(crate) fn team(config: &Config) -> Option<(&str, &str)> {
+    Some((config.hub_url.as_deref()?, config.hub_token.as_deref()?))
+}
+
+pub(crate) fn client() -> Result<HubClient> {
+    RUNNING
+        .lock()
+        .unwrap()
+        .as_ref()
+        .filter(|running| running.up())
+        .map(|running| running.client.clone())
+        .ok_or_else(|| {
+            anyhow!(host_text!(
+                "daemon.localHubDown",
+                "the hub on this machine is not running"
+            ))
+        })
+}
+
+async fn owner(store: &Store, hub: &Hub) -> Result<HubClient> {
+    let url = format!("http://{}", hub.addr);
+    if let Some(token) = store.embedded_hub_owner()? {
+        let client = HubClient::new(&url, &token)?;
+        if client
+            .me()
+            .await
+            .is_ok_and(|me| me.holds(Permission::AdminManage))
+        {
+            return Ok(client);
+        }
+    }
+    let (member, token) = HubClient::pair(&url, OWNER).await?;
+    HubClient::new(&url, &hub.admin_token)?
+        .admin_change(&AdminChange::SetRole {
+            member,
+            role: OWNER_ROLE.into(),
+        })
+        .await?;
+    store.set_embedded_hub_owner(&token)?;
+    HubClient::new(&url, &token)
+}
+
+async fn launch(store: &Store) -> Result<Running> {
+    let db = paths::embedded_hub_db();
+    if let Some(dir) = db.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let hub = berth_hub::serve(&db, SocketAddr::from(([127, 0, 0, 1], 0)), None, None).await?;
+    match owner(store, &hub).await {
+        Ok(client) => Ok(Running {
+            client,
+            task: hub.task,
+        }),
+        Err(e) => {
+            hub.task.abort();
+            Err(e)
+        }
+    }
+}
+
+async fn keep(store: &Store) -> Result<()> {
+    if team(&Config::load()).is_some() {
+        return Ok(());
+    }
+    let up = RUNNING.lock().unwrap().as_ref().is_some_and(Running::up);
+    if up {
+        return Ok(());
+    }
+    let running = launch(store).await?;
+    *RUNNING.lock().unwrap() = Some(running);
+    Ok(())
+}
+
+pub async fn start(daemon: Arc<Daemon>) {
+    let mut failed = report(keep(&daemon.store).await, false);
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = daemon.shutdown.cancelled() => break,
+                _ = tokio::time::sleep(RECHECK) => {}
+            }
+            failed = report(keep(&daemon.store).await, failed);
+        }
+        if let Some(running) = RUNNING.lock().unwrap().take() {
+            running.task.abort();
+        }
+    });
+}
+
+fn report(outcome: Result<()>, failed_before: bool) -> bool {
+    match outcome {
+        Ok(()) => false,
+        Err(e) if failed_before => {
+            tracing::debug!(error = %e, "the hub on this machine is still not running");
+            true
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "the hub on this machine did not start");
+            true
+        }
+    }
+}

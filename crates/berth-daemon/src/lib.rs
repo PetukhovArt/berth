@@ -9,6 +9,7 @@ pub mod checkpoints;
 pub mod cli_title;
 pub mod codex_server;
 pub mod config;
+pub mod embedded_hub;
 pub mod enter_project;
 pub mod external_archive;
 pub mod feedback;
@@ -201,6 +202,7 @@ async fn serve() -> Result<()> {
     }
 
     tokio::spawn(daemon.clone().run_scheduler());
+    embedded_hub::start(daemon.clone()).await;
     let hub_push = std::sync::Arc::new(hub_stream::HubPush::default());
     tokio::spawn(daemon.clone().run_hub_stream(hub_push.clone()));
     tokio::spawn(daemon.clone().run_channel_delivery(hub_push.clone()));

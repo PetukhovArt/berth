@@ -189,7 +189,7 @@ enum Command {
         remove: Option<String>,
     },
     #[command(
-        about = "Read and post in the team channels of the hub set in the config; prints JSON"
+        about = "Read and post in channels: on the team hub set in the config, or on this machine when none is set; prints JSON"
     )]
     Channel {
         #[command(subcommand)]

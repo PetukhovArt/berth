@@ -8,7 +8,7 @@ import { t } from '../../../shared/lib/i18n/i18n';
 
 const channels = useChannels();
 const { state } = useHubAdmin();
-const onHub = computed(() => state.value === 'member' || state.value === 'admin');
+const onHub = computed(() => state.value === 'member' || state.value === 'admin' || state.value === 'local');
 const isAdmin = computed(() => state.value === 'admin');
 const mayDelete = useMay('channels.delete');
 

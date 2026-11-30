@@ -366,6 +366,12 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE agents ADD COLUMN backend TEXT;
     ",
+    "
+    CREATE TABLE embedded_hub_owner (
+      id    INTEGER PRIMARY KEY CHECK (id = 1),
+      token TEXT NOT NULL
+    );
+    ",
 ];
 
 pub struct Store {
@@ -865,6 +871,28 @@ impl Store {
             "INSERT INTO hub_mention_cursor (hub_url, seq) VALUES (?1, ?2)
              ON CONFLICT(hub_url) DO UPDATE SET seq = excluded.seq",
             params![hub_url, seq],
+        )?;
+        Ok(())
+    }
+
+    pub fn embedded_hub_owner(&self) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT token FROM embedded_hub_owner WHERE id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_embedded_hub_owner(&self, token: &str) -> Result<()> {
+        self.conn.lock().unwrap().execute(
+            "INSERT INTO embedded_hub_owner (id, token) VALUES (1, ?1)
+             ON CONFLICT(id) DO UPDATE SET token = excluded.token",
+            params![token],
         )?;
         Ok(())
     }

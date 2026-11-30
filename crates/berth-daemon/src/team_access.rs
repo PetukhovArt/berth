@@ -8,7 +8,6 @@ use berth_hub::{Ceiling, Event, Mention, KIND_MESSAGE};
 use rusqlite::{params, OptionalExtension};
 
 use crate::channels::hub;
-use crate::config::Config;
 use crate::store::Store;
 use crate::team_pending::Pending;
 
@@ -114,7 +113,7 @@ pub async fn promote(store: &Store, channel: &str, seq: i64, agent: Option<Agent
             found
         }
     };
-    let hub_url = Config::load().hub_url.unwrap_or_default();
+    let hub_url = crate::channels::hub_key();
     crate::team_pending::promote(store, &hub_url, &mentions)
 }
 
