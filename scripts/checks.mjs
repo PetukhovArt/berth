@@ -112,11 +112,22 @@ const testsOf = (file, text) => {
   return [];
 };
 
-const RAW_ELEMENT = /<(?:button|input|textarea)(?=[\s/>])/g;
+const RAW_ELEMENT = /<(?:button|input|textarea|select|dialog|progress)(?=[\s/>])/g;
+const NATIVE_TITLE = /<(?!iframe\b)[a-z][\w-]*(?:\s[^<>]*?)?\s:?title=/g;
+const DEEP_PRIME = /:deep\(\s*\.p-/g;
+const PRIME_IMPORT = /from\s+['"](?:primevue|@primevue|@primeuix)\b/g;
 const rawElements = (file, text) =>
   file.startsWith('apps/web/src/') && !file.startsWith('apps/web/src/shared/ui/') && file.endsWith('.vue')
     ? [...text.replace(BLOCK, (block) => ' '.repeat(block.length)).replace(HTML_COMMENT, (c) => ' '.repeat(c.length)).matchAll(RAW_ELEMENT)].map((m) => [m.index, m[0]])
     : [];
+
+const bypassesKit = (file, text) => {
+  if (!file.startsWith('apps/web/')) return [];
+  const found = [...text.matchAll(PRIME_IMPORT), ...text.matchAll(DEEP_PRIME)].map((m) => [m.index, m[0]]);
+  if (!file.endsWith('.vue')) return found;
+  const template = text.replace(BLOCK, (block) => ' '.repeat(block.length)).replace(HTML_COMMENT, (c) => ' '.repeat(c.length));
+  return [...found, ...[...template.matchAll(NATIVE_TITLE)].map((m) => [m.index + m[0].lastIndexOf('title='), 'title='])];
+};
 
 const lineOf = (text, offset) => text.slice(0, offset).split('\n').length;
 const scan = (filter, find) =>
@@ -145,7 +156,8 @@ const checks = [
   ['raw-colors', 'цвет бери из токенов packages/ui-tokens через var(--…); сырые цвета живут только там', async () => scan((file) => /^(apps\/web|packages\/ui-kit)\//.test(file), rawColors)],
   ['new-files', 'не добавляй .md, *.test.*, *.spec.* и __tests__/: правда живёт в коде, тестов в проекте нет', async () => added.filter((file) => /\.md$|\.(test|spec)\.|(^|\/)__tests__\//i.test(file))],
   ['tests', 'не пиши тесты в apps/, packages/ и docker/: тесты живут только в crates/', async () => scan(() => true, testsOf)],
-  ['raw-elements', 'бери кнопки и поля из apps/web/src/shared/ui (UiButton, UiInput, UiTextarea): сырые button, input и textarea живут только там', async () => scan(() => true, rawElements)],
+  ['raw-elements', 'бери контролы из kit через apps/web/src/shared/ui/kit (VButton, VRowButton, VInputText, VTextarea, VSelect, VDialog, VProgressBar): сырые button, input, textarea, select, dialog и progress живут только в shared/ui', async () => scan(() => true, rawElements)],
+  ['kit-bypass', 'приложение только компонует компоненты kit: подсказка через v-tooltip (vTooltip из shared/ui/kit), а не нативный title=; PrimeVue импортирует только packages/ui-kit; вид компонента меняй в kit, а не через :deep(.p-…)', async () => scan(() => true, bypassesKit)],
   ['raw-type', 'размер текста бери из var(--vr-font-size-…)/var(--vr-font-leading-…), em/% или безразмерный line-height: сырые px не масштабируются', async () => scan(() => true, rawType)],
   ['raw-duration', 'длительность движения бери из var(--vr-motion-…), в JS спрашивай isMotionEnabled(): сырые s/ms и smooth не выключаются настройкой ui.animations; исключения: statusAnimation.css и бесконечные spin/pulse', async () => scan(() => true, rawDuration)],
   ['raw-locale', 'даты, время и числа форматируй через formatDate/formatTime/formatNumber/formatRelative из apps/web/src/shared/lib/i18n: toLocale*String и new Intl.* берут язык ОС, а не ui.language', async () => scan(() => true, rawLocale)],
@@ -157,7 +169,7 @@ const checks = [
   ['clippy', 'исправь замечания clippy, не глуши их через allow', async () => (tauriTouched ? run('cargo clippy -p berth-desktop --all-targets -j 4 -- -D warnings') : [])],
 ];
 
-const RULES = new Set(['comments', 'raw-colors', 'new-files', 'tests', 'raw-elements', 'raw-type', 'raw-duration', 'raw-locale']);
+const RULES = new Set(['comments', 'raw-colors', 'new-files', 'tests', 'raw-elements', 'kit-bypass', 'raw-type', 'raw-duration', 'raw-locale']);
 const results = await Promise.all(checks.filter(([name]) => !rulesOnly || RULES.has(name)).map(async ([name, fix, check]) => [name, fix, await check()]));
 for (const [name, fix, found] of results) {
   console.log(found.length ? `✗ ${name}: ${found.length} — ${fix}` : `✓ ${name}`);
