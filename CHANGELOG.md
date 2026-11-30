@@ -12,6 +12,7 @@
 - Fixed a reopened Codex session, or any other agent in a terminal, silently starting a new conversation: when Berth has no saved conversation ID, or the agent cannot resume the old conversation, a notice under the session header now says why (#71)
 - Fixed the hidden tab count on the tab strip menu being one too high on 100%, 150% and 175% display scaling, and the active tab ending up outside the strip after the sidebar is collapsed or expanded
 - Fixed the overlap chip in the session header shrinking to an empty grey blob in narrow panes and squeezing the session title: it now keeps its size, becomes an icon with a tooltip when space is short, and moves into the `⋯` menu in the narrowest panes
+- Fixed a chat with Claude showing each command as its own "Ran 1 command" card with empty space between them: commands run in a row are one group again
 - Fixed the Model and Effort fields in New Session showing typed text in a different font than the other fields
 - Fixed the chosen value in selects, such as the new session type in Settings, sitting low against the bottom edge when `ui.font_size` is above 14: it is now centered in the field
 - Fixed form fields on the phone mixing 14px and 16px text: every field and select in New Session and Settings now uses 16px
