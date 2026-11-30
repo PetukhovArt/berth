@@ -4,6 +4,7 @@
 
 - Changed buttons, tabs, menus and tree rows so a click or drag on them no longer selects their text; chat messages, the prompt box, the terminal, diffs, logs and error messages still select (#73)
 - Fixed a reopened Codex session, or any other agent in a terminal, silently starting a new conversation: when Berth has no saved conversation ID, or the agent cannot resume the old conversation, a notice under the session header now says why (#71)
+- Fixed the hidden tab count on the tab strip menu being one too high on 100%, 150% and 175% display scaling, and the active tab ending up outside the strip after the sidebar is collapsed or expanded
 - Fixed the overlap chip in the session header shrinking to an empty grey blob in narrow panes and squeezing the session title: it now keeps its size, becomes an icon with a tooltip when space is short, and moves into the `⋯` menu in the narrowest panes
 - Fixed the Model and Effort fields in New Session showing typed text in a different font than the other fields
 

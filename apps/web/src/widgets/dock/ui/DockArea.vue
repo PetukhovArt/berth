@@ -160,7 +160,7 @@ onBeforeUnmount(() => {
 
 .dock[data-tabs='scroll'] :deep(.dv-tabs-container .dv-tab) {
   flex: none;
-  width: calc(var(--dock-tab-width) - 2 * var(--dock-tab-edge, 0px));
+  width: var(--dock-tab-inner, var(--dock-tab-width, auto));
   margin: 0 var(--dock-tab-edge, 0px);
   box-sizing: border-box;
   overflow: hidden;

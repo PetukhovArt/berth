@@ -7,8 +7,12 @@ const SLACK = 2;
 const FLOOR_WIDTH = 120;
 const WHEEL_STEP = 40;
 const WIDTH_VAR = '--dock-tab-width';
+const INNER_VAR = '--dock-tab-inner';
 const EDGE_VAR = '--dock-tab-edge';
-const EDGE_PHYSICAL_PX = 0.0625;
+const EDGE_DEVICE_PX = 0.0625;
+const UNIT_BIAS = 1 / 256;
+const EXACT = 1e-6;
+const SNAP_TOLERANCE = 1e-3;
 
 const MENU = '.dv-tabs-overflow-dropdown-root';
 
@@ -28,8 +32,13 @@ function measureBar(bar: HTMLElement, tabs: HTMLElement): { other: number; menu:
   return { other, menu: menu || MENU_RESERVE };
 }
 
-function onDevicePixels(width: number, ratio: number): number {
-  return Number((Math.floor(width * ratio + 1e-6) / ratio).toFixed(4));
+function css(device: number, ratio: number): string {
+  return `${(device + UNIT_BIAS) / ratio}px`;
+}
+
+function scrollTo(tabs: HTMLElement, left: number) {
+  tabs.scrollLeft = left;
+  tabs.dispatchEvent(new Event('scroll'));
 }
 
 function fit(tabs: HTMLElement, bar: HTMLElement, clip: boolean): boolean {
@@ -49,30 +58,34 @@ function fit(tabs: HTMLElement, bar: HTMLElement, clip: boolean): boolean {
     width = Math.max(FLOOR_WIDTH, Math.min(MAX_WIDTH, Math.floor(usable / shown)));
   }
   const ratio = tabs.ownerDocument.defaultView?.devicePixelRatio ?? 1;
-  if (clip && !Number.isInteger(ratio)) width = onDevicePixels(width, ratio);
-  tabs.style.setProperty(WIDTH_VAR, `${width}px`);
-  tabs.style.setProperty(EDGE_VAR, `${EDGE_PHYSICAL_PX / ratio}px`);
   if (clip) {
-    tabs.style.maxWidth = `${shown * width}px`;
-    snapScroll(tabs, width, shown, count);
-  } else tabs.style.removeProperty('max-width');
+    const pitch = Math.floor(width * ratio + EXACT);
+    tabs.style.setProperty(WIDTH_VAR, css(pitch, ratio));
+    tabs.style.setProperty(INNER_VAR, css(pitch - 2 * EDGE_DEVICE_PX, ratio));
+    tabs.style.setProperty(EDGE_VAR, css(EDGE_DEVICE_PX, ratio));
+    tabs.style.maxWidth = css(shown * pitch, ratio);
+    snapScroll(tabs, pitch / ratio, shown, count);
+  } else {
+    tabs.style.setProperty(WIDTH_VAR, `${width}px`);
+    tabs.style.removeProperty('max-width');
+  }
   return stale;
 }
 
-const lastFit = new WeakMap<HTMLElement, { active: number; width: number; count: number }>();
+const lastFit = new WeakMap<HTMLElement, { active: number; width: number; count: number; shown: number }>();
 
 function snapScroll(tabs: HTMLElement, width: number, shown: number, count: number) {
   const all = Array.from(tabs.querySelectorAll<HTMLElement>(':scope > .dv-tab'));
   const active = all.findIndex((tab) => tab.classList.contains('dv-active-tab'));
   const prev = lastFit.get(tabs);
-  const reveal = !prev || prev.active !== active || prev.width !== width || prev.count !== count;
-  lastFit.set(tabs, { active, width, count });
+  const reveal = !prev || prev.active !== active || prev.width !== width || prev.count !== count || prev.shown !== shown;
+  lastFit.set(tabs, { active, width, count, shown });
   let first = Math.round(tabs.scrollLeft / width);
   if (reveal && active >= 0 && active < first) first = active;
   if (reveal && active >= first + shown) first = active - shown + 1;
   first = Math.max(0, Math.min(first, count - shown));
   const target = first * width;
-  if (Math.abs(tabs.scrollLeft - target) > 0.5) tabs.scrollLeft = target;
+  if (Math.abs(tabs.scrollLeft - target) > SNAP_TOLERANCE) scrollTo(tabs, target);
 }
 
 export function trackTabFit(root: HTMLElement, api: DockviewApi): { dispose(): void }[] {
@@ -94,7 +107,7 @@ export function trackTabFit(root: HTMLElement, api: DockviewApi): { dispose(): v
     pending = 0;
     const last = Math.round((tabs.scrollWidth - tabs.clientWidth) / width);
     const next = Math.max(0, Math.min(last, Math.round(tabs.scrollLeft / width) + step));
-    tabs.scrollLeft = next * width;
+    scrollTo(tabs, next * width);
   }
 
   function run() {
