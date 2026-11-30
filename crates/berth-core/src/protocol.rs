@@ -433,6 +433,10 @@ pub enum ClientRequest {
         req_id: u64,
     },
 
+    ListOpenQuestions {
+        req_id: u64,
+    },
+
     ReadChannel {
         req_id: u64,
         channel: String,

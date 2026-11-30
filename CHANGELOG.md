@@ -8,6 +8,8 @@
 - Added a short note in the instructions of Claude, Codex and Grok sessions on when to post a question, an approval or a result with `berth post` (#94)
 - Changed the Channel of a worktree whose branch has no issue key to be named `<project>/<branch>` instead of the bare branch name, so `main` in two projects is two Channels (#94)
 - Added a summary of the Agent's last message, posted to the Channel of its worktree when the Agent ends a turn without posting there itself; turn it off with `turn_summary` or `daemon.turnSummary` in Settings (#94)
+- Added the open questions and approval requests of your Agents to the Inbox on every screen width, answered there with the same buttons or text field as in the Channel (#94)
+- Changed the unread count of a Channel to leave out what your own Agents post there, such as turn summaries, so the Inbox no longer lists a Channel as unread right after you answer a question in it (#94)
 - Added a context window meter, such as `62% · 124K / 200K`, next to the model picker of a Claude or Codex chat and in the session header of a Claude or Codex terminal session
 - Added Channels without a team hub: with no `hub_url` and `hub_token` set, the daemon keeps Channels on your machine, so `berth channel`, the Channel view and the Agents' requests work for one person (#94)
 - Added the current and latest available version to Settings > Updates, with an Update button that checks for a new version or applies a ready one; the title bar button that applies a ready update is now called Update and says that Berth restarts (#72)

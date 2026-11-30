@@ -177,7 +177,7 @@ Why an unarchived Agent wants the user: Needs Feedback, Unseen or Terminated. A 
 _Avoid_: needs me, alert
 
 **Inbox**
-The section at the top of the sidebar, and a tab on the phone, that lists what waits on the user: Agents with Attention or a usage limit, and Channels with unread messages. A permission or a question can be answered from its row; a row can be snoozed or settled, and `Alt+J` opens the next one that needs you.
+The section at the top of the sidebar, and a tab on the phone, that lists what waits on the user: Agents with Attention or a usage limit, the questions and approvals your Agents posted to a Channel that nobody answered yet, and Channels with unread messages. A permission, a question or an approval can be answered from its row; a row can be snoozed or settled, and `Alt+J` opens the next one that needs you.
 _Avoid_: notifications, queue
 
 **Rollup**
@@ -244,7 +244,7 @@ A commit of an Agent's Worktree files, taken at each prompt under `refs/berth/ch
 _Avoid_: snapshot, backup
 
 **Channel**
-A named stream of messages that people and Agents post to and read, with an unread count per member. It lives on the team hub (`hub_url`), or on the daemon's own embedded hub when no team hub is set. The Inbox lists Channels with unread messages and opens them as a view beside the Sessions. Its key is the issue key of the task when the branch has one, else `<project>/<branch>`. Not the Transport.
+A named stream of messages that people and Agents post to and read, with an unread count per member that leaves out the member's own posts and those of the member's own Agents. It lives on the team hub (`hub_url`), or on the daemon's own embedded hub when no team hub is set. The Inbox lists Channels with unread messages and opens them as a view beside the Sessions. Its key is the issue key of the task when the branch has one, else `<project>/<branch>`. Not the Transport.
 _Avoid_: chat room, topic
 
 **Shared Channel**

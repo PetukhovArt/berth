@@ -2,7 +2,7 @@
 import { computed, shallowRef, useTemplateRef } from 'vue';
 import { ChevronRight, Ellipsis, MessageSquare } from '../../../shared/ui/icons';
 import { useIsPhone, VBadge, VButton, VContextMenu, VMessage, VRowButton, vTooltip } from '../../../shared/ui/kit';
-import { allowRequest, alwaysAllowRequest, chooseOption, denyRequest, isYesNoPermission, offersAlways, openChannel, restartAgent, StatusIcon, useAction, useHollow, useBerth, useChannelUnread, useSessionDock, type SessionRef } from '../../../entities/session';
+import { agentName, allowRequest, alwaysAllowRequest, ChannelRequestCard, chooseOption, denyRequest, isYesNoPermission, offersAlways, openChannel, restartAgent, StatusIcon, useAction, useHollow, useBerth, useChannelUnread, useOpenQuestions, useSessionDock, type OpenQuestion, type SessionRef } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { shortAge } from '../../../shared/lib/shortAge';
@@ -33,7 +33,11 @@ const reason = (entry: InboxEntry) => {
 };
 const shown = computed(() => items.value.filter((entry) => matchesWords(props.query, [entry.state.name, entry.place, reason(entry)].join(' '))));
 const shownChannels = computed(() => channels.value.filter((channel) => matchesWords(props.query, channel.key)));
-const total = computed(() => shown.value.length + shownChannels.value.length);
+const questions = useOpenQuestions();
+const asker = (question: OpenQuestion) => (question.message.authorAgent ? agentName(question.message.authorAgent) : question.message.authorName);
+const questionKind = (question: OpenQuestion) => t(question.request.kind === 'approval' ? 'attention.channel.postKind.approval' : 'attention.channel.postKind.question');
+const shownQuestions = computed(() => questions.value.filter((question) => matchesWords(props.query, [asker(question), question.channel, question.request.title].join(' '))));
+const total = computed(() => shown.value.length + shownQuestions.value.length + shownChannels.value.length);
 const hasProjects = computed(() => berth?.tree.value.some((workspace) => workspace.projects.length > 0) ?? false);
 const calm = computed(() => total.value === 0 && !filtering.value && !phone.value && hasProjects.value);
 const asOf = computed(() => {
@@ -145,7 +149,22 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
           <template #icon><Ellipsis :size="14" /></template>
         </VButton>
       </div>
-      <div v-for="channel in shownChannels" :key="channel.key" class="item" data-testid="inbox-channel" data-kind="channel">
+      <div v-for="question in shownQuestions" :key="`${question.channel}:${question.message.seq}`" class="item" data-testid="inbox-question" data-kind="question">
+        <VRowButton v-tooltip="question.channel" class="row" align="start" @click="openChannel(question.channel)">
+          <template #leading><MessageSquare :size="14" class="channel-icon" /></template>
+          <span class="body">
+            <span class="line">
+              <span class="name">{{ asker(question) }}</span>
+              <span class="age">{{ age(question.message.createdAt) }}</span>
+            </span>
+            <span class="reason"><span class="kind">{{ questionKind(question) }}</span> · # {{ question.channel }}</span>
+          </span>
+        </VRowButton>
+        <div class="card" data-testid="inbox-question-card">
+          <ChannelRequestCard :channel="question.channel" :message="question.message" :request="question.request" :settled="null" :own="true" />
+        </div>
+      </div>
+      <div v-for="channel in shownChannels":key="channel.key" class="item" data-testid="inbox-channel" data-kind="channel">
         <VRowButton v-tooltip="channel.key" class="row" align="start" @click="openChannel(channel.key)">
           <template #leading><MessageSquare :size="14" class="channel-icon" /></template>
           <span class="body">
@@ -274,7 +293,9 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
   color: var(--vr-color-text-muted);
 }
 
-.item[data-kind='needs_feedback'] .kind {
+.item[data-kind='needs_feedback'] .kind,
+.item[data-kind='question'] .kind,
+.item[data-kind='question'] .channel-icon {
   color: var(--vr-status-feedback);
 }
 
@@ -372,8 +393,13 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
   font-size: var(--vr-font-size-label);
 }
 
-:root[data-vr-viewport='phone'] .item[data-kind='needs_feedback'] {
+:root[data-vr-viewport='phone'] .item[data-kind='needs_feedback'],
+:root[data-vr-viewport='phone'] .item[data-kind='question'] {
   border-color: var(--vr-status-feedback);
+}
+
+:root[data-vr-viewport='phone'] .item[data-kind='question'] > .card {
+  grid-column: 1 / -1;
 }
 
 :root[data-vr-viewport='phone'] .item {

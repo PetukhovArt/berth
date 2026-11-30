@@ -182,7 +182,20 @@ export async function openChannelFor(key: string): Promise<void> {
   openChannel(key);
 }
 
+export type OpenQuestion = { channel: string; message: ChannelMessage; request: ChannelRequest };
+
+async function listOpenQuestions(): Promise<OpenQuestion[]> {
+  const reply = await call({ ListOpenQuestions: {} });
+  const list = messages(reply);
+  const keys = 'ChannelEvents' in reply ? reply.ChannelEvents.events.map((event) => event.channel) : [];
+  return list.flatMap((message, index) => {
+    const request = channelRequestOf(message);
+    return request ? [{ channel: keys[index] ?? '', message, request }] : [];
+  });
+}
+
 const channels = shallowRef<ChannelSummary[]>([]);
+const openQuestions = shallowRef<OpenQuestion[]>([]);
 let started = false;
 let inflight = false;
 
@@ -190,22 +203,34 @@ export async function refreshChannels(): Promise<void> {
   if (inflight) return;
   inflight = true;
   try {
-    channels.value = await listChannels();
-  } catch {
-    channels.value = [];
+    const [list, questions] = await Promise.all([listChannels().catch(() => []), listOpenQuestions().catch(() => [])]);
+    channels.value = list;
+    openQuestions.value = questions;
   } finally {
     inflight = false;
   }
 }
 
+function startChannelPolling(): void {
+  if (started) return;
+  started = true;
+  void refreshChannels();
+  setInterval(() => void refreshChannels(), SUMMARY_POLL_MS);
+  onChannelAppended(() => void refreshChannels());
+}
+
 export function useChannelUnread() {
-  if (!started) {
-    started = true;
-    void refreshChannels();
-    setInterval(() => void refreshChannels(), SUMMARY_POLL_MS);
-    onChannelAppended(() => void refreshChannels());
-  }
+  startChannelPolling();
   return { unread: computed(() => channels.value.filter((channel) => channel.unread > 0)) };
+}
+
+export function useOpenQuestions() {
+  startChannelPolling();
+  return openQuestions;
+}
+
+export function settleOpenQuestion(channel: string, seq: number): void {
+  openQuestions.value = openQuestions.value.filter((question) => question.channel !== channel || question.message.seq !== seq);
 }
 
 export function useChannels() {

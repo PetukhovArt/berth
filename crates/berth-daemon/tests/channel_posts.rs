@@ -2,7 +2,7 @@ use berth_core::{
     env, Agent, AgentId, AgentKind, AgentStatus, Backend, EntryKind, Project, ProjectId, Worktree,
     WorktreeId,
 };
-use berth_daemon::channel_posts::{answer_prompt, find_pending, reply_to, Reply};
+use berth_daemon::channel_posts::{answer_prompt, find_pending, open_questions, reply_to, Reply};
 use berth_daemon::channel_requests::answer_in_channel;
 use berth_daemon::channels;
 use berth_daemon::embedded_hub;
@@ -124,6 +124,13 @@ async fn an_agent_posts_and_its_owner_answers_a_question_in_the_channel() {
         .unwrap();
     assert_eq!(pending.agent, shop);
     assert_eq!(reply_to(&pending).await.unwrap(), None);
+    let waiting = open_questions(&store).await.unwrap();
+    assert_eq!(
+        waiting.iter().map(|e| e.seq).collect::<Vec<_>>(),
+        [question.seq]
+    );
+    assert_eq!(waiting[0].author_agent, Some(shop.clone()));
+    assert_eq!(tag(&waiting[0], "option"), ["Half up", "Half even"]);
 
     assert!(
         answer_in_channel(&store, "shop/main", question.seq, "3", &None)
@@ -144,6 +151,7 @@ async fn an_agent_posts_and_its_owner_answers_a_question_in_the_channel() {
         .await
         .unwrap();
     assert_eq!(answered.kind, 3);
+    assert!(open_questions(&store).await.unwrap().is_empty());
 
     let reply = reply_to(&pending).await.unwrap().unwrap();
     assert_eq!(reply.token, "2");
@@ -165,6 +173,14 @@ async fn an_agent_posts_and_its_owner_answers_a_question_in_the_channel() {
         .unwrap();
     assert_eq!(approval.channel, "api/main");
     assert_eq!(tag(&approval, "option"), ["Approve", "Reject"]);
+    let waiting = open_questions(&store).await.unwrap();
+    assert_eq!(
+        waiting
+            .iter()
+            .map(|e| (e.channel.as_str(), e.seq))
+            .collect::<Vec<_>>(),
+        [("api/main", approval.seq)]
+    );
 
     let open = daemon
         .post_entry(
@@ -223,7 +239,7 @@ async fn an_agent_posts_and_its_owner_answers_a_question_in_the_channel() {
     assert_eq!(tag(&outside, "post"), ["summary"]);
 
     let listed = channels::list_channels().await.unwrap();
-    assert!(listed.iter().any(|c| c.key == "shop/main"));
+    assert!(listed.iter().any(|c| c.key == "shop/main" && c.unread == 0));
     assert!(listed.iter().any(|c| c.key == "api/main"));
 
     daemon.shutdown.cancel();

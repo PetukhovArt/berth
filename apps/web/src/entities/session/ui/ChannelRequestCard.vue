@@ -1,0 +1,126 @@
+<script setup lang="ts">
+import { computed, shallowRef } from 'vue';
+import { VButton, VInputText, VMessage } from '../../../shared/ui/kit';
+import { t } from '../../../shared/lib/i18n/i18n';
+import { describeError } from '../model/berth';
+import { answerInChannel, settleOpenQuestion, type ChannelMessage, type ChannelRequest, type ChannelSettlement } from '../model/channels';
+import { useMay } from '../model/hub';
+
+const props = defineProps<{ channel: string; message: ChannelMessage; request: ChannelRequest; settled: ChannelSettlement | null; own: boolean }>();
+const emit = defineEmits<{ answered: [messages: ChannelMessage[]] }>();
+
+const posting = useMay('channels.post');
+const busy = shallowRef(false);
+const sent = shallowRef(false);
+const error = shallowRef<string | null>(null);
+const freeText = shallowRef('');
+const blocked = computed(() => busy.value || !posting.value.ok);
+const text = computed(() => (props.request.kind === 'permission' ? t('feedback.permission', { tool: props.request.title }) : props.request.title));
+
+const settledText = computed(() => {
+  const settlement = props.settled;
+  if (!settlement) return '';
+  if (settlement.answer === 'local') return t('attention.channel.request.answeredLocally');
+  const answer = settlement.answer === 'allow' ? t('feedback.allow') : settlement.answer === 'deny' ? t('feedback.deny') : (props.request.options[Number(settlement.answer) - 1] ?? settlement.answer);
+  return t('attention.channel.request.answeredBy', { who: settlement.by ?? '', answer });
+});
+
+async function answer(token: string) {
+  if (busy.value) return;
+  busy.value = true;
+  try {
+    const messages = await answerInChannel(props.channel, props.message.seq, token);
+    sent.value = true;
+    settleOpenQuestion(props.channel, props.message.seq);
+    error.value = null;
+    emit('answered', messages);
+  } catch (failure) {
+    error.value = describeError(failure);
+  } finally {
+    busy.value = false;
+  }
+}
+
+function answerFreeText() {
+  const value = freeText.value.trim();
+  if (value) void answer(value);
+}
+</script>
+
+<template>
+  <div class="request" data-testid="channel-request" :data-settled="settled ? 'true' : 'false'">
+    <p class="content">{{ text }}</p>
+    <code v-if="request.detail" class="detail" data-testid="channel-request-detail">{{ request.detail }}</code>
+    <p v-if="settled" class="request-state" data-testid="channel-request-settled">{{ settledText }}</p>
+    <p v-else-if="!own" class="request-state" data-testid="channel-request-owner-only">{{ t('attention.channel.request.ownerOnly') }}</p>
+    <p v-else-if="sent" class="request-state" data-testid="channel-request-sent">{{ t('attention.channel.request.sent') }}</p>
+    <div v-else class="actions">
+      <template v-if="request.kind === 'permission' && !request.options.length">
+        <VButton size="small" :disabled="blocked" :label="t('feedback.allow')" data-testid="channel-request-allow" @click="answer('allow')" />
+        <VButton size="small" severity="secondary" :disabled="blocked" :label="t('feedback.deny')" data-testid="channel-request-deny" @click="answer('deny')" />
+      </template>
+      <VButton v-for="(option, index) in request.options" v-else :key="index" size="small" :severity="index === 0 ? undefined : 'secondary'" :disabled="blocked" :label="option" data-testid="channel-request-option" @click="answer(String(index + 1))" />
+      <form v-if="request.posted && !request.options.length" class="free" @submit.prevent="answerFreeText">
+        <VInputText v-model="freeText" size="small" :placeholder="t('attention.channel.request.answerPlaceholder')" :aria-label="t('attention.channel.request.answerPlaceholder')" :disabled="blocked" data-testid="channel-request-text" />
+        <VButton type="submit" size="small" :disabled="blocked || !freeText.trim()" :label="t('attention.channel.request.answerSend')" data-testid="channel-request-text-send" />
+      </form>
+    </div>
+    <VMessage v-if="error" severity="error" size="small" data-testid="channel-request-error">{{ error }}</VMessage>
+  </div>
+</template>
+
+<style scoped>
+.request {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vr-space-1);
+  align-items: flex-start;
+  padding: var(--vr-space-2);
+  margin-top: 2px;
+  background: var(--vr-tint-feedback);
+  border-radius: var(--vr-radius-md);
+}
+
+.request[data-settled='true'] {
+  background: var(--vr-color-surface-muted);
+}
+
+.content {
+  margin: 0;
+  font-size: var(--vr-font-size-sm);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.detail {
+  max-width: 100%;
+  padding: 1px 6px;
+  overflow: hidden;
+  font-family: var(--vr-font-mono);
+  font-size: var(--vr-font-size-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: var(--vr-color-surface-muted);
+  border-radius: var(--vr-radius-sm);
+}
+
+.request-state {
+  margin: 0;
+  font-size: var(--vr-font-size-xs);
+  color: var(--vr-color-text-muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vr-space-2);
+}
+
+.free {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vr-space-2);
+  align-items: center;
+  min-width: 0;
+}
+</style>

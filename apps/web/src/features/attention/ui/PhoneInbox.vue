@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { Inbox } from '../../../shared/ui/icons';
-import { isRunning, useChannelUnread, useSessionDock, useSessionStates } from '../../../entities/session';
+import { isRunning, useChannelUnread, useOpenQuestions, useSessionDock, useSessionStates } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { VButton } from '../../../shared/ui/kit';
 import { useInbox } from '../model/inbox';
@@ -10,7 +10,8 @@ import InboxSection from './InboxSection.vue';
 const { t } = useI18n();
 const { items } = useInbox();
 const { unread } = useChannelUnread();
-const empty = computed(() => !items.value.length && !unread.value.length);
+const questions = useOpenQuestions();
+const empty = computed(() => !items.value.length && !unread.value.length && !questions.value.length);
 const states = useSessionStates();
 const dock = useSessionDock();
 const running = computed(() => [...states.value.values()].filter(isRunning));

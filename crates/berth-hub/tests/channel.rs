@@ -92,6 +92,20 @@ async fn unread_counts_follow_the_read_mark() {
 }
 
 #[tokio::test]
+async fn posts_of_your_own_agents_are_not_unread_for_you() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(dir.path()).await;
+    let (_a, ann) = person(&url, "ann", "member").await;
+    let (bob_id, bob) = person(&url, "bob", "member").await;
+    ann.create_channel("c").await.unwrap();
+    ann.add_member("c", &bob_id).await.unwrap();
+    let agent = ann.agent("agent-7").await.unwrap();
+    ann.post("c", "turn summary", Some(&agent)).await.unwrap();
+    assert_eq!(ann.channels().await.unwrap()[0].unread, 0);
+    assert_eq!(bob.channels().await.unwrap()[0].unread, 1);
+}
+
+#[tokio::test]
 async fn an_agent_posts_as_a_member_marked_with_its_owner() {
     let dir = tempfile::tempdir().unwrap();
     let (_hub, url) = start(dir.path()).await;

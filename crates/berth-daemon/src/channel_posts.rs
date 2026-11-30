@@ -191,6 +191,41 @@ async fn waiting_reply(hub: &HubClient, owner: &str, p: &Pending) -> Option<Repl
     owner_reply(&events, p.seq, owner, &p.options)
 }
 
+fn asker_alive(store: &Store, agent: &AgentId) -> bool {
+    store
+        .get_agent(agent)
+        .ok()
+        .flatten()
+        .is_some_and(|agent| !agent.archived && !agent.is_ended())
+}
+
+fn open_request(events: &[Event], p: &Pending, owner: &str) -> Option<Event> {
+    if owner_reply(events, p.seq, owner, &p.options).is_some() {
+        return None;
+    }
+    events.iter().find(|e| e.seq == p.seq).cloned()
+}
+
+pub async fn open_questions(store: &Store) -> Result<Vec<ChannelEvent>> {
+    let pending = load_pending(store, &hub_key())?;
+    if pending.is_empty() {
+        return Ok(Vec::new());
+    }
+    let hub = hub()?;
+    let owner = hub.me().await?.id;
+    let own = own(store, &hub).await;
+    let mut out = Vec::new();
+    for p in pending.iter().filter(|p| asker_alive(store, &p.agent)) {
+        let Ok(events) = hub.read(&p.channel, p.seq - 1, Some(&p.member)).await else {
+            continue;
+        };
+        if let Some(event) = open_request(&events, p, &owner) {
+            out.push(mark(event, &own)?);
+        }
+    }
+    Ok(out)
+}
+
 pub async fn reply_to(p: &Pending) -> Result<Option<Reply>> {
     let hub = hub()?;
     let owner = hub.me().await?.id;
@@ -304,13 +339,7 @@ impl Daemon {
     }
 
     async fn settle_posted(self: &Arc<Self>, hub: &HubClient, owner: &str, key: &str, p: Pending) {
-        let alive = self
-            .store
-            .get_agent(&p.agent)
-            .ok()
-            .flatten()
-            .is_some_and(|agent| !agent.archived && !agent.is_ended());
-        if !alive {
+        if !asker_alive(&self.store, &p.agent) {
             forget_pending(&self.store, key, &p.channel, p.seq);
             return;
         }

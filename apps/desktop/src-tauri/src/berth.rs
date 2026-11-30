@@ -864,6 +864,7 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::ListCheckpoints { req_id, .. }
         | ClientRequest::RestoreCheckpoint { req_id, .. }
         | ClientRequest::ListChannels { req_id }
+        | ClientRequest::ListOpenQuestions { req_id }
         | ClientRequest::ReadChannel { req_id, .. }
         | ClientRequest::PostToChannel { req_id, .. }
         | ClientRequest::PostEntry { req_id, .. }

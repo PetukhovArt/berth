@@ -369,6 +369,20 @@ async fn handle_client(
                         let _ = out_tx.send(ev).await;
                     });
                 }
+                ClientRequest::ListOpenQuestions { req_id } => {
+                    let store = daemon.store.clone();
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let ev = match crate::channel_posts::open_questions(&store).await {
+                            Ok(events) => ServerEvent::ChannelEvents { req_id, events },
+                            Err(e) => ServerEvent::Error {
+                                req_id: Some(req_id),
+                                message: format!("{e:#}"),
+                            },
+                        };
+                        let _ = out_tx.send(ev).await;
+                    });
+                }
                 ClientRequest::GetChannelPresence { req_id, channel } => {
                     let out_tx = out_tx.clone();
                     tokio::spawn(async move {
