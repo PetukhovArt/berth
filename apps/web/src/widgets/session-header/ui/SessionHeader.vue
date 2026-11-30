@@ -2,7 +2,7 @@
 import { computed, useTemplateRef, watch } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { isChat, latestModel, modelLabel, sessionStateOf, StatusIcon, useAgentMessages, useBerth, useExternalSessions, type AgentKind, type SessionStatus } from '../../../entities/session';
+import { ContextMeter, isChat, latestModel, modelLabel, sessionKey, sessionStateOf, StatusIcon, useAgentMessages, useBerth, useContextFill, useExternalSessions, type AgentKind, type SessionStatus } from '../../../entities/session';
 import { knownMr, lookupMr, numberLabel } from '../../../entities/merge-request';
 import { SessionViewSwitch } from '../../../features/session-view-switch';
 import { GitStepButton } from '../../../features/git-step';
@@ -86,6 +86,7 @@ const routedFrom = computed(() => {
   }
   return names.length ? t('agents.route.routedFrom', { name: names.join(' ← ') }) : undefined;
 });
+const context = useContextFill(() => (node.value && agent.value && !isChat(agent.value) ? sessionKey(node.value.ref) : null));
 const messages = useAgentMessages(() => agent.value, MODEL_TAIL, () => status.value);
 const modelName = computed(() => {
   const id = latestModel(messages.value) ?? agent.value?.model;
@@ -170,6 +171,7 @@ watch(
           <StatusIcon class="icon":status="status" :unseen="state?.unseen ?? node.unseen" />
           <span class="status-text">{{ statusText }}</span>
         </span>
+        <ContextMeter v-if="context" class="context" :fill="context" />
         <OverlapChip v-if="agent && !inspectorShown" ref="overlap" class="overlap-chip" :agent-id="agent.id" :compact="fit >= 1" />
       </div>
       <div v-if="meta" class="meta" data-testid="session-header-meta">{{ meta }}</div>
@@ -278,7 +280,8 @@ watch(
   min-width: 7rem;
 }
 
-.session-header[data-fit='5'] .status-text {
+.session-header[data-fit='5'] .status-text,
+.session-header[data-fit='5'] .context {
   display: none;
 }
 

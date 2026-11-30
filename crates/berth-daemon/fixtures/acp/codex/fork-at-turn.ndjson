@@ -1,6 +1,6 @@
 {"type":"transcript_start","provider":"codex","driver":"codex","protocol":"codex.app-server","version":"0.167.0","scenario":"fork-at-turn"}
 {"type":"berth","call":{"call":"create","args":{"name":"a"}}}
-{"type":"expect_outbound","label":"initialize","frame":{"id":1,"method":"initialize","params":{"clientInfo":{"name":"berth","title":"Berth","version":"<any>"},"capabilities":{"experimentalApi":true,"optOutNotificationMethods":["turn/diff/updated","thread/tokenUsage/updated","account/rateLimits/updated"]}}}}
+{"type":"expect_outbound","label":"initialize","frame":{"id":1,"method":"initialize","params":{"clientInfo":{"name":"berth","title":"Berth","version":"<any>"},"capabilities":{"experimentalApi":true,"optOutNotificationMethods":["turn/diff/updated","account/rateLimits/updated"]}}}}
 {"type":"emit_inbound","label":"initialize","frame":{"id":1,"result":{"userAgent":"berth/0.167.0 (Linux; x86_64)","codexHome":"<codex-home>","platformFamily":"unix","platformOs":"linux"}}}
 {"type":"expect_outbound","label":"initialized","frame":{"method":"initialized"}}
 {"type":"expect_outbound","label":"model/list","frame":{"id":2,"method":"model/list","params":{}}}

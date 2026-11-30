@@ -17,4 +17,5 @@
 {"status":"running"}
 {"item":{"seq":4,"item":{"Tool":{"id":"71c4b888-50a3-4846-8e12-4b46e9789816","title":"echo done","kind":"execute","status":"completed","detail":"echo done","diff":null,"output":"done\n"}}}}
 {"item":{"seq":5,"item":{"Assistant":{"text":"`hello.txt` created. `echo done` output: `done`"}}}}
+{"session":{"caps":{"embedded_files":true,"images":true,"mcp":"list","questions":"typed","rewind":false,"steer":false,"terminal_view":false},"commands":["accessibility","agent-browser","ai-feed","ai-feed-draft","api-design"],"options":[{"category":"Model","choices":379,"current":"opencode/big-pickle","id":"model"},{"category":"Mode","choices":2,"current":"build","id":"mode"}],"queue":[]}}
 {"status":"finished"}

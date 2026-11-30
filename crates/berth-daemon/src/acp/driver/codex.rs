@@ -19,11 +19,7 @@ const NATIVE_ARGS: [&str; 3] = ["app-server", "--listen", "stdio://"];
 const DEFAULT_EFFORT: &str = "medium";
 const METHOD_NOT_FOUND: i64 = -32601;
 const OUTPUT_KEPT: usize = 64 * 1024;
-const SILENT_NOTIFICATIONS: [&str; 3] = [
-    "turn/diff/updated",
-    "thread/tokenUsage/updated",
-    "account/rateLimits/updated",
-];
+const SILENT_NOTIFICATIONS: [&str; 2] = ["turn/diff/updated", "account/rateLimits/updated"];
 
 pub struct Codex;
 
@@ -102,6 +98,16 @@ struct CodexTranslator {
     streamed: HashSet<String>,
     output: HashMap<String, String>,
     next_id: u64,
+}
+
+fn usage_update(usage: &Value) -> Option<Value> {
+    let used = usage["last"]["totalTokens"]
+        .as_u64()
+        .filter(|used| *used > 0)?;
+    let size = usage["modelContextWindow"]
+        .as_u64()
+        .filter(|size| *size > 0)?;
+    Some(json!({"sessionUpdate": "usage_update", "used": used, "size": size}))
 }
 
 fn keep_tail(text: &mut String) {
@@ -653,6 +659,11 @@ impl CodexTranslator {
             }
             "item/completed" => self.item_completed(&params["item"], &session, out),
             "turn/plan/updated" => out.update(&session, items::plan(params)),
+            "thread/tokenUsage/updated" => {
+                if let Some(update) = usage_update(&params["tokenUsage"]) {
+                    out.update(&session, update);
+                }
+            }
             "thread/name/updated" => {
                 if let Some(title) = str_at(params, "threadName") {
                     out.update(

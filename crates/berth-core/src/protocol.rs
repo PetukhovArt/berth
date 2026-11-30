@@ -680,6 +680,11 @@ pub struct SessionMetrics {
     /// empty `by_model` means measured and nothing spent.
     #[serde(default)]
     pub tokens: Option<TokenUsage>,
+    /// How full the context window of the conversation is after its last
+    /// model call. `None` means not measured: no transcript, or one that
+    /// has no model call yet.
+    #[serde(default)]
+    pub context: Option<ContextFill>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -735,6 +740,15 @@ impl TokenUsage {
         slot.cache_write_5m += add.cache_write_5m;
         slot.cache_write_1h += add.cache_write_1h;
     }
+}
+
+/// How much of the model's context window the conversation takes now: the
+/// prompt tokens of its last model call against the window size. Unlike
+/// [`TokenUsage`] it is not a running total; a compaction makes it drop.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextFill {
+    pub used: u64,
+    pub size: u64,
 }
 
 /// Where a prewarm-pool spare is homed and what it booted as.

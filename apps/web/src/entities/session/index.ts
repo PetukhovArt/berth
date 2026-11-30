@@ -40,6 +40,9 @@ export { agentName, answerInChannel, channelKeys, createChannel, deleteChannel, 
 export type { ChannelGrant, ChannelMessage, ChannelSummary, ChannelPresent, ChannelRequest, ChannelSettlement, ChannelTouching, LoadedChannelMessage } from './model/channels';
 export { getMetrics } from './model/metrics';
 export type { MetricsSnapshot, SessionMetrics } from './model/metrics';
+export { useContextFill } from './model/contextFill';
+export type { ContextFill } from './model/berth';
+export { default as ContextMeter } from './ui/ContextMeter.vue';
 export { listOrphans, listProjectConversations, moveAgent, resumeConversation, resumeOrphan } from './model/orphans';
 export { canContinueAsAgent, clearHandoff, continueTerminalInDock, handoffOf } from './model/terminalHandoff';
 export type { OrphanedSession } from './model/orphans';

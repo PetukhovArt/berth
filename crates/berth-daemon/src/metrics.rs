@@ -92,6 +92,7 @@ fn snapshot_from_table(
                 // Filled in by the sampler, which owns the transcript
                 // tailer; a process table knows nothing about tokens.
                 tokens: None,
+                context: None,
             }
         })
         .collect();

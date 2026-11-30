@@ -5,7 +5,8 @@ use berth_core::acp::{
 };
 use berth_core::codec::{read_frame, write_frame};
 use berth_core::{
-    AgentId, Backend, ClientRequest, FeedbackKind, FeedbackRequest, ServerEvent, SpawnWorktree,
+    AgentId, Backend, ClientRequest, ContextFill, FeedbackKind, FeedbackRequest, ServerEvent,
+    SpawnWorktree,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -151,6 +152,10 @@ fn state(full: bool) -> AcpSessionState {
                 auth_url: Some("https://example.com/authorize".into()),
             },
         ],
+        context: Some(ContextFill {
+            used: 124_000,
+            size: 200_000,
+        }),
     }
 }
 

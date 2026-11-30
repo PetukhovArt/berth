@@ -2,7 +2,7 @@ use berth_core::acp::{
     AcpCommand, AcpDiff, AcpPlanEntry, AcpTool, Applies, ChatCaps, Choice, ConfigOption, McpAccess,
     OptionCategory, QuestionForm, Questions,
 };
-use berth_core::{FeedbackKind, FeedbackRequest};
+use berth_core::{ContextFill, FeedbackKind, FeedbackRequest};
 use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +78,16 @@ pub fn available_commands(params: &Value) -> Option<Vec<AcpCommand>> {
         })
         .collect();
     Some(commands)
+}
+
+pub fn usage_update(params: &Value) -> Option<ContextFill> {
+    let update = params.get("update")?;
+    if str_at(update, "sessionUpdate") != Some("usage_update") {
+        return None;
+    }
+    let used = update.get("used")?.as_u64()?;
+    let size = update.get("size")?.as_u64().filter(|size| *size > 0)?;
+    Some(ContextFill { used, size })
 }
 
 pub fn config_option_update(params: &Value) -> Option<Vec<ConfigOption>> {
@@ -340,6 +350,15 @@ mod tests {
                     description: String::new()
                 },
             ]
+        );
+        let usage =
+            json!({"update": {"sessionUpdate": "usage_update", "used": 53000, "size": 200000}});
+        assert_eq!(
+            usage_update(&usage),
+            Some(ContextFill {
+                used: 53000,
+                size: 200000
+            })
         );
         let other = json!({"update": {"sessionUpdate": "plan", "entries": []}});
         assert_eq!(available_commands(&other), None);

@@ -118,7 +118,7 @@ fn newest_dirs(dir: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-fn codex_transcript(session_id: &str) -> Option<PathBuf> {
+pub(crate) fn codex_transcript(session_id: &str) -> Option<PathBuf> {
     if session_id.is_empty() || session_id.contains(['/', '\\', ':']) {
         return None;
     }

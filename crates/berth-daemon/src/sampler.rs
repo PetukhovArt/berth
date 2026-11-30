@@ -20,10 +20,11 @@
 
 use crate::agent;
 use crate::cli_title;
+use crate::context_fill::{self, ContextReader};
 use crate::metrics::CpuTimes;
 use crate::registry::Daemon;
 use crate::usage::{AgentTranscript, UsageTailer};
-use berth_core::{env, AgentId, SessionRef, TerminalId, TokenUsage};
+use berth_core::{env, AgentId, ContextFill, SessionRef, TerminalId, TokenUsage};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -43,11 +44,13 @@ pub async fn run(daemon: Arc<Daemon>) {
     let mut interval = crate::env_interval(env::METRICS_SAMPLE_MS, TICK.as_millis() as u64);
     let mut cpu: Option<CpuTimes> = None;
     let mut tailer = UsageTailer::default();
+    let mut context_reader = ContextReader::default();
     let mut codex_index = cli_title::CodexIndex::default();
     // The token sweep runs on its own slower cadence, so the ticks between
     // two of them re-publish the last tally rather than dropping the
     // column to "not measured" and back.
     let mut last_tokens: HashMap<AgentId, TokenUsage> = HashMap::new();
+    let mut last_context: HashMap<AgentId, ContextFill> = HashMap::new();
     let mut tick: u32 = 0;
     loop {
         tokio::select! {
@@ -71,6 +74,9 @@ pub async fn run(daemon: Arc<Daemon>) {
         let transcripts = tick
             .is_multiple_of(TOKENS_EVERY)
             .then(|| transcript_inputs(&daemon, &pids));
+        let context_sources = tick
+            .is_multiple_of(TOKENS_EVERY)
+            .then(|| context_fill::terminal_sources(&daemon, &pids));
         tick = tick.wrapping_add(1);
 
         // One blocking hop for both: `ps` and the transcript reads are
@@ -88,10 +94,12 @@ pub async fn run(daemon: Arc<Daemon>) {
         let prev = cpu.take();
         let mut lent = std::mem::take(&mut tailer);
         let mut lent_index = std::mem::take(&mut codex_index);
+        let mut lent_reader = std::mem::take(&mut context_reader);
         let handle = tokio::task::spawn_blocking(move || {
             let table = berth_core::platform::process_table();
             let (snapshot, next) = crate::metrics::collect(&table, pids, prev.as_ref());
             let tokens = transcripts.map(|t| lent.sweep(&t));
+            let context = context_sources.map(|s| lent_reader.sweep(&s));
             let names = cli_title::titles(&probes, &mut lent_index);
             let claude_dir = cli_title::claude_sessions_dir();
             let terminal_names = cli_title::terminal_titles(&table, &terminals, &claude_dir);
@@ -99,16 +107,16 @@ pub async fn run(daemon: Arc<Daemon>) {
             (
                 snapshot,
                 next,
-                (lent, lent_index),
-                tokens,
+                (lent, lent_index, lent_reader),
+                (tokens, context),
                 (names, terminal_names, terminal_sessions),
             )
         });
         let (
             mut snapshot,
             next,
-            (returned, returned_index),
-            swept,
+            (returned, returned_index, returned_reader),
+            (swept, context),
             (names, terminal_names, terminal_sessions),
         ) = match handle.await {
             Ok(done) => done,
@@ -124,6 +132,7 @@ pub async fn run(daemon: Arc<Daemon>) {
         cpu = Some(next);
         tailer = returned;
         codex_index = returned_index;
+        context_reader = returned_reader;
         // A `/rename` typed in the CLI is a name a human chose, so it
         // replaces the row's name the way `r` in berth does — once per new
         // name, so a later berth rename is not undone on the next tick.
@@ -153,9 +162,13 @@ pub async fn run(daemon: Arc<Daemon>) {
         if let Some(swept) = swept {
             last_tokens = swept.tokens;
         }
+        if let Some(context) = context {
+            last_context = context;
+        }
         for session in &mut snapshot.sessions {
             if let SessionRef::Agent(id) = &session.session {
                 session.tokens = last_tokens.get(id).cloned();
+                session.context = last_context.get(id).copied();
             }
         }
         daemon.publish_sample(snapshot);

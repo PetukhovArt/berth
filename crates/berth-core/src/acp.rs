@@ -125,6 +125,8 @@ pub struct AcpSessionState {
     pub commands: Vec<AcpCommand>,
     pub queue: Vec<QueuedPrompt>,
     pub mcp: Vec<McpServer>,
+    #[serde(default)]
+    pub context: Option<crate::ContextFill>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

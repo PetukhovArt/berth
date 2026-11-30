@@ -11,6 +11,7 @@ use super::translator::{
 use super::Driver;
 use crate::acp::providers::AcpProvider;
 use crate::acp::wire::{Host, LaunchSpec, Wire};
+use crate::context_fill::{claude_prompt_tokens, claude_window};
 use anyhow::{anyhow, bail, ensure, Result};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -78,6 +79,9 @@ struct ClaudeTranslator {
     last_assistant: Option<String>,
     steered: Vec<String>,
     next_control: u64,
+    prompt_tokens: Option<u64>,
+    known_window: Option<u64>,
+    reported_context: Option<(u64, u64)>,
 }
 
 fn prompt_blocks(params: &Value) -> Result<&[Value]> {
@@ -124,6 +128,9 @@ impl ClaudeTranslator {
             last_assistant: None,
             steered: Vec::new(),
             next_control: 0,
+            prompt_tokens: None,
+            known_window: None,
+            reported_context: None,
         }
     }
 
@@ -147,6 +154,29 @@ impl ClaudeTranslator {
                 json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
             );
         }
+    }
+
+    fn forget_context(&mut self) {
+        self.prompt_tokens = None;
+        self.known_window = None;
+        self.reported_context = None;
+    }
+
+    fn report_context(&mut self, out: &mut Outputs) {
+        let Some(used) = self.prompt_tokens else {
+            return;
+        };
+        let size = self.known_window.unwrap_or_else(|| {
+            claude_window(self.resolved.as_deref(), self.model.as_deref(), used)
+        });
+        if self.reported_context == Some((used, size)) {
+            return;
+        }
+        self.reported_context = Some((used, size));
+        out.update(
+            &self.session,
+            json!({"sessionUpdate": "usage_update", "used": used, "size": size}),
+        );
     }
 
     fn spec(&mut self) -> LaunchSpec {
@@ -268,6 +298,7 @@ impl ClaudeTranslator {
             "session/new" => {
                 self.session = new_session_id();
                 self.start = Start::Fresh;
+                self.forget_context();
                 out.reply(
                     id,
                     json!({"sessionId": self.session, "configOptions": self.config_options()}),
@@ -277,6 +308,7 @@ impl ClaudeTranslator {
                 self.session = text_at(params, "sessionId").to_string();
                 ensure!(!self.session.is_empty(), "the session id is missing");
                 self.start = Start::Resume;
+                self.forget_context();
                 out.reply(id, json!({"configOptions": self.config_options()}));
             }
             "session/set_config_option" => {
@@ -310,6 +342,7 @@ impl ClaudeTranslator {
                 };
                 out.stop_native();
                 self.forget_native(out);
+                self.forget_context();
                 out.reply(id, json!({"sessionId": self.session}));
             }
             MCP_STATUS => {
@@ -348,6 +381,7 @@ impl ClaudeTranslator {
             "model" => {
                 self.model = Some(value.to_string());
                 self.resolved = None;
+                self.known_window = None;
                 if live {
                     self.control(
                         out,
@@ -500,6 +534,11 @@ impl ClaudeTranslator {
         let message = &frame["message"];
         if !nested {
             self.note_model(text_at(message, "model"), out);
+            let used = claude_prompt_tokens(&message["usage"]);
+            if used > 0 {
+                self.prompt_tokens = Some(used);
+                self.report_context(out);
+            }
         }
         let streamed = self.streamed.contains(text_at(message, "id")) || nested;
         for block in message["content"].as_array().into_iter().flatten() {
@@ -616,6 +655,10 @@ impl ClaudeTranslator {
     }
 
     fn result(&mut self, frame: &Value, out: &mut Outputs) {
+        if let Some(window) = result_window(frame, self.resolved.as_deref()) {
+            self.known_window = Some(window);
+            self.report_context(out);
+        }
         if !self.interrupted && !self.steered.is_empty() {
             return;
         }
@@ -649,6 +692,16 @@ impl ClaudeTranslator {
         self.steered.clear();
         self.streamed.clear();
     }
+}
+
+fn result_window(frame: &Value, model: Option<&str>) -> Option<u64> {
+    let usage = frame.get("modelUsage")?.as_object()?;
+    let window_of = |entry: &Value| entry.get("contextWindow").and_then(Value::as_u64);
+    model
+        .and_then(|model| usage.get(model))
+        .and_then(window_of)
+        .or_else(|| usage.values().filter_map(window_of).max())
+        .filter(|window| *window > 0)
 }
 
 impl Translator for ClaudeTranslator {

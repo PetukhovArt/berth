@@ -158,6 +158,10 @@ export const agents = {
     worktree: 'Worktree to resume in',
     resume: 'Resume',
   },
+  context: {
+    short: '{percent}% · {used} / {size}',
+    tooltip: 'Context window: {used} of {size} tokens used ({percent}%) as of the last model call',
+  },
   metrics: {
     title: 'Memory',
     open: 'Memory Usage',

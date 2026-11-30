@@ -344,6 +344,14 @@ impl Daemon {
                         live.state.lock().unwrap().options = options;
                         self.acp_push_state(&agent_id, &live);
                     }
+                    if let Some(fill) = map::usage_update(&params) {
+                        let changed =
+                            live.state.lock().unwrap().context.replace(fill) != Some(fill);
+                        if changed {
+                            self.acp_flush_tail(&agent_id, &live);
+                            self.acp_push_state(&agent_id, &live);
+                        }
+                    }
                     let n = live.notifications_handled.fetch_add(1, Ordering::SeqCst) + 1;
                     if n > live.replay_until.load(Ordering::SeqCst) {
                         self.acp_update(&agent_id, &live, &params, read_at)
