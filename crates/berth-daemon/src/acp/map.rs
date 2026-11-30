@@ -97,6 +97,17 @@ pub fn config_option_update(params: &Value) -> Option<Vec<ConfigOption>> {
         .flatten()
 }
 
+pub fn moved_mode(before: &[ConfigOption], after: &[ConfigOption]) -> Option<String> {
+    let mode = |options: &[ConfigOption]| {
+        options
+            .iter()
+            .find(|option| option.category == OptionCategory::Mode)
+            .map(|option| option.current.clone())
+    };
+    let (was, now) = (mode(before)?, mode(after)?);
+    (was != now).then_some(now)
+}
+
 pub fn config_options(holder: &Value) -> Option<Vec<ConfigOption>> {
     let options = holder.get("configOptions")?.as_array()?;
     Some(options.iter().filter_map(config_option).collect())

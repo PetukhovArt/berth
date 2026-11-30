@@ -30,7 +30,9 @@ use crate::not_found;
 use crate::registry::Daemon;
 use crate::status::HookEvent;
 use anyhow::{bail, Context, Result};
-use berth_core::acp::{AcpItem, AcpItemAt, AcpSessionState, FeedbackAnswer, QuestionForm};
+use berth_core::acp::{
+    AcpItem, AcpItemAt, AcpSessionState, FeedbackAnswer, OptionCategory, QuestionForm,
+};
 use berth_core::host_text;
 use berth_core::WorktreeId;
 use berth_core::{AgentId, Backend, EntityId, FeedbackKind, FeedbackRequest, ServerEvent};
@@ -341,7 +343,19 @@ impl Daemon {
                         self.acp_push_state(&agent_id, &live);
                     }
                     if let Some(options) = map::config_option_update(&params) {
-                        live.state.lock().unwrap().options = options;
+                        let moved = {
+                            let mut state = live.state.lock().unwrap();
+                            let moved = map::moved_mode(&state.options, &options);
+                            state.options = options;
+                            moved
+                        };
+                        if let Some(mode) = moved.filter(|_| live.current_session_id().is_some()) {
+                            let remembered =
+                                self.acp_remember_option(&agent_id, OptionCategory::Mode, &mode);
+                            if let Err(error) = remembered {
+                                tracing::debug!(agent = %agent_id, error = %error, "mode not remembered");
+                            }
+                        }
                         self.acp_push_state(&agent_id, &live);
                     }
                     if let Some(fill) = map::usage_update(&params) {

@@ -384,6 +384,9 @@ const MIGRATIONS: &[&str] = &[
       PRIMARY KEY (hub_url, channel, seq)
     );
     ",
+    "
+    ALTER TABLE agents ADD COLUMN permission_mode TEXT;
+    ",
 ];
 
 pub struct Store {
@@ -1298,6 +1301,24 @@ impl Store {
             params![id.as_str(), effort],
         )?;
         Ok(())
+    }
+
+    pub fn set_agent_permission_mode(&self, id: &AgentId, mode: Option<&str>) -> Result<()> {
+        self.conn.lock().unwrap().execute(
+            "UPDATE agents SET permission_mode = ?2 WHERE id = ?1",
+            params![id.as_str(), mode],
+        )?;
+        Ok(())
+    }
+
+    pub fn agent_permission_mode(&self, id: &AgentId) -> Result<Option<String>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare("SELECT permission_mode FROM agents WHERE id = ?1")?;
+        let mut rows = stmt.query(params![id.as_str()])?;
+        match rows.next()? {
+            Some(row) => Ok(row.get(0)?),
+            None => Ok(None),
+        }
     }
 
     // ---- orphaned sessions ----

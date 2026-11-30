@@ -391,12 +391,21 @@ impl Daemon {
         self.acp_request_option(agent_id, &live, &sid, id, value)
             .await
             .map_err(|error| anyhow!("{error}"))?;
+        self.acp_remember_option(agent_id, category, value)
+    }
+
+    pub(super) fn acp_remember_option(
+        &self,
+        agent_id: &AgentId,
+        category: OptionCategory,
+        value: &str,
+    ) -> Result<()> {
         match category {
-            OptionCategory::Model => self.store.set_agent_model(agent_id, Some(value))?,
-            OptionCategory::ThoughtLevel => self.store.set_agent_effort(agent_id, Some(value))?,
-            OptionCategory::Mode | OptionCategory::Other => {}
+            OptionCategory::Model => self.store.set_agent_model(agent_id, Some(value)),
+            OptionCategory::ThoughtLevel => self.store.set_agent_effort(agent_id, Some(value)),
+            OptionCategory::Mode => self.store.set_agent_permission_mode(agent_id, Some(value)),
+            OptionCategory::Other => Ok(()),
         }
-        Ok(())
     }
 
     async fn acp_request_option(
@@ -433,9 +442,11 @@ impl Daemon {
         let Ok(Some(row)) = self.store.get_agent(agent_id) else {
             return;
         };
+        let mode = self.store.agent_permission_mode(agent_id).ok().flatten();
         for (category, wanted) in [
             (OptionCategory::Model, row.model),
             (OptionCategory::ThoughtLevel, row.effort),
+            (OptionCategory::Mode, mode),
         ] {
             let Some(wanted) = wanted else {
                 continue;

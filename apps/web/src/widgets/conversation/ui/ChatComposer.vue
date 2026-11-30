@@ -51,6 +51,18 @@ const attachments = useAttachments(
 const mention = useMention(draft, () => (props.caps ? props.worktreeId : null));
 const modelOption = computed(() => props.options.find((option) => option.category === 'Model'));
 const effortOption = computed(() => props.options.find((option) => option.category === 'ThoughtLevel'));
+const modeOption = computed(() => props.options.find((option) => option.category === 'Mode'));
+const UNCYCLED_MODE = 'bypassPermissions';
+
+function cycleMode(): boolean {
+  const option = modeOption.value;
+  const cycle = option?.choices.filter((choice) => choice.value !== UNCYCLED_MODE || choice.value === option.current) ?? [];
+  if (!option || cycle.length < 2) return false;
+  const at = cycle.findIndex((choice) => choice.value === option.current);
+  const next = cycle[(at + 1) % cycle.length];
+  if (next && next.value !== option.current) emit('option', option.id, next.value);
+  return true;
+}
 
 const ISSUES: Record<HoldToTalkIssue, PlainKey> = {
   denied: 'agents.sessionView.chatTalkDenied',
@@ -240,6 +252,10 @@ function onSlashKey(event: KeyboardEvent): boolean {
 
 function onKey(event: KeyboardEvent) {
   if (onSlashKey(event)) return;
+  if (event.key === 'Tab' && event.shiftKey && !event.isComposing && cycleMode()) {
+    event.preventDefault();
+    return;
+  }
   if (event.key === 'Tab' && !event.shiftKey && shownSuggestion.value) {
     event.preventDefault();
     acceptSuggestion();
@@ -380,6 +396,7 @@ function handsFree() {
           <OptionPicker v-if="modelOption" :option="modelOption" kind="model" @pick="(id, value) => emit('option', id, value)" />
           <span v-else-if="modelChip" v-tooltip="modelChip" class="model" data-testid="chat-model">{{ modelChip }}</span>
           <OptionPicker v-if="effortOption" :option="effortOption" kind="effort" @pick="(id, value) => emit('option', id, value)" />
+          <OptionPicker v-if="modeOption" :option="modeOption" kind="mode" @pick="(id, value) => emit('option', id, value)" />
           <McpPicker v-if="mcp.length" :servers="mcp" :manage="caps?.mcp === 'toggle'" :refresh="refreshMcp" :control="controlMcp" />
           <ContextMeter v-if="context" :fill="context" />
           <span class="grow" />

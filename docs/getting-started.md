@@ -123,6 +123,11 @@ agent the model, the effort and an optional first prompt:
 
 `Ctrl+Space` then `C` or `T` switches a session between its Chat view and its terminal.
 
+Under the prompt box of a Claude chat, the model, effort and permission mode pickers change the
+session as it runs, and berth starts it with the same choices when you reopen it. The permission mode
+is Ask, Accept edits, Plan or Bypass permissions; `Shift+Tab` in the prompt box steps through the first
+three. Another chat agent shows the modes it offers there.
+
 A new worktree is a real `git worktree`, created under `<repo>/../<repo-name>-worktrees/<branch>`.
 That is the point of it: two agents in two worktrees edit two directories and never collide.
 `sessions.worktreeBase` in settings picks the branch a new worktree starts from, here and for `berth worktree`.

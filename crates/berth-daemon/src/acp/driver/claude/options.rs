@@ -1,9 +1,17 @@
 use crate::acp::driver::options::{self, Model};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 const DEFAULT_MODEL: &str = "default";
 const DEFAULT_EFFORT: &str = "medium";
 const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+pub const MODE_ID: &str = "mode";
+pub const DEFAULT_MODE: &str = "default";
+const MODES: [(&str, &str); 4] = [
+    (DEFAULT_MODE, "Ask"),
+    ("acceptEdits", "Accept edits"),
+    ("plan", "Plan"),
+    ("bypassPermissions", "Bypass permissions"),
+];
 
 pub fn static_models() -> Vec<Model> {
     ["default", "sonnet", "opus", "haiku"]
@@ -80,6 +88,25 @@ pub fn config_options(
         }
     }
     options::config_options(&named, current, effort.unwrap_or(DEFAULT_EFFORT))
+}
+
+pub fn mode_option(mode: Option<&str>) -> Value {
+    let current = mode.unwrap_or(DEFAULT_MODE);
+    let mut choices: Vec<Value> = MODES
+        .iter()
+        .map(|(value, name)| json!({"value": value, "name": name}))
+        .collect();
+    if !MODES.iter().any(|(value, _)| *value == current) {
+        choices.push(json!({"value": current, "name": current}));
+    }
+    json!({
+        "id": MODE_ID,
+        "name": "Mode",
+        "category": "mode",
+        "type": "select",
+        "currentValue": current,
+        "options": choices,
+    })
 }
 
 pub fn is_real_model(id: &str) -> bool {

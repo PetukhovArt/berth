@@ -165,3 +165,74 @@ async fn an_agent_moves_to_its_terminal_and_back_to_its_chat() {
     .await
     .expect("no notice about the missing terminal turns");
 }
+
+async fn settled(daemon: &Arc<Daemon>, agent: &AgentId) {
+    let live = daemon.acp.get(agent).unwrap();
+    tokio::time::timeout(EVENT_WAIT, live.session_id())
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+fn current(daemon: &Daemon, agent: &AgentId, id: &str) -> String {
+    daemon
+        .acp_session(agent)
+        .options
+        .into_iter()
+        .find(|option| option.id == id)
+        .map(|option| option.current)
+        .unwrap_or_default()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chosen_claude_effort_and_mode_survive_a_reopen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (daemon, worktree, path) = daemon_in(tmp.path()).await.unwrap();
+    let provider = AcpProvider {
+        id: "claude".into(),
+        name: "Claude".into(),
+        command: "claude-is-never-started".into(),
+        args: Vec::new(),
+        driver: "claude".into(),
+        enabled: true,
+    };
+    let agent = AgentId::generate();
+    let host = || {
+        Arc::new(DaemonHost {
+            agent: agent.clone(),
+        })
+    };
+    daemon
+        .create_acp_agent_with(
+            agent.clone(),
+            worktree,
+            "claude".into(),
+            provider.clone(),
+            false,
+            host(),
+        )
+        .unwrap();
+    settled(&daemon, &agent).await;
+    daemon
+        .acp_set_option(&agent, "effort", "high")
+        .await
+        .unwrap();
+    daemon.acp_set_option(&agent, "mode", "plan").await.unwrap();
+    let row = daemon.store.get_agent(&agent).unwrap().unwrap();
+    assert_eq!(row.effort.as_deref(), Some("high"));
+
+    daemon.acp.kill(&agent);
+    daemon
+        .acp_start(
+            &agent,
+            std::path::Path::new(&path),
+            &provider,
+            row.session_id,
+            host(),
+        )
+        .unwrap();
+    settled(&daemon, &agent).await;
+    assert_eq!(current(&daemon, &agent, "effort"), "high");
+    assert_eq!(current(&daemon, &agent, "mode"), "plan");
+    daemon.acp.kill(&agent);
+}

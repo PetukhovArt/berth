@@ -67,6 +67,7 @@ struct ClaudeTranslator {
     start: Start,
     model: Option<String>,
     effort: Option<String>,
+    mode: Option<String>,
     models: Vec<Model>,
     resolved: Option<String>,
     turn: Option<Value>,
@@ -116,6 +117,7 @@ impl ClaudeTranslator {
             start: Start::Fresh,
             model: None,
             effort: None,
+            mode: None,
             models: options::static_models(),
             resolved: None,
             turn: None,
@@ -135,12 +137,33 @@ impl ClaudeTranslator {
     }
 
     fn config_options(&self) -> Value {
-        options::config_options(
+        let mut all = options::config_options(
             &self.models,
             self.model.as_deref(),
             self.effort.as_deref(),
             self.resolved.as_deref(),
-        )
+        );
+        if let Value::Array(list) = &mut all {
+            list.push(options::mode_option(self.mode.as_deref()));
+        }
+        all
+    }
+
+    fn took_mode(&mut self, mode: &str) -> bool {
+        if mode.is_empty() || self.mode.as_deref().unwrap_or(options::DEFAULT_MODE) == mode {
+            return false;
+        }
+        self.mode = Some(mode.to_string());
+        true
+    }
+
+    fn note_mode(&mut self, mode: &str, out: &mut Outputs) {
+        if self.took_mode(mode) {
+            out.update(
+                &self.session,
+                json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
+            );
+        }
     }
 
     fn note_model(&mut self, model: &str, out: &mut Outputs) {
@@ -189,6 +212,7 @@ impl ClaudeTranslator {
             "--verbose",
             "--permission-prompt-tool",
             "stdio",
+            "--allow-dangerously-skip-permissions",
             "--include-partial-messages",
             "--replay-user-messages",
         ]
@@ -205,6 +229,9 @@ impl ClaudeTranslator {
         }
         if let Some(effort) = &self.effort {
             args.extend(["--effort".into(), effort.clone()]);
+        }
+        if let Some(mode) = &self.mode {
+            args.extend(["--permission-mode".into(), mode.clone()]);
         }
         let start = std::mem::replace(&mut self.start, Start::Resume);
         let start = match start {
@@ -396,6 +423,16 @@ impl ClaudeTranslator {
                     self.control(
                         out,
                         json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": value}}),
+                        Control::Fire,
+                    )?;
+                }
+            }
+            options::MODE_ID => {
+                self.mode = Some(value.to_string());
+                if live {
+                    self.control(
+                        out,
+                        json!({"subtype": "set_permission_mode", "mode": value}),
                         Control::Fire,
                     )?;
                 }
@@ -608,8 +645,11 @@ impl ClaudeTranslator {
         match control {
             Control::Initialize if !failed => {
                 let models = options::models_from(body);
-                if !models.is_empty() {
-                    self.models = models;
+                let moved = self.took_mode(text_at(body, "current_permission_mode"));
+                if !models.is_empty() || moved {
+                    if !models.is_empty() {
+                        self.models = models;
+                    }
                     out.update(
                         &self.session,
                         json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
@@ -725,8 +765,11 @@ impl Translator for ClaudeTranslator {
         };
         match text_at(&frame, "type") {
             "stream_event" => self.stream_event(&frame, out),
-            "system" if text_at(&frame, "subtype") == "init" => {
-                self.note_model(text_at(&frame, "model"), out)
+            "system" => {
+                if text_at(&frame, "subtype") == "init" {
+                    self.note_model(text_at(&frame, "model"), out);
+                }
+                self.note_mode(text_at(&frame, "permissionMode"), out);
             }
             "assistant" => self.assistant(&frame, out),
             "user" => self.user(&frame, out),
@@ -783,5 +826,22 @@ mod tests {
             .position(|arg| arg == "--append-system-prompt")
             .expect("the guidance flag");
         assert_eq!(args[at + 1], crate::agent::claude::system_prompt(None));
+    }
+
+    #[test]
+    fn the_launch_carries_the_chosen_permission_mode() {
+        let mut translator = ClaudeTranslator::new("claude".into(), Vec::new(), PathBuf::from("."));
+        assert!(!translator
+            .spec()
+            .args
+            .iter()
+            .any(|a| a == "--permission-mode"));
+        translator.mode = Some("bypassPermissions".into());
+        let args = translator.spec().args;
+        assert!(args
+            .iter()
+            .any(|a| a == "--allow-dangerously-skip-permissions"));
+        let at = args.iter().position(|a| a == "--permission-mode").unwrap();
+        assert_eq!(args[at + 1], "bypassPermissions");
     }
 }
