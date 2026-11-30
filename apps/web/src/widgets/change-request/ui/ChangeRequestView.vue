@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { ArrowRight, ExternalLink, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, RefreshCw } from '../../../shared/ui/icons';
-import { VButton, VMessage, VTabs, VTag, VToggleButton, vTooltip } from '../../../shared/ui/kit';
+import { VBadge, VButton, VMessage, VSelectButton, VTag, VToggleButton, vTooltip } from '../../../shared/ui/kit';
 import { forgeChangeRequest, openUrl, useConnectors, type ChangeRequest, type Discussion } from '../../../shared/api/connectors/api';
 import PersonAvatar from '../../../shared/ui/PersonAvatar.vue';
 import PersonName from '../../../shared/ui/PersonName.vue';
@@ -48,10 +48,14 @@ const pipelineStatus = computed(() => (pipeline.value ? pipeline.value.status : 
 const session = useMrSession(() => target.value);
 
 const tabOptions = computed(() => [
-  { value: 'overview', label: t('forge.request.tabOverview'), count: unresolved.value, title: unresolved.value ? t('forge.unresolvedThreads', { count: unresolved.value }) : undefined },
-  { value: 'diff', label: t('forge.request.tabChanges'), count: diffLoaded.value ? files.value.length : undefined },
-  { value: 'pipeline', label: t('forge.request.tabPipeline') },
+  { value: 'overview', label: t('forge.request.tabOverview'), testId: 'cr-tab-overview', count: unresolved.value, title: unresolved.value ? t('forge.unresolvedThreads', { count: unresolved.value }) : undefined },
+  { value: 'diff', label: t('forge.request.tabChanges'), testId: 'cr-tab-diff', count: diffLoaded.value ? files.value.length : undefined },
+  { value: 'pipeline', label: t('forge.request.tabPipeline'), testId: 'cr-tab-pipeline' },
 ]);
+
+function pickTab(next: unknown) {
+  if (typeof next === 'string') selectTab(next as typeof tab.value);
+}
 
 function quote(entry: PromptQuote) {
   if (session.value) quoteToPrompt(session.value.ref, entry, props.panel?.id === itemId(target.value) ? props.panel.id : undefined);
@@ -180,7 +184,12 @@ onMounted(() => {
       </header>
 
       <div class="tabs">
-        <VTabs :model-value="tab" :options="tabOptions" :label="t('forge.request.tabsLabel')" test-id="cr-tab" @update:model-value="selectTab($event as typeof tab)" />
+        <VSelectButton :model-value="tab" :options="tabOptions" :label="t('forge.request.tabsLabel')" @update:model-value="pickTab">
+          <template #option="{ option }">
+            {{ option.label }}
+            <VBadge v-if="option.count" :value="option.count" severity="secondary" size="small" :data-testid="`cr-tab-count-${option.value}`" />
+          </template>
+        </VSelectButton>
       </div>
 
       <ChangeRequestOverview v-show="tab === 'overview'" :connector="connector" :request="cr" :session="session" @goto="gotoThread" @quote="quote" />
@@ -423,7 +432,7 @@ code {
 
 .tabs {
   flex: none;
-  padding: 0 var(--vr-space-5);
+  padding: var(--vr-space-1) var(--vr-space-5);
 }
 
 .pane {
