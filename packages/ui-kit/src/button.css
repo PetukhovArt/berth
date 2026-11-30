@@ -29,3 +29,10 @@
 .p-button.p-button-link:disabled {
   color: var(--vr-color-text-muted);
 }
+
+.p-button:disabled:not(.p-button-secondary, .p-button-success, .p-button-info, .p-button-warn, .p-button-help, .p-button-danger, .p-button-contrast, .p-button-outlined, .p-button-text, .p-button-link) {
+  color: var(--vr-color-text-muted);
+  background: var(--vr-color-surface-muted);
+  border-color: var(--vr-color-border);
+  opacity: 1;
+}
