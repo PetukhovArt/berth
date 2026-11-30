@@ -617,13 +617,7 @@ function onVisible(visible: boolean) {
 }
 
 .chip {
-  height: 28px;
   min-width: 0;
-  border: 0;
-  border-radius: var(--vr-radius-sm);
-  background: var(--vr-color-surface-muted);
-  box-shadow: none;
-  font-size: var(--vr-font-size-label);
 }
 
 .pair {
