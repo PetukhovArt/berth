@@ -12,7 +12,7 @@ const FIRST_READ_TAIL: u64 = 4 * 1024 * 1024;
 
 /// How one agent CLI records the size of its prompt: the line parser and
 /// where its transcript lives.
-pub(crate) struct ContextFormat {
+pub struct ContextFormat {
     parse: fn(&[u8]) -> Option<Reading>,
     locate: fn(&Source) -> Option<PathBuf>,
 }
