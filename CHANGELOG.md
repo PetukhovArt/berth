@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.27.0 (2026-11-30)
+
 - Added `berth post` and the `berth_post` MCP tool: an Agent posts a summary, a result, a question or an approval to the Channel of its worktree, and a question or approval answered in the Channel types the answer into the session as its next prompt (#94)
 - Added a short note in the instructions of Claude, Codex and Grok sessions on when to post a question, an approval or a result with `berth post` (#94)
 - Changed the Channel of a worktree whose branch has no issue key to be named `<project>/<branch>` instead of the bare branch name, so `main` in two projects is two Channels (#94)
