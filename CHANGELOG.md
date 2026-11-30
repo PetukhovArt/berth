@@ -12,6 +12,7 @@
 - Fixed the "Side by side" diff switch staying selected while a narrow pane showed the unified diff: it is now disabled with a "Needs a wider pane" tooltip, your choice returns when the pane widens
 - Fixed the Overview, Changes and Pipeline tabs of a merge request being shorter than other buttons and switches: they now use the same segmented switch at the same height, including the larger touch height on a phone
 - Fixed a disabled main button, such as the chat send button, being the brightest control on screen in the dark theme: it now looks muted in both themes
+- Fixed form text on the phone: the selects in New Session and Settings now use the same 16px as the text fields, so all fields in a form match
 - Fixed the hidden tab count on the tab strip menu being one too high on scaled displays such as 125%
 - Fixed session tab titles being cut at 200px while the tab had room for more
 - Fixed the session header collapsing in a narrow pane: the Chat, Merge request and Changes switch now shrinks to icons, the extra actions move into a `...` menu, and the title keeps a minimum width instead of the buttons squeezing to nothing or running past the edge

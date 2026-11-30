@@ -225,6 +225,10 @@ body {
   max-width: calc(100vw - var(--vr-space-4));
 }
 
+:root[data-vr-viewport='phone'] :is(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select, [contenteditable='true'], .p-select-label, .p-multiselect-label) {
+  font-size: max(16px, 1em) !important;
+}
+
 @media (hover: none) {
   .vr-reveal {
     opacity: 1 !important;
