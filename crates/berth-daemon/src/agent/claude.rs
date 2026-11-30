@@ -29,6 +29,7 @@ pub static PROFILE: Profile = Profile {
         transcripts: true,
         title: Some(title),
         last_answer: Some(answer::claude),
+        context: Some(&crate::context_fill::CLAUDE_FORMAT),
     }),
     limits: Some(Limits {
         enabled: |config| config.claude_limits,

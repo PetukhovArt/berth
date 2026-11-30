@@ -1,5 +1,5 @@
 use crate::registry::Daemon;
-use berth_core::{AgentId, AgentKind, Backend, ContextFill, PrewarmInfo, SessionRef};
+use berth_core::{AgentId, Backend, ContextFill, PrewarmInfo, SessionRef};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -10,9 +10,26 @@ const LONG_WINDOW: u64 = 1_000_000;
 const LONG_MARK: &str = "[1m]";
 const FIRST_READ_TAIL: u64 = 4 * 1024 * 1024;
 
+/// How one agent CLI records the size of its prompt: the line parser and
+/// where its transcript lives.
+pub(crate) struct ContextFormat {
+    parse: fn(&[u8]) -> Option<Reading>,
+    locate: fn(&Source) -> Option<PathBuf>,
+}
+
+pub(crate) const CLAUDE_FORMAT: ContextFormat = ContextFormat {
+    parse: claude_reading,
+    locate: claude_transcript,
+};
+
+pub(crate) const CODEX_FORMAT: ContextFormat = ContextFormat {
+    parse: codex_reading,
+    locate: codex_transcript,
+};
+
 pub(crate) struct Source {
     pub agent: AgentId,
-    pub kind: AgentKind,
+    pub format: &'static ContextFormat,
     pub session_id: String,
     pub cwd: PathBuf,
     pub hinted: Option<PathBuf>,
@@ -48,11 +65,10 @@ pub(crate) fn terminal_sources(
         })
         .filter_map(|id| {
             let agent = daemon.store.get_agent(id).ok().flatten()?;
-            if agent.backend != Backend::Terminal
-                || !matches!(agent.kind, AgentKind::Claude | AgentKind::Codex)
-            {
+            if agent.backend != Backend::Terminal {
                 return None;
             }
+            let format = crate::agent::history(agent.kind)?.context?;
             let cwd = daemon
                 .store
                 .get_worktree(&agent.worktree_id)
@@ -61,7 +77,7 @@ pub(crate) fn terminal_sources(
                 .path;
             Some(Source {
                 agent: id.clone(),
-                kind: agent.kind,
+                format,
                 session_id: agent.session_id.clone()?,
                 cwd,
                 hinted: daemon.transcript_path(id),
@@ -84,7 +100,7 @@ struct Cursor {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct Reading {
+pub(crate) struct Reading {
     used: u64,
     window_from_transcript: Option<u64>,
     model: Option<String>,
@@ -116,11 +132,7 @@ impl ContextReader {
                 );
             }
             let cursor = self.by_agent.get_mut(&source.agent).expect("just inserted");
-            let parse = match source.kind {
-                AgentKind::Codex => codex_reading,
-                _ => claude_reading,
-            };
-            advance(cursor, parse);
+            advance(cursor, source.format.parse);
             if let Some(reading) = &cursor.last {
                 let size = reading.window_from_transcript.unwrap_or_else(|| {
                     claude_window(
@@ -145,19 +157,24 @@ impl ContextReader {
 }
 
 fn resolve(source: &Source) -> Option<PathBuf> {
-    match source.kind {
-        AgentKind::Codex => crate::messenger::answer::codex_transcript(&source.session_id),
-        _ => source
-            .hinted
-            .clone()
-            .filter(|p| {
-                p.file_stem()
-                    .is_some_and(|s| s == source.session_id.as_str())
-            })
-            .filter(|p| p.exists())
-            .or_else(|| crate::orphans::transcript_path(&source.cwd, &source.session_id))
-            .or_else(|| crate::orphans::find_transcript(&source.session_id)),
-    }
+    (source.format.locate)(source)
+}
+
+fn codex_transcript(source: &Source) -> Option<PathBuf> {
+    crate::messenger::answer::codex_transcript(&source.session_id)
+}
+
+fn claude_transcript(source: &Source) -> Option<PathBuf> {
+    source
+        .hinted
+        .clone()
+        .filter(|p| {
+            p.file_stem()
+                .is_some_and(|s| s == source.session_id.as_str())
+        })
+        .filter(|p| p.exists())
+        .or_else(|| crate::orphans::transcript_path(&source.cwd, &source.session_id))
+        .or_else(|| crate::orphans::find_transcript(&source.session_id))
 }
 
 fn advance(cursor: &mut Cursor, parse: fn(&[u8]) -> Option<Reading>) {
@@ -384,7 +401,7 @@ mod tests {
         std::fs::write(&path, format!("{}\n", call(10))).unwrap();
         let source = Source {
             agent: AgentId("a1".into()),
-            kind: AgentKind::Claude,
+            format: &CLAUDE_FORMAT,
             session_id: sid.into(),
             cwd: PathBuf::from("/nowhere"),
             hinted: Some(path.clone()),

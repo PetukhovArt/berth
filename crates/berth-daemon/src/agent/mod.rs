@@ -58,6 +58,7 @@ pub struct History {
     pub transcripts: bool,
     pub title: Option<TitleFn>,
     pub last_answer: Option<AnswerFn>,
+    pub context: Option<&'static crate::context_fill::ContextFormat>,
 }
 
 pub struct Limits {
