@@ -41,7 +41,7 @@ One row in the sessions list: an Agent or a Terminal Session, bound to a Worktre
 _Avoid_: tab
 
 **Agent**
-A Session running an agent CLI (`claude`, `codex`, `grok`).
+A Session running an agent CLI: `claude`, `codex` or `grok`, in a terminal or in chat (its Backend), or another CLI as an ACP Agent.
 _Avoid_: the claude
 
 **Agent Kind**
