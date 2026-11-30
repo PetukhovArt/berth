@@ -23,6 +23,7 @@ pub static PROFILE: Profile = Profile {
         prompt_on_resume: true,
         suggestion_scan: true,
         own_checkpoints: true,
+        post_guidance_on_start: false,
     }),
     history: Some(History {
         transcripts: true,

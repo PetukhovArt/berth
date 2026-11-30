@@ -46,6 +46,9 @@ pub struct Terminal {
     pub prompt_on_resume: bool,
     pub suggestion_scan: bool,
     pub own_checkpoints: bool,
+    /// Gets the Channel posting note from the SessionStart hook, having no
+    /// system prompt flag of its own to carry it.
+    pub post_guidance_on_start: bool,
 }
 
 pub type TitleFn = fn(Option<&Path>, &str, &mut CodexIndex) -> Option<String>;

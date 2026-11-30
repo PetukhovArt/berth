@@ -336,13 +336,14 @@ async fn receive_hook(
             .task_note_for_agent(&agent_id)
             .unwrap_or_default();
         let shared = crate::shared_notes::for_agent(&state.store, &agent_id).await;
-        let codex = state
+        let wants_guidance = state
             .store
             .get_agent(&agent_id)
             .ok()
             .flatten()
-            .is_some_and(|agent| agent.kind == AgentKind::Codex);
-        let guidance = codex.then_some(crate::channel_posts::POST_GUIDANCE);
+            .and_then(|agent| crate::agent::terminal(agent.kind))
+            .is_some_and(|terminal| terminal.post_guidance_on_start);
+        let guidance = wants_guidance.then_some(crate::channel_posts::POST_GUIDANCE);
         let body = crate::shared_notes::session_start_injection(guidance, &note, &shared);
         return (StatusCode::OK, body);
     }
