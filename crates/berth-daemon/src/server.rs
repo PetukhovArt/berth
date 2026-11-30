@@ -1189,6 +1189,10 @@ async fn handle_client(
                     let result = daemon.continue_agent_in(&id, kind, model).await;
                     reply(&out_tx, req_id, result.map(Some)).await;
                 }
+                ClientRequest::ContinueAfterLimit { req_id, id } => {
+                    let done = daemon.continue_after_limit(&id).await;
+                    reply_done(&out_tx, req_id, done).await;
+                }
                 ClientRequest::GetRouterConfig { req_id } => {
                     let result = daemon.router_config();
                     reply_router_config(&out_tx, req_id, result).await;

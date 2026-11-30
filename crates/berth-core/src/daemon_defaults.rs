@@ -15,6 +15,7 @@ pub struct DaemonDefaults {
     pub grok_limits: bool,
     pub checkpoints_claude: bool,
     pub turn_summary: bool,
+    pub continue_after_limit: bool,
     pub worktree_base: BTreeMap<String, String>,
     pub worktree_default_bases: Vec<String>,
 }

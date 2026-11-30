@@ -2,7 +2,7 @@
 import { computed, shallowRef, useTemplateRef } from 'vue';
 import { ChevronRight, Ellipsis, MessageSquare } from '../../../shared/ui/icons';
 import { useIsPhone, VBadge, VButton, VContextMenu, VMessage, VRowButton, vTooltip } from '../../../shared/ui/kit';
-import { agentName, allowRequest, alwaysAllowRequest, ChannelRequestCard, chooseOption, denyRequest, isYesNoPermission, offersAlways, openChannel, restartAgent, StatusIcon, useAction, useHollow, useBerth, useChannelUnread, useOpenQuestions, useSessionDock, type OpenQuestion, type SessionRef } from '../../../entities/session';
+import { agentName, allowRequest, continueAfterLimit, alwaysAllowRequest, ChannelRequestCard, chooseOption, denyRequest, isYesNoPermission, offersAlways, openChannel, restartAgent, StatusIcon, useAction, useHollow, useBerth, useChannelUnread, useOpenQuestions, useSessionDock, type OpenQuestion, type SessionRef } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { shortAge } from '../../../shared/lib/shortAge';
@@ -29,8 +29,11 @@ const berth = useBerth();
 const hollow = useHollow();
 const reason = (entry: InboxEntry) => {
   if (hollow.value) return t(`agents.status.${hollow.value}`);
-  return entry.kind === 'limit' && !resetTime(entry.state.limitUntil) ? t('attention.inbox.limitNoReset') : t(`attention.inbox.${entry.kind}`, { time: resetTime(entry.state.limitUntil) });
+  if (entry.kind === 'limit' && !resetTime(entry.state.limitUntil)) return t('attention.inbox.limitNoReset');
+  if (limitReset(entry)) return t('attention.inbox.limitReset', { time: resetTime(entry.state.limitUntil) });
+  return t(`attention.inbox.${entry.kind}`, { time: resetTime(entry.state.limitUntil) });
 };
+const limitReset = (entry: InboxEntry) => entry.kind === 'limit' && entry.state.limitUntil !== undefined && entry.state.limitUntil <= now.value;
 const shown = computed(() => items.value.filter((entry) => matchesWords(props.query, [entry.state.name, entry.place, reason(entry)].join(' '))));
 const shownChannels = computed(() => channels.value.filter((channel) => matchesWords(props.query, channel.key)));
 const questions = useOpenQuestions();
@@ -69,6 +72,15 @@ async function resume(entry: InboxEntry) {
   if (!ref) return;
   resumeFailed.value = entry.key;
   if (await resuming.run(() => restartAgent(ref.Agent))) resumeFailed.value = null;
+}
+const continuing = useAction();
+const continueFailed = shallowRef<string | null>(null);
+
+async function continueNow(entry: InboxEntry) {
+  const ref = agentRef(entry);
+  if (!ref) return;
+  continueFailed.value = entry.key;
+  if (await continuing.run(() => continueAfterLimit(ref.Agent))) continueFailed.value = null;
 }
 const menu = useTemplateRef<InstanceType<typeof VContextMenu>>('menu');
 const target = shallowRef<InboxEntry | null>(null);
@@ -144,6 +156,12 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
             <VButton class="action" severity="secondary" :label="t('attention.inbox.open')" data-testid="inbox-open" @click="dock.openKey(entry.key)" />
           </div>
           <VMessage v-if="resumeFailed === entry.key && resuming.error.value" severity="error" size="small" data-testid="inbox-resume-error">{{ resuming.error.value }}</VMessage>
+        </div>
+        <div v-else-if="limitReset(entry) && agentRef(entry)" class="card" data-testid="inbox-limit-reset">
+          <div class="actions">
+            <VButton v-tooltip="t('attention.inbox.continueNowTitle')" class="action" :label="t('attention.inbox.continueNow')" :disabled="continuing.busy.value" data-testid="inbox-continue-now" @click="continueNow(entry)" />
+          </div>
+          <VMessage v-if="continueFailed === entry.key && continuing.error.value" severity="error" size="small" data-testid="inbox-continue-error">{{ continuing.error.value }}</VMessage>
         </div>
         <VButton v-tooltip="t('attention.inbox.actions')" class="more" text severity="secondary" size="small" :aria-label="t('attention.inbox.actions')" aria-haspopup="menu" data-testid="inbox-menu" @click="showMenu($event, entry)">
           <template #icon><Ellipsis :size="14" /></template>

@@ -2,18 +2,20 @@
 
 ## Unreleased
 
+- Added the open questions and approval requests of your Agents to the Inbox on every screen width, answered there with the same buttons or text field as in the Channel (#94)
+- Added a context window meter, such as `62% · 124K / 200K`, next to the model picker of a Claude or Codex chat and in the session header of a Claude or Codex terminal session
+- Added a permission mode picker (Ask, Accept edits, Plan, Bypass permissions) next to the model and effort of a Claude chat, kept when the chat is reopened and switched with `Shift+Tab` in the prompt box; another chat agent shows the modes it offers
+- Added continuing an Agent stopped by its usage limit once the limit resets, in a terminal or a chat: Berth types a short prompt to continue unless you prompted it or moved it to another agent meanwhile; turn it off with `continue_after_limit` or `daemon.continueAfterLimit` in Settings to get a Continue now button in the Inbox instead (#54)
+- Added the current and latest available version to Settings > Updates, with an Update button that checks for a new version or applies a ready one; the title bar button that applies a ready update is now called Update and says that Berth restarts (#72)
+- Changed the unread count of a Channel to leave out what your own Agents post there, such as turn summaries, so the Inbox no longer lists a Channel as unread right after you answer a question in it (#94)
+
 ## 0.27.0 (2026-11-30)
 
 - Added `berth post` and the `berth_post` MCP tool: an Agent posts a summary, a result, a question or an approval to the Channel of its worktree, and a question or approval answered in the Channel types the answer into the session as its next prompt (#94)
 - Added a short note in the instructions of Claude, Codex and Grok sessions on when to post a question, an approval or a result with `berth post` (#94)
 - Changed the Channel of a worktree whose branch has no issue key to be named `<project>/<branch>` instead of the bare branch name, so `main` in two projects is two Channels (#94)
 - Added a summary of the Agent's last message, posted to the Channel of its worktree when the Agent ends a turn without posting there itself; turn it off with `turn_summary` or `daemon.turnSummary` in Settings (#94)
-- Added the open questions and approval requests of your Agents to the Inbox on every screen width, answered there with the same buttons or text field as in the Channel (#94)
-- Changed the unread count of a Channel to leave out what your own Agents post there, such as turn summaries, so the Inbox no longer lists a Channel as unread right after you answer a question in it (#94)
-- Added a context window meter, such as `62% · 124K / 200K`, next to the model picker of a Claude or Codex chat and in the session header of a Claude or Codex terminal session
-- Added a permission mode picker (Ask, Accept edits, Plan, Bypass permissions) next to the model and effort of a Claude chat, kept when the chat is reopened and switched with `Shift+Tab` in the prompt box; another chat agent shows the modes it offers
 - Added Channels without a team hub: with no `hub_url` and `hub_token` set, the daemon keeps Channels on your machine, so `berth channel`, the Channel view and the Agents' requests work for one person (#94)
-- Added the current and latest available version to Settings > Updates, with an Update button that checks for a new version or applies a ready one; the title bar button that applies a ready update is now called Update and says that Berth restarts (#72)
 - Changed buttons, tabs, menus and tree rows so a click or drag on them no longer selects their text; chat messages, the prompt box, the terminal, diffs, logs and error messages still select (#73)
 - Changed a session to open on its Channel instead of the terminal or chat when channels are available, with a new Channel tab and `ctrl-space l` to return to it; set `sessions.first_view` to `agent` to keep the old first view (#94)
 - Fixed a reopened Codex session, or any other agent in a terminal, silently starting a new conversation: when Berth has no saved conversation ID, or the agent cannot resume the old conversation, a notice under the session header now says why (#71)

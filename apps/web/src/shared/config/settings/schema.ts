@@ -322,6 +322,13 @@ export const SETTINGS = {
     description: 'settings.def.daemonTurnSummary.description',
     category: 'sessions',
   },
+  'daemon.continueAfterLimit': {
+    type: 'boolean',
+    default: DAEMON_DEFAULTS.continue_after_limit,
+    label: 'settings.def.daemonContinueAfterLimit.label',
+    description: 'settings.def.daemonContinueAfterLimit.description',
+    category: 'sessions',
+  },
   'sessions.unloadIdleAfter': {
     type: 'enum',
     default: DAEMON_DEFAULTS.session_idle_timeout,

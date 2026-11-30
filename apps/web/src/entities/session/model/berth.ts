@@ -585,6 +585,10 @@ export async function restartAgent(id: string): Promise<void> {
   await acknowledged({ RestartAgent: { id } });
 }
 
+export async function continueAfterLimit(id: string): Promise<void> {
+  await acknowledged({ ContinueAfterLimit: { id } });
+}
+
 export async function setAgentBackend(id: string, backend: Backend): Promise<void> {
   await acknowledged({ SetAgentBackend: { id, backend } });
 }

@@ -214,6 +214,10 @@ export const settings = {
       label: 'Post a summary when a turn ends',
       description: "When an agent finishes a turn without posting to its channel, Berth posts the start of the agent's last message there as a summary. Stored in the berth config.",
     },
+    daemonContinueAfterLimit: {
+      label: 'Continue agents when their usage limit resets',
+      description: 'An agent stopped by its usage limit gets a short prompt to continue once the limit resets, unless you prompted it or moved it to another agent meanwhile. Off, the Inbox offers Continue now instead. Stored in the berth config.',
+    },
     sessionsUnloadIdleAfter: {
       label: 'Unload idle sessions after',
       description: 'Closes the processes of sessions nobody has open once they sit idle this long. Each Claude session holds roughly 0.7-0.9 GB of memory, and an unloaded one resumes its conversation when you open it. Sessions with a running agent, a waiting prompt or a running terminal command are kept. Stored in the berth config, so it applies to every client.',

@@ -387,6 +387,15 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE agents ADD COLUMN permission_mode TEXT;
     ",
+    "
+    CREATE TABLE limit_stops (
+      agent_id     TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+      since_ms     INTEGER NOT NULL,
+      resets_at_ms INTEGER NOT NULL,
+      message      TEXT NOT NULL,
+      chat_seq     INTEGER
+    );
+    ",
 ];
 
 pub struct Store {

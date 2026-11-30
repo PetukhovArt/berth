@@ -8,6 +8,7 @@
   "grok_limits": false,
   "checkpoints_claude": false,
   "turn_summary": true,
+  "continue_after_limit": true,
   "worktree_base": {},
   "worktree_default_bases": ["develop", "main", "master"]
 }

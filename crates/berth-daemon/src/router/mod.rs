@@ -2,6 +2,7 @@ pub mod auto;
 pub mod config;
 pub mod detect;
 pub mod handoff;
+pub mod limit_continue;
 pub mod rules;
 
 use crate::agent;
@@ -98,6 +99,15 @@ impl ProviderErrors {
                 source,
             ),
         );
+        true
+    }
+
+    fn restore(&self, id: &AgentId, error: ProviderError) -> bool {
+        let mut map = self.errors.lock().unwrap();
+        if map.contains_key(id) {
+            return false;
+        }
+        map.insert(id.clone(), (error, Source::TurnEnd));
         true
     }
 
@@ -377,7 +387,7 @@ impl Daemon {
         match event {
             HookEvent::UserPromptSubmit => {
                 self.provider_errors.auto.turn_started(id);
-                self.clear_provider_error(id, None)
+                self.forget_limit_stop(id);
             }
             HookEvent::SessionStart { .. } => self.clear_provider_error(id, None),
             HookEvent::Stop => {
@@ -456,6 +466,7 @@ impl Daemon {
             );
         }
         self.store.set_agent_model(id, model.as_deref())?;
+        limit_continue::forget(&self.store, id);
         self.provider_errors.clear(id, None);
         self.provider_errors.set_suggestion(id, None);
         tracing::info!(agent = %id, model = ?model, "switch agent model");

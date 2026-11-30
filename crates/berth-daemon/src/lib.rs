@@ -239,6 +239,7 @@ async fn serve() -> Result<()> {
                     _ = interval.tick() => {
                         daemon.tick_status_machines();
                         daemon.scan_provider_errors();
+                        daemon.continue_after_limits();
                         daemon.reap_prewarmed();
                     }
                 }

@@ -848,6 +848,7 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::SetAgentBackend { req_id, .. }
         | ClientRequest::SwitchAgentModel { req_id, .. }
         | ClientRequest::ContinueAgentIn { req_id, .. }
+        | ClientRequest::ContinueAfterLimit { req_id, .. }
         | ClientRequest::GetRouterConfig { req_id }
         | ClientRequest::SaveRouterConfig { req_id, .. }
         | ClientRequest::CreateTerminal { req_id, .. }

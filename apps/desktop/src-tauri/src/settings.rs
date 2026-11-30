@@ -228,6 +228,7 @@ fn daemon_flag(key: &str) -> Result<(&'static str, bool), String> {
         ("grok_limits", shared.grok_limits),
         ("checkpoints_claude", shared.checkpoints_claude),
         ("turn_summary", shared.turn_summary),
+        ("continue_after_limit", shared.continue_after_limit),
     ]
     .into_iter()
     .find(|(flag, _)| *flag == key)
