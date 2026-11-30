@@ -14,6 +14,7 @@
 - Fixed the session status in the merge request side panel, such as "waiting for you", wrapping to two lines: it now stays on one line and the session name is shortened instead
 - Fixed the footer of the New Session dialog on the phone being 12px wider than the form above it: the Name field and Create button now end at the same edge as the fields
 - Fixed the footer of the worktree cleanup dialog on the phone: the "Also delete the local branches" checkbox now has its own row above the buttons instead of squeezing its label and the Cancel button
+- Fixed the counts on the sidebar tabs (Sessions, My MRs, Reviews) being round badges as big as the icon when the tabs show only icons: the count is now a small number next to the label or icon, amber when sessions wait for you
 - Fixed the Changes tab toolbar on the phone: the "Commit and push" button no longer sits alone like a tooltip, it is now a full-width button under a tidier row with the review count, wrap and refresh buttons
 
 ## 0.26.1 (2026-11-28)

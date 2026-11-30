@@ -136,7 +136,7 @@ const moreItems = computed(() => {
             <template #option="{ option }">
               <component :is="tabIcons[option.value as keyof typeof tabIcons]" :size="13" class="tab-icon" />
               <span class="tab-label">{{ option.label }}</span>
-              <VBadge v-if="tabCount(option.value)?.count" :value="tabCount(option.value)?.count" :severity="tabBadgeSeverity(tabCount(option.value)!.tone)" size="small" :data-testid="`tree-tab-count-${option.value}`" />
+              <VBadge v-if="tabCount(option.value)?.count" :value="tabCount(option.value)?.count" :severity="tabBadgeSeverity(tabCount(option.value)!.tone)" plain :data-testid="`tree-tab-count-${option.value}`" />
             </template>
           </VSelectButton>
         </div>
