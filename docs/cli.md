@@ -49,6 +49,8 @@ berth spawn <task> [--kind <claude|codex|grok>] [--worktree <branch> [--base <re
                          # --worktree starts it in that branch's worktree of the project instead,
                          # creating the branch and worktree like `berth worktree` when there is
                          # none (--base picks the start point); the current session stays put
+berth post [--kind summary|question|result|approval] [--channel <key>] [--option <text>]... <text...>
+                         # post to the Channel of the current session's worktree (see Team channels)
 ```
 
 ## Scheduled prompts and webhooks
@@ -108,7 +110,8 @@ With `hub_url` and `hub_token` set (see [configuration](configuration.md)), `ber
 - `berth channel read <channel> [--after <seq>]`: the events of a channel.
 - `berth channel post <channel> <message...>`: post a message; inside a session it is posted as that Agent.
 - `berth channel note <channel> <text...>`: set the Task note of the channel's task. Every member's Agent that starts a Session on that task, meaning a worktree whose branch name contains the channel key, gets it at session start next to their own Task note, labelled as information from a colleague. The latest note wins; `berth channel note <channel>` with no text clears it.
-- `berth channel answer <channel> <seq> allow|deny|N`: answer your Agent's request in the channel (below).
+- `berth post [--kind summary|question|result|approval] [--channel <key>] [--option <text>]... <text...>`: post an entry of a kind (below).
+- `berth channel answer <channel> <seq> allow|deny|N|<text...>`: answer your Agent's request in the channel (below).
 - `berth channel promote <channel> <seq> [--agent <id>]`: deliver a colleague's message to your Agent as an instruction.
 - `berth channel grant <channel> <agent> <colleague>` and `berth channel revoke <channel> <agent> <colleague>`: let a colleague instruct one of your Agents in one channel, or take it back.
 - `berth channel grants [<channel>]`: list your grants.
@@ -143,14 +146,14 @@ berth channel leave <key>   # leave a channel; a Shared Channel cannot be left
 berth channel delete <key>  # delete a channel with its messages for everyone: one you made, or any with channels.delete
 ```
 
-It needs `channels.create` in your role on the hub. When the channel already exists without you, `open` adds your device to it and you read its whole history. The key is a Jira issue key such as `PROJ-12`, or a branch name when the
-task has no issue. Inside a session, with no key, it uses the issue key in the session's branch name,
-else the branch name. It prints `{"ok": true, "channel": "<key>"}`. The desktop app does the same from
+It needs `channels.create` in your role on the hub. When the channel already exists without you, `open` adds your device to it and you read its whole history. The key is a Jira issue key such as `PROJ-12`, or `<project>/<branch>` when the
+task has no issue, with the project name as Berth shows it, so `main` in two projects is two Channels. Inside a session, with no key, it uses the issue key in the session's branch name,
+else `<project>/<branch>`. A merge request takes the issue key from its branch or title, else its project and source branch. Channels already keyed by a bare branch name keep that key and are not matched to Sessions any more. It prints `{"ok": true, "channel": "<key>"}`. The desktop app does the same from
 the Worktree row in the tree, the merge request menu and view, and the Jira issue view, and then
 opens the Channel.
 
 A Channel shows who is here: people who have the app open, and the Sessions that run on the task. A
-Session counts as on the task when the Channel key appears in its Worktree's branch name or Task note.
+Session counts as on the task when an issue-key Channel key appears in its Worktree's branch name or Task note, or when the Channel key is the `<project>/<branch>` of its Worktree.
 
 When one of your Agents waits on a permission prompt or a question and its Worktree's branch names a
 channel you are in, the daemon posts the request into that channel as the Agent. It carries what the
@@ -170,6 +173,20 @@ channel, also when the daemon restarted in between. A request whose branch names
 posted once that channel is opened. Answers arrive over the daemon's open connection to the hub;
 while that connection is down the daemon checks for them every 15 seconds.
 
+### Posting from an Agent
+
+`berth post` is how an Agent talks to the people on its task. The kinds:
+
+- `summary` (the default) and `result` are plain messages that the Channel view labels Summary and Result. Berth posts a summary of the last message of a turn on its own when the Agent posts nothing, so an Agent posts a `result` when the task is done, not a summary every turn.
+- `question` and `approval` ask the person. They show in the Channel as a request with a button per `--option`; an approval with no option offers Approve and Reject, and a question with no option takes free text. They need a session, because the answer has to go somewhere.
+
+```sh
+berth post --kind question --option "Half up" --option "Half even" Which rounding do the totals use?
+berth post --kind result Orders export is done, tests pass
+```
+
+Inside a session the Channel defaults to the key of the session's Worktree and is created or joined when missing; outside one, `--channel` is required, and only `summary` and `result` work. A question does not block the Agent. When its owner answers, the daemon types `Answer to "<question>": <answer>` into the session as its next prompt (it starts the session again if it ended meanwhile), and marks the request answered. Only the owner's answer counts. The owner answers in the Channel view, or with `berth channel answer <channel> <seq> <N or text>`: an option number when the request has options, free text when it has none. The daemon keeps pending questions, so a restart in between loses none.
+
 ## MCP server for agents
 
 `berth mcp` speaks MCP over stdio and exposes the same reads and action as the JSON commands above:
@@ -178,6 +195,7 @@ while that connection is down the daemon checks for them every 15 seconds.
 - `berth_attention`: the `attention` document.
 - `berth_send` with `session`, `text` and optional `submit`: the `send` document, for messaging another agent of the same task.
 - `berth_notes` with optional `session`: the Task note of that session's worktree, by default the calling session's.
+- `berth_post` with `text` and optional `kind`, `options` and `channel`: the `berth post` document.
 
 Each tool returns the command's JSON as text. A failure sets `isError` and carries `{"ok": false, "error": "..."}`.
 Overlaps are not served yet; the daemon has nothing to read them from.

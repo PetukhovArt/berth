@@ -65,7 +65,8 @@ function channelOf(panelId: string): string | null {
   const ref = useBerth()?.sessions.value.get(panelId)?.ref;
   if (!ref || !('Agent' in ref) || !channelsAvailable()) return null;
   const branch = worktreeOf(panelId)?.branch;
-  return branch ? channelKeyOf(branch) : null;
+  const project = useSessionDock().paths.value.get(panelId)?.project.name;
+  return branch && project ? channelKeyOf(project, branch) : null;
 }
 
 const SESSION_VIEWS = {

@@ -11,8 +11,7 @@ import { useScope, visibleInterval } from '../../../shared/lib/scope';
 import { ArchitectureAction } from '../../../features/architecture';
 import { MrSessionNotice, OpenInSessionAction, mrRuns, useMrSession } from '../../../features/open-in-session';
 import { quoteToPrompt } from '../../../features/session-view-switch';
-import { OpenChannelAction } from '../../../features/attention';
-import { channelKeyOf } from '../../../entities/jira-issue';
+import { OpenChannelAction, useMrChannelKey } from '../../../features/attention';
 import { WatchAction, WatchStrip, isWatching } from '../../../features/watch-merge-request';
 import { RepoActions } from '../../../features/manage-workspace';
 import { itemId, fullDate, numberLabel, pipelineLabel, relativeTime } from '../../../entities/merge-request';
@@ -35,6 +34,7 @@ const { target, cr, discussions, pipeline, files, loading, failure, discussionsF
 const diffRef = useTemplateRef<InstanceType<typeof DiffView>>('diff');
 
 const { connectors } = useConnectors();
+const mrChannelKey = useMrChannelKey();
 const requestLabel = computed(() => {
   if (cr.value) return numberLabel(cr.value);
   const kind = connectors.value.find((c) => c.id === props.connector)?.kind;
@@ -140,7 +140,7 @@ onMounted(() => {
               <template #icon><ExternalLink :size="14" /></template>
             </VButton>
             <OpenInSessionAction :item="cr" />
-            <OpenChannelAction :channel-key="channelKeyOf(cr.source_branch, cr.title)" />
+            <OpenChannelAction :channel-key="mrChannelKey({ connector: props.connector, project: props.project, source_branch: cr.source_branch, title: cr.title })" />
             <ArchitectureAction :item="cr" />
             <WatchAction v-if="cr.state === 'open'" :target="target" />
           </div>

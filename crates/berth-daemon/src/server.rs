@@ -747,6 +747,33 @@ async fn handle_client(
                         let _ = out_tx.send(ev).await;
                     });
                 }
+                ClientRequest::PostEntry {
+                    req_id,
+                    channel,
+                    kind,
+                    content,
+                    options,
+                    agent,
+                } => {
+                    let daemon = daemon.clone();
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let ev = match daemon
+                            .post_entry(channel, kind, content, options, agent)
+                            .await
+                        {
+                            Ok(event) => ServerEvent::ChannelEvents {
+                                req_id,
+                                events: vec![event],
+                            },
+                            Err(e) => ServerEvent::Error {
+                                req_id: Some(req_id),
+                                message: format!("{e:#}"),
+                            },
+                        };
+                        let _ = out_tx.send(ev).await;
+                    });
+                }
                 ClientRequest::ListCheckpoints { req_id, agent } => {
                     let daemon = daemon.clone();
                     let out_tx = out_tx.clone();

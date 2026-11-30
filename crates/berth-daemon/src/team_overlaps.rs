@@ -5,10 +5,11 @@ use std::time::Duration;
 
 use berth_core::SessionRef;
 
+use crate::channel_key::channel_key;
 use crate::channels::hub;
 use crate::git::git;
 use crate::hooks::installer::WRITTEN_IN_CHECKOUT;
-use crate::presence::on_tasks;
+use crate::presence::{on_tasks, Running};
 use crate::registry::Daemon;
 
 const REPORT_EVERY: Duration = Duration::from_secs(15);
@@ -73,14 +74,24 @@ async fn touched_modules(worktree: &Path) -> Vec<String> {
 }
 
 impl Daemon {
-    fn running_in_worktrees(&self) -> Vec<(String, String, PathBuf)> {
+    fn running_in_worktrees(&self) -> Vec<(Running, PathBuf)> {
         self.session_pids()
             .into_iter()
             .filter_map(|(sref, _, _)| match sref {
                 SessionRef::Agent(id) => {
                     let agent = self.store.get_agent(&id).ok().flatten()?;
                     let worktree = self.store.get_worktree(&agent.worktree_id).ok().flatten()?;
-                    Some((agent.name, worktree.branch, worktree.path))
+                    let project = self
+                        .store
+                        .get_project(&worktree.project_id)
+                        .ok()
+                        .flatten()?;
+                    let running = Running {
+                        agent: agent.name,
+                        key: channel_key(&project.name, &worktree.branch, &[]),
+                        text: worktree.branch,
+                    };
+                    Some((running, worktree.path))
                 }
                 _ => None,
             })
@@ -100,17 +111,13 @@ impl Daemon {
             };
             let keys: Vec<String> = channels.into_iter().map(|c| c.key).collect();
             let running = self.running_in_worktrees();
-            let branches: Vec<(String, String)> = running
-                .iter()
-                .map(|(agent, branch, _)| (agent.clone(), branch.clone()))
-                .collect();
+            let branches: Vec<Running> = running.iter().map(|(r, _)| r.clone()).collect();
             let mut report: HashMap<String, BTreeMap<String, Vec<String>>> = HashMap::new();
             let mut modules: HashMap<String, Vec<String>> = HashMap::new();
             for (key, agents) in on_tasks(&branches, &keys, false) {
                 for agent in agents {
                     if !modules.contains_key(&agent) {
-                        let Some((_, _, path)) = running.iter().find(|(a, _, _)| *a == agent)
-                        else {
+                        let Some((_, path)) = running.iter().find(|(r, _)| r.agent == agent) else {
                             continue;
                         };
                         modules.insert(agent.clone(), touched_modules(path).await);

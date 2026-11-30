@@ -3,6 +3,8 @@ pub mod agent;
 pub mod auto_archive;
 pub mod backend_switch;
 pub mod branches;
+pub mod channel_key;
+pub mod channel_posts;
 pub mod channel_requests;
 pub mod channels;
 pub mod checkpoints;
@@ -209,7 +211,8 @@ async fn serve() -> Result<()> {
     tokio::spawn(daemon.clone().run_presence_report());
     tokio::spawn(daemon.clone().run_messenger_bridge());
     tokio::spawn(daemon.clone().run_touched_report());
-    tokio::spawn(daemon.clone().run_channel_requests(hub_push));
+    tokio::spawn(daemon.clone().run_channel_requests(hub_push.clone()));
+    tokio::spawn(daemon.clone().run_channel_posts(hub_push));
     if let Err(e) = triggers::start_webhooks(daemon.clone(), &config::Config::load()).await {
         tracing::warn!(error = %e, "webhook listener not started");
     }

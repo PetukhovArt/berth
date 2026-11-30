@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added `berth post` and the `berth_post` MCP tool: an Agent posts a summary, a result, a question or an approval to the Channel of its worktree, and a question or approval answered in the Channel types the answer into the session as its next prompt (#94)
+- Added a short note in the instructions of Claude, Codex and Grok sessions on when to post a question, an approval or a result with `berth post` (#94)
+- Changed the Channel of a worktree whose branch has no issue key to be named `<project>/<branch>` instead of the bare branch name, so `main` in two projects is two Channels (#94)
 - Added Channels without a team hub: with no `hub_url` and `hub_token` set, the daemon keeps Channels on your machine, so `berth channel`, the Channel view and the Agents' requests work for one person (#94)
 - Changed buttons, tabs, menus and tree rows so a click or drag on them no longer selects their text; chat messages, the prompt box, the terminal, diffs, logs and error messages still select (#73)
 - Changed a session to open on its Channel instead of the terminal or chat when channels are available, with a new Channel tab and `ctrl-space l` to return to it; set `sessions.first_view` to `agent` to keep the old first view (#94)

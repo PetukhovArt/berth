@@ -195,6 +195,26 @@ enum Command {
         #[command(subcommand)]
         command: ChannelCommand,
     },
+    #[command(
+        about = "Post to the Channel of this session's worktree, or to --channel: a summary or a result, or a question or approval for the person; prints JSON"
+    )]
+    Post {
+        #[arg(long, value_enum, default_value_t = PostKind::Summary)]
+        kind: PostKind,
+        #[arg(
+            long,
+            help = "Channel key; inside a session it defaults to the key of the session's branch"
+        )]
+        channel: Option<String>,
+        #[arg(
+            long,
+            value_name = "TEXT",
+            help = "An answer to pick from, for a question or an approval; repeat it for more. An approval with none offers Approve and Reject"
+        )]
+        option: Vec<String>,
+        #[arg(required = true, num_args = 1.., help = "The text; multiple words need no quotes")]
+        text: Vec<String>,
+    },
     #[command(about = "Run the team hub, or pair and approve a device")]
     Hub {
         #[command(subcommand)]
@@ -250,6 +270,25 @@ enum Command {
     StaleDaemonNote,
 }
 
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum PostKind {
+    Summary,
+    Result,
+    Question,
+    Approval,
+}
+
+impl From<PostKind> for berth_core::EntryKind {
+    fn from(kind: PostKind) -> Self {
+        match kind {
+            PostKind::Summary => Self::Summary,
+            PostKind::Result => Self::Result,
+            PostKind::Question => Self::Question,
+            PostKind::Approval => Self::Approval,
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum ChannelCommand {
     #[command(about = "List the channels you are in, with their unread counts")]
@@ -295,12 +334,15 @@ enum ChannelCommand {
         #[arg(num_args = 0.., help = "The note; multiple words need no quotes")]
         text: Vec<String>,
     },
-    #[command(about = "Answer your Agent's request in a channel: allow, deny or an option number")]
+    #[command(
+        about = "Answer your Agent's request in a channel: allow, deny or an option number; the free text of a question posted with berth post that has no options"
+    )]
     Answer {
         channel: String,
         #[arg(help = "The seq of the request event, as `berth channel read` prints it")]
         request: i64,
-        answer: String,
+        #[arg(required = true, num_args = 1.., help = "The answer; multiple words need no quotes")]
+        answer: Vec<String>,
     },
     #[command(
         about = "Deliver a colleague's message to your Agent as an instruction; without --agent, to each of your Agents it mentions"
@@ -484,6 +526,12 @@ fn main() -> Result<()> {
             target,
         }) => triggers::run_webhook(prompt.join(" "), name, target.into()),
         Some(Command::Triggers { remove }) => triggers::run_triggers(remove),
+        Some(Command::Post {
+            kind,
+            channel,
+            option,
+            text,
+        }) => channel::run_entry(channel, kind.into(), text.join(" "), option),
         Some(Command::Channel { command }) => match command {
             ChannelCommand::List => channel::run_list(),
             ChannelCommand::Open { key, shared } => channel::run_open(key, shared),
@@ -498,7 +546,7 @@ fn main() -> Result<()> {
                 channel,
                 request,
                 answer,
-            } => channel::run_answer(channel, request, answer),
+            } => channel::run_answer(channel, request, answer.join(" ")),
             ChannelCommand::Promote {
                 channel,
                 seq,

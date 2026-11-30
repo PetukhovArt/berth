@@ -183,6 +183,7 @@ mod tests {
                     crate::sibling::CLAUDE_SPAWN_GUIDANCE,
                     crate::enter_project::CLAUDE_ENTER_GUIDANCE,
                     crate::self_end::CLAUDE_END_GUIDANCE,
+                    crate::channel_posts::POST_GUIDANCE,
                 ]
                 .join("\n\n"),
             ])
@@ -275,7 +276,11 @@ mod tests {
 
     #[test]
     fn spawn_command_grok_shapes() {
-        let title = crate::hooks::AUTO_TITLE_INSTRUCTION;
+        let rules = format!(
+            "{}\n\n{}",
+            crate::hooks::AUTO_TITLE_INSTRUCTION,
+            crate::channel_posts::POST_GUIDANCE
+        );
         assert_eq!(
             spawn(
                 AgentKind::Grok,
@@ -296,7 +301,7 @@ mod tests {
                     "--reasoning-effort",
                     "high",
                     "--rules",
-                    title,
+                    rules.as_str(),
                     "fix it"
                 ]
                 .into_iter()
@@ -312,7 +317,9 @@ mod tests {
                 vec![
                     "--resume".to_string(),
                     "sid-5".to_string(),
-                    "--always-approve".to_string()
+                    "--always-approve".to_string(),
+                    "--rules".to_string(),
+                    crate::channel_posts::POST_GUIDANCE.to_string()
                 ],
                 true
             )

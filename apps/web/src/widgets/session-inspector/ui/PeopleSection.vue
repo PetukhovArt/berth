@@ -11,11 +11,11 @@ import InspectorSection from './InspectorSection.vue';
 
 const REFRESH_MS = 30_000;
 
-const props = defineProps<{ path: string; branch: string }>();
+const props = defineProps<{ path: string; branch: string; project: string }>();
 
 const scope = useScope();
 const present = shallowRef<readonly ChannelPresent[] | null>(null);
-const channel = computed(() => channelKeyOf(props.branch, knownMr(props.path, props.branch)?.title ?? ''));
+const channel = computed(() => channelKeyOf(props.project, props.branch, knownMr(props.path, props.branch)?.title ?? ''));
 
 async function refresh() {
   const key = channel.value;

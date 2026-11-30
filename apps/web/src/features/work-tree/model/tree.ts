@@ -18,6 +18,7 @@ type NodeData = {
   projectId?: string;
   worktree?: WorktreeNode;
   worktreeMr?: InboxItem;
+  projectName?: string;
   session?: SessionNode;
   external?: ExternalSession;
   linked?: ExternalSession;
@@ -268,7 +269,7 @@ function worktreeNodes(prefix: string, project: ProjectNode, links: Links, place
         icon: worktree.main ? House : GitBranch,
         children,
         ...sessionsCount(rollup),
-        data: { worktree, rollup, worktreeMr: links.worktreeMr.get(worktree.id) },
+        data: { worktree, rollup, worktreeMr: links.worktreeMr.get(worktree.id), projectName: project.name },
       },
     ];
   });

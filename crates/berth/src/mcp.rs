@@ -1,6 +1,8 @@
+use crate::channel;
 use crate::client::runtime;
 use crate::sessions;
 use anyhow::Result;
+use berth_core::EntryKind;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
@@ -10,6 +12,13 @@ pub trait Backend {
     fn sessions(&self, all: bool, only_attention: bool) -> Result<Value>;
     fn send(&self, session: &str, text: &str, submit: bool) -> Result<Value>;
     fn notes(&self, session: Option<&str>) -> Result<Value>;
+    fn post(
+        &self,
+        text: &str,
+        kind: EntryKind,
+        options: Vec<String>,
+        channel: Option<String>,
+    ) -> Result<Value>;
 }
 
 struct Daemon {
@@ -27,6 +36,21 @@ impl Backend for Daemon {
 
     fn notes(&self, session: Option<&str>) -> Result<Value> {
         self.rt.block_on(sessions::task_note(session))
+    }
+
+    fn post(
+        &self,
+        text: &str,
+        kind: EntryKind,
+        options: Vec<String>,
+        channel: Option<String>,
+    ) -> Result<Value> {
+        self.rt.block_on(channel::post_entry(
+            channel,
+            kind,
+            text.to_string(),
+            options,
+        ))
     }
 }
 
@@ -69,6 +93,20 @@ fn tool_list() -> Value {
                     "session": { "type": "string", "description": "Session id, unique id prefix or exact name (default: this session)" }
                 }
             }
+        },
+        {
+            "name": "berth_post",
+            "description": "Post to the Channel of this session's worktree for the people on the task. Use kind question or approval when you need a person: the answer arrives later as your next prompt, and you are not blocked. Use result when the task is done. Berth posts a summary after each turn on its own.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "text": { "type": "string", "description": "The post, or the question to ask" },
+                    "kind": { "type": "string", "enum": ["summary", "question", "result", "approval"], "description": "Default summary" },
+                    "options": { "type": "array", "items": { "type": "string" }, "description": "Answers to pick from, for a question or approval; an approval with none offers Approve and Reject" },
+                    "channel": { "type": "string", "description": "Channel key (default: the key of this session's branch)" }
+                },
+                "required": ["text"]
+            }
         }
     ])
 }
@@ -83,6 +121,30 @@ fn call_tool(backend: &dyn Backend, name: &str, args: &Value) -> Result<Value, S
             backend.send(session, text, args["submit"].as_bool().unwrap_or(true))
         }
         "berth_notes" => backend.notes(args["session"].as_str()),
+        "berth_post" => {
+            let text = args["text"].as_str().ok_or("`text` is required")?;
+            let kind = match args["kind"].as_str().unwrap_or("summary") {
+                "summary" => EntryKind::Summary,
+                "result" => EntryKind::Result,
+                "question" => EntryKind::Question,
+                "approval" => EntryKind::Approval,
+                other => return Err(format!("unknown kind `{other}`")),
+            };
+            let options = args["options"]
+                .as_array()
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|o| o.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            backend.post(
+                text,
+                kind,
+                options,
+                args["channel"].as_str().map(str::to_string),
+            )
+        }
         _ => return Err(format!("unknown tool `{name}`")),
     };
     Ok(match doc {
@@ -151,9 +213,12 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
+    type Posted = (String, EntryKind, Vec<String>, Option<String>);
+
     #[derive(Default)]
     struct Stub {
         sent: RefCell<Vec<(String, String, bool)>>,
+        posted: RefCell<Vec<Posted>>,
     }
 
     impl Backend for Stub {
@@ -173,6 +238,19 @@ mod tests {
 
         fn notes(&self, session: Option<&str>) -> Result<Value> {
             Ok(json!({ "ok": true, "session": session, "note": "keep v2" }))
+        }
+
+        fn post(
+            &self,
+            text: &str,
+            kind: EntryKind,
+            options: Vec<String>,
+            channel: Option<String>,
+        ) -> Result<Value> {
+            self.posted
+                .borrow_mut()
+                .push((text.into(), kind, options, channel));
+            Ok(json!({ "ok": true }))
         }
     }
 
@@ -198,7 +276,8 @@ mod tests {
                 "berth_sessions",
                 "berth_attention",
                 "berth_send",
-                "berth_notes"
+                "berth_notes",
+                "berth_post"
             ]
         );
     }
@@ -250,6 +329,38 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("no session"));
+    }
+
+    #[test]
+    fn berth_post_passes_the_kind_options_and_channel_through() {
+        let stub = Stub::default();
+        let r = ask(
+            &stub,
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"berth_post","arguments":{"text":"Which?","kind":"question","options":["A","B"],"channel":"PROJ-1"}}}),
+        );
+        assert_eq!(r["result"]["isError"], false);
+        let r = ask(
+            &stub,
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"berth_post","arguments":{"text":"done"}}}),
+        );
+        assert_eq!(r["result"]["isError"], false);
+        assert_eq!(
+            *stub.posted.borrow(),
+            [
+                (
+                    "Which?".to_string(),
+                    EntryKind::Question,
+                    vec!["A".to_string(), "B".to_string()],
+                    Some("PROJ-1".to_string())
+                ),
+                ("done".to_string(), EntryKind::Summary, vec![], None)
+            ]
+        );
+        let r = ask(
+            &stub,
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"berth_post","arguments":{"text":"x","kind":"poem"}}}),
+        );
+        assert_eq!(r["error"]["code"], -32602);
     }
 
     #[test]

@@ -244,7 +244,7 @@ A commit of an Agent's Worktree files, taken at each prompt under `refs/berth/ch
 _Avoid_: snapshot, backup
 
 **Channel**
-A named stream of messages that people and Agents post to and read, with an unread count per member. It lives on the team hub (`hub_url`), or on the daemon's own embedded hub when no team hub is set. The Inbox lists Channels with unread messages and opens them as a view beside the Sessions. Not the Transport.
+A named stream of messages that people and Agents post to and read, with an unread count per member. It lives on the team hub (`hub_url`), or on the daemon's own embedded hub when no team hub is set. The Inbox lists Channels with unread messages and opens them as a view beside the Sessions. Its key is the issue key of the task when the branch has one, else `<project>/<branch>`. Not the Transport.
 _Avoid_: chat room, topic
 
 **Shared Channel**

@@ -24,7 +24,7 @@ import { numberLabel, pipelineLabel, pipelineTone, itemId, WorktreeBadge, openRe
 import { t } from '../../../shared/lib/i18n/i18n';
 import ExplorerTree from '../../../shared/ui/explorer-tree/ExplorerTree.vue';
 import { useDock } from '../../../shared/model/dock';
-import { InboxSection, OpenChannelAction } from '../../../features/attention';
+import { InboxSection, OpenChannelAction, useMrChannelKey } from '../../../features/attention';
 import { ChannelsSection } from '../../../features/channels';
 import { startCreate } from '../../../features/new-session';
 import { openLeaf, type ReviewMeta, type ReviewVerdict, type WorkNode, treeLiveOnly, treeProjectsCollapsed, treeQuery, treeTab, useWorkTree } from '../../../features/work-tree';
@@ -60,12 +60,13 @@ const archMenu = useTemplateRef<InstanceType<typeof VContextMenu>>('archMenu');
 const archItem = shallowRef<{ item: InboxItem; review?: ReviewMeta } | null>(null);
 const { availability: archState } = useArchitecture(() => archItem.value?.item);
 const mrSession = useOpenInSession();
+const mrChannelKey = useMrChannelKey();
 const archItems = computed(() => {
   const target = archItem.value;
   if (!target) return [];
   const { item, review } = target;
   const state = archState.value;
-  const items = [{ key: 'open-session', label: t('forge.openSession.action'), title: t('forge.openSession.title'), disabled: !berth || (mrSession.runs.value.get(itemId(item))?.busy ?? false), command: () => void mrSession.open(item, review?.refs) }, { key: 'open-browser', label: t('common.openInBrowser'), title: item.url, disabled: false, command: () => void openUrl(item.url) }, { key: 'open-channel', label: t('attention.channel.open'), title: t('attention.channel.openTitle', { key: channelKeyOf(item.source_branch, item.title) }), disabled: !berth, command: () => void openChannelFor(channelKeyOf(item.source_branch, item.title)) }];
+  const items = [{ key: 'open-session', label: t('forge.openSession.action'), title: t('forge.openSession.title'), disabled: !berth || (mrSession.runs.value.get(itemId(item))?.busy ?? false), command: () => void mrSession.open(item, review?.refs) }, { key: 'open-browser', label: t('common.openInBrowser'), title: item.url, disabled: false, command: () => void openUrl(item.url) }, { key: 'open-channel', label: t('attention.channel.open'), title: t('attention.channel.openTitle', { key: mrChannelKey(item) }), disabled: !berth, command: () => void openChannelFor(mrChannelKey(item)) }];
   if (state.status === 'hidden') return items;
   const reason = state.status === 'disabled' ? state.reason : state.status === 'checking' ? t('forge.stratum.checking') : t('forge.stratum.title');
   return [...items, { key: 'architecture', label: t('forge.stratum.action'), title: reason, disabled: state.status !== 'ready', command: () => state.status === 'ready' && openArchitecture(state.params, numberLabel(item)) }];
@@ -238,7 +239,7 @@ const moreItems = computed(() => {
         </template>
         <template #actions="{ node }">
           <template v-if="node.kind === 'worktree' && node.data?.worktree">
-            <OpenChannelAction v-if="!node.data.worktree.main" :channel-key="channelKeyOf(node.data.worktree.branch)" variant="icon" />
+            <OpenChannelAction v-if="node.data.projectName" :channel-key="channelKeyOf(node.data.projectName, node.data.worktree.branch)" variant="icon" />
             <MarkdownPicker :root="node.data.worktree.path" @open="sessions.openFile($event, { worktreeId: node.data.worktree.id })" />
             <VButton v-tooltip="t('agents.newSession.action')" class="icon" text severity="secondary" size="small" :aria-label="t('agents.newSession.action')" data-testid="worktree-new-session" @click="startCreate(node.data.worktree.id, true)">
               <template #icon><Plus :size="14" /></template>

@@ -2,7 +2,7 @@ use crate::config::Config;
 use crate::embedded_hub;
 use crate::registry::Daemon;
 use crate::store::Store;
-use anyhow::{anyhow, bail, Result};
+use anyhow::{bail, Result};
 use berth_core::{AgentId, ChannelEvent, ChannelPresent, ChannelSummary, ChannelTouching};
 use berth_hub::client::HubClient;
 use berth_hub::{Event, MENTION_TAG};
@@ -204,18 +204,7 @@ impl Daemon {
     ) -> Result<String> {
         let key = match (key, agent) {
             (Some(key), _) => key,
-            (None, Some(agent)) => {
-                let agent = self
-                    .store
-                    .get_agent(&agent)?
-                    .ok_or_else(|| anyhow!("unknown agent"))?;
-                let branch = self
-                    .store
-                    .get_worktree(&agent.worktree_id)?
-                    .ok_or_else(|| anyhow!("the agent has no worktree"))?
-                    .branch;
-                issue_key_in(&branch).unwrap_or(branch)
-            }
+            (None, Some(agent)) => self.agent_channel_key(&agent)?,
             (None, None) => bail!("name a channel key, or run this inside a session"),
         };
         if shared {

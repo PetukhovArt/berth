@@ -447,6 +447,16 @@ pub enum ClientRequest {
         agent: Option<AgentId>,
     },
 
+    PostEntry {
+        req_id: u64,
+        channel: Option<String>,
+        kind: EntryKind,
+        content: String,
+        #[serde(default)]
+        options: Vec<String>,
+        agent: Option<AgentId>,
+    },
+
     GetChannelPresence {
         req_id: u64,
         channel: String,
@@ -772,6 +782,30 @@ impl MetricsSnapshot {
             sessions: Vec::new(),
             sampled_at_ms: 0,
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EntryKind {
+    Summary,
+    Result,
+    Question,
+    Approval,
+}
+
+impl EntryKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Summary => "summary",
+            Self::Result => "result",
+            Self::Question => "question",
+            Self::Approval => "approval",
+        }
+    }
+
+    pub fn asks(self) -> bool {
+        matches!(self, Self::Question | Self::Approval)
     }
 }
 

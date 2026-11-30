@@ -866,6 +866,7 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::ListChannels { req_id }
         | ClientRequest::ReadChannel { req_id, .. }
         | ClientRequest::PostToChannel { req_id, .. }
+        | ClientRequest::PostEntry { req_id, .. }
         | ClientRequest::GetChannelPresence { req_id, .. }
         | ClientRequest::OpenChannel { req_id, .. }
         | ClientRequest::LeaveChannel { req_id, .. }

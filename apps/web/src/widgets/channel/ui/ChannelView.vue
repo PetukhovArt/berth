@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue';
-import { VButton, VMessage, VTag, VTextarea, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VInputText, VMessage, VTag, VTextarea, vTooltip } from '../../../shared/ui/kit';
 import { Bot, UserRound } from '../../../shared/ui/icons';
 import { t, useI18n } from '../../../shared/lib/i18n/i18n';
-import { agentName, answerInChannel, channelRequestOf, describeError, grantChannelAccess, isAgentMessage, isChannelReply, isNoteMessage, isOwnAgentRequest, onChannelAppended, ownAgentsFor, postNote, postToChannel, joinChannel, promoteChannelMessage, readChannel, readChannelGrants, readPresence, refreshChannels, revokeChannelGrant, settlementOf, useMay, type ChannelGrant, type ChannelMessage, type ChannelPresent, type ChannelRequest, type ChannelSettlement } from '../../../entities/session';
+import { agentName, answerInChannel, channelRequestOf, describeError, grantChannelAccess, isAgentMessage, isChannelReply, isNoteMessage, isOwnAgentRequest, onChannelAppended, ownAgentsFor, postKindOf, postNote, postToChannel, joinChannel, promoteChannelMessage, readChannel, readChannelGrants, readPresence, refreshChannels, revokeChannelGrant, settlementOf, useMay, type ChannelGrant, type ChannelMessage, type ChannelPresent, type ChannelRequest, type ChannelSettlement } from '../../../entities/session';
 
 const POLL_MS = 4000;
+const POST_KIND_LABEL = { summary: 'attention.channel.postKind.summary', result: 'attention.channel.postKind.result', question: 'attention.channel.postKind.question', approval: 'attention.channel.postKind.approval' } as const;
 
 const props = defineProps<{ channel: string; join?: boolean }>();
 
@@ -23,7 +24,7 @@ const rows = computed(() =>
     .filter((message) => !isChannelReply(message))
     .map((message) => {
       const request = channelRequestOf(message);
-      return { message, request, settled: request ? settlementOf(messages.value, message) : null, own: request ? isOwnAgentRequest(message) : false };
+      return { message, request, kind: postKindOf(message), settled: request ? settlementOf(messages.value, message) : null, own: request ? isOwnAgentRequest(message) : false };
     }),
 );
 
@@ -50,6 +51,17 @@ async function answer(seq: number, token: string) {
     busy.value = false;
   }
 }
+const freeText = shallowRef<ReadonlyMap<number, string>>(new Map());
+
+function setFreeText(seq: number, value: string | undefined) {
+  freeText.value = new Map(freeText.value).set(seq, value ?? '');
+}
+
+function answerFreeText(seq: number) {
+  const text = (freeText.value.get(seq) ?? '').trim();
+  if (text) void answer(seq, text);
+}
+
 const grants = shallowRef<ChannelGrant[]>([]);
 const granting = shallowRef<number | null>(null);
 const ownAgents = computed(() => ownAgentsFor(props.channel, messages.value));
@@ -209,6 +221,7 @@ onBeforeUnmount(() => {
           <div class="meta">
             <span class="author" data-testid="channel-author">{{ row.message.authorName }}</span>
             <span class="time">{{ formatDate(row.message.createdAt, { timeStyle: 'short' }) }}</span>
+            <VTag v-if="row.kind" :value="t(POST_KIND_LABEL[row.kind])" severity="secondary" data-testid="channel-post-kind" :data-kind="row.kind" />
             <VTag v-if="isNoteMessage(row.message)" :value="t('attention.channel.noteTag')" severity="secondary" data-testid="channel-note-tag" />
             <span v-if="promoted.has(row.message.seq)" class="time" data-testid="channel-promoted">{{ t('attention.channel.promoted') }}</span>
             <VButton v-else-if="row.message.promotable" v-tooltip="t('attention.channel.promoteHint')" link size="small" :label="t('attention.channel.promote')" data-testid="channel-promote" @click="promote(row.message)" />
@@ -226,6 +239,10 @@ onBeforeUnmount(() => {
                 <VButton size="small" severity="secondary" :disabled="busy || !posting.ok" :label="t('feedback.deny')" data-testid="channel-request-deny" @click="answer(row.message.seq, 'deny')" />
               </template>
               <VButton v-for="(option, index) in row.request.options" v-else :key="index" size="small" :severity="index === 0 ? undefined : 'secondary'" :disabled="busy || !posting.ok" :label="option" data-testid="channel-request-option" @click="answer(row.message.seq, String(index + 1))" />
+              <form v-if="row.request.posted && !row.request.options.length" class="free" @submit.prevent="answerFreeText(row.message.seq)">
+                <VInputText :model-value="freeText.get(row.message.seq) ?? ''" size="small" :placeholder="t('attention.channel.request.answerPlaceholder')" :aria-label="t('attention.channel.request.answerPlaceholder')" :disabled="busy || !posting.ok" data-testid="channel-request-text" @update:model-value="setFreeText(row.message.seq, $event)" />
+                <VButton type="submit" size="small" :disabled="busy || !posting.ok || !(freeText.get(row.message.seq) ?? '').trim()" :label="t('attention.channel.request.answerSend')" data-testid="channel-request-text-send" />
+              </form>
             </div>
           </div>
           <p v-else class="content">{{ isNoteMessage(row.message) && !row.message.content ? t('attention.channel.noteCleared') : row.message.content }}</p>
@@ -405,6 +422,12 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   gap: var(--vr-space-2);
+}
+
+.free {
+  display: flex;
+  gap: var(--vr-space-2);
+  align-items: center;
 }
 
 .denied {

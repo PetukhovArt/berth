@@ -133,6 +133,7 @@ pub fn system_prompt(extra: Option<&str>) -> String {
         crate::sibling::CLAUDE_SPAWN_GUIDANCE,
         crate::enter_project::CLAUDE_ENTER_GUIDANCE,
         crate::self_end::CLAUDE_END_GUIDANCE,
+        crate::channel_posts::POST_GUIDANCE,
     ]
     .into_iter()
     .chain(extra)

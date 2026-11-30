@@ -136,6 +136,11 @@ pub async fn answer_in_channel(
     if agent.is_some() {
         bail!("an Agent cannot answer a request in the Channel; its owner does");
     }
+    if let Some(event) =
+        crate::channel_posts::answer_posted(store, channel, request, answer).await?
+    {
+        return Ok(event);
+    }
     let answer = Answer::parse(answer).context("answer with allow, deny or an option number")?;
     let hub = hub()?;
     let event = hub
@@ -285,9 +290,8 @@ impl Tracked {
 
 impl Daemon {
     fn request_channel(&self, agent: &AgentId, keys: &[String]) -> Option<String> {
-        let row = self.store.get_agent(agent).ok().flatten()?;
-        let worktree = self.store.get_worktree(&row.worktree_id).ok().flatten()?;
-        crate::presence::on_tasks(&[(agent.0.clone(), worktree.branch)], keys, false)
+        let running = self.running_agent(agent, false)?;
+        crate::presence::on_tasks(&[running], keys, false)
             .into_keys()
             .min()
     }
@@ -477,7 +481,7 @@ impl Daemon {
     }
 }
 
-async fn wake_event(events: &mut broadcast::Receiver<ServerEvent>) -> bool {
+pub(crate) async fn wake_event(events: &mut broadcast::Receiver<ServerEvent>) -> bool {
     loop {
         match events.recv().await {
             Ok(

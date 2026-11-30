@@ -35,6 +35,7 @@ const worktree = computed(() => {
   const id = sessions.activeWorktreeId.value;
   return id ? berth?.entities.value.worktrees.get(id) : undefined;
 });
+const projectName = computed(() => (worktree.value ? (berth?.entities.value.projects.get(worktree.value.project_id)?.name ?? '') : ''));
 const refreshKey = computed(() => session.value?.status);
 
 watchEffect(() => {
@@ -119,7 +120,7 @@ function onHandleKey(event: KeyboardEvent) {
         <CheckpointsSection v-if="agent" :agent-id="agent.id" :kind="agent.kind" :backend="agent.backend" :session-id="agent.session_id" :refresh-key="refreshKey" />
         <TaskNoteSection :worktree-id="worktree.id" />
         <OverlapsSection v-if="agent" :agent-id="agent.id" />
-        <PeopleSection v-if="worktree.branch" :path="worktree.path" :branch="worktree.branch" />
+        <PeopleSection v-if="worktree.branch && projectName" :path="worktree.path" :branch="worktree.branch" :project="projectName" />
       </template>
       <p v-else class="empty" data-testid="session-inspector-empty">{{ t('inspector.empty') }}</p>
     </div>

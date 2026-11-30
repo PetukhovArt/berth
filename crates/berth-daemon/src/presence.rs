@@ -4,23 +4,30 @@ use std::time::Duration;
 
 use berth_core::SessionRef;
 
+use crate::channel_key::{channel_key, names_agent};
 use crate::channels::hub;
 use crate::registry::Daemon;
 
 const REPORT_EVERY: Duration = Duration::from_secs(15);
 
+#[derive(Clone)]
+pub struct Running {
+    pub agent: String,
+    pub key: String,
+    pub text: String,
+}
+
 pub fn on_tasks(
-    running: &[(String, String)],
+    running: &[Running],
     keys: &[String],
     app_open: bool,
 ) -> HashMap<String, Vec<String>> {
     let mut out: HashMap<String, Vec<String>> = HashMap::new();
     for key in keys {
-        let needle = key.to_lowercase();
         let agents: Vec<String> = running
             .iter()
-            .filter(|(_, branch_and_note)| branch_and_note.to_lowercase().contains(&needle))
-            .map(|(agent, _)| agent.clone())
+            .filter(|r| names_agent(key, &r.key, &r.text))
+            .map(|r| r.agent.clone())
             .collect();
         if app_open || !agents.is_empty() {
             out.insert(key.clone(), agents);
@@ -30,16 +37,35 @@ pub fn on_tasks(
 }
 
 impl Daemon {
-    fn running_on_tasks(&self) -> Vec<(String, String)> {
+    pub(crate) fn running_agent(
+        &self,
+        id: &berth_core::AgentId,
+        with_note: bool,
+    ) -> Option<Running> {
+        let agent = self.store.get_agent(id).ok().flatten()?;
+        let worktree = self.store.get_worktree(&agent.worktree_id).ok().flatten()?;
+        let project = self
+            .store
+            .get_project(&worktree.project_id)
+            .ok()
+            .flatten()?;
+        let note = if with_note {
+            self.store.task_note(&worktree.id).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        Some(Running {
+            agent: agent.name,
+            key: channel_key(&project.name, &worktree.branch, &[]),
+            text: format!("{}\n{note}", worktree.branch),
+        })
+    }
+
+    fn running_on_tasks(&self) -> Vec<Running> {
         self.session_pids()
             .into_iter()
             .filter_map(|(sref, _, _)| match sref {
-                SessionRef::Agent(id) => {
-                    let agent = self.store.get_agent(&id).ok().flatten()?;
-                    let worktree = self.store.get_worktree(&agent.worktree_id).ok().flatten()?;
-                    let note = self.store.task_note(&worktree.id).unwrap_or_default();
-                    Some((agent.name, format!("{}\n{note}", worktree.branch)))
-                }
+                SessionRef::Agent(id) => self.running_agent(&id, true),
                 _ => None,
             })
             .collect()
@@ -69,11 +95,19 @@ impl Daemon {
 mod tests {
     use super::*;
 
+    fn agent(name: &str, key: &str, text: &str) -> Running {
+        Running {
+            agent: name.into(),
+            key: key.into(),
+            text: text.into(),
+        }
+    }
+
     #[test]
     fn a_running_agent_is_present_on_the_channel_its_branch_names() {
         let running = vec![
-            ("agent-1".to_string(), "feature/PROJ-12-orders".to_string()),
-            ("agent-2".to_string(), "main".to_string()),
+            agent("agent-1", "PROJ-12", "feature/PROJ-12-orders"),
+            agent("agent-2", "shop/main", "main"),
         ];
         let keys = vec!["proj-12".to_string(), "PROJ-7".to_string()];
         let found = on_tasks(&running, &keys, false);
@@ -82,11 +116,20 @@ mod tests {
     }
 
     #[test]
+    fn a_branch_without_an_issue_key_puts_the_agent_on_its_own_project_channel_only() {
+        let running = vec![
+            agent("agent-1", "shop/main", "main\n"),
+            agent("agent-2", "api/main", "main\n"),
+        ];
+        let keys = vec!["shop/main".to_string(), "main".to_string()];
+        let found = on_tasks(&running, &keys, false);
+        assert_eq!(found.get("shop/main"), Some(&vec!["agent-1".to_string()]));
+        assert!(!found.contains_key("main"));
+    }
+
+    #[test]
     fn a_task_note_key_puts_the_agent_on_the_channel() {
-        let running = vec![(
-            "agent-1".to_string(),
-            "main\nfinish PROJ-7 first".to_string(),
-        )];
+        let running = vec![agent("agent-1", "shop/main", "main\nfinish PROJ-7 first")];
         let keys = vec!["PROJ-7".to_string()];
         let found = on_tasks(&running, &keys, false);
         assert_eq!(found.get("PROJ-7"), Some(&vec!["agent-1".to_string()]));

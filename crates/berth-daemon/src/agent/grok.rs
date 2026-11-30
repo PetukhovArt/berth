@@ -1,5 +1,6 @@
 use super::setup::{HookFormat, Mcp, McpFormat, Setup, AGENTS_SKILLS};
 use super::{no_args, Hooks, Launch, Limits, Profile, Terminal};
+use crate::channel_posts::POST_GUIDANCE;
 use crate::hooks::{installer, AUTO_TITLE_INSTRUCTION};
 use crate::launch;
 use anyhow::Result;
@@ -72,9 +73,12 @@ fn args(launch: &Launch) -> Vec<String> {
     if let Some(e) = launch.effort {
         args.extend(["--reasoning-effort".to_string(), e.to_string()]);
     }
-    if !launch.resumed() {
-        args.extend(["--rules".to_string(), AUTO_TITLE_INSTRUCTION.to_string()]);
-    }
+    let rules = if launch.resumed() {
+        POST_GUIDANCE.to_string()
+    } else {
+        format!("{AUTO_TITLE_INSTRUCTION}\n\n{POST_GUIDANCE}")
+    };
+    args.extend(["--rules".to_string(), rules]);
     args.extend(launch.prompt.map(String::from));
     args
 }

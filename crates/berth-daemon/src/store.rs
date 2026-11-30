@@ -372,6 +372,18 @@ const MIGRATIONS: &[&str] = &[
       token TEXT NOT NULL
     );
     ",
+    "
+    CREATE TABLE channel_posts_pending (
+      hub_url  TEXT NOT NULL,
+      channel  TEXT NOT NULL,
+      seq      INTEGER NOT NULL,
+      agent_id TEXT NOT NULL,
+      member   TEXT NOT NULL,
+      title    TEXT NOT NULL,
+      options  TEXT NOT NULL,
+      PRIMARY KEY (hub_url, channel, seq)
+    );
+    ",
 ];
 
 pub struct Store {

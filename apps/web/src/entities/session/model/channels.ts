@@ -1,4 +1,5 @@
 import { computed, shallowRef } from 'vue';
+import { channelFitsWorktree } from '../../../shared/lib/channelKey';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useDock } from '../../../shared/model/dock';
 import { acknowledged, BerthCallError, call, isActive, onChannelAppended, useBerth } from './berth';
@@ -18,7 +19,8 @@ const KIND_ANSWER = 3;
 const KIND_SETTLED = 4;
 const NOTE_KIND = 5;
 
-export type ChannelRequest = { kind: 'permission' | 'question'; title: string; detail: string | null; options: string[] };
+export type ChannelRequest = { kind: 'permission' | 'question' | 'approval'; title: string; detail: string | null; options: string[]; posted: boolean };
+export type PostKind = 'summary' | 'result' | 'question' | 'approval';
 export type ChannelSettlement = { answer: string; by: string | null };
 
 const tagValues = (message: ChannelMessage, name: string) => message.tags.filter((tag) => tag[0] === name && tag.length === 2).map((tag) => tag[1] ?? '');
@@ -28,8 +30,13 @@ export const isChannelReply = (message: ChannelMessage) => message.kind === KIND
 export function channelRequestOf(message: ChannelMessage): ChannelRequest | null {
   if (message.kind !== KIND_REQUEST) return null;
   const kind = tagValues(message, 'request')[0];
-  if (kind !== 'permission' && kind !== 'question') return null;
-  return { kind, title: tagValues(message, 'title')[0] ?? '', detail: tagValues(message, 'detail')[0] ?? null, options: tagValues(message, 'option') };
+  if (kind !== 'permission' && kind !== 'question' && kind !== 'approval') return null;
+  return { kind, title: tagValues(message, 'title')[0] ?? '', detail: tagValues(message, 'detail')[0] ?? null, options: tagValues(message, 'option'), posted: tagValues(message, 'post').length > 0 };
+}
+
+export function postKindOf(message: ChannelMessage): PostKind | null {
+  const kind = tagValues(message, 'post')[0];
+  return kind === 'summary' || kind === 'result' || kind === 'question' || kind === 'approval' ? kind : null;
 }
 
 export function settlementOf(messages: readonly ChannelMessage[], request: ChannelMessage): ChannelSettlement | null {
@@ -153,8 +160,12 @@ export function ownAgentsFor(channel: string, thread: readonly ChannelMessage[])
   if (!entities) return [];
   const live = [...entities.agents.values()].filter(isActive);
   const seen = new Set(thread.flatMap((message) => [message.authorAgent, ...message.mentionedAgents]));
-  const key = channel.toUpperCase();
-  const here = live.filter((agent) => seen.has(agent.id) || (entities.worktrees.get(agent.worktree_id)?.branch.toUpperCase().includes(key) ?? false));
+  const here = live.filter((agent) => {
+    if (seen.has(agent.id)) return true;
+    const worktree = entities.worktrees.get(agent.worktree_id);
+    const project = worktree ? entities.projects.get(worktree.project_id) : undefined;
+    return worktree && project ? channelFitsWorktree(channel, project.name, worktree.branch) : false;
+  });
   return (here.length ? here : live).map((agent) => ({ id: agent.id, name: agent.name }));
 }
 

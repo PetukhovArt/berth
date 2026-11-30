@@ -1,7 +1,7 @@
 use crate::client::{handshake, runtime, try_connect, ONE_SHOT_REQ_ID};
 use anyhow::{bail, Result};
 use berth_core::codec::{read_frame, write_frame};
-use berth_core::{AgentId, ClientRequest, ServerEvent};
+use berth_core::{AgentId, ClientRequest, EntryKind, ServerEvent};
 use berth_hub::client::HubClient;
 use berth_hub::{AdminChange, MemberStatus};
 use serde_json::{json, Value};
@@ -153,6 +153,45 @@ pub fn run_post(channel: String, content: String) -> Result<()> {
         channel,
         content,
         agent: own_agent(),
+    })
+}
+
+pub async fn post_entry(
+    channel: Option<String>,
+    kind: EntryKind,
+    content: String,
+    options: Vec<String>,
+) -> Result<Value> {
+    let ServerEvent::ChannelEvents { events, .. } = call(ClientRequest::PostEntry {
+        req_id: ONE_SHOT_REQ_ID,
+        channel,
+        kind,
+        content,
+        options,
+        agent: own_agent(),
+    })
+    .await?
+    else {
+        bail!("unexpected reply");
+    };
+    let event = events.first();
+    Ok(json!({
+        "ok": true,
+        "channel": event.map(|e| e.channel.as_str()),
+        "event": event,
+    }))
+}
+
+pub fn run_entry(
+    channel: Option<String>,
+    kind: EntryKind,
+    content: String,
+    options: Vec<String>,
+) -> Result<()> {
+    runtime()?.block_on(async {
+        let doc = post_entry(channel, kind, content, options).await?;
+        println!("{}", serde_json::to_string_pretty(&doc)?);
+        Ok(())
     })
 }
 
