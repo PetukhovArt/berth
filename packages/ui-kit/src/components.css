@@ -175,6 +175,15 @@
   padding-block: 0;
 }
 
+:root :is(.p-select-sm .p-select-label, .p-multiselect-sm .p-multiselect-label) {
+  padding-block: 0;
+  align-content: center;
+}
+
+:root .p-multiselect-sm .p-multiselect-label-container {
+  align-content: center;
+}
+
 :root input.p-select-label {
   font-family: inherit;
   font-weight: inherit;

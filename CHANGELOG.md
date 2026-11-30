@@ -7,6 +7,7 @@
 - Fixed the hidden tab count on the tab strip menu being one too high on 100%, 150% and 175% display scaling, and the active tab ending up outside the strip after the sidebar is collapsed or expanded
 - Fixed the overlap chip in the session header shrinking to an empty grey blob in narrow panes and squeezing the session title: it now keeps its size, becomes an icon with a tooltip when space is short, and moves into the `⋯` menu in the narrowest panes
 - Fixed the Model and Effort fields in New Session showing typed text in a different font than the other fields
+- Fixed the chosen value in selects, such as the new session type in Settings, sitting low against the bottom edge when `ui.font_size` is above 14: it is now centered in the field
 - Fixed form fields on the phone mixing 14px and 16px text: every field and select in New Session and Settings now uses 16px
 - Fixed error messages from the Berth daemon, such as "agent not found" or "project already added to this workspace", showing in English when `ui.language` is Russian (#52)
 
