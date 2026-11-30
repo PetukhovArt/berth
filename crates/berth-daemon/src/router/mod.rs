@@ -5,9 +5,11 @@ pub mod handoff;
 pub mod rules;
 
 use crate::agent;
+use crate::not_found;
 use crate::registry::Daemon;
 use crate::status::HookEvent;
 use anyhow::{bail, Context, Result};
+use berth_core::host_text;
 use berth_core::protocol::SessionRef;
 use berth_core::ProviderErrorKind;
 use berth_core::{
@@ -433,9 +435,12 @@ impl Daemon {
         id: &AgentId,
         model: Option<String>,
     ) -> Result<()> {
-        let agent = self.store.get_agent(id)?.context("agent not found")?;
+        let agent = self.store.get_agent(id)?.with_context(not_found::agent)?;
         if agent.session_id.is_none() {
-            bail!("the agent has no conversation to resume yet");
+            bail!(host_text!(
+                "daemon.noConversationYet",
+                "the agent has no conversation to resume yet"
+            ));
         }
         let model = clean_model(model)?;
         let error = self.provider_errors.get(id);
@@ -463,7 +468,7 @@ impl Daemon {
         kind: AgentKind,
         model: Option<String>,
     ) -> Result<EntityId> {
-        let old = self.store.get_agent(id)?.context("agent not found")?;
+        let old = self.store.get_agent(id)?.with_context(not_found::agent)?;
         let model = clean_model(model)?;
         let error = self.provider_errors.get(id);
         let transcript = self.transcript_path(id);
@@ -552,7 +557,7 @@ fn clean_model(model: Option<String>) -> Result<Option<String>> {
         .filter(|m| !m.is_empty());
     if let Some(m) = &model {
         if m.chars().any(|c| c.is_whitespace() || c.is_control()) || m.starts_with('-') {
-            bail!("invalid model name");
+            bail!(host_text!("daemon.invalidModelName", "invalid model name"));
         }
     }
     Ok(model)

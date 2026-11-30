@@ -5,12 +5,14 @@ use crate::agent;
 use crate::git;
 use crate::hooks::HookEnv;
 use crate::launch;
+use crate::not_found;
 use crate::pty::{PtyEvent, PtySession, SpawnSpec, DEFAULT_COLS, DEFAULT_ROWS};
 use crate::resume_check;
 use crate::status::{AgentStatusMachine, Effect, HookEvent};
 use crate::store::Store;
 use anyhow::{bail, Context, Result};
 use berth_core::env;
+use berth_core::host_text;
 use berth_core::paths;
 use berth_core::{
     Agent, AgentId, AgentKind, AgentStatus, Backend, EnterOutcome, Entity, EntityId,
@@ -511,7 +513,7 @@ impl Daemon {
     }
 
     fn agent_entity(&self, id: &AgentId) -> Result<Agent> {
-        let mut agent = self.store.get_agent(id)?.context("agent not found")?;
+        let mut agent = self.store.get_agent(id)?.with_context(not_found::agent)?;
         agent.alive = self.is_alive(&SessionRef::Agent(id.clone()));
         agent.suggested_prompt = self
             .sessions
@@ -543,7 +545,10 @@ impl Daemon {
     }
 
     fn terminal_entity(&self, id: &TerminalId) -> Result<TerminalTab> {
-        let mut term = self.store.get_terminal(id)?.context("terminal not found")?;
+        let mut term = self
+            .store
+            .get_terminal(id)?
+            .with_context(not_found::terminal)?;
         term.alive = self.is_alive(&SessionRef::Terminal(id.clone()));
         Ok(term)
     }
@@ -555,11 +560,18 @@ impl Daemon {
     fn checked_workspace_name(&self, name: &str, except: Option<&WorkspaceId>) -> Result<String> {
         let name = name.trim();
         if name.is_empty() {
-            bail!("workspace name is empty");
+            bail!(host_text!(
+                "daemon.workspaceNameEmpty",
+                "workspace name is empty"
+            ));
         }
         if let Some(existing) = self.store.workspace_by_name(name)? {
             if Some(&existing) != except {
-                bail!("a workspace named '{name}' already exists");
+                bail!(host_text!(
+                    "daemon.workspaceNameTaken",
+                    "a workspace named '{name}' already exists",
+                    name = name
+                ));
             }
         }
         Ok(name.to_string())
@@ -584,7 +596,7 @@ impl Daemon {
         let mut workspace = self
             .store
             .get_workspace(id)?
-            .context("workspace not found")?;
+            .with_context(not_found::workspace)?;
         workspace.name = self.checked_workspace_name(name, Some(id))?;
         self.store.rename_workspace(id, &workspace.name)?;
         self.broadcast(ServerEvent::EntityUpserted {
@@ -600,16 +612,21 @@ impl Daemon {
     pub fn remove_workspace(self: &Arc<Self>, id: &WorkspaceId) -> Result<()> {
         self.store
             .get_workspace(id)?
-            .context("workspace not found")?;
+            .with_context(not_found::workspace)?;
         let projects = self.store.count_workspace_projects(id)?;
         if projects > 0 {
-            bail!(
-                "workspace still has {projects} project{} — remove them first",
-                if projects == 1 { "" } else { "s" }
-            );
+            bail!(host_text!(
+                "daemon.workspaceNotEmpty",
+                "workspace still has {count} project{s} — remove them first",
+                count = projects,
+                s = if projects == 1 { "" } else { "s" }
+            ));
         }
         if self.store.count_workspaces()? <= 1 {
-            bail!("cannot delete the last workspace");
+            bail!(host_text!(
+                "daemon.lastWorkspace",
+                "cannot delete the last workspace"
+            ));
         }
         if self.store.active_workspace_id()? == *id {
             let fallback = self
@@ -634,7 +651,7 @@ impl Daemon {
     pub fn set_default_workspace(self: &Arc<Self>, id: &WorkspaceId) -> Result<()> {
         self.store
             .get_workspace(id)?
-            .context("workspace not found")?;
+            .with_context(not_found::workspace)?;
         if self.store.active_workspace_id()? == *id {
             return Ok(()); // already the default
         }
@@ -671,7 +688,11 @@ impl Daemon {
             if git::is_missing(&e) {
                 e
             } else {
-                e.context(format!("{} is not a git repository", path.display()))
+                e.context(host_text!(
+                    "daemon.notGitRepository",
+                    "{path} is not a git repository",
+                    path = path.display()
+                ))
             }
         })?;
         // `--show-toplevel` answers with the checkout it was run in, so inside a
@@ -701,10 +722,11 @@ impl Daemon {
             .project_in_workspace(&repo_path, &workspace_id)?
             .is_some()
         {
-            bail!(
-                "project already added to this workspace: {}",
-                repo_path.display()
-            );
+            bail!(host_text!(
+                "daemon.projectAlreadyAdded",
+                "project already added to this workspace: {path}",
+                path = repo_path.display()
+            ));
         }
         let name = name.unwrap_or_else(|| Project::folder_name(&repo_path));
         let project = Project {
@@ -747,7 +769,10 @@ impl Daemon {
     /// empty name resets the row to the folder's name, which is the only way
     /// back once a project has been renamed.
     pub fn rename_project(self: &Arc<Self>, id: &ProjectId, name: &str) -> Result<()> {
-        let mut project = self.store.get_project(id)?.context("project not found")?;
+        let mut project = self
+            .store
+            .get_project(id)?
+            .with_context(not_found::project)?;
         let name = name.trim();
         project.name = if name.is_empty() {
             Project::folder_name(&project.repo_path)
@@ -790,7 +815,7 @@ impl Daemon {
         let project = self
             .store
             .get_project(project_id)?
-            .context("project not found")?;
+            .with_context(not_found::project)?;
         let branch = &match branch.trim() {
             "" => {
                 let taken = git::list_branches(&project.repo_path)
@@ -823,14 +848,20 @@ impl Daemon {
 
     pub async fn delete_worktree(self: &Arc<Self>, id: &WorktreeId, force: bool) -> Result<()> {
         let _ops = self.worktree_ops.lock().await;
-        let worktree = self.store.get_worktree(id)?.context("worktree not found")?;
+        let worktree = self
+            .store
+            .get_worktree(id)?
+            .with_context(not_found::worktree)?;
         if worktree.is_main {
-            bail!("cannot delete the main checkout — remove the project instead");
+            bail!(host_text!(
+                "daemon.mainCheckoutUndeletable",
+                "cannot delete the main checkout — remove the project instead"
+            ));
         }
         let project = self
             .store
             .get_project(&worktree.project_id)?
-            .context("project not found")?;
+            .with_context(not_found::project)?;
 
         // Kill sessions living in this worktree.
         let (_, _, agents, terminals) = self.store.load_tree()?;
@@ -871,7 +902,10 @@ impl Daemon {
         &self,
         id: &ProjectId,
     ) -> Result<(Project, Vec<Worktree>)> {
-        let project = self.store.get_project(id)?.context("project not found")?;
+        let project = self
+            .store
+            .get_project(id)?
+            .with_context(not_found::project)?;
         let (_, worktrees, _, _) = self.store.load_tree()?;
         let live = worktrees
             .into_iter()
@@ -1000,7 +1034,7 @@ impl Daemon {
         let worktree = self
             .store
             .get_worktree(&worktree_id)?
-            .context("worktree not found")?;
+            .with_context(not_found::worktree)?;
         // A warm session for this (worktree, kind) hands over its PTY and
         // its pre-generated id — the CLI booted while the user typed the
         // name, so the create feels instant.
@@ -1022,7 +1056,7 @@ impl Daemon {
         // login shell prints `command not found` into a PTY that dies at
         // once, leaving a dead row that looks identical to a fresh one.
         if adopted.is_none() && !self.cli_available_for_create(kind).await {
-            bail!("{}", cli_missing_message(kind));
+            bail!(cli_missing_message(kind));
         }
         let agent = Agent {
             id: adopted
@@ -1191,7 +1225,7 @@ impl Daemon {
 
     pub fn rename_agent(self: &Arc<Self>, id: &AgentId, name: &str) -> Result<()> {
         if name.trim().is_empty() {
-            bail!("name is empty");
+            bail!(host_text!("daemon.nameEmpty", "name is empty"));
         }
         self.store.rename_agent(id, name.trim())?;
         self.broadcast_agent(id)?;
@@ -1207,7 +1241,7 @@ impl Daemon {
         if title.is_empty() {
             bail!("title is empty");
         }
-        let agent = self.store.get_agent(id)?.context("agent not found")?;
+        let agent = self.store.get_agent(id)?.with_context(not_found::agent)?;
         if !self.store.rename_agent_if_auto_pending(id, &title)? {
             bail!(
                 "session already has a title ({:?}); leaving it unchanged — a user-set \
@@ -1227,7 +1261,7 @@ impl Daemon {
     /// degrades to a dead session the next attach revives via
     /// `ensure_session`.
     pub fn move_agent(self: &Arc<Self>, id: &AgentId, worktree_id: &WorktreeId) -> Result<()> {
-        let agent = self.store.get_agent(id)?.context("agent not found")?;
+        let agent = self.store.get_agent(id)?.with_context(not_found::agent)?;
         if &agent.worktree_id == worktree_id {
             return Ok(());
         }
@@ -1261,13 +1295,16 @@ impl Daemon {
         let target = self
             .store
             .get_worktree(worktree_id)?
-            .context("worktree not found")?;
+            .with_context(not_found::worktree)?;
         let current = self
             .store
             .get_worktree(&agent.worktree_id)?
-            .context("worktree not found")?;
+            .with_context(not_found::worktree)?;
         if target.project_id != current.project_id {
-            bail!("target worktree belongs to a different project");
+            bail!(host_text!(
+                "daemon.targetWorktreeOtherProject",
+                "target worktree belongs to a different project"
+            ));
         }
         Ok(target)
     }
@@ -1288,14 +1325,14 @@ impl Daemon {
         if branch.is_empty() {
             bail!("branch name is empty");
         }
-        let agent = self.store.get_agent(id)?.context("agent not found")?;
+        let agent = self.store.get_agent(id)?.with_context(not_found::agent)?;
         if agent.archived {
             bail!("agent is archived");
         }
         let current = self
             .store
             .get_worktree(&agent.worktree_id)?
-            .context("worktree not found")?;
+            .with_context(not_found::worktree)?;
         let (_, worktrees, _, _) = self.store.load_tree()?;
         let existing = worktrees
             .into_iter()
@@ -1585,14 +1622,17 @@ impl Daemon {
     }
 
     pub async fn restart_agent(self: &Arc<Self>, id: &AgentId) -> Result<()> {
-        let agent = self.store.get_agent(id)?.context("agent not found")?;
+        let agent = self.store.get_agent(id)?.with_context(not_found::agent)?;
         if agent.archived {
-            bail!("agent is archived — unarchive it first");
+            bail!(host_text!(
+                "daemon.agentArchived",
+                "agent is archived — unarchive it first"
+            ));
         }
         let worktree = self
             .store
             .get_worktree(&agent.worktree_id)?
-            .context("worktree not found")?;
+            .with_context(not_found::worktree)?;
         if agent.backend == Backend::Chat {
             return self.acp_restart(id);
         }
@@ -1619,7 +1659,7 @@ impl Daemon {
         let worktree = self
             .store
             .get_worktree(worktree_id)?
-            .context("worktree not found")?;
+            .with_context(not_found::worktree)?;
         let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| {
             let n = self.store.count_terminals(worktree_id).unwrap_or(0);
             format!("term-{}", n + 1)
@@ -1644,7 +1684,7 @@ impl Daemon {
 
     pub fn rename_terminal(self: &Arc<Self>, id: &TerminalId, name: &str) -> Result<()> {
         if name.trim().is_empty() {
-            bail!("name is empty");
+            bail!(host_text!("daemon.nameEmpty", "name is empty"));
         }
         self.store.rename_terminal(id, name.trim())?;
         let term = self.terminal_entity(id)?;
@@ -1684,14 +1724,17 @@ impl Daemon {
         }
         match sref {
             SessionRef::Agent(id) => {
-                let agent = self.store.get_agent(id)?.context("agent not found")?;
+                let agent = self.store.get_agent(id)?.with_context(not_found::agent)?;
                 if agent.archived {
-                    bail!("agent is archived — unarchive it first");
+                    bail!(host_text!(
+                        "daemon.agentArchived",
+                        "agent is archived — unarchive it first"
+                    ));
                 }
                 let worktree = self
                     .store
                     .get_worktree(&agent.worktree_id)?
-                    .context("worktree not found")?;
+                    .with_context(not_found::worktree)?;
                 let session = self.spawn_agent_session(&agent, &worktree, cols, rows)?;
                 self.note_reopen(&agent);
                 let mut broadcast_agent = agent;
@@ -1704,11 +1747,14 @@ impl Daemon {
                 Ok(session)
             }
             SessionRef::Terminal(id) => {
-                let term = self.store.get_terminal(id)?.context("terminal not found")?;
+                let term = self
+                    .store
+                    .get_terminal(id)?
+                    .with_context(not_found::terminal)?;
                 let worktree = self
                     .store
                     .get_worktree(&term.worktree_id)?
-                    .context("worktree not found")?;
+                    .with_context(not_found::worktree)?;
                 let session = self.spawn_terminal_session(&term, &worktree, cols, rows)?;
                 crate::terminal_resume::resume_expected_claude(id, &session);
                 let mut broadcast_term = term;
@@ -1743,12 +1789,19 @@ impl Daemon {
         initial_prompt: Option<&str>,
     ) -> Result<Arc<PtySession>> {
         if agent.backend == Backend::Chat {
-            bail!("an ACP agent has no terminal");
+            bail!(host_text!(
+                "daemon.acpAgentNoTerminal",
+                "an ACP agent has no terminal"
+            ));
         }
         // Whatever spawns this agent, it runs in `worktree` from here: a
         // relocation still pending for it has been overtaken.
         let Some(terminal) = agent::terminal(agent.kind) else {
-            bail!("{} runs only in the chat view", agent.kind.as_str());
+            bail!(host_text!(
+                "daemon.chatOnly",
+                "{kind} runs only in the chat view",
+                kind = agent.kind.as_str()
+            ));
         };
         self.pending_moves.lock().unwrap().remove(&agent.id);
         self.pending_ends.lock().unwrap().remove(&agent.id);
@@ -2039,16 +2092,20 @@ pub(crate) fn relocation_prompt(worktree: &Worktree) -> String {
 pub(crate) fn validate_starting_prompt(raw: &str) -> Result<String> {
     let text = raw.trim().to_string();
     if text.is_empty() {
-        bail!("starting prompt is empty");
+        bail!(host_text!(
+            "daemon.startingPromptEmpty",
+            "starting prompt is empty"
+        ));
     }
     if text.contains('\0') {
         bail!("starting prompt cannot contain NUL bytes");
     }
     if text.len() > MAX_STARTING_PROMPT_BYTES {
-        bail!(
-            "starting prompt is too long (max {} KiB)",
-            MAX_STARTING_PROMPT_BYTES / 1024
-        );
+        bail!(host_text!(
+            "daemon.startingPromptTooLong",
+            "starting prompt is too long (max {max} KiB)",
+            max = MAX_STARTING_PROMPT_BYTES / 1024
+        ));
     }
     Ok(text)
 }
@@ -2085,9 +2142,10 @@ fn shell_has_children(session: &PtySession) -> bool {
 /// through the user's login shell, so a fresh install is picked up on the
 /// next try with no daemon restart.
 pub(crate) fn cli_missing_message(kind: AgentKind) -> String {
-    format!(
-        "{} was not found on your PATH — install it, then try again.",
-        kind.program().unwrap_or_default()
+    host_text!(
+        "daemon.cliMissing",
+        "{program} was not found on your PATH — install it, then try again.",
+        program = kind.program().unwrap_or_default()
     )
 }
 
@@ -2882,12 +2940,14 @@ pub(crate) mod tests {
 
     #[test]
     fn cli_missing_message_names_the_binary_not_the_kind() {
-        assert!(cli_missing_message(AgentKind::Claude).starts_with("claude was not found"));
-        assert!(cli_missing_message(AgentKind::Codex).starts_with("codex was not found"));
+        assert!(host_text::plain(&cli_missing_message(AgentKind::Claude))
+            .starts_with("claude was not found"));
+        assert!(host_text::plain(&cli_missing_message(AgentKind::Codex))
+            .starts_with("codex was not found"));
         // No "restart berth": agent CLIs are spawned through the user's
         // login shell, so a fresh install is picked up on the next try.
         for kind in AgentKind::NATIVE {
-            let msg = cli_missing_message(kind);
+            let msg = host_text::plain(&cli_missing_message(kind));
             assert!(msg.contains("try again"), "{msg}");
             assert!(!msg.contains("restart"), "{msg}");
         }

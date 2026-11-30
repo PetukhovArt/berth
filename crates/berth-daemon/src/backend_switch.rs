@@ -1,3 +1,5 @@
+use crate::not_found;
+use berth_core::host_text;
 use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
@@ -13,23 +15,30 @@ const BACK_IN_CHAT: &str =
 
 impl Daemon {
     pub async fn switch_backend(self: &Arc<Self>, id: &AgentId, to: Backend) -> Result<()> {
-        let agent = self.store.get_agent(id)?.context("agent not found")?;
+        let agent = self.store.get_agent(id)?.with_context(not_found::agent)?;
         if agent.backend == to {
             return Ok(());
         }
         if agent.archived {
-            bail!("agent is archived — unarchive it first");
+            bail!(host_text!(
+                "daemon.agentArchived",
+                "agent is archived — unarchive it first"
+            ));
         }
         if agent.is_ended() {
-            bail!("agent is ended");
+            bail!(host_text!("daemon.agentEnded", "agent is ended"));
         }
         let provider = match to {
             Backend::Terminal => {
                 if agent::terminal(agent.kind).is_none() {
-                    bail!("{} has no terminal", agent.kind.label());
+                    bail!(host_text!(
+                        "daemon.noTerminalMode",
+                        "{kind} has no terminal",
+                        kind = agent.kind.label()
+                    ));
                 }
                 if !self.cli_available_for_create(agent.kind).await {
-                    bail!("{}", cli_missing_message(agent.kind));
+                    bail!(cli_missing_message(agent.kind));
                 }
                 None
             }

@@ -1,4 +1,5 @@
 use anyhow::{bail, Context, Result};
+use berth_core::host_text;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -22,7 +23,7 @@ impl Blobs {
 
     fn path(&self, id: &str) -> Result<PathBuf> {
         if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
-            bail!("no such attachment");
+            bail!(host_text!("daemon.attachmentMissing", "no such attachment"));
         }
         Ok(self.dir.lock().unwrap().join(id))
     }

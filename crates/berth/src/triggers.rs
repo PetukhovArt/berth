@@ -62,7 +62,7 @@ async fn call(request: ClientRequest) -> Result<ServerEvent> {
             Some(ServerEvent::Error {
                 req_id: Some(ONE_SHOT_REQ_ID),
                 message,
-            }) => bail!("{message}"),
+            }) => bail!("{}", berth_core::host_text::plain(&message)),
             Some(
                 event @ (ServerEvent::Triggers { .. }
                 | ServerEvent::TriggerCreated { .. }

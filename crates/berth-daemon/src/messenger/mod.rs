@@ -6,6 +6,7 @@ mod state;
 mod telegram;
 pub(crate) mod transcribers;
 
+use berth_core::host_text;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
@@ -109,7 +110,10 @@ pub async fn send_test() -> Result<()> {
         })
         .collect();
     if sends.is_empty() {
-        bail!("no chat route is set: fill in the Telegram token and chat, or a webhook URL");
+        bail!(host_text!(
+            "daemon.noChatRoute",
+            "no chat route is set: fill in the Telegram token and chat, or a webhook URL"
+        ));
     }
     let mut failures = Vec::new();
     for send in sends {

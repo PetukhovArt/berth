@@ -1,3 +1,4 @@
+use berth_core::host_text;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -334,7 +335,10 @@ impl Daemon {
                         bridge.expect_answer(&agent, voice);
                         format!("{heard}Sent to {label}.")
                     }
-                    Err(e) => format!("{heard}Could not send to {label}: {e:#}"),
+                    Err(e) => format!(
+                        "{heard}Could not send to {label}: {}",
+                        host_text::plain(&format!("{e:#}"))
+                    ),
                 };
                 (note, Some(agent))
             }
@@ -345,7 +349,10 @@ impl Daemon {
                         bridge.expect_answer(&agent, voice);
                         format!("{heard}Answered option {} for {label}.", option + 1)
                     }
-                    Err(e) => format!("{heard}Could not answer {label}: {e:#}"),
+                    Err(e) => format!(
+                        "{heard}Could not answer {label}: {}",
+                        host_text::plain(&format!("{e:#}"))
+                    ),
                 };
                 (note, Some(agent))
             }
@@ -409,8 +416,9 @@ impl Daemon {
                 tracing::warn!(agent = %agent, error = %e, "chat bridge could not deliver a queued prompt");
                 if let Some(link) = Link::from_config(&Config::load()) {
                     let note = format!(
-                        "Could not send the queued message to {}: {e:#}",
-                        self.agent_label(agent)
+                        "Could not send the queued message to {}: {}",
+                        self.agent_label(agent),
+                        host_text::plain(&format!("{e:#}"))
                     );
                     let _ = link.send_text(&note, None).await;
                 }

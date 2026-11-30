@@ -1,3 +1,4 @@
+use crate::not_found;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -116,7 +117,7 @@ impl Daemon {
         let project = self
             .store
             .get_project(project_id)?
-            .context("project not found")?;
+            .with_context(not_found::project)?;
         let configured = crate::config::Config::load().worktree_base;
         let chosen = choose(base, &project, branch, &configured).await;
         let created = self
@@ -128,7 +129,7 @@ impl Daemon {
         let worktree = self
             .store
             .get_worktree(&id)?
-            .context("worktree not found")?;
+            .with_context(not_found::worktree)?;
         Ok((worktree, chosen.warning))
     }
 }

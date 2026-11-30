@@ -2076,7 +2076,7 @@ async fn create_agent_refuses_when_the_cli_is_not_installed() {
                 ServerEvent::Error {
                     req_id: Some(r),
                     message,
-                } if *r == req_id => Some(message.clone()),
+                } if *r == req_id => Some(berth_core::host_text::plain(message)),
                 _ => None,
             })
             .unwrap_or_else(|| panic!("{kind:?} create must be refused, got: {events:#?}"));

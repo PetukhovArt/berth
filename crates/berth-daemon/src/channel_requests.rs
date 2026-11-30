@@ -1,3 +1,4 @@
+use berth_core::host_text;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -305,7 +306,12 @@ impl Daemon {
             Answer::Option(_) => answer.token().into_bytes(),
         };
         self.session(&SessionRef::Agent(agent.clone()))
-            .context("the Agent's terminal is not running")?
+            .with_context(|| {
+                host_text!(
+                    "daemon.agentTerminalNotRunning",
+                    "the Agent's terminal is not running"
+                )
+            })?
             .write_input(&keys)?;
         self.note_typed_into_agent(agent, &keys);
         Ok(())

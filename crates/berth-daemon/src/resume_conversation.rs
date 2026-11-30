@@ -1,3 +1,5 @@
+use crate::not_found;
+use berth_core::host_text;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -13,8 +15,6 @@ use crate::registry::{cli_missing_message, epoch_ms, sanitize_title, Daemon};
 
 static ONE_CLI_PER_TRANSCRIPT: Mutex<()> = Mutex::new(());
 
-const ALREADY_RUNNING: &str = "that conversation is already running — stop its session first";
-
 impl Daemon {
     pub async fn resume_orphaned_session(
         self: &Arc<Self>,
@@ -24,12 +24,17 @@ impl Daemon {
         let worktree = self
             .store
             .get_worktree(worktree_id)?
-            .context("worktree not found")?;
+            .with_context(not_found::worktree)?;
         let (project, live) = self.project_with_worktrees(&worktree.project_id)?;
         let orphan = crate::orphans::list(&self.store, &project, &live, true)?
             .into_iter()
             .find(|o| o.session_id == session_id)
-            .context("that session is not on record any more")?;
+            .with_context(|| {
+                host_text!(
+                    "daemon.sessionGone",
+                    "that session is not on record any more"
+                )
+            })?;
         self.refuse_unresumable(orphan.kind, &orphan.session_id)
             .await?;
         let transcripts = agent::transcripts(orphan.kind);
@@ -61,16 +66,22 @@ impl Daemon {
         name: &str,
     ) -> Result<EntityId> {
         if agent::terminal(kind).is_none() {
-            bail!("only a Claude, Codex or Grok conversation resumes as an agent");
+            bail!(host_text!(
+                "daemon.onlyAgentConversationsResume",
+                "only a Claude, Codex or Grok conversation resumes as an agent"
+            ));
         }
         let session_id = session_id.trim();
         if session_id.is_empty() {
-            bail!("no conversation to resume");
+            bail!(host_text!(
+                "daemon.noConversation",
+                "no conversation to resume"
+            ));
         }
         let worktree = self
             .store
             .get_worktree(worktree_id)?
-            .context("worktree not found")?;
+            .with_context(not_found::worktree)?;
         self.refuse_unresumable(kind, session_id).await?;
         if let Some(owner) = self.owning_agent(session_id)? {
             let id = self.resume_in_owner_row(owner, &worktree)?;
@@ -110,11 +121,15 @@ impl Daemon {
 
     async fn refuse_unresumable(&self, kind: AgentKind, session_id: &str) -> Result<()> {
         if !self.cli_available_for_create(kind).await {
-            bail!("{}", cli_missing_message(kind));
+            bail!(cli_missing_message(kind));
         }
         self.refuse_if_an_agent_runs(session_id)?;
         if let Some(terminal) = self.terminal_running_claude_on(session_id).await {
-            bail!("that conversation is running in the terminal \"{terminal}\" — close it first");
+            bail!(host_text!(
+                "daemon.conversationInTerminal",
+                "that conversation is running in the terminal \"{terminal}\" — close it first",
+                terminal = terminal
+            ));
         }
         Ok(())
     }
@@ -126,7 +141,10 @@ impl Daemon {
             .into_iter()
             .any(|id| self.is_alive(&SessionRef::Agent(id)));
         if running {
-            bail!("{ALREADY_RUNNING}");
+            bail!(host_text!(
+                "daemon.conversationAlreadyRunning",
+                "that conversation is already running — stop its session first"
+            ));
         }
         Ok(())
     }
@@ -182,7 +200,10 @@ impl Daemon {
             .unwrap_or_else(|e| e.into_inner());
         let sref = SessionRef::Agent(owner.id.clone());
         if self.is_alive(&sref) {
-            bail!("{ALREADY_RUNNING}");
+            bail!(host_text!(
+                "daemon.conversationAlreadyRunning",
+                "that conversation is already running — stop its session first"
+            ));
         }
         if owner.archived {
             self.unarchive_agent(&owner.id)?;

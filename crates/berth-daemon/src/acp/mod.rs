@@ -26,10 +26,12 @@ mod tests;
 pub mod transcript;
 pub mod wire;
 
+use crate::not_found;
 use crate::registry::Daemon;
 use crate::status::HookEvent;
 use anyhow::{bail, Context, Result};
 use berth_core::acp::{AcpItem, AcpItemAt, AcpSessionState, FeedbackAnswer, QuestionForm};
+use berth_core::host_text;
 use berth_core::WorktreeId;
 use berth_core::{AgentId, Backend, EntityId, FeedbackKind, FeedbackRequest, ServerEvent};
 use conn::{Conn, Inbound};
@@ -141,8 +143,16 @@ impl AcpLive {
         let mut rx = self.ready.subscribe();
         let ready = tokio::time::timeout(SESSION_READY_TIMEOUT, rx.wait_for(Option::is_some))
             .await
-            .with_context(|| format!("{} did not start in time", self.provider_name))?
-            .context("agent connection dropped")?
+            .with_context(|| {
+                host_text!(
+                    "daemon.agentStartTimeout",
+                    "{name} did not start in time",
+                    name = self.provider_name
+                )
+            })?
+            .with_context(|| {
+                host_text!("daemon.agentConnectionDropped", "agent connection dropped")
+            })?
             .clone();
         match ready {
             Some(Ok(sid)) => Ok(sid),
@@ -194,7 +204,7 @@ impl Daemon {
         let worktree = self
             .store
             .get_worktree(&worktree_id)?
-            .context("worktree not found")?;
+            .with_context(not_found::worktree)?;
         let name = match name.trim() {
             "" => provider.name.clone(),
             trimmed => trimmed.to_string(),
@@ -213,26 +223,38 @@ impl Daemon {
         if let Some(live) = self.acp.get(agent_id) {
             return Ok(live);
         }
-        let agent = self.store.get_agent(agent_id)?.context("agent not found")?;
+        let agent = self
+            .store
+            .get_agent(agent_id)?
+            .with_context(not_found::agent)?;
         if agent.backend != Backend::Chat {
             bail!("not an ACP agent");
         }
         if agent.archived {
-            bail!("agent is archived — unarchive it first");
+            bail!(host_text!(
+                "daemon.agentArchived",
+                "agent is archived — unarchive it first"
+            ));
         }
         if agent.is_ended() {
-            bail!("agent is ended");
+            bail!(host_text!("daemon.agentEnded", "agent is ended"));
         }
         let provider_id = self
             .store
             .agent_acp_provider(agent_id)?
-            .context("the agent has no provider")?;
+            .with_context(|| host_text!("daemon.agentNoProvider", "the agent has no provider"))?;
         let provider = providers::resolve(&crate::config::Config::load().providers, &provider_id)
-            .with_context(|| format!("unknown ACP provider `{provider_id}`"))?;
+            .with_context(|| {
+            host_text!(
+                "daemon.unknownProvider",
+                "unknown ACP provider `{id}`",
+                id = provider_id
+            )
+        })?;
         let worktree = self
             .store
             .get_worktree(&agent.worktree_id)?
-            .context("worktree not found")?;
+            .with_context(not_found::worktree)?;
         let host = Arc::new(DaemonHost {
             agent: agent_id.clone(),
         });
@@ -496,16 +518,18 @@ impl Daemon {
         agent_id: &AgentId,
         answer: FeedbackAnswer,
     ) -> Result<()> {
-        let live = self
-            .acp
-            .get(agent_id)
-            .context("only a running ACP agent can be answered this way")?;
-        let pending = live
-            .permission
-            .lock()
-            .unwrap()
-            .take()
-            .context("the agent is not waiting for an answer")?;
+        let live = self.acp.get(agent_id).with_context(|| {
+            host_text!(
+                "daemon.answerNeedsRunningAgent",
+                "only a running ACP agent can be answered this way"
+            )
+        })?;
+        let pending = live.permission.lock().unwrap().take().with_context(|| {
+            host_text!(
+                "daemon.notWaitingForAnswer",
+                "the agent is not waiting for an answer"
+            )
+        })?;
         let reply = match &pending {
             Pending::SignIn { .. } => None,
             _ => match pending.reply_to(&answer) {
@@ -554,7 +578,7 @@ impl Daemon {
                 cwd,
                 previous_session,
             });
-            bail!("no such option");
+            bail!(host_text!("daemon.noSuchOption", "no such option"));
         };
         self.clear_feedback(agent_id);
         live.ready.send_replace(None);
@@ -653,7 +677,9 @@ impl Pending {
     fn reply_to(&self, answer: &FeedbackAnswer) -> Result<(Value, Value)> {
         match (self, answer) {
             (Pending::Permission { rpc_id, option_ids }, FeedbackAnswer::Option(option)) => {
-                let option_id = option_ids.get(*option as usize).context("no such option")?;
+                let option_id = option_ids
+                    .get(*option as usize)
+                    .with_context(|| host_text!("daemon.noSuchOption", "no such option"))?;
                 Ok((
                     rpc_id.clone(),
                     json!({"outcome": {"outcome": "selected", "optionId": option_id}}),

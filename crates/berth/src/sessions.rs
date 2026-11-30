@@ -196,7 +196,9 @@ pub(crate) async fn task_note(session: Option<&str>) -> Result<Value> {
                     "note": if text.is_empty() { None } else { Some(text) },
                 }));
             }
-            Some(ServerEvent::Error { message, .. }) => bail!("{message}"),
+            Some(ServerEvent::Error { message, .. }) => {
+                bail!("{}", berth_core::host_text::plain(&message))
+            }
             Some(_) => continue,
             None => bail!("daemon closed the connection before answering"),
         }

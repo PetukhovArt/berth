@@ -21,6 +21,7 @@ pub mod launch;
 pub mod lifecycle;
 pub mod messenger;
 pub mod metrics;
+mod not_found;
 pub mod orphans;
 pub mod pacer_migration;
 pub mod presence;

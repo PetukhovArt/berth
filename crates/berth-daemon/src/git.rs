@@ -3,6 +3,7 @@
 //! and git's stderr is the best error message we could show.
 
 use anyhow::{anyhow, bail, Result};
+use berth_core::host_text;
 use berth_core::platform::NoWindow;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -288,7 +289,11 @@ pub async fn has_remote(repo: &Path, name: &str) -> bool {
 pub async fn add_worktree(repo: &Path, branch: &str, base: Option<&str>) -> Result<PathBuf> {
     let path = worktree_dir(repo, branch);
     if path.exists() {
-        bail!("worktree path already exists: {}", path.display());
+        bail!(host_text!(
+            "daemon.worktreePathExists",
+            "worktree path already exists: {path}",
+            path = path.display()
+        ));
     }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;

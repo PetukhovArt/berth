@@ -9,6 +9,7 @@ use super::Driver;
 use crate::acp::providers::AcpProvider;
 use crate::acp::wire::{Host, LaunchSpec, Wire};
 use anyhow::{anyhow, bail, ensure, Result};
+use berth_core::host_text;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -306,7 +307,11 @@ impl CodexTranslator {
         }
         ensure!(!input.is_empty(), "the prompt is empty");
         if let Some(model) = self.current_model().filter(|m| images && !m.images) {
-            bail!("{} takes no images", model.name);
+            bail!(host_text!(
+                "daemon.modelTakesNoImages",
+                "{model} takes no images",
+                model = model.name
+            ));
         }
         let mut turn = json!({"threadId": self.session(), "input": input});
         if let Some(model) = &self.model {

@@ -1,3 +1,5 @@
+use crate::not_found;
+use berth_core::host_text;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -13,15 +15,19 @@ impl Daemon {
         let command = command.trim();
         anyhow::ensure!(
             command.len() <= SETUP_MAX_BYTES,
-            "Setup command is longer than {SETUP_MAX_BYTES} bytes"
+            host_text!(
+                "daemon.setupTooLong",
+                "Setup command is longer than {max} bytes",
+                max = SETUP_MAX_BYTES
+            )
         );
         anyhow::ensure!(
             !command.contains(['\r', '\n']),
-            "Setup command must be one line"
+            host_text!("daemon.setupOneLine", "Setup command must be one line")
         );
         self.store
             .get_project(project)?
-            .context("project not found")?;
+            .with_context(not_found::project)?;
         self.store.set_project_setup(project, command)
     }
 

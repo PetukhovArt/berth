@@ -1,6 +1,7 @@
 //! `ListBranches`: a project's local branches for a client's branch picker,
 //! each tied to the worktree row that has it checked out.
 
+use crate::not_found;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -26,7 +27,7 @@ impl Daemon {
         let project = self
             .store
             .get_project(project_id)?
-            .context("project not found")?;
+            .with_context(not_found::project)?;
         // Reconcile first: a checkout made outside berth gets its row now,
         // so every worktree named below is one the client can target.
         self.sync_project_worktrees(&project).await?;

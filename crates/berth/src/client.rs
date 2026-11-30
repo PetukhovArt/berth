@@ -4,6 +4,7 @@
 
 use anyhow::{bail, Context, Result};
 use berth_core::codec::{read_frame, write_frame};
+use berth_core::host_text::plain;
 use berth_core::transport::{self, Stream};
 use berth_core::{
     env, paths, AgentId, AgentKind, ClientRequest, EnterOutcome, PromptTrigger, ServerEvent,
@@ -253,14 +254,17 @@ enum Reply {
 /// skipping anything else it broadcasts meanwhile. Only the hang-up is an
 /// `Err`; the daemon's refusal comes back as a [`Reply::Error`] so each
 /// caller can decide whether that is a failure.
-async fn await_reply(conn: &mut Connection, req_id: u64) -> Result<Reply> {
+async fn await_reply<S: tokio::io::AsyncRead + Unpin>(
+    stream: &mut S,
+    req_id: u64,
+) -> Result<Reply> {
     loop {
-        match read_frame::<ServerEvent, _>(&mut conn.stream).await? {
+        match read_frame::<ServerEvent, _>(stream).await? {
             Some(ServerEvent::Ack { req_id: r, .. }) if r == req_id => return Ok(Reply::Ack),
             Some(ServerEvent::Error {
                 req_id: Some(r),
                 message,
-            }) if r == req_id => return Ok(Reply::Error(message)),
+            }) if r == req_id => return Ok(Reply::Error(plain(&message))),
             Some(_) => continue,
             None => bail!("{CLOSED_BEFORE_REPLY}"),
         }
@@ -270,7 +274,7 @@ async fn await_reply(conn: &mut Connection, req_id: u64) -> Result<Reply> {
 /// [`await_reply`] for the callers where the daemon declining *is* the
 /// failure: its message becomes the error.
 async fn await_ack(conn: &mut Connection, req_id: u64) -> Result<()> {
-    match await_reply(conn, req_id).await? {
+    match await_reply(&mut conn.stream, req_id).await? {
         Reply::Ack => Ok(()),
         Reply::Error(message) => bail!("{message}"),
     }
@@ -306,7 +310,7 @@ async fn rename_current_agent(title: &str, mode: RenameMode) -> Result<()> {
         RenameMode::Auto => ClientRequest::AutoRenameAgent { req_id, id, name },
     };
     write_frame(&mut conn.stream, &request).await?;
-    match await_reply(&mut conn, req_id).await? {
+    match await_reply(&mut conn.stream, req_id).await? {
         Reply::Ack => println!("session renamed to \"{title}\""),
         Reply::Error(message) => println!("berth: {message}"),
     }
@@ -492,7 +496,7 @@ async fn await_triggers(conn: &mut Connection, req_id: u64) -> Result<Vec<Prompt
             Some(ServerEvent::Error {
                 req_id: Some(r),
                 message,
-            }) if r == req_id => bail!("{message}"),
+            }) if r == req_id => bail!("{}", plain(&message)),
             Some(_) => continue,
             None => bail!("{CLOSED_BEFORE_REPLY}"),
         }
@@ -520,7 +524,7 @@ async fn await_entered(
             Some(ServerEvent::Error {
                 req_id: Some(r),
                 message,
-            }) if r == req_id => bail!("{message}"),
+            }) if r == req_id => bail!("{}", plain(&message)),
             Some(_) => continue,
             None => bail!("{CLOSED_BEFORE_REPLY}"),
         }
@@ -1007,6 +1011,34 @@ mod tests {
         let daemon_behind = version_skew_message(PROTOCOL_VERSION - 1);
         assert!(daemon_behind.contains("The daemon is the older build"));
         assert!(daemon_behind.contains("run `berth kill` and relaunch"));
+    }
+
+    #[tokio::test]
+    async fn a_coded_daemon_refusal_reaches_the_terminal_in_plain_english() {
+        let refusal = anyhow::anyhow!(berth_core::host_text!(
+            "daemon.agentArchived",
+            "agent {id} is archived",
+            id = "a1"
+        ))
+        .context(berth_core::host_text!(
+            "daemon.renameFailed",
+            "could not rename {name}",
+            name = "\"fix\""
+        ));
+        let mut frames = Vec::new();
+        let event = ServerEvent::Error {
+            req_id: Some(ONE_SHOT_REQ_ID),
+            message: format!("{refusal:#}"),
+        };
+        write_frame(&mut frames, &event).await.unwrap();
+
+        let Reply::Error(text) = await_reply(&mut frames.as_slice(), ONE_SHOT_REQ_ID)
+            .await
+            .unwrap()
+        else {
+            panic!("the daemon refused, the client saw an Ack");
+        };
+        assert_eq!(text, "could not rename \"fix\": agent a1 is archived");
     }
 
     #[test]

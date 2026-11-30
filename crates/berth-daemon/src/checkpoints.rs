@@ -1,4 +1,6 @@
+use crate::not_found;
 use anyhow::{bail, Context, Result};
+use berth_core::host_text;
 use berth_core::platform::NoWindow;
 use berth_core::{AgentId, AgentKind, Backend, Checkpoint};
 use std::collections::HashSet;
@@ -178,7 +180,13 @@ async fn restore(repo: &Path, agent: &AgentId, number: u32) -> Result<()> {
     let target = ref_name(agent, number);
     git(repo, None, &["rev-parse", "-q", "--verify", &target])
         .await
-        .map_err(|_| anyhow::anyhow!("Checkpoint {number} no longer exists"))?;
+        .map_err(|_| {
+            anyhow::anyhow!(host_text!(
+                "daemon.checkpointGone",
+                "Checkpoint {number} no longer exists",
+                number = number
+            ))
+        })?;
     let safety = take(repo, agent, true).await?;
     let safety_ref = ref_name(agent, safety);
     let top = PathBuf::from(
@@ -210,11 +218,14 @@ fn takes_checkpoints(kind: AgentKind, backend: Backend, config: &crate::config::
 
 impl Daemon {
     pub(crate) fn checkpoint_dir(&self, agent: &AgentId) -> Result<PathBuf> {
-        let agent = self.store.get_agent(agent)?.context("agent not found")?;
+        let agent = self
+            .store
+            .get_agent(agent)?
+            .with_context(not_found::agent)?;
         let worktree = self
             .store
             .get_worktree(&agent.worktree_id)?
-            .context("worktree not found")?;
+            .with_context(not_found::worktree)?;
         Ok(worktree.path)
     }
 

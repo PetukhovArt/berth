@@ -1,5 +1,6 @@
 use crate::acp::wire::{Host, LaunchSpec, Process, SpawnFailed, Wire, WireIn};
 use anyhow::{anyhow, Result};
+use berth_core::host_text;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -153,9 +154,19 @@ impl Outputs {
     pub fn send_native(&mut self, message: &Value) -> Result<()> {
         self.native
             .as_ref()
-            .ok_or_else(|| anyhow!("the agent process is not running"))?
+            .ok_or_else(|| {
+                anyhow!(host_text!(
+                    "daemon.agentProcessNotRunning",
+                    "the agent process is not running"
+                ))
+            })?
             .send(message.to_string())
-            .map_err(|_| anyhow!("the agent process closed its input"))
+            .map_err(|_| {
+                anyhow!(host_text!(
+                    "daemon.agentProcessClosedInput",
+                    "the agent process closed its input"
+                ))
+            })
     }
 
     pub fn start_native(&mut self, spec: LaunchSpec) -> Result<()> {

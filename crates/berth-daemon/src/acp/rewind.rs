@@ -5,6 +5,7 @@ use crate::registry::Daemon;
 use crate::status::HookEvent;
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use berth_core::acp::{AcpItem, Rewind};
+use berth_core::host_text;
 use berth_core::{AgentId, ServerEvent};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
@@ -17,11 +18,11 @@ impl Daemon {
         live.session_id().await?;
         ensure!(
             live.state.lock().unwrap().caps.rewind,
-            "this agent cannot rewind"
+            host_text!("daemon.cannotRewind", "this agent cannot rewind")
         );
         ensure!(
             !live.turn_open.load(Ordering::SeqCst),
-            "wait for the turn to end"
+            host_text!("daemon.waitForTurnEnd", "wait for the turn to end")
         );
         if let Some(number) = checkpoint {
             self.restore_checkpoint_files(agent_id, number).await?;
@@ -51,9 +52,15 @@ impl Daemon {
             .rev()
             .skip_while(|(at, _)| *at > seq);
         let Some((found, Some(rewind))) = users.next() else {
-            bail!("this message cannot be rewound to");
+            bail!(host_text!(
+                "daemon.notRewindable",
+                "this message cannot be rewound to"
+            ));
         };
-        ensure!(found == seq, "this message cannot be rewound to");
+        ensure!(
+            found == seq,
+            host_text!("daemon.notRewindable", "this message cannot be rewound to")
+        );
         let to = match users.next() {
             None => None,
             Some((
@@ -62,7 +69,10 @@ impl Daemon {
                     after: Some(after), ..
                 }),
             )) => Some(after.clone()),
-            Some(_) => bail!("the message before it has no rewind point"),
+            Some(_) => bail!(host_text!(
+                "daemon.noRewindPoint",
+                "the message before it has no rewind point"
+            )),
         };
         Ok((rewind.checkpoint, to))
     }

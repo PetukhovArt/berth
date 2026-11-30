@@ -7,6 +7,7 @@
 - Fixed the hidden tab count on the tab strip menu being one too high on 100%, 150% and 175% display scaling, and the active tab ending up outside the strip after the sidebar is collapsed or expanded
 - Fixed the overlap chip in the session header shrinking to an empty grey blob in narrow panes and squeezing the session title: it now keeps its size, becomes an icon with a tooltip when space is short, and moves into the `⋯` menu in the narrowest panes
 - Fixed the Model and Effort fields in New Session showing typed text in a different font than the other fields
+- Fixed error messages from the Berth daemon, such as "agent not found" or "project already added to this workspace", showing in English when `ui.language` is Russian (#52)
 
 ## 0.26.2 (2026-11-30)
 

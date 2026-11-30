@@ -1,5 +1,6 @@
 use super::rules::{self, RouterFile};
 use anyhow::{Context, Result};
+use berth_core::host_text;
 use serde::Deserialize;
 
 pub fn to_json(file: &RouterFile) -> Result<String> {
@@ -9,8 +10,14 @@ pub fn to_json(file: &RouterFile) -> Result<String> {
 }
 
 pub fn from_json(json: &str) -> Result<(RouterFile, String)> {
-    let value: toml::Value = serde_json::from_str(json).context("router config is not JSON")?;
-    let file = RouterFile::deserialize(value).context("router config does not fit router.toml")?;
+    let value: toml::Value = serde_json::from_str(json)
+        .with_context(|| host_text!("daemon.routerConfigNotJson", "router config is not JSON"))?;
+    let file = RouterFile::deserialize(value).with_context(|| {
+        host_text!(
+            "daemon.routerConfigMismatch",
+            "router config does not fit router.toml"
+        )
+    })?;
     let text = rules::render(&file).map_err(anyhow::Error::msg)?;
     let file = rules::parse(&text).map_err(anyhow::Error::msg)?;
     Ok((file, text))

@@ -1,3 +1,4 @@
+use berth_core::host_text;
 use std::collections::BTreeSet;
 
 use anyhow::{anyhow, bail, Result};
@@ -65,7 +66,11 @@ fn has_grant(store: &Store, m: &Mention) -> bool {
 fn own_agent(store: &Store, agent: &AgentId) -> Result<()> {
     match store.get_agent(agent)? {
         Some(_) => Ok(()),
-        None => bail!("no Agent {} on this machine", agent.as_str()),
+        None => bail!(host_text!(
+            "daemon.noAgentHere",
+            "no Agent {agent} on this machine",
+            agent = agent.as_str()
+        )),
     }
 }
 
@@ -80,7 +85,14 @@ pub async fn promote(store: &Store, channel: &str, seq: i64, agent: Option<Agent
                 .await?
                 .into_iter()
                 .find(|e| e.seq == seq && e.kind == KIND_MESSAGE)
-                .ok_or_else(|| anyhow!("no message {seq} in {channel}"))?;
+                .ok_or_else(|| {
+                    anyhow!(host_text!(
+                        "daemon.noChannelMessage",
+                        "no message {seq} in {channel}",
+                        seq = seq,
+                        channel = channel
+                    ))
+                })?;
             vec![Mention {
                 event,
                 agent: member,
@@ -97,7 +109,7 @@ pub async fn promote(store: &Store, channel: &str, seq: i64, agent: Option<Agent
                 .filter(|m| m.event.seq == seq && m.event.channel == channel)
                 .collect();
             if found.is_empty() {
-                bail!("message {seq} in {channel} mentions none of your Agents: name one with --agent");
+                bail!(host_text!("daemon.noMentionedAgent", "message {seq} in {channel} mentions none of your Agents: name one with --agent", seq = seq, channel = channel));
             }
             found
         }
@@ -115,16 +127,22 @@ fn colleague(events: &[Event], who: &str) -> Result<(String, String)> {
         }
     }
     match found.len() {
-        0 => bail!("nobody called {who} has written in this channel"),
+        0 => bail!(host_text!(
+            "daemon.nobodyCalled",
+            "nobody called {who} has written in this channel",
+            who = who
+        )),
         1 => Ok(found.remove(0)),
-        _ => bail!(
-            "several members are called {who}, name one by id: {}",
-            found
+        _ => bail!(host_text!(
+            "daemon.severalCalled",
+            "several members are called {who}, name one by id: {ids}",
+            who = who,
+            ids = found
                 .iter()
                 .map(|(id, _)| id.as_str())
                 .collect::<Vec<_>>()
                 .join(", ")
-        ),
+        )),
     }
 }
 
@@ -150,7 +168,13 @@ fn delete_grant(store: &Store, channel: &str, agent: &AgentId, who: &str) -> Res
         params![channel, agent.as_str(), who],
     )?;
     if n == 0 {
-        bail!("{who} has no grant for {} in {channel}", agent.as_str());
+        bail!(host_text!(
+            "daemon.noGrant",
+            "{who} has no grant for {agent} in {channel}",
+            who = who,
+            agent = agent.as_str(),
+            channel = channel
+        ));
     }
     Ok(())
 }
@@ -200,7 +224,11 @@ pub async fn set_grant(
             .await?
             .allows(&member)
         {
-            bail!("{name} cannot instruct Agents: their role on this hub does not include it");
+            bail!(host_text!(
+                "daemon.cannotInstruct",
+                "{name} cannot instruct Agents: their role on this hub does not include it",
+                name = name
+            ));
         }
         insert_grant(store, channel, agent, &member, &name)?;
     } else {

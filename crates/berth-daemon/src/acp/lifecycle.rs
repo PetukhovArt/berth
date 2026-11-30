@@ -3,6 +3,7 @@ use super::{map, mcp, AcpLive, Pending, ACP_PROTOCOL_VERSION};
 use crate::registry::Daemon;
 use crate::status::HookEvent;
 use berth_core::acp::{AcpItem, AcpItemAt};
+use berth_core::host_text;
 use berth_core::protocol::{FeedbackKind, FeedbackRequest};
 use berth_core::{AgentId, AgentStatus};
 use serde_json::{json, Value};
@@ -393,7 +394,10 @@ impl Daemon {
     pub(crate) fn acp_note_trigger_failed(&self, agent_id: &AgentId, error: &anyhow::Error) {
         self.acp_notice(
             agent_id,
-            format!("A prompt trigger fired but its prompt was not sent: {error:#}"),
+            format!(
+                "A prompt trigger fired but its prompt was not sent: {}",
+                host_text::plain(&format!("{error:#}"))
+            ),
         );
     }
 }

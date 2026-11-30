@@ -1,5 +1,6 @@
 use anyhow::{bail, Result};
 use berth_core::acp::{ACP_DRIVER, BUILT_IN_PROVIDERS as BUILT_IN};
+use berth_core::host_text;
 use berth_core::AgentKind;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -24,10 +25,18 @@ pub fn native_enabled(config: &ProvidersConfig, kind: AgentKind) -> bool {
 
 pub fn ensure_native_enabled(config: &ProvidersConfig, kind: AgentKind) -> Result<()> {
     if kind.program().is_none() {
-        bail!("{} runs only in the chat view", kind.as_str());
+        bail!(host_text!(
+            "daemon.chatOnly",
+            "{kind} runs only in the chat view",
+            kind = kind.as_str()
+        ));
     }
     if !native_enabled(config, kind) {
-        bail!("{} is turned off in Settings", kind.as_str());
+        bail!(host_text!(
+            "daemon.providerOff",
+            "{name} is turned off in Settings",
+            name = kind.as_str()
+        ));
     }
     Ok(())
 }
@@ -97,10 +106,18 @@ pub fn default_chat(config: &ProvidersConfig, kind: AgentKind) -> Option<AcpProv
 
 pub fn resolve_enabled(config: &ProvidersConfig, id: &str) -> Result<AcpProvider> {
     let Some(provider) = resolve(config, id) else {
-        bail!("unknown ACP provider `{id}`");
+        bail!(host_text!(
+            "daemon.unknownProvider",
+            "unknown ACP provider `{id}`",
+            id = id
+        ));
     };
     if !provider.enabled {
-        bail!("{} is turned off in Settings", provider.name);
+        bail!(host_text!(
+            "daemon.providerOff",
+            "{name} is turned off in Settings",
+            name = provider.name
+        ));
     }
     Ok(provider)
 }

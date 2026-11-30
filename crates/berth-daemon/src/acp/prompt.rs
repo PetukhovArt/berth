@@ -3,6 +3,7 @@ use anyhow::{bail, ensure, Context, Result};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use berth_core::acp::{Attachment, AttachmentUpload, ChatCaps, PromptInput};
+use berth_core::host_text;
 use serde_json::{json, Value};
 use std::path::{Component, Path, PathBuf};
 
@@ -47,7 +48,13 @@ pub async fn blocks(
     for attachment in &input.attachments {
         match attachment {
             Attachment::Image { blob, mime, .. } => {
-                ensure!(caps.images, "this agent does not take images");
+                ensure!(
+                    caps.images,
+                    host_text!(
+                        "daemon.agentTakesNoImages",
+                        "this agent does not take images"
+                    )
+                );
                 attached.push(json!({
                     "type": "image",
                     "mimeType": mime,
@@ -55,8 +62,13 @@ pub async fn blocks(
                 }));
             }
             Attachment::File { blob, mime, name } => {
-                let body = String::from_utf8(blobs.get(blob).await?)
-                    .with_context(|| format!("{name} is not text"))?;
+                let body = String::from_utf8(blobs.get(blob).await?).with_context(|| {
+                    host_text!(
+                        "daemon.attachmentNotText",
+                        "{name} is not text",
+                        name = name
+                    )
+                })?;
                 if caps.embedded_files {
                     attached.push(json!({
                         "type": "resource",
@@ -87,7 +99,11 @@ fn inside(worktree: &Path, relative: &str) -> Result<PathBuf> {
         .components()
         .any(|c| !matches!(c, Component::Normal(_)))
     {
-        bail!("{relative} is not inside the worktree");
+        bail!(host_text!(
+            "daemon.pathOutsideWorktree",
+            "{relative} is not inside the worktree",
+            relative = relative
+        ));
     }
     Ok(worktree.join(path))
 }

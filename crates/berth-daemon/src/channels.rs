@@ -2,6 +2,7 @@ use crate::config::Config;
 use crate::registry::Daemon;
 use crate::store::Store;
 use anyhow::{anyhow, bail, Result};
+use berth_core::host_text;
 use berth_core::{AgentId, ChannelEvent, ChannelPresent, ChannelSummary, ChannelTouching};
 use berth_hub::client::HubClient;
 use berth_hub::{Event, MENTION_TAG};
@@ -13,11 +14,17 @@ use std::sync::Mutex;
 pub(crate) fn hub() -> Result<HubClient> {
     let config = Config::load();
     let url = config.hub_url.ok_or_else(|| {
-        anyhow!("no team hub: set \"hub_url\" and \"hub_token\" in the config file")
+        anyhow!(host_text!(
+            "daemon.noHub",
+            "no team hub: set \"hub_url\" and \"hub_token\" in the config file"
+        ))
     })?;
-    let token = config
-        .hub_token
-        .ok_or_else(|| anyhow!("no hub token: set \"hub_token\" in the config file"))?;
+    let token = config.hub_token.ok_or_else(|| {
+        anyhow!(host_text!(
+            "daemon.noHubToken",
+            "no hub token: set \"hub_token\" in the config file"
+        ))
+    })?;
     HubClient::trusting(&url, &token, config.hub_ca.as_deref().map(Path::new))
 }
 

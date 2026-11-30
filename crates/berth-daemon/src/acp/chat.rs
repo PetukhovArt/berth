@@ -1,6 +1,7 @@
 use super::conn::RpcError;
 use super::driver::{INCOMPATIBLE, STEER};
 use super::{files, map, prompt, AcpLive, AUTO_TITLE_CHARS};
+use crate::not_found;
 use crate::registry::{sanitize_title, Daemon};
 use crate::status::HookEvent;
 use anyhow::{anyhow, bail, ensure, Context, Result};
@@ -10,6 +11,7 @@ use berth_core::acp::{
     AcpItem, AcpSessionState, AttachmentUpload, Choice, OptionCategory, PromptInput, QueueId,
     QueuedPrompt, Rewind,
 };
+use berth_core::host_text;
 use berth_core::{AgentId, ServerEvent, WorktreeId};
 use serde_json::{json, Value};
 use std::future::Future;
@@ -70,7 +72,7 @@ impl Daemon {
             attachments: prompt::store(&self.acp.blobs, &worktree, uploads).await?,
         };
         if input.text.is_empty() && input.attachments.is_empty() {
-            bail!("the prompt is empty");
+            bail!(host_text!("daemon.promptEmpty", "the prompt is empty"));
         }
         let blocks = self.acp_blocks(agent_id, &live, &input).await?;
         let queued = {
@@ -248,7 +250,10 @@ impl Daemon {
                         agent_id,
                         live,
                         AcpItem::Notice {
-                            text: format!("A queued message was not sent: {error:#}"),
+                            text: format!(
+                                "A queued message was not sent: {}",
+                                host_text::plain(&format!("{error:#}"))
+                            ),
                         },
                     );
                 }
@@ -257,17 +262,22 @@ impl Daemon {
     }
 
     pub fn acp_edit_queued(&self, agent_id: &AgentId, id: QueueId, text: &str) -> Result<()> {
-        let live = self.acp.get(agent_id).context("the agent is not running")?;
+        let live = self
+            .acp
+            .get(agent_id)
+            .with_context(|| host_text!("daemon.agentNotRunning", "the agent is not running"))?;
         {
             let mut state = live.state.lock().unwrap();
             let queued = state
                 .queue
                 .iter_mut()
                 .find(|queued| queued.id == id)
-                .context("that message was already sent")?;
+                .with_context(|| {
+                    host_text!("daemon.messageAlreadySent", "that message was already sent")
+                })?;
             let text = text.trim();
             if text.is_empty() && queued.prompt.attachments.is_empty() {
-                bail!("the prompt is empty");
+                bail!(host_text!("daemon.promptEmpty", "the prompt is empty"));
             }
             queued.prompt.text = text.into();
         }
@@ -276,13 +286,19 @@ impl Daemon {
     }
 
     pub fn acp_remove_queued(&self, agent_id: &AgentId, id: QueueId) -> Result<()> {
-        let live = self.acp.get(agent_id).context("the agent is not running")?;
+        let live = self
+            .acp
+            .get(agent_id)
+            .with_context(|| host_text!("daemon.agentNotRunning", "the agent is not running"))?;
         {
             let mut state = live.state.lock().unwrap();
             let before = state.queue.len();
             state.queue.retain(|queued| queued.id != id);
             if state.queue.len() == before {
-                bail!("that message was already sent");
+                bail!(host_text!(
+                    "daemon.messageAlreadySent",
+                    "that message was already sent"
+                ));
             }
         }
         self.acp_push_state(agent_id, &live);
@@ -294,23 +310,31 @@ impl Daemon {
         agent_id: &AgentId,
         id: QueueId,
     ) -> Result<()> {
-        let live = self.acp.get(agent_id).context("the agent is not running")?;
+        let live = self
+            .acp
+            .get(agent_id)
+            .with_context(|| host_text!("daemon.agentNotRunning", "the agent is not running"))?;
         ensure!(
             live.state.lock().unwrap().caps.steer,
-            "this agent cannot take a message during a turn"
+            host_text!(
+                "daemon.cannotSteer",
+                "this agent cannot take a message during a turn"
+            )
         );
         let sid = live.session_id().await?;
         let (at, queued) = {
             let mut state = live.state.lock().unwrap();
             ensure!(
                 live.turn_open.load(Ordering::SeqCst),
-                "the turn already ended"
+                host_text!("daemon.turnEnded", "the turn already ended")
             );
             let at = state
                 .queue
                 .iter()
                 .position(|queued| queued.id == id)
-                .context("that message was already sent")?;
+                .with_context(|| {
+                    host_text!("daemon.messageAlreadySent", "that message was already sent")
+                })?;
             (at, state.queue.remove(at))
         };
         self.acp_push_state(agent_id, &live);
@@ -467,7 +491,7 @@ impl Daemon {
         let worktree = self
             .store
             .get_worktree(worktree)?
-            .context("worktree not found")?;
+            .with_context(not_found::worktree)?;
         files::list(&worktree.path, query, limit).await
     }
 }

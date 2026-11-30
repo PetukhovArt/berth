@@ -9,7 +9,7 @@ type Coded = { code: string; params: Record<string, string> };
 function translate(code: string, params: Record<string, string>): string {
   const key = `host.${code}`;
   const text = t(key as never, params);
-  return text === key ? `${code} ${JSON.stringify(params)}` : text;
+  return text === key ? (params.fallback ?? `${code} ${JSON.stringify(params)}`) : text;
 }
 
 export function hostText(text: string): string;
