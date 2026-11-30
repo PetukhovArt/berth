@@ -175,6 +175,12 @@
   padding-block: 0;
 }
 
+:root input.p-select-label {
+  font-family: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+}
+
 :root .p-tag.vr-tag-control {
   min-height: var(--vr-size-control);
   padding-inline: var(--vr-space-3);
