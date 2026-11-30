@@ -10,7 +10,7 @@ import { useSheet } from '../../../shared/lib/useSheet';
 import { createRequested } from '../model/createRequest';
 import { idleHintKey, nextStep, stepLabelKey, stepShortLabelKey } from '../model/nextStep';
 
-const props = withDefaults(defineProps<{ path: string; branch: string; hasRequest: boolean; refreshKey?: string; testid?: string; quiet?: boolean }>(), { testid: 'git-step', refreshKey: undefined });
+const props = withDefaults(defineProps<{ path: string; branch: string; hasRequest: boolean; refreshKey?: string; testid?: string; quiet?: boolean; block?: boolean }>(), { testid: 'git-step', refreshKey: undefined });
 
 const state = ref<GitState | null>(null);
 const busy = ref(false);
@@ -116,7 +116,7 @@ onBeforeUnmount(() => window.removeEventListener('focus', refresh));
 </script>
 
 <template>
-  <div v-if="step" class="git-step" :data-testid="testid">
+  <div v-if="step" class="git-step" :data-block="block || undefined" :data-testid="testid">
     <span v-if="hint && !quiet" v-tooltip="hint" class="hint" :data-testid="`${testid}-hint`">{{ hint }}</span>
     <VButton v-tooltip="[label, hint].filter(Boolean).join('\n')" type="button" size="small" class="run" :disabled="!runnable || busy" :aria-busy="busy" :aria-label="busy ? t('gitStep.working') : label" :data-testid="`${testid}-run`" @click="click">
       <GitBranch class="glyph" :size="14" aria-hidden="true" />
@@ -186,6 +186,16 @@ onBeforeUnmount(() => window.removeEventListener('focus', refresh));
 .run {
   flex: none;
   white-space: nowrap;
+}
+
+:root[data-vr-viewport='phone'] .git-step[data-block] {
+  flex: 1 1 100%;
+  margin-inline-end: calc(var(--vr-space-3) - var(--vr-space-2));
+}
+
+:root[data-vr-viewport='phone'] .git-step[data-block] .run {
+  flex: 1;
+  justify-content: center;
 }
 
 .glyph,

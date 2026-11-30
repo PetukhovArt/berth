@@ -111,7 +111,7 @@ watch(
         <VButton v-tooltip="t('agents.changes.refresh')" size="small" severity="secondary" text :loading="refreshing" :aria-label="t('agents.changes.refresh')" data-testid="worktree-changes-refresh" @click="load">
           <template #icon><RefreshCw :size="14" /></template>
         </VButton>
-        <GitStepButton v-if="worktree?.branch" quiet testid="changes-git-step" :path="worktree.path" :branch="worktree.branch" :has-request="!!request" :refresh-key="status" />
+        <GitStepButton v-if="worktree?.branch" quiet block testid="changes-git-step" :path="worktree.path" :branch="worktree.branch" :has-request="!!request" :refresh-key="status" />
       </template>
     </DiffView>
   </div>

@@ -580,7 +580,7 @@ defineExpose({ focusThread, focusFile, root });
             <template #icon><ChevronDown :size="14" /></template>
           </VButton>
         </span>
-        <VToggleButton v-tooltip="t('forge.diff.wrap')" :model-value="wrap" size="small" data-testid="diff-wrap" @update:model-value="toggleWrap">
+        <VToggleButton v-tooltip="t('forge.diff.wrap')" :model-value="wrap" size="small" :aria-label="t('forge.diff.wrap')" data-testid="diff-wrap" @update:model-value="toggleWrap">
           <WrapText :size="14" /><span class="tool-label">{{ t('forge.diff.wrap') }}</span>
         </VToggleButton>
         <VSelectButton class="vr-wide-only" :model-value="shownMode" :options="modeOptions" :label="t('forge.diff.modeLabel')" @update:model-value="setMode($event as Mode)">
@@ -832,6 +832,12 @@ defineExpose({ focusThread, focusFile, root });
 
 :root[data-vr-viewport='phone'] .toolbar {
   flex-wrap: wrap;
+  gap: var(--vr-space-1) var(--vr-space-3);
+  padding-block: var(--vr-space-1);
+}
+
+:root[data-vr-viewport='phone'] .toolbar .tool-label {
+  display: none;
 }
 
 .spacer {
