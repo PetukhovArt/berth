@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue';
 import { invoke, isDesktop } from '../../../bridge';
+import { useSettings } from '../../../shared/config/settings/store';
 import { info, openUpdate, refresh, restart, short } from './state';
 import { checkRelease, installRelease, releaseStatus, releaseUpdates } from './release';
 
@@ -22,7 +23,7 @@ export const latestVersion = computed<Latest>(() => {
     if (status.state === 'failed') return { state: 'failed', error: status.error };
     if ('version' in status) return { state: 'known', text: status.version };
     if (status.state === 'upToDate') return appVersion.value ? { state: 'known', text: appVersion.value } : { state: 'unknown' };
-    return { state: 'checking' };
+    return status.state === 'checking' ? { state: 'checking' } : { state: 'unknown' };
   }
   const state = info.value;
   if (!state) return { state: 'checking' };
@@ -65,7 +66,7 @@ export async function loadVersions(): Promise<void> {
   if (!isDesktop) return;
   if (releaseUpdates()) {
     appVersion.value ??= await invoke<string>('app_version').catch(() => null);
-    if (releaseStatus.value.state === 'idle') await checkRelease();
+    if (releaseStatus.value.state === 'idle' && useSettings().values.value['app.autoUpdate']) await checkRelease();
     return;
   }
   await refresh();
