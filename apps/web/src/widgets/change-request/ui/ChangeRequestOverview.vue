@@ -96,7 +96,7 @@ const pipelineStatus = computed(() => (pipeline.value ? pipeline.value.status : 
           <VButton v-if="session" v-tooltip="t('forge.request.openSession')" class="status-link session-link" size="small" severity="secondary" text data-testid="cr-fact-session-open" @click="dock.openWhenListed(session.ref)">
             <StatusIcon :status="statusOf(session)" :unseen="session.unseen" />
             <span class="session-name">{{ session.name }}</span>
-            <span class="pipe-id">{{ t(`agents.status.${statusOf(session)}`) }}</span>
+            <span class="pipe-id session-status">{{ t(`agents.status.${statusOf(session)}`) }}</span>
           </VButton>
           <span v-else class="pipe-id" data-testid="cr-fact-no-session">{{ t('forge.request.noSession') }}</span>
           <template v-if="request.state === 'open'">
@@ -257,7 +257,16 @@ const pipelineStatus = computed(() => (pipeline.value ? pipeline.value.status : 
 }
 
 .session-name {
+  flex: 0 1 auto;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.session-status {
+  flex: none;
+  max-width: 50%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;

@@ -11,6 +11,7 @@
 - Fixed session tab titles being cut at 200px while the tab had room for more
 - Fixed the session header collapsing in a narrow pane: the Chat, Merge request and Changes switch now shrinks to icons, the extra actions move into a `...` menu, and the title keeps a minimum width instead of the buttons squeezing to nothing or running past the edge
 - Fixed the selects in the New Session dialog looking different from its text fields: they now have the same border, background and font size
+- Fixed the session status in the merge request side panel, such as "waiting for you", wrapping to two lines: it now stays on one line and the session name is shortened instead
 
 ## 0.26.1 (2026-11-28)
 
