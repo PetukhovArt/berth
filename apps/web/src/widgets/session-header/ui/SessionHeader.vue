@@ -106,8 +106,10 @@ const share = useTemplateRef<InstanceType<typeof ShareButton>>('share');
 const taskNote = useTemplateRef<InstanceType<typeof TaskNoteButton>>('taskNote');
 const agentLog = useTemplateRef<InstanceType<typeof AgentLogButton>>('agentLog');
 const gitStep = useTemplateRef<InstanceType<typeof GitStepButton>>('gitStep');
+const overlap = useTemplateRef<InstanceType<typeof OverlapChip>>('overlap');
 const header = useTemplateRef<HTMLElement>('header');
-const fit = useHeaderFit(header, computed(() => !phone.value));
+const titleEl = useTemplateRef<HTMLElement>('titleEl');
+const fit = useHeaderFit(header, computed(() => !phone.value), titleEl);
 let menuAnchor: HTMLElement | null = null;
 
 function defer(entry: MenuAction, anchor: HTMLElement | null) {
@@ -115,10 +117,11 @@ function defer(entry: MenuAction, anchor: HTMLElement | null) {
 }
 
 const menuGroups = computed<MenuAction[][]>(() => {
-  if (!phone.value && fit.value < 2) return [];
-  const all = phone.value || fit.value >= 3;
+  if (!phone.value && fit.value < 3) return [];
+  const all = phone.value || fit.value >= 4;
   const pick = (entries: [MenuAction | null | undefined, boolean][]) => entries.filter((entry): entry is [MenuAction, boolean] => !!entry[0] && (all || !entry[1])).map(([entry]) => entry);
   return [
+    fit.value >= 5 ? pick([[overlap.value?.item, false]]) : [],
     pick([[continueAs.value?.item, false], [backend.value?.item, true]]),
     pick([[route.value?.item, true], [checkpoints.value?.item, false], [share.value?.item, false], [taskNote.value?.item, false], [agentLog.value?.item, false]]),
     phone.value ? pick([[gitStep.value?.item, false]]) : [],
@@ -162,12 +165,12 @@ watch(
     </div>
     <div v-else class="identity">
       <div class="title-row">
-        <span v-tooltip="node.name" class="title" data-testid="session-header-title">{{ node.name }}</span>
+        <span ref="titleEl" v-tooltip="node.name" class="title" data-testid="session-header-title">{{ node.name }}</span>
         <span v-if="status" v-tooltip="statusText" class="pill" :data-tone="tone" data-testid="session-header-status">
           <StatusIcon class="icon":status="status" :unseen="state?.unseen ?? node.unseen" />
           <span class="status-text">{{ statusText }}</span>
         </span>
-        <OverlapChip v-if="agent && !inspectorShown" :agent-id="agent.id" />
+        <OverlapChip v-if="agent && !inspectorShown" ref="overlap" class="overlap-chip" :agent-id="agent.id" :compact="fit >= 1" />
       </div>
       <div v-if="meta" class="meta" data-testid="session-header-meta">{{ meta }}</div>
     </div>
@@ -184,7 +187,7 @@ watch(
       <template #icon><Ellipsis :size="16" /></template>
     </VButton>
     <GitStepButton v-if="worktree && worktree.branch" ref="gitStep" :path="worktree.path" :branch="worktree.branch" :has-request="!!mr" :refresh-key="status" />
-    <SessionViewSwitch :panel="panel" :active="active" :compact="fit >= 1" />
+    <SessionViewSwitch :panel="panel" :active="active" :compact="fit >= 2" />
     <VMenu ref="menu" :model="menuModel" :label="t('agents.session.actions')" />
   </header>
 </template>
@@ -264,17 +267,18 @@ watch(
   flex: none;
 }
 
-.session-header[data-fit='2'] .low,
-.session-header[data-fit='3'] .actions,
-.session-header[data-fit='4'] .actions {
+.session-header[data-fit='3'] .low,
+.session-header[data-fit='4'] .actions,
+.session-header[data-fit='5'] .actions,
+.session-header[data-fit='5'] .overlap-chip {
   display: none;
 }
 
-.session-header[data-fit='4'] .identity {
+.session-header[data-fit='5'] .identity {
   min-width: 7rem;
 }
 
-.session-header[data-fit='4'] .status-text {
+.session-header[data-fit='5'] .status-text {
   display: none;
 }
 

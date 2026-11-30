@@ -1,13 +1,20 @@
 import { nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue';
 
-const FIT_TIERS = 4;
+const FIT_TIERS = 5;
+const READABLE_TITLE_REM = 8;
 
-export function useHeaderFit(element: Ref<HTMLElement | null>, enabled: Ref<boolean>) {
+export function useHeaderFit(element: Ref<HTMLElement | null>, enabled: Ref<boolean>, title: Ref<HTMLElement | null>) {
   const tier = ref(0);
   let running = false;
   let again = false;
   let resizes: ResizeObserver | undefined;
   let mutations: MutationObserver | undefined;
+
+  function squeezed() {
+    const el = title.value;
+    if (!el || el.scrollWidth <= el.clientWidth) return false;
+    return el.clientWidth < READABLE_TITLE_REM * parseFloat(getComputedStyle(document.documentElement).fontSize);
+  }
 
   async function fit() {
     const el = element.value;
@@ -22,7 +29,7 @@ export function useHeaderFit(element: Ref<HTMLElement | null>, enabled: Ref<bool
       if (enabled.value) {
         tier.value = 0;
         await nextTick();
-        while (el.scrollWidth > el.clientWidth && next < FIT_TIERS) {
+        while ((el.scrollWidth > el.clientWidth || squeezed()) && next < FIT_TIERS) {
           next += 1;
           tier.value = next;
           await nextTick();
