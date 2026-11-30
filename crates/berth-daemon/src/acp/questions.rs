@@ -180,6 +180,7 @@ fn choices_of(schema: &Value) -> (Vec<Choice>, bool) {
                         .unwrap_or(value)
                         .to_string(),
                     description: None,
+                    efforts: Vec::new(),
                 })
             })
             .collect();
@@ -199,6 +200,7 @@ fn choices_of(schema: &Value) -> (Vec<Choice>, bool) {
                 value: value.to_string(),
                 name: str_at(entry, "title").unwrap_or(value).to_string(),
                 description: str_at(entry, "description").map(str::to_string),
+                efforts: Vec::new(),
             }),
             None => free = free || str_at(entry, "type") == Some("string"),
         }

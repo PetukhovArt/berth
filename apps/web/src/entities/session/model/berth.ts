@@ -3,6 +3,7 @@ import { computed, shallowRef, type ComputedRef, type ShallowRef } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { watchUsageLimits } from './limits';
 import { holdRestored } from './restoredPrompts';
+import { rememberLaunchChoices } from './launchChoices';
 
 export type AgentKind = 'claude' | 'codex' | 'cursor' | 'opencode' | 'grok' | 'acp';
 export type Backend = 'chat' | 'terminal';
@@ -50,7 +51,7 @@ type Terminal = { id: string; worktree_id: string; name: string; sort_order: num
 type Entity = { Workspace: Workspace } | { Project: Project } | { Worktree: Worktree } | { Agent: Agent } | { Terminal: Terminal };
 type EntityId = { Workspace: string } | { Project: string } | { Worktree: string } | { Agent: string } | { Terminal: string };
 
-type AcpChoice = { value: string; name: string; description: string | null };
+type AcpChoice = { value: string; name: string; description: string | null; efforts?: string[] };
 export type AcpQuestion = { id: string; header: string; text: string; choices: AcpChoice[]; multi_select: boolean; free_text_allowed: boolean };
 export type AcpQuestionForm = { questions: AcpQuestion[] };
 export type AcpAnswers = Record<string, string[]>;
@@ -349,9 +350,12 @@ function createStore(): BerthStore {
       case 'acp_queue_cleared':
         holdRestored(event.agent, event.texts);
         return;
-      case 'acp_session':
+      case 'acp_session': {
+        const provider = state.agents.get(event.agent)?.acp_provider;
+        if (provider) rememberLaunchChoices(provider, event.state.options);
         for (const listener of acpSessionListeners) listener(event.agent, event.state);
         return;
+      }
       case 'channel_appended':
         for (const listener of channelListeners) listener(event.channel);
         return;

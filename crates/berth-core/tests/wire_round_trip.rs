@@ -40,6 +40,7 @@ fn choice(full: bool) -> Choice {
         value: "v".into(),
         name: "name".into(),
         description: full.then(|| "why".to_string()),
+        efforts: if full { vec!["high".to_string()] } else { Vec::new() },
     }
 }
 

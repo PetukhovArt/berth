@@ -7,7 +7,7 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { chordJoiner, modifierGlyphs, onlyPrimaryPressed, primaryModifier, primaryPressed } from '../../../shared/lib/platform';
 import { invoke } from '../../../bridge';
-import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, resumeConversation, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth } from '../../../entities/session';
+import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, resumeConversation, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices } from '../../../entities/session';
 import { chatAgentFor, defaultChatAgent, enabledNativeAgent, useProviders, type Provider } from '../../../shared/api/providers';
 import { useSessionTarget } from '../model/sessionTarget';
 import { useKindStates, type KindState } from '../model/kindStates';
@@ -96,11 +96,21 @@ const daemonDown = computed(() => berth?.connection.value.state === 'offline');
 const noProjects = computed(() => berth?.connection.value.state === 'connected' && !location.projects.value.length);
 const expanded = shallowRef(false);
 const backgroundKey = `${modifierGlyphs[primaryModifier]}${chordJoiner}Enter`;
-const MODEL_SUGGESTIONS = ['opus', 'sonnet', 'haiku'];
-const EFFORT_SUGGESTIONS = ['low', 'medium', 'high'];
 const takesLaunchOptions = (value: Kind) => value !== 'terminal' && (acpProviderOf(value) === null || !!providers.value.find((provider) => provider.acp && provider.on_by_default && `acp:${provider.id}` === value));
 const launchOptions = computed(() => takesLaunchOptions(kind.value) && !continuing.value);
-const modelOptions = computed(() => (kind.value === 'claude' || kind.value === 'acp:claude' ? MODEL_SUGGESTIONS : []));
+const listedProvider = computed(() => {
+  const id = acpProviderOf(kind.value) ?? kind.value;
+  return id === 'claude' || id === 'codex' ? id : null;
+});
+const launchChoices = useLaunchChoices(listedProvider);
+const modelOptions = launchChoices.models;
+const effortOptions = computed(() => launchChoices.effortsFor(optional(model.value)));
+
+watch(model, (next) => {
+  const wanted = optional(effort.value);
+  const chosen = modelOptions.value.find((option) => option.value === optional(next));
+  if (wanted && chosen?.efforts.length && !chosen.efforts.includes(wanted)) effort.value = null;
+});
 
 const defaultName = computed(() => generatedName(kind.value));
 
@@ -362,6 +372,8 @@ function onVisible(visible: boolean) {
                 <VSelect
                   v-model="model"
                   :options="modelOptions"
+                  option-label="label"
+                  option-value="value"
                   editable
                   class="chip chip-input"
                   :placeholder="t('agents.newSession.defaultModel')"
@@ -375,7 +387,7 @@ function onVisible(visible: boolean) {
               <template #default="{ labelId, controlId }">
                 <VSelect
                   v-model="effort"
-                  :options="EFFORT_SUGGESTIONS"
+                  :options="effortOptions"
                   editable
                   class="chip chip-input"
                   :placeholder="t('agents.newSession.defaultEffort')"

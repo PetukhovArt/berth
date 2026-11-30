@@ -481,6 +481,7 @@ mod remembered_tests {
             value: value.into(),
             name: value.into(),
             description: None,
+            efforts: Vec::new(),
         }
     }
 

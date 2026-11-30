@@ -18,6 +18,7 @@ export { listSlashCommands, matchSlashCommands } from './model/slashCommands';
 export type { SlashCommand, SlashSource } from './model/slashCommands';
 export { acpMessages } from './model/acpChat';
 export { useChat } from './model/chat';
+export { useLaunchChoices } from './model/launchChoices';
 export { holdRestored, restoredCount, takeRestored } from './model/restoredPrompts';
 export { attachmentName, attachmentSrc, uploadName, uploadSrc } from './model/attachments';
 export { withShellBlocks } from './model/shellTags';

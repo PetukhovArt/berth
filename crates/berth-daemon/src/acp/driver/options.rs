@@ -21,6 +21,7 @@ pub fn config_options(models: &[Model], model: &str, effort: &str) -> Value {
             "value": m.value,
             "name": m.name,
             "description": m.description,
+            "efforts": m.efforts,
         })).collect::<Vec<_>>(),
     })];
     let efforts = models

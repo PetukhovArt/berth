@@ -125,6 +125,13 @@ fn choice(entry: &Value) -> Option<Choice> {
         value: value.to_string(),
         name: str_at(entry, "name").unwrap_or(value).to_string(),
         description: str_at(entry, "description").map(str::to_string),
+        efforts: entry
+            .get("efforts")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|effort| effort.as_str().map(str::to_string))
+            .collect(),
     })
 }
 
