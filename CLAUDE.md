@@ -85,6 +85,8 @@ comments first; a bug fix starts with a failing test; the commit body ends with 
 (`Refs #<n>` for a part); a `CHANGELOG.md` line ends with `(#<n>)`; then label `fixed-on-main` and
 comment the commits. Ask before posting to GitHub.
 
+To file an issue, follow the `file-issue` skill (`.claude/skills/file-issue/SKILL.md`; Claude Code: `/file-issue`).
+
 ## Features backlog
 
 Ideas not yet built are GitHub issues labelled `backlog` (`gh issue list --label backlog`): what is

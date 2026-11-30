@@ -11,6 +11,7 @@
 !/.claude/hooks/
 !/.claude/settings.json
 !/.claude/rules/
+!/.claude/skills/
 
 # Personal, machine-local instructions — never committed
 CLAUDE.local.md
