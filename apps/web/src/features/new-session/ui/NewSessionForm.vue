@@ -694,6 +694,8 @@ function onVisible(visible: boolean) {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  margin-right: -12px;
+  scrollbar-gutter: stable;
   padding-bottom: var(--vr-space-4);
   scroll-padding-block: var(--vr-space-8);
 }
