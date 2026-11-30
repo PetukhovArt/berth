@@ -129,6 +129,19 @@ const bypassesKit = (file, text) => {
   return [...found, ...[...template.matchAll(NATIVE_TITLE)].map((m) => [m.index + m[0].lastIndexOf('title='), 'title='])];
 };
 
+const HOST_RUST = /^apps\/desktop\/src-tauri\/src\/(?!bin\/).*\.rs$/;
+const PER_LANGUAGE_TEXTS = new Set(['tray.rs', 'merge_watch.rs', 'remote.rs', 'platform/linux.rs'].map((file) => `apps/desktop/src-tauri/src/${file}`));
+const CYRILLIC = /\p{Script=Cyrillic}/u;
+const PROSE_ERROR = /\b(?:Err\(|map_err\(\s*\|[^|]*\|)\s*(?:format!\()?\s*"[A-Za-z]+ [a-z]/g;
+const blankComments = (text) => text.replace(RUST_COMMENT, (raw, _hashes, c) => (c ? ' '.repeat(raw.length) : raw));
+const rawHostText = (file, text) =>
+  HOST_RUST.test(file)
+    ? [
+        ...(PER_LANGUAGE_TEXTS.has(file) ? [] : [...text.matchAll(RUST_COMMENT)].filter((m) => !m.groups.c && CYRILLIC.test(m[0]))),
+        ...blankComments(text).matchAll(PROSE_ERROR),
+      ].map((m) => [m.index, m[0]])
+    : [];
+
 const lineOf = (text, offset) => text.slice(0, offset).split('\n').length;
 const scan = (filter, find) =>
   files.filter(filter).flatMap((file) => {
@@ -161,6 +174,7 @@ const checks = [
   ['raw-type', 'размер текста бери из var(--vr-font-size-…)/var(--vr-font-leading-…), em/% или безразмерный line-height: сырые px не масштабируются', async () => scan(() => true, rawType)],
   ['raw-duration', 'длительность движения бери из var(--vr-motion-…), в JS спрашивай isMotionEnabled(): сырые s/ms и smooth не выключаются настройкой ui.animations; исключения: statusAnimation.css и бесконечные spin/pulse', async () => scan(() => true, rawDuration)],
   ['raw-locale', 'даты, время и числа форматируй через formatDate/formatTime/formatNumber/formatRelative из apps/web/src/shared/lib/i18n: toLocale*String и new Intl.* берут язык ОС, а не ui.language', async () => scan(() => true, rawLocale)],
+  ['raw-host-text', 'текст для пользователя из Rust отдавай кодом через host_text!(...), перевод живёт в apps/web в host.<code>: сырая строка не следует ui.language; исключения: tray.rs, merge_watch.rs, remote.rs, platform/linux.rs и bin/', async () => scan(() => true, rawHostText)],
   ['stratum', 'исправь нарушение слоёв: stratum-lint explain <rule> подскажет как, правило не глуши', async () => (lintable.some((file) => file.startsWith('apps/web/')) ? run(`stratum-lint lint --format agent --files ${quoted(lintable)}`) : [])],
   ['oxlint', 'исправь предупреждения oxlint, не отключай правило', async () => (lintable.length ? run(`oxlint --deny-warnings ${quoted(lintable)}`) : [])],
   ['knip', 'удали неиспользуемый export, файл или зависимость', () => run('knip')],
@@ -169,7 +183,7 @@ const checks = [
   ['clippy', 'исправь замечания clippy, не глуши их через allow', async () => (tauriTouched ? run('cargo clippy -p berth-desktop --all-targets -j 4 -- -D warnings') : [])],
 ];
 
-const RULES = new Set(['comments', 'raw-colors', 'new-files', 'tests', 'raw-elements', 'kit-bypass', 'raw-type', 'raw-duration', 'raw-locale']);
+const RULES = new Set(['comments', 'raw-colors', 'new-files', 'tests', 'raw-elements', 'kit-bypass', 'raw-type', 'raw-duration', 'raw-locale', 'raw-host-text']);
 const results = await Promise.all(checks.filter(([name]) => !rulesOnly || RULES.has(name)).map(async ([name, fix, check]) => [name, fix, await check()]));
 for (const [name, fix, found] of results) {
   console.log(found.length ? `✗ ${name}: ${found.length} — ${fix}` : `✓ ${name}`);
