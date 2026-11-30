@@ -5,6 +5,7 @@ import type { PromptQuote } from '../../../entities/session';
 import { VButton, vTooltip } from '../../../shared/ui/kit';
 import { escapeHtml, highlightLines } from '../../../shared/lib/content/highlight';
 import { t } from '../../../shared/lib/i18n/i18n';
+import { MIN_SPLIT_WIDTH } from '../lib/splitWidth';
 import { parsePatch, sideTexts, splitRows, type PatchLine, type SplitRow } from '../lib/patch';
 import ThreadView from './ThreadView.vue';
 
@@ -24,7 +25,6 @@ const emit = defineEmits<{ expand: []; pick: [index: number, extend: boolean]; q
 type Model = { lines: PatchLine[]; rows: SplitRow[]; html: string[]; threads: Map<number, Discussion[]>; orphans: Discussion[] };
 
 const ROW_LIMIT = 2500;
-const MIN_SPLIT_WIDTH = 808;
 const EMPTY: Discussion[] = [];
 
 function safeHighlight(code: string, path: string): string[] {

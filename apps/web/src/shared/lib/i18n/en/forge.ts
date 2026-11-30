@@ -97,6 +97,7 @@ export const forge = {
     modeLabel: 'Diff mode',
     unified: 'Unified',
     split: 'Side by side',
+    splitNeedsWidth: 'Needs a wider pane',
     noFiles: 'No changed files',
     fileView: 'File view',
     code: 'Code',

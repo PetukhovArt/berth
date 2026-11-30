@@ -100,6 +100,7 @@ export const forge: Translation<typeof en> = {
     modeLabel: 'Режим диффа',
     unified: 'Единый',
     split: 'Рядом',
+    splitNeedsWidth: 'Нужна более широкая панель',
     noFiles: 'Нет изменённых файлов',
     fileView: 'Вид файла',
     code: 'Код',

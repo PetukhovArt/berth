@@ -11,6 +11,7 @@ import { isMarkdownPath, type PreviewSource } from '../lib/fileBase';
 import MarkdownPreview from './MarkdownPreview.vue';
 import { fingerprint, loadMarks, saveMarks, type Marks } from '../lib/reviewed';
 import { parsePatch } from '../lib/patch';
+import { MIN_SPLIT_WIDTH } from '../lib/splitWidth';
 import { flatName, treePlace } from '../lib/treePlace';
 const props = defineProps<{ files: DiffFile[]; discussions: Discussion[]; connector?: string; project?: string; headSha?: string; requestUrl?: string; root?: string; quotable?: boolean; state?: { text: string; testid: string; alert?: boolean } | null }>();
 const emit = defineEmits<{ quote: [quote: PromptQuote] }>();
@@ -47,7 +48,9 @@ function storedWrap(): boolean {
 
 const mode = shallowRef<Mode>(storedMode());
 const phone = useIsPhone();
-const shownMode = computed<Mode>(() => (phone.value ? 'unified' : mode.value));
+const paneWidth = shallowRef(0);
+const splitFits = computed(() => paneWidth.value === 0 || paneWidth.value >= MIN_SPLIT_WIDTH);
+const shownMode = computed<Mode>(() => (phone.value || !splitFits.value ? 'unified' : mode.value));
 const wrap = shallowRef(storedWrap());
 const filter = shallowRef('');
 const filesOpen = shallowRef(false);
@@ -202,7 +205,7 @@ const STATUS_SEVERITY = { added: 'success', deleted: 'danger', modified: 'second
 const STATUS_MARK: Record<DiffFile['status'], string> = { added: 'A', deleted: 'D', modified: 'M', renamed: 'R' };
 const modeOptions = computed(() => [
   { value: 'unified', label: t('forge.diff.unified'), title: t('forge.diff.unified'), testId: 'diff-mode-unified' },
-  { value: 'split', label: t('forge.diff.split'), title: t('forge.diff.split'), testId: 'diff-mode-split' },
+  { value: 'split', label: t('forge.diff.split'), title: splitFits.value ? t('forge.diff.split') : t('forge.diff.splitNeedsWidth'), testId: 'diff-mode-split', disabled: !splitFits.value },
 ]);
 const fileViewOptions = computed(() => [
   { value: 'code', label: t('forge.diff.code'), testId: 'diff-file-code' },
@@ -487,13 +490,23 @@ watch(
   },
 );
 
+let paneObserver: ResizeObserver | undefined;
+
 onMounted(() => {
   fileEls.length = props.files.length;
   observeAll();
+  const el = scroller.value;
+  if (!el) return;
+  paneWidth.value = el.clientWidth;
+  paneObserver = new ResizeObserver(() => {
+    paneWidth.value = el.clientWidth;
+  });
+  paneObserver.observe(el);
 });
 
 onBeforeUnmount(() => {
   observer?.disconnect();
+  paneObserver?.disconnect();
   cancelAnimationFrame(settleFrame);
   clearTimeout(flashTimer);
   if (frame) cancelAnimationFrame(frame);
@@ -570,7 +583,7 @@ defineExpose({ focusThread, focusFile, root });
         <VToggleButton v-tooltip="t('forge.diff.wrap')" :model-value="wrap" size="small" data-testid="diff-wrap" @update:model-value="toggleWrap">
           <WrapText :size="14" /><span class="tool-label">{{ t('forge.diff.wrap') }}</span>
         </VToggleButton>
-        <VSelectButton class="vr-wide-only" :model-value="mode" :options="modeOptions" :label="t('forge.diff.modeLabel')" @update:model-value="setMode($event as Mode)">
+        <VSelectButton class="vr-wide-only" :model-value="shownMode" :options="modeOptions" :label="t('forge.diff.modeLabel')" @update:model-value="setMode($event as Mode)">
           <template #option="{ option }"><component :is="option.value === 'split' ? Columns2 : Rows2" :size="14" /><span class="tool-label">{{ option.label }}</span></template>
         </VSelectButton>
         <slot name="actions" />
