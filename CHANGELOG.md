@@ -16,6 +16,7 @@
 - Fixed the footer of the worktree cleanup dialog on the phone: the "Also delete the local branches" checkbox now has its own row above the buttons instead of squeezing its label and the Cancel button
 - Fixed the counts on the sidebar tabs (Sessions, My MRs, Reviews) being round badges as big as the icon when the tabs show only icons: the count is now a small number next to the label or icon, amber when sessions wait for you
 - Fixed the Changes tab toolbar on the phone: the "Commit and push" button no longer sits alone like a tooltip, it is now a full-width button under a tidier row with the review count, wrap and refresh buttons
+- Fixed the counts on the collapsed sidebar being 16 to 18px circles over the icons: they are now 14px pills like in the design, and the Reviews count is grey like My MRs
 
 ## 0.26.1 (2026-11-28)
 

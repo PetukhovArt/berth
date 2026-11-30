@@ -86,6 +86,16 @@
   background: transparent;
 }
 
+:root .vr-badge.vr-badge-xs {
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  font-size: calc(var(--vr-font-size-3xs) * 1.0556);
+  font-weight: 700;
+  line-height: 1;
+}
+
 :root .vr-badge-plain.p-badge-secondary {
   color: var(--vr-color-text-muted);
 }

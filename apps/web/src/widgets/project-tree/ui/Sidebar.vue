@@ -187,7 +187,7 @@ onUnmounted(() => {
       >
         <template #icon>
           <component :is="tabIcons[tab.id]" :size="16" />
-          <VBadge v-if="tab.count" class="count" :value="tab.count" :severity="tabBadgeSeverity(tab.tone)" size="small" :data-testid="`rail-tab-count-${tab.id}`" />
+          <VBadge v-if="tab.count" class="count" :value="tab.count" :severity="tabBadgeSeverity(tab.tone)" size="xs" :data-testid="`rail-tab-count-${tab.id}`" />
         </template>
       </VButton>
     </div>

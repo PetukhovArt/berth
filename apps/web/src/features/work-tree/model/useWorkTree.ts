@@ -208,7 +208,7 @@ function createWorkTree(scope: Scope) {
       c.mrsAttention
         ? { id: 'mrs', label: t('workbench.tabMrs'), count: c.mrsAttention, tone: 'alert', title: t('workbench.tabAttention', { count: c.mrsAttention }) }
         : { id: 'mrs', label: t('workbench.tabMrs'), count: c.mrs || undefined, tone: 'muted', title: t('workbench.tabOpen', { count: c.mrs }) },
-      { id: 'reviews', label: t('workbench.tabReviews'), count: c.reviews || undefined, tone: 'accent', title: t('workbench.tabReviewsPending', { count: c.reviews }) },
+      { id: 'reviews', label: t('workbench.tabReviews'), count: c.reviews || undefined, tone: 'muted', title: t('workbench.tabReviewsPending', { count: c.reviews }) },
     ];
     if (c.tasks || jira.jiraConnectors.value.length) list.push({ id: 'tasks', label: t('workbench.tabTasks'), count: c.tasks || undefined, tone: 'muted', title: t('workbench.tabOpen', { count: c.tasks }) });
     return list;
