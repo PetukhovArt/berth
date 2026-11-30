@@ -30,7 +30,8 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "shortDescription": "A self-hosted agent platform for coding agents and teams",
+    "shortDescription": "Berth is a self-hosted agent platform: it runs coding agents from any vendor for you and your team, on your own machines.",
+    "longDescription": "Berth is a self-hosted agent platform: it runs coding agents from any vendor for you and your team, on your own machines. It works for a solo developer on one machine too.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

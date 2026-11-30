@@ -1,6 +1,9 @@
 # Berth
 
-Berth is a self-hosted agent platform: it runs coding agents from any vendor for you and your team, on your own machines. A daemon owns the agents' sessions; the desktop app and its phone client attach and detach without losing work.
+Berth is a self-hosted agent platform: it runs coding agents from any vendor for you and your team, on your own machines.
+It works for a solo developer on one machine too.
+
+A daemon owns the agents' sessions; the desktop app and its phone client attach and detach without losing work.
 
 This file holds the terms the code has today. Platform terms that are planned but not built yet live in `VISION.md`.
 

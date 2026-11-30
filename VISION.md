@@ -1,7 +1,7 @@
 # Vision
 
 Berth is a self-hosted agent platform: it runs coding agents from any vendor for you and your team, on your own machines.
-On one machine, with no server and no team, it works the same for a solo developer.
+It works for a solo developer on one machine too.
 
 A few words first. A harness is the agent program around a model: Claude Code, Codex, Grok, or an agent that speaks the Agent Client Protocol (ACP), such as Cursor, OpenCode or Gemini. The hub is a small server a team runs itself; members' Berth installs connect to it. Capitalised terms below are defined under [Platform terms](#platform-terms).
 
@@ -19,14 +19,14 @@ T3 Code also runs agents from several vendors on your own machines, but it conne
 
 Today Berth runs agent CLIs in git worktrees, shows which agent needs you in the Inbox, reviews merge requests, and connects a team through a self-hosted hub with channels and roles. The plan is to build these layers on top:
 
-- The hub becomes the control plane: the place that holds the team's rules, Agent Definitions, Channels and permissions. Member daemons and headless `berth-server` containers become Machines that run agents, so a team rule keeps working when its author's laptop is closed.
-- Events from outside become work. A Watcher turns a source (a forge, a tracker, a schedule, a webhook, a messenger, Berth's own agents) into Events. A Trigger picks the Events it cares about, and a Reaction runs a chain of steps: post to a Channel, ask in the Inbox, wait, branch, run an agent, run a script. Agents write rules in a strict format, the hub runs them step by step and records each step so a run survives a restart, and a canvas shows every rule and every run.
-- The organization model follows how companies already split work. An Organization owns its git namespaces. A Workspace is one team's set of co-dependent repos, what service catalogues call a system, and Workspaces link to each other along their dependencies.
-- A session can span the repos of a Workspace, writing to some and reading the base branch of others.
-- People read a Channel, not a terminal. Agents post what matters to people, the Inbox collects what waits on a person, and the terminal and transcript stay one click away for debugging.
-- Agent Definitions describe roles, such as a pipeline fixer or a reviewer, on top of the harness configuration a team already has. They do not replace it.
-- Model Access is configurable: personal subscriptions stay on their owner's machine, and team rules use API keys, an organization gateway or service accounts.
-- Every screen becomes an App, including the Inbox, the Channel and the canvas. Users and their agents can fork them, build new ones and place panels where they want them.
+- The hub becomes the control plane: the place that holds the team's rules, Agent Definitions, Channels and permissions. Member daemons and headless `berth-server` containers become Machines that run agents, so a team rule keeps working when its author's laptop is closed. ([ADR 0001](docs/adr/0001-hub-is-the-control-plane.md), [ADR 0008](docs/adr/0008-versioned-hub-protocol.md))
+- Events from outside become work. A Watcher turns a source (a forge, a tracker, a schedule, a webhook, a messenger, Berth's own agents) into Events. A Trigger picks the Events it cares about, and a Reaction runs a chain of steps: post to a Channel, ask in the Inbox, wait, branch, run an agent, run a script. Agents write rules in a strict format, the hub runs them step by step and records each step so a run survives a restart, and a canvas shows every rule and every run. ([ADR 0003](docs/adr/0003-rules-as-ast.md))
+- The organization model follows how companies already split work. An Organization owns its git namespaces. A Workspace is one team's set of co-dependent repos, what service catalogues call a system, and Workspaces link to each other along their dependencies. ([ADR 0002](docs/adr/0002-organization-workspace-project.md))
+- A session can span the repos of a Workspace, writing to some and reading the base branch of others. ([ADR 0007](docs/adr/0007-workspace-worktree.md))
+- People read a Channel, not a terminal. Agents post what matters to people, the Inbox collects what waits on a person, and the terminal and transcript stay one click away for debugging. ([ADR 0005](docs/adr/0005-channel-over-session.md))
+- Agent Definitions describe roles, such as a pipeline fixer or a reviewer, on top of the harness configuration a team already has. They do not replace it. ([ADR 0004](docs/adr/0004-thin-agent-definition-and-model-access.md))
+- Model Access is configurable: personal subscriptions stay on their owner's machine, and team rules use API keys, an organization gateway or service accounts. ([ADR 0004](docs/adr/0004-thin-agent-definition-and-model-access.md))
+- Every screen becomes an App, including the Inbox, the Channel and the canvas. Users and their agents can fork them, build new ones and place panels where they want them. ([ADR 0006](docs/adr/0006-apps-docking-hub-store.md))
 
 ## Now, Next, Later
 

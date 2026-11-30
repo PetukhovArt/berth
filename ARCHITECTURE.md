@@ -1,6 +1,8 @@
 # How Berth works
 
 Berth is a self-hosted agent platform: it runs coding agents from any vendor for you and your team, on your own machines.
+It works for a solo developer on one machine too.
+
 Where it is heading is in `VISION.md`, vocabulary in `GLOSSARY.md`. Details live in the code: this
 file is the map, not the spec.
 
