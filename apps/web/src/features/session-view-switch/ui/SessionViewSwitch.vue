@@ -8,8 +8,8 @@ import { lookupChanges } from '../model/worktreeChanged';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useBerth } from '../../../entities/session';
 import { VSelectButton, useIsPhone } from '../../../shared/ui/kit';
-import { FileDiff, GitPullRequest, MessageSquare, SquareTerminal } from '../../../shared/ui/icons';
-import { isAvailable, sessionViewModes, showView, viewOf, worktreeOf, type SessionView, type SessionViewMode } from '../model/sessionView';
+import { FileDiff, GitPullRequest, MessageSquare, MessagesSquare, SquareTerminal } from '../../../shared/ui/icons';
+import { homeView, isAvailable, sessionViewModes, showView, viewOf, worktreeOf, type SessionView, type SessionViewMode } from '../model/sessionView';
 
 const props = defineProps<{ panel: DockviewPanelApi; active: boolean; compact?: boolean }>();
 
@@ -19,7 +19,10 @@ const current = computed(() => viewOf(props.panel.id));
 const phone = useIsPhone();
 const modes = computed(() => {
   const available = sessionViewModes.filter((mode) => isAvailable(props.panel.id, mode.view));
-  return phone.value ? [...available].sort((a, b) => Number(b.view === 'chat') - Number(a.view === 'chat')) : available;
+  if (!phone.value) return available;
+  const home = homeView(props.panel.id);
+  const rank = (view: SessionView) => (view === home ? 2 : view === 'chat' ? 1 : 0);
+  return [...available].sort((a, b) => rank(b.view) - rank(a.view));
 });
 
 watch(
@@ -57,7 +60,7 @@ const selected = computed({
 const modeOf = (view: string) => sessionViewModes.find((mode) => mode.view === view);
 const actionOf = (view: string) => modeOf(view)?.action ?? '';
 const letterOf = (view: string) => modeOf(view)?.letter ?? '';
-const ICONS = { terminal: SquareTerminal, chat: MessageSquare, mr: GitPullRequest, diff: FileDiff };
+const ICONS = { channel: MessagesSquare, terminal: SquareTerminal, chat: MessageSquare, mr: GitPullRequest, diff: FileDiff };
 const iconOf = (view: string) => ICONS[view as SessionView];
 </script>
 

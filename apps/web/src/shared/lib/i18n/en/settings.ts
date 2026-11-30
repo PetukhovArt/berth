@@ -157,6 +157,12 @@ export const settings = {
       description: 'The branch New worktree… and berth worktree start from, fetched from origin first. Pairs of project name and branch: my-app=develop. A project not listed starts from develop, main or master, the first one it has.',
       placeholder: 'my-app=develop',
     },
+    sessionsFirstView: {
+      label: 'First view of a session',
+      description: 'What a session shows when you open it. Channel: the messages of its Channel, when channels are available. Agent: the terminal, or the chat of a chat agent.',
+      channel: 'Channel',
+      agent: 'Agent',
+    },
     sessionsMrPrompt: {
       label: 'Merge request session prompt',
       description: 'First prompt of a session opened from a merge request. Placeholders: {url} {title} {description} {branch} {target} {issue} {author}. Empty: the built-in prompt in the interface language.',

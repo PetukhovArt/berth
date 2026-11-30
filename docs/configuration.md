@@ -396,6 +396,7 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `sessions.default_kind` | `claude` | Sessions | the type New Session selects: `claude`, `codex`, `grok` or `terminal` |
 | `sessions.default_model` | empty | Sessions | model New Session fills in; empty lets the agent pick |
 | `sessions.default_effort` | empty | Sessions | effort New Session fills in; empty lets the agent pick |
+| `sessions.first_view` | `channel` | Sessions | what an Agent session shows when you open it: its `channel` when channels are available, or the `agent` itself (the terminal, or the chat of a chat agent) |
 | `sessions.mrPrompt` | empty | Sessions | first prompt of a session opened from a merge request, with `{url}`, `{title}`, `{description}`, `{branch}`, `{target}`, `{issue}` and `{author}`; empty uses the built-in prompt in the interface language |
 | `sessions.mrEndedSession` | `ask` | Sessions | what Open in session does when the merge request's worktree has an ended session and no live one: `ask`, `continue` the ended one, or start a `new` one |
 | `sessions.worktreeBase` | `{}` | Sessions | writes `worktree_base` |

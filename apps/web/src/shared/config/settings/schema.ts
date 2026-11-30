@@ -200,6 +200,17 @@ export const SETTINGS = {
     category: 'sessions',
     placeholder: 'settings.def.sessionsDefaultEffort.placeholder',
   },
+  'sessions.first_view': {
+    type: 'enum',
+    default: 'channel',
+    label: 'settings.def.sessionsFirstView.label',
+    description: 'settings.def.sessionsFirstView.description',
+    category: 'sessions',
+    options: [
+      { value: 'channel', label: 'settings.def.sessionsFirstView.channel' },
+      { value: 'agent', label: 'settings.def.sessionsFirstView.agent' },
+    ],
+  },
   'sessions.mrPrompt': {
     type: 'string',
     default: '',

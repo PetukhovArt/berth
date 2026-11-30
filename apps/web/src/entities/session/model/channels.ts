@@ -162,8 +162,12 @@ export function openChannel(key: string, split = false): void {
   useDock().openPanel({ id: channelPanelId(key), component: 'channel', title: `# ${key}`, params: { key } }, split);
 }
 
-export async function openChannelFor(key: string): Promise<void> {
+export async function joinChannel(key: string): Promise<void> {
   await call({ OpenChannel: { key, agent: null } }).catch(() => undefined);
+}
+
+export async function openChannelFor(key: string): Promise<void> {
+  await joinChannel(key);
   openChannel(key);
 }
 

@@ -160,6 +160,12 @@ export const settings: Translation<typeof en> = {
       description: 'Ветка, от которой создаются New worktree… и berth worktree, предварительно полученная из origin. Пары имени проекта и ветки: my-app=develop. Проект, которого нет в списке, создаётся от первой найденной из develop, main и master.',
       placeholder: 'my-app=develop',
     },
+    sessionsFirstView: {
+      label: 'Первый экран сессии',
+      description: 'Что показывает сессия при открытии. Канал: сообщения её канала, если каналы доступны. Агент: терминал или чат агента с чатом.',
+      channel: 'Канал',
+      agent: 'Агент',
+    },
     sessionsMrPrompt: {
       label: 'Промпт сессии из merge request',
       description: 'Первый промпт сессии, открытой из merge request. Подстановки: {url} {title} {description} {branch} {target} {issue} {author}. Пусто — встроенный промпт на языке интерфейса.',

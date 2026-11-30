@@ -1,10 +1,12 @@
-import { shallowRef } from 'vue';
+import { effectScope, shallowRef } from 'vue';
 import type { ChangeRequestRef } from '../../../shared/api/connectors/api';
 import { hasChanges } from './worktreeChanged';
 import { knownMr } from '../../../entities/merge-request';
 import { useDock } from '../../../shared/model/dock';
+import { useSettings } from '../../../shared/config/settings/store';
+import { channelKeyOf } from '../../../entities/jira-issue';
 import { useIsPhone } from '../../../shared/ui/kit';
-import { useSessionDock, useBerth, sessionStateOf, useExternalSessions, externalKey, isChat, isHarness, type Harness, type SessionRef } from '../../../entities/session';
+import { useSessionDock, useBerth, useHubAdmin, sessionStateOf, useExternalSessions, externalKey, isChat, isHarness, type Harness, type SessionRef } from '../../../entities/session';
 
 export type SessionWorktree = { path: string; branch: string };
 
@@ -51,7 +53,30 @@ function chatOf(panelId: string): { harness: Harness | 'acp'; sessionId: string;
 
 const phone = useIsPhone();
 
+const CHANNEL_HUB_STATES: ReadonlySet<string> = new Set(['member', 'admin', 'local']);
+let hub: ReturnType<typeof useHubAdmin> | null = null;
+
+function channelsAvailable(): boolean {
+  hub ??= effectScope(true).run(() => useHubAdmin()) ?? null;
+  return hub !== null && CHANNEL_HUB_STATES.has(hub.state.value);
+}
+
+function channelOf(panelId: string): string | null {
+  const ref = useBerth()?.sessions.value.get(panelId)?.ref;
+  if (!ref || !('Agent' in ref) || !channelsAvailable()) return null;
+  const branch = worktreeOf(panelId)?.branch;
+  return branch ? channelKeyOf(branch) : null;
+}
+
 const SESSION_VIEWS = {
+  channel: {
+    letter: 'L',
+    available: (panelId: string) => channelOf(panelId) !== null,
+    props: (panelId: string) => {
+      const channel = channelOf(panelId);
+      return channel ? { channel } : null;
+    },
+  },
   terminal: {
     letter: 'T',
     available: (panelId: string) => acpAgentOf(panelId) === null && !(phone.value && useBerth()?.sessions.value.has(panelId)),
@@ -101,8 +126,14 @@ export function viewProps(panelId: string, view: SessionView): Record<string, un
   return SESSION_VIEWS[view].props(panelId);
 }
 
-function homeView(panelId: string): SessionView {
+const { values: settings } = useSettings();
+
+function agentHome(panelId: string): 'terminal' | 'chat' {
   return acpAgentOf(panelId) === null && !(phone.value && chatOf(panelId)) ? 'terminal' : 'chat';
+}
+
+export function homeView(panelId: string): SessionView {
+  return settings.value['sessions.first_view'] === 'channel' && isAvailable(panelId, 'channel') ? 'channel' : agentHome(panelId);
 }
 
 export function viewOf(panelId: string): SessionView {
@@ -114,7 +145,7 @@ export function viewOf(panelId: string): SessionView {
 const talked = shallowRef<ReadonlyMap<string, 'terminal' | 'chat'>>(new Map());
 
 export function talkViewOf(panelId: string): 'terminal' | 'chat' {
-  const view = talked.value.get(panelId) ?? homeView(panelId);
+  const view = talked.value.get(panelId) ?? agentHome(panelId);
   return view === 'chat' && isAvailable(panelId, 'chat') ? 'chat' : isAvailable(panelId, 'terminal') ? 'terminal' : 'chat';
 }
 

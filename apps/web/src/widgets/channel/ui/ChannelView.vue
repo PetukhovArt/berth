@@ -3,11 +3,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplate
 import { VButton, VMessage, VTag, VTextarea, vTooltip } from '../../../shared/ui/kit';
 import { Bot, UserRound } from '../../../shared/ui/icons';
 import { t, useI18n } from '../../../shared/lib/i18n/i18n';
-import { agentName, answerInChannel, channelRequestOf, describeError, grantChannelAccess, isAgentMessage, isChannelReply, isNoteMessage, isOwnAgentRequest, onChannelAppended, ownAgentsFor, postNote, postToChannel, promoteChannelMessage, readChannel, readChannelGrants, readPresence, refreshChannels, revokeChannelGrant, settlementOf, useMay, type ChannelGrant, type ChannelMessage, type ChannelPresent, type ChannelRequest, type ChannelSettlement } from '../../../entities/session';
+import { agentName, answerInChannel, channelRequestOf, describeError, grantChannelAccess, isAgentMessage, isChannelReply, isNoteMessage, isOwnAgentRequest, onChannelAppended, ownAgentsFor, postNote, postToChannel, joinChannel, promoteChannelMessage, readChannel, readChannelGrants, readPresence, refreshChannels, revokeChannelGrant, settlementOf, useMay, type ChannelGrant, type ChannelMessage, type ChannelPresent, type ChannelRequest, type ChannelSettlement } from '../../../entities/session';
 
 const POLL_MS = 4000;
 
-const props = defineProps<{ channel: string }>();
+const props = defineProps<{ channel: string; join?: boolean }>();
 
 const { formatDate } = useI18n();
 const messages = shallowRef<ChannelMessage[]>([]);
@@ -172,7 +172,10 @@ function onKeydown(event: KeyboardEvent) {
   send();
 }
 
-onMounted(() => void poll());
+onMounted(async () => {
+  if (props.join) await joinChannel(props.channel);
+  if (!stopped) void poll();
+});
 onBeforeUnmount(() => {
   stopped = true;
   clearTimeout(timer);

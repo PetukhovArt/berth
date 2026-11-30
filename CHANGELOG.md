@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Changed buttons, tabs, menus and tree rows so a click or drag on them no longer selects their text; chat messages, the prompt box, the terminal, diffs, logs and error messages still select (#73)
+- Changed a session to open on its Channel instead of the terminal or chat when channels are available, with a new Channel tab and `ctrl-space l` to return to it; set `sessions.first_view` to `agent` to keep the old first view (#94)
 - Fixed a reopened Codex session, or any other agent in a terminal, silently starting a new conversation: when Berth has no saved conversation ID, or the agent cannot resume the old conversation, a notice under the session header now says why (#71)
 - Fixed the hidden tab count on the tab strip menu being one too high on 100%, 150% and 175% display scaling, and the active tab ending up outside the strip after the sidebar is collapsed or expanded
 - Fixed the overlap chip in the session header shrinking to an empty grey blob in narrow panes and squeezing the session title: it now keeps its size, becomes an icon with a tooltip when space is short, and moves into the `⋯` menu in the narrowest panes

@@ -239,6 +239,7 @@ export const agents = {
   },
   sessionView: {
     switcher: 'Session view',
+    channel: 'Channel',
     terminal: 'Terminal',
     chat: 'Chat',
     chatPlaceholder: 'Message the Agent',
@@ -274,6 +275,7 @@ export const agents = {
     diff: 'Changes',
     withShortcut: '{name} ({shortcut})',
     action: {
+      channel: 'Session: show channel',
       terminal: 'Session: show terminal',
       chat: 'Session: show chat',
       mr: 'Session: show merge request',

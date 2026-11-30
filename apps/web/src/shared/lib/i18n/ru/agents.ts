@@ -242,6 +242,7 @@ export const agents: Translation<typeof en> = {
   },
   sessionView: {
     switcher: 'Вид сессии',
+    channel: 'Канал',
     terminal: 'Терминал',
     chat: 'Чат',
     chatPlaceholder: 'Сообщение агенту',
@@ -277,6 +278,7 @@ export const agents: Translation<typeof en> = {
     diff: 'Изменения',
     withShortcut: '{name} ({shortcut})',
     action: {
+      channel: 'Сессия: показать канал',
       terminal: 'Сессия: показать терминал',
       chat: 'Сессия: показать чат',
       mr: 'Сессия: показать merge request',
