@@ -22,10 +22,10 @@ const mode = computed(() => {
     <VProgressBar class="track" :value="totals.progress" :label="t('update.chip.building')" />
     {{ t('update.chip.building') }}
   </VButton>
-  <VButton v-else-if="mode === 'release'" v-tooltip="t('update.release.restartHint')" size="small" outlined class="chip" :label="t('update.chip.restart')" :disabled="releaseState === 'installing'" data-testid="release-chip-restart" @click="installRelease">
+  <VButton v-else-if="mode === 'release'" v-tooltip="t('update.chip.updateHint')" size="small" outlined class="chip" :label="t('update.chip.update')" :disabled="releaseState === 'installing'" data-testid="release-chip-restart" @click="installRelease">
     <template #icon><RotateCw :size="12" :stroke-width="2" aria-hidden="true" /></template>
   </VButton>
-  <VButton v-else-if="mode === 'ready'" v-tooltip="t('update.restartHint')" size="small" outlined class="chip" :label="t('update.chip.restart')" :disabled="busy" data-testid="update-chip-restart" @click="restart">
+  <VButton v-else-if="mode === 'ready'" v-tooltip="t('update.chip.updateHint')" size="small" outlined class="chip" :label="t('update.chip.update')" :disabled="busy" data-testid="update-chip-restart" @click="restart">
     <template #icon><RotateCw :size="12" :stroke-width="2" aria-hidden="true" /></template>
   </VButton>
 </template>

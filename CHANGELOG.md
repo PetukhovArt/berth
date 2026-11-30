@@ -10,6 +10,7 @@
 - Added a summary of the Agent's last message, posted to the Channel of its worktree when the Agent ends a turn without posting there itself; turn it off with `turn_summary` or `daemon.turnSummary` in Settings (#94)
 - Added a context window meter, such as `62% · 124K / 200K`, next to the model picker of a Claude or Codex chat and in the session header of a Claude or Codex terminal session
 - Added Channels without a team hub: with no `hub_url` and `hub_token` set, the daemon keeps Channels on your machine, so `berth channel`, the Channel view and the Agents' requests work for one person (#94)
+- Added the current and latest available version to Settings > Updates, with an Update button that checks for a new version or applies a ready one; the title bar button that applies a ready update is now called Update and says that Berth restarts (#72)
 - Changed buttons, tabs, menus and tree rows so a click or drag on them no longer selects their text; chat messages, the prompt box, the terminal, diffs, logs and error messages still select (#73)
 - Changed a session to open on its Channel instead of the terminal or chat when channels are available, with a new Channel tab and `ctrl-space l` to return to it; set `sessions.first_view` to `agent` to keep the old first view (#94)
 - Fixed a reopened Codex session, or any other agent in a terminal, silently starting a new conversation: when Berth has no saved conversation ID, or the agent cannot resume the old conversation, a notice under the session header now says why (#71)

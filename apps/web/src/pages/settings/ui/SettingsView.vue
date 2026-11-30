@@ -17,6 +17,7 @@ import { RemotePanel } from '../../../features/remote-access';
 import { ProvidersPanel } from '../../../features/manage-providers';
 import { PushToggle } from '../../../features/web-push';
 import { VoiceModelsRow } from '../../../features/voice-input';
+import { UpdatesPanel } from '../../../features/update';
 import { voiceModels } from '../../../shared/lib/nativeVoice';
 import { isDesktop } from '../../../bridge';
 import SettingsJsonEditor from '../../../shared/ui/SettingsJsonEditor.vue';
@@ -60,7 +61,8 @@ const showProviders = computed(() => panelShown('providers', `${t('settings.cate
 const showConnectors = computed(() => panelShown('connectors', t('settings.connectorKeywords')));
 const showChat = computed(() => panelShown('chat', `${t('settings.category.chat').toLowerCase()} ${t('settings.chatKeywords')}`));
 const showTeam = computed(() => panelShown('team', `${t('hub.category').toLowerCase()} ${t('hub.keywords')}`));
-const showVoiceModels = computed(() => Boolean(voiceModels.value?.supported) && panelShown('sessions', t('voice.models.keywords')));
+const showUpdates = computed(() => isDesktop && panelShown('app', `${t('update.category').toLowerCase()} ${t('update.versions.keywords')}`));
+const showVoiceModels =computed(() => Boolean(voiceModels.value?.supported) && panelShown('sessions', t('voice.models.keywords')));
 const groups = computed(() =>
   CATEGORIES.map((entry) => ({
     ...entry,
@@ -215,6 +217,10 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
             <RemotePanel />
             <PushToggle v-if="!isDesktop" />
           </section>
+          <section v-if="showUpdates" class="group" data-testid="settings-updates">
+            <h2 v-if="normalizedQuery">{{ t('update.category') }}</h2>
+            <UpdatesPanel />
+          </section>
           <section v-for="group in groups" :key="group.id" v-auto-animate class="group">
             <h2 v-if="normalizedQuery">{{ t(group.label) }}</h2>
             <SettingRow v-for="key in group.keys" :key="key" :setting-key="key" />
@@ -222,7 +228,7 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
           <section v-if="showVoiceModels" class="group" data-testid="settings-voice-models">
             <VoiceModelsRow />
           </section>
-          <p v-if="!groups.length && !showConnectors && !showProviders && !showRouter && !showChat && !showTeam && !showVoiceModels" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
+          <p v-if="!groups.length && !showConnectors && !showProviders && !showRouter && !showChat && !showTeam && !showVoiceModels && !showUpdates" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
         </div>
       </div>
     </div>

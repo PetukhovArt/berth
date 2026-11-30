@@ -50,7 +50,20 @@ export const update = {
   chip: {
     building: 'Updating',
     buildingHint: 'Berth is building an update in the background. Click for details.',
-    restart: 'Restart to update',
+    update: 'Update',
+    updateHint: 'Berth restarts to apply the update. Sessions keep running in the daemon.',
+  },
+  versions: {
+    keywords: 'update updates version versions current latest release restart',
+    current: 'Current version',
+    currentHint: 'The version of Berth that is running now.',
+    latest: 'Latest available version',
+    latestHint: 'The result of the last update check.',
+    checking: 'Checking…',
+    unknown: 'Not known',
+    failed: 'The check failed: {error}',
+    preparing: 'Getting the update ready…',
+    check: 'Check for updates',
   },
   release: {
     checking: 'Checking for a new version…',

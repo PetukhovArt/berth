@@ -109,6 +109,11 @@ pub async fn daemon_update() -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn app_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+#[tauri::command]
 pub fn app_release_status(state: State<'_, ReleaseUpdate>) -> Status {
     state.status()
 }

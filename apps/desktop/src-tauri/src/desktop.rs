@@ -448,6 +448,7 @@ pub fn run() {
             app_rollback,
             app_daemon_update,
             app_restart,
+            crate::release_update::app_version,
             crate::release_update::app_release_status,
             crate::release_update::app_release_check,
             crate::release_update::app_release_install,
