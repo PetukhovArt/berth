@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue';
 import { CheckCircle2, Minus, RefreshCw } from '../../../shared/ui/icons';
-import { VButton, VCheckbox, VDialog, VMessage, VTag, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VCheckbox, VDialog, VMessage, VMiddleTruncate, VTag, vTooltip } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { candidates, cleanupDiff, cleanupOpen, measureSizes, removeCandidates, removeResults as results, removing, scanError, scanned, scanNow, scanning, sizes, type Candidate } from '../model/state';
@@ -188,11 +188,13 @@ function removeSelected() {
               data-testid="cleanup-check"
               @update:model-value="toggle(candidate.key, $event === true)"
             />
-            <span v-tooltip="candidate.path" class="name">{{ candidate.name }}</span>
+            <VMiddleTruncate v-tooltip="candidate.path" class="name" :text="candidate.name" />
             <VTag class="chip" :value="t(`cleanup.category.${candidate.category}`)" :severity="chipSeverity(candidate.category)" rounded :data-category="candidate.category" />
-            <span class="reason">{{ reasonOf(candidate) }}</span>
-            <span v-for="detail in detailsOf(candidate)" :key="detail" class="detail">{{ detail }}</span>
+            <span v-tooltip="reasonOf(candidate)" class="reason" data-testid="cleanup-reason">{{ reasonOf(candidate) }}</span>
             <span class="size" data-testid="cleanup-size">{{ sizeOf(candidate) }}</span>
+            <span v-if="detailsOf(candidate).length" class="details">
+              <span v-for="detail in detailsOf(candidate)" :key="detail" class="detail">{{ detail }}</span>
+            </span>
           </label>
           <VButton v-if="candidate.category === 'changes'" class="link" text size="small" :label="diffs.has(candidate.key) ? t('cleanup.hideDiff') : t('cleanup.showDiff')" data-testid="cleanup-diff" @click="toggleDiff(candidate)" />
           <pre v-if="diffs.has(candidate.key)" class="diff" data-testid="cleanup-diff-text"><span v-for="(line, index) in (diffs.get(candidate.key) ?? '').split('\n')" :key="index" :data-kind="lineKind(line)">{{ line }}
@@ -316,25 +318,23 @@ function removeSelected() {
 }
 
 .main {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 7.5rem 12rem 4.5rem;
   align-items: center;
-  gap: var(--vr-space-2);
+  column-gap: var(--vr-space-2);
   min-width: 0;
   cursor: pointer;
 }
 
 .name {
-  min-width: 0;
-  overflow: hidden;
+  grid-column: 2;
   font-family: var(--vr-font-mono);
   font-size: var(--vr-font-size-xs);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .chip {
-  flex: none;
+  grid-column: 3;
+  justify-self: end;
   padding: 0 var(--vr-space-1);
   font-size: var(--vr-font-size-2xs);
   font-weight: 400;
@@ -346,15 +346,55 @@ function removeSelected() {
   color: var(--vr-color-text-muted);
 }
 
+.reason {
+  grid-column: 4;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.details {
+  display: flex;
+  grid-column: 2 / -1;
+  flex-wrap: wrap;
+  gap: 0 var(--vr-space-2);
+}
+
 .detail {
   color: var(--vr-color-conflict);
 }
 
 .size {
-  margin-left: auto;
+  grid-column: 5;
   font-size: var(--vr-font-size-2xs);
   font-variant-numeric: tabular-nums;
+  text-align: right;
   color: var(--vr-color-text-muted);
+}
+
+:root[data-vr-viewport='phone'] .main {
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+}
+
+:root[data-vr-viewport='phone'] .name {
+  grid-column: 2 / 4;
+}
+
+:root[data-vr-viewport='phone'] .size {
+  grid-column: 4;
+}
+
+:root[data-vr-viewport='phone'] .chip {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: start;
+}
+
+:root[data-vr-viewport='phone'] .reason {
+  grid-column: 3 / -1;
+  grid-row: 2;
 }
 
 .link {

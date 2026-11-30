@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed the worktree cleanup list: the status pills, reasons such as "MR !140 merged" and sizes now line up in columns, and long branch names are shortened in the middle
 - Fixed command palette rows, tool and subagent group headers and the small project menu button being smaller than 40px on the phone
 - Fixed the "Side by side" diff switch staying selected while a narrow pane showed the unified diff: it is now disabled with a "Needs a wider pane" tooltip, your choice returns when the pane widens
 - Fixed the Overview, Changes and Pipeline tabs of a merge request being shorter than other buttons and switches: they now use the same segmented switch at the same height, including the larger touch height on a phone
