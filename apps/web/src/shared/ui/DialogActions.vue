@@ -76,4 +76,14 @@ function isSingle(): boolean {
   min-width: 0;
   margin-right: auto;
 }
+
+:root[data-vr-viewport='phone'] .dialog-actions {
+  flex-wrap: wrap;
+}
+
+:root[data-vr-viewport='phone'] .start {
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  margin-right: 0;
+}
 </style>
