@@ -202,13 +202,14 @@ export const SETTINGS = {
   },
   'sessions.first_view': {
     type: 'enum',
-    default: 'channel',
+    default: 'terminal',
     label: 'settings.def.sessionsFirstView.label',
     description: 'settings.def.sessionsFirstView.description',
     category: 'sessions',
     options: [
+      { value: 'terminal', label: 'settings.def.sessionsFirstView.terminal' },
+      { value: 'chat', label: 'settings.def.sessionsFirstView.chat' },
       { value: 'channel', label: 'settings.def.sessionsFirstView.channel' },
-      { value: 'agent', label: 'settings.def.sessionsFirstView.agent' },
     ],
   },
   'sessions.mrPrompt': {

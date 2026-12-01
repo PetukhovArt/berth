@@ -159,9 +159,10 @@ export const settings = {
     },
     sessionsFirstView: {
       label: 'First view of a session',
-      description: 'What a session shows when you open it. Channel: the messages of its Channel, when channels are available. Agent: the terminal, or the chat of a chat agent.',
+      description: 'What a session shows when you open it. Terminal: its terminal; a chat agent has none and opens on its chat. Chat: the conversation of the Agent. Channel: the messages of its Channel, when channels are available.',
+      terminal: 'Terminal',
+      chat: 'Chat',
       channel: 'Channel',
-      agent: 'Agent',
     },
     sessionsMrPrompt: {
       label: 'Merge request session prompt',
