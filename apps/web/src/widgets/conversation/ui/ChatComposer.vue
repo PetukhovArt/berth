@@ -52,11 +52,11 @@ const mention = useMention(draft, () => (props.caps ? props.worktreeId : null));
 const modelOption = computed(() => props.options.find((option) => option.category === 'Model'));
 const effortOption = computed(() => props.options.find((option) => option.category === 'ThoughtLevel'));
 const modeOption = computed(() => props.options.find((option) => option.category === 'Mode'));
-const UNCYCLED_MODE = 'bypassPermissions';
+const UNCYCLED_MODES: ReadonlySet<string> = new Set(['bypassPermissions', 'auto']);
 
 function cycleMode(): boolean {
   const option = modeOption.value;
-  const cycle = option?.choices.filter((choice) => choice.value !== UNCYCLED_MODE || choice.value === option.current) ?? [];
+  const cycle = option?.choices.filter((choice) => !UNCYCLED_MODES.has(choice.value) || choice.value === option.current) ?? [];
   if (!option || cycle.length < 2) return false;
   const at = cycle.findIndex((choice) => choice.value === option.current);
   const next = cycle[(at + 1) % cycle.length];

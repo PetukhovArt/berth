@@ -14,6 +14,7 @@ const MODE_NAMES: Readonly<Record<string, PlainKey>> = {
   acceptEdits: 'chat.mode.acceptEdits',
   plan: 'chat.mode.plan',
   bypassPermissions: 'chat.mode.bypassPermissions',
+  auto: 'chat.mode.auto',
 };
 const MODE_SEVERITY: Readonly<Record<string, 'info' | 'danger'>> = { plan: 'info', bypassPermissions: 'danger' };
 
