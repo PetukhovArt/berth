@@ -52,7 +52,7 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
           <SessionHeader :panel="api" :active="activeKey === api.id" />
           <ResumeNotice :panel="api" />
           <SessionViews class="body" :panel-id="api.id">
-            <template #channel="{ channel }"><ChannelView :key="channel" class="pane vr-fade-in" :channel="channel" join data-testid="session-channel-view" /></template>
+            <template #channel="{ channel, agent }"><ChannelView :key="channel" class="pane vr-fade-in" :channel="channel" :agent="agent" join data-testid="session-channel-view" /></template>
             <template #terminal><SessionPanel v-if="isSessionRef(params.session)" class="vr-fade-in" :session="params.session" :panel="api" /></template>
             <template #chat="{ harness, sessionId, terminal }"><ConversationView :key="`${harness}:${sessionId}`" class="pane" :harness="harness" :session-id="sessionId" :terminal="terminal" :panel-id="api.id" data-testid="session-chat-view" /></template>
             <template #mr="{ mr }"><ChangeRequestView class="pane vr-fade-in" :connector="mr.connector" :project="mr.project" :number="mr.number" :panel="api" data-testid="session-mr-view" /></template>

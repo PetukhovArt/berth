@@ -1,5 +1,6 @@
 import { shallowRef, watch } from 'vue';
-import { acpPrompt, isAcpAgent, sendInput, useBerth, type AcpQueuedPrompt, type SessionRef } from './berth';
+import { acpPrompt, isAcpAgent, sendInput, sessionKey, useBerth, type AcpQueuedPrompt, type SessionRef } from './berth';
+import { useSessionStates } from './sessionState';
 
 const STORE_KEY = 'berth.promptQueue';
 const LOCK = 'berth.promptQueue';
@@ -51,6 +52,11 @@ function exclusive<T>(run: () => Promise<T>): Promise<T> {
 export function submitPrompt(session: SessionRef, text: string): Promise<void> {
   if ('Agent' in session && isAcpAgent(session.Agent)) return acpPrompt(session.Agent, text);
   return sendInput(session, `\x1b[200~${text}\x1b[201~`).then(() => sendInput(session, '\r'));
+}
+
+export async function promptAgent(agent: string, text: string): Promise<void> {
+  if (!isAcpAgent(agent) && useSessionStates().value.get(sessionKey({ Agent: agent }))?.status === 'running') queuePrompt(agent, text);
+  else await submitPrompt({ Agent: agent }, text);
 }
 
 export function queuedPromptsOf(agent: string): readonly AcpQueuedPrompt[] {

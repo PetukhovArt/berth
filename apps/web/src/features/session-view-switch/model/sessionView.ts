@@ -75,7 +75,8 @@ const SESSION_VIEWS = {
     available: (panelId: string) => channelOf(panelId) !== null,
     props: (panelId: string) => {
       const channel = channelOf(panelId);
-      return channel ? { channel } : null;
+      const ref = useBerth()?.sessions.value.get(panelId)?.ref;
+      return channel && ref && 'Agent' in ref ? { channel, agent: ref.Agent } : null;
     },
   },
   terminal: {

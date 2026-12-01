@@ -62,6 +62,7 @@ export const attention = {
     messages: 'Channel {key}',
     empty: 'No messages yet.',
     placeholder: 'Write to the Channel',
+    placeholderAgent: 'Message the Agent and the Channel',
     send: 'Send',
     agent: 'Agent',
     person: 'Person',

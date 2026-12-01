@@ -3,12 +3,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplate
 import { VButton, VMessage, VTag, VTextarea, vTooltip } from '../../../shared/ui/kit';
 import { Bot, UserRound } from '../../../shared/ui/icons';
 import { t, useI18n } from '../../../shared/lib/i18n/i18n';
-import { agentName, ChannelRequestCard, channelRequestOf, describeError, grantChannelAccess, isAgentMessage, isChannelReply, isNoteMessage, isOwnAgentRequest, onChannelAppended, ownAgentsFor, postKindOf, postNote, postToChannel, joinChannel, promoteChannelMessage, readChannel, readChannelGrants, readPresence, refreshChannels, revokeChannelGrant, settlementOf, useMay, type ChannelGrant, type ChannelMessage, type ChannelPresent } from '../../../entities/session';
+import { agentName, ChannelRequestCard, channelRequestOf, describeError, grantChannelAccess, isAgentMessage, isChannelReply, isNoteMessage, isOwnAgentRequest, onChannelAppended, ownAgentsFor, postKindOf, postNote, postToChannel, promptAgent, joinChannel, promoteChannelMessage, readChannel, readChannelGrants, readPresence, refreshChannels, revokeChannelGrant, settlementOf, useMay, type ChannelGrant, type ChannelMessage, type ChannelPresent } from '../../../entities/session';
 
 const POLL_MS = 4000;
 const POST_KIND_LABEL = { summary: 'attention.channel.postKind.summary', result: 'attention.channel.postKind.result', question: 'attention.channel.postKind.question', approval: 'attention.channel.postKind.approval' } as const;
 
-const props = defineProps<{ channel: string; join?: boolean }>();
+const props = defineProps<{ channel: string; agent?: string; join?: boolean }>();
 
 const { formatDate } = useI18n();
 const messages = shallowRef<ChannelMessage[]>([]);
@@ -97,9 +97,20 @@ async function run(action: () => Promise<ChannelMessage[]>, clearDraft: boolean)
   }
 }
 
+const placeholder = computed(() => t(props.agent ? 'attention.channel.placeholderAgent' : 'attention.channel.placeholder'));
+
+async function postAndPrompt(agent: string, content: string): Promise<ChannelMessage[]> {
+  await append(await postToChannel(props.channel, content));
+  draft.value = '';
+  await promptAgent(agent, content);
+  return [];
+}
+
 function send() {
   const content = draft.value.trim();
-  if (content && posting.value.ok) void run(() => postToChannel(props.channel, content), true);
+  if (!content || !posting.value.ok) return;
+  const agent = props.agent;
+  void run(() => (agent ? postAndPrompt(agent, content) : postToChannel(props.channel, content)), true);
 }
 
 function sendNote() {
@@ -209,7 +220,7 @@ onBeforeUnmount(() => {
     <p v-if="!posting.ok" class="denied" role="status" data-testid="channel-post-denied">{{ posting.reason }}</p>
     <p v-if="!noting.ok" class="denied" role="status" data-testid="channel-note-denied">{{ noting.reason }}</p>
     <form class="post" @submit.prevent="send">
-      <VTextarea v-model="draft" class="input" rows="2" :placeholder="t('attention.channel.placeholder')" :aria-label="t('attention.channel.placeholder')" :disabled="!posting.ok && !noting.ok" data-testid="channel-input" @keydown="onKeydown" />
+      <VTextarea v-model="draft" class="input" rows="2" :placeholder="placeholder" :aria-label="placeholder" :disabled="!posting.ok && !noting.ok" data-testid="channel-input" @keydown="onKeydown" />
       <VButton v-tooltip="noting.ok ? t('attention.channel.noteHint') : noting.reason" severity="secondary" size="small" :disabled="busy || !noting.ok || !draft.trim()" :label="t('attention.channel.note')" data-testid="channel-note-send" @click="sendNote" />
       <VButton type="submit" size="small" :disabled="busy || !posting.ok || !draft.trim()" :label="t('attention.channel.send')" data-testid="channel-send" />
     </form>
