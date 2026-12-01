@@ -6,6 +6,7 @@ const DEFAULT_EFFORT: &str = "medium";
 const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 pub const MODE_ID: &str = "mode";
 pub const DEFAULT_MODE: &str = "default";
+pub const AUTO_MODE: &str = "auto";
 const MODES: [(&str, &str); 4] = [
     (DEFAULT_MODE, "Ask"),
     ("acceptEdits", "Accept edits"),
@@ -90,13 +91,16 @@ pub fn config_options(
     options::config_options(&named, current, effort.unwrap_or(DEFAULT_EFFORT))
 }
 
-pub fn mode_option(mode: Option<&str>) -> Value {
+pub fn mode_option(mode: Option<&str>, offer_auto: bool) -> Value {
     let current = mode.unwrap_or(DEFAULT_MODE);
     let mut choices: Vec<Value> = MODES
         .iter()
         .map(|(value, name)| json!({"value": value, "name": name}))
         .collect();
-    if !MODES.iter().any(|(value, _)| *value == current) {
+    if offer_auto || current == AUTO_MODE {
+        choices.push(json!({"value": AUTO_MODE, "name": "Auto"}));
+    }
+    if current != AUTO_MODE && !MODES.iter().any(|(value, _)| *value == current) {
         choices.push(json!({"value": current, "name": current}));
     }
     json!({

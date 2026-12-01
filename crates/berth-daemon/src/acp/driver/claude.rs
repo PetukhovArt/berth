@@ -148,7 +148,9 @@ impl ClaudeTranslator {
             self.resolved.as_deref(),
         );
         if let Value::Array(list) = &mut all {
-            list.push(options::mode_option(self.shown_mode()));
+            let offer_auto = self.defaults.mode.as_deref() == Some(options::AUTO_MODE)
+                && !self.defaults.auto_mode_off;
+            list.push(options::mode_option(self.shown_mode(), offer_auto));
         }
         all
     }
@@ -849,6 +851,7 @@ mod tests {
         translator.defaults = defaults::Defaults {
             effort: Some("high".into()),
             mode: Some("auto".into()),
+            ..Default::default()
         };
         let options = translator.config_options();
         let current = |id: &str| {
@@ -868,6 +871,40 @@ mod tests {
             .any(|a| a == "--effort" || a == "--permission-mode"));
         translator.effort = Some("low".into());
         assert_eq!(translator.config_options()[1]["currentValue"], "low");
+    }
+
+    fn mode_values(translator: &ClaudeTranslator) -> Vec<String> {
+        let options = translator.config_options();
+        let mode = options
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["id"] == "mode")
+            .unwrap()
+            .clone();
+        mode["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|choice| choice["value"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn auto_stays_a_choice_after_leaving_it_when_the_settings_start_there() {
+        let mut translator = ClaudeTranslator::new("claude".into(), Vec::new(), PathBuf::from("."));
+        translator.defaults = defaults::Defaults {
+            mode: Some("auto".into()),
+            ..Default::default()
+        };
+        assert!(mode_values(&translator).contains(&"auto".to_string()));
+        translator.mode = Some("plan".into());
+        assert!(mode_values(&translator).contains(&"auto".to_string()));
+        translator.defaults.auto_mode_off = true;
+        assert!(!mode_values(&translator).contains(&"auto".to_string()));
+        translator.defaults.mode = None;
+        translator.defaults.auto_mode_off = false;
+        assert!(!mode_values(&translator).contains(&"auto".to_string()));
     }
 
     #[test]

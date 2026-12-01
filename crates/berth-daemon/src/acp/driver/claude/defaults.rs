@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 pub struct Defaults {
     pub effort: Option<String>,
     pub mode: Option<String>,
+    pub auto_mode_off: bool,
 }
 
 fn user_dir_unless_testing() -> Option<PathBuf> {
@@ -41,6 +42,15 @@ pub fn read_from(cwd: &Path, user: Option<&Path>) -> Defaults {
     Defaults {
         effort: first(|s| s.get("effortLevel")),
         mode: first(|s| s.get("permissions").and_then(|p| p.get("defaultMode"))),
+        auto_mode_off: settings.iter().any(|s| {
+            [
+                s.get("disableAutoMode"),
+                s.pointer("/permissions/disableAutoMode"),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|v| v == "disable")
+        }),
     }
 }
 
@@ -85,6 +95,22 @@ mod tests {
         let found = read_from(cwd.path(), Some(user.path()));
         assert_eq!(found.effort.as_deref(), Some("max"));
         assert_eq!(found.mode.as_deref(), Some("plan"));
+    }
+
+    #[test]
+    fn any_settings_file_can_turn_auto_mode_off() {
+        let user = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        write(
+            &user.path().join("settings.json"),
+            r#"{"permissions":{"defaultMode":"auto","disableAutoMode":"disable"}}"#,
+        );
+        write(
+            &cwd.path().join(".claude/settings.json"),
+            r#"{"permissions":{"defaultMode":"auto"}}"#,
+        );
+        assert!(read_from(cwd.path(), Some(user.path())).auto_mode_off);
+        assert!(!read_from(cwd.path(), None).auto_mode_off);
     }
 
     #[test]
