@@ -117,7 +117,28 @@ export type SessionViewMode = { view: SessionView; letter: string; action: strin
 
 export const sessionViewModes: readonly SessionViewMode[] = (Object.keys(SESSION_VIEWS) as SessionView[]).map((view) => ({ view, letter: SESSION_VIEWS[view].letter, action: `session.view.${view}` }));
 
-const chosen = shallowRef<ReadonlyMap<string, SessionView>>(new Map());
+const VIEWS_KEY = 'berth.sessionViews';
+const KEPT_VIEWS = 300;
+
+function readViews(): Map<string, SessionView> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(VIEWS_KEY) ?? '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return new Map();
+    return new Map(Object.entries(parsed).filter((entry): entry is [string, SessionView] => typeof entry[1] === 'string' && entry[1] in SESSION_VIEWS));
+  } catch {
+    return new Map();
+  }
+}
+
+function writeViews(views: ReadonlyMap<string, SessionView>): void {
+  try {
+    localStorage.setItem(VIEWS_KEY, JSON.stringify(Object.fromEntries([...views].slice(-KEPT_VIEWS))));
+  } catch {
+    return;
+  }
+}
+
+const chosen = shallowRef<ReadonlyMap<string, SessionView>>(readViews());
 
 export function isAvailable(panelId: string, view: SessionView): boolean {
   return SESSION_VIEWS[view].available(panelId);
@@ -144,7 +165,7 @@ export function viewOf(panelId: string): SessionView {
   return isAvailable(panelId, view) ? view : home;
 }
 
-const talked = shallowRef<ReadonlyMap<string, 'terminal' | 'chat'>>(new Map());
+const talked = shallowRef<ReadonlyMap<string, 'terminal' | 'chat'>>(new Map([...chosen.value].filter((entry): entry is [string, 'terminal' | 'chat'] => entry[1] === 'terminal' || entry[1] === 'chat')));
 
 export function talkViewOf(panelId: string): 'terminal' | 'chat' {
   const view = talked.value.get(panelId) ?? agentHome(panelId);
@@ -154,10 +175,12 @@ export function talkViewOf(panelId: string): 'terminal' | 'chat' {
 export function showView(panelId: string, view: SessionView): void {
   if (!isAvailable(panelId, view)) return;
   if (view === 'terminal' || view === 'chat') talked.value = new Map(talked.value).set(panelId, view);
+  if (chosen.value.get(panelId) === view) return;
   const next = new Map(chosen.value);
-  if (view === homeView(panelId) || viewOf(panelId) === view) next.delete(panelId);
-  else next.set(panelId, view);
+  next.delete(panelId);
+  next.set(panelId, view);
   chosen.value = next;
+  writeViews(next);
 }
 
 const changeFocus = shallowRef<ReadonlyMap<string, string>>(new Map());
