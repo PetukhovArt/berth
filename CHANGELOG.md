@@ -13,7 +13,6 @@
 - Fixed a new Claude chat showing effort `medium` and the Ask mode while Claude itself starts at the `effortLevel` and `permissions.defaultMode` of your Claude settings: the chat now shows and keeps the values Claude uses
 - Fixed the Approve and Reject buttons of an approval in a Channel and the Inbox staying in English when `ui.language` is Russian
 - Fixed the phone Inbox header saying "Nothing needs you" while it lists open questions, approvals or unread Channels: they now count toward "need you"
-- Fixed a message typed in the Channel view of a session reaching only the Channel: it now also goes to the session's Agent as its next prompt, and waits in the prompt queue while the Agent works (#94)
 
 ## 0.27.0 (2026-11-30)
 
