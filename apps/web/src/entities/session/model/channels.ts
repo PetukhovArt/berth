@@ -34,6 +34,13 @@ export function channelRequestOf(message: ChannelMessage): ChannelRequest | null
   return { kind, title: tagValues(message, 'title')[0] ?? '', detail: tagValues(message, 'detail')[0] ?? null, options: tagValues(message, 'option'), posted: tagValues(message, 'post').length > 0 };
 }
 
+const DEFAULT_APPROVAL_OPTIONS = ['Approve', 'Reject'];
+
+export function requestOptionLabels(request: ChannelRequest): string[] {
+  const fixed = request.kind === 'approval' && request.options.length === DEFAULT_APPROVAL_OPTIONS.length && request.options.every((option, index) => option === DEFAULT_APPROVAL_OPTIONS[index]);
+  return fixed ? [t('feedback.approve'), t('feedback.reject')] : request.options;
+}
+
 export function postKindOf(message: ChannelMessage): PostKind | null {
   const kind = tagValues(message, 'post')[0];
   return kind === 'summary' || kind === 'result' || kind === 'question' || kind === 'approval' ? kind : null;

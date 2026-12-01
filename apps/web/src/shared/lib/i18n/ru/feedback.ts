@@ -5,6 +5,8 @@ export const feedback = {
   always: 'Всегда',
   alwaysTitle: 'Разрешить и больше не спрашивать о таких вызовах',
   deny: 'Отклонить',
+  approve: 'Одобрить',
+  reject: 'Отклонить',
   place: 'в {place}',
   allowed: 'Разрешено',
   denied: 'Отклонено',

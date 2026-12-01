@@ -3,7 +3,7 @@ import { computed, shallowRef } from 'vue';
 import { VButton, VInputText, VMessage } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { describeError } from '../model/berth';
-import { answerInChannel, settleOpenQuestion, type ChannelMessage, type ChannelRequest, type ChannelSettlement } from '../model/channels';
+import { answerInChannel, requestOptionLabels, settleOpenQuestion, type ChannelMessage, type ChannelRequest, type ChannelSettlement } from '../model/channels';
 import { useMay } from '../model/hub';
 
 const props = defineProps<{ channel: string; message: ChannelMessage; request: ChannelRequest; settled: ChannelSettlement | null; own: boolean }>();
@@ -17,11 +17,13 @@ const freeText = shallowRef('');
 const blocked = computed(() => busy.value || !posting.value.ok);
 const text = computed(() => (props.request.kind === 'permission' ? t('feedback.permission', { tool: props.request.title }) : props.request.title));
 
+const labels = computed(() => requestOptionLabels(props.request));
+
 const settledText = computed(() => {
   const settlement = props.settled;
   if (!settlement) return '';
   if (settlement.answer === 'local') return t('attention.channel.request.answeredLocally');
-  const answer = settlement.answer === 'allow' ? t('feedback.allow') : settlement.answer === 'deny' ? t('feedback.deny') : (props.request.options[Number(settlement.answer) - 1] ?? settlement.answer);
+  const answer = settlement.answer === 'allow' ? t('feedback.allow') : settlement.answer === 'deny' ? t('feedback.deny') : (labels.value[Number(settlement.answer) - 1] ?? settlement.answer);
   return t('attention.channel.request.answeredBy', { who: settlement.by ?? '', answer });
 });
 
@@ -59,7 +61,7 @@ function answerFreeText() {
         <VButton size="small" :disabled="blocked" :label="t('feedback.allow')" data-testid="channel-request-allow" @click="answer('allow')" />
         <VButton size="small" severity="secondary" :disabled="blocked" :label="t('feedback.deny')" data-testid="channel-request-deny" @click="answer('deny')" />
       </template>
-      <VButton v-for="(option, index) in request.options" v-else :key="index" size="small" :severity="index === 0 ? undefined : 'secondary'" :disabled="blocked" :label="option" data-testid="channel-request-option" @click="answer(String(index + 1))" />
+      <VButton v-for="(option, index) in labels" v-else :key="index" size="small" :severity="index === 0 ? undefined : 'secondary'" :disabled="blocked" :label="option" data-testid="channel-request-option" @click="answer(String(index + 1))" />
       <form v-if="request.posted && !request.options.length" class="free" @submit.prevent="answerFreeText">
         <VInputText v-model="freeText" size="small" :placeholder="t('attention.channel.request.answerPlaceholder')" :aria-label="t('attention.channel.request.answerPlaceholder')" :disabled="blocked" data-testid="channel-request-text" />
         <VButton type="submit" size="small" :disabled="blocked || !freeText.trim()" :label="t('attention.channel.request.answerSend')" data-testid="channel-request-text-send" />

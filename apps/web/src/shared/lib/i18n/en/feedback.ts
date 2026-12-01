@@ -5,6 +5,8 @@ export const feedback = {
   always: 'Always',
   alwaysTitle: "Allow, and don't ask again for this kind of call",
   deny: 'Deny',
+  approve: 'Approve',
+  reject: 'Reject',
   place: 'in {place}',
   allowed: 'Allowed',
   denied: 'Denied',
