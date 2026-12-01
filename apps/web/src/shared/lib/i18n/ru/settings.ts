@@ -139,11 +139,12 @@ export const settings: Translation<typeof en> = {
     },
     sessionsDefaultKind: {
       label: 'Тип новой сессии',
-      description: 'Какой тип выбран по умолчанию в форме новой сессии.',
-      claude: 'Claude',
+      description: 'Какой тип выбран по умолчанию в форме новой сессии. Claude (чат) работает в чате; если чат Claude выключен в Providers, он тоже запускается в терминале. Терминал без агента открывает обычную оболочку.',
+      claudeTerminal: 'Claude (терминал)',
+      claude: 'Claude (чат)',
       codex: 'Codex',
       grok: 'Grok',
-      terminal: 'Терминал',
+      terminal: 'Терминал без агента',
     },
     sessionsDefaultModel: {
       label: 'Модель по умолчанию',

@@ -73,7 +73,7 @@ const { values } = useSettings();
 const defaultKind = computed<Kind>(() => {
   const chosen = values.value['sessions.default_kind'];
   if (chosen === 'terminal') return 'terminal';
-  if (!providers.value.length) return ON_BEFORE_PROVIDERS_LOAD.find((option) => option.value === chosen)?.value ?? 'claude';
+  if (!providers.value.length) return ON_BEFORE_PROVIDERS_LOAD.find((option) => option.value === chosen.replace(/:terminal$/, ''))?.value ?? 'claude';
   const chat = defaultChatAgent(chosen, providers.value);
   const preferred = chat ? (`acp:${chat.id}` as Kind) : ((enabledNativeAgent(chosen, providers.value) as Kind | null) ?? 'terminal');
   const usable = KINDS.value.find((option) => option.value === preferred && !option.disabled) ?? KINDS.value.find((option) => !option.disabled);

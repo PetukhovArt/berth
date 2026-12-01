@@ -11,6 +11,7 @@
 - Changed the unread count of a Channel to leave out what your own Agents post there, such as turn summaries, so the Inbox no longer lists a Channel as unread right after you answer a question in it (#94)
 - Changed the suggested next prompt in the Chat view of a Claude terminal session to be off until you turn on `suggested_prompts` or `daemon.suggestedPrompts` in Settings, and `Escape` in the prompt box now hides the suggestion (#59)
 - Changed `sessions.first_view` to `terminal`, `chat` or `channel`, with `terminal` as the default: an Agent session opens on its terminal again, and a chat agent, which has none, on its chat
+- Changed `sessions.default_kind` to start with Claude (terminal), the new default, and to name its other choices Claude (chat) and Terminal without an agent
 - Fixed a new Claude chat showing effort `medium` and the Ask mode while Claude itself starts at the `effortLevel` and `permissions.defaultMode` of your Claude settings: the chat now shows and keeps the values Claude uses
 - Fixed the Approve and Reject buttons of an approval in a Channel and the Inbox staying in English when `ui.language` is Russian
 - Fixed the phone Inbox header saying "Nothing needs you" while it lists open questions, approvals or unread Channels: they now count toward "need you"

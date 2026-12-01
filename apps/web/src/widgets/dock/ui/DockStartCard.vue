@@ -3,7 +3,7 @@ import { computed, shallowRef } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { useSettings } from '../../../shared/config/settings/store';
-import { defaultChatAgent, enabledNativeAgent, useProviders } from '../../../shared/api/providers';
+import { defaultChatAgent, enabledNativeAgent, inTerminal, useProviders } from '../../../shared/api/providers';
 import { ArrowUp, ChevronDown } from '../../../shared/ui/icons';
 import { VButton, VTextarea, vTooltip } from '../../../shared/ui/kit';
 import { AttachmentChip, uploadName, uploadSrc, useAttachments } from '../../../entities/session';
@@ -25,7 +25,8 @@ const agent = computed(() => {
   if (kind === 'terminal') return t('agents.newSession.terminal');
   const chat = defaultChatAgent(kind, providers.value);
   const id = enabledNativeAgent(kind, providers.value);
-  const name = chat?.name ?? providers.value.find((provider) => provider.id === id)?.name ?? kind;
+  const native = providers.value.find((provider) => provider.id === id)?.name;
+  const name = chat?.name ?? (native && inTerminal(kind) ? t('agents.newSession.terminalOf', { name: native }) : native) ?? kind;
   const model = values.value['sessions.default_model'];
   return model ? `${name} · ${model}` : name;
 });

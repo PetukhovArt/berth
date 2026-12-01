@@ -30,9 +30,14 @@ export async function loadedProviders(): Promise<readonly Provider[]> {
   return providers.value;
 }
 
+const IN_TERMINAL = ':terminal';
+
+export const inTerminal = (kind: string): boolean => kind.endsWith(IN_TERMINAL);
+
 export function enabledNativeAgent(preferred: string, rows: readonly Provider[]): string | null {
+  const id = inTerminal(preferred) ? preferred.slice(0, -IN_TERMINAL.length) : preferred;
   const native = rows.filter((row) => !row.acp && row.enabled);
-  return (native.find((row) => row.id === preferred) ?? native[0])?.id ?? null;
+  return (native.find((row) => row.id === id) ?? native[0])?.id ?? null;
 }
 
 export function chatAgentFor(native: string, rows: readonly Provider[]): Provider | null {
@@ -40,6 +45,7 @@ export function chatAgentFor(native: string, rows: readonly Provider[]): Provide
 }
 
 export function defaultChatAgent(preferred: string, rows: readonly Provider[]): Provider | null {
+  if (inTerminal(preferred)) return null;
   const native = enabledNativeAgent(preferred, rows);
   return legacyChatAgent(preferred, rows) ?? (native ? chatAgentFor(native, rows) : null);
 }

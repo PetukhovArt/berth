@@ -173,11 +173,12 @@ export const SETTINGS = {
   },
   'sessions.default_kind': {
     type: 'enum',
-    default: 'claude',
+    default: 'claude:terminal',
     label: 'settings.def.sessionsDefaultKind.label',
     description: 'settings.def.sessionsDefaultKind.description',
     category: 'sessions',
     options: [
+      { value: 'claude:terminal', label: 'settings.def.sessionsDefaultKind.claudeTerminal' },
       { value: 'claude', label: 'settings.def.sessionsDefaultKind.claude' },
       { value: 'codex', label: 'settings.def.sessionsDefaultKind.codex' },
       { value: 'grok', label: 'settings.def.sessionsDefaultKind.grok' },

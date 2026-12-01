@@ -136,11 +136,12 @@ export const settings = {
     },
     sessionsDefaultKind: {
       label: 'New session type',
-      description: 'Which type is selected by default in the new session form.',
-      claude: 'Claude',
+      description: 'Which type is selected by default in the new session form. Claude (chat) runs in the chat view; when the Claude chat is off in Providers, it runs in the terminal too. Terminal without an agent opens a plain shell.',
+      claudeTerminal: 'Claude (terminal)',
+      claude: 'Claude (chat)',
       codex: 'Codex',
       grok: 'Grok',
-      terminal: 'Terminal',
+      terminal: 'Terminal without an agent',
     },
     sessionsDefaultModel: {
       label: 'Default model',
