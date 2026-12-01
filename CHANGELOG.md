@@ -9,11 +9,8 @@
 - Added the current and latest available version to Settings > Updates, with an Update button that checks for a new version or applies a ready one; the title bar button that applies a ready update is now called Update and says that Berth restarts (#72)
 - Changed the unread count of a Channel to leave out what your own Agents post there, such as turn summaries, so the Inbox no longer lists a Channel as unread right after you answer a question in it (#94)
 - Fixed a new Claude chat showing effort `medium` and the Ask mode while Claude itself starts at the `effortLevel` and `permissions.defaultMode` of your Claude settings: the chat now shows and keeps the values Claude uses
-- Fixed the permission mode list of a Claude chat showing a lowercase `auto` when your Claude settings start it in auto mode: it is now labelled Auto, and `Shift+Tab` skips it as it skips Bypass permissions
 - Fixed the Approve and Reject buttons of an approval in a Channel and the Inbox staying in English when `ui.language` is Russian
 - Fixed the phone Inbox header saying "Nothing needs you" while it lists open questions, approvals or unread Channels: they now count toward "need you"
-- Fixed the chat prompt box footer cutting Effort and Mode to a few letters and wrapping the model name once the context meter shows: in a narrow chat the key hint hides and the meter shows only the percent, with the token counts in its tooltip
-- Fixed the context meter of a terminal Claude session ending at `/ 200K` for a model whose window a Claude chat has already reported as 1M, such as the default Opus 5.5
 
 ## 0.27.0 (2026-11-30)
 
