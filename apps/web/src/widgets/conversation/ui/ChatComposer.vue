@@ -398,41 +398,44 @@ function handsFree() {
           <OptionPicker v-if="effortOption" :option="effortOption" kind="effort" @pick="(id, value) => emit('option', id, value)" />
           <OptionPicker v-if="modeOption" :option="modeOption" kind="mode" @pick="(id, value) => emit('option', id, value)" />
           <McpPicker v-if="mcp.length" :servers="mcp" :manage="caps?.mcp === 'toggle'" :refresh="refreshMcp" :control="controlMcp" />
-          <ContextMeter v-if="context" :fill="context" />
-          <span class="grow" />
-          <span v-if="!phone" class="keys" data-testid="chat-keys">{{ t(stop && caps ? 'chat.keysQueue' : 'chat.keysHint') }}</span>
-          <VButton v-if="talkBlocked" v-tooltip="t(secure ? 'chat.talkUnavailable' : 'chat.talkNeedsHttps')" class="talk blocked" text severity="secondary" rounded size="small" aria-disabled="true" :aria-label="t('chat.talkMode')" data-testid="chat-talk-blocked" @click="explainBlocked">
-            <template #icon><Mic :size="14" /></template>
-          </VButton>
-          <VButton v-else-if="showTalk && phone" v-tooltip="t('chat.talkMode')" class="talk" text severity="secondary" rounded size="small" :aria-label="t('chat.talkMode')" data-testid="chat-talk-mode" @click="typing = false">
-            <template #icon><Mic :size="14" /></template>
-          </VButton>
-          <VButton
-            v-else-if="showTalk"
-            v-tooltip="t('agents.sessionView.chatTalk')"
-            class="talk"
-            text
-            severity="secondary"
-            rounded
-            size="small"
-            :data-holding="talk.holding.value || undefined"
-            :data-cancelling="talk.cancelling.value || undefined"
-            :aria-label="t('agents.sessionView.chatTalk')"
-            data-testid="chat-talk"
-            @pointerdown="talk.start"
-            @pointermove="talk.move"
-            @pointerup="talk.release"
-            @pointercancel="talk.release"
-            @contextmenu.prevent
-          >
-            <template #icon><Mic :size="14" /></template>
-          </VButton>
-          <VButton v-if="stop && !canSend" v-tooltip="t('agents.sessionView.chatStop')" class="send foot-stop" severity="danger" size="small" :aria-label="t('agents.sessionView.chatStop')" data-testid="chat-stop" @click="stop">
-            <template #icon><Square :size="12" fill="currentColor" /></template>
-          </VButton>
-          <VButton v-else v-tooltip="t('agents.sessionView.chatSend')" class="send" type="submit" size="small" :disabled="!canSend || sending" :aria-busy="sending" :aria-label="t('agents.sessionView.chatSend')" data-testid="chat-send">
-            <template #icon><ArrowUp :size="14" /></template>
-          </VButton>
+          <div class="tail">
+            <ContextMeter v-if="context" :fill="context" />
+            <span class="room">
+              <span v-if="!phone" class="keys" data-testid="chat-keys">{{ t(stop && caps ? 'chat.keysQueue' : 'chat.keysHint') }}</span>
+            </span>
+            <VButton v-if="talkBlocked" v-tooltip="t(secure ? 'chat.talkUnavailable' : 'chat.talkNeedsHttps')" class="talk blocked" text severity="secondary" rounded size="small" aria-disabled="true" :aria-label="t('chat.talkMode')" data-testid="chat-talk-blocked" @click="explainBlocked">
+              <template #icon><Mic :size="14" /></template>
+            </VButton>
+            <VButton v-else-if="showTalk && phone" v-tooltip="t('chat.talkMode')" class="talk" text severity="secondary" rounded size="small" :aria-label="t('chat.talkMode')" data-testid="chat-talk-mode" @click="typing = false">
+              <template #icon><Mic :size="14" /></template>
+            </VButton>
+            <VButton
+              v-else-if="showTalk"
+              v-tooltip="t('agents.sessionView.chatTalk')"
+              class="talk"
+              text
+              severity="secondary"
+              rounded
+              size="small"
+              :data-holding="talk.holding.value || undefined"
+              :data-cancelling="talk.cancelling.value || undefined"
+              :aria-label="t('agents.sessionView.chatTalk')"
+              data-testid="chat-talk"
+              @pointerdown="talk.start"
+              @pointermove="talk.move"
+              @pointerup="talk.release"
+              @pointercancel="talk.release"
+              @contextmenu.prevent
+            >
+              <template #icon><Mic :size="14" /></template>
+            </VButton>
+            <VButton v-if="stop && !canSend" v-tooltip="t('agents.sessionView.chatStop')" class="send foot-stop" severity="danger" size="small" :aria-label="t('agents.sessionView.chatStop')" data-testid="chat-stop" @click="stop">
+              <template #icon><Square :size="12" fill="currentColor" /></template>
+            </VButton>
+            <VButton v-else v-tooltip="t('agents.sessionView.chatSend')" class="send" type="submit" size="small" :disabled="!canSend || sending" :aria-busy="sending" :aria-label="t('agents.sessionView.chatSend')" data-testid="chat-send">
+              <template #icon><ArrowUp :size="14" /></template>
+            </VButton>
+          </div>
         </div>
       </div>
     </template>
@@ -624,12 +627,6 @@ function handsFree() {
   outline: none;
 }
 
-@container chat-foot (max-width: 960px) {
-  .foot .keys {
-    display: none;
-  }
-}
-
 @container chat-foot (max-width: 720px) {
   .foot :deep(.context-meter .tokens) {
     display: none;
@@ -639,8 +636,9 @@ function handsFree() {
 .foot {
   container: chat-foot / inline-size;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--vr-space-2);
+  gap: var(--vr-space-1) var(--vr-space-2);
   min-width: 0;
   padding: var(--vr-space-1) var(--vr-space-2) var(--vr-space-2) 10px;
 }
@@ -650,7 +648,7 @@ function handsFree() {
   flex: 0 1 auto;
   align-items: center;
   min-width: 0;
-  max-width: 60%;
+  max-width: 100%;
   height: 26px;
   padding: 0 var(--vr-space-2);
   overflow: hidden;
@@ -662,13 +660,32 @@ function handsFree() {
   border-radius: var(--vr-radius-control);
 }
 
-.grow {
-  flex: 1;
+.tail {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  gap: var(--vr-space-2);
+}
+
+.room {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  width: 0;
+  min-width: 0;
+  height: 1lh;
+  overflow: hidden;
+  font-size: var(--vr-font-size-xs);
+}
+
+.room::before {
+  content: '';
+  height: 100%;
 }
 
 .keys {
   flex: none;
-  font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-subtle);
   white-space: nowrap;
 }

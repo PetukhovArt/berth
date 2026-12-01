@@ -23,10 +23,12 @@ const nameOf = (value: string, name: string) => {
   const key = props.kind === 'mode' ? MODE_NAMES[value] : undefined;
   return key ? t(key) : name;
 };
-const current = computed(() => nameOf(props.option.current, props.option.choices.find((choice) => choice.value === props.option.current)?.name ?? props.option.current));
+const short = (name: string) => (props.kind === 'model' ? name.replace(/\s*\([^()]*\)$/, '') || name : name);
+const full = computed(() => nameOf(props.option.current, props.option.choices.find((choice) => choice.value === props.option.current)?.name ?? props.option.current));
+const current = computed(() => short(full.value));
 const severity = computed(() => (props.kind === 'mode' ? (MODE_SEVERITY[props.option.current] ?? 'secondary') : 'secondary'));
 const title = computed(() => {
-  const name = props.kind === 'mode' ? t('chat.mode.title') : props.option.name;
+  const name = props.kind === 'mode' ? t('chat.mode.title') : current.value === full.value ? props.option.name : `${props.option.name} · ${full.value}`;
   if (props.option.applies === 'next_start') return `${name} · ${t('chat.option.applyOnRestart')}`;
   return props.kind === 'mode' ? `${name} · ${t('chat.mode.cycle')}` : name;
 });
@@ -58,21 +60,11 @@ function pick(value: unknown) {
 .picker {
   flex: none;
   min-width: 0;
-  max-width: 40%;
+  max-width: 100%;
   white-space: nowrap;
   height: 26px;
   padding: 0 var(--vr-space-2);
   border-radius: var(--vr-radius-control);
-}
-
-.picker-model {
-  flex: 0 3 auto;
-  min-width: 4.5em;
-}
-
-.picker-mode {
-  flex: 0 1 auto;
-  min-width: 4.5em;
 }
 
 .loud {
