@@ -1,4 +1,5 @@
 mod blocks;
+mod defaults;
 #[cfg(test)]
 mod live;
 mod options;
@@ -68,6 +69,7 @@ struct ClaudeTranslator {
     model: Option<String>,
     effort: Option<String>,
     mode: Option<String>,
+    defaults: defaults::Defaults,
     models: Vec<Model>,
     resolved: Option<String>,
     turn: Option<Value>,
@@ -109,6 +111,7 @@ fn new_session_id() -> String {
 
 impl ClaudeTranslator {
     fn new(command: String, extra_args: Vec<String>, cwd: PathBuf) -> Self {
+        let defaults = defaults::read(&cwd);
         Self {
             command,
             extra_args,
@@ -118,6 +121,7 @@ impl ClaudeTranslator {
             model: None,
             effort: None,
             mode: None,
+            defaults,
             models: options::static_models(),
             resolved: None,
             turn: None,
@@ -140,17 +144,21 @@ impl ClaudeTranslator {
         let mut all = options::config_options(
             &self.models,
             self.model.as_deref(),
-            self.effort.as_deref(),
+            self.effort.as_deref().or(self.defaults.effort.as_deref()),
             self.resolved.as_deref(),
         );
         if let Value::Array(list) = &mut all {
-            list.push(options::mode_option(self.mode.as_deref()));
+            list.push(options::mode_option(self.shown_mode()));
         }
         all
     }
 
+    fn shown_mode(&self) -> Option<&str> {
+        self.mode.as_deref().or(self.defaults.mode.as_deref())
+    }
+
     fn took_mode(&mut self, mode: &str) -> bool {
-        if mode.is_empty() || self.mode.as_deref().unwrap_or(options::DEFAULT_MODE) == mode {
+        if mode.is_empty() || self.shown_mode().unwrap_or(options::DEFAULT_MODE) == mode {
             return false;
         }
         self.mode = Some(mode.to_string());
@@ -323,6 +331,7 @@ impl ClaudeTranslator {
                 }),
             ),
             "session/new" => {
+                self.defaults = defaults::read(&self.cwd);
                 self.session = new_session_id();
                 self.start = Start::Fresh;
                 self.forget_context();
@@ -332,6 +341,7 @@ impl ClaudeTranslator {
                 );
             }
             "session/resume" => {
+                self.defaults = defaults::read(&self.cwd);
                 self.session = text_at(params, "sessionId").to_string();
                 ensure!(!self.session.is_empty(), "the session id is missing");
                 self.start = Start::Resume;
@@ -826,6 +836,33 @@ mod tests {
             .position(|arg| arg == "--append-system-prompt")
             .expect("the guidance flag");
         assert_eq!(args[at + 1], crate::agent::claude::system_prompt(None));
+    }
+
+    #[test]
+    fn with_nothing_chosen_the_options_show_what_claude_settings_name() {
+        let mut translator = ClaudeTranslator::new("claude".into(), Vec::new(), PathBuf::from("."));
+        translator.defaults = defaults::Defaults {
+            effort: Some("high".into()),
+            mode: Some("auto".into()),
+        };
+        let options = translator.config_options();
+        let current = |id: &str| {
+            options
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|o| o["id"] == id)
+                .map(|o| o["currentValue"].clone())
+                .unwrap()
+        };
+        assert_eq!(current("effort"), "high");
+        assert_eq!(current("mode"), "auto");
+        let args = translator.spec().args;
+        assert!(!args
+            .iter()
+            .any(|a| a == "--effort" || a == "--permission-mode"));
+        translator.effort = Some("low".into());
+        assert_eq!(translator.config_options()[1]["currentValue"], "low");
     }
 
     #[test]
