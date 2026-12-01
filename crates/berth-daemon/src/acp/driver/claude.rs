@@ -12,7 +12,7 @@ use super::translator::{
 use super::Driver;
 use crate::acp::providers::AcpProvider;
 use crate::acp::wire::{Host, LaunchSpec, Wire};
-use crate::context_fill::{claude_prompt_tokens, claude_window};
+use crate::context_fill::{claude_prompt_tokens, claude_window, learn_claude_window};
 use anyhow::{anyhow, bail, ensure, Result};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -747,6 +747,11 @@ impl ClaudeTranslator {
 fn result_window(frame: &Value, model: Option<&str>) -> Option<u64> {
     let usage = frame.get("modelUsage")?.as_object()?;
     let window_of = |entry: &Value| entry.get("contextWindow").and_then(Value::as_u64);
+    for (seen, entry) in usage {
+        if let Some(window) = window_of(entry) {
+            learn_claude_window(seen, window);
+        }
+    }
     model
         .and_then(|model| usage.get(model))
         .and_then(window_of)

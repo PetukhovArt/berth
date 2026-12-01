@@ -13,6 +13,7 @@
 - Fixed the Approve and Reject buttons of an approval in a Channel and the Inbox staying in English when `ui.language` is Russian
 - Fixed the phone Inbox header saying "Nothing needs you" while it lists open questions, approvals or unread Channels: they now count toward "need you"
 - Fixed the chat prompt box footer cutting Effort and Mode to a few letters and wrapping the model name once the context meter shows: in a narrow chat the key hint hides and the meter shows only the percent, with the token counts in its tooltip
+- Fixed the context meter of a terminal Claude session ending at `/ 200K` for a model whose window a Claude chat has already reported as 1M, such as the default Opus 5.5
 
 ## 0.27.0 (2026-11-30)
 

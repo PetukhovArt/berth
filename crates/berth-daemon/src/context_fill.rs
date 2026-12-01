@@ -4,6 +4,7 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
+use std::sync::{LazyLock, Mutex};
 
 const DEFAULT_WINDOW: u64 = 200_000;
 const LONG_WINDOW: u64 = 1_000_000;
@@ -36,7 +37,34 @@ pub(crate) struct Source {
     pub launch_model: Option<String>,
 }
 
+static CLAUDE_WINDOWS_SEEN_BY_CHATS: LazyLock<Mutex<HashMap<String, u64>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+pub(crate) fn learn_claude_window(model: &str, window: u64) {
+    if model.is_empty() || window == 0 {
+        return;
+    }
+    CLAUDE_WINDOWS_SEEN_BY_CHATS
+        .lock()
+        .unwrap()
+        .insert(model.to_string(), window);
+}
+
+fn learned_claude_window(model: &str) -> Option<u64> {
+    CLAUDE_WINDOWS_SEEN_BY_CHATS
+        .lock()
+        .unwrap()
+        .get(model)
+        .copied()
+}
+
 pub(crate) fn claude_window(model: Option<&str>, launch_model: Option<&str>, used: u64) -> u64 {
+    if let Some(window) = model
+        .and_then(learned_claude_window)
+        .filter(|window| *window >= used)
+    {
+        return window;
+    }
     let long = [model, launch_model]
         .into_iter()
         .flatten()
@@ -365,6 +393,18 @@ mod tests {
             1_000_000
         );
         assert_eq!(claude_window(None, None, 250_000), 1_000_000);
+    }
+
+    #[test]
+    fn a_window_a_chat_learned_for_a_model_is_the_terminal_guess_for_it() {
+        let model = "claude-test-window-7";
+        assert_eq!(claude_window(Some(model), Some("opus"), 10), 200_000);
+        learn_claude_window(model, 1_000_000);
+        assert_eq!(claude_window(Some(model), Some("opus"), 10), 1_000_000);
+        assert_eq!(
+            claude_window(Some("claude-test-window-8"), None, 10),
+            200_000
+        );
     }
 
     #[test]
