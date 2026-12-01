@@ -159,7 +159,8 @@ export const agents = {
     resume: 'Resume',
   },
   context: {
-    short: '{percent}% · {used} / {size}',
+    percent: '{percent}%',
+    tokens: '· {used} / {size}',
     tooltip: 'Context window: {used} of {size} tokens used ({percent}%) as of the last model call',
   },
   metrics: {

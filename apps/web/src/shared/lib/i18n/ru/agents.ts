@@ -162,7 +162,8 @@ export const agents: Translation<typeof en> = {
     resume: 'Продолжить',
   },
   context: {
-    short: '{percent}% · {used} / {size}',
+    percent: '{percent}%',
+    tokens: '· {used} / {size}',
     tooltip: 'Окно контекста: занято {used} из {size} токенов ({percent}%) на последнем вызове модели',
   },
   metrics: {

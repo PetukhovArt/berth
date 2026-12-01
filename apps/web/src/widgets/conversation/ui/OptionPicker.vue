@@ -40,7 +40,7 @@ function pick(value: unknown) {
 </script>
 
 <template>
-  <VButton v-tooltip="title" class="picker" :class="{ loud: severity !== 'secondary' }" :label="current" icon-pos="right" text :severity="severity" size="small" aria-haspopup="listbox" :data-testid="`chat-${kind}`" :data-value="kind === 'mode' ? option.current : undefined" @click="popover?.toggle($event)">
+  <VButton v-tooltip="title" class="picker" :class="[`picker-${kind}`, { loud: severity !== 'secondary' }]" :label="current" icon-pos="right" text :severity="severity" size="small" aria-haspopup="listbox" :data-testid="`chat-${kind}`" :data-value="kind === 'mode' ? option.current : undefined" @click="popover?.toggle($event)">
     <template #icon><ChevronDown :size="12" /></template>
   </VButton>
   <VPopover ref="popover">
@@ -56,12 +56,23 @@ function pick(value: unknown) {
 
 <style scoped>
 .picker {
-  flex: 0 1 auto;
+  flex: none;
   min-width: 0;
   max-width: 40%;
+  white-space: nowrap;
   height: 26px;
   padding: 0 var(--vr-space-2);
   border-radius: var(--vr-radius-control);
+}
+
+.picker-model {
+  flex: 0 3 auto;
+  min-width: 4.5em;
+}
+
+.picker-mode {
+  flex: 0 1 auto;
+  min-width: 4.5em;
 }
 
 .loud {

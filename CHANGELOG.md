@@ -12,6 +12,7 @@
 - Fixed the permission mode list of a Claude chat showing a lowercase `auto` when your Claude settings start it in auto mode: it is now labelled Auto, and `Shift+Tab` skips it as it skips Bypass permissions
 - Fixed the Approve and Reject buttons of an approval in a Channel and the Inbox staying in English when `ui.language` is Russian
 - Fixed the phone Inbox header saying "Nothing needs you" while it lists open questions, approvals or unread Channels: they now count toward "need you"
+- Fixed the chat prompt box footer cutting Effort and Mode to a few letters and wrapping the model name once the context meter shows: in a narrow chat the key hint hides and the meter shows only the percent, with the token counts in its tooltip
 
 ## 0.27.0 (2026-11-30)
 

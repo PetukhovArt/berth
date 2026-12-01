@@ -624,7 +624,20 @@ function handsFree() {
   outline: none;
 }
 
+@container chat-foot (max-width: 960px) {
+  .foot .keys {
+    display: none;
+  }
+}
+
+@container chat-foot (max-width: 720px) {
+  .foot :deep(.context-meter .tokens) {
+    display: none;
+  }
+}
+
 .foot {
+  container: chat-foot / inline-size;
   display: flex;
   align-items: center;
   gap: var(--vr-space-2);
