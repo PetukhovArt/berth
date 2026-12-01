@@ -119,7 +119,8 @@ async function sendQuick(text: string) {
     quickSending.value = false;
   }
 }
-const shownSuggestion = computed(() => (draft.value ? null : props.suggestion));
+const hiddenSuggestion = shallowRef<string | null>(null);
+const shownSuggestion = computed(() => (draft.value || props.suggestion === hiddenSuggestion.value ? null : props.suggestion));
 const listening = computed(() => voice.active.value && voice.phase.value === 'listen' && !voice.muted.value);
 const voiceStatus = computed(() => {
   if (voice.phase.value === 'wait') return t('agents.sessionView.chatVoiceWaiting');
@@ -259,6 +260,12 @@ function onKey(event: KeyboardEvent) {
   if (event.key === 'Tab' && !event.shiftKey && shownSuggestion.value) {
     event.preventDefault();
     acceptSuggestion();
+    return;
+  }
+  if (event.key === 'Escape' && !event.isComposing && shownSuggestion.value) {
+    event.preventDefault();
+    event.stopPropagation();
+    hiddenSuggestion.value = shownSuggestion.value;
     return;
   }
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;

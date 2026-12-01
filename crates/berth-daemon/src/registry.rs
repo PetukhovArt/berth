@@ -1880,7 +1880,7 @@ impl Daemon {
             session.print_notice(resume_check::FRESH_START_NOTICE);
             resume_check::record(&agent.id, Some(ResumeFailure::NoTranscript));
         }
-        if terminal.suggestion_scan {
+        if terminal.suggestion_scan && crate::config::Config::load().suggested_prompts {
             session.arm_suggestion_scan();
         }
         if resumed {

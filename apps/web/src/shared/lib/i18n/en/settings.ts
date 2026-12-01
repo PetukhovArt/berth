@@ -218,6 +218,10 @@ export const settings = {
       label: 'Continue agents when their usage limit resets',
       description: 'An agent stopped by its usage limit gets a short prompt to continue once the limit resets, unless you prompted it or moved it to another agent meanwhile. Off, the Inbox offers Continue now instead. Stored in the berth config.',
     },
+    daemonSuggestedPrompts: {
+      label: 'Suggest the next prompt in the chat',
+      description: "When a Claude terminal session finishes a turn, its Chat view shows Claude's guess at your next prompt: Tab fills it in, Escape hides it. Applies to sessions started after the change. Stored in the berth config.",
+    },
     sessionsUnloadIdleAfter: {
       label: 'Unload idle sessions after',
       description: 'Closes the processes of sessions nobody has open once they sit idle this long. Each Claude session holds roughly 0.7-0.9 GB of memory, and an unloaded one resumes its conversation when you open it. Sessions with a running agent, a waiting prompt or a running terminal command are kept. Stored in the berth config, so it applies to every client.',

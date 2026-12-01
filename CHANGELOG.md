@@ -8,6 +8,7 @@
 - Added continuing an Agent stopped by its usage limit once the limit resets, in a terminal or a chat: Berth types a short prompt to continue unless you prompted it or moved it to another agent meanwhile; turn it off with `continue_after_limit` or `daemon.continueAfterLimit` in Settings to get a Continue now button in the Inbox instead (#54)
 - Added the current and latest available version to Settings > Updates, with an Update button that checks for a new version or applies a ready one; the title bar button that applies a ready update is now called Update and says that Berth restarts (#72)
 - Changed the unread count of a Channel to leave out what your own Agents post there, such as turn summaries, so the Inbox no longer lists a Channel as unread right after you answer a question in it (#94)
+- Changed the suggested next prompt in the Chat view of a Claude terminal session to be off until you turn on `suggested_prompts` or `daemon.suggestedPrompts` in Settings, and `Escape` in the prompt box now hides the suggestion (#59)
 - Fixed a new Claude chat showing effort `medium` and the Ask mode while Claude itself starts at the `effortLevel` and `permissions.defaultMode` of your Claude settings: the chat now shows and keeps the values Claude uses
 - Fixed the Approve and Reject buttons of an approval in a Channel and the Inbox staying in English when `ui.language` is Russian
 - Fixed the phone Inbox header saying "Nothing needs you" while it lists open questions, approvals or unread Channels: they now count toward "need you"

@@ -251,7 +251,7 @@ export const agents = {
     chatPlaceholderRunning: 'Agent is working · Stop to interrupt',
     chatPlaceholderQuoted: 'Say what to do with these lines',
     chatQuoteRemove: 'Remove {label} from the prompt',
-    chatSuggestion: 'Suggested next prompt, Tab to use',
+    chatSuggestion: 'Suggested next prompt, Tab to use, Escape to hide',
     chatSend: 'Send',
     chatStop: 'Stop',
     chatAgentLog: 'Agent log',

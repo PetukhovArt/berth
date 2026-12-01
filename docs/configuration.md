@@ -59,6 +59,7 @@ file or a missing key means the default.
 | `checkpoints_claude` | `false` | take Checkpoints for Claude agents too; Claude Code has its own `/rewind`, so they are off by default. Other agents always take them, and Checkpoints already taken stay listed and restorable. The desktop app's `daemon.checkpointsClaude` sets it |
 | `turn_summary` | `true` | when an Agent ends a turn without posting to its Channel (`berth post`, `berth channel post`), post the first 700 characters of its last message to the Channel of its branch as a summary; code blocks become `(code on screen)` and no model is called. Agents whose last message berth cannot read, such as Grok in a terminal, get none. The desktop app's `daemon.turnSummary` sets it |
 | `continue_after_limit` | `true` | when a usage limit stopped an Agent's turn and the reset time is known, type a short prompt asking it to continue a minute after the limit resets. An Agent you prompted in the meantime, archived, ended, or that the router moved to another Agent or model is left alone. Off, the Inbox row shows Continue now instead. The desktop app's `daemon.continueAfterLimit` sets it |
+| `suggested_prompts` | `false` | read the next prompt Claude suggests in a terminal session when a turn ends, and show it in that session's Chat view (`Tab` fills it in, `Escape` hides it). Applies to sessions started after the change. The desktop app's `daemon.suggestedPrompts` sets it |
 | `webhooks` | `false` | listen for webhook prompts (`berth webhook`); read when the daemon starts |
 | `webhook_port` | `47821` | the port the webhook listener uses |
 | `webhook_expose` | `false` | listen on all interfaces instead of `127.0.0.1` only; put it behind something you trust, since the secret is the only check |
@@ -414,6 +415,7 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `daemon.checkpointsClaude` | `false` | Sessions | writes `checkpoints_claude` |
 | `daemon.turnSummary` | `true` | Sessions | writes `turn_summary` |
 | `daemon.continueAfterLimit` | `true` | Sessions | writes `continue_after_limit` |
+| `daemon.suggestedPrompts` | `false` | Sessions | writes `suggested_prompts` |
 | `sessions.unloadIdleAfter` | `5m` | Sessions | writes `session_idle_timeout`: `off`, `1m`, `5m`, `15m`, `30m` or `1h` |
 | `sessions.archiveEndedAfter` | `7d` | Sessions | writes `session_archive_after`: `off`, `1d`, `3d`, `7d`, `14d` or `30d` |
 | `workbench.hot` | `titlebar` | Sessions | session keys: `Alt+1` to `Alt+9` focus the Nth live session and `Ctrl+Tab` switches between recent ones; `off` turns them off |

@@ -6,6 +6,7 @@ import { copyText } from '../../../shared/lib/atlassian';
 import { acpRewind, AGENT_KIND_LABEL, clearHandoff, clearMessageFocus, messageFocusOf, continueInBerth, handoffOf, externalKey, externalOrigin, isChat, externalTarget, checkpointsByPrompt, listCheckpoints, modelLabel, readTranscript, resumeCommand, useExternalSessions, type AcpMcpAction, type Checkpoint, type Harness, type TranscriptMessage, HarnessIcon, describeError, useBerth, StatusIcon, useAction, useSessionDock, derivePhases, derivePlan, PlanStrip, deriveSubagents, stripVisible, sendInput, useFeedbackRequest, sessionKey, stopAgent, useChat, useContextFill, holdRestored, restoredCount, takeRestored, useSessionStates, clearPromptQuotes, promptQuotesOf, removePromptQuote, type AcpAttachmentUpload, type SessionRef, type SlashSource } from '../../../entities/session';
 import { showViewInActivePanel, worktreeOf } from '../../../features/session-view-switch';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
+import { useSettings } from '../../../shared/config/settings/store';
 import { agentLogFor } from '../../../shared/model/agentLog';
 import { chatBlocks } from '../model/chatBlocks';
 import { forwardSlashes } from '../../../shared/lib/homePath';
@@ -83,7 +84,8 @@ const context = computed(() => acp?.session.value?.context ?? terminalContext.va
 const quotes = computed(() => (props.terminal ? promptQuotesOf(props.terminal) : []));
 const turnRunning = computed(() => sessionState.value?.status === 'running');
 const live = computed(() => (sessionState.value ? sessionState.value.alive && (sessionState.value.status === 'running' || sessionState.value.status === 'needs_feedback') : running.value));
-const suggestion = computed(() => (agent.value?.status === 'finished' ? (agent.value.suggested_prompt ?? null) : null));
+const settings = useSettings();
+const suggestion = computed(() => (agent.value?.status === 'finished' && settings.values.value['daemon.suggestedPrompts'] === true ? (agent.value.suggested_prompt ?? null) : null));
 const command = computed(() => (harness.value ? resumeCommand({ harness: harness.value, id: props.sessionId }) : ''));
 const handoff = computed(() => (session.value ? handoffOf(session.value) : undefined));
 const continueError = computed(() => action.error.value ?? (handoff.value?.state === 'failed' ? handoff.value.message : null));

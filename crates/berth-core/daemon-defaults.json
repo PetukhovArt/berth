@@ -9,6 +9,7 @@
   "checkpoints_claude": false,
   "turn_summary": true,
   "continue_after_limit": true,
+  "suggested_prompts": false,
   "worktree_base": {},
   "worktree_default_bases": ["develop", "main", "master"]
 }

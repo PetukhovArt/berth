@@ -329,6 +329,13 @@ export const SETTINGS = {
     description: 'settings.def.daemonContinueAfterLimit.description',
     category: 'sessions',
   },
+  'daemon.suggestedPrompts': {
+    type: 'boolean',
+    default: DAEMON_DEFAULTS.suggested_prompts,
+    label: 'settings.def.daemonSuggestedPrompts.label',
+    description: 'settings.def.daemonSuggestedPrompts.description',
+    category: 'sessions',
+  },
   'sessions.unloadIdleAfter': {
     type: 'enum',
     default: DAEMON_DEFAULTS.session_idle_timeout,
