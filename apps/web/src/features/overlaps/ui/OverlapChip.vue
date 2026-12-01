@@ -24,8 +24,9 @@ defineExpose({ item });
 
 <style scoped>
 .overlap {
-  flex: none;
+  flex: 0 1 auto;
   gap: 5px;
+  min-width: 22px;
   max-width: 260px;
   height: 22px;
   padding: 0 8px;

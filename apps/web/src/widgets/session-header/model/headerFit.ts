@@ -12,7 +12,10 @@ export function useHeaderFit(element: Ref<HTMLElement | null>, enabled: Ref<bool
 
   function squeezed() {
     const el = title.value;
-    if (!el || el.scrollWidth <= el.clientWidth) return false;
+    if (!el) return false;
+    const row = el.parentElement;
+    if (row && row.scrollWidth > row.clientWidth) return true;
+    if (el.scrollWidth <= el.clientWidth) return false;
     return el.clientWidth < READABLE_TITLE_REM * parseFloat(getComputedStyle(document.documentElement).fontSize);
   }
 

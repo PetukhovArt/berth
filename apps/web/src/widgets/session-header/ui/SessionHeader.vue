@@ -339,6 +339,7 @@ watch(
   align-items: center;
   gap: 10px;
   min-width: 0;
+  overflow: hidden;
 }
 
 .title {
