@@ -6,7 +6,7 @@ import { hostText } from '../../../shared/lib/i18n/hostText';
 import { paletteOpen } from '../../../shared/lib/commands/context';
 import { useDock } from '../../../shared/model/dock';
 import { view } from '../../../shared/model/nav';
-import { isRunning, useBerth, useSessionDock, useSessionStates } from '../../../entities/session';
+import { isRunning, useBerth, useChannelUnread, useOpenQuestions, useSessionDock, useSessionStates } from '../../../entities/session';
 import { useInbox } from '../../../features/attention';
 import { startNewSession } from '../../../features/new-session';
 import { ConnectorErrors, useWorkTree } from '../../../features/work-tree';
@@ -19,6 +19,9 @@ const berth = useBerth();
 const { detail, activeTitle } = useDock();
 const { activeSession } = useSessionDock();
 const { items } = useInbox();
+const { unread } = useChannelUnread();
+const questions = useOpenQuestions();
+const needYou = computed(() => items.value.length + questions.value.length + unread.value.length);
 const { tabs } = useWorkTree();
 
 const inDetail = computed(() => view.value.kind === 'agents' && detail.value);
@@ -44,7 +47,7 @@ const summary = computed(() => {
   if (inDetail.value) return '';
   switch (phoneSection.value) {
     case 'inbox': {
-      const parts = [items.value.length ? t('mobile.summary.needYou', { count: items.value.length }) : '', running.value ? t('mobile.summary.running', { count: running.value }) : ''].filter(Boolean);
+      const parts = [needYou.value ? t('mobile.summary.needYou', { count: needYou.value }) : '', running.value ? t('mobile.summary.running', { count: running.value }) : ''].filter(Boolean);
       return parts.length ? parts.join(' · ') : t('mobile.summary.quiet');
     }
     case 'sessions':

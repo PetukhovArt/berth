@@ -11,6 +11,7 @@
 - Fixed a new Claude chat showing effort `medium` and the Ask mode while Claude itself starts at the `effortLevel` and `permissions.defaultMode` of your Claude settings: the chat now shows and keeps the values Claude uses
 - Fixed the permission mode list of a Claude chat showing a lowercase `auto` when your Claude settings start it in auto mode: it is now labelled Auto, and `Shift+Tab` skips it as it skips Bypass permissions
 - Fixed the Approve and Reject buttons of an approval in a Channel and the Inbox staying in English when `ui.language` is Russian
+- Fixed the phone Inbox header saying "Nothing needs you" while it lists open questions, approvals or unread Channels: they now count toward "need you"
 
 ## 0.27.0 (2026-11-30)
 
