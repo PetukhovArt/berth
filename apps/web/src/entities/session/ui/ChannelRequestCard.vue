@@ -22,6 +22,7 @@ const labels = computed(() => requestOptionLabels(props.request));
 const settledText = computed(() => {
   const settlement = props.settled;
   if (!settlement) return '';
+  if (!settlement.answer) return t('attention.channel.request.closed');
   if (settlement.answer === 'local') return t('attention.channel.request.answeredLocally');
   const answer = settlement.answer === 'allow' ? t('feedback.allow') : settlement.answer === 'deny' ? t('feedback.deny') : (labels.value[Number(settlement.answer) - 1] ?? settlement.answer);
   return t('attention.channel.request.answeredBy', { who: settlement.by ?? '', answer });

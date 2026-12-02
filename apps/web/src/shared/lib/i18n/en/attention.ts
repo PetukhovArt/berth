@@ -76,6 +76,7 @@ export const attention = {
     noteClear: 'Clear',
     request: {
       answeredLocally: 'Answered in berth',
+      closed: 'Closed: the session got a new prompt',
       answeredBy: '{who} answered: {answer}',
       sent: 'Answer sent, waiting for the Agent',
       ownerOnly: "Only the Agent's owner can answer",

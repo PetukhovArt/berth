@@ -76,6 +76,7 @@ export const attention = {
     noteClear: 'Снять',
     request: {
       answeredLocally: 'Ответ дан в berth',
+      closed: 'Закрыт: сессия получила новый запрос',
       answeredBy: '{who} ответил(а): {answer}',
       sent: 'Ответ отправлен, ждём Агента',
       ownerOnly: 'Ответить может только владелец Агента',

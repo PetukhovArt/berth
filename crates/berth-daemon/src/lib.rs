@@ -34,6 +34,7 @@ pub mod presence;
 pub mod prewarm;
 pub mod project_pins;
 pub mod pty;
+pub mod questions_on_prompt;
 pub mod registry;
 pub mod restore;
 pub mod resume_check;
@@ -151,6 +152,7 @@ async fn serve() -> Result<()> {
                 transcript_path,
                 request,
                 provider_error,
+                prompt,
             }) = hook_rx.recv().await
             {
                 let captures_session = event.captures_session();
@@ -158,6 +160,7 @@ async fn serve() -> Result<()> {
                     daemon.note_transcript_path(&agent_id, path);
                 }
                 if matches!(event, status::HookEvent::UserPromptSubmit) {
+                    daemon.person_prompted(&agent_id, prompt.as_deref());
                     let daemon = daemon.clone();
                     let agent_id = agent_id.clone();
                     tokio::spawn(async move { daemon.checkpoint_for_prompt(&agent_id).await });

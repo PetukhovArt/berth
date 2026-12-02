@@ -94,6 +94,7 @@ pub struct HookDelivery {
     pub transcript_path: Option<String>,
     pub request: Option<berth_core::FeedbackRequest>,
     pub provider_error: Option<crate::router::DetectedError>,
+    pub prompt: Option<String>,
 }
 
 /// Permissive payload: every field optional, unknown fields ignored. Hook
@@ -118,6 +119,7 @@ pub struct HookPayload {
     pub error: Option<serde_json::Value>,
     #[serde(alias = "errorDetails")]
     pub error_details: Option<serde_json::Value>,
+    pub prompt: Option<String>,
 }
 
 impl HookPayload {
@@ -327,6 +329,7 @@ async fn receive_hook(
             cwd,
             transcript_path,
             provider_error,
+            prompt: payload.prompt.clone().filter(|_| foreground),
         })
         .await;
 

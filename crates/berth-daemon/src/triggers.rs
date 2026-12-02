@@ -157,7 +157,12 @@ impl Daemon {
         if !was_alive {
             tokio::time::sleep(BOOT_GRACE).await;
         }
-        type_prompt(&session, prompt).await
+        crate::questions_on_prompt::note_berth_prompt(id, prompt);
+        let typed = type_prompt(&session, prompt).await;
+        if typed.is_err() {
+            crate::questions_on_prompt::typed_by_berth(id, Some(prompt));
+        }
+        typed
     }
 
     pub(crate) fn spawn_fire(self: &Arc<Self>, trigger: PromptTrigger) {
