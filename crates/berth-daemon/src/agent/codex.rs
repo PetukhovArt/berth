@@ -64,6 +64,8 @@ pub const HOOKS: Hooks = Hooks {
     context: true,
     foreground: false,
     windows: true,
+    powershell_on_windows: false,
+    cli_events: &[],
 };
 
 fn install_hooks(worktree: &Path) -> Result<()> {

@@ -160,7 +160,13 @@ pub fn parse_event(hook_event: &str, payload: &HookPayload) -> Option<HookEvent>
                 .and_then(crate::feedback::detail),
         },
         "Notification" => HookEvent::Notification {
-            notification_type: payload.notification_type.clone(),
+            notification_type: payload.notification_type.as_deref().map(|kind| {
+                match kind {
+                    "ToolPermission" => "permission_prompt",
+                    other => other,
+                }
+                .to_string()
+            }),
         },
         "PreToolUse" => HookEvent::PreToolUse {
             tool_name: payload.tool_name.clone(),
@@ -685,5 +691,48 @@ mod tests {
             parse_event("StopCancelled", &payload),
             Some(HookEvent::Stop)
         ));
+    }
+
+    #[test]
+    fn gemini_payloads_carry_session_transcript_and_permission_wait() {
+        let start: HookPayload = serde_json::from_str(
+            r#"{"session_id":"3f2a9c1e-7b44-4d0a-9e51-0c6d2b8f1a77",
+                "transcript_path":"/home/me/.gemini/tmp/repo/chats/session-2026-12-02T10-00-3f2a9c1e.jsonl",
+                "cwd":"/w/feat","hook_event_name":"SessionStart",
+                "timestamp":"2026-12-02T10:00:00.000Z","source":"resume"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            start.session_id().as_deref(),
+            Some("3f2a9c1e-7b44-4d0a-9e51-0c6d2b8f1a77")
+        );
+        assert!(start
+            .transcript_path
+            .as_deref()
+            .is_some_and(|path| path.ends_with("-3f2a9c1e.jsonl")));
+        match parse_event("SessionStart", &start) {
+            Some(HookEvent::SessionStart { source }) => {
+                assert_eq!(source.as_deref(), Some("resume"))
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+        let wait: HookPayload = serde_json::from_str(
+            r#"{"session_id":"s","hook_event_name":"Notification",
+                "notification_type":"ToolPermission","message":"Allow shell?",
+                "details":{"tool":"run_shell_command"}}"#,
+        )
+        .unwrap();
+        match parse_event("Notification", &wait) {
+            Some(HookEvent::Notification { notification_type }) => {
+                assert_eq!(notification_type.as_deref(), Some("permission_prompt"));
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+        let after: HookPayload = serde_json::from_str(
+            r#"{"session_id":"s","hook_event_name":"AfterAgent","prompt":"fix it",
+                "prompt_response":"Done.","stop_hook_active":false}"#,
+        )
+        .unwrap();
+        assert!(matches!(parse_event("Stop", &after), Some(HookEvent::Stop)));
     }
 }

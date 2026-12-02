@@ -35,7 +35,7 @@ use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
 use super::windows_command;
-use crate::agent::{claude, codex, grok, Hooks};
+use crate::agent::{claude, codex, gemini, grok, Hooks};
 use crate::git_exclude::{add_to_block, remove_from_block, CREATED_HOOK_FILES_BLOCK};
 
 /// The hooks file's name under codex's home. Claude keeps its hooks in its
@@ -53,6 +53,8 @@ const CURSOR_DIR: &str = ".cursor";
 const CODEX_DIR: &str = ".codex";
 const GROK_DIR: &str = ".grok";
 const GROK_HOOKS_FILE: &str = "berth.json";
+const GEMINI_DIR: &str = ".gemini";
+const GEMINI_SETTINGS_FILE: &str = "settings.json";
 const CURSOR_TITLE_RULE_FILE: &str = "berth-title.mdc";
 const CLAUDE_SETTINGS_IN_CHECKOUT: &str = ".claude/settings.local.json";
 const CURSOR_HOOKS_IN_CHECKOUT: &str = ".cursor/hooks.json";
@@ -108,6 +110,13 @@ const GROK_EVENTS: &[(&str, Option<&str>)] = &[
     ("Stop", None),
     ("StopCancelled", None),
     ("StopFailure", None),
+    ("SessionStart", None),
+    ("Notification", None),
+];
+
+const GEMINI_EVENTS: &[(&str, Option<&str>)] = &[
+    ("UserPromptSubmit", None),
+    ("Stop", None),
     ("SessionStart", None),
     ("Notification", None),
 ];
@@ -203,9 +212,14 @@ fn managed_group(hooks: &Hooks, event: &str, matcher: Option<&str>) -> Value {
     if let Some(m) = matcher {
         group.insert("matcher".into(), json!(m));
     }
-    let mut hook = json!({ "type": "command", "command": hook_command(hooks, event) });
+    let passthrough = matches!(event, "UserPromptSubmit" | "SessionStart");
+    let command = if hooks.powershell_on_windows && cfg!(windows) {
+        windows_command::command(hooks.endpoint, event, passthrough)
+    } else {
+        hook_command(hooks, event)
+    };
+    let mut hook = json!({ "type": "command", "command": command });
     if hooks.windows {
-        let passthrough = matches!(event, "UserPromptSubmit" | "SessionStart");
         hook["commandWindows"] =
             json!(windows_command::command(hooks.endpoint, event, passthrough));
     }
@@ -357,6 +371,24 @@ pub fn install_grok_hooks(grok_home: &Path) -> Result<()> {
         GROK_HOOKS_FILE,
         &grok::HOOKS,
         GROK_EVENTS,
+        &[],
+    )
+}
+
+pub fn gemini_home() -> PathBuf {
+    berth_core::env::non_empty("GEMINI_CLI_HOME")
+        .map(PathBuf::from)
+        .or_else(berth_core::env::home_dir)
+        .unwrap_or_default()
+        .join(GEMINI_DIR)
+}
+
+pub fn install_gemini_hooks(gemini_home: &Path) -> Result<()> {
+    install_managed_hooks(
+        gemini_home,
+        GEMINI_SETTINGS_FILE,
+        &gemini::HOOKS,
+        GEMINI_EVENTS,
         &[],
     )
 }
@@ -520,11 +552,12 @@ fn merge_managed_hooks(
     // first one just added.
     let mut stripped: std::collections::HashSet<&str> = std::collections::HashSet::new();
     for (event, matcher) in events {
+        let key = hooks.cli_event(event);
         let groups = hooks_obj
-            .entry(event.to_string())
+            .entry(key.to_string())
             .or_insert_with(|| json!([]));
-        let groups_arr = array_mut(groups, &format!("hooks.{event}"), path)?;
-        if stripped.insert(event) {
+        let groups_arr = array_mut(groups, &format!("hooks.{key}"), path)?;
+        if stripped.insert(key) {
             groups_arr.retain(|g| !is_berth_group(g));
         }
         groups_arr.push(managed_group(hooks, event, *matcher));
@@ -720,6 +753,58 @@ mod tests {
         assert!(hooks["hooks"]["Notification"].is_array());
         assert!(hooks["hooks"]["StopCancelled"].is_array());
         assert!(hooks["hooks"].get("PermissionRequest").is_none());
+    }
+
+    #[test]
+    fn gemini_hooks_merge_into_its_settings_under_its_own_event_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            tmp.path().join("settings.json"),
+            r#"{"model": {"name": "gemini-2.5-pro"}, "hooks": {"AfterAgent": [{"hooks": [{"type": "command", "command": "say done"}]}]}}"#,
+        )
+        .unwrap();
+        install_gemini_hooks(tmp.path()).unwrap();
+        install_gemini_hooks(tmp.path()).unwrap();
+        let settings = read_json(tmp.path(), "settings.json");
+        assert_eq!(settings["model"]["name"], json!("gemini-2.5-pro"));
+        let hooks = settings["hooks"].as_object().unwrap();
+        let mut keys = hooks.keys().map(String::as_str).collect::<Vec<_>>();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            ["AfterAgent", "BeforeAgent", "Notification", "SessionStart"]
+        );
+        let after = hooks["AfterAgent"].as_array().unwrap();
+        assert_eq!(after.len(), 2);
+        assert_eq!(after[0]["hooks"][0]["command"], json!("say done"));
+        assert_eq!(after[1]["_berthManaged"], json!(true));
+        let command = |event: &str| {
+            let managed = hooks[event]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|g| g["_berthManaged"] == json!(true))
+                .unwrap();
+            let cmd = managed["hooks"][0]["command"].as_str().unwrap();
+            if cfg!(windows) {
+                assert!(cmd.starts_with("powershell -NoProfile"), "{cmd}");
+                decode_utf16_base64(cmd.rsplit(' ').next().unwrap())
+            } else {
+                cmd.to_string()
+            }
+        };
+        let stop = command("AfterAgent");
+        assert!(stop.contains("/api/hooks/gemini?"), "{stop}");
+        assert!(stop.contains("hookEvent=Stop"), "{stop}");
+        let submit = command("BeforeAgent");
+        assert!(submit.contains("hookEvent=UserPromptSubmit"), "{submit}");
+        assert!(
+            !submit.contains(">/dev/null"),
+            "the body is context: {submit}"
+        );
+        assert!(hooks["BeforeAgent"][0]["hooks"][0]
+            .get("commandWindows")
+            .is_none());
     }
 
     #[test]

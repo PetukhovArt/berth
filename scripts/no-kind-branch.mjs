@@ -7,7 +7,7 @@ const CAP = 0;
 const ROOTS = ['crates', 'apps/desktop/src-tauri/src'];
 const SKIPPED_PATH = /(^|\/)(tests|berth-transcripts|driver)\/|(^|\/)(tests|[a-z_]+_tests)\.rs$|\/acp\/driver\/|^crates\/berth-core\/src\/agent\.rs$|^crates\/berth-daemon\/src\/agent\//;
 const KIND_VARIANT = /\bAgentKind::(Claude|Codex|Cursor|OpenCode|Grok|Acp)\b/;
-const KIND_LITERAL = /"(claude|codex|cursor|opencode|grok)"/;
+const KIND_LITERAL = /"(claude|codex|cursor|opencode|grok|gemini)"/;
 const OTHER_KIND = /\b(?!AgentKind\b)\w+Kind::/;
 const BRANCHING = /=>|==|!=|matches!/;
 

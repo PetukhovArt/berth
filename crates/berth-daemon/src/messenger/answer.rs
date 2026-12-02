@@ -51,7 +51,7 @@ pub(crate) fn codex(_daemon: &Daemon, agent: &Agent) -> Option<String> {
     codex_answer(&tail(&codex_transcript(agent.session_id.as_deref()?)?)?)
 }
 
-fn tail(path: &Path) -> Option<String> {
+pub(crate) fn tail(path: &Path) -> Option<String> {
     let mut file = std::fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
     let start = len.saturating_sub(TAIL_BYTES);
@@ -65,7 +65,7 @@ fn tail(path: &Path) -> Option<String> {
     })
 }
 
-fn joined_text(blocks: &Value) -> String {
+pub(crate) fn joined_text(blocks: &Value) -> String {
     match blocks {
         Value::String(text) => text.clone(),
         Value::Array(items) => items

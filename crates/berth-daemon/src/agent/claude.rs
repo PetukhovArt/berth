@@ -66,6 +66,8 @@ pub const HOOKS: Hooks = Hooks {
     context: true,
     foreground: false,
     windows: false,
+    powershell_on_windows: false,
+    cli_events: &[],
 };
 
 pub const CLAUDE_WORKTREE_GUIDANCE: &str = "[berth] This session runs inside berth, which \

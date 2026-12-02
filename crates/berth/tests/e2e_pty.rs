@@ -3344,7 +3344,7 @@ async fn berth_spawn_cli_starts_a_sibling_session_in_the_same_worktree() {
     );
 
     // A bad harness name and a blank task are the CLI's own refusals.
-    let out = agent_cli(&env, &caller, &["spawn", "--kind", "gemini", "x"]);
+    let out = agent_cli(&env, &caller, &["spawn", "--kind", "kiro", "x"]);
     assert!(!out.status.success(), "unknown harness must fail: {out:?}");
     let out = agent_cli(&env, &caller, &["spawn", "   "]);
     assert!(!out.status.success(), "blank task must fail: {out:?}");

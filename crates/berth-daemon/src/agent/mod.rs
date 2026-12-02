@@ -8,6 +8,7 @@ use std::path::Path;
 pub mod chat;
 pub mod claude;
 pub mod codex;
+pub mod gemini;
 pub mod grok;
 pub mod setup;
 
@@ -33,6 +34,17 @@ pub struct Hooks {
     pub context: bool,
     pub foreground: bool,
     pub windows: bool,
+    pub powershell_on_windows: bool,
+    pub cli_events: &'static [(&'static str, &'static str)],
+}
+
+impl Hooks {
+    pub fn cli_event<'a>(&self, berth_event: &'a str) -> &'a str {
+        self.cli_events
+            .iter()
+            .find(|(berth, _)| *berth == berth_event)
+            .map_or(berth_event, |(_, cli)| cli)
+    }
 }
 
 pub struct Terminal {
@@ -73,12 +85,13 @@ pub struct Profile {
     pub setup: &'static Setup,
 }
 
-pub const ALL: [AgentKind; 6] = [
+pub const ALL: [AgentKind; 7] = [
     AgentKind::Claude,
     AgentKind::Codex,
     AgentKind::Cursor,
     AgentKind::OpenCode,
     AgentKind::Grok,
+    AgentKind::Gemini,
     AgentKind::Acp,
 ];
 
@@ -87,6 +100,7 @@ pub fn of(kind: AgentKind) -> &'static Profile {
         AgentKind::Claude => &claude::PROFILE,
         AgentKind::Codex => &codex::PROFILE,
         AgentKind::Grok => &grok::PROFILE,
+        AgentKind::Gemini => &gemini::PROFILE,
         AgentKind::Cursor => &chat::CURSOR,
         AgentKind::OpenCode => &chat::OPENCODE,
         AgentKind::Acp => &chat::ACP,
@@ -325,6 +339,43 @@ mod tests {
                     "--rules".to_string(),
                     crate::channel_posts::POST_GUIDANCE.to_string()
                 ],
+                true
+            )
+        );
+    }
+
+    #[test]
+    fn spawn_command_gemini_shapes() {
+        let strings = |args: &[&str]| args.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            spawn(
+                AgentKind::Gemini,
+                Launch {
+                    model: Some("gemini-2.5-pro"),
+                    effort: Some("high"),
+                    prompt: Some("fix it"),
+                    ..plain()
+                },
+                None
+            ),
+            (
+                "gemini".into(),
+                strings(&[
+                    "--approval-mode",
+                    "yolo",
+                    "--model",
+                    "gemini-2.5-pro",
+                    "--prompt-interactive",
+                    "fix it"
+                ]),
+                false
+            )
+        );
+        assert_eq!(
+            spawn_command(AgentKind::Gemini, Some("sid-7"), None, None, None),
+            (
+                "gemini".into(),
+                strings(&["--resume", "sid-7", "--approval-mode", "yolo"]),
                 true
             )
         );
