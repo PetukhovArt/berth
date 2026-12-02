@@ -34,15 +34,16 @@ function pushedShas() {
   return shas.length ? [...new Set(shas)] : [execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()];
 }
 
+const envOutsideTheHookRepo = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('GIT_')));
 const steps = stepsOf('.github/workflows/ci.yml', 'fmt');
 let failed = false;
 for (const sha of pushedShas()) {
   const cleanClone = mkdtempSync(join(tmpdir(), 'berth-ci-fast-'));
   try {
-    execFileSync('git', ['clone', '-q', '--shared', '--no-checkout', root, cleanClone], { stdio: 'inherit' });
-    execFileSync('git', ['-c', 'advice.detachedHead=false', 'checkout', '-q', sha], { cwd: cleanClone, stdio: 'inherit' });
+    execFileSync('git', ['clone', '-q', '--shared', '--no-checkout', root, cleanClone], { stdio: 'inherit', env: envOutsideTheHookRepo });
+    execFileSync('git', ['-c', 'advice.detachedHead=false', 'checkout', '-q', sha], { cwd: cleanClone, stdio: 'inherit', env: envOutsideTheHookRepo });
     for (const step of steps) {
-      const result = spawnSync(step, { cwd: cleanClone, shell: true, stdio: 'inherit' });
+      const result = spawnSync(step, { cwd: cleanClone, shell: true, stdio: 'inherit', env: envOutsideTheHookRepo });
       if (result.status !== 0) {
         console.error(`ci-fast: "${step}" failed on ${sha.slice(0, 8)}; CI's fmt job runs the same step.`);
         failed = true;
