@@ -42,6 +42,15 @@ ulid = { version = "3", features = ["serde"] }
 directories = "6"
 rusqlite = { version = "0.40", features = ["bundled"] }
 
+# Full debug info made a dev target dir grow past 50 GB on Windows and its links slow and
+# memory-hungry. Line tables keep file:line in panics and backtraces of our crates;
+# dependencies carry none.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "thin"
 # Keep the symbol table (drop only debug info) so the crash-log panic
