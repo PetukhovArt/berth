@@ -1,8 +1,9 @@
 use crate::channel;
 use crate::client::runtime;
 use crate::sessions;
+use crate::start::{self, parse_agent_kind, StartRequest};
 use anyhow::Result;
-use berth_core::EntryKind;
+use berth_core::{AgentKind, EntryKind};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
@@ -19,6 +20,7 @@ pub trait Backend {
         options: Vec<String>,
         channel: Option<String>,
     ) -> Result<Value>;
+    fn start(&self, req: &StartRequest) -> Result<Value>;
 }
 
 struct Daemon {
@@ -52,9 +54,14 @@ impl Backend for Daemon {
             options,
         ))
     }
+
+    fn start(&self, req: &StartRequest) -> Result<Value> {
+        self.rt.block_on(start::start(req))
+    }
 }
 
 fn tool_list() -> Value {
+    let kinds: Vec<&str> = AgentKind::NATIVE.iter().map(|k| k.as_str()).collect();
     json!([
         {
             "name": "berth_sessions",
@@ -107,6 +114,25 @@ fn tool_list() -> Value {
                 },
                 "required": ["text"]
             }
+        },
+        {
+            "name": "berth_start",
+            "description": "Start a new Berth session (an Agent) in a project on this machine, opening on the given task as its Starting Prompt, and return its row with the id. It runs in the project's Root Worktree, or in the worktree of `worktree` (a branch), which is created with its branch when there is none. Does not wait for the answer: follow it with berth_sessions or berth_send.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Project name as Berth shows it, its repo directory or one of its worktree directories" },
+                    "prompt": { "type": "string", "description": "The task the session starts on" },
+                    "worktree": { "type": "string", "description": "Branch whose worktree the session runs in; created with the branch when there is none (default: the Root Worktree)" },
+                    "base": { "type": "string", "description": "Start point of a new worktree branch (default: worktree_base in the config, else develop, main or master)" },
+                    "kind": { "type": "string", "enum": kinds, "description": "Agent CLI (default: the calling session's, else the default one)" },
+                    "model": { "type": "string", "description": "Model the agent starts with (default: the agent's own)" },
+                    "effort": { "type": "string", "description": "Reasoning effort the agent starts with (default: the agent's own)" },
+                    "chat": { "type": "boolean", "description": "Start a chat session instead of a terminal one (default false)" },
+                    "name": { "type": "string", "description": "Session title (default: agent-N, retitled by the agent on its first prompt)" }
+                },
+                "required": ["project", "prompt"]
+            }
         }
     ])
 }
@@ -144,6 +170,23 @@ fn call_tool(backend: &dyn Backend, name: &str, args: &Value) -> Result<Value, S
                 options,
                 args["channel"].as_str().map(str::to_string),
             )
+        }
+        "berth_start" => {
+            let text = |key: &str| args[key].as_str().map(str::to_string);
+            let project = text("project").ok_or("`project` is required")?;
+            let prompt = text("prompt").ok_or("`prompt` is required")?;
+            let kind = text("kind").map(|k| parse_agent_kind(&k)).transpose()?;
+            backend.start(&StartRequest {
+                project,
+                prompt,
+                worktree: text("worktree"),
+                base: text("base"),
+                kind,
+                model: text("model"),
+                effort: text("effort"),
+                chat: args["chat"].as_bool().unwrap_or(false),
+                name: text("name"),
+            })
         }
         _ => return Err(format!("unknown tool `{name}`")),
     };
@@ -219,6 +262,7 @@ mod tests {
     struct Stub {
         sent: RefCell<Vec<(String, String, bool)>>,
         posted: RefCell<Vec<Posted>>,
+        started: RefCell<Vec<StartRequest>>,
     }
 
     impl Backend for Stub {
@@ -252,6 +296,11 @@ mod tests {
                 .push((text.into(), kind, options, channel));
             Ok(json!({ "ok": true }))
         }
+
+        fn start(&self, req: &StartRequest) -> Result<Value> {
+            self.started.borrow_mut().push(req.clone());
+            Ok(json!({ "ok": true, "session": { "id": "a9" }, "worktree_created": true }))
+        }
     }
 
     fn ask(stub: &Stub, req: Value) -> Value {
@@ -277,9 +326,50 @@ mod tests {
                 "berth_attention",
                 "berth_send",
                 "berth_notes",
-                "berth_post"
+                "berth_post",
+                "berth_start"
             ]
         );
+        let start = &r["result"]["tools"][5]["inputSchema"];
+        assert_eq!(start["required"], json!(["project", "prompt"]));
+        assert_eq!(
+            start["properties"]["kind"]["enum"],
+            json!(AgentKind::NATIVE.map(|k| k.as_str()))
+        );
+    }
+
+    #[test]
+    fn berth_start_passes_project_worktree_kind_model_and_prompt_through() {
+        let stub = Stub::default();
+        let r = ask(
+            &stub,
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"berth_start","arguments":{"project":"demo-b","prompt":"list the files","worktree":"try-83","kind":"codex","model":"gpt-5","chat":true}}}),
+        );
+        assert_eq!(r["result"]["isError"], false);
+        assert_eq!(
+            *stub.started.borrow(),
+            [StartRequest {
+                project: "demo-b".into(),
+                prompt: "list the files".into(),
+                worktree: Some("try-83".into()),
+                kind: Some(AgentKind::Codex),
+                model: Some("gpt-5".into()),
+                chat: true,
+                ..Default::default()
+            }]
+        );
+        for args in [
+            json!({"prompt":"x"}),
+            json!({"project":"demo-b"}),
+            json!({"project":"demo-b","prompt":"x","kind":"cursor"}),
+        ] {
+            let r = ask(
+                &stub,
+                json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"berth_start","arguments":args}}),
+            );
+            assert_eq!(r["error"]["code"], -32602, "{args}");
+        }
+        assert_eq!(stub.started.borrow().len(), 1);
     }
 
     #[test]

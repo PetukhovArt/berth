@@ -86,6 +86,9 @@ berth sessions [--all]   # list live sessions (--all adds ended and archived one
 berth attention          # only the sessions that need you
 berth send <session> <message...> [--no-enter]
                          # type a message into a running session and press Enter
+berth start <project> <prompt...> [--worktree <branch> [--base <ref>]] [--kind <claude|codex|grok>]
+            [--model <m>] [--effort <e>] [--chat] [--name <title>]
+                         # start a new session in a project, opening on <prompt>
 ```
 
 Each prints one JSON object on stdout. On success it holds `"ok": true`. On failure it is
@@ -101,6 +104,17 @@ when its process died mid-run, else `null`.
 `<session>` is an id, a unique id prefix or an exact name. `send` returns
 `{"ok": true, "session": {"id", "name"}, "submitted": true, "bytes": N}`. It refuses a session
 that is not running, and it does not wait for the agent's answer.
+
+`start` works outside a session too. `<project>` is a project name as Berth shows it (case does not
+matter), its repo directory or one of its worktree directories; it never adds a project. The session
+runs in the project's Root Worktree, in the worktree of that directory, or with `--worktree` in that
+branch's worktree, which is created with the branch when there is none, from `--base` or else the
+`worktree_base` setting (develop, main or master). It is a terminal session unless `--chat` is given.
+`--kind` defaults to the agent kind of the session that runs the command, else Claude. Without
+`--name` the session is called `agent-N` and titles itself on its first prompt. It returns
+`{"ok": true, "session": {...}, "worktree_created": true, "warning": null}`, where `session` is the row
+`sessions` prints and `warning` says when `--base` went unused or a new branch had to start from a local copy.
+When the worktree was created but the session failed to start, the error says the worktree stays.
 
 ## Team channels
 
@@ -189,13 +203,14 @@ Inside a session the Channel defaults to the key of the session's Worktree and i
 
 ## MCP server for agents
 
-`berth mcp` speaks MCP over stdio and exposes the same reads and action as the JSON commands above:
+`berth mcp` speaks MCP over stdio and exposes the same reads and actions as the JSON commands above:
 
 - `berth_sessions` with optional `all`: the `sessions` document.
 - `berth_attention`: the `attention` document.
 - `berth_send` with `session`, `text` and optional `submit`: the `send` document, for messaging another agent of the same task.
 - `berth_notes` with optional `session`: the Task note of that session's worktree, by default the calling session's.
 - `berth_post` with `text` and optional `kind`, `options` and `channel`: the `berth post` document.
+- `berth_start` with `project`, `prompt` and optional `worktree`, `base`, `kind`, `model`, `effort`, `chat` and `name`: the `start` document, for starting an agent on a task in another project or worktree.
 
 Each tool returns the command's JSON as text. A failure sets `isError` and carries `{"ok": false, "error": "..."}`.
 Overlaps are not served yet; the daemon has nothing to read them from.

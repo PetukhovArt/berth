@@ -11,7 +11,7 @@ use std::time::Duration;
 
 const SUBMIT_DELAY: Duration = Duration::from_millis(150);
 
-fn session_json(
+pub(crate) fn session_json(
     agent: &Agent,
     workspaces: &[Workspace],
     projects: &[Project],
@@ -105,7 +105,7 @@ fn failure_json(err: &anyhow::Error) -> Value {
     json!({ "ok": false, "error": format!("{err:#}") })
 }
 
-fn finish(result: Result<Value>) -> Result<()> {
+pub(crate) fn finish(result: Result<Value>) -> Result<()> {
     match result {
         Ok(doc) => {
             println!("{doc}");
@@ -119,10 +119,10 @@ fn finish(result: Result<Value>) -> Result<()> {
 }
 
 pub(crate) struct Snapshot {
-    workspaces: Vec<Workspace>,
+    pub(crate) workspaces: Vec<Workspace>,
     pub(crate) projects: Vec<Project>,
     pub(crate) worktrees: Vec<Worktree>,
-    agents: Vec<Agent>,
+    pub(crate) agents: Vec<Agent>,
 }
 
 pub(crate) async fn snapshot(conn: &mut Connection) -> Result<Snapshot> {

@@ -3357,6 +3357,73 @@ async fn berth_spawn_cli_starts_a_sibling_session_in_the_same_worktree() {
     let _ = daemon.kill();
 }
 
+#[tokio::test]
+async fn berth_start_cli_starts_a_session_in_a_new_worktree_of_a_named_project() {
+    let env = TestEnv::new();
+    let repo = env.make_repo();
+    let script = env.tmp.path().join("agent.sh");
+    std::fs::write(&script, "#!/bin/sh\nexec sleep 600\n").unwrap();
+    make_executable(&script);
+    let mut daemon = env.spawn_daemon_with_agent_cmd(script.to_str().unwrap());
+    let mut c = connect(&env.sock()).await;
+    handshake(&mut c).await;
+    subscribe(&mut c).await;
+    add_project_get_main_worktree(&mut c, &repo).await;
+    let project = repo.file_name().unwrap().to_str().unwrap();
+
+    let out = env
+        .cli()
+        .args([
+            "start",
+            project,
+            "--worktree",
+            "try-83",
+            "--kind",
+            "codex",
+            "list",
+            "the",
+            "files",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "berth start failed: {out:?}");
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(doc["ok"], true, "{doc}");
+    assert_eq!(doc["worktree_created"], true, "{doc}");
+    assert_eq!(doc["session"]["kind"], "codex", "{doc}");
+    assert_eq!(doc["session"]["branch"], "try-83", "{doc}");
+    assert_eq!(doc["session"]["name"], "agent-1", "{doc}");
+    let id = doc["session"]["id"].as_str().unwrap().to_string();
+
+    let out = env.cli().arg("sessions").output().unwrap();
+    let listed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(
+        listed["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["id"] == id.as_str()),
+        "{listed}"
+    );
+
+    let out = env
+        .cli()
+        .args(["start", "no-such-project", "x"])
+        .output()
+        .unwrap();
+    assert!(
+        !out.status.success(),
+        "an unknown project must fail: {out:?}"
+    );
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(
+        doc["error"].as_str().unwrap().contains(project),
+        "the error lists the projects: {doc}"
+    );
+
+    let _ = daemon.kill();
+}
+
 /// Run the `berth` CLI the way a hook would inside an agent session: the
 /// test daemon's runtime dir plus the session's `BERTH_AGENT_ID`.
 fn agent_cli(env: &TestEnv, agent_id: &berth_core::AgentId, args: &[&str]) -> std::process::Output {

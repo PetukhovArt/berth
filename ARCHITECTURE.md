@@ -67,7 +67,7 @@ one at a time per daemon.
 
 | Crate | Role |
 |---|---|
-| `berth` | Thin CLI: `daemon`, `socket`, `kill`, `add`, `rename`, `worktree`, `enter`, `end-session`, `spawn`, `schedule`, `webhook`, `triggers`, `channel`, `hub`, `sessions`, `attention`, `send`, `mcp`, `workspace`, `shared-setup`, `upgrade`; no args prints help. `client.rs` holds the daemon client: auto-spawn, handshake, kill |
+| `berth` | Thin CLI: `daemon`, `socket`, `kill`, `add`, `rename`, `worktree`, `enter`, `end-session`, `spawn`, `schedule`, `webhook`, `triggers`, `channel`, `hub`, `sessions`, `attention`, `send`, `start`, `mcp`, `workspace`, `shared-setup`, `upgrade`; no args prints help. `client.rs` holds the daemon client: auto-spawn, handshake, kill; `start.rs` runs `berth start` and `berth_start` from the requests the New Session form sends |
 | `berth-core` | Shared protocol, entities, IDs, paths, codec |
 | `berth-daemon` | PTYs, SQLite, git, hook receiver, status engine, ACP driver |
 | `berth-hub` | The team hub server: members, Roles and Permissions, Channels and their events, mentions, presence, notes, touched modules, admin and audit, optional TLS |

@@ -7,8 +7,8 @@ use berth_core::codec::{read_frame, write_frame};
 use berth_core::host_text::plain;
 use berth_core::transport::{self, Stream};
 use berth_core::{
-    env, paths, AgentId, AgentKind, ClientRequest, EnterOutcome, PromptTrigger, ServerEvent,
-    TriggerTarget, PROTOCOL_VERSION,
+    env, paths, AgentId, AgentKind, ClientRequest, EnterOutcome, EntityId, PromptTrigger,
+    ServerEvent, TriggerTarget, PROTOCOL_VERSION,
 };
 use std::time::Duration;
 
@@ -245,7 +245,7 @@ fn current_agent_id(verb: &str) -> Result<String> {
 
 /// What the daemon said back to a one-shot request.
 enum Reply {
-    Ack,
+    Ack(Option<EntityId>),
     /// The daemon's own message for a request it declined.
     Error(String),
 }
@@ -260,7 +260,9 @@ async fn await_reply<S: tokio::io::AsyncRead + Unpin>(
 ) -> Result<Reply> {
     loop {
         match read_frame::<ServerEvent, _>(stream).await? {
-            Some(ServerEvent::Ack { req_id: r, .. }) if r == req_id => return Ok(Reply::Ack),
+            Some(ServerEvent::Ack { req_id: r, created }) if r == req_id => {
+                return Ok(Reply::Ack(created))
+            }
             Some(ServerEvent::Error {
                 req_id: Some(r),
                 message,
@@ -274,8 +276,12 @@ async fn await_reply<S: tokio::io::AsyncRead + Unpin>(
 /// [`await_reply`] for the callers where the daemon declining *is* the
 /// failure: its message becomes the error.
 async fn await_ack(conn: &mut Connection, req_id: u64) -> Result<()> {
+    await_created(conn, req_id).await.map(|_| ())
+}
+
+pub(crate) async fn await_created(conn: &mut Connection, req_id: u64) -> Result<Option<EntityId>> {
     match await_reply(&mut conn.stream, req_id).await? {
-        Reply::Ack => Ok(()),
+        Reply::Ack(created) => Ok(created),
         Reply::Error(message) => bail!("{message}"),
     }
 }
@@ -311,7 +317,7 @@ async fn rename_current_agent(title: &str, mode: RenameMode) -> Result<()> {
     };
     write_frame(&mut conn.stream, &request).await?;
     match await_reply(&mut conn.stream, req_id).await? {
-        Reply::Ack => println!("session renamed to \"{title}\""),
+        Reply::Ack(_) => println!("session renamed to \"{title}\""),
         Reply::Error(message) => println!("berth: {message}"),
     }
     Ok(())
@@ -558,7 +564,7 @@ fn print_enter_outcome(outcome: EnterOutcome, place: &str) {
 /// `path` as the daemon must receive it: `~/` expanded, absolute, and in
 /// a spelling git accepts — a verbatim `\\?\D:\…` would be a directory
 /// berth could never run git in.
-fn local_dir(path: &str) -> Result<std::path::PathBuf> {
+pub(crate) fn local_dir(path: &str) -> Result<std::path::PathBuf> {
     let expanded = match (path.strip_prefix("~/"), env::home_dir()) {
         (Some(rest), Some(home)) => home.join(rest),
         _ => std::path::PathBuf::from(path),

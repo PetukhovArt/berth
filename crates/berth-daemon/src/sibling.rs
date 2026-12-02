@@ -34,7 +34,7 @@ running. If the command fails, report the error.";
 
 /// The first free `agent-N` among `taken` — the default name, which is what
 /// makes the new row eligible for AUTO-TITLE (the daemon titles only rows created on the default name).
-pub(crate) fn sibling_name(taken: &[String]) -> String {
+pub fn sibling_name(taken: &[String]) -> String {
     (1..)
         .map(|n| format!("agent-{n}"))
         .find(|candidate| !taken.contains(candidate))

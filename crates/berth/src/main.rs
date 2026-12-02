@@ -3,11 +3,13 @@ mod client;
 mod mcp;
 mod sessions;
 mod shared_setup;
+mod start;
 mod triggers;
 mod upgrade;
 
 use anyhow::Result;
 use clap::{CommandFactory, Parser, Subcommand};
+use start::parse_agent_kind;
 use std::path::Path;
 
 #[derive(Parser)]
@@ -23,22 +25,6 @@ struct Cli {
     /// (A directory whose name collides with a subcommand needs the long
     /// form or a `./` prefix.)
     dir: Option<String>,
-}
-
-/// `--kind` for `berth spawn`: one of the agent CLIs berth runs.
-fn parse_agent_kind(s: &str) -> Result<berth_core::AgentKind, String> {
-    berth_core::AgentKind::parse(s)
-        .filter(|kind| berth_core::AgentKind::NATIVE.contains(kind))
-        .ok_or_else(|| {
-            format!(
-                "unknown harness `{s}` — expected one of {}",
-                berth_core::AgentKind::NATIVE
-                    .iter()
-                    .map(|k| k.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-        })
 }
 
 #[derive(clap::Args)]
@@ -158,6 +144,44 @@ enum Command {
         base: Option<String>,
     },
     #[command(
+        about = "Start a new session in a project, in its root worktree or in a branch's worktree, opening on the prompt; prints its row as JSON"
+    )]
+    Start {
+        #[arg(help = "Project name, its repo directory or one of its worktree directories")]
+        project: String,
+        #[arg(required = true, num_args = 1.., help = "The task the session starts on; multiple words need no quotes")]
+        prompt: Vec<String>,
+        #[arg(
+            long,
+            value_name = "BRANCH",
+            help = "Start in this branch's worktree, creating the branch and worktree when there is none"
+        )]
+        worktree: Option<String>,
+        #[arg(
+            long,
+            value_name = "REF",
+            requires = "worktree",
+            help = "Start point for a new --worktree branch (default: worktree_base in config.json, else develop, main or master)"
+        )]
+        base: Option<String>,
+        #[arg(long, value_name = "KIND", value_parser = parse_agent_kind, help = "Harness: claude, codex or grok (default: the calling session's, else claude)")]
+        kind: Option<berth_core::AgentKind>,
+        #[arg(long, help = "Model the agent starts with (default: the agent's own)")]
+        model: Option<String>,
+        #[arg(
+            long,
+            help = "Reasoning effort the agent starts with (default: the agent's own)"
+        )]
+        effort: Option<String>,
+        #[arg(long, help = "Start a chat session instead of a terminal one")]
+        chat: bool,
+        #[arg(
+            long,
+            help = "Session title (default: agent-N, which the agent retitles on its first prompt)"
+        )]
+        name: Option<String>,
+    },
+    #[command(
         about = "Type a prompt into a session, or start a new session on it, after --in (once), repeating with --every"
     )]
     Schedule {
@@ -243,7 +267,7 @@ enum Command {
         no_enter: bool,
     },
     #[command(
-        about = "Serve MCP over stdio: tools to list sessions, see which need you and message one"
+        about = "Serve MCP over stdio: tools to list sessions, see which need you, message one and start one"
     )]
     Mcp,
     /// Manage workspaces — named project groups.
@@ -513,6 +537,27 @@ fn main() -> Result<()> {
             worktree,
             base,
         }) => client::run_spawn(task.join(" "), kind, worktree, base),
+        Some(Command::Start {
+            project,
+            prompt,
+            worktree,
+            base,
+            kind,
+            model,
+            effort,
+            chat,
+            name,
+        }) => start::run_start(start::StartRequest {
+            project,
+            prompt: prompt.join(" "),
+            worktree,
+            base,
+            kind,
+            model,
+            effort,
+            chat,
+            name,
+        }),
         Some(Command::Schedule {
             prompt,
             delay,

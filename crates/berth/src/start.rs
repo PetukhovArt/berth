@@ -1,0 +1,495 @@
+use crate::client::{await_created, connect_or_spawn, local_dir, Connection};
+use crate::sessions::{finish, session_json, snapshot, Snapshot};
+use anyhow::{bail, Context, Result};
+use berth_core::codec::{read_frame, write_frame};
+use berth_core::host_text::plain;
+use berth_core::paths::{canonical_or_raw, contains};
+use berth_core::{
+    Agent, AgentKind, Branch, ClientRequest, EntityId, Project, ProjectId, ServerEvent, Workspace,
+    Worktree, WorktreeId,
+};
+use serde_json::{json, Value};
+use std::path::Path;
+
+const BRANCHES_REQ: u64 = 1;
+const WORKTREE_REQ: u64 = 2;
+const AGENT_REQ: u64 = 3;
+
+pub(crate) fn parse_agent_kind(s: &str) -> Result<AgentKind, String> {
+    AgentKind::parse(s)
+        .filter(|kind| AgentKind::NATIVE.contains(kind))
+        .ok_or_else(|| {
+            format!(
+                "unknown harness `{s}` — expected one of {}",
+                AgentKind::NATIVE
+                    .iter()
+                    .map(|k| k.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StartRequest {
+    pub project: String,
+    pub prompt: String,
+    pub worktree: Option<String>,
+    pub base: Option<String>,
+    pub kind: Option<AgentKind>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub chat: bool,
+    pub name: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Target {
+    pub project: ProjectId,
+    pub worktree: Option<WorktreeId>,
+}
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    let (a, b) = (canonical_or_raw(a), canonical_or_raw(b));
+    contains(&a, &b) && contains(&b, &a)
+}
+
+pub(crate) fn resolve_project(
+    query: &str,
+    dir: Option<&Path>,
+    workspaces: &[Workspace],
+    projects: &[Project],
+    worktrees: &[Worktree],
+) -> Result<Target> {
+    if let Some(dir) = dir {
+        if let Some(w) = worktrees.iter().find(|w| same_dir(&w.path, dir)) {
+            return Ok(Target {
+                project: w.project_id.clone(),
+                worktree: Some(w.id.clone()),
+            });
+        }
+        if let Some(p) = projects.iter().find(|p| same_dir(&p.repo_path, dir)) {
+            return Ok(Target {
+                project: p.id.clone(),
+                worktree: None,
+            });
+        }
+    }
+    let named: Vec<&Project> = projects
+        .iter()
+        .filter(|p| p.name.eq_ignore_ascii_case(query.trim()))
+        .collect();
+    match named.as_slice() {
+        [one] => Ok(Target {
+            project: one.id.clone(),
+            worktree: None,
+        }),
+        [] => {
+            let mut names: Vec<&str> = projects.iter().map(|p| p.name.as_str()).collect();
+            names.sort_unstable();
+            names.dedup();
+            bail!(
+                "no project `{query}`; the projects are: {} (add a repo with `berth add <dir>`)",
+                if names.is_empty() {
+                    "none".to_string()
+                } else {
+                    names.join(", ")
+                }
+            )
+        }
+        many => {
+            let places: Vec<String> = many
+                .iter()
+                .map(|p| {
+                    let workspace = workspaces
+                        .iter()
+                        .find(|w| w.id == p.workspace_id)
+                        .map_or("?", |w| w.name.as_str());
+                    format!("{} in workspace {workspace}", p.repo_path.display())
+                })
+                .collect();
+            bail!(
+                "project `{query}` is ambiguous: {}; name it by its directory",
+                places.join(", ")
+            )
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Plan {
+    UseCheckout(WorktreeId),
+    CreateWorktree,
+}
+
+pub(crate) fn plan(branches: &[Branch], branch: &str) -> Plan {
+    match branches
+        .iter()
+        .find(|b| b.name == branch)
+        .and_then(|b| b.worktree.clone())
+    {
+        Some(worktree) => Plan::UseCheckout(worktree),
+        None => Plan::CreateWorktree,
+    }
+}
+
+pub(crate) fn default_name(agents: &[Agent], worktree: &WorktreeId) -> String {
+    let taken: Vec<String> = agents
+        .iter()
+        .filter(|a| &a.worktree_id == worktree)
+        .map(|a| a.name.clone())
+        .collect();
+    berth_daemon::sibling::sibling_name(&taken)
+}
+
+fn calling_session_kind_or_default(agents: &[Agent]) -> AgentKind {
+    let caller = berth_core::env::non_empty(berth_core::env::AGENT_ID)
+        .or_else(|| berth_core::env::non_empty(berth_core::legacy::AGENT_ID));
+    caller
+        .and_then(|id| agents.iter().find(|a| a.id.as_str() == id))
+        .map(|a| a.kind)
+        .unwrap_or_default()
+}
+
+async fn list_branches(conn: &mut Connection, project: &ProjectId) -> Result<Vec<Branch>> {
+    write_frame(
+        &mut conn.stream,
+        &ClientRequest::ListBranches {
+            req_id: BRANCHES_REQ,
+            project: project.clone(),
+        },
+    )
+    .await?;
+    loop {
+        match read_frame::<ServerEvent, _>(&mut conn.stream).await? {
+            Some(ServerEvent::Branches { req_id, branches }) if req_id == BRANCHES_REQ => {
+                return Ok(branches)
+            }
+            Some(ServerEvent::Error {
+                req_id: Some(r),
+                message,
+            }) if r == BRANCHES_REQ => bail!("{}", plain(&message)),
+            Some(_) => continue,
+            None => bail!("daemon closed the connection before replying"),
+        }
+    }
+}
+
+struct Place {
+    worktree: WorktreeId,
+    created_branch: Option<String>,
+    warning: Option<String>,
+}
+
+async fn place(
+    conn: &mut Connection,
+    req: &StartRequest,
+    project: &Project,
+    target: &Target,
+    s: &Snapshot,
+) -> Result<Place> {
+    let Some(name) = &req.worktree else {
+        if req.base.is_some() {
+            bail!("`base` needs `worktree`: it is the start point of the new worktree's branch");
+        }
+        let worktree = match &target.worktree {
+            Some(w) => w.clone(),
+            None => s
+                .worktrees
+                .iter()
+                .find(|w| w.project_id == project.id && w.is_main)
+                .map(|w| w.id.clone())
+                .with_context(|| format!("project `{}` has no root worktree", project.name))?,
+        };
+        return Ok(Place {
+            worktree,
+            created_branch: None,
+            warning: None,
+        });
+    };
+    let branch = berth_core::branch_name::slugify(name);
+    if branch.is_empty() {
+        bail!("`worktree` needs a branch name");
+    }
+    let branches = list_branches(conn, &project.id).await?;
+    if let Plan::UseCheckout(worktree) = plan(&branches, &branch) {
+        let warning = req
+            .base
+            .as_ref()
+            .map(|_| format!("the branch {branch} already has a worktree, so `base` was not used"));
+        return Ok(Place {
+            worktree,
+            created_branch: None,
+            warning,
+        });
+    }
+    let configured = berth_daemon::config::Config::load().worktree_base;
+    let chosen =
+        berth_daemon::worktree_base::choose(req.base.as_deref(), project, &branch, &configured)
+            .await;
+    write_frame(
+        &mut conn.stream,
+        &ClientRequest::CreateWorktree {
+            req_id: WORKTREE_REQ,
+            project: project.id.clone(),
+            branch: branch.clone(),
+            base: chosen.base,
+        },
+    )
+    .await?;
+    let Some(EntityId::Worktree(worktree)) = await_created(conn, WORKTREE_REQ).await? else {
+        bail!("the daemon created no worktree for {branch}");
+    };
+    Ok(Place {
+        worktree,
+        created_branch: Some(branch),
+        warning: chosen.warning.map(|w| format!("the worktree was {w}")),
+    })
+}
+
+pub(crate) async fn start(req: &StartRequest) -> Result<Value> {
+    let prompt = req.prompt.trim();
+    if prompt.is_empty() {
+        bail!("the prompt is empty: the new session needs a task to start on");
+    }
+    let mut conn = connect_or_spawn().await?;
+    let s = snapshot(&mut conn).await?;
+    let dir = local_dir(&req.project).ok();
+    let target = resolve_project(
+        &req.project,
+        dir.as_deref(),
+        &s.workspaces,
+        &s.projects,
+        &s.worktrees,
+    )?;
+    let project = s
+        .projects
+        .iter()
+        .find(|p| p.id == target.project)
+        .context("project not found")?
+        .clone();
+    let place = place(&mut conn, req, &project, &target, &s).await?;
+    let kind = req
+        .kind
+        .unwrap_or_else(|| calling_session_kind_or_default(&s.agents));
+    let (name, auto_title) = match req.name.as_deref().map(str::trim) {
+        Some(name) if !name.is_empty() => (name.to_string(), false),
+        _ => (default_name(&s.agents, &place.worktree), true),
+    };
+    let starting_prompt = Some(prompt.to_string());
+    let request = if req.chat {
+        ClientRequest::CreateAcpAgent {
+            req_id: AGENT_REQ,
+            worktree: place.worktree.clone(),
+            name,
+            provider: kind.as_str().to_string(),
+            auto_title,
+            model: req.model.clone(),
+            effort: req.effort.clone(),
+            starting_prompt,
+        }
+    } else {
+        ClientRequest::CreateAgent {
+            req_id: AGENT_REQ,
+            worktree: place.worktree.clone(),
+            name,
+            kind,
+            model: req.model.clone(),
+            effort: req.effort.clone(),
+            auto_title,
+            starting_prompt,
+        }
+    };
+    write_frame(&mut conn.stream, &request).await?;
+    let created = match (
+        await_created(&mut conn, AGENT_REQ).await,
+        &place.created_branch,
+    ) {
+        (Err(err), Some(branch)) => {
+            return Err(err.context(format!(
+                "the session did not start; the worktree {branch} was created and stays"
+            )))
+        }
+        (result, _) => result?,
+    };
+    let Some(EntityId::Agent(agent)) = created else {
+        bail!("the daemon started no session");
+    };
+    drop(conn);
+    let mut conn = connect_or_spawn().await?;
+    let s = snapshot(&mut conn).await?;
+    let row = s
+        .agents
+        .iter()
+        .find(|a| a.id == agent)
+        .map(|a| session_json(a, &s.workspaces, &s.projects, &s.worktrees))
+        .with_context(|| format!("session {} started but is not listed", agent.as_str()))?;
+    Ok(json!({
+        "ok": true,
+        "session": row,
+        "worktree_created": place.created_branch.is_some(),
+        "warning": place.warning,
+    }))
+}
+
+pub fn run_start(req: StartRequest) -> Result<()> {
+    finish(crate::client::runtime()?.block_on(start(&req)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use berth_core::{AgentId, AgentStatus, Backend, WorkspaceId};
+    use std::path::PathBuf;
+
+    fn workspace(id: &str, name: &str) -> Workspace {
+        Workspace {
+            id: WorkspaceId(id.into()),
+            name: name.into(),
+        }
+    }
+
+    fn project(id: &str, name: &str, workspace: &str, repo: &str) -> Project {
+        Project {
+            id: ProjectId(id.into()),
+            name: name.into(),
+            workspace_id: WorkspaceId(workspace.into()),
+            repo_path: PathBuf::from(repo),
+            sort_order: 0,
+            pin_order: None,
+        }
+    }
+
+    fn worktree(id: &str, project: &str, path: &str, branch: &str, is_main: bool) -> Worktree {
+        Worktree {
+            id: WorktreeId(id.into()),
+            project_id: ProjectId(project.into()),
+            path: PathBuf::from(path),
+            branch: branch.into(),
+            is_main,
+            sort_order: 0,
+        }
+    }
+
+    fn world() -> (Vec<Workspace>, Vec<Project>, Vec<Worktree>) {
+        (
+            vec![workspace("default", "Main"), workspace("w2", "Side")],
+            vec![
+                project("p1", "api", "default", "/no/such/api"),
+                project("p2", "Web", "default", "/no/such/web"),
+                project("p3", "web", "w2", "/no/such/web-copy"),
+            ],
+            vec![
+                worktree("t1", "p1", "/no/such/api", "main", true),
+                worktree("t2", "p1", "/no/such/api-wt/fix", "fix", false),
+            ],
+        )
+    }
+
+    #[test]
+    fn a_project_resolves_by_name_case_ignored_or_by_directory() {
+        let (ws, ps, wts) = world();
+        let by_name = resolve_project("API", None, &ws, &ps, &wts).unwrap();
+        assert_eq!(
+            by_name,
+            Target {
+                project: ProjectId("p1".into()),
+                worktree: None
+            }
+        );
+        let by_worktree_dir =
+            resolve_project("x", Some(Path::new("/no/such/api-wt/fix")), &ws, &ps, &wts).unwrap();
+        assert_eq!(
+            by_worktree_dir,
+            Target {
+                project: ProjectId("p1".into()),
+                worktree: Some(WorktreeId("t2".into()))
+            }
+        );
+        let by_repo =
+            resolve_project("x", Some(Path::new("/no/such/web-copy")), &ws, &ps, &wts).unwrap();
+        assert_eq!(by_repo.project, ProjectId("p3".into()));
+    }
+
+    #[test]
+    fn an_unknown_or_ambiguous_project_is_an_error_that_names_the_choices() {
+        let (ws, ps, wts) = world();
+        let err = resolve_project("nope", None, &ws, &ps, &wts)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("Web, api, web"), "{err}");
+        let err = resolve_project("web", None, &ws, &ps, &wts)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("workspace Main") && err.contains("workspace Side"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_branch_with_a_checkout_is_used_and_any_other_gets_a_new_worktree() {
+        let branches = vec![
+            Branch {
+                name: "fix".into(),
+                worktree: Some(WorktreeId("t2".into())),
+            },
+            Branch {
+                name: "old".into(),
+                worktree: None,
+            },
+        ];
+        assert_eq!(
+            plan(&branches, "fix"),
+            Plan::UseCheckout(WorktreeId("t2".into()))
+        );
+        assert_eq!(plan(&branches, "old"), Plan::CreateWorktree);
+        assert_eq!(plan(&branches, "new"), Plan::CreateWorktree);
+    }
+
+    fn agent(id: &str, worktree: &str, name: &str) -> Agent {
+        Agent {
+            id: AgentId(id.into()),
+            worktree_id: WorktreeId(worktree.into()),
+            name: name.into(),
+            status: AgentStatus::Fresh,
+            archived: false,
+            archived_at: 0,
+            ended_at: 0,
+            unseen: false,
+            status_changed_at: 0,
+            kind: AgentKind::default(),
+            model: None,
+            effort: None,
+            session_id: None,
+            sort_order: 0,
+            alive: true,
+            suggested_prompt: None,
+            provider_error: None,
+            routed_from: None,
+            route_suggestion: None,
+            resume_failure: None,
+            acp_provider: None,
+            backend: Backend::Terminal,
+        }
+    }
+
+    #[test]
+    fn the_default_name_is_the_first_free_agent_n_in_that_worktree() {
+        let agents = vec![
+            agent("a1", "t1", "agent-1"),
+            agent("a2", "t1", "agent-3"),
+            agent("a3", "t2", "agent-2"),
+        ];
+        assert_eq!(default_name(&agents, &WorktreeId("t1".into())), "agent-2");
+        assert_eq!(default_name(&agents, &WorktreeId("t9".into())), "agent-1");
+    }
+
+    #[test]
+    fn the_kind_takes_only_the_native_harnesses() {
+        for kind in AgentKind::NATIVE {
+            assert_eq!(parse_agent_kind(kind.as_str()), Ok(kind));
+        }
+        assert!(parse_agent_kind("cursor").unwrap_err().contains("expected"));
+    }
+}
