@@ -191,15 +191,19 @@ const moreItems = computed(() => {
           <span v-if="node.data?.pipeline && node.data.pipeline !== 'none'" v-tooltip="pipelineLabel(node.data.pipeline)" class="pipe"><StatusIcon :tone="pipelineTone(node.data.pipeline)" /></span>
         </template>
         <template #leaf="{ node, data }">
-          <span v-if="data?.item" class="line" data-testid="tree-mr-row" :data-mr="`${data.item.project}!${data.item.number}`" @contextmenu="showArchMenu($event, data.item, data.review)">
-            <span v-if="data.item.draft" v-tooltip="t('forge.draft')" class="draft" :aria-label="t('forge.draft')" data-testid="tree-mr-draft"><GitPullRequestDraft :size="14" /></span>
-            <span class="key">{{ numberLabel(data.item) }}</span>
-            <VTag v-if="jiraRefs(data.review)" class="refs" :value="jiraRefs(data.review)" rounded data-testid="tree-mr-refs" />
-            <span class="title">{{ shownTitle(data.item) }}</span>
-            <VTag v-if="data.verdict" v-tooltip="verdictTitle(data.verdict, data.review?.note)" class="verdict" :value="verdictText(data.verdict)" :severity="data.verdict === 'pending' ? 'secondary' : 'success'" rounded data-testid="tree-mr-verdict" />
-            <VTag v-else-if="data.review?.note" v-tooltip="data.review.note" class="verdict note" :value="data.review.note" severity="secondary" rounded data-testid="tree-mr-note" />
-            <span v-if="data.item.unresolved_threads" v-tooltip="t('forge.unresolvedThreads', { count: data.item.unresolved_threads })" class="threads"><MessageSquare :size="12" />{{ data.item.unresolved_threads }}</span>
-            <span v-if="data.item.pipeline !== 'none'" v-tooltip="pipelineLabel(data.item.pipeline)" class="pipe"><StatusIcon :tone="pipelineTone(data.item.pipeline)" /></span>
+          <span v-if="data?.item" class="mr" data-testid="tree-mr-row" :data-mr="`${data.item.project}!${data.item.number}`" @contextmenu="showArchMenu($event, data.item, data.review)">
+            <span class="line">
+              <span v-if="data.item.draft" v-tooltip="t('forge.draft')" class="draft" :aria-label="t('forge.draft')" data-testid="tree-mr-draft"><GitPullRequestDraft :size="14" /></span>
+              <span class="key">{{ numberLabel(data.item) }}</span>
+              <VTag v-if="jiraRefs(data.review)" class="refs" :value="jiraRefs(data.review)" rounded data-testid="tree-mr-refs" />
+              <span class="title">{{ shownTitle(data.item) }}</span>
+            </span>
+            <span v-if="data.verdict || data.review?.note || data.item.unresolved_threads || data.item.pipeline !== 'none'" class="meta" data-testid="tree-mr-meta">
+              <VTag v-if="data.verdict" v-tooltip="verdictTitle(data.verdict, data.review?.note)" class="verdict" :value="verdictText(data.verdict)" :severity="data.verdict === 'pending' ? 'secondary' : 'success'" rounded data-testid="tree-mr-verdict" />
+              <VTag v-else-if="data.review?.note" v-tooltip="data.review.note" class="verdict note" :value="data.review.note" severity="secondary" rounded data-testid="tree-mr-note" />
+              <span v-if="data.item.unresolved_threads" v-tooltip="t('forge.unresolvedThreads', { count: data.item.unresolved_threads })" class="threads"><MessageSquare :size="12" />{{ data.item.unresolved_threads }}</span>
+              <span v-if="data.item.pipeline !== 'none'" v-tooltip="pipelineLabel(data.item.pipeline)" class="pipe"><StatusIcon :tone="pipelineTone(data.item.pipeline)" /></span>
+            </span>
           </span>
           <span v-else-if="data?.issue" class="line" data-testid="tree-issue-row">
             <TypeIcon :type="data.issue.issue_type" />
@@ -530,6 +534,30 @@ const moreItems = computed(() => {
   min-width: 0;
 }
 
+.mr {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mr > .line {
+  flex: none;
+}
+
+.scroll :deep(.node[data-kind='mr'] > .toggle:has(.meta)) {
+  height: auto;
+  padding-block: var(--vr-space-1);
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: var(--vr-space-2);
+  min-width: 0;
+}
+
 .key {
   flex: none;
   font-size: var(--vr-font-size-2xs);
@@ -572,7 +600,6 @@ const moreItems = computed(() => {
 .verdict.note {
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 50%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

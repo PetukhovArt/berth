@@ -18,6 +18,7 @@
 - Changed `sessions.default_kind` to start with Claude (terminal), the new default, and to name its other choices Claude (chat) and Terminal without an agent
 - Changed the sidebar filter to also narrow the Channels section by Channel name, and its placeholder to read Filter
 - Changed a tab in the per-project tab rows to stop at 240px wide with its long name cut in the middle, and a row that overflows to scroll sideways with the mouse wheel and to bring the active tab into view
+- Changed a merge request row in My MRs and Reviews to show its approval, unresolved threads and pipeline on a second line, so the title gets the full width of the row
 - Fixed a remote device paired with read-only access showing no Channels: it now reads Channels, their messages and open questions, and the Team hub state, and still cannot post or answer
 - Fixed a session forgetting the view you left it on, such as its terminal, after Berth restarts: the view is kept per session and the session reopens on it
 - Fixed the view buttons of a session header running into its right edge in a narrow pane: the header now folds its buttons as soon as they reach its padding
