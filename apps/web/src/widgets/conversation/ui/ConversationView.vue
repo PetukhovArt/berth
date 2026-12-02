@@ -21,6 +21,8 @@ import FeedbackCard from './FeedbackCard.vue';
 import ChatComposer from './ChatComposer.vue';
 import SubagentStrip from './SubagentStrip.vue';
 import SubagentView from './SubagentView.vue';
+import JumpToLatest from '../../../shared/ui/jump-to-latest/JumpToLatest.vue';
+import { useJumpToLatest } from '../../../shared/ui/jump-to-latest/useJumpToLatest';
 
 const TAIL = 200;
 const PIN_PX = 48;
@@ -36,6 +38,7 @@ const dock = useSessionDock();
 const action = useAction();
 const scroller = useTemplateRef<HTMLElement>('scroller');
 const column = useChatColumn(scroller);
+const latest = useJumpToLatest(scroller, PIN_PX);
 
 function edgeX(edge: ColumnEdge): number {
   const box = column.box.value;
@@ -408,6 +411,14 @@ watch(messages, async () => {
 });
 
 watch(
+  () => messages.value.at(-1)?.key,
+  (now, before) => {
+    if (before && now !== before) latest.markUnseen();
+  },
+  { flush: 'sync' },
+);
+
+watch(
   () => queued.value.length,
   (now, before) => {
     if (now > before) void toBottom();
@@ -466,11 +477,14 @@ onBeforeUnmount(() => {
     <PlanStrip :plan="todos" :phases="phases" />
     <SubagentView v-if="opened && harness" :harness="harness" :session-id="sessionId" :agent="opened" :agent-label="agentLabel" :root="root" :panel-id="panelId" :now="now" @close="closeSubagent" />
     <div v-show="!opened" class="body" :style="column.style.value" data-testid="chat-body">
-      <div ref="scroller" class="scroll" data-testid="conversation-scroll">
-        <ChatStates v-if="loading" class="column" state="loading" />
-        <ChatStates v-else-if="shownError" class="column" state="error" :message="shownError" :can-show-terminal="!!terminal" :can-show-agent-log="!!acp" @retry="retry" @show-terminal="showViewInActivePanel('terminal')" @show-agent-log="agentLogFor = sessionId" />
-        <ChatStates v-else-if="!messages.length" class="column" state="empty" />
-        <ChatFeed v-else class="column" :blocks="blocks" :harness="harness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :now="now" :found="found" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
+      <div class="scroll-box">
+        <div ref="scroller" class="scroll" data-testid="conversation-scroll">
+          <ChatStates v-if="loading" class="column" state="loading" />
+          <ChatStates v-else-if="shownError" class="column" state="error" :message="shownError" :can-show-terminal="!!terminal" :can-show-agent-log="!!acp" @retry="retry" @show-terminal="showViewInActivePanel('terminal')" @show-agent-log="agentLogFor = sessionId" />
+          <ChatStates v-else-if="!messages.length" class="column" state="empty" />
+          <ChatFeed v-else class="column" :blocks="blocks" :harness="harness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :now="now" :found="found" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
+        </div>
+        <JumpToLatest v-if="latest.away.value" :unseen="latest.unseen.value" @jump="latest.jump" />
       </div>
       <FeedbackCard v-if="terminal && request" class="column" :session="terminal" :request="request" :agent-label="agentLabel" :place="place" :questions="acp?.session.value?.caps.questions" :panel-id="panelId" @resolved="noteResolved" />
       <SubagentStrip v-if="stripAgents.length" class="column" :agents="stripAgents" :now="now" @open="openSubagent" />
@@ -596,6 +610,14 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   scrollbar-gutter: stable;
   padding: var(--vr-space-6) 0 var(--vr-space-4);
+}
+
+.scroll-box {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .body {

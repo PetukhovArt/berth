@@ -17,6 +17,7 @@ export const common = {
   loading: 'Loading…',
   error: 'Error',
   noResults: 'No results',
+  jumpToLatest: 'Jump to latest',
   time: {
     justNow: 'just now',
   },

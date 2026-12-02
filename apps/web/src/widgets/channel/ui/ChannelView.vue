@@ -2,10 +2,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue';
 import { VButton, VMessage, VTag, VTextarea, vTooltip } from '../../../shared/ui/kit';
 import { Bot, UserRound } from '../../../shared/ui/icons';
+import JumpToLatest from '../../../shared/ui/jump-to-latest/JumpToLatest.vue';
+import { useJumpToLatest } from '../../../shared/ui/jump-to-latest/useJumpToLatest';
 import { t, useI18n } from '../../../shared/lib/i18n/i18n';
 import { agentName, ChannelRequestCard, channelRequestOf, describeError, grantChannelAccess, isAgentMessage, isChannelReply, isNoteMessage, isOwnAgentRequest, onChannelAppended, ownAgentsFor, postKindOf, postNote, postToChannel, joinChannel, promoteChannelMessage, readChannel, readChannelGrants, readPresence, refreshChannels, revokeChannelGrant, settlementOf, useMay, type ChannelGrant, type ChannelMessage, type ChannelPresent } from '../../../entities/session';
 
 const POLL_MS = 4000;
+const PIN_PX = 48;
 const POST_KIND_LABEL = { summary: 'attention.channel.postKind.summary', result: 'attention.channel.postKind.result', question: 'attention.channel.postKind.question', approval: 'attention.channel.postKind.approval' } as const;
 
 const props = defineProps<{ channel: string; join?: boolean }>();
@@ -37,6 +40,7 @@ const granting = shallowRef<number | null>(null);
 const ownAgents = computed(() => ownAgentsFor(props.channel, messages.value));
 const promoted = shallowRef<ReadonlySet<number>>(new Set());
 const list = useTemplateRef<HTMLElement>('list');
+const latest = useJumpToLatest(list, PIN_PX);
 let timer: ReturnType<typeof setTimeout> | undefined;
 let stopped = false;
 
@@ -45,12 +49,12 @@ async function append(incoming: ChannelMessage[]) {
   const fresh = incoming.filter((message) => !known.has(message.seq));
   if (!fresh.length) return;
   const el = list.value;
-  const pinned = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+  const pinned = !el || el.scrollHeight - el.scrollTop - el.clientHeight < PIN_PX;
   messages.value = [...messages.value, ...fresh].sort((a, b) => a.seq - b.seq);
   if (pinned) {
     await nextTick();
     if (list.value) list.value.scrollTop = list.value.scrollHeight;
-  }
+  } else latest.markUnseen();
 }
 
 let readCursor = 0;
@@ -180,31 +184,34 @@ onBeforeUnmount(() => {
         <VButton link size="small" :label="t('attention.channel.revoke')" :aria-label="t('attention.channel.revokeLabel', { member: grant.member_name, agent: agentName(grant.agent) })" data-testid="channel-grant-revoke" @click="revoke(grant)" />
       </span>
     </p>
-    <ol ref="list" class="messages" data-testid="channel-messages">
-      <li v-if="!rows.length" class="empty" data-testid="channel-empty">{{ t('attention.channel.empty') }}</li>
-      <li v-for="row in rows" :key="row.message.seq" class="message" :data-author-kind="row.message.authorKind" data-testid="channel-message">
-        <span v-tooltip="isAgentMessage(row.message) ? t('attention.channel.agent') : t('attention.channel.person')" class="marker" :aria-label="isAgentMessage(row.message) ? t('attention.channel.agent') : t('attention.channel.person')">
-          <Bot v-if="isAgentMessage(row.message)" :size="14" />
-          <UserRound v-else :size="14" />
-        </span>
-        <div class="body">
-          <div class="meta">
-            <span class="author" data-testid="channel-author">{{ row.message.authorName }}</span>
-            <span class="time">{{ formatDate(row.message.createdAt, { timeStyle: 'short' }) }}</span>
-            <VTag v-if="row.kind" :value="t(POST_KIND_LABEL[row.kind])" severity="secondary" data-testid="channel-post-kind" :data-kind="row.kind" />
-            <VTag v-if="isNoteMessage(row.message)" :value="t('attention.channel.noteTag')" severity="secondary" data-testid="channel-note-tag" />
-            <span v-if="promoted.has(row.message.seq)" class="time" data-testid="channel-promoted">{{ t('attention.channel.promoted') }}</span>
-            <VButton v-else-if="row.message.promotable" v-tooltip="t('attention.channel.promoteHint')" link size="small" :label="t('attention.channel.promote')" data-testid="channel-promote" @click="promote(row.message)" />
-            <VButton v-if="row.message.grantable && grantChoices(row.message).length" v-tooltip="t('attention.channel.grantOfferHint', { name: row.message.authorName })" link size="small" :label="t('attention.channel.grantOffer', { name: row.message.authorName })" :aria-expanded="granting === row.message.seq" data-testid="channel-grant-open" @click="toggleGrant(row.message)" />
+    <div class="list-box">
+      <ol ref="list" class="messages" data-testid="channel-messages">
+        <li v-if="!rows.length" class="empty" data-testid="channel-empty">{{ t('attention.channel.empty') }}</li>
+        <li v-for="row in rows" :key="row.message.seq" class="message" :data-author-kind="row.message.authorKind" data-testid="channel-message">
+          <span v-tooltip="isAgentMessage(row.message) ? t('attention.channel.agent') : t('attention.channel.person')" class="marker" :aria-label="isAgentMessage(row.message) ? t('attention.channel.agent') : t('attention.channel.person')">
+            <Bot v-if="isAgentMessage(row.message)" :size="14" />
+            <UserRound v-else :size="14" />
+          </span>
+          <div class="body">
+            <div class="meta">
+              <span class="author" data-testid="channel-author">{{ row.message.authorName }}</span>
+              <span class="time">{{ formatDate(row.message.createdAt, { timeStyle: 'short' }) }}</span>
+              <VTag v-if="row.kind" :value="t(POST_KIND_LABEL[row.kind])" severity="secondary" data-testid="channel-post-kind" :data-kind="row.kind" />
+              <VTag v-if="isNoteMessage(row.message)" :value="t('attention.channel.noteTag')" severity="secondary" data-testid="channel-note-tag" />
+              <span v-if="promoted.has(row.message.seq)" class="time" data-testid="channel-promoted">{{ t('attention.channel.promoted') }}</span>
+              <VButton v-else-if="row.message.promotable" v-tooltip="t('attention.channel.promoteHint')" link size="small" :label="t('attention.channel.promote')" data-testid="channel-promote" @click="promote(row.message)" />
+              <VButton v-if="row.message.grantable && grantChoices(row.message).length" v-tooltip="t('attention.channel.grantOfferHint', { name: row.message.authorName })" link size="small" :label="t('attention.channel.grantOffer', { name: row.message.authorName })" :aria-expanded="granting === row.message.seq" data-testid="channel-grant-open" @click="toggleGrant(row.message)" />
+            </div>
+            <ChannelRequestCard v-if="row.request" :channel="channel" :message="row.message" :request="row.request" :settled="row.settled" :own="row.own" @answered="answered" />
+            <p v-else class="content">{{ isNoteMessage(row.message) && !row.message.content ? t('attention.channel.noteCleared') : row.message.content }}</p>
+            <div v-if="granting === row.message.seq" class="actions" data-testid="channel-grant-choice">
+              <VButton v-for="agent in grantChoices(row.message)" :key="agent.id" size="small" severity="secondary" :label="agent.name" :aria-label="t('attention.channel.grantAgentLabel', { member: row.message.authorName, agent: agent.name })" data-testid="channel-grant-agent" @click="grantTo(row.message, agent.id)" />
+            </div>
           </div>
-          <ChannelRequestCard v-if="row.request" :channel="channel" :message="row.message" :request="row.request" :settled="row.settled" :own="row.own" @answered="answered" />
-          <p v-else class="content">{{ isNoteMessage(row.message) && !row.message.content ? t('attention.channel.noteCleared') : row.message.content }}</p>
-          <div v-if="granting === row.message.seq" class="actions" data-testid="channel-grant-choice">
-            <VButton v-for="agent in grantChoices(row.message)" :key="agent.id" size="small" severity="secondary" :label="agent.name" :aria-label="t('attention.channel.grantAgentLabel', { member: row.message.authorName, agent: agent.name })" data-testid="channel-grant-agent" @click="grantTo(row.message, agent.id)" />
-          </div>
-        </div>
-      </li>
-    </ol>
+        </li>
+      </ol>
+      <JumpToLatest v-if="latest.away.value" :unseen="latest.unseen.value" @jump="latest.jump" />
+    </div>
     <VMessage v-if="error" class="error" severity="error" size="small" data-testid="channel-error">{{ error }}</VMessage>
     <p v-if="!posting.ok" class="denied" role="status" data-testid="channel-post-denied">{{ posting.reason }}</p>
     <p v-if="!noting.ok" class="denied" role="status" data-testid="channel-note-denied">{{ noting.reason }}</p>
@@ -271,6 +278,14 @@ onBeforeUnmount(() => {
 
 .grant {
   color: var(--vr-color-text);
+}
+
+.list-box {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .messages {

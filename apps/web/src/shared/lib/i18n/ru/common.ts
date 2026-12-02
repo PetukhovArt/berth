@@ -20,6 +20,7 @@ export const common: Translation<typeof en> = {
   loading: 'Загрузка…',
   error: 'Ошибка',
   noResults: 'Ничего не найдено',
+  jumpToLatest: 'К последним сообщениям',
   time: {
     justNow: 'только что',
   },
