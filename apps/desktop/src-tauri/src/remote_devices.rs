@@ -163,7 +163,21 @@ const READ_ONLY_REQUESTS: &[&str] = &[
     "GetTaskNote",
     "GetProjectSetup",
     "ListTriggers",
+    "ListChannels",
+    "ListOpenQuestions",
+    "ReadChannel",
+    "GetChannelPresence",
+    "GetChannelTouched",
+    "ListChannelGrants",
+    "GetHub",
 ];
+
+fn acts_as_agent(request: &Value) -> bool {
+    request
+        .get("ReadChannel")
+        .and_then(|read| read.get("agent"))
+        .is_some_and(|agent| !agent.is_null())
+}
 
 fn request_kind(request: &Value) -> Option<&str> {
     match request {
@@ -177,10 +191,10 @@ pub fn permits(scope: &Scope, cmd: &str, args: &Value) -> bool {
     match scope {
         Scope::Full => true,
         Scope::Session(_) => false,
-        Scope::ReadOnly if cmd == "berth_call" => args
-            .get("request")
-            .and_then(request_kind)
-            .is_some_and(|kind| READ_ONLY_REQUESTS.contains(&kind)),
+        Scope::ReadOnly if cmd == "berth_call" => args.get("request").is_some_and(|request| {
+            !acts_as_agent(request)
+                && request_kind(request).is_some_and(|kind| READ_ONLY_REQUESTS.contains(&kind))
+        }),
         Scope::ReadOnly => READ_ONLY_COMMANDS.contains(&cmd),
     }
 }
