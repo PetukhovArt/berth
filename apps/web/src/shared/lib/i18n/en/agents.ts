@@ -47,8 +47,9 @@ export const agents = {
   },
   session: {
     restart: 'Restart',
-    openInTerminal: 'Open in terminal',
-    backToChat: 'Back to chat',
+    openInTerminal: 'Run in terminal',
+    backToChat: 'Run in chat mode',
+    switchBackendHint: 'The Agent restarts and keeps its conversation',
     move: 'Move…',
     end: 'End session',
     archive: 'Archive',

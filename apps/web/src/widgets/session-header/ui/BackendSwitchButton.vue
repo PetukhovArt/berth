@@ -17,6 +17,7 @@ const target = computed(() => {
   return agent ? otherBackend(agent, providers.value) : null;
 });
 const label = computed(() => action.error.value ?? t(target.value === 'terminal' ? 'agents.session.openInTerminal' : 'agents.session.backToChat'));
+const hint = computed(() => (action.error.value ? label.value : `${label.value}. ${t('agents.session.switchBackendHint')}`));
 
 function run() {
   const next = target.value;
@@ -30,7 +31,7 @@ defineExpose({ item });
 <template>
   <VButton
     v-if="target"
-    v-tooltip="label"
+    v-tooltip="hint"
     :class="{ failed: !!action.error.value }"
     text
     severity="secondary"

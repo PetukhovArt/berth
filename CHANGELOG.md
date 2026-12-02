@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added a Jump to latest button to the Chat view and the Channel view: it shows when you scroll up, marks new messages with a dot and takes you back to the bottom in one click
 - Added the open questions and approval requests of your Agents to the Inbox on every screen width, answered there with the same buttons or text field as in the Channel (#94)
 - Added a context window meter, such as `62% · 124K / 200K`, next to the model picker of a Claude or Codex chat and in the session header of a Claude or Codex terminal session
 - Added a permission mode picker (Ask, Accept edits, Plan, Bypass permissions, and Auto when your Claude settings start in it) next to the model and effort of a Claude chat, kept when the chat is reopened and switched with `Shift+Tab` in the prompt box; another chat agent shows the modes it offers
@@ -20,6 +21,7 @@
 - Changed the sidebar filter to also narrow the Channels section by Channel name, and its placeholder to read Filter
 - Changed a tab in the per-project tab rows to stop at 240px wide with its long name cut in the middle, and a row that overflows to scroll sideways with the mouse wheel and to bring the active tab into view
 - Changed a merge request row in My MRs and Reviews to show its approval, unresolved threads and pipeline on a second line, so the title gets the full width of the row
+- Changed the session button that moves an Agent between its terminal and chat mode to read Run in terminal and Run in chat mode, with a tooltip that says it restarts the Agent and keeps the conversation
 - Fixed a remote device paired with read-only access showing no Channels: it now reads Channels, their messages and open questions, and the Team hub state, and still cannot post or answer
 - Fixed a session forgetting the view you left it on, such as its terminal, after Berth restarts: the view is kept per session and the session reopens on it
 - Fixed the view buttons of a session header running into its right edge in a narrow pane: the header now folds its buttons as soon as they reach its padding

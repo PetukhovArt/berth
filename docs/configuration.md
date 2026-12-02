@@ -189,7 +189,7 @@ they stay out of `git status` and out of commits. Remove `shared_setup` and run
 A new Claude or Grok session opens in the chat view: berth drives the CLI over a protocol and keeps the
 transcript. Codex and Gemini open in their terminal. In New Session the plain name is the chat (`Claude`) and the
 terminal sits beside it (`Claude (terminal)`). A session also switches either way from its row menu
-(`Open in terminal`, `Back to chat`) and resumes the same conversation; turns taken in the other view
+(`Run in terminal`, `Run in chat mode`) and resumes the same conversation; turns taken in the other view
 are not shown in the chat history. Sessions that already exist, and Resume or Continue of a
 conversation, keep the way they ran.
 

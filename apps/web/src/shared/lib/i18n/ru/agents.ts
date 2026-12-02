@@ -50,8 +50,9 @@ export const agents: Translation<typeof en> = {
   },
   session: {
     restart: 'Перезапустить',
-    openInTerminal: 'Открыть в терминале',
-    backToChat: 'Вернуть в чат',
+    openInTerminal: 'Запустить в терминале',
+    backToChat: 'Запустить в режиме чата',
+    switchBackendHint: 'Агент перезапустится, разговор сохранится',
     move: 'Перенести…',
     end: 'Завершить',
     archive: 'В архив',
