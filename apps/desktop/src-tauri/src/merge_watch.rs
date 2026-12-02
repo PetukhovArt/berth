@@ -1,13 +1,14 @@
 use std::fs::{self, File};
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use berth_core::merge_watch::{
-    Effect, Event, FinishedTurn, ForgeAnswer, Lookup, Memory, MergeRequestRef, MergeRequestState,
-    MergeWatch, Observation, PipelineRun, Prompt, Settings, Thread, ThreadNote, WatchAnswer,
-    WATCHED_LIMIT,
+    self, Delta, Effect, FinishedTurn, ForgeAnswer, Lookup, Memory, MergeRequestRef,
+    MergeRequestState, MergeWatch, Observation, PipelineRun, Prompt, Settings, Thread, ThreadNote,
+    WatchAnswer, WATCHED_LIMIT,
 };
+use berth_core::watcher::{BoxFuture, Dispatch, Emitter, Event, EventKind, Source, Watcher};
 use berth_core::{AgentId, ClientRequest, Entity, SessionRef, WorktreeId};
 use serde::Serialize;
 use serde_json::Value;
@@ -42,11 +43,79 @@ impl Sink<WatchEvent> for Forward {
     }
 }
 
+#[derive(Default)]
+struct Reaction(Mutex<Vec<Event>>);
+
+impl Reaction {
+    fn take(&self) -> Vec<EventKind> {
+        let events = match self.0.lock() {
+            Ok(mut held) => std::mem::take(&mut *held),
+            Err(poisoned) => std::mem::take(&mut *poisoned.into_inner()),
+        };
+        events.into_iter().map(|event| event.kind).collect()
+    }
+}
+
+impl Dispatch for Reaction {
+    fn dispatch(&self, event: Event) -> BoxFuture<'_, ()> {
+        match self.0.lock() {
+            Ok(mut held) => held.push(event),
+            Err(poisoned) => poisoned.into_inner().push(event),
+        }
+        Box::pin(async {})
+    }
+}
+
+struct ForgeWatcher {
+    connectors: Arc<Connectors>,
+    reaction: Arc<Reaction>,
+}
+
+impl Watcher for ForgeWatcher {
+    fn source(&self) -> Source {
+        Source::new("forge", "")
+    }
+
+    fn run(self: Box<Self>, emit: Emitter) -> BoxFuture<'static, ()> {
+        Box::pin(watch_forge(self.connectors, self.reaction, emit))
+    }
+}
+
 pub async fn run(connectors: Arc<Connectors>) {
     if crate::ssh_remote::target().is_some() {
         return;
     }
     let _one_per_daemon = daemon_lock().await;
+    let reaction = Arc::new(Reaction::default());
+    let watcher = Box::new(ForgeWatcher {
+        connectors,
+        reaction: reaction.clone(),
+    });
+    let emit = Emitter::new(watcher.source(), reaction);
+    watcher.run(emit).await;
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
+async fn react(
+    watch: &mut MergeWatch,
+    emit: &Emitter,
+    reaction: &Reaction,
+    events: Vec<EventKind>,
+) -> Vec<Effect> {
+    for kind in events {
+        emit.emit(merge_watch::event_id(&kind), now_ms(), kind)
+            .await;
+    }
+    watch.react(reaction.take())
+}
+
+async fn watch_forge(connectors: Arc<Connectors>, reaction: Arc<Reaction>, emit: Emitter) {
     let mut watch = MergeWatch::new(load_memory());
     let berth = Berth::spawn();
     let (events_tx, mut events) = unbounded_channel();
@@ -62,10 +131,13 @@ pub async fn run(connectors: Arc<Connectors>) {
                 watch.apply(event, read_settings())
             }
             Some((worktree, answer)) = answers.recv() => {
-                watch.merge_request(&worktree, answer, Instant::now(), read_settings())
+                let events = watch.merge_request(&worktree, answer, Instant::now(), read_settings());
+                react(&mut watch, &emit, &reaction, events).await
             }
             Some((target, answer)) = observed.recv() => {
-                watch.watched_merge_request(&target, answer, Instant::now())
+                let seen = watch.watched_merge_request(&target, answer, Instant::now());
+                carry_out(&berth, &connectors, seen.effects).await;
+                react(&mut watch, &emit, &reaction, seen.events).await
             }
             _ = tick.tick() => {
                 for lookup in watch.due(Instant::now(), read_settings()) {
@@ -189,19 +261,19 @@ fn comment_body(turn: &FinishedTurn) -> String {
     }
 }
 
-fn from_daemon(event: WatchEvent) -> Option<Event> {
+fn from_daemon(event: WatchEvent) -> Option<Delta> {
     Some(match event {
         WatchEvent::Snapshot {
             worktrees, agents, ..
-        } => Event::Snapshot { worktrees, agents },
+        } => Delta::Snapshot { worktrees, agents },
         WatchEvent::Upserted {
             entity: Entity::Worktree(worktree),
-        } => Event::Worktree(worktree),
+        } => Delta::Worktree(worktree),
         WatchEvent::Upserted {
             entity: Entity::Agent(agent),
-        } => Event::Agent(agent),
-        WatchEvent::Removed { id } => Event::Removed(id),
-        WatchEvent::Status { agent, status, .. } => Event::Status { agent, status },
+        } => Delta::Agent(agent),
+        WatchEvent::Removed { id } => Delta::Removed(id),
+        WatchEvent::Status { agent, status, .. } => Delta::Status { agent, status },
         _ => return None,
     })
 }

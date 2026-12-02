@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::watcher::{Conflicts, EventKind, Merged, PipelineFailed, ThreadOpened};
 use crate::{Agent, AgentId, AgentStatus, Backend, EntityId, Worktree, WorktreeId};
 
 pub const CHECK_EVERY: Duration = Duration::from_secs(5 * 60);
@@ -96,20 +97,21 @@ fn open_threads(observed: &Observation) -> impl Iterator<Item = &Thread> {
         .filter(|thread| !thread.resolved && thread.opener.is_some())
 }
 
-fn wakes(observed: &Observation, before: &Seen) -> Vec<String> {
+pub fn observed_events(
+    target: &MergeRequestRef,
+    observed: &Observation,
+    before: &Seen,
+) -> Vec<EventKind> {
     let label = &observed.label;
     let mut found = Vec::new();
     if let Some(run) = observed.pipeline.as_ref().filter(|run| run.failed) {
         if before.failed_pipeline.as_ref() != Some(&run.id) {
-            let jobs = if run.failed_jobs.is_empty() {
-                String::new()
-            } else {
-                format!(" in {}", run.failed_jobs.join(", "))
-            };
-            found.push(format!(
-                "Pipeline #{} of {label} failed{jobs}. Read its log, fix the cause and push.",
-                run.id
-            ));
+            found.push(EventKind::ForgePipelineFailed(PipelineFailed {
+                merge_request: target.clone(),
+                label: label.clone(),
+                pipeline: run.id.clone(),
+                failed_jobs: run.failed_jobs.clone(),
+            }));
         }
     }
     for thread in open_threads(observed) {
@@ -119,24 +121,96 @@ fn wakes(observed: &Observation, before: &Seen) -> Vec<String> {
         if before.threads.contains(&thread.id) {
             continue;
         }
-        let place = match (&thread.path, thread.line) {
-            (Some(path), Some(line)) if line > 0 => format!(" on {path}:{line}"),
-            (Some(path), _) => format!(" on {path}"),
-            (None, _) => String::new(),
-        };
-        found.push(format!(
-            "{} opened a thread{place} in {label}: \"{}\". Answer it or fix it and push.",
-            note.author,
-            snippet(&note.body)
-        ));
+        found.push(EventKind::ForgeThreadOpened(ThreadOpened {
+            merge_request: target.clone(),
+            label: label.clone(),
+            thread: thread.id.clone(),
+            author: note.author.clone(),
+            body: note.body.clone(),
+            path: thread.path.clone(),
+            line: thread.line,
+        }));
     }
     if observed.conflicts && !before.conflicts {
-        let target = &observed.target_branch;
-        found.push(format!(
-            "{label} now conflicts with {target}. Rebase on {target}, resolve the conflicts and push."
-        ));
+        found.push(EventKind::ForgeConflicts(Conflicts {
+            merge_request: target.clone(),
+            label: label.clone(),
+            target_branch: observed.target_branch.clone(),
+        }));
     }
     found
+}
+
+fn wake(kind: &EventKind) -> Option<String> {
+    Some(match kind {
+        EventKind::ForgePipelineFailed(failed) => {
+            let jobs = if failed.failed_jobs.is_empty() {
+                String::new()
+            } else {
+                format!(" in {}", failed.failed_jobs.join(", "))
+            };
+            format!(
+                "Pipeline #{} of {} failed{jobs}. Read its log, fix the cause and push.",
+                failed.pipeline, failed.label
+            )
+        }
+        EventKind::ForgeThreadOpened(opened) => {
+            let place = match (&opened.path, opened.line) {
+                (Some(path), Some(line)) if line > 0 => format!(" on {path}:{line}"),
+                (Some(path), _) => format!(" on {path}"),
+                (None, _) => String::new(),
+            };
+            format!(
+                "{} opened a thread{place} in {}: \"{}\". Answer it or fix it and push.",
+                opened.author,
+                opened.label,
+                snippet(&opened.body)
+            )
+        }
+        EventKind::ForgeConflicts(conflicts) => {
+            let target = &conflicts.target_branch;
+            format!(
+                "{} now conflicts with {target}. Rebase on {target}, resolve the conflicts and push.",
+                conflicts.label
+            )
+        }
+        _ => return None,
+    })
+}
+
+pub fn wake_text(events: &[EventKind]) -> String {
+    events.iter().filter_map(wake).collect::<Vec<_>>().join(" ")
+}
+
+fn woken(kind: &EventKind) -> Option<&MergeRequestRef> {
+    match kind {
+        EventKind::ForgePipelineFailed(failed) => Some(&failed.merge_request),
+        EventKind::ForgeThreadOpened(opened) => Some(&opened.merge_request),
+        EventKind::ForgeConflicts(conflicts) => Some(&conflicts.merge_request),
+        _ => None,
+    }
+}
+
+pub fn event_id(kind: &EventKind) -> String {
+    match kind {
+        EventKind::ForgePipelineFailed(failed) => format!(
+            "forge:{}:pipeline:{}",
+            failed.merge_request.key(),
+            failed.pipeline
+        ),
+        EventKind::ForgeThreadOpened(opened) => {
+            format!(
+                "forge:{}:thread:{}",
+                opened.merge_request.key(),
+                opened.thread
+            )
+        }
+        EventKind::ForgeConflicts(conflicts) => {
+            format!("forge:{}:conflicts", conflicts.merge_request.key())
+        }
+        EventKind::ForgeMerged(merged) => format!("forge:{}:merged", merged.worktree.as_str()),
+        other => format!("forge:{}", other.name()),
+    }
 }
 
 fn snippet(text: &str) -> String {
@@ -155,7 +229,7 @@ pub struct Settings {
 }
 
 #[derive(Debug, Clone)]
-pub enum Event {
+pub enum Delta {
     Snapshot {
         worktrees: Vec<Worktree>,
         agents: Vec<Agent>,
@@ -208,6 +282,17 @@ pub struct Prompt {
     pub text: String,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Observed {
+    pub effects: Vec<Effect>,
+    pub events: Vec<EventKind>,
+}
+
+struct Pending {
+    next: Seen,
+    branch: String,
+}
+
 struct Poll {
     next: Instant,
     backoff: Duration,
@@ -240,6 +325,7 @@ pub struct MergeWatch {
     polls: HashMap<WorktreeId, Poll>,
     watching: Vec<MergeRequestRef>,
     watch_polls: HashMap<MergeRequestRef, Poll>,
+    pending: HashMap<String, Pending>,
 }
 
 impl MergeWatch {
@@ -252,13 +338,14 @@ impl MergeWatch {
             polls: HashMap::new(),
             watching: Vec::new(),
             watch_polls: HashMap::new(),
+            pending: HashMap::new(),
         }
     }
 
-    pub fn apply(&mut self, event: Event, settings: Settings) -> Vec<Effect> {
+    pub fn apply(&mut self, delta: Delta, settings: Settings) -> Vec<Effect> {
         let mut effects = Vec::new();
-        match event {
-            Event::Snapshot { worktrees, agents } => {
+        match delta {
+            Delta::Snapshot { worktrees, agents } => {
                 self.worktrees = worktrees
                     .into_iter()
                     .map(|worktree| (worktree.id.clone(), worktree))
@@ -277,26 +364,26 @@ impl MergeWatch {
                 self.polls.retain(|id, _| worktrees.contains_key(id));
                 self.baseline_taken = true;
             }
-            Event::Worktree(worktree) => {
+            Delta::Worktree(worktree) => {
                 self.worktrees.insert(worktree.id.clone(), worktree);
             }
-            Event::Agent(agent) => {
+            Delta::Agent(agent) => {
                 if let Some(before) = self.agents.get(&agent.id) {
                     effects.extend(self.finished_turn(before.status, &agent, settings));
                 }
                 effects.extend(self.release(&agent));
                 self.agents.insert(agent.id.clone(), *agent);
             }
-            Event::Removed(EntityId::Agent(id)) => {
+            Delta::Removed(EntityId::Agent(id)) => {
                 self.agents.remove(&id);
                 self.memory.queued.remove(&id);
             }
-            Event::Removed(EntityId::Worktree(id)) => {
+            Delta::Removed(EntityId::Worktree(id)) => {
                 self.worktrees.remove(&id);
                 self.polls.remove(&id);
             }
-            Event::Removed(_) => {}
-            Event::Status { agent, status } => {
+            Delta::Removed(_) => {}
+            Delta::Status { agent, status } => {
                 if let Some(mut updated) = self.agents.get(&agent).cloned() {
                     let before = updated.status;
                     updated.status = status;
@@ -344,13 +431,47 @@ impl MergeWatch {
         answer: ForgeAnswer,
         now: Instant,
         settings: Settings,
-    ) -> Vec<Effect> {
+    ) -> Vec<EventKind> {
         if let Some(poll) = self.polls.get_mut(worktree) {
             poll.answered(answer.is_ok(), now, CHECK_EVERY);
         }
         if !settings.archive_on_merge || answer != Ok(Some(MergeRequestState::Merged)) {
             return Vec::new();
         }
+        let branch = self
+            .worktrees
+            .get(worktree)
+            .map(|worktree| worktree.branch.clone())
+            .unwrap_or_default();
+        vec![EventKind::ForgeMerged(Merged {
+            worktree: worktree.clone(),
+            branch,
+        })]
+    }
+
+    pub fn react(&mut self, events: Vec<EventKind>) -> Vec<Effect> {
+        let mut effects = Vec::new();
+        let mut woke: Vec<(MergeRequestRef, Vec<EventKind>)> = Vec::new();
+        for kind in events {
+            if let EventKind::ForgeMerged(merged) = &kind {
+                effects.extend(self.merged(&merged.worktree));
+                continue;
+            }
+            let Some(target) = woken(&kind).cloned() else {
+                continue;
+            };
+            match woke.iter_mut().find(|(seen, _)| *seen == target) {
+                Some((_, group)) => group.push(kind),
+                None => woke.push((target, vec![kind])),
+            }
+        }
+        for (target, group) in woke {
+            effects.extend(self.wake(&target, &group));
+        }
+        effects
+    }
+
+    fn merged(&mut self, worktree: &WorktreeId) -> Vec<Effect> {
         let agents = self.idle_agents(worktree);
         if agents.is_empty() {
             return Vec::new();
@@ -395,9 +516,9 @@ impl MergeWatch {
         target: &MergeRequestRef,
         answer: WatchAnswer,
         now: Instant,
-    ) -> Vec<Effect> {
+    ) -> Observed {
         if !self.watching.contains(target) {
-            return Vec::new();
+            return Observed::default();
         }
         if let Some(poll) = self.watch_polls.get_mut(target) {
             match &answer {
@@ -408,10 +529,10 @@ impl MergeWatch {
             }
         }
         let Ok(observed) = answer else {
-            return Vec::new();
+            return Observed::default();
         };
         if observed.state != MergeRequestState::Open {
-            return Vec::new();
+            return Observed::default();
         }
         let key = target.key();
         let mut next = Seen {
@@ -426,20 +547,37 @@ impl MergeWatch {
             conflicts: observed.conflicts,
             last_wake: None,
         };
+        let saved = |memory: &Memory| Observed {
+            effects: vec![Effect::Save(memory.clone())],
+            events: Vec::new(),
+        };
         let Some(before) = self.memory.watched.get(&key) else {
             self.memory.watched.insert(key, next);
-            return vec![Effect::Save(self.memory.clone())];
+            return saved(&self.memory);
         };
         next.last_wake = before.last_wake.clone();
-        let wakes = wakes(&observed, before);
-        if wakes.is_empty() {
+        let events = observed_events(target, &observed, before);
+        if events.is_empty() {
             if &next == before {
-                return Vec::new();
+                return Observed::default();
             }
             self.memory.watched.insert(key, next);
-            return vec![Effect::Save(self.memory.clone())];
+            return saved(&self.memory);
         }
-        let Some(agent) = self.agent_on(&observed.source_branch) else {
+        let branch = observed.source_branch;
+        self.pending.insert(key, Pending { next, branch });
+        Observed {
+            effects: Vec::new(),
+            events,
+        }
+    }
+
+    fn wake(&mut self, target: &MergeRequestRef, events: &[EventKind]) -> Vec<Effect> {
+        let key = target.key();
+        let Some(Pending { mut next, branch }) = self.pending.remove(&key) else {
+            return Vec::new();
+        };
+        let Some(agent) = self.agent_on(&branch) else {
             return Vec::new();
         };
         let (agent, running, acp) = (
@@ -447,7 +585,7 @@ impl MergeWatch {
             agent.status == AgentStatus::Running,
             agent.backend == Backend::Chat,
         );
-        let text = wakes.join(" ");
+        let text = wake_text(events);
         next.last_wake = Some(text.clone());
         self.memory.watched.insert(key, next);
         if running {
@@ -587,6 +725,7 @@ mod tests {
         watched: Vec<MergeRequestRef>,
         observed: Option<Observation>,
         prompts: Vec<Prompt>,
+        events: Vec<EventKind>,
     }
 
     impl FakeWorld {
@@ -605,13 +744,14 @@ mod tests {
                 watched: Vec::new(),
                 observed: None,
                 prompts: Vec::new(),
+                events: Vec::new(),
             };
             world.connect();
             world
         }
 
         fn connect(&mut self) {
-            let snapshot = Event::Snapshot {
+            let snapshot = Delta::Snapshot {
                 worktrees: self.daemon_worktrees.clone(),
                 agents: self.daemon_agents.clone(),
             };
@@ -623,8 +763,8 @@ mod tests {
             self.connect();
         }
 
-        fn send(&mut self, event: Event) {
-            let effects = self.watch.apply(event, self.settings);
+        fn send(&mut self, delta: Delta) {
+            let effects = self.watch.apply(delta, self.settings);
             self.carry_out(effects);
         }
 
@@ -636,7 +776,7 @@ mod tests {
                     Effect::End(id) => {
                         self.ended.push(id.clone());
                         let agent = self.set_ended(&id, true);
-                        self.send(Event::Agent(Box::new(agent)));
+                        self.send(Delta::Agent(Box::new(agent)));
                     }
                     Effect::Comment(turn) => self.comments.push(turn),
                 }
@@ -655,7 +795,7 @@ mod tests {
 
         fn reopen(&mut self, id: &str) {
             let agent = self.set_ended(&AgentId(id.into()), false);
-            self.send(Event::Agent(Box::new(agent)));
+            self.send(Delta::Agent(Box::new(agent)));
         }
 
         fn status(&mut self, id: &str, status: AgentStatus) {
@@ -664,7 +804,7 @@ mod tests {
                     agent.status = status;
                 }
             }
-            self.send(Event::Status {
+            self.send(Delta::Status {
                 agent: AgentId(id.into()),
                 status,
             });
@@ -678,16 +818,23 @@ mod tests {
                     .get(&lookup.worktree)
                     .cloned()
                     .unwrap_or(Ok(None));
-                let effects =
+                let events =
                     self.watch
                         .merge_request(&lookup.worktree, answer, self.now, self.settings);
-                self.carry_out(effects);
+                self.react(events);
             }
             for target in self.watch.watches_due(self.now, &self.watched) {
                 let answer = self.observed.clone().ok_or_else(|| "offline".to_string());
-                let effects = self.watch.watched_merge_request(&target, answer, self.now);
-                self.carry_out(effects);
+                let observed = self.watch.watched_merge_request(&target, answer, self.now);
+                self.carry_out(observed.effects);
+                self.react(observed.events);
             }
+        }
+
+        fn react(&mut self, events: Vec<EventKind>) {
+            self.events.extend(events.iter().cloned());
+            let effects = self.watch.react(events);
+            self.carry_out(effects);
         }
 
         fn later(&mut self, by: Duration) {
@@ -955,6 +1102,44 @@ mod tests {
     }
 
     #[test]
+    fn one_observation_with_two_wakes_emits_two_events_and_types_one_prompt() {
+        let mut world = watching(AgentStatus::Finished);
+        world.observed.as_mut().unwrap().pipeline = failed_pipeline("101");
+        world.observed.as_mut().unwrap().conflicts = true;
+        world.later(WATCH_EVERY);
+        world.poll();
+        let names: Vec<&str> = world.events.iter().map(EventKind::name).collect();
+        assert_eq!(names, ["forge.pipeline_failed", "forge.conflicts"]);
+        assert_eq!(
+            event_id(&world.events[0]),
+            "forge:gitlab/group/app/7:pipeline:101"
+        );
+        let joined = format!(
+            "{PIPELINE_101} !7 now conflicts with main. Rebase on main, resolve the conflicts and push."
+        );
+        assert_eq!(texts(&world), [joined.as_str()]);
+    }
+
+    #[test]
+    fn a_merged_merge_request_emits_forge_merged_before_ending() {
+        let mut world = FakeWorld::new(
+            BOTH,
+            vec![worktree("w", "feat")],
+            vec![agent("a", "w", AgentStatus::Finished)],
+        );
+        world.merged("w");
+        world.poll();
+        assert_eq!(
+            world.events,
+            [EventKind::ForgeMerged(Merged {
+                worktree: WorktreeId("w".into()),
+                branch: "feat".into(),
+            })]
+        );
+        assert_eq!(world.ended, ids(&["a"]));
+    }
+
+    #[test]
     fn a_finished_turn_posts_one_comment() {
         let mut world = FakeWorld::new(
             BOTH,
@@ -964,7 +1149,7 @@ mod tests {
         world.status("a", AgentStatus::Finished);
         world.status("a", AgentStatus::Finished);
         let upsert = world.daemon_agents[0].clone();
-        world.send(Event::Agent(Box::new(upsert)));
+        world.send(Delta::Agent(Box::new(upsert)));
         assert_eq!(world.comments.len(), 1);
         assert_eq!(world.comments[0].branch, "feat/PROJ-1");
         assert_eq!(world.comments[0].name, "agent a");

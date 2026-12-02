@@ -63,7 +63,8 @@ transcript search index (`search_index/`), voice (`voice/`), ACP provider checks
 worktree cleanup (`cleanup.rs`), the working-copy updater (`working_copy.rs`) and the merge-request
 watcher (`merge_watch.rs`, decisions in `berth-core/src/merge_watch.rs`) behind archive on merge,
 tracker write-back and watching a merge request, which the desktop app and `berth-server` both run,
-one at a time per daemon.
+one at a time per daemon. It is a Watcher: a merged or watched merge request becomes `forge.*` Events,
+and one reaction per observation turns them into effects.
 
 ## Crate layout
 
