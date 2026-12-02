@@ -8,7 +8,7 @@ import { useChanges } from '../model/changes';
 
 const props = defineProps<{ members: HubMember[]; roles: HubRole[]; me: string }>();
 
-const ORDER = { approved: 0, pending: 1, revoked: 2 } as const;
+const ORDER = { approved: 0, pending: 1, revoked: 2, unknown: 3 } as const;
 
 const { busy, errors, run } = useChanges();
 const confirm = useTemplateRef<InstanceType<typeof ConfirmPopover>>('confirm');
@@ -48,7 +48,7 @@ async function confirmRevoke() {
       <li v-for="member in rows" :key="member.id" class="row" :data-status="member.status" :data-testid="`hub-admin-member-${member.id}`">
         <span v-tooltip="member.name" class="name">{{ member.id === me ? t('hub.members.you', { name: member.name }) : member.name }}</span>
         <VTag :value="t(`hub.members.status.${member.status}`)" :severity="member.status === 'pending' ? 'warn' : 'secondary'" rounded :data-testid="`hub-admin-member-status-${member.id}`" />
-        <span v-if="member.status !== 'revoked'" v-tooltip="member.id === me ? t('hub.members.self') : undefined" class="controls">
+        <span v-if="member.status === 'pending' || member.status === 'approved'" v-tooltip="member.id === me ? t('hub.members.self') : undefined" class="controls">
           <VSelect
             :key="`${member.id}:${revision}`"
             :model-value="member.role"

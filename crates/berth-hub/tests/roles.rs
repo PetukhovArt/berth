@@ -596,3 +596,19 @@ fn an_audit_action_from_a_newer_hub_reads_as_unknown_so_the_admin_view_still_ope
     let known: AuditAction = serde_json::from_str("\"member.revoked\"").unwrap();
     assert_eq!(known, AuditAction::MemberRevoked);
 }
+
+#[test]
+fn a_member_status_from_a_newer_hub_reads_as_unknown_so_the_admin_view_still_opens() {
+    let view: AdminView = serde_json::from_value(serde_json::json!({
+        "catalog": [],
+        "roles": [],
+        "members": [
+            { "id": "m-1", "name": "ann", "status": "suspended", "role": null },
+            { "id": "m-2", "name": "bob", "status": "pending", "role": null },
+        ],
+        "audit": [],
+    }))
+    .unwrap();
+    assert_eq!(view.members[0].status, MemberStatus::Unknown);
+    assert_eq!(view.members[1].status, MemberStatus::Pending);
+}

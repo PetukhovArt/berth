@@ -63,6 +63,8 @@ pub enum MemberStatus {
     Pending,
     Approved,
     Revoked,
+    #[serde(other)]
+    Unknown,
 }
 
 impl MemberStatus {

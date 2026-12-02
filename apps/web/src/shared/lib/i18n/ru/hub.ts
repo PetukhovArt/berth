@@ -79,6 +79,7 @@ export const hub: Translation<typeof en> = {
       pending: 'Ждёт',
       approved: 'Одобрен',
       revoked: 'Отозван',
+      unknown: 'Неизвестно',
     },
   },
   roles: {

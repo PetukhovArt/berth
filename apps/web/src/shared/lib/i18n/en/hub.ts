@@ -76,6 +76,7 @@ export const hub = {
       pending: 'Pending',
       approved: 'Approved',
       revoked: 'Revoked',
+      unknown: 'Unknown',
     },
   },
   roles: {

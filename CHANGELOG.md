@@ -22,6 +22,7 @@
 - Fixed a new Claude chat showing effort `medium` and the Ask mode while Claude itself starts at the `effortLevel` and `permissions.defaultMode` of your Claude settings: the chat now shows and keeps the values Claude uses
 - Fixed the Approve and Reject buttons of an approval in a Channel and the Inbox staying in English when `ui.language` is Russian
 - Fixed the phone Inbox header saying "Nothing needs you" while it lists open questions, approvals or unread Channels: they now count toward "need you"
+- Fixed the Team hub admin page failing to open when the hub runs a newer Berth that reports a member status this Berth does not know: such a member now shows as Unknown
 - Removed the macOS and Linux downloads from releases, which now carry Windows builds only: on macOS and Linux `install.sh` and `berth upgrade` build `berth` from source with cargo, the desktop app builds from source too, and a macOS or Linux app installed from an older release no longer finds updates
 
 ## 0.27.0 (2026-11-30)
