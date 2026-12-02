@@ -14,7 +14,7 @@ export const commands = {
     navConfluence: 'Go to Confluence',
     navSettings: 'Open settings',
     sidebarToggle: 'Collapse or expand the sidebar',
-    sidebarSearch: 'Filter the tree',
+    sidebarSearch: 'Filter the sidebar',
     themeToggle: 'Toggle theme',
     terminalZoomIn: 'Increase terminal font size',
     terminalZoomOut: 'Decrease terminal font size',

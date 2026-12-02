@@ -5,8 +5,13 @@ import { VBadge, VButton, VCheckbox, VContextMenu, VInputText, VMessage, VRowBut
 import ConfirmPopover from '../../../shared/ui/ConfirmPopover.vue';
 import { createChannel, deleteChannel, describeError, leaveChannel, openChannel, useChannels, useHubAdmin, useMay, type ChannelSummary } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
+import { matchesWords } from '../../../shared/lib/fuzzy';
+
+const props = withDefaults(defineProps<{ query?: string }>(), { query: '' });
 
 const channels = useChannels();
+const filtering = computed(() => props.query.trim().length > 0);
+const shown = computed(() => channels.value.filter((channel) => matchesWords(props.query, channel.key)));
 const { state } = useHubAdmin();
 const onHub = computed(() => state.value === 'member' || state.value === 'admin' || state.value === 'local');
 const isAdmin = computed(() => state.value === 'admin');
@@ -60,7 +65,12 @@ async function remove() {
   }
 }
 
-const open = shallowRef(true);
+const expanded = shallowRef(true);
+const open = computed(() => expanded.value || filtering.value);
+
+function toggle() {
+  if (!filtering.value) expanded.value = !expanded.value;
+}
 const form = shallowRef(false);
 const name = shallowRef('');
 const shared = shallowRef(false);
@@ -69,7 +79,7 @@ const error = shallowRef<string | null>(null);
 const nameInput = useTemplateRef<{ $el: HTMLElement }>('nameInput');
 
 async function startForm() {
-  open.value = true;
+  expanded.value = true;
   form.value = true;
   name.value = '';
   shared.value = isAdmin.value;
@@ -95,12 +105,12 @@ async function create() {
 </script>
 
 <template>
-  <section v-if="onHub" class="channels" data-testid="channels-section">
+  <section v-if="onHub && (!filtering || shown.length)" class="channels" data-testid="channels-section">
     <div class="head">
-      <VButton v-tooltip="t('attention.channels.toggle')" class="toggle" size="small" text severity="secondary" :aria-expanded="open" :aria-label="t('attention.channels.toggle')" data-testid="channels-toggle" @click="open = !open">
+      <VButton v-tooltip="t('attention.channels.toggle')" class="toggle" size="small" text severity="secondary" :aria-expanded="open" :aria-disabled="filtering" :aria-label="t('attention.channels.toggle')" data-testid="channels-toggle" @click="toggle">
         <ChevronRight :size="14" class="chevron vr-chevron" />
         <span class="title">{{ t('attention.channels.title') }}</span>
-        <VBadge v-if="channels.length" :value="channels.length" severity="secondary" size="small" />
+        <VBadge v-if="shown.length" :value="shown.length" severity="secondary" size="small" />
       </VButton>
       <VButton v-tooltip="t('attention.channels.add')" size="small" text severity="secondary" :aria-label="t('attention.channels.add')" data-testid="channels-add" @click="startForm">
         <template #icon><Plus :size="14" /></template>
@@ -117,7 +127,7 @@ async function create() {
         </div>
       </form>
       <VMessage v-if="rowError" class="row-error" severity="error" size="small" data-testid="channels-row-error">{{ rowError }}</VMessage>
-      <div v-for="channel in channels" :key="channel.key" class="item">
+      <div v-for="channel in shown" :key="channel.key" class="item">
         <VRowButton v-tooltip="channel.shared ? `${channel.key} · ${t('attention.channels.sharedHint')}` : channel.key" :data-testid="`channel-row-${channel.key}`" @click="openChannel(channel.key)">
           <template #leading>
             <Users v-if="channel.shared" :size="14" class="row-icon" />
@@ -165,6 +175,10 @@ async function create() {
   height: 10px;
   color: var(--vr-color-text-subtle);
   transition: transform var(--vr-motion-fast) var(--vr-motion-ease-standard);
+}
+
+.toggle[aria-disabled='true'] {
+  cursor: default;
 }
 
 .toggle[aria-expanded='true'] .chevron {

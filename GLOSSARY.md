@@ -327,5 +327,5 @@ The one search over Sessions, merge requests, tasks, Channel messages and the te
 _Avoid_: quick switcher, global search
 
 **Tree filter**
-The field above the Sessions tree (`Ctrl+K`) that narrows the tree and the Inbox in place as you type. It is not Search: it only hides rows of what is already on screen and never searches conversation text.
+The field above the Sessions tree (`Ctrl+K`) that narrows the tree, the Inbox and the Channels section in place as you type. It is not Search: it only hides rows of what is already on screen and never searches conversation text.
 _Avoid_: search box, sidebar search

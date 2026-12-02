@@ -1,6 +1,6 @@
 export const workbench = {
   tree: 'Projects',
-  filter: 'Filter tree and inbox',
+  filter: 'Filter',
   clearFilter: 'Clear filter',
   sessions: 'Sessions',
   mergeRequests: 'Merge requests',

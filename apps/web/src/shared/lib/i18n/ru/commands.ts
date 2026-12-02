@@ -17,7 +17,7 @@ export const commands: Translation<typeof en> = {
     navConfluence: 'Перейти к Confluence',
     navSettings: 'Открыть настройки',
     sidebarToggle: 'Свернуть или развернуть боковую панель',
-    sidebarSearch: 'Фильтр дерева',
+    sidebarSearch: 'Фильтр боковой панели',
     themeToggle: 'Переключить тему',
     terminalZoomIn: 'Увеличить шрифт терминала',
     terminalZoomOut: 'Уменьшить шрифт терминала',

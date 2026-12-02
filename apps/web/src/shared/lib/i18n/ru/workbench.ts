@@ -3,7 +3,7 @@ import type { Translation } from '../types';
 
 export const workbench: Translation<typeof en> = {
   tree: 'Проекты',
-  filter: 'Фильтр дерева и входящих',
+  filter: 'Фильтр',
   clearFilter: 'Очистить фильтр',
   sessions: 'Сессии',
   mergeRequests: 'Merge requests',

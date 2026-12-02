@@ -156,7 +156,7 @@ const moreItems = computed(() => {
       <MrSessionNotice v-for="run in mrSession.runs.value.values()" :key="run.id" :run="run">
         <template #project="{ repo }"><RepoActions :repo="repo" /></template>
       </MrSessionNotice>
-      <ChannelsSection v-if="activeTab === 'sessions' && !filtering" />
+      <ChannelsSection v-if="activeTab === 'sessions'" :query="treeQuery" />
       <div v-if="activeTab === 'sessions'" class="section-head" data-testid="project-tree-head">
         <VButton class="section-toggle" text severity="secondary" size="small" :aria-expanded="projectsOpen" :disabled="filtering" data-testid="project-tree-toggle" @click="treeProjectsCollapsed = !treeProjectsCollapsed">
           <ChevronRight :size="14" class="chevron vr-chevron" />
