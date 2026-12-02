@@ -21,6 +21,7 @@ pub trait Backend {
         channel: Option<String>,
     ) -> Result<Value>;
     fn start(&self, req: &StartRequest) -> Result<Value>;
+    fn overlaps(&self, session: Option<&str>) -> Result<Value>;
 }
 
 struct Daemon {
@@ -57,6 +58,10 @@ impl Backend for Daemon {
 
     fn start(&self, req: &StartRequest) -> Result<Value> {
         self.rt.block_on(start::start(req))
+    }
+
+    fn overlaps(&self, session: Option<&str>) -> Result<Value> {
+        self.rt.block_on(sessions::overlaps(session))
     }
 }
 
@@ -133,6 +138,16 @@ fn tool_list() -> Value {
                 },
                 "required": ["project", "prompt"]
             }
+        },
+        {
+            "name": "berth_overlaps",
+            "description": "List the modules (first two directories of a changed path) a session's worktree changed, and the other agents changing the same ones: sessions in other worktrees of the project, and team members' agents on the same task. Defaults to the calling session.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session": { "type": "string", "description": "Session id, unique id prefix or exact name (default: this session)" }
+                }
+            }
         }
     ])
 }
@@ -147,6 +162,7 @@ fn call_tool(backend: &dyn Backend, name: &str, args: &Value) -> Result<Value, S
             backend.send(session, text, args["submit"].as_bool().unwrap_or(true))
         }
         "berth_notes" => backend.notes(args["session"].as_str()),
+        "berth_overlaps" => backend.overlaps(args["session"].as_str()),
         "berth_post" => {
             let text = args["text"].as_str().ok_or("`text` is required")?;
             let kind = match args["kind"].as_str().unwrap_or("summary") {
@@ -263,6 +279,7 @@ mod tests {
         sent: RefCell<Vec<(String, String, bool)>>,
         posted: RefCell<Vec<Posted>>,
         started: RefCell<Vec<StartRequest>>,
+        overlaps_of: RefCell<Vec<Option<String>>>,
     }
 
     impl Backend for Stub {
@@ -301,6 +318,13 @@ mod tests {
             self.started.borrow_mut().push(req.clone());
             Ok(json!({ "ok": true, "session": { "id": "a9" }, "worktree_created": true }))
         }
+
+        fn overlaps(&self, session: Option<&str>) -> Result<Value> {
+            self.overlaps_of
+                .borrow_mut()
+                .push(session.map(str::to_string));
+            Ok(json!({ "ok": true, "touched": ["src/a"], "overlaps": [] }))
+        }
     }
 
     fn ask(stub: &Stub, req: Value) -> Value {
@@ -327,7 +351,8 @@ mod tests {
                 "berth_send",
                 "berth_notes",
                 "berth_post",
-                "berth_start"
+                "berth_start",
+                "berth_overlaps"
             ]
         );
         let start = &r["result"]["tools"][5]["inputSchema"];
@@ -370,6 +395,19 @@ mod tests {
             assert_eq!(r["error"]["code"], -32602, "{args}");
         }
         assert_eq!(stub.started.borrow().len(), 1);
+    }
+
+    #[test]
+    fn berth_overlaps_asks_for_the_named_session_or_the_caller() {
+        let stub = Stub::default();
+        for args in [json!({"session":"ov-1"}), json!({})] {
+            let r = ask(
+                &stub,
+                json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"berth_overlaps","arguments":args}}),
+            );
+            assert_eq!(r["result"]["isError"], false);
+        }
+        assert_eq!(*stub.overlaps_of.borrow(), [Some("ov-1".to_string()), None]);
     }
 
     #[test]

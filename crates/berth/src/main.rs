@@ -267,7 +267,17 @@ enum Command {
         no_enter: bool,
     },
     #[command(
-        about = "Serve MCP over stdio: tools to list sessions, see which need you, message one and start one"
+        about = "List as JSON the modules a session's worktree changed and the other agents changing the same ones"
+    )]
+    Overlaps {
+        #[arg(
+            long,
+            help = "Session id, id prefix or exact name (default: the session running this command)"
+        )]
+        session: Option<String>,
+    },
+    #[command(
+        about = "Serve MCP over stdio: tools to list sessions, see which need you, message one, start one and list overlaps"
     )]
     Mcp,
     /// Manage workspaces — named project groups.
@@ -517,6 +527,7 @@ fn main() -> Result<()> {
             text,
             no_enter,
         }) => sessions::run_send(session, text.join(" "), !no_enter),
+        Some(Command::Overlaps { session }) => sessions::run_overlaps(session),
         Some(Command::Mcp) => mcp::run_mcp(),
         Some(Command::Kill) => client::run_kill(),
         Some(Command::Socket) => client::run_socket(),

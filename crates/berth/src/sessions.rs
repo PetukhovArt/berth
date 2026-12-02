@@ -4,7 +4,8 @@ use crate::client::{
 use anyhow::{bail, Result};
 use berth_core::codec::{read_frame, write_frame};
 use berth_core::{
-    Agent, AgentId, Attention, ClientRequest, Project, ServerEvent, SessionRef, Workspace, Worktree,
+    Agent, AgentId, Attention, ClientRequest, Project, ServerEvent, SessionRef, Workspace,
+    Worktree, WorktreeOverlaps,
 };
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -162,13 +163,78 @@ pub(crate) async fn list(all: bool, only_attention: bool) -> Result<Value> {
     ))
 }
 
-pub(crate) async fn task_note(session: Option<&str>) -> Result<Value> {
-    let query = match session {
-        Some(s) => s.to_string(),
+fn session_or_caller(session: Option<&str>) -> Result<String> {
+    match session {
+        Some(s) => Ok(s.to_string()),
         None => berth_core::env::non_empty(berth_core::env::AGENT_ID)
             .or_else(|| berth_core::env::non_empty(berth_core::legacy::AGENT_ID))
-            .ok_or_else(|| anyhow::anyhow!("`session` is required outside a berth session"))?,
-    };
+            .ok_or_else(|| anyhow::anyhow!("`session` is required outside a berth session")),
+    }
+}
+
+pub(crate) fn overlaps_json(
+    agent: &Agent,
+    worktree: Option<&Worktree>,
+    found: Option<&WorktreeOverlaps>,
+) -> Value {
+    let overlaps: Vec<Value> = found
+        .map(|f| f.overlaps.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .map(|o| {
+            json!({
+                "agent": o.agent,
+                "session": o.agent_id.as_ref().map(AgentId::as_str),
+                "branch": o.branch,
+                "member": o.member,
+                "modules": o.modules,
+            })
+        })
+        .collect();
+    json!({
+        "ok": true,
+        "session": { "id": agent.id.as_str(), "name": agent.name },
+        "worktree": worktree.map(|w| json!({
+            "id": w.id.as_str(),
+            "branch": w.branch,
+            "path": w.path.display().to_string(),
+        })),
+        "touched": found.map(|f| f.touched.as_slice()).unwrap_or_default(),
+        "overlaps": overlaps,
+    })
+}
+
+pub(crate) async fn overlaps(session: Option<&str>) -> Result<Value> {
+    let query = session_or_caller(session)?;
+    let mut conn = connect_or_spawn().await?;
+    let s = snapshot(&mut conn).await?;
+    let agent = resolve_session(&s.agents, &query)?;
+    write_frame(
+        &mut conn.stream,
+        &ClientRequest::GetOverlaps {
+            req_id: ONE_SHOT_REQ_ID,
+            worktree: Some(agent.worktree_id.clone()),
+        },
+    )
+    .await?;
+    loop {
+        match read_frame::<ServerEvent, _>(&mut conn.stream).await? {
+            Some(ServerEvent::Overlaps { overlaps, .. }) => {
+                let worktree = s.worktrees.iter().find(|w| w.id == agent.worktree_id);
+                let found = overlaps.iter().find(|o| o.worktree == agent.worktree_id);
+                return Ok(overlaps_json(agent, worktree, found));
+            }
+            Some(ServerEvent::Error { message, .. }) => {
+                bail!("{}", berth_core::host_text::plain(&message))
+            }
+            Some(_) => continue,
+            None => bail!("daemon closed the connection before answering"),
+        }
+    }
+}
+
+pub(crate) async fn task_note(session: Option<&str>) -> Result<Value> {
+    let query = session_or_caller(session)?;
     let mut conn = connect_or_spawn().await?;
     let s = snapshot(&mut conn).await?;
     let agent = resolve_session(&s.agents, &query)?;
@@ -270,6 +336,10 @@ pub fn run_attention() -> Result<()> {
 
 pub fn run_send(session: String, text: String, submit: bool) -> Result<()> {
     finish(runtime()?.block_on(send(&session, &text, submit)))
+}
+
+pub fn run_overlaps(session: Option<String>) -> Result<()> {
+    finish(runtime()?.block_on(overlaps(session.as_deref())))
 }
 
 #[cfg(test)]
@@ -433,6 +503,48 @@ mod tests {
         assert_eq!(chunks[0], b"\x1b[200~hi\nthere[201~x\x1b[201~".to_vec());
         assert_eq!(chunks[1], b"\r".to_vec());
         assert_eq!(prompt_chunks("hi", false).len(), 1);
+    }
+
+    #[test]
+    fn overlaps_row_names_the_worktree_its_modules_and_each_overlapping_agent() {
+        let (_, _, wts) = world();
+        let a = agent("a1", "fix login", AgentStatus::Running, false, false);
+        let found = WorktreeOverlaps {
+            worktree: WorktreeId("wt".into()),
+            touched: vec!["src/a".into()],
+            overlaps: vec![
+                berth_core::Overlap {
+                    agent: "docs".into(),
+                    agent_id: Some(AgentId("a2".into())),
+                    worktree: Some(WorktreeId("wt2".into())),
+                    branch: Some("ov-2".into()),
+                    member: None,
+                    modules: vec!["src/a".into()],
+                },
+                berth_core::Overlap {
+                    agent: "fixer".into(),
+                    agent_id: None,
+                    worktree: None,
+                    branch: None,
+                    member: Some("Ann".into()),
+                    modules: vec!["src/a".into()],
+                },
+            ],
+        };
+        assert_eq!(
+            overlaps_json(&a, wts.first(), Some(&found)),
+            json!({
+                "ok": true,
+                "session": { "id": "a1", "name": "fix login" },
+                "worktree": { "id": "wt", "branch": "main", "path": PathBuf::from("/repo").display().to_string() },
+                "touched": ["src/a"],
+                "overlaps": [
+                    { "agent": "docs", "session": "a2", "branch": "ov-2", "member": null, "modules": ["src/a"] },
+                    { "agent": "fixer", "session": null, "branch": null, "member": "Ann", "modules": ["src/a"] },
+                ],
+            })
+        );
+        assert_eq!(overlaps_json(&a, None, None)["overlaps"], json!([]));
     }
 
     #[test]

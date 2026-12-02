@@ -801,6 +801,7 @@ fn reply_req_id(event: &ServerEvent) -> Option<u64> {
         | ServerEvent::ChannelPresence { req_id, .. }
         | ServerEvent::ChannelOpened { req_id, .. }
         | ServerEvent::ChannelTouched { req_id, .. }
+        | ServerEvent::Overlaps { req_id, .. }
         | ServerEvent::ChannelGrants { req_id, .. }
         | ServerEvent::AcpTranscript { req_id, .. }
         | ServerEvent::AcpSessionState { req_id, .. }
@@ -875,6 +876,7 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::DeleteChannel { req_id, .. }
         | ClientRequest::PostChannelNote { req_id, .. }
         | ClientRequest::GetChannelTouched { req_id, .. }
+        | ClientRequest::GetOverlaps { req_id, .. }
         | ClientRequest::PromoteChannelMessage { req_id, .. }
         | ClientRequest::SetChannelGrant { req_id, .. }
         | ClientRequest::ListChannelGrants { req_id, .. }

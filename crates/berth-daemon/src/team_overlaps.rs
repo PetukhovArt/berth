@@ -58,7 +58,7 @@ async fn merge_base(worktree: &Path) -> String {
     "HEAD".to_string()
 }
 
-async fn touched_modules(worktree: &Path) -> Vec<String> {
+pub(crate) async fn touched_modules(worktree: &Path) -> Vec<String> {
     let base = merge_base(worktree).await;
     let diff = ["--no-optional-locks", "diff", "--name-only", "-z", &base];
     let others = [

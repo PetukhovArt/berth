@@ -442,6 +442,20 @@ async fn handle_client(
                         let _ = out_tx.send(ev).await;
                     });
                 }
+                ClientRequest::GetOverlaps { req_id, worktree } => {
+                    let out_tx = out_tx.clone();
+                    let daemon = daemon.clone();
+                    tokio::spawn(async move {
+                        let ev = match daemon.overlaps(worktree.as_ref()).await {
+                            Ok(overlaps) => ServerEvent::Overlaps { req_id, overlaps },
+                            Err(e) => ServerEvent::Error {
+                                req_id: Some(req_id),
+                                message: format!("{e:#}"),
+                            },
+                        };
+                        let _ = out_tx.send(ev).await;
+                    });
+                }
                 ClientRequest::PostChannelNote {
                     req_id,
                     channel,

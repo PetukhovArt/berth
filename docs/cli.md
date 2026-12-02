@@ -89,6 +89,8 @@ berth send <session> <message...> [--no-enter]
 berth start <project> <prompt...> [--worktree <branch> [--base <ref>]] [--kind <claude|codex|grok>]
             [--model <m>] [--effort <e>] [--chat] [--name <title>]
                          # start a new session in a project, opening on <prompt>
+berth overlaps [--session <session>]
+                         # the modules a session's worktree changed and who else changes them
 ```
 
 Each prints one JSON object on stdout. On success it holds `"ok": true`. On failure it is
@@ -115,6 +117,15 @@ branch's worktree, which is created with the branch when there is none, from `--
 `{"ok": true, "session": {...}, "worktree_created": true, "warning": null}`, where `session` is the row
 `sessions` prints and `warning` says when `--base` went unused or a new branch had to start from a local copy.
 When the worktree was created but the session failed to start, the error says the worktree stays.
+
+`overlaps` defaults to the session that runs the command. It returns
+`{"ok": true, "session": {"id", "name"}, "worktree": {"id", "branch", "path"}, "touched": [...], "overlaps": [...]}`.
+`touched` lists the modules (the first two directories of a path) the worktree changed against its
+main branch, new files included. Each overlap is
+`{"agent", "session", "branch", "member", "modules"}`: a live session in another worktree of the same
+project (`session` and `branch` set, `member` null), or an Agent of another team member on the same task
+(`member` holds their name, `session` and `branch` are null), with the modules both change. The
+daemon works it out when asked. When the hub cannot answer, only the local overlaps are listed.
 
 ## Team channels
 
@@ -211,9 +222,9 @@ Inside a session the Channel defaults to the key of the session's Worktree and i
 - `berth_notes` with optional `session`: the Task note of that session's worktree, by default the calling session's.
 - `berth_post` with `text` and optional `kind`, `options` and `channel`: the `berth post` document.
 - `berth_start` with `project`, `prompt` and optional `worktree`, `base`, `kind`, `model`, `effort`, `chat` and `name`: the `start` document, for starting an agent on a task in another project or worktree.
+- `berth_overlaps` with optional `session`: the `overlaps` document, by default the calling session's.
 
 Each tool returns the command's JSON as text. A failure sets `isError` and carries `{"ok": false, "error": "..."}`.
-Overlaps are not served yet; the daemon has nothing to read them from.
 
 Claude Code:
 

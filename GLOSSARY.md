@@ -263,7 +263,7 @@ The hub's answer to which authors may instruct this device's Agents: those whose
 _Avoid_: instruct permission check, trust list
 
 **Overlap**
-A colleague on the same team hub whose Agents change the same module (the first two path segments of a changed file) as yours. Each Daemon reports the modules its Worktrees touch to the hub; the session header shows the Overlaps as a chip.
+An Agent elsewhere that changes the same module (the first two path segments of a changed file) as a Worktree: a live Agent in another Worktree of the same Project, or a colleague's Agent on the same task on the team hub. Each Daemon reports the modules its Worktrees touch to the hub, and works out a Worktree's Overlaps when asked (`GetOverlaps`, `berth overlaps`, `berth_overlaps`); the session header shows them as a chip.
 _Avoid_: conflict (an Overlap is not a git conflict)
 
 **Chat Bridge**
