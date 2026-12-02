@@ -14,7 +14,7 @@ const label = computed(() => action.error.value ?? t('workbench.external.continu
 function run() {
   void action.run(() => continueTerminalInDock(props.terminal, props.terminalKey, props.conversation));
 }
-const item = computed<MenuAction>(() => ({ label: label.value, testid: 'session-menu-continue-as-agent', disabled: action.busy.value || !canContinueAsAgent(props.conversation), run }));
+const item = computed<MenuAction>(() => ({ label: label.value, icon: MessageSquare, testid: 'session-menu-continue-as-agent', disabled: action.busy.value || !canContinueAsAgent(props.conversation), run }));
 defineExpose({ item });
 </script>
 

@@ -19,7 +19,6 @@ export const agents = {
   },
   route: {
     open: 'Switch model or agent',
-    openShort: 'Switch model',
     errorKind: {
       overloaded: 'Provider overloaded',
       server: 'Provider server error',
@@ -281,7 +280,7 @@ export const agents = {
     },
     mr: 'Merge request',
     diff: 'Changes',
-    withShortcut: '{name} ({shortcut})',
+    withShortcut: '{name} · {shortcut}',
     action: {
       channel: 'Session: show channel',
       terminal: 'Session: show terminal',
@@ -292,6 +291,7 @@ export const agents = {
   },
   overlap: {
     label: 'Overlaps with {names}',
+    short: 'Overlaps',
     title: 'Also changing {modules}: {names}',
   },
   changes: {

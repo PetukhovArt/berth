@@ -7,7 +7,7 @@ import type { ContextFill } from '../model/berth';
 const HIGH_PERCENT = 75;
 const FULL_PERCENT = 90;
 
-const props = defineProps<{ fill: ContextFill }>();
+const props = defineProps<{ fill: ContextFill; bar?: boolean }>();
 const { t, formatNumber } = useI18n();
 
 const percent = computed(() => Math.min(100, Math.round((props.fill.used / props.fill.size) * 100)));
@@ -25,7 +25,9 @@ const tooltip = computed(() => {
 </script>
 
 <template>
-  <span v-tooltip="tooltip" class="context-meter" :data-tone="tone" role="meter" :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100" :aria-label="tooltip" data-testid="context-meter">{{ share }}<span class="tokens">{{ tokens }}</span></span>
+  <span v-tooltip="tooltip" class="context-meter" :data-tone="tone" role="meter" :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100" :aria-label="tooltip" data-testid="context-meter">
+    <span v-if="bar" class="bar" aria-hidden="true"><span class="fill" :style="{ width: `${percent}%` }" /></span>{{ share }}<span v-if="!bar" class="tokens">{{ tokens }}</span>
+  </span>
 </template>
 
 <style scoped>
@@ -38,6 +40,19 @@ const tooltip = computed(() => {
   font-size: var(--vr-font-size-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.bar {
+  display: inline-flex;
+  width: 36px;
+  height: 4px;
+  overflow: hidden;
+  background: var(--vr-color-border-strong);
+  border-radius: var(--vr-radius-full);
+}
+
+.fill {
+  background: currentColor;
 }
 
 .context-meter[data-tone='high'] {

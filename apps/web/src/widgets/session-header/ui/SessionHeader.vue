@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, useTemplateRef, watch } from 'vue';
+import { computed, useTemplateRef, watch, type ComponentPublicInstance } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { ContextMeter, isChat, latestModel, modelLabel, sessionKey, sessionStateOf, StatusIcon, useAgentMessages, useBerth, useContextFill, useExternalSessions, type AgentKind, type SessionStatus } from '../../../entities/session';
+import { ContextMeter, isChat, latestModel, modelLabel, sessionKey, sessionStateOf, StatusDot, StatusIcon, useAgentMessages, useBerth, useContextFill, useExternalSessions, type AgentKind, type SessionStatus } from '../../../entities/session';
 import { knownMr, lookupMr, numberLabel } from '../../../entities/merge-request';
 import { SessionViewSwitch } from '../../../features/session-view-switch';
 import { GitStepButton } from '../../../features/git-step';
@@ -27,6 +27,12 @@ const { t, formatTime } = useI18n();
 
 const MODEL_TAIL = 40;
 const KIND_LABEL: Record<AgentKind, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', opencode: 'OpenCode', grok: 'Grok', gemini: 'Gemini', acp: 'ACP' };
+const FIT_OVERLAP_SHORT = 1;
+const FIT_VIEWS_ICONS = 2;
+const FIT_METER_PERCENT = 3;
+const FIT_GIT_SHORT = 4;
+const FIT_GIT_GLYPH = 5;
+const FIT_LAST = 6;
 
 const berth = useBerth();
 
@@ -99,6 +105,8 @@ const meta = computed(() =>
 const phone = useIsPhone();
 const { detail } = useDock();
 const menu = useTemplateRef<InstanceType<typeof VMenu>>('menu');
+const more = useTemplateRef<ComponentPublicInstance>('more');
+const phoneMore = useTemplateRef<ComponentPublicInstance>('phoneMore');
 const continueAs = useTemplateRef<InstanceType<typeof ContinueAsAgentButton>>('continueAs');
 const backend = useTemplateRef<InstanceType<typeof BackendSwitchButton>>('backend');
 const route = useTemplateRef<InstanceType<typeof RouteButton>>('route');
@@ -110,7 +118,10 @@ const gitStep = useTemplateRef<InstanceType<typeof GitStepButton>>('gitStep');
 const overlap = useTemplateRef<InstanceType<typeof OverlapChip>>('overlap');
 const header = useTemplateRef<HTMLElement>('header');
 const titleEl = useTemplateRef<HTMLElement>('titleEl');
-const fit = useHeaderFit(header, computed(() => !phone.value), titleEl);
+const fit = useHeaderFit(header, computed(() => !phone.value), titleEl, FIT_VIEWS_ICONS);
+const moreAnchor = computed(() => ((phone.value ? phoneMore.value : more.value)?.$el as HTMLElement | undefined) ?? null);
+const git = computed(() => (fit.value >= FIT_GIT_GLYPH ? 'glyph' : fit.value >= FIT_GIT_SHORT ? 'short' : undefined));
+const last = computed(() => phone.value || fit.value >= FIT_LAST);
 let menuAnchor: HTMLElement | null = null;
 
 function defer(entry: MenuAction, anchor: HTMLElement | null) {
@@ -118,20 +129,19 @@ function defer(entry: MenuAction, anchor: HTMLElement | null) {
 }
 
 const menuGroups = computed<MenuAction[][]>(() => {
-  if (!phone.value && fit.value < 3) return [];
-  const all = phone.value || fit.value >= 4;
-  const pick = (entries: [MenuAction | null | undefined, boolean][]) => entries.filter((entry): entry is [MenuAction, boolean] => !!entry[0] && (all || !entry[1])).map(([entry]) => entry);
+  const present = (entries: (MenuAction | null | undefined | false)[]) => entries.filter((entry): entry is MenuAction => !!entry);
   return [
-    fit.value >= 5 ? pick([[overlap.value?.item, false]]) : [],
-    pick([[continueAs.value?.item, false], [backend.value?.item, true]]),
-    pick([[route.value?.item, true], [checkpoints.value?.item, false], [share.value?.item, false], [taskNote.value?.item, false], [agentLog.value?.item, false]]),
-    phone.value ? pick([[gitStep.value?.item, false]]) : [],
+    present([!phone.value && last.value && overlap.value?.item]),
+    present([last.value && continueAs.value?.item, backend.value?.item, route.value?.item]),
+    present([checkpoints.value?.item, agentLog.value?.item]),
+    present([share.value?.item, taskNote.value?.item]),
+    present([phone.value && gitStep.value?.item]),
   ].filter((group) => group.length);
 });
 const menuModel = computed(() =>
   menuGroups.value.flatMap((group, index) => [
     ...(index ? [{ separator: true }] : []),
-    ...group.map((entry) => ({ label: entry.label, testid: entry.testid, disabled: entry.disabled, command: () => defer(entry, menuAnchor) })),
+    ...group.map((entry) => ({ label: entry.label, glyph: entry.icon, hint: entry.hint, testid: entry.testid, disabled: entry.disabled, command: () => defer(entry, menuAnchor) })),
   ]),
 );
 
@@ -150,7 +160,7 @@ watch(
 </script>
 
 <template>
-  <header v-if="node" ref="header" class="session-header" :data-fit="fit" data-testid="session-header">
+  <header v-if="node" ref="header" class="session-header" :data-fit="fit" :data-git="git" data-testid="session-header">
     <div v-if="phone" class="phone-bar" data-testid="session-header-bar">
       <VButton class="bar-button" text severity="secondary" :aria-label="t('mobile.back')" data-testid="mobile-back" @click="detail = false">
         <template #icon><ChevronLeft :size="22" /></template>
@@ -160,80 +170,68 @@ watch(
         <StatusIcon class="icon-status" :status="status" :unseen="state?.unseen ?? node.unseen" />
         {{ statusLabel }}
       </span>
-      <VButton v-if="menuModel.length" class="bar-button" text severity="secondary" :aria-label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-header-menu" @click="openMenu">
+      <VButton v-if="menuModel.length" ref="phoneMore" class="bar-button" text severity="secondary" :aria-label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-header-menu" @click="openMenu">
         <template #icon><Ellipsis :size="20" /></template>
       </VButton>
     </div>
     <div v-else class="identity">
       <div class="title-row">
         <span ref="titleEl" v-tooltip="node.name" class="title" data-testid="session-header-title">{{ node.name }}</span>
-        <span v-if="status" v-tooltip="statusText" class="pill" :data-tone="tone" data-testid="session-header-status">
-          <StatusIcon class="icon":status="status" :unseen="state?.unseen ?? node.unseen" />
-          <span class="status-text">{{ statusText }}</span>
+        <span v-if="status" v-tooltip="statusText" class="status" :data-tone="tone" data-testid="session-header-status">
+          <StatusDot :status="status" :unseen="state?.unseen ?? node.unseen" />
+          <span v-if="!last" class="status-text">{{ statusText }}</span>
         </span>
-        <ContextMeter v-if="context" class="context" :fill="context" />
-        <OverlapChip v-if="agent && !inspectorShown" ref="overlap" class="overlap-chip" :agent-id="agent.id" :compact="fit >= 1" />
+        <span v-if="share?.shared" v-tooltip="t('remote.share.openShared')" class="shared" data-testid="session-header-shared">{{ t('remote.share.shared') }}</span>
+        <ContextMeter v-if="context" :fill="context" :bar="fit < FIT_METER_PERCENT" />
+        <OverlapChip v-if="agent && !inspectorShown" v-show="!last" ref="overlap" :agent-id="agent.id" :compact="fit >= FIT_OVERLAP_SHORT" />
       </div>
       <div v-if="meta" class="meta" data-testid="session-header-meta">{{ meta }}</div>
     </div>
-    <div class="actions">
-      <BackendSwitchButton v-if="agent" ref="backend" :agent-id="agent.id" />
-      <RouteButton v-if="agent" ref="route" :agent-id="agent.id" :kind="agent.kind" :model="agent.model" :resumable="!!agent.session_id" :error="agent.provider_error ?? null" />
-      <CheckpointsButton v-if="agent && !inspectorShown" ref="checkpoints" class="low" :agent-id="agent.id" :name="agent.name" :kind="agent.kind" :refresh-key="status" />
-      <AgentLogButton v-if="agent && isChat(agent)" ref="agentLog" class="low" :agent-id="agent.id" />
-      <ShareButton v-if="agent && isDesktop" ref="share" class="low" :agent-id="agent.id" :name="node.name" />
-      <ContinueAsAgentButton v-if="terminalId && lapsed" ref="continueAs" class="low" :terminal="terminalId" :terminal-key="panel.id" :conversation="lapsed" />
-      <TaskNoteButton v-if="worktree && !inspectorShown" ref="taskNote" class="low" :worktree-id="worktree.id" :branch="worktree.branch" />
-    </div>
-    <VButton v-if="!phone" v-show="menuModel.length" class="more" text severity="secondary" size="small" :aria-label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-header-menu" @click="openMenu">
+    <SessionViewSwitch :panel="panel" :active="active" :compact="fit >= FIT_VIEWS_ICONS" />
+    <ContinueAsAgentButton v-if="terminalId && lapsed" v-show="!last" ref="continueAs" :terminal="terminalId" :terminal-key="panel.id" :conversation="lapsed" />
+    <GitStepButton v-if="worktree && worktree.branch" ref="gitStep" :path="worktree.path" :branch="worktree.branch" :has-request="!!mr" :refresh-key="status" quiet />
+    <VButton v-if="!phone" v-show="menuModel.length" ref="more" v-tooltip="t('agents.session.actions')" class="more" text severity="secondary" size="small" :aria-label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-header-menu" @click="openMenu">
       <template #icon><Ellipsis :size="16" /></template>
     </VButton>
-    <GitStepButton v-if="worktree && worktree.branch" ref="gitStep" :path="worktree.path" :branch="worktree.branch" :has-request="!!mr" :refresh-key="status" />
-    <SessionViewSwitch :panel="panel" :active="active" :compact="fit >= 2" />
+    <BackendSwitchButton v-if="agent" ref="backend" :agent-id="agent.id" />
+    <RouteButton v-if="agent" ref="route" :agent-id="agent.id" :kind="agent.kind" :model="agent.model" :resumable="!!agent.session_id" :error="agent.provider_error ?? null" />
+    <CheckpointsButton v-if="agent && !inspectorShown" ref="checkpoints" :agent-id="agent.id" :name="agent.name" :kind="agent.kind" :refresh-key="status" />
+    <AgentLogButton v-if="agent && isChat(agent)" ref="agentLog" :agent-id="agent.id" :anchor="moreAnchor" />
+    <ShareButton v-if="agent && isDesktop" ref="share" :agent-id="agent.id" :name="node.name" />
+    <TaskNoteButton v-if="worktree && !inspectorShown" ref="taskNote" :worktree-id="worktree.id" :branch="worktree.branch" />
     <VMenu ref="menu" :model="menuModel" :label="t('agents.session.actions')" />
   </header>
 </template>
 
 <style scoped>
-@container session-header (max-width: 1280px) {
-  .session-header :deep(.git-step .full),
-  .session-header :deep(.git-step > .hint) {
-    display: none;
-  }
-
-  .session-header :deep(.git-step .short) {
-    display: inline;
-  }
-}
-
-@container session-header (max-width: 960px) {
-  .session-header :deep(.git-step .short) {
-    display: none;
-  }
-
-  .session-header :deep(.git-step .glyph) {
-    display: block;
-  }
-
-  .session-header :deep(.git-step > .run) {
-    padding: 0 8px;
-  }
-}
-
 .session-header {
-  container: session-header / inline-size;
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   min-height: 56px;
-  padding: var(--vr-space-2) 14px var(--vr-space-2) 18px;
+  padding: var(--vr-space-2) 12px var(--vr-space-2) 18px;
   border-bottom: 1px solid var(--vr-color-border);
 }
 
+.session-header[data-git] :deep(.git-step .full) {
+  display: none;
+}
+
+.session-header[data-git='short'] :deep(.git-step .short) {
+  display: inline;
+}
+
+.session-header[data-git='glyph'] :deep(.git-step .glyph) {
+  display: block;
+}
+
+.session-header[data-git='glyph'] :deep(.git-step > .run) {
+  padding: 0 8px;
+}
+
 :root[data-vr-viewport='phone'] .session-header {
-  position: relative;
-  container-type: normal;
   flex-wrap: wrap;
   gap: var(--vr-space-1);
   min-height: 0;
@@ -244,8 +242,7 @@ watch(
   display: contents;
 }
 
-:root[data-vr-viewport='phone'] .session-header :deep(.git-step > .run),
-:root[data-vr-viewport='phone'] .session-header :deep(.git-step > .hint) {
+:root[data-vr-viewport='phone'] .session-header :deep(.git-step > .run) {
   display: none;
 }
 
@@ -256,33 +253,14 @@ watch(
   white-space: normal;
 }
 
-:root[data-vr-viewport='phone'] .session-header .actions {
+:root[data-vr-viewport='phone'] .session-header :deep(.continue) {
   display: none;
 }
 
-.session-header :deep(.git-step) {
+.session-header :deep(.git-step),
+.session-header :deep(.continue),
+.session-header .more {
   flex: none;
-}
-
-.session-header .more,
-.session-header .modes {
-  flex: none;
-}
-
-.session-header[data-fit='3'] .low,
-.session-header[data-fit='4'] .actions,
-.session-header[data-fit='5'] .actions,
-.session-header[data-fit='5'] .overlap-chip {
-  display: none;
-}
-
-.session-header[data-fit='5'] .identity {
-  min-width: 7rem;
-}
-
-.session-header[data-fit='5'] .status-text,
-.session-header[data-fit='5'] .context {
-  display: none;
 }
 
 .phone-bar {
@@ -318,20 +296,16 @@ watch(
   height: 14px;
 }
 
-.actions {
-  display: contents;
-}
-
-.actions > * {
-  flex: none;
-}
-
 .identity {
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: 2px;
   min-width: 12rem;
+}
+
+.session-header[data-fit='6'] .identity {
+  min-width: 7rem;
 }
 
 .title-row {
@@ -343,6 +317,7 @@ watch(
 }
 
 .title {
+  flex: 0 1 auto;
   min-width: 4rem;
   overflow: hidden;
   font-size: var(--vr-font-size-title);
@@ -366,16 +341,33 @@ watch(
   border-radius: var(--vr-radius-full);
 }
 
-.icon {
+.status {
+  display: inline-flex;
   flex: none;
-  width: 12px;
-  height: 12px;
+  align-items: center;
+  max-width: 14rem;
+  gap: 5px;
+  color: var(--vr-color-text-muted);
+  font-size: var(--vr-font-size-xs);
+  white-space: nowrap;
+}
+
+.status :deep(svg) {
+  width: 10px;
+  height: 10px;
 }
 
 .status-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.shared {
+  flex: none;
+  color: var(--vr-color-accent);
+  font-size: var(--vr-font-size-xs);
+  white-space: nowrap;
 }
 
 .pill[data-tone='running'] {
@@ -401,6 +393,26 @@ watch(
 .pill[data-tone='crashed'] {
   color: var(--vr-status-crashed);
   background: var(--vr-tint-crashed);
+}
+
+.status[data-tone='running'] {
+  color: var(--vr-status-running);
+}
+
+.status[data-tone='feedback'] {
+  color: var(--vr-status-feedback);
+}
+
+.status[data-tone='limit'] {
+  color: var(--vr-status-limit);
+}
+
+.status[data-tone='unseen'] {
+  color: var(--vr-status-unseen);
+}
+
+.status[data-tone='crashed'] {
+  color: var(--vr-status-crashed);
 }
 
 .meta {

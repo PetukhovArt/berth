@@ -52,8 +52,8 @@ export const remote = {
     },
   },
   share: {
-    open: 'Share this Session read only',
     openShared: 'This Session is shared read only',
+    shared: 'shared',
     title: 'Share this Session',
     hint: 'Whoever opens the link sees the chat and the names of the changed files of this Session, live and read only. They cannot type, answer prompts or see other Sessions. The link works while remote access is on.',
     diffs: 'Include diffs',

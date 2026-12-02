@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue';
-import { VButton, VInputText, VMessage, VPopover, VSelect, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VInputText, VMessage, VPopover, VSelect } from '../../../shared/ui/kit';
 import { Waypoints } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { toggleAt, type MenuAction } from '../../../shared/lib/menuAction';
@@ -16,25 +16,17 @@ const KINDS: { label: string; value: AgentKind }[] = [
 ];
 
 const dock = useSessionDock();
-const open = ref(false);
 const model = ref('');
 const target = ref<AgentKind>('codex');
 const targetModel = ref('');
 const busy = ref(false);
 const failure = ref<string | null>(null);
-const phone = useIsPhone();
 const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
 
 const errorText = computed(() => (props.error ? `${t(`agents.route.errorKind.${props.error.kind}`)}: ${props.error.message}` : null));
 const targetLabel = computed(() => KINDS.find((entry) => entry.value === target.value)?.label ?? target.value);
-const title = computed(() => errorText.value ?? t('agents.route.open'));
-
-function toggle(event: Event) {
-  popover.value?.toggle(event);
-}
 
 function opened() {
-  open.value = true;
   model.value = props.model ?? '';
   target.value = props.kind === 'codex' ? 'claude' : 'codex';
   targetModel.value = '';
@@ -71,7 +63,7 @@ function continueIn() {
   });
 }
 
-const item = computed<MenuAction>(() => ({ label: t('agents.route.openShort'), testid: 'session-menu-route', run: (target) => toggleAt(popover.value, target) }));
+const item = computed<MenuAction>(() => ({ label: t('agents.route.open'), hint: errorText.value ?? undefined, icon: Waypoints, testid: 'session-menu-route', run: (target) => toggleAt(popover.value, target) }));
 defineExpose({ item });
 
 watch(
@@ -81,61 +73,35 @@ watch(
 </script>
 
 <template>
-  <div class="route">
-    <VButton
-      v-tooltip="title"
-      :class="{ alert: !!error }"
-      text
-      severity="secondary"
-      size="small"
-      :label="phone ? t('agents.route.openShort') : undefined"
-      :aria-label="title"
-      :aria-expanded="open"
-      aria-haspopup="dialog"
-      data-testid="route-button"
-      @click="toggle"
-    >
-      <template #icon><Waypoints :size="13" /></template>
-    </VButton>
-    <VPopover ref="popover" @show="opened" @hide="open = false">
-      <div class="form" data-testid="route-form">
-        <VMessage v-if="errorText" severity="warn" size="small" data-testid="route-provider-error">{{ errorText }}</VMessage>
-        <form class="block" @submit.prevent="switchModel">
-          <span class="heading">{{ t('agents.route.switchTitle') }}</span>
-          <span class="hint">{{ resumable ? t('agents.route.switchHint') : t('agents.route.noSession') }}</span>
-          <div class="row">
-            <VInputText v-model="model" class="grow" :aria-label="t('agents.route.model')" :placeholder="t('agents.route.byDefault')" data-testid="route-model" />
-            <VButton type="submit" :label="t('agents.route.switchModel')" size="small" :disabled="busy || !resumable" data-testid="route-switch" />
-          </div>
-        </form>
-        <form class="block" @submit.prevent="continueIn">
-          <span class="heading">{{ t('agents.route.continueTitle') }}</span>
-          <span class="hint">{{ t('agents.route.continueHint') }}</span>
-          <div class="row">
-            <VSelect v-model="target" :options="KINDS" option-label="label" option-value="value" append-to="self" data-testid="route-kind" />
-            <VInputText v-model="targetModel" class="grow" :aria-label="t('agents.route.model')" :placeholder="t('agents.route.byDefault')" data-testid="route-target-model" />
-          </div>
-          <div class="actions">
-            <VButton :label="t('agents.route.cancel')" text severity="secondary" size="small" @click="popover?.hide()" />
-            <VButton type="submit" :label="t('agents.route.continueIn', { kind: targetLabel })" size="small" :disabled="busy" data-testid="route-continue" />
-          </div>
-        </form>
-        <VMessage v-if="failure" severity="error" size="small" data-testid="route-failure">{{ failure }}</VMessage>
-      </div>
-    </VPopover>
-  </div>
+  <VPopover ref="popover" @show="opened">
+    <div class="form" data-testid="route-form">
+      <VMessage v-if="errorText" severity="warn" size="small" data-testid="route-provider-error">{{ errorText }}</VMessage>
+      <form class="block" @submit.prevent="switchModel">
+        <span class="heading">{{ t('agents.route.switchTitle') }}</span>
+        <span class="hint">{{ resumable ? t('agents.route.switchHint') : t('agents.route.noSession') }}</span>
+        <div class="row">
+          <VInputText v-model="model" class="grow" :aria-label="t('agents.route.model')" :placeholder="t('agents.route.byDefault')" data-testid="route-model" />
+          <VButton type="submit" :label="t('agents.route.switchModel')" size="small" :disabled="busy || !resumable" data-testid="route-switch" />
+        </div>
+      </form>
+      <form class="block" @submit.prevent="continueIn">
+        <span class="heading">{{ t('agents.route.continueTitle') }}</span>
+        <span class="hint">{{ t('agents.route.continueHint') }}</span>
+        <div class="row">
+          <VSelect v-model="target" :options="KINDS" option-label="label" option-value="value" append-to="self" data-testid="route-kind" />
+          <VInputText v-model="targetModel" class="grow" :aria-label="t('agents.route.model')" :placeholder="t('agents.route.byDefault')" data-testid="route-target-model" />
+        </div>
+        <div class="actions">
+          <VButton :label="t('agents.route.cancel')" text severity="secondary" size="small" @click="popover?.hide()" />
+          <VButton type="submit" :label="t('agents.route.continueIn', { kind: targetLabel })" size="small" :disabled="busy" data-testid="route-continue" />
+        </div>
+      </form>
+      <VMessage v-if="failure" severity="error" size="small" data-testid="route-failure">{{ failure }}</VMessage>
+    </div>
+  </VPopover>
 </template>
 
 <style scoped>
-.route {
-  display: flex;
-  flex: none;
-}
-
-.alert {
-  color: var(--vr-status-limit);
-}
-
 .form {
   display: flex;
   flex-direction: column;

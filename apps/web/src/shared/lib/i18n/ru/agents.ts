@@ -22,7 +22,6 @@ export const agents: Translation<typeof en> = {
   },
   route: {
     open: 'Сменить модель или агента',
-    openShort: 'Сменить модель',
     errorKind: {
       overloaded: 'Провайдер перегружен',
       server: 'Ошибка сервера провайдера',
@@ -284,7 +283,7 @@ export const agents: Translation<typeof en> = {
     },
     mr: 'Merge request',
     diff: 'Изменения',
-    withShortcut: '{name} ({shortcut})',
+    withShortcut: '{name} · {shortcut}',
     action: {
       channel: 'Сессия: показать канал',
       terminal: 'Сессия: показать терминал',
@@ -295,6 +294,7 @@ export const agents: Translation<typeof en> = {
   },
   overlap: {
     label: 'Пересечение с {names}',
+    short: 'Пересечение',
     title: 'Тоже меняют {modules}: {names}',
   },
   changes: {

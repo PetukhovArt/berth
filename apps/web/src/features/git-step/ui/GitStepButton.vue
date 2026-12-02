@@ -88,7 +88,7 @@ function click() {
   void perform();
 }
 
-const item = computed<MenuAction | null>(() => (step.value ? { label: busy.value ? t('gitStep.working') : label.value, testid: 'session-menu-git-step', disabled: !runnable.value || busy.value, run: click } : null));
+const item = computed<MenuAction | null>(() => (step.value ? { label: busy.value ? t('gitStep.working') : label.value, icon: GitBranch, testid: 'session-menu-git-step', disabled: !runnable.value || busy.value, run: click } : null));
 defineExpose({ item });
 
 watch(

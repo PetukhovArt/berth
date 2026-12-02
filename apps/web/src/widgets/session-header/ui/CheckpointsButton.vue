@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue';
 import { History } from '../../../shared/ui/icons';
-import { VButton, VMessage, VPopover, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VMessage, VPopover } from '../../../shared/ui/kit';
 import { t, useI18n } from '../../../shared/lib/i18n/i18n';
 import { toggleAt, type MenuAction } from '../../../shared/lib/menuAction';
 import { useCheckpoints, type AgentKind, type Checkpoint } from '../../../entities/session';
@@ -14,19 +14,10 @@ const { items, busy, error, available: visible, load, restore: restoreAt } = use
   () => props.kind,
   () => props.refreshKey,
 );
-const open = ref(false);
-const phone = useIsPhone();
 const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
 const pending = ref<number | null>(null);
 
-function toggle(event: Event) {
-  pending.value = null;
-  error.value = null;
-  popover.value?.toggle(event);
-}
-
 function opened() {
-  open.value = true;
   void load();
 }
 
@@ -48,7 +39,7 @@ function openAt(target: HTMLElement) {
   toggleAt(popover.value, target);
 }
 
-const item = computed<MenuAction | null>(() => (visible.value ? { label: t('checkpoints.open'), testid: 'session-menu-checkpoints', run: openAt } : null));
+const item = computed<MenuAction | null>(() => (visible.value ? { label: t('checkpoints.open'), icon: History, testid: 'session-menu-checkpoints', run: openAt } : null));
 defineExpose({ item });
 
 watch(
@@ -58,54 +49,33 @@ watch(
 </script>
 
 <template>
-  <div v-if="visible" class="checkpoints">
-    <VButton
-      v-tooltip="t('checkpoints.open')"
-      text
-      severity="secondary"
-      size="small"
-      :label="phone ? t('checkpoints.open') : undefined"
-      :aria-label="t('checkpoints.open')"
-      :aria-expanded="open"
-      aria-haspopup="dialog"
-      data-testid="checkpoints-button"
-      @click="toggle"
-    >
-      <template #icon><History :size="13" /></template>
-    </VButton>
-    <VPopover ref="popover" @show="opened" @hide="open = false">
-      <div class="panel" data-testid="checkpoints-panel">
-        <span class="heading">{{ t('checkpoints.title', { name }) }}</span>
-        <span class="hint">{{ t('checkpoints.hint') }}</span>
-        <span v-if="!items.length" class="hint" data-testid="checkpoints-empty">{{ t('checkpoints.empty') }}</span>
-        <ul v-else class="list">
-          <li v-for="item in items" :key="item.number" class="row" :data-testid="`checkpoint-${item.number}`">
-            <div v-if="pending === item.number" class="confirm" role="alertdialog" data-testid="checkpoint-confirm">
-              <span class="hint">{{ t('checkpoints.confirm', { number: item.number }) }}</span>
-              <div class="actions">
-                <VButton :label="t('checkpoints.cancel')" text severity="secondary" size="small" @click="pending = null" />
-                <VButton :label="t('checkpoints.confirmRestore')" size="small" :disabled="busy" data-testid="checkpoint-confirm-restore" @click="restore(item.number)" />
-              </div>
+  <VPopover ref="popover" @show="opened">
+    <div class="panel" data-testid="checkpoints-panel">
+      <span class="heading">{{ t('checkpoints.title', { name }) }}</span>
+      <span class="hint">{{ t('checkpoints.hint') }}</span>
+      <span v-if="!items.length" class="hint" data-testid="checkpoints-empty">{{ t('checkpoints.empty') }}</span>
+      <ul v-else class="list">
+        <li v-for="item in items" :key="item.number" class="row" :data-testid="`checkpoint-${item.number}`">
+          <div v-if="pending === item.number" class="confirm" role="alertdialog" data-testid="checkpoint-confirm">
+            <span class="hint">{{ t('checkpoints.confirm', { number: item.number }) }}</span>
+            <div class="actions">
+              <VButton :label="t('checkpoints.cancel')" text severity="secondary" size="small" @click="pending = null" />
+              <VButton :label="t('checkpoints.confirmRestore')" size="small" :disabled="busy" data-testid="checkpoint-confirm-restore" @click="restore(item.number)" />
             </div>
-            <template v-else>
-              <span class="label">{{ label(item) }}</span>
-              <span class="time">{{ time(item) }}</span>
-              <VButton :label="t('checkpoints.restore')" link size="small" :data-testid="`checkpoint-restore-${item.number}`" @click="pending = item.number" />
-            </template>
-          </li>
-        </ul>
-        <VMessage v-if="error" severity="error" size="small" data-testid="checkpoints-error">{{ error }}</VMessage>
-      </div>
-    </VPopover>
-  </div>
+          </div>
+          <template v-else>
+            <span class="label">{{ label(item) }}</span>
+            <span class="time">{{ time(item) }}</span>
+            <VButton :label="t('checkpoints.restore')" link size="small" :data-testid="`checkpoint-restore-${item.number}`" @click="pending = item.number" />
+          </template>
+        </li>
+      </ul>
+      <VMessage v-if="error" severity="error" size="small" data-testid="checkpoints-error">{{ error }}</VMessage>
+    </div>
+  </VPopover>
 </template>
 
 <style scoped>
-.checkpoints {
-  display: flex;
-  flex: none;
-}
-
 .panel {
   display: flex;
   flex-direction: column;

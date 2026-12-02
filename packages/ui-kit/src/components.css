@@ -23,6 +23,26 @@
   text-decoration: none;
 }
 
+:root .vr-menu-glyph {
+  flex: none;
+  color: var(--vr-color-text-muted);
+}
+
+:root .vr-menu-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+:root .vr-menu-hint {
+  max-width: 18rem;
+  overflow: hidden;
+  color: var(--vr-color-text-subtle);
+  font-size: var(--vr-font-size-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 :root .vr-checkbox {
   display: inline-flex;
   align-items: center;

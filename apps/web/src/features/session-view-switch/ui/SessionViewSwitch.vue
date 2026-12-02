@@ -59,7 +59,6 @@ const selected = computed({
 
 const modeOf = (view: string) => sessionViewModes.find((mode) => mode.view === view);
 const actionOf = (view: string) => modeOf(view)?.action ?? '';
-const letterOf = (view: string) => modeOf(view)?.letter ?? '';
 const ICONS = { channel: MessagesSquare, terminal: SquareTerminal, chat: MessageSquare, mr: GitPullRequest, diff: FileDiff };
 const iconOf = (view: string) => ICONS[view as SessionView];
 </script>
@@ -68,10 +67,9 @@ const iconOf = (view: string) => ICONS[view as SessionView];
   <span v-if="modes.length > 1" class="modes" :data-compact="compact || undefined" data-testid="tab-mr" @pointerdown.stop @dblclick.stop @click.stop="panel.setActive()">
     <VSelectButton v-model="selected" class="switch" :options="options" :label="t('agents.sessionView.switcher')">
       <template #option="{ option }">
-        <span class="mode" :data-pending="active && pendingLeadsTo(actionOf(option.value)) || undefined">
+        <span class="mode" :data-current="option.value === current || undefined" :data-pending="active && pendingLeadsTo(actionOf(option.value)) || undefined">
           <component :is="iconOf(option.value)" class="glyph" :size="14" aria-hidden="true" />
           <span class="name">{{ option.label }}</span>
-          <span class="key">{{ letterOf(option.value) }}</span>
         </span>
       </template>
     </VSelectButton>
@@ -103,15 +101,8 @@ const iconOf = (view: string) => ICONS[view as SessionView];
   display: block;
 }
 
-.modes[data-compact] .name,
-.modes[data-compact] .key {
+.modes[data-compact] .mode:not([data-current]) .name {
   display: none;
-}
-
-.key {
-  font-family: var(--vr-font-mono);
-  font-size: var(--vr-font-size-2xs);
-  color: var(--vr-color-text-subtle);
 }
 
 .mode[data-pending='true'] {
@@ -132,9 +123,5 @@ const iconOf = (view: string) => ICONS[view as SessionView];
 :root[data-vr-viewport='phone'] .name {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-:root[data-vr-viewport='phone'] .key {
-  display: none;
 }
 </style>

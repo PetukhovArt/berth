@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { VButton, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { VMessage } from '../../../shared/ui/kit';
 import { MessageSquare, SquareTerminal } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { MenuAction } from '../../../shared/lib/menuAction';
@@ -11,46 +11,35 @@ const props = defineProps<{ agentId: string }>();
 
 const providers = useProviders();
 const action = useAction();
-const phone = useIsPhone();
 const target = computed(() => {
   const agent = useBerth()?.entities.value.agents.get(props.agentId);
   return agent ? otherBackend(agent, providers.value) : null;
 });
-const label = computed(() => action.error.value ?? t(target.value === 'terminal' ? 'agents.session.openInTerminal' : 'agents.session.backToChat'));
-const hint = computed(() => (action.error.value ? label.value : `${label.value}. ${t('agents.session.switchBackendHint')}`));
+const label = computed(() => t(target.value === 'terminal' ? 'agents.session.openInTerminal' : 'agents.session.backToChat'));
 
 function run() {
   const next = target.value;
   if (next) void action.run(() => setAgentBackend(props.agentId, next));
 }
 
-const item = computed<MenuAction | null>(() => (target.value ? { label: label.value, testid: 'session-menu-switch-backend', disabled: action.busy.value, run } : null));
+const item = computed<MenuAction | null>(() =>
+  target.value
+    ? { label: label.value, hint: t('agents.session.switchBackendHint'), icon: target.value === 'terminal' ? SquareTerminal : MessageSquare, testid: 'session-menu-switch-backend', disabled: action.busy.value, run }
+    : null,
+);
 defineExpose({ item });
 </script>
 
 <template>
-  <VButton
-    v-if="target"
-    v-tooltip="hint"
-    :class="{ failed: !!action.error.value }"
-    text
-    severity="secondary"
-    size="small"
-    :label="phone ? label : undefined"
-    :aria-label="label"
-    :disabled="action.busy.value"
-    data-testid="session-header-switch-backend"
-    @click="run"
-  >
-    <template #icon>
-      <SquareTerminal v-if="target === 'terminal'" :size="13" />
-      <MessageSquare v-else :size="13" />
-    </template>
-  </VButton>
+  <VMessage v-if="action.error.value" class="error" severity="error" size="small" closable data-testid="session-header-switch-backend-error" @close="action.clear()">{{ action.error.value }}</VMessage>
 </template>
 
 <style scoped>
-.failed {
-  color: var(--vr-status-crashed);
+.error {
+  position: absolute;
+  top: 100%;
+  right: var(--vr-space-3);
+  z-index: 6;
+  width: 320px;
 }
 </style>

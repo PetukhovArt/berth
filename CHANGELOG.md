@@ -23,6 +23,7 @@
 - Changed a tab in the per-project tab rows to stop at 240px wide with its long name cut in the middle, and a row that overflows to scroll sideways with the mouse wheel and to bring the active tab into view
 - Changed a merge request row in My MRs and Reviews to show its approval, unresolved threads and pipeline on a second line, so the title gets the full width of the row
 - Changed the session button that moves an Agent between its terminal and chat mode to read Run in terminal and Run in chat mode, with a tooltip that says it restarts the Agent and keeps the conversation
+- Changed the session header to give the session name the free width of one row: status is a dot and a word, the context meter a small bar with its percent, the view switch drops its key letters (each tab's tooltip names its key), and Run in terminal or chat mode, Switch model or agent, Checkpoints, Agent log, Share and Task note move into the `⋯` menu with their names
 - Fixed a remote device paired with read-only access showing no Channels: it now reads Channels, their messages and open questions, and the Team hub state, and still cannot post or answer
 - Fixed a session forgetting the view you left it on, such as its terminal, after Berth restarts: the view is kept per session and the session reopens on it
 - Fixed the view buttons of a session header running into its right edge in a narrow pane: the header now folds its buttons as soon as they reach its padding
