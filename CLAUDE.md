@@ -52,6 +52,12 @@ Work on `main` only: no feature branches, no worktrees, jig slots included.
 Commit every finished fix or feature on your own, without being asked, once its checks pass: stage only
 the files and hunks the task touched, since other sessions leave uncommitted work in the same checkout.
 
+Never push with `--no-verify`, and never push a commit built outside the checkout's history (a
+temporary index, `commit-tree`) to skip the hook: pre-push checks exactly the pushed commits in a
+clean clone (`scripts/ci-fast.mjs`), so other sessions' uncommitted files cannot fail it. A red
+pre-push is a red CI run caught early; fix it. `--no-verify` on a commit is still allowed when
+pre-commit fails only on files you did not touch.
+
 After pushing to `main`, wait for that push's CI run (`gh run watch <id> --exit-status`, in the
 background, no polling loop) and fix a red run before starting other work.
 

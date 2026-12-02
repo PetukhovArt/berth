@@ -1,0 +1,32 @@
+name: Release retry
+
+# GitHub sometimes never hands a hosted macOS runner to a Release job ("The job was not acquired by
+# Runner of type hosted even after multiple attempts") and cancels it: release 0.27.0 went red that
+# way with no change at fault. Release never cancels itself (cancel-in-progress: false), so a
+# cancelled job there is the runner pool, and its failed jobs get two more attempts.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.conclusion != 'skipped' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Re-run jobs the runner pool cancelled
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          cancelled=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq '[.jobs[] | select(.conclusion == "cancelled")] | length')
+          if [ "$cancelled" -eq 0 ]; then
+            echo "No cancelled job: a real failure, nothing to retry."
+            exit 0
+          fi
+          echo "$cancelled cancelled job(s); re-running the failed ones."
+          gh run rerun "$RUN" --repo "$REPO" --failed
