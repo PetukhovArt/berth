@@ -206,7 +206,8 @@ export async function refreshChannels(): Promise<void> {
   try {
     const [list, questions] = await Promise.all([listChannels().catch(() => []), listOpenQuestions().catch(() => [])]);
     channels.value = list;
-    openQuestions.value = questions;
+    const known = new Map(openQuestions.value.map((question) => [`${question.channel}:${question.message.seq}`, question]));
+    openQuestions.value = questions.map((question) => known.get(`${question.channel}:${question.message.seq}`) ?? question);
   } finally {
     inflight = false;
   }
