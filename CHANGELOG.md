@@ -15,6 +15,7 @@
 - Changed `sessions.default_kind` to start with Claude (terminal), the new default, and to name its other choices Claude (chat) and Terminal without an agent
 - Fixed a remote device paired with read-only access showing no Channels: it now reads Channels, their messages and open questions, and the Team hub state, and still cannot post or answer
 - Fixed a session forgetting the view you left it on, such as its terminal, after Berth restarts: the view is kept per session and the session reopens on it
+- Fixed the view buttons of a session header running into its right edge in a narrow pane: the header now folds its buttons as soon as they reach its padding
 - Fixed the overlap chip in a session header running under the header buttons when the title row is short of room: it now shrinks and then folds to its icon
 - Fixed a new Claude chat showing effort `medium` and the Ask mode while Claude itself starts at the `effortLevel` and `permissions.defaultMode` of your Claude settings: the chat now shows and keeps the values Claude uses
 - Fixed the Approve and Reject buttons of an approval in a Channel and the Inbox staying in English when `ui.language` is Russian

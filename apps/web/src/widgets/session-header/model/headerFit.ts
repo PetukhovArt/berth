@@ -10,6 +10,13 @@ export function useHeaderFit(element: Ref<HTMLElement | null>, enabled: Ref<bool
   let resizes: ResizeObserver | undefined;
   let mutations: MutationObserver | undefined;
 
+  function overflowing(el: HTMLElement) {
+    if (el.scrollWidth > el.clientWidth) return true;
+    const style = getComputedStyle(el);
+    const end = el.getBoundingClientRect().right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+    return Array.from(el.children).some((child) => child.getBoundingClientRect().right > end + 0.5);
+  }
+
   function squeezed() {
     const el = title.value;
     if (!el) return false;
@@ -32,7 +39,7 @@ export function useHeaderFit(element: Ref<HTMLElement | null>, enabled: Ref<bool
       if (enabled.value) {
         tier.value = 0;
         await nextTick();
-        while ((el.scrollWidth > el.clientWidth || squeezed()) && next < FIT_TIERS) {
+        while ((overflowing(el) || squeezed()) && next < FIT_TIERS) {
           next += 1;
           tier.value = next;
           await nextTick();
