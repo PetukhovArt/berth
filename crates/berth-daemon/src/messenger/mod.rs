@@ -21,8 +21,10 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::config::Config;
 use crate::registry::Daemon;
+pub(crate) use inbound::TelegramWatcher;
 use speech::Scratch;
-use state::{Awaiting, Bridge};
+use state::Awaiting;
+pub(crate) use state::Bridge;
 use telegram::Link;
 
 const SEND_TIMEOUT_SECS: u64 = 15;
@@ -225,9 +227,7 @@ impl Daemon {
         }
     }
 
-    pub async fn run_messenger_bridge(self: Arc<Self>) {
-        let bridge = Arc::new(Bridge::default());
-        tokio::spawn(self.clone().run_chat_inbound(bridge.clone()));
+    pub(crate) async fn run_messenger_bridge(self: Arc<Self>, bridge: Arc<Bridge>) {
         let mut events = self.events.subscribe();
         loop {
             let event = tokio::select! {

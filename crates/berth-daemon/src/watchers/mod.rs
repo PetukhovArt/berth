@@ -8,12 +8,14 @@ use tokio_util::sync::CancellationToken;
 
 use crate::config::Config;
 use crate::hub_stream::HubPush;
+use crate::messenger::{Bridge, TelegramWatcher};
 use crate::registry::Daemon;
 use crate::team::MentionWatcher;
 use crate::triggers::{ScheduleWatcher, WebhookWatcher};
 
 struct Dispatcher {
     daemon: Arc<Daemon>,
+    bridge: Arc<Bridge>,
 }
 
 impl Dispatch for Dispatcher {
@@ -25,15 +27,21 @@ impl Dispatch for Dispatcher {
                 id = %event.id,
                 "event"
             );
-            react::react(&self.daemon, event).await
+            react::react(&self.daemon, &self.bridge, event).await
         })
     }
 }
 
-pub(crate) async fn start(daemon: &Arc<Daemon>, config: &Config, hub_push: Arc<HubPush>) {
+pub(crate) async fn start(
+    daemon: &Arc<Daemon>,
+    config: &Config,
+    hub_push: Arc<HubPush>,
+    bridge: Arc<Bridge>,
+) {
     let mut watchers: Vec<Box<dyn Watcher>> = vec![
         Box::new(ScheduleWatcher::new(daemon.clone())),
         Box::new(MentionWatcher::new(daemon.clone(), hub_push)),
+        Box::new(TelegramWatcher),
     ];
     match WebhookWatcher::bind(daemon.clone(), config).await {
         Ok(Some(webhooks)) => watchers.push(Box::new(webhooks)),
@@ -42,6 +50,7 @@ pub(crate) async fn start(daemon: &Arc<Daemon>, config: &Config, hub_push: Arc<H
     }
     let to = Arc::new(Dispatcher {
         daemon: daemon.clone(),
+        bridge,
     });
     spawn_all(&daemon.shutdown, watchers, to);
 }
@@ -160,7 +169,10 @@ mod tests {
                 token: String::new(),
             },
         );
-        let dispatcher = Dispatcher { daemon };
+        let dispatcher = Dispatcher {
+            daemon,
+            bridge: Arc::default(),
+        };
         let event = Event {
             v: EVENT_VERSION,
             id: "fake:1".into(),

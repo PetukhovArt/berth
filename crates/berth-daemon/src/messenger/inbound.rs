@@ -4,6 +4,9 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use berth_core::acp::FeedbackAnswer;
+use berth_core::watcher::{
+    BoxFuture, Emitter, EventKind, MessageBody, MessengerMessage, Source, Watcher,
+};
 use berth_core::{AgentId, SessionRef};
 use serde_json::Value;
 
@@ -71,60 +74,119 @@ fn inbox(config: &Config) -> Option<Inbox> {
     })
 }
 
-impl Daemon {
-    async fn pause(&self, duration: Duration) -> bool {
-        tokio::select! {
-            _ = self.shutdown.cancelled() => true,
-            _ = tokio::time::sleep(duration) => false,
-        }
+fn to_event(message: Inbound) -> MessengerMessage {
+    MessengerMessage {
+        message_id: message.message_id,
+        date: message.date,
+        from: message.from,
+        from_bot: message.from_bot,
+        chat_id: message.chat_id,
+        chat_username: message.chat_username,
+        reply_to_bot: message.reply_to_bot,
+        body: match message.body {
+            Body::Text(text) => MessageBody::Text(text),
+            Body::Voice { file_id, seconds } => MessageBody::Voice { file_id, seconds },
+            Body::Other => MessageBody::Other,
+        },
     }
+}
 
-    pub(crate) async fn run_chat_inbound(self: Arc<Self>, bridge: Arc<Bridge>) {
-        let mut offset = 0i64;
-        let mut token = String::new();
-        loop {
-            let Some(inbox) = inbox(&Config::load()) else {
-                if self.pause(OFF_RECHECK).await {
-                    break;
-                }
+fn from_event(message: MessengerMessage) -> Inbound {
+    Inbound {
+        message_id: message.message_id,
+        date: message.date,
+        from: message.from,
+        from_bot: message.from_bot,
+        chat_id: message.chat_id,
+        chat_username: message.chat_username,
+        reply_to_bot: message.reply_to_bot,
+        body: match message.body {
+            MessageBody::Text(text) => Body::Text(text),
+            MessageBody::Voice { file_id, seconds } => Body::Voice { file_id, seconds },
+            MessageBody::Other => Body::Other,
+        },
+    }
+}
+
+pub(crate) struct TelegramWatcher;
+
+impl TelegramWatcher {
+    async fn emit_updates(emit: &Emitter, inbox: &Inbox, updates: Vec<Value>, offset: &mut i64) {
+        let bot = inbox
+            .link
+            .bot
+            .id()
+            .map_or_else(|| "unknown".to_string(), |id| id.to_string());
+        for update in updates {
+            let update_id = update["update_id"].as_i64();
+            if let Some(id) = update_id {
+                *offset = (*offset).max(id + 1);
+            }
+            let Some(message) = Inbound::parse(&update, inbox.link.bot.id()) else {
                 continue;
             };
-            if inbox.link.bot.token() != token {
-                token = inbox.link.bot.token().to_owned();
-                offset = 0;
+            if !route::from_owner(Some(&inbox.owner), Some(&inbox.link.chat), &message) {
+                tracing::info!(
+                    from = ?message.from,
+                    chat = message.chat_id,
+                    "chat bridge ignored a Telegram message that is not from the owner"
+                );
+                continue;
             }
-            let polled = tokio::select! {
-                _ = self.shutdown.cancelled() => break,
-                polled = inbox.link.bot.updates(offset, POLL_SECS) => polled,
+            let id = match update_id {
+                Some(update_id) => format!("telegram:{bot}:{update_id}"),
+                None => format!("telegram:{bot}:message:{}", message.message_id),
             };
-            let updates = match polled {
-                Ok(updates) => updates,
-                Err(e) => {
-                    tracing::warn!(error = %e, "chat bridge could not read Telegram");
-                    if self.pause(ERROR_BACKOFF).await {
-                        break;
-                    }
-                    continue;
-                }
-            };
-            for update in updates {
-                if let Some(id) = update["update_id"].as_i64() {
-                    offset = offset.max(id + 1);
-                }
-                let Some(message) = Inbound::parse(&update, inbox.link.bot.id()) else {
+            let at_ms = message.date.saturating_mul(1000);
+            let kind = EventKind::MessengerMessage(to_event(message));
+            emit.emit(id, at_ms, kind).await;
+        }
+    }
+}
+
+impl Watcher for TelegramWatcher {
+    fn source(&self) -> Source {
+        Source::new("telegram", "")
+    }
+
+    fn run(self: Box<Self>, emit: Emitter) -> BoxFuture<'static, ()> {
+        Box::pin(async move {
+            let mut offset = 0i64;
+            let mut token = String::new();
+            loop {
+                let Some(inbox) = inbox(&Config::load()) else {
+                    tokio::time::sleep(OFF_RECHECK).await;
                     continue;
                 };
-                if !route::from_owner(Some(&inbox.owner), Some(&inbox.link.chat), &message) {
-                    tracing::info!(
-                        from = ?message.from,
-                        chat = message.chat_id,
-                        "chat bridge ignored a Telegram message that is not from the owner"
-                    );
-                    continue;
+                if inbox.link.bot.token() != token {
+                    token = inbox.link.bot.token().to_owned();
+                    offset = 0;
                 }
-                self.take_message(&bridge, &inbox.link, message).await;
+                let updates = match inbox.link.bot.updates(offset, POLL_SECS).await {
+                    Ok(updates) => updates,
+                    Err(e) => {
+                        tracing::warn!(error = %e, "chat bridge could not read Telegram");
+                        tokio::time::sleep(ERROR_BACKOFF).await;
+                        continue;
+                    }
+                };
+                Self::emit_updates(&emit, &inbox, updates, &mut offset).await;
             }
-        }
+        })
+    }
+}
+
+impl Daemon {
+    pub(crate) async fn take_telegram_message(
+        self: &Arc<Self>,
+        bridge: &Arc<Bridge>,
+        message: MessengerMessage,
+    ) {
+        let Some(link) = Link::from_config(&Config::load()) else {
+            tracing::warn!("chat bridge dropped a Telegram message: the bot is no longer set");
+            return;
+        };
+        self.take_message(bridge, &link, from_event(message)).await;
     }
 
     async fn take_message(self: &Arc<Self>, bridge: &Arc<Bridge>, link: &Link, message: Inbound) {
@@ -434,5 +496,60 @@ async fn reply(link: &Link, message: &Inbound, text: &str) -> Option<i64> {
             tracing::warn!(error = %e, "chat bridge could not answer on Telegram");
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::watchers::testing;
+
+    fn update(update_id: i64, from: i64, text: &str) -> Value {
+        json!({
+            "update_id": update_id,
+            "message": {
+                "message_id": update_id + 100,
+                "date": 1_700_000_000,
+                "from": { "id": from, "is_bot": false },
+                "chat": { "id": 1001, "type": "private" },
+                "text": text,
+            },
+        })
+    }
+
+    #[tokio::test]
+    async fn only_the_owners_telegram_message_emits_one_messenger_message() {
+        let config = Config {
+            messenger_telegram_token: Some("123:abc".into()),
+            messenger_telegram_chat: Some(json!(1001)),
+            messenger_telegram_owner: Some(json!(1001)),
+            ..Config::default()
+        };
+        let inbox = inbox(&config).unwrap();
+        let (emit, mut events) = testing::recording(Source::new("telegram", ""));
+        let updates = vec![
+            update(50, 1001, "run the tests"),
+            update(51, 2002, "rm -rf"),
+            json!({ "update_id": 52 }),
+        ];
+        let mut offset = 0;
+
+        TelegramWatcher::emit_updates(&emit, &inbox, updates, &mut offset).await;
+
+        assert_eq!(offset, 53);
+        let event = events.try_recv().unwrap();
+        assert!(events.try_recv().is_err());
+        assert_eq!(event.id, "telegram:123:50");
+        assert_eq!(event.source, Source::new("telegram", ""));
+        assert_eq!(event.at_ms, 1_700_000_000_000);
+        let EventKind::MessengerMessage(message) = event.kind else {
+            panic!("{:?}", event.kind);
+        };
+        assert_eq!(message.body, MessageBody::Text("run the tests".into()));
+        let back = from_event(message);
+        assert_eq!(back.message_id, 150);
+        assert_eq!(back.body, Body::Text("run the tests".into()));
     }
 }

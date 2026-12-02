@@ -240,11 +240,11 @@ The mechanism that kills idle PTYs in Worktrees nobody is viewing. Working agent
 _Avoid_: auto suspend
 
 **Watcher**
-An adapter that turns one outside source into Events (`watchers/`, the trait in `berth_core::watcher`): the scheduled prompts, the webhook listener, the hub mentions of this device's Agents. It checks its source (a webhook's secret, dedupe and rate) and hands each Event to its `Emitter`; it never types a prompt itself. A new source needs only a new Watcher.
+An adapter that turns one outside source into Events (`watchers/`, the trait in `berth_core::watcher`): the scheduled prompts, the webhook listener, the hub mentions of this device's Agents, the owner's Telegram messages. It checks its source (a webhook's secret, dedupe and rate; that a Telegram message is the owner's) and hands each Event to its `Emitter`; it never types a prompt itself. A new source needs only a new Watcher.
 _Avoid_: listener, poller, source loop
 
 **Event**
-One fact from a source, in one shape for every source: a version, a stable id, the Source (which Watcher, which instance), the time and a kind with its payload, such as `schedule.due`, `webhook.called` or `hub.mention`. The daemon logs each one (`event kind=...`) and its reaction turns it into today's prompt. Not a `ServerEvent`, a hook event or a hub event.
+One fact from a source, in one shape for every source: a version, a stable id, the Source (which Watcher, which instance), the time and a kind with its payload, such as `schedule.due`, `webhook.called`, `hub.mention` or `messenger.message`. The daemon logs each one (`event kind=...`) and its reaction turns it into today's prompt. Not a `ServerEvent`, a hook event or a hub event.
 _Avoid_: trigger (a Trigger picks Events), notification
 
 **Checkpoint**

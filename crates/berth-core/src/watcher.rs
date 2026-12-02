@@ -53,6 +53,8 @@ pub enum EventKind {
     ScheduleDue(ScheduleDue),
     #[serde(rename = "webhook.called")]
     WebhookCalled(WebhookCalled),
+    #[serde(rename = "messenger.message")]
+    MessengerMessage(MessengerMessage),
     #[serde(rename = "hub.mention")]
     HubMention(HubMention),
     #[serde(rename = "forge.pipeline_failed")]
@@ -75,6 +77,25 @@ pub struct ScheduleDue {
 pub struct WebhookCalled {
     pub trigger: PromptTrigger,
     pub delivery: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessengerMessage {
+    pub message_id: i64,
+    pub date: i64,
+    pub from: Option<i64>,
+    pub from_bot: bool,
+    pub chat_id: i64,
+    pub chat_username: Option<String>,
+    pub reply_to_bot: Option<i64>,
+    pub body: MessageBody,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MessageBody {
+    Text(String),
+    Voice { file_id: String, seconds: u64 },
+    Other,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +163,7 @@ impl EventKind {
         match self {
             EventKind::ScheduleDue(_) => "schedule.due",
             EventKind::WebhookCalled(_) => "webhook.called",
+            EventKind::MessengerMessage(_) => "messenger.message",
             EventKind::HubMention(_) => "hub.mention",
             EventKind::ForgePipelineFailed(_) => "forge.pipeline_failed",
             EventKind::ForgeThreadOpened(_) => "forge.thread_opened",
@@ -221,6 +243,29 @@ mod tests {
             EventKind::WebhookCalled(WebhookCalled {
                 trigger,
                 delivery: Some("d1".into()),
+            }),
+            EventKind::MessengerMessage(MessengerMessage {
+                message_id: 11,
+                date: 3,
+                from: Some(1001),
+                from_bot: false,
+                chat_id: 1001,
+                chat_username: None,
+                reply_to_bot: Some(10),
+                body: MessageBody::Voice {
+                    file_id: "f".into(),
+                    seconds: 4,
+                },
+            }),
+            EventKind::MessengerMessage(MessengerMessage {
+                message_id: 12,
+                date: 3,
+                from: None,
+                from_bot: true,
+                chat_id: -5,
+                chat_username: Some("team".into()),
+                reply_to_bot: None,
+                body: MessageBody::Other,
             }),
             EventKind::HubMention(HubMention {
                 hub: "embedded".into(),
