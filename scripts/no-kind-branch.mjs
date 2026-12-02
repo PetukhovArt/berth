@@ -59,7 +59,7 @@ for (const [file, lines] of sources) {
       depth += braces(line);
       if (depth <= 0) skipping = false;
     }
-    if (inMigrations && /^\];/.test(line)) inMigrations = false;
+    if (inMigrations && line.startsWith('];')) inMigrations = false;
     if (skipLine || /^\s*\/\//.test(line)) return;
     if (KIND_VARIANT.test(line) || (KIND_LITERAL.test(line) && BRANCHING.test(line) && !OTHER_KIND.test(line))) hits.push(`${file}:${i + 1}: ${line.trim()}`);
   });
