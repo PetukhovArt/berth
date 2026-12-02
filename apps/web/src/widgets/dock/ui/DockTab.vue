@@ -137,7 +137,7 @@ function onClose() {
 </script>
 
 <template>
-  <span ref="tab" v-tooltip="tabName()" class="tab status-host" tabindex="-1" :data-testid="`${kindOf(panel)}-tab`" :data-panel-id="panel.id" :data-session-id="session(panel.id)?.id" :data-active="active" :data-menu-open="menuOpen" @auxclick.middle="onClose" @contextmenu.prevent="showTabMenu">
+  <span ref="tab" class="tab status-host" tabindex="-1" :data-testid="`${kindOf(panel)}-tab`" :data-panel-id="panel.id" :data-session-id="session(panel.id)?.id" :data-active="active" :data-menu-open="menuOpen" @auxclick.middle="onClose" @contextmenu.prevent="showTabMenu">
     <Search v-if="kindOf(panel) === 'search'" :size="12" />
     <FileText v-else-if="kindOf(panel) === 'file'" :size="12" />
     <GitPullRequest v-else-if="kindOf(panel) === 'review'" :size="12" />
@@ -149,7 +149,7 @@ function onClose() {
     <template v-else-if="session(panel.id)">
       <StatusDot :status="states.get(panel.id)?.status ?? session(panel.id)?.status" :unseen="states.get(panel.id)?.unseen ?? session(panel.id)?.unseen" :alive="states.get(panel.id)?.alive ?? session(panel.id)?.alive" data-testid="session-tab-status" />
     </template>
-    <VMiddleTruncate class="name" :text="tabName()" />
+    <VMiddleTruncate v-tooltip="tabName()" class="name" :text="tabName()" />
     <SessionViewSwitch v-if="kindOf(panel) === 'conversation'" :panel="panel" :active="active" />
     <span v-if="isFilePanel(panel.id) && isDirtyPath(panel.id.slice(FILE_PANEL_PREFIX.length))" v-tooltip="t('files.editor.dirty')" class="dirty" data-testid="file-tab-dirty" />
     <VButton v-tooltip="t('common.close')" class="close" text severity="secondary" size="small" :aria-label="t('common.close')" data-testid="session-tab-close" @pointerdown.stop @click.stop="onClose">
