@@ -1,4 +1,4 @@
-import { computed, onActivated, onBeforeUnmount, onDeactivated, shallowRef } from 'vue';
+import { computed, effectScope, onActivated, onBeforeUnmount, onDeactivated, shallowRef, watch } from 'vue';
 import type { DockviewApi, DockviewReadyEvent, GroupviewPanelState } from 'dockview-vue';
 import { useIsPhone } from '../ui/kit';
 import { t } from '../lib/i18n/i18n';
@@ -50,6 +50,7 @@ function createDock() {
   const revivers = new Set<Reviver>();
   let carried: { layout: Layout; states: Map<string, GroupviewPanelState> } | null = null;
   let loading = false;
+  let phoneMaximized = false;
 
   function hook(next: DockHooks) {
     hooks.push(next);
@@ -149,8 +150,17 @@ function createDock() {
   }
 
   function oneStackOnPhone(dock: DockviewApi) {
-    if (mobile.value && dock.groups.length > 1 && !dock.hasMaximizedGroup()) dock.activePanel?.api.maximize();
+    if (!mobile.value || dock.groups.length < 2 || dock.hasMaximizedGroup()) return;
+    dock.activePanel?.api.maximize();
+    phoneMaximized = true;
   }
+
+  watch(mobile, (phone) => {
+    const dock = api.value;
+    if (phone || !phoneMaximized) return;
+    phoneMaximized = false;
+    if (dock?.hasMaximizedGroup()) dock.exitMaximizedGroup();
+  });
 
   function restore(dock: DockviewApi) {
     if (!carried) return;
@@ -219,7 +229,7 @@ export function resetDockLayout(): void {
 let store: ReturnType<typeof createDock> | null = null;
 
 export function useDock() {
-  store ??= createDock();
+  store ??= effectScope(true).run(createDock) as ReturnType<typeof createDock>;
   return store;
 }
 

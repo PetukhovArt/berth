@@ -274,6 +274,12 @@ function createSessionDock() {
 
   onLayoutText(applyEdited);
 
+  watch(mobile, (phone) => {
+    const api = dock.api.value;
+    if (phone || restoring || !api || !savedLayout.value) return;
+    dock.applyLayout(savedLayout.value);
+  });
+
   function closeGone(api: DockviewApi) {
     const sessions = berth?.sessions.value;
     if (!sessions || berth?.connection.value.state !== 'connected') return;
