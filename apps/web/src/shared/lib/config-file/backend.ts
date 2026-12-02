@@ -1,6 +1,6 @@
 import { createChannel, hasBackend, invoke, isDesktop } from '../../../bridge';
 
-export type ConfigFile = 'settings' | 'keymap';
+export type ConfigFile = 'settings' | 'keymap' | 'layout';
 
 export type Backend = {
   cached: () => string;

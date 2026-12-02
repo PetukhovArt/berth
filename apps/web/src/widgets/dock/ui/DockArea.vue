@@ -4,10 +4,9 @@ import { computed, onBeforeUnmount, shallowRef, useSlots, useTemplateRef } from 
 import { DockviewVue, themeLight, type DockviewApi, type DockviewPanelApi, type DockviewReadyEvent } from 'dockview-vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useDock } from '../../../shared/model/dock';
-import { isDesktop } from '../../../bridge';
 import { useIsPhone } from '../../../shared/ui/kit';
 import { useSettings } from '../../../shared/config/settings/store';
-import { startTabDrag, trackTabOrder } from '../lib/tabOrder';
+import { trackTabOrder } from '../lib/tabOrder';
 import { trackTabFit } from '../lib/tabFit';
 import DockNewTab from './DockNewTab.vue';
 import DockTab from './DockTab.vue';
@@ -24,26 +23,19 @@ const slots = useSlots();
 const panelSlots = computed(() => Object.keys(slots).filter((name): name is `panel-${string}` => name.startsWith('panel-')));
 const { values } = useSettings();
 const subscriptions: { dispose(): void }[] = [];
-let dockApi: DockviewApi | null = null;
 const readyApi = shallowRef<DockviewApi | null>(null);
 const host = useTemplateRef<HTMLElement>('host');
 
 function onReady(event: DockviewReadyEvent) {
   const api = event.api;
-  dockApi = api;
   readyApi.value = api;
-  subscriptions.push(...trackTabOrder(api));
+  subscriptions.push(...trackTabOrder(api, dock.isLoading));
   if (host.value) subscriptions.push(...trackTabFit(host.value, api));
   emit('ready', event);
 }
 
-function onTabPointerDown(event: PointerEvent, panel: DockviewPanelApi) {
-  if (isDesktop) startTabDrag(event, panel, dockApi);
-}
-
 onBeforeUnmount(() => {
   for (const subscription of subscriptions) subscription.dispose();
-  dockApi = null;
   readyApi.value = null;
 });
 </script>
@@ -51,7 +43,7 @@ onBeforeUnmount(() => {
 <template>
   <div ref="host" class="dock" :data-tabs="values['workbench.tabs']">
     <ProjectTabRows v-if="values['workbench.tabs'] === 'projects' && !phone" :api="readyApi" />
-    <DockviewVue class="dockview" :theme="themeLight" :disable-dnd="isDesktop" @ready="onReady">
+    <DockviewVue class="dockview" :theme="themeLight" :disable-dnd="phone" dnd-strategy="pointer" drop-sizing="split" :disable-floating-groups="true" @ready="onReady">
       <template v-for="name in panelSlots" :key="name" #[name]="scope">
         <slot :name="name" v-bind="scope" />
       </template>
@@ -59,7 +51,7 @@ onBeforeUnmount(() => {
         <DockNewTab />
       </template>
       <template #defaultTab="{ api }">
-        <DockTab :panel="api" :active="api.id === activeKey" @dblclick="dock.toggleMaximize(api.id)" @pointerdown="onTabPointerDown($event, api)" />
+        <DockTab :panel="api" :active="api.id === activeKey" @dblclick="dock.toggleMaximize(api.id)" />
       </template>
       <template #watermark>
         <DockStartCard />

@@ -292,6 +292,18 @@ _Avoid_: subscribe, monitor
 A phone or browser paired with the desktop app for remote access, with its own token and a scope: full, read-only, or a single Session. Each Device can be revoked alone.
 _Avoid_: client, pairing
 
+**Panel**
+One tab of the dock: a Session, a conversation, a merge request review, a task, a file, a Channel, Metrics or Search. Its id names what it shows (`agent:<id>`, `file:<path>`, `metrics`), which is all the Layout stores of it.
+_Avoid_: tab (for the content), view, pane
+
+**Stack**
+A group of Panels in the dock that share one tab strip and show one Panel at a time. Splits place Stacks side by side or one above the other.
+_Avoid_: group, tab group
+
+**Layout**
+The arrangement of the dock: its splits with their sizes, the Stacks with their Panels in tab order, and the focused Panel. Each user's desktop app keeps it in `layout.json` beside `keymap.json`, rewritten on every change.
+_Avoid_: workspace, perspective, arrangement
+
 **Welcome Page**
 The first-run page of the desktop app: what berth found on this machine (agent CLIs, projects from Claude Code and Codex history, connectors, remote access) and the next step to start. It can be opened again from the command palette.
 _Avoid_: onboarding, first run wizard

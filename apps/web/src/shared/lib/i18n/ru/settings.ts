@@ -295,4 +295,13 @@ export const settings: Translation<typeof en> = {
     contextOutsideTerminal: 'вне терминала',
     contextOutsideEditor: 'вне терминала и редактора',
   },
+  layout: {
+    problem: {
+      version: '«version» должно быть 1',
+      dock: 'нет «dock»',
+      focus: '«focus» должно быть id панели',
+      node: '{path}: ожидается { "tabs": [id панелей], "active"?: id панели } или { "split": "row" | "column", "children": [...] }',
+      size: '{path}: «size» должно быть положительным числом',
+    },
+  },
 };

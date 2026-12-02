@@ -4,12 +4,16 @@ import { splitPosition, titleKey, useDock, type PanelPosition, type PanelSpec } 
 import { FILE_PANEL_PREFIX, fileNameOf, filePanelId, isFilePanel, normalizePath } from '../../../shared/lib/markdownFiles';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
+import { useIsPhone } from '../../../shared/ui/kit';
+import { layoutIds, singleStack } from '../../../shared/model/layout';
+import { layoutLoaded, saveLayout, savedLayout, startLayout } from '../../../shared/model/layoutFile';
 import { externalKey, externalTarget, isExternalPanel, useExternalSessions, type ExternalSession } from './external';
 import { markSeen, onAgentSpawned, sessionKey, useBerth, type SessionNode, type SessionRef, type WorktreeNode } from './berth';
 import { loadOpenTabs, saveOpenTabs } from './openTabs';
 import { sessionPaths } from '../lib/sessionPaths';
 
 export const METRICS_PANEL = 'metrics';
+const SAVE_DELAY = 400;
 const isSessionPanel = (id: string) => id.startsWith('agent:') || id.startsWith('terminal:');
 
 function filePanel(path: string, hash = ''): PanelSpec {
@@ -27,7 +31,12 @@ function createSessionDock() {
   const openingKey = shallowRef<string | null>(null);
   let openingBeside: string | undefined;
   let openingReplace = false;
-  let reopening = loadOpenTabs();
+  const openTabs = loadOpenTabs();
+  const mobile = useIsPhone();
+  let restoring = true;
+  let partial = false;
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  startLayout();
 
   const paths = computed(() => sessionPaths(berth?.tree.value ?? []));
   const activePath = computed(() => (activeKey.value ? paths.value.get(activeKey.value) : undefined));
@@ -213,27 +222,35 @@ function createSessionDock() {
     }
   }
 
-  function reopen(api: DockviewApi) {
-    if (!reopening) return;
-    const { keys, active } = reopening;
-    const restore = useSettings().values.value['sessions.restoreOnRestart'];
-    const waiting = keys.filter(isSessionPanel);
-    if (restore)
-      for (const key of keys) {
-        const panel = isSessionPanel(key) || api.getPanel(key) ? undefined : dock.revive(key);
-        if (panel) api.addPanel(panel);
-      }
-    reopening = waiting.length ? { keys: waiting, active } : null;
-    const sessions = berth?.sessions.value;
-    if (reopening && (!sessions?.size || berth?.connection.value.state !== 'connected')) return;
-    reopening = null;
-    if (!restore) return;
-    for (const key of waiting) {
-      const session = sessions?.get(key);
-      if (session && !api.getPanel(key)) addSessionPanel(session, api);
-    }
-    if (active) api.getPanel(active)?.api.setActive();
+  function reviveSession(id: string): PanelSpec | undefined {
+    const session = isSessionPanel(id) ? berth?.sessions.value.get(id) : undefined;
+    return session ? { id: session.key, component: 'session', title: session.name, params: { session: session.ref }, renderer: 'always' } : undefined;
   }
+
+  function finishRestore(api: DockviewApi) {
+    restoring = false;
+    remember(api);
+  }
+
+  function reopen(api: DockviewApi) {
+    if (!restoring || !layoutLoaded.value) return;
+    const layout = savedLayout.value ?? (openTabs ? singleStack(openTabs.keys, openTabs.active) : null);
+    if (!layout || !useSettings().values.value['sessions.restoreOnRestart']) {
+      finishRestore(api);
+      return;
+    }
+    const sessions = berth?.sessions.value;
+    const ready = (!!sessions?.size && berth?.connection.value.state === 'connected') || !layoutIds(layout.dock).some(isSessionPanel);
+    if (!ready && partial) return;
+    dock.applyLayout(layout);
+    partial = true;
+    if (ready) finishRestore(api);
+  }
+
+  watch(layoutLoaded, (loaded) => {
+    const api = dock.api.value;
+    if (loaded && api) reopen(api);
+  });
 
   function closeGone(api: DockviewApi) {
     const sessions = berth?.sessions.value;
@@ -241,19 +258,34 @@ function createSessionDock() {
     for (const panel of api.panels) if (isSessionPanel(panel.id) && !sessions.has(panel.id)) panel.api.close();
   }
 
+  const savable = (id: string) => isSessionPanel(id) || dock.revive(id) !== undefined;
+
+  function scheduleSave() {
+    if (restoring || mobile.value) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      if (restoring || mobile.value || dock.isLoading()) return;
+      const layout = dock.currentLayout(savable);
+      if (layout) saveLayout(layout);
+    }, SAVE_DELAY);
+  }
+
   function remember(api: DockviewApi) {
     closeGone(api);
-    if (reopening) return;
+    if (restoring) return;
     const keep = useSettings().values.value['sessions.restoreOnRestart'];
-    const keys = api.panels.map((panel) => panel.id).filter((id) => isSessionPanel(id) || dock.revive(id) !== undefined);
+    const keys = api.panels.map((panel) => panel.id).filter(savable);
     saveOpenTabs(keep ? { keys, active: api.activePanel?.id ?? null } : null);
+    scheduleSave();
   }
 
   dock.revivable(reviveFile);
+  dock.revivable(reviveSession);
   dock.hook({
     keep: (id) => !isSessionPanel(id) || (berth?.sessions.value.has(id) ?? false),
     ready: reopen,
     change: remember,
+    layout: scheduleSave,
   });
 
   return {

@@ -376,6 +376,28 @@ The desktop app keeps its own settings in `~/.berth/settings.json` and its key b
 `~/.berth/keymap.json`. Both are edited from the app's Settings, which can also open either file in
 your editor; hand edits apply while the app runs. `BERTH_HOME` moves the directory.
 
+The dock layout, which panels sit in which stack and how the splits are sized, is kept in
+`~/.berth/layout.json` and rewritten about half a second after you drag a tab or a divider. A stack
+lists panel ids in tab order and a split lists its children with sizes as fractions:
+
+```json
+{
+  "version": 1,
+  "dock": {
+    "split": "row",
+    "children": [
+      { "size": 0.6, "tabs": ["agent:7f3a", "file:C:/repo/README.md"], "active": "agent:7f3a" },
+      { "size": 0.4, "tabs": ["metrics", "search"] }
+    ]
+  },
+  "focus": "agent:7f3a"
+}
+```
+
+`split` is `row` for side by side and `column` for one above the other. Ids of panels that can no longer
+be opened are dropped. A phone shows one stack and leaves the file alone. With
+`sessions.restoreOnRestart` off the app starts with an empty dock and still writes the file.
+
 Every key in `settings.json`, by the Settings page that shows it. A key marked "writes" is stored in the
 daemon's `config.json` too, so it applies to every client of that daemon.
 

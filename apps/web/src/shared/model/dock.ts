@@ -1,10 +1,11 @@
 import { computed, onActivated, onBeforeUnmount, onDeactivated, shallowRef } from 'vue';
-import type { DockviewApi, DockviewReadyEvent } from 'dockview-vue';
+import type { DockviewApi, DockviewReadyEvent, GroupviewPanelState } from 'dockview-vue';
 import { useIsPhone } from '../ui/kit';
 import { t } from '../lib/i18n/i18n';
 import type { PlainKey } from '../lib/i18n/translate';
 import type { Params } from '../lib/i18n/types';
 import { navigate, view } from './nav';
+import { layoutIds, layoutOf, singleStack, toDockview, withTabs, type Layout } from './layout';
 
 export const titleKey = (key: PlainKey, params?: Params) => ({ titleKey: key, titleParams: params });
 
@@ -18,9 +19,12 @@ type DockHooks = {
   keep?: (id: string) => boolean;
   ready?: (api: DockviewApi) => void;
   change?: (api: DockviewApi) => void;
+  layout?: (api: DockviewApi) => void;
 };
 type Reviver = (id: string) => PanelSpec | undefined;
-type Carried ={ id: string; component: string; title: string; params: Record<string, unknown>; renderer?: 'always' };
+type PanelState = (id: string) => GroupviewPanelState | undefined;
+
+const panelState = (spec: PanelSpec): GroupviewPanelState => ({ id: spec.id, contentComponent: spec.component, title: spec.title, params: spec.params ?? {}, ...(spec.renderer ? { renderer: spec.renderer } : {}) });
 
 function shownPanels(dock: DockviewApi): ReadonlySet<string> {
   const groups = dock.hasMaximizedGroup() ? dock.groups.filter((group) => group.api.isMaximized()) : dock.groups;
@@ -44,7 +48,8 @@ function createDock() {
   const pending: ((api: DockviewApi) => void)[] = [];
   const hooks: DockHooks[] = [];
   const revivers = new Set<Reviver>();
-  let carried: { panels: Carried[]; active: string | null } = { panels: [], active: null };
+  let carried: { layout: Layout; states: Map<string, GroupviewPanelState> } | null = null;
+  let loading = false;
 
   function hook(next: DockHooks) {
     hooks.push(next);
@@ -100,13 +105,48 @@ function createDock() {
     if (panel && dock.groups.length > 1) panel.api.maximize();
   }
 
-  function restore(dock: DockviewApi) {
-    for (const panel of carried.panels) {
-      if (!hooks.every((each) => each.keep?.(panel.id) ?? true)) continue;
-      dock.addPanel({ id: panel.id, component: panel.component, title: panel.title, params: panel.params, ...(panel.renderer ? { renderer: panel.renderer } : {}) });
+  function load(dock: DockviewApi, layout: Layout, state: PanelState) {
+    const target = mobile.value ? singleStack(layoutIds(layout.dock), layout.focus) : layout;
+    const listed = new Set(layoutIds(target.dock));
+    const extra = dock.panels.map((panel) => panel.id).filter((id) => !listed.has(id));
+    const data = toDockview(withTabs(target, extra), (id) => dock.getPanel(id)?.toJSON() ?? state(id));
+    const snapshot = dock.toJSON();
+    loading = true;
+    try {
+      dock.fromJSON(data, { reuseExistingPanels: true });
+    } catch (error) {
+      console.error(error);
+      dock.fromJSON(snapshot);
+    } finally {
+      loading = false;
     }
-    if (carried.active) dock.getPanel(carried.active)?.api.setActive();
-    carried = { panels: [], active: null };
+    if (target.focus) dock.getPanel(target.focus)?.api.setActive();
+  }
+
+  function applyLayout(layout: Layout): boolean {
+    const dock = api.value;
+    if (!dock) return false;
+    load(dock, layout, (id) => {
+      const spec = revive(id);
+      return spec ? panelState(spec) : undefined;
+    });
+    return true;
+  }
+
+  function currentLayout(keep: (id: string) => boolean): Layout | null {
+    return api.value ? layoutOf(api.value, keep) : null;
+  }
+
+  function oneStackOnPhone(dock: DockviewApi) {
+    if (mobile.value && dock.groups.length > 1 && !dock.hasMaximizedGroup()) dock.activePanel?.api.maximize();
+  }
+
+  function restore(dock: DockviewApi) {
+    if (!carried) return;
+    const { layout, states } = carried;
+    carried = null;
+    if (!layoutIds(layout.dock).length) return;
+    load(dock, layout, (id) => (hooks.every((each) => each.keep?.(id) ?? true) ? states.get(id) : undefined));
   }
 
   function useHost() {
@@ -123,7 +163,11 @@ function createDock() {
         }),
         dock.onDidAddPanel(() => changed(dock)),
         dock.onDidRemovePanel(() => changed(dock)),
-        dock.onDidLayoutChange(() => (shown.value = shownPanels(dock))),
+        dock.onDidLayoutChange(() => {
+          shown.value = shownPanels(dock);
+          oneStackOnPhone(dock);
+          for (const each of hooks) each.layout?.(dock);
+        }),
       ];
       const queued = pending.splice(0);
       restore(dock);
@@ -141,17 +185,7 @@ function createDock() {
     });
     onBeforeUnmount(() => {
       const dock = api.value;
-      if (dock)
-        carried = {
-          panels: dock.panels.map((panel) => ({
-            id: panel.id,
-            component: panel.view.contentComponent,
-            title: panel.title ?? panel.id,
-            params: { ...panel.params },
-            ...(panel.api.renderer === 'always' ? { renderer: 'always' as const } : {}),
-          })),
-          active: activeKey.value,
-        };
+      if (dock) carried = { layout: layoutOf(dock, () => true), states: new Map(dock.panels.map((panel) => [panel.id, panel.toJSON()])) };
       for (const listener of listeners) listener.dispose();
       api.value = null;
       shown.value = new Set();
@@ -161,7 +195,7 @@ function createDock() {
     return { onReady };
   }
 
-  return { api, activeKey, activeTitle, visible, shown, detail, switching, hook, revivable, revive, withDock, openPanel, toggleMaximize, useHost };
+  return { api, activeKey, activeTitle, visible, shown, detail, switching, hook, revivable, revive, withDock, openPanel, toggleMaximize, applyLayout, currentLayout, isLoading: () => loading, useHost };
 }
 
 let store: ReturnType<typeof createDock> | null = null;

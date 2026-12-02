@@ -203,18 +203,6 @@ function onClose() {
   box-shadow: inset 0 -2px 0 var(--vr-status-idle);
 }
 
-.tab[data-dragging='true'] {
-  opacity: 0.6;
-}
-
-.tab[data-drop-side='before'] {
-  box-shadow: inset 2px 0 0 var(--vr-color-accent);
-}
-
-.tab[data-drop-side='after'] {
-  box-shadow: inset -2px 0 0 var(--vr-color-accent);
-}
-
 .name {
   flex: 1 1 auto;
   min-width: 0;

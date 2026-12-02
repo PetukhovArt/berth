@@ -292,4 +292,13 @@ export const settings = {
     contextOutsideTerminal: 'outside terminal',
     contextOutsideEditor: 'outside terminal and editor',
   },
+  layout: {
+    problem: {
+      version: '«version» must be 1',
+      dock: '«dock» is missing',
+      focus: '«focus» must be a panel id',
+      node: '{path}: expected { "tabs": [panel ids], "active"?: panel id } or { "split": "row" | "column", "children": [...] }',
+      size: '{path}: «size» must be a positive number',
+    },
+  },
 } as const;

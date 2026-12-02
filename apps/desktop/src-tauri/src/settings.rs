@@ -19,6 +19,7 @@ pub enum ConfigFile {
     #[default]
     Settings,
     Keymap,
+    Layout,
 }
 
 impl ConfigFile {
@@ -26,6 +27,7 @@ impl ConfigFile {
         match self {
             Self::Settings => "settings.json",
             Self::Keymap => "keymap.json",
+            Self::Layout => "layout.json",
         }
     }
 
@@ -33,12 +35,13 @@ impl ConfigFile {
         match self {
             Self::Settings => "settings.json.tmp",
             Self::Keymap => "keymap.json.tmp",
+            Self::Layout => "layout.json.tmp",
         }
     }
 
     fn empty_text(self) -> &'static str {
         match self {
-            Self::Settings => "{}\n",
+            Self::Settings | Self::Layout => "{}\n",
             Self::Keymap => "[]\n",
         }
     }
