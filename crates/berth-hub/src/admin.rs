@@ -121,6 +121,8 @@ pub enum AuditAction {
     SessionRevoked,
     #[serde(rename = "member.signed_up")]
     MemberSignedUp,
+    #[serde(rename = "unknown", other)]
+    Unknown,
 }
 
 impl AuditAction {
@@ -149,6 +151,7 @@ impl AuditAction {
             Self::IdentityUnlinked => "identity.unlinked",
             Self::SessionRevoked => "session.revoked",
             Self::MemberSignedUp => "member.signed_up",
+            Self::Unknown => "unknown",
         }
     }
 

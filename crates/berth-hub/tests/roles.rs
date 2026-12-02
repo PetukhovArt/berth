@@ -588,3 +588,11 @@ async fn a_channel_is_deleted_by_its_maker_or_a_role_with_channels_delete_and_le
         .collect();
     assert_eq!(deleted, vec![("ann", "ops"), ("bob", "design")]);
 }
+
+#[test]
+fn an_audit_action_from_a_newer_hub_reads_as_unknown_so_the_admin_view_still_opens() {
+    let future: AuditAction = serde_json::from_str("\"workspace.archived\"").unwrap();
+    assert_eq!(future, AuditAction::Unknown);
+    let known: AuditAction = serde_json::from_str("\"member.revoked\"").unwrap();
+    assert_eq!(known, AuditAction::MemberRevoked);
+}
