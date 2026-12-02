@@ -18,6 +18,7 @@ pub mod paths;
 pub mod platform;
 pub mod protocol;
 pub mod transport;
+pub mod watcher;
 
 pub use agent::*;
 pub use attention::{Attention, AttentionState, StatusChange};

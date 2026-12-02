@@ -49,8 +49,6 @@ Berth does not run its own model and does not resell tokens: agents use the vend
 
 These terms name things the code does not have yet. They move to [GLOSSARY.md](GLOSSARY.md) when the code lands.
 
-- Watcher: an adapter that turns one outside source into Events.
-- Event: one fact from a source, in one shape for every source.
 - Trigger: the kind of Event, its sources and an expression filter that start a Reaction. Today's scheduled prompts and webhooks become Triggers.
 - Reaction: the chain of steps a rule runs when its Trigger fires, from a closed set of step kinds.
 - Organization: the company on a hub; it owns git namespaces, members, roles and Workspaces.

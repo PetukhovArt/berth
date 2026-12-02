@@ -59,6 +59,7 @@ pub mod triggers;
 pub mod turn_summary;
 pub mod usage;
 pub mod usage_limits;
+mod watchers;
 pub mod worktree_base;
 pub mod worktree_seed;
 pub mod worktree_setup;
@@ -206,7 +207,6 @@ async fn serve() -> Result<()> {
         tokio::task::spawn_blocking(move || hooks::removed_modes::prune(paths));
     }
 
-    tokio::spawn(daemon.clone().run_scheduler());
     embedded_hub::start(daemon.clone()).await;
     let hub_push = std::sync::Arc::new(hub_stream::HubPush::default());
     tokio::spawn(daemon.clone().run_hub_stream(hub_push.clone()));
@@ -217,9 +217,7 @@ async fn serve() -> Result<()> {
     tokio::spawn(daemon.clone().run_touched_report());
     tokio::spawn(daemon.clone().run_channel_requests(hub_push.clone()));
     tokio::spawn(daemon.clone().run_channel_posts(hub_push));
-    if let Err(e) = triggers::start_webhooks(daemon.clone(), &config::Config::load()).await {
-        tracing::warn!(error = %e, "webhook listener not started");
-    }
+    watchers::start(&daemon, &config::Config::load()).await;
 
     // Learn which agent CLIs are installed before anyone asks, so a create
     // that has to refuse ("codex was not found on your PATH") answers at once

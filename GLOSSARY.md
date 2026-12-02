@@ -239,6 +239,14 @@ One pre-booted CLI from the Prewarm Pool: a real process with no store row.
 The mechanism that kills idle PTYs in Worktrees nobody is viewing. Working agents and ones waiting on a human are spared; a reaped Agent resumes on the next Attach.
 _Avoid_: auto suspend
 
+**Watcher**
+An adapter that turns one outside source into Events (`watchers/`, the trait in `berth_core::watcher`): the scheduled prompts, the webhook listener. It checks its source (a webhook's secret, dedupe and rate) and hands each Event to its `Emitter`; it never types a prompt itself. A new source needs only a new Watcher.
+_Avoid_: listener, poller, source loop
+
+**Event**
+One fact from a source, in one shape for every source: a version, a stable id, the Source (which Watcher, which instance), the time and a kind with its payload, such as `schedule.due` or `webhook.called`. The daemon logs each one (`event kind=...`) and its reaction turns it into today's prompt. Not a `ServerEvent`, a hook event or a hub event.
+_Avoid_: trigger (a Trigger picks Events), notification
+
 **Checkpoint**
 A commit of an Agent's Worktree files, taken at each prompt under `refs/berth/checkpoints/<agent>/<number>` without touching the branch, the index or the stash. Restoring one puts the files back and first checkpoints what it replaces.
 _Avoid_: snapshot, backup

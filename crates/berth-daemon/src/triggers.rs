@@ -7,6 +7,9 @@ use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::Router;
+use berth_core::watcher::{
+    BoxFuture, Emitter, EventKind, ScheduleDue, Source, Watcher, WebhookCalled,
+};
 use berth_core::{
     AgentId, NewTrigger, PromptTrigger, SessionRef, TriggerId, TriggerTarget, TriggerWhen,
 };
@@ -142,19 +145,6 @@ impl Daemon {
             .collect()
     }
 
-    pub async fn run_scheduler(self: Arc<Self>) {
-        let mut interval = tokio::time::interval(SCHEDULER_TICK);
-        loop {
-            tokio::select! {
-                _ = self.shutdown.cancelled() => break,
-                _ = interval.tick() => {}
-            }
-            for trigger in self.claim_due_triggers(now_ms()) {
-                self.spawn_fire(trigger);
-            }
-        }
-    }
-
     pub(crate) async fn type_into_agent(
         self: &Arc<Self>,
         id: &AgentId,
@@ -170,7 +160,7 @@ impl Daemon {
         type_prompt(&session, prompt).await
     }
 
-    fn spawn_fire(self: &Arc<Self>, trigger: PromptTrigger) {
+    pub(crate) fn spawn_fire(self: &Arc<Self>, trigger: PromptTrigger) {
         let daemon = self.clone();
         tokio::spawn(async move {
             if let Err(e) = daemon.fire_trigger(&trigger).await {
@@ -212,10 +202,49 @@ impl Daemon {
     }
 }
 
+pub(crate) struct ScheduleWatcher {
+    daemon: Arc<Daemon>,
+}
+
+impl ScheduleWatcher {
+    pub(crate) fn new(daemon: Arc<Daemon>) -> Self {
+        Self { daemon }
+    }
+
+    async fn emit_due(&self, emit: &Emitter, now: i64) {
+        for trigger in self.daemon.claim_due_triggers(now) {
+            let run_at = match trigger.when {
+                TriggerWhen::At { run_at, .. } => run_at,
+                TriggerWhen::Webhook => now,
+            };
+            let id = format!("schedule:{}:{run_at}", trigger.id.0);
+            let due = ScheduleDue { trigger, run_at };
+            emit.emit(id, now, EventKind::ScheduleDue(due)).await;
+        }
+    }
+}
+
+impl Watcher for ScheduleWatcher {
+    fn source(&self) -> Source {
+        Source::new("schedule", "")
+    }
+
+    fn run(self: Box<Self>, emit: Emitter) -> BoxFuture<'static, ()> {
+        Box::pin(async move {
+            let mut interval = tokio::time::interval(SCHEDULER_TICK);
+            loop {
+                interval.tick().await;
+                self.emit_due(&emit, now_ms()).await;
+            }
+        })
+    }
+}
+
 type DeliveryKey = (String, String);
 
 struct WebhookState {
     daemon: Arc<Daemon>,
+    emit: Emitter,
     seen: Mutex<(HashSet<DeliveryKey>, VecDeque<DeliveryKey>)>,
     last_fired: Mutex<HashMap<String, Instant>>,
 }
@@ -268,8 +297,22 @@ impl WebhookState {
                 }
             }
         }
-        let _ = self.daemon.store.mark_trigger_fired(&trigger.id, now_ms());
-        self.daemon.spawn_fire(trigger);
+        let now = now_ms();
+        let _ = self.daemon.store.mark_trigger_fired(&trigger.id, now);
+        let event_id = format!(
+            "webhook:{}:{}",
+            trigger.id.0,
+            delivery.map_or_else(|| ulid::Ulid::generate().to_string(), str::to_string)
+        );
+        let called = WebhookCalled {
+            trigger,
+            delivery: delivery.map(str::to_string),
+        };
+        let emit = self.emit.clone();
+        tokio::spawn(async move {
+            emit.emit(event_id, now, EventKind::WebhookCalled(called))
+                .await
+        });
         (StatusCode::ACCEPTED, "accepted")
     }
 }
@@ -296,47 +339,63 @@ async fn receive_webhook(
     state.receive(&id, &presented_secret(&headers), delivery)
 }
 
-pub async fn start_webhooks(daemon: Arc<Daemon>, config: &Config) -> Result<()> {
-    if !config.webhooks {
-        return Ok(());
-    }
-    let host = if config.webhook_expose {
-        "0.0.0.0"
-    } else {
-        "127.0.0.1"
-    };
-    let listener = tokio::net::TcpListener::bind((host, config.webhook_port))
-        .await
-        .with_context(|| format!("webhook listener on {host}:{}", config.webhook_port))?;
-    tracing::info!(addr = %listener.local_addr()?, "webhook listener up");
-    let shutdown = daemon.shutdown.clone();
-    let state = Arc::new(WebhookState {
-        daemon,
-        seen: Mutex::default(),
-        last_fired: Mutex::default(),
-    });
-    let app = Router::new()
-        .route("/hooks/{id}", post(receive_webhook))
-        .layer(DefaultBodyLimit::max(WEBHOOK_BODY_LIMIT))
-        .with_state(state);
-    tokio::spawn(async move {
-        let served = axum::serve(listener, app)
-            .with_graceful_shutdown(async move { shutdown.cancelled().await })
-            .await;
-        if let Err(e) = served {
-            tracing::error!(error = %e, "webhook listener died");
+pub(crate) struct WebhookWatcher {
+    daemon: Arc<Daemon>,
+    listener: tokio::net::TcpListener,
+}
+
+impl WebhookWatcher {
+    pub(crate) async fn bind(daemon: Arc<Daemon>, config: &Config) -> Result<Option<Self>> {
+        if !config.webhooks {
+            return Ok(None);
         }
-    });
-    Ok(())
+        let host = if config.webhook_expose {
+            "0.0.0.0"
+        } else {
+            "127.0.0.1"
+        };
+        let listener = tokio::net::TcpListener::bind((host, config.webhook_port))
+            .await
+            .with_context(|| format!("webhook listener on {host}:{}", config.webhook_port))?;
+        tracing::info!(addr = %listener.local_addr()?, "webhook listener up");
+        Ok(Some(Self { daemon, listener }))
+    }
+}
+
+impl Watcher for WebhookWatcher {
+    fn source(&self) -> Source {
+        Source::new("webhook", "")
+    }
+
+    fn run(self: Box<Self>, emit: Emitter) -> BoxFuture<'static, ()> {
+        Box::pin(async move {
+            let state = Arc::new(WebhookState {
+                daemon: self.daemon,
+                emit,
+                seen: Mutex::default(),
+                last_fired: Mutex::default(),
+            });
+            let app = Router::new()
+                .route("/hooks/{id}", post(receive_webhook))
+                .layer(DefaultBodyLimit::max(WEBHOOK_BODY_LIMIT))
+                .with_state(state);
+            if let Err(e) = axum::serve(self.listener, app).await {
+                tracing::error!(error = %e, "webhook listener died");
+            }
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use berth_core::watcher::Event;
     use berth_core::{AgentId, AgentKind, Project, ProjectId, Worktree, WorktreeId};
+    use tokio::sync::mpsc::UnboundedReceiver;
 
     use super::*;
     use crate::hooks::HookEnv;
     use crate::store::Store;
+    use crate::watchers::testing;
 
     fn daemon() -> Arc<Daemon> {
         let daemon = Daemon::new(
@@ -511,11 +570,7 @@ mod tests {
             .create_trigger(new_trigger(TriggerWhen::Webhook))
             .unwrap();
         let (hook, secret, other_secret) = (hook.id.0, secret.unwrap(), other_secret.unwrap());
-        let state = WebhookState {
-            daemon: daemon.clone(),
-            seen: Mutex::default(),
-            last_fired: Mutex::default(),
-        };
+        let state = webhook_state(&daemon).0;
 
         assert_eq!(state.receive(&hook, "", None).0, StatusCode::UNAUTHORIZED);
         assert_eq!(
@@ -546,6 +601,75 @@ mod tests {
             state.receive(&hook, &secret, Some("d2")).0,
             StatusCode::TOO_MANY_REQUESTS
         );
+    }
+
+    fn webhook_state(daemon: &Arc<Daemon>) -> (WebhookState, UnboundedReceiver<Event>) {
+        let (emit, events) = testing::recording(Source::new("webhook", ""));
+        let state = WebhookState {
+            daemon: daemon.clone(),
+            emit,
+            seen: Mutex::default(),
+            last_fired: Mutex::default(),
+        };
+        (state, events)
+    }
+
+    #[tokio::test]
+    async fn a_due_schedule_emits_one_schedule_due_event() {
+        let daemon = daemon();
+        let at = TriggerWhen::At {
+            run_at: 1_000,
+            repeat_secs: None,
+        };
+        let (trigger, _) = daemon.create_trigger(new_trigger(at)).unwrap();
+        let watcher = ScheduleWatcher::new(daemon.clone());
+        let (emit, mut events) = testing::recording(Source::new("schedule", ""));
+
+        watcher.emit_due(&emit, 999).await;
+        assert!(events.try_recv().is_err());
+        watcher.emit_due(&emit, 1_000).await;
+        watcher.emit_due(&emit, 2_000).await;
+
+        let event = events.try_recv().unwrap();
+        assert_eq!(event.id, format!("schedule:{}:1000", trigger.id.0));
+        assert_eq!(event.source, Source::new("schedule", ""));
+        assert_eq!(event.at_ms, 1_000);
+        assert_eq!(
+            event.kind,
+            EventKind::ScheduleDue(ScheduleDue {
+                trigger,
+                run_at: 1_000
+            })
+        );
+        assert!(events.try_recv().is_err());
+        assert!(daemon.store.list_triggers().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn only_an_accepted_webhook_emits() {
+        let daemon = daemon();
+        let (hook, secret) = daemon
+            .create_trigger(new_trigger(TriggerWhen::Webhook))
+            .unwrap();
+        let secret = secret.unwrap();
+        let (state, mut events) = webhook_state(&daemon);
+
+        state.receive(&hook.id.0, "wrong", Some("d0"));
+        let accepted = state.receive(&hook.id.0, &secret, Some("d1"));
+        state.receive(&hook.id.0, &secret, Some("d1"));
+        state.receive(&hook.id.0, &secret, Some("d2"));
+        assert_eq!(accepted.0, StatusCode::ACCEPTED);
+        testing::settle().await;
+
+        let event = events.try_recv().unwrap();
+        assert_eq!(event.id, format!("webhook:{}:d1", hook.id.0));
+        assert_eq!(event.source, Source::new("webhook", ""));
+        let EventKind::WebhookCalled(called) = event.kind else {
+            panic!("{:?}", event.kind);
+        };
+        assert_eq!(called.trigger.id, hook.id);
+        assert_eq!(called.delivery.as_deref(), Some("d1"));
+        assert!(events.try_recv().is_err());
     }
 
     #[test]

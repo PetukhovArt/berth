@@ -1,0 +1,244 @@
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+
+use crate::merge_watch::MergeRequestRef;
+use crate::{PromptTrigger, WorktreeId};
+
+pub const EVENT_VERSION: u16 = 1;
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Source {
+    pub watcher: String,
+    pub instance: String,
+}
+
+impl Source {
+    pub fn new(watcher: impl Into<String>, instance: impl Into<String>) -> Self {
+        Self {
+            watcher: watcher.into(),
+            instance: instance.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.instance.is_empty() {
+            f.write_str(&self.watcher)
+        } else {
+            write!(f, "{}:{}", self.watcher, self.instance)
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Event {
+    pub v: u16,
+    pub id: String,
+    pub source: Source,
+    pub at_ms: i64,
+    pub kind: EventKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "payload")]
+#[non_exhaustive]
+pub enum EventKind {
+    #[serde(rename = "schedule.due")]
+    ScheduleDue(ScheduleDue),
+    #[serde(rename = "webhook.called")]
+    WebhookCalled(WebhookCalled),
+    #[serde(rename = "forge.pipeline_failed")]
+    ForgePipelineFailed(PipelineFailed),
+    #[serde(rename = "forge.thread_opened")]
+    ForgeThreadOpened(ThreadOpened),
+    #[serde(rename = "forge.conflicts")]
+    ForgeConflicts(Conflicts),
+    #[serde(rename = "forge.merged")]
+    ForgeMerged(Merged),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScheduleDue {
+    pub trigger: PromptTrigger,
+    pub run_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebhookCalled {
+    pub trigger: PromptTrigger,
+    pub delivery: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineFailed {
+    pub merge_request: MergeRequestRef,
+    pub label: String,
+    pub pipeline: String,
+    pub failed_jobs: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadOpened {
+    pub merge_request: MergeRequestRef,
+    pub label: String,
+    pub thread: String,
+    pub author: String,
+    pub body: String,
+    pub path: Option<String>,
+    pub line: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conflicts {
+    pub merge_request: MergeRequestRef,
+    pub label: String,
+    pub target_branch: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Merged {
+    pub worktree: WorktreeId,
+    pub branch: String,
+}
+
+impl EventKind {
+    pub fn name(&self) -> &'static str {
+        match self {
+            EventKind::ScheduleDue(_) => "schedule.due",
+            EventKind::WebhookCalled(_) => "webhook.called",
+            EventKind::ForgePipelineFailed(_) => "forge.pipeline_failed",
+            EventKind::ForgeThreadOpened(_) => "forge.thread_opened",
+            EventKind::ForgeConflicts(_) => "forge.conflicts",
+            EventKind::ForgeMerged(_) => "forge.merged",
+        }
+    }
+}
+
+pub trait Dispatch: Send + Sync {
+    fn dispatch(&self, event: Event) -> BoxFuture<'_, ()>;
+}
+
+#[derive(Clone)]
+pub struct Emitter {
+    source: Source,
+    to: Arc<dyn Dispatch>,
+}
+
+impl Emitter {
+    pub fn new(source: Source, to: Arc<dyn Dispatch>) -> Self {
+        Self { source, to }
+    }
+
+    pub fn source(&self) -> &Source {
+        &self.source
+    }
+
+    pub async fn emit(&self, id: impl Into<String>, at_ms: i64, kind: EventKind) {
+        self.to
+            .dispatch(Event {
+                v: EVENT_VERSION,
+                id: id.into(),
+                source: self.source.clone(),
+                at_ms,
+                kind,
+            })
+            .await
+    }
+}
+
+pub trait Watcher: Send + 'static {
+    fn source(&self) -> Source;
+    fn run(self: Box<Self>, emit: Emitter) -> BoxFuture<'static, ()>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AgentKind, TriggerId, TriggerTarget, TriggerWhen};
+
+    fn events() -> Vec<Event> {
+        let trigger = PromptTrigger {
+            id: TriggerId("t1".into()),
+            name: "nightly".into(),
+            when: TriggerWhen::At {
+                run_at: 5,
+                repeat_secs: None,
+            },
+            target: TriggerTarget::NewAgent {
+                worktree: WorktreeId("w".into()),
+                kind: AgentKind::Claude,
+            },
+            prompt: "run the checks".into(),
+            last_fired_at: None,
+        };
+        let merge_request = MergeRequestRef {
+            connector: "gitlab".into(),
+            project: "g/p".into(),
+            number: 7,
+        };
+        [
+            EventKind::ScheduleDue(ScheduleDue {
+                trigger: trigger.clone(),
+                run_at: 5,
+            }),
+            EventKind::WebhookCalled(WebhookCalled {
+                trigger,
+                delivery: Some("d1".into()),
+            }),
+            EventKind::ForgePipelineFailed(PipelineFailed {
+                merge_request: merge_request.clone(),
+                label: "!7".into(),
+                pipeline: "41".into(),
+                failed_jobs: vec!["test".into()],
+            }),
+            EventKind::ForgeThreadOpened(ThreadOpened {
+                merge_request: merge_request.clone(),
+                label: "!7".into(),
+                thread: "th".into(),
+                author: "ann".into(),
+                body: "why".into(),
+                path: Some("src/a.rs".into()),
+                line: None,
+            }),
+            EventKind::ForgeConflicts(Conflicts {
+                merge_request,
+                label: "!7".into(),
+                target_branch: "main".into(),
+            }),
+            EventKind::ForgeMerged(Merged {
+                worktree: WorktreeId("w".into()),
+                branch: "feat".into(),
+            }),
+        ]
+        .into_iter()
+        .map(|kind| Event {
+            v: EVENT_VERSION,
+            id: format!("x:{}", kind.name()),
+            source: Source::new("test", "one"),
+            at_ms: 9,
+            kind,
+        })
+        .collect()
+    }
+
+    #[tokio::test]
+    async fn every_event_kind_round_trips_through_json_and_the_codec() {
+        for event in events() {
+            let json = serde_json::to_value(&event).unwrap();
+            assert_eq!(json["kind"]["kind"], event.kind.name());
+            assert_eq!(serde_json::from_value::<Event>(json).unwrap(), event);
+
+            let mut buf = Vec::new();
+            crate::codec::write_frame(&mut buf, &event).await.unwrap();
+            let mut cursor = std::io::Cursor::new(buf);
+            let back: Option<Event> = crate::codec::read_frame(&mut cursor).await.unwrap();
+            assert_eq!(back, Some(event));
+        }
+    }
+}
