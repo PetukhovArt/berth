@@ -14,13 +14,84 @@ concurrency:
 # Releases publish Windows builds only, so clippy and the tests run on Windows only. The unix
 # code still compiles on macOS and Linux machines, but nothing in CI lints or tests it.
 jobs:
+  # scripts/ci-fast.mjs runs this job's `- run:` lines in the pre-push hook, so a
+  # step's settings go in keys below its run line.
   fmt:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - run: rustup toolchain install
       - run: cargo fmt --all -- --check
       - run: node scripts/no-kind-branch.mjs
+      - run: node scripts/invariants.mjs
+        env:
+          BERTH_CHECK_BASE: ${{ github.event.before }}
+
+  # The rules the pre-commit hook runs on apps/, packages/ and docker/, on the
+  # files this push or pull request changed: a commit made with --no-verify
+  # still meets them here.
+  apps:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # knip resolves the token stylesheets, which are generated.
+      - run: pnpm build:tokens
+
+      - name: App rules on the changed files
+        shell: bash
+        env:
+          BERTH_CHECK_BASE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          base=$(node scripts/invariants.mjs --print-base)
+          git diff -z --name-only --diff-filter=ACMR "$base" HEAD -- apps packages docker scripts > "$RUNNER_TEMP/changed"
+          mapfile -d '' changed < "$RUNNER_TEMP/changed"
+          apps=() lint=() applint=() web=0
+          for file in "${changed[@]}"; do
+            case "$file" in apps/*|packages/*|docker/*) apps+=("$file") ;; esac
+            case "$file" in *.vue|*.js|*.cjs|*.mjs|*.ts|*.cts|*.mts) lint+=("$file") ;; *) continue ;; esac
+            case "$file" in apps/*|packages/*|docker/*) applint+=("$file") ;; esac
+            case "$file" in apps/web/*) web=1 ;; esac
+          done
+          echo "base $base: ${#apps[@]} app files, ${#lint[@]} lintable"
+          if [ ${#apps[@]} -gt 0 ]; then node scripts/checks.mjs --rules "${apps[@]}"; fi
+          if [ ${#lint[@]} -gt 0 ]; then pnpm exec oxlint --deny-warnings "${lint[@]}"; fi
+          if [ $web -eq 1 ]; then pnpm exec stratum-lint lint --format agent --files "${applint[@]}"; fi
+
+      - run: pnpm exec knip
+
+  # Secrets in the commits of this push or pull request.
+  secrets:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: gitleaks
+        shell: bash
+        env:
+          BERTH_CHECK_BASE: ${{ github.event.before }}
+          GITLEAKS_VERSION: 8.21.2
+        run: |
+          set -euo pipefail
+          base=$(node scripts/invariants.mjs --print-base)
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz gitleaks
+          ./gitleaks git --redact --no-banner --log-opts="$base..HEAD" .
 
   # Clippy checks and the tests build the workspace in different modes, so one
   # runner does both serially for nothing: they run side by side, each with its
