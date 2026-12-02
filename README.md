@@ -16,31 +16,12 @@ Where Berth is going is in [VISION.md](VISION.md).
 
 ## Install
 
-Download the desktop app from the [latest release](https://github.com/PetukhovArt/berth/releases/latest):
-
-- Windows: `berth-desktop-x86_64-windows-setup.exe`
-- macOS: `berth-desktop-aarch64-macos.dmg` (Apple silicon) or `berth-desktop-x86_64-macos.dmg` (Intel)
-- Debian and Ubuntu: `berth-desktop-x86_64-linux.deb`
-
-The app brings the `berth` command with it, starts the daemon when none is running and updates itself
-from new releases ([details](docs/getting-started.md#install-the-desktop-app)).
-
-You need at least one agent CLI on your `PATH`: `claude`, `codex` or `grok`, or the CLI of an ACP agent such as `cursor-agent` or `opencode`.
-
-To install only the `berth` command, on macOS and Linux:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/PetukhovArt/berth/main/install.sh | sh
-```
-
-On any platform, with a Rust toolchain:
-
-```sh
-cargo install --git https://github.com/PetukhovArt/berth berth --locked
-```
-
-To build the app from this repository, or to run a copy that rebuilds your local `main`, see
-[Build from source](docs/getting-started.md#build-from-source).
+Download the desktop installer for Windows, macOS or Debian and Ubuntu from the
+[latest release](https://github.com/PetukhovArt/berth/releases/latest). It brings the `berth` command
+with it. [Getting started](docs/getting-started.md#install-the-desktop-app) names the file for each
+platform, the [agent CLIs](docs/getting-started.md#agent-clis) Berth needs, and the other routes:
+[only the `berth` command](docs/getting-started.md#install-only-the-berth-command) and
+[a build from source](docs/getting-started.md#build-from-source).
 
 ## Quickstart
 
@@ -63,8 +44,8 @@ project, in its main checkout or a new worktree.
 ## Docs
 
 - [Getting started](docs/getting-started.md)
-- [Team hub](docs/team-hub.md)
-- [Remote access and the phone](docs/remote-access-tailscale.md)
+- [Run a team hub](docs/team-hub.md)
+- [Use Berth from a phone](docs/remote-access-tailscale.md)
 - [Commands](docs/cli.md)
 - [Configuration](docs/configuration.md)
 - [Windows](docs/windows.md)

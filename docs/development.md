@@ -44,6 +44,6 @@ the domain vocabulary. Read both before touching IPC, hooks or the daemon.
 
 ## Releases
 
-A `version` bump in the root `Cargo.toml` is the release, so leave `version` alone in every other
-change. The bump, the `berth` archives, the desktop installers for Windows, macOS and Debian, and the
-updater feed are described in [releasing.md](releasing.md).
+[releasing.md](releasing.md) describes how a release happens and when `version` changes, and what it
+ships: the `berth` archives, the desktop installers for Windows, macOS and Debian, and the updater
+feed.

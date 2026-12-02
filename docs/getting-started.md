@@ -37,6 +37,11 @@ starts its own bundled `berth` and puts it first on the `PATH` of every session,
 same version. An app built from source or installed as a working copy has no bundled `berth` and
 starts the one on your `PATH`.
 
+### Agent CLIs
+
+Berth runs the agent CLIs you already have. You need at least one on your `PATH`: `claude`, `codex`
+or `grok`, or the CLI of an ACP agent such as `cursor-agent` or `opencode`.
+
 ### Updates
 
 While `app.autoUpdate` is on (the default), the app checks the latest release a minute after it starts
@@ -68,9 +73,7 @@ platform, with a Rust toolchain:
 cargo install --git https://github.com/PetukhovArt/berth berth --locked
 ```
 
-Windows has its own notes in [windows.md](windows.md).
-
-You need at least one agent CLI on your `PATH`: `claude`, `codex` or `grok`, or the CLI of an ACP agent such as `cursor-agent` or `opencode`.
+On Windows, releases carry a zip of `berth.exe` instead, see [windows.md](windows.md#install).
 
 berth was called pacer up to 0.20. Its first start copies your pacer data over and leaves pacer running;
 see [Moving from pacer](configuration.md#moving-from-pacer).
@@ -113,15 +116,17 @@ Projects sit in workspaces, named groups of projects shown in the tree. Every in
 
 `Ctrl+Shift+N` (`Cmd+Shift+N` on macOS) opens `New Session`. Pick the project, then where to run: the
 main checkout, an existing worktree, or `New worktree…` with a new branch. Pick the type, and for an
-agent the model, the effort and an optional first prompt:
+agent the model, the effort and an optional first prompt. The form selects `Claude (terminal)` unless
+`sessions.default_kind` names another type:
 
-- Claude and Grok open in the Chat view. `Claude (terminal)` and `Grok (terminal)` open in a terminal.
+- `Claude` and `Grok` run in the Chat view. `Claude (terminal)` and `Grok (terminal)` run in a terminal.
 - Codex opens in a terminal.
 - An ACP agent such as Cursor, OpenCode, Gemini or Kiro runs in the Chat view once you turn it on in
   Settings → Providers. It has no terminal.
 - A plain terminal runs a shell in the worktree.
 
-`Ctrl+Space` then `C` or `T` switches a session between its Chat view and its terminal.
+A session opens on its terminal, or on its Chat view when it has no terminal; `sessions.first_view`
+changes that. `Ctrl+Space` then `C`, `T` or `L` shows its Chat view, its terminal or its Channel.
 
 Under the prompt box of a Claude chat, the model, effort and permission mode pickers change the
 session as it runs, and berth starts it with the same choices when you reopen it. The permission mode
@@ -150,11 +155,13 @@ the sidebar lists every session that needs you:
   agent offers it) on the entry itself;
 - finished and not seen yet;
 - crashed, with `Resume` to start the agent again and continue its conversation;
-- stopped at a usage limit, with the time it resets when the agent reports one.
+- stopped at a usage limit, with the time it resets when the agent reports one. Berth continues it
+  once the limit resets; with `daemon.continueAfterLimit` off the entry has `Continue now` instead.
 
-`Alt+J` opens the next session that needs you. An entry's menu snoozes it for an hour or until
-tomorrow, or settles it: a settled entry stays hidden until the session changes state again. The Inbox
-also lists the team channels with unread messages when you use a [team hub](team-hub.md).
+The Inbox also lists the questions and approval requests your agents posted to their Channel, answered
+on the entry with the same buttons or text field as in the Channel, and the Channels with unread
+messages. `Alt+J` opens the next session that needs you. An entry's menu snoozes it for an hour or
+until tomorrow, or settles it: a settled entry stays hidden until the session changes state again.
 
 Outside the Inbox, each agent's row in the tree shows its status (the statuses are defined in the
 [glossary](../GLOSSARY.md#statuses)), and worktree and project rows roll up their children, so a
@@ -190,9 +197,10 @@ because Claude Code has its own `/rewind`; `daemon.checkpointsClaude` turns them
 
 ## Find things
 
-`Ctrl+P` opens Quick Open: it searches sessions, merge requests, tasks, Markdown files of the current
-worktree, actions, channel messages and the text of conversations, and `Ctrl+Enter` on its
-`All results` row opens the Search view on the same query. `Ctrl+Shift+F` opens the Search view
+`Ctrl+P` opens Quick Open. It searches sessions, merge requests, Jira tasks, the Markdown files of
+the active worktree, channel messages and the text of conversations, and in the desktop app it also
+offers `Clean up worktrees`. `Ctrl+Enter` anywhere in it, or `Enter` on its `All results` row, opens
+the Search view on the same query. `Ctrl+Shift+F` opens the Search view
 directly: it also finds archived sessions and the full text of Claude, Codex and Grok conversations,
 and opening a match scrolls the Chat view to that message. `Ctrl+K` focuses the filter above the
 sidebar, which filters the Inbox and the tree.
@@ -201,24 +209,32 @@ sidebar, which filters the Inbox and the tree.
 
 | Key | Action |
 |---|---|
+| `Ctrl+Shift+N` | New Session |
 | `Ctrl+P` | Quick Open, outside a terminal; `Ctrl+Alt+P` works everywhere |
 | `Ctrl+Shift+F` | Search view |
 | `Ctrl+Shift+P` or `F1` | command palette |
 | `Alt+J` | next session that needs you |
 | `Alt+1` to `Alt+9` | open the Nth live session |
-| `Ctrl+Tab` | switch between recent live sessions |
-| `Ctrl+Space` then `C`, `T`, `M` or `D` | switch a session between its Chat view, terminal, merge request and diff |
+| `Ctrl+Tab`, `Ctrl+Shift+Tab` | step through recent live sessions; letting go of `Ctrl` opens the one picked |
+| `Ctrl+Space` then `C`, `T`, `L`, `M` or `D` | show the active session's Chat view, terminal, Channel, merge request or changes |
 | `Ctrl+Space` then `\` or `-` | split the active panel into a new stack on the right or below |
 | `Ctrl+Space` then an arrow key | move the active panel to the next stack in that direction |
-| `Ctrl+K` | focus the sidebar filter |
-| `Ctrl+B` | show or hide the sidebar |
+| `Ctrl+Shift+M` | maximize the active stack, or restore it |
+| `Ctrl+Shift+Space` | hold to dictate a prompt to the session in view |
+| `Shift+Tab` | in a chat's prompt box, the next permission mode |
+| `Ctrl+=`, `Ctrl+-`, `Ctrl+0` | in a terminal, zoom in, zoom out, reset |
+| `Ctrl+K` | focus the sidebar filter, outside a terminal or an editor |
+| `Ctrl+B` | show or hide the sidebar, outside a terminal or an editor |
+| `Ctrl+Shift+R` | Reviews page, outside a terminal |
+| `Ctrl+Shift+J` | Jira page, outside a terminal |
 | `Ctrl+,` | settings |
 
 `Alt+1` to `Alt+9` and `Ctrl+Tab` work while `workbench.hot` is not `off`.
 
-On macOS `Cmd` takes the place of `Ctrl` in the bindings Settings > Keys writes as `mod`, such as
-`Cmd+P` and `Cmd+Shift+N`. `Ctrl+Tab`, the `Ctrl+Space` chord and `Alt+1` to `Alt+9` (`Option` on a Mac
-keyboard) keep their keys. Every key is listed and can be changed in Settings > Keys.
+On macOS `Cmd` takes the place of `Ctrl` in every binding Settings > Keys writes as `mod`, such as
+`Cmd+P`, `Cmd+Shift+N`, `Cmd+Shift+Space` and `Cmd+,`. `Ctrl+Tab` and the `Ctrl+Space` chord keep
+`Ctrl`. Quick Open takes both `Ctrl+Enter` and `Cmd+Enter`. `Alt` is `Option` on a Mac keyboard.
+Every key is listed and can be changed in Settings > Keys.
 
 ## Merge requests, Jira and Confluence
 

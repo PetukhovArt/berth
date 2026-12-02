@@ -24,8 +24,7 @@ cargo cache, `logs` for one log per build). It builds the web UI and `Berth.app`
 puts it with the matching `berth` binary in `app/<build-id>`. `app/current` points at it, `app/previous` at
 the build before, and `~/Applications/Berth.app` is a link to `app/current/Berth.app`, so opening it from
 Finder starts the current build. The working copy uses `~/.berth`, the macOS keychain and your real daemon.
-It has no bundled `berth`, so it starts the daemon from the `berth` on your `PATH`
-([details](getting-started.md#install-the-desktop-app)).
+How it starts the daemon is in [getting started](getting-started.md#install-the-desktop-app).
 
 ## Window
 

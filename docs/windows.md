@@ -14,14 +14,9 @@ your user `PATH`. The app updates itself from later releases
 For the command alone, releases carry a prebuilt `berth-x86_64-pc-windows-msvc.zip`: unzip it and put
 `berth.exe` anywhere on your `PATH`.
 
-From source:
-
-```powershell
-cargo install --git https://github.com/PetukhovArt/berth berth --locked
-```
-
-That drops `berth.exe` into `~\.cargo\bin`. From a checkout, `cargo install --path crates/berth` does the
-same.
+From source, the `cargo install --git` command in [getting started](getting-started.md#install-only-the-berth-command)
+needs a Rust toolchain (<https://rustup.rs>) and drops `berth.exe` into `~\.cargo\bin`. From a
+checkout, `cargo install --path crates/berth` does the same.
 
 `berth upgrade` downloads the zip of the version the latest release names and swaps the running
 `berth.exe` for it. The old file stays as `berth.old.exe` until nothing runs it, because Windows can
@@ -32,8 +27,7 @@ To build the desktop app from your own `main`, see [Desktop working copy](#deskt
 
 You also need:
 
-- A recent Rust toolchain: <https://rustup.rs>.
-- At least one agent CLI on `PATH`: `claude`, `codex` or `grok`, or the CLI of an ACP agent such as `cursor-agent` or `opencode`. CLIs installed through npm
+- The [agent CLIs](getting-started.md#agent-clis) you want to run. CLIs installed through npm
   (`.cmd` shims) are resolved and launched correctly.
 - Git for Windows.
 - `gh` and/or `glab`, if you want to connect GitHub or GitLab through their CLI instead of a token.

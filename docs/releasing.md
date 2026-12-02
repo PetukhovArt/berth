@@ -13,7 +13,8 @@ workspace as it stands, vendored fork and all.
 
 Every release carries the desktop app for Windows x64, macOS arm64 and x64 and Linux x64, all under the
 version in `Cargo.toml`. A working copy built from a checkout (`scripts/install-app.ps1`,
-`scripts/install-app.sh`) still updates by rebuilding `main`, see [getting started](getting-started.md).
+`scripts/install-app.sh`) still updates by rebuilding `main`, see
+[update and rollback](windows.md#update-and-rollback).
 
 ## Cutting a release
 
