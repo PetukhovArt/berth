@@ -266,6 +266,18 @@ _Avoid_: scope, right, capability
 A named set of Permissions on the team hub; every approved person holds exactly one. Admin, Member and Guest are built in and follow `permissions.json`; an admin makes custom ones. The admin token of `berth hub serve` is not a Role holder: it holds only `admin.manage`.
 _Avoid_: group, level, scopes
 
+**Sign-in Provider**
+An OpenID Connect service the team hub sends people to for signing in, such as the company's Keycloak or Entra ID, set in the hub's `hub.toml` under `[[provider]]`. The hub is the one client it knows; its groups and claims can pick a person's Role.
+_Avoid_: IdP (in user-facing text), SSO, connector
+
+**Identity**
+One person's account at a Sign-in Provider, keyed by its issuer and subject, linked to exactly one member of the team hub. A member can hold several, linked by signing in while already signed in; email never links them.
+_Avoid_: account, login, user
+
+**Hub Session**
+What a sign-in through a Sign-in Provider gives one app or `berth` on the team hub: an access token (`bha_`) that lasts minutes and a refresh token (`bhr_`) that rotates on every use, stored on the hub only as hashes. An admin can end one alone; revoking the member ends them all.
+_Avoid_: login, device token (that is pairing), session (alone: that is an Agent's PTY)
+
 **Instruct Ceiling**
 The hub's answer to which authors may instruct this device's Agents: those whose Role holds `agents.instruct` and who share a Channel with it. A grant in the Daemon takes effect only inside it; the owner's own messages and promoted ones do not depend on it.
 _Avoid_: instruct permission check, trust list

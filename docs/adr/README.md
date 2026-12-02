@@ -14,3 +14,4 @@ A new record takes the next number, starts as `Proposed` and becomes `Accepted` 
 | [0006](0006-apps-docking-hub-store.md) | Every screen is an App, layouts are per user, and the Hub Store is git | Accepted |
 | [0007](0007-workspace-worktree.md) | A session can span the repos of a Workspace | Accepted |
 | [0008](0008-versioned-hub-protocol.md) | The hub and the daemon speak a versioned protocol | Accepted |
+| [0009](0009-hub-sign-in-relying-party.md) | The hub signs people in through OIDC and keeps its own sessions | Proposed |
