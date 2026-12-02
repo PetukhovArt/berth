@@ -1,8 +1,11 @@
+use crate::auth::config::AuthConfig;
+use crate::auth::flow::{self, Auth};
+use crate::auth::identities;
 use crate::context::{self, Touched};
 use crate::presence::{Presence, Present, PRESENCE_TTL};
 use crate::rights::{authorize, Need, Permission};
 use crate::store::{Event, Store, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST, KIND_SETTLED};
-use crate::stream::{Ended, EndedWhy};
+use crate::stream::{Ended, EndedWhy, PING_EVERY};
 use crate::tls::{acceptor, TlsFiles, TlsListener};
 use anyhow::Result;
 use axum::extract::{Query, State};
@@ -27,6 +30,8 @@ pub(crate) struct Shared {
     pub(crate) touched: Arc<Mutex<Touched>>,
     pub(crate) appended: tokio::sync::broadcast::Sender<Event>,
     pub(crate) ended: tokio::sync::broadcast::Sender<Ended>,
+    pub(crate) auth: Arc<Auth>,
+    pub(crate) ping_every: Duration,
 }
 
 impl Shared {
@@ -49,13 +54,43 @@ pub struct Hub {
     pub task: tokio::task::JoinHandle<()>,
 }
 
+#[derive(Clone)]
+pub struct Options {
+    pub admin_token: Option<String>,
+    pub tls: Option<TlsFiles>,
+    pub presence_ttl: Duration,
+    pub auth: Option<AuthConfig>,
+    pub ping_every: Duration,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            admin_token: None,
+            tls: None,
+            presence_ttl: PRESENCE_TTL,
+            auth: None,
+            ping_every: PING_EVERY,
+        }
+    }
+}
+
 pub async fn serve(
     db: &Path,
     bind: SocketAddr,
     admin_token: Option<String>,
     tls: Option<TlsFiles>,
 ) -> Result<Hub> {
-    start(db, bind, admin_token, PRESENCE_TTL, tls).await
+    serve_with(
+        db,
+        bind,
+        Options {
+            admin_token,
+            tls,
+            ..Options::default()
+        },
+    )
+    .await
 }
 
 pub async fn serve_with_ttl(
@@ -64,28 +99,43 @@ pub async fn serve_with_ttl(
     admin_token: Option<String>,
     presence_ttl: Duration,
 ) -> Result<Hub> {
-    start(db, bind, admin_token, presence_ttl, None).await
+    serve_with(
+        db,
+        bind,
+        Options {
+            admin_token,
+            presence_ttl,
+            ..Options::default()
+        },
+    )
+    .await
 }
 
-async fn start(
-    db: &Path,
-    bind: SocketAddr,
-    admin_token: Option<String>,
-    presence_ttl: Duration,
-    tls: Option<TlsFiles>,
-) -> Result<Hub> {
-    let acceptor = tls.as_ref().map(acceptor).transpose()?;
+pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result<Hub> {
+    let acceptor = options.tls.as_ref().map(acceptor).transpose()?;
+    let auth = options.auth.unwrap_or_default();
+    auth.check_transport(acceptor.is_some())?;
+    let auth = Arc::new(Auth::new(auth)?);
     let store = Store::open(db)?;
-    let admin_token = store.admin_token(admin_token)?;
+    let admin_token = store.admin_token(options.admin_token)?;
+    let presence_ttl = options.presence_ttl;
     let state = Shared {
         store: Arc::new(Mutex::new(store)),
         presence: Arc::new(Mutex::new(Presence::new(presence_ttl))),
         touched: Arc::new(Mutex::new(Touched::new(presence_ttl))),
         appended: tokio::sync::broadcast::channel(APPENDED_BACKLOG).0,
         ended: tokio::sync::broadcast::channel(ENDED_BACKLOG).0,
+        auth,
+        ping_every: options.ping_every,
     };
     let app = Router::new()
         .route("/pair", post(pair))
+        .route("/auth/providers", get(flow::providers))
+        .route("/auth/start", get(flow::start))
+        .route("/auth/callback", get(flow::callback))
+        .route("/auth/token", post(flow::token))
+        .route("/auth/revoke", post(flow::revoke))
+        .route("/auth/identities/unlink", post(flow::unlink))
         .route("/admin", get(crate::admin::view))
         .route("/admin/change", post(crate::admin::change))
         .route("/instruct/ceiling", post(crate::ceiling::allowed))
@@ -304,7 +354,11 @@ async fn post_event(State(s): State<Shared>, headers: HeaderMap, Json(b): Json<P
 async fn me(State(s): State<Shared>, headers: HeaderMap) -> Reply {
     let store = s.store.lock().unwrap();
     let m = authorize(&store, &headers, Need::Signed)?.into_member()?;
-    Ok(Json(json!(m.me())))
+    let mut reply = json!(m.me());
+    reply["session"] = json!(m.session);
+    reply["identities"] = json!(identities::of_member(&store.db, &m.id)
+        .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, e))?);
+    Ok(Json(reply))
 }
 
 #[derive(Deserialize)]

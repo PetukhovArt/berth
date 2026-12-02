@@ -1,4 +1,5 @@
 mod admin;
+mod auth;
 mod ceiling;
 pub mod client;
 mod context;
@@ -13,12 +14,18 @@ mod tls;
 pub use admin::{
     AdminChange, AdminView, AuditAction, AuditEntry, MemberStatus, MemberView, RoleView,
 };
+pub use auth::config::{Allow, AuthConfig, Lifetimes, ProviderConfig, RoleRule};
+pub use auth::flow::ProviderView;
+pub use auth::identities::IdentityView;
+#[cfg(feature = "mock-issuer")]
+pub use auth::mock;
+pub use auth::sessions::SessionView;
 pub use ceiling::Ceiling;
 pub use context::{Touching, NOTE_MAX_BYTES};
 pub use mention::{mention_key, mentions_in};
 pub use presence::{Present, PRESENCE_TTL};
 pub use rights::{Me, Permission, RoleRef};
-pub use server::{serve, serve_with_ttl, Hub};
+pub use server::{serve, serve_with, serve_with_ttl, Hub, Options};
 pub use store::{
     ChannelSummary, Event, Mention, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_NOTE, KIND_REQUEST,
     KIND_SETTLED, MENTION_TAG,

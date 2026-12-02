@@ -1,3 +1,4 @@
+use crate::auth::sessions::ACCESS_PREFIX;
 use crate::store::Store;
 use anyhow::Result;
 use axum::http::{HeaderMap, StatusCode};
@@ -144,9 +145,30 @@ pub(crate) struct Member {
     pub(crate) name: String,
     pub(crate) role: RoleRef,
     permissions: BTreeSet<Permission>,
+    pub(crate) session: Option<String>,
 }
 
 impl Member {
+    pub(crate) fn holding(
+        db: &Connection,
+        id: String,
+        name: String,
+        role: String,
+        role_name: String,
+        session: Option<String>,
+    ) -> Result<Self> {
+        Ok(Self {
+            permissions: role_permissions(db, &role)?,
+            id,
+            name,
+            role: RoleRef {
+                id: role,
+                name: role_name,
+            },
+            session,
+        })
+    }
+
     pub(crate) fn holds(&self, p: Permission) -> bool {
         self.permissions.contains(&p)
     }
@@ -237,6 +259,8 @@ impl From<Permission> for Need {
 #[derive(Debug)]
 pub(crate) enum Refusal {
     Unauthenticated,
+    Expired,
+    Pending,
     Missing {
         role: Option<String>,
         permission: Permission,
@@ -254,6 +278,14 @@ impl From<Refusal> for (StatusCode, String) {
             Refusal::Unauthenticated => (
                 StatusCode::UNAUTHORIZED,
                 "unknown or unapproved token".into(),
+            ),
+            Refusal::Expired => (
+                StatusCode::UNAUTHORIZED,
+                "the access token expired: refresh it".into(),
+            ),
+            Refusal::Pending => (
+                StatusCode::FORBIDDEN,
+                "signed in, waiting for an admin of the hub to approve you".into(),
             ),
             Refusal::Missing {
                 role: Some(role),
@@ -290,7 +322,7 @@ impl From<rusqlite::Error> for Refusal {
     }
 }
 
-fn bearer(headers: &HeaderMap) -> &str {
+pub(crate) fn bearer(headers: &HeaderMap) -> &str {
     headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
@@ -304,7 +336,12 @@ pub(crate) fn authorize(
     need: impl Into<Need>,
 ) -> Result<Principal, Refusal> {
     let presented = bearer(headers);
-    let who = if store.is_admin_token(presented) {
+    if presented.is_empty() {
+        return Err(Refusal::Unauthenticated);
+    }
+    let who = if presented.starts_with(ACCESS_PREFIX) {
+        Principal::Member(store.member_by_session(presented)?)
+    } else if store.is_admin_token(presented) {
         Principal::Root
     } else {
         Principal::Member(
@@ -343,13 +380,9 @@ impl Store {
         let Some((id, name, role)) = found else {
             return Ok(None);
         };
-        let permissions = role_permissions(&self.db, &role.id)?;
-        Ok(Some(Member {
-            id,
-            name,
-            role,
-            permissions,
-        }))
+        Ok(Some(Member::holding(
+            &self.db, id, name, role.id, role.name, None,
+        )?))
     }
 }
 

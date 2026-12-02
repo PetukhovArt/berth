@@ -113,6 +113,7 @@ impl Store {
             db.execute_batch("ALTER TABLE channels ADD COLUMN owner TEXT;")?;
         }
         prepare_roles(&mut db, path)?;
+        crate::auth::prepare_auth(&mut db)?;
         Ok(Self { db })
     }
 

@@ -1,3 +1,4 @@
+use crate::auth::sessions::SessionState;
 use crate::rights::{authorize, Member, Need, Permission, Principal};
 use crate::server::Shared;
 use crate::store::Event;
@@ -16,14 +17,23 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{self, http::HeaderValue};
 use tokio_tungstenite::WebSocketStream;
 
-const PING_EVERY: Duration = Duration::from_secs(30);
+pub(crate) const PING_EVERY: Duration = Duration::from_secs(30);
 const SILENT_HUB: Duration = Duration::from_secs(90);
 const RIGHTS_CHANGED: u16 = 4001;
+const SESSION_EXPIRED: u16 = 4002;
+const CLOSE_REPLY_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone)]
 pub(crate) struct Ended {
     pub(crate) member: String,
     pub(crate) why: EndedWhy,
+    pub(crate) session: Option<String>,
+}
+
+impl Ended {
+    fn reaches(&self, reader: &Member) -> bool {
+        self.member == reader.id && (self.session.is_none() || self.session == reader.session)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +83,33 @@ pub(crate) async fn stream(
     ws.on_upgrade(move |socket| feed(s, (appended, ended), reader, q.after, socket))
 }
 
+async fn close(mut socket: WebSocket, frame: CloseFrame) {
+    if socket.send(Message::Close(Some(frame))).await.is_err() {
+        return;
+    }
+    let _ = tokio::time::timeout(CLOSE_REPLY_WAIT, async {
+        while let Some(Ok(message)) = socket.recv().await {
+            if matches!(message, Message::Close(_)) {
+                break;
+            }
+        }
+    })
+    .await;
+}
+
+fn session_close(s: &Shared, reader: &Member) -> Option<CloseFrame> {
+    let session = reader.session.as_deref()?;
+    let state = s.store.lock().unwrap().session_state(session);
+    match state {
+        Ok(SessionState::Live) => None,
+        Ok(SessionState::Expired) => Some(CloseFrame {
+            code: SESSION_EXPIRED,
+            reason: "access token expired".into(),
+        }),
+        Ok(SessionState::Gone) | Err(_) => Some(EndedWhy::Revoked.close_frame()),
+    }
+}
+
 async fn send(socket: &mut WebSocket, event: &Event) -> Result<()> {
     let text = serde_json::to_string(event)?;
     socket.send(Message::Text(text.into())).await?;
@@ -99,7 +136,7 @@ async fn feed(
             return;
         }
     }
-    let mut ping = tokio::time::interval(PING_EVERY);
+    let mut ping = tokio::time::interval(s.ping_every);
     ping.tick().await;
     loop {
         tokio::select! {
@@ -121,11 +158,8 @@ async fn feed(
                 }
             }
             gone = ended.recv() => match gone {
-                Ok(e) if e.member != reader.id => {}
-                Ok(e) => {
-                    let _ = socket.send(Message::Close(Some(e.why.close_frame()))).await;
-                    return;
-                }
+                Ok(e) if !e.reaches(&reader) => {}
+                Ok(e) => return close(socket, e.why.close_frame()).await,
                 Err(_) => return,
             },
             incoming = socket.recv() => match incoming {
@@ -133,6 +167,9 @@ async fn feed(
                 Some(Ok(_)) => {}
             },
             _ = ping.tick() => {
+                if let Some(frame) = session_close(&s, &reader) {
+                    return close(socket, frame).await;
+                }
                 if socket.send(Message::Ping(Default::default())).await.is_err() {
                     return;
                 }

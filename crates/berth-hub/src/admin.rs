@@ -1,3 +1,5 @@
+use crate::auth::identities::{self, IdentityView};
+use crate::auth::sessions::{self, SessionView};
 use crate::rights::{
     authorize, role_permissions, BuiltinRole, Member, Permission, Principal, Refusal,
 };
@@ -32,6 +34,9 @@ pub enum AdminChange {
     },
     Revoke {
         member: String,
+    },
+    RevokeSession {
+        session: String,
     },
 }
 
@@ -77,6 +82,10 @@ pub struct MemberView {
     pub name: String,
     pub status: MemberStatus,
     pub role: Option<String>,
+    #[serde(default)]
+    pub identities: Vec<IdentityView>,
+    #[serde(default)]
+    pub sessions: Vec<SessionView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,16 +113,28 @@ pub enum AuditAction {
     HubMigrated,
     #[serde(rename = "channel.deleted")]
     ChannelDeleted,
+    #[serde(rename = "identity.linked")]
+    IdentityLinked,
+    #[serde(rename = "identity.unlinked")]
+    IdentityUnlinked,
+    #[serde(rename = "session.revoked")]
+    SessionRevoked,
+    #[serde(rename = "member.signed_up")]
+    MemberSignedUp,
 }
 
 impl AuditAction {
-    const ALL: [AuditAction; 6] = [
+    const ALL: [AuditAction; 10] = [
         Self::RoleSaved,
         Self::RoleDeleted,
         Self::MemberRole,
         Self::MemberRevoked,
         Self::HubMigrated,
         Self::ChannelDeleted,
+        Self::IdentityLinked,
+        Self::IdentityUnlinked,
+        Self::SessionRevoked,
+        Self::MemberSignedUp,
     ];
 
     fn key(self) -> &'static str {
@@ -124,6 +145,10 @@ impl AuditAction {
             Self::MemberRevoked => "member.revoked",
             Self::HubMigrated => "hub.migrated",
             Self::ChannelDeleted => "channel.deleted",
+            Self::IdentityLinked => "identity.linked",
+            Self::IdentityUnlinked => "identity.unlinked",
+            Self::SessionRevoked => "session.revoked",
+            Self::MemberSignedUp => "member.signed_up",
         }
     }
 
@@ -244,6 +269,25 @@ fn audit(db: &Connection, (actor, actor_name): (&str, &str), applied: &Applied) 
     Ok(())
 }
 
+pub(crate) fn record(
+    db: &Connection,
+    actor: (&str, &str),
+    action: AuditAction,
+    target: &str,
+    detail: Value,
+) -> Result<()> {
+    audit(
+        db,
+        actor,
+        &Applied {
+            action,
+            target: target.to_string(),
+            detail,
+            ended: Vec::new(),
+        },
+    )
+}
+
 #[derive(Serialize, PartialEq)]
 struct RoleState {
     name: String,
@@ -350,6 +394,7 @@ fn save_role(
         .map(|member| Ended {
             member,
             why: EndedWhy::RightsChanged,
+            session: None,
         })
         .collect();
     Ok(Some(Applied {
@@ -403,7 +448,7 @@ fn set_role(db: &Connection, member: &str, role: &str) -> Result<Option<Applied>
         return Ok(None);
     }
     db.execute(
-        "UPDATE members SET status = 'approved', role = ?2 WHERE id = ?1",
+        "UPDATE members SET status = 'approved', role = ?2, role_source = 'admin' WHERE id = ?1",
         params![member, role],
     )?;
     crate::store::join_shared_channels(db, member)?;
@@ -417,6 +462,7 @@ fn set_role(db: &Connection, member: &str, role: &str) -> Result<Option<Applied>
         ended: vec![Ended {
             member: member.to_string(),
             why: EndedWhy::RightsChanged,
+            session: None,
         }],
     }))
 }
@@ -435,6 +481,7 @@ fn revoke(db: &Connection, member: &str) -> Result<Option<Applied>, Refusal> {
         "UPDATE members SET status = 'revoked' WHERE owner = ?1 AND kind = 'agent'",
         [member],
     )?;
+    sessions::revoke_member(db, member)?;
     Ok(Some(Applied {
         action: AuditAction::MemberRevoked,
         target: member.to_string(),
@@ -445,6 +492,25 @@ fn revoke(db: &Connection, member: &str) -> Result<Option<Applied>, Refusal> {
         ended: vec![Ended {
             member: member.to_string(),
             why: EndedWhy::Revoked,
+            session: None,
+        }],
+    }))
+}
+
+fn revoke_session(db: &Connection, session: &str) -> Result<Option<Applied>, Refusal> {
+    let member = sessions::owner(db, session)?
+        .ok_or_else(|| Refusal::NotFound(format!("no session `{session}`")))?;
+    if !sessions::revoke(db, session)? {
+        return Ok(None);
+    }
+    Ok(Some(Applied {
+        action: AuditAction::SessionRevoked,
+        target: session.to_string(),
+        detail: json!({ "member": member }),
+        ended: vec![Ended {
+            member,
+            why: EndedWhy::Revoked,
+            session: Some(session.to_string()),
         }],
     }))
 }
@@ -517,6 +583,7 @@ impl Store {
             AdminChange::DeleteRole { id } => delete_role(&tx, &id)?,
             AdminChange::SetRole { member, role } => set_role(&tx, &member, &role)?,
             AdminChange::Revoke { member } => revoke(&tx, &member)?,
+            AdminChange::RevokeSession { session } => revoke_session(&tx, &session)?,
         };
         let Some(applied) = applied else {
             return Ok(Vec::new());
@@ -528,6 +595,7 @@ impl Store {
                 ended.push(Ended {
                     member,
                     why: EndedWhy::RightsChanged,
+                    session: None,
                 });
             }
         }
@@ -603,17 +671,21 @@ impl Store {
                 ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows
-            .into_iter()
-            .filter_map(|(id, name, status, role)| {
-                Some(MemberView {
-                    id,
-                    name,
-                    status: MemberStatus::parse(&status)?,
-                    role,
-                })
-            })
-            .collect())
+        let mut views = Vec::new();
+        for (id, name, status, role) in rows {
+            let Some(status) = MemberStatus::parse(&status) else {
+                continue;
+            };
+            views.push(MemberView {
+                identities: identities::of_member(&self.db, &id)?,
+                sessions: sessions::live_of(&self.db, &id)?,
+                id,
+                name,
+                status,
+                role,
+            });
+        }
+        Ok(views)
     }
 
     fn audit_page(&self) -> Result<Vec<AuditEntry>> {

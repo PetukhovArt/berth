@@ -1,4 +1,5 @@
-use crate::admin::{AdminChange, AdminView};
+use crate::admin::{AdminChange, AdminView, MemberStatus};
+use crate::auth::flow::ProviderView;
 use crate::ceiling::{Ceiling, CeilingBody, CeilingReply};
 use crate::context::Touching;
 use crate::presence::Present;
@@ -7,10 +8,21 @@ use crate::store::{ChannelSummary, Event, Mention, KIND_MESSAGE};
 use crate::stream::Subscription;
 use crate::tls::Endpoint;
 use anyhow::{anyhow, bail, Result};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+pub struct HubSession {
+    pub session: String,
+    pub member: String,
+    pub status: MemberStatus,
+    pub access_token: String,
+    pub refresh_token: String,
+    pub expires_in: u64,
+}
 
 #[derive(Clone)]
 pub struct HubClient {
@@ -96,6 +108,49 @@ impl HubClient {
             v["id"].as_str().unwrap_or("").into(),
             v["token"].as_str().unwrap_or("").into(),
         ))
+    }
+
+    pub async fn providers(&self) -> Result<Vec<ProviderView>> {
+        let (status, body) = self.exchange("GET", "/auth/providers", None).await?;
+        match status {
+            404 => Ok(Vec::new()),
+            300.. => bail!("hub: {} ({status})", body.trim()),
+            _ => Ok(serde_json::from_str(&body)?),
+        }
+    }
+
+    pub async fn redeem(
+        &self,
+        code: &str,
+        code_verifier: &str,
+        redirect_uri: &str,
+    ) -> Result<HubSession> {
+        let body = json!({
+            "grant_type": "authorization_code",
+            "code": code,
+            "code_verifier": code_verifier,
+            "redirect_uri": redirect_uri,
+        });
+        Ok(serde_json::from_value(
+            self.call("POST", "/auth/token", Some(body)).await?,
+        )?)
+    }
+
+    pub async fn refresh(&self, refresh_token: &str) -> Result<HubSession> {
+        let body = json!({ "grant_type": "refresh_token", "refresh_token": refresh_token });
+        Ok(serde_json::from_value(
+            self.call("POST", "/auth/token", Some(body)).await?,
+        )?)
+    }
+
+    pub async fn revoke_session(&self, refresh_token: &str) -> Result<()> {
+        self.call(
+            "POST",
+            "/auth/revoke",
+            Some(json!({ "refresh_token": refresh_token })),
+        )
+        .await?;
+        Ok(())
     }
 
     pub async fn agent(&self, name: &str) -> Result<String> {
