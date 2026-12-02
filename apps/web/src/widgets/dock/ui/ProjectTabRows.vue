@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue';
 import type { DockviewApi, IDockviewPanel } from 'dockview-vue';
 import { Plus } from '../../../shared/ui/icons';
 import { t, compareText } from '../../../shared/lib/i18n/i18n';
@@ -77,6 +77,22 @@ const rows = computed(() => {
     .map(([project, row]) => ({ key: project ?? '', label: project ?? t('workbench.notInProject'), projectId: row.id, items: row.items, current: row.items.some((panel) => panel.id === activeId.value) }));
 });
 
+const rowsEl = useTemplateRef<HTMLElement>('rowsEl');
+
+function scrollRow(event: WheelEvent) {
+  const items = event.currentTarget as HTMLElement;
+  if (items.scrollWidth <= items.clientWidth) return;
+  const delta = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+  if (!delta) return;
+  event.preventDefault();
+  items.scrollLeft += delta;
+}
+
+watch(activeId, async () => {
+  await nextTick();
+  rowsEl.value?.querySelector<HTMLElement>(".item[data-active='true']")?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+});
+
 function create(projectId: string) {
   const entities = berth?.entities.value;
   if (entities) startCreate(worktreesOfProject(entities, projectId)[0]?.id ?? null, true);
@@ -84,10 +100,10 @@ function create(projectId: string) {
 </script>
 
 <template>
-  <div class="rows" data-testid="project-tab-rows">
+  <div ref="rowsEl" class="rows" data-testid="project-tab-rows">
     <div v-for="row in rows" :key="row.key" class="row" :data-current="row.current" data-testid="project-tab-row">
       <span v-tooltip="row.label" class="project">{{ row.label }}</span>
-      <div class="items">
+      <div class="items" @wheel="scrollRow">
         <div v-for="panel in row.items" :key="panel.id" class="item" :data-active="panel.id === activeId" @click="panel.api.setActive()">
           <DockTab :panel="panel.api" :active="panel.id === activeId" />
         </div>
@@ -145,6 +161,7 @@ function create(projectId: string) {
 
 .item {
   flex: none;
+  max-width: 240px;
   color: var(--vr-color-text-muted);
   cursor: pointer;
 }
