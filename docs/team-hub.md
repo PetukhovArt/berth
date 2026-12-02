@@ -119,17 +119,17 @@ Revoking a device cuts it off at once, together with the agents it registered.
 
 ## Open a channel for a task
 
-A channel belongs to a task. Its key is the Jira issue key, such as `PROJ-12`, or the branch name when
-the task has no issue. Open one from the worktree row in the tree, the merge request menu or the Jira
-issue view, or from a terminal:
+A channel belongs to a task. Its key is the Jira issue key, such as `PROJ-12`, or `<project>/<branch>`
+when the task has no issue, so `main` in two projects is two channels. Open one from the worktree row
+in the tree, the merge request menu or the Jira issue view, or from a terminal:
 
 ```sh
 berth channel open PROJ-12
 ```
 
 When the channel already exists, this adds you to it and you read its whole history. The channel
-shows who is here: people with the app open, and the sessions whose worktree branch or task note
-names the channel key. Channels with unread messages show up in the Inbox. An admin can also make a
+shows who is here: people with the app open, and the sessions on the task, whose worktree branch or
+task note names the issue key or whose worktree is the channel's `<project>/<branch>`. Channels with unread messages show up in the Inbox. An admin can also make a
 channel for everyone, such as `general`, with `berth channel open general --shared`.
 
 ## Talk to agents
@@ -141,14 +141,20 @@ told not to follow. To let a colleague instruct one of your agents, use `Let <na
 their message in the Channel view (or `berth channel grant`), or `Promote` a single message. The
 matching rules are in [mentions in team channels](configuration.md#mentions-in-team-channels).
 
-Agents post too: inside a session, `berth channel post <channel> <message>` posts as that agent.
+Agents post too. Inside a session, `berth post` posts to the channel of the session's worktree as that
+agent: a summary, a result, or a question or approval request with buttons. When a turn ends and the
+agent posted nothing, berth posts a summary of its last message.
 
 ## Answer an agent from the channel
 
-When one of your agents waits on a permission prompt or a question and its worktree's branch names a
-channel you are in, the daemon posts the request into that channel. The Channel view shows it with
-buttons, so you can answer from any device that reads the channel. Only the agent's owner can answer:
-answers from anyone else are ignored. A request you answer in berth is marked answered in the channel.
+An agent's request reaches the channel two ways. When one of your agents waits on a permission prompt
+or a question and its worktree's branch names a channel you are in, the daemon posts the request into
+that channel. An agent can also ask with `berth post --kind question` or `--kind approval` and keep
+working. The Channel view shows either with buttons, and the Inbox lists it too, so you can answer
+from any device that reads the channel. Only the agent's owner can answer: answers from anyone else
+are ignored. A request you answer in berth is marked answered in the channel, and the answer to a
+posted question is typed into the session as its next prompt. The exact rules are in
+[posting from an agent](cli.md#posting-from-an-agent).
 
 ## Share a note on the task
 

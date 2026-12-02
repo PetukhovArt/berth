@@ -1,7 +1,7 @@
 # Remote access from a phone via Tailscale
 
 The desktop app can serve its web UI to a phone over the network. The daemon and its sessions stay on
-the PC; the phone opens them in a browser tab, in a layout of its own (see [On the phone](#on-the-phone)).
+the PC; the phone opens them in a browser tab, in a layout of its own (see [Working from the phone](#working-from-the-phone)).
 
 A paired device can type into every session, run commands and read files in your worktrees, and the
 traffic is plain HTTP. Inside a Tailscale tailnet the transport is WireGuard-encrypted and the port is
@@ -60,6 +60,27 @@ HTTPS address, and moves to it. When the current route drops, it reconnects over
 answers. A phone that leaves the office Wi-Fi keeps working over Tailscale, and comes back to the
 local address when it returns.
 
+## Working from the phone
+
+The phone gets its own layout, with four tabs at the bottom: `Inbox`, `Sessions`, `Reviews` and
+`Settings`, and a header with the screen title and status. The Inbox lists what the desktop Inbox does
+([Answer from the Inbox](getting-started.md#4-answer-from-the-inbox)), with `Resume` and `Open` on the
+card of a crashed session. A session opens in its Chat view. Above it, the
+model, `Checkpoints` and `Task note` buttons sit in one row that scrolls sideways, over a switch
+between `Chat` and `Changes`.
+
+The chat composer has two voice modes besides typing. Hold to talk: hold the microphone button, speak,
+release to send what you said to the agent, or slide away to cancel. Hands-free: berth listens, a pause
+sends your turn, the agent's reply is read aloud without its code, and it listens again until you press
+`End voice`. Voice uses the speech recognition of the phone's browser, so it works only where the
+browser offers it, and the browser asks for the microphone only over HTTPS.
+
+## Notifications on the phone
+
+With `Tailscale (HTTPS)`, open Berth on the phone, go to Settings, Remote access, and press `Enable notifications`. The browser asks for permission and Berth stores the subscription. From then on, when an Agent is waiting for you or has finished while the desktop app is not focused, the phone gets a push. A permission request shows `Allow` and `Deny` buttons in the notification where the phone supports notification actions (Chrome on Android); the answer goes back through the paired device and is typed into the Agent. A read-only device cannot answer. On iOS the web client must be added to the home screen first, and the notification only opens Berth.
+
+The push keys live in the same keychain as the pairing tokens, under the entry `web-push`.
+
 ## Sharing one Session with a colleague
 
 A colleague can watch one Agent without getting access to anything else. With remote access on, open
@@ -97,23 +118,3 @@ be in your tailnet (or use `Local network (LAN)` on a trusted network).
   (`docker compose -f docker/compose.yaml logs berth`). Set `BERTH_PUBLIC_URL` to the address the phone
   reaches, such as `http://<pc address>:4477`, so the link and the QR code carry it; `berth-server
   --public-url` does the same.
-
-## On the phone
-
-The phone gets its own layout, with four tabs at the bottom: `Inbox`, `Sessions`, `Reviews` and
-`Settings`, and a header with the screen title and status. The Inbox lists the sessions that need you,
-with `Resume` and `Open` on the card of a crashed one. A session opens in its Chat view. Above it, the
-model, `Checkpoints` and `Task note` buttons sit in one row that scrolls sideways, over a switch
-between `Chat` and `Changes`.
-
-The chat composer has two voice modes besides typing. Hold to talk: hold the microphone button, speak,
-release to send what you said to the agent, or slide away to cancel. Hands-free: berth listens, a pause
-sends your turn, the agent's reply is read aloud without its code, and it listens again until you press
-`End voice`. Voice uses the speech recognition of the phone's browser, so it works only where the
-browser offers it, and the browser asks for the microphone only over HTTPS.
-
-## Notifications on the phone
-
-With `Tailscale (HTTPS)`, open Berth on the phone, go to Settings, Remote access, and press `Enable notifications`. The browser asks for permission and Berth stores the subscription. From then on, when an Agent is waiting for you or has finished while the desktop app is not focused, the phone gets a push. A permission request shows `Allow` and `Deny` buttons in the notification where the phone supports notification actions (Chrome on Android); the answer goes back through the paired device and is typed into the Agent. A read-only device cannot answer. On iOS the web client must be added to the home screen first, and the notification only opens Berth.
-
-The push keys live in the same keychain as the pairing tokens, under the entry `web-push`.
