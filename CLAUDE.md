@@ -22,7 +22,8 @@ for reading the file.
   Refactors, tests, CI, docs, tooling and anything under `scripts/` get no entry.
 - `CHANGELOG.md` follows the Claude Code changelog shape: `## <version>` and nothing below it, one
   flat bullet per change on a single line, each starting with `Added` / `Fixed` / `Changed` /
-  `Removed`, sorted by that verb. No `###` sections, no bold lead-ins, no em dashes. Platform-specific
+  `Removed`, sorted by that verb in the order Added, Changed, Fixed, Removed
+  (`scripts/invariants.mjs` checks it). No `###` sections, no bold lead-ins, no em dashes. Platform-specific
   entries carry a `Windows:` prefix before the verb. Backticks for keys, settings and commands.
 - Every text a user reads (`README.md`, `CHANGELOG.md`, `docs/`, release notes, PR bodies) is
   written without em dashes, bold lead-ins, forced groups of three, or sales language. The
