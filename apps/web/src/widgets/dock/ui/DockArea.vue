@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, shallowRef, useSlots, useTemplateRef } from 
 import { DockviewVue, themeLight, type DockviewApi, type DockviewPanelApi, type DockviewReadyEvent } from 'dockview-vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useDock } from '../../../shared/model/dock';
+import { dockAnnouncement } from '../../../shared/model/dockMoves';
 import { useIsPhone } from '../../../shared/ui/kit';
 import { useSettings } from '../../../shared/config/settings/store';
 import { trackTabOrder } from '../lib/tabOrder';
@@ -25,6 +26,14 @@ const { values } = useSettings();
 const subscriptions: { dispose(): void }[] = [];
 const readyApi = shallowRef<DockviewApi | null>(null);
 const host = useTemplateRef<HTMLElement>('host');
+const messages = computed(() => ({
+  panelOpened: (title: string) => t('workbench.dock.announce.opened', { title }),
+  panelClosed: (title: string) => t('workbench.dock.announce.closed', { title }),
+  groupMaximized: (title: string) => t('workbench.dock.announce.maximized', { title }),
+  groupRestored: (title: string) => t('workbench.dock.announce.restored', { title }),
+  closeTab: (title: string) => t('workbench.dock.announce.close', { title }),
+  closeTabPlain: () => t('workbench.dock.announce.closePlain'),
+}));
 
 function onReady(event: DockviewReadyEvent) {
   const api = event.api;
@@ -43,7 +52,7 @@ onBeforeUnmount(() => {
 <template>
   <div ref="host" class="dock" :data-tabs="values['workbench.tabs']">
     <ProjectTabRows v-if="values['workbench.tabs'] === 'projects' && !phone" :api="readyApi" />
-    <DockviewVue class="dockview" :theme="themeLight" :disable-dnd="phone" dnd-strategy="pointer" drop-sizing="split" :disable-floating-groups="true" @ready="onReady">
+    <DockviewVue class="dockview" :theme="themeLight" :disable-dnd="phone" dnd-strategy="pointer" drop-sizing="split" :disable-floating-groups="true" :messages="messages" @ready="onReady">
       <template v-for="name in panelSlots" :key="name" #[name]="scope">
         <slot :name="name" v-bind="scope" />
       </template>
@@ -57,6 +66,7 @@ onBeforeUnmount(() => {
         <DockStartCard />
       </template>
     </DockviewVue>
+    <div class="announcer" aria-live="polite" data-testid="dock-announcement"><span :key="dockAnnouncement.n">{{ dockAnnouncement.text }}</span></div>
   </div>
 </template>
 
@@ -67,8 +77,21 @@ onBeforeUnmount(() => {
   min-height: 0;
 }
 
+.dock {
+  position: relative;
+}
+
 .dock :deep(.dockview) {
   height: 100%;
+}
+
+.announcer {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .dock[data-tabs='projects'] {

@@ -208,6 +208,8 @@ sidebar, which filters the Inbox and the tree.
 | `Alt+1` to `Alt+9` | open the Nth live session |
 | `Ctrl+Tab` | switch between recent live sessions |
 | `Ctrl+Space` then `C`, `T`, `M` or `D` | switch a session between its Chat view, terminal, merge request and diff |
+| `Ctrl+Space` then `\` or `-` | split the active panel into a new stack on the right or below |
+| `Ctrl+Space` then an arrow key | move the active panel to the next stack in that direction |
 | `Ctrl+K` | focus the sidebar filter |
 | `Ctrl+B` | show or hide the sidebar |
 | `Ctrl+,` | settings |

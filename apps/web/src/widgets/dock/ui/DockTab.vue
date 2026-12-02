@@ -10,6 +10,7 @@ import DialogActions from '../../../shared/ui/DialogActions.vue';
 import { useSettings } from '../../../shared/config/settings/store';
 import { FILE_PANEL_PREFIX, isFilePanel } from '../../../shared/lib/markdownFiles';
 import { panelTitle } from '../../../shared/model/dock';
+import { canMovePanel, canSplitPanel, movePanel, splitPanel, type DockSide } from '../../../shared/model/dockMoves';
 import { SessionViewSwitch } from '../../../features/session-view-switch';
 
 const props = defineProps<{ panel: DockviewPanelApi; active: boolean }>();
@@ -84,7 +85,25 @@ function cancelDelete() {
 }
 
 const menu = useTemplateRef<InstanceType<typeof VContextMenu>>('menu');
+const withLayout = shallowRef(false);
+const MOVES: readonly { side: DockSide; label: 'workbench.dock.moveLeft' | 'workbench.dock.moveRight' | 'workbench.dock.moveUp' | 'workbench.dock.moveDown' }[] = [
+  { side: 'left', label: 'workbench.dock.moveLeft' },
+  { side: 'right', label: 'workbench.dock.moveRight' },
+  { side: 'up', label: 'workbench.dock.moveUp' },
+  { side: 'down', label: 'workbench.dock.moveDown' },
+];
+const layoutItems = () => {
+  const id = props.panel.id;
+  const split = canSplitPanel(id);
+  return [
+    { key: 'split-right', layout: true, label: t('workbench.dock.splitRight'), disabled: !split, command: () => splitPanel('right', id) },
+    { key: 'split-down', layout: true, label: t('workbench.dock.splitDown'), disabled: !split, command: () => splitPanel('down', id) },
+    ...MOVES.map((move) => ({ key: `move-${move.side}`, layout: true, label: t(move.label), disabled: !canMovePanel(move.side, id), command: () => movePanel(move.side, id) })),
+    { separator: true },
+  ];
+};
 const menuItems = computed(() => [
+  ...(withLayout.value ? layoutItems() : []),
   isAgent() ? { key: 'close', label: t('agents.session.end'), command: closeAndEnd } : { key: 'close', label: t('common.close'), command: () => void close() },
   { key: 'archive', label: t('agents.session.archive'), command: closeAndArchive },
   ...(isAgent() ? [{ separator: true }, { key: 'delete', label: t('agents.session.deleteForever'), command: () => (confirmingDelete.value = true) }] : []),
@@ -95,7 +114,14 @@ const menuOpen = shallowRef(false);
 function showMenuUnderCloseButton() {
   const anchor = tab.value?.querySelector('.close')?.getBoundingClientRect();
   if (!anchor) return;
+  withLayout.value = false;
   menu.value?.show(new MouseEvent('click', { clientX: anchor.left, clientY: anchor.bottom + 2 }));
+}
+
+function showTabMenu(event: MouseEvent) {
+  withLayout.value = false;
+  withLayout.value = true;
+  menu.value?.show(event);
 }
 
 function onMenuHide() {
@@ -111,7 +137,7 @@ function onClose() {
 </script>
 
 <template>
-  <span ref="tab" v-tooltip="tabName()" class="tab status-host" tabindex="-1" :data-testid="`${kindOf(panel)}-tab`" :data-panel-id="panel.id" :data-session-id="session(panel.id)?.id" :data-active="active" :data-menu-open="menuOpen" @auxclick.middle="onClose">
+  <span ref="tab" v-tooltip="tabName()" class="tab status-host" tabindex="-1" :data-testid="`${kindOf(panel)}-tab`" :data-panel-id="panel.id" :data-session-id="session(panel.id)?.id" :data-active="active" :data-menu-open="menuOpen" @auxclick.middle="onClose" @contextmenu.prevent="showTabMenu">
     <Search v-if="kindOf(panel) === 'search'" :size="12" />
     <FileText v-else-if="kindOf(panel) === 'file'" :size="12" />
     <GitPullRequest v-else-if="kindOf(panel) === 'review'" :size="12" />
@@ -131,7 +157,7 @@ function onClose() {
     </VButton>
     <VContextMenu ref="menu" :model="menuItems" @show="menuOpen = true" @hide="onMenuHide">
       <template #item="{ item, props: itemProps }">
-        <a v-bind="itemProps.action" :class="{ danger: item.key === 'delete' }" :data-testid="`session-tab-close-${item.key}`">{{ item.label }}</a>
+        <a v-bind="itemProps.action" :class="{ danger: item.key === 'delete' }" :data-testid="item.layout ? `dock-tab-${item.key}` : `session-tab-close-${item.key}`">{{ item.label }}</a>
       </template>
     </VContextMenu>
     <VDialog v-if="confirmingDelete" :visible="true" modal dismissable-mask :header="t('agents.session.confirmDeleteLabel')" :style="{ width: '26rem', maxWidth: '95vw' }" data-testid="session-delete-confirm" @update:visible="cancelDelete">

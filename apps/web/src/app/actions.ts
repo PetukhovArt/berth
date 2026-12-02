@@ -9,6 +9,7 @@ import { toggleInspector } from '../shared/model/inspector';
 import { openUpdate } from '../features/update';
 import { resetDockLayout, toggleMaximizedGroup, toggleQuickOpen } from '../shared/model/dock';
 import { openLayoutExternal } from '../shared/model/layoutFile';
+import { movePanel, splitPanel } from '../shared/model/dockMoves';
 import { startNewSession } from '../features/new-session';
 import { openNextNeedingYou } from '../features/attention';
 import { openSearch } from '../widgets/search';
@@ -52,6 +53,12 @@ defineAction({ id: 'session.view.diff', title: 'agents.sessionView.action.diff',
 defineAction({ id: 'dock.toggleMaximize', title: 'commands.action.dockToggleMaximize', category: VIEW, run: toggleMaximizedGroup });
 defineAction({ id: 'dock.resetLayout', title: 'commands.action.dockResetLayout', category: VIEW, run: resetDockLayout });
 defineAction({ id: 'layout.openFile', title: 'commands.action.layoutOpenFile', category: VIEW, run: () => openLayoutExternal() });
+defineAction({ id: 'dock.splitRight', title: 'commands.action.dockSplitRight', category: VIEW, run: () => splitPanel('right') });
+defineAction({ id: 'dock.splitDown', title: 'commands.action.dockSplitDown', category: VIEW, run: () => splitPanel('down') });
+defineAction({ id: 'dock.moveLeft', title: 'commands.action.dockMoveLeft', category: VIEW, run: () => movePanel('left') });
+defineAction({ id: 'dock.moveRight', title: 'commands.action.dockMoveRight', category: VIEW, run: () => movePanel('right') });
+defineAction({ id: 'dock.moveUp', title: 'commands.action.dockMoveUp', category: VIEW, run: () => movePanel('up') });
+defineAction({ id: 'dock.moveDown', title: 'commands.action.dockMoveDown', category: VIEW, run: () => movePanel('down') });
 
 defineAction({ id: 'voice.pushToTalk', title: 'voice.action.pushToTalk', category: 'voice.category', run: holdToTalk });
 defineAction({ id: 'voice.wakeWord', title: 'voice.action.wakeWord', category: 'voice.category', run: toggleWakeWord });
