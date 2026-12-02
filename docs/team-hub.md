@@ -45,6 +45,70 @@ Each person then puts the hub's URL and their device token into `hub_url` and `h
 daemon's `config.json` (see [daemon settings](configuration.md#daemon-settings)), plus `hub_ca` for a
 certificate their machine does not trust. Settings → Team shows the connection and the person's role.
 
+## Sign in with a company account
+
+Instead of pairing each device, the hub can let people sign in through your company's OpenID Connect
+provider, such as Keycloak, Okta, Microsoft Entra ID, Google, GitLab, or GitHub through Dex. The hub
+is the client the provider knows: register it there as a confidential web client with the redirect URI
+`<public_url>/auth/callback`, and describe it in a `hub.toml`:
+
+```toml
+[auth]
+public_url = "https://hub.example:7843"
+# access_minutes = 15     # how long one access token lasts
+# idle_days = 14          # a sign-in nobody used for this long ends
+# absolute_days = 30      # every sign-in ends after this long
+
+[[provider]]
+id = "corp"
+name = "Company SSO"
+issuer = "https://sso.example/realms/dev"
+client_id = "berth-hub"
+client_secret_env = "BERTH_HUB_CORP_SECRET"   # or client_secret_file = "corp.secret"
+scopes = ["groups"]                           # asked for on top of openid, profile and email
+groups_claim = "groups"
+# ca = "company-ca.pem"                       # the provider's CA, when the system does not trust it
+default_role = "member"                       # leave it out to make newcomers wait for an admin
+
+[provider.allow]
+email_domains = ["example.com"]               # a verified email in one of these domains
+# groups = ["engineering"]
+
+[[provider.roles]]
+group = "hub-admins"
+role = "admin"
+
+[[provider.roles]]
+claim = "department"
+value = "qa"
+role = "guest"
+```
+
+Then start the hub with it:
+
+```sh
+berth hub serve --bind 0.0.0.0:7843 --cert hub.pem --key hub-key.pem --config hub.toml
+```
+
+Paths in `hub.toml` are relative to the file. The hub refuses to start when two providers share an
+`id` or an `issuer`, when a secret is missing, when an issuer is plain `http` on another machine, or
+when it serves plain HTTP and `public_url` is not a loopback address. An HTTPS proxy in front of the
+hub works too: set `public_url` to the proxy's `https` address.
+
+The first sign-in through a provider makes a new person on the hub. The first `[[provider.roles]]`
+rule whose group or claim matches picks the role, then `default_role`; with neither, the person waits
+in the pending list until an admin approves them, as a paired device does. The rules run again at
+every sign-in, so moving someone between groups at the provider changes their role the next time they
+sign in. A role an admin sets by hand stays, whatever the groups say.
+
+A person who already has a device can link a provider to it by signing in while connected, and then
+use either. A provider identity belongs to one person only, and berth never joins two people because
+their emails match. An admin sees each person's linked identities and open sign-ins in the hub's admin
+view, can end one sign-in alone, and revoking the person ends all of them.
+
+The desktop app and `berth` do not sign in through providers yet; until they do, people join by
+pairing.
+
 ## Pick roles
 
 Every approved person holds one role. Admin can do everything, Member everything but managing the

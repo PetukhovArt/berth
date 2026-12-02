@@ -248,6 +248,7 @@ steps: it pairs, then an admin approves it with a role.
 
 ```sh
 berth hub serve [--bind <addr:port>] [--db <file>] [--admin-token <token>] [--cert <pem> --key <pem>]  # run the hub
+berth hub serve --config <hub.toml> [...]                              # the same, with sign-in providers (see team-hub.md)
 berth hub pair <url> <name>                                            # step one, on the device: prints its id and token, which open nothing yet
 berth hub approve <url> --admin-token <token> <id> [--role member]     # step two, as admin
 berth hub devices <url> --admin-token <token>                          # list devices with status and role, and the roles

@@ -431,6 +431,12 @@ enum HubCommand {
             help = "The private key of --cert"
         )]
         key: Option<std::path::PathBuf>,
+        #[arg(
+            long,
+            value_name = "TOML",
+            help = "hub.toml: the public URL and the sign-in providers"
+        )]
+        config: Option<std::path::PathBuf>,
     },
     #[command(about = "Step one: admit this device; prints its token, which opens nothing yet")]
     Pair { url: String, name: String },
@@ -627,11 +633,12 @@ fn main() -> Result<()> {
                 admin_token,
                 cert,
                 key,
+                config,
             } => {
                 let tls = cert
                     .zip(key)
                     .map(|(cert, key)| berth_hub::TlsFiles { cert, key });
-                channel::run_hub_serve(bind, db, admin_token, tls)
+                channel::run_hub_serve(bind, db, admin_token, tls, config)
             }
             HubCommand::Pair { url, name } => channel::run_hub_pair(url, name),
             HubCommand::Approve {

@@ -280,11 +280,22 @@ pub fn run_hub_serve(
     db: Option<PathBuf>,
     admin_token: Option<String>,
     tls: Option<berth_hub::TlsFiles>,
+    config: Option<PathBuf>,
 ) -> Result<()> {
     let db = db.unwrap_or_else(|| berth_core::paths::data_dir().join("hub.db"));
     let scheme = if tls.is_some() { "https" } else { "http" };
+    let auth = config
+        .as_deref()
+        .map(berth_hub::AuthConfig::load)
+        .transpose()?;
     runtime()?.block_on(async {
-        let hub = berth_hub::serve(&db, bind, admin_token, tls).await?;
+        let options = berth_hub::Options {
+            admin_token,
+            tls,
+            auth,
+            ..berth_hub::Options::default()
+        };
+        let hub = berth_hub::serve_with(&db, bind, options).await?;
         println!(
             "{}",
             serde_json::to_string_pretty(&json!({
