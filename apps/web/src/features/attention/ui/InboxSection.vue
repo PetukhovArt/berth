@@ -179,7 +179,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
           </span>
         </VRowButton>
         <div class="card" data-testid="inbox-question-card">
-          <ChannelRequestCard :channel="question.channel" :message="question.message" :request="question.request" :settled="null" :own="true" />
+          <ChannelRequestCard :channel="question.channel" :message="question.message" :request="question.request" :settled="null" :own="true" clamp />
         </div>
       </div>
       <div v-for="channel in shownChannels":key="channel.key" class="item" data-testid="inbox-channel" data-kind="channel">

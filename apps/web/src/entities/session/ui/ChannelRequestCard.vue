@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue';
-import { VButton, VInputText, VMessage } from '../../../shared/ui/kit';
+import { VButton, VInputText, VMessage, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { describeError } from '../model/berth';
 import { answerInChannel, requestOptionLabels, settleOpenQuestion, type ChannelMessage, type ChannelRequest, type ChannelSettlement } from '../model/channels';
 import { useMay } from '../model/hub';
 
-const props = defineProps<{ channel: string; message: ChannelMessage; request: ChannelRequest; settled: ChannelSettlement | null; own: boolean }>();
+const props = defineProps<{ channel: string; message: ChannelMessage; request: ChannelRequest; settled: ChannelSettlement | null; own: boolean; clamp?: boolean }>();
 const emit = defineEmits<{ answered: [messages: ChannelMessage[]] }>();
 
 const posting = useMay('channels.post');
@@ -50,8 +50,8 @@ function answerFreeText() {
 </script>
 
 <template>
-  <div class="request" data-testid="channel-request" :data-settled="settled ? 'true' : 'false'">
-    <p class="content">{{ text }}</p>
+  <div class="request" data-testid="channel-request" :data-settled="settled ? 'true' : 'false'" :data-kind="request.kind" :data-clamp="clamp ? 'true' : 'false'">
+    <p v-tooltip="clamp ? text : undefined" class="content" data-testid="channel-request-content">{{ text }}</p>
     <code v-if="request.detail" class="detail" data-testid="channel-request-detail">{{ request.detail }}</code>
     <p v-if="settled" class="request-state" data-testid="channel-request-settled">{{ settledText }}</p>
     <p v-else-if="!own" class="request-state" data-testid="channel-request-owner-only">{{ t('attention.channel.request.ownerOnly') }}</p>
@@ -89,9 +89,20 @@ function answerFreeText() {
 
 .content {
   margin: 0;
-  font-size: var(--vr-font-size-sm);
+  font-size: var(--vr-font-size-label);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.request[data-kind='permission'] .content {
+  font-weight: 600;
+}
+
+.request[data-clamp='true'] .content {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
 }
 
 .detail {
