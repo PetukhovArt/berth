@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 const REGISTRY_FN_CAP = 80;
 
@@ -287,6 +288,14 @@ function registryFns(text) {
     }
   }
   return count;
+}
+
+const messageFile = process.argv[process.argv.indexOf('--subject') + 1];
+if (process.argv.includes('--subject') && messageFile) {
+  const subject = toLines(readFileSync(messageFile, 'utf8')).find((line) => line.trim() && !line.startsWith('#')) ?? '';
+  if (!subject.startsWith('Merge ')) checkSubject('message', subject);
+  for (const finding of findings) console.log(finding);
+  process.exit(findings.size ? 1 : 0);
 }
 
 const head = run(['rev-parse', `${process.env.BERTH_CHECK_HEAD || 'HEAD'}^{commit}`]).trim();
