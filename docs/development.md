@@ -45,5 +45,4 @@ the domain vocabulary. Read both before touching IPC, hooks or the daemon.
 ## Releases
 
 [releasing.md](releasing.md) describes how a release happens and when `version` changes, and what it
-ships: the `berth` archives, the desktop installers for Windows, macOS and Debian, and the updater
-feed.
+ships: the Windows `berth` zip, the Windows desktop installer and the updater feed.

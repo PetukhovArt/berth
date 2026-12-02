@@ -1,7 +1,8 @@
 # macOS
 
-The `berth` command, which runs the daemon, installs on macOS with `install.sh` or `cargo install`, see
-[getting started](getting-started.md). This page covers the desktop app.
+Releases publish no macOS build for now, so on macOS both parts build from source. The `berth` command,
+which runs the daemon, installs with `install.sh` or `cargo install`, see
+[getting started](getting-started.md#install-only-the-berth-command). This page covers the desktop app.
 
 ## Desktop working copy
 

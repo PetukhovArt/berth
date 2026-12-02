@@ -511,7 +511,6 @@ recognition is unavailable).
 | `BERTH_WORKTREE_SYNC_MS` | how often the daemon looks for worktrees made outside berth (default 2000); tests shorten it |
 | `BERTH_AGENT_CMD` | replace every agent CLI with one command line, taken verbatim (`make dev AGENT=/bin/cat`) |
 | `BERTH_INSTALL_URL` | install-script URL used by `berth upgrade` |
-| `BERTH_INSTALL_DIR` | install destination for `install.sh` (default `~/.local/bin`) |
 | `BERTH_HOME` | the desktop app's settings directory (default `~/.berth`) |
 | `BERTH_SECRETS` | `file` makes the desktop app keep connector secrets in `secrets.json` in its settings directory instead of the system keychain, which dev runs use; `berth-server` also takes `auto` (the default) and `keyring` |
 | `BERTH_APP_ROOT` | install root of the desktop working copy, moved for a test (see [Windows](windows.md) and [macOS](macos.md)) |

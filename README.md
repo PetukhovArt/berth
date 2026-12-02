@@ -21,10 +21,12 @@ Where Berth is going, and what it will not do, is in [VISION.md](VISION.md).
 
 ## Install
 
-Download the desktop installer for Windows, macOS or Debian and Ubuntu from the
+On Windows, download the desktop installer from the
 [latest release](https://github.com/PetukhovArt/berth/releases/latest). It brings the `berth` command
-with it. [Getting started](docs/getting-started.md#install-the-desktop-app) names the file for each
-platform, the [agent CLIs](docs/getting-started.md#agent-clis) Berth needs, and the other routes:
+with it. Releases publish Windows builds only for now: on macOS and Linux,
+[build from source](docs/getting-started.md#build-from-source).
+[Getting started](docs/getting-started.md#install-the-desktop-app) names the installer, the
+[agent CLIs](docs/getting-started.md#agent-clis) Berth needs, and the other routes:
 [only the `berth` command](docs/getting-started.md#install-only-the-berth-command) and
 [a build from source](docs/getting-started.md#build-from-source).
 

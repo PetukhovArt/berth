@@ -329,8 +329,8 @@ What it installs and where is in [configuration](configuration.md#shared-setup).
 berth upgrade            # install the latest release over this one (--force on a local cargo build)
 ```
 
-On macOS and Linux it runs `install.sh` again. On Windows it downloads the zip of the version the
-latest release names and swaps the running `berth.exe` for it; the old file stays as `berth.old.exe`
+On macOS and Linux it runs `install.sh` again, which builds the version the latest release names from
+source with cargo. On Windows it downloads the zip of that version and swaps the running `berth.exe` for it; the old file stays as `berth.old.exe`
 until nothing runs it (see [Windows](windows.md)). On both it refuses to replace a local cargo build
 unless you pass `--force`. Upgrading while a daemon is running is safe: sessions keep running on the old
 binary until you `berth kill`, and an idle old daemon is shut down for you.

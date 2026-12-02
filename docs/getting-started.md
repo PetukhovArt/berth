@@ -9,28 +9,13 @@ the desktop app you work in. The desktop installer brings both.
 
 ## Install the desktop app
 
-Every GitHub release carries an installer for each platform, all of the same version:
+Releases publish Windows builds only for now. On macOS and Linux, [build from source](#build-from-source).
+
+The GitHub release carries the Windows installer:
 
 | Platform | File | Where `berth` lands |
 |---|---|---|
 | Windows x64 | `berth-desktop-x86_64-windows-setup.exe` | beside the app in `%LOCALAPPDATA%\Berth`, which the installer adds to your user `PATH` |
-| macOS, Apple silicon | `berth-desktop-aarch64-macos.dmg` | inside the bundle, `Berth.app/Contents/MacOS/berth` |
-| macOS, Intel | `berth-desktop-x86_64-macos.dmg` | inside the bundle, `Berth.app/Contents/MacOS/berth` |
-| Debian and Ubuntu x64 | `berth-desktop-x86_64-linux.deb` | `/usr/bin/berth` |
-
-On Debian and Ubuntu:
-
-```sh
-sudo apt install ./berth-desktop-x86_64-linux.deb
-```
-
-The macOS app is not signed with an Apple developer identity, so the first launch asks you to allow it
-in System Settings, Privacy & Security. Its `berth` is on the `PATH` of the sessions the app starts but
-not of your own shell; link it there if you want it in a terminal:
-
-```sh
-ln -s /Applications/Berth.app/Contents/MacOS/berth ~/.local/bin/berth
-```
 
 When no daemon is running, the app starts one in the background. An app installed from a release
 starts its own bundled `berth` and puts it first on the `PATH` of every session, so agents call the
@@ -51,29 +36,26 @@ restarts the app. Sessions keep running in the daemon meanwhile. `Update Berthâ€
 with `app.autoUpdate` off, and shows the release notes. A failed download or a bad signature leaves the
 installed version as it is, and the next check tries again.
 
-On Linux the `.deb` install asks for your password. On Windows the installer window shows its progress
-and starts the app again when it is done.
+The installer window shows its progress and starts the app again when it is done.
 
 ## Install only the berth command
 
-On macOS and Linux the install script installs and updates, and `berth upgrade` runs it again later,
-pinned to the version the latest release names in `latest.json`, so the command matches the desktop
-app. Releases carry no Linux `berth` archive, so on Linux the script builds from source with
-`cargo install` (the desktop `.deb` includes `berth`):
+On Windows, releases carry a zip of `berth.exe`, see [windows.md](windows.md#install).
+
+On macOS and Linux the install script builds `berth` from source with `cargo install` into
+`~/.cargo/bin`, and stops with a pointer here when there is no Rust toolchain
+(<https://rustup.rs>). `berth upgrade` runs it again later, pinned to the version the latest release
+names in `latest.json`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/PetukhovArt/berth/main/install.sh | sh
 ```
 
-It puts the prebuilt binary from the latest GitHub release into `~/.local/bin` (`BERTH_INSTALL_DIR`
-overrides it) and falls back to `cargo install --git` when no release matches. From source, on any
-platform, with a Rust toolchain:
+The same without the script, on any platform:
 
 ```sh
 cargo install --git https://github.com/PetukhovArt/berth berth --locked
 ```
-
-On Windows, releases carry a zip of `berth.exe` instead, see [windows.md](windows.md#install).
 
 berth was called pacer up to 0.20. Its first start copies your pacer data over and leaves pacer running;
 see [Moving from pacer](configuration.md#moving-from-pacer).
