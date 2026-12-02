@@ -141,6 +141,7 @@ export const settings = {
       claude: 'Claude (chat)',
       codex: 'Codex',
       grok: 'Grok',
+      gemini: 'Gemini',
       terminal: 'Terminal without an agent',
     },
     sessionsDefaultModel: {

@@ -182,6 +182,7 @@ export const SETTINGS = {
       { value: 'claude', label: 'settings.def.sessionsDefaultKind.claude' },
       { value: 'codex', label: 'settings.def.sessionsDefaultKind.codex' },
       { value: 'grok', label: 'settings.def.sessionsDefaultKind.grok' },
+      { value: 'gemini', label: 'settings.def.sessionsDefaultKind.gemini' },
       { value: 'terminal', label: 'settings.def.sessionsDefaultKind.terminal' },
     ],
   },

@@ -144,6 +144,7 @@ export const settings: Translation<typeof en> = {
       claude: 'Claude (чат)',
       codex: 'Codex',
       grok: 'Grok',
+      gemini: 'Gemini',
       terminal: 'Терминал без агента',
     },
     sessionsDefaultModel: {

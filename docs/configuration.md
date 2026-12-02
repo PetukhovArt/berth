@@ -187,11 +187,17 @@ they stay out of `git status` and out of commits. Remove `shared_setup` and run
 ## Chat or terminal
 
 A new Claude or Grok session opens in the chat view: berth drives the CLI over a protocol and keeps the
-transcript. Codex opens in its terminal. In New Session the plain name is the chat (`Claude`) and the
+transcript. Codex and Gemini open in their terminal. In New Session the plain name is the chat (`Claude`) and the
 terminal sits beside it (`Claude (terminal)`). A session also switches either way from its row menu
 (`Open in terminal`, `Back to chat`) and resumes the same conversation; turns taken in the other view
 are not shown in the chat history. Sessions that already exist, and Resume or Continue of a
 conversation, keep the way they ran.
+
+A Gemini session reports its turns through hooks berth adds to `~/.gemini/settings.json`
+(`$GEMINI_CLI_HOME/.gemini/settings.json` when that is set), marked `_berthManaged`; your own keys
+and hooks in that file stay as they are. berth starts `gemini` with `--approval-mode yolo`, resumes
+it with `--resume` after a restart, and reads the context meter from its session file. Gemini's chat
+(`gemini --acp`) is an ACP provider that stays off until you turn it on.
 
 Settings > Providers turns the chat off per agent. By hand it is `config.json`:
 
@@ -421,7 +427,7 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `terminal.evictHiddenAfter` | `10` | Terminal | minutes a hidden session tab keeps its terminal; after that it frees it and reconnects with history when shown again. `0` keeps terminals |
 | `terminal.cursor_blink` | `true` | Terminal | blinking cursor |
 | `terminal.option_as_meta` | `true` on macOS, `false` elsewhere | Terminal | on macOS, Option+key sends Esc+key, so Option+B, Option+F and Option+Backspace work by word; off, Option types accented characters |
-| `sessions.default_kind` | `claude:terminal` | Sessions | the type New Session selects: `claude:terminal` (Claude in the terminal), `claude` (the Claude chat, or the terminal when that chat is off), `codex`, `grok`, or `terminal` for a shell without an agent |
+| `sessions.default_kind` | `claude:terminal` | Sessions | the type New Session selects: `claude:terminal` (Claude in the terminal), `claude` (the Claude chat, or the terminal when that chat is off), `codex`, `grok`, `gemini`, or `terminal` for a shell without an agent |
 | `sessions.default_model` | empty | Sessions | model New Session fills in; empty lets the agent pick |
 | `sessions.default_effort` | empty | Sessions | effort New Session fills in; empty lets the agent pick |
 | `sessions.first_view` | `terminal` | Sessions | what an Agent session shows when you open it: its `terminal` (a chat agent has none and opens on its chat), its `chat`, or its `channel` when channels are available; the old value `agent` reads as `terminal` |

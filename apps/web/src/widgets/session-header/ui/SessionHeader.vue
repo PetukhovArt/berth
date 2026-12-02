@@ -26,7 +26,7 @@ const props = defineProps<{ panel: DockviewPanelApi; active: boolean }>();
 const { t, formatTime } = useI18n();
 
 const MODEL_TAIL = 40;
-const KIND_LABEL: Record<AgentKind, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', opencode: 'OpenCode', grok: 'Grok', acp: 'ACP' };
+const KIND_LABEL: Record<AgentKind, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', opencode: 'OpenCode', grok: 'Grok', gemini: 'Gemini', acp: 'ACP' };
 
 const berth = useBerth();
 

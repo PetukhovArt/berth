@@ -29,7 +29,7 @@ export type EndedChoice = 'continue' | 'new';
 
 const DESCRIPTION_LIMIT = 1500;
 const NAME_LIMIT = 60;
-const KIND_LABEL: Record<AgentKind, string> = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', opencode: 'OpenCode', grok: 'Grok', acp: 'ACP' };
+const KIND_LABEL: Record<AgentKind, string> = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', opencode: 'OpenCode', grok: 'Grok', gemini: 'Gemini', acp: 'ACP' };
 
 class Problem extends Error {}
 
