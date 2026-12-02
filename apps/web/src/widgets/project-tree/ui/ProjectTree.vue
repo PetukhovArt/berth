@@ -298,8 +298,7 @@ const moreItems = computed(() => {
   user-select: none;
 }
 
-.project-tree :is(input, textarea, [contenteditable]:not([contenteditable='false'])),
-.project-tree :deep(.p-message) {
+.project-tree :is(input, textarea, [contenteditable]:not([contenteditable='false'])) {
   -webkit-user-select: text;
   user-select: text;
 }

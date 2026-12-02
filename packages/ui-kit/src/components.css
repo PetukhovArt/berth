@@ -200,6 +200,7 @@
   user-select: none;
 }
 
+:root .p-message,
 :root :is(.p-select-overlay, .p-multiselect-overlay) :is(input, textarea),
 :root :is(.p-button, .p-togglebutton, .p-tab, .p-menu, .p-tieredmenu, .p-contextmenu) :is(input, textarea, [contenteditable]:not([contenteditable='false'])) {
   -webkit-user-select: text;
