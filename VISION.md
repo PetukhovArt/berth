@@ -9,7 +9,7 @@ A few words first. A harness is the agent program around a model: Claude Code, C
 
 Teams of developers who already use several agent CLIs and subscriptions, keep their code on their own network next to their own GitLab or GitHub, and have no platform team to run agent infrastructure. Team adoption comes first.
 
-Solo developers come second, and a team feature that makes the solo path worse is a bug. Today a solo user runs the daemon and the desktop app with no hub at all. Once the hub can be embedded in the daemon, a solo install runs the same code as a team, with one person in it.
+Solo developers come second, and a team feature that makes the solo path worse is a bug. Today a solo user needs no team hub: the daemon runs a hub on the machine for that one person, and it holds their Channels. Once local Workspaces move into that embedded hub too, a solo install runs the same code as a team, with one person in it.
 
 ## How it differs
 
@@ -32,7 +32,7 @@ Today Berth runs agent CLIs in git worktrees, shows which agent needs you in the
 
 Now: clean docs and this vision; the team hub tried on a real team before more is built on it; a Channel per task as the first view of a session; one Watcher and Event interface for today's event sources; panels each user can drag and arrange, with the layout kept.
 
-Next: a versioned hub protocol; the embedded hub for solo users; Organizations, Workspaces and Projects on the hub; the Hub Store; Agent Definitions and shared setup on the hub; rules with a read-only canvas; Machines, placing agents on them, and container isolation; Model Access; Workspace Worktrees.
+Next: a versioned hub protocol; local Workspaces moved into the embedded hub; Organizations, Workspaces and Projects on the hub; the Hub Store; Agent Definitions and shared setup on the hub; rules with a read-only canvas; Machines, placing agents on them, and container isolation; Model Access; Workspace Worktrees.
 
 Later: editing rules on the canvas and following their runs; Apps and forks of the default Apps; cloud sandboxes as Machines; a hosted hub for many organizations, as an option a team may choose.
 
@@ -55,7 +55,7 @@ These terms name things the code does not have yet. They move to [GLOSSARY.md](G
 - Workspace, in its new meaning: the co-dependent repos one team owns and changes together. Today a Workspace is a personal group of Projects in one app; it becomes a Workspace of the embedded hub.
 - Project, in its new meaning: one repo, known on the hub by its normalized git remote, or one path inside a monorepo; it belongs to exactly one Workspace. Today a Project is a repo added to Berth on one machine; it becomes that Project's checkout.
 - Workspace Worktree: one checkout for a session across the repos of a Workspace, each repo either writable on the session branch or read-only on its base branch.
-- Channel, in its wider meaning: the thread people read for each task or Workspace Worktree, where agents post summaries, questions and results. Today a Channel is a team hub stream; it becomes the first view of every session, solo users included.
+- Channel, in its wider meaning: the thread people read for each task or Workspace Worktree, where agents post summaries, questions and results. Today a Channel is a stream on the team hub, or on the embedded hub when no team hub is set, and a session can show it beside its terminal; it becomes the first view of every session, solo users included.
 - Agent Definition: a role an Agent plays, with its harness, model, instructions, setup bundle, machine needs, limits and account. An Agent runs from a Definition on a Machine.
 - Machine: a daemon registered on a hub, with labels that say what it can run.
 - Isolation: how an Agent is separated from others on its Machine: on the host, in a container, or later in a cloud sandbox.
