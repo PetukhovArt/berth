@@ -3,16 +3,11 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/PetukhovArt/berth/main/install.sh | sh
 #
-# Grabs the prebuilt binary for this platform from the latest GitHub release,
-# falling back to `cargo install --git` when no release (or no matching asset)
-# exists. Running it again updates in place.
-#
-# Environment overrides:
-#   BERTH_INSTALL_DIR   install destination (default: ~/.local/bin)
+# Running it again updates in place.
 set -eu
 
 REPO="PetukhovArt/berth"
-INSTALL_DIR="${BERTH_INSTALL_DIR:-$HOME/.local/bin}"
+SOURCE_DOCS="https://github.com/$REPO/blob/main/docs/getting-started.md#build-from-source"
 
 say() { printf '%s\n' "$*"; }
 err() {
@@ -20,22 +15,9 @@ err() {
     exit 1
 }
 
-detect_target() {
+check_os() {
     case "$(uname -s)" in
-    Darwin)
-        case "$(uname -m)" in
-        arm64) echo aarch64-apple-darwin ;;
-        x86_64) echo x86_64-apple-darwin ;;
-        *) return 1 ;;
-        esac
-        ;;
-    Linux)
-        case "$(uname -m)" in
-        x86_64) echo x86_64-unknown-linux-musl ;;
-        aarch64 | arm64) echo aarch64-unknown-linux-musl ;;
-        *) return 1 ;;
-        esac
-        ;;
+    Darwin | Linux) ;;
     # This script is the unix path. berth itself runs on Windows too — it is
     # installed there from the release zip or with cargo, neither of which
     # needs a shell.
@@ -43,47 +25,22 @@ detect_target() {
     esac
 }
 
-install_from_release() {
-    if [ -n "${BERTH_VERSION:-}" ]; then
-        url="https://github.com/$REPO/releases/download/v${BERTH_VERSION#v}/berth-$1.tar.gz"
-    else
-        url="https://github.com/$REPO/releases/latest/download/berth-$1.tar.gz"
-    fi
-    tmp=$(mktemp -d)
-    trap 'rm -rf "$tmp"' EXIT
-    say "downloading $url"
-    curl -fsSL "$url" -o "$tmp/berth.tar.gz" || return 1
-    tar -xzf "$tmp/berth.tar.gz" -C "$tmp"
-    mkdir -p "$INSTALL_DIR"
-    install -m 755 "$tmp/berth" "$INSTALL_DIR/berth"
-}
-
 install_from_source() {
+    say "berth releases publish Windows builds only for now: there is no $(uname -s) build to download."
     command -v cargo >/dev/null 2>&1 ||
-        err "no prebuilt binary available and cargo is not installed — get Rust from https://rustup.rs and re-run"
-    say "building from source (this takes a few minutes)…"
-    cargo install --git "https://github.com/$REPO" berth --locked --force
+        err "build berth from source instead: get Rust from https://rustup.rs and re-run this script, or see $SOURCE_DOCS"
+    say "building from source with cargo (this takes a few minutes)..."
+    if [ -n "${BERTH_VERSION:-}" ]; then
+        cargo install --git "https://github.com/$REPO" --tag "v${BERTH_VERSION#v}" berth --locked --force
+    else
+        cargo install --git "https://github.com/$REPO" berth --locked --force
+    fi
 }
 
 main() {
-    command -v curl >/dev/null 2>&1 || err "curl is required"
-
-    installed=""
-    if target=$(detect_target); then
-        if install_from_release "$target"; then
-            installed="$INSTALL_DIR/berth"
-        else
-            reason="couldn't download berth-$target from the latest release"
-        fi
-    else
-        reason="no prebuilt binary for $(uname -s) $(uname -m)"
-    fi
-
-    if [ -z "$installed" ]; then
-        say "$reason — building from source instead"
-        install_from_source
-        installed="$HOME/.cargo/bin/berth"
-    fi
+    check_os
+    install_from_source
+    installed="$HOME/.cargo/bin/berth"
 
     version=$("$installed" --version 2>/dev/null || echo berth)
     say "installed $version → $installed"

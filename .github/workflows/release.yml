@@ -9,8 +9,8 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-  # Dry run: build the whole matrix on demand without publishing anything, so
-  # a cross-compile break is caught before a version bump lands.
+  # Dry run: build everything on demand without publishing anything, so
+  # a build break is caught before a version bump lands.
   workflow_dispatch:
 
 permissions:
@@ -74,11 +74,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Releases publish Windows builds only for now (docs/releasing.md).
         include:
-          - target: aarch64-apple-darwin
-            runner: macos-latest
-          - target: x86_64-apple-darwin
-            runner: macos-latest
           - target: x86_64-pc-windows-msvc
             runner: windows-latest
     steps:
@@ -96,13 +93,8 @@ jobs:
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }}
 
-      # The archive `install.sh` downloads.
-      - name: Package (unix)
-        if: matrix.runner != 'windows-latest'
-        run: tar -czf berth-${{ matrix.target }}.tar.gz -C target/${{ matrix.target }}/release berth
-
-      - name: Package (windows)
-        if: matrix.runner == 'windows-latest'
+      # The archive `berth upgrade` downloads.
+      - name: Package
         shell: pwsh
         run: Compress-Archive -Path target/${{ matrix.target }}/release/berth.exe -DestinationPath berth-${{ matrix.target }}.zip
 
@@ -111,10 +103,10 @@ jobs:
           name: archive-${{ matrix.target }}
           path: berth-${{ matrix.target }}.*
 
-  # The desktop app for every platform, with `berth` bundled beside it (the
+  # The desktop app, with `berth` bundled beside it (the
   # app starts the daemon from that copy), as the installer a person runs and
   # the signed package the app's updater installs. `latest.json`, written in
-  # the release job, points each platform at its package.
+  # the release job, points the updater at the package.
   desktop:
     needs: gate
     if: needs.gate.outputs.build == 'true'
@@ -128,18 +120,6 @@ jobs:
             runner: windows-latest
             target: x86_64-pc-windows-msvc
             bundles: nsis
-          - asset: aarch64-macos
-            runner: macos-latest
-            target: aarch64-apple-darwin
-            bundles: app,dmg
-          - asset: x86_64-macos
-            runner: macos-latest
-            target: x86_64-apple-darwin
-            bundles: app,dmg
-          - asset: x86_64-linux
-            runner: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-            bundles: deb
     defaults:
       run:
         shell: bash
@@ -164,12 +144,6 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - name: System libraries
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
-
       - name: Add rust target
         run: rustup target add ${{ matrix.target }}
 
@@ -180,10 +154,8 @@ jobs:
       - name: Bundled CLI
         run: |
           cargo build --release --locked -p berth --target ${{ matrix.target }}
-          ext=""
-          if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
           mkdir -p apps/desktop/src-tauri/binaries
-          cp "target/${{ matrix.target }}/release/berth$ext" "apps/desktop/src-tauri/binaries/berth-${{ matrix.target }}$ext"
+          cp "target/${{ matrix.target }}/release/berth.exe" "apps/desktop/src-tauri/binaries/berth-${{ matrix.target }}.exe"
 
       # The app compares this version with the one latest.json names.
       - name: App version
@@ -191,34 +163,20 @@ jobs:
 
       - run: pnpm build:tokens
 
-      # The `voice` feature (the local speech engine, Windows and macOS) compiles
+      # The `voice` feature (the local speech engine) compiles
       # whisper.cpp with CMake and its bindings with bindgen, which needs libclang.
       # The runner images carry both; this step only makes sure of it and tells
       # bindgen where LLVM is, as `Get-VoiceSetup` in scripts/install-app.ps1 does.
       - name: Speech engine tools
-        if: runner.os != 'Linux'
         run: |
-          if [ "$RUNNER_OS" = Windows ]; then
-            if [ ! -f "/c/Program Files/LLVM/bin/libclang.dll" ]; then choco install llvm -y --no-progress; fi
-            if ! command -v cmake >/dev/null; then
-              choco install cmake -y --no-progress --installargs 'ADD_CMAKE_TO_PATH=System'
-              echo 'C:\Program Files\CMake\bin' >> "$GITHUB_PATH"
-            fi
-            # bindgen asks clang.exe for its include folders: libclang.dll alone does not find them.
-            echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
-            echo 'CLANG_PATH=C:\Program Files\LLVM\bin\clang.exe' >> "$GITHUB_ENV"
-          else
-            # libclang comes with the Xcode Command Line Tools.
-            command -v cmake >/dev/null || brew install cmake
-            xcode-select -p
-            # cmake-rs builds whisper.cpp for macOS 10.13 unless told otherwise, and its
-            # std::filesystem needs 10.15 ("'path' is unavailable: introduced in macOS 10.15").
-            # Apple silicon starts at 11.0.
-            case "${{ matrix.target }}" in
-              aarch64-*) echo 'MACOSX_DEPLOYMENT_TARGET=11.0' >> "$GITHUB_ENV" ;;
-              *) echo 'MACOSX_DEPLOYMENT_TARGET=10.15' >> "$GITHUB_ENV" ;;
-            esac
+          if [ ! -f "/c/Program Files/LLVM/bin/libclang.dll" ]; then choco install llvm -y --no-progress; fi
+          if ! command -v cmake >/dev/null; then
+            choco install cmake -y --no-progress --installargs 'ADD_CMAKE_TO_PATH=System'
+            echo 'C:\Program Files\CMake\bin' >> "$GITHUB_PATH"
           fi
+          # bindgen asks clang.exe for its include folders: libclang.dll alone does not find them.
+          echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
+          echo 'CLANG_PATH=C:\Program Files\LLVM\bin\clang.exe' >> "$GITHUB_ENV"
 
       # sherpa-onnx-sys downloads its libraries into target/sherpa-onnx-prebuilt on
       # its own, and a restored cache breaks that: the cache action prunes the files
@@ -226,39 +184,32 @@ jobs:
       # folder as done (build.rs: `if lib_dir.is_dir() { return }`), so the link fails
       # with "could not find native static library" or LNK1181. Downloading the
       # archive here, outside target/, and pointing SHERPA_ONNX_LIB_DIR at it skips that
-      # logic. The archive names are the ones its build.rs picks for each target
-      # (static on macOS, shared with the `shared` feature on Windows).
+      # logic. The archive name is the one its build.rs picks for the target
+      # with the `shared` feature.
       - name: Speech engine libraries
-        if: runner.os != 'Linux'
         run: |
           version=$(awk -F'"' '/^name = "sherpa-onnx-sys"/ { found = 1; next } found && /^version = / { print $2; exit }' Cargo.lock)
           test -n "$version"
           case "${{ matrix.target }}" in
             x86_64-pc-windows-msvc) stem="sherpa-onnx-v$version-win-x64-shared-MT-Release-lib" ;;
-            aarch64-apple-darwin) stem="sherpa-onnx-v$version-osx-arm64-static-lib" ;;
-            x86_64-apple-darwin) stem="sherpa-onnx-v$version-osx-x64-static-lib" ;;
           esac
           mkdir -p "$RUNNER_TEMP/sherpa-onnx"
           cd "$RUNNER_TEMP/sherpa-onnx"
           curl -fsSL --retry 5 --retry-all-errors -o "$stem.tar.bz2" "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$version/$stem.tar.bz2"
           tar -xjf "$stem.tar.bz2"
           test -d "$stem/lib"
-          lib="$PWD/$stem/lib"
-          if [ "$RUNNER_OS" = Windows ]; then lib=$(cygpath -w "$lib"); fi
+          lib=$(cygpath -w "$PWD/$stem/lib")
           echo "SHERPA_ONNX_LIB_DIR=$lib" >> "$GITHUB_ENV"
           ls "$lib"
           cd "$GITHUB_WORKSPACE"
-          # The Windows build links sherpa-onnx as DLLs, which the installer has to carry
+          # The build links sherpa-onnx as DLLs, which the installer has to carry
           # beside `berth-desktop.exe` (the wake word needs them), and tauri-build wants every
           # resource to exist before it compiles, so they are copied now.
-          if [ "$RUNNER_OS" = Windows ]; then
-            for dll in sherpa-onnx-c-api onnxruntime; do
-              cp "$lib/$dll.dll" apps/desktop/src-tauri/binaries/
-            done
-          fi
+          for dll in sherpa-onnx-c-api onnxruntime; do
+            cp "$lib/$dll.dll" apps/desktop/src-tauri/binaries/
+          done
 
       - name: Visual C++ runtime
-        if: runner.os == 'Windows'
         run: |
           # whisper.cpp makes berth-desktop.exe import MSVCP140.dll, which a Windows without the
           # Visual C++ runtime lacks; the app-local copies beside the exe cover that.
@@ -272,19 +223,13 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          features=updater
-          extra=()
-          case "$RUNNER_OS" in
-            Windows) features=updater,voice; extra=(--config src-tauri/tauri.release.voice-windows.conf.json) ;;
-            macOS) features=updater,voice ;;
-          esac
           pnpm exec tauri build \
             --target ${{ matrix.target }} \
             --bundles ${{ matrix.bundles }} \
-            --features "$features" \
+            --features updater,voice \
             --config src-tauri/tauri.release.conf.json \
             --config src-tauri/tauri.version.conf.json \
-            "${extra[@]}"
+            --config src-tauri/tauri.release.voice-windows.conf.json
 
       - name: Name the files
         run: |
@@ -292,13 +237,8 @@ jobs:
           name="berth-desktop-${{ matrix.asset }}"
           one() { test "$(ls $1 | wc -l)" -eq 1 && ls $1; }
           mkdir out
-          case "$RUNNER_OS" in
-            Windows) package=$(one "$bundle/nsis/*-setup.exe"); file="$name-setup.exe" ;;
-            macOS)
-              cp "$(one "$bundle/dmg/*.dmg")" "out/$name.dmg"
-              package=$(one "$bundle/macos/*.app.tar.gz"); file="$name.app.tar.gz" ;;
-            Linux) package=$(one "$bundle/deb/*.deb"); file="$name.deb" ;;
-          esac
+          package=$(one "$bundle/nsis/*-setup.exe")
+          file="$name-setup.exe"
           cp "$package" "out/$file"
           cp "$package.sig" "out/$file.sig"
 
@@ -336,8 +276,9 @@ jobs:
             { echo "::error::CHANGELOG.md has no '## $VERSION (YYYY-MM-DD)' section"; exit 1; }
 
       # What the desktop app's updater reads from the latest release: one
-      # package per platform with the signature of its bytes. A platform
-      # missing here would make the updater reject the whole file.
+      # package per platform with the signature of its bytes. Installed Windows
+      # apps read this shape forever; an app whose platform has no entry here
+      # gets an error from its update check.
       - name: Update manifest
         env:
           VERSION: ${{ needs.gate.outputs.version }}
@@ -349,9 +290,6 @@ jobs:
           }
           {
             entry windows-x86_64 berth-desktop-x86_64-windows-setup.exe
-            entry darwin-aarch64 berth-desktop-aarch64-macos.app.tar.gz
-            entry darwin-x86_64 berth-desktop-x86_64-macos.app.tar.gz
-            entry linux-x86_64 berth-desktop-x86_64-linux.deb
           } | jq -s --arg version "$VERSION" --rawfile notes RELEASE_NOTES.md \
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '{version: $version, notes: ($notes | gsub("^\\s+|\\s+$"; "")), pub_date: $date, platforms: add}' > latest.json
@@ -371,11 +309,8 @@ jobs:
         with:
           tag_name: v${{ needs.gate.outputs.version }}
           files: |
-            berth-*.tar.gz
             berth-*.zip
-            berth-desktop-*.deb
             berth-desktop-*.exe
-            berth-desktop-*.dmg
             latest.json
           body_path: RELEASE_NOTES.md
 

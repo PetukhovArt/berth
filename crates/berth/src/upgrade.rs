@@ -1,6 +1,6 @@
 //! `berth upgrade`: re-run the published install script.
 //!
-//! install.sh already knows how to pick the right prebuilt binary, fall back
+//! install.sh already knows how to fall back
 //! to cargo, and report where it landed — this subcommand just saves the user
 //! from remembering the curl one-liner.
 
