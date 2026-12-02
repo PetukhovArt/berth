@@ -97,4 +97,4 @@ To file an issue, follow the `file-issue` skill (`.claude/skills/file-issue/SKIL
 
 Ideas not yet built are GitHub issues labelled `backlog` (`gh issue list --label backlog`): what is
 built, what is missing with `file:line`, and where the idea comes from. File a new idea the same way,
-per `docs/issues.md`. The milestone of the next version collects what it will ship.
+per `docs/issues.md`. There are no milestones: the plan is the vision issue and `VISION.md`'s Now list.
