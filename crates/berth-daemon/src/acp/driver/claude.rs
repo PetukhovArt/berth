@@ -12,7 +12,8 @@ use super::translator::{
 use super::Driver;
 use crate::acp::providers::AcpProvider;
 use crate::acp::wire::{Host, LaunchSpec, Wire};
-use crate::context_fill::{claude_prompt_tokens, claude_window, learn_claude_window};
+use crate::agent::claude::window::{claude_window, learn_claude_window};
+use crate::context_fill::claude_prompt_tokens;
 use anyhow::{anyhow, bail, ensure, Result};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};

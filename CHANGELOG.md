@@ -28,6 +28,7 @@
 - Fixed the phone Inbox header saying "Nothing needs you" while it lists open questions, approvals or unread Channels: they now count toward "need you"
 - Fixed the Team hub admin page failing to open when the hub runs a newer Berth that reports a member status this Berth does not know: such a member now shows as Unknown
 - Fixed a long Agent question in the Inbox pushing the rest of the sidebar down: it shows its first three lines, with the full text in its tooltip and the Channel
+- Fixed the context meter of a Claude terminal session counting against 200K on a model with a 1M window: it now counts against the window Claude Code itself uses, your `autoCompactWindow` setting or `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, else 400K on a 1M model, and its tooltip shows where auto-compact starts and the model window
 - Removed the macOS and Linux downloads from releases, which now carry Windows builds only: on macOS and Linux `install.sh` and `berth upgrade` build `berth` from source with cargo, the desktop app builds from source too, and a macOS or Linux app installed from an older release no longer finds updates
 
 ## 0.27.0 (2026-11-30)

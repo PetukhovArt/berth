@@ -87,7 +87,11 @@ pub fn usage_update(params: &Value) -> Option<ContextFill> {
     }
     let used = update.get("used")?.as_u64()?;
     let size = update.get("size")?.as_u64().filter(|size| *size > 0)?;
-    Some(ContextFill { used, size })
+    Some(ContextFill {
+        used,
+        size,
+        ..ContextFill::default()
+    })
 }
 
 pub fn config_option_update(params: &Value) -> Option<Vec<ConfigOption>> {
@@ -368,7 +372,8 @@ mod tests {
             usage_update(&usage),
             Some(ContextFill {
                 used: 53000,
-                size: 200000
+                size: 200000,
+                ..ContextFill::default()
             })
         );
         let other = json!({"update": {"sessionUpdate": "plan", "entries": []}});

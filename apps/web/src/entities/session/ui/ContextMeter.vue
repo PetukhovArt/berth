@@ -15,7 +15,13 @@ const tone = computed(() => (percent.value >= FULL_PERCENT ? 'full' : percent.va
 const compact = (value: number) => formatNumber(value, { notation: 'compact', maximumFractionDigits: 1 });
 const share = computed(() => t('agents.context.percent', { percent: percent.value }));
 const tokens = computed(() => t('agents.context.tokens', { used: compact(props.fill.used), size: compact(props.fill.size) }));
-const tooltip = computed(() => t('agents.context.tooltip', { percent: percent.value, used: formatNumber(props.fill.used), size: formatNumber(props.fill.size) }));
+const tooltip = computed(() => {
+  const { used, size, window: modelWindow, compact_at: compactAt } = props.fill;
+  const params = { percent: percent.value, used: formatNumber(used), size: formatNumber(size) };
+  if (!modelWindow) return t('agents.context.tooltip', params);
+  if (!compactAt) return t('agents.context.modelWindowTooltip', { ...params, window: formatNumber(modelWindow) });
+  return t('agents.context.compactTooltip', { ...params, window: formatNumber(modelWindow), compactAt: formatNumber(compactAt) });
+});
 </script>
 
 <template>

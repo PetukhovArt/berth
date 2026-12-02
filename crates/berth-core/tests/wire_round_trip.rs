@@ -154,7 +154,9 @@ fn state(full: bool) -> AcpSessionState {
         ],
         context: Some(ContextFill {
             used: 124_000,
-            size: 200_000,
+            size: 350_000,
+            window: Some(1_000_000),
+            compact_at: Some(317_000),
         }),
     }
 }

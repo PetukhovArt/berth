@@ -38,7 +38,7 @@ pub fn install_mod(dir: &Path) -> Result<()> {
 
 const FIRST_VERSION_WITH_MODS: (u32, u32, u32) = (2, 1, 287);
 
-const MANAGED_SETTINGS: &[&str] = &[
+pub(crate) const MANAGED_SETTINGS: &[&str] = &[
     "C:\\Program Files\\ClaudeCode\\managed-settings.json",
     "C:\\ProgramData\\ClaudeCode\\managed-settings.json",
     "/Library/Application Support/ClaudeCode/managed-settings.json",

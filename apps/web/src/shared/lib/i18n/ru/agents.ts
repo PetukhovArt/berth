@@ -165,6 +165,8 @@ export const agents: Translation<typeof en> = {
     percent: '{percent}%',
     tokens: '· {used} / {size}',
     tooltip: 'Окно контекста: занято {used} из {size} токенов ({percent}%) на последнем вызове модели',
+    modelWindowTooltip: 'Контекст: {used} из {size} токенов ({percent}%), окно модели {window}',
+    compactTooltip: 'Контекст: {used} из {size} токенов ({percent}%), автосжатие на {compactAt}, окно модели {window}',
   },
   metrics: {
     title: 'Память',

@@ -1,14 +1,11 @@
+use crate::agent::claude::window as claude;
 use crate::registry::Daemon;
-use berth_core::{AgentId, Backend, ContextFill, PrewarmInfo, SessionRef};
+use berth_core::{env, AgentId, Backend, ContextFill, PrewarmInfo, SessionRef};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
-use std::sync::{LazyLock, Mutex};
 
-const DEFAULT_WINDOW: u64 = 200_000;
-const LONG_WINDOW: u64 = 1_000_000;
-const LONG_MARK: &str = "[1m]";
 const FIRST_READ_TAIL: u64 = 4 * 1024 * 1024;
 
 /// How one agent CLI records the size of its prompt: the line parser and
@@ -16,17 +13,35 @@ const FIRST_READ_TAIL: u64 = 4 * 1024 * 1024;
 pub struct ContextFormat {
     parse: fn(&[u8]) -> Option<Reading>,
     locate: fn(&Source) -> Option<PathBuf>,
+    window: fn(&Reading, &Source) -> Option<Windows>,
 }
 
 pub(crate) const CLAUDE_FORMAT: ContextFormat = ContextFormat {
     parse: claude_reading,
     locate: claude_transcript,
+    window: claude::resolve,
 };
 
 pub(crate) const CODEX_FORMAT: ContextFormat = ContextFormat {
     parse: codex_reading,
     locate: codex_transcript,
+    window: transcript_window,
 };
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Windows {
+    pub size: u64,
+    pub model: Option<u64>,
+    pub compact_at: Option<u64>,
+}
+
+fn transcript_window(reading: &Reading, _: &Source) -> Option<Windows> {
+    reading.window_from_transcript.map(|size| Windows {
+        size,
+        model: None,
+        compact_at: None,
+    })
+}
 
 pub(crate) struct Source {
     pub agent: AgentId,
@@ -35,45 +50,7 @@ pub(crate) struct Source {
     pub cwd: PathBuf,
     pub hinted: Option<PathBuf>,
     pub launch_model: Option<String>,
-}
-
-static CLAUDE_WINDOWS_SEEN_BY_CHATS: LazyLock<Mutex<HashMap<String, u64>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-pub(crate) fn learn_claude_window(model: &str, window: u64) {
-    if model.is_empty() || window == 0 {
-        return;
-    }
-    CLAUDE_WINDOWS_SEEN_BY_CHATS
-        .lock()
-        .unwrap()
-        .insert(model.to_string(), window);
-}
-
-fn learned_claude_window(model: &str) -> Option<u64> {
-    CLAUDE_WINDOWS_SEEN_BY_CHATS
-        .lock()
-        .unwrap()
-        .get(model)
-        .copied()
-}
-
-pub(crate) fn claude_window(model: Option<&str>, launch_model: Option<&str>, used: u64) -> u64 {
-    if let Some(window) = model
-        .and_then(learned_claude_window)
-        .filter(|window| *window >= used)
-    {
-        return window;
-    }
-    let long = [model, launch_model]
-        .into_iter()
-        .flatten()
-        .any(|m| m.contains(LONG_MARK));
-    if long || used > DEFAULT_WINDOW {
-        LONG_WINDOW
-    } else {
-        DEFAULT_WINDOW
-    }
+    pub launch_args: Vec<String>,
 }
 
 pub(crate) fn claude_prompt_tokens(usage: &serde_json::Value) -> u64 {
@@ -97,6 +74,16 @@ pub(crate) fn terminal_sources(
                 return None;
             }
             let format = crate::agent::history(agent.kind)?.context?;
+            let launch = crate::agent::Launch {
+                session: None,
+                model: agent.model.as_deref(),
+                effort: agent.effort.as_deref(),
+                prompt: None,
+                system_prompt: None,
+            };
+            let launch_args = crate::agent::terminal(agent.kind)
+                .map(|t| t.command(&launch, env::var(env::AGENT_CMD).as_deref()).1)
+                .unwrap_or_default();
             let cwd = daemon
                 .store
                 .get_worktree(&agent.worktree_id)
@@ -110,6 +97,7 @@ pub(crate) fn terminal_sources(
                 cwd,
                 hinted: daemon.transcript_path(id),
                 launch_model: agent.model.clone(),
+                launch_args,
             })
         })
         .collect()
@@ -129,9 +117,9 @@ struct Cursor {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Reading {
-    used: u64,
-    window_from_transcript: Option<u64>,
-    model: Option<String>,
+    pub used: u64,
+    pub window_from_transcript: Option<u64>,
+    pub model: Option<String>,
 }
 
 impl ContextReader {
@@ -162,20 +150,17 @@ impl ContextReader {
             let cursor = self.by_agent.get_mut(&source.agent).expect("just inserted");
             advance(cursor, source.format.parse);
             if let Some(reading) = &cursor.last {
-                let size = reading.window_from_transcript.unwrap_or_else(|| {
-                    claude_window(
-                        reading.model.as_deref(),
-                        source.launch_model.as_deref(),
-                        reading.used,
-                    )
-                });
-                out.insert(
-                    source.agent.clone(),
-                    ContextFill {
-                        used: reading.used,
-                        size,
-                    },
-                );
+                if let Some(windows) = (source.format.window)(reading, source) {
+                    out.insert(
+                        source.agent.clone(),
+                        ContextFill {
+                            used: reading.used,
+                            size: windows.size,
+                            window: windows.model,
+                            compact_at: windows.compact_at,
+                        },
+                    );
+                }
             }
         }
         self.by_agent
@@ -369,6 +354,148 @@ struct CodexUsage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::claude::window::{claude_window, learn_claude_window, windows, Inputs};
+    use std::path::Path;
+
+    struct Launched<'a> {
+        model: &'a str,
+        env: &'a [(&'a str, &'a str)],
+        args: &'a [&'a str],
+        cwd: &'a Path,
+        user_dir: &'a Path,
+    }
+
+    fn effective(launched: Launched) -> Windows {
+        let env = |name: &str| {
+            launched
+                .env
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.to_string())
+        };
+        let args: Vec<String> = launched.args.iter().map(|a| a.to_string()).collect();
+        windows(&Inputs {
+            transcript_model: Some(launched.model),
+            launch_model: None,
+            used: 162_399,
+            env: &env,
+            args: &args,
+            cwd: launched.cwd,
+            user_dir: Some(launched.user_dir),
+            managed: &[],
+        })
+    }
+
+    fn settings(dir: &Path, json: &str) {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join("settings.json"), json).unwrap();
+    }
+
+    #[test]
+    fn a_terminal_claude_measures_against_its_auto_compact_window() {
+        let home = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let (user_dir, cwd) = (home.path().join(".claude"), project.path());
+        let opus = |env: &'static [(&'static str, &'static str)]| {
+            effective(Launched {
+                model: "claude-opus-5-5",
+                env,
+                args: &[],
+                cwd,
+                user_dir: &user_dir,
+            })
+        };
+
+        assert_eq!(
+            opus(&[]),
+            Windows {
+                size: 400_000,
+                model: Some(1_000_000),
+                compact_at: Some(367_000)
+            },
+            "a native 1M model with nothing set compacts at auto, 400K"
+        );
+        assert_eq!(
+            opus(&[("CLAUDE_CODE_DISABLE_1M_CONTEXT", "1")]).size,
+            200_000
+        );
+
+        settings(&user_dir, r#"{"autoCompactWindow": 350000}"#);
+        assert_eq!(
+            opus(&[]),
+            Windows {
+                size: 350_000,
+                model: Some(1_000_000),
+                compact_at: Some(317_000)
+            }
+        );
+        assert_eq!(
+            opus(&[("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "500k")]).size,
+            500_000
+        );
+        assert_eq!(
+            opus(&[("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "50000")]).size,
+            350_000,
+            "a value under 100K is ignored"
+        );
+        assert_eq!(
+            effective(Launched {
+                model: "claude-opus-5-5",
+                env: &[],
+                args: &["--autocompact", "600000"],
+                cwd,
+                user_dir: &user_dir,
+            })
+            .size,
+            600_000
+        );
+
+        settings(
+            &user_dir,
+            r#"{"autoCompactWindow": 350000, "modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 450000}}}"#,
+        );
+        assert_eq!(opus(&[]).size, 450_000, "modelSettings beats top level");
+
+        settings(&cwd.join(".claude"), r#"{"autoCompactWindow": 300000}"#);
+        std::fs::write(
+            cwd.join(".claude").join("settings.local.json"),
+            r#"{"autoCompactWindow": 250000}"#,
+        )
+        .unwrap();
+        assert_eq!(opus(&[]).size, 250_000, "project local beats user");
+
+        settings(&user_dir, r#"{"autoCompactEnabled": false}"#);
+        std::fs::remove_dir_all(cwd.join(".claude")).unwrap();
+        assert_eq!(
+            opus(&[]),
+            Windows {
+                size: 1_000_000,
+                model: Some(1_000_000),
+                compact_at: None
+            }
+        );
+    }
+
+    #[test]
+    fn a_model_without_a_native_long_window_keeps_200k_unless_marked() {
+        let home = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let user_dir = home.path().join(".claude");
+        let size = |model: &str| {
+            effective(Launched {
+                model,
+                env: &[],
+                args: &[],
+                cwd: project.path(),
+                user_dir: &user_dir,
+            })
+            .size
+        };
+        assert_eq!(size("claude-opus-4-6[1m]"), 1_000_000);
+        assert_eq!(size("claude-sonnet-4-5-20250929"), 200_000);
+        assert_eq!(size("claude-opus-4-7"), 400_000);
+        assert_eq!(size("claude-haiku-5-5"), 400_000);
+    }
 
     #[test]
     fn claude_fill_is_the_prompt_of_the_last_main_call() {
@@ -386,6 +513,10 @@ mod tests {
         assert_eq!(consumed, lines.join("\n").len() + 1, "a partial line stays");
         assert_eq!(
             claude_window(Some("claude-opus-5-5"), Some("opus"), 106_452),
+            1_000_000
+        );
+        assert_eq!(
+            claude_window(Some("claude-sonnet-4-5"), Some("sonnet"), 106_452),
             200_000
         );
         assert_eq!(
@@ -446,6 +577,7 @@ mod tests {
             cwd: PathBuf::from("/nowhere"),
             hinted: Some(path.clone()),
             launch_model: None,
+            launch_args: Vec::new(),
         };
         let mut reader = ContextReader::default();
         let mut fill = || {
@@ -458,7 +590,9 @@ mod tests {
             fill(),
             Some(ContextFill {
                 used: 10,
-                size: 200_000
+                size: 400_000,
+                window: Some(1_000_000),
+                compact_at: Some(367_000)
             })
         );
         std::fs::write(&path, format!("{}\n{}\n", call(10), call(7))).unwrap();
@@ -466,7 +600,9 @@ mod tests {
             fill(),
             Some(ContextFill {
                 used: 7,
-                size: 200_000
+                size: 400_000,
+                window: Some(1_000_000),
+                compact_at: Some(367_000)
             })
         );
 

@@ -8,6 +8,7 @@ use berth_core::{env, AgentKind};
 use std::path::Path;
 
 mod limits;
+pub(crate) mod window;
 
 pub const KIND: AgentKind = AgentKind::Claude;
 

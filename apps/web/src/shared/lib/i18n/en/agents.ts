@@ -162,6 +162,8 @@ export const agents = {
     percent: '{percent}%',
     tokens: '· {used} / {size}',
     tooltip: 'Context window: {used} of {size} tokens used ({percent}%) as of the last model call',
+    modelWindowTooltip: 'Context: {used} of {size} tokens ({percent}%), model window {window}',
+    compactTooltip: 'Context: {used} of {size} tokens ({percent}%), auto-compact at {compactAt}, model window {window}',
   },
   metrics: {
     title: 'Memory',

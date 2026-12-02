@@ -429,7 +429,7 @@ type OrphanedSession = {
 };
 type PrewarmInfo = { worktree: string; kind: AgentKind; model: string | null };
 type ModelTokens = { model: string; input: number; output: number; cache_read: number; cache_write_5m: number; cache_write_1h: number };
-export type ContextFill = { used: number; size: number };
+export type ContextFill = { used: number; size: number; window?: number | null; compact_at?: number | null };
 type SessionMetrics = { session: SessionRef; pid: number; rss_bytes: number; procs: number; prewarm: PrewarmInfo | null; tokens?: { by_model: ModelTokens[] } | null; context?: ContextFill | null };
 type MetricsSnapshot = { daemon_pid: number; daemon_rss_bytes: number; system_total_bytes: number; sessions: SessionMetrics[]; sampled_at_ms: number };
 type EnterOutcome = 'AlreadyThere' | 'Relocating' | 'NextLaunch';
