@@ -12,7 +12,9 @@ type HubMemberStatus = 'pending' | 'approved' | 'revoked' | 'unknown';
 export type HubMember = { id: string; name: string; status: HubMemberStatus; role: string | null };
 export type HubAuditEntry = { seq: number; at: number; actor: string; actor_name: string; action: string; target: string; detail: unknown };
 export type HubAdmin = { catalog: string[]; roles: HubRole[]; members: HubMember[]; audit: HubAuditEntry[] };
-export type HubView = { state: 'off' } | { state: 'local' } | { state: 'legacy' } | { state: 'joined'; me: HubMe; admin: HubAdmin | null };
+export type HubView = { state: 'off' } | { state: 'local' } | { state: 'legacy' } | { state: 'pending'; member: string } | { state: 'joined'; me: HubMe; admin: HubAdmin | null };
+export type HubProvider = { id: string; name: string };
+export type HubSignIn = { url: string; code: string; code_verifier: string; redirect_uri: string; link: boolean };
 
 export type HubChange =
   | { SaveRole: { id: string | null; name: string; permissions: string[] } }
@@ -21,7 +23,7 @@ export type HubChange =
   | { Revoke: { member: string } };
 
 type Verdict = { ok: true } | { ok: false; reason: string };
-type HubState = 'loading' | 'off' | 'local' | 'legacy' | 'unreachable' | 'member' | 'admin';
+type HubState = 'loading' | 'off' | 'local' | 'legacy' | 'pending' | 'unreachable' | 'member' | 'admin';
 
 const view = shallowRef<HubView | null>(null);
 const failure = shallowRef<string | null>(null);
@@ -31,7 +33,12 @@ let generation = 0;
 function parseView(json: string): HubView {
   const value: unknown = JSON.parse(json);
   const record = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
-  const known = record.state === 'off' || record.state === 'local' || record.state === 'legacy' || (record.state === 'joined' && typeof record.me === 'object' && record.me !== null);
+  const known =
+    record.state === 'off' ||
+    record.state === 'local' ||
+    record.state === 'legacy' ||
+    (record.state === 'pending' && typeof record.member === 'string') ||
+    (record.state === 'joined' && typeof record.me === 'object' && record.me !== null);
   if (!known) throw new BerthCallError(t('agents.errors.unexpectedReply', { reply: json }));
   return value as HubView;
 }
@@ -56,12 +63,33 @@ export async function refreshHub(): Promise<void> {
   }
 }
 
-export async function changeHub(change: HubChange): Promise<void> {
-  const next = unwrap(await call({ ChangeHub: { change: JSON.stringify(change) } }));
+async function settle(request: Parameters<typeof call>[0]): Promise<HubView> {
+  const next = unwrap(await call(request));
   generation++;
   refreshing.value = false;
   view.value = next;
   failure.value = null;
+  return next;
+}
+
+export async function changeHub(change: HubChange): Promise<void> {
+  await settle({ ChangeHub: { change: JSON.stringify(change) } });
+}
+
+export function signInHub(signIn: HubSignIn): Promise<HubView> {
+  return settle({ SignInHub: signIn });
+}
+
+export function signOutHub(): Promise<HubView> {
+  return settle({ SignOutHub: {} });
+}
+
+export async function hubProviders(url: string | null): Promise<HubProvider[]> {
+  const reply = await call({ GetHubProviders: { url } });
+  if (!('Hub' in reply)) throw new BerthCallError(t('agents.errors.unexpectedReply', { reply: Object.keys(reply).join('') }));
+  const value: unknown = JSON.parse(reply.Hub.json);
+  if (!Array.isArray(value)) throw new BerthCallError(t('agents.errors.unexpectedReply', { reply: reply.Hub.json }));
+  return value.filter((item): item is HubProvider => typeof item === 'object' && item !== null && typeof item.id === 'string' && typeof item.name === 'string');
 }
 
 let users = 0;
@@ -110,6 +138,7 @@ export function useHubAdmin() {
   return {
     me: computed(() => joined(view.value)?.me ?? null),
     admin: computed(() => joined(view.value)?.admin ?? null),
+    pending: computed(() => (view.value?.state === 'pending' ? view.value.member : null)),
     state: computed<HubState>(() => {
       if (failure.value !== null) return 'unreachable';
       const value = view.value;

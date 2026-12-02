@@ -1,6 +1,6 @@
 export const hub = {
   category: 'Team',
-  keywords: 'team hub members member roles role permissions permission audit admin approve revoke invite guest channels access',
+  keywords: 'team hub members member roles role permissions permission audit admin approve revoke invite guest channels access sign in login provider',
   title: 'Team hub',
   refused: 'Your role {role} does not allow this: {permission}',
   permission: {
@@ -53,6 +53,21 @@ export const hub = {
     local: 'Channels are kept on this machine. To share them with a team, connect a team hub: set these keys in config.json:',
     legacy: 'This hub is older than roles. Update the hub to manage members and roles here.',
     unreachable: 'Cannot reach the team hub: {error}',
+    pending: 'You are signed in. Waiting for an admin to approve you.',
+  },
+  signIn: {
+    hint: 'Sign in to the hub with your work account:',
+    linkHint: 'Add another sign-in to the same person on the hub:',
+    button: 'Sign in with {provider}',
+    link: 'Link {provider}',
+    waiting: 'Finish the sign-in with {provider} in your browser.',
+    cancel: 'Cancel',
+    with: 'Signed in with {provider}',
+    session: 'Signed in through a sign-in provider',
+    signOut: 'Sign out',
+    desktopOnly: 'Sign in to the hub in the Berth desktop app. This page has no way to finish a browser sign-in.',
+    listFailed: 'Cannot list the hub sign-in providers: {error}',
+    failed: 'Sign-in failed: {error}',
   },
   me: {
     who: 'You are {name}',

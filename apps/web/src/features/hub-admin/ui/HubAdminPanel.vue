@@ -6,6 +6,7 @@ import { permissionHint, permissionLabel, refreshHub, useHubAdmin } from '../../
 import HubAudit from './HubAudit.vue';
 import HubMembers from './HubMembers.vue';
 import HubRoles from './HubRoles.vue';
+import HubSignIn from './HubSignIn.vue';
 
 const { me, admin, state, failure, refreshing } = useHubAdmin();
 
@@ -25,6 +26,12 @@ onMounted(() => void refreshHub());
       <p class="keys"><code>hub_url</code><code>hub_token</code></p>
     </div>
     <p v-else-if="state === 'legacy'" class="muted" data-testid="hub-admin-state-legacy">{{ t('hub.state.legacy') }}</p>
+    <div v-else-if="state === 'pending'" class="block" data-testid="hub-admin-state-pending">
+      <VMessage severity="info" size="small">{{ t('hub.state.pending') }}</VMessage>
+      <div>
+        <VButton :label="t('common.refresh')" size="small" severity="secondary" :loading="refreshing" :disabled="refreshing" data-testid="hub-admin-pending-refresh" @click="refreshHub" />
+      </div>
+    </div>
     <div v-else-if="state === 'unreachable'" class="block" data-testid="hub-admin-state-unreachable">
       <VMessage severity="error" size="small" data-testid="hub-admin-error">{{ t('hub.state.unreachable', { error: failure ?? '' }) }}</VMessage>
       <div>
@@ -36,6 +43,7 @@ onMounted(() => void refreshHub());
         <p v-tooltip="me.name" class="who">{{ t('hub.me.who', { name: me.name }) }}</p>
         <p class="muted" data-testid="hub-admin-me-role">{{ t('hub.me.role', { role: me.role.name }) }}</p>
       </div>
+      <HubSignIn />
       <div v-if="state === 'member'" class="block" data-testid="hub-admin-state-member">
         <p class="muted">{{ t(me.permissions.length ? 'hub.me.grants' : 'hub.me.grantsNone') }}</p>
         <ul v-if="me.permissions.length" class="grants" data-testid="hub-admin-me-permissions">
@@ -54,6 +62,7 @@ onMounted(() => void refreshHub());
         </div>
       </template>
     </template>
+    <HubSignIn v-if="!me" />
   </div>
 </template>
 

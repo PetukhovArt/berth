@@ -88,6 +88,9 @@ macro_rules! plain_commands {
             free fs_list_markdown(root: String) = $crate::files::fs_list_markdown;
             free fs_list_dirs(root: String) = $crate::files::fs_list_dirs;
             local_free history_projects() = $crate::history_projects::history_projects;
+            local_free hub_address() = $crate::hub_sign_in::hub_address;
+            local_free hub_sign_in(provider: String) = $crate::hub_sign_in::hub_sign_in;
+            local_free hub_sign_in_cancel() = $crate::hub_sign_in::hub_sign_in_cancel;
             free worktree_changes(path: String, scope: Option<String>) = $crate::changes::worktree_changes;
             free worktree_commits(path: String) = $crate::changes::worktree_commits;
             free worktree_git_state(path: String) = $crate::git_step::worktree_git_state;

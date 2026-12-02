@@ -171,6 +171,7 @@ const READ_ONLY_REQUESTS: &[&str] = &[
     "GetOverlaps",
     "ListChannelGrants",
     "GetHub",
+    "GetHubProviders",
 ];
 
 fn acts_as_agent(request: &Value) -> bool {

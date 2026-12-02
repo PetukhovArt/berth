@@ -15,6 +15,7 @@ mod desktop;
 pub mod files;
 mod git_step;
 mod history_projects;
+pub mod hub_sign_in;
 pub use berth_core::host_text;
 pub mod legacy;
 pub mod merge_watch;

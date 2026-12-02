@@ -62,5 +62,5 @@ export { default as StatusDot } from './ui/StatusDot.vue';
 export { default as AttachmentChip } from './ui/AttachmentChip.vue';
 export { useAttachments } from './model/useAttachments';
 export { default as StatusIcon } from './ui/StatusIcon.vue';
-export { changeHub, permissionHint, permissionLabel, refreshHub, useHubAdmin, useMay } from './model/hub';
-export type { HubAdmin, HubAuditEntry, HubChange, HubMember, HubRole } from './model/hub';
+export { changeHub, hubProviders, permissionHint, permissionLabel, refreshHub, signInHub, signOutHub, useHubAdmin, useMay } from './model/hub';
+export type { HubAdmin, HubAuditEntry, HubChange, HubMember, HubProvider, HubRole, HubView } from './model/hub';

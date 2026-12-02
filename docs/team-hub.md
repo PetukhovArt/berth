@@ -112,7 +112,15 @@ the daemon, which keeps the session in its database, renews it before it runs ou
 of `hub_token`. Without `hub_url` in the config, the daemon uses the hub you signed in to. To link a
 second provider, run `berth hub login --link --provider <id>` while signed in or paired.
 `berth hub logout` ends the session at the hub, and the daemon goes back to `hub_token` if one is set.
-The desktop app does not sign in through providers yet.
+
+In the desktop app, set `hub_url` in `config.json` and open Settings > Team. It lists a Sign in with
+button for each provider the hub has. The app opens your browser on the hub, catches the answer on a
+loopback address the same way `berth hub login` does and hands it to the daemon. While an admin has
+not approved you yet, the page says so; Refresh shows the hub once you are approved. Signed in, the
+page shows who you are, your role and the provider, with a Sign out button, and a Link button for each
+other provider. A device paired with a token gets Link buttons too, which add the provider to the
+person that device belongs to. The phone web client cannot catch a browser sign-in: sign in on the
+desktop.
 
 ## Pick roles
 
