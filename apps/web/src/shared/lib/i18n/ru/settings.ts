@@ -296,6 +296,12 @@ export const settings: Translation<typeof en> = {
     contextOutsideEditor: 'вне терминала и редактора',
   },
   layout: {
+    label: 'Раскладка панелей',
+    description: 'Стопки, вкладки и размеры разделений хранятся в layout.json; правки файла вручную применяются на ходу.',
+    reset: 'Сбросить раскладку',
+    openJson: 'Открыть layout.json',
+    parseError: 'layout.json не разобран, действует последняя верная раскладка.',
+    keywords: 'раскладка панели вкладки стопка разделение сброс dock layout split stack layout.json',
     problem: {
       version: '«version» должно быть 1',
       dock: 'нет «dock»',

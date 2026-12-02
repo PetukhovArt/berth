@@ -5,9 +5,10 @@ import { FILE_PANEL_PREFIX, fileNameOf, filePanelId, isFilePanel, normalizePath 
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { useIsPhone } from '../../../shared/ui/kit';
-import { layoutIds, singleStack } from '../../../shared/model/layout';
-import { layoutLoaded, saveLayout, savedLayout, startLayout } from '../../../shared/model/layoutFile';
-import { externalKey, externalTarget, isExternalPanel, useExternalSessions, type ExternalSession } from './external';
+import { layoutIds, layoutText, normalizeLayout, singleStack, type Layout } from '../../../shared/model/layout';
+import { layoutLoaded, onLayoutText, saveLayout, savedLayout, startLayout } from '../../../shared/model/layoutFile';
+import { externalKey, externalOfKey, externalTarget, isExternalPanel, useExternalSessions, type ExternalSession } from './external';
+import { reviveChannel } from './channels';
 import { markSeen, onAgentSpawned, sessionKey, useBerth, type SessionNode, type SessionRef, type WorktreeNode } from './berth';
 import { loadOpenTabs, saveOpenTabs } from './openTabs';
 import { sessionPaths } from '../lib/sessionPaths';
@@ -207,8 +208,10 @@ function createSessionDock() {
     if (session) openExternal(session);
   }
 
+  const metricsPanel = (): PanelSpec => ({ id: METRICS_PANEL, component: 'metrics', title: t('agents.metrics.title'), params: titleKey('agents.metrics.title') });
+
   function openMetrics() {
-    openPanel({ id: METRICS_PANEL, component: 'metrics', title: t('agents.metrics.title'), params: titleKey('agents.metrics.title') });
+    openPanel(metricsPanel());
   }
 
   function openWhenListed(session: SessionRef, beside?: string, replace = false) {
@@ -226,6 +229,15 @@ function createSessionDock() {
     const session = isSessionPanel(id) ? berth?.sessions.value.get(id) : undefined;
     return session ? { id: session.key, component: 'session', title: session.name, params: { session: session.ref }, renderer: 'always' } : undefined;
   }
+
+  function reviveExternal(id: string): PanelSpec | undefined {
+    const conversation = externalOfKey(id);
+    if (!conversation) return undefined;
+    const title = useExternalSessions()?.anyByKey.value.get(id)?.title ?? conversation.id;
+    return { id, component: 'conversation', title, params: { harness: conversation.harness, id: conversation.id } };
+  }
+
+  const reviveMetrics = (id: string) => (id === METRICS_PANEL ? metricsPanel() : undefined);
 
   function finishRestore(api: DockviewApi) {
     restoring = false;
@@ -251,6 +263,16 @@ function createSessionDock() {
     const api = dock.api.value;
     if (loaded && api) reopen(api);
   });
+
+  function applyEdited(layout: Layout | null) {
+    const api = dock.api.value;
+    if (!layout || restoring || mobile.value || !api) return;
+    const current = dock.currentLayout(savable);
+    if (current && layoutText(normalizeLayout(layout, savable)) === layoutText(current)) return;
+    dock.applyLayout(layout);
+  }
+
+  onLayoutText(applyEdited);
 
   function closeGone(api: DockviewApi) {
     const sessions = berth?.sessions.value;
@@ -281,6 +303,9 @@ function createSessionDock() {
 
   dock.revivable(reviveFile);
   dock.revivable(reviveSession);
+  dock.revivable(reviveExternal);
+  dock.revivable(reviveMetrics);
+  dock.revivable(reviveChannel);
   dock.hook({
     keep: (id) => !isSessionPanel(id) || (berth?.sessions.value.has(id) ?? false),
     ready: reopen,

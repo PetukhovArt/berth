@@ -24,6 +24,8 @@ export const commands = {
     inboxNextWaiting: 'Open the next session that needs you',
     searchOpen: 'Search sessions, merge requests, tasks and conversation text',
     dockToggleMaximize: 'Maximize or restore the active panel group',
+    dockResetLayout: 'Reset the dock layout: all panels in one stack',
+    layoutOpenFile: 'Open layout.json in the editor',
     keymapOpenSettings: 'Customize keyboard shortcuts',
     keymapOpenFile: 'Open keymap.json in the editor',
   },

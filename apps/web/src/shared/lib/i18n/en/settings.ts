@@ -293,6 +293,12 @@ export const settings = {
     contextOutsideEditor: 'outside terminal and editor',
   },
   layout: {
+    label: 'Dock layout',
+    description: 'Stacks, tabs and split sizes of the dock are kept in layout.json, and hand edits to it apply while the app runs.',
+    reset: 'Reset layout',
+    openJson: 'Open layout.json',
+    parseError: 'layout.json could not be parsed, the last valid layout is in effect.',
+    keywords: 'dock layout split stack tabs panels reset layout.json',
     problem: {
       version: '«version» must be 1',
       dock: '«dock» is missing',

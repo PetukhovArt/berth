@@ -27,6 +27,8 @@ export const commands: Translation<typeof en> = {
     inboxNextWaiting: 'Открыть следующую сессию, где нужны вы',
     searchOpen: 'Поиск по сессиям, MR, задачам и тексту диалогов',
     dockToggleMaximize: 'Развернуть или вернуть активную группу панелей',
+    dockResetLayout: 'Сбросить раскладку: все панели в одну стопку',
+    layoutOpenFile: 'Открыть layout.json в редакторе',
     keymapOpenSettings: 'Настроить сочетания клавиш',
     keymapOpenFile: 'Открыть keymap.json в редакторе',
   },

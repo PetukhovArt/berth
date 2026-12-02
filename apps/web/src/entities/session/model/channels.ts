@@ -1,7 +1,7 @@
 import { computed, shallowRef } from 'vue';
 import { channelFitsWorktree } from '../../../shared/lib/channelKey';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { useDock } from '../../../shared/model/dock';
+import { useDock, type PanelSpec } from '../../../shared/model/dock';
 import { acknowledged, BerthCallError, call, isActive, onChannelAppended, useBerth } from './berth';
 
 export const agentName = (agent: string) => useBerth()?.entities.value.agents.get(agent)?.name ?? agent;
@@ -56,7 +56,8 @@ export const isOwnAgentRequest = (message: ChannelMessage) => message.authorAgen
 
 const SUMMARY_POLL_MS = 30_000;
 
-const channelPanelId = (key: string) => `channel:${key}`;
+const CHANNEL_PREFIX = 'channel:';
+const channelPanelId = (key: string) => `${CHANNEL_PREFIX}${key}`;
 
 export type ChannelPresent = { member: string; name: string; agents: string[] };
 
@@ -165,8 +166,12 @@ export function ownAgentsFor(channel: string, thread: readonly ChannelMessage[])
   return (here.length ? here : live).map((agent) => ({ id: agent.id, name: agent.name }));
 }
 
+const channelPanel = (key: string): PanelSpec => ({ id: channelPanelId(key), component: 'channel', title: `# ${key}`, params: { key } });
+
+export const reviveChannel = (id: string): PanelSpec | undefined => (id.startsWith(CHANNEL_PREFIX) && id.length > CHANNEL_PREFIX.length ? channelPanel(id.slice(CHANNEL_PREFIX.length)) : undefined);
+
 export function openChannel(key: string, split = false): void {
-  useDock().openPanel({ id: channelPanelId(key), component: 'channel', title: `# ${key}`, params: { key } }, split);
+  useDock().openPanel(channelPanel(key), split);
 }
 
 export async function joinChannel(key: string): Promise<void> {

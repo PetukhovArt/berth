@@ -301,7 +301,7 @@ A group of Panels in the dock that share one tab strip and show one Panel at a t
 _Avoid_: group, tab group
 
 **Layout**
-The arrangement of the dock: its splits with their sizes, the Stacks with their Panels in tab order, and the focused Panel. Each user's desktop app keeps it in `layout.json` beside `keymap.json`, rewritten on every change.
+The arrangement of the dock: its splits with their sizes, the Stacks with their Panels in tab order, and the focused Panel. Each user's desktop app keeps it in `layout.json` beside `keymap.json`, rewritten on every change and applied when hand edited.
 _Avoid_: workspace, perspective, arrangement
 
 **Welcome Page**

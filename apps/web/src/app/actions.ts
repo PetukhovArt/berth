@@ -7,7 +7,8 @@ import { toggleTheme } from '../shared/ui/appearance';
 import { requestSidebarSearch, toggleSidebar } from '../shared/model/sidebar';
 import { toggleInspector } from '../shared/model/inspector';
 import { openUpdate } from '../features/update';
-import { toggleMaximizedGroup, toggleQuickOpen } from '../shared/model/dock';
+import { resetDockLayout, toggleMaximizedGroup, toggleQuickOpen } from '../shared/model/dock';
+import { openLayoutExternal } from '../shared/model/layoutFile';
 import { startNewSession } from '../features/new-session';
 import { openNextNeedingYou } from '../features/attention';
 import { openSearch } from '../widgets/search';
@@ -49,6 +50,8 @@ defineAction({ id: 'session.view.chat', title: 'agents.sessionView.action.chat',
 defineAction({ id: 'session.view.mr', title: 'agents.sessionView.action.mr', category: VIEW, run: () => showViewInActivePanel('mr') });
 defineAction({ id: 'session.view.diff', title: 'agents.sessionView.action.diff', category: VIEW, run: () => showViewInActivePanel('diff') });
 defineAction({ id: 'dock.toggleMaximize', title: 'commands.action.dockToggleMaximize', category: VIEW, run: toggleMaximizedGroup });
+defineAction({ id: 'dock.resetLayout', title: 'commands.action.dockResetLayout', category: VIEW, run: resetDockLayout });
+defineAction({ id: 'layout.openFile', title: 'commands.action.layoutOpenFile', category: VIEW, run: () => openLayoutExternal() });
 
 defineAction({ id: 'voice.pushToTalk', title: 'voice.action.pushToTalk', category: 'voice.category', run: holdToTalk });
 defineAction({ id: 'voice.wakeWord', title: 'voice.action.wakeWord', category: 'voice.category', run: toggleWakeWord });

@@ -20,6 +20,7 @@ import { isDark, toggleTheme } from '../../shared/ui/appearance';
 import { openReview, reviveReview } from '../../entities/merge-request';
 import { useDock } from '../../shared/model/dock';
 import { SearchPopup, reviveSearch } from '../../widgets/search';
+import { reviveIssue } from '../../entities/jira-issue';
 import { VoiceIndicator } from '../../features/voice-input';
 
 const SettingsView = defineAsyncComponent(() => import('../../pages/settings').then((m) => m.SettingsView));
@@ -37,6 +38,7 @@ const viewKey = 'berth.view.v2';
 
 useDock().revivable(reviveReview);
 useDock().revivable(reviveSearch);
+useDock().revivable(reviveIssue);
 
 try {
   view.value = JSON.parse(localStorage.getItem(viewKey) ?? '') as View;

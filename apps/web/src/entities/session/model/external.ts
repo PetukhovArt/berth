@@ -47,6 +47,15 @@ const OWNER_RETRIES = 3;
 export const externalKey = (session: Pick<ExternalSession, 'harness' | 'id'>) => `${EXTERNAL_PREFIX}${session.harness}:${session.id}`;
 export const isExternalPanel = (id: string) => id.startsWith(EXTERNAL_PREFIX);
 
+export function externalOfKey(key: string): Pick<ExternalSession, 'harness' | 'id'> | null {
+  if (!isExternalPanel(key)) return null;
+  const rest = key.slice(EXTERNAL_PREFIX.length);
+  const split = rest.indexOf(':');
+  const harness = rest.slice(0, split);
+  const id = rest.slice(split + 1);
+  return split > 0 && id && isHarness(harness) ? { harness, id } : null;
+}
+
 export const isHarness = (kind: unknown): kind is Harness => typeof kind === 'string' && Object.keys(RESUME_COMMAND).includes(kind);
 
 export function resumeCommand(session: Pick<ExternalSession, 'harness' | 'id'>): string {

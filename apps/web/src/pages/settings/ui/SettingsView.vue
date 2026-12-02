@@ -18,6 +18,7 @@ import { ProvidersPanel } from '../../../features/manage-providers';
 import { PushToggle } from '../../../features/web-push';
 import { VoiceModelsRow } from '../../../features/voice-input';
 import { UpdatesPanel } from '../../../features/update';
+import { DockLayoutRow } from '../../../features/dock-layout';
 import { voiceModels } from '../../../shared/lib/nativeVoice';
 import { isDesktop } from '../../../bridge';
 import SettingsJsonEditor from '../../../shared/ui/SettingsJsonEditor.vue';
@@ -62,6 +63,7 @@ const showConnectors = computed(() => panelShown('connectors', t('settings.conne
 const showChat = computed(() => panelShown('chat', `${t('settings.category.chat').toLowerCase()} ${t('settings.chatKeywords')}`));
 const showTeam = computed(() => panelShown('team', `${t('hub.category').toLowerCase()} ${t('hub.keywords')}`));
 const showUpdates = computed(() => isDesktop && panelShown('app', `${t('update.category').toLowerCase()} ${t('update.versions.keywords')}`));
+const showDockLayout = computed(() => panelShown('appearance', `${t('settings.category.appearance').toLowerCase()} ${t('settings.layout.keywords')}`));
 const showVoiceModels =computed(() => Boolean(voiceModels.value?.supported) && panelShown('sessions', t('voice.models.keywords')));
 const groups = computed(() =>
   CATEGORIES.map((entry) => ({
@@ -225,10 +227,13 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
             <h2 v-if="normalizedQuery">{{ t(group.label) }}</h2>
             <SettingRow v-for="key in group.keys" :key="key" :setting-key="key" />
           </section>
+          <section v-if="showDockLayout" class="group" data-testid="settings-dock-layout">
+            <DockLayoutRow />
+          </section>
           <section v-if="showVoiceModels" class="group" data-testid="settings-voice-models">
             <VoiceModelsRow />
           </section>
-          <p v-if="!groups.length && !showConnectors && !showProviders && !showRouter && !showChat && !showTeam && !showVoiceModels && !showUpdates" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
+          <p v-if="!groups.length && !showConnectors && !showProviders && !showRouter && !showChat && !showTeam && !showVoiceModels && !showUpdates && !showDockLayout" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
         </div>
       </div>
     </div>

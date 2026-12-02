@@ -395,8 +395,11 @@ lists panel ids in tab order and a split lists its children with sizes as fracti
 ```
 
 `split` is `row` for side by side and `column` for one above the other. Ids of panels that can no longer
-be opened are dropped. A phone shows one stack and leaves the file alone. With
-`sessions.restoreOnRestart` off the app starts with an empty dock and still writes the file.
+be opened are dropped. Saving the file applies it within a couple of seconds, without restarting a
+running terminal; an open panel the file leaves out joins the focused stack, and a file that does not
+parse keeps the last valid layout and shows the error in Settings > Appearance. Reset layout there, or
+in the command palette, moves every panel into one stack. A phone shows one stack and leaves the file
+alone. With `sessions.restoreOnRestart` off the app starts with an empty dock and still writes the file.
 
 Every key in `settings.json`, by the Settings page that shows it. A key marked "writes" is stored in the
 daemon's `config.json` too, so it applies to every client of that daemon.

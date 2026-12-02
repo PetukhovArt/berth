@@ -98,7 +98,7 @@ function prune(node: LayoutNode, keep: (id: string) => boolean, seen: Set<string
   return withSize({ split: node.split, children: kept.map((child, index) => withSize(child, round(shares[index] ?? 0))) }, node.size);
 }
 
-function normalizeLayout(layout: Layout, keep: (id: string) => boolean): Layout {
+export function normalizeLayout(layout: Layout, keep: (id: string) => boolean): Layout {
   const dock = prune(layout.dock, keep, new Set());
   const root = dock ? withSize(dock, undefined) : { tabs: [] };
   const focus = layout.focus && layoutIds(root).includes(layout.focus) ? { focus: layout.focus } : {};

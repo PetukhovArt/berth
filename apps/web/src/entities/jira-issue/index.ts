@@ -1,4 +1,4 @@
-export { issuePanelId, openIssue } from './model/issuePanel';
+export { issuePanelId, openIssue, reviveIssue } from './model/issuePanel';
 export { channelKeyOf, issueKeyOf } from './model/issueKey';
 export { createMyIssues } from './model/myIssues';
 export { default as PersonAvatar } from './ui/PersonAvatar.vue';

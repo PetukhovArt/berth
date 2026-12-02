@@ -133,6 +133,17 @@ function createDock() {
     return true;
   }
 
+  function resetLayout(): void {
+    const dock = api.value;
+    if (!dock) {
+      if (carried) carried = { ...carried, layout: singleStack(layoutIds(carried.layout.dock), carried.layout.focus) };
+      return;
+    }
+    if (dock.hasMaximizedGroup()) dock.exitMaximizedGroup();
+    const now = layoutOf(dock, () => true);
+    load(dock, singleStack(layoutIds(now.dock), now.focus), () => undefined);
+  }
+
   function currentLayout(keep: (id: string) => boolean): Layout | null {
     return api.value ? layoutOf(api.value, keep) : null;
   }
@@ -168,6 +179,9 @@ function createDock() {
           oneStackOnPhone(dock);
           for (const each of hooks) each.layout?.(dock);
         }),
+        dock.onDidLayoutFromJSON(() => {
+          for (const each of hooks) each.layout?.(dock);
+        }),
       ];
       const queued = pending.splice(0);
       restore(dock);
@@ -195,7 +209,11 @@ function createDock() {
     return { onReady };
   }
 
-  return { api, activeKey, activeTitle, visible, shown, detail, switching, hook, revivable, revive, withDock, openPanel, toggleMaximize, applyLayout, currentLayout, isLoading: () => loading, useHost };
+  return { api, activeKey, activeTitle, visible, shown, detail, switching, hook, revivable, revive, withDock, openPanel, toggleMaximize, applyLayout, resetLayout, currentLayout, isLoading: () => loading, useHost };
+}
+
+export function resetDockLayout(): void {
+  useDock().resetLayout();
 }
 
 let store: ReturnType<typeof createDock> | null = null;
