@@ -1,5 +1,6 @@
 mod channel;
 mod client;
+mod hub_sign_in;
 mod mcp;
 mod sessions;
 mod shared_setup;
@@ -464,6 +465,24 @@ enum HubCommand {
         #[arg(long)]
         admin_token: String,
     },
+    #[command(
+        about = "Sign in to the hub through its sign-in provider in the browser; the daemon keeps the Hub Session"
+    )]
+    Login {
+        #[arg(help = "The hub's address; hub_url from the config when left out")]
+        url: Option<String>,
+        #[arg(long, help = "The sign-in provider's id, when the hub has several")]
+        provider: Option<String>,
+        #[arg(
+            long,
+            help = "Add this identity to the member this daemon already is on the hub"
+        )]
+        link: bool,
+    },
+    #[command(
+        about = "Sign out of the hub: the daemon ends its Hub Session and falls back to hub_token"
+    )]
+    Logout,
     #[command(about = "Revoke a device: its token and its Agents stop working at once")]
     Revoke {
         url: String,
@@ -653,6 +672,12 @@ fn main() -> Result<()> {
                 admin_token,
                 id,
             } => channel::run_hub_revoke(url, admin_token, id),
+            HubCommand::Login {
+                url,
+                provider,
+                link,
+            } => hub_sign_in::run_login(url, provider, link),
+            HubCommand::Logout => hub_sign_in::run_logout(),
         },
         Some(Command::Upgrade { force }) => upgrade::run_upgrade(force),
         Some(Command::StaleDaemonNote) => {

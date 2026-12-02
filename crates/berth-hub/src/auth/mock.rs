@@ -119,8 +119,12 @@ fn token(rng: &SystemRandom) -> String {
 
 impl MockIssuer {
     pub async fn start(client_id: &str, client_secret: &str) -> Result<Self> {
+        Self::start_on(0, client_id, client_secret).await
+    }
+
+    pub async fn start_on(port: u16, client_id: &str, client_secret: &str) -> Result<Self> {
         let rng = SystemRandom::new();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
         let url = format!("http://{}", listener.local_addr()?);
         let rsa = RsaKeyPair::from_pkcs8(RSA_TEST_KEY)
             .map_err(|e| anyhow!("the RSA test key does not load: {e}"))?;
@@ -184,6 +188,36 @@ impl MockIssuer {
     pub fn jwks_fetches(&self) -> usize {
         self.mock.lock().unwrap().jwks_fetches
     }
+}
+
+pub async fn browse(start_url: &str) -> Result<String> {
+    let http = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let mut cookies: Vec<String> = Vec::new();
+    let mut at = start_url.to_string();
+    for _ in 0..8 {
+        let mut request = http.get(&at);
+        if !cookies.is_empty() {
+            request = request.header(header::COOKIE, cookies.join("; "));
+        }
+        let response = request.send().await?;
+        for set in response.headers().get_all(header::SET_COOKIE) {
+            if let Some(pair) = set.to_str().ok().and_then(|v| v.split(';').next()) {
+                cookies.push(pair.trim().to_string());
+            }
+        }
+        if response.status() != StatusCode::FOUND {
+            return Ok(response.text().await?);
+        }
+        at = response
+            .headers()
+            .get(header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| anyhow!("a redirect without a location"))?
+            .to_string();
+    }
+    Err(anyhow!("too many redirects"))
 }
 
 async fn discovery(State(mock): State<Shared>) -> Json<Value> {

@@ -85,9 +85,11 @@ impl Daemon {
         };
         push.set_live(true);
         self.broadcast(ServerEvent::HubChanged);
+        let mut switched = crate::hub_session::HOLDER.watch_switches();
         let end = loop {
             let next = tokio::select! {
                 _ = self.shutdown.cancelled() => break StreamEnd::Shutdown,
+                _ = switched.changed() => break StreamEnd::RightsChanged,
                 next = subscription.next() => next,
             };
             let event = match next {

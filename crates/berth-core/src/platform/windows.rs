@@ -46,6 +46,14 @@ pub fn open_path(path: &Path) -> io::Result<()> {
         .map(drop)
 }
 
+pub fn open_url(url: &str) -> io::Result<()> {
+    Command::new("rundll32.exe")
+        .args(["url.dll,FileProtocolHandler", url])
+        .no_window()
+        .spawn()
+        .map(drop)
+}
+
 const SAPI_SCRIPT: &str = "Add-Type -AssemblyName System.Speech; \
 $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \
 $v = $s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.TwoLetterISOLanguageName -eq $env:BERTH_SPEECH_LANGUAGE } | Select-Object -First 1; \

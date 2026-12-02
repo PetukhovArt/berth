@@ -123,6 +123,12 @@ pub fn open_path(path: &Path) -> io::Result<()> {
     imp::open_path(path)
 }
 
+/// Open a web address in the default browser. Spawns and returns. Unlike
+/// `open_path`, no shell parses the address, so `&` in a query is kept.
+pub fn open_url(url: &str) -> io::Result<()> {
+    imp::open_url(url)
+}
+
 /// Resolve a program name the way a shell would: an explicit path is taken
 /// as written when it is a file, a bare name is searched down `PATH`, and
 /// on Windows either may be missing the extension, which `PATHEXT` supplies

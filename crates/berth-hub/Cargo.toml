@@ -31,3 +31,7 @@ mock-issuer = []
 berth-hub = { path = ".", features = ["mock-issuer"] }
 tempfile = "3"
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+
+[[example]]
+name = "mock_issuer"
+required-features = ["mock-issuer"]

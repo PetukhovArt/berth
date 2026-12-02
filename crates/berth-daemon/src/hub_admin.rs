@@ -12,6 +12,9 @@ use crate::embedded_hub;
 pub(crate) enum HubView {
     Local,
     Legacy,
+    Pending {
+        member: String,
+    },
     Joined {
         me: Me,
         admin: Option<Box<AdminView>>,
@@ -19,12 +22,19 @@ pub(crate) enum HubView {
 }
 
 pub(crate) async fn view() -> Result<HubView> {
-    if embedded_hub::team(&Config::load()).is_none() {
+    let Some(team) = embedded_hub::team(&Config::load()) else {
         embedded_hub::client()?;
         return Ok(HubView::Local);
-    }
+    };
     let hub = hub()?;
-    let me = hub.me().await?;
+    let me = match hub.me().await {
+        Ok(me) => me,
+        Err(e) => {
+            return crate::hub_session::pending_on(&team.url)
+                .map(|member| HubView::Pending { member })
+                .ok_or(e)
+        }
+    };
     if me.role.is_none() {
         return Ok(HubView::Legacy);
     }

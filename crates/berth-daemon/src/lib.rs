@@ -20,6 +20,7 @@ pub mod git;
 pub mod git_exclude;
 pub mod hooks;
 mod hub_admin;
+mod hub_session;
 mod hub_stream;
 pub mod launch;
 pub mod lifecycle;
@@ -207,6 +208,7 @@ async fn serve() -> Result<()> {
         tokio::task::spawn_blocking(move || hooks::removed_modes::prune(paths));
     }
 
+    hub_session::start(daemon.clone()).await;
     embedded_hub::start(daemon.clone()).await;
     let hub_push = std::sync::Arc::new(hub_stream::HubPush::default());
     tokio::spawn(daemon.clone().run_hub_stream(hub_push.clone()));

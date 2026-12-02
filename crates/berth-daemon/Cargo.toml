@@ -36,5 +36,6 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 
 [dev-dependencies]
+berth-hub = { workspace = true, features = ["mock-issuer"] }
 tempfile = "3"
 tokio = { workspace = true, features = ["test-util"] }

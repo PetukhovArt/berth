@@ -106,8 +106,13 @@ use either. A provider identity belongs to one person only, and berth never join
 their emails match. An admin sees each person's linked identities and open sign-ins in the hub's admin
 view, can end one sign-in alone, and revoking the person ends all of them.
 
-The desktop app and `berth` do not sign in through providers yet; until they do, people join by
-pairing.
+To sign in from a machine, run `berth hub login <url>` (add `--provider <id>` when the hub has
+several). It opens the browser on the hub, catches the answer on a loopback address and hands it to
+the daemon, which keeps the session in its database, renews it before it runs out and uses it instead
+of `hub_token`. Without `hub_url` in the config, the daemon uses the hub you signed in to. To link a
+second provider, run `berth hub login --link --provider <id>` while signed in or paired.
+`berth hub logout` ends the session at the hub, and the daemon goes back to `hub_token` if one is set.
+The desktop app does not sign in through providers yet.
 
 ## Pick roles
 

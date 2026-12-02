@@ -3,6 +3,7 @@ mod auth;
 mod ceiling;
 pub mod client;
 mod context;
+pub mod login;
 mod mention;
 mod presence;
 mod rights;

@@ -253,6 +253,8 @@ berth hub pair <url> <name>                                            # step on
 berth hub approve <url> --admin-token <token> <id> [--role member]     # step two, as admin
 berth hub devices <url> --admin-token <token>                          # list devices with status and role, and the roles
 berth hub revoke <url> --admin-token <token> <id>                      # cut a device off
+berth hub login [<url>] [--provider <id>] [--link]                     # sign in through a provider in the browser; the daemon keeps the session
+berth hub logout                                                       # end that session; the daemon falls back to hub_token
 ```
 
 Put the device's token in `hub_token` and the URL in `hub_url` (see [configuration](configuration.md)).

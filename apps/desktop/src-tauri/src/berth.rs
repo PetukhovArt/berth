@@ -898,6 +898,9 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::GetUsageLimits { req_id }
         | ClientRequest::GetHub { req_id }
         | ClientRequest::ChangeHub { req_id, .. }
+        | ClientRequest::SignInHub { req_id, .. }
+        | ClientRequest::SignOutHub { req_id }
+        | ClientRequest::GetHubProviders { req_id, .. }
         | ClientRequest::GetMetrics { req_id } => Some(req_id),
         ClientRequest::Hello { .. }
         | ClientRequest::Subscribe

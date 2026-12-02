@@ -25,6 +25,10 @@ pub fn open_path(path: &Path) -> io::Result<()> {
     super::unix::open_path_with("open", path)
 }
 
+pub fn open_url(url: &str) -> io::Result<()> {
+    super::unix::open_path_with("open", Path::new(url))
+}
+
 pub fn speech_to_file(
     text_file: &Path,
     _language: &str,

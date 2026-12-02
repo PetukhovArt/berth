@@ -14,16 +14,18 @@ use std::sync::Mutex;
 pub(crate) fn hub() -> Result<HubClient> {
     let config = Config::load();
     match embedded_hub::team(&config) {
-        Some((url, token)) => {
-            HubClient::trusting(url, token, config.hub_ca.as_deref().map(Path::new))
-        }
+        Some(team) => HubClient::trusting(
+            &team.url,
+            &team.token,
+            config.hub_ca.as_deref().map(Path::new),
+        ),
         None => embedded_hub::client(),
     }
 }
 
 pub(crate) fn hub_key() -> String {
     let config = Config::load();
-    embedded_hub::team(&config).map_or_else(|| embedded_hub::KEY.to_string(), |(url, _)| url.into())
+    embedded_hub::team(&config).map_or_else(|| embedded_hub::KEY.to_string(), |team| team.url)
 }
 
 pub(crate) fn convert<T: Serialize, U: DeserializeOwned>(value: T) -> Result<U> {
@@ -66,7 +68,7 @@ fn live_agents(store: &Store) -> Vec<AgentId> {
 pub(crate) async fn own(store: &Store, hub: &HubClient) -> Own {
     let config = Config::load();
     let key = match embedded_hub::team(&config) {
-        Some((url, token)) => format!("{url}\n{token}"),
+        Some(team) => format!("{}\n{}", team.url, team.holder),
         None => embedded_hub::KEY.to_string(),
     };
     let cached = HUB_IDS

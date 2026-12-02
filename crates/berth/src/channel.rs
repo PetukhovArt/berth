@@ -14,7 +14,7 @@ fn own_agent() -> Option<AgentId> {
         .map(AgentId)
 }
 
-async fn call(request: ClientRequest) -> Result<ServerEvent> {
+pub(crate) async fn call(request: ClientRequest) -> Result<ServerEvent> {
     let Ok(stream) = try_connect().await else {
         bail!("no berth daemon is running");
     };
@@ -31,6 +31,10 @@ async fn call(request: ClientRequest) -> Result<ServerEvent> {
                 | ServerEvent::ChannelEvents { .. }
                 | ServerEvent::ChannelOpened { .. }
                 | ServerEvent::ChannelGrants { .. }
+                | ServerEvent::Hub {
+                    req_id: ONE_SHOT_REQ_ID,
+                    ..
+                }
                 | ServerEvent::Ack {
                     req_id: ONE_SHOT_REQ_ID,
                     ..

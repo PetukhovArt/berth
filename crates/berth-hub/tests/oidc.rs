@@ -884,3 +884,48 @@ async fn an_old_hub_database_opens_twice_and_keeps_its_devices() {
         .unwrap();
     assert_eq!(source.as_deref(), Some("admin"));
 }
+
+#[tokio::test]
+async fn the_loopback_catches_the_hub_code_through_a_stray_request_and_the_hub_trades_it() {
+    let b = bench(MEMBERS, "").await;
+    let loopback = berth_hub::login::Loopback::bind().await.unwrap();
+    let start = loopback
+        .start_url(&format!("{}/", b.url), "corp", "test laptop")
+        .unwrap();
+    let stray = format!("{}?code=forged&state=not-ours", loopback.redirect_uri());
+    let waiting = tokio::spawn(loopback.callback());
+    let stray_page = b.http.get(&stray).send().await.unwrap();
+    assert_eq!(stray_page.status(), 404);
+    let page = berth_hub::mock::browse(&start).await.unwrap();
+    assert!(page.contains("Signed in to the hub"), "{page}");
+    let caught = tokio::time::timeout(Duration::from_secs(5), waiting)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let s = HubClient::new(&b.url, "")
+        .unwrap()
+        .redeem(&caught.code, &caught.code_verifier, &caught.redirect_uri)
+        .await
+        .unwrap();
+    assert_eq!(s.status, MemberStatus::Approved);
+    assert!(client(&b, &s.access_token).channels().await.is_ok());
+}
+
+#[tokio::test]
+async fn the_loopback_ends_the_wait_with_the_reason_a_provider_refused() {
+    let b = bench("[provider.allow]\nemail_domains = [\"corp.example\"]", "").await;
+    let loopback = berth_hub::login::Loopback::bind().await.unwrap();
+    let start = loopback.start_url(&b.url, "corp", "test laptop").unwrap();
+    let waiting = tokio::spawn(loopback.callback());
+    berth_hub::mock::browse(&start).await.unwrap();
+    let refused = tokio::time::timeout(Duration::from_secs(5), waiting)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("does not admit your account"),
+        "{refused:#}"
+    );
+}

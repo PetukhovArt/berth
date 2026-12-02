@@ -27,9 +27,7 @@ impl Running {
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 
-pub(crate) fn team(config: &Config) -> Option<(&str, &str)> {
-    Some((config.hub_url.as_deref()?, config.hub_token.as_deref()?))
-}
+pub(crate) use crate::hub_session::team;
 
 pub(crate) fn client() -> Result<HubClient> {
     RUNNING

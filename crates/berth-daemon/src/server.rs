@@ -534,6 +534,49 @@ async fn handle_client(
                         let _ = out_tx.send(crate::hub_admin::reply(req_id, result)).await;
                     });
                 }
+                ClientRequest::SignInHub {
+                    req_id,
+                    url,
+                    code,
+                    code_verifier,
+                    redirect_uri,
+                    link,
+                } => {
+                    let out_tx = out_tx.clone();
+                    let daemon = daemon.clone();
+                    tokio::spawn(async move {
+                        let request = crate::hub_session::SignInRequest {
+                            url,
+                            code,
+                            code_verifier,
+                            redirect_uri,
+                            link,
+                        };
+                        let result = crate::hub_session::sign_in(&daemon, request).await;
+                        let _ = out_tx.send(crate::hub_admin::reply(req_id, result)).await;
+                    });
+                }
+                ClientRequest::SignOutHub { req_id } => {
+                    let out_tx = out_tx.clone();
+                    let daemon = daemon.clone();
+                    tokio::spawn(async move {
+                        let result = crate::hub_session::sign_out(&daemon).await;
+                        let _ = out_tx.send(crate::hub_admin::reply(req_id, result)).await;
+                    });
+                }
+                ClientRequest::GetHubProviders { req_id, url } => {
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let event = match crate::hub_session::providers(url).await {
+                            Ok(json) => ServerEvent::Hub { req_id, json },
+                            Err(e) => ServerEvent::Error {
+                                req_id: Some(req_id),
+                                message: format!("{e:#}"),
+                            },
+                        };
+                        let _ = out_tx.send(event).await;
+                    });
+                }
                 ClientRequest::CreateAcpAgent {
                     req_id,
                     worktree,

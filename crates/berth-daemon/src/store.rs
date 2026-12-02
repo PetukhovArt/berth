@@ -396,6 +396,19 @@ const MIGRATIONS: &[&str] = &[
       chat_seq     INTEGER
     );
     ",
+    "
+    CREATE TABLE hub_session (
+      hub_url        TEXT PRIMARY KEY,
+      session        TEXT NOT NULL,
+      member         TEXT NOT NULL,
+      pending        INTEGER NOT NULL,
+      access_token   TEXT NOT NULL,
+      access_expires INTEGER NOT NULL,
+      refresh_token  TEXT NOT NULL,
+      refreshed_at   INTEGER NOT NULL,
+      created_at     INTEGER NOT NULL
+    );
+    ",
 ];
 
 pub struct Store {
