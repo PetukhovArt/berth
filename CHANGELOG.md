@@ -16,6 +16,7 @@
 - Changed the suggested next prompt in the Chat view of a Claude terminal session to be off until you turn on `suggested_prompts` or `daemon.suggestedPrompts` in Settings, and `Escape` in the prompt box now hides the suggestion (#59)
 - Changed `sessions.first_view` to `terminal`, `chat` or `channel`, with `terminal` as the default: an Agent session opens on its terminal again, and a chat agent, which has none, on its chat
 - Changed `sessions.default_kind` to start with Claude (terminal), the new default, and to name its other choices Claude (chat) and Terminal without an agent
+- Changed the sidebar filter to also narrow the Channels section by Channel name, and its placeholder to read Filter
 - Fixed a remote device paired with read-only access showing no Channels: it now reads Channels, their messages and open questions, and the Team hub state, and still cannot post or answer
 - Fixed a session forgetting the view you left it on, such as its terminal, after Berth restarts: the view is kept per session and the session reopens on it
 - Fixed the view buttons of a session header running into its right edge in a narrow pane: the header now folds its buttons as soon as they reach its padding
@@ -24,6 +25,7 @@
 - Fixed the Approve and Reject buttons of an approval in a Channel and the Inbox staying in English when `ui.language` is Russian
 - Fixed the phone Inbox header saying "Nothing needs you" while it lists open questions, approvals or unread Channels: they now count toward "need you"
 - Fixed the Team hub admin page failing to open when the hub runs a newer Berth that reports a member status this Berth does not know: such a member now shows as Unknown
+- Fixed a long Agent question in the Inbox pushing the rest of the sidebar down: it shows its first three lines, with the full text in its tooltip and the Channel
 - Removed the macOS and Linux downloads from releases, which now carry Windows builds only: on macOS and Linux `install.sh` and `berth upgrade` build `berth` from source with cargo, the desktop app builds from source too, and a macOS or Linux app installed from an older release no longer finds updates
 
 ## 0.27.0 (2026-11-30)
