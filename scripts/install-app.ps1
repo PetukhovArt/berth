@@ -7,7 +7,8 @@ param(
     [switch]$Launch,
     [switch]$Rollback,
     [switch]$UpdateDaemon,
-    [switch]$CheckVoice
+    [switch]$CheckVoice,
+    [int]$CacheLimitGB = 20
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,6 +34,29 @@ function Get-LinkTarget([string]$link) {
     if (-not (Test-Path -LiteralPath $link)) { return $null }
     $target = [string](Get-Item -LiteralPath $link).Target
     if ($target) { $target } else { $null }
+}
+
+function Get-SizeGB([string]$dir) {
+    if (-not (Test-Path -LiteralPath $dir)) { return 0 }
+    $bytes = (Get-ChildItem -LiteralPath $dir -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
+    [math]::Round([double]$bytes / 1GB, 1)
+}
+
+# cargo never deletes artifacts from an older build, so each update leaves its own copy behind.
+function Limit-Cache([string]$targetDir) {
+    try {
+        $size = Get-SizeGB $targetDir
+        if ($size -le $CacheLimitGB) { return }
+        $incremental = Join-Path $targetDir 'release\incremental'
+        Add-Log "build cache is $size GB, over $CacheLimitGB GB: removing $incremental"
+        Remove-Item -Recurse -Force -LiteralPath $incremental -ErrorAction SilentlyContinue
+        $size = Get-SizeGB $targetDir
+        if ($size -le $CacheLimitGB) { return }
+        Add-Log "build cache is still $size GB: removing $targetDir, the next update builds from scratch"
+        Remove-Item -Recurse -Force -LiteralPath $targetDir -ErrorAction SilentlyContinue
+    } catch {
+        Add-Log "build cache cleanup failed: $_"
+    }
 }
 
 function Set-Link([string]$link, [string]$target) {
@@ -314,6 +338,7 @@ try {
     Add-Log "installed $buildId into $target"
     Write-Host "installed $buildId ($subject) into $target"
     if ($Launch) { Start-Berth }
+    Limit-Cache $env:CARGO_TARGET_DIR
 } catch {
     $status.state = 'failed'
     $status.error = "$_"

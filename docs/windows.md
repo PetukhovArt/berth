@@ -120,6 +120,11 @@ in `%LOCALAPPDATA%\Berth\build` (`src` for the exported tree, `target` for an in
 at the build before, and the Start Menu gets a `Berth` shortcut to `app\current\berth-desktop.exe`. The
 working copy uses `~\.berth`, the OS keychain and your real daemon.
 
+cargo keeps the artifacts of every older build in `target`, so the cache grows with each update. After
+an install the script checks its size: over 20 GB (`-CacheLimitGB` changes the limit) it removes
+`target\release\incremental`, and if the cache is still over the limit, the whole `target`. The next
+update then builds from scratch and takes longer.
+
 ### Speech engine
 
 The app builds without anything beyond what the `berth` command needs. The local speech engine (the
