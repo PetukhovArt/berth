@@ -210,14 +210,13 @@ async fn serve() -> Result<()> {
     embedded_hub::start(daemon.clone()).await;
     let hub_push = std::sync::Arc::new(hub_stream::HubPush::default());
     tokio::spawn(daemon.clone().run_hub_stream(hub_push.clone()));
-    tokio::spawn(daemon.clone().run_channel_delivery(hub_push.clone()));
     tokio::spawn(daemon.clone().run_presence_report());
     tokio::spawn(daemon.clone().run_messenger_bridge());
     tokio::spawn(daemon.clone().run_turn_summary());
     tokio::spawn(daemon.clone().run_touched_report());
     tokio::spawn(daemon.clone().run_channel_requests(hub_push.clone()));
-    tokio::spawn(daemon.clone().run_channel_posts(hub_push));
-    watchers::start(&daemon, &config::Config::load()).await;
+    tokio::spawn(daemon.clone().run_channel_posts(hub_push.clone()));
+    watchers::start(&daemon, &config::Config::load(), hub_push).await;
 
     // Learn which agent CLIs are installed before anyone asks, so a create
     // that has to refuse ("codex was not found on your PATH") answers at once

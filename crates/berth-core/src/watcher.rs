@@ -53,6 +53,8 @@ pub enum EventKind {
     ScheduleDue(ScheduleDue),
     #[serde(rename = "webhook.called")]
     WebhookCalled(WebhookCalled),
+    #[serde(rename = "hub.mention")]
+    HubMention(HubMention),
     #[serde(rename = "forge.pipeline_failed")]
     ForgePipelineFailed(PipelineFailed),
     #[serde(rename = "forge.thread_opened")]
@@ -73,6 +75,34 @@ pub struct ScheduleDue {
 pub struct WebhookCalled {
     pub trigger: PromptTrigger,
     pub delivery: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HubMention {
+    pub hub: String,
+    pub mention: MentionFacts,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MentionFacts {
+    pub event: HubMessage,
+    pub agent: String,
+    pub agent_name: String,
+    pub from_owner: bool,
+    pub chain: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HubMessage {
+    pub seq: i64,
+    pub kind: u32,
+    pub author: String,
+    pub author_name: String,
+    pub author_kind: String,
+    pub channel: String,
+    pub tags: Vec<Vec<String>>,
+    pub content: String,
+    pub created_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +142,7 @@ impl EventKind {
         match self {
             EventKind::ScheduleDue(_) => "schedule.due",
             EventKind::WebhookCalled(_) => "webhook.called",
+            EventKind::HubMention(_) => "hub.mention",
             EventKind::ForgePipelineFailed(_) => "forge.pipeline_failed",
             EventKind::ForgeThreadOpened(_) => "forge.thread_opened",
             EventKind::ForgeConflicts(_) => "forge.conflicts",
@@ -190,6 +221,26 @@ mod tests {
             EventKind::WebhookCalled(WebhookCalled {
                 trigger,
                 delivery: Some("d1".into()),
+            }),
+            EventKind::HubMention(HubMention {
+                hub: "embedded".into(),
+                mention: MentionFacts {
+                    event: HubMessage {
+                        seq: 3,
+                        kind: 1,
+                        author: "m-ann".into(),
+                        author_name: "ann".into(),
+                        author_kind: "person".into(),
+                        channel: "PROJ-1".into(),
+                        tags: vec![vec!["p".into(), "a-1".into()]],
+                        content: "@agent-1 hi".into(),
+                        created_at: 2,
+                    },
+                    agent: "a-1".into(),
+                    agent_name: "agent-1".into(),
+                    from_owner: true,
+                    chain: 0,
+                },
             }),
             EventKind::ForgePipelineFailed(PipelineFailed {
                 merge_request: merge_request.clone(),

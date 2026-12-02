@@ -7,7 +7,9 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::Config;
+use crate::hub_stream::HubPush;
 use crate::registry::Daemon;
+use crate::team::MentionWatcher;
 use crate::triggers::{ScheduleWatcher, WebhookWatcher};
 
 struct Dispatcher {
@@ -28,8 +30,11 @@ impl Dispatch for Dispatcher {
     }
 }
 
-pub(crate) async fn start(daemon: &Arc<Daemon>, config: &Config) {
-    let mut watchers: Vec<Box<dyn Watcher>> = vec![Box::new(ScheduleWatcher::new(daemon.clone()))];
+pub(crate) async fn start(daemon: &Arc<Daemon>, config: &Config, hub_push: Arc<HubPush>) {
+    let mut watchers: Vec<Box<dyn Watcher>> = vec![
+        Box::new(ScheduleWatcher::new(daemon.clone())),
+        Box::new(MentionWatcher::new(daemon.clone(), hub_push)),
+    ];
     match WebhookWatcher::bind(daemon.clone(), config).await {
         Ok(Some(webhooks)) => watchers.push(Box::new(webhooks)),
         Ok(None) => {}

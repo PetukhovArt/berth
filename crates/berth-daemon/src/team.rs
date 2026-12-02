@@ -2,11 +2,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{bail, Result};
+use berth_core::watcher::{
+    BoxFuture, Emitter, EventKind, HubMention, MentionFacts, Source, Watcher,
+};
 use berth_core::{AgentId, AgentStatus, SessionRef};
 use berth_hub::client::HubClient;
 use berth_hub::{mention_key, mentions_in, Mention};
 
-use crate::channels::hub;
+use crate::channels::{self, hub};
 use crate::config::Config;
 use crate::hub_stream::HubPush;
 use crate::pty::{DEFAULT_COLS, DEFAULT_ROWS};
@@ -158,30 +161,75 @@ impl Daemon {
         }
     }
 
-    pub(crate) async fn run_channel_delivery(self: Arc<Self>, push: Arc<HubPush>) {
-        let mut interval = tokio::time::interval(POLL);
-        let mut cursor = MentionCursor::default();
-        let mut registered = RegisteredAgents::default();
-        loop {
-            let pushed = tokio::select! {
-                _ = self.shutdown.cancelled() => break,
-                _ = interval.tick() => false,
-                _ = push.appended() => true,
-            };
-            let Ok(hub) = hub() else { continue };
-            self.register_agents(&hub, &mut registered).await;
-            let Some(after) = cursor.after(&self.store, &hub).await else {
-                continue;
-            };
-            if pushed || !push.is_live() {
-                if let Ok(found) = hub.mentions(after).await {
-                    let next = found.iter().map(|m| m.event.seq).max().unwrap_or(after);
-                    cursor.queue(&self.store, &found, next);
-                }
-            }
-            let limit = Config::load().channel_chain_limit;
-            self.deliver_pending(&hub, cursor.hub_url(), limit).await;
+    pub(crate) fn queue_mention(&self, mention: HubMention) {
+        let queued = channels::convert::<_, Mention>(mention.mention)
+            .and_then(|m| team_pending::queue(&self.store, &mention.hub, &[m]));
+        if let Err(e) = queued {
+            tracing::warn!(error = %e, "queueing a fetched mention failed");
         }
+    }
+}
+
+pub(crate) struct MentionWatcher {
+    daemon: Arc<Daemon>,
+    push: Arc<HubPush>,
+}
+
+impl MentionWatcher {
+    pub(crate) fn new(daemon: Arc<Daemon>, push: Arc<HubPush>) -> Self {
+        Self { daemon, push }
+    }
+
+    async fn emit_found(&self, emit: &Emitter, hub_url: &str, found: Vec<Mention>) {
+        for m in found {
+            let id = format!("hub:{hub_url}:{}:{}", m.event.seq, m.agent);
+            let at_ms = m.event.created_at;
+            match channels::convert::<_, MentionFacts>(m) {
+                Ok(mention) => {
+                    let hub = hub_url.to_string();
+                    let kind = EventKind::HubMention(HubMention { hub, mention });
+                    emit.emit(id, at_ms, kind).await;
+                }
+                Err(e) => tracing::warn!(error = %e, "a fetched mention has no Event shape"),
+            }
+        }
+    }
+}
+
+impl Watcher for MentionWatcher {
+    fn source(&self) -> Source {
+        Source::new("hub", "")
+    }
+
+    fn run(self: Box<Self>, emit: Emitter) -> BoxFuture<'static, ()> {
+        Box::pin(async move {
+            let daemon = self.daemon.clone();
+            let mut interval = tokio::time::interval(POLL);
+            let mut cursor = MentionCursor::default();
+            let mut registered = RegisteredAgents::default();
+            loop {
+                let pushed = tokio::select! {
+                    _ = interval.tick() => false,
+                    _ = self.push.appended() => true,
+                };
+                let Ok(hub) = hub() else { continue };
+                daemon.register_agents(&hub, &mut registered).await;
+                let Some(after) = cursor.after(&daemon.store, &hub).await else {
+                    continue;
+                };
+                if pushed || !self.push.is_live() {
+                    if let Ok(found) = hub.mentions(after).await {
+                        let next = found.iter().map(|m| m.event.seq).max().unwrap_or(after);
+                        self.emit_found(&emit, cursor.hub_url(), found).await;
+                        if !cursor.advance(&daemon.store, next) {
+                            continue;
+                        }
+                    }
+                }
+                let limit = Config::load().channel_chain_limit;
+                daemon.deliver_pending(&hub, cursor.hub_url(), limit).await;
+            }
+        })
     }
 }
 
@@ -256,6 +304,38 @@ mod tests {
             from_owner,
             chain,
         }
+    }
+
+    #[tokio::test]
+    async fn a_fetched_mention_emits_one_hub_mention_that_its_reaction_queues() {
+        let daemon = Daemon::new(
+            Arc::new(crate::store::Store::open_in_memory().unwrap()),
+            crate::hooks::HookEnv {
+                port: 0,
+                token: String::new(),
+            },
+        );
+        let watcher = MentionWatcher::new(daemon.clone(), Arc::new(HubPush::default()));
+        let (emit, mut events) = crate::watchers::testing::recording(Source::new("hub", ""));
+        let found = mention("ann", "person", true, 0, "@agent-1 hi");
+
+        watcher
+            .emit_found(&emit, "embedded", vec![found.clone()])
+            .await;
+
+        let event = events.try_recv().unwrap();
+        assert!(events.try_recv().is_err());
+        assert_eq!(event.id, "hub:embedded:1:a-1");
+        assert_eq!(event.source, Source::new("hub", ""));
+        assert_eq!(event.kind.name(), "hub.mention");
+        let EventKind::HubMention(queued) = event.kind else {
+            panic!("{:?}", event.kind);
+        };
+        daemon.queue_mention(queued.clone());
+        daemon.queue_mention(queued);
+        let pending = team_pending::load(&daemon.store, "embedded").unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].mention, found);
     }
 
     #[test]

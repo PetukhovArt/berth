@@ -19,6 +19,25 @@ pub(crate) fn queue_and_advance(
 ) -> Result<()> {
     let mut conn = store.conn();
     let tx = conn.transaction()?;
+    insert_capped(&tx, hub_url, found)?;
+    tx.execute(
+        "INSERT INTO hub_mention_cursor (hub_url, seq) VALUES (?1, ?2)
+         ON CONFLICT(hub_url) DO UPDATE SET seq = excluded.seq",
+        params![hub_url, cursor],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub(crate) fn queue(store: &Store, hub_url: &str, found: &[Mention]) -> Result<()> {
+    let mut conn = store.conn();
+    let tx = conn.transaction()?;
+    insert_capped(&tx, hub_url, found)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn insert_capped(tx: &rusqlite::Transaction<'_>, hub_url: &str, found: &[Mention]) -> Result<()> {
     let mut room: i64 = PENDING_MAX
         - tx.query_row(
             "SELECT COUNT(*) FROM hub_mention_pending WHERE hub_url = ?1",
@@ -35,12 +54,6 @@ pub(crate) fn queue_and_advance(
             params![hub_url, m.event.seq, m.agent, serde_json::to_string(m)?],
         )? as i64;
     }
-    tx.execute(
-        "INSERT INTO hub_mention_cursor (hub_url, seq) VALUES (?1, ?2)
-         ON CONFLICT(hub_url) DO UPDATE SET seq = excluded.seq",
-        params![hub_url, cursor],
-    )?;
-    tx.commit()?;
     Ok(())
 }
 
