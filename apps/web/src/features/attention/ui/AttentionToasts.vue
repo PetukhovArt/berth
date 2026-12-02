@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { X } from '../../../shared/ui/icons';
-import { VButton, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VRowButton, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { attentionToasts, dismissAttention, openAttention } from '../model/attention';
 </script>
@@ -8,7 +8,7 @@ import { attentionToasts, dismissAttention, openAttention } from '../model/atten
 <template>
   <ul v-if="attentionToasts.length" class="toasts" data-testid="attention-toasts">
     <li v-for="toast in attentionToasts" :key="toast.id" class="toast" :data-kind="toast.kind">
-      <VButton class="open" text severity="secondary" size="small" :label="toast.text" data-testid="attention-toast" @click="openAttention(toast)" />
+      <VRowButton class="open" data-testid="attention-toast" @click="openAttention(toast)">{{ toast.text }}</VRowButton>
       <VButton v-tooltip="t('attention.dismiss')" class="close" text severity="secondary" size="small" :aria-label="t('attention.dismiss')" @click="dismissAttention(toast.id)">
         <template #icon><X :size="14" /></template>
       </VButton>
@@ -33,8 +33,8 @@ import { attentionToasts, dismissAttention, openAttention } from '../model/atten
 .toast {
   display: flex;
   align-items: center;
-  gap: var(--vr-space-2);
-  padding: var(--vr-space-2) var(--vr-space-3);
+  gap: var(--vr-space-1);
+  padding: var(--vr-space-1);
   font-size: var(--vr-font-size-sm);
   color: var(--vr-color-text);
   background: var(--vr-color-surface-raised);
@@ -44,7 +44,6 @@ import { attentionToasts, dismissAttention, openAttention } from '../model/atten
 }
 
 .open {
-  padding: 0;
   font-size: inherit;
 }
 </style>
