@@ -10,7 +10,6 @@ export { onChannelAppended };
 
 export type ChannelSummary = { key: string; head: number; unread: number; shared: boolean; mine: boolean };
 export type ChannelMessage = { seq: number; kind: number; author: string; authorName: string; authorKind: string; tags: string[][]; content: string; createdAt: number; authorAgent: string | null; mentionedAgents: string[]; promotable: boolean; grantable: boolean };
-export type ChannelTouching = { member: string; name: string; agent: string; modules: string[] };
 export type ChannelGrant = { channel: string; agent: string; member: string; member_name: string };
 
 const KIND_MESSAGE = 1;
@@ -122,16 +121,6 @@ export async function postToChannel(channel: string, content: string): Promise<C
 
 export async function postNote(channel: string, content: string): Promise<ChannelMessage[]> {
   return remember(channel, messages(await call({ PostChannelNote: { channel, content, agent: null } })));
-}
-
-export async function readTouched(channel: string): Promise<ChannelTouching[]> {
-  const reply = await call({ GetChannelTouched: { channel } });
-  if (!('ChannelTouched' in reply)) throw new BerthCallError(t('agents.errors.unexpectedReply', { reply: Object.keys(reply).join('') }));
-  return reply.ChannelTouched.touched;
-}
-
-export async function channelKeys(): Promise<string[]> {
-  return (await listChannels()).map((channel) => channel.key);
 }
 
 export async function answerInChannel(channel: string, request: number, answer: string): Promise<ChannelMessage[]> {

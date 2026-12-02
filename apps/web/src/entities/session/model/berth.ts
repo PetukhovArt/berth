@@ -19,6 +19,8 @@ type Connection = { state: ConnectionState; message: string | null };
 type Workspace = { id: string; name: string };
 type Project = { id: string; name: string; workspace_id: string; repo_path: string; sort_order: number; pin_order: number | null };
 export type Worktree = { id: string; project_id: string; path: string; branch: string; is_main: boolean; sort_order: number };
+type Overlap = { agent: string; agent_id: string | null; worktree: string | null; branch: string | null; member: string | null; modules: string[] };
+export type WorktreeOverlaps = { worktree: string; touched: string[]; overlaps: Overlap[] };
 type Agent = {
   id: string;
   worktree_id: string;
@@ -448,7 +450,7 @@ export type BerthReply =
   | { ChannelEvents: { req_id: number; events: { seq: number; kind: number; author: string; author_name: string; author_kind: string; channel: string; tags: string[][]; content: string; created_at: number; from_me: boolean; author_agent: string | null; mentioned_agents: string[] }[] } }
   | { ChannelPresence: { req_id: number; here: { member: string; name: string; agents: string[] }[] } }
   | { ChannelOpened: { req_id: number; key: string } }
-  | { ChannelTouched: { req_id: number; touched: { member: string; name: string; agent: string; modules: string[] }[] } }
+  | { Overlaps: { req_id: number; overlaps: WorktreeOverlaps[] } }
   | { ChannelGrants: { req_id: number; grants: { channel: string; agent: string; member: string; member_name: string }[] } }
   | { AcpTranscript: { req_id: number; agent: string; items: AcpItemAt[] } }
   | { AcpSessionState: { req_id: number; agent: string; state: AcpSessionState } }
@@ -458,7 +460,7 @@ export type BerthReply =
 
 export class BerthCallError extends Error {}
 
-const REPLY_VARIANTS = new Set(['Ack', 'OrphanedSessions', 'Branches', 'WorktreeEntered', 'Metrics', 'UsageLimits', 'TaskNote', 'RouterConfig', 'ProjectSetup', 'Checkpoints', 'Channels', 'ChannelEvents', 'ChannelPresence', 'ChannelOpened', 'ChannelTouched', 'ChannelGrants', 'AcpTranscript', 'AcpSessionState', 'AcpAttachment', 'WorktreeFiles', 'Hub']);
+const REPLY_VARIANTS = new Set(['Ack', 'OrphanedSessions', 'Branches', 'WorktreeEntered', 'Metrics', 'UsageLimits', 'TaskNote', 'RouterConfig', 'ProjectSetup', 'Checkpoints', 'Channels', 'ChannelEvents', 'ChannelPresence', 'ChannelOpened', 'Overlaps', 'ChannelGrants', 'AcpTranscript', 'AcpSessionState', 'AcpAttachment', 'WorktreeFiles', 'Hub']);
 
 function isBerthReply(value: unknown): value is BerthReply {
   if (typeof value !== 'object' || value === null) return false;

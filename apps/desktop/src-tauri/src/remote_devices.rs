@@ -168,6 +168,7 @@ const READ_ONLY_REQUESTS: &[&str] = &[
     "ReadChannel",
     "GetChannelPresence",
     "GetChannelTouched",
+    "GetOverlaps",
     "ListChannelGrants",
     "GetHub",
 ];
