@@ -3,6 +3,8 @@ export const attention = {
   unseen: '{name} закончила работу',
   crashed: '{name} упала',
   limit: '{name} упёрлась в лимит',
+  question: '{name} спрашивает: {title}',
+  approval: '{name} просит одобрить: {title}',
   dismiss: 'Закрыть',
   watch: {
     action: 'Следить',

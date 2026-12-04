@@ -451,6 +451,11 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `sessions.archiveEndedAfter` | `7d` | Sessions | writes `session_archive_after`: `off`, `1d`, `3d`, `7d`, `14d` or `30d` |
 | `workbench.hot` | `titlebar` | Sessions | session keys: `Alt+1` to `Alt+9` focus the Nth live session and `Ctrl+Tab` switches between recent ones; `off` turns them off |
 | `voice.wakePhrase` | `hey berth` | Sessions | the words that start a spoken prompt while the wake word is on (see [Voice](#voice)) |
+| `notifications.needsFeedback` | `true` | Notifications | notify when an Agent waits for an answer: a toast while the window is focused and the session is not open, a system notification while it is not focused, and a push to the phone when push is on |
+| `notifications.finished` | `true` | Notifications | the same for an Agent that finished a turn nobody has seen |
+| `notifications.crashed` | `true` | Notifications | the same for an Agent that exited with an error |
+| `notifications.limit` | `true` | Notifications | the same for an Agent that stopped on a usage limit |
+| `notifications.channelQuestion` | `true` | Notifications | the same, once per question, when one of your Agents posts a question or an approval to its Channel (`berth post --kind question` or `--kind approval`); clicking it opens the Channel. Questions already open when the app starts stay quiet |
 | `files.autoSave` | `off` | Files | `off` saves with `mod-s`, `onBlur` saves when the editor loses focus, `afterDelay` one second after the last edit |
 | `tree.jiraProjects` | `{}` | Connectors | Jira key to project name, like `{"APP": "my-app"}`, so a Jira issue links to a project when no branch of it names the issue |
 | `connectors.trackerWriteBack` | `false` | Connectors | when an Agent finishes, post its status and branch as a comment on the Jira issue whose key is in the branch name, or the GitLab issue whose number starts it |

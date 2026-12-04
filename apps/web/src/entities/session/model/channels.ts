@@ -57,7 +57,7 @@ export const isOwnAgentRequest = (message: ChannelMessage) => message.authorAgen
 const SUMMARY_POLL_MS = 30_000;
 
 const CHANNEL_PREFIX = 'channel:';
-const channelPanelId = (key: string) => `${CHANNEL_PREFIX}${key}`;
+export const channelPanelId = (key: string) => `${CHANNEL_PREFIX}${key}`;
 
 export type ChannelPresent = { member: string; name: string; agents: string[] };
 
@@ -199,6 +199,7 @@ const channels = shallowRef<ChannelSummary[]>([]);
 const openQuestions = shallowRef<OpenQuestion[]>([]);
 let started = false;
 let inflight = false;
+let questionsLoaded = false;
 
 export async function refreshChannels(): Promise<void> {
   if (inflight) return;
@@ -207,6 +208,7 @@ export async function refreshChannels(): Promise<void> {
     const [list, questions] = await Promise.all([listChannels().catch(() => []), listOpenQuestions().catch(() => [])]);
     channels.value = list;
     const known = new Map(openQuestions.value.map((question) => [`${question.channel}:${question.message.seq}`, question]));
+    questionsLoaded = true;
     openQuestions.value = questions.map((question) => known.get(`${question.channel}:${question.message.seq}`) ?? question);
   } finally {
     inflight = false;
@@ -230,6 +232,8 @@ export function useOpenQuestions() {
   startChannelPolling();
   return openQuestions;
 }
+
+export const openQuestionsLoaded = (): boolean => questionsLoaded;
 
 export function settleOpenQuestion(channel: string, seq: number): void {
   openQuestions.value = openQuestions.value.filter((question) => question.channel !== channel || question.message.seq !== seq);

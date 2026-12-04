@@ -1,18 +1,29 @@
 import { shallowRef, watch } from 'vue';
-import { attentionEdge, useBerth, useSessionDock, useSessionStates, type AttentionKind, type SessionState } from '../../../entities/session';
+import { agentName, attentionEdge, channelPanelId, openChannel, openQuestionsLoaded, useBerth, useOpenQuestions, useSessionDock, useSessionStates, type AttentionKind, type OpenQuestion, type SessionState } from '../../../entities/session';
 import { hostWindow, isDesktop } from '../../../bridge';
+import { useSettings } from '../../../shared/config/settings/store';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useDock } from '../../../shared/model/dock';
 
-export type AttentionToast = { id: number; key: string; kind: AttentionKind; text: string };
+type NoticeKind = AttentionKind | 'question';
+export type AttentionToast = { id: number; key: string; kind: NoticeKind; text: string; open: () => void };
+type Notice = { key: string; panel: string; agent: string | null; kind: NoticeKind; text: string; open: () => void };
+type AttentionEvent = { key: string; agent: string | null; kind: NoticeKind; text: string };
 
 const TOAST_MS = 8000;
 const TOAST_LIMIT = 4;
+const SETTING = {
+  needs_feedback: 'notifications.needsFeedback',
+  unseen: 'notifications.finished',
+  crashed: 'notifications.crashed',
+  limit: 'notifications.limit',
+  question: 'notifications.channelQuestion',
+} as const satisfies Record<NoticeKind, string>;
 
 export const attentionToasts = shallowRef<readonly AttentionToast[]>([]);
-const listeners = new Set<(event: { key: string; agent: string | null; kind: AttentionKind; text: string }) => void>();
+const listeners = new Set<(event: AttentionEvent) => void>();
 
-export function onAttention(listen: (event: { key: string; agent: string | null; kind: AttentionKind; text: string }) => void): () => void {
+export function onAttention(listen: (event: AttentionEvent) => void): () => void {
   listeners.add(listen);
   return () => listeners.delete(listen);
 }
@@ -22,9 +33,9 @@ export function dismissAttention(id: number): void {
   attentionToasts.value = attentionToasts.value.filter((toast) => toast.id !== id);
 }
 
-export function openAttention(toast: Pick<AttentionToast, 'id' | 'key'>): void {
+export function openAttention(toast: Pick<AttentionToast, 'id' | 'open'>): void {
   dismissAttention(toast.id);
-  useSessionDock().openKey(toast.key);
+  toast.open();
   void hostWindow.raise().catch(() => undefined);
 }
 
@@ -41,13 +52,25 @@ function notifyOs(toast: AttentionToast): void {
   else if (Notification.permission === 'default') void Notification.requestPermission().then((result) => result === 'granted' && show());
 }
 
-export function initAttention(): () => void {
+function deliver(notice: Notice): void {
+  if (!useSettings().values.value[SETTING[notice.kind]]) return;
+  const focused = document.hasFocus();
+  if (focused && useDock().activeKey.value === notice.panel) return;
+  const toast: AttentionToast = { id: ++counter, key: notice.key, kind: notice.kind, text: notice.text, open: notice.open };
+  if (!focused) {
+    for (const listen of listeners) listen({ key: notice.key, agent: notice.agent, kind: notice.kind, text: notice.text });
+    notifyOs(toast);
+    return;
+  }
+  attentionToasts.value = [...attentionToasts.value.filter((entry) => entry.key !== notice.key), toast].slice(-TOAST_LIMIT);
+  setTimeout(() => dismissAttention(toast.id), TOAST_MS);
+}
+
+function watchAgents(): () => void {
   const berth = useBerth();
-  if (!berth || !isDesktop) return () => undefined;
-  const dock = useDock();
   const states = useSessionStates();
   const seen = new Map<string, SessionState['phase']['name']>();
-  const stop = watch(
+  return watch(
     () => states.value,
     (current) => {
       for (const state of current.values()) {
@@ -56,21 +79,46 @@ export function initAttention(): () => void {
         if (previous === undefined) continue;
         const kind = attentionEdge(previous, state);
         if (!kind) continue;
-        const focused = document.hasFocus();
-        if (focused && dock.activeKey.value === state.key) continue;
-        const toast: AttentionToast = { id: ++counter, key: state.key, kind, text: t(`attention.${kind}`, { name: state.name }) };
-        if (!focused) {
-          const node = berth.sessions.value.get(state.key);
-          const agent = node && 'Agent' in node.ref ? node.ref.Agent : null;
-          for (const listen of listeners) listen({ key: state.key, agent, kind, text: toast.text });
-          notifyOs(toast);
-          continue;
-        }
-        attentionToasts.value = [...attentionToasts.value.filter((entry) => entry.key !== state.key), toast].slice(-TOAST_LIMIT);
-        setTimeout(() => dismissAttention(toast.id), TOAST_MS);
+        const node = berth?.sessions.value.get(state.key);
+        const agent = node && 'Agent' in node.ref ? node.ref.Agent : null;
+        deliver({ key: state.key, panel: state.key, agent, kind, text: t(`attention.${kind}`, { name: state.name }), open: () => useSessionDock().openKey(state.key) });
       }
     },
     { immediate: true, flush: 'sync' },
   );
-  return stop;
+}
+
+const questionKey = (question: OpenQuestion) => `question:${question.channel}:${question.message.seq}`;
+
+function watchQuestions(): () => void {
+  const questions = useOpenQuestions();
+  let notified: Set<string> | null = null;
+  return watch(
+    questions,
+    (current) => {
+      if (!openQuestionsLoaded()) return;
+      if (!notified) {
+        notified = new Set(current.map(questionKey));
+        return;
+      }
+      for (const question of current) {
+        const key = questionKey(question);
+        if (notified.has(key)) continue;
+        notified.add(key);
+        const author = question.message.authorAgent;
+        const name = author ? agentName(author) : question.message.authorName;
+        const text = t(question.request.kind === 'approval' ? 'attention.approval' : 'attention.question', { name, title: question.request.title });
+        deliver({ key, panel: channelPanelId(question.channel), agent: author, kind: 'question', text, open: () => openChannel(question.channel) });
+      }
+    },
+    { immediate: true },
+  );
+}
+
+export function initAttention(): () => void {
+  if (!useBerth() || !isDesktop) return () => undefined;
+  const stops = [watchAgents(), watchQuestions()];
+  return () => {
+    for (const stop of stops) stop();
+  };
 }

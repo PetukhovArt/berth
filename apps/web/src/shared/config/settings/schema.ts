@@ -3,7 +3,7 @@ import type { MessageKey } from '../../lib/i18n/i18n';
 import { isMac } from '../../lib/platform';
 import { tr } from '../../lib/i18n/translate';
 
-type Category = 'appearance' | 'terminal' | 'sessions' | 'providers' | 'router' | 'files' | 'connectors' | 'chat' | 'team' | 'remote' | 'app' | 'keymap';
+type Category = 'appearance' | 'terminal' | 'sessions' | 'providers' | 'router' | 'files' | 'connectors' | 'chat' | 'team' | 'remote' | 'app' | 'keymap' | 'notifications';
 type Option = { readonly value: string; readonly label: MessageKey };
 type Base = { readonly label: MessageKey; readonly description: MessageKey; readonly category: Category };
 type BooleanDef = Base & { readonly type: 'boolean'; readonly default: boolean };
@@ -17,6 +17,7 @@ export const CATEGORIES = [
   { id: 'appearance', label: 'settings.category.appearance' },
   { id: 'terminal', label: 'settings.category.terminal' },
   { id: 'sessions', label: 'settings.category.sessions' },
+  { id: 'notifications', label: 'settings.category.notifications' },
   { id: 'providers', label: 'settings.category.providers' },
   { id: 'router', label: 'settings.category.router' },
   { id: 'files', label: 'files.settings.category' },
@@ -109,6 +110,41 @@ export const SETTINGS = {
     label: 'settings.def.launchAtLogin.label',
     description: 'settings.def.launchAtLogin.description',
     category: 'appearance',
+  },
+  'notifications.needsFeedback': {
+    type: 'boolean',
+    default: true,
+    label: 'settings.def.notifyNeedsFeedback.label',
+    description: 'settings.def.notifyNeedsFeedback.description',
+    category: 'notifications',
+  },
+  'notifications.finished': {
+    type: 'boolean',
+    default: true,
+    label: 'settings.def.notifyFinished.label',
+    description: 'settings.def.notifyFinished.description',
+    category: 'notifications',
+  },
+  'notifications.crashed': {
+    type: 'boolean',
+    default: true,
+    label: 'settings.def.notifyCrashed.label',
+    description: 'settings.def.notifyCrashed.description',
+    category: 'notifications',
+  },
+  'notifications.limit': {
+    type: 'boolean',
+    default: true,
+    label: 'settings.def.notifyLimit.label',
+    description: 'settings.def.notifyLimit.description',
+    category: 'notifications',
+  },
+  'notifications.channelQuestion': {
+    type: 'boolean',
+    default: true,
+    label: 'settings.def.notifyChannelQuestion.label',
+    description: 'settings.def.notifyChannelQuestion.description',
+    category: 'notifications',
   },
   'terminal.font_family': {
     type: 'string',

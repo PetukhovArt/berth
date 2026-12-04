@@ -15,6 +15,7 @@
 - Added `berth hub login` and `berth hub logout`: sign in to a team hub through its sign-in provider in the browser, and the daemon keeps and renews the Hub Session instead of a device token (#67)
 - Added signing in to the team hub from Settings > Team in the desktop app: a Sign in with button for each sign-in provider the hub lists, Link buttons to add another provider to the same person, the provider you signed in with, a Sign out button, and a note while an admin has not approved you yet (#67)
 - Added Gemini CLI as an Agent: New Session, `berth start --kind gemini` and `berth spawn --kind gemini` open `gemini` in a terminal with its status, turn summary, context meter and resume after a restart, through hooks berth adds to `~/.gemini/settings.json` (#110)
+- Added notifications for a question or an approval your Agent posts to its Channel, once per question, as a toast, a system notification or a phone push that opens the Channel, and pushes to the phone when an Agent crashes or hits its usage limit; each kind turns off in Settings > Notifications (#70)
 - Changed the unread count of a Channel to leave out what your own Agents post there, such as turn summaries, so the Inbox no longer lists a Channel as unread right after you answer a question in it (#94)
 - Changed the suggested next prompt in the Chat view of a Claude terminal session to be off until you turn on `suggested_prompts` or `daemon.suggestedPrompts` in Settings, and `Escape` in the prompt box now hides the suggestion (#59)
 - Changed `sessions.first_view` to `terminal`, `chat` or `channel`, with `terminal` as the default: an Agent session opens on its terminal again, and a chat agent, which has none, on its chat
@@ -37,6 +38,7 @@
 - Fixed a long Agent question in the Inbox pushing the rest of the sidebar down: it shows its first three lines, with the full text in its tooltip and the Channel
 - Fixed the context meter of a Claude terminal session counting against 200K on a model with a 1M window: it now counts against the window Claude Code itself uses, your `autoCompactWindow` setting or `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, else 400K on a 1M model, and its tooltip shows where auto-compact starts and the model window
 - Fixed an Agent question staying in the Inbox after you answered it by typing straight into the session: a prompt you give the Agent in its terminal or chat now closes the questions it asked before, in the Inbox and in the Channel
+- Fixed search showing older Sessions above a newer matching conversation under Other conversations: of two results that match the query equally, by name or only by content, the more recent one is now first, so `Enter` opens it
 - Removed the macOS and Linux downloads from releases, which now carry Windows builds only: on macOS and Linux `install.sh` and `berth upgrade` build `berth` from source with cargo, the desktop app builds from source too, and a macOS or Linux app installed from an older release no longer finds updates
 
 ## 0.27.0 (2026-11-30)

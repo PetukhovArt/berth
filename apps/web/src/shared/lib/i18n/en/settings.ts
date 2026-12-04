@@ -26,6 +26,7 @@ export const settings = {
     keymap: 'Keys',
     router: 'LLM Router',
     providers: 'Providers',
+    notifications: 'Notifications',
   },
   chatBridge: {
     title: 'Chat bridge',
@@ -101,6 +102,26 @@ export const settings = {
     closeToTray: {
       label: 'Close to tray',
       description: 'Closing the window hides Berth to the tray instead of quitting. Quit from the tray menu. Desktop app only.',
+    },
+    notifyNeedsFeedback: {
+      label: 'An Agent waits for you',
+      description: 'Notify when an Agent asks a question or a permission. Desktop app, and the phone when push is on.',
+    },
+    notifyFinished: {
+      label: 'An Agent finished',
+      description: 'Notify when an Agent finishes a turn you have not seen. Desktop app, and the phone when push is on.',
+    },
+    notifyCrashed: {
+      label: 'An Agent crashed',
+      description: 'Notify when an Agent exits with an error. Desktop app, and the phone when push is on.',
+    },
+    notifyLimit: {
+      label: 'An Agent hit its usage limit',
+      description: 'Notify when an Agent stops on a usage limit. Desktop app, and the phone when push is on.',
+    },
+    notifyChannelQuestion: {
+      label: 'A question in a Channel',
+      description: 'Notify once when one of your Agents posts a question or an approval to its Channel. Desktop app, and the phone when push is on.',
     },
     launchAtLogin: {
       label: 'Launch Berth at login',
