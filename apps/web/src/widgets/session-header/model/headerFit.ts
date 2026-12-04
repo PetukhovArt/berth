@@ -69,7 +69,9 @@ export function useHeaderFit(element: Ref<HTMLElement | null>, enabled: Ref<bool
       if (!el) return;
       resizes = new ResizeObserver(() => void fit());
       resizes.observe(el);
-      mutations = new MutationObserver(() => void fit());
+      mutations = new MutationObserver(() => {
+        if (!running) void fit();
+      });
       mutations.observe(el, { childList: true, subtree: true, characterData: true });
       void fit();
     },
