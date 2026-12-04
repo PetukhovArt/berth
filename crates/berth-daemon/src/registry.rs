@@ -761,6 +761,7 @@ impl Daemon {
                 entity: Entity::Worktree(worktree),
             });
         }
+        crate::hub_projects::register_soon(self.store.clone());
         Ok(EntityId::Project(project.id))
     }
 

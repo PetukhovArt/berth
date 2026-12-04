@@ -196,4 +196,9 @@ letter case taken out, so `git@gitlab.example.com:group/shop-api.git` and
 it. Any approved person can read the Organization and its Projects at `GET /org` and get the Project
 of a remote at `POST /org/projects/resolve`, which adds the Project the first time someone asks. A
 hub that has them lists `org` under `capabilities` at `GET /version`. Projects do not belong to a
-Workspace yet, and nothing in the app asks the hub for them yet.
+Workspace yet, and nothing in the app shows them yet.
+
+The daemon registers its own Projects with the hub it talks to: when a Project is added and each time
+the hub stream connects, it reads the remote of every Project the hub does not know yet (`origin`,
+else the first remote), resolves them in one call and keeps the ids. A Project with no remote is not
+registered, and a hub without `org` is left alone.

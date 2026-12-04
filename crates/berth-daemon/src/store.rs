@@ -409,6 +409,14 @@ const MIGRATIONS: &[&str] = &[
       created_at     INTEGER NOT NULL
     );
     ",
+    "
+    CREATE TABLE hub_projects (
+      project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      hub_key     TEXT NOT NULL,
+      hub_project TEXT NOT NULL,
+      PRIMARY KEY (project_id, hub_key)
+    );
+    ",
 ];
 
 pub struct Store {
@@ -2058,6 +2066,50 @@ mod tests {
         );
         let (projects, _, _, _) = store.load_tree().unwrap();
         assert_eq!(projects[0].workspace_id.as_str(), DEFAULT_WORKSPACE_ID);
+        drop(store);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{}", path.display(), suffix));
+        }
+    }
+
+    #[test]
+    fn migration_hub_projects_keeps_projects_and_cascades_with_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("berth.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+            for (i, migration) in MIGRATIONS.iter().enumerate().take(MIGRATIONS.len() - 1) {
+                conn.execute_batch(&format!(
+                    "BEGIN; {migration}; PRAGMA user_version = {}; COMMIT;",
+                    i + 1
+                ))
+                .unwrap();
+            }
+            conn.execute_batch(
+                "INSERT INTO projects (id, name, repo_path, sort_order, created_at, workspace_id)
+                   VALUES ('p1', 'p', '/tmp/p', 0, 0, 'default');",
+            )
+            .unwrap();
+        }
+
+        let store = Store::open(&path).unwrap();
+        let (projects, _, _, _) = store.load_tree().unwrap();
+        assert_eq!(projects.len(), 1);
+        assert_eq!(projects[0].id.as_str(), "p1");
+        store
+            .conn()
+            .execute(
+                "INSERT INTO hub_projects (project_id, hub_key, hub_project) VALUES ('p1', 'embedded', 'p-1')",
+                [],
+            )
+            .unwrap();
+        store.delete_project(&ProjectId("p1".into())).unwrap();
+        let left: i64 = store
+            .conn()
+            .query_row("SELECT COUNT(*) FROM hub_projects", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
         drop(store);
         for suffix in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{}", path.display(), suffix));

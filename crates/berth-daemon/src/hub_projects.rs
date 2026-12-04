@@ -1,0 +1,304 @@
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use anyhow::Result;
+use berth_core::git_remote::remote_key;
+use berth_hub::client::HubClient;
+use berth_hub::{ResolvedRemote, CAPABILITY_ORG, RESOLVE_MAX};
+use rusqlite::params;
+
+use crate::git::git;
+use crate::store::Store;
+
+const PREFERRED_REMOTE: &str = "origin";
+
+static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+pub(crate) trait OrgHub {
+    async fn knows_org(&self) -> Result<bool>;
+    async fn resolve(&self, remotes: &[String]) -> Result<Vec<ResolvedRemote>>;
+}
+
+impl OrgHub for HubClient {
+    async fn knows_org(&self) -> Result<bool> {
+        Ok(self
+            .hub_version()
+            .await?
+            .capabilities
+            .iter()
+            .any(|c| c == CAPABILITY_ORG))
+    }
+
+    async fn resolve(&self, remotes: &[String]) -> Result<Vec<ResolvedRemote>> {
+        self.resolve_projects(remotes).await
+    }
+}
+
+pub(crate) fn register_soon(store: Arc<Store>) {
+    tokio::spawn(async move {
+        let _turn = ONE_AT_A_TIME.lock().await;
+        let outcome = async {
+            let hub_key = crate::channels::hub_key();
+            let hub = crate::channels::hub()?;
+            register(&store, &hub_key, &hub).await
+        }
+        .await;
+        if let Err(e) = outcome {
+            tracing::debug!(error = %e, "could not register Projects with the hub");
+        }
+    });
+}
+
+pub(crate) async fn register(store: &Store, hub_key: &str, hub: &impl OrgHub) -> Result<usize> {
+    let mut by_remote: HashMap<String, Vec<String>> = HashMap::new();
+    for (project, repo) in unregistered(store, hub_key)? {
+        if let Some(remote) = remote_of(&repo).await {
+            by_remote.entry(remote).or_default().push(project);
+        }
+    }
+    if by_remote.is_empty() {
+        return Ok(0);
+    }
+    if !hub.knows_org().await? {
+        tracing::debug!(
+            hub = hub_key,
+            "the hub has no Organization, Projects stay local"
+        );
+        return Ok(0);
+    }
+    let remotes: Vec<String> = by_remote
+        .keys()
+        .cloned()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let mut rows = Vec::new();
+    for chunk in remotes.chunks(RESOLVE_MAX) {
+        for resolved in hub.resolve(chunk).await? {
+            let (Some(hub_project), Some(projects)) =
+                (resolved.project, by_remote.get(&resolved.remote))
+            else {
+                continue;
+            };
+            rows.extend(projects.iter().map(|p| (p.clone(), hub_project.clone())));
+        }
+    }
+    let conn = store.conn();
+    for (project, hub_project) in &rows {
+        conn.execute(
+            "INSERT OR REPLACE INTO hub_projects (project_id, hub_key, hub_project)
+             SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM projects WHERE id = ?1)",
+            params![project, hub_key, hub_project],
+        )?;
+    }
+    Ok(rows.len())
+}
+
+fn unregistered(store: &Store, hub_key: &str) -> Result<Vec<(String, PathBuf)>> {
+    let conn = store.conn();
+    let mut stmt = conn.prepare(
+        "SELECT id, repo_path FROM projects p WHERE NOT EXISTS
+           (SELECT 1 FROM hub_projects h WHERE h.project_id = p.id AND h.hub_key = ?1)
+         ORDER BY sort_order, id",
+    )?;
+    let rows = stmt
+        .query_map([hub_key], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                PathBuf::from(r.get::<_, String>(1)?),
+            ))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
+}
+
+async fn remote_of(repo: &Path) -> Option<String> {
+    let names = git(repo, &["remote"]).await.ok()?;
+    let names: Vec<&str> = names
+        .lines()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .collect();
+    let name = names
+        .iter()
+        .find(|n| **n == PREFERRED_REMOTE)
+        .or_else(|| names.first())?;
+    let url = git(repo, &["remote", "get-url", name]).await.ok()?;
+    let url = url.trim().to_string();
+    remote_key(&url).map(|_| url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use berth_core::{Project, ProjectId};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn git_in(dir: &Path, args: &[&str]) {
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    }
+
+    fn repo(root: &Path, name: &str, remotes: &[(&str, &str)]) -> PathBuf {
+        let dir = root.join(name);
+        std::fs::create_dir(&dir).unwrap();
+        git_in(&dir, &["init", "-q"]);
+        for (remote, url) in remotes {
+            git_in(&dir, &["remote", "add", remote, url]);
+        }
+        dir
+    }
+
+    fn add(store: &Store, id: &str, repo: &Path) {
+        store
+            .insert_project(&Project {
+                workspace_id: Default::default(),
+                id: ProjectId(id.into()),
+                name: id.into(),
+                repo_path: repo.to_path_buf(),
+                sort_order: 0,
+                pin_order: None,
+            })
+            .unwrap();
+    }
+
+    fn hub_project(store: &Store, project: &str, hub_key: &str) -> Result<Option<String>> {
+        use rusqlite::OptionalExtension;
+        Ok(store
+            .conn()
+            .query_row(
+                "SELECT hub_project FROM hub_projects WHERE project_id = ?1 AND hub_key = ?2",
+                params![project, hub_key],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    struct Counting<H> {
+        hub: H,
+        resolves: AtomicUsize,
+    }
+
+    impl<H: OrgHub> OrgHub for Counting<H> {
+        async fn knows_org(&self) -> Result<bool> {
+            self.hub.knows_org().await
+        }
+
+        async fn resolve(&self, remotes: &[String]) -> Result<Vec<ResolvedRemote>> {
+            self.resolves.fetch_add(1, Ordering::SeqCst);
+            self.hub.resolve(remotes).await
+        }
+    }
+
+    struct WithoutOrg;
+
+    impl OrgHub for WithoutOrg {
+        async fn knows_org(&self) -> Result<bool> {
+            Ok(false)
+        }
+
+        async fn resolve(&self, _: &[String]) -> Result<Vec<ResolvedRemote>> {
+            panic!("a hub without the org capability is never asked")
+        }
+    }
+
+    async fn real_hub(dir: &Path) -> HubClient {
+        let hub = berth_hub::serve(
+            &dir.join("hub.db"),
+            "127.0.0.1:0".parse().unwrap(),
+            Some("admin-secret".into()),
+            None,
+        )
+        .await
+        .unwrap();
+        let url = format!("http://{}", hub.addr);
+        let (member, token) = HubClient::pair(&url, "ann").await.unwrap();
+        HubClient::new(&url, "admin-secret")
+            .unwrap()
+            .admin_change(&berth_hub::AdminChange::SetRole {
+                member,
+                role: "member".into(),
+            })
+            .await
+            .unwrap();
+        HubClient::new(&url, &token).unwrap()
+    }
+
+    #[tokio::test]
+    async fn projects_with_remotes_get_hub_ids_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let shop = repo(
+            tmp.path(),
+            "shop",
+            &[
+                ("upstream", "https://gitlab.example.com/other/fork.git"),
+                ("origin", "git@gitlab.example.com:group/shop-api.git"),
+            ],
+        );
+        let web = repo(
+            tmp.path(),
+            "web",
+            &[("mine", "https://ann@gitlab.example.com/group/web")],
+        );
+        let bare = repo(tmp.path(), "bare", &[]);
+        add(&store, "shop", &shop);
+        add(&store, "web", &web);
+        add(&store, "bare", &bare);
+        let hub = Counting {
+            hub: real_hub(tmp.path()).await,
+            resolves: AtomicUsize::new(0),
+        };
+
+        assert_eq!(register(&store, "embedded", &hub).await.unwrap(), 2);
+        let org = hub.hub.org().await.unwrap();
+        let id_of = |remote: &str| {
+            org.projects
+                .iter()
+                .find(|p| p.remote == remote)
+                .map(|p| p.id.clone())
+        };
+        assert_eq!(
+            hub_project(&store, "shop", "embedded").unwrap(),
+            id_of("gitlab.example.com/group/shop-api")
+        );
+        assert_eq!(
+            hub_project(&store, "web", "embedded").unwrap(),
+            id_of("gitlab.example.com/group/web")
+        );
+        assert_eq!(hub_project(&store, "bare", "embedded").unwrap(), None);
+        assert_eq!(hub.resolves.load(Ordering::SeqCst), 1);
+
+        assert_eq!(register(&store, "embedded", &hub).await.unwrap(), 0);
+        assert_eq!(hub.resolves.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_hub_without_org_is_skipped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let shop = repo(
+            tmp.path(),
+            "shop",
+            &[("origin", "git@gitlab.example.com:group/shop-api.git")],
+        );
+        add(&store, "shop", &shop);
+
+        assert_eq!(
+            register(&store, "https://hub.example.com", &WithoutOrg)
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            hub_project(&store, "shop", "https://hub.example.com").unwrap(),
+            None
+        );
+    }
+}
