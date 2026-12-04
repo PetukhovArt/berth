@@ -175,15 +175,23 @@ impl Daemon {
     }
 
     async fn fire_trigger(self: &Arc<Self>, trigger: &PromptTrigger) -> Result<()> {
-        match &trigger.target {
+        self.fire_target(&trigger.target, &trigger.prompt).await
+    }
+
+    pub(crate) async fn fire_target(
+        self: &Arc<Self>,
+        target: &TriggerTarget,
+        prompt: &str,
+    ) -> Result<()> {
+        match target {
             TriggerTarget::Agent(id) if self.is_acp_agent(id) => {
-                let sent = self.acp_prompt(id, &trigger.prompt).await;
+                let sent = self.acp_prompt(id, prompt).await;
                 if let Err(error) = &sent {
                     self.acp_note_trigger_failed(id, error);
                 }
                 sent
             }
-            TriggerTarget::Agent(id) => self.type_into_agent(id, &trigger.prompt).await,
+            TriggerTarget::Agent(id) => self.type_into_agent(id, prompt).await,
             TriggerTarget::NewAgent { worktree, kind } => {
                 let (_, _, agents, _) = self.store.load_tree()?;
                 let taken = agents
@@ -198,7 +206,7 @@ impl Daemon {
                     model: None,
                     effort: None,
                     auto_title: true,
-                    starting_prompt: Some(trigger.prompt.clone()),
+                    starting_prompt: Some(prompt.to_owned()),
                 })
                 .await
                 .map(|_| ())

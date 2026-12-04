@@ -13,6 +13,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+pub(crate) mod run;
+
 const RULE_TABLES: &str = "
     CREATE TABLE IF NOT EXISTS rules (
       id TEXT PRIMARY KEY, owner TEXT NOT NULL, scope TEXT NOT NULL, name TEXT NOT NULL,
@@ -45,6 +47,7 @@ pub struct Published {
 
 pub(crate) fn prepare_rules(db: &Connection) -> Result<()> {
     db.execute_batch(RULE_TABLES)?;
+    db.execute_batch(run::RUN_TABLES)?;
     Ok(())
 }
 
@@ -102,15 +105,15 @@ impl Store {
         let version = rule_version(rule);
         let ast = serde_json::to_string(rule).map_err(anyhow::Error::from)?;
         let tx = self.db.transaction()?;
-        let before: Option<(String, String)> = tx
+        let before: Option<(String, String, String)> = tx
             .query_row(
-                "SELECT id, version FROM rules WHERE owner = ?1 AND scope = ?2 AND name = ?3",
+                "SELECT id, version, status FROM rules WHERE owner = ?1 AND scope = ?2 AND name = ?3",
                 params![by.id, scope, rule.name],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        if let Some((id, held)) = &before {
-            if *held == version {
+        if let Some((id, held, status)) = &before {
+            if *held == version && status == LIVE {
                 return Ok(Published {
                     rule: view(&tx, id)?,
                     changed: false,
@@ -119,7 +122,7 @@ impl Store {
         }
         let now = now_ms();
         let id = match &before {
-            Some((id, _)) => id.clone(),
+            Some((id, _, _)) => id.clone(),
             None => format!("rule-{}", &random_token()[..12]),
         };
         tx.execute(
@@ -134,13 +137,14 @@ impl Store {
                status = excluded.status, updated_at = excluded.updated_at",
             params![id, by.id, scope, rule.name, LIVE, version, now],
         )?;
+        run::schedule(&tx, &id, rule, before.is_some())?;
         record(
             &tx,
             (&by.id, &by.name),
             AuditAction::RulePublished,
             &id,
             json!({
-                "before": before.as_ref().map(|(_, version)| json!({ "version": version })),
+                "before": before.as_ref().map(|(_, version, _)| json!({ "version": version })),
                 "after": { "name": rule.name, "scope": scope, "version": version },
             }),
         )?;
@@ -164,6 +168,7 @@ impl Store {
         let Some((name, version)) = found else {
             return Err(Refusal::NotFound(format!("no rule `{id}`")));
         };
+        run::forget(&tx, id)?;
         tx.execute("DELETE FROM rule_versions WHERE rule = ?1", [id])?;
         tx.execute("DELETE FROM rules WHERE id = ?1", [id])?;
         record(

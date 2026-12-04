@@ -417,6 +417,15 @@ const MIGRATIONS: &[&str] = &[
       PRIMARY KEY (project_id, hub_key)
     );
     ",
+    "
+    CREATE TABLE rule_dispatch_taken (
+      hub_key  TEXT NOT NULL,
+      key      TEXT NOT NULL,
+      outcome  TEXT,
+      taken_at INTEGER NOT NULL,
+      PRIMARY KEY (hub_key, key)
+    );
+    ",
 ];
 
 pub struct Store {
@@ -2079,7 +2088,7 @@ mod tests {
         {
             let conn = Connection::open(&path).unwrap();
             conn.pragma_update(None, "foreign_keys", "ON").unwrap();
-            for (i, migration) in MIGRATIONS.iter().enumerate().take(MIGRATIONS.len() - 1) {
+            for (i, migration) in MIGRATIONS.iter().enumerate().take(MIGRATIONS.len() - 2) {
                 conn.execute_batch(&format!(
                     "BEGIN; {migration}; PRAGMA user_version = {}; COMMIT;",
                     i + 1

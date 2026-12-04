@@ -21,6 +21,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::future::IntoFuture;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -138,6 +139,7 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         ping_every: options.ping_every,
         protocol: options.protocol,
     };
+    let executor = crate::rules::run::execute(state.clone());
     let app = Router::new()
         .route("/pair", post(pair))
         .route("/auth/providers", get(flow::providers))
@@ -156,6 +158,11 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
             get(crate::rules::list).post(crate::rules::publish),
         )
         .route("/rules/delete", post(crate::rules::delete))
+        .route("/rules/dispatch", get(crate::rules::run::dispatch))
+        .route(
+            "/rules/dispatch/done",
+            post(crate::rules::run::dispatch_done),
+        )
         .route("/channels", get(channels).post(create_channel))
         .route("/channels/members", post(add_member))
         .route("/channels/leave", post(leave_channel))
@@ -183,14 +190,20 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         Some(acceptor) => {
             let listener = TlsListener::new(listener, acceptor)?;
             tokio::spawn(async move {
-                if let Err(e) = axum::serve(listener, app).await {
-                    tracing::error!("hub stopped: {e}");
+                tokio::select! {
+                    served = axum::serve(listener, app).into_future() => if let Err(e) = served {
+                        tracing::error!("hub stopped: {e}");
+                    },
+                    () = executor => {}
                 }
             })
         }
         None => tokio::spawn(async move {
-            if let Err(e) = axum::serve(listener, app).await {
-                tracing::error!("hub stopped: {e}");
+            tokio::select! {
+                served = axum::serve(listener, app).into_future() => if let Err(e) = served {
+                    tracing::error!("hub stopped: {e}");
+                },
+                () = executor => {}
             }
         }),
     };

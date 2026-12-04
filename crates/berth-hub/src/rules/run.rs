@@ -1,0 +1,821 @@
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use anyhow::Result;
+use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::Json;
+use berth_core::rules::decide::{
+    advance, restart, run_id, Command, Input, InputKind, Recipient, RunState,
+};
+use berth_core::rules::filter::{trigger_matches, RuleEvent};
+use berth_core::rules::{Concurrency, Rule, ScheduleSource, SourceSpec, DEFAULT_MIN_INTERVAL_SECS};
+use berth_core::watcher::Source;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::LIVE;
+use crate::rights::{authorize, role_permissions, Need, Permission, Refusal};
+use crate::server::{Reply, Shared};
+use crate::store::{now_ms, Event, Store, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST};
+
+pub(super) const RUN_TABLES: &str = "
+    CREATE TABLE IF NOT EXISTS rule_runs (
+      id TEXT PRIMARY KEY, rule TEXT NOT NULL, version TEXT NOT NULL, owner TEXT NOT NULL,
+      status TEXT NOT NULL, state TEXT NOT NULL, reason TEXT,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS rule_runs_rule ON rule_runs (rule, status);
+    CREATE TABLE IF NOT EXISTS rule_steps (
+      run TEXT NOT NULL, n INTEGER NOT NULL, input TEXT NOT NULL, commands TEXT NOT NULL,
+      at INTEGER NOT NULL, PRIMARY KEY (run, n));
+    CREATE TABLE IF NOT EXISTS rule_timers (
+      key TEXT PRIMARY KEY, rule TEXT NOT NULL, run TEXT, step TEXT, due_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS rule_waits (
+      key TEXT PRIMARY KEY, run TEXT NOT NULL, step TEXT NOT NULL, on_kind TEXT, filter TEXT,
+      channel TEXT, seq INTEGER, options TEXT);
+    CREATE TABLE IF NOT EXISTS rule_dispatch (
+      key TEXT PRIMARY KEY, run TEXT NOT NULL, step TEXT NOT NULL, owner TEXT NOT NULL,
+      payload TEXT NOT NULL, status TEXT NOT NULL, result TEXT,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);";
+
+const TICK: Duration = Duration::from_secs(1);
+const RULES_CHANNEL: &str = "rules";
+const RULE_TAG: &str = "rule";
+const RUN_LIVE: &str = "live";
+const PENDING: &str = "pending";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DispatchStep {
+    SendPrompt {
+        to: Recipient,
+        text: String,
+    },
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuleDispatch {
+    pub key: String,
+    pub step: DispatchStep,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DispatchDone {
+    pub key: String,
+    #[serde(default)]
+    pub agent: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+struct Loaded {
+    id: String,
+    rule_id: String,
+    owner: String,
+    rule: Rule,
+    state: RunState,
+}
+
+struct Message<'a> {
+    channel: &'a str,
+    kind: u32,
+    text: &'a str,
+    tags: Vec<Vec<String>>,
+}
+
+enum Feed {
+    Input(Input),
+    Restart(i64),
+}
+
+enum Effect {
+    Nothing,
+    Next(InputKind),
+    Refused(String),
+}
+
+fn refused(db: &Connection, member: &str, need: Permission) -> Result<Option<String>> {
+    let role: Option<Option<String>> = db
+        .query_row(
+            "SELECT role FROM members WHERE id = ?1 AND kind = 'person' AND status = 'approved'",
+            [member],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let role = role.flatten();
+    let Some(role) = role else {
+        return Ok(Some(
+            "the publisher is no longer a member of the hub".into(),
+        ));
+    };
+    Ok((!role_permissions(db, &role)?.contains(&need))
+        .then(|| format!("the publisher no longer holds `{}`", need.key())))
+}
+
+fn step_of(key: &str) -> &str {
+    key.split_once('/').map_or(key, |(_, step)| step)
+}
+
+fn next_fire(schedule: &ScheduleSource, due: i64, now: i64) -> Option<i64> {
+    let period = schedule.every?.millis();
+    (period > 0).then(|| due + ((now - due).max(0) / period + 1) * period)
+}
+
+fn chosen(options: &[String], answer: &str) -> Option<String> {
+    let answer = answer.trim();
+    if options.is_empty() {
+        return (!answer.is_empty()).then(|| answer.to_owned());
+    }
+    let by_number = answer
+        .parse::<usize>()
+        .ok()
+        .and_then(|n| n.checked_sub(1))
+        .and_then(|i| options.get(i));
+    by_number
+        .or_else(|| options.iter().find(|o| *o == answer))
+        .cloned()
+}
+
+pub(super) fn schedule(
+    db: &Connection,
+    rule_id: &str,
+    rule: &Rule,
+    republished: bool,
+) -> Result<()> {
+    let key = format!("schedule/{rule_id}");
+    let now = now_ms();
+    let due = match &rule.trigger.source {
+        SourceSpec::Schedule(s) => match s.at_ms {
+            Some(at) if republished && at < now => next_fire(s, at, now),
+            Some(at) => Some(at),
+            None => s.every.map(|every| now + every.millis()),
+        },
+        _ => None,
+    };
+    match due {
+        Some(due) => db.execute(
+            "INSERT OR REPLACE INTO rule_timers (key, rule, run, step, due_at)
+             VALUES (?1, ?2, NULL, NULL, ?3)",
+            params![key, rule_id, due],
+        )?,
+        None => db.execute("DELETE FROM rule_timers WHERE key = ?1", [key])?,
+    };
+    Ok(())
+}
+
+pub(super) fn forget(db: &Connection, rule_id: &str) -> Result<()> {
+    let runs = "SELECT id FROM rule_runs WHERE rule = ?1 AND status = 'live'";
+    db.execute("DELETE FROM rule_timers WHERE rule = ?1", [rule_id])?;
+    db.execute(
+        &format!("DELETE FROM rule_waits WHERE run IN ({runs})"),
+        [rule_id],
+    )?;
+    db.execute(
+        &format!(
+            "UPDATE rule_dispatch SET status = 'cancelled', updated_at = ?2
+             WHERE status = 'pending' AND run IN ({runs})"
+        ),
+        params![rule_id, now_ms()],
+    )?;
+    db.execute(
+        "UPDATE rule_runs SET status = 'abandoned', reason = 'the rule was deleted', updated_at = ?2
+         WHERE rule = ?1 AND status = 'live'",
+        params![rule_id, now_ms()],
+    )?;
+    Ok(())
+}
+
+impl Store {
+    fn atomic(
+        &self,
+        out: &mut Vec<Event>,
+        f: impl FnOnce(&Store, &mut Vec<Event>) -> Result<()>,
+    ) -> Result<()> {
+        let mark = out.len();
+        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        match f(self, out).and_then(|()| Ok(self.db.execute_batch("COMMIT")?)) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                let _ = self.db.execute_batch("ROLLBACK");
+                out.truncate(mark);
+                Err(e)
+            }
+        }
+    }
+
+    fn load(&self, run: &str) -> Result<Option<Loaded>> {
+        let row: Option<(String, String, String, String)> = self
+            .db
+            .query_row(
+                "SELECT r.rule, r.owner, r.state, v.ast FROM rule_runs r
+                 JOIN rule_versions v ON v.rule = r.rule AND v.version = r.version
+                 WHERE r.id = ?1 AND r.status = ?2",
+                params![run, RUN_LIVE],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+        let Some((rule_id, owner, state, ast)) = row else {
+            return Ok(None);
+        };
+        Ok(Some(Loaded {
+            id: run.to_owned(),
+            rule_id,
+            owner,
+            rule: serde_json::from_str(&ast)?,
+            state: serde_json::from_str(&state)?,
+        }))
+    }
+
+    fn feed(&self, run: &str, first: Feed, out: &mut Vec<Event>) -> Result<()> {
+        let Some(mut run) = self.load(run)? else {
+            return Ok(());
+        };
+        let mut feeds = VecDeque::from([first]);
+        while let Some(feed) = feeds.pop_front() {
+            if run.state.finished.is_some() {
+                break;
+            }
+            if let Some(reason) = refused(&self.db, &run.owner, Permission::RulesWrite)? {
+                return self.stop(&run, &reason);
+            }
+            let (at, logged, (state, commands)) = match &feed {
+                Feed::Input(input) => (
+                    input.at_ms,
+                    serde_json::to_value(input)?,
+                    advance(&run.rule, &run.state, input),
+                ),
+                Feed::Restart(at) => (
+                    *at,
+                    json!({ "input": "restart", "at_ms": at }),
+                    restart(&run.rule, &run.state, *at),
+                ),
+            };
+            if commands.is_empty() {
+                continue;
+            }
+            self.db.execute(
+                "INSERT INTO rule_steps (run, n, input, commands, at)
+                 VALUES (?1, (SELECT COALESCE(MAX(n), -1) + 1 FROM rule_steps WHERE run = ?1),
+                         ?2, ?3, ?4)",
+                params![
+                    run.id,
+                    logged.to_string(),
+                    serde_json::to_string(&commands)?,
+                    at
+                ],
+            )?;
+            run.state = state;
+            self.db.execute(
+                "UPDATE rule_runs SET state = ?2, updated_at = ?3 WHERE id = ?1",
+                params![run.id, serde_json::to_string(&run.state)?, now_ms()],
+            )?;
+            for command in &commands {
+                match self.carry_out(&run, command, at, out)? {
+                    Effect::Nothing => {}
+                    Effect::Next(kind) => feeds.push_back(Feed::Input(Input { at_ms: at, kind })),
+                    Effect::Refused(reason) => return self.stop(&run, &reason),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn stop(&self, run: &Loaded, reason: &str) -> Result<()> {
+        self.db.execute(
+            "UPDATE rules SET status = 'disabled', updated_at = ?2 WHERE id = ?1",
+            params![run.rule_id, now_ms()],
+        )?;
+        self.end(&run.id, "failed", Some(reason))
+    }
+
+    fn end(&self, run: &str, status: &str, reason: Option<&str>) -> Result<()> {
+        self.cancel("run", run)?;
+        self.db.execute(
+            "UPDATE rule_runs SET status = ?2, reason = ?3, updated_at = ?4 WHERE id = ?1",
+            params![run, status, reason, now_ms()],
+        )?;
+        Ok(())
+    }
+
+    fn cancel(&self, column: &str, value: &str) -> Result<()> {
+        for table in ["rule_timers", "rule_waits"] {
+            self.db
+                .execute(&format!("DELETE FROM {table} WHERE {column} = ?1"), [value])?;
+        }
+        self.db.execute(
+            &format!(
+                "UPDATE rule_dispatch SET status = 'cancelled', updated_at = ?2
+                 WHERE {column} = ?1 AND status = 'pending'"
+            ),
+            params![value, now_ms()],
+        )?;
+        Ok(())
+    }
+
+    fn rule_post(
+        &self,
+        owner: &str,
+        key: &str,
+        message: Message,
+        out: &mut Vec<Event>,
+    ) -> Result<i64> {
+        let Message {
+            channel,
+            kind,
+            text,
+            mut tags,
+        } = message;
+        let tag = vec![RULE_TAG.to_owned(), key.to_owned()];
+        let posted: Option<i64> = self
+            .db
+            .query_row(
+                "SELECT seq FROM events WHERE channel = ?1 AND instr(tags, ?2) > 0",
+                params![channel, serde_json::to_string(&tag)?],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(seq) = posted {
+            return Ok(seq);
+        }
+        let exists: bool = self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM channels WHERE key = ?1)",
+            [channel],
+            |r| r.get(0),
+        )?;
+        if !exists && refused(&self.db, owner, Permission::ChannelsCreate)?.is_none() {
+            self.create_channel(channel, owner)?;
+        }
+        tags.push(tag);
+        let event = self.post(channel, owner, kind, text, &tags)?;
+        let seq = event.seq;
+        out.push(event);
+        Ok(seq)
+    }
+
+    fn carry_out(
+        &self,
+        run: &Loaded,
+        command: &Command,
+        at: i64,
+        out: &mut Vec<Event>,
+    ) -> Result<Effect> {
+        let posts = matches!(command, Command::Post { .. } | Command::Ask { .. });
+        if let Some(reason) = posts
+            .then(|| refused(&self.db, &run.owner, Permission::ChannelsPost))
+            .transpose()?
+            .flatten()
+        {
+            return Ok(Effect::Refused(reason));
+        }
+        match command {
+            Command::Post { key, channel, text } => {
+                let step = step_of(key).to_owned();
+                let message = Message {
+                    channel,
+                    kind: KIND_MESSAGE,
+                    text,
+                    tags: vec![],
+                };
+                let posted = self.rule_post(&run.owner, key, message, out);
+                return Ok(Effect::Next(match posted {
+                    Ok(seq) => InputKind::StepDone {
+                        step,
+                        output: json!({ "channel": channel, "seq": seq }),
+                    },
+                    Err(e) => InputKind::StepFailed {
+                        step,
+                        error: e.to_string(),
+                    },
+                }));
+            }
+            Command::Ask { key, text, options } => {
+                let mut tags = vec![
+                    vec!["request".to_owned(), "question".to_owned()],
+                    vec!["post".to_owned(), "question".to_owned()],
+                    vec!["title".to_owned(), text.clone()],
+                ];
+                tags.extend(options.iter().map(|o| vec!["option".to_owned(), o.clone()]));
+                let message = Message {
+                    channel: RULES_CHANNEL,
+                    kind: KIND_REQUEST,
+                    text,
+                    tags,
+                };
+                let seq = self.rule_post(&run.owner, key, message, out)?;
+                self.db.execute(
+                    "INSERT OR IGNORE INTO rule_waits (key, run, step, channel, seq, options)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        key,
+                        run.id,
+                        step_of(key),
+                        RULES_CHANNEL,
+                        seq,
+                        serde_json::to_string(options)?
+                    ],
+                )?;
+            }
+            Command::SetTimer { key, due_at_ms } => {
+                self.db.execute(
+                    "INSERT OR REPLACE INTO rule_timers (key, rule, run, step, due_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![key, run.rule_id, run.id, step_of(key), due_at_ms],
+                )?;
+            }
+            Command::Subscribe { key, on, filter } => {
+                self.db.execute(
+                    "INSERT OR IGNORE INTO rule_waits (key, run, step, on_kind, filter)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![
+                        key,
+                        run.id,
+                        step_of(key),
+                        on,
+                        serde_json::to_string(filter)?
+                    ],
+                )?;
+            }
+            Command::Dispatch { key, to, text } => {
+                let payload = RuleDispatch {
+                    key: key.clone(),
+                    step: DispatchStep::SendPrompt {
+                        to: to.clone(),
+                        text: text.clone(),
+                    },
+                };
+                self.db.execute(
+                    "INSERT OR IGNORE INTO rule_dispatch
+                     (key, run, step, owner, payload, status, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+                    params![
+                        key,
+                        run.id,
+                        step_of(key),
+                        run.owner,
+                        serde_json::to_string(&payload)?,
+                        PENDING,
+                        at
+                    ],
+                )?;
+            }
+            Command::Cancel { key } => self.cancel("key", key)?,
+            Command::NotifyOwner { key, text } => {
+                let key = format!("{key}/error");
+                let message = Message {
+                    channel: RULES_CHANNEL,
+                    kind: KIND_MESSAGE,
+                    text,
+                    tags: vec![],
+                };
+                if let Err(e) = self.rule_post(&run.owner, &key, message, out) {
+                    tracing::warn!(run = %run.id, error = %e, "telling the owner a rule failed did not work");
+                }
+            }
+            Command::Finish { outcome, reason } => {
+                let status = serde_json::to_value(outcome)?;
+                self.end(
+                    &run.id,
+                    status.as_str().unwrap_or("done"),
+                    reason.as_deref(),
+                )?;
+            }
+        }
+        Ok(Effect::Nothing)
+    }
+
+    fn start_run(
+        &self,
+        rule_id: &str,
+        version: &str,
+        owner: &str,
+        event: RuleEvent,
+        out: &mut Vec<Event>,
+    ) -> Result<()> {
+        let id = run_id(rule_id, version, &event.id);
+        let now = now_ms();
+        let state = RunState::new(id.clone(), version.to_owned());
+        let started = self.db.execute(
+            "INSERT OR IGNORE INTO rule_runs
+             (id, rule, version, owner, status, state, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+            params![
+                id,
+                rule_id,
+                version,
+                owner,
+                RUN_LIVE,
+                serde_json::to_string(&state)?,
+                now
+            ],
+        )?;
+        if started == 0 {
+            return Ok(());
+        }
+        let input = Input {
+            at_ms: now,
+            kind: InputKind::Started { event },
+        };
+        self.feed(&id, Feed::Input(input), out)
+    }
+
+    fn fire_schedule(
+        &self,
+        key: &str,
+        rule_id: &str,
+        due: i64,
+        out: &mut Vec<Event>,
+    ) -> Result<()> {
+        let now = now_ms();
+        let found: Option<(String, String, String)> = self
+            .db
+            .query_row(
+                "SELECT r.version, r.owner, v.ast FROM rules r
+                 JOIN rule_versions v ON v.rule = r.id AND v.version = r.version
+                 WHERE r.id = ?1 AND r.status = ?2",
+                params![rule_id, LIVE],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let drop_timer = || {
+            self.db
+                .execute("DELETE FROM rule_timers WHERE key = ?1", [key])
+        };
+        let Some((version, owner, ast)) = found else {
+            drop_timer()?;
+            return Ok(());
+        };
+        let rule: Rule = serde_json::from_str(&ast)?;
+        let SourceSpec::Schedule(schedule) = &rule.trigger.source else {
+            drop_timer()?;
+            return Ok(());
+        };
+        let (live, last): (bool, Option<i64>) = self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM rule_runs WHERE rule = ?1 AND status = ?2),
+                    (SELECT MAX(created_at) FROM rule_runs WHERE rule = ?1)",
+            params![rule_id, RUN_LIVE],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let gap = rule
+            .trigger
+            .min_interval
+            .map_or(DEFAULT_MIN_INTERVAL_SECS as i64 * 1000, |span| {
+                span.millis()
+            });
+        let held = live || last.is_some_and(|last| now - last < gap);
+        if held && rule.reaction.concurrency == Concurrency::Queue {
+            return Ok(());
+        }
+        match next_fire(schedule, due, now) {
+            Some(next) => self.db.execute(
+                "UPDATE rule_timers SET due_at = ?2 WHERE key = ?1",
+                params![key, next],
+            )?,
+            None => drop_timer()?,
+        };
+        let event = RuleEvent {
+            id: format!("{rule_id}@{due}"),
+            source: Source::new("schedule", rule_id),
+            at_ms: due,
+            kind: "schedule.due".into(),
+            payload: json!({ "run_at": due }),
+        };
+        if held || trigger_matches(&rule.trigger, &event).is_err() {
+            return Ok(());
+        }
+        self.start_run(rule_id, &version, &owner, event, out)
+    }
+
+    fn answer_of(
+        &self,
+        owner: &str,
+        channel: &str,
+        seq: i64,
+        options: &[String],
+    ) -> Result<Option<String>> {
+        let needle = serde_json::to_string(&[EVENT_TAG, &seq.to_string()])?;
+        let mut st = self.db.prepare(
+            "SELECT content FROM events WHERE channel = ?1 AND seq > ?2 AND kind = ?3
+             AND author = ?4 AND instr(tags, ?5) > 0 ORDER BY seq",
+        )?;
+        let answers = st.query_map(params![channel, seq, KIND_ANSWER, owner, needle], |r| {
+            r.get::<_, String>(0)
+        })?;
+        for answer in answers {
+            if let Some(option) = chosen(options, &answer?) {
+                return Ok(Some(option));
+            }
+        }
+        Ok(None)
+    }
+
+    fn rows<T>(
+        &self,
+        sql: &str,
+        p: impl rusqlite::Params,
+        f: impl FnMut(&rusqlite::Row) -> rusqlite::Result<T>,
+    ) -> Result<Vec<T>> {
+        let mut st = self.db.prepare(sql)?;
+        let rows = st.query_map(p, f)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    fn tick(&self, first: bool, out: &mut Vec<Event>) -> Result<()> {
+        let now = now_ms();
+        let report = |what: &str, outcome: Result<()>| {
+            if let Err(e) = outcome {
+                tracing::warn!(error = %e, "rules: {what} failed");
+            }
+        };
+        if first {
+            let live = self.rows(
+                "SELECT id FROM rule_runs WHERE status = ?1",
+                [RUN_LIVE],
+                |r| r.get::<_, String>(0),
+            )?;
+            for run in live {
+                report(
+                    "resuming a run",
+                    self.atomic(out, |s, out| s.feed(&run, Feed::Restart(now), out)),
+                );
+            }
+        }
+        let schedules = self.rows(
+            "SELECT key, rule, due_at FROM rule_timers WHERE run IS NULL AND due_at <= ?1",
+            [now],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            },
+        )?;
+        for (key, rule, due) in schedules {
+            report(
+                "a schedule",
+                self.atomic(out, |s, out| s.fire_schedule(&key, &rule, due, out)),
+            );
+        }
+        let timers = self.rows(
+            "SELECT key, run, step FROM rule_timers WHERE run IS NOT NULL AND due_at <= ?1",
+            [now],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
+        )?;
+        for (key, run, step) in timers {
+            report(
+                "a timer",
+                self.atomic(out, |s, out| {
+                    s.db.execute("DELETE FROM rule_timers WHERE key = ?1", [&key])?;
+                    let kind = InputKind::TimerDue { step };
+                    s.feed(&run, Feed::Input(Input { at_ms: now, kind }), out)
+                }),
+            );
+        }
+        let asks = self.rows(
+            "SELECT w.key, w.run, w.step, w.channel, w.seq, w.options, r.owner
+             FROM rule_waits w JOIN rule_runs r ON r.id = w.run WHERE w.seq IS NOT NULL",
+            [],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                ))
+            },
+        )?;
+        for (key, run, step, channel, seq, options, owner) in asks {
+            let options: Vec<String> = serde_json::from_str(&options).unwrap_or_default();
+            let Some(option) = self.answer_of(&owner, &channel, seq, &options)? else {
+                continue;
+            };
+            report(
+                "an answer",
+                self.atomic(out, |s, out| {
+                    s.db.execute("DELETE FROM rule_waits WHERE key = ?1", [&key])?;
+                    let kind = InputKind::Answered { step, option };
+                    s.feed(&run, Feed::Input(Input { at_ms: now, kind }), out)
+                }),
+            );
+        }
+        Ok(())
+    }
+
+    fn dispatch_done(
+        &self,
+        owner: &str,
+        done: &DispatchDone,
+        out: &mut Vec<Event>,
+    ) -> Result<bool> {
+        let row: Option<(String, String, String)> = self
+            .db
+            .query_row(
+                "SELECT run, step, status FROM rule_dispatch WHERE key = ?1 AND owner = ?2",
+                params![done.key, owner],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let Some((run, step, status)) = row else {
+            return Ok(false);
+        };
+        if status != PENDING {
+            return Ok(true);
+        }
+        self.db.execute(
+            "UPDATE rule_dispatch SET status = 'done', result = ?2, updated_at = ?3 WHERE key = ?1",
+            params![done.key, serde_json::to_string(done)?, now_ms()],
+        )?;
+        let kind = match &done.error {
+            Some(error) => InputKind::StepFailed {
+                step,
+                error: error.clone(),
+            },
+            None => InputKind::StepDone {
+                step,
+                output: json!({ "agent": done.agent }),
+            },
+        };
+        self.feed(
+            &run,
+            Feed::Input(Input {
+                at_ms: now_ms(),
+                kind,
+            }),
+            out,
+        )?;
+        Ok(true)
+    }
+}
+
+fn announce(s: &Shared, out: Vec<Event>) {
+    for event in out {
+        let _ = s.appended.send(event);
+    }
+}
+
+pub(crate) async fn execute(s: Shared) {
+    let mut first = true;
+    loop {
+        let mut out = Vec::new();
+        let ticked = s.store.lock().unwrap().tick(first, &mut out);
+        if let Err(e) = ticked {
+            tracing::warn!(error = %e, "rules: a pass failed");
+        }
+        first = false;
+        announce(&s, out);
+        tokio::time::sleep(TICK).await;
+    }
+}
+
+pub(crate) async fn dispatch(State(s): State<Shared>, headers: HeaderMap) -> Reply {
+    let store = s.store.lock().unwrap();
+    let m = authorize(&store, &headers, Need::Signed)?.into_member()?;
+    let rows = store
+        .rows(
+            "SELECT payload FROM rule_dispatch WHERE owner = ?1 AND status = ?2 ORDER BY created_at, key",
+            params![m.id, PENDING],
+            |r| r.get::<_, String>(0),
+        )
+        .map_err(Refusal::Internal)?;
+    let rows: Vec<Value> = rows
+        .iter()
+        .filter_map(|row| serde_json::from_str(row).ok())
+        .collect();
+    Ok(Json(json!(rows)))
+}
+
+pub(crate) async fn dispatch_done(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Json(done): Json<DispatchDone>,
+) -> Reply {
+    let mut out = Vec::new();
+    {
+        let store = s.store.lock().unwrap();
+        let m = authorize(&store, &headers, Need::Signed)?.into_member()?;
+        let mut found = false;
+        store
+            .atomic(&mut out, |store, out| {
+                found = store.dispatch_done(&m.id, &done, out)?;
+                Ok(())
+            })
+            .map_err(Refusal::Internal)?;
+        if !found {
+            return Err(Refusal::NotFound(format!("no prompt `{}` waits on you", done.key)).into());
+        }
+    }
+    announce(&s, out);
+    Ok(Json(json!({ "ok": true })))
+}

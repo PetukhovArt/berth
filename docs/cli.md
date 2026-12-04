@@ -134,8 +134,19 @@ the step starts, which ties the awaited Event to the one that started the run.
 
 `berth rules apply` publishes to the hub that runs inside your daemon on this machine, which keeps
 each rule as data with every version it had, and the hub's audit log records each publish and
-delete. Publishing needs `rules.write`. Only `scope: personal` is taken for now; berth does not run
-published rules yet.
+delete. Publishing needs `rules.write`. Only `scope: personal` is taken for now.
+
+The hub runs a rule whose Trigger is `schedule.due` with a `schedule` source: once at `at_ms`, then
+every `every`. Other Events do not reach rules yet. The hub records each step before the next one,
+so after berth restarts a run goes on from the step it was at and never repeats a finished one; a
+run with `on_restart: abandon` ends instead. A `post` goes to its Channel as you, and the hub makes
+the Channel if it does not exist. An `ask` posts the question to the Channel `rules` and waits for
+your answer there, as the option's number or its text. Your daemon picks up a `send_prompt` within
+5 seconds and types it into the Agent at most once: if berth stops while it types, the step ends as
+`unknown` and the prompt is not typed again. When a step fails, the run stops, and with
+`on_error: notify_owner` the reason goes to the Channel `rules`. A run whose publisher no longer
+holds `rules.write`, or `channels.post` for a `post` or an `ask`, stops and turns its rule off until
+you publish it again.
 
 ## JSON for scripts and chat bots
 

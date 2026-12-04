@@ -42,6 +42,7 @@ pub mod restore;
 pub mod resume_check;
 pub mod resume_conversation;
 pub mod router;
+mod rule_dispatch;
 pub mod sampler;
 pub mod self_end;
 pub mod server;
@@ -231,6 +232,7 @@ async fn serve() -> Result<()> {
     tokio::spawn(daemon.clone().run_touched_report());
     tokio::spawn(daemon.clone().run_channel_requests(hub_push.clone()));
     tokio::spawn(daemon.clone().run_channel_posts(hub_push.clone()));
+    tokio::spawn(daemon.clone().run_rule_dispatch());
     watchers::start(&daemon, &config::Config::load(), hub_push, bridge).await;
 
     // Learn which agent CLIs are installed before anyone asks, so a create

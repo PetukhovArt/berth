@@ -9,6 +9,7 @@ use crate::protocol::{
     VERSION_HEADER,
 };
 use crate::rights::Me;
+pub use crate::rules::run::{DispatchDone, DispatchStep, RuleDispatch};
 use crate::rules::{Published, RuleView};
 use crate::store::{ChannelSummary, Event, Mention, KIND_MESSAGE};
 use crate::stream::Subscription;
@@ -384,6 +385,36 @@ impl HubClient {
 
     pub async fn delete_rule(&self, id: &str) -> Result<()> {
         self.rules_call("POST", "/rules/delete", Some(json!({ "id": id })))
+            .await?;
+        Ok(())
+    }
+
+    pub async fn rule_dispatch(&self) -> Result<Vec<RuleDispatch>> {
+        let rows: Vec<Value> =
+            serde_json::from_value(self.rules_call("GET", "/rules/dispatch", None).await?)?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| {
+                let key = row["key"].as_str()?.to_owned();
+                Some(serde_json::from_value(row).unwrap_or(RuleDispatch {
+                    key,
+                    step: DispatchStep::Unknown,
+                }))
+            })
+            .collect())
+    }
+
+    pub async fn rule_dispatch_done(
+        &self,
+        key: &str,
+        outcome: std::result::Result<Option<&str>, &str>,
+    ) -> Result<()> {
+        let done = DispatchDone {
+            key: key.to_owned(),
+            agent: outcome.ok().flatten().map(str::to_owned),
+            error: outcome.err().map(str::to_owned),
+        };
+        self.rules_call("POST", "/rules/dispatch/done", Some(json!(done)))
             .await?;
         Ok(())
     }
