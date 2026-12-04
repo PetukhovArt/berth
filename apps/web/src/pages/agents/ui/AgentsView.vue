@@ -52,7 +52,7 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
           <SessionHeader :panel="api" :active="activeKey === api.id" />
           <ResumeNotice :panel="api" />
           <SessionViews class="body" :panel-id="api.id">
-            <template #channel="{ channel }"><ChannelView :key="channel" class="pane vr-fade-in" :channel="channel" join data-testid="session-channel-view" /></template>
+            <template #channel="{ channel }"><ChannelView :key="channel" class="pane vr-fade-in" :channel="channel" join :panel="api" data-testid="session-channel-view" /></template>
             <template #terminal><SessionPanel v-if="isSessionRef(params.session)" class="vr-fade-in" :session="params.session" :panel="api" /></template>
             <template #chat="{ harness, sessionId, terminal }"><ConversationView :key="`${harness}:${sessionId}`" class="pane" :harness="harness" :session-id="sessionId" :terminal="terminal" :panel-id="api.id" data-testid="session-chat-view" /></template>
             <template #mr="{ mr }"><ChangeRequestView class="pane vr-fade-in" :connector="mr.connector" :project="mr.project" :number="mr.number" :panel="api" data-testid="session-mr-view" /></template>
@@ -90,8 +90,8 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
       <template #panel-search>
         <SearchView class="vr-fade-in" />
       </template>
-      <template #panel-channel="{ params }">
-        <ChannelView v-if="typeof params.key === 'string'" class="vr-fade-in" :channel="params.key" />
+      <template #panel-channel="{ params, api }">
+        <ChannelView v-if="typeof params.key === 'string'" class="vr-fade-in" :channel="params.key" :panel="api" />
       </template>
       <template #panel-markdown="{ params, api }">
         <MarkdownFile v-if="typeof params.path === 'string'" class="vr-fade-in" :path="params.path" :hash="typeof params.hash === 'string' ? params.hash : ''" @open-file="(path, hash) => sessions.openFile(path, { hash, from: api.id })" />

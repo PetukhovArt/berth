@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue';
+import type { DockviewPanelApi } from 'dockview-vue';
 import { VButton, VMessage, VTag, VTextarea, vTooltip } from '../../../shared/ui/kit';
 import { Bot, UserRound } from '../../../shared/ui/icons';
 import JumpToLatest from '../../../shared/ui/jump-to-latest/JumpToLatest.vue';
@@ -11,7 +12,7 @@ const POLL_MS = 4000;
 const PIN_PX = 48;
 const POST_KIND_LABEL = { summary: 'attention.channel.postKind.summary', result: 'attention.channel.postKind.result', question: 'attention.channel.postKind.question', approval: 'attention.channel.postKind.approval' } as const;
 
-const props = defineProps<{ channel: string; join?: boolean }>();
+const props = defineProps<{ channel: string; join?: boolean; panel?: DockviewPanelApi }>();
 
 const { formatDate } = useI18n();
 const messages = shallowRef<ChannelMessage[]>([]);
@@ -59,7 +60,10 @@ async function append(incoming: ChannelMessage[]) {
 
 let readCursor = 0;
 
+const hidden = () => (props.panel !== undefined && !props.panel.isVisible) || document.visibilityState !== 'visible';
+
 async function readNew() {
+  if (hidden()) return;
   const incoming = await readChannel(props.channel, readCursor);
   readCursor = Math.max(readCursor, ...incoming.map((message) => message.seq));
   await append(incoming);
@@ -158,6 +162,15 @@ function onKeydown(event: KeyboardEvent) {
   send();
 }
 
+function catchUp() {
+  if (!stopped) void readNew().catch((failure) => (error.value = describeError(failure)));
+}
+
+const shownChange = props.panel?.onDidVisibilityChange((event) => {
+  if (event.isVisible) catchUp();
+});
+document.addEventListener('visibilitychange', catchUp);
+
 onMounted(async () => {
   if (props.join) await joinChannel(props.channel);
   if (!stopped) void poll();
@@ -166,6 +179,8 @@ onBeforeUnmount(() => {
   stopped = true;
   clearTimeout(timer);
   stopPush();
+  shownChange?.dispose();
+  document.removeEventListener('visibilitychange', catchUp);
 });
 </script>
 
