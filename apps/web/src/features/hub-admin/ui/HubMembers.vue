@@ -1,19 +1,34 @@
 <script setup lang="ts">
 import { computed, shallowRef, useTemplateRef } from 'vue';
 import { VButton, VMessage, VSelect, VTag, vTooltip } from '../../../shared/ui/kit';
+import { ChevronRight } from '../../../shared/ui/icons';
 import ConfirmPopover from '../../../shared/ui/ConfirmPopover.vue';
-import { t } from '../../../shared/lib/i18n/i18n';
-import type { HubMember, HubRole } from '../../../entities/session';
+import { useI18n } from '../../../shared/lib/i18n/i18n';
+import type { HubMember, HubMemberSession, HubRole } from '../../../entities/session';
 import { useChanges } from '../model/changes';
 
 const props = defineProps<{ members: HubMember[]; roles: HubRole[]; me: string }>();
 
 const ORDER = { approved: 0, pending: 1, revoked: 2, unknown: 3 } as const;
 
+const { t, formatDate } = useI18n();
 const { busy, errors, run } = useChanges();
 const confirm = useTemplateRef<InstanceType<typeof ConfirmPopover>>('confirm');
 const revoking = shallowRef<HubMember | null>(null);
 const revision = shallowRef(0);
+const open = shallowRef<ReadonlySet<string>>(new Set());
+
+const hasDetails = (member: HubMember) => Boolean(member.identities?.length || member.sessions?.length);
+
+function toggle(member: HubMember) {
+  const next = new Set(open.value);
+  if (!next.delete(member.id)) next.add(member.id);
+  open.value = next;
+}
+
+async function endSession(member: HubMember, session: HubMemberSession) {
+  await run(member.id, { RevokeSession: { session: session.id } });
+}
 
 const rows = computed(() => [...props.members].sort((a, b) => ORDER[a.status] - ORDER[b.status]));
 const waiting = computed(() => props.members.filter((member) => member.status === 'pending').length);
@@ -46,6 +61,21 @@ async function confirmRevoke() {
     <p v-if="!rows.length" class="muted" data-testid="hub-admin-members-empty">{{ t('hub.members.empty') }}</p>
     <ul v-else class="list" data-testid="hub-admin-members-list">
       <li v-for="member in rows" :key="member.id" class="row" :data-status="member.status" :data-testid="`hub-admin-member-${member.id}`">
+        <VButton
+          v-if="hasDetails(member)"
+          v-tooltip="t('hub.members.details', { name: member.name })"
+          class="toggle"
+          :class="{ open: open.has(member.id) }"
+          size="small"
+          text
+          severity="secondary"
+          :aria-label="t('hub.members.details', { name: member.name })"
+          :aria-expanded="open.has(member.id)"
+          :data-testid="`hub-admin-member-details-${member.id}`"
+          @click="toggle(member)"
+        >
+          <template #icon><ChevronRight :size="14" /></template>
+        </VButton>
         <span v-tooltip="member.name" class="name">{{ member.id === me ? t('hub.members.you', { name: member.name }) : member.name }}</span>
         <VTag :value="t(`hub.members.status.${member.status}`)" :severity="member.status === 'pending' ? 'warn' : 'secondary'" rounded :data-testid="`hub-admin-member-status-${member.id}`" />
         <span v-if="member.status === 'pending' || member.status === 'approved'" v-tooltip="member.id === me ? t('hub.members.self') : undefined" class="controls">
@@ -73,6 +103,33 @@ async function confirmRevoke() {
           />
         </span>
         <VMessage v-if="errors.get(member.id)" class="error" severity="error" size="small" :data-testid="`hub-admin-member-error-${member.id}`">{{ errors.get(member.id) }}</VMessage>
+        <div v-if="open.has(member.id)" class="details" :data-testid="`hub-admin-member-detail-${member.id}`">
+          <template v-if="member.identities?.length">
+            <h4 class="sub">{{ t('hub.members.identities') }}</h4>
+            <ul class="items">
+              <li v-for="identity in member.identities" :key="`${identity.issuer}:${identity.subject}`" class="item">
+                {{ t('hub.members.identity', { provider: identity.provider, who: identity.email || identity.name || identity.subject, linked: formatDate(identity.linked_at), seen: formatDate(identity.last_seen) }) }}
+              </li>
+            </ul>
+          </template>
+          <h4 class="sub">{{ t('hub.members.sessions') }}</h4>
+          <p v-if="!member.sessions?.length" class="muted">{{ t('hub.members.noSessions') }}</p>
+          <ul v-else class="items">
+            <li v-for="session in member.sessions" :key="session.id" class="item" :data-testid="`hub-admin-session-${session.id}`">
+              <span class="item-text">{{ t('hub.members.session', { label: session.label, used: formatDate(session.last_used), expires: formatDate(session.expires_at) }) }}</span>
+              <VButton
+                v-tooltip="t('hub.members.endSessionHint')"
+                :label="t('hub.members.endSession')"
+                size="small"
+                severity="danger"
+                text
+                :disabled="busy.has(member.id)"
+                :data-testid="`hub-admin-session-end-${session.id}`"
+                @click="endSession(member, session)"
+              />
+            </li>
+          </ul>
+        </div>
       </li>
     </ul>
     <ConfirmPopover
@@ -169,5 +226,49 @@ async function confirmRevoke() {
 
 .error {
   flex: 1 0 100%;
+}
+
+.toggle :deep(svg) {
+  transition: transform var(--vr-motion-base) var(--vr-motion-ease-standard);
+}
+
+.toggle.open :deep(svg) {
+  transform: rotate(90deg);
+}
+
+.details {
+  display: flex;
+  flex: 1 0 100%;
+  flex-direction: column;
+  gap: var(--vr-space-1);
+  padding-left: var(--vr-space-6);
+}
+
+.sub {
+  margin: 0;
+  font-size: var(--vr-font-size-xs);
+  font-weight: 600;
+  color: var(--vr-color-text-muted);
+}
+
+.items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vr-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--vr-space-2);
+  font-size: var(--vr-font-size-xs);
+}
+
+.item-text {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 </style>

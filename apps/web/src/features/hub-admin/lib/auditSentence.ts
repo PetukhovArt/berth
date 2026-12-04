@@ -41,6 +41,17 @@ export function auditSentence(entry: HubAuditEntry, admin: HubAdmin): string {
       return t('hub.audit.channelDeleted', { actor, channel: entry.target });
     case 'hub.migrated':
       return t('hub.audit.migrated');
+    case 'member.signed_up':
+      return t('hub.audit.memberSignedUp', { member: memberOf(entry.target), provider: String(field(entry.detail, 'provider') ?? '') });
+    case 'identity.linked':
+      return t('hub.audit.identityLinked', { member: memberOf(entry.target), provider: String(field(entry.detail, 'provider') ?? '') });
+    case 'identity.unlinked':
+      return t('hub.audit.identityUnlinked', { member: memberOf(entry.target) });
+    case 'session.revoked': {
+      const owner = field(entry.detail, 'member');
+      const member = typeof owner === 'string' ? memberOf(owner) : entry.target;
+      return field(entry.detail, 'reason') === undefined ? t('hub.audit.sessionRevoked', { actor, member }) : t('hub.audit.sessionReused', { member });
+    }
     default:
       return t('hub.audit.unknown', { actor, action: entry.action, target: entry.target });
   }

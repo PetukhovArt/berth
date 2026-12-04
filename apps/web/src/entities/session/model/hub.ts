@@ -9,7 +9,9 @@ type RoleRef = { id: string; name: string };
 type HubMe = { id: string; name: string; role: RoleRef; permissions: string[] };
 export type HubRole = { id: string; name: string; builtin: boolean; permissions: string[]; members: number };
 type HubMemberStatus = 'pending' | 'approved' | 'revoked' | 'unknown';
-export type HubMember = { id: string; name: string; status: HubMemberStatus; role: string | null };
+type HubIdentity = { issuer: string; subject: string; provider: string; email?: string | null; name?: string | null; linked_at: number; last_seen: number };
+export type HubMemberSession = { id: string; label: string; issuer: string; created_at: number; last_used: number; expires_at: number };
+export type HubMember = { id: string; name: string; status: HubMemberStatus; role: string | null; identities?: HubIdentity[]; sessions?: HubMemberSession[] };
 export type HubAuditEntry = { seq: number; at: number; actor: string; actor_name: string; action: string; target: string; detail: unknown };
 export type HubAdmin = { catalog: string[]; roles: HubRole[]; members: HubMember[]; audit: HubAuditEntry[] };
 export type HubView = { state: 'off' } | { state: 'local' } | { state: 'legacy' } | { state: 'pending'; member: string } | { state: 'joined'; me: HubMe; admin: HubAdmin | null };
@@ -20,7 +22,8 @@ export type HubChange =
   | { SaveRole: { id: string | null; name: string; permissions: string[] } }
   | { DeleteRole: { id: string } }
   | { SetRole: { member: string; role: string } }
-  | { Revoke: { member: string } };
+  | { Revoke: { member: string } }
+  | { RevokeSession: { session: string } };
 
 type Verdict = { ok: true } | { ok: false; reason: string };
 type HubState = 'loading' | 'off' | 'local' | 'legacy' | 'pending' | 'unreachable' | 'member' | 'admin';
