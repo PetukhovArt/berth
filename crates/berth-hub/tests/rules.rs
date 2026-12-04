@@ -1,9 +1,12 @@
 use berth_core::rules::decide::rule_version;
 use berth_core::rules::{parse_rule, Rule};
 use berth_hub::client::HubClient;
-use berth_hub::{serve, AdminChange, AuditAction, Hub, CAPABILITY_RULES};
+use berth_hub::{
+    serve, AdminChange, AuditAction, Hub, CAPABILITY_RULES, EVENT_TAG, KIND_ANSWER, KIND_REQUEST,
+};
 use serde_json::{json, Value};
 use std::path::Path;
+use std::time::Duration;
 
 const RULE: &str = r#"v: 1
 name: fix red pipeline
@@ -137,4 +140,164 @@ async fn an_invalid_rule_is_refused_with_the_reason_and_nothing_is_stored() {
         "{refused}"
     );
     assert!(ann.rules().await.unwrap().is_empty());
+}
+
+fn second_version() -> Value {
+    let text = RULE.replace("failed\"", "failed again\"");
+    serde_json::to_value(parse_rule(&text).unwrap()).unwrap()
+}
+
+async fn status_of(hub: &HubClient, id: &str) -> (String, String) {
+    let rule = hub
+        .rules()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|r| r.id == id)
+        .expect("the rule is listed");
+    (rule.status, rule.version)
+}
+
+async fn answer(hub: &HubClient, channel: &str, request: i64, verdict: &str) {
+    let tags = [vec![EVENT_TAG.to_string(), request.to_string()]];
+    hub.publish(channel, KIND_ANSWER, verdict, &tags, None)
+        .await
+        .unwrap();
+}
+
+async fn detail_of(hub: &HubClient, channel: &str, request: i64) -> (String, String) {
+    let asked = hub
+        .read(channel, request - 1, None)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|e| e.seq == request)
+        .expect("the request is in the channel");
+    assert_eq!(asked.kind, KIND_REQUEST);
+    let detail = asked
+        .tags
+        .iter()
+        .find(|t| t.len() == 2 && t[0] == "detail")
+        .map(|t| t[1].clone())
+        .unwrap_or_default();
+    (asked.author, detail)
+}
+
+async fn until_live(hub: &HubClient, id: &str, version: &str) {
+    for _ in 0..100 {
+        if status_of(hub, id).await == ("live".to_string(), version.to_string()) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("version {version} of {id} did not go live within 10 s");
+}
+
+#[tokio::test]
+async fn a_version_an_agent_writes_stays_off_until_its_owner_allows_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    let (ann_id, ann) = person(&url, "ann", "member").await;
+    let agent = ann.agent("agent-1").await.unwrap();
+
+    let published = ann
+        .publish_rule_as(&as_written(), Some(&agent))
+        .await
+        .unwrap();
+    let request = published.approval.expect("the version waits for approval");
+    let id = published.rule.id.clone();
+    let version = published.rule.version.clone();
+    assert_eq!(
+        status_of(&ann, &id).await,
+        ("pending".into(), version.clone())
+    );
+    let (author, detail) = detail_of(&ann, &request.channel, request.seq).await;
+    assert_eq!(author, agent);
+    assert!(detail.contains("+ name: fix red pipeline"), "{detail}");
+
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(status_of(&ann, &id).await.0, "pending");
+
+    answer(&ann, &request.channel, request.seq, "allow").await;
+    until_live(&ann, &id, &version).await;
+    let rows = audit_of(&url, &id).await;
+    assert_eq!(rows[0].0, AuditAction::RuleApproved, "{rows:?}");
+    assert_eq!(rows[0].1, ann_id);
+    assert_eq!(rows[0].2["after"]["version"], json!(version));
+}
+
+#[tokio::test]
+async fn a_denied_version_leaves_the_live_one_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    let (_ann_id, ann) = person(&url, "ann", "member").await;
+    let agent = ann.agent("agent-1").await.unwrap();
+    let live = ann.publish_rule(&as_written()).await.unwrap().rule;
+
+    let published = ann
+        .publish_rule_as(&second_version(), Some(&agent))
+        .await
+        .unwrap();
+    let request = published.approval.expect("the version waits for approval");
+    assert_eq!(published.rule.version, live.version);
+    let (_, detail) = detail_of(&ann, &request.channel, request.seq).await;
+    assert!(
+        detail.contains("- ") && detail.contains("+ ") && detail.contains("failed again"),
+        "{detail}"
+    );
+
+    answer(&ann, &request.channel, request.seq, "deny").await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    answer(&ann, &request.channel, request.seq, "allow").await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(
+        status_of(&ann, &live.id).await,
+        ("live".into(), live.version.clone())
+    );
+}
+
+#[tokio::test]
+async fn a_person_or_an_agent_with_autopublish_goes_live_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    let (ann_id, ann) = person(&url, "ann", "member").await;
+
+    let by_person = ann.publish_rule(&as_written()).await.unwrap();
+    assert!(by_person.approval.is_none());
+    assert_eq!(by_person.rule.status, "live");
+
+    admin(&url)
+        .admin_change(&AdminChange::SaveRole {
+            id: None,
+            name: "trusted".into(),
+            permissions: ["rules.write", "rules.autopublish", "agents.join"]
+                .map(String::from)
+                .to_vec(),
+        })
+        .await
+        .unwrap();
+    let trusted = admin(&url)
+        .admin_view()
+        .await
+        .unwrap()
+        .roles
+        .into_iter()
+        .find(|r| r.name == "trusted")
+        .unwrap()
+        .id;
+    admin(&url)
+        .admin_change(&AdminChange::SetRole {
+            member: ann_id,
+            role: trusted,
+        })
+        .await
+        .unwrap();
+    let agent = ann.agent("agent-1").await.unwrap();
+    let by_agent = ann
+        .publish_rule_as(&second_version(), Some(&agent))
+        .await
+        .unwrap();
+    assert!(by_agent.approval.is_none());
+    assert_eq!(by_agent.rule.status, "live");
+    assert_ne!(by_agent.rule.version, by_person.rule.version);
 }

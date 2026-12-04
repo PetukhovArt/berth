@@ -34,7 +34,7 @@ pub use protocol::{
     HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
 };
 pub use rights::{Me, Permission, RoleRef};
-pub use rules::{Published, RuleView};
+pub use rules::{Approval, Published, RuleView};
 pub use server::{serve, serve_with, serve_with_ttl, Hub, Options};
 pub use store::{
     ChannelSummary, Event, Mention, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_NOTE, KIND_REQUEST,

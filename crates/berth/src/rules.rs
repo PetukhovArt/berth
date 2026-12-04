@@ -157,11 +157,19 @@ pub fn run_apply(file: &Path) -> Result<()> {
     let published = hub_reply(ClientRequest::ApplyRule {
         req_id: ONE_SHOT_REQ_ID,
         rule_json: serde_json::to_string(&rule)?,
+        agent: crate::channel::own_agent(),
     })?;
     let stored = &published["rule"];
     let id = stored["id"].as_str().unwrap_or_default();
     let version = short(&stored["version"]);
-    if published["changed"].as_bool() == Some(true) {
+    if published["approval"].is_object() {
+        let wanted = rule_version(&rule);
+        println!(
+            "rule `{}` ({id}) version {} waits for your owner to approve it in the Inbox",
+            rule.name,
+            &wanted[..wanted.len().min(12)]
+        );
+    } else if published["changed"].as_bool() == Some(true) {
         println!("published rule `{}` as {id}, version {version}", rule.name);
     } else {
         println!(

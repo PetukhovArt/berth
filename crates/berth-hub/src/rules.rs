@@ -13,6 +13,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+mod approval;
 pub(crate) mod run;
 
 const RULE_TABLES: &str = "
@@ -45,11 +46,22 @@ pub struct RuleView {
 pub struct Published {
     pub rule: RuleView,
     pub changed: bool,
+    #[serde(default)]
+    pub approval: Option<Approval>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Approval {
+    pub channel: String,
+    pub seq: i64,
+    pub title: String,
+    pub options: Vec<String>,
 }
 
 pub(crate) fn prepare_rules(db: &Connection) -> Result<()> {
     db.execute_batch(RULE_TABLES)?;
     db.execute_batch(run::RUN_TABLES)?;
+    db.execute_batch(approval::APPROVAL_TABLE)?;
     Ok(())
 }
 
@@ -121,6 +133,7 @@ impl Store {
                 return Ok(Published {
                     rule: view(&tx, id)?,
                     changed: false,
+                    approval: None,
                 });
             }
         }
@@ -157,6 +170,7 @@ impl Store {
         Ok(Published {
             rule,
             changed: true,
+            approval: None,
         })
     }
 
@@ -173,6 +187,7 @@ impl Store {
             return Err(Refusal::NotFound(format!("no rule `{id}`")));
         };
         run::forget(&tx, id)?;
+        tx.execute("DELETE FROM rule_approvals WHERE rule = ?1", [id])?;
         tx.execute("DELETE FROM rule_versions WHERE rule = ?1", [id])?;
         tx.execute("DELETE FROM rules WHERE id = ?1", [id])?;
         record(
@@ -197,6 +212,8 @@ pub(crate) async fn list(State(s): State<Shared>, headers: HeaderMap) -> Reply {
 #[derive(Deserialize)]
 pub(crate) struct PublishBody {
     rule: Value,
+    #[serde(default)]
+    as_agent: Option<String>,
 }
 
 pub(crate) async fn publish(
@@ -215,7 +232,23 @@ pub(crate) async fn publish(
         .into());
     }
     let m = who.into_member()?;
-    let published = store.publish_rule(&m, &rule)?;
+    let agent = match b.as_agent.as_deref() {
+        Some(agent) => Some(m.acting_for(&store, Some(agent))?),
+        None => None,
+    };
+    let published = match agent {
+        Some(agent) if !m.holds(Permission::RulesAutopublish) => {
+            let mut out = Vec::new();
+            let published = store
+                .submit_rule(&m, &agent, &rule, &mut out)
+                .map_err(Refusal::Internal)?;
+            for event in out {
+                let _ = s.appended.send(event);
+            }
+            published
+        }
+        _ => store.publish_rule(&m, &rule)?,
+    };
     Ok(Json(json!(published)))
 }
 

@@ -378,9 +378,13 @@ impl HubClient {
     }
 
     pub async fn publish_rule(&self, ast: &Value) -> Result<Published> {
+        self.publish_rule_as(ast, None).await
+    }
+
+    pub async fn publish_rule_as(&self, ast: &Value, as_agent: Option<&str>) -> Result<Published> {
+        let body = json!({ "rule": ast, "as_agent": as_agent });
         Ok(serde_json::from_value(
-            self.rules_call("POST", "/rules", Some(json!({ "rule": ast })))
-                .await?,
+            self.rules_call("POST", "/rules", Some(body)).await?,
         )?)
     }
 

@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
-fn own_agent() -> Option<AgentId> {
+pub(crate) fn own_agent() -> Option<AgentId> {
     berth_core::env::non_empty(berth_core::env::AGENT_ID)
         .or_else(|| berth_core::env::non_empty(berth_core::legacy::AGENT_ID))
         .map(AgentId)

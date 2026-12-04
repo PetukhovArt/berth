@@ -40,7 +40,7 @@ pub(super) const RUN_TABLES: &str = "
       created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);";
 
 const TICK: Duration = Duration::from_secs(1);
-const RULES_CHANNEL: &str = "rules";
+pub(super) const RULES_CHANNEL: &str = "rules";
 const RULE_TAG: &str = "rule";
 const RUN_LIVE: &str = "live";
 const PENDING: &str = "pending";
@@ -197,7 +197,7 @@ pub(super) fn forget(db: &Connection, rule_id: &str) -> Result<()> {
 }
 
 impl Store {
-    fn atomic(
+    pub(super) fn atomic(
         &self,
         out: &mut Vec<Event>,
         f: impl FnOnce(&Store, &mut Vec<Event>) -> Result<()>,
@@ -666,7 +666,7 @@ impl Store {
         Ok(None)
     }
 
-    fn rows<T>(
+    pub(super) fn rows<T>(
         &self,
         sql: &str,
         p: impl rusqlite::Params,
@@ -765,6 +765,7 @@ impl Store {
                 }),
             );
         }
+        report("approvals", self.settle_approvals(out));
         Ok(())
     }
 

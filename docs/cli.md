@@ -145,6 +145,12 @@ the step starts, which ties the awaited Event to the one that started the run.
 each rule as data with every version it had, and the hub's audit log records each publish and
 delete. Publishing needs `rules.write`. Only `scope: personal` is taken for now.
 
+When an Agent runs `berth rules apply` from its session, the version does not go live yet: the hub
+posts an approval request to the Channel `rules` with the YAML diff against the live version, or the
+whole rule if it is new, which shows in your Inbox while no team hub is set. Approve makes that version live and logs
+`rule.approved`; Reject leaves the live version as it was. A role with `rules.autopublish` skips the
+wait.
+
 The hub runs a rule whose Trigger is `schedule.due` with a `schedule` source: once at `at_ms`, then
 every `every`, and a rule made by `berth webhook` on `webhook.called` when its hook is called. A rule
 on `hub.mention` (a Channel message that mentions one of your Agents) or `messenger.message` (a
