@@ -1,5 +1,6 @@
 use crate::channel;
 use crate::client::runtime;
+use crate::resume;
 use crate::sessions;
 use crate::start::{self, parse_agent_kind, StartRequest};
 use anyhow::Result;
@@ -21,6 +22,7 @@ pub trait Backend {
         channel: Option<String>,
     ) -> Result<Value>;
     fn start(&self, req: &StartRequest) -> Result<Value>;
+    fn resume(&self, session: &str, prompt: Option<&str>) -> Result<Value>;
     fn overlaps(&self, session: Option<&str>) -> Result<Value>;
 }
 
@@ -58,6 +60,10 @@ impl Backend for Daemon {
 
     fn start(&self, req: &StartRequest) -> Result<Value> {
         self.rt.block_on(start::start(req))
+    }
+
+    fn resume(&self, session: &str, prompt: Option<&str>) -> Result<Value> {
+        self.rt.block_on(resume::resume(session, prompt))
     }
 
     fn overlaps(&self, session: Option<&str>) -> Result<Value> {
@@ -140,6 +146,18 @@ fn tool_list() -> Value {
             }
         },
         {
+            "name": "berth_resume",
+            "description": "Continue a Berth session that has ended or been archived, resuming its conversation, or continue an agent CLI conversation Berth's Search knows in the worktree of its folder; with a prompt, type it in as the next prompt once the session is back. A running session is not restarted: it only gets the prompt. Returns the session's row with the id.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session": { "type": "string", "description": "Session id, unique id prefix or exact name (ended and archived included), or an agent conversation id" },
+                    "prompt": { "type": "string", "description": "The next prompt (default: none, the session only comes back)" }
+                },
+                "required": ["session"]
+            }
+        },
+        {
             "name": "berth_overlaps",
             "description": "List the modules (first two directories of a changed path) a session's worktree changed, and the other agents changing the same ones: sessions in other worktrees of the project, and team members' agents on the same task. Defaults to the calling session.",
             "inputSchema": {
@@ -203,6 +221,10 @@ fn call_tool(backend: &dyn Backend, name: &str, args: &Value) -> Result<Value, S
                 chat: args["chat"].as_bool().unwrap_or(false),
                 name: text("name"),
             })
+        }
+        "berth_resume" => {
+            let session = args["session"].as_str().ok_or("`session` is required")?;
+            backend.resume(session, args["prompt"].as_str())
         }
         _ => return Err(format!("unknown tool `{name}`")),
     };
@@ -279,6 +301,7 @@ mod tests {
         sent: RefCell<Vec<(String, String, bool)>>,
         posted: RefCell<Vec<Posted>>,
         started: RefCell<Vec<StartRequest>>,
+        resumed: RefCell<Vec<(String, Option<String>)>>,
         overlaps_of: RefCell<Vec<Option<String>>>,
     }
 
@@ -319,6 +342,13 @@ mod tests {
             Ok(json!({ "ok": true, "session": { "id": "a9" }, "worktree_created": true }))
         }
 
+        fn resume(&self, session: &str, prompt: Option<&str>) -> Result<Value> {
+            self.resumed
+                .borrow_mut()
+                .push((session.into(), prompt.map(str::to_string)));
+            Ok(json!({ "ok": true, "session": { "id": session }, "resumed": true }))
+        }
+
         fn overlaps(&self, session: Option<&str>) -> Result<Value> {
             self.overlaps_of
                 .borrow_mut()
@@ -352,6 +382,7 @@ mod tests {
                 "berth_notes",
                 "berth_post",
                 "berth_start",
+                "berth_resume",
                 "berth_overlaps"
             ]
         );
@@ -395,6 +426,33 @@ mod tests {
             assert_eq!(r["error"]["code"], -32602, "{args}");
         }
         assert_eq!(stub.started.borrow().len(), 1);
+    }
+
+    #[test]
+    fn berth_resume_passes_the_session_and_the_optional_prompt_through() {
+        let stub = Stub::default();
+        for args in [
+            json!({"session":"fix"}),
+            json!({"session":"01A","prompt":"go on"}),
+        ] {
+            let r = ask(
+                &stub,
+                json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"berth_resume","arguments":args}}),
+            );
+            assert_eq!(r["result"]["isError"], false);
+        }
+        let r = ask(
+            &stub,
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"berth_resume","arguments":{}}}),
+        );
+        assert_eq!(r["error"]["code"], -32602);
+        assert_eq!(
+            *stub.resumed.borrow(),
+            [
+                ("fix".to_string(), None),
+                ("01A".to_string(), Some("go on".to_string()))
+            ]
+        );
     }
 
     #[test]

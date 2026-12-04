@@ -518,6 +518,7 @@ dependencies = [
  "berth-core",
  "berth-daemon",
  "berth-hub",
+ "berth-transcripts",
  "clap",
  "serde_json",
  "tempfile",

@@ -56,13 +56,9 @@ pub fn sessions_document(
     json!({ "ok": true, "sessions": rows })
 }
 
-pub fn resolve_session<'a>(agents: &'a [Agent], query: &str) -> Result<&'a Agent> {
-    let live: Vec<&Agent> = agents
-        .iter()
-        .filter(|a| !(a.archived || a.is_ended()))
-        .collect();
-    if let Some(a) = live.iter().find(|a| a.id.as_str() == query) {
-        return Ok(a);
+fn match_session<'a>(candidates: &[&'a Agent], query: &str) -> Result<Option<&'a Agent>> {
+    if let Some(a) = candidates.iter().find(|a| a.id.as_str() == query) {
+        return Ok(Some(a));
     }
     let unique = |matches: Vec<&'a Agent>, how: &str| -> Result<Option<&'a Agent>> {
         match matches.len() {
@@ -72,25 +68,51 @@ pub fn resolve_session<'a>(agents: &'a [Agent], query: &str) -> Result<&'a Agent
                 "{how} `{query}` matches several sessions: {}",
                 matches
                     .iter()
-                    .map(|a| a.id.as_str())
+                    .map(|a| format!("{} ({}, {})", a.id.as_str(), a.name, a.status.as_str()))
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
         }
     };
-    let by_name = live.iter().copied().filter(|a| a.name == query).collect();
+    let by_name = candidates
+        .iter()
+        .copied()
+        .filter(|a| a.name == query)
+        .collect();
     if let Some(a) = unique(by_name, "name")? {
-        return Ok(a);
+        return Ok(Some(a));
     }
-    let by_prefix = live
+    let by_prefix = candidates
         .iter()
         .copied()
         .filter(|a| a.id.as_str().starts_with(query))
         .collect();
-    if let Some(a) = unique(by_prefix, "id prefix")? {
-        return Ok(a);
+    unique(by_prefix, "id prefix")
+}
+
+pub fn resolve_session<'a>(agents: &'a [Agent], query: &str) -> Result<&'a Agent> {
+    let live: Vec<&Agent> = agents
+        .iter()
+        .filter(|a| !(a.archived || a.is_ended()))
+        .collect();
+    match_session(&live, query)?.ok_or_else(|| anyhow::anyhow!("no session matches `{query}`"))
+}
+
+pub fn find_any_session<'a>(agents: &'a [Agent], query: &str) -> Result<Option<&'a Agent>> {
+    let all: Vec<&Agent> = agents.iter().collect();
+    if let Some(a) = match_session(&all, query)? {
+        return Ok(Some(a));
     }
-    bail!("no session matches `{query}`")
+    Ok(all
+        .into_iter()
+        .filter(|a| a.session_id.as_deref() == Some(query))
+        .min_by_key(|a| {
+            (
+                a.archived,
+                a.is_ended(),
+                std::cmp::Reverse(a.status_changed_at),
+            )
+        }))
 }
 
 fn prompt_chunks(text: &str, submit: bool) -> Vec<Vec<u8>> {

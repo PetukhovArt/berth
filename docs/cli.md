@@ -89,6 +89,8 @@ berth send <session> <message...> [--no-enter]
 berth start <project> <prompt...> [--worktree <branch> [--base <ref>]] [--kind <claude|codex|grok|gemini>]
             [--model <m>] [--effort <e>] [--chat] [--name <title>]
                          # start a new session in a project, opening on <prompt>
+berth resume <session> [prompt...]
+                         # bring back an ended or archived session and type the prompt into it
 berth overlaps [--session <session>]
                          # the modules a session's worktree changed and who else changes them
 ```
@@ -117,6 +119,19 @@ branch's worktree, which is created with the branch when there is none, from `--
 `{"ok": true, "session": {...}, "worktree_created": true, "warning": null}`, where `session` is the row
 `sessions` prints and `warning` says when `--base` went unused or a new branch had to start from a local copy.
 When the worktree was created but the session failed to start, the error says the worktree stays.
+
+`resume` continues a conversation that is no longer running. `<session>` is an id, a unique id
+prefix or an exact name of any session, ended and archived ones included, or the conversation id of
+the agent CLI. An ended or archived session comes back the way opening it in the app does: it is
+unarchived and restarted on its stored conversation. A conversation Berth did not start, but that
+Search has indexed, comes back as a new session in the worktree that holds the folder it ran in, as
+Continue in Berth does; with no such worktree the command fails and names the folder. A name or
+prefix that matches several sessions or conversations fails and lists them. A running session is
+not restarted. With a prompt, `resume` types it into the session as its next prompt, a few seconds
+after a restart so the agent is ready for it. It returns
+`{"ok": true, "session": {...}, "resumed": true, "sent": {"submitted", "bytes"}, "note": null}`, where
+`session` is the row `sessions` prints, `sent` is null without a prompt, and `note` says when the
+session was already running.
 
 `overlaps` defaults to the session that runs the command. It returns
 `{"ok": true, "session": {"id", "name"}, "worktree": {"id", "branch", "path"}, "touched": [...], "overlaps": [...]}`.
@@ -222,6 +237,7 @@ Inside a session the Channel defaults to the key of the session's Worktree and i
 - `berth_notes` with optional `session`: the Task note of that session's worktree, by default the calling session's.
 - `berth_post` with `text` and optional `kind`, `options` and `channel`: the `berth post` document.
 - `berth_start` with `project`, `prompt` and optional `worktree`, `base`, `kind`, `model`, `effort`, `chat` and `name`: the `start` document, for starting an agent on a task in another project or worktree.
+- `berth_resume` with `session` and optional `prompt`: the `resume` document, for continuing a session that has ended or been archived, or a conversation Search knows.
 - `berth_overlaps` with optional `session`: the `overlaps` document, by default the calling session's.
 
 Each tool returns the command's JSON as text. A failure sets `isError` and carries `{"ok": false, "error": "..."}`.

@@ -2,6 +2,7 @@ mod channel;
 mod client;
 mod hub_sign_in;
 mod mcp;
+mod resume;
 mod sessions;
 mod shared_setup;
 mod start;
@@ -268,6 +269,17 @@ enum Command {
         no_enter: bool,
     },
     #[command(
+        about = "Bring back an ended or archived session, or an agent conversation Search knows, resuming its conversation, then type the prompt into it; prints its row as JSON. A running session is left as it is and only gets the prompt"
+    )]
+    Resume {
+        #[arg(
+            help = "Session id, id prefix or exact name, ended and archived ones included, or the agent CLI's conversation id"
+        )]
+        session: String,
+        #[arg(num_args = 0.., help = "The next prompt; multiple words need no quotes")]
+        prompt: Vec<String>,
+    },
+    #[command(
         about = "List as JSON the modules a session's worktree changed and the other agents changing the same ones"
     )]
     Overlaps {
@@ -278,7 +290,7 @@ enum Command {
         session: Option<String>,
     },
     #[command(
-        about = "Serve MCP over stdio: tools to list sessions, see which need you, message one, start one and list overlaps"
+        about = "Serve MCP over stdio: tools to list sessions, see which need you, message one, start or resume one and list overlaps"
     )]
     Mcp,
     /// Manage workspaces — named project groups.
@@ -552,6 +564,9 @@ fn main() -> Result<()> {
             text,
             no_enter,
         }) => sessions::run_send(session, text.join(" "), !no_enter),
+        Some(Command::Resume { session, prompt }) => {
+            resume::run_resume(session, Some(prompt.join(" ")))
+        }
         Some(Command::Overlaps { session }) => sessions::run_overlaps(session),
         Some(Command::Mcp) => mcp::run_mcp(),
         Some(Command::Kill) => client::run_kill(),
