@@ -3,13 +3,18 @@ use crate::auth::flow::{self, Auth};
 use crate::auth::identities;
 use crate::context::{self, Touched};
 use crate::presence::{Presence, Present, PRESENCE_TTL};
+use crate::protocol::{
+    HubVersion, Peer, HUB_PROTOCOL, PROTOCOL_HEADER, UNVERSIONED_BERTH, VERSION_HEADER,
+};
 use crate::rights::{authorize, Need, Permission};
 use crate::store::{Event, Store, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST, KIND_SETTLED};
 use crate::stream::{Ended, EndedWhy, PING_EVERY};
 use crate::tls::{acceptor, TlsFiles, TlsListener};
 use anyhow::Result;
-use axum::extract::{Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::{Query, Request, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
@@ -32,6 +37,7 @@ pub(crate) struct Shared {
     pub(crate) ended: tokio::sync::broadcast::Sender<Ended>,
     pub(crate) auth: Arc<Auth>,
     pub(crate) ping_every: Duration,
+    protocol: u32,
 }
 
 impl Shared {
@@ -61,6 +67,7 @@ pub struct Options {
     pub presence_ttl: Duration,
     pub auth: Option<AuthConfig>,
     pub ping_every: Duration,
+    pub protocol: u32,
 }
 
 impl Default for Options {
@@ -71,6 +78,7 @@ impl Default for Options {
             presence_ttl: PRESENCE_TTL,
             auth: None,
             ping_every: PING_EVERY,
+            protocol: HUB_PROTOCOL,
         }
     }
 }
@@ -127,12 +135,11 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         ended: tokio::sync::broadcast::channel(ENDED_BACKLOG).0,
         auth,
         ping_every: options.ping_every,
+        protocol: options.protocol,
     };
     let app = Router::new()
         .route("/pair", post(pair))
         .route("/auth/providers", get(flow::providers))
-        .route("/auth/start", get(flow::start))
-        .route("/auth/callback", get(flow::callback))
         .route("/auth/token", post(flow::token))
         .route("/auth/revoke", post(flow::revoke))
         .route("/auth/identities/unlink", post(flow::unlink))
@@ -154,6 +161,13 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
             get(context::touched).post(context::report_touched),
         )
         .route("/stream", get(crate::stream::stream))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            check_protocol,
+        ))
+        .route("/version", get(version))
+        .route("/auth/start", get(flow::start))
+        .route("/auth/callback", get(flow::callback))
         .with_state(state);
     let listener = tokio::net::TcpListener::bind(bind).await?;
     let addr = listener.local_addr()?;
@@ -177,6 +191,34 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         admin_token,
         task,
     })
+}
+
+async fn version(State(s): State<Shared>) -> Json<HubVersion> {
+    Json(HubVersion::of(s.protocol))
+}
+
+fn caller(headers: &HeaderMap) -> Peer {
+    let text = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    Peer {
+        protocol: text(PROTOCOL_HEADER)
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0),
+        version: text(VERSION_HEADER).unwrap_or(UNVERSIONED_BERTH).into(),
+    }
+}
+
+async fn check_protocol(State(s): State<Shared>, request: Request, next: Next) -> Response {
+    let hub = HubVersion::of(s.protocol);
+    let Some(refusal) = hub.refusal_for(caller(request.headers())) else {
+        return next.run(request).await;
+    };
+    let mut response = (StatusCode::UPGRADE_REQUIRED, refusal.to_string()).into_response();
+    let headers = response.headers_mut();
+    headers.insert(PROTOCOL_HEADER, HeaderValue::from(hub.protocol));
+    if let Ok(version) = HeaderValue::from_str(&hub.version) {
+        headers.insert(VERSION_HEADER, version);
+    }
+    response
 }
 
 pub(crate) fn fail(status: StatusCode, e: impl std::fmt::Display) -> (StatusCode, String) {

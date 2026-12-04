@@ -1,0 +1,101 @@
+use serde::{Deserialize, Serialize};
+use std::fmt;
+
+pub const HUB_PROTOCOL: u32 = 1;
+pub const PROTOCOL_HEADER: &str = "berth-hub-protocol";
+pub const VERSION_HEADER: &str = "berth-version";
+pub const BERTH_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(crate) const UNVERSIONED_BERTH: &str = "0.27 or older";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HubVersion {
+    pub protocol: u32,
+    pub version: String,
+    pub accepts: Vec<u32>,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+}
+
+impl HubVersion {
+    pub(crate) fn of(protocol: u32) -> Self {
+        Self {
+            protocol,
+            version: BERTH_VERSION.into(),
+            accepts: accepted(protocol),
+            capabilities: Vec::new(),
+        }
+    }
+
+    pub fn refusal_for(&self, ours: Peer) -> Option<Incompatible> {
+        if self.accepts.contains(&ours.protocol) {
+            return None;
+        }
+        let update = if ours.protocol < self.protocol {
+            Update::Berth
+        } else {
+            Update::Hub
+        };
+        Some(Incompatible {
+            ours,
+            hub: Peer {
+                protocol: self.protocol,
+                version: self.version.clone(),
+            },
+            update,
+        })
+    }
+}
+
+pub(crate) fn accepted(protocol: u32) -> Vec<u32> {
+    (protocol.saturating_sub(1)..=protocol).collect()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Peer {
+    pub protocol: u32,
+    pub version: String,
+}
+
+impl Peer {
+    pub fn this_build() -> Self {
+        Self {
+            protocol: HUB_PROTOCOL,
+            version: BERTH_VERSION.into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Update {
+    Berth,
+    Hub,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Incompatible {
+    pub ours: Peer,
+    pub hub: Peer,
+    pub update: Update,
+}
+
+impl fmt::Display for Incompatible {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (ours, hub) = (&self.ours, &self.hub);
+        write!(
+            f,
+            "the hub runs berth {} (hub protocol {}) and this berth is {} (hub protocol {}): ",
+            hub.version, hub.protocol, ours.version, ours.protocol
+        )?;
+        match self.update {
+            Update::Berth => write!(f, "update this berth to {} or newer", hub.version),
+            Update::Hub => write!(
+                f,
+                "ask the hub's admin to update the hub to berth {} or newer",
+                ours.version
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Incompatible {}

@@ -6,6 +6,7 @@ mod context;
 pub mod login;
 mod mention;
 mod presence;
+mod protocol;
 mod rights;
 mod server;
 mod store;
@@ -25,6 +26,10 @@ pub use ceiling::Ceiling;
 pub use context::{Touching, NOTE_MAX_BYTES};
 pub use mention::{mention_key, mentions_in};
 pub use presence::{Present, PRESENCE_TTL};
+pub use protocol::{
+    HubVersion, Incompatible, Peer, Update, BERTH_VERSION, HUB_PROTOCOL, PROTOCOL_HEADER,
+    VERSION_HEADER,
+};
 pub use rights::{Me, Permission, RoleRef};
 pub use server::{serve, serve_with, serve_with_ttl, Hub, Options};
 pub use store::{
