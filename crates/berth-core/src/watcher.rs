@@ -5,6 +5,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::merge_watch::MergeRequestRef;
+use crate::notice::{Observed, Subject};
 use crate::{PromptTrigger, WorktreeId};
 
 pub const EVENT_VERSION: u16 = 1;
@@ -65,6 +66,8 @@ pub enum EventKind {
     ForgeConflicts(Conflicts),
     #[serde(rename = "forge.merged")]
     ForgeMerged(Merged),
+    #[serde(rename = "notice.observed")]
+    NoticeObserved(NoticeObserved),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -158,6 +161,12 @@ pub struct Merged {
     pub branch: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoticeObserved {
+    pub observed: Vec<Observed>,
+    pub subjects: Vec<Subject>,
+}
+
 impl EventKind {
     pub fn name(&self) -> &'static str {
         match self {
@@ -169,6 +178,7 @@ impl EventKind {
             EventKind::ForgeThreadOpened(_) => "forge.thread_opened",
             EventKind::ForgeConflicts(_) => "forge.conflicts",
             EventKind::ForgeMerged(_) => "forge.merged",
+            EventKind::NoticeObserved(_) => "notice.observed",
         }
     }
 }
@@ -213,6 +223,7 @@ pub trait Watcher: Send + 'static {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::notice::Fact;
     use crate::{AgentKind, TriggerId, TriggerTarget, TriggerWhen};
 
     fn events() -> Vec<Event> {
@@ -310,6 +321,27 @@ mod tests {
             EventKind::ForgeMerged(Merged {
                 worktree: WorktreeId("w".into()),
                 branch: "feat".into(),
+            }),
+            EventKind::NoticeObserved(NoticeObserved {
+                observed: vec![Observed {
+                    object: "mr:gitlab/g/p/7".into(),
+                    draft: false,
+                    facts: vec![
+                        Fact::Held {
+                            signal: "reviewRequested".into(),
+                        },
+                        Fact::Messages {
+                            signal: "ownMrDiscussion".into(),
+                            count: 2,
+                        },
+                    ],
+                }],
+                subjects: vec![Subject {
+                    object: "mr:gitlab/g/p/7".into(),
+                    label: "!7".into(),
+                    title: "Fix".into(),
+                    url: "https://gitlab.example/g/p/-/merge_requests/7".into(),
+                }],
             }),
         ]
         .into_iter()

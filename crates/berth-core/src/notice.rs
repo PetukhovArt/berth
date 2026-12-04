@@ -1,19 +1,31 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::{Deserialize, Serialize};
+
+pub mod forge;
+
 pub const HOLD_MS: i64 = 180_000;
 pub const BURST_MS: i64 = 60_000;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Fact {
     Held { signal: String },
     Messages { signal: String, count: u64 },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Observed {
     pub object: String,
     pub draft: bool,
     pub facts: Vec<Fact>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Subject {
+    pub object: String,
+    pub label: String,
+    pub title: String,
+    pub url: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +67,15 @@ impl Gate {
             self.observe(now, observed, first);
         }
         self.flush(now)
+    }
+
+    pub fn waiting(&self, on: impl Fn(&str) -> bool) -> usize {
+        self.holds
+            .iter()
+            .filter(|((_, signal), hold)| hold.raised && on(signal))
+            .map(|((object, _), _)| object)
+            .collect::<BTreeSet<_>>()
+            .len()
     }
 
     fn observe(&mut self, now: i64, observed: &[Observed], first: bool) {
@@ -262,6 +283,27 @@ mod tests {
             raised[0].signals,
             BTreeSet::from(["reviewer".to_string(), "thread".to_string()])
         );
+    }
+
+    #[test]
+    fn waiting_counts_objects_with_a_raised_hold_of_a_kind_that_is_on() {
+        let mut gate = Gate::default();
+        gate.poll(0, Some(&[held("mr-1", "reviewer"), held("mr-1", "queued")]));
+        gate.poll(
+            MIN,
+            Some(&[
+                held("mr-1", "reviewer"),
+                held("mr-1", "queued"),
+                held("mr-2", "reviewer"),
+            ]),
+        );
+        assert_eq!(gate.waiting(|_| true), 1);
+        gate.poll(
+            4 * MIN,
+            Some(&[held("mr-1", "queued"), held("mr-2", "reviewer")]),
+        );
+        assert_eq!(gate.waiting(|_| true), 2);
+        assert_eq!(gate.waiting(|signal| signal == "queued"), 1);
     }
 
     #[test]
