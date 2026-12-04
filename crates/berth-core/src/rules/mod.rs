@@ -6,6 +6,7 @@ pub mod template;
 pub mod validate;
 
 pub use ast::*;
+pub use decide::{progress, StepProgress, StepState};
 pub use parse::{parse_rule, to_yaml, Diagnostic};
 
 pub fn json_schema() -> String {

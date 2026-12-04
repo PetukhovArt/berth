@@ -191,6 +191,75 @@ fn compile(rule: &Rule) -> Vec<Op<'_>> {
     ops
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepState {
+    Done,
+    Skipped,
+    Waiting,
+    Failed,
+    Pending,
+    NotReached,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepProgress {
+    pub path: String,
+    pub state: StepState,
+}
+
+pub fn progress(rule: &Rule, run: &RunState, ended: Option<RunOutcome>) -> Vec<StepProgress> {
+    let ops = compile(rule);
+    let ended = ended.or(run.finished);
+    let stopped_at = match (&run.pending, run.finished, ops.get(run.at)) {
+        (Some(pending), _, _) => Some(pending.step.as_str()),
+        (None, Some(RunOutcome::Failed | RunOutcome::Abandoned), Some(Op::Run { path, .. })) => {
+            Some(path.as_str())
+        }
+        _ => None,
+    };
+    let mut arms_not_taken = Vec::new();
+    for op in &ops {
+        let Op::Branch { path, .. } = op else {
+            continue;
+        };
+        let other = match run.outputs.get(path).and_then(|o| o["outcome"].as_str()) {
+            Some("then") => "else",
+            Some("else") => "then",
+            _ => continue,
+        };
+        arms_not_taken.push(format!("{path}.{other}."));
+    }
+    ops.iter()
+        .filter_map(|op| match op {
+            Op::Run { path, .. } | Op::Branch { path, .. } => Some(path),
+            Op::Jump(_) => None,
+        })
+        .map(|path| {
+            let state = if run.outputs.contains_key(path) {
+                StepState::Done
+            } else if arms_not_taken.iter().any(|arm| path.starts_with(arm)) {
+                StepState::Skipped
+            } else if stopped_at == Some(path.as_str()) {
+                match ended {
+                    None => StepState::Waiting,
+                    Some(_) => StepState::Failed,
+                }
+            } else if ended.is_none() {
+                StepState::Pending
+            } else {
+                StepState::NotReached
+            };
+            StepProgress {
+                path: path.clone(),
+                state,
+            }
+        })
+        .collect()
+}
+
 struct Run<'a> {
     rule: &'a Rule,
     ops: Vec<Op<'a>>,

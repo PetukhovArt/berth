@@ -331,3 +331,130 @@ fn an_event_logged_by_the_daemon_reads_as_a_rule_event() {
     assert_eq!(event.kind, "webhook.called");
     assert_eq!(event.payload, json!({ "delivery": "d1" }));
 }
+
+const BRANCHING: &str = r#"v: 1
+name: watch the fix
+trigger: { on: forge.pipeline_failed }
+reaction:
+  steps:
+    - send_prompt: { to: { agent: a1 }, text: fix it }
+    - wait: { id: green, until: { on: forge.merged }, timeout: 1h }
+    - if:
+        cond: { eq: [steps.green.outcome, timeout] }
+        then:
+          - ask: { text: "Fixer stuck?", options: [retry, stop] }
+        else:
+          - post: { channel: ci, text: merged }
+          - wait: { for: 1h }
+    - post: { channel: ci, text: done }
+"#;
+
+fn states(rule: &Rule, run: &RunState, ended: Option<RunOutcome>) -> Vec<(String, StepState)> {
+    progress(rule, run, ended)
+        .into_iter()
+        .map(|step| (step.path, step.state))
+        .collect()
+}
+
+fn paths_with(states: &[(&str, StepState)]) -> Vec<(String, StepState)> {
+    states
+        .iter()
+        .map(|(path, state)| ((*path).to_owned(), *state))
+        .collect()
+}
+
+#[test]
+fn a_run_shows_done_skipped_waiting_failed_and_unreached_steps() {
+    let rule = parse_rule(BRANCHING).expect("valid rule");
+    let merged = RuleEvent {
+        kind: "forge.merged".to_owned(),
+        ..failed_pipeline("ev-2", "org/app")
+    };
+    let to_the_else_arm = [
+        journal().remove(0),
+        input(
+            2_000,
+            InputKind::StepDone {
+                step: "0".to_owned(),
+                output: json!({ "agent": "a1" }),
+            },
+        ),
+        input(
+            3_000,
+            InputKind::Matched {
+                step: "1".to_owned(),
+                event: merged,
+            },
+        ),
+    ];
+    let at_else = replay(&rule, fresh(&rule), &to_the_else_arm)
+        .pop()
+        .expect("three steps")
+        .0;
+    let posted = replay(
+        &rule,
+        at_else.clone(),
+        &[input(
+            4_000,
+            InputKind::StepDone {
+                step: "2.else.0".to_owned(),
+                output: json!({ "seq": 1 }),
+            },
+        )],
+    )
+    .remove(0)
+    .0;
+    use StepState::*;
+    assert_eq!(
+        states(&rule, &posted, None),
+        paths_with(&[
+            ("0", Done),
+            ("1", Done),
+            ("2", Done),
+            ("2.then.0", Skipped),
+            ("2.else.0", Done),
+            ("2.else.1", Waiting),
+            ("3", Pending),
+        ])
+    );
+    assert_eq!(
+        states(&rule, &posted, Some(RunOutcome::Failed)),
+        paths_with(&[
+            ("0", Done),
+            ("1", Done),
+            ("2", Done),
+            ("2.then.0", Skipped),
+            ("2.else.0", Done),
+            ("2.else.1", Failed),
+            ("3", NotReached),
+        ]),
+        "the hub stopped the run while it waited"
+    );
+
+    let failed = replay(
+        &rule,
+        at_else,
+        &[input(
+            4_000,
+            InputKind::StepFailed {
+                step: "2.else.0".to_owned(),
+                error: "no channel".to_owned(),
+            },
+        )],
+    )
+    .remove(0)
+    .0;
+    assert_eq!(failed.finished, Some(RunOutcome::Failed));
+    assert_eq!(
+        states(&rule, &failed, Some(RunOutcome::Failed)),
+        paths_with(&[
+            ("0", Done),
+            ("1", Done),
+            ("2", Done),
+            ("2.then.0", Skipped),
+            ("2.else.0", Failed),
+            ("2.else.1", NotReached),
+            ("3", NotReached),
+        ])
+    );
+}
