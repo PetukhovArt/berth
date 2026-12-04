@@ -167,6 +167,18 @@ pub struct NoticeObserved {
     pub subjects: Vec<Subject>,
 }
 
+pub const EVENT_KINDS: [&str; 9] = [
+    "schedule.due",
+    "webhook.called",
+    "messenger.message",
+    "hub.mention",
+    "forge.pipeline_failed",
+    "forge.thread_opened",
+    "forge.conflicts",
+    "forge.merged",
+    "notice.observed",
+];
+
 impl EventKind {
     pub fn name(&self) -> &'static str {
         match self {

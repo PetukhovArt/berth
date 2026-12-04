@@ -1,0 +1,17 @@
+pub mod ast;
+pub mod parse;
+pub mod template;
+pub mod validate;
+
+pub use ast::*;
+pub use parse::{parse_rule, to_yaml, Diagnostic};
+
+pub fn json_schema() -> String {
+    let schema = schemars::schema_for!(Rule);
+    let mut text = serde_json::to_string_pretty(&schema).unwrap_or_default();
+    text.push('\n');
+    text
+}
+
+#[cfg(test)]
+mod tests;

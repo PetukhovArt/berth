@@ -3,6 +3,7 @@ mod client;
 mod hub_sign_in;
 mod mcp;
 mod resume;
+mod rules;
 mod sessions;
 mod shared_setup;
 mod start;
@@ -213,6 +214,13 @@ enum Command {
     Triggers {
         #[arg(long, value_name = "ID")]
         remove: Option<String>,
+    },
+    #[command(
+        about = "Check a rule written in YAML: a Trigger that picks Events and a Reaction of steps"
+    )]
+    Rules {
+        #[command(subcommand)]
+        command: RulesCommand,
     },
     #[command(
         about = "Read and post in channels: on the team hub set in the config, or on this machine when none is set; prints JSON"
@@ -505,6 +513,14 @@ enum HubCommand {
 }
 
 #[derive(Subcommand)]
+enum RulesCommand {
+    #[command(
+        about = "Check a rule file against the rule format; prints each problem with its line and column"
+    )]
+    Check { file: std::path::PathBuf },
+}
+
+#[derive(Subcommand)]
 enum SharedSetupCommand {
     #[command(
         about = "Fetch the shared setup when it is a repository, then update every checkout from it"
@@ -622,6 +638,9 @@ fn main() -> Result<()> {
             target,
         }) => triggers::run_webhook(prompt.join(" "), name, target.into()),
         Some(Command::Triggers { remove }) => triggers::run_triggers(remove),
+        Some(Command::Rules { command }) => match command {
+            RulesCommand::Check { file } => rules::run_check(&file),
+        },
         Some(Command::Post {
             kind,
             channel,

@@ -79,6 +79,44 @@ has its own secret. Call it with `POST /hooks/<id>` and the header `X-Berth-Secr
 of the same delivery a no-op, and a hook runs at most once every 5 seconds. The request body is
 ignored: a hook only ever sends the prompt you saved, and never runs a command.
 
+## Rules
+
+A rule is a Trigger, which picks the Events it cares about, and a Reaction, a chain of steps from a
+closed set: `post` to a Channel, `ask` in the Inbox, `wait` for a span or an Event, `if` on a
+condition, and `send_prompt` to an Agent. People and Agents write rules in YAML. The format is
+[`rules.schema.json`](rules.schema.json), generated from the Rust types. Put comments in `note`
+fields: berth keeps a rule as data and writes its YAML from that, so `#` comments are not kept.
+
+```sh
+berth rules check <file>
+                         # prints each problem as <file>:<line>:<column>: <reason>
+```
+
+```yaml
+v: 1
+name: fix red pipeline
+trigger:
+  on: forge.pipeline_failed
+  source: { forge: { project: org/app } }
+  filter: { not: { in: [payload.failed_jobs, ["lint"]] } }
+  min_interval: 10m
+reaction:
+  steps:
+    - send_prompt:
+        to: { agent_on_branch: "{{payload.merge_request.project}}" }
+        text: "Pipeline {{payload.pipeline}} failed"
+    - wait: { id: green, until: { on: forge.merged }, timeout: 1h }
+    - if:
+        cond: { eq: [steps.green.outcome, timeout] }
+        then:
+          - ask: { text: "Fixer stuck?", options: [retry, stop] }
+```
+
+A filter is a tree of `all`, `any`, `not`, `eq`, `in`, `glob`, `gt`, `lt` and `exists` over paths:
+`payload.<field>` of the Event, `event.id`, `event.kind`, `event.at_ms`, `event.source.watcher`, and
+`steps.<id>.outcome` of an earlier step that has an `id`. Text can hold the same paths as
+`{{path}}`. Rules are checked on this machine only; berth does not run them yet.
+
 ## JSON for scripts and chat bots
 
 ```sh

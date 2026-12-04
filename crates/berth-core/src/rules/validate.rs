@@ -1,0 +1,357 @@
+use std::collections::BTreeSet;
+
+use super::ast::*;
+use super::template::placeholders;
+use crate::watcher::EVENT_KINDS;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Seg {
+    Key(String),
+    Index(usize),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    pub path: Vec<Seg>,
+    pub message: String,
+}
+
+impl Problem {
+    pub fn path_text(&self) -> String {
+        let mut out = String::new();
+        for seg in &self.path {
+            match seg {
+                Seg::Key(key) if out.is_empty() => out.push_str(key),
+                Seg::Key(key) => {
+                    out.push('.');
+                    out.push_str(key);
+                }
+                Seg::Index(index) => out.push_str(&format!("[{index}]")),
+            }
+        }
+        out
+    }
+}
+
+const EVENT_FIELDS: [&str; 5] = ["id", "kind", "at_ms", "source", "v"];
+const SOURCE_FIELDS: [&str; 2] = ["watcher", "instance"];
+const RESERVED_OUTCOMES: [&str; 1] = ["timeout"];
+
+pub fn validate(rule: &Rule) -> Vec<Problem> {
+    let mut v = Validator {
+        at: Vec::new(),
+        problems: Vec::new(),
+        ids: BTreeSet::new(),
+    };
+    v.rule(rule);
+    v.problems
+}
+
+struct Validator {
+    at: Vec<Seg>,
+    problems: Vec<Problem>,
+    ids: BTreeSet<String>,
+}
+
+impl Validator {
+    fn key<R>(&mut self, key: &str, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.at.push(Seg::Key(key.to_owned()));
+        let out = f(self);
+        self.at.pop();
+        out
+    }
+
+    fn index<R>(&mut self, index: usize, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.at.push(Seg::Index(index));
+        let out = f(self);
+        self.at.pop();
+        out
+    }
+
+    fn report(&mut self, message: impl Into<String>) {
+        self.problems.push(Problem {
+            path: self.at.clone(),
+            message: message.into(),
+        });
+    }
+
+    fn report_at(&mut self, key: &str, message: impl Into<String>) {
+        let message = message.into();
+        self.key(key, |v| v.report(message));
+    }
+
+    fn rule(&mut self, rule: &Rule) {
+        if rule.v != RULE_VERSION {
+            self.report_at(
+                "v",
+                format!(
+                    "rule version {} is not one this berth reads; it reads v{RULE_VERSION}",
+                    rule.v
+                ),
+            );
+        }
+        if rule.name.trim().is_empty() {
+            self.report_at("name", "the rule has no name");
+        }
+        self.key("trigger", |v| v.trigger(&rule.trigger));
+        self.key("reaction", |v| v.reaction(&rule.reaction));
+    }
+
+    fn trigger(&mut self, trigger: &Trigger) {
+        self.key("on", |v| v.event_kind(&trigger.on));
+        let fits = match &trigger.source {
+            SourceSpec::Any => true,
+            SourceSpec::Schedule(_) => trigger.on == "schedule.due",
+            SourceSpec::Webhook(_) => trigger.on == "webhook.called",
+            SourceSpec::Forge(_) => trigger.on.starts_with("forge."),
+        };
+        if !fits {
+            self.report_at(
+                "source",
+                format!(
+                    "a {} source never sends `{}` Events",
+                    trigger.source.watcher().unwrap_or("any"),
+                    trigger.on
+                ),
+            );
+        }
+        if let SourceSpec::Schedule(schedule) = &trigger.source {
+            self.key("source", |v| {
+                v.key("schedule", |v| {
+                    if schedule.at_ms.is_none() && schedule.every.is_none() {
+                        v.report("a schedule needs `at_ms`, `every` or both");
+                    }
+                    if let Some(every) = schedule
+                        .every
+                        .filter(|every| every.secs < MIN_SCHEDULE_EVERY_SECS)
+                    {
+                        v.report_at(
+                            "every",
+                            format!(
+                                "`every` is {every}, below the floor of {MIN_SCHEDULE_EVERY_SECS}s"
+                            ),
+                        );
+                    }
+                })
+            });
+        }
+        if let Some(filter) = &trigger.filter {
+            self.key("filter", |v| v.filter(filter, false));
+        }
+        if let Some(span) = trigger
+            .min_interval
+            .filter(|span| span.secs < MIN_INTERVAL_FLOOR_SECS)
+        {
+            self.report_at(
+                "min_interval",
+                format!("`min_interval` is {span}, below the floor of {MIN_INTERVAL_FLOOR_SECS}s"),
+            );
+        }
+    }
+
+    fn event_kind(&mut self, kind: &str) {
+        if !EVENT_KINDS.contains(&kind) {
+            self.report(format!(
+                "`{kind}` is not an Event kind; the kinds are {}",
+                EVENT_KINDS.join(", ")
+            ));
+        }
+    }
+
+    fn reaction(&mut self, reaction: &Reaction) {
+        if reaction.steps.is_empty() {
+            self.report_at("steps", "a Reaction needs at least one step");
+        }
+        self.key("steps", |v| v.steps(&reaction.steps));
+        let count = reaction.step_count();
+        if count > MAX_STEPS_IN_REACTION {
+            self.report_at(
+                "steps",
+                format!(
+                    "the Reaction has {} steps, more than {MAX_STEPS_IN_REACTION}",
+                    count
+                ),
+            );
+        }
+    }
+
+    fn steps(&mut self, steps: &[Step]) {
+        for (index, step) in steps.iter().enumerate() {
+            self.index(index, |v| v.key(step.name(), |v| v.step(step)));
+        }
+    }
+
+    fn step(&mut self, step: &Step) {
+        match step {
+            Step::Post(post) => {
+                self.template("channel", &post.channel);
+                self.template("text", &post.text);
+            }
+            Step::Ask(ask) => {
+                self.template("text", &ask.text);
+                let mut seen = BTreeSet::new();
+                for (index, option) in ask.options.iter().enumerate() {
+                    let problem = if option.trim().is_empty() {
+                        Some("an option is empty".to_owned())
+                    } else if RESERVED_OUTCOMES.contains(&option.as_str()) {
+                        Some(format!("`{option}` is the outcome of an unanswered ask"))
+                    } else if !seen.insert(option) {
+                        Some(format!("`{option}` is listed twice"))
+                    } else {
+                        None
+                    };
+                    if let Some(problem) = problem {
+                        self.key("options", |v| v.index(index, |v| v.report(problem)));
+                    }
+                }
+            }
+            Step::Wait(wait) => match (&wait.for_span, &wait.until) {
+                (Some(_), Some(_)) => self.report("a wait has `for` or `until`, not both"),
+                (None, None) => self.report("a wait needs `for` or `until`"),
+                (Some(_), None) if wait.timeout.is_some() => {
+                    self.report_at("timeout", "a wait `for` a span has no `timeout`")
+                }
+                (Some(_), None) => {}
+                (None, Some(until)) => {
+                    if wait.timeout.is_none() {
+                        self.report("a wait `until` an Event needs a `timeout`");
+                    }
+                    self.key("until", |v| {
+                        v.key("on", |v| v.event_kind(&until.on));
+                        if let Some(filter) = &until.filter {
+                            v.key("filter", |v| v.filter(filter, true));
+                        }
+                    });
+                }
+            },
+            Step::If(branch) => {
+                self.key("cond", |v| v.filter(&branch.cond, true));
+                if branch.then.is_empty() {
+                    self.report_at("then", "`then` needs at least one step");
+                }
+                let before = self.ids.clone();
+                self.key("then", |v| v.steps(&branch.then));
+                let after_then = std::mem::replace(&mut self.ids, before);
+                self.key("else", |v| v.steps(&branch.otherwise));
+                self.ids.extend(after_then);
+            }
+            Step::SendPrompt(send) => {
+                self.key("to", |v| match &send.to {
+                    Target::Agent(id) if id.trim().is_empty() => {
+                        v.report_at("agent", "the Agent id is empty")
+                    }
+                    Target::Agent(_) => {}
+                    Target::AgentOnBranch(branch) => v.template("agent_on_branch", branch),
+                    Target::NewAgent(new) => v.key("new_agent", |v| {
+                        if new.worktree.trim().is_empty() {
+                            v.report_at("worktree", "the Worktree id is empty");
+                        }
+                        if let Some(kind) = new.kind.as_ref().filter(|kind| {
+                            serde_json::from_value::<crate::AgentKind>(serde_json::Value::String(
+                                (*kind).clone(),
+                            ))
+                            .is_err()
+                        }) {
+                            v.report_at("kind", format!("`{kind}` is not an Agent Kind"));
+                        }
+                    }),
+                });
+                self.template("text", &send.text);
+            }
+        }
+        if let Some(id) = step.id() {
+            self.step_id(id);
+        }
+    }
+
+    fn step_id(&mut self, id: &str) {
+        let well_formed = !id.is_empty()
+            && id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        if !well_formed {
+            self.report_at("id", format!("step id `{id}` may hold only a-z, 0-9 and _"));
+        } else if !self.ids.insert(id.to_owned()) {
+            self.report_at("id", format!("step id `{id}` is used twice"));
+        }
+    }
+
+    fn template(&mut self, key: &str, template: &Template) {
+        self.key(key, |v| {
+            if template.0.trim().is_empty() {
+                v.report("the text is empty");
+                return;
+            }
+            match placeholders(&template.0) {
+                Err(message) => v.report(message),
+                Ok(paths) => {
+                    for path in paths {
+                        if let Err(message) = v.path_problem(&path, true) {
+                            v.report(message);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    fn filter(&mut self, filter: &Filter, steps_visible: bool) {
+        let path = match filter {
+            Filter::All(items) | Filter::Any(items) => {
+                let key = if matches!(filter, Filter::All(_)) {
+                    "all"
+                } else {
+                    "any"
+                };
+                self.key(key, |v| {
+                    for (index, item) in items.iter().enumerate() {
+                        v.index(index, |v| v.filter(item, steps_visible));
+                    }
+                });
+                return;
+            }
+            Filter::Not(inner) => {
+                self.key("not", |v| v.filter(inner, steps_visible));
+                return;
+            }
+            Filter::Eq(path, _) => ("eq", path),
+            Filter::In(path, _) => ("in", path),
+            Filter::Glob(path, _) => ("glob", path),
+            Filter::Gt(path, _) => ("gt", path),
+            Filter::Lt(path, _) => ("lt", path),
+            Filter::Exists(path) => ("exists", path),
+        };
+        let (key, path) = path;
+        if let Err(message) = self.path_problem(path, steps_visible) {
+            self.key(key, |v| v.report(message));
+        }
+    }
+
+    fn path_problem(&self, path: &Path, steps_visible: bool) -> Result<(), String> {
+        let segs: Vec<&str> = path.segments().collect();
+        if segs.iter().any(|seg| seg.trim().is_empty()) {
+            return Err(format!("`{}` has an empty part", path.0));
+        }
+        match segs.as_slice() {
+            ["payload", ..] => Ok(()),
+            ["event"] => Ok(()),
+            ["event", field] if EVENT_FIELDS.contains(field) => Ok(()),
+            ["event", "source", field] if SOURCE_FIELDS.contains(field) => Ok(()),
+            ["event", ..] => Err(format!(
+                "`{}` is not a field of the Event; it has {}",
+                path.0,
+                EVENT_FIELDS.join(", ")
+            )),
+            ["steps", ..] if !steps_visible => Err(format!(
+                "`{}` reads a step, but a Trigger runs before any step",
+                path.0
+            )),
+            ["steps", id, ..] if self.ids.contains(*id) => Ok(()),
+            ["steps", id, ..] => Err(format!("no step before this one has the id `{id}`")),
+            _ => Err(format!(
+                "`{}` starts with neither `payload`, `event` nor `steps`",
+                path.0
+            )),
+        }
+    }
+}

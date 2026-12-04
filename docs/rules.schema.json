@@ -1,0 +1,748 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Rule",
+  "description": "A berth rule: a Trigger that picks Events and a Reaction that runs steps. Comments live in `note` fields.",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "note": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "reaction": {
+      "$ref": "#/$defs/Reaction"
+    },
+    "scope": {
+      "$ref": "#/$defs/Scope",
+      "default": "personal"
+    },
+    "trigger": {
+      "$ref": "#/$defs/Trigger"
+    },
+    "v": {
+      "description": "The rule format version, 1.",
+      "type": "integer",
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "name",
+    "trigger",
+    "reaction"
+  ],
+  "$defs": {
+    "Ask": {
+      "description": "Asks the rule's owner in the Inbox; the outcome is the chosen option, or `timeout`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "text": {
+          "$ref": "#/$defs/Template"
+        },
+        "timeout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "options"
+      ]
+    },
+    "Concurrency": {
+      "description": "`single` skips an Event while a run of the rule is live; `queue` starts it after.",
+      "type": "string",
+      "enum": [
+        "single",
+        "queue"
+      ]
+    },
+    "Filter": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Filter"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "all"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Filter"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "any"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/Filter"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "not"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "eq": {
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/Path"
+                },
+                true
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "eq"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "in": {
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/Path"
+                },
+                {
+                  "type": "array",
+                  "items": true
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "in"
+          ]
+        },
+        {
+          "description": "`*` matches any run of characters, `?` one character.",
+          "type": "object",
+          "properties": {
+            "glob": {
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/Path"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "glob"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "gt": {
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/Path"
+                },
+                {
+                  "type": "number",
+                  "format": "double"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "gt"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "lt": {
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/Path"
+                },
+                {
+                  "type": "number",
+                  "format": "double"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "lt"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "exists": {
+              "$ref": "#/$defs/Path"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "exists"
+          ]
+        }
+      ]
+    },
+    "ForgeSource": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "description": "Only merge requests of this forge project, such as `org/app`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "If": {
+      "description": "Runs `then` when `cond` holds, `else` otherwise.",
+      "type": "object",
+      "properties": {
+        "cond": {
+          "$ref": "#/$defs/Filter"
+        },
+        "else": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "then": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "cond",
+        "then"
+      ]
+    },
+    "NewAgent": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "The Agent Kind, `claude` when left out.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "worktree": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "worktree"
+      ]
+    },
+    "OnError": {
+      "type": "string",
+      "enum": [
+        "stop",
+        "notify_owner"
+      ]
+    },
+    "OnRestart": {
+      "type": "string",
+      "enum": [
+        "resume",
+        "abandon"
+      ]
+    },
+    "Path": {
+      "description": "A dotted path: `payload.<field>` of the Event, `event.<id|kind|at_ms|source>`, or `steps.<step id>.<field>` of an earlier step's output.",
+      "type": "string"
+    },
+    "Post": {
+      "description": "Posts a message to a Channel.",
+      "type": "object",
+      "properties": {
+        "channel": {
+          "$ref": "#/$defs/Template"
+        },
+        "id": {
+          "description": "Names the step, so later steps read `steps.<id>.outcome`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "$ref": "#/$defs/Template"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "channel",
+        "text"
+      ]
+    },
+    "Reaction": {
+      "type": "object",
+      "properties": {
+        "concurrency": {
+          "$ref": "#/$defs/Concurrency",
+          "default": "single"
+        },
+        "on_error": {
+          "$ref": "#/$defs/OnError",
+          "default": "notify_owner"
+        },
+        "on_restart": {
+          "$ref": "#/$defs/OnRestart",
+          "default": "resume"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "steps"
+      ]
+    },
+    "ScheduleSource": {
+      "type": "object",
+      "properties": {
+        "at_ms": {
+          "description": "The first run, in Unix milliseconds.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "every": {
+          "description": "Repeat every span, 60s at the least.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Scope": {
+      "description": "`personal`, or `workspace:<id>` for a team rule.",
+      "type": "string",
+      "pattern": "^(personal|workspace:.+)$"
+    },
+    "SendPrompt": {
+      "description": "Types a prompt into an Agent, at most once: a lost delivery ends as `unknown`, never as a second prompt.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "$ref": "#/$defs/Template"
+        },
+        "to": {
+          "$ref": "#/$defs/Target"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "to",
+        "text"
+      ]
+    },
+    "SourceSpec": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "any"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schedule": {
+              "$ref": "#/$defs/ScheduleSource"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "schedule"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "webhook": {
+              "$ref": "#/$defs/WebhookSource"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "webhook"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "forge": {
+              "$ref": "#/$defs/ForgeSource"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "forge"
+          ]
+        }
+      ]
+    },
+    "Span": {
+      "description": "A duration such as `30s`, `10m`, `2h` or `1d`.",
+      "type": "string",
+      "pattern": "^[0-9]+[smhd]$"
+    },
+    "Step": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "post": {
+              "$ref": "#/$defs/Post"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "post"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ask": {
+              "$ref": "#/$defs/Ask"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ask"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "wait": {
+              "$ref": "#/$defs/Wait"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "wait"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "if": {
+              "$ref": "#/$defs/If"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "if"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "send_prompt": {
+              "$ref": "#/$defs/SendPrompt"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "send_prompt"
+          ]
+        }
+      ]
+    },
+    "Target": {
+      "oneOf": [
+        {
+          "description": "An existing Agent, by id.",
+          "type": "object",
+          "properties": {
+            "agent": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "agent"
+          ]
+        },
+        {
+          "description": "The Agent working on this branch.",
+          "type": "object",
+          "properties": {
+            "agent_on_branch": {
+              "$ref": "#/$defs/Template"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "agent_on_branch"
+          ]
+        },
+        {
+          "description": "A new Agent in this Worktree.",
+          "type": "object",
+          "properties": {
+            "new_agent": {
+              "$ref": "#/$defs/NewAgent"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "new_agent"
+          ]
+        }
+      ]
+    },
+    "Template": {
+      "description": "Text where each `{{path}}` is replaced by the value at that path.",
+      "type": "string"
+    },
+    "Trigger": {
+      "type": "object",
+      "properties": {
+        "filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Filter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "min_interval": {
+          "description": "The least time between two starts: 60s when left out, 5s at the least.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "on": {
+          "description": "The Event kind, such as `forge.pipeline_failed`.",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceSpec",
+          "default": "any"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "on"
+      ]
+    },
+    "Until": {
+      "type": "object",
+      "properties": {
+        "filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Filter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "on": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "on"
+      ]
+    },
+    "Wait": {
+      "description": "Waits `for` a span, or `until` an Event matches up to `timeout`; the outcome is `elapsed`, `matched` or `timeout`.",
+      "type": "object",
+      "properties": {
+        "for": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timeout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "until": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Until"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "WebhookSource": {
+      "type": "object",
+      "additionalProperties": false
+    }
+  }
+}

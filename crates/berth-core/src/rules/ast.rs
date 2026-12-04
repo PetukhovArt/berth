@@ -1,0 +1,432 @@
+use std::borrow::Cow;
+use std::fmt;
+
+use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::Value;
+
+pub const RULE_VERSION: u16 = 1;
+pub const MAX_STEPS_IN_REACTION: usize = 50;
+pub const MIN_INTERVAL_FLOOR_SECS: u64 = 5;
+pub const DEFAULT_MIN_INTERVAL_SECS: u64 = 60;
+pub const MIN_SCHEDULE_EVERY_SECS: u64 = 60;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(
+    description = "A berth rule: a Trigger that picks Events and a Reaction that runs steps. Comments live in `note` fields."
+)]
+pub struct Rule {
+    #[schemars(description = "The rule format version, 1.")]
+    pub v: u16,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub scope: Scope,
+    pub trigger: Trigger,
+    pub reaction: Reaction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Scope {
+    #[default]
+    Personal,
+    Workspace(String),
+}
+
+impl fmt::Display for Scope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Scope::Personal => f.write_str("personal"),
+            Scope::Workspace(id) => write!(f, "workspace:{id}"),
+        }
+    }
+}
+
+impl Serialize for Scope {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for Scope {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(d)?;
+        match text.split_once(':') {
+            None if text == "personal" => Ok(Scope::Personal),
+            Some(("workspace", id)) if !id.trim().is_empty() => {
+                Ok(Scope::Workspace(id.trim().to_owned()))
+            }
+            _ => Err(serde::de::Error::custom(format!(
+                "scope `{text}` is not `personal` or `workspace:<id>`"
+            ))),
+        }
+    }
+}
+
+impl JsonSchema for Scope {
+    fn schema_name() -> Cow<'static, str> {
+        "Scope".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "type": "string",
+            "pattern": "^(personal|workspace:.+)$",
+            "description": "`personal`, or `workspace:<id>` for a team rule."
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Span {
+    pub secs: u64,
+}
+
+impl Span {
+    pub fn parse(text: &str) -> Result<Span, String> {
+        let text = text.trim();
+        let bad = || format!("`{text}` is not a span like 30s, 10m, 2h or 1d");
+        let (digits, unit) = text.split_at(text.len().saturating_sub(1));
+        let n: u64 = digits.parse().map_err(|_| bad())?;
+        let unit = match unit {
+            "s" => 1,
+            "m" => 60,
+            "h" => 3_600,
+            "d" => 86_400,
+            _ => return Err(bad()),
+        };
+        n.checked_mul(unit)
+            .map(|secs| Span { secs })
+            .ok_or_else(bad)
+    }
+
+    pub fn millis(self) -> i64 {
+        i64::try_from(self.secs.saturating_mul(1000)).unwrap_or(i64::MAX)
+    }
+}
+
+impl fmt::Display for Span {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let secs = self.secs;
+        match secs {
+            0 => f.write_str("0s"),
+            _ if secs.is_multiple_of(86_400) => write!(f, "{}d", secs / 86_400),
+            _ if secs.is_multiple_of(3_600) => write!(f, "{}h", secs / 3_600),
+            _ if secs.is_multiple_of(60) => write!(f, "{}m", secs / 60),
+            _ => write!(f, "{secs}s"),
+        }
+    }
+}
+
+impl Serialize for Span {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for Span {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(d)?;
+        Span::parse(&text).map_err(serde::de::Error::custom)
+    }
+}
+
+impl JsonSchema for Span {
+    fn schema_name() -> Cow<'static, str> {
+        "Span".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "type": "string",
+            "pattern": "^[0-9]+[smhd]$",
+            "description": "A duration such as `30s`, `10m`, `2h` or `1d`."
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+#[schemars(
+    description = "A dotted path: `payload.<field>` of the Event, `event.<id|kind|at_ms|source>`, or `steps.<step id>.<field>` of an earlier step's output."
+)]
+pub struct Path(pub String);
+
+impl Path {
+    pub fn segments(&self) -> impl Iterator<Item = &str> {
+        self.0.split('.')
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+#[schemars(description = "Text where each `{{path}}` is replaced by the value at that path.")]
+pub struct Template(pub String);
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Trigger {
+    #[schemars(description = "The Event kind, such as `forge.pipeline_failed`.")]
+    pub on: String,
+    #[serde(default)]
+    pub source: SourceSpec,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<Filter>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        description = "The least time between two starts: 60s when left out, 5s at the least."
+    )]
+    pub min_interval: Option<Span>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceSpec {
+    #[default]
+    Any,
+    Schedule(ScheduleSource),
+    Webhook(WebhookSource),
+    Forge(ForgeSource),
+}
+
+impl SourceSpec {
+    pub fn watcher(&self) -> Option<&'static str> {
+        match self {
+            SourceSpec::Any => None,
+            SourceSpec::Schedule(_) => Some("schedule"),
+            SourceSpec::Webhook(_) => Some("webhook"),
+            SourceSpec::Forge(_) => Some("forge"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduleSource {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "The first run, in Unix milliseconds.")]
+    pub at_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "Repeat every span, 60s at the least.")]
+    pub every: Option<Span>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WebhookSource {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ForgeSource {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "Only merge requests of this forge project, such as `org/app`.")]
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Filter {
+    All(Vec<Filter>),
+    Any(Vec<Filter>),
+    Not(Box<Filter>),
+    Eq(Path, Value),
+    In(Path, Vec<Value>),
+    #[schemars(description = "`*` matches any run of characters, `?` one character.")]
+    Glob(Path, String),
+    Gt(Path, f64),
+    Lt(Path, f64),
+    Exists(Path),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Reaction {
+    pub steps: Vec<Step>,
+    #[serde(default)]
+    pub on_error: OnError,
+    #[serde(default)]
+    pub on_restart: OnRestart,
+    #[serde(default)]
+    pub concurrency: Concurrency,
+}
+
+impl Reaction {
+    pub fn step_count(&self) -> usize {
+        fn count(steps: &[Step]) -> usize {
+            steps
+                .iter()
+                .map(|step| match step {
+                    Step::If(branch) => 1 + count(&branch.then) + count(&branch.otherwise),
+                    _ => 1,
+                })
+                .sum()
+        }
+        count(&self.steps)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OnError {
+    Stop,
+    #[default]
+    NotifyOwner,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OnRestart {
+    #[default]
+    Resume,
+    Abandon,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(
+    description = "`single` skips an Event while a run of the rule is live; `queue` starts it after."
+)]
+pub enum Concurrency {
+    #[default]
+    Single,
+    Queue,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Step {
+    Post(Post),
+    Ask(Ask),
+    Wait(Wait),
+    If(If),
+    SendPrompt(SendPrompt),
+}
+
+impl Step {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Step::Post(_) => "post",
+            Step::Ask(_) => "ask",
+            Step::Wait(_) => "wait",
+            Step::If(_) => "if",
+            Step::SendPrompt(_) => "send_prompt",
+        }
+    }
+
+    pub fn id(&self) -> Option<&str> {
+        match self {
+            Step::Post(s) => s.id.as_deref(),
+            Step::Ask(s) => s.id.as_deref(),
+            Step::Wait(s) => s.id.as_deref(),
+            Step::If(s) => s.id.as_deref(),
+            Step::SendPrompt(s) => s.id.as_deref(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(description = "Posts a message to a Channel.")]
+pub struct Post {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "Names the step, so later steps read `steps.<id>.outcome`.")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub channel: Template,
+    pub text: Template,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(
+    description = "Asks the rule's owner in the Inbox; the outcome is the chosen option, or `timeout`."
+)]
+pub struct Ask {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub text: Template,
+    pub options: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<Span>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(
+    description = "Waits `for` a span, or `until` an Event matches up to `timeout`; the outcome is `elapsed`, `matched` or `timeout`."
+)]
+pub struct Wait {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(rename = "for", default, skip_serializing_if = "Option::is_none")]
+    pub for_span: Option<Span>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<Until>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<Span>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Until {
+    pub on: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<Filter>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(description = "Runs `then` when `cond` holds, `else` otherwise.")]
+pub struct If {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub cond: Filter,
+    pub then: Vec<Step>,
+    #[serde(rename = "else", default, skip_serializing_if = "Vec::is_empty")]
+    pub otherwise: Vec<Step>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(
+    description = "Types a prompt into an Agent, at most once: a lost delivery ends as `unknown`, never as a second prompt."
+)]
+pub struct SendPrompt {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub to: Target,
+    pub text: Template,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Target {
+    #[schemars(description = "An existing Agent, by id.")]
+    Agent(String),
+    #[schemars(description = "The Agent working on this branch.")]
+    AgentOnBranch(Template),
+    #[schemars(description = "A new Agent in this Worktree.")]
+    NewAgent(NewAgent),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewAgent {
+    pub worktree: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "The Agent Kind, `claude` when left out.")]
+    pub kind: Option<String>,
+}
