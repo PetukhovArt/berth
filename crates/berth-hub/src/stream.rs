@@ -1,4 +1,5 @@
 use crate::auth::sessions::SessionState;
+use crate::protocol::{BERTH_VERSION, HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER};
 use crate::rights::{authorize, Member, Need, Permission, Principal};
 use crate::server::Shared;
 use crate::store::Event;
@@ -193,6 +194,12 @@ impl Subscription {
             "authorization",
             HeaderValue::from_str(&format!("Bearer {token}"))?,
         );
+        request
+            .headers_mut()
+            .insert(PROTOCOL_HEADER, HeaderValue::from(HUB_PROTOCOL));
+        request
+            .headers_mut()
+            .insert(VERSION_HEADER, HeaderValue::from_static(BERTH_VERSION));
         let (socket, _) = tokio_tungstenite::client_async(request, io)
             .await
             .context("the hub refused the event stream")?;

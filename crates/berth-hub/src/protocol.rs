@@ -6,6 +6,7 @@ pub const PROTOCOL_HEADER: &str = "berth-hub-protocol";
 pub const VERSION_HEADER: &str = "berth-version";
 pub const BERTH_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub(crate) const UNVERSIONED_BERTH: &str = "0.27 or older";
+const UNVERSIONED_HUB_PROTOCOL: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HubVersion {
@@ -22,6 +23,15 @@ impl HubVersion {
             protocol,
             version: BERTH_VERSION.into(),
             accepts: accepted(protocol),
+            capabilities: Vec::new(),
+        }
+    }
+
+    pub(crate) fn without_version_route() -> Self {
+        Self {
+            protocol: UNVERSIONED_HUB_PROTOCOL,
+            version: UNVERSIONED_BERTH.into(),
+            accepts: accepted(UNVERSIONED_HUB_PROTOCOL),
             capabilities: Vec::new(),
         }
     }

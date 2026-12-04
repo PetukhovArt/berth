@@ -1,4 +1,8 @@
-use berth_hub::{serve_with, HubVersion, Options, PROTOCOL_HEADER, VERSION_HEADER};
+use berth_hub::client::HubClient;
+use berth_hub::{
+    serve_with, AdminChange, HubVersion, Incompatible, Options, Update, HUB_PROTOCOL,
+    PROTOCOL_HEADER, VERSION_HEADER,
+};
 use reqwest::StatusCode;
 
 const N: u32 = 3;
@@ -91,4 +95,74 @@ async fn the_version_and_browser_routes_are_never_refused() {
 async fn a_first_protocol_hub_still_takes_daemons_that_send_no_protocol() {
     let (_dir, url) = hub_at(1).await;
     assert_eq!(pair_as(&url, None).await.0, StatusCode::OK);
+}
+
+fn refusal(e: anyhow::Error) -> Incompatible {
+    e.downcast::<Incompatible>()
+        .unwrap_or_else(|e| panic!("expected an incompatible hub, got {e:#}"))
+}
+
+#[tokio::test]
+async fn a_daemon_works_with_its_own_hub_and_one_a_protocol_ahead() {
+    for protocol in [HUB_PROTOCOL, HUB_PROTOCOL + 1] {
+        let (_dir, url) = hub_at(protocol).await;
+        let (id, token) = HubClient::pair(&url, "ann").await.unwrap();
+        HubClient::new(&url, "admin-secret")
+            .unwrap()
+            .admin_change(&AdminChange::SetRole {
+                member: id,
+                role: "member".into(),
+            })
+            .await
+            .unwrap();
+        let ann = HubClient::new(&url, &token).unwrap();
+        assert_eq!(ann.hub_version().await.unwrap().protocol, protocol);
+        assert_eq!(ann.me().await.unwrap().name, "ann");
+        if let Err(e) = ann.subscribe(None).await {
+            panic!("protocol {protocol}: {e:#}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_daemon_refuses_an_older_hub_and_names_the_hub_as_what_to_update() {
+    let (_dir, url) = hub_at(HUB_PROTOCOL - 1).await;
+    let ann = HubClient::new(&url, "any").unwrap();
+
+    let refused = refusal(ann.me().await.unwrap_err());
+    assert_eq!(refused.update, Update::Hub);
+    assert_eq!(refused.hub.protocol, HUB_PROTOCOL - 1);
+    assert_eq!(refused.ours.protocol, HUB_PROTOCOL);
+    assert!(refused.to_string().contains("update the hub to berth"));
+
+    let refused = refusal(ann.subscribe(None).await.err().unwrap());
+    assert_eq!(refused.update, Update::Hub);
+}
+
+#[tokio::test]
+async fn a_daemon_two_protocols_behind_the_hub_is_told_to_update_itself() {
+    let (_dir, url) = hub_at(HUB_PROTOCOL + 2).await;
+    let refused = refusal(HubClient::pair(&url, "ann").await.unwrap_err());
+    assert_eq!(refused.update, Update::Berth);
+    assert!(refused.to_string().contains("update this berth to"));
+}
+
+#[tokio::test]
+async fn a_hub_without_the_version_route_counts_as_the_first_protocol() {
+    let app = axum::Router::new().route(
+        "/me",
+        axum::routing::get(|| async {
+            axum::Json(
+                serde_json::json!({ "id": "m-1", "name": "ann", "role": null, "permissions": [] }),
+            )
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let ann = HubClient::new(&url, "any").unwrap();
+    assert_eq!(ann.me().await.unwrap().name, "ann");
+    let version = ann.hub_version().await.unwrap();
+    assert_eq!((version.protocol, version.accepts), (1, vec![0, 1]));
 }

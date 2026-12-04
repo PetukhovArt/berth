@@ -3,6 +3,9 @@ use crate::auth::flow::ProviderView;
 use crate::ceiling::{Ceiling, CeilingBody, CeilingReply};
 use crate::context::Touching;
 use crate::presence::Present;
+use crate::protocol::{
+    HubVersion, Peer, BERTH_VERSION, HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
+};
 use crate::rights::Me;
 use crate::store::{ChannelSummary, Event, Mention, KIND_MESSAGE};
 use crate::stream::Subscription;
@@ -12,6 +15,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
+use std::sync::{LazyLock, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[derive(Clone, PartialEq, Eq, Deserialize)]
@@ -23,6 +27,8 @@ pub struct HubSession {
     pub refresh_token: String,
     pub expires_in: u64,
 }
+
+static KNOWN_HUBS: LazyLock<Mutex<HashMap<String, HubVersion>>> = LazyLock::new(Default::default);
 
 #[derive(Clone)]
 pub struct HubClient {
@@ -39,6 +45,27 @@ fn percent_encode(s: &str) -> String {
             _ => format!("%{b:02X}"),
         })
         .collect()
+}
+
+fn refusing_hub(head: &str) -> Option<HubVersion> {
+    let header = |name: &str| {
+        head.lines().skip(1).find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            key.trim()
+                .eq_ignore_ascii_case(name)
+                .then(|| value.trim().to_string())
+        })
+    };
+    let mut hub = HubVersion::of(header(PROTOCOL_HEADER)?.parse().ok()?);
+    hub.version = header(VERSION_HEADER)?;
+    Some(hub)
+}
+
+fn compatible(hub: &HubVersion) -> Result<()> {
+    match hub.refusal_for(Peer::this_build()) {
+        Some(refusal) => Err(refusal.into()),
+        None => Ok(()),
+    }
 }
 
 impl HubClient {
@@ -61,16 +88,61 @@ impl HubClient {
         Ok(serde_json::from_str(&body)?)
     }
 
+    fn hub_key(&self) -> String {
+        let scheme = if self.endpoint.tls { "https" } else { "http" };
+        format!("{scheme}://{}", self.endpoint.authority)
+    }
+
+    pub async fn hub_version(&self) -> Result<HubVersion> {
+        let known = KNOWN_HUBS.lock().unwrap().get(&self.hub_key()).cloned();
+        match known {
+            Some(known) => Ok(known),
+            None => self.probe().await,
+        }
+    }
+
+    async fn probe(&self) -> Result<HubVersion> {
+        let (status, body) = self.send("GET", "/version", None).await?;
+        let version = match status {
+            404 => HubVersion::without_version_route(),
+            300.. => bail!("hub: {} ({status})", body.trim()),
+            _ => serde_json::from_str(&body)?,
+        };
+        self.remember(version.clone());
+        Ok(version)
+    }
+
+    fn remember(&self, version: HubVersion) {
+        KNOWN_HUBS.lock().unwrap().insert(self.hub_key(), version);
+    }
+
+    fn refused(&self, head: &str, body: &str) -> anyhow::Error {
+        let Some(hub) = refusing_hub(head) else {
+            return anyhow!("hub: {} (426)", body.trim());
+        };
+        let refusal = compatible(&hub)
+            .err()
+            .unwrap_or_else(|| anyhow!("hub: {} (426)", body.trim()));
+        self.remember(hub);
+        refusal
+    }
+
     async fn exchange(
         &self,
         method: &str,
         path: &str,
         body: Option<Value>,
     ) -> Result<(u16, String)> {
+        compatible(&self.hub_version().await?)?;
+        self.send(method, path, body).await
+    }
+
+    async fn send(&self, method: &str, path: &str, body: Option<Value>) -> Result<(u16, String)> {
         let mut stream = self.endpoint.connect().await?;
         let payload = body.map(|b| b.to_string()).unwrap_or_default();
         let request = format!(
             "{method} {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\n\
+             {PROTOCOL_HEADER}: {HUB_PROTOCOL}\r\n{VERSION_HEADER}: {BERTH_VERSION}\r\n\
              Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
             self.endpoint.authority,
             self.token,
@@ -93,6 +165,9 @@ impl HubClient {
             .nth(1)
             .and_then(|s| s.parse().ok())
             .ok_or_else(|| anyhow!("the hub sent a malformed response"))?;
+        if status == 426 {
+            return Err(self.refused(head, body));
+        }
         Ok((status, body.to_string()))
     }
 
@@ -309,6 +384,7 @@ impl HubClient {
     }
 
     pub async fn subscribe(&self, after: Option<i64>) -> Result<Subscription> {
+        compatible(&self.probe().await?)?;
         Subscription::open(&self.endpoint, &self.token, after).await
     }
 
