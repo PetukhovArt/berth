@@ -9,13 +9,15 @@ use berth_core::rules::decide::{
     advance, restart, run_id, Command, Input, InputKind, Recipient, RunState,
 };
 use berth_core::rules::filter::{trigger_matches, RuleEvent};
-use berth_core::rules::{Concurrency, Rule, ScheduleSource, SourceSpec, DEFAULT_MIN_INTERVAL_SECS};
+use berth_core::rules::{
+    Concurrency, Rule, ScheduleSource, Scope, SourceSpec, DEFAULT_MIN_INTERVAL_SECS,
+};
 use berth_core::watcher::Source;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::LIVE;
+use super::{team, LIVE};
 use crate::rights::{authorize, role_permissions, Need, Permission, Refusal};
 use crate::server::{Reply, Shared};
 use crate::store::{now_ms, Event, Store, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST};
@@ -77,6 +79,7 @@ struct Loaded {
     owner: String,
     rule: Rule,
     state: RunState,
+    workspace: Option<String>,
 }
 
 struct Message<'a> {
@@ -215,17 +218,17 @@ impl Store {
     }
 
     fn load(&self, run: &str) -> Result<Option<Loaded>> {
-        let row: Option<(String, String, String, String)> = self
+        let row: Option<(String, String, String, String, Option<String>)> = self
             .db
             .query_row(
-                "SELECT r.rule, r.owner, r.state, v.ast FROM rule_runs r
+                "SELECT r.rule, r.owner, r.state, v.ast, r.workspace FROM rule_runs r
                  JOIN rule_versions v ON v.rule = r.rule AND v.version = r.version
                  WHERE r.id = ?1 AND r.status = ?2",
                 params![run, RUN_LIVE],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .optional()?;
-        let Some((rule_id, owner, state, ast)) = row else {
+        let Some((rule_id, owner, state, ast, workspace)) = row else {
             return Ok(None);
         };
         Ok(Some(Loaded {
@@ -234,6 +237,7 @@ impl Store {
             owner,
             rule: serde_json::from_str(&ast)?,
             state: serde_json::from_str(&state)?,
+            workspace,
         }))
     }
 
@@ -246,8 +250,14 @@ impl Store {
             if run.state.finished.is_some() {
                 break;
             }
-            if let Some(reason) = refused(&self.db, &run.owner, Permission::RulesWrite)? {
-                return self.stop(&run, &reason);
+            let mut needs = vec![Permission::RulesWrite];
+            if let Scope::Workspace(_) = run.rule.scope {
+                needs.push(Permission::RulesTeam);
+            }
+            for need in needs {
+                if let Some(reason) = refused(&self.db, &run.owner, need)? {
+                    return self.stop(&run, &reason);
+                }
             }
             let (at, logged, (state, commands)) = match &feed {
                 Feed::Input(input) => (
@@ -447,6 +457,14 @@ impl Store {
                 )?;
             }
             Command::Dispatch { key, to, text } => {
+                let elsewhere =
+                    team::work_refused(&self.db, &run.rule.scope, run.workspace.as_deref())?;
+                if let Some(error) = elsewhere {
+                    return Ok(Effect::Next(InputKind::StepFailed {
+                        step: step_of(key).to_owned(),
+                        error,
+                    }));
+                }
                 let payload = RuleDispatch {
                     key: key.clone(),
                     step: DispatchStep::SendPrompt {
@@ -500,6 +518,7 @@ impl Store {
         version: &str,
         owner: &str,
         event: RuleEvent,
+        workspace: Option<&str>,
         out: &mut Vec<Event>,
     ) -> Result<()> {
         let id = run_id(rule_id, version, &event.id);
@@ -507,8 +526,8 @@ impl Store {
         let state = RunState::new(id.clone(), version.to_owned());
         let started = self.db.execute(
             "INSERT OR IGNORE INTO rule_runs
-             (id, rule, version, owner, status, state, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+             (id, rule, version, owner, status, state, created_at, updated_at, workspace)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8)",
             params![
                 id,
                 rule_id,
@@ -516,7 +535,8 @@ impl Store {
                 owner,
                 RUN_LIVE,
                 serde_json::to_string(&state)?,
-                now
+                now,
+                workspace
             ],
         )?;
         if started == 0 {
@@ -581,7 +601,7 @@ impl Store {
         if held || trigger_matches(&rule.trigger, &event).is_err() {
             return Ok(());
         }
-        self.start_run(rule_id, &version, &owner, event, out)
+        self.start_run(rule_id, &version, &owner, event, None, out)
     }
 
     fn held(&self, rule_id: &str, rule: &Rule, now: i64) -> Result<bool> {
@@ -595,13 +615,36 @@ impl Store {
         Ok(live || last.is_some_and(|last| now - last < gap))
     }
 
-    fn inbound(&self, owner: &str, event: RuleEvent, out: &mut Vec<Event>) -> Result<usize> {
-        let waits = self.rows(
-            "SELECT w.run, w.step FROM rule_waits w JOIN rule_runs r ON r.id = w.run
-             WHERE r.owner = ?1 AND w.on_kind = ?2",
-            params![owner, event.kind],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+    fn inbound(
+        &self,
+        from: &str,
+        event: RuleEvent,
+        project: Option<&str>,
+        out: &mut Vec<Event>,
+    ) -> Result<usize> {
+        let workspace = match project {
+            Some(project) => team::workspace_of(&self.db, project)?,
+            None => None,
+        };
+        let team_scopes = match &workspace {
+            Some(workspace) => team::scopes_seeing(&self.db, workspace)?,
+            None => Vec::new(),
+        };
+        let waiting = "SELECT w.run, w.step FROM rule_waits w JOIN rule_runs r ON r.id = w.run
+             JOIN rules ru ON ru.id = r.rule WHERE w.on_kind = ?1";
+        let wait_row = |r: &rusqlite::Row| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?));
+        let mut waits = self.rows(
+            &format!("{waiting} AND ru.scope = 'personal' AND r.owner = ?2"),
+            params![event.kind, from],
+            wait_row,
         )?;
+        for scope in &team_scopes {
+            waits.extend(self.rows(
+                &format!("{waiting} AND ru.scope = ?2"),
+                params![event.kind, scope],
+                wait_row,
+            )?);
+        }
         for (run, step) in waits {
             let kind = InputKind::Matched {
                 step,
@@ -613,21 +656,31 @@ impl Store {
             };
             self.feed(&run, Feed::Input(input), out)?;
         }
-        let rules = self.rows(
-            "SELECT r.id, r.version, v.ast FROM rules r
+        let live = "SELECT r.id, r.version, v.ast, r.owner FROM rules r
              JOIN rule_versions v ON v.rule = r.id AND v.version = r.version
-             WHERE r.owner = ?1 AND r.status = ?2",
-            params![owner, LIVE],
-            |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            },
+             WHERE r.status = ?1";
+        let rule_row = |r: &rusqlite::Row| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        };
+        let mut rules = self.rows(
+            &format!("{live} AND r.scope = 'personal' AND r.owner = ?2"),
+            params![LIVE, from],
+            rule_row,
         )?;
+        for scope in &team_scopes {
+            rules.extend(self.rows(
+                &format!("{live} AND r.scope = ?2"),
+                params![LIVE, scope],
+                rule_row,
+            )?);
+        }
         let mut started = 0;
-        for (rule_id, version, ast) in rules {
+        for (rule_id, version, ast, owner) in rules {
             let rule: Rule = serde_json::from_str(&ast)?;
             let other_hook = matches!(rule.trigger.source, SourceSpec::Webhook(_))
                 && event.source.instance != rule_id;
@@ -637,7 +690,17 @@ impl Store {
             {
                 continue;
             }
-            self.start_run(&rule_id, &version, owner, event.clone(), out)?;
+            let from_workspace = workspace
+                .as_deref()
+                .filter(|_| rule.scope != Scope::Personal);
+            self.start_run(
+                &rule_id,
+                &version,
+                &owner,
+                event.clone(),
+                from_workspace,
+                out,
+            )?;
             started += 1;
         }
         Ok(started)
@@ -852,10 +915,18 @@ pub(crate) async fn dispatch(State(s): State<Shared>, headers: HeaderMap) -> Rep
     Ok(Json(json!(rows)))
 }
 
+#[derive(Deserialize)]
+pub(crate) struct Inbound {
+    #[serde(flatten)]
+    event: RuleEvent,
+    #[serde(default)]
+    project: Option<String>,
+}
+
 pub(crate) async fn inbound(
     State(s): State<Shared>,
     headers: HeaderMap,
-    Json(event): Json<RuleEvent>,
+    Json(Inbound { event, project }): Json<Inbound>,
 ) -> Reply {
     let mut out = Vec::new();
     let mut taken = 0;
@@ -864,7 +935,7 @@ pub(crate) async fn inbound(
         let m = authorize(&store, &headers, Need::Signed)?.into_member()?;
         store
             .atomic(&mut out, |store, out| {
-                taken = store.inbound(&m.id, event, out)?;
+                taken = store.inbound(&m.id, event, project.as_deref(), out)?;
                 Ok(())
             })
             .map_err(Refusal::Internal)?;

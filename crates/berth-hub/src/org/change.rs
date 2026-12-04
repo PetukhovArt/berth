@@ -232,7 +232,7 @@ fn unlink(
     Ok(())
 }
 
-fn workspace_exists(db: &Connection, id: &str) -> Result<(), Refusal> {
+pub(crate) fn workspace_exists(db: &Connection, id: &str) -> Result<(), Refusal> {
     let found: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)",
         [id],

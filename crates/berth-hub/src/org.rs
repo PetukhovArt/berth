@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 mod change;
-pub(crate) use change::change;
+pub(crate) use change::{change, workspace_exists};
 pub use change::{reach, OrgChange};
 
 pub const RESOLVE_MAX: usize = 200;

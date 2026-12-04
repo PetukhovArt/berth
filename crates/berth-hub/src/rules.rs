@@ -1,4 +1,5 @@
 use crate::admin::{record, AuditAction};
+use crate::org::workspace_exists;
 use crate::rights::{authorize, Member, Need, Permission, Refusal};
 use crate::server::{Reply, Shared};
 use crate::store::{now_ms, random_token, Store};
@@ -15,6 +16,7 @@ use serde_json::{json, Value};
 
 mod approval;
 pub(crate) mod run;
+mod team;
 
 const RULE_TABLES: &str = "
     CREATE TABLE IF NOT EXISTS rules (
@@ -61,6 +63,7 @@ pub struct Approval {
 pub(crate) fn prepare_rules(db: &Connection) -> Result<()> {
     db.execute_batch(RULE_TABLES)?;
     db.execute_batch(run::RUN_TABLES)?;
+    team::prepare(db)?;
     db.execute_batch(approval::APPROVAL_TABLE)?;
     Ok(())
 }
@@ -224,12 +227,9 @@ pub(crate) async fn publish(
     let mut store = s.store.lock().unwrap();
     let who = authorize(&store, &headers, Permission::RulesWrite)?;
     let rule = checked(b.rule)?;
-    if let Scope::Workspace(_) = rule.scope {
+    if let Scope::Workspace(workspace) = &rule.scope {
         who.require(Permission::RulesTeam)?;
-        return Err(Refusal::Invalid(
-            "workspace rules are not supported yet: publish it with `scope: personal`".into(),
-        )
-        .into());
+        workspace_exists(&store.db, workspace)?;
     }
     let m = who.into_member()?;
     let agent = match b.as_agent.as_deref() {

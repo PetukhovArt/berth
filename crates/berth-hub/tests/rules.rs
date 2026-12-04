@@ -1,8 +1,12 @@
 use berth_core::rules::decide::rule_version;
+use berth_core::rules::filter::RuleEvent;
 use berth_core::rules::{parse_rule, Rule};
-use berth_hub::client::HubClient;
+use berth_core::watcher::Source;
+use berth_hub::client::{DispatchStep, HubClient};
 use berth_hub::{
-    serve, AdminChange, AuditAction, Hub, CAPABILITY_RULES, EVENT_TAG, KIND_ANSWER, KIND_REQUEST,
+    serve, serve_with, AdminChange, AuditAction, Hub, Options, OrgChange, BERTH_VERSION,
+    CAPABILITY_RULES, EVENT_TAG, HUB_PROTOCOL, KIND_ANSWER, KIND_REQUEST, PROTOCOL_HEADER,
+    VERSION_HEADER,
 };
 use serde_json::{json, Value};
 use std::path::Path;
@@ -300,4 +304,206 @@ async fn a_person_or_an_agent_with_autopublish_goes_live_at_once() {
     assert!(by_agent.approval.is_none());
     assert_eq!(by_agent.rule.status, "live");
     assert_ne!(by_agent.rule.version, by_person.rule.version);
+}
+
+fn team_rule(name: &str, workspace: &str) -> Value {
+    mention_rule(name, &format!("workspace:{workspace}"))
+}
+
+fn mention_rule(name: &str, scope: &str) -> Value {
+    let text = format!(
+        "v: 1
+name: {name}
+scope: {scope}
+trigger: {{ on: hub.mention }}
+reaction:
+  steps:
+    - send_prompt: {{ to: {{ agent: a }}, text: go }}
+"
+    );
+    serde_json::to_value(parse_rule(&text).unwrap()).unwrap()
+}
+
+async fn workspace(by: &HubClient, slug: &str) -> String {
+    let org = by
+        .org_change(&OrgChange::SaveWorkspace {
+            id: None,
+            name: slug.into(),
+            slug: slug.into(),
+        })
+        .await
+        .unwrap();
+    org.workspaces
+        .into_iter()
+        .find(|w| w.slug == slug)
+        .unwrap()
+        .id
+}
+
+async fn link(by: &HubClient, provider: &str, consumer: &str, read: bool, work: bool) {
+    by.org_change(&OrgChange::Link {
+        provider: provider.into(),
+        consumer: consumer.into(),
+        read,
+        work,
+    })
+    .await
+    .unwrap();
+}
+
+async fn inbound(url: &str, token: &str, id: &str, project: &str) -> u64 {
+    let event = json!({
+        "id": id,
+        "source": { "watcher": "hub", "instance": "" },
+        "at_ms": 1,
+        "kind": "hub.mention",
+        "payload": {},
+        "project": project,
+    });
+    let reply = reqwest::Client::new()
+        .post(format!("{url}/rules/inbound"))
+        .bearer_auth(token)
+        .header(PROTOCOL_HEADER, HUB_PROTOCOL.to_string())
+        .header(VERSION_HEADER, BERTH_VERSION)
+        .json(&event)
+        .send()
+        .await
+        .unwrap();
+    let status = reply.status();
+    let body: Value = reply.json().await.unwrap();
+    assert!(status.is_success(), "{body}");
+    body["taken"].as_u64().unwrap()
+}
+
+async fn ran(hub: &HubClient, name: &str) -> bool {
+    hub.rules()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|r| r.name == name)
+        .expect("the rule is listed")
+        .last_run_at
+        .is_some()
+}
+
+#[tokio::test]
+async fn a_workspace_rule_needs_rules_team_and_then_goes_live() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    let (_ann_id, ann) = person(&url, "ann", "member").await;
+    let (_eve_id, eve) = person(&url, "eve", "admin").await;
+    let shop = workspace(&eve, "shop").await;
+
+    let refused = ann
+        .publish_rule(&team_rule("team", &shop))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refused.contains("(403)") && refused.contains("`rules.team`"),
+        "{refused}"
+    );
+    assert!(ann.rules().await.unwrap().is_empty());
+
+    let missing = eve
+        .publish_rule(&team_rule("team", "w-none"))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(missing.contains("w-none"), "{missing}");
+
+    let published = eve.publish_rule(&team_rule("team", &shop)).await.unwrap();
+    assert_eq!(published.rule.status, "live");
+    assert_eq!(published.rule.scope, format!("workspace:{shop}"));
+}
+
+#[tokio::test]
+async fn an_event_of_a_project_starts_the_rules_of_its_workspace_and_of_those_it_reaches() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    let (eve_id, token) = HubClient::pair(&url, "eve").await.unwrap();
+    admin(&url)
+        .admin_change(&AdminChange::SetRole {
+            member: eve_id,
+            role: "admin".into(),
+        })
+        .await
+        .unwrap();
+    let eve = HubClient::new(&url, &token).unwrap();
+    let a = workspace(&eve, "a").await;
+    let b = workspace(&eve, "b").await;
+    let c = workspace(&eve, "c").await;
+    let project = eve
+        .resolve_projects(&["git@example.com:org/app.git".into()])
+        .await
+        .unwrap()[0]
+        .project
+        .clone()
+        .unwrap();
+    eve.org_change(&OrgChange::AssignProject {
+        project: project.clone(),
+        workspace: Some(a.clone()),
+    })
+    .await
+    .unwrap();
+    link(&eve, &a, &c, true, true).await;
+    for (name, w) in [("of a", &a), ("of b", &b), ("of c", &c)] {
+        eve.publish_rule(&team_rule(name, w)).await.unwrap();
+    }
+
+    assert_eq!(inbound(&url, &token, "e1", &project).await, 2);
+    assert!(ran(&eve, "of a").await);
+    assert!(!ran(&eve, "of b").await, "b has no link from a");
+    assert!(ran(&eve, "of c").await);
+    assert_eq!(eve.rule_dispatch().await.unwrap().len(), 2);
+
+    link(&eve, &a, &b, true, false).await;
+    assert_eq!(inbound(&url, &token, "e2", &project).await, 1);
+    assert!(ran(&eve, "of b").await, "the link a->b has read on");
+    assert_eq!(
+        eve.rule_dispatch().await.unwrap().len(),
+        2,
+        "b's prompt acts in a, and the link a->b has work off"
+    );
+}
+
+#[tokio::test]
+async fn a_hub_one_protocol_newer_serves_a_daemon_one_protocol_older() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = serve_with(
+        &dir.path().join("hub.db"),
+        "127.0.0.1:0".parse().unwrap(),
+        Options {
+            admin_token: Some("admin-secret".into()),
+            protocol: HUB_PROTOCOL + 1,
+            ..Options::default()
+        },
+    )
+    .await
+    .unwrap();
+    let url = format!("http://{}", hub.addr);
+    let (_eve_id, eve) = person(&url, "eve", "admin").await;
+    let shop = workspace(&eve, "shop").await;
+    eve.publish_rule(&team_rule("team", &shop)).await.unwrap();
+
+    eve.publish_rule(&mention_rule("mine", "personal"))
+        .await
+        .unwrap();
+    assert_eq!(eve.rules().await.unwrap().len(), 2);
+
+    let event = RuleEvent {
+        id: "from-an-older-daemon".into(),
+        source: Source::new("hub", ""),
+        at_ms: 1,
+        kind: "hub.mention".into(),
+        payload: json!({}),
+    };
+    assert_eq!(eve.rule_inbound(&event).await.unwrap(), 1);
+    let taken = eve.rule_dispatch().await.unwrap();
+    assert_eq!(taken.len(), 1);
+    assert!(matches!(taken[0].step, DispatchStep::SendPrompt { .. }));
+    eve.rule_dispatch_done(&taken[0].key, Ok(Some("agent-1")))
+        .await
+        .unwrap();
+    assert!(eve.rule_dispatch().await.unwrap().is_empty());
 }
