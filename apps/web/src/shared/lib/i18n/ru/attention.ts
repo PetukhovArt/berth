@@ -5,6 +5,12 @@ export const attention = {
   limit: '{name} упёрлась в лимит',
   question: '{name} спрашивает: {title}',
   approval: '{name} просит одобрить: {title}',
+  notice: {
+    reviewRequested: 'Вас позвали на ревью {label}: {title}',
+    reviewQueued: '{label} назначен на вас: {title}',
+    ownMrDiscussion: 'Новые треды в {label} ({count}): {title}',
+    several: '{label} ждёт вас: {title}',
+  },
   dismiss: 'Закрыть',
   watch: {
     action: 'Следить',

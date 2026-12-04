@@ -123,6 +123,18 @@ export const settings = {
       label: 'A question in a Channel',
       description: 'Notify once when one of your Agents posts a question or an approval to its Channel. Desktop app, and the phone when push is on.',
     },
+    notifyReviewRequested: {
+      label: 'You are asked to review a merge request',
+      description: 'Notify when you stay a reviewer of a merge request for 3 minutes. Drafts stay quiet. Desktop app, and the phone when push is on.',
+    },
+    notifyReviewQueued: {
+      label: 'A merge request is assigned to you',
+      description: 'Notify when a merge request stays assigned to you for 3 minutes. Drafts stay quiet. Desktop app, and the phone when push is on.',
+    },
+    notifyOwnMrDiscussion: {
+      label: 'New threads on your merge request',
+      description: 'Notify when new unresolved threads open on your own merge request; threads in one minute come as one notification. Desktop app, and the phone when push is on.',
+    },
     launchAtLogin: {
       label: 'Launch Berth at login',
       description: 'Starts Berth when you sign in to your computer. It opens hidden in the tray or menu bar and does not take focus. Desktop app only.',

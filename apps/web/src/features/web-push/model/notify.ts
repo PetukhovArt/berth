@@ -7,6 +7,11 @@ const DETAIL_CHARS = 160;
 
 type PushNode = { key: string; id: string };
 
+export function pushNotice(key: string, text: string, url?: string): void {
+  if (!isDesktop) return;
+  void invoke('remote_push_notify', { payload: { title: 'Berth', body: text, tag: `berth-${key}`, url, actions: [], failed: t('push.failed'), openApp: t('push.openApp') } }).catch(() => undefined);
+}
+
 export function pushToPhones(node: PushNode, kind: string, text: string): void {
   if (!isDesktop) return;
   setTimeout(() => {

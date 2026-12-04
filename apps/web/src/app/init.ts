@@ -8,7 +8,7 @@ import { setMotionEnabled } from '../shared/ui/motion/motion';
 import { initStatusAnimation } from '../shared/ui/motion/statusAnimation';
 import { useSettings } from '../shared/config/settings/store';
 import { initAttention, onAttention } from '../features/attention';
-import { pushToPhones } from '../features/web-push';
+import { pushNotice, pushToPhones } from '../features/web-push';
 import { loadWatchedMergeRequests } from '../features/watch-merge-request';
 import { initOverlaps } from '../features/overlaps';
 import { initCleanup } from '../features/cleanup';
@@ -45,7 +45,7 @@ export function initApp(): () => void {
   disposers.push(initKeymap());
   disposers.push(initTray());
   disposers.push(initAttention());
-  disposers.push(onAttention((event) => event.agent && pushToPhones({ key: event.key, id: event.agent }, event.kind, event.text)));
+  disposers.push(onAttention((event) => (event.agent ? pushToPhones({ key: event.key, id: event.agent }, event.kind, event.text) : pushNotice(event.key, event.text, event.url))));
   void loadWatchedMergeRequests();
   disposers.push(initOverlaps());
   disposers.push(initCleanup());

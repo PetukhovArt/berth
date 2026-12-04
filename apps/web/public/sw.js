@@ -1,5 +1,9 @@
 const ACTION_URL = '/__berth/push/action';
 
+function openUrl(url) {
+  return typeof url === 'string' && /^https?:\/\//.test(url) ? self.clients.openWindow(url) : openApp();
+}
+
 function openApp() {
   return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
     const open = windows[0];
@@ -21,17 +25,17 @@ self.addEventListener('push', (event) => {
       tag: data.tag,
       renotify: true,
       actions: shown.map(({ action, title }) => ({ action, title })),
-      data: { session: data.session, actions, failed: data.failed, tag: data.tag, openApp: data.openApp },
+      data: { session: data.session, actions, failed: data.failed, tag: data.tag, openApp: data.openApp, url: data.url },
     }),
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const { session, actions = [], failed, tag, openApp: openLabel } = event.notification.data || {};
+  const { session, actions = [], failed, tag, openApp: openLabel, url } = event.notification.data || {};
   const chosen = actions.find((entry) => entry.action === event.action);
   if (!chosen || typeof chosen.data !== 'string') {
-    event.waitUntil(openApp());
+    event.waitUntil(openUrl(url));
     return;
   }
   event.waitUntil(

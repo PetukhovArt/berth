@@ -1,14 +1,19 @@
 import { shallowRef, watch } from 'vue';
 import { agentName, attentionEdge, channelPanelId, openChannel, openQuestionsLoaded, useBerth, useOpenQuestions, useSessionDock, useSessionStates, type AttentionKind, type OpenQuestion, type SessionState } from '../../../entities/session';
-import { hostWindow, isDesktop } from '../../../bridge';
+import { hostWindow, isDesktop, listen, openUrl } from '../../../bridge';
+import { reviveReview } from '../../../entities/merge-request';
 import { useSettings } from '../../../shared/config/settings/store';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useDock } from '../../../shared/model/dock';
 
-type NoticeKind = AttentionKind | 'question';
+type RaisedKind = 'reviewRequested' | 'reviewQueued' | 'ownMrDiscussion';
+type NoticeKind = AttentionKind | 'question' | RaisedKind;
 export type AttentionToast = { id: number; key: string; kind: NoticeKind; text: string; open: () => void };
-type Notice = { key: string; panel: string; agent: string | null; kind: NoticeKind; text: string; open: () => void };
-type AttentionEvent = { key: string; agent: string | null; kind: NoticeKind; text: string };
+type Notice = { key: string; panel: string; agent: string | null; kind: NoticeKind; text: string; url?: string; open: () => void };
+type AttentionEvent = { key: string; agent: string | null; kind: NoticeKind; text: string; url?: string };
+type Raised = { key: string; source: string; kinds: string[]; label: string; title: string; url: string; count: number };
+
+const RAISED_EVENT = 'notice://raised';
 
 const TOAST_MS = 8000;
 const TOAST_LIMIT = 4;
@@ -18,7 +23,12 @@ const SETTING = {
   crashed: 'notifications.crashed',
   limit: 'notifications.limit',
   question: 'notifications.channelQuestion',
+  reviewRequested: 'notifications.reviewRequested',
+  reviewQueued: 'notifications.reviewQueued',
+  ownMrDiscussion: 'notifications.ownMrDiscussion',
 } as const satisfies Record<NoticeKind, string>;
+
+const isRaisedKind = (kind: string): kind is RaisedKind => kind === 'reviewRequested' || kind === 'reviewQueued' || kind === 'ownMrDiscussion';
 
 export const attentionToasts = shallowRef<readonly AttentionToast[]>([]);
 const listeners = new Set<(event: AttentionEvent) => void>();
@@ -58,7 +68,7 @@ function deliver(notice: Notice): void {
   if (focused && useDock().activeKey.value === notice.panel) return;
   const toast: AttentionToast = { id: ++counter, key: notice.key, kind: notice.kind, text: notice.text, open: notice.open };
   if (!focused) {
-    for (const listen of listeners) listen({ key: notice.key, agent: notice.agent, kind: notice.kind, text: notice.text });
+    for (const listen of listeners) listen({ key: notice.key, agent: notice.agent, kind: notice.kind, text: notice.text, url: notice.url });
     notifyOs(toast);
     return;
   }
@@ -115,9 +125,39 @@ function watchQuestions(): () => void {
   );
 }
 
+function raisedText(raised: Raised, kinds: RaisedKind[]): string {
+  const params = { label: raised.label, title: raised.title, count: raised.count };
+  const [only] = kinds;
+  return kinds.length === 1 && only ? t(`attention.notice.${only}`, params) : t('attention.notice.several', params);
+}
+
+function openRaised(raised: Raised): void {
+  const panel = reviveReview(raised.key);
+  if (panel) useDock().openPanel(panel);
+  else if (raised.url) void openUrl(raised.url);
+}
+
+function watchRaised(): () => void {
+  let stopped = false;
+  let unlisten: (() => void) | null = null;
+  void listen<Raised>(RAISED_EVENT, ({ payload: raised }) => {
+    const kinds = raised.kinds.filter(isRaisedKind);
+    const [kind] = kinds;
+    if (!kind) return;
+    deliver({ key: raised.key, panel: raised.key, agent: null, kind, text: raisedText(raised, kinds), url: raised.url || undefined, open: () => openRaised(raised) });
+  }).then((stop) => {
+    if (stopped) stop();
+    else unlisten = stop;
+  });
+  return () => {
+    stopped = true;
+    unlisten?.();
+  };
+}
+
 export function initAttention(): () => void {
   if (!useBerth() || !isDesktop) return () => undefined;
-  const stops = [watchAgents(), watchQuestions()];
+  const stops = [watchAgents(), watchQuestions(), watchRaised()];
   return () => {
     for (const stop of stops) stop();
   };

@@ -303,6 +303,10 @@ pub fn run() {
         .setup(move |app| {
             tauri::async_runtime::spawn(monitor::run(connectors.clone()));
             tauri::async_runtime::spawn(crate::merge_watch::run(connectors.clone()));
+            tauri::async_runtime::spawn(crate::notice_watch::run(
+                app.handle().clone(),
+                connectors.clone(),
+            ));
             tauri::async_runtime::spawn(crate::search_index::run());
             tauri::async_runtime::spawn(crate::stratum::sweep_once());
             let remote = Remote::new(connectors, web_source(app.handle()));

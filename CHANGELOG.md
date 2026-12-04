@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added notifications when you are asked to review a merge request, a merge request is assigned to you, or new threads open on your own merge request, on the desktop and on the phone when push is on; a review request or assignment must hold for 3 minutes, requests already waiting at start and drafts stay quiet, each kind turns off in Settings > Notifications, and the tray tooltip counts what needs you (#70)
 - Added a Jump to latest button to the Chat view and the Channel view: it shows when you scroll up, marks new messages with a dot and takes you back to the bottom in one click
 - Added the open questions and approval requests of your Agents to the Inbox on every screen width, answered there with the same buttons or text field as in the Channel (#94)
 - Added a context window meter, such as `62% · 124K / 200K`, next to the model picker of a Claude or Codex chat and in the session header of a Claude or Codex terminal session

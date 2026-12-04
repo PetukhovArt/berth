@@ -61,7 +61,7 @@ impl Lang {
         }
     }
 
-    fn status(self, running: u32, waiting: u32, cleanup: u32) -> String {
+    fn status(self, running: u32, waiting: u32, notices: u32, cleanup: u32) -> String {
         let mut parts = Vec::new();
         if running > 0 {
             parts.push(match self {
@@ -73,6 +73,12 @@ impl Lang {
             parts.push(match self {
                 Self::En => format!("{waiting} waiting"),
                 Self::Ru => format!("{waiting} ждут ответа"),
+            });
+        }
+        if notices > 0 {
+            parts.push(match self {
+                Self::En => format!("{notices} need you"),
+                Self::Ru => format!("нужны вы: {notices}"),
             });
         }
         let mut text = if parts.is_empty() {
@@ -108,7 +114,7 @@ fn read_prefs() -> Prefs {
 }
 
 #[derive(Default)]
-pub struct TrayStatus(Mutex<(u32, u32, u32)>);
+pub struct TrayStatus(Mutex<(u32, u32, u32, u32)>);
 
 struct CleanupEntry {
     menu: Menu<Wry>,
@@ -146,12 +152,25 @@ fn refresh_tooltip(app: &AppHandle, lang: Lang) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
-    let (running, waiting, cleanup) = *app
+    let (running, waiting, cleanup, notices) = *app
         .state::<TrayStatus>()
         .0
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    let _ = tray.set_tooltip(Some(lang.status(running, waiting, cleanup)));
+    let _ = tray.set_tooltip(Some(lang.status(running, waiting, notices, cleanup)));
+}
+
+pub fn tray_notices(app: &AppHandle, count: u32) {
+    let Some(status) = app.try_state::<TrayStatus>() else {
+        return;
+    };
+    let previous = std::mem::replace(
+        &mut status.0.lock().unwrap_or_else(|e| e.into_inner()).3,
+        count,
+    );
+    if previous != count {
+        refresh_tooltip(app, read_prefs().lang);
+    }
 }
 
 #[tauri::command]

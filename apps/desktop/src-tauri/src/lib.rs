@@ -21,6 +21,8 @@ pub mod legacy;
 pub mod merge_watch;
 mod mr_checkout;
 mod new_worktree_base;
+#[cfg(feature = "desktop")]
+mod notice_watch;
 pub mod platform;
 mod providers;
 pub mod push;

@@ -146,6 +146,27 @@ export const SETTINGS = {
     description: 'settings.def.notifyChannelQuestion.description',
     category: 'notifications',
   },
+  'notifications.reviewRequested': {
+    type: 'boolean',
+    default: true,
+    label: 'settings.def.notifyReviewRequested.label',
+    description: 'settings.def.notifyReviewRequested.description',
+    category: 'notifications',
+  },
+  'notifications.reviewQueued': {
+    type: 'boolean',
+    default: true,
+    label: 'settings.def.notifyReviewQueued.label',
+    description: 'settings.def.notifyReviewQueued.description',
+    category: 'notifications',
+  },
+  'notifications.ownMrDiscussion': {
+    type: 'boolean',
+    default: true,
+    label: 'settings.def.notifyOwnMrDiscussion.label',
+    description: 'settings.def.notifyOwnMrDiscussion.description',
+    category: 'notifications',
+  },
   'terminal.font_family': {
     type: 'string',
     default: monoFont,

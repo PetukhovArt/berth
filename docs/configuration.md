@@ -456,6 +456,9 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `notifications.crashed` | `true` | Notifications | the same for an Agent that exited with an error |
 | `notifications.limit` | `true` | Notifications | the same for an Agent that stopped on a usage limit |
 | `notifications.channelQuestion` | `true` | Notifications | the same, once per question, when one of your Agents posts a question or an approval to its Channel (`berth post --kind question` or `--kind approval`); clicking it opens the Channel. Questions already open when the app starts stay quiet |
+| `notifications.reviewRequested` | `true` | Notifications | the same when you have been a reviewer of an open merge request in a connected GitHub or GitLab for 3 minutes; the desktop app checks every 2 minutes, also while its window is hidden. Requests already waiting when the app starts and drafts stay quiet; clicking it opens the review |
+| `notifications.reviewQueued` | `true` | Notifications | the same when a merge request of someone else has been assigned to you for 3 minutes |
+| `notifications.ownMrDiscussion` | `true` | Notifications | the same when new unresolved threads open on your own merge request; threads that open within one minute come as one notification |
 | `files.autoSave` | `off` | Files | `off` saves with `mod-s`, `onBlur` saves when the editor loses focus, `afterDelay` one second after the last edit |
 | `tree.jiraProjects` | `{}` | Connectors | Jira key to project name, like `{"APP": "my-app"}`, so a Jira issue links to a project when no branch of it names the issue |
 | `connectors.trackerWriteBack` | `false` | Connectors | when an Agent finishes, post its status and branch as a comment on the Jira issue whose key is in the branch name, or the GitLab issue whose number starts it |

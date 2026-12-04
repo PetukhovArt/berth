@@ -1,3 +1,3 @@
 export { default as PushToggle } from './ui/PushToggle.vue';
 
-export { pushToPhones } from './model/notify';
+export { pushNotice, pushToPhones } from './model/notify';
