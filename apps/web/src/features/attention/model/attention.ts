@@ -6,7 +6,7 @@ import { useSettings } from '../../../shared/config/settings/store';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useDock } from '../../../shared/model/dock';
 
-type RaisedKind = 'reviewRequested' | 'reviewQueued' | 'ownMrDiscussion';
+type RaisedKind = 'reviewRequested' | 'reviewQueued' | 'ownMrDiscussion' | 'channelUnread';
 type NoticeKind = AttentionKind | 'question' | RaisedKind;
 export type AttentionToast = { id: number; key: string; kind: NoticeKind; text: string; open: () => void };
 type Notice = { key: string; panel: string; agent: string | null; kind: NoticeKind; text: string; url?: string; open: () => void };
@@ -26,9 +26,13 @@ const SETTING = {
   reviewRequested: 'notifications.reviewRequested',
   reviewQueued: 'notifications.reviewQueued',
   ownMrDiscussion: 'notifications.ownMrDiscussion',
+  channelUnread: 'notifications.channelUnread',
 } as const satisfies Record<NoticeKind, string>;
 
-const isRaisedKind = (kind: string): kind is RaisedKind => kind === 'reviewRequested' || kind === 'reviewQueued' || kind === 'ownMrDiscussion';
+const isRaisedKind = (kind: string): kind is RaisedKind => kind === 'reviewRequested' || kind === 'reviewQueued' || kind === 'ownMrDiscussion' || kind === 'channelUnread';
+
+const CHANNEL_OBJECT = 'channel:';
+const raisedChannel = (raised: Raised): string | null => (raised.source === 'channel' && raised.key.startsWith(CHANNEL_OBJECT) ? raised.key.slice(CHANNEL_OBJECT.length) : null);
 
 export const attentionToasts = shallowRef<readonly AttentionToast[]>([]);
 const listeners = new Set<(event: AttentionEvent) => void>();
@@ -132,6 +136,8 @@ function raisedText(raised: Raised, kinds: RaisedKind[]): string {
 }
 
 function openRaised(raised: Raised): void {
+  const channel = raisedChannel(raised);
+  if (channel) return openChannel(channel);
   const panel = reviveReview(raised.key);
   if (panel) useDock().openPanel(panel);
   else if (raised.url) void openUrl(raised.url);
@@ -144,7 +150,8 @@ function watchRaised(): () => void {
     const kinds = raised.kinds.filter(isRaisedKind);
     const [kind] = kinds;
     if (!kind) return;
-    deliver({ key: raised.key, panel: raised.key, agent: null, kind, text: raisedText(raised, kinds), url: raised.url || undefined, open: () => openRaised(raised) });
+    const channel = raisedChannel(raised);
+    deliver({ key: raised.key, panel: channel ? channelPanelId(channel) : raised.key, agent: null, kind, text: raisedText(raised, kinds), url: raised.url || undefined, open: () => openRaised(raised) });
   }).then((stop) => {
     if (stopped) stop();
     else unlisten = stop;

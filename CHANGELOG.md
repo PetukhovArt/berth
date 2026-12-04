@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added a notification when people post to a Channel you are in, with the count of new messages, on the desktop and on the phone when push is on; messages within one minute come as one, posts of your own Agents stay quiet, clicking it opens the Channel, and `notifications.channelUnread` turns it off (#70)
 - Added notifications when you are asked to review a merge request, a merge request is assigned to you, or new threads open on your own merge request, on the desktop and on the phone when push is on; a review request or assignment must hold for 3 minutes, requests already waiting at start and drafts stay quiet, each kind turns off in Settings > Notifications, and the tray tooltip counts what needs you (#70)
 - Added a Jump to latest button to the Chat view and the Channel view: it shows when you scroll up, marks new messages with a dot and takes you back to the bottom in one click
 - Added the open questions and approval requests of your Agents to the Inbox on every screen width, answered there with the same buttons or text field as in the Channel (#94)

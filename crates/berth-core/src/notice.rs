@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+pub mod channel;
 pub mod forge;
 
 pub const HOLD_MS: i64 = 180_000;

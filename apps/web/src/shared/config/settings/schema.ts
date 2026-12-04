@@ -167,6 +167,13 @@ export const SETTINGS = {
     description: 'settings.def.notifyOwnMrDiscussion.description',
     category: 'notifications',
   },
+  'notifications.channelUnread': {
+    type: 'boolean',
+    default: true,
+    label: 'settings.def.notifyChannelUnread.label',
+    description: 'settings.def.notifyChannelUnread.description',
+    category: 'notifications',
+  },
   'terminal.font_family': {
     type: 'string',
     default: monoFont,

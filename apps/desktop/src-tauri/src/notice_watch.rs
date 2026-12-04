@@ -2,24 +2,30 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use berth_core::notice::channel as channel_notice;
 use berth_core::notice::forge::{self as forge_notice, InboxFacts};
 use berth_core::notice::{Gate, Notice, Subject};
 use berth_core::watcher::{
     BoxFuture, Dispatch, Emitter, Event, EventKind, NoticeObserved, Source, Watcher,
 };
+use berth_core::{ChannelSummary, ClientRequest};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter as _};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
+use crate::berth::{self, Berth, WatchEvent};
 use crate::connectors::types::Reason;
 use crate::connectors::{forge, Connectors};
 use crate::settings;
+use crate::sink::Sink;
 
 const RAISED_EVENT: &str = "notice://raised";
 const FORGE_POLL: Duration = Duration::from_secs(120);
 const FLUSH: Duration = Duration::from_secs(15);
 const FORGE_INBOX: &str = "forge-inbox";
+const CHANNEL_POLL: Duration = Duration::from_secs(30);
+const CHANNELS: &str = "channels";
 
 #[derive(Clone, Serialize)]
 struct Raised {
@@ -55,6 +61,26 @@ impl Watcher for ForgeInbox {
     }
 }
 
+struct Channels;
+
+impl Watcher for Channels {
+    fn source(&self) -> Source {
+        Source::new(CHANNELS, "")
+    }
+
+    fn run(self: Box<Self>, emit: Emitter) -> BoxFuture<'static, ()> {
+        Box::pin(poll_channels(emit))
+    }
+}
+
+struct Discard;
+
+impl Sink<WatchEvent> for Discard {
+    fn send(&self, _event: WatchEvent) -> bool {
+        true
+    }
+}
+
 struct Track {
     gate: Gate,
     subjects: BTreeMap<String, Subject>,
@@ -80,15 +106,19 @@ fn read_kinds() -> impl Fn(&str) -> bool {
 fn served(watcher: &str) -> (&'static str, &'static [&'static str]) {
     match watcher {
         FORGE_INBOX => ("forge", &forge_notice::KINDS),
+        CHANNELS => ("channel", &channel_notice::KINDS),
         _ => ("", &[]),
     }
 }
 
 pub async fn run(app: AppHandle, connectors: Arc<Connectors>) {
     let (events_tx, mut events) = unbounded_channel();
-    let watcher = Box::new(ForgeInbox { connectors });
-    let emit = Emitter::new(watcher.source(), Arc::new(Forward(events_tx)));
-    tauri::async_runtime::spawn(watcher.run(emit));
+    let forward = Arc::new(Forward(events_tx));
+    let watchers: [Box<dyn Watcher>; 2] = [Box::new(ForgeInbox { connectors }), Box::new(Channels)];
+    for watcher in watchers {
+        let emit = Emitter::new(watcher.source(), forward.clone());
+        tauri::async_runtime::spawn(watcher.run(emit));
+    }
     let mut tracks: BTreeMap<String, Track> = BTreeMap::new();
     let mut flush = tokio::time::interval(FLUSH);
     loop {
@@ -212,4 +242,43 @@ async fn poll_forge(connectors: Arc<Connectors>, emit: Emitter) {
         )
         .await;
     }
+}
+
+async fn poll_channels(emit: Emitter) {
+    let berth = Berth::spawn();
+    berth::berth_watch(&berth, Box::new(Discard));
+    let mut tick = tokio::time::interval(CHANNEL_POLL);
+    loop {
+        tick.tick().await;
+        let on = read_kinds();
+        if !channel_notice::KINDS.iter().any(|kind| on(kind)) {
+            continue;
+        }
+        let Some(channels) = list_channels(&berth).await else {
+            continue;
+        };
+        let subjects = channels
+            .iter()
+            .map(|channel| Subject {
+                object: channel_notice::object(&channel.key),
+                label: format!("#{}", channel.key),
+                title: channel.key.clone(),
+                url: String::new(),
+            })
+            .collect();
+        let observed = channel_notice::observed(&channels);
+        let at_ms = now_ms();
+        emit.emit(
+            format!("{CHANNELS}:{at_ms}"),
+            at_ms,
+            EventKind::NoticeObserved(NoticeObserved { observed, subjects }),
+        )
+        .await;
+    }
+}
+
+async fn list_channels(berth: &Berth) -> Option<Vec<ChannelSummary>> {
+    let request = serde_json::to_value(ClientRequest::ListChannels { req_id: 0 }).ok()?;
+    let reply = berth::berth_call(berth, request).await.ok()?;
+    serde_json::from_value(reply.pointer("/Channels/channels")?.clone()).ok()
 }

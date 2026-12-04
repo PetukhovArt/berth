@@ -9,6 +9,7 @@ export const attention = {
     reviewRequested: 'Review requested on {label}: {title}',
     reviewQueued: '{label} is assigned to you: {title}',
     ownMrDiscussion: 'New threads on {label} ({count}): {title}',
+    channelUnread: 'New messages in {label} ({count})',
     several: '{label} needs you: {title}',
   },
   dismiss: 'Dismiss',
