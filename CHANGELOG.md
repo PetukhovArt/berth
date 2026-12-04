@@ -34,6 +34,7 @@
 - Changed the session button that moves an Agent between its terminal and chat mode to read Run in terminal and Run in chat mode, with a tooltip that says it restarts the Agent and keeps the conversation
 - Changed the session header to give the session name the free width of one row: status is a dot and a word, the context meter a small bar with its percent, the view switch drops its key letters (each tab's tooltip names its key), and Run in terminal or chat mode, Switch model or agent, Checkpoints, Agent log, Share and Task note move into the `⋯` menu with their names
 - Changed the Channels section of the sidebar to list only the Channels you use: shared ones, those of running Agents, those with unread messages or an open question, and the open one; a "N more" row shows the rest, and the sidebar filter still searches them all
+- Fixed a terminal in a background dock tab redrawing every frame while its Agent prints, which cost CPU and could grow the app's memory by gigabytes over hours
 - Fixed a Channel open in a background dock tab or a minimized window marking new messages read, so neither its unread count nor a notice appeared; it reads them when you look at it (#70)
 - Fixed the app freezing when a session header with a long name had to fold its buttons, for example on the way back from Settings
 - Fixed a dock tab showing its name tooltip on top of the Close tooltip while the pointer is on its close button: the name tooltip now belongs to the name only

@@ -16,7 +16,7 @@ import { fitTerminal } from '../lib/terminalFit';
 import { zoomTerminal } from '../lib/terminalFont';
 import { loadUnicodeWidths } from '../lib/terminalUnicode';
 
-type LiveTerminal = { show: () => void; hide: () => void; dispose: () => void };
+type LiveTerminal = { show: () => void; hide: () => void; flush: () => void; dispose: () => void };
 
 const props = defineProps<{ session: SessionRef; panel?: DockviewPanelApi }>();
 const host = useTemplateRef<HTMLDivElement>('host');
@@ -30,6 +30,7 @@ const CTRL_ENTER = `${ESC}[13;5u`;
 const REPORT_BODY = /^(?:\??\d+;\d+R|[?>][\d;]*c|\??[\d;]*n)$/;
 const RESIZE_DEBOUNCE_MS = 80;
 const MINUTE_MS = 60_000;
+const HIDDEN_OUTPUT_LIMIT = 16 * 1024 * 1024;
 
 const isTerminalReport = (data: string) => hostPlatform.value.capabilities.ptyAnswersTerminalQueries && data.startsWith(`${ESC}[`) && REPORT_BODY.test(data.slice(2));
 
@@ -81,7 +82,7 @@ function themeFromTokens(): ITheme {
 
 let detached: Promise<unknown> = Promise.resolve();
 
-function build(element: HTMLElement, session: SessionRef): LiveTerminal {
+function build(element: HTMLElement, session: SessionRef, overflow: () => void): LiveTerminal {
   const term = new Terminal({
     allowProposedApi: true,
     fontFamily: values.value['terminal.font_family'],
@@ -190,17 +191,37 @@ function build(element: HTMLElement, session: SessionRef): LiveTerminal {
   element.addEventListener('wheel', onWheel, { passive: false, capture: true });
 
   refit();
+  let hidden = false;
+  let followed = true;
+  let held: Uint8Array[] = [];
+  let heldBytes = 0;
+  const flush = () => {
+    for (const chunk of held) term.write(chunk);
+    held = [];
+    heldBytes = 0;
+  };
   const onEvent = (event: SessionEvent) => {
     if (disposed) return;
     switch (event.type) {
       case 'reset':
+        held = [];
+        heldBytes = 0;
         term.reset();
         term.write(decode(event.data));
         return;
-      case 'output':
-        term.write(decode(event.data));
+      case 'output': {
+        const chunk = decode(event.data);
+        if (!hidden) {
+          term.write(chunk);
+          return;
+        }
+        held.push(chunk);
+        heldBytes += chunk.byteLength;
+        if (heldBytes > HIDDEN_OUTPUT_LIMIT) overflow();
         return;
+      }
       case 'exited':
+        flush();
         term.write(`\r\n${ESC}[2m[${event.exit_code === null ? t('agents.session.exited') : t('agents.session.exitedWithCode', { code: event.exit_code })}]${ESC}[0m\r\n`);
         return;
       default: {
@@ -214,11 +235,28 @@ function build(element: HTMLElement, session: SessionRef): LiveTerminal {
 
   return {
     show: () => {
+      hidden = false;
+      if (term.element) term.element.style.display = '';
       loadWebgl();
       refit();
-      term.refresh(0, term.rows - 1);
+      flush();
+      term.write('', () => {
+        term.refresh(0, term.rows - 1);
+        if (!followed) return;
+        term.scrollToBottom();
+        requestAnimationFrame(() => {
+          if (!hidden && !disposed) term.scrollToBottom();
+        });
+      });
     },
-    hide: unloadWebgl,
+    flush,
+    hide: () => {
+      const buffer = term.buffer.active;
+      followed = buffer.viewportY >= buffer.baseY;
+      hidden = true;
+      unloadWebgl();
+      if (term.element) term.element.style.display = 'none';
+    },
     dispose: () => {
       disposed = true;
       clearTimeout(timer);
@@ -242,16 +280,24 @@ let inView = false;
 let tabVisible = true;
 let visibility: { dispose(): void } | undefined;
 
+function evict() {
+  clearTimeout(evictTimer);
+  if (shown || !live) return;
+  live.dispose();
+  live = null;
+  released.value = true;
+}
+
 function armEviction() {
   clearTimeout(evictTimer);
   const minutes = values.value['terminal.evictHiddenAfter'];
   if (!live || shown || minutes <= 0) return;
-  evictTimer = setTimeout(() => {
-    if (shown || !live) return;
-    live.dispose();
-    live = null;
-    released.value = true;
-  }, minutes * MINUTE_MS);
+  evictTimer = setTimeout(evict, minutes * MINUTE_MS);
+}
+
+function overflowHidden() {
+  if (values.value['terminal.evictHiddenAfter'] <= 0) live?.flush();
+  else queueMicrotask(evict);
 }
 
 function setShown(next: boolean) {
@@ -263,7 +309,7 @@ function setShown(next: boolean) {
     clearTimeout(evictTimer);
     if (live) live.show();
     else {
-      live = build(element, props.session);
+      live = build(element, props.session, overflowHidden);
       released.value = false;
     }
     return;
