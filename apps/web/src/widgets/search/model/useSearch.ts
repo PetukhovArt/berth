@@ -120,15 +120,36 @@ export function useSearch(options: SearchOptions) {
 
   const total = computed(() => SCOPE_KINDS.reduce((sum, kind) => sum + counts.value[kind], 0) - folds.value.claimed.size);
 
+  const leadOf = (group: SearchGroup | undefined): [number, number] | null => {
+    const row = group?.rows[0];
+    if (row?.kind === 'sessions') return [titleMatches(words.value, row.entry.node.label) ? 1 : 0, entryTime(row.entry)];
+    if (row?.kind === 'messages') return [titleMatches(words.value, opener.hitTitle(row.conversation)) ? 1 : 0, timeOf(row.conversation.at)];
+    return null;
+  };
+
+  function newestFirst(list: SearchGroup[]): SearchGroup[] {
+    const sessions = list.findIndex((group) => group.kind === 'sessions');
+    const messages = list.findIndex((group) => group.kind === 'messages');
+    const moved = list[messages];
+    const a = leadOf(list[sessions]);
+    const b = leadOf(moved);
+    if (!moved || !a || !b || b[0] < a[0] || (b[0] === a[0] && b[1] <= a[1])) return list;
+    const out = list.filter((_, at) => at !== messages);
+    out.splice(sessions, 0, moved);
+    return out;
+  }
+
   const groups = computed<SearchGroup[]>(() =>
-    KINDS.filter((kind) => scope.value === 'all' || scope.value === kind).flatMap((kind) => {
-      const unfolded = kind === 'messages' && scope.value !== 'messages';
-      const rows = unfolded ? messageRows.value.filter((row) => !folds.value.claimed.has(row.id)) : allRows.value[kind];
-      if (!rows.length) return [];
-      const shown = capped(kind, rows);
-      const total = kind === 'messages' ? counts.value.messages - (unfolded ? folds.value.claimed.size : 0) : rows.length;
-      return [{ kind, total, rows: shown, hidden: rows.length - shown.length, folded: unfolded && folds.value.claimed.size > 0 }];
-    }),
+    newestFirst(
+      KINDS.filter((kind) => scope.value === 'all' || scope.value === kind).flatMap((kind) => {
+        const unfolded = kind === 'messages' && scope.value !== 'messages';
+        const rows = unfolded ? messageRows.value.filter((row) => !folds.value.claimed.has(row.id)) : allRows.value[kind];
+        if (!rows.length) return [];
+        const shown = capped(kind, rows);
+        const total = kind === 'messages' ? counts.value.messages - (unfolded ? folds.value.claimed.size : 0) : rows.length;
+        return [{ kind, total, rows: shown, hidden: rows.length - shown.length, folded: unfolded && folds.value.claimed.size > 0 }];
+      }),
+    ),
   );
 
   const rows = computed(() => groups.value.flatMap((group) => group.rows));
