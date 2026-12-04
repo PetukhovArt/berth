@@ -22,6 +22,12 @@ enough to try it on one machine. With `--cert` and `--key` it serves HTTPS; bert
 certificates, so use the ones your company issues, or your own with its CA added to every machine or
 named in `hub_ca`.
 
+Update the hub before the people when a release changes the hub protocol. A hub takes daemons of its
+own protocol and of the one before, so people can update a week apart, but a daemon refuses a hub
+older than its own protocol. A refused daemon stops using the hub, and Settings > Team and the
+`berth` commands name both versions and which side to update. `GET /version` on the hub shows its
+version and the protocols it takes.
+
 ## Add people
 
 A device joins in two steps. On each person's machine:

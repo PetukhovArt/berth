@@ -8,7 +8,7 @@ import HubMembers from './HubMembers.vue';
 import HubRoles from './HubRoles.vue';
 import HubSignIn from './HubSignIn.vue';
 
-const { me, admin, state, failure, refreshing } = useHubAdmin();
+const { me, admin, state, failure, refreshing, incompatible } = useHubAdmin();
 
 onMounted(() => void refreshHub());
 </script>
@@ -26,6 +26,19 @@ onMounted(() => void refreshHub());
       <p class="keys"><code>hub_url</code><code>hub_token</code></p>
     </div>
     <p v-else-if="state === 'legacy'" class="muted" data-testid="hub-admin-state-legacy">{{ t('hub.state.legacy') }}</p>
+    <div v-else-if="state === 'incompatible' && incompatible" class="block" data-testid="hub-admin-state-incompatible">
+      <VMessage severity="warn" size="small" data-testid="hub-admin-incompatible">{{
+        t(`hub.state.incompatible.${incompatible.update}`, {
+          ours: incompatible.ours.version,
+          oursProtocol: incompatible.ours.protocol,
+          hub: incompatible.hub.version,
+          hubProtocol: incompatible.hub.protocol,
+        })
+      }}</VMessage>
+      <div>
+        <VButton :label="t('common.retry')" size="small" severity="secondary" :loading="refreshing" :disabled="refreshing" data-testid="hub-admin-incompatible-retry" @click="refreshHub" />
+      </div>
+    </div>
     <div v-else-if="state === 'pending'" class="block" data-testid="hub-admin-state-pending">
       <VMessage severity="info" size="small">{{ t('hub.state.pending') }}</VMessage>
       <div>
@@ -62,7 +75,7 @@ onMounted(() => void refreshHub());
         </div>
       </template>
     </template>
-    <HubSignIn v-if="!me" />
+    <HubSignIn v-if="!me && state !== 'incompatible'" />
   </div>
 </template>
 

@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use berth_core::ServerEvent;
 use berth_hub::client::HubClient;
-use berth_hub::Next;
+use berth_hub::{Incompatible, Next};
 use tokio::sync::{watch, Notify};
 
 use crate::channels::hub;
@@ -48,11 +48,13 @@ enum StreamEnd {
     Shutdown,
     Dropped,
     RightsChanged,
+    Refused(Incompatible),
 }
 
 impl Daemon {
     pub(crate) async fn run_hub_stream(self: Arc<Self>, push: Arc<HubPush>) {
         let mut last_seen: Option<i64> = None;
+        let mut warned: Option<Incompatible> = None;
         loop {
             let end = match hub() {
                 Ok(hub) => self.follow_stream(&hub, &push, &mut last_seen).await,
@@ -62,6 +64,14 @@ impl Daemon {
                 StreamEnd::Shutdown => return,
                 StreamEnd::RightsChanged => continue,
                 StreamEnd::Dropped => {}
+                StreamEnd::Refused(refusal) if warned.as_ref() == Some(&refusal) => {
+                    tracing::debug!(%refusal, "the hub still refuses this berth");
+                }
+                StreamEnd::Refused(refusal) => {
+                    tracing::warn!(%refusal, "the hub refuses this berth");
+                    warned = Some(refusal);
+                    self.broadcast(ServerEvent::HubChanged);
+                }
             }
             tokio::select! {
                 _ = self.shutdown.cancelled() => return,
@@ -78,10 +88,13 @@ impl Daemon {
     ) -> StreamEnd {
         let mut subscription = match hub.subscribe(*last_seen).await {
             Ok(subscription) => subscription,
-            Err(e) => {
-                tracing::debug!(error = %e, "hub event stream unavailable");
-                return StreamEnd::Dropped;
-            }
+            Err(e) => match e.downcast::<Incompatible>() {
+                Ok(refusal) => return StreamEnd::Refused(refusal),
+                Err(e) => {
+                    tracing::debug!(error = %e, "hub event stream unavailable");
+                    return StreamEnd::Dropped;
+                }
+            },
         };
         push.set_live(true);
         self.broadcast(ServerEvent::HubChanged);

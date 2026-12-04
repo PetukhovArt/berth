@@ -14,7 +14,15 @@ export type HubMemberSession = { id: string; label: string; issuer: string; crea
 export type HubMember = { id: string; name: string; status: HubMemberStatus; role: string | null; identities?: HubIdentity[]; sessions?: HubMemberSession[] };
 export type HubAuditEntry = { seq: number; at: number; actor: string; actor_name: string; action: string; target: string; detail: unknown };
 export type HubAdmin = { catalog: string[]; roles: HubRole[]; members: HubMember[]; audit: HubAuditEntry[] };
-export type HubView = { state: 'off' } | { state: 'local' } | { state: 'legacy' } | { state: 'pending'; member: string } | { state: 'joined'; me: HubMe; admin: HubAdmin | null };
+type HubPeer = { protocol: number; version: string };
+export type HubIncompatible = { ours: HubPeer; hub: HubPeer; update: 'berth' | 'hub' };
+export type HubView =
+  | { state: 'off' }
+  | { state: 'local' }
+  | { state: 'legacy' }
+  | ({ state: 'incompatible' } & HubIncompatible)
+  | { state: 'pending'; member: string }
+  | { state: 'joined'; me: HubMe; admin: HubAdmin | null };
 export type HubProvider = { id: string; name: string };
 export type HubSignIn = { url: string; code: string; code_verifier: string; redirect_uri: string; link: boolean };
 
@@ -26,12 +34,18 @@ export type HubChange =
   | { RevokeSession: { session: string } };
 
 type Verdict = { ok: true } | { ok: false; reason: string };
-type HubState = 'loading' | 'off' | 'local' | 'legacy' | 'pending' | 'unreachable' | 'member' | 'admin';
+type HubState = 'loading' | 'off' | 'local' | 'legacy' | 'incompatible' | 'pending' | 'unreachable' | 'member' | 'admin';
 
 const view = shallowRef<HubView | null>(null);
 const failure = shallowRef<string | null>(null);
 const refreshing = shallowRef(false);
 let generation = 0;
+
+function isPeer(value: unknown): value is HubPeer {
+  if (typeof value !== 'object' || value === null) return false;
+  const peer = value as Record<string, unknown>;
+  return typeof peer.protocol === 'number' && typeof peer.version === 'string';
+}
 
 function parseView(json: string): HubView {
   const value: unknown = JSON.parse(json);
@@ -40,6 +54,7 @@ function parseView(json: string): HubView {
     record.state === 'off' ||
     record.state === 'local' ||
     record.state === 'legacy' ||
+    (record.state === 'incompatible' && isPeer(record.ours) && isPeer(record.hub) && (record.update === 'berth' || record.update === 'hub')) ||
     (record.state === 'pending' && typeof record.member === 'string') ||
     (record.state === 'joined' && typeof record.me === 'object' && record.me !== null);
   if (!known) throw new BerthCallError(t('agents.errors.unexpectedReply', { reply: json }));
@@ -142,6 +157,7 @@ export function useHubAdmin() {
     me: computed(() => joined(view.value)?.me ?? null),
     admin: computed(() => joined(view.value)?.admin ?? null),
     pending: computed(() => (view.value?.state === 'pending' ? view.value.member : null)),
+    incompatible: computed<HubIncompatible | null>(() => (view.value?.state === 'incompatible' ? view.value : null)),
     state: computed<HubState>(() => {
       if (failure.value !== null) return 'unreachable';
       const value = view.value;

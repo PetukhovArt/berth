@@ -52,6 +52,10 @@ export const hub = {
     off: 'No team hub is connected. Set these keys in config.json:',
     local: 'Channels are kept on this machine. To share them with a team, connect a team hub: set these keys in config.json:',
     legacy: 'This hub is older than roles. Update the hub to manage members and roles here.',
+    incompatible: {
+      berth: 'This berth {ours} (hub protocol {oursProtocol}) is too old for the team hub, which runs berth {hub} (hub protocol {hubProtocol}). Update berth to {hub} or newer.',
+      hub: 'The team hub runs berth {hub} (hub protocol {hubProtocol}), older than this berth {ours} (hub protocol {oursProtocol}). Ask the hub admin to update the hub to berth {ours} or newer.',
+    },
     unreachable: 'Cannot reach the team hub: {error}',
     pending: 'You are signed in. Waiting for an admin to approve you.',
   },

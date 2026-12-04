@@ -1,6 +1,6 @@
 use anyhow::Result;
 use berth_core::ServerEvent;
-use berth_hub::{AdminChange, AdminView, Me, Permission};
+use berth_hub::{AdminChange, AdminView, Incompatible, Me, Permission};
 use serde::Serialize;
 
 use crate::channels::hub;
@@ -12,6 +12,7 @@ use crate::embedded_hub;
 pub(crate) enum HubView {
     Local,
     Legacy,
+    Incompatible(Incompatible),
     Pending {
         member: String,
     },
@@ -30,9 +31,12 @@ pub(crate) async fn view() -> Result<HubView> {
     let me = match hub.me().await {
         Ok(me) => me,
         Err(e) => {
+            if let Some(refusal) = e.downcast_ref::<Incompatible>() {
+                return Ok(HubView::Incompatible(refusal.clone()));
+            }
             return crate::hub_session::pending_on(&team.url)
                 .map(|member| HubView::Pending { member })
-                .ok_or(e)
+                .ok_or(e);
         }
     };
     if me.role.is_none() {
@@ -65,7 +69,7 @@ pub(crate) fn reply(req_id: u64, result: Result<HubView>) -> ServerEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use berth_hub::RoleRef;
+    use berth_hub::{Peer, RoleRef, Update};
     use serde_json::json;
 
     #[test]
@@ -77,6 +81,26 @@ mod tests {
         assert_eq!(
             serde_json::to_value(HubView::Legacy).unwrap(),
             json!({ "state": "legacy" })
+        );
+        let refusal = Incompatible {
+            ours: Peer {
+                protocol: 2,
+                version: "0.30.0".into(),
+            },
+            hub: Peer {
+                protocol: 1,
+                version: "0.28.0".into(),
+            },
+            update: Update::Hub,
+        };
+        assert_eq!(
+            serde_json::to_value(HubView::Incompatible(refusal)).unwrap(),
+            json!({
+                "state": "incompatible",
+                "ours": { "protocol": 2, "version": "0.30.0" },
+                "hub": { "protocol": 1, "version": "0.28.0" },
+                "update": "hub",
+            })
         );
         let me = Me {
             id: "m-1".into(),
