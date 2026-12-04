@@ -419,6 +419,32 @@ async fn revoking_one_session_ends_only_that_session() {
 }
 
 #[tokio::test]
+async fn an_admin_cannot_revoke_the_session_it_signed_in_with() {
+    let rules = "[[provider.roles]]\ngroup = \"hub-admins\"\nrole = \"admin\"\n";
+    let b = bench(rules, "").await;
+    b.a.sign_in_as(MockUser::named("ann").in_groups(&["hub-admins"]));
+    let current = sign_in(&b, "corp", None).await;
+    let other = sign_in(&b, "corp", None).await;
+    let as_ann = client(&b, &current.access_token);
+    let e = as_ann
+        .admin_change(&AdminChange::RevokeSession {
+            session: current.session.clone(),
+        })
+        .await
+        .unwrap_err();
+    assert!(format!("{e}").contains("409"), "{e}");
+    assert_eq!(me(&b, &current.access_token).await.0, 200);
+    as_ann
+        .admin_change(&AdminChange::RevokeSession {
+            session: other.session.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(me(&b, &other.access_token).await.0, 401);
+    assert_eq!(me(&b, &current.access_token).await.0, 200);
+}
+
+#[tokio::test]
 async fn the_callback_refuses_every_forged_id_token() {
     let b = bench(MEMBERS, "").await;
     for forge in [

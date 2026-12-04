@@ -578,6 +578,13 @@ impl Store {
                 ));
             }
         }
+        if let (Principal::Member(me), AdminChange::RevokeSession { session }) = (actor, &change) {
+            if me.session.as_deref() == Some(session.as_str()) {
+                return Err(Refusal::Conflict(
+                    "this is the session you are signed in with: sign out instead".into(),
+                ));
+            }
+        }
         let tx = self.db.transaction()?;
         let applied = match change {
             AdminChange::SaveRole {
