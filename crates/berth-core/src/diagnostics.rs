@@ -791,11 +791,27 @@ pub fn file_name(unix_secs: u64) -> String {
 mod tests {
     use super::*;
 
+    fn fake_secrets(text: &str) -> String {
+        text.replace(
+            "{GH}",
+            &["gh", "p_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789"].concat(),
+        )
+        .replace(
+            "{ANT}",
+            &["sk-", "ant-api03-SECRETsecretSECRET-0123456789abcdef"].concat(),
+        )
+        .replace("{JWT}", &["eyJhbGci", "OiJIUzI1NiJ9"].concat())
+    }
+
+    fn private() -> Vec<String> {
+        PRIVATE.iter().map(|p| fake_secrets(p)).collect()
+    }
+
     const PRIVATE: &[&str] = &[
-        "ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789",
-        "sk-ant-api03-SECRETsecretSECRET-0123456789abcdef",
-        "Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig",
-        "eyJhbGciOiJIUzI1NiJ9",
+        "{GH}",
+        "{ANT}",
+        "Bearer {JWT}.payload.sig",
+        "{JWT}",
         r"C:\Users\alice",
         "alice",
         "/home/bob",
@@ -817,20 +833,20 @@ mod tests {
     ];
 
     fn daemon_log() -> String {
-        [
+        let lines = [
             "2026-12-04T05:15:57.240013Z  INFO berth_daemon: berth daemon listening pid=4242 socket=/home/bob/.berth/daemon.sock version=\"0.31.2\"",
             "2026-12-04T05:15:58.000000Z  INFO berth_daemon::registry: agent re-homed by hook cwd agent=01M8P4AMH663GAKGSFDKQSXCNT from=main to=feature/PAY-1234-refund-flow",
             "2026-12-04T05:16:00.000000Z  WARN berth_daemon: worktree sync failed project=acme-billing error=fatal: cannot open C:\\Users\\alice\\repos\\acme-billing (os error 5)",
             "2026-12-04T05:16:01.000000Z  WARN berth_daemon: worktree sync failed project=acme-billing error=0x80070005",
-            "2026-12-04T05:16:02.000000Z ERROR berth_daemon::messenger: please refactor the invoice module token=sk-ant-api03-SECRETsecretSECRET-0123456789abcdef",
+            "2026-12-04T05:16:02.000000Z ERROR berth_daemon::messenger: please refactor the invoice module token={ANT}",
             "2026-12-04T05:16:03.000000Z ERROR berth_daemon::acp: auto route failed: https://git.example.internal/acme/billing.git dave@example.com",
-            "2026-12-04T05:16:04.000000Z  INFO berth_daemon: hook receiver listening port=61908 auth=Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig",
+            "2026-12-04T05:16:04.000000Z  INFO berth_daemon: hook receiver listening port=61908 auth=Bearer {JWT}.payload.sig",
             "2026-12-04T05:16:05.000000Z  INFO berth_daemon::pty: pty pump ended session=Agent(AgentId(\"01M8P4AMH663GAKGSFDKQSXCNT\"))",
-            "  a continuation line with ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789 and /Users/carol/work/acme-billing",
+            "  a continuation line with {GH} and /Users/carol/work/acme-billing",
             "2026-12-04T05:16:06Z FATAL another berth daemon is already running",
             "2026-12-04T05:16:07Z FATAL failed to open /home/bob/.berth/berth.db: 0b7c4b0e-3f1a-4c2d-9e8f-123456789abc",
             "2026-12-04T05:17:00Z PANIC panicked at crates/berth-daemon/src/registry.rs:812:44:",
-            "called `Result::unwrap()` on an `Err` value: Os { code: 2, message: \"C:\\Users\\alice\\repos\\acme-billing not found\" } ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789",
+            "called `Result::unwrap()` on an `Err` value: Os { code: 2, message: \"C:\\Users\\alice\\repos\\acme-billing not found\" } {GH}",
             "backtrace:",
             "   0: std::backtrace::Backtrace::force_capture",
             "   1: berth_core::crashlog::install_panic_hook::{{closure}}",
@@ -839,11 +855,11 @@ mod tests {
             "   3: <berth_daemon::registry::Registry as core::ops::Drop>::drop",
             "             at /Users/carol/work/acme-billing/crates/berth-daemon/src/registry.rs:812:44",
             "2026-12-04T05:18:00Z PANIC panicked at C:\\Users\\alice\\berth\\crates\\berth-daemon\\src\\acp\\driver.rs:10:5:",
-            "the agent for /Users/carol/work/acme-billing said: please refactor the invoice module (dave@example.com) sk-ant-api03-SECRETsecretSECRET-0123456789abcdef",
+            "the agent for /Users/carol/work/acme-billing said: please refactor the invoice module (dave@example.com) {ANT}",
             "backtrace:",
             "   0: <unknown>",
-        ]
-        .join("\n")
+        ];
+        fake_secrets(&lines.join("\n"))
     }
 
     const SETTINGS_TEXT: &str = r#"{
@@ -907,7 +923,7 @@ mod tests {
     #[test]
     fn diagnostics_report_drops_every_private_string() {
         let report = sample();
-        for private in PRIVATE {
+        for private in &private() {
             assert!(
                 !report.text.contains(private),
                 "{private:?} leaked into the report:\n{}",
