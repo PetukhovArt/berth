@@ -1,3 +1,4 @@
+use berth_core::git_remote::GitRemote;
 use futures_util::future::join_all;
 use reqwest::Url;
 
@@ -42,24 +43,7 @@ pub async fn forge_inbox(state: &Connectors) -> Result<Inbox, String> {
 }
 
 pub(crate) fn parse_remote(remote: &str) -> Option<(String, String)> {
-    let remote = remote.trim();
-    let (host, path) = if remote.contains("://") {
-        let url = Url::parse(remote).ok()?;
-        (url.host_str()?.to_owned(), url.path().to_owned())
-    } else {
-        let (left, path) = remote.split_once(':')?;
-        let host = left.rsplit_once('@').map_or(left, |(_, host)| host);
-        if host.len() < 2 {
-            return None;
-        }
-        (host.to_owned(), path.to_owned())
-    };
-    let path = path.trim_matches('/');
-    let path = path.strip_suffix(".git").unwrap_or(path).trim_matches('/');
-    if host.is_empty() || path.is_empty() {
-        return None;
-    }
-    Some((host.to_ascii_lowercase(), path.to_owned()))
+    GitRemote::parse(remote).map(|r| (r.host, r.path))
 }
 
 fn repo_page(remote: &str) -> Option<String> {

@@ -1,10 +1,10 @@
 use std::process::Stdio;
 use std::time::Duration;
 
+use berth_core::git_remote::remote_key;
 use serde::Serialize;
 use tokio::process::Command;
 
-use crate::connectors::forge::parse_remote;
 use crate::connectors::types::Fork;
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(180);
@@ -101,12 +101,7 @@ fn remote_name(owner: &str) -> String {
 }
 
 fn same_repo(a: &str, b: &str) -> bool {
-    match (parse_remote(a), parse_remote(b)) {
-        (Some((host_a, path_a)), Some((host_b, path_b))) => {
-            host_a == host_b && path_a.eq_ignore_ascii_case(&path_b)
-        }
-        _ => false,
-    }
+    matches!((remote_key(a), remote_key(b)), (Some(a), Some(b)) if a == b)
 }
 
 async fn remote_url(repo: &str, name: &str) -> Result<Option<String>, String> {

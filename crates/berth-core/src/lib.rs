@@ -10,6 +10,7 @@ pub mod dsr;
 pub mod entities;
 pub mod env;
 pub mod fetch_gate;
+pub mod git_remote;
 pub mod host_text;
 pub mod ids;
 pub mod legacy;
