@@ -27,6 +27,7 @@ impl Dispatch for Dispatcher {
                 id = %event.id,
                 "event"
             );
+            crate::rule_outbox::forward(&self.daemon.store, &event);
             react::react(&self.daemon, &self.bridge, event).await
         })
     }

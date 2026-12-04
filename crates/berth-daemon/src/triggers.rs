@@ -348,16 +348,11 @@ impl WebhookState {
         let trigger = match hook {
             Hook::Rule(rule) => {
                 let event = crate::trigger_rules::webhook_event(&rule, id, delivery, now);
-                let hub = (self.hub)();
-                tokio::spawn(async move {
-                    let taken = match hub {
-                        Ok(hub) => hub.rule_inbound(&event).await,
-                        Err(e) => Err(e),
-                    };
-                    if let Err(e) = taken {
-                        tracing::warn!(rule = %rule, error = %e, "webhook did not reach its rule");
-                    }
-                });
+                if let Err(e) = crate::rule_outbox::queue(&self.daemon.store, &event) {
+                    tracing::warn!(rule = %rule, error = %e, "queueing a webhook for its rule failed");
+                    return (StatusCode::INTERNAL_SERVER_ERROR, "not stored");
+                }
+                crate::rule_outbox::send_soon(self.daemon.store.clone(), (self.hub)());
                 return (StatusCode::ACCEPTED, "accepted");
             }
             Hook::Old(trigger) => trigger,

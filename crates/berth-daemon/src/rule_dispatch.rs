@@ -66,6 +66,7 @@ impl Daemon {
     pub(crate) async fn run_rule_dispatch(self: Arc<Self>) {
         loop {
             if let Ok(hub) = embedded_hub::client() {
+                crate::rule_outbox::flush(&self.store, &hub).await;
                 match hub.rule_dispatch().await {
                     Ok(rows) => {
                         for row in rows {

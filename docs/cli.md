@@ -146,8 +146,12 @@ each rule as data with every version it had, and the hub's audit log records eac
 delete. Publishing needs `rules.write`. Only `scope: personal` is taken for now.
 
 The hub runs a rule whose Trigger is `schedule.due` with a `schedule` source: once at `at_ms`, then
-every `every`, and a rule made by `berth webhook` on `webhook.called` when its hook is called. Other
-Events do not reach rules yet. The hub records each step before the next one,
+every `every`, and a rule made by `berth webhook` on `webhook.called` when its hook is called. A rule
+on `hub.mention` (a Channel message that mentions one of your Agents) or `messenger.message` (a
+message you send the chat bridge bot) starts on those Events, and a `wait until` on one of these
+kinds goes on when a matching Event comes. Your daemon keeps each such Event until the hub has taken
+it, so one that comes while the hub is down starts its rule later, once, and one a day old is
+dropped. Other Events do not reach rules yet. The hub records each step before the next one,
 so after berth restarts a run goes on from the step it was at and never repeats a finished one; a
 run with `on_restart: abandon` ends instead. A `post` goes to its Channel as you, and the hub makes
 the Channel if it does not exist. An `ask` posts the question to the Channel `rules` and waits for

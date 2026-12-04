@@ -596,6 +596,23 @@ impl Store {
     }
 
     fn inbound(&self, owner: &str, event: RuleEvent, out: &mut Vec<Event>) -> Result<usize> {
+        let waits = self.rows(
+            "SELECT w.run, w.step FROM rule_waits w JOIN rule_runs r ON r.id = w.run
+             WHERE r.owner = ?1 AND w.on_kind = ?2",
+            params![owner, event.kind],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )?;
+        for (run, step) in waits {
+            let kind = InputKind::Matched {
+                step,
+                event: event.clone(),
+            };
+            let input = Input {
+                at_ms: now_ms(),
+                kind,
+            };
+            self.feed(&run, Feed::Input(input), out)?;
+        }
         let rules = self.rows(
             "SELECT r.id, r.version, v.ast FROM rules r
              JOIN rule_versions v ON v.rule = r.id AND v.version = r.version

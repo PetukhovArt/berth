@@ -433,6 +433,13 @@ const MIGRATIONS: &[&str] = &[
       secret  TEXT
     );
     ",
+    "
+    CREATE TABLE rule_outbox (
+      id        TEXT PRIMARY KEY,
+      event     TEXT NOT NULL,
+      queued_at INTEGER NOT NULL
+    );
+    ",
 ];
 
 pub struct Store {
