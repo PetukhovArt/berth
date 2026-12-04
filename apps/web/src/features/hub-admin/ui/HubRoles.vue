@@ -8,7 +8,7 @@ import { useChanges } from '../model/changes';
 
 const props = defineProps<{ roles: HubRole[]; catalog: string[] }>();
 
-const GROUPS = ['channels', 'agents', 'context', 'rules', 'admin'] as const;
+const GROUPS = ['channels', 'agents', 'context', 'rules', 'workspaces', 'admin'] as const;
 const FORM = 'form';
 
 const { busy, errors, run } = useChanges();

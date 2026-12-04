@@ -10,6 +10,10 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+mod change;
+pub(crate) use change::change;
+pub use change::{reach, OrgChange};
+
 pub const RESOLVE_MAX: usize = 200;
 const ORG_ID: &str = "org";
 const ORG_NAME: &str = "Organization";
@@ -25,7 +29,11 @@ const ORG_TABLES: &str = "
     CREATE TABLE IF NOT EXISTS projects (
       id TEXT PRIMARY KEY, remote TEXT NOT NULL, subpath TEXT NOT NULL DEFAULT '',
       workspace TEXT, name TEXT NOT NULL, created_at INTEGER NOT NULL,
-      UNIQUE (remote, subpath));";
+      UNIQUE (remote, subpath));
+    CREATE TABLE IF NOT EXISTS workspace_links (
+      provider TEXT NOT NULL, consumer TEXT NOT NULL,
+      read INTEGER NOT NULL DEFAULT 0, work INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (provider, consumer), CHECK (provider <> consumer));";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Organization {
@@ -55,12 +63,22 @@ pub struct OrgProject {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceLink {
+    pub provider: String,
+    pub consumer: String,
+    pub read: bool,
+    pub work: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrgView {
     pub organization: Organization,
     #[serde(default)]
     pub workspaces: Vec<OrgWorkspace>,
     #[serde(default)]
     pub projects: Vec<OrgProject>,
+    #[serde(default)]
+    pub links: Vec<WorkspaceLink>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,7 +130,7 @@ pub(crate) async fn resolve(
 }
 
 impl Store {
-    fn org_view(&self) -> Result<OrgView> {
+    pub(crate) fn org_view(&self) -> Result<OrgView> {
         let organization = self.db.query_row(
             "SELECT id, name, created_at FROM organization WHERE id = ?1",
             [ORG_ID],
@@ -155,10 +173,26 @@ impl Store {
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
+        let links = self
+            .db
+            .prepare(
+                "SELECT provider, consumer, read, work FROM workspace_links
+                 ORDER BY provider, consumer",
+            )?
+            .query_map([], |r| {
+                Ok(WorkspaceLink {
+                    provider: r.get(0)?,
+                    consumer: r.get(1)?,
+                    read: r.get(2)?,
+                    work: r.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
         Ok(OrgView {
             organization,
             workspaces,
             projects,
+            links,
         })
     }
 

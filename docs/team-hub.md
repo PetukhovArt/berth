@@ -195,8 +195,16 @@ letter case taken out, so `git@gitlab.example.com:group/shop-api.git` and
 `https://ann@gitlab.example.com/group/shop-api` are the same Project for every member who cloned
 it. Any approved person can read the Organization and its Projects at `GET /org` and get the Project
 of a remote at `POST /org/projects/resolve`, which adds the Project the first time someone asks. A
-hub that has them lists `org` under `capabilities` at `GET /version`. Projects do not belong to a
-Workspace yet, and nothing in the app shows them yet.
+hub that has them lists `org` under `capabilities` at `GET /version`. Nothing in the app shows them
+yet.
+
+A Workspace on the hub groups the Projects one team owns, and a link from one Workspace to another
+says the second one depends on the first. A person whose role holds `workspaces.manage` (the Admin
+role by default) changes them at `POST /org/change`: `SaveWorkspace` with a name and a slug,
+`AssignProject` to put a Project in a Workspace, `Link` and `Unlink` between a provider and a
+consumer Workspace. A new link carries neither `read` nor `work`; each is turned on with `Link` and
+the flag set to `true`. Every change that changes something writes one row to the audit, and
+`GET /org` lists the links with the Workspaces.
 
 The daemon registers its own Projects with the hub it talks to: when a Project is added and each time
 the hub stream connects, it reads the remote of every Project the hub does not know yet (`origin`,

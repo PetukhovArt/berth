@@ -27,7 +27,10 @@ pub use auth::sessions::SessionView;
 pub use ceiling::Ceiling;
 pub use context::{Touching, NOTE_MAX_BYTES};
 pub use mention::{mention_key, mentions_in};
-pub use org::{OrgProject, OrgView, OrgWorkspace, Organization, ResolvedRemote, RESOLVE_MAX};
+pub use org::{
+    reach, OrgChange, OrgProject, OrgView, OrgWorkspace, Organization, ResolvedRemote,
+    WorkspaceLink, RESOLVE_MAX,
+};
 pub use presence::{Present, PRESENCE_TTL};
 pub use protocol::{
     HubVersion, Incompatible, Peer, Update, BERTH_VERSION, CAPABILITY_ORG, CAPABILITY_RULES,

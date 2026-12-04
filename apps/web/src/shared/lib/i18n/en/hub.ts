@@ -23,6 +23,9 @@ export const hub = {
       team: 'Publish team rules',
       autopublish: 'Publish Agent rules unreviewed',
     },
+    workspaces: {
+      manage: 'Manage Workspaces',
+    },
     admin: {
       manage: 'Manage the hub',
     },
@@ -47,6 +50,9 @@ export const hub = {
       team: 'Publish rules for a whole workspace.',
       autopublish: 'Let rules your Agents write go live before you review them.',
     },
+    workspaces: {
+      manage: 'Create Workspaces, put Projects in them, link them and grant read or work across a link.',
+    },
     admin: {
       manage: 'Approve people, edit roles and read the audit.',
     },
@@ -56,6 +62,7 @@ export const hub = {
     agents: 'Agents',
     context: 'Context',
     rules: 'Rules',
+    workspaces: 'Workspaces',
     admin: 'Administration',
   },
   state: {

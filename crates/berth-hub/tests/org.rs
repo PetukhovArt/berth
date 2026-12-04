@@ -1,5 +1,6 @@
 use berth_hub::client::HubClient;
-use berth_hub::{serve, AdminChange, CAPABILITY_ORG};
+use berth_hub::{reach, serve, AdminChange, AuditAction, OrgChange, OrgView, CAPABILITY_ORG};
+use serde_json::{json, Value};
 
 async fn start(dir: &tempfile::TempDir) -> String {
     let hub = serve(
@@ -14,12 +15,16 @@ async fn start(dir: &tempfile::TempDir) -> String {
 }
 
 async fn member(url: &str, name: &str) -> HubClient {
+    person(url, name, "member").await
+}
+
+async fn person(url: &str, name: &str, role: &str) -> HubClient {
     let (id, token) = HubClient::pair(url, name).await.unwrap();
     HubClient::new(url, "admin-secret")
         .unwrap()
         .admin_change(&AdminChange::SetRole {
             member: id,
-            role: "member".into(),
+            role: role.into(),
         })
         .await
         .unwrap();
@@ -77,4 +82,94 @@ async fn a_device_nobody_approved_is_refused_the_org() {
         .unwrap_err()
         .to_string();
     assert!(refused.contains("(401)"), "{refused}");
+}
+
+fn workspace(org: &OrgView, slug: &str) -> String {
+    org.workspaces
+        .iter()
+        .find(|w| w.slug == slug)
+        .map(|w| w.id.clone())
+        .expect("the Workspace was saved")
+}
+
+fn save(name: &str, slug: &str) -> OrgChange {
+    OrgChange::SaveWorkspace {
+        id: None,
+        name: name.into(),
+        slug: slug.into(),
+    }
+}
+
+async fn audit_of(url: &str, target: &str) -> Vec<(AuditAction, Value)> {
+    HubClient::new(url, "admin-secret")
+        .unwrap()
+        .admin_view()
+        .await
+        .unwrap()
+        .audit
+        .into_iter()
+        .filter(|e| e.target == target)
+        .map(|e| (e.action, e.detail))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_link_starts_without_read_or_work_and_only_workspaces_manage_turns_them_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = start(&dir).await;
+    let ann = person(&url, "ann", "admin").await;
+    let bob = member(&url, "bob").await;
+
+    ann.org_change(&save("Shop", "shop")).await.unwrap();
+    ann.org_change(&save("Billing", "billing")).await.unwrap();
+    let org = ann.org_change(&save("Search", "search")).await.unwrap();
+    let (shop, billing, search) = (
+        workspace(&org, "shop"),
+        workspace(&org, "billing"),
+        workspace(&org, "search"),
+    );
+    for consumer in [&billing, &search] {
+        ann.org_change(&OrgChange::Link {
+            provider: shop.clone(),
+            consumer: consumer.clone(),
+            read: false,
+            work: false,
+        })
+        .await
+        .unwrap();
+    }
+    let org = bob.org().await.unwrap();
+    assert_eq!(org.links.len(), 2, "{org:?}");
+    assert!(org.links.iter().all(|l| !l.read && !l.work), "{org:?}");
+
+    let grant = OrgChange::Link {
+        provider: shop.clone(),
+        consumer: billing.clone(),
+        read: true,
+        work: false,
+    };
+    let target = format!("{shop}->{billing}");
+    let before = audit_of(&url, &target).await.len();
+    let refused = bob.org_change(&grant).await.unwrap_err().to_string();
+    assert!(
+        refused.contains("(403)") && refused.contains("`workspaces.manage`"),
+        "{refused}"
+    );
+    assert_eq!(audit_of(&url, &target).await.len(), before);
+
+    let org = ann.org_change(&grant).await.unwrap();
+    let granted = org
+        .links
+        .iter()
+        .find(|l| l.consumer == billing)
+        .expect("the link stays");
+    assert!(granted.read && !granted.work);
+    let rows = audit_of(&url, &target).await;
+    assert_eq!(rows.len(), before + 1, "{rows:?}");
+    assert_eq!(rows[0].0, AuditAction::WorkspaceLinked);
+    assert_eq!(rows[0].1["after"]["read"], json!(true));
+
+    let db = rusqlite::Connection::open(dir.path().join("hub.db")).unwrap();
+    assert_eq!(reach(&db, &shop).unwrap(), vec![billing.clone()]);
+    assert!(reach(&db, &billing).unwrap().is_empty());
 }

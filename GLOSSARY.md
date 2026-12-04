@@ -290,6 +290,10 @@ _Avoid_: team, tenant, company
 One repo as the hub knows it (`OrgProject`, `projects` in `hub.db`), keyed by its Remote Key, so every member's clone of that repo is the same Project on the hub. A daemon asks for its id with `POST /org/projects/resolve`; the row is made on first ask, with no Workspace yet. The local Project on one machine is a checkout of it.
 _Avoid_: hub repo, shared project
 
+**Workspace Link**
+A directed dependency between two Workspaces on the hub (`WorkspaceLink`, `workspace_links` in `hub.db`): the consumer depends on the provider. It starts with `read` and `work` off; turning either on is an `OrgChange::Link` that needs `workspaces.manage`. `berth_hub::reach(provider)` lists the consumers whose link has `read` on.
+_Avoid_: edge, dependency arrow
+
 **Remote Key**
 The one name of a git remote, `host/path` lowercased, with no user, port or `.git` (`berth_core::git_remote::remote_key`): `git@host:group/repo.git` and `https://user@host/group/repo` give the same key.
 _Avoid_: normalized URL, repo id

@@ -10,5 +10,6 @@
   "rules.write":     { "builtin": ["admin", "member"] },
   "rules.team":      { "builtin": ["admin"] },
   "rules.autopublish": { "builtin": [] },
+  "workspaces.manage": { "builtin": ["admin"] },
   "admin.manage":    { "builtin": ["admin"] }
 }

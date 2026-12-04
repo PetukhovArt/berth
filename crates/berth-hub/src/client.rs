@@ -2,7 +2,7 @@ use crate::admin::{AdminChange, AdminView, MemberStatus};
 use crate::auth::flow::ProviderView;
 use crate::ceiling::{Ceiling, CeilingBody, CeilingReply};
 use crate::context::Touching;
-use crate::org::{OrgView, ResolvedRemote};
+use crate::org::{OrgChange, OrgView, ResolvedRemote};
 use crate::presence::Present;
 use crate::protocol::{
     HubVersion, Peer, BERTH_VERSION, CAPABILITY_RULES, HUB_PROTOCOL, PROTOCOL_HEADER,
@@ -340,6 +340,13 @@ impl HubClient {
     pub async fn org(&self) -> Result<OrgView> {
         Ok(serde_json::from_value(
             self.call("GET", "/org", None).await?,
+        )?)
+    }
+
+    pub async fn org_change(&self, change: &OrgChange) -> Result<OrgView> {
+        Ok(serde_json::from_value(
+            self.call("POST", "/org/change", Some(json!(change)))
+                .await?,
         )?)
     }
 
