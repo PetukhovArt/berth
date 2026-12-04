@@ -563,6 +563,14 @@ async fn handle_client(
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }
+                ClientRequest::ListRuleCanvas { req_id, workspace } => {
+                    let daemon = daemon.clone();
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let result = crate::rule_canvas::list(&daemon.store, workspace).await;
+                        let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
+                    });
+                }
                 ClientRequest::DeleteRule { req_id, id } => {
                     let out_tx = out_tx.clone();
                     tokio::spawn(async move {

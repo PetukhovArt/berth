@@ -42,6 +42,7 @@ pub mod restore;
 pub mod resume_check;
 pub mod resume_conversation;
 pub mod router;
+mod rule_canvas;
 mod rule_dispatch;
 mod rule_hubs;
 mod rule_outbox;

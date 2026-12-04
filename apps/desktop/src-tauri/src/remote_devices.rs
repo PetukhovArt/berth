@@ -173,6 +173,7 @@ const READ_ONLY_REQUESTS: &[&str] = &[
     "GetHub",
     "GetHubProviders",
     "ListRules",
+    "ListRuleCanvas",
 ];
 
 fn acts_as_agent(request: &Value) -> bool {
