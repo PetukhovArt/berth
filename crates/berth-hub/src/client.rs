@@ -15,6 +15,7 @@ use crate::store::{ChannelSummary, Event, Mention, KIND_MESSAGE};
 use crate::stream::Subscription;
 use crate::tls::Endpoint;
 use anyhow::{anyhow, bail, Result};
+use berth_core::rules::filter::RuleEvent;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -387,6 +388,13 @@ impl HubClient {
         self.rules_call("POST", "/rules/delete", Some(json!({ "id": id })))
             .await?;
         Ok(())
+    }
+
+    pub async fn rule_inbound(&self, event: &RuleEvent) -> Result<u64> {
+        let taken = self
+            .rules_call("POST", "/rules/inbound", Some(json!(event)))
+            .await?;
+        Ok(taken["taken"].as_u64().unwrap_or(0))
     }
 
     pub async fn rule_dispatch(&self) -> Result<Vec<RuleDispatch>> {

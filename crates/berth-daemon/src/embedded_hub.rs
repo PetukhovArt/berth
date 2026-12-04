@@ -1,4 +1,3 @@
-use crate::config::Config;
 use crate::registry::Daemon;
 use crate::store::Store;
 use anyhow::{anyhow, Result};
@@ -44,7 +43,7 @@ pub(crate) fn client() -> Result<HubClient> {
         })
 }
 
-async fn owner(store: &Store, hub: &Hub) -> Result<HubClient> {
+pub(crate) async fn owner(store: &Store, hub: &Hub) -> Result<HubClient> {
     let url = format!("http://{}", hub.addr);
     if let Some(token) = store.embedded_hub_owner()? {
         let client = HubClient::new(&url, &token)?;
@@ -86,15 +85,14 @@ async fn launch(store: &Store) -> Result<Running> {
 }
 
 async fn keep(store: &Store) -> Result<()> {
-    if team(&Config::load()).is_some() {
-        return Ok(());
-    }
     let up = RUNNING.lock().unwrap().as_ref().is_some_and(Running::up);
     if up {
         return Ok(());
     }
     let running = launch(store).await?;
+    let client = running.client.clone();
     *RUNNING.lock().unwrap() = Some(running);
+    crate::trigger_rules::migrate(store, &client).await;
     Ok(())
 }
 

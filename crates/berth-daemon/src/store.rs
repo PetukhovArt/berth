@@ -426,6 +426,13 @@ const MIGRATIONS: &[&str] = &[
       PRIMARY KEY (hub_key, key)
     );
     ",
+    "
+    CREATE TABLE trigger_rules (
+      trigger TEXT PRIMARY KEY,
+      rule    TEXT NOT NULL,
+      secret  TEXT
+    );
+    ",
 ];
 
 pub struct Store {
@@ -773,7 +780,10 @@ impl Store {
     }
 
     pub fn due_triggers(&self, now: i64) -> Result<Vec<PromptTrigger>> {
-        self.query_triggers("run_at IS NOT NULL AND run_at <= ?1", params![now])
+        self.query_triggers(
+            "run_at IS NOT NULL AND run_at <= ?1 AND id NOT IN (SELECT trigger FROM trigger_rules)",
+            params![now],
+        )
     }
 
     pub fn trigger_with_secret(&self, id: &TriggerId) -> Result<Option<(PromptTrigger, String)>> {
@@ -2088,7 +2098,7 @@ mod tests {
         {
             let conn = Connection::open(&path).unwrap();
             conn.pragma_update(None, "foreign_keys", "ON").unwrap();
-            for (i, migration) in MIGRATIONS.iter().enumerate().take(MIGRATIONS.len() - 2) {
+            for (i, migration) in MIGRATIONS.iter().enumerate().take(MIGRATIONS.len() - 3) {
                 conn.execute_batch(&format!(
                     "BEGIN; {migration}; PRAGMA user_version = {}; COMMIT;",
                     i + 1

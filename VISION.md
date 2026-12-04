@@ -49,7 +49,6 @@ Berth does not run its own model and does not resell tokens: agents use the vend
 
 These terms name things the code does not have yet. They move to [GLOSSARY.md](GLOSSARY.md) when the code lands.
 
-- Trigger: the kind of Event, its sources and an expression filter that start a Reaction. Today's scheduled prompts and webhooks become Triggers.
 - Reaction: the chain of steps a rule runs when its Trigger fires, from a closed set of step kinds.
 - Organization, in its full meaning: the company on a hub owning git namespaces, members, roles and Workspaces. The hub has one Organization row today and its Projects on the hub (see [GLOSSARY.md](GLOSSARY.md)); namespaces, members and Workspaces are not tied to it yet.
 - Workspace, in its new meaning: the co-dependent repos one team owns and changes together. Today a Workspace is a personal group of Projects in one app; it becomes a Workspace of the embedded hub.

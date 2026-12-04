@@ -223,8 +223,8 @@ The Daemon's rules in `router.toml` that, when an Agent hits a provider error or
 _Avoid_: model router (that is `apps/model-router`, a proxy), fallback
 
 **Trigger**
-A stored prompt the Daemon sends without a person: on a schedule (`berth schedule`, once after a delay or repeating every 60 seconds or more) or when a webhook is called (`berth webhook`, a secret-protected `POST`). It types into an existing Agent or starts a new one in a Worktree. `berth triggers` lists and removes them.
-_Avoid_: cron job, automation
+The part of a rule that picks Events: the Event kind it is `on`, its source (`schedule`, `webhook`, `forge` or any), a filter and the least time between two starts; when it takes an Event, the hub starts the rule's Reaction. `berth schedule` and `berth webhook` are short forms that write a personal rule whose Trigger is `schedule.due` or `webhook.called` and whose one step is `send_prompt`; `berth triggers` lists and removes those rules. The stored prompts of older berth versions (`prompt_triggers`) turn into such rules at the first start and stop firing on their own.
+_Avoid_: cron job, automation, scheduled prompt (that is a rule with a schedule Trigger)
 
 ## Daemon mechanisms
 

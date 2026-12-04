@@ -330,31 +330,40 @@ async fn handle_client(
                     );
                 }
                 ClientRequest::ListTriggers { req_id } => {
-                    let ev = match daemon.store.list_triggers() {
-                        Ok(triggers) => ServerEvent::Triggers { req_id, triggers },
-                        Err(e) => ServerEvent::Error {
-                            req_id: Some(req_id),
-                            message: format!("{e:#}"),
-                        },
-                    };
-                    let _ = out_tx.send(ev).await;
+                    let (daemon, out_tx) = (daemon.clone(), out_tx.clone());
+                    tokio::spawn(async move {
+                        let ev = match daemon.list_triggers().await {
+                            Ok(triggers) => ServerEvent::Triggers { req_id, triggers },
+                            Err(e) => ServerEvent::Error {
+                                req_id: Some(req_id),
+                                message: format!("{e:#}"),
+                            },
+                        };
+                        let _ = out_tx.send(ev).await;
+                    });
                 }
                 ClientRequest::CreateTrigger { req_id, trigger } => {
-                    let ev = match daemon.create_trigger(trigger) {
-                        Ok((trigger, secret)) => ServerEvent::TriggerCreated {
-                            req_id,
-                            trigger,
-                            secret,
-                        },
-                        Err(e) => ServerEvent::Error {
-                            req_id: Some(req_id),
-                            message: format!("{e:#}"),
-                        },
-                    };
-                    let _ = out_tx.send(ev).await;
+                    let (daemon, out_tx) = (daemon.clone(), out_tx.clone());
+                    tokio::spawn(async move {
+                        let ev = match daemon.create_trigger(trigger).await {
+                            Ok((trigger, secret)) => ServerEvent::TriggerCreated {
+                                req_id,
+                                trigger,
+                                secret,
+                            },
+                            Err(e) => ServerEvent::Error {
+                                req_id: Some(req_id),
+                                message: format!("{e:#}"),
+                            },
+                        };
+                        let _ = out_tx.send(ev).await;
+                    });
                 }
                 ClientRequest::DeleteTrigger { req_id, id } => {
-                    reply_done(&out_tx, req_id, daemon.delete_trigger(&id)).await;
+                    let (daemon, out_tx) = (daemon.clone(), out_tx.clone());
+                    tokio::spawn(async move {
+                        reply_done(&out_tx, req_id, daemon.delete_trigger(&id).await).await;
+                    });
                 }
                 ClientRequest::ListChannels { req_id } => {
                     let out_tx = out_tx.clone();

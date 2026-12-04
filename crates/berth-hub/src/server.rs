@@ -159,6 +159,7 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         )
         .route("/rules/delete", post(crate::rules::delete))
         .route("/rules/dispatch", get(crate::rules::run::dispatch))
+        .route("/rules/inbound", post(crate::rules::run::inbound))
         .route(
             "/rules/dispatch/done",
             post(crate::rules::run::dispatch_done),

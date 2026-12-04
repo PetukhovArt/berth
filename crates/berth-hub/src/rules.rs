@@ -37,6 +37,8 @@ pub struct RuleView {
     pub ast: Value,
     pub created_at: i64,
     pub updated_at: i64,
+    #[serde(default)]
+    pub last_run_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -69,7 +71,8 @@ fn checked(ast: Value) -> Result<Rule, Refusal> {
 }
 
 const SELECT_VIEW: &str =
-    "SELECT r.id, r.name, r.scope, r.status, r.version, r.owner, v.ast, r.created_at, r.updated_at
+    "SELECT r.id, r.name, r.scope, r.status, r.version, r.owner, v.ast, r.created_at, r.updated_at,
+       (SELECT MAX(created_at) FROM rule_runs WHERE rule = r.id)
      FROM rules r JOIN rule_versions v ON v.rule = r.id AND v.version = r.version";
 
 fn row_view(r: &rusqlite::Row) -> rusqlite::Result<RuleView> {
@@ -84,6 +87,7 @@ fn row_view(r: &rusqlite::Row) -> rusqlite::Result<RuleView> {
         ast: serde_json::from_str(&ast).unwrap_or(Value::String(ast)),
         created_at: r.get(7)?,
         updated_at: r.get(8)?,
+        last_run_at: r.get(9)?,
     })
 }
 

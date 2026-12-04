@@ -552,19 +552,7 @@ impl Store {
             drop_timer()?;
             return Ok(());
         };
-        let (live, last): (bool, Option<i64>) = self.db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM rule_runs WHERE rule = ?1 AND status = ?2),
-                    (SELECT MAX(created_at) FROM rule_runs WHERE rule = ?1)",
-            params![rule_id, RUN_LIVE],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        let gap = rule
-            .trigger
-            .min_interval
-            .map_or(DEFAULT_MIN_INTERVAL_SECS as i64 * 1000, |span| {
-                span.millis()
-            });
-        let held = live || last.is_some_and(|last| now - last < gap);
+        let held = self.held(rule_id, &rule, now)?;
         if held && rule.reaction.concurrency == Concurrency::Queue {
             return Ok(());
         }
@@ -586,6 +574,53 @@ impl Store {
             return Ok(());
         }
         self.start_run(rule_id, &version, &owner, event, out)
+    }
+
+    fn held(&self, rule_id: &str, rule: &Rule, now: i64) -> Result<bool> {
+        let (live, last): (bool, Option<i64>) = self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM rule_runs WHERE rule = ?1 AND status = ?2),
+                    (SELECT MAX(created_at) FROM rule_runs WHERE rule = ?1)",
+            params![rule_id, RUN_LIVE],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let gap = rule
+            .trigger
+            .min_interval
+            .map_or(DEFAULT_MIN_INTERVAL_SECS as i64 * 1000, |span| {
+                span.millis()
+            });
+        Ok(live || last.is_some_and(|last| now - last < gap))
+    }
+
+    fn inbound(&self, owner: &str, event: RuleEvent, out: &mut Vec<Event>) -> Result<usize> {
+        let rules = self.rows(
+            "SELECT r.id, r.version, v.ast FROM rules r
+             JOIN rule_versions v ON v.rule = r.id AND v.version = r.version
+             WHERE r.owner = ?1 AND r.status = ?2",
+            params![owner, LIVE],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
+        )?;
+        let mut started = 0;
+        for (rule_id, version, ast) in rules {
+            let rule: Rule = serde_json::from_str(&ast)?;
+            let other_hook = matches!(rule.trigger.source, SourceSpec::Webhook(_))
+                && event.source.instance != rule_id;
+            if other_hook
+                || trigger_matches(&rule.trigger, &event).is_err()
+                || self.held(&rule_id, &rule, now_ms())?
+            {
+                continue;
+            }
+            self.start_run(&rule_id, &version, owner, event.clone(), out)?;
+            started += 1;
+        }
+        Ok(started)
     }
 
     fn answer_of(
@@ -794,6 +829,27 @@ pub(crate) async fn dispatch(State(s): State<Shared>, headers: HeaderMap) -> Rep
         .filter_map(|row| serde_json::from_str(row).ok())
         .collect();
     Ok(Json(json!(rows)))
+}
+
+pub(crate) async fn inbound(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Json(event): Json<RuleEvent>,
+) -> Reply {
+    let mut out = Vec::new();
+    let mut taken = 0;
+    {
+        let store = s.store.lock().unwrap();
+        let m = authorize(&store, &headers, Need::Signed)?.into_member()?;
+        store
+            .atomic(&mut out, |store, out| {
+                taken = store.inbound(&m.id, event, out)?;
+                Ok(())
+            })
+            .map_err(Refusal::Internal)?;
+    }
+    announce(&s, out);
+    Ok(Json(json!({ "taken": taken })))
 }
 
 pub(crate) async fn dispatch_done(

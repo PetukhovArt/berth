@@ -68,15 +68,24 @@ berth triggers [--remove <id>]
                          # list them as JSON, or delete one
 ```
 
-A one-time schedule runs once and is then gone. Schedules live in the daemon and survive a restart;
-a run missed while the daemon was down happens once when it starts, never once per missed period. A
-repeating schedule is re-armed after its run.
+These commands are short forms of [rules](#rules): each schedule or webhook is a personal rule with
+one `send_prompt` step, named `<name> (<id>)`, on the hub that runs inside your daemon, so it also
+shows in `berth rules list`. `berth triggers --remove` deletes the rule. Schedules and webhooks saved
+by an older berth turn into rules the first time the daemon starts, with the same time, target,
+prompt, webhook path and secret; the old copy is kept but no longer runs.
+
+A one-time schedule runs once and then drops out of `berth triggers`; its rule stays in
+`berth rules list` until you remove it. Schedules survive a restart: a run missed while the daemon was
+down happens once when it starts, never once per missed period. A repeating schedule is re-armed
+after its run. When the prompt cannot be delivered, for example because the Agent is gone, the reason
+goes to the Channel `rules`.
 
 A webhook is off until `"webhooks": true` is set in the config file (see
 [configuration](configuration.md)). It then listens on `127.0.0.1` only, on `webhook_port`. Each hook
 has its own secret. Call it with `POST /hooks/<id>` and the header `X-Berth-Secret: <secret>` (or
 `Authorization: Bearer <secret>`). A wrong secret gets `401`. `X-Berth-Delivery: <id>` makes a repeat
-of the same delivery a no-op, and a hook runs at most once every 5 seconds. The request body is
+of the same delivery a no-op, and a hook runs at most once every 5 seconds and not while its previous
+prompt is still being delivered. The request body is
 ignored: a hook only ever sends the prompt you saved, and never runs a command.
 
 ## Rules
@@ -137,7 +146,8 @@ each rule as data with every version it had, and the hub's audit log records eac
 delete. Publishing needs `rules.write`. Only `scope: personal` is taken for now.
 
 The hub runs a rule whose Trigger is `schedule.due` with a `schedule` source: once at `at_ms`, then
-every `every`. Other Events do not reach rules yet. The hub records each step before the next one,
+every `every`, and a rule made by `berth webhook` on `webhook.called` when its hook is called. Other
+Events do not reach rules yet. The hub records each step before the next one,
 so after berth restarts a run goes on from the step it was at and never repeats a finished one; a
 run with `on_restart: abandon` ends instead. A `post` goes to its Channel as you, and the hub makes
 the Channel if it does not exist. An `ask` posts the question to the Channel `rules` and waits for
