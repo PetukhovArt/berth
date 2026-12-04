@@ -24,6 +24,7 @@
 - Changed a merge request row in My MRs and Reviews to show its approval, unresolved threads and pipeline on a second line, so the title gets the full width of the row
 - Changed the session button that moves an Agent between its terminal and chat mode to read Run in terminal and Run in chat mode, with a tooltip that says it restarts the Agent and keeps the conversation
 - Changed the session header to give the session name the free width of one row: status is a dot and a word, the context meter a small bar with its percent, the view switch drops its key letters (each tab's tooltip names its key), and Run in terminal or chat mode, Switch model or agent, Checkpoints, Agent log, Share and Task note move into the `⋯` menu with their names
+- Changed the Channels section of the sidebar to list only the Channels you use: shared ones, those of running Agents, those with unread messages or an open question, and the open one; a "N more" row shows the rest, and the sidebar filter still searches them all
 - Fixed a dock tab showing its name tooltip on top of the Close tooltip while the pointer is on its close button: the name tooltip now belongs to the name only
 - Fixed a remote device paired with read-only access showing no Channels: it now reads Channels, their messages and open questions, and the Team hub state, and still cannot post or answer
 - Fixed a session forgetting the view you left it on, such as its terminal, after Berth restarts: the view is kept per session and the session reopens on it

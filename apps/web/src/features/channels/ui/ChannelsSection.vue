@@ -3,7 +3,9 @@ import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
 import { ChevronRight, Ellipsis, MessageSquare, Plus, Users } from '../../../shared/ui/icons';
 import { VBadge, VButton, VCheckbox, VContextMenu, VInputText, VMessage, VRowButton, vTooltip } from '../../../shared/ui/kit';
 import ConfirmPopover from '../../../shared/ui/ConfirmPopover.vue';
-import { createChannel, deleteChannel, describeError, leaveChannel, openChannel, useChannels, useHubAdmin, useMay, type ChannelSummary } from '../../../entities/session';
+import { createChannel, deleteChannel, describeError, isActive, leaveChannel, openChannel, useBerth, useChannels, useHubAdmin, useMay, useOpenQuestions, type ChannelSummary } from '../../../entities/session';
+import { channelFitsWorktree } from '../../../shared/lib/channelKey';
+import { useDock } from '../../../shared/model/dock';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { matchesWords } from '../../../shared/lib/fuzzy';
 
@@ -11,7 +13,26 @@ const props = withDefaults(defineProps<{ query?: string }>(), { query: '' });
 
 const channels = useChannels();
 const filtering = computed(() => props.query.trim().length > 0);
-const shown = computed(() => channels.value.filter((channel) => matchesWords(props.query, channel.key)));
+const berth = useBerth();
+const questions = useOpenQuestions();
+const { shown: dockShown, activeKey } = useDock();
+const liveBranches = computed(() => {
+  const entities = berth?.entities.value;
+  if (!entities) return [];
+  return [...entities.agents.values()].filter(isActive).flatMap((agent) => {
+    const worktree = entities.worktrees.get(agent.worktree_id);
+    const project = worktree ? entities.projects.get(worktree.project_id) : undefined;
+    return worktree && project ? [{ project: project.name, branch: worktree.branch }] : [];
+  });
+});
+const CHANNEL_PANEL = 'channel:';
+const openKeys = computed(() => new Set([...dockShown.value, activeKey.value].flatMap((id) => (id?.startsWith(CHANNEL_PANEL) ? [id.slice(CHANNEL_PANEL.length)] : []))));
+const asking = computed(() => new Set(questions.value.map((question) => question.channel)));
+const listed = (channel: ChannelSummary) => channel.shared || channel.unread > 0 || asking.value.has(channel.key) || openKeys.value.has(channel.key) || liveBranches.value.some((live) => channelFitsWorktree(channel.key, live.project, live.branch));
+const all = shallowRef(false);
+const relevant = computed(() => channels.value.filter(listed));
+const hidden = computed(() => (filtering.value ? 0 : channels.value.length - relevant.value.length));
+const shown = computed(() => (filtering.value ? channels.value.filter((channel) => matchesWords(props.query, channel.key)) : all.value ? channels.value : relevant.value));
 const { state } = useHubAdmin();
 const onHub = computed(() => state.value === 'member' || state.value === 'admin' || state.value === 'local');
 const isAdmin = computed(() => state.value === 'admin');
@@ -140,6 +161,9 @@ async function create() {
           <template #icon><Ellipsis :size="14" /></template>
         </VButton>
       </div>
+      <VRowButton v-if="hidden > 0" class="rest" density="compact" :aria-expanded="all" data-testid="channels-rest" @click="all = !all">
+        {{ all ? t('attention.channels.fewer') : t('attention.channels.more', { count: hidden }) }}
+      </VRowButton>
     </template>
     <VContextMenu ref="menu" :model="menuItems">
       <template #item="{ item, props: itemProps }">
@@ -236,5 +260,9 @@ async function create() {
 
 .unread {
   font-weight: 600;
+}
+
+.rest {
+  color: var(--vr-color-text-subtle);
 }
 </style>

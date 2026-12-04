@@ -57,6 +57,8 @@ export const attention = {
     leave: 'Покинуть канал',
     delete: 'Удалить канал',
     deleteQuestion: 'Удалить канал {key} вместе с сообщениями для всех? Это нельзя отменить.',
+    more: 'Ещё {count}',
+    fewer: 'Свернуть',
   },
   channel: {
     messages: 'Канал {key}',

@@ -57,6 +57,8 @@ export const attention = {
     leave: 'Leave the Channel',
     delete: 'Delete the Channel',
     deleteQuestion: 'Delete the Channel {key} with its messages for everyone? This cannot be undone.',
+    more: '{count} more',
+    fewer: 'Show fewer',
   },
   channel: {
     messages: 'Channel {key}',
