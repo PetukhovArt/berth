@@ -610,7 +610,7 @@ async fn the_start_refuses_a_redirect_off_loopback_or_off_the_callback_path() {
 async fn a_refresh_rotates_and_a_reused_refresh_token_ends_the_session() {
     let tuning = Tuning {
         lifetimes: Lifetimes {
-            refresh_reuse_grace: Duration::from_millis(300),
+            refresh_reuse_grace: Duration::from_secs(3),
             ..Tuning::default().lifetimes
         },
         ..Tuning::default()
@@ -628,7 +628,7 @@ async fn a_refresh_rotates_and_a_reused_refresh_token_ends_the_session() {
     let retried = anon.refresh(&s.refresh_token).await.unwrap();
     assert_eq!(retried.session, s.session);
 
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    tokio::time::sleep(Duration::from_millis(3200)).await;
     let mut ws = open_stream(&b, &retried.access_token).await;
     let e = anon.refresh(&first.refresh_token).await.err().unwrap();
     assert!(format!("{e}").contains("already used"), "{e}");
