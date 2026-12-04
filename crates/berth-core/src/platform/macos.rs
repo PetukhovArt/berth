@@ -39,6 +39,15 @@ pub fn speech_to_file(
     Some((command, out))
 }
 
+pub fn os_version() -> Option<String> {
+    let out = std::process::Command::new("sw_vers")
+        .arg("-productVersion")
+        .output()
+        .ok()?;
+    let version = String::from_utf8(out.stdout).ok()?.trim().to_owned();
+    (!version.is_empty()).then_some(version)
+}
+
 pub fn system_total_bytes() -> Option<u64> {
     let out = std::process::Command::new("sysctl")
         .args(["-n", "hw.memsize"])

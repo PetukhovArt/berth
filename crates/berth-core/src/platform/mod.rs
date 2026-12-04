@@ -163,6 +163,10 @@ pub fn system_total_bytes() -> Option<u64> {
     imp::system_total_bytes()
 }
 
+pub fn os_version() -> Option<String> {
+    imp::os_version()
+}
+
 /// Every process on the machine as `pid ppid rss-in-KB cpu-ms`, one per
 /// line, where `cpu-ms` is that process's cumulative CPU time since it
 /// started. A platform that cannot answer `cpu-ms` may leave the column off.

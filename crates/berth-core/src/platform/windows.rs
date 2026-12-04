@@ -80,6 +80,10 @@ pub fn speech_to_file(text_file: &Path, language: &str) -> Option<(Command, Path
     Some((command, out))
 }
 
+pub fn os_version() -> Option<String> {
+    sysinfo::System::os_version()
+}
+
 pub fn system_total_bytes() -> Option<u64> {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     unsafe {

@@ -255,6 +255,13 @@ fn job() -> Option<Value> {
     Some(Value::Object(map))
 }
 
+pub fn last_update_files() -> Option<(PathBuf, Option<PathBuf>)> {
+    let status = status_path().filter(|path| path.is_file())?;
+    let log =
+        read_status().and_then(|map| map.get("log").and_then(Value::as_str).map(PathBuf::from));
+    Some((status, log))
+}
+
 fn script() -> Result<PathBuf, String> {
     [running_dir(), link("current")]
         .into_iter()

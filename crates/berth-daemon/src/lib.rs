@@ -115,7 +115,12 @@ async fn serve() -> Result<()> {
     let listener = transport::bind()
         .await
         .with_context(|| format!("bind {endpoint}"))?;
-    tracing::info!(pid = std::process::id(), socket = %endpoint, "berth daemon listening");
+    tracing::info!(
+        pid = std::process::id(),
+        socket = %endpoint,
+        version = env!("CARGO_PKG_VERSION"),
+        "berth daemon listening"
+    );
 
     let store = std::sync::Arc::new(store::Store::open(&paths::db_path())?);
     // Agents persisted as live had their PTYs die with the previous daemon.

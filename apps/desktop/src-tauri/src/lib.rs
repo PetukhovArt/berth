@@ -12,6 +12,8 @@ pub mod connectors;
 mod daemon_start;
 #[cfg(feature = "desktop")]
 mod desktop;
+#[cfg(feature = "desktop")]
+mod diagnostics;
 pub mod files;
 mod git_step;
 mod history_projects;

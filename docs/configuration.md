@@ -482,6 +482,19 @@ the switch shows off. The item is a `Berth` value in
 in `~/Library/LaunchAgents` on macOS and `~/.config/autostart/Berth.desktop` on Linux. On Windows and
 macOS it starts the working copy's `app/current` launcher, so an update does not break it.
 
+### Diagnostics
+
+Settings > Diagnostics builds a short report for a bug report, on this computer and without the
+network. It reads the app and OS versions, the daemon's state over its socket, `daemon.log` with the
+panics the daemon appended to it, `settings.json` and the log of the last working-copy update, and
+keeps only known facts: versions, counts of projects and Agents by kind and status, settings that
+take a switch, a number or a fixed choice, and counts of known log event types and error codes. A
+panic is reduced to its kind and the berth module it came from. Log lines, paths, names, branches,
+addresses, tokens, ids and conversation text never reach the report, and there is no raw-data mode.
+The section shows the whole text and which sources were not available, and you copy it or save it
+as `berth-diagnostics-<time>.txt` in your Downloads folder. Berth sends it nowhere. On the phone the
+section says it works only in the desktop app.
+
 ### Voice
 
 The desktop app on Windows and macOS, when it was built with the local speech engine (the installers from

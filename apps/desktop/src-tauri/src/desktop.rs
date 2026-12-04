@@ -459,6 +459,8 @@ pub fn run() {
             crate::release_update::app_release_status,
             crate::release_update::app_release_check,
             crate::release_update::app_release_install,
+            crate::diagnostics::diagnostics_build,
+            crate::diagnostics::diagnostics_save,
         ])
         .build(tauri::generate_context!())
         .expect("error while building berth desktop")

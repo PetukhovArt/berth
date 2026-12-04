@@ -6,6 +6,7 @@ pub mod claude_store;
 pub mod codec;
 pub mod crashlog;
 pub mod daemon_defaults;
+pub mod diagnostics;
 pub mod dsr;
 pub mod entities;
 pub mod env;
