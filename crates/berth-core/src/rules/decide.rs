@@ -1,0 +1,514 @@
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+use super::ast::{Filter, OnError, OnRestart, Rule, Step, Target};
+use super::filter::{context, holds, resolve, RuleEvent};
+use super::template::render;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Input {
+    pub at_ms: i64,
+    #[serde(flatten)]
+    pub kind: InputKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "input", rename_all = "snake_case")]
+pub enum InputKind {
+    Started { event: RuleEvent },
+    StepDone { step: String, output: Value },
+    StepFailed { step: String, error: String },
+    TimerDue { step: String },
+    Answered { step: String, option: String },
+    Matched { step: String, event: RuleEvent },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "command", rename_all = "snake_case")]
+pub enum Command {
+    Post {
+        key: String,
+        channel: String,
+        text: String,
+    },
+    Ask {
+        key: String,
+        text: String,
+        options: Vec<String>,
+    },
+    SetTimer {
+        key: String,
+        due_at_ms: i64,
+    },
+    Subscribe {
+        key: String,
+        on: String,
+        filter: Option<Filter>,
+    },
+    Dispatch {
+        key: String,
+        to: Recipient,
+        text: String,
+    },
+    Cancel {
+        key: String,
+    },
+    NotifyOwner {
+        key: String,
+        text: String,
+    },
+    Finish {
+        outcome: RunOutcome,
+        reason: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Recipient {
+    Agent(String),
+    AgentOnBranch(String),
+    NewAgent {
+        worktree: String,
+        kind: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunOutcome {
+    Done,
+    Failed,
+    Abandoned,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Awaiting {
+    Result,
+    Answer,
+    Timer,
+    Match,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Pending {
+    pub step: String,
+    pub awaiting: Awaiting,
+    pub due_at_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunState {
+    pub run_id: String,
+    pub version: String,
+    pub event: Option<RuleEvent>,
+    pub at: usize,
+    pub pending: Option<Pending>,
+    pub outputs: BTreeMap<String, Value>,
+    pub finished: Option<RunOutcome>,
+}
+
+impl RunState {
+    pub fn new(run_id: String, version: String) -> RunState {
+        RunState {
+            run_id,
+            version,
+            event: None,
+            at: 0,
+            pending: None,
+            outputs: BTreeMap::new(),
+            finished: None,
+        }
+    }
+}
+
+pub fn rule_version(rule: &Rule) -> String {
+    let canonical = serde_json::to_vec(rule).unwrap_or_default();
+    hex(&Sha256::digest(&canonical))
+}
+
+pub fn run_id(rule_id: &str, version: &str, event_id: &str) -> String {
+    let mut hash = Sha256::new();
+    for part in [rule_id, version, event_id] {
+        hash.update(part.len().to_le_bytes());
+        hash.update(part.as_bytes());
+    }
+    hex(&hash.finalize()[..16])
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+enum Op<'a> {
+    Run {
+        step: &'a Step,
+        path: String,
+    },
+    Branch {
+        cond: &'a Filter,
+        id: Option<&'a str>,
+        path: String,
+        otherwise: usize,
+    },
+    Jump(usize),
+}
+
+fn compile(rule: &Rule) -> Vec<Op<'_>> {
+    fn emit<'a>(steps: &'a [Step], prefix: &str, ops: &mut Vec<Op<'a>>) {
+        for (index, step) in steps.iter().enumerate() {
+            let path = if prefix.is_empty() {
+                index.to_string()
+            } else {
+                format!("{prefix}.{index}")
+            };
+            let Step::If(branch) = step else {
+                ops.push(Op::Run { step, path });
+                continue;
+            };
+            let at = ops.len();
+            ops.push(Op::Jump(0));
+            emit(&branch.then, &format!("{path}.then"), ops);
+            let jump = ops.len();
+            ops.push(Op::Jump(0));
+            let otherwise = ops.len();
+            emit(&branch.otherwise, &format!("{path}.else"), ops);
+            ops[jump] = Op::Jump(ops.len());
+            ops[at] = Op::Branch {
+                cond: &branch.cond,
+                id: branch.id.as_deref(),
+                path,
+                otherwise,
+            };
+        }
+    }
+    let mut ops = Vec::new();
+    emit(&rule.reaction.steps, "", &mut ops);
+    ops
+}
+
+struct Run<'a> {
+    rule: &'a Rule,
+    ops: Vec<Op<'a>>,
+    state: RunState,
+    commands: Vec<Command>,
+}
+
+pub fn advance(rule: &Rule, run: &RunState, input: &Input) -> (RunState, Vec<Command>) {
+    let mut r = Run {
+        rule,
+        ops: compile(rule),
+        state: run.clone(),
+        commands: Vec::new(),
+    };
+    if r.apply(input) {
+        (r.state, r.commands)
+    } else {
+        (run.clone(), Vec::new())
+    }
+}
+
+pub fn restart(rule: &Rule, run: &RunState, at_ms: i64) -> (RunState, Vec<Command>) {
+    let mut r = Run {
+        rule,
+        ops: compile(rule),
+        state: run.clone(),
+        commands: Vec::new(),
+    };
+    let Some(pending) = run.pending.clone().filter(|_| run.finished.is_none()) else {
+        return (run.clone(), Vec::new());
+    };
+    match rule.reaction.on_restart {
+        OnRestart::Abandon => {
+            r.cancel(&pending.step);
+            r.finish(RunOutcome::Abandoned, Some("berth restarted".to_owned()));
+        }
+        OnRestart::Resume => {
+            r.issue(at_ms);
+            for command in &mut r.commands {
+                if let (Command::SetTimer { due_at_ms, .. }, Some(due)) =
+                    (command, pending.due_at_ms)
+                {
+                    *due_at_ms = due;
+                }
+            }
+            r.state.pending = Some(pending);
+        }
+    }
+    (r.state, r.commands)
+}
+
+impl Run<'_> {
+    fn key(&self, step: &str) -> String {
+        format!("{}/{step}", self.state.run_id)
+    }
+
+    fn context(&self) -> Value {
+        let mut steps = serde_json::Map::new();
+        for op in &self.ops {
+            let (id, path) = match op {
+                Op::Run { step, path } => (step.id(), path),
+                Op::Branch { id, path, .. } => (*id, path),
+                Op::Jump(_) => continue,
+            };
+            if let (Some(id), Some(output)) = (id, self.state.outputs.get(path)) {
+                steps.insert(id.to_owned(), output.clone());
+            }
+        }
+        let event = self.state.event.as_ref();
+        event
+            .map(|event| context(event, Value::Object(steps)))
+            .unwrap_or(Value::Null)
+    }
+
+    fn apply(&mut self, input: &Input) -> bool {
+        if self.state.finished.is_some() {
+            return false;
+        }
+        if let InputKind::Started { event } = &input.kind {
+            if self.state.event.is_some() {
+                return false;
+            }
+            self.state.event = Some(event.clone());
+            self.go(input.at_ms);
+            return true;
+        }
+        let Some(pending) = self.state.pending.clone() else {
+            return false;
+        };
+        let step = match &input.kind {
+            InputKind::StepDone { step, .. }
+            | InputKind::StepFailed { step, .. }
+            | InputKind::TimerDue { step }
+            | InputKind::Answered { step, .. }
+            | InputKind::Matched { step, .. } => step,
+            InputKind::Started { .. } => return false,
+        };
+        if *step != pending.step {
+            return false;
+        }
+        let output = match (&input.kind, pending.awaiting) {
+            (InputKind::StepDone { output, .. }, Awaiting::Result) => with_outcome(output, "done"),
+            (InputKind::StepFailed { error, .. }, Awaiting::Result) => {
+                self.state.pending = None;
+                self.fail(&pending.step, error);
+                return true;
+            }
+            (InputKind::TimerDue { .. }, awaiting) => {
+                if pending.due_at_ms.is_some_and(|due| input.at_ms < due) {
+                    return false;
+                }
+                if awaiting == Awaiting::Timer {
+                    json!({ "outcome": "elapsed" })
+                } else {
+                    self.cancel(&pending.step);
+                    json!({ "outcome": "timeout" })
+                }
+            }
+            (InputKind::Answered { option, .. }, Awaiting::Answer) => {
+                if !self.accepts_answer(option) {
+                    return false;
+                }
+                if pending.due_at_ms.is_some() {
+                    self.cancel(&pending.step);
+                }
+                json!({ "outcome": option })
+            }
+            (InputKind::Matched { event, .. }, Awaiting::Match) => {
+                if !self.wait_matches(event) {
+                    return false;
+                }
+                self.cancel(&pending.step);
+                json!({
+                    "outcome": "matched",
+                    "event": { "id": event.id, "kind": event.kind, "at_ms": event.at_ms },
+                    "payload": event.payload,
+                })
+            }
+            _ => return false,
+        };
+        self.state.outputs.insert(pending.step, output);
+        self.state.pending = None;
+        self.state.at += 1;
+        self.go(input.at_ms);
+        true
+    }
+
+    fn current(&self) -> Option<&Step> {
+        match self.ops.get(self.state.at) {
+            Some(Op::Run { step, .. }) => Some(step),
+            _ => None,
+        }
+    }
+
+    fn accepts_answer(&self, option: &str) -> bool {
+        match self.current() {
+            Some(Step::Ask(ask)) => {
+                ask.options.is_empty() || ask.options.iter().any(|o| o == option)
+            }
+            _ => false,
+        }
+    }
+
+    fn wait_matches(&self, event: &RuleEvent) -> bool {
+        let Some(Step::Wait(wait)) = self.current() else {
+            return false;
+        };
+        let Some(until) = &wait.until else {
+            return false;
+        };
+        if event.kind != until.on {
+            return false;
+        }
+        let here = self.context();
+        let steps = here.get("steps").cloned().unwrap_or(Value::Null);
+        until
+            .filter
+            .as_ref()
+            .is_none_or(|filter| holds(&resolve(filter, &here), &context(event, steps)))
+    }
+
+    fn go(&mut self, now: i64) {
+        loop {
+            match self.ops.get(self.state.at) {
+                None => {
+                    self.finish(RunOutcome::Done, None);
+                    return;
+                }
+                Some(Op::Jump(to)) => self.state.at = *to,
+                Some(Op::Branch {
+                    cond,
+                    path,
+                    otherwise,
+                    ..
+                }) => {
+                    let here = self.context();
+                    let taken = holds(&resolve(cond, &here), &here);
+                    let (path, otherwise) = (path.clone(), *otherwise);
+                    self.state.outputs.insert(
+                        path,
+                        json!({ "outcome": if taken { "then" } else { "else" } }),
+                    );
+                    self.state.at = if taken { self.state.at + 1 } else { otherwise };
+                }
+                Some(Op::Run { .. }) => {
+                    self.issue(now);
+                    return;
+                }
+            }
+        }
+    }
+
+    fn issue(&mut self, now: i64) {
+        let Some(Op::Run { step, path }) = self.ops.get(self.state.at) else {
+            return;
+        };
+        let (step, path) = (*step, path.clone());
+        let key = self.key(&path);
+        let here = self.context();
+        let mut due = None;
+        let awaiting = match step {
+            Step::Post(post) => {
+                self.commands.push(Command::Post {
+                    key,
+                    channel: render(&post.channel.0, &here, false),
+                    text: render(&post.text.0, &here, false),
+                });
+                Awaiting::Result
+            }
+            Step::Ask(ask) => {
+                self.commands.push(Command::Ask {
+                    key: key.clone(),
+                    text: render(&ask.text.0, &here, false),
+                    options: ask.options.clone(),
+                });
+                due = ask.timeout.map(|span| now.saturating_add(span.millis()));
+                Awaiting::Answer
+            }
+            Step::Wait(wait) => {
+                if let Some(until) = &wait.until {
+                    self.commands.push(Command::Subscribe {
+                        key: key.clone(),
+                        on: until.on.clone(),
+                        filter: until.filter.as_ref().map(|f| resolve(f, &here)),
+                    });
+                    due = wait.timeout.map(|span| now.saturating_add(span.millis()));
+                    Awaiting::Match
+                } else {
+                    due = wait.for_span.map(|span| now.saturating_add(span.millis()));
+                    Awaiting::Timer
+                }
+            }
+            Step::SendPrompt(send) => {
+                let to = match &send.to {
+                    Target::Agent(id) => Recipient::Agent(id.clone()),
+                    Target::AgentOnBranch(branch) => {
+                        Recipient::AgentOnBranch(render(&branch.0, &here, false))
+                    }
+                    Target::NewAgent(new) => Recipient::NewAgent {
+                        worktree: new.worktree.clone(),
+                        kind: new.kind.clone(),
+                    },
+                };
+                self.commands.push(Command::Dispatch {
+                    key,
+                    to,
+                    text: render(&send.text.0, &here, true),
+                });
+                Awaiting::Result
+            }
+            Step::If(_) => return,
+        };
+        if let Some(due_at_ms) = due {
+            self.commands.push(Command::SetTimer {
+                key: self.key(&path),
+                due_at_ms,
+            });
+        }
+        self.state.pending = Some(Pending {
+            step: path,
+            awaiting,
+            due_at_ms: due,
+        });
+    }
+
+    fn cancel(&mut self, step: &str) {
+        self.commands.push(Command::Cancel {
+            key: self.key(step),
+        });
+    }
+
+    fn fail(&mut self, step: &str, error: &str) {
+        let reason = format!("step {step} failed: {error}");
+        if self.rule.reaction.on_error == OnError::NotifyOwner {
+            self.commands.push(Command::NotifyOwner {
+                key: self.key(step),
+                text: format!("Rule `{}`: {reason}", self.rule.name),
+            });
+        }
+        self.finish(RunOutcome::Failed, Some(reason));
+    }
+
+    fn finish(&mut self, outcome: RunOutcome, reason: Option<String>) {
+        self.state.pending = None;
+        self.state.finished = Some(outcome);
+        self.commands.push(Command::Finish { outcome, reason });
+    }
+}
+
+fn with_outcome(output: &Value, default: &str) -> Value {
+    match output {
+        Value::Object(map) if map.contains_key("outcome") => output.clone(),
+        Value::Object(map) => {
+            let mut map = map.clone();
+            map.insert("outcome".to_owned(), json!(default));
+            Value::Object(map)
+        }
+        Value::Null => json!({ "outcome": default }),
+        other => json!({ "outcome": default, "value": other }),
+    }
+}

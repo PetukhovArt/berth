@@ -1,4 +1,6 @@
 pub mod ast;
+pub mod decide;
+pub mod filter;
 pub mod parse;
 pub mod template;
 pub mod validate;
@@ -13,5 +15,7 @@ pub fn json_schema() -> String {
     text
 }
 
+#[cfg(test)]
+mod decide_tests;
 #[cfg(test)]
 mod tests;

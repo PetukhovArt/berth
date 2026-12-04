@@ -325,6 +325,27 @@ impl Validator {
         if let Err(message) = self.path_problem(path, steps_visible) {
             self.key(key, |v| v.report(message));
         }
+        let literals: Vec<&str> = match filter {
+            Filter::Eq(_, value) => value.as_str().into_iter().collect(),
+            Filter::In(_, values) => values.iter().filter_map(|v| v.as_str()).collect(),
+            Filter::Glob(_, pattern) => vec![pattern.as_str()],
+            _ => Vec::new(),
+        };
+        for literal in literals {
+            let problem = match placeholders(literal) {
+                Ok(paths) if paths.is_empty() => None,
+                Ok(_) if !steps_visible => {
+                    Some("a Trigger filter compares with fixed values, not `{{path}}`".to_owned())
+                }
+                Ok(paths) => paths
+                    .iter()
+                    .find_map(|path| self.path_problem(path, true).err()),
+                Err(message) => Some(message),
+            };
+            if let Some(message) = problem {
+                self.key(key, |v| v.report(message));
+            }
+        }
     }
 
     fn path_problem(&self, path: &Path, steps_visible: bool) -> Result<(), String> {

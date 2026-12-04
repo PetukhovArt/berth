@@ -216,7 +216,7 @@ enum Command {
         remove: Option<String>,
     },
     #[command(
-        about = "Check a rule written in YAML: a Trigger that picks Events and a Reaction of steps"
+        about = "Check or dry-run a rule written in YAML: a Trigger that picks Events and a Reaction of steps"
     )]
     Rules {
         #[command(subcommand)]
@@ -518,6 +518,24 @@ enum RulesCommand {
         about = "Check a rule file against the rule format; prints each problem with its line and column"
     )]
     Check { file: std::path::PathBuf },
+    #[command(
+        about = "Dry run: start a rule with an Event and print, as JSON lines, each input and the commands it would give; nothing runs"
+    )]
+    Test {
+        file: std::path::PathBuf,
+        #[arg(
+            long,
+            value_name = "JSON|FILE",
+            help = "The Event, inline JSON or a file: id, at_ms, kind, payload and source"
+        )]
+        event: String,
+        #[arg(
+            long,
+            value_name = "OPTION",
+            help = "The answer to every ask (default: its first option)"
+        )]
+        answer: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -640,6 +658,11 @@ fn main() -> Result<()> {
         Some(Command::Triggers { remove }) => triggers::run_triggers(remove),
         Some(Command::Rules { command }) => match command {
             RulesCommand::Check { file } => rules::run_check(&file),
+            RulesCommand::Test {
+                file,
+                event,
+                answer,
+            } => rules::run_test(&file, &event, answer),
         },
         Some(Command::Post {
             kind,

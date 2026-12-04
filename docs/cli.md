@@ -90,7 +90,16 @@ fields: berth keeps a rule as data and writes its YAML from that, so `#` comment
 ```sh
 berth rules check <file>
                          # prints each problem as <file>:<line>:<column>: <reason>
+berth rules test <file> --event <json|file> [--answer <option>]
+                         # dry run: prints each input and the commands it gives, as JSON lines
 ```
+
+`berth rules test` starts the rule with the Event, if the Trigger takes it, and plays every step
+without doing it: a `post` or `send_prompt` counts as delivered, an `ask` gets `--answer` or its
+first option, and every `wait` runs to its end or its timeout. The Event is JSON with `id`, `at_ms`,
+`kind`, `payload` and `source` (`{"watcher": "forge", "instance": ""}`); an Event line from the
+daemon log works as it is. Text that comes from the Event reaches an Agent in `«»` with a line saying
+it is information only.
 
 ```yaml
 v: 1
@@ -115,7 +124,9 @@ reaction:
 A filter is a tree of `all`, `any`, `not`, `eq`, `in`, `glob`, `gt`, `lt` and `exists` over paths:
 `payload.<field>` of the Event, `event.id`, `event.kind`, `event.at_ms`, `event.source.watcher`, and
 `steps.<id>.outcome` of an earlier step that has an `id`. Text can hold the same paths as
-`{{path}}`. Rules are checked on this machine only; berth does not run them yet.
+`{{path}}`. In the filter of a `wait until` or an `if`, a value can hold `{{path}}` too, filled in when
+the step starts, which ties the awaited Event to the one that started the run. Rules are checked
+and tested on this machine only; berth does not run them yet.
 
 ## JSON for scripts and chat bots
 
