@@ -139,6 +139,14 @@ fn chosen(options: &[String], answer: &str) -> Option<String> {
         .cloned()
 }
 
+fn min_gap_ms(rule: &Rule) -> i64 {
+    match (rule.trigger.min_interval, &rule.trigger.source) {
+        (Some(span), _) => span.millis(),
+        (None, SourceSpec::Schedule(_)) => 0,
+        (None, _) => DEFAULT_MIN_INTERVAL_SECS as i64 * 1000,
+    }
+}
+
 pub(super) fn schedule(
     db: &Connection,
     rule_id: &str,
@@ -583,12 +591,7 @@ impl Store {
             params![rule_id, RUN_LIVE],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        let gap = rule
-            .trigger
-            .min_interval
-            .map_or(DEFAULT_MIN_INTERVAL_SECS as i64 * 1000, |span| {
-                span.millis()
-            });
+        let gap = min_gap_ms(rule);
         Ok(live || last.is_some_and(|last| now - last < gap))
     }
 
@@ -874,4 +877,28 @@ pub(crate) async fn dispatch_done(
     }
     announce(&s, out);
     Ok(Json(json!({ "ok": true })))
+}
+
+#[cfg(test)]
+mod gap_tests {
+    use super::min_gap_ms;
+    use berth_core::rules::parse_rule;
+
+    fn rule(trigger: &str) -> berth_core::rules::Rule {
+        let text = format!(
+            "v: 1\nname: t\ntrigger: {trigger}\nreaction:\n  steps:\n    - send_prompt: {{ to: {{ agent: a }}, text: go }}\n"
+        );
+        parse_rule(&text).expect("valid rule")
+    }
+
+    #[test]
+    fn a_schedule_waits_only_for_its_own_period_and_other_triggers_keep_the_default_gap() {
+        let every_minute = rule("{ on: schedule.due, source: { schedule: { every: 1m } } }");
+        assert_eq!(min_gap_ms(&every_minute), 0);
+        let webhook = rule("{ on: webhook.called, source: { webhook: {} } }");
+        assert_eq!(min_gap_ms(&webhook), 60_000);
+        let spaced =
+            rule("{ on: schedule.due, source: { schedule: { every: 1m } }, min_interval: 5m }");
+        assert_eq!(min_gap_ms(&spaced), 300_000);
+    }
 }
