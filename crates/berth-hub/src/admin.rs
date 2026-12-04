@@ -123,12 +123,16 @@ pub enum AuditAction {
     SessionRevoked,
     #[serde(rename = "member.signed_up")]
     MemberSignedUp,
+    #[serde(rename = "rule.published")]
+    RulePublished,
+    #[serde(rename = "rule.deleted")]
+    RuleDeleted,
     #[serde(rename = "unknown", other)]
     Unknown,
 }
 
 impl AuditAction {
-    const ALL: [AuditAction; 10] = [
+    const ALL: [AuditAction; 12] = [
         Self::RoleSaved,
         Self::RoleDeleted,
         Self::MemberRole,
@@ -139,6 +143,8 @@ impl AuditAction {
         Self::IdentityUnlinked,
         Self::SessionRevoked,
         Self::MemberSignedUp,
+        Self::RulePublished,
+        Self::RuleDeleted,
     ];
 
     fn key(self) -> &'static str {
@@ -153,6 +159,8 @@ impl AuditAction {
             Self::IdentityUnlinked => "identity.unlinked",
             Self::SessionRevoked => "session.revoked",
             Self::MemberSignedUp => "member.signed_up",
+            Self::RulePublished => "rule.published",
+            Self::RuleDeleted => "rule.deleted",
             Self::Unknown => "unknown",
         }
     }

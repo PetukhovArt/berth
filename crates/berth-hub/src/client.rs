@@ -5,9 +5,11 @@ use crate::context::Touching;
 use crate::org::{OrgView, ResolvedRemote};
 use crate::presence::Present;
 use crate::protocol::{
-    HubVersion, Peer, BERTH_VERSION, HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
+    HubVersion, Peer, BERTH_VERSION, CAPABILITY_RULES, HUB_PROTOCOL, PROTOCOL_HEADER,
+    VERSION_HEADER,
 };
 use crate::rights::Me;
+use crate::rules::{Published, RuleView};
 use crate::store::{ChannelSummary, Event, Mention, KIND_MESSAGE};
 use crate::stream::Subscription;
 use crate::tls::Endpoint;
@@ -354,6 +356,36 @@ impl HubClient {
         Ok(serde_json::from_value(
             self.call("GET", "/admin", None).await?,
         )?)
+    }
+
+    async fn rules_call(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
+        let hub = self.hub_version().await?;
+        if !hub.capabilities.iter().any(|c| c == CAPABILITY_RULES) {
+            bail!(
+                "the hub runs berth {}, which keeps no rules: update it to {BERTH_VERSION} or newer",
+                hub.version
+            );
+        }
+        self.call(method, path, body).await
+    }
+
+    pub async fn rules(&self) -> Result<Vec<RuleView>> {
+        Ok(serde_json::from_value(
+            self.rules_call("GET", "/rules", None).await?,
+        )?)
+    }
+
+    pub async fn publish_rule(&self, ast: &Value) -> Result<Published> {
+        Ok(serde_json::from_value(
+            self.rules_call("POST", "/rules", Some(json!({ "rule": ast })))
+                .await?,
+        )?)
+    }
+
+    pub async fn delete_rule(&self, id: &str) -> Result<()> {
+        self.rules_call("POST", "/rules/delete", Some(json!({ "id": id })))
+            .await?;
+        Ok(())
     }
 
     pub async fn admin_change(&self, change: &AdminChange) -> Result<AdminView> {

@@ -20,11 +20,14 @@ pub enum Permission {
     AgentsJoin,
     AgentsInstruct,
     ContextWrite,
+    RulesWrite,
+    RulesTeam,
+    RulesAutopublish,
     AdminManage,
 }
 
 impl Permission {
-    pub const ALL: [Permission; 9] = [
+    pub const ALL: [Permission; 12] = [
         Self::ChannelsRead,
         Self::ChannelsPost,
         Self::ChannelsCreate,
@@ -33,6 +36,9 @@ impl Permission {
         Self::AgentsJoin,
         Self::AgentsInstruct,
         Self::ContextWrite,
+        Self::RulesWrite,
+        Self::RulesTeam,
+        Self::RulesAutopublish,
         Self::AdminManage,
     ];
 
@@ -46,6 +52,9 @@ impl Permission {
             Self::AgentsJoin => "agents.join",
             Self::AgentsInstruct => "agents.instruct",
             Self::ContextWrite => "context.write",
+            Self::RulesWrite => "rules.write",
+            Self::RulesTeam => "rules.team",
+            Self::RulesAutopublish => "rules.autopublish",
             Self::AdminManage => "admin.manage",
         }
     }
@@ -105,9 +114,6 @@ impl BuiltinRole {
     }
 
     pub(crate) fn permissions(self) -> Result<BTreeSet<Permission>> {
-        if self == Self::Admin {
-            return Ok(Permission::ALL.into_iter().collect());
-        }
         let catalog: BTreeMap<String, CatalogEntry> = serde_json::from_str(CATALOG)?;
         Ok(catalog
             .into_iter()

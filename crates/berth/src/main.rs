@@ -216,7 +216,7 @@ enum Command {
         remove: Option<String>,
     },
     #[command(
-        about = "Check or dry-run a rule written in YAML: a Trigger that picks Events and a Reaction of steps"
+        about = "Check, dry-run and publish rules written in YAML: a Trigger that picks Events and a Reaction of steps"
     )]
     Rules {
         #[command(subcommand)]
@@ -536,6 +536,14 @@ enum RulesCommand {
         )]
         answer: Option<String>,
     },
+    #[command(
+        about = "Check a rule file, then publish it as your personal rule on this machine's hub: a new version of your rule with the same name, or a new rule"
+    )]
+    Apply { file: std::path::PathBuf },
+    #[command(about = "List your published rules with their id, status and version")]
+    List,
+    #[command(about = "Delete one of your published rules with all its versions")]
+    Rm { id: String },
 }
 
 #[derive(Subcommand)]
@@ -663,6 +671,9 @@ fn main() -> Result<()> {
                 event,
                 answer,
             } => rules::run_test(&file, &event, answer),
+            RulesCommand::Apply { file } => rules::run_apply(&file),
+            RulesCommand::List => rules::run_list(),
+            RulesCommand::Rm { id } => rules::run_rm(id),
         },
         Some(Command::Post {
             kind,

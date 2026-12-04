@@ -21,6 +21,11 @@ export const hub: Translation<typeof en> = {
     context: {
       write: 'Задавать заметки контекста',
     },
+    rules: {
+      write: 'Публиковать правила',
+      team: 'Публиковать правила команды',
+      autopublish: 'Публиковать правила агентов без проверки',
+    },
     admin: {
       manage: 'Управлять хабом',
     },
@@ -40,6 +45,11 @@ export const hub: Translation<typeof en> = {
     context: {
       write: 'Задавать общую заметку, которую читают агенты канала.',
     },
+    rules: {
+      write: 'Публиковать и удалять свои правила.',
+      team: 'Публиковать правила для всего рабочего пространства.',
+      autopublish: 'Правила, которые пишут ваши агенты, начинают работать до вашей проверки.',
+    },
     admin: {
       manage: 'Одобрять людей, менять роли и читать журнал.',
     },
@@ -48,6 +58,7 @@ export const hub: Translation<typeof en> = {
     channels: 'Каналы',
     agents: 'Агенты',
     context: 'Контекст',
+    rules: 'Правила',
     admin: 'Управление',
   },
   state: {
@@ -144,6 +155,8 @@ export const hub: Translation<typeof en> = {
     identityUnlinked: '{member} отвязал аккаунт',
     sessionRevoked: '{actor} завершил сеанс {member}',
     sessionReused: 'Хаб завершил сеанс {member}: его refresh token использовали дважды',
+    rulePublished: '{actor} опубликовал правило {rule}',
+    ruleDeleted: '{actor} удалил правило {rule}',
     unknown: '{actor}: {action} {target}',
   },
 };

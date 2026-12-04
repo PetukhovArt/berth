@@ -18,6 +18,11 @@ export const hub = {
     context: {
       write: 'Set context notes',
     },
+    rules: {
+      write: 'Publish rules',
+      team: 'Publish team rules',
+      autopublish: 'Publish Agent rules unreviewed',
+    },
     admin: {
       manage: 'Manage the hub',
     },
@@ -37,6 +42,11 @@ export const hub = {
     context: {
       write: 'Set the shared note that Agents in a Channel read.',
     },
+    rules: {
+      write: 'Publish and delete your own rules.',
+      team: 'Publish rules for a whole workspace.',
+      autopublish: 'Let rules your Agents write go live before you review them.',
+    },
     admin: {
       manage: 'Approve people, edit roles and read the audit.',
     },
@@ -45,6 +55,7 @@ export const hub = {
     channels: 'Channels',
     agents: 'Agents',
     context: 'Context',
+    rules: 'Rules',
     admin: 'Administration',
   },
   state: {
@@ -141,6 +152,8 @@ export const hub = {
     identityUnlinked: '{member} unlinked an account',
     sessionRevoked: '{actor} ended a session of {member}',
     sessionReused: 'The hub ended a session of {member}: its refresh token was used twice',
+    rulePublished: '{actor} published the rule {rule}',
+    ruleDeleted: '{actor} deleted the rule {rule}',
     unknown: '{actor}: {action} {target}',
   },
 } as const;

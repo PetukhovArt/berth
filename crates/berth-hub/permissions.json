@@ -7,5 +7,8 @@
   "agents.join":     { "builtin": ["admin", "member"] },
   "agents.instruct": { "builtin": ["admin", "member"] },
   "context.write":   { "builtin": ["admin", "member"] },
+  "rules.write":     { "builtin": ["admin", "member"] },
+  "rules.team":      { "builtin": ["admin"] },
+  "rules.autopublish": { "builtin": [] },
   "admin.manage":    { "builtin": ["admin"] }
 }

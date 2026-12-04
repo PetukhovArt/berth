@@ -172,6 +172,7 @@ const READ_ONLY_REQUESTS: &[&str] = &[
     "ListChannelGrants",
     "GetHub",
     "GetHubProviders",
+    "ListRules",
 ];
 
 fn acts_as_agent(request: &Value) -> bool {

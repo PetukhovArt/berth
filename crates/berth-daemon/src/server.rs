@@ -534,6 +534,27 @@ async fn handle_client(
                         let _ = out_tx.send(crate::hub_admin::reply(req_id, result)).await;
                     });
                 }
+                ClientRequest::ListRules { req_id } => {
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let result = crate::hub_rules::list().await;
+                        let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
+                    });
+                }
+                ClientRequest::ApplyRule { req_id, rule_json } => {
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let result = crate::hub_rules::apply(&rule_json).await;
+                        let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
+                    });
+                }
+                ClientRequest::DeleteRule { req_id, id } => {
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let result = crate::hub_rules::delete(&id).await;
+                        let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
+                    });
+                }
                 ClientRequest::SignInHub {
                     req_id,
                     url,

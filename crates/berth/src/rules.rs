@@ -6,7 +6,11 @@ use berth_core::rules::decide::{
 };
 use berth_core::rules::filter::{trigger_matches, RuleEvent};
 use berth_core::rules::{self, Diagnostic, Rule, Step};
+use berth_core::{ClientRequest, ServerEvent};
 use serde_json::{json, Value};
+
+use crate::channel::call;
+use crate::client::{runtime, ONE_SHOT_REQ_ID};
 
 fn read_rule(file: &Path) -> Result<Rule> {
     let text =
@@ -132,6 +136,71 @@ fn ask_options(steps: &[Step], path: &str) -> Vec<String> {
         }
         _ => Vec::new(),
     }
+}
+
+fn hub_reply(request: ClientRequest) -> Result<Value> {
+    runtime()?.block_on(async {
+        let ServerEvent::Hub { json, .. } = call(request).await? else {
+            bail!("unexpected reply");
+        };
+        Ok(serde_json::from_str(&json)?)
+    })
+}
+
+fn short(version: &Value) -> &str {
+    let text = version.as_str().unwrap_or_default();
+    &text[..text.len().min(12)]
+}
+
+pub fn run_apply(file: &Path) -> Result<()> {
+    let rule = read_rule(file)?;
+    let published = hub_reply(ClientRequest::ApplyRule {
+        req_id: ONE_SHOT_REQ_ID,
+        rule_json: serde_json::to_string(&rule)?,
+    })?;
+    let stored = &published["rule"];
+    let id = stored["id"].as_str().unwrap_or_default();
+    let version = short(&stored["version"]);
+    if published["changed"].as_bool() == Some(true) {
+        println!("published rule `{}` as {id}, version {version}", rule.name);
+    } else {
+        println!(
+            "rule `{}` ({id}) already holds version {version}",
+            rule.name
+        );
+    }
+    Ok(())
+}
+
+pub fn run_list() -> Result<()> {
+    let rules = hub_reply(ClientRequest::ListRules {
+        req_id: ONE_SHOT_REQ_ID,
+    })?;
+    let rules = rules.as_array().cloned().unwrap_or_default();
+    if rules.is_empty() {
+        println!("no rules: publish one with `berth rules apply <file>`");
+    }
+    for rule in &rules {
+        let text = |key: &str| rule[key].as_str().unwrap_or_default().to_owned();
+        println!(
+            "{}  {}  {}  {}  {}",
+            text("id"),
+            text("status"),
+            short(&rule["version"]),
+            text("scope"),
+            text("name")
+        );
+    }
+    Ok(())
+}
+
+pub fn run_rm(id: String) -> Result<()> {
+    hub_reply(ClientRequest::DeleteRule {
+        req_id: ONE_SHOT_REQ_ID,
+        id: id.clone(),
+    })?;
+    println!("deleted rule {id}");
+    Ok(())
 }
 
 pub fn run_check(file: &Path) -> Result<()> {

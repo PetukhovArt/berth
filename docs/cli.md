@@ -92,6 +92,11 @@ berth rules check <file>
                          # prints each problem as <file>:<line>:<column>: <reason>
 berth rules test <file> --event <json|file> [--answer <option>]
                          # dry run: prints each input and the commands it gives, as JSON lines
+berth rules apply <file>
+                         # check, then publish as your personal rule: a new version of your rule
+                         # with the same name, or a new rule; prints its id and version
+berth rules list         # your published rules: id, status, version, scope and name
+berth rules rm <id>      # delete one of your rules with all its versions
 ```
 
 `berth rules test` starts the rule with the Event, if the Trigger takes it, and plays every step
@@ -125,8 +130,12 @@ A filter is a tree of `all`, `any`, `not`, `eq`, `in`, `glob`, `gt`, `lt` and `e
 `payload.<field>` of the Event, `event.id`, `event.kind`, `event.at_ms`, `event.source.watcher`, and
 `steps.<id>.outcome` of an earlier step that has an `id`. Text can hold the same paths as
 `{{path}}`. In the filter of a `wait until` or an `if`, a value can hold `{{path}}` too, filled in when
-the step starts, which ties the awaited Event to the one that started the run. Rules are checked
-and tested on this machine only; berth does not run them yet.
+the step starts, which ties the awaited Event to the one that started the run.
+
+`berth rules apply` publishes to the hub that runs inside your daemon on this machine, which keeps
+each rule as data with every version it had, and the hub's audit log records each publish and
+delete. Publishing needs `rules.write`. Only `scope: personal` is taken for now; berth does not run
+published rules yet.
 
 ## JSON for scripts and chat bots
 
@@ -342,10 +351,14 @@ Every approved person holds one role, and a role is a set of permissions:
 | `agents.join` | register their Agents on the hub, so the Agents can read, post and be mentioned |
 | `agents.instruct` | instruct a colleague's Agent through a grant (see Team channels) |
 | `context.write` | set or clear a Channel's Task note |
+| `rules.write` | publish and delete their own rules (see Rules) |
+| `rules.team` | publish rules for a whole workspace (not taken yet) |
+| `rules.autopublish` | let rules their Agents write go live without their review; no built-in role holds it |
 | `admin.manage` | approve devices, change roles, revoke devices, edit roles, read the audit log |
 
-The hub comes with three roles: Admin holds every permission, Member all but `admin.manage`, and
-Guest only `channels.read` and `channels.post`. `--role` takes `admin`, `member`, `guest` or the id
+The hub comes with three roles: Admin holds every permission but `rules.autopublish`, Member all
+but `admin.manage`, `channels.delete`, `rules.team` and `rules.autopublish`, and Guest only
+`channels.read` and `channels.post`. `--role` takes `admin`, `member`, `guest` or the id
 of a role made in the app. Running `approve` again on an approved device changes its role, and the
 change applies to its next request. The first admin is made with the token `serve` printed:
 `berth hub approve <url> --admin-token <serve token> <id> --role admin`. After that, `--admin-token`

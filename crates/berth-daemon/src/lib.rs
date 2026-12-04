@@ -21,6 +21,7 @@ pub mod git_exclude;
 pub mod hooks;
 mod hub_admin;
 mod hub_projects;
+mod hub_rules;
 mod hub_session;
 mod hub_stream;
 pub mod launch;

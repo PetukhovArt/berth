@@ -501,12 +501,11 @@ async fn the_catalog_json_matches_the_permission_enum_and_seeds_the_built_in_rol
         let expected: BTreeSet<&str> = catalog
             .iter()
             .filter(|(_, entry)| {
-                role.id == "admin"
-                    || entry["builtin"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .any(|r| r == role.id.as_str())
+                entry["builtin"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r == role.id.as_str())
             })
             .map(|(key, _)| key.as_str())
             .collect();

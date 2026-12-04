@@ -52,6 +52,10 @@ export function auditSentence(entry: HubAuditEntry, admin: HubAdmin): string {
       const member = typeof owner === 'string' ? memberOf(owner) : entry.target;
       return field(entry.detail, 'reason') === undefined ? t('hub.audit.sessionRevoked', { actor, member }) : t('hub.audit.sessionReused', { member });
     }
+    case 'rule.published':
+      return t('hub.audit.rulePublished', { actor, rule: String(field(detail.after, 'name') ?? entry.target) });
+    case 'rule.deleted':
+      return t('hub.audit.ruleDeleted', { actor, rule: String(field(detail.before, 'name') ?? entry.target) });
     default:
       return t('hub.audit.unknown', { actor, action: entry.action, target: entry.target });
   }
