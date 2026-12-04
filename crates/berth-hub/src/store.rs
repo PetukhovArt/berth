@@ -114,6 +114,7 @@ impl Store {
         }
         prepare_roles(&mut db, path)?;
         crate::auth::prepare_auth(&mut db)?;
+        crate::org::prepare_org(&db)?;
         Ok(Self { db })
     }
 

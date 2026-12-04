@@ -186,3 +186,14 @@ note wins.
 Each daemon tells the hub which modules its agents on a task have changed. The overlap chip on an
 agent then lists the agents of other members that change the same modules on the same task, so two
 people find out before their changes collide.
+
+## Organization and Projects
+
+The hub holds one Organization, the company it serves, and knows each repository the team works on
+as one Project. A Project is keyed by its git remote with the user, the port, the `.git` suffix and
+letter case taken out, so `git@gitlab.example.com:group/shop-api.git` and
+`https://ann@gitlab.example.com/group/shop-api` are the same Project for every member who cloned
+it. Any approved person can read the Organization and its Projects at `GET /org` and get the Project
+of a remote at `POST /org/projects/resolve`, which adds the Project the first time someone asks. A
+hub that has them lists `org` under `capabilities` at `GET /version`. Projects do not belong to a
+Workspace yet, and nothing in the app asks the hub for them yet.

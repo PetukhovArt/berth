@@ -4,7 +4,8 @@ use crate::auth::identities;
 use crate::context::{self, Touched};
 use crate::presence::{Presence, Present, PRESENCE_TTL};
 use crate::protocol::{
-    HubVersion, Peer, HUB_PROTOCOL, PROTOCOL_HEADER, UNVERSIONED_BERTH, VERSION_HEADER,
+    HubVersion, Peer, CAPABILITIES, HUB_PROTOCOL, PROTOCOL_HEADER, UNVERSIONED_BERTH,
+    VERSION_HEADER,
 };
 use crate::rights::{authorize, Need, Permission};
 use crate::store::{Event, Store, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST, KIND_SETTLED};
@@ -148,6 +149,8 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         .route("/instruct/ceiling", post(crate::ceiling::allowed))
         .route("/agents", post(agent))
         .route("/me", get(me))
+        .route("/org", get(crate::org::view))
+        .route("/org/projects/resolve", post(crate::org::resolve))
         .route("/channels", get(channels).post(create_channel))
         .route("/channels/members", post(add_member))
         .route("/channels/leave", post(leave_channel))
@@ -194,7 +197,9 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
 }
 
 async fn version(State(s): State<Shared>) -> Json<HubVersion> {
-    Json(HubVersion::of(s.protocol))
+    let mut version = HubVersion::of(s.protocol);
+    version.capabilities = CAPABILITIES.map(String::from).to_vec();
+    Json(version)
 }
 
 fn caller(headers: &HeaderMap) -> Peer {

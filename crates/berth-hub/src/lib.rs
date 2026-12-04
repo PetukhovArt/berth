@@ -5,6 +5,7 @@ pub mod client;
 mod context;
 pub mod login;
 mod mention;
+mod org;
 mod presence;
 mod protocol;
 mod rights;
@@ -25,10 +26,11 @@ pub use auth::sessions::SessionView;
 pub use ceiling::Ceiling;
 pub use context::{Touching, NOTE_MAX_BYTES};
 pub use mention::{mention_key, mentions_in};
+pub use org::{OrgProject, OrgView, OrgWorkspace, Organization, ResolvedRemote, RESOLVE_MAX};
 pub use presence::{Present, PRESENCE_TTL};
 pub use protocol::{
-    HubVersion, Incompatible, Peer, Update, BERTH_VERSION, HUB_PROTOCOL, PROTOCOL_HEADER,
-    VERSION_HEADER,
+    HubVersion, Incompatible, Peer, Update, BERTH_VERSION, CAPABILITY_ORG, HUB_PROTOCOL,
+    PROTOCOL_HEADER, VERSION_HEADER,
 };
 pub use rights::{Me, Permission, RoleRef};
 pub use server::{serve, serve_with, serve_with_ttl, Hub, Options};

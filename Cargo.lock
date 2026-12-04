@@ -618,6 +618,7 @@ dependencies = [
  "anyhow",
  "axum",
  "base64 0.22.1",
+ "berth-core",
  "berth-hub",
  "futures-util",
  "rand 0.10.2",

@@ -282,6 +282,18 @@ _Avoid_: login, device token (that is pairing), session (alone: that is an Agent
 The hub's answer to which authors may instruct this device's Agents: those whose Role holds `agents.instruct` and who share a Channel with it. A grant in the Daemon takes effect only inside it; the owner's own messages and promoted ones do not depend on it.
 _Avoid_: instruct permission check, trust list
 
+**Organization**
+The company on a hub (`organization` in `hub.db`, `GET /org`). A hub holds exactly one, `org`; its Workspaces and its Projects on the hub hang off it.
+_Avoid_: team, tenant, company
+
+**Project on the hub**
+One repo as the hub knows it (`OrgProject`, `projects` in `hub.db`), keyed by its Remote Key, so every member's clone of that repo is the same Project on the hub. A daemon asks for its id with `POST /org/projects/resolve`; the row is made on first ask, with no Workspace yet. The local Project on one machine is a checkout of it.
+_Avoid_: hub repo, shared project
+
+**Remote Key**
+The one name of a git remote, `host/path` lowercased, with no user, port or `.git` (`berth_core::git_remote::remote_key`): `git@host:group/repo.git` and `https://user@host/group/repo` give the same key.
+_Avoid_: normalized URL, repo id
+
 **Overlap**
 An Agent elsewhere that changes the same module (the first two path segments of a changed file) as a Worktree: a live Agent in another Worktree of the same Project, or a colleague's Agent on the same task on the team hub. Each Daemon reports the modules its Worktrees touch to the hub, and works out a Worktree's Overlaps when asked (`GetOverlaps`, `berth overlaps`, `berth_overlaps`); the session header shows them as a chip.
 _Avoid_: conflict (an Overlap is not a git conflict)
