@@ -586,6 +586,7 @@ fn daemon_version(log: &str) -> Option<String> {
                 .message
                 .split(' ')
                 .find_map(|word| word.strip_prefix("version="))
+                .map(|v| v.trim_matches('"'))
                 .filter(|v| is_semver(v))
                 .map(str::to_owned)
         })
@@ -817,7 +818,7 @@ mod tests {
 
     fn daemon_log() -> String {
         [
-            "2026-12-04T05:15:57.240013Z  INFO berth_daemon: berth daemon listening pid=4242 socket=/home/bob/.berth/daemon.sock version=0.31.2",
+            "2026-12-04T05:15:57.240013Z  INFO berth_daemon: berth daemon listening pid=4242 socket=/home/bob/.berth/daemon.sock version=\"0.31.2\"",
             "2026-12-04T05:15:58.000000Z  INFO berth_daemon::registry: agent re-homed by hook cwd agent=01M8P4AMH663GAKGSFDKQSXCNT from=main to=feature/PAY-1234-refund-flow",
             "2026-12-04T05:16:00.000000Z  WARN berth_daemon: worktree sync failed project=acme-billing error=fatal: cannot open C:\\Users\\alice\\repos\\acme-billing (os error 5)",
             "2026-12-04T05:16:01.000000Z  WARN berth_daemon: worktree sync failed project=acme-billing error=0x80070005",
