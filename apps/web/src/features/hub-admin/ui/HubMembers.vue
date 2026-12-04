@@ -271,4 +271,8 @@ async function confirmRevoke() {
   flex: 1 1 auto;
   min-width: 0;
 }
+
+.item > :not(.item-text) {
+  flex-shrink: 0;
+}
 </style>
