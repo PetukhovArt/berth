@@ -44,6 +44,7 @@ pub mod router;
 pub mod sampler;
 pub mod self_end;
 pub mod server;
+pub mod session_choice;
 pub mod shared_notes;
 pub mod shared_setup;
 pub mod sibling;
@@ -205,6 +206,7 @@ async fn serve() -> Result<()> {
                 daemon.route_hook_event(&agent_id, &event, provider_error);
                 daemon.forget_resume_failure(&agent_id, &event);
                 daemon.complete_pending_end(&agent_id, &event);
+                daemon.keep_session_choice(&agent_id, &event);
             }
         });
     }

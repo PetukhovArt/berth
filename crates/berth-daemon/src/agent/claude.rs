@@ -7,6 +7,7 @@ use anyhow::Result;
 use berth_core::{env, AgentKind};
 use std::path::Path;
 
+mod choice;
 mod limits;
 pub(crate) mod window;
 
@@ -31,6 +32,7 @@ pub static PROFILE: Profile = Profile {
         title: Some(title),
         last_answer: Some(answer::claude),
         context: Some(&crate::context_fill::CLAUDE_FORMAT),
+        session_choice: Some(choice::read),
     }),
     limits: Some(Limits {
         enabled: |config| config.claude_limits,

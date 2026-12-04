@@ -71,7 +71,16 @@ pub struct History {
     pub title: Option<TitleFn>,
     pub last_answer: Option<AnswerFn>,
     pub context: Option<&'static crate::context_fill::ContextFormat>,
+    pub session_choice: Option<SessionChoiceFn>,
 }
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct SessionChoice {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+pub type SessionChoiceFn = fn(transcript_tail: &[u8], row_model: Option<&str>) -> SessionChoice;
 
 pub struct Limits {
     pub enabled: fn(&Config) -> bool,

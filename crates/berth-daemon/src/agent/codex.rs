@@ -33,6 +33,7 @@ pub static PROFILE: Profile = Profile {
         title: Some(title),
         last_answer: Some(answer::codex),
         context: Some(&crate::context_fill::CODEX_FORMAT),
+        session_choice: None,
     }),
     limits: Some(Limits {
         enabled: |_| true,

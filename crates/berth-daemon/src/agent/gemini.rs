@@ -25,6 +25,7 @@ pub static PROFILE: Profile = Profile {
         title: None,
         last_answer: Some(session::last_answer),
         context: Some(&crate::context_fill::GEMINI_FORMAT),
+        session_choice: None,
     }),
     limits: None,
     setup: &Setup {

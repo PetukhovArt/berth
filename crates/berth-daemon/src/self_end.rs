@@ -15,7 +15,7 @@ later it moves to the Archive. It ends only this session, never another one. Run
 turn at once with a one-line goodbye, passing on any warning it printed, and make no further tool \
 calls. If it fails, report the error.";
 
-const TRANSCRIPT_GRACE: Duration = Duration::from_secs(3);
+pub(crate) const TRANSCRIPT_GRACE: Duration = Duration::from_secs(3);
 
 pub(crate) fn is_turn_end(event: &HookEvent) -> bool {
     match event {
