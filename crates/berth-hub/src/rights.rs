@@ -20,6 +20,7 @@ pub enum Permission {
     AgentsJoin,
     AgentsInstruct,
     ContextWrite,
+    RulesRead,
     RulesWrite,
     RulesTeam,
     RulesAutopublish,
@@ -28,7 +29,7 @@ pub enum Permission {
 }
 
 impl Permission {
-    pub const ALL: [Permission; 13] = [
+    pub const ALL: [Permission; 14] = [
         Self::ChannelsRead,
         Self::ChannelsPost,
         Self::ChannelsCreate,
@@ -37,6 +38,7 @@ impl Permission {
         Self::AgentsJoin,
         Self::AgentsInstruct,
         Self::ContextWrite,
+        Self::RulesRead,
         Self::RulesWrite,
         Self::RulesTeam,
         Self::RulesAutopublish,
@@ -54,6 +56,7 @@ impl Permission {
             Self::AgentsJoin => "agents.join",
             Self::AgentsInstruct => "agents.instruct",
             Self::ContextWrite => "context.write",
+            Self::RulesRead => "rules.read",
             Self::RulesWrite => "rules.write",
             Self::RulesTeam => "rules.team",
             Self::RulesAutopublish => "rules.autopublish",

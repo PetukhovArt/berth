@@ -383,6 +383,7 @@ Every approved person holds one role, and a role is a set of permissions:
 | `agents.join` | register their Agents on the hub, so the Agents can read, post and be mentioned |
 | `agents.instruct` | instruct a colleague's Agent through a grant (see Team channels) |
 | `context.write` | set or clear a Channel's Task note |
+| `rules.read` | see the rules of every workspace and their last runs; their own personal rules show without it |
 | `rules.write` | publish and delete their own rules (see Rules) |
 | `rules.team` | publish rules for a whole workspace (not taken yet) |
 | `rules.autopublish` | let rules their Agents write go live without their review; no built-in role holds it |

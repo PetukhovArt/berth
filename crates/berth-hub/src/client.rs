@@ -5,10 +5,11 @@ use crate::context::Touching;
 use crate::org::{OrgChange, OrgView, ResolvedRemote};
 use crate::presence::Present;
 use crate::protocol::{
-    HubVersion, Peer, BERTH_VERSION, CAPABILITY_RULES, HUB_PROTOCOL, PROTOCOL_HEADER,
-    VERSION_HEADER,
+    HubVersion, Peer, BERTH_VERSION, CAPABILITY_RULES, CAPABILITY_RULE_CANVAS, HUB_PROTOCOL,
+    PROTOCOL_HEADER, VERSION_HEADER,
 };
 use crate::rights::Me;
+use crate::rules::canvas::{RuleCanvas, CANVAS_RUNS};
 pub use crate::rules::run::{DispatchDone, DispatchStep, RuleDispatch};
 use crate::rules::{Published, RuleView};
 use crate::store::{ChannelSummary, Event, Mention, KIND_MESSAGE};
@@ -381,6 +382,20 @@ impl HubClient {
     pub async fn rules(&self) -> Result<Vec<RuleView>> {
         Ok(serde_json::from_value(
             self.rules_call("GET", "/rules", None).await?,
+        )?)
+    }
+
+    pub async fn rule_canvas(&self) -> Result<RuleCanvas> {
+        let hub = self.hub_version().await?;
+        if !hub.capabilities.iter().any(|c| c == CAPABILITY_RULE_CANVAS) {
+            bail!(
+                "the hub runs berth {}, which draws no rule canvas: update it to {BERTH_VERSION} or newer",
+                hub.version
+            );
+        }
+        Ok(serde_json::from_value(
+            self.call("GET", &format!("/rules/canvas?runs={CANVAS_RUNS}"), None)
+                .await?,
         )?)
     }
 

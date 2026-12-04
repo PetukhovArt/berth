@@ -1,12 +1,12 @@
 use berth_core::rules::decide::rule_version;
 use berth_core::rules::filter::RuleEvent;
-use berth_core::rules::{parse_rule, Rule};
+use berth_core::rules::{parse_rule, Rule, StepState};
 use berth_core::watcher::Source;
 use berth_hub::client::{DispatchStep, HubClient};
 use berth_hub::{
-    serve, serve_with, AdminChange, AuditAction, Hub, Options, OrgChange, BERTH_VERSION,
-    CAPABILITY_RULES, EVENT_TAG, HUB_PROTOCOL, KIND_ANSWER, KIND_REQUEST, PROTOCOL_HEADER,
-    VERSION_HEADER,
+    serve, serve_with, AdminChange, AuditAction, Hub, Options, OrgChange, RuleCanvas,
+    BERTH_VERSION, CAPABILITY_RULES, CAPABILITY_RULE_CANVAS, EVENT_TAG, HUB_PROTOCOL, KIND_ANSWER,
+    KIND_REQUEST, PROTOCOL_HEADER, VERSION_HEADER,
 };
 use serde_json::{json, Value};
 use std::path::Path;
@@ -546,4 +546,105 @@ async fn a_guest_posting_an_event_of_a_project_starts_no_team_rule() {
 
     assert_eq!(inbound(&url, &tokens[0], "from-eve", &project).await, 1);
     assert!(ran(&eve, "team").await);
+}
+
+fn watched_rule(name: &str, scope: &str) -> Value {
+    let text = format!(
+        "v: 1
+name: {name}
+scope: {scope}
+trigger: {{ on: hub.mention }}
+reaction:
+  steps:
+    - send_prompt: {{ to: {{ agent: a }}, text: go }}
+    - post: {{ channel: ci, text: sent }}
+"
+    );
+    serde_json::to_value(parse_rule(&text).unwrap()).unwrap()
+}
+
+fn names(canvas: &RuleCanvas) -> Vec<&str> {
+    canvas.rules.iter().map(|r| r.rule.name.as_str()).collect()
+}
+
+#[tokio::test]
+async fn the_canvas_shows_workspace_rules_with_their_runs_and_only_the_callers_personal_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    let (eve_id, token) = HubClient::pair(&url, "eve").await.unwrap();
+    admin(&url)
+        .admin_change(&AdminChange::SetRole {
+            member: eve_id,
+            role: "admin".into(),
+        })
+        .await
+        .unwrap();
+    let eve = HubClient::new(&url, &token).unwrap();
+    let (_ann_id, ann) = person(&url, "ann", "member").await;
+    let (_gus_id, gus) = person(&url, "gus", "guest").await;
+    let version = ann.hub_version().await.unwrap();
+    assert!(version
+        .capabilities
+        .iter()
+        .any(|c| c == CAPABILITY_RULE_CANVAS));
+
+    let shop = workspace(&eve, "shop").await;
+    let project = eve
+        .resolve_projects(&["git@example.com:org/app.git".into()])
+        .await
+        .unwrap()[0]
+        .project
+        .clone()
+        .unwrap();
+    eve.org_change(&OrgChange::AssignProject {
+        project: project.clone(),
+        workspace: Some(shop.clone()),
+    })
+    .await
+    .unwrap();
+    eve.publish_rule(&watched_rule("team", &format!("workspace:{shop}")))
+        .await
+        .unwrap();
+    eve.publish_rule(&watched_rule("eve's own", "personal"))
+        .await
+        .unwrap();
+    ann.publish_rule(&watched_rule("ann's own", "personal"))
+        .await
+        .unwrap();
+    assert_eq!(
+        inbound(&url, &token, "e1", &project).await,
+        2,
+        "eve's own rule and the team rule"
+    );
+
+    let canvas = ann.rule_canvas().await.unwrap();
+    assert_eq!(names(&canvas), ["ann's own", "team"]);
+    assert!(canvas.org.workspaces.iter().any(|w| w.id == shop));
+    let team = &canvas.rules[1];
+    assert!(team.yaml.contains("name: team"), "{}", team.yaml);
+    assert_eq!(team.runs.len(), 1);
+    let run = &team.runs[0];
+    assert_eq!(run.status, "live");
+    assert_eq!(run.workspace.as_deref(), Some(shop.as_str()));
+    assert_eq!(
+        run.event.as_ref().map(|e| e.kind.as_str()),
+        Some("hub.mention")
+    );
+    let steps: Vec<(&str, StepState)> = run
+        .steps
+        .iter()
+        .map(|s| (s.path.as_str(), s.state))
+        .collect();
+    assert_eq!(
+        steps,
+        [("0", StepState::Waiting), ("1", StepState::Pending)]
+    );
+    assert!(canvas.rules[0].runs.is_empty());
+
+    let canvas = gus.rule_canvas().await.unwrap();
+    assert!(canvas.rules.is_empty(), "{:?}", names(&canvas));
+    assert!(canvas.org.workspaces.iter().any(|w| w.id == shop));
+
+    let canvas = eve.rule_canvas().await.unwrap();
+    assert_eq!(names(&canvas), ["eve's own", "team"]);
 }

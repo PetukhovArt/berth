@@ -34,9 +34,10 @@ pub use org::{
 pub use presence::{Present, PRESENCE_TTL};
 pub use protocol::{
     HubVersion, Incompatible, Peer, Update, BERTH_VERSION, CAPABILITY_ORG, CAPABILITY_RULES,
-    HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
+    CAPABILITY_RULE_CANVAS, HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
 };
 pub use rights::{Me, Permission, RoleRef};
+pub use rules::canvas::{CanvasRule, RuleCanvas, RunEvent, RunView, CANVAS_RUNS};
 pub use rules::{Approval, Published, RuleView};
 pub use server::{serve, serve_with, serve_with_ttl, Hub, Options};
 pub use store::{

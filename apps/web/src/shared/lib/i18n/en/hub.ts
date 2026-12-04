@@ -19,6 +19,7 @@ export const hub = {
       write: 'Set context notes',
     },
     rules: {
+      read: 'See team rules',
       write: 'Publish rules',
       team: 'Publish team rules',
       autopublish: 'Publish Agent rules unreviewed',
@@ -46,6 +47,7 @@ export const hub = {
       write: 'Set the shared note that Agents in a Channel read.',
     },
     rules: {
+      read: 'See the rules of every workspace and their last runs.',
       write: 'Publish and delete your own rules.',
       team: 'Publish rules for a whole workspace.',
       autopublish: 'Let rules your Agents write go live before you review them.',

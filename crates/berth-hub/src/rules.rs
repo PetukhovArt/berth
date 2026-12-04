@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 mod approval;
+pub(crate) mod canvas;
 pub(crate) mod run;
 mod team;
 
