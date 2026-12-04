@@ -22,6 +22,7 @@ const WorktreeChanges = defineAsyncComponent(() => import('../../../widgets/work
 const JiraIssueView = defineAsyncComponent(() => import('../../../widgets/jira-browser').then((m) => m.JiraIssueView));
 const ConversationView = defineAsyncComponent(() => import('../../../widgets/conversation').then((m) => m.ConversationView));
 const SearchView = defineAsyncComponent(() => import('../../../widgets/search').then((m) => m.SearchView));
+const RulesView = defineAsyncComponent(() => import('../../../widgets/rule-canvas').then((m) => m.RulesView));
 const MetricsPanel = defineAsyncComponent(() => import('../../../widgets/metrics').then((m) => m.MetricsPanel));
 const ChannelView = defineAsyncComponent(() => import('../../../widgets/channel').then((m) => m.ChannelView));
 const MarkdownFile =defineAsyncComponent(() => import('../../../widgets/markdown-file').then((m) => m.MarkdownFile));
@@ -89,6 +90,9 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
       </template>
       <template #panel-search>
         <SearchView class="vr-fade-in" />
+      </template>
+      <template #panel-rules>
+        <RulesView class="vr-fade-in" />
       </template>
       <template #panel-channel="{ params, api }">
         <ChannelView v-if="typeof params.key === 'string'" class="vr-fade-in" :channel="params.key" :panel="api" />

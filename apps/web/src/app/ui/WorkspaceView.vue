@@ -20,6 +20,7 @@ import { isDark, toggleTheme } from '../../shared/ui/appearance';
 import { openReview, reviveReview } from '../../entities/merge-request';
 import { useDock } from '../../shared/model/dock';
 import { SearchPopup, reviveSearch } from '../../widgets/search';
+import { reviveRules } from '../../entities/rule';
 import { reviveIssue } from '../../entities/jira-issue';
 import { VoiceIndicator } from '../../features/voice-input';
 
@@ -38,6 +39,7 @@ const viewKey = 'berth.view.v2';
 
 useDock().revivable(reviveReview);
 useDock().revivable(reviveSearch);
+useDock().revivable(reviveRules);
 useDock().revivable(reviveIssue);
 
 try {

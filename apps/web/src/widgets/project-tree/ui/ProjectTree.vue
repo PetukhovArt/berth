@@ -16,6 +16,7 @@ import { useExternalSessions, NavNotices, openChannelFor, StatusIcon, useOpenWor
 import { ProjectActions, WorkspaceActions, RepoActions } from '../../../features/manage-workspace';
 import { channelKeyOf, TypeIcon } from '../../../entities/jira-issue';
 import { isDesktop } from '../../../bridge';
+import { openRules } from '../../../entities/rule';
 import { CleanupBadge, cleanupCount, openCleanup, removing as cleanupRemoving } from '../../../features/cleanup';
 import { openUrl, type InboxItem } from '../../../shared/api/connectors/api';
 import { ArchitectureAction, openArchitecture, useArchitecture } from '../../../features/architecture';
@@ -123,6 +124,7 @@ const moreItems = computed(() => {
   if (phone.value) {
     items.push({ key: 'quick-open', label: t('agents.layouts.quickOpen'), title: t('agents.layouts.quickOpenTitle'), command: () => (dock.switching.value = true) });
     if (berth) items.push({ key: 'metrics', label: t('agents.metrics.title'), title: t('agents.metrics.open'), command: () => sessions.openMetrics() });
+    if (berth) items.push({ key: 'rules', label: t('rules.title'), title: t('rules.action.open'), command: openRules });
   }
   return items;
 });

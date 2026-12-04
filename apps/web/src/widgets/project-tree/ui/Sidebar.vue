@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vue';
-import { Activity, BookOpen, LayoutPanelLeft, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, Ticket } from '../../../shared/ui/icons';
+import { Activity, BookOpen, LayoutPanelLeft, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, Ticket, Workflow } from '../../../shared/ui/icons';
 import { useConnectors } from '../../../shared/api/connectors/api';
 import { useForgeInbox } from '../../../entities/merge-request';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
@@ -16,6 +16,7 @@ import { VBadge, VButton, VListbox, vTooltip } from '../../../shared/ui/kit';
 import { useBerth, useSessionDock } from '../../../entities/session';
 import { cleanupCount, openCleanup, removing as cleanupRemoving } from '../../../features/cleanup';
 import { isDesktop } from '../../../bridge';
+import { openRules } from '../../../entities/rule';
 
 defineProps<{ dark: boolean }>();
 const emit = defineEmits<{ theme: [] }>();
@@ -255,6 +256,9 @@ onUnmounted(() => {
       </VButton>
       <VButton v-if="berth" v-tooltip="t('agents.metrics.open')" class="icon" text severity="secondary" size="small" :aria-label="t('agents.metrics.title')" data-testid="open-metrics" @click="sessions.openMetrics()">
         <template #icon><Activity :size="16" /></template>
+      </VButton>
+      <VButton v-if="berth" v-tooltip="t('rules.action.open')" class="icon" text severity="secondary" size="small" :aria-label="t('rules.title')" data-testid="open-rules" @click="openRules()">
+        <template #icon><Workflow :size="16" /></template>
       </VButton>
       <VButton v-tooltip="dark ? t('shell.themeLight') : t('shell.themeDark')" class="icon" text severity="secondary" size="small" :aria-label="dark ? t('shell.themeLight') : t('shell.themeDark')" data-testid="toggle-theme" @click="emit('theme')">
         <template #icon>

@@ -14,6 +14,7 @@ import { startNewSession } from '../features/new-session';
 import { openNextNeedingYou } from '../features/attention';
 import { openSearch } from '../widgets/search';
 import { holdToTalk, toggleWakeWord } from '../features/voice-input';
+import { openRules } from '../entities/rule';
 import { paletteOpen } from '../shared/lib/commands/context';
 import { openKeymapExternal } from '../shared/lib/commands/keymap';
 import { defineAction } from '../shared/lib/commands/registry';
@@ -29,6 +30,7 @@ defineAction({ id: 'palette.open', title: 'commands.action.paletteOpen', categor
 defineAction({ id: 'nav.agents', title: 'commands.action.navAgents', category: NAVIGATION, run: () => navigate({ kind: 'agents' }) });
 defineAction({ id: 'nav.reviews', title: 'commands.action.navReviews', category: NAVIGATION, run: () => navigate({ kind: 'reviews' }) });
 defineAction({ id: 'nav.jira', title: 'commands.action.navJira', category: NAVIGATION, run: () => navigate({ kind: 'jira' }) });
+defineAction({ id: 'nav.rules', title: 'rules.action.open', category: NAVIGATION, run: openRules });
 defineAction({ id: 'nav.confluence', title: 'commands.action.navConfluence', category: NAVIGATION, run: () => navigate({ kind: 'confluence' }) });
 defineAction({ id: 'nav.settings', title: 'commands.action.navSettings', category: VIEW, run: () => openSettings() });
 

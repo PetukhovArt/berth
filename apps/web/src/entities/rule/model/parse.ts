@@ -1,0 +1,90 @@
+import type { CanvasRule, OrgProject, OrgWorkspace, RuleCanvas, RuleCanvases, RuleOrg, RuleRun, StepProgress, StepState, TeamCanvas, WorkspaceLink } from './types';
+
+type Raw = Record<string, unknown>;
+
+const STATES: readonly StepState[] = ['done', 'skipped', 'waiting', 'failed', 'pending', 'not_reached', 'unknown'];
+
+const record = (value: unknown): Raw | null => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Raw) : null);
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+const maybeText = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+const number = (value: unknown): number => (typeof value === 'number' ? value : 0);
+
+function step(value: unknown): StepProgress | null {
+  const raw = record(value);
+  if (!raw || typeof raw.path !== 'string') return null;
+  const state = STATES.find((known) => known === raw.state) ?? 'unknown';
+  return { path: raw.path, state };
+}
+
+function run(value: unknown): RuleRun | null {
+  const raw = record(value);
+  if (!raw || typeof raw.id !== 'string') return null;
+  const event = record(raw.event);
+  return {
+    id: raw.id,
+    version: text(raw.version),
+    status: text(raw.status),
+    reason: maybeText(raw.reason),
+    workspace: maybeText(raw.workspace),
+    created_at: number(raw.created_at),
+    updated_at: number(raw.updated_at),
+    event: event ? { kind: text(event.kind), at_ms: number(event.at_ms) } : null,
+    steps: list(raw.steps).map(step).filter((item): item is StepProgress => item !== null),
+  };
+}
+
+function rule(value: unknown): CanvasRule | null {
+  const raw = record(value);
+  if (!raw || typeof raw.id !== 'string' || typeof raw.name !== 'string') return null;
+  return {
+    id: raw.id,
+    name: raw.name,
+    scope: text(raw.scope),
+    status: text(raw.status),
+    version: text(raw.version),
+    owner: text(raw.owner),
+    ast: raw.ast,
+    created_at: number(raw.created_at),
+    updated_at: number(raw.updated_at),
+    last_run_at: typeof raw.last_run_at === 'number' ? raw.last_run_at : null,
+    yaml: text(raw.yaml),
+    runs: list(raw.runs).map(run).filter((item): item is RuleRun => item !== null),
+  };
+}
+
+function org(value: unknown): RuleOrg {
+  const raw = record(value) ?? {};
+  const workspaces = list(raw.workspaces).flatMap((item): OrgWorkspace[] => {
+    const w = record(item);
+    return w && typeof w.id === 'string' ? [{ id: w.id, name: text(w.name) || w.id, slug: text(w.slug) }] : [];
+  });
+  const projects = list(raw.projects).flatMap((item): OrgProject[] => {
+    const p = record(item);
+    return p && typeof p.id === 'string' ? [{ id: p.id, name: text(p.name) || p.id, workspace: maybeText(p.workspace) }] : [];
+  });
+  const links = list(raw.links).flatMap((item): WorkspaceLink[] => {
+    const l = record(item);
+    return l && typeof l.provider === 'string' && typeof l.consumer === 'string' ? [{ provider: l.provider, consumer: l.consumer, read: l.read === true, work: l.work === true }] : [];
+  });
+  return { workspaces, projects, links };
+}
+
+function canvas(value: unknown): RuleCanvas | null {
+  const raw = record(value);
+  if (!raw) return null;
+  return { org: org(raw.org), rules: list(raw.rules).map(rule).filter((item): item is CanvasRule => item !== null) };
+}
+
+function team(value: unknown): TeamCanvas | null {
+  const raw = record(value);
+  if (!raw) return null;
+  return { url: text(raw.url), canvas: canvas(raw.canvas), error: maybeText(raw.error) };
+}
+
+export function parseCanvases(json: string): RuleCanvases | null {
+  const raw = record(JSON.parse(json));
+  if (!raw || !('personal' in raw)) return null;
+  const local = record(raw.local);
+  return { personal: canvas(raw.personal), team: team(raw.team), hubProjects: list(local?.hub_projects).filter((id): id is string => typeof id === 'string') };
+}
