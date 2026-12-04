@@ -6,10 +6,12 @@ on:
   pull_request:
     branches: [main]
 
-# A branch only needs its newest commit checked; supersede the run in flight.
+# A pull request only needs its newest commit checked, so a new push supersedes the run in
+# flight. On main every push runs to the end, so each pushed commit gets its own verdict and no
+# cancelled run shows up among the red ones.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Releases publish Windows builds only, so clippy and the tests run on Windows only. The unix
 # code still compiles on macOS and Linux machines, but nothing in CI lints or tests it.
@@ -74,7 +76,8 @@ jobs:
 
       - run: pnpm exec knip
 
-  # Secrets in the commits of this push or pull request.
+  # Secrets in the commits of this push or pull request. scripts/ci-fast.mjs runs the same
+  # gitleaks version (GITLEAKS_VERSION below) on the pushed commits in the pre-push hook.
   secrets:
     runs-on: ubuntu-24.04
     steps:
