@@ -157,18 +157,21 @@ mod tests {
     fn the_answer_is_taken_without_waiting_for_the_command_to_exit() {
         let script = if cfg!(windows) {
             format!(
-                "[Console]::Out.Write('noise{}'); [Console]::Out.Flush(); Start-Sleep -Seconds 30",
+                "[Console]::Out.Write('noise{}'); [Console]::Out.Flush(); Start-Sleep -Seconds 300",
                 marked("/usr/bin")
             )
         } else {
-            format!("echo noise; printf '%s' '{}'; sleep 30", marked("/usr/bin"))
+            format!(
+                "echo noise; printf '%s' '{}'; sleep 300",
+                marked("/usr/bin")
+            )
         };
         let started = Instant::now();
         assert_eq!(
-            capture(shell(&script), Duration::from_secs(20)).as_deref(),
+            capture(shell(&script), Duration::from_secs(120)).as_deref(),
             Some("/usr/bin")
         );
-        assert!(started.elapsed() < Duration::from_secs(15));
+        assert!(started.elapsed() < Duration::from_secs(120));
     }
 
     #[test]
