@@ -1,29 +1,84 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
 use berth_core::rules::filter::RuleEvent;
 use berth_core::watcher::{Event, EventKind};
 use berth_hub::client::HubClient;
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 
+use crate::embedded_hub;
+use crate::rule_hubs::RuleHubs;
 use crate::store::Store;
 use crate::triggers::now_ms;
 
 const KEPT_FOR_MS: i64 = 24 * 60 * 60 * 1000;
 
-static FLUSHING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+type Turn = Arc<tokio::sync::Mutex<()>>;
 
-pub(crate) fn queue(store: &Store, event: &RuleEvent) -> Result<()> {
+static FLUSHING: Mutex<Option<HashMap<String, Turn>>> = Mutex::new(None);
+
+fn turn_of(hub_key: &str) -> Turn {
+    FLUSHING
+        .lock()
+        .unwrap()
+        .get_or_insert_with(HashMap::new)
+        .entry(hub_key.to_owned())
+        .or_default()
+        .clone()
+}
+
+fn queue_on(store: &Store, hub_key: &str, event: &RuleEvent, project: Option<&str>) -> Result<()> {
     store.conn().execute(
-        "INSERT OR IGNORE INTO rule_outbox (id, event, queued_at) VALUES (?1, ?2, ?3)",
-        params![event.id, serde_json::to_string(event)?, now_ms()],
+        "INSERT OR IGNORE INTO rule_outbox (hub_key, id, event, project, queued_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            hub_key,
+            event.id,
+            serde_json::to_string(event)?,
+            project,
+            now_ms()
+        ],
     )?;
     Ok(())
 }
 
-pub(crate) fn send_soon(store: Arc<Store>, hub: Result<HubClient>) {
+pub(crate) fn queue(store: &Store, event: &RuleEvent) -> Result<()> {
+    queue_on(store, embedded_hub::KEY, event, None)
+}
+
+fn hub_project_of(store: &Store, hub_key: &str, event: &Event) -> Result<Option<String>> {
+    let EventKind::HubMention(mention) = &event.kind else {
+        return Ok(None);
+    };
+    Ok(store
+        .conn()
+        .query_row(
+            "SELECT h.hub_project FROM agents a
+             JOIN worktrees w ON w.id = a.worktree_id
+             JOIN hub_projects h ON h.project_id = w.project_id AND h.hub_key = ?2
+             WHERE a.id = ?1",
+            params![mention.mention.agent_name, hub_key],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+pub(crate) fn queue_for_hubs(store: &Store, team_key: Option<&str>, event: &Event) -> Result<()> {
+    let rule_event = RuleEvent::from_event(event);
+    queue(store, &rule_event)?;
+    let Some(team_key) = team_key else {
+        return Ok(());
+    };
+    if let Some(project) = hub_project_of(store, team_key, event)? {
+        queue_on(store, team_key, &rule_event, Some(&project))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn send_soon(store: Arc<Store>, hub_key: String, hub: Result<HubClient>) {
     if let Ok(hub) = hub {
-        tokio::spawn(async move { flush(&store, &hub).await });
+        tokio::spawn(async move { flush(&store, &hub_key, &hub).await });
     }
 }
 
@@ -34,13 +89,24 @@ pub(crate) fn forward(store: &Arc<Store>, event: &Event) {
     ) {
         return;
     }
-    match queue(store, &RuleEvent::from_event(event)) {
-        Ok(()) => send_soon(store.clone(), crate::embedded_hub::client()),
+    let hubs = RuleHubs::now();
+    match queue_for_hubs(store, hubs.team_key(), event) {
+        Ok(()) => {
+            for (key, hub) in hubs.reachable() {
+                send_soon(store.clone(), key.to_owned(), Ok(hub.clone()));
+            }
+        }
         Err(e) => tracing::warn!(id = %event.id, error = %e, "queueing an Event for rules failed"),
     }
 }
 
-fn queued(store: &Store) -> Result<Vec<(String, RuleEvent)>> {
+struct Queued {
+    id: String,
+    event: RuleEvent,
+    project: Option<String>,
+}
+
+fn queued(store: &Store, hub_key: &str) -> Result<Vec<Queued>> {
     let conn = store.conn();
     let expired = conn.execute(
         "DELETE FROM rule_outbox WHERE queued_at < ?1",
@@ -49,34 +115,47 @@ fn queued(store: &Store) -> Result<Vec<(String, RuleEvent)>> {
     if expired > 0 {
         tracing::warn!(expired, "dropped Events the hub did not take for a day");
     }
-    let mut st = conn.prepare("SELECT id, event FROM rule_outbox ORDER BY queued_at, id")?;
-    let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let mut st = conn.prepare(
+        "SELECT id, event, project FROM rule_outbox WHERE hub_key = ?1 ORDER BY queued_at, id",
+    )?;
+    let rows = st.query_map([hub_key], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, Option<String>>(2)?,
+        ))
+    })?;
     let mut events = Vec::new();
     for row in rows {
-        let (id, event) = row?;
-        events.push((id, serde_json::from_str(&event)?));
+        let (id, event, project) = row?;
+        events.push(Queued {
+            id,
+            event: serde_json::from_str(&event)?,
+            project,
+        });
     }
     Ok(events)
 }
 
-pub(crate) async fn flush(store: &Store, hub: &HubClient) {
-    let _one = FLUSHING.lock().await;
-    let events = match queued(store) {
+pub(crate) async fn flush(store: &Store, hub_key: &str, hub: &HubClient) {
+    let turn = turn_of(hub_key);
+    let _one = turn.lock().await;
+    let events = match queued(store, hub_key) {
         Ok(events) => events,
         Err(e) => {
             tracing::warn!(error = %e, "reading the Events queued for rules failed");
             return;
         }
     };
-    for (id, event) in events {
-        if let Err(e) = hub.rule_inbound(&event).await {
-            tracing::debug!(id = %id, error = %e, "the hub did not take an Event yet");
+    for Queued { id, event, project } in events {
+        if let Err(e) = hub.rule_inbound_of(&event, project.as_deref()).await {
+            tracing::debug!(id = %id, hub = hub_key, error = %e, "the hub did not take an Event yet");
             return;
         }
-        if let Err(e) = store
-            .conn()
-            .execute("DELETE FROM rule_outbox WHERE id = ?1", [&id])
-        {
+        if let Err(e) = store.conn().execute(
+            "DELETE FROM rule_outbox WHERE hub_key = ?1 AND id = ?2",
+            params![hub_key, id],
+        ) {
             tracing::warn!(id = %id, error = %e, "forgetting a delivered Event failed");
         }
     }
@@ -85,9 +164,11 @@ pub(crate) async fn flush(store: &Store, hub: &HubClient) {
 #[cfg(test)]
 mod tests {
     use berth_core::rules::parse_rule;
-    use berth_core::watcher::Source;
+    use berth_core::watcher::{HubMention, HubMessage, MentionFacts, Source, EVENT_VERSION};
+    use berth_hub::OrgChange;
 
     use super::*;
+    use crate::hub_rules::tests::{mention_rule, test_hub, workspace, TEAM};
 
     const RULE: &str = "v: 1
 name: on mention
@@ -96,6 +177,17 @@ reaction:
   steps:
     - send_prompt: { to: { agent: a }, text: go }
 ";
+
+    fn count(store: &Store, hub_key: &str) -> i64 {
+        store
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM rule_outbox WHERE hub_key = ?1",
+                [hub_key],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
 
     #[tokio::test]
     async fn the_same_event_delivered_twice_starts_one_run() {
@@ -117,25 +209,121 @@ reaction:
             kind: "hub.mention".into(),
             payload: serde_json::json!({}),
         };
-        let queued = || -> i64 {
-            store
-                .conn()
-                .query_row("SELECT COUNT(*) FROM rule_outbox", [], |r| r.get(0))
-                .unwrap()
-        };
+        let key = embedded_hub::KEY;
 
         queue(&store, &event).unwrap();
-        flush(&store, &down).await;
-        flush(&store, &refused).await;
-        assert_eq!(queued(), 1, "an Event the hub did not take was dropped");
+        flush(&store, key, &down).await;
+        flush(&store, key, &refused).await;
+        assert_eq!(
+            count(&store, key),
+            1,
+            "an Event the hub did not take was dropped"
+        );
         assert!(hub.rule_dispatch().await.unwrap().is_empty());
 
-        flush(&store, &hub).await;
-        assert_eq!(queued(), 0, "an Event the hub took stays queued");
+        flush(&store, key, &hub).await;
+        assert_eq!(count(&store, key), 0, "an Event the hub took stays queued");
         queue(&store, &event).unwrap();
-        flush(&store, &hub).await;
+        flush(&store, key, &hub).await;
 
-        assert_eq!(queued(), 0);
+        assert_eq!(count(&store, key), 0);
         assert_eq!(hub.rule_dispatch().await.unwrap().len(), 1);
+    }
+
+    fn mention_of(agent: &str) -> Event {
+        let message = HubMessage {
+            seq: 7,
+            kind: 1,
+            author: "m-bob".into(),
+            author_name: "bob".into(),
+            author_kind: "person".into(),
+            channel: "general".into(),
+            tags: vec![],
+            content: format!("@{agent} look"),
+            created_at: 1,
+        };
+        Event {
+            v: EVENT_VERSION,
+            id: format!("hub:{TEAM}:7:{agent}"),
+            source: Source::new("hub", ""),
+            at_ms: 1,
+            kind: EventKind::HubMention(HubMention {
+                hub: TEAM.into(),
+                mention: MentionFacts {
+                    event: message,
+                    agent: format!("m-{agent}"),
+                    agent_name: agent.into(),
+                    from_owner: false,
+                    chain: 0,
+                },
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_event_of_a_project_reaches_the_team_hub_with_its_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_embedded_hub, embedded) = test_hub(dir.path(), "embedded").await;
+        let (_team_hub, team) = test_hub(dir.path(), "team").await;
+        let shop = workspace(&team, "shop").await;
+        let project = team
+            .resolve_projects(&["git@example.com:org/app.git".into()])
+            .await
+            .unwrap()[0]
+            .project
+            .clone()
+            .unwrap();
+        team.org_change(&OrgChange::AssignProject {
+            project: project.clone(),
+            workspace: Some(shop.clone()),
+        })
+        .await
+        .unwrap();
+        let rule = mention_rule("team", &format!("workspace:{shop}"));
+        team.publish_rule(&serde_json::from_str(&rule).unwrap())
+            .await
+            .unwrap();
+
+        let store = Store::open_in_memory().unwrap();
+        store
+            .conn()
+            .execute_batch(&format!(
+                "INSERT INTO projects (id, name, repo_path, created_at) VALUES ('p', 'p', '/p', 0);
+                 INSERT INTO worktrees (id, project_id, path, branch, created_at)
+                   VALUES ('w', 'p', '/p', 'main', 0);
+                 INSERT INTO agents (id, worktree_id, name, created_at) VALUES ('a-1', 'w', 'a-1', 0);
+                 INSERT INTO hub_projects (project_id, hub_key, hub_project)
+                   VALUES ('p', '{TEAM}', '{project}');"
+            ))
+            .unwrap();
+
+        queue_for_hubs(&store, Some(TEAM), &mention_of("a-1")).unwrap();
+        queue_for_hubs(&store, Some(TEAM), &mention_of("elsewhere")).unwrap();
+        assert_eq!(count(&store, embedded_hub::KEY), 2);
+        assert_eq!(
+            count(&store, TEAM),
+            1,
+            "only the Event of a Project goes to the team"
+        );
+
+        flush(&store, TEAM, &team).await;
+        assert_eq!(count(&store, TEAM), 0);
+        assert_eq!(
+            count(&store, embedded_hub::KEY),
+            2,
+            "the team flush left the embedded rows"
+        );
+        assert_eq!(team.rule_dispatch().await.unwrap().len(), 1);
+
+        queue_for_hubs(&store, Some(TEAM), &mention_of("a-1")).unwrap();
+        flush(&store, TEAM, &team).await;
+        assert_eq!(
+            team.rule_dispatch().await.unwrap().len(),
+            1,
+            "one run per Event"
+        );
+
+        flush(&store, embedded_hub::KEY, &embedded).await;
+        assert_eq!(count(&store, embedded_hub::KEY), 0);
     }
 }

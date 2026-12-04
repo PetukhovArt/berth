@@ -352,7 +352,11 @@ impl WebhookState {
                     tracing::warn!(rule = %rule, error = %e, "queueing a webhook for its rule failed");
                     return (StatusCode::INTERNAL_SERVER_ERROR, "not stored");
                 }
-                crate::rule_outbox::send_soon(self.daemon.store.clone(), (self.hub)());
+                crate::rule_outbox::send_soon(
+                    self.daemon.store.clone(),
+                    crate::embedded_hub::KEY.to_owned(),
+                    (self.hub)(),
+                );
                 return (StatusCode::ACCEPTED, "accepted");
             }
             Hook::Old(trigger) => trigger,

@@ -402,8 +402,16 @@ impl HubClient {
     }
 
     pub async fn rule_inbound(&self, event: &RuleEvent) -> Result<u64> {
+        self.rule_inbound_of(event, None).await
+    }
+
+    pub async fn rule_inbound_of(&self, event: &RuleEvent, project: Option<&str>) -> Result<u64> {
+        let mut body = json!(event);
+        if let Some(project) = project {
+            body["project"] = json!(project);
+        }
         let taken = self
-            .rules_call("POST", "/rules/inbound", Some(json!(event)))
+            .rules_call("POST", "/rules/inbound", Some(body))
             .await?;
         Ok(taken["taken"].as_u64().unwrap_or(0))
     }

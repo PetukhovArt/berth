@@ -440,6 +440,20 @@ const MIGRATIONS: &[&str] = &[
       queued_at INTEGER NOT NULL
     );
     ",
+    "
+    CREATE TABLE rule_outbox_by_hub (
+      hub_key   TEXT NOT NULL,
+      id        TEXT NOT NULL,
+      event     TEXT NOT NULL,
+      project   TEXT,
+      queued_at INTEGER NOT NULL,
+      PRIMARY KEY (hub_key, id)
+    );
+    INSERT INTO rule_outbox_by_hub (hub_key, id, event, queued_at)
+      SELECT 'embedded', id, event, queued_at FROM rule_outbox;
+    DROP TABLE rule_outbox;
+    ALTER TABLE rule_outbox_by_hub RENAME TO rule_outbox;
+    ",
 ];
 
 pub struct Store {

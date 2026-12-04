@@ -43,6 +43,7 @@ pub mod resume_check;
 pub mod resume_conversation;
 pub mod router;
 mod rule_dispatch;
+mod rule_hubs;
 mod rule_outbox;
 pub mod sampler;
 pub mod self_end;

@@ -933,6 +933,7 @@ pub(crate) async fn inbound(
     {
         let store = s.store.lock().unwrap();
         let m = authorize(&store, &headers, Need::Signed)?.into_member()?;
+        let project = project.filter(|_| m.holds(Permission::RulesWrite));
         store
             .atomic(&mut out, |store, out| {
                 taken = store.inbound(&m.id, event, project.as_deref(), out)?;

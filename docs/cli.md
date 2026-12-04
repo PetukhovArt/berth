@@ -103,7 +103,8 @@ berth rules test <file> --event <json|file> [--answer <option>]
                          # dry run: prints each input and the commands it gives, as JSON lines
 berth rules apply <file>
                          # check, then publish as your personal rule: a new version of your rule
-                         # with the same name, or a new rule; prints its id and version
+                         # with the same name, or a new rule; prints its id and version;
+                         # a rule with scope workspace:<id> goes to the team hub
 berth rules list         # your published rules: id, status, version, scope and name
 berth rules rm <id>      # delete one of your rules with all its versions
 ```

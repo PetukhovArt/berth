@@ -507,3 +507,43 @@ async fn a_hub_one_protocol_newer_serves_a_daemon_one_protocol_older() {
         .unwrap();
     assert!(eve.rule_dispatch().await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_guest_posting_an_event_of_a_project_starts_no_team_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    let mut tokens = Vec::new();
+    for (name, role) in [("eve", "admin"), ("gus", "guest")] {
+        let (id, token) = HubClient::pair(&url, name).await.unwrap();
+        admin(&url)
+            .admin_change(&AdminChange::SetRole {
+                member: id,
+                role: role.into(),
+            })
+            .await
+            .unwrap();
+        tokens.push(token);
+    }
+    let eve = HubClient::new(&url, &tokens[0]).unwrap();
+    let shop = workspace(&eve, "shop").await;
+    let project = eve
+        .resolve_projects(&["git@example.com:org/app.git".into()])
+        .await
+        .unwrap()[0]
+        .project
+        .clone()
+        .unwrap();
+    eve.org_change(&OrgChange::AssignProject {
+        project: project.clone(),
+        workspace: Some(shop.clone()),
+    })
+    .await
+    .unwrap();
+    eve.publish_rule(&team_rule("team", &shop)).await.unwrap();
+
+    assert_eq!(inbound(&url, &tokens[1], "from-gus", &project).await, 0);
+    assert!(!ran(&eve, "team").await, "a Guest started a team rule");
+
+    assert_eq!(inbound(&url, &tokens[0], "from-eve", &project).await, 1);
+    assert!(ran(&eve, "team").await);
+}

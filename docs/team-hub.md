@@ -210,3 +210,18 @@ The daemon registers its own Projects with the hub it talks to: when a Project i
 the hub stream connects, it reads the remote of every Project the hub does not know yet (`origin`,
 else the first remote), resolves them in one call and keeps the ids. A Project with no remote is not
 registered, and a hub without `org` is left alone.
+
+## Workspace rules
+
+A rule with `scope: workspace:<id>` is a team rule: `berth rules apply` publishes it to the team
+hub, and only a person whose role holds `rules.team` (the Admin role by default) may publish one, for a
+Workspace the hub has. `berth rules list` shows your personal rules and the ones you published on the
+team hub, and `berth rules rm` deletes either. A personal rule stays on the hub on this machine.
+
+The daemon sends an Event that belongs to one of its Projects, such as a `hub.mention` of an Agent
+working in it, to the team hub with that Project's hub id. The Event starts the rules of the
+Project's Workspace and of every Workspace a link with `read` on reaches from it. A `send_prompt` of
+a rule from another Workspace runs only when that link also has `work` on; without it the step fails
+and the rule stays live. An Event from a person without `rules.write`, a Guest by default, starts no
+workspace rule. The prompt goes to the daemons of the person who published the rule, which pull it
+from the team hub and type it once.
