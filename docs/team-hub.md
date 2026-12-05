@@ -7,7 +7,8 @@ are in the command reference under [Team hub](cli.md#team-hub) and [Team channel
 
 You need a team hub only to share channels. Without `hub_url` and `hub_token` the channels live on
 your machine, on a hub the daemon runs for you alone. When you set a team hub, the daemon uses it
-instead, and the channels made locally stay on your machine.
+instead. The channels made locally are not copied to it: they stay on your machine and the desktop
+app shows them, read only, under "On this machine" in the Channels section.
 
 ## Run the hub
 

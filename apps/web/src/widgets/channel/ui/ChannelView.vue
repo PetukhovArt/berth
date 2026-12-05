@@ -6,13 +6,13 @@ import { Bot, UserRound } from '../../../shared/ui/icons';
 import JumpToLatest from '../../../shared/ui/jump-to-latest/JumpToLatest.vue';
 import { useJumpToLatest } from '../../../shared/ui/jump-to-latest/useJumpToLatest';
 import { t, useI18n } from '../../../shared/lib/i18n/i18n';
-import { agentName, ChannelRequestCard, channelRequestOf, describeError, grantChannelAccess, isAgentMessage, isChannelReply, isNoteMessage, isOwnAgentRequest, onChannelAppended, ownAgentsFor, postKindOf, postNote, postToChannel, joinChannel, promoteChannelMessage, readChannel, readChannelGrants, readPresence, refreshChannels, revokeChannelGrant, settlementOf, useMay, type ChannelGrant, type ChannelMessage, type ChannelPresent } from '../../../entities/session';
+import { agentName, ChannelRequestCard, channelRequestOf, describeError, grantChannelAccess, isAgentMessage, isChannelReply, isNoteMessage, isOwnAgentRequest, onChannelAppended, ownAgentsFor, postKindOf, postNote, postToChannel, joinChannel, promoteChannelMessage, readChannel, readLocalChannel, readChannelGrants, readPresence, refreshChannels, revokeChannelGrant, settlementOf, useMay, type ChannelGrant, type ChannelMessage, type ChannelPresent } from '../../../entities/session';
 
 const POLL_MS = 4000;
 const PIN_PX = 48;
 const POST_KIND_LABEL = { summary: 'attention.channel.postKind.summary', result: 'attention.channel.postKind.result', question: 'attention.channel.postKind.question', approval: 'attention.channel.postKind.approval' } as const;
 
-const props = defineProps<{ channel: string; join?: boolean; panel?: DockviewPanelApi }>();
+const props = defineProps<{ channel: string; join?: boolean; local?: boolean; panel?: DockviewPanelApi }>();
 
 const { formatDate } = useI18n();
 const messages = shallowRef<ChannelMessage[]>([]);
@@ -64,13 +64,17 @@ const hidden = () => (props.panel !== undefined && !props.panel.isVisible) || do
 
 async function readNew() {
   if (hidden()) return;
-  const incoming = await readChannel(props.channel, readCursor);
+  const incoming = props.local ? await readLocalChannel(props.channel, readCursor) : await readChannel(props.channel, readCursor);
   readCursor = Math.max(readCursor, ...incoming.map((message) => message.seq));
   await append(incoming);
   error.value = null;
 }
 
 async function poll() {
+  if (props.local) {
+    await readNew().catch((failure) => (error.value = describeError(failure)));
+    return;
+  }
   try {
     await readNew();
     void refreshChannels();
@@ -83,7 +87,7 @@ async function poll() {
 }
 
 const stopPush = onChannelAppended((channel) => {
-  if (channel === props.channel) void readNew().catch((failure) => (error.value = describeError(failure)));
+  if (channel === props.channel && !props.local) void readNew().catch((failure) => (error.value = describeError(failure)));
 });
 
 const activeNote = computed(() => {
@@ -107,12 +111,12 @@ async function run(action: () => Promise<ChannelMessage[]>, clearDraft: boolean)
 
 function send() {
   const content = draft.value.trim();
-  if (content && posting.value.ok) void run(() => postToChannel(props.channel, content), true);
+  if (content && posting.value.ok && !props.local) void run(() => postToChannel(props.channel, content), true);
 }
 
 function sendNote() {
   const content = draft.value.trim();
-  if (content && noting.value.ok) void run(() => postNote(props.channel, content), true);
+  if (content && noting.value.ok && !props.local) void run(() => postNote(props.channel, content), true);
 }
 
 function clearNote() {
@@ -170,6 +174,7 @@ const shownChange = props.panel?.onDidVisibilityChange((event) => {
   if (event.isVisible) catchUp();
 });
 document.addEventListener('visibilitychange', catchUp);
+if (props.local) window.addEventListener('focus', catchUp);
 
 onMounted(async () => {
   if (props.join) await joinChannel(props.channel);
@@ -181,16 +186,21 @@ onBeforeUnmount(() => {
   stopPush();
   shownChange?.dispose();
   document.removeEventListener('visibilitychange', catchUp);
+  window.removeEventListener('focus', catchUp);
 });
 </script>
 
 <template>
   <section class="channel" data-testid="channel-view">
-    <header class="head">{{ t('attention.channel.messages', { key: channel }) }}</header>
+    <header class="head">
+      {{ t('attention.channel.messages', { key: channel }) }}
+      <VTag v-if="local" :value="t('attention.channels.local.tag')" severity="secondary" data-testid="channel-local-tag" />
+    </header>
+    <VMessage v-if="local" class="banner" severity="secondary" size="small" data-testid="channel-local-banner">{{ t('attention.channels.local.banner') }}</VMessage>
     <p v-if="present.length" class="presence" data-testid="channel-presence">{{ t('attention.channel.present', { who: present.map((p) => (p.agents.length ? `${p.name} (${p.agents.join(', ')})` : p.name)).join('; ') }) }}</p>
     <p v-if="activeNote" class="note" data-testid="channel-note">
       <span class="note-text">{{ t('attention.channel.noteBy', { name: activeNote.authorName, text: activeNote.content }) }}</span>
-      <VButton class="note-clear" text severity="secondary" size="small" :disabled="busy || !noting.ok" :label="t('attention.channel.noteClear')" data-testid="channel-note-clear" @click="clearNote" />
+      <VButton v-if="!local" class="note-clear" text severity="secondary" size="small" :disabled="busy || !noting.ok" :label="t('attention.channel.noteClear')" data-testid="channel-note-clear" @click="clearNote" />
     </p>
     <p v-if="grants.length" class="grants" data-testid="channel-grants">
       <span>{{ t('attention.channel.grants') }}</span>
@@ -214,10 +224,10 @@ onBeforeUnmount(() => {
               <VTag v-if="row.kind" :value="t(POST_KIND_LABEL[row.kind])" severity="secondary" data-testid="channel-post-kind" :data-kind="row.kind" />
               <VTag v-if="isNoteMessage(row.message)" :value="t('attention.channel.noteTag')" severity="secondary" data-testid="channel-note-tag" />
               <span v-if="promoted.has(row.message.seq)" class="time" data-testid="channel-promoted">{{ t('attention.channel.promoted') }}</span>
-              <VButton v-else-if="row.message.promotable" v-tooltip="t('attention.channel.promoteHint')" link size="small" :label="t('attention.channel.promote')" data-testid="channel-promote" @click="promote(row.message)" />
-              <VButton v-if="row.message.grantable && grantChoices(row.message).length" v-tooltip="t('attention.channel.grantOfferHint', { name: row.message.authorName })" link size="small" :label="t('attention.channel.grantOffer', { name: row.message.authorName })" :aria-expanded="granting === row.message.seq" data-testid="channel-grant-open" @click="toggleGrant(row.message)" />
+              <VButton v-else-if="row.message.promotable && !local" v-tooltip="t('attention.channel.promoteHint')" link size="small" :label="t('attention.channel.promote')" data-testid="channel-promote" @click="promote(row.message)" />
+              <VButton v-if="row.message.grantable && !local && grantChoices(row.message).length" v-tooltip="t('attention.channel.grantOfferHint', { name: row.message.authorName })" link size="small" :label="t('attention.channel.grantOffer', { name: row.message.authorName })" :aria-expanded="granting === row.message.seq" data-testid="channel-grant-open" @click="toggleGrant(row.message)" />
             </div>
-            <ChannelRequestCard v-if="row.request" :channel="channel" :message="row.message" :request="row.request" :settled="row.settled" :own="row.own" @answered="answered" />
+            <ChannelRequestCard v-if="row.request" :channel="channel" :message="row.message" :request="row.request" :settled="row.settled" :own="row.own" :readonly="local" @answered="answered" />
             <p v-else class="content">{{ isNoteMessage(row.message) && !row.message.content ? t('attention.channel.noteCleared') : row.message.content }}</p>
             <div v-if="granting === row.message.seq" class="actions" data-testid="channel-grant-choice">
               <VButton v-for="agent in grantChoices(row.message)" :key="agent.id" size="small" severity="secondary" :label="agent.name" :aria-label="t('attention.channel.grantAgentLabel', { member: row.message.authorName, agent: agent.name })" data-testid="channel-grant-agent" @click="grantTo(row.message, agent.id)" />
@@ -228,13 +238,15 @@ onBeforeUnmount(() => {
       <JumpToLatest v-if="latest.away.value" :unseen="latest.unseen.value" @jump="latest.jump" />
     </div>
     <VMessage v-if="error" class="error" severity="error" size="small" data-testid="channel-error">{{ error }}</VMessage>
-    <p v-if="!posting.ok" class="denied" role="status" data-testid="channel-post-denied">{{ posting.reason }}</p>
-    <p v-if="!noting.ok" class="denied" role="status" data-testid="channel-note-denied">{{ noting.reason }}</p>
-    <form class="post" @submit.prevent="send">
-      <VTextarea v-model="draft" class="input" rows="2" :placeholder="t('attention.channel.placeholder')" :aria-label="t('attention.channel.placeholder')" :disabled="!posting.ok && !noting.ok" data-testid="channel-input" @keydown="onKeydown" />
-      <VButton v-tooltip="noting.ok ? t('attention.channel.noteHint') : noting.reason" severity="secondary" size="small" :disabled="busy || !noting.ok || !draft.trim()" :label="t('attention.channel.note')" data-testid="channel-note-send" @click="sendNote" />
-      <VButton type="submit" size="small" :disabled="busy || !posting.ok || !draft.trim()" :label="t('attention.channel.send')" data-testid="channel-send" />
-    </form>
+    <template v-if="!local">
+      <p v-if="!posting.ok" class="denied" role="status" data-testid="channel-post-denied">{{ posting.reason }}</p>
+      <p v-if="!noting.ok" class="denied" role="status" data-testid="channel-note-denied">{{ noting.reason }}</p>
+      <form class="post" @submit.prevent="send">
+        <VTextarea v-model="draft" class="input" rows="2" :placeholder="t('attention.channel.placeholder')" :aria-label="t('attention.channel.placeholder')" :disabled="!posting.ok && !noting.ok" data-testid="channel-input" @keydown="onKeydown" />
+        <VButton v-tooltip="noting.ok ? t('attention.channel.noteHint') : noting.reason" severity="secondary" size="small" :disabled="busy || !noting.ok || !draft.trim()" :label="t('attention.channel.note')" data-testid="channel-note-send" @click="sendNote" />
+        <VButton type="submit" size="small" :disabled="busy || !posting.ok || !draft.trim()" :label="t('attention.channel.send')" data-testid="channel-send" />
+      </form>
+    </template>
   </section>
 </template>
 
@@ -248,10 +260,17 @@ onBeforeUnmount(() => {
 }
 
 .head {
+  display: flex;
+  gap: var(--vr-space-3);
+  align-items: center;
   padding: var(--vr-space-2) var(--vr-space-4);
   font-size: var(--vr-font-size-sm);
   font-weight: 600;
   border-bottom: 1px solid var(--vr-color-border);
+}
+
+.banner {
+  margin: var(--vr-space-2) var(--vr-space-4);
 }
 
 .note {

@@ -38,6 +38,7 @@ export { checkpointsByPrompt, isPrompt, latestModel, modelLabel, promptOfCheckpo
 export { useAgentMessages } from './model/agentMessages';
 export { agentName, channelPanelId, createChannel, deleteChannel, joinChannel, leaveChannel, channelRequestOf, grantChannelAccess, postKindOf, isAgentMessage, isChannelReply, isNoteMessage, isOwnAgentRequest, onChannelAppended, openChannel, openChannelFor, openQuestionsLoaded, ownAgentsFor, postNote, postToChannel, promoteChannelMessage, readChannel, readChannelGrants, readPresence, refreshChannels, revokeChannelGrant, settlementOf, useChannels, useChannelUnread, useLoadedChannelMessages, useOpenQuestions } from './model/channels';
 export type { ChannelGrant, ChannelMessage, ChannelSummary, ChannelPresent, LoadedChannelMessage, OpenQuestion } from './model/channels';
+export { dismissLocalChannelsNotice, openLocalChannel, readLocalChannel, useLocalChannels } from './model/localChannels';
 export { default as ChannelRequestCard } from './ui/ChannelRequestCard.vue';
 export { getMetrics } from './model/metrics';
 export type { MetricsSnapshot, SessionMetrics } from './model/metrics';

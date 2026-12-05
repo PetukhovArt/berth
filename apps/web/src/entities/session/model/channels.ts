@@ -70,7 +70,7 @@ async function listChannels(): Promise<ChannelSummary[]> {
   return reply.Channels.channels;
 }
 
-function messages(reply: Awaited<ReturnType<typeof call>>): ChannelMessage[] {
+export function channelMessages(reply: Awaited<ReturnType<typeof call>>): ChannelMessage[] {
   if (!('ChannelEvents' in reply)) throw new BerthCallError(t('agents.errors.unexpectedReply', { reply: Object.keys(reply).join('') }));
   return reply.ChannelEvents.events.map((event) => ({
     seq: event.seq,
@@ -107,7 +107,7 @@ export function useLoadedChannelMessages() {
 }
 
 export async function readChannel(channel: string, after: number): Promise<ChannelMessage[]> {
-  return remember(channel, messages(await call({ ReadChannel: { channel, after, agent: null } })));
+  return remember(channel, channelMessages(await call({ ReadChannel: { channel, after, agent: null } })));
 }
 
 export async function readPresence(channel: string): Promise<ChannelPresent[]> {
@@ -117,15 +117,15 @@ export async function readPresence(channel: string): Promise<ChannelPresent[]> {
 }
 
 export async function postToChannel(channel: string, content: string): Promise<ChannelMessage[]> {
-  return remember(channel, messages(await call({ PostToChannel: { channel, content, agent: null } })));
+  return remember(channel, channelMessages(await call({ PostToChannel: { channel, content, agent: null } })));
 }
 
 export async function postNote(channel: string, content: string): Promise<ChannelMessage[]> {
-  return remember(channel, messages(await call({ PostChannelNote: { channel, content, agent: null } })));
+  return remember(channel, channelMessages(await call({ PostChannelNote: { channel, content, agent: null } })));
 }
 
 export async function answerInChannel(channel: string, request: number, answer: string): Promise<ChannelMessage[]> {
-  return remember(channel, messages(await call({ AnswerInChannel: { channel, request, answer, agent: null } })));
+  return remember(channel, channelMessages(await call({ AnswerInChannel: { channel, request, answer, agent: null } })));
 }
 
 export async function promoteChannelMessage(channel: string, seq: number): Promise<void> {
@@ -187,7 +187,7 @@ export type OpenQuestion = { channel: string; message: ChannelMessage; request: 
 
 async function listOpenQuestions(): Promise<OpenQuestion[]> {
   const reply = await call({ ListOpenQuestions: {} });
-  const list = messages(reply);
+  const list = channelMessages(reply);
   const keys = 'ChannelEvents' in reply ? reply.ChannelEvents.events.map((event) => event.channel) : [];
   return list.flatMap((message, index) => {
     const request = channelRequestOf(message);

@@ -95,7 +95,7 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
         <RulesView class="vr-fade-in" />
       </template>
       <template #panel-channel="{ params, api }">
-        <ChannelView v-if="typeof params.key === 'string'" class="vr-fade-in" :channel="params.key" :panel="api" />
+        <ChannelView v-if="typeof params.key === 'string'" class="vr-fade-in" :channel="params.key" :local="params.local === true" :panel="api" />
       </template>
       <template #panel-markdown="{ params, api }">
         <MarkdownFile v-if="typeof params.path === 'string'" class="vr-fade-in" :path="params.path" :hash="typeof params.hash === 'string' ? params.hash : ''" @open-file="(path, hash) => sessions.openFile(path, { hash, from: api.id })" />

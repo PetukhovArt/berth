@@ -9,6 +9,7 @@ import { layoutIds, layoutText, normalizeLayout, singleStack, type Layout } from
 import { layoutLoaded, onLayoutText, saveLayout, savedLayout, startLayout } from '../../../shared/model/layoutFile';
 import { externalKey, externalOfKey, externalTarget, isExternalPanel, useExternalSessions, type ExternalSession } from './external';
 import { reviveChannel } from './channels';
+import { reviveLocalChannel } from './localChannels';
 import { markSeen, onAgentSpawned, sessionKey, useBerth, type SessionNode, type SessionRef, type WorktreeNode } from './berth';
 import { loadOpenTabs, saveOpenTabs } from './openTabs';
 import { sessionPaths } from '../lib/sessionPaths';
@@ -312,6 +313,7 @@ function createSessionDock() {
   dock.revivable(reviveExternal);
   dock.revivable(reviveMetrics);
   dock.revivable(reviveChannel);
+  dock.revivable(reviveLocalChannel);
   dock.hook({
     keep: (id) => !isSessionPanel(id) || (berth?.sessions.value.has(id) ?? false),
     ready: reopen,

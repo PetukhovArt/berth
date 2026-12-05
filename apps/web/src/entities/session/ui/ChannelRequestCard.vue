@@ -6,7 +6,7 @@ import { describeError } from '../model/berth';
 import { answerInChannel, requestOptionLabels, settleOpenQuestion, type ChannelMessage, type ChannelRequest, type ChannelSettlement } from '../model/channels';
 import { useMay } from '../model/hub';
 
-const props = defineProps<{ channel: string; message: ChannelMessage; request: ChannelRequest; settled: ChannelSettlement | null; own: boolean; clamp?: boolean }>();
+const props = defineProps<{ channel: string; message: ChannelMessage; request: ChannelRequest; settled: ChannelSettlement | null; own: boolean; clamp?: boolean; readonly?: boolean }>();
 const emit = defineEmits<{ answered: [messages: ChannelMessage[]] }>();
 
 const posting = useMay('channels.post');
@@ -55,9 +55,9 @@ function answerFreeText() {
     <p v-tooltip="clamp ? text : undefined" class="content" data-testid="channel-request-content">{{ text }}</p>
     <code v-if="request.detail" class="detail" data-testid="channel-request-detail">{{ request.detail }}</code>
     <p v-if="settled" class="request-state" data-testid="channel-request-settled">{{ settledText }}</p>
-    <p v-else-if="!own" class="request-state" data-testid="channel-request-owner-only">{{ t('attention.channel.request.ownerOnly') }}</p>
+    <p v-else-if="!own && !readonly" class="request-state" data-testid="channel-request-owner-only">{{ t('attention.channel.request.ownerOnly') }}</p>
     <p v-else-if="sent" class="request-state" data-testid="channel-request-sent">{{ t('attention.channel.request.sent') }}</p>
-    <div v-else class="actions">
+    <div v-else-if="!readonly" class="actions">
       <template v-if="request.kind === 'permission' && !request.options.length">
         <VButton size="small" :disabled="blocked" :label="t('feedback.allow')" data-testid="channel-request-allow" @click="answer('allow')" />
         <VButton size="small" severity="secondary" :disabled="blocked" :label="t('feedback.deny')" data-testid="channel-request-deny" @click="answer('deny')" />

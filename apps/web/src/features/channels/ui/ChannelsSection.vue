@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
-import { ChevronRight, Ellipsis, MessageSquare, Plus, Users } from '../../../shared/ui/icons';
-import { VBadge, VButton, VCheckbox, VContextMenu, VInputText, VMessage, VRowButton, vTooltip } from '../../../shared/ui/kit';
+import { ChevronRight, Ellipsis, MessageSquare, Plus, SquareTerminal, Users } from '../../../shared/ui/icons';
+import { useIsPhone, VBadge, VButton, VCheckbox, VContextMenu, VInputText, VMessage, VRowButton, vTooltip } from '../../../shared/ui/kit';
 import ConfirmPopover from '../../../shared/ui/ConfirmPopover.vue';
-import { createChannel, deleteChannel, describeError, isActive, leaveChannel, openChannel, useBerth, useChannels, useHubAdmin, useMay, useOpenQuestions, type ChannelSummary } from '../../../entities/session';
+import { createChannel, deleteChannel, describeError, dismissLocalChannelsNotice, isActive, leaveChannel, openChannel, openLocalChannel, useBerth, useChannels, useHubAdmin, useLocalChannels, useMay, useOpenQuestions, type ChannelSummary } from '../../../entities/session';
 import { channelFitsWorktree } from '../../../shared/lib/channelKey';
 import { useDock } from '../../../shared/model/dock';
 import { t } from '../../../shared/lib/i18n/i18n';
@@ -33,6 +33,22 @@ const all = shallowRef(false);
 const relevant = computed(() => channels.value.filter(listed));
 const hidden = computed(() => (filtering.value ? 0 : channels.value.length - relevant.value.length));
 const shown = computed(() => (filtering.value ? channels.value.filter((channel) => matchesWords(props.query, channel.key)) : all.value ? channels.value : relevant.value));
+const phone = useIsPhone();
+const { channels: localChannels, notice } = useLocalChannels();
+const localExpanded = shallowRef(false);
+const localOpen = computed(() => localExpanded.value || filtering.value);
+const localShown = computed(() => (filtering.value ? localChannels.value.filter((channel) => matchesWords(props.query, channel.key)) : localChannels.value));
+const LOCAL_PANEL = 'channel-local:';
+const activeLocal = computed(() => (activeKey.value?.startsWith(LOCAL_PANEL) ? activeKey.value.slice(LOCAL_PANEL.length) : null));
+
+function showLocal() {
+  expanded.value = true;
+  localExpanded.value = true;
+}
+
+function toggleLocal() {
+  if (!filtering.value) localExpanded.value = !localExpanded.value;
+}
 const { state } = useHubAdmin();
 const onHub = computed(() => state.value === 'member' || state.value === 'admin' || state.value === 'local');
 const isAdmin = computed(() => state.value === 'admin');
@@ -126,7 +142,7 @@ async function create() {
 </script>
 
 <template>
-  <section v-if="onHub && (!filtering || shown.length)" class="channels" data-testid="channels-section">
+  <section v-if="onHub && (!filtering || shown.length || localShown.length)" class="channels" data-testid="channels-section">
     <div class="head">
       <VButton v-tooltip="t('attention.channels.toggle')" class="toggle" size="small" text severity="secondary" :aria-expanded="open" :aria-disabled="filtering" :aria-label="t('attention.channels.toggle')" data-testid="channels-toggle" @click="toggle">
         <ChevronRight :size="14" class="chevron vr-chevron" />
@@ -147,6 +163,13 @@ async function create() {
           <VButton :label="t('common.cancel')" size="small" severity="secondary" text :disabled="saving" data-testid="channels-cancel" @click="form = false" />
         </div>
       </form>
+      <VMessage v-if="notice && !filtering" class="notice" severity="info" size="small" data-testid="channels-local-notice">
+        <span>{{ t('attention.channels.local.notice', { hub: notice, count: localChannels.length }) }}</span>
+        <span class="notice-actions">
+          <VButton v-if="!phone" link size="small" :label="t('attention.channels.local.show')" data-testid="channels-local-notice-show" @click="showLocal" />
+          <VButton text size="small" severity="secondary" :label="t('attention.channels.local.dismiss')" data-testid="channels-local-notice-dismiss" @click="dismissLocalChannelsNotice" />
+        </span>
+      </VMessage>
       <VMessage v-if="rowError" class="row-error" severity="error" size="small" data-testid="channels-row-error">{{ rowError }}</VMessage>
       <div v-for="channel in shown" :key="channel.key" class="item">
         <VRowButton v-tooltip="channel.shared ? `${channel.key} · ${t('attention.channels.sharedHint')}` : channel.key" :data-testid="`channel-row-${channel.key}`" @click="openChannel(channel.key)">
@@ -164,6 +187,22 @@ async function create() {
       <VRowButton v-if="hidden > 0" class="rest" density="compact" :aria-expanded="all" data-testid="channels-rest" @click="all = !all">
         {{ all ? t('attention.channels.fewer') : t('attention.channels.more', { count: hidden }) }}
       </VRowButton>
+      <template v-if="localShown.length">
+        <VRowButton v-tooltip="t('attention.channels.local.hint')" class="local-toggle" density="compact" :aria-expanded="localOpen" :aria-disabled="filtering" data-testid="channels-local-toggle" @click="toggleLocal">
+          <template #leading>
+            <ChevronRight :size="12" class="chevron vr-chevron" />
+            <SquareTerminal :size="14" class="row-icon" />
+          </template>
+          {{ t('attention.channels.local.title') }}
+          <template #trailing><span class="local-count">{{ localShown.length }}</span></template>
+        </VRowButton>
+        <template v-if="localOpen">
+          <VRowButton v-for="channel in localShown" :key="channel.key" v-tooltip="channel.key" class="local-row" :depth="1" :active="activeLocal === channel.key" :data-testid="`channel-local-row-${channel.key}`" @click="openLocalChannel(channel.key)">
+            <template #leading><MessageSquare :size="14" class="row-icon" /></template>
+            # {{ channel.key }}
+          </VRowButton>
+        </template>
+      </template>
     </template>
     <VContextMenu ref="menu" :model="menuItems">
       <template #item="{ item, props: itemProps }">
@@ -248,6 +287,36 @@ async function create() {
 
 .item:hover .badge {
   visibility: hidden;
+}
+
+.notice {
+  margin: 2px var(--vr-space-2) 6px;
+}
+
+.notice-actions {
+  display: flex;
+  gap: var(--vr-space-1);
+  margin-top: var(--vr-space-1);
+}
+
+.local-toggle {
+  color: var(--vr-color-text-muted);
+}
+
+.local-toggle[aria-disabled='true'] {
+  cursor: default;
+}
+
+.local-toggle[aria-expanded='true'] .chevron {
+  transform: rotate(90deg);
+}
+
+.local-count {
+  font-size: var(--vr-font-size-2xs);
+}
+
+.local-row {
+  color: var(--vr-color-text-muted);
 }
 
 .row-error {

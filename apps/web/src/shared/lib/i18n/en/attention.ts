@@ -68,6 +68,15 @@ export const attention = {
     deleteQuestion: 'Delete the Channel {key} with its messages for everyone? This cannot be undone.',
     more: '{count} more',
     fewer: 'Show fewer',
+    local: {
+      title: 'On this machine',
+      hint: 'Channels made before you joined the team hub. Read only.',
+      tag: 'on this machine',
+      banner: 'Read only. This Channel stays on this machine and is not copied to the team hub.',
+      notice: 'You joined {hub}. Channels made before stay on this machine, read only: {count}.',
+      show: 'Show them',
+      dismiss: 'Dismiss',
+    },
   },
   channel: {
     messages: 'Channel {key}',

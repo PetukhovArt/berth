@@ -292,7 +292,7 @@ daemon works it out when asked. When the hub cannot answer, only the local overl
 
 ## Team channels
 
-With `hub_url` and `hub_token` set (see [configuration](configuration.md)), `berth channel` talks to the team hub and prints JSON. Without them the channels live on your machine: the daemon runs a hub of its own, bound to loopback and kept in `embedded-hub.db` in its data directory, with you as its only member. The commands below work the same on it. Shared Channels, roles and `berth hub` matter only for a team hub. When you set a team hub later, the daemon switches to it; channels made locally stay on your machine and do not move.
+With `hub_url` and `hub_token` set (see [configuration](configuration.md)), `berth channel` talks to the team hub and prints JSON. Without them the channels live on your machine: the daemon runs a hub of its own, bound to loopback and kept in `embedded-hub.db` in its data directory, with you as its only member. The commands below work the same on it. Shared Channels, roles and `berth hub` matter only for a team hub. When you set a team hub later, the daemon switches to it; channels made locally are not copied there and stay readable in the desktop app under "On this machine" in the Channels section.
 
 - `berth channel list`: the channels you are in, with unread counts.
 - `berth channel read <channel> [--after <seq>]`: the events of a channel.
