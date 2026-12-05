@@ -24,16 +24,21 @@ async fn start(dir: &tempfile::TempDir) -> String {
     format!("http://{}", hub.addr)
 }
 
-async fn member(url: &str, name: &str) -> (String, HubClient) {
+async fn person(url: &str, name: &str, role: &str) -> (String, String) {
     let (id, token) = HubClient::pair(url, name).await.unwrap();
     HubClient::new(url, "admin-secret")
         .unwrap()
         .admin_change(&AdminChange::SetRole {
             member: id.clone(),
-            role: "member".into(),
+            role: role.into(),
         })
         .await
         .unwrap();
+    (id, token)
+}
+
+async fn member(url: &str, name: &str) -> (String, HubClient) {
+    let (id, token) = person(url, name, "member").await;
     (id, HubClient::new(url, &token).unwrap())
 }
 
@@ -42,6 +47,85 @@ fn save(path: &str, content: &str) -> Vec<StoreChange> {
         path: path.into(),
         content: Some(content.into()),
     }]
+}
+
+async fn git_clone(dir: &std::path::Path, remote: &str, into: &std::path::Path) {
+    let empty = dir.join("empty.gitconfig");
+    std::fs::write(&empty, "").unwrap();
+    let out = tokio::process::Command::new("git")
+        .args(["-c", "credential.helper=", "clone", "--quiet", remote])
+        .arg(into)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", &empty)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env_remove("GIT_ASKPASS")
+        .env_remove("SSH_ASKPASS")
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git clone failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[tokio::test]
+async fn a_member_clones_the_store_and_a_guest_or_a_stranger_cannot() {
+    require_git();
+    let dir = tempfile::tempdir().unwrap();
+    let url = start(&dir).await;
+    let (mia_id, mia_token) = person(&url, "mia", "member").await;
+    let remote = format!(
+        "{}/store/org.git",
+        url.replacen("http://", &format!("http://mia:{mia_token}@"), 1)
+    );
+
+    git_clone(dir.path(), &remote, &dir.path().join("empty")).await;
+    assert!(dir.path().join("empty").join(".git").is_dir());
+
+    let own = format!("members/{mia_id}/definitions/fixer.yaml");
+    HubClient::new(&url, &mia_token)
+        .unwrap()
+        .store_commit(&save(&own, "v: 1\nname: fixer\n"), None)
+        .await
+        .unwrap();
+    let clone = dir.path().join("clone");
+    git_clone(dir.path(), &remote, &clone).await;
+    assert_eq!(
+        std::fs::read_to_string(clone.join(&own)).unwrap(),
+        "v: 1\nname: fixer\n"
+    );
+
+    let refs = format!("{url}/store/org.git/info/refs?service=git-upload-pack");
+    let http = reqwest::Client::new();
+    let stranger = http.get(&refs).send().await.unwrap();
+    assert_eq!(stranger.status(), reqwest::StatusCode::UNAUTHORIZED);
+    assert!(stranger
+        .headers()
+        .get("www-authenticate")
+        .is_some_and(|v| v.to_str().unwrap().starts_with("Basic")));
+
+    let (_, gus_token) = person(&url, "gus", "guest").await;
+    let guest = http
+        .get(&refs)
+        .basic_auth("gus", Some(&gus_token))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(guest.status(), reqwest::StatusCode::FORBIDDEN);
+    let refused = guest.text().await.unwrap();
+    assert!(refused.contains("`store.read`"), "{refused}");
+
+    let push = http
+        .get(format!(
+            "{url}/store/org.git/info/refs?service=git-receive-pack"
+        ))
+        .basic_auth("mia", Some(&mia_token))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(push.status(), reqwest::StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]

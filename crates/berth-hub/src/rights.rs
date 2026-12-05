@@ -356,7 +356,14 @@ pub(crate) fn authorize(
     headers: &HeaderMap,
     need: impl Into<Need>,
 ) -> Result<Principal, Refusal> {
-    let presented = bearer(headers);
+    authorize_token(store, bearer(headers), need)
+}
+
+pub(crate) fn authorize_token(
+    store: &Store,
+    presented: &str,
+    need: impl Into<Need>,
+) -> Result<Principal, Refusal> {
     if presented.is_empty() {
         return Err(Refusal::Unauthenticated);
     }

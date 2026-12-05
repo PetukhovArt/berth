@@ -133,6 +133,18 @@ impl HubStore {
         Ok(())
     }
 
+    pub(crate) async fn http_backend(&self) -> Result<Command> {
+        if !self.exists() {
+            let _write = self.write.lock().await;
+            self.ensure().await?;
+        }
+        let mut cmd = self.command();
+        cmd.arg("http-backend")
+            .env("GIT_PROJECT_ROOT", &self.dir)
+            .env("GIT_HTTP_EXPORT_ALL", "1");
+        Ok(cmd)
+    }
+
     async fn rev(&self, rev: &str) -> Result<Option<String>> {
         let mut cmd = self.in_repo();
         cmd.args(["rev-parse", "--verify", "--quiet"])

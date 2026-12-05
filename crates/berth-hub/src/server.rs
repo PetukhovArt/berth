@@ -2,7 +2,7 @@ use crate::auth::config::AuthConfig;
 use crate::auth::flow::{self, Auth};
 use crate::auth::identities;
 use crate::context::{self, Touched};
-use crate::hub_store::HubStore;
+use crate::hub_store::{smart_http, HubStore};
 use crate::presence::{Presence, Present, PRESENCE_TTL};
 use crate::protocol::{
     HubVersion, Peer, CAPABILITIES, HUB_PROTOCOL, PROTOCOL_HEADER, UNVERSIONED_BERTH,
@@ -13,7 +13,7 @@ use crate::store::{Event, Store, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST, KIND_S
 use crate::stream::{Ended, EndedWhy, PING_EVERY};
 use crate::tls::{acceptor, TlsFiles, TlsListener};
 use anyhow::Result;
-use axum::extract::{Query, Request, State};
+use axum::extract::{DefaultBodyLimit, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -198,6 +198,12 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         .route("/version", get(version))
         .route("/auth/start", get(flow::start))
         .route("/auth/callback", get(flow::callback))
+        .route(smart_http::INFO_REFS, get(smart_http::info_refs))
+        .route(
+            smart_http::UPLOAD_PACK,
+            post(smart_http::upload_pack).layer(DefaultBodyLimit::max(smart_http::REQUEST_MAX)),
+        )
+        .route(smart_http::RECEIVE_PACK, post(smart_http::receive_pack))
         .with_state(state);
     let listener = tokio::net::TcpListener::bind(bind).await?;
     let addr = listener.local_addr()?;

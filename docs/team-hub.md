@@ -240,9 +240,9 @@ from the team hub and type it once.
 ## Hub Store
 
 The hub keeps a git repository for its Organization, the Hub Store, in a `hub.store/` directory beside
-`hub.db` (`--db` moves both). It is made the first time someone saves a file, so a hub nobody writes
-to has none. The Hub Store runs the `git` program, so the hub host needs git 2.38 or newer on its
-`PATH`; without it, or with an older one, the Hub Store answers 503 with a sentence that says so and
+`hub.db` (`--db` moves both). It is made the first time someone saves a file or clones it, so a hub
+nobody uses it on has none. The Hub Store runs the `git` program, so the hub host needs git 2.38 or
+newer on its `PATH`; without it, or with an older one, the Hub Store answers 503 with a sentence that says so and
 the rest of the hub works as before. The hub reads neither the host's system nor its global git
 config. Back up `hub.store/` together with `hub.db`.
 
@@ -259,3 +259,17 @@ read at, a save is refused with 409 when one of its files changed since then. `G
 current commit, `GET /store/tree` the files, and `GET /store/file?path=` one file. Every save that
 changes something writes one row to the audit. A hub that has these routes lists `store` under
 `capabilities` at `GET /version`. Nothing in the app or in `berth` uses them yet.
+
+To read the whole Hub Store, clone it with git from the path `GET /store` gives as `clone_path`:
+
+```sh
+git clone https://hub.example.com/store/org.git
+```
+
+Git asks for a user name and a password: any user name works, and the password is your device token
+(`hub_token` in `config.json`) or a Hub Session's access token. You can also put both in the URL, as
+in `https://me:<token>@hub.example.com/store/org.git`, but git then keeps the token in the clone's
+`.git/config`. Cloning needs `store.read`, so a Guest is refused with 403, and git without a token
+gets 401 and asks for one. A Hub Store nobody has saved to yet clones as an empty repository. Pushing
+to the clone is not open yet and is refused with 403: save files through `POST /store/commit`. The
+clone routes do not check the hub protocol, since git sends no `berth-hub-protocol` header.

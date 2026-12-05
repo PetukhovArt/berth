@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 
 mod path;
 mod repo;
+pub(crate) mod smart_http;
 
 pub(crate) use repo::HubStore;
 pub use repo::StoreEntry;
@@ -49,7 +50,12 @@ pub(crate) async fn view(State(s): State<Shared>, headers: HeaderMap) -> Reply {
     reader(&s, &headers)?;
     let git = s.hub_store.ready().await?.to_string();
     let head = s.hub_store.head().await.map_err(Refusal::Internal)?;
-    Ok(Json(json!({ "org": ORG_ID, "head": head, "git": git })))
+    Ok(Json(json!({
+        "org": ORG_ID,
+        "head": head,
+        "git": git,
+        "clone_path": smart_http::CLONE_PATH,
+    })))
 }
 
 #[derive(Deserialize)]
