@@ -1,6 +1,9 @@
-export type { RuleCanvases, RuleRun, RuleSkip, ShownRule, StepState } from './model/types';
+export type { RuleCanvases, RuleCheck, RuleProblem, RuleRun, RuleSkip, ShownRule, StepState } from './model/types';
+export { armSize, canMove, deleteStep, filterOf, FILTER_OPS, flatFilter, insertStep, isSpan, moveStep, splitPath, STEP_KINDS, stepOf, withReactionField, withRuleField, withStepFields, withTrigger, type FilterJoin, type FilterRow, type InsertAt, type RuleAst } from './lib/draft';
+export { discardDraft, editRule, isBehind, useRuleDrafts, type RuleDraft } from './model/drafts';
+export { changedOnly, lineDiff, type DiffLine } from './lib/yamlDiff';
 export { freshSkip, ruleBadge, ruleStatus, turnedOff, type RuleBadge } from './lib/status';
-export { parseCanvases, parseRun } from './model/parse';
+export { parseCanvases, parseCheck, parseRun } from './model/parse';
 export { liveRun, withRun } from './lib/live';
 export { stepAt, stepsOf, triggerOf, triggerSummary, type RuleStep, type StepKind } from './lib/steps';
 export { groupRules, type GroupLink, type RuleGroup } from './lib/groups';

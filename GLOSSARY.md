@@ -227,6 +227,10 @@ _Avoid_: model router (that is `apps/model-router`, a proxy), fallback
 The part of a rule that picks Events: the Event kind it is `on`, its source (`schedule`, `webhook`, `forge` or any), a filter and the least time between two starts; when it takes an Event, the hub starts the rule's Reaction. `berth schedule` and `berth webhook` are short forms that write a personal rule whose Trigger is `schedule.due` or `webhook.called` and whose one step is `send_prompt`; `berth triggers` lists and removes those rules. The stored prompts of older berth versions (`prompt_triggers`) turn into such rules at the first start and stop firing on their own.
 _Avoid_: cron job, automation, scheduled prompt (that is a rule with a schedule Trigger)
 
+**Rule draft**
+An unpublished edit of a rule made on the rules canvas: the rule's AST with the change, the version it started from (its base) and that version's YAML. It lives in the desktop app's `localStorage` on one device (`berth.ruleDrafts`, `apps/web/src/entities/rule/model/drafts.ts`) until Publish or Discard. The daemon checks it with `CheckRule`; Publish sends it with `PublishRule` and the base, and the hub refuses it when the rule has moved past the base.
+_Avoid_: unsaved rule, pending version (that is an Agent's version waiting for approval)
+
 ## Daemon mechanisms
 
 **Prewarm Pool**

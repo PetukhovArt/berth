@@ -1,4 +1,4 @@
-import type { CanvasRule, DisabledBy, OrgProject, OrgWorkspace, RuleCanvas, RuleCanvases, RuleOrg, RuleRun, RuleSkip, StepProgress, StepState, TeamCanvas, WaitingVersion, WorkspaceLink } from './types';
+import type { CanvasRule, DisabledBy, OrgProject, OrgWorkspace, RuleCanvas, RuleCanvases, RuleOrg, RuleCheck, RuleProblem, RuleRun, RuleSkip, StepProgress, StepState, TeamCanvas, WaitingVersion, WorkspaceLink } from './types';
 
 type Raw = Record<string, unknown>;
 
@@ -8,7 +8,8 @@ const record = (value: unknown): Raw | null => (typeof value === 'object' && val
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 const maybeText = (value: unknown): string | null => (typeof value === 'string' ? value : null);
-const number = (value: unknown): number => (typeof value === 'number' ? value : 0);
+const strings = (value: unknown): string[] => list(value).filter((item): item is string => typeof item === 'string');
+const number =(value: unknown): number => (typeof value === 'number' ? value : 0);
 const maybeNumber = (value: unknown): number | null => (typeof value === 'number' ? value : null);
 
 function step(value: unknown): StepProgress | null {
@@ -111,9 +112,24 @@ export function parseRun(json: string): RuleRun | null {
   }
 }
 
+function problem(value: unknown): RuleProblem | null {
+  const raw = record(value);
+  return raw && typeof raw.node === 'string' && typeof raw.message === 'string' ? { node: raw.node, field: text(raw.field), message: raw.message } : null;
+}
+
+export function parseCheck(json: string): RuleCheck | null {
+  try {
+    const raw = record(JSON.parse(json));
+    if (!raw || !Array.isArray(raw.problems)) return null;
+    return { problems: raw.problems.map(problem).filter((item): item is RuleProblem => item !== null), yaml: text(raw.yaml), version: text(raw.version) };
+  } catch {
+    return null;
+  }
+}
+
 export function parseCanvases(json: string): RuleCanvases | null {
   const raw = record(JSON.parse(json));
   if (!raw || !('personal' in raw)) return null;
   const local = record(raw.local);
-  return { personal: canvas(raw.personal), team: team(raw.team), hubProjects: list(local?.hub_projects).filter((id): id is string => typeof id === 'string') };
+  return { personal: canvas(raw.personal), team: team(raw.team), hubProjects: strings(local?.hub_projects), eventKinds: strings(local?.event_kinds) };
 }
