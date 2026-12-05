@@ -300,7 +300,8 @@ clone routes do not check the hub protocol, since git sends no `berth-hub-protoc
 `git push` to the clone follows the same rights as a save, checked by a `pre-receive` hook the hub
 puts in the repository. A push may only fast-forward `main`; another branch, a tag, a force push or a
 deleted `main` is refused. Every path the push changes must be in a folder you may write, and a
-symlink, a submodule, a `rules/` folder or `org/apps/` is refused to everyone. A refused push rejects
+symlink, a submodule, a `rules/` folder or `org/apps/` is refused to everyone. A Definition file in a
+`definitions/` folder is checked as a save checks it. A refused push rejects
 all of its refs and git prints the reason after `remote:`, as in ``your role `Member` does not grant
 `store.team`: workspaces/w-1/definitions/fixer.yaml``. The audit row of a push records the person
 whose token pushed, not the author written in the commits. The hook runs the `berth` program the hub

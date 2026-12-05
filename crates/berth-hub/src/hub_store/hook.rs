@@ -1,4 +1,5 @@
-use super::path::case_clash;
+use super::definition::{self, is_definition};
+use super::path::{area, case_clash};
 use super::policy::{decide, Changed, RefMove, RefUpdate, StoreWriter};
 use super::repo::MAIN;
 use crate::rights::Refusal;
@@ -33,11 +34,32 @@ fn checked_push() -> Result<(), String> {
         .read_to_string(&mut input)
         .map_err(|e| format!("the hook could not read the pushed refs: {e}"))?;
     let mut updates = Vec::new();
+    let mut tips = Vec::new();
     for line in input.lines().filter(|l| !l.trim().is_empty()) {
         let (old, new, name) = parse_update(line)?;
         updates.push(ref_update(old, new, name)?);
+        tips.push(new.to_string());
     }
-    decide(&by, &updates).map_err(sentence)
+    decide(&by, &updates).map_err(sentence)?;
+    for (update, tip) in updates.iter().zip(&tips) {
+        let definitions = update
+            .changes
+            .iter()
+            .filter(|c| c.new_mode.is_some() && is_definition(&c.path));
+        for changed in definitions {
+            let spec = format!("{tip}:{}", changed.path);
+            let blob = git_ok(&["cat-file", "blob", spec.as_str()])?;
+            checked_definition(&changed.path, &blob)?;
+        }
+    }
+    Ok(())
+}
+
+fn checked_definition(path: &str, blob: &[u8]) -> Result<(), String> {
+    let text = std::str::from_utf8(blob)
+        .map_err(|_| format!("`{path}` is not UTF-8 text, which a Definition must be"))?;
+    let area = area(path).map_err(sentence)?;
+    definition::checked(path, &area, text).map_err(sentence)
 }
 
 pub(crate) fn hook_program() -> Option<String> {
@@ -232,6 +254,24 @@ mod tests {
         );
         assert!(is_zero(&zero) && !is_zero(&new));
         assert!(parse_update("refs/heads/main").is_err());
+    }
+
+    #[test]
+    fn a_pushed_definition_is_checked_as_a_commit_checks_it() {
+        let path = "members/m-1/definitions/fixer.yaml";
+        let fixer = "v: 1\nname: fixer\nscope: personal\nharness: claude\n";
+        assert!(checked_definition(path, fixer.as_bytes()).is_ok());
+        let bad_harness = fixer.replace("harness: claude", "harness: clod");
+        let refused = checked_definition(path, bad_harness.as_bytes()).unwrap_err();
+        assert!(
+            refused.contains("4:") && refused.contains("`clod`"),
+            "{refused}"
+        );
+        let team_scope = fixer.replace("scope: personal", "scope: org");
+        let refused = checked_definition(path, team_scope.as_bytes()).unwrap_err();
+        assert!(refused.contains("scope `org`"), "{refused}");
+        let refused = checked_definition(path, b"v: 1\n\xff\n").unwrap_err();
+        assert!(refused.contains("UTF-8"), "{refused}");
     }
 
     #[test]

@@ -27,6 +27,10 @@ pub(crate) fn checked(path: &str, area: &PermissionArea, text: &str) -> Result<(
     Ok(())
 }
 
+pub(crate) fn is_definition(path: &str) -> bool {
+    definition_stem(path).is_some()
+}
+
 fn definition_stem(path: &str) -> Option<&str> {
     let (folder, file) = path.rsplit_once('/')?;
     if folder.rsplit('/').next() != Some("definitions") {
