@@ -22,7 +22,7 @@ use tokio::task::JoinSet;
 
 pub(crate) const ROLE: &str = "sandbox";
 const ROLE_NAME: &str = "Sandbox";
-const ROLE_PERMISSIONS: [Permission; 8] = [
+const ROLE_PERMISSIONS: [Permission; 9] = [
     Permission::ChannelsRead,
     Permission::ChannelsPost,
     Permission::ChannelsCreate,
@@ -31,6 +31,7 @@ const ROLE_PERMISSIONS: [Permission; 8] = [
     Permission::ContextWrite,
     Permission::StoreRead,
     Permission::ModelsUse,
+    Permission::ModelsService,
 ];
 const PROVIDER_LABEL: &str = "sandbox:";
 const NO_PROVIDER: &str = "this hub has no sandbox provider: cloud sandboxes need a team hub with a `[[sandbox]]` section in hub.toml";
