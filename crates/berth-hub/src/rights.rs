@@ -31,11 +31,15 @@ pub enum Permission {
     ModelsUse,
     ModelsService,
     ModelsManage,
+    MachinesRead,
+    MachinesPlace,
+    MachinesManage,
+    MachinesHostUnattended,
     AdminManage,
 }
 
 impl Permission {
-    pub const ALL: [Permission; 20] = [
+    pub const ALL: [Permission; 24] = [
         Self::ChannelsRead,
         Self::ChannelsPost,
         Self::ChannelsCreate,
@@ -55,6 +59,10 @@ impl Permission {
         Self::ModelsUse,
         Self::ModelsService,
         Self::ModelsManage,
+        Self::MachinesRead,
+        Self::MachinesPlace,
+        Self::MachinesManage,
+        Self::MachinesHostUnattended,
         Self::AdminManage,
     ];
 
@@ -79,6 +87,10 @@ impl Permission {
             Self::ModelsUse => "models.use",
             Self::ModelsService => "models.service",
             Self::ModelsManage => "models.manage",
+            Self::MachinesRead => "machines.read",
+            Self::MachinesPlace => "machines.place",
+            Self::MachinesManage => "machines.manage",
+            Self::MachinesHostUnattended => "machines.host_unattended",
             Self::AdminManage => "admin.manage",
         }
     }

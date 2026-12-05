@@ -3,6 +3,7 @@ use crate::auth::flow::{self, Auth};
 use crate::auth::identities;
 use crate::context::{self, Touched};
 use crate::hub_store::{smart_http, HubStore};
+use crate::machines::MachinesSeen;
 use crate::models::{Keyring, SecretKey};
 use crate::presence::{Presence, Present, PRESENCE_TTL};
 use crate::protocol::{
@@ -38,6 +39,7 @@ const RULE_FRAMES_BACKLOG: usize = 256;
 pub(crate) struct Shared {
     pub(crate) store: Arc<Mutex<Store>>,
     presence: Arc<Mutex<Presence>>,
+    pub(crate) machines_seen: Arc<Mutex<MachinesSeen>>,
     pub(crate) touched: Arc<Mutex<Touched>>,
     pub(crate) hub_store: Arc<HubStore>,
     pub(crate) appended: tokio::sync::broadcast::Sender<Event>,
@@ -156,6 +158,7 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
     let state = Shared {
         store: Arc::new(Mutex::new(store)),
         presence: Arc::new(Mutex::new(Presence::new(presence_ttl))),
+        machines_seen: Arc::new(Mutex::new(MachinesSeen::new(presence_ttl))),
         touched: Arc::new(Mutex::new(Touched::new(presence_ttl))),
         hub_store: Arc::new(HubStore::beside(db, store_mirror)),
         appended: tokio::sync::broadcast::channel(APPENDED_BACKLOG).0,
@@ -221,6 +224,9 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
             "/models/usage",
             get(crate::models::usage_view).post(crate::models::usage_report),
         )
+        .route("/machines", get(crate::machines::list))
+        .route("/machines/register", post(crate::machines::register))
+        .route("/machines/change", post(crate::machines::change))
         .route("/stream", get(crate::stream::stream))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),

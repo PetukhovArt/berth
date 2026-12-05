@@ -163,12 +163,18 @@ pub enum AuditAction {
     ModelAccountRotated,
     #[serde(rename = "model.account_removed")]
     ModelAccountRemoved,
+    #[serde(rename = "machine.registered")]
+    MachineRegistered,
+    #[serde(rename = "machine.changed")]
+    MachineChanged,
+    #[serde(rename = "machine.removed")]
+    MachineRemoved,
     #[serde(rename = "unknown", other)]
     Unknown,
 }
 
 impl AuditAction {
-    const ALL: [AuditAction; 30] = [
+    const ALL: [AuditAction; 33] = [
         Self::RoleSaved,
         Self::RoleDeleted,
         Self::MemberRole,
@@ -199,6 +205,9 @@ impl AuditAction {
         Self::ModelAccountSaved,
         Self::ModelAccountRotated,
         Self::ModelAccountRemoved,
+        Self::MachineRegistered,
+        Self::MachineChanged,
+        Self::MachineRemoved,
     ];
 
     fn key(self) -> &'static str {
@@ -233,6 +242,9 @@ impl AuditAction {
             Self::ModelAccountSaved => "model.account_saved",
             Self::ModelAccountRotated => "model.account_rotated",
             Self::ModelAccountRemoved => "model.account_removed",
+            Self::MachineRegistered => "machine.registered",
+            Self::MachineChanged => "machine.changed",
+            Self::MachineRemoved => "machine.removed",
             Self::Unknown => "unknown",
         }
     }
@@ -567,6 +579,7 @@ fn revoke(db: &Connection, member: &str) -> Result<Option<Applied>, Refusal> {
         [member],
     )?;
     sessions::revoke_member(db, member)?;
+    crate::machines::remove_of_revoked_member(db, member)?;
     Ok(Some(Applied {
         action: AuditAction::MemberRevoked,
         target: member.to_string(),

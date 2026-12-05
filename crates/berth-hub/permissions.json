@@ -18,5 +18,9 @@
   "models.use":      { "builtin": ["admin", "member"] },
   "models.service":  { "builtin": ["admin"] },
   "models.manage":   { "builtin": ["admin"] },
+  "machines.read":   { "builtin": ["admin", "member"] },
+  "machines.place":  { "builtin": ["admin", "member"] },
+  "machines.manage": { "builtin": ["admin"] },
+  "machines.host_unattended": { "builtin": [] },
   "admin.manage":    { "builtin": ["admin"] }
 }

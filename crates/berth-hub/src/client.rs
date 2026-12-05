@@ -3,13 +3,14 @@ use crate::auth::flow::ProviderView;
 use crate::ceiling::{Ceiling, CeilingBody, CeilingReply};
 use crate::context::Touching;
 use crate::hub_store::{StoreChange, StoreCommitted, StoreFile};
+use crate::machines::{MachineChange, MachineRegistration, MachineView};
 use crate::models::{Lease, LeaseAsk, ModelChange, ModelsView, UsageQuery, UsageReport, UsageView};
 use crate::org::{OrgChange, OrgProposal, OrgView, ResolvedRemote};
 use crate::presence::Present;
 use crate::protocol::{
-    HubVersion, Peer, BERTH_VERSION, CAPABILITY_MODEL_ACCESS, CAPABILITY_RULES,
-    CAPABILITY_RULE_CANVAS, CAPABILITY_RULE_EDIT, CAPABILITY_RULE_STREAM, CAPABILITY_STORE,
-    HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
+    HubVersion, Peer, BERTH_VERSION, CAPABILITY_MACHINES, CAPABILITY_MODEL_ACCESS,
+    CAPABILITY_RULES, CAPABILITY_RULE_CANVAS, CAPABILITY_RULE_EDIT, CAPABILITY_RULE_STREAM,
+    CAPABILITY_STORE, HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
 };
 use crate::rights::Me;
 use crate::rules::canvas::{RuleCanvas, CANVAS_RUNS};
@@ -478,6 +479,37 @@ impl HubClient {
         }
         Ok(serde_json::from_value(
             self.models_call("GET", &path, None).await?,
+        )?)
+    }
+
+    async fn machines_call(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
+        let hub = self.hub_version().await?;
+        if !hub.capabilities.iter().any(|c| c == CAPABILITY_MACHINES) {
+            bail!(
+                "the hub runs berth {}, which keeps no Machines: update it to {BERTH_VERSION} or newer",
+                hub.version
+            );
+        }
+        self.call(method, path, body).await
+    }
+
+    pub async fn register_machine(&self, machine: &MachineRegistration) -> Result<MachineView> {
+        Ok(serde_json::from_value(
+            self.machines_call("POST", "/machines/register", Some(json!(machine)))
+                .await?,
+        )?)
+    }
+
+    pub async fn machines(&self) -> Result<Vec<MachineView>> {
+        Ok(serde_json::from_value(
+            self.machines_call("GET", "/machines", None).await?,
+        )?)
+    }
+
+    pub async fn machine_change(&self, change: &MachineChange) -> Result<Vec<MachineView>> {
+        Ok(serde_json::from_value(
+            self.machines_call("POST", "/machines/change", Some(json!(change)))
+                .await?,
         )?)
     }
 
