@@ -28,6 +28,9 @@ pub(crate) fn register_soon() {
 }
 
 pub(crate) fn machine_id(store: &Store) -> Result<String> {
+    if let Some(mode) = crate::sandbox_run::mode() {
+        return Ok(mode.machine.clone());
+    }
     let conn = store.conn();
     let kept: Option<String> = conn
         .query_row(

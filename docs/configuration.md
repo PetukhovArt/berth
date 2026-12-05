@@ -594,6 +594,10 @@ recognition is unavailable).
 | `BERTH_SECRETS` | `file` makes the desktop app keep connector secrets in `secrets.json` in its settings directory instead of the system keychain, which dev runs use; `berth-server` also takes `auto` (the default) and `keyring` |
 | `BERTH_APP_ROOT` | install root of the desktop working copy, moved for a test (see [Windows](windows.md) and [macOS](macos.md)) |
 | `BERTH_REMOTE` | `ssh` destination of another machine; the desktop app shows that machine's Daemon instead of the local one (see below) |
+| `BERTH_SANDBOX` | set by the team hub in a cloud sandbox to its Sandbox Provider id: the daemon runs the one Agent placed on it, pushes its branch, posts the result and tells the hub the run ended (see [cloud sandboxes](team-hub.md#cloud-sandboxes)) |
+| `BERTH_MACHINE_ID` | the Machine id the hub made for a cloud sandbox; it wins over the one the daemon keeps |
+| `BERTH_SANDBOX_DEADLINE` | when a cloud sandbox's time is up, in ms since the Unix epoch; the run ends 2 minutes before |
+| `BERTH_HUB_URL`, `BERTH_HUB_TOKEN` | the hub a cloud sandbox joins and its token, read only by the Sandbox Image's entrypoint, which writes them to `config.json` |
 
 ### Berth on another machine
 

@@ -549,6 +549,16 @@ impl HubClient {
         Ok(())
     }
 
+    pub async fn sandbox_ended(&self, work: &str, outcome: &str) -> Result<()> {
+        self.call(
+            "POST",
+            "/sandboxes/ended",
+            Some(json!({ "work": work, "outcome": outcome })),
+        )
+        .await?;
+        Ok(())
+    }
+
     pub async fn require_apps(&self) -> Result<()> {
         let hub = self.hub_version().await?;
         if !hub.capabilities.iter().any(|c| c == CAPABILITY_APPS) {

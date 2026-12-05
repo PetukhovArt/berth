@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added cloud sandboxes: work placed with isolation `sandbox` runs its Agent in a sandbox that a `[[sandbox]]` provider in the team hub's `hub.toml` creates, the sandbox pushes the branch and posts the result in the Channel, and the hub destroys it when the run ends or its time is up (#109)
 - Added a notification when your own merge request is sent back for changes in a connected GitHub or GitLab and stays so for 3 minutes, on the desktop and on the phone when push is on (#70)
 - Added a notification when someone mentions you in a comment on a Jira task, on the desktop and on the phone when push is on; mentions within one minute come as one with their count (#70)
 - Added notifications when a Jira task is assigned to you or the status of your task changes and holds for 3 minutes, on the desktop and on the phone when push is on; tasks waiting when the app starts stay quiet, and clicking it opens the task (#70)

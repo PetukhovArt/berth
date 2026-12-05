@@ -553,3 +553,10 @@ of `machines.manage` removes its Machine. A destroy that fails is retried with a
 sandbox still counts against `max_live` until it succeeds. Then the hub posts why the sandbox is gone
 in the Agent's Channel (unless the run finished), revokes the sandbox's member and removes its Machine.
 The audit records `sandbox.created` and `sandbox.destroyed`.
+
+Inside the sandbox the daemon starts the Agent on a team Model Account leased for that work, never on a
+personal sign-in. The run ends when the Agent finishes a turn and stays idle for 10 seconds, when its
+process dies, or 2 minutes before the deadline. The daemon then pushes the Worktree's branch to
+`origin` (a commit the Agent did not make is not made for it), posts a Result in the Channel with the
+outcome, the branch, the commit and whether it was pushed, and tells the hub through
+`POST /sandboxes/ended`. Uncommitted files, the terminal and the transcript are gone with the sandbox.

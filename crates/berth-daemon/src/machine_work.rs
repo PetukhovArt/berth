@@ -329,9 +329,19 @@ impl Daemon {
                 crate::container::offer(&config)
                     .map_err(|why| anyhow!("this Machine runs no container Agents: {why}"))?;
             }
-            Isolation::Sandbox => bail!("this Machine runs no Agents in `sandbox` isolation"),
+            Isolation::Sandbox => {
+                if crate::sandbox_run::mode().is_none() {
+                    bail!("this Machine runs no Agents in `sandbox` isolation");
+                }
+                if let Err(e) = crate::hub_projects::register(&self.store, hub_key, hub).await {
+                    tracing::warn!(error = %e, "matching the sandbox's repos to hub Projects failed");
+                }
+            }
         }
-        accepts(hub, &config, requester).await?;
+        let in_sandbox = *isolation == Isolation::Sandbox;
+        if !in_sandbox {
+            accepts(hub, &config, requester).await?;
+        }
         let kind = AgentKind::parse(harness)
             .filter(|kind| AgentKind::NATIVE.contains(kind))
             .ok_or_else(|| anyhow!("no harness `{harness}` in berth"))?;
@@ -377,19 +387,22 @@ impl Daemon {
             .map(|a| a.name.clone())
             .collect::<Vec<_>>();
         let name = crate::sibling::sibling_name(&taken);
-        let created = self
-            .create_agent_by_default(CreateAgentSpec {
-                worktree,
-                name: name.clone(),
-                kind,
-                model: model.clone(),
-                effort: effort.clone(),
-                auto_title: true,
-                starting_prompt: Some(prompt.clone()),
-                definition: None,
-                access: None,
-            })
-            .await?;
+        let start = self.create_agent_by_default(CreateAgentSpec {
+            worktree: worktree.clone(),
+            name: name.clone(),
+            kind,
+            model: model.clone(),
+            effort: effort.clone(),
+            auto_title: true,
+            starting_prompt: Some(prompt.clone()),
+            definition: None,
+            access: None,
+        });
+        let created = if in_sandbox {
+            crate::model_access::leased_by_work(hub_key, hub, work_id, start).await?
+        } else {
+            start.await?
+        };
         let EntityId::Agent(agent) = created else {
             bail!("starting the Agent returned no Agent");
         };
@@ -398,8 +411,26 @@ impl Daemon {
         {
             tracing::warn!(agent = %agent, error = %e, "recording who placed the Agent failed");
         }
-        self.tell_requester(hub, &config, agent, &name, channel.as_deref(), requester)
-            .await
+        let started = self
+            .tell_requester(
+                hub,
+                &config,
+                agent.clone(),
+                &name,
+                channel.as_deref(),
+                requester,
+            )
+            .await?;
+        if in_sandbox {
+            self.follow_sandbox_run(
+                hub.clone(),
+                agent,
+                worktree,
+                work_id.to_owned(),
+                started.channel.clone(),
+            );
+        }
+        Ok(started)
     }
 
     async fn tell_requester(

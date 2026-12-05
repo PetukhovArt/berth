@@ -244,7 +244,10 @@ impl Host for ContainerHost {
 }
 
 pub(crate) fn host_for(store: &Store, agent: &AgentId) -> Result<Arc<dyn Host>> {
-    let unattended = match crate::machine_work::isolation_of(store, agent) {
+    let placed = crate::machine_work::isolation_of(store, agent).filter(|(isolation, _)| {
+        *isolation != Isolation::Sandbox || crate::sandbox_run::mode().is_none()
+    });
+    let unattended = match placed {
         None | Some((Isolation::Host, _)) => {
             return Ok(Arc::new(DaemonHost {
                 agent: agent.clone(),
