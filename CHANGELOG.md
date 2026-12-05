@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added the cloud sandbox line to the Channel of a session you started in one, with a notice when the sandbox is gone, and `machines.sandbox` and the sandbox audit entries to Settings > Team (#109)
 - Added "A cloud sandbox" under Where in the New Session form, shown when your team hub role holds `machines.sandbox` (#109)
 - Added cloud sandboxes to Settings > Team > Machines: each one's provider, state and time left, why it is being destroyed, and Stop (#109)
 - Added `docker/sandbox.Dockerfile`: a Sandbox Image with berth, Claude Code and a Workspace's repos already cloned, for a `[[sandbox]]` provider of the team hub (#109)

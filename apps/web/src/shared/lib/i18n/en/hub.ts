@@ -37,6 +37,7 @@ export const hub = {
       place: 'Place Agents on Machines',
       manage: 'Manage Machines',
       host_unattended: 'Run rule Agents on the host',
+      sandbox: 'Run Agents in cloud sandboxes',
     },
     admin: {
       manage: 'Manage the hub',
@@ -76,6 +77,7 @@ export const hub = {
       place: 'Start Agents on team Machines.',
       manage: 'Approve a Machine as a team Machine, take it back or remove any Machine.',
       host_unattended: 'Let workspace rules start Agents on the host of a Machine, outside a container.',
+      sandbox: 'Start Agents in cloud sandboxes the hub creates from a [[sandbox]] provider in hub.toml.',
     },
     admin: {
       manage: 'Approve people, edit roles and read the audit.',
@@ -210,6 +212,8 @@ export const hub = {
     machineRenamed: '{actor} renamed the Machine {before} to {machine}',
     machineRemoved: '{actor} removed the Machine {machine}',
     agentPlaced: '{actor} placed an Agent on {machine}: {project}',
+    sandboxCreated: '{actor} started the cloud sandbox {machine} on {provider}',
+    sandboxDestroyed: 'The cloud sandbox {machine} ended after {minutes} min: {reason}',
     unknown: '{actor}: {action} {target}',
   },
   machines: {

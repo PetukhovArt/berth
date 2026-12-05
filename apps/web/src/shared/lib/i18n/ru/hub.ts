@@ -40,6 +40,7 @@ export const hub: Translation<typeof en> = {
       place: 'Размещать агентов на машинах',
       manage: 'Управлять машинами',
       host_unattended: 'Запускать агентов правил на хосте',
+      sandbox: 'Запускать агентов в облачных песочницах',
     },
     admin: {
       manage: 'Управлять хабом',
@@ -79,6 +80,7 @@ export const hub: Translation<typeof en> = {
       place: 'Запускать агентов на машинах команды.',
       manage: 'Одобрять машину для команды, забирать её обратно и удалять любую машину.',
       host_unattended: 'Разрешить правилам рабочего пространства запускать агентов на хосте машины, вне контейнера.',
+      sandbox: 'Запускать агентов в облачных песочницах, которые hub создаёт через провайдера [[sandbox]] из hub.toml.',
     },
     admin: {
       manage: 'Одобрять людей, менять роли и читать журнал.',
@@ -213,6 +215,8 @@ export const hub: Translation<typeof en> = {
     machineRenamed: '{actor} переименовал(а) машину {before} в {machine}',
     machineRemoved: '{actor} удалил(а) машину {machine}',
     agentPlaced: '{actor} разместил(а) агента на {machine}: {project}',
+    sandboxCreated: '{actor} запустил(а) облачную песочницу {machine} на {provider}',
+    sandboxDestroyed: 'Облачная песочница {machine} завершилась через {minutes} мин: {reason}',
     unknown: '{actor}: {action} {target}',
   },
   machines: {

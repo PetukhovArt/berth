@@ -179,11 +179,17 @@ if (props.local) window.addEventListener('focus', catchUp);
 
 const placement = computed(() => placedChannels.value[props.channel] ?? null);
 const placedMachine = shallowRef<Machine | null>(null);
+const placedSandbox = computed(() => placement.value?.isolation === 'sandbox');
+const sandboxGone = shallowRef(false);
 
 onMounted(async () => {
   const placedOn = placement.value?.machine;
   if (placedOn) void listOtherMachines()
-    .then((machines) => (placedMachine.value = machines.find((machine) => machine.name === placedOn) ?? null))
+    .then((machines) => {
+      const found = machines.find((machine) => machine.name === placedOn) ?? null;
+      if (placedSandbox.value) sandboxGone.value = !found;
+      else placedMachine.value = found;
+    })
     .catch(() => undefined);
   if (props.join) await joinChannel(props.channel);
   if (!stopped) void poll();
@@ -206,11 +212,14 @@ onBeforeUnmount(() => {
     </header>
     <div v-if="placement" class="placed" data-testid="channel-placed">
       <Layers :size="14" aria-hidden="true" />
-      <span class="placed-text">{{ t('attention.channel.placedOn', { machine: placement.machine, isolation: placement.isolation === 'container' ? t('agents.newSession.where.container') : t('agents.newSession.where.host') }) }}</span>
+      <span v-if="placedSandbox" class="placed-text">{{ t('attention.channel.placedSandbox', { machine: placement.machine }) }}</span>
+      <span v-else class="placed-text">{{ t('attention.channel.placedOn', { machine: placement.machine, isolation: placement.isolation === 'container' ? t('agents.newSession.where.container') : t('agents.newSession.where.host') }) }}</span>
       <VButton v-if="placedMachine?.webUrl" link size="small" :label="t('attention.channel.placedOpen', { machine: placement.machine })" data-testid="channel-placed-open" @click="openUrl(placedMachine.webUrl)" />
     </div>
     <VMessage v-if="placedMachine && !placedMachine.live" class="banner" severity="warn" size="small" data-testid="channel-placed-offline">{{ t('attention.channel.placedOffline', { machine: placedMachine.name }) }}</VMessage>
     <VMessage v-else-if="placedMachine && !placedMachine.webUrl" class="banner" severity="info" size="small" data-testid="channel-placed-no-route">{{ t('attention.channel.placedNoRoute', { machine: placedMachine.name }) }}</VMessage>
+    <VMessage v-if="sandboxGone" class="banner" severity="warn" size="small" data-testid="channel-sandbox-gone">{{ t('attention.channel.sandboxGone') }}</VMessage>
+    <VMessage v-if="placedSandbox" class="banner" severity="secondary" size="small" data-testid="channel-sandbox-no-terminal">{{ t('attention.channel.sandboxNoTerminal') }}</VMessage>
     <VMessage v-if="local" class="banner" severity="secondary" size="small" data-testid="channel-local-banner">{{ t('attention.channels.local.banner') }}</VMessage>
     <p v-if="present.length" class="presence" data-testid="channel-presence">{{ t('attention.channel.present', { who: present.map((p) => (p.agents.length ? `${p.name} (${p.agents.join(', ')})` : p.name)).join('; ') }) }}</p>
     <p v-if="activeNote" class="note" data-testid="channel-note">

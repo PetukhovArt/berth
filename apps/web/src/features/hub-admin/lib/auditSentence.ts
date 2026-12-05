@@ -1,5 +1,5 @@
 import { t } from '../../../shared/lib/i18n/i18n';
-import type { HubAdmin, HubAuditEntry } from '../../../entities/session';
+import { sandboxReason, type HubAdmin, type HubAuditEntry } from '../../../entities/session';
 
 type Detail = { before: unknown; after: unknown };
 
@@ -111,6 +111,10 @@ export function auditSentence(entry: HubAuditEntry, admin: HubAdmin): string {
       return t('hub.audit.machineRemoved', { actor, machine: String(field(entry.detail, 'name') ?? entry.target) });
     case 'agent.placed':
       return t('hub.audit.agentPlaced', { actor, machine: String(field(entry.detail, 'machine_name') ?? field(entry.detail, 'machine') ?? ''), project: String(field(entry.detail, 'project') ?? '') });
+    case 'sandbox.created':
+      return t('hub.audit.sandboxCreated', { actor, machine: entry.target, provider: String(field(entry.detail, 'provider') ?? '') });
+    case 'sandbox.destroyed':
+      return t('hub.audit.sandboxDestroyed', { machine: entry.target, minutes: Number(field(entry.detail, 'minutes') ?? 0), reason: sandboxReason(String(field(entry.detail, 'reason') ?? '')) });
     default:
       return t('hub.audit.unknown', { actor, action: entry.action, target: entry.target });
   }
