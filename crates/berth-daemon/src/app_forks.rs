@@ -197,8 +197,17 @@ pub(crate) async fn rebase_in(
         Ok(file) => file.content.replace("\r\n", "\n"),
         Err(_) => String::new(),
     };
+    manifest.bridge = default.manifest.bridge;
+    manifest.fork = Some(AppFork {
+        of: fork.of,
+        base: default.version.clone(),
+    });
+    let yaml = apps::to_yaml(&manifest);
     let dir = scratch.join(name);
     let Some(html) = merge(&dir, &mine, &base, &default.html).await? else {
+        tokio::fs::write(dir.join(MANIFEST_FILE), &yaml)
+            .await
+            .with_context(|| format!("write {}", dir.display()))?;
         reply["conflicts"] = json!(dir.display().to_string());
         return Ok(Saved {
             hub: embedded_hub::KEY.to_owned(),
@@ -207,12 +216,6 @@ pub(crate) async fn rebase_in(
         });
     };
     let _ = tokio::fs::remove_dir_all(&dir).await;
-    manifest.bridge = default.manifest.bridge;
-    manifest.fork = Some(AppFork {
-        of: fork.of,
-        base: default.version,
-    });
-    let yaml = apps::to_yaml(&manifest);
     apps::parse_app(&yaml, Some(name)).map_err(|errors| {
         let reasons: Vec<String> = errors.iter().map(ToString::to_string).collect();
         invalid(&reasons.join("; "))

@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::client::ONE_SHOT_REQ_ID;
 use crate::store::{hub_name, hub_reply};
 
+const NEW_DEFAULT_FILE: &str = "default.html";
 const STARTER_HTML: &str = include_str!("app_starter.html");
 
 fn folder_name(dir: &Path) -> Result<String> {
@@ -100,7 +101,7 @@ fn stray_files(dir: &Path) -> Result<Vec<String>> {
     let mut stray = Vec::new();
     for entry in std::fs::read_dir(dir).with_context(|| format!("cannot read {}", dir.display()))? {
         let name = entry?.file_name().to_string_lossy().into_owned();
-        if ![MANIFEST_FILE, INDEX_FILE, BASE_FILE].contains(&name.as_str()) {
+        if ![MANIFEST_FILE, INDEX_FILE, BASE_FILE, NEW_DEFAULT_FILE].contains(&name.as_str()) {
             stray.push(name);
         }
     }
@@ -108,7 +109,7 @@ fn stray_files(dir: &Path) -> Result<Vec<String>> {
     Ok(stray)
 }
 
-fn read_app(dir: &Path) -> Result<(AppManifest, String)> {
+fn read_app(dir: &Path) -> Result<(AppManifest, String, Option<String>)> {
     let folder = folder_name(dir)?;
     let manifest = read_manifest(dir, &folder)?;
     let index = dir.join(INDEX_FILE);
@@ -124,7 +125,7 @@ fn read_app(dir: &Path) -> Result<(AppManifest, String)> {
     let stray = stray_files(dir)?;
     if !stray.is_empty() {
         bail!(
-            "{} holds {}: an App folder holds only {MANIFEST_FILE} and {INDEX_FILE}, with scripts and styles inline",
+            "{} holds {}: an App folder holds only {MANIFEST_FILE} and {INDEX_FILE} (and {BASE_FILE} and {NEW_DEFAULT_FILE} in a rebase folder), with scripts and styles inline",
             dir.display(),
             stray
                 .iter()
@@ -133,11 +134,12 @@ fn read_app(dir: &Path) -> Result<(AppManifest, String)> {
                 .join(", ")
         );
     }
-    Ok((manifest, html))
+    let base = std::fs::read_to_string(dir.join(NEW_DEFAULT_FILE)).ok();
+    Ok((manifest, html, base))
 }
 
 pub fn run_check(dir: &Path) -> Result<()> {
-    let (manifest, html) = read_app(dir)?;
+    let (manifest, html, _) = read_app(dir)?;
     let permissions = if manifest.permissions.is_empty() {
         "no permissions".to_owned()
     } else {
@@ -172,10 +174,14 @@ fn change(change: &AppChange) -> Result<Value> {
 }
 
 pub fn run_publish(dir: &Path) -> Result<()> {
-    let (manifest, html) = read_app(dir)?;
+    let (manifest, html, base) = read_app(dir)?;
     let name = manifest.name.clone();
     let scope = manifest.scope.to_string();
-    let published = change(&AppChange::Publish { manifest, html })?;
+    let published = change(&AppChange::Publish {
+        manifest,
+        html,
+        base,
+    })?;
     if let Some(waits) = waits_for_owner(&published) {
         println!("{waits}");
         return Ok(());

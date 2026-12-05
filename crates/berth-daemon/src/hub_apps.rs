@@ -439,9 +439,11 @@ async fn change_in(
     let change: AppChange =
         serde_json::from_str(change_json).map_err(|e| invalid(&e.to_string()))?;
     match change {
-        AppChange::Publish { manifest, html } => {
-            publish_in(store, hubs, manifest, &html, agent).await
-        }
+        AppChange::Publish {
+            manifest,
+            html,
+            base,
+        } => publish_in(store, hubs, manifest, &html, base, agent).await,
         AppChange::Delete { scope, name } => delete_in(store, hubs, &scope, &name, agent).await,
         AppChange::Fork { name } => {
             app_forks::fork_in(store, hubs, &apps::DEFAULT_APPS, &name, agent).await
@@ -458,6 +460,7 @@ async fn publish_in(
     hubs: &RuleHubs,
     manifest: AppManifest,
     html: &str,
+    base: Option<String>,
     agent: Option<AgentId>,
 ) -> Result<Saved> {
     let html = html.replace("\r\n", "\n");
@@ -473,21 +476,22 @@ async fn publish_in(
     let folder = folder_of(hub, &manifest.scope, &manifest.name).await?;
     let member = as_member(hub, &agent).await?;
     let version = apps::app_version(&manifest, &html);
+    let mut changes = vec![
+        StoreChange {
+            path: format!("{folder}/{MANIFEST_FILE}"),
+            content: Some(yaml),
+        },
+        StoreChange {
+            path: format!("{folder}/{INDEX_FILE}"),
+            content: Some(html),
+        },
+    ];
+    changes.extend(base.map(|base| StoreChange {
+        path: format!("{folder}/{BASE_FILE}"),
+        content: Some(base.replace("\r\n", "\n")),
+    }));
     let committed = hub
-        .store_commit_as(
-            &[
-                StoreChange {
-                    path: format!("{folder}/{MANIFEST_FILE}"),
-                    content: Some(yaml),
-                },
-                StoreChange {
-                    path: format!("{folder}/{INDEX_FILE}"),
-                    content: Some(html),
-                },
-            ],
-            None,
-            member.as_deref(),
-        )
+        .store_commit_as(&changes, None, member.as_deref())
         .await?;
     let mut reply = json!({
         "hub": hub_key,
@@ -621,6 +625,7 @@ mod tests {
         serde_json::to_string(&AppChange::Publish {
             manifest,
             html: PAGE.replace('\n', "\r\n"),
+            base: None,
         })
         .unwrap()
     }

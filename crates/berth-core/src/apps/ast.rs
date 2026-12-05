@@ -42,8 +42,20 @@ pub struct AppFork {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AppChange {
-    Publish { manifest: AppManifest, html: String },
-    Delete { scope: Scope, name: String },
-    Fork { name: String },
-    Rebase { name: String },
+    Publish {
+        manifest: AppManifest,
+        html: String,
+        #[serde(default)]
+        base: Option<String>,
+    },
+    Delete {
+        scope: Scope,
+        name: String,
+    },
+    Fork {
+        name: String,
+    },
+    Rebase {
+        name: String,
+    },
 }
