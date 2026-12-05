@@ -34,7 +34,8 @@ pub use hub_store::{
 pub use mention::{mention_key, mentions_in};
 pub use models::{
     AccountStatus, AccountView, Lease, LeaseAsk, ModelChange, ModelRights, ModelsView, SecretKey,
-    LEASE_TTL_MS,
+    UsageGroup, UsageQuery, UsageReport, UsageRow, UsageView, LEASE_TTL_MS, USAGE_MODELS_MAX,
+    USAGE_SESSIONS_PER_LEASE_MAX,
 };
 pub use org::{
     from_forge_groups, reach, slug_of, OrgChange, OrgProject, OrgProposal, OrgView, OrgWorkspace,

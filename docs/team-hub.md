@@ -436,3 +436,17 @@ rotation: rotate that one.
 A workspace rule's `send_prompt` to a new Agent is marked as needing a team Model Account, and the hub
 gives it only to a daemon new enough to lease one, so an older daemon never starts it on your own
 sign-in and the run waits for a newer one; a prompt to an existing Agent is not marked.
+
+A daemon reports the token usage of each Agent it started on a lease through `POST /models/usage`: the
+lease, a hash of the CLI session id, and per model the input, output, cache-read and two cache-write
+counts, as running totals. The hub keeps one row per lease, session and model, so a report sent twice
+counts once and a smaller total never lowers a stored one. A report names only a lease of your own,
+holds at most 16 models, and a lease takes at most 256 sessions. No prompt text, session name, branch
+or path is sent or stored, and an Agent on your own sign-in is never reported: the hub learns only what
+the team pays for. `GET /models/usage?group=account|rule|workspace|member` sums the rows per group,
+with the id, the name, the tokens per model and a cost from the account's rates; the cost is empty
+when a model has no rate. `from` and `to` (milliseconds) keep the rows that last grew in that window.
+Under `rule`, the row without an id is the sessions a person started; under `workspace`, Projects in
+no Workspace. A role with `models.manage` reads every member's rows, or its own with `mine=1`; anyone
+else always gets only their own, and the answer says so with `mine`. The numbers attribute spend to an
+account, rule, Workspace or member. The bill is the vendor's or the gateway's.

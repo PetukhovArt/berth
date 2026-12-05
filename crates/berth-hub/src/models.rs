@@ -14,11 +14,17 @@ use serde_json::{json, Value};
 mod change;
 mod lease;
 mod secret;
+mod usage;
 pub use change::ModelChange;
 pub(crate) use lease::lease;
 pub use lease::{Lease, LeaseAsk, LEASE_TTL_MS};
 pub(crate) use secret::Keyring;
 pub use secret::SecretKey;
+pub(crate) use usage::{report as usage_report, view as usage_view};
+pub use usage::{
+    UsageGroup, UsageQuery, UsageReport, UsageRow, UsageView, USAGE_MODELS_MAX,
+    USAGE_SESSIONS_PER_LEASE_MAX,
+};
 
 const MODEL_TABLES: &str = "
     CREATE TABLE IF NOT EXISTS model_access (
@@ -33,7 +39,14 @@ const MODEL_TABLES: &str = "
       id TEXT PRIMARY KEY, account TEXT NOT NULL, member TEXT NOT NULL, workspace TEXT,
       rule TEXT, run TEXT, agent_kind TEXT NOT NULL, at INTEGER NOT NULL,
       expires_at INTEGER NOT NULL);
-    CREATE INDEX IF NOT EXISTS model_leases_account ON model_leases (account, at);";
+    CREATE INDEX IF NOT EXISTS model_leases_account ON model_leases (account, at);
+    CREATE TABLE IF NOT EXISTS model_usage (
+      lease TEXT NOT NULL, session TEXT NOT NULL, model TEXT NOT NULL,
+      input INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0,
+      cache_read INTEGER NOT NULL DEFAULT 0, cache_write_5m INTEGER NOT NULL DEFAULT 0,
+      cache_write_1h INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
+      PRIMARY KEY (lease, session, model));
+    CREATE INDEX IF NOT EXISTS model_usage_updated ON model_usage (updated_at);";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

@@ -3,7 +3,7 @@ use crate::auth::flow::ProviderView;
 use crate::ceiling::{Ceiling, CeilingBody, CeilingReply};
 use crate::context::Touching;
 use crate::hub_store::{StoreChange, StoreCommitted, StoreFile};
-use crate::models::{Lease, LeaseAsk, ModelChange, ModelsView};
+use crate::models::{Lease, LeaseAsk, ModelChange, ModelsView, UsageQuery, UsageReport, UsageView};
 use crate::org::{OrgChange, OrgProposal, OrgView, ResolvedRemote};
 use crate::presence::Present;
 use crate::protocol::{
@@ -456,6 +456,28 @@ impl HubClient {
         Ok(serde_json::from_value(
             self.models_call("POST", "/models/lease", Some(json!(ask)))
                 .await?,
+        )?)
+    }
+
+    pub async fn models_usage_report(&self, report: &UsageReport) -> Result<()> {
+        self.models_call("POST", "/models/usage", Some(json!(report)))
+            .await?;
+        Ok(())
+    }
+
+    pub async fn models_usage(&self, query: &UsageQuery) -> Result<UsageView> {
+        let mut path = format!("/models/usage?group={}", query.group.as_str());
+        if let Some(from) = query.from_ms {
+            path.push_str(&format!("&from={from}"));
+        }
+        if let Some(to) = query.to_ms {
+            path.push_str(&format!("&to={to}"));
+        }
+        if query.mine {
+            path.push_str("&mine=1");
+        }
+        Ok(serde_json::from_value(
+            self.models_call("GET", &path, None).await?,
         )?)
     }
 
