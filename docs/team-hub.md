@@ -417,6 +417,33 @@ it go on. For a person with `admin.manage`, `GET /store` shows `mirror`: the URL
 pushed with its time (`pushed`, `pushed_at_ms`), and the last error (`error`, `error_at_ms`). The hub
 a daemon runs for you alone mirrors nothing.
 
+## Machines
+
+Every daemon that reaches a hub registers itself as a Machine: a name (`machine_name`, the host name
+by default), and labels for its OS, its architecture, the agent CLIs on its PATH, the isolation it
+offers, and the free ones you put in `machine_labels`. `berth machines list` shows the Machines you
+may see, live while their daemon asks the hub for work (every 5 s) and offline 45 s after it stops.
+A Guest's daemon does not register.
+
+A Machine belongs to the person whose device or sign-in registered it. It becomes a team Machine only
+when both sides agree: its owner adds `team` to `machine_accept` in its `config.json`, and someone whose
+role holds `machines.manage` runs `berth machines team <name>`. Either side can take it back. Its owner
+or a holder of `machines.manage` removes it with `berth machines rm`, which fails the work still waiting
+for it. Revoking a person removes their Machines. Colleagues see only the name, owner and status of a
+Machine that is not a team Machine, and never send work to it.
+
+`berth start --on <machine>` or `--label <label>` sends a session to another Machine, which clones the
+Project into `machine_projects_dir` when it has no checkout, starts the Agent and adds you to its
+Channel. A workspace rule does the same with its `run_agent` step while its publisher is offline. An
+Agent of a rule runs in a container unless the publisher's role holds `machines.host_unattended`, which
+no built-in role holds. A Machine offers containers only once `container_image` is set and a container
+runtime answers (see [configuration](configuration.md)); `berth machines add <ssh destination>` installs
+berth on a Linux host, starts its daemon and pairs it with your hub.
+
+The roles: `machines.read` and `machines.place` (Admin and Member), `machines.manage` (Admin). The
+audit records `machine.registered`, `machine.changed`, `machine.removed` and `agent.placed`. A hub
+with these routes lists `machines` under `capabilities` at `GET /version`.
+
 ## Model access
 
 Model Access is who pays for an Agent's model calls and where they go. There are three kinds:
