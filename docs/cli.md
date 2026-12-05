@@ -157,8 +157,8 @@ The hub runs a rule whose Trigger is `schedule.due` with a `schedule` source: on
 every `every`, and a rule made by `berth webhook` on `webhook.called` when its hook is called. A rule
 on `hub.mention` (a Channel message that mentions one of your Agents) or `messenger.message` (a
 message you send the chat bridge bot) starts on those Events, and a `wait until` on one of these
-kinds goes on when a matching Event comes. Your daemon keeps each such Event until the hub has taken
-it, so one that comes while the hub is down starts its rule later, once, and one a day old is
+kinds goes on when a matching Event comes; that Event then starts no new run of the same rule. Your
+daemon keeps each such Event until the hub has taken it, so one that comes while the hub is down starts its rule later, once, and one a day old is
 dropped. Other Events do not reach rules yet. An Event that comes while a run of its rule is still
 going, or within the rule's `min_interval` after the last run started (60 s when the rule sets none,
 no gap for a schedule), starts no run; the hub keeps the last such Event of each rule with the reason,

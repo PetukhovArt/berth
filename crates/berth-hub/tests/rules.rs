@@ -688,3 +688,33 @@ async fn an_event_inside_min_interval_starts_no_run_and_the_rule_shows_why() {
     assert_eq!(skip.event, "e2", "a repeated Event is not a skip");
     assert!(skip.reason.contains("min_interval"), "{}", skip.reason);
 }
+
+const WAITS_FOR_ITS_OWN_KIND: &str = "v: 1
+name: waits for an answer
+trigger: { on: hub.mention, min_interval: 5s }
+reaction:
+  steps:
+    - wait: { until: { on: hub.mention }, timeout: 1h }
+";
+
+#[tokio::test]
+async fn the_event_that_answers_a_waiting_run_does_not_also_start_its_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    let (_id, ann) = person(&url, "ann", "member").await;
+    let rule = serde_json::to_value(parse_rule(WAITS_FOR_ITS_OWN_KIND).unwrap()).unwrap();
+    ann.publish_rule(&rule).await.unwrap();
+
+    assert_eq!(ann.rule_inbound(&mention_event("ask")).await.unwrap(), 1);
+    tokio::time::sleep(Duration::from_millis(5200)).await;
+    assert_eq!(
+        ann.rule_inbound(&mention_event("answer")).await.unwrap(),
+        0,
+        "the answer started a run of the rule it answered"
+    );
+
+    let canvas = ann.rule_canvas().await.unwrap();
+    let runs = &canvas.rules[0].runs;
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_ne!(runs[0].status, "live");
+}

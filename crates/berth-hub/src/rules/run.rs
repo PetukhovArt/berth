@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -243,11 +243,18 @@ impl Store {
     }
 
     fn feed(&self, run: &str, first: Feed, out: &mut Vec<Event>) -> Result<()> {
+        self.feed_taken(run, first, out).map(|_| ())
+    }
+
+    fn feed_taken(&self, run: &str, first: Feed, out: &mut Vec<Event>) -> Result<bool> {
         let Some(mut run) = self.load(run)? else {
-            return Ok(());
+            return Ok(false);
         };
+        let mut taken = false;
+        let mut first_input = true;
         let mut feeds = VecDeque::from([first]);
         while let Some(feed) = feeds.pop_front() {
+            let is_first = std::mem::replace(&mut first_input, false);
             if run.state.finished.is_some() {
                 break;
             }
@@ -257,7 +264,7 @@ impl Store {
             }
             for need in needs {
                 if let Some(reason) = refused(&self.db, &run.owner, need)? {
-                    return self.stop(&run, &reason);
+                    return self.stop(&run, &reason).map(|()| taken);
                 }
             }
             let (at, logged, (state, commands)) = match &feed {
@@ -275,6 +282,7 @@ impl Store {
             if commands.is_empty() {
                 continue;
             }
+            taken |= is_first;
             self.db.execute(
                 "INSERT INTO rule_steps (run, n, input, commands, at)
                  VALUES (?1, (SELECT COALESCE(MAX(n), -1) + 1 FROM rule_steps WHERE run = ?1),
@@ -295,11 +303,11 @@ impl Store {
                 match self.carry_out(&run, command, at, out)? {
                     Effect::Nothing => {}
                     Effect::Next(kind) => feeds.push_back(Feed::Input(Input { at_ms: at, kind })),
-                    Effect::Refused(reason) => return self.stop(&run, &reason),
+                    Effect::Refused(reason) => return self.stop(&run, &reason).map(|()| taken),
                 }
             }
         }
-        Ok(())
+        Ok(taken)
     }
 
     fn stop(&self, run: &Loaded, reason: &str) -> Result<()> {
@@ -651,9 +659,16 @@ impl Store {
             Some(workspace) => team::scopes_seeing(&self.db, workspace)?,
             None => Vec::new(),
         };
-        let waiting = "SELECT w.run, w.step FROM rule_waits w JOIN rule_runs r ON r.id = w.run
+        let waiting =
+            "SELECT w.run, w.step, r.rule FROM rule_waits w JOIN rule_runs r ON r.id = w.run
              JOIN rules ru ON ru.id = r.rule WHERE w.on_kind = ?1";
-        let wait_row = |r: &rusqlite::Row| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?));
+        let wait_row = |r: &rusqlite::Row| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        };
         let mut waits = self.rows(
             &format!("{waiting} AND ru.scope = 'personal' AND r.owner = ?2"),
             params![event.kind, from],
@@ -666,7 +681,8 @@ impl Store {
                 wait_row,
             )?);
         }
-        for (run, step) in waits {
+        let mut answered = HashSet::new();
+        for (run, step, rule_id) in waits {
             let kind = InputKind::Matched {
                 step,
                 event: event.clone(),
@@ -675,7 +691,9 @@ impl Store {
                 at_ms: now_ms(),
                 kind,
             };
-            self.feed(&run, Feed::Input(input), out)?;
+            if self.feed_taken(&run, Feed::Input(input), out)? {
+                answered.insert(rule_id);
+            }
         }
         let live = "SELECT r.id, r.version, v.ast, r.owner FROM rules r
              JOIN rule_versions v ON v.rule = r.id AND v.version = r.version
@@ -702,6 +720,9 @@ impl Store {
         }
         let mut started = 0;
         for (rule_id, version, ast, owner) in rules {
+            if answered.contains(&rule_id) {
+                continue;
+            }
             let rule: Rule = serde_json::from_str(&ast)?;
             let other_hook = matches!(rule.trigger.source, SourceSpec::Webhook(_))
                 && event.source.instance != rule_id;
