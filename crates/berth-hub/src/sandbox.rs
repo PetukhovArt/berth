@@ -141,7 +141,13 @@ impl Order {
         &self.name
     }
 
-    pub(crate) fn write(&self, db: &Connection, requester: &Member, work: &str) -> Result<()> {
+    pub(crate) fn write(
+        &self,
+        db: &Connection,
+        requester: &Member,
+        work: &str,
+        channel: Option<&str>,
+    ) -> Result<()> {
         let now = now_ms();
         db.execute(
             "INSERT INTO members (id, name, kind, token, status, role, created_at)
@@ -173,6 +179,18 @@ impl Order {
                 self.deadline_at
             ],
         )?;
+        if let Some(key) = channel.filter(|k| !k.trim().is_empty()) {
+            db.execute(
+                "INSERT OR IGNORE INTO channels (key, created_at, owner) VALUES (?1, ?2, ?3)",
+                params![key, now, self.member],
+            )?;
+            for member in [self.member.as_str(), requester.id.as_str()] {
+                db.execute(
+                    "INSERT OR IGNORE INTO channel_members (channel, member) VALUES (?1, ?2)",
+                    params![key, member],
+                )?;
+            }
+        }
         record(
             db,
             (requester.id.as_str(), requester.name.as_str()),

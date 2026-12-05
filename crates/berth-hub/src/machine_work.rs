@@ -369,7 +369,11 @@ impl Store {
             )?;
         }
         if let Some(order) = &sandbox {
-            order.write(&tx, member, &id)?;
+            let channel = match &work {
+                MachineWork::StartAgent { channel, .. } => channel.as_deref(),
+                MachineWork::Unknown => None,
+            };
+            order.write(&tx, member, &id, channel)?;
         }
         record(
             &tx,
