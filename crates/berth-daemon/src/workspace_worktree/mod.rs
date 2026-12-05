@@ -1,3 +1,4 @@
+pub mod entry;
 pub mod place;
 pub mod read;
 

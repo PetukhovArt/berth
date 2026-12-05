@@ -15,6 +15,7 @@ mod start;
 mod store;
 mod triggers;
 mod upgrade;
+mod workspace_worktree;
 
 use anyhow::Result;
 use clap::{CommandFactory, Parser, Subcommand};
@@ -367,6 +368,13 @@ enum Command {
     Workspace {
         #[command(subcommand)]
         command: WorkspaceCommand,
+    },
+    #[command(
+        about = "Change the Workspace Worktree this session works in: make one of its read Projects writable, add a Project to read, or move the read ones to their base (run from inside a berth agent session)"
+    )]
+    WorkspaceWorktree {
+        #[command(subcommand)]
+        command: WorkspaceWorktreeCommand,
     },
     #[command(
         about = "Install the shared setup named by shared_setup in the config into every project and worktree"
@@ -795,6 +803,28 @@ enum WorkspaceCommand {
     Rename { name: String, new_name: String },
 }
 
+#[derive(Subcommand)]
+enum WorkspaceWorktreeCommand {
+    #[command(
+        about = "Make a Project writable in this session: a read one gets a worktree on the session branch with its uncommitted changes, a new one is added with a worktree"
+    )]
+    Write {
+        #[arg(help = "The Project's name or directory, in the session's Workspace")]
+        project: String,
+    },
+    #[command(
+        about = "Add a Project of the session's Workspace to read, as a link to the shared read-only checkout of its base branch"
+    )]
+    Read {
+        #[arg(help = "The Project's name or directory, in the session's Workspace")]
+        project: String,
+    },
+    #[command(
+        about = "Fetch the base branch of each read Project and move its shared checkout there; one with uncommitted changes stays where it is"
+    )]
+    Refresh,
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
     berth_core::env::check_isolation_vars().map_err(anyhow::Error::msg)?;
@@ -823,6 +853,15 @@ fn main() -> Result<()> {
             };
             client::run_workspace(op)
         }
+        Some(Command::WorkspaceWorktree { command }) => match command {
+            WorkspaceWorktreeCommand::Write { project } => {
+                workspace_worktree::run_set(project, true)
+            }
+            WorkspaceWorktreeCommand::Read { project } => {
+                workspace_worktree::run_set(project, false)
+            }
+            WorkspaceWorktreeCommand::Refresh => workspace_worktree::run_refresh(),
+        },
         Some(Command::SharedSetup {
             command: SharedSetupCommand::Sync,
         }) => shared_setup::run_sync(),

@@ -355,6 +355,20 @@ async fn workspace_worktree_requests_round_trip() {
     .await;
     assert_round_trips_by_debug_form(ClientRequest::ListWorkspaceWorktrees { req_id: 1 }).await;
     assert_round_trips_by_debug_form(ClientRequest::ListMachines { req_id: 1 }).await;
+    assert_round_trips_by_debug_form(ClientRequest::SetWorkspaceWorktreeEntry {
+        req_id: 1,
+        agent: Some(AgentId("a-1".into())),
+        workspace_worktree: None,
+        project: "sdk".into(),
+        write: true,
+    })
+    .await;
+    assert_round_trips_by_debug_form(ClientRequest::RefreshWorkspaceWorktree {
+        req_id: 1,
+        agent: None,
+        workspace_worktree: Some("ww-1".into()),
+    })
+    .await;
     for agent in [None, Some(AgentId("a-1".into()))] {
         assert_round_trips_by_debug_form(ClientRequest::GetUsage { req_id: 1, agent }).await;
     }

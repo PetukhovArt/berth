@@ -51,6 +51,17 @@ berth spawn <task> [--kind <claude|codex|grok|gemini>] [--worktree <branch> [--b
                          # none (--base picks the start point); the current session stays put
 berth post [--kind summary|question|result|approval] [--channel <key>] [--option <text>]... <text...>
                          # post to the Channel of the current session's worktree (see Team channels)
+berth workspace-worktree write <project>
+                         # in a session across several Projects: make <project> writable. A read
+                         # Project gets a worktree on the session branch in its place, carrying the
+                         # uncommitted changes of the shared read checkout; another Project of the
+                         # Workspace is added with a worktree. <project> is a name or a directory
+berth workspace-worktree read <project>
+                         # add a Project of the Workspace to the session to read: a link to the
+                         # shared read-only checkout of its base branch
+berth workspace-worktree refresh
+                         # fetch the base branch of the session's read Projects and move their shared
+                         # checkout to it; one with uncommitted changes stays where it is
 ```
 
 ## Scheduled prompts and webhooks

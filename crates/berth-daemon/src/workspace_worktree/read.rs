@@ -30,7 +30,7 @@ pub fn path_of(repo: &Path) -> PathBuf {
     git::worktree_dir(repo, git::READ_WORKTREE)
 }
 
-fn repo_lock(repo: &Path) -> Arc<tokio::sync::Mutex<()>> {
+pub(super) fn repo_lock(repo: &Path) -> Arc<tokio::sync::Mutex<()>> {
     static LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
     LOCKS
         .get_or_init(Default::default)
@@ -201,5 +201,34 @@ mod tests {
         assert!(!listed
             .iter()
             .any(|entry| git::is_read_worktree(&entry.path)));
+    }
+
+    #[tokio::test]
+    async fn a_new_upstream_commit_moves_a_clean_read_checkout_and_leaves_a_dirty_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let upstream = tmp.path().join("upstream");
+        std::fs::create_dir(&upstream).unwrap();
+        git_in(&upstream, &["init", "-b", "main"]);
+        git_in(&upstream, &["commit", "--allow-empty", "-m", "a"]);
+        git_in(
+            tmp.path(),
+            &["clone", "-q", &upstream.to_string_lossy(), "repo"],
+        );
+        let p = project(&tmp.path().join("repo"));
+        let first = ensure(&p, &BTreeMap::new()).await.unwrap();
+
+        git_in(&upstream, &["commit", "--allow-empty", "-m", "b"]);
+        let moved = ensure(&p, &BTreeMap::new()).await.unwrap();
+
+        assert_ne!(moved.head, first.head);
+        assert_eq!(moved.head, git_in(&upstream, &["rev-parse", "HEAD"]));
+        assert!(!moved.dirty);
+
+        std::fs::write(moved.path.join("draft.txt"), "x").unwrap();
+        git_in(&upstream, &["commit", "--allow-empty", "-m", "c"]);
+        let held = ensure(&p, &BTreeMap::new()).await.unwrap();
+
+        assert_eq!(held.head, moved.head);
+        assert!(held.dirty);
     }
 }

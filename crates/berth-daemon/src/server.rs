@@ -765,6 +765,53 @@ async fn handle_client(
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }
+                ClientRequest::SetWorkspaceWorktreeEntry {
+                    req_id,
+                    agent,
+                    workspace_worktree,
+                    project,
+                    write,
+                } => {
+                    let daemon = daemon.clone();
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let configured = crate::config::Config::load().worktree_base;
+                        let request = crate::workspace_worktree::entry::SetEntry {
+                            agent,
+                            workspace_worktree,
+                            project,
+                            write,
+                        };
+                        let result = crate::workspace_worktree::entry::set_entry(
+                            &daemon,
+                            &configured,
+                            request,
+                        )
+                        .await
+                        .and_then(|set| Ok(serde_json::to_string(&set)?));
+                        let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
+                    });
+                }
+                ClientRequest::RefreshWorkspaceWorktree {
+                    req_id,
+                    agent,
+                    workspace_worktree,
+                } => {
+                    let store = daemon.store.clone();
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let configured = crate::config::Config::load().worktree_base;
+                        let request = crate::workspace_worktree::entry::Refresh {
+                            agent,
+                            workspace_worktree,
+                        };
+                        let result =
+                            crate::workspace_worktree::entry::refresh(&store, &configured, request)
+                                .await
+                                .and_then(|refreshed| Ok(serde_json::to_string(&refreshed)?));
+                        let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
+                    });
+                }
                 ClientRequest::ListWorkspaceWorktrees { req_id } => {
                     let store = daemon.store.clone();
                     let out_tx = out_tx.clone();
