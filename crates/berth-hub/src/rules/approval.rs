@@ -290,7 +290,8 @@ impl Store {
         )?;
         let had_live = was != PENDING && was != DENIED;
         self.db.execute(
-            "UPDATE rules SET version = ?2, status = ?3, disabled_reason = NULL, updated_at = ?4
+            "UPDATE rules SET version = ?2, status = ?3, disabled_reason = NULL, disabled_by = NULL,
+               updated_at = ?4
              WHERE id = ?1",
             params![rule_id, version, LIVE, now],
         )?;

@@ -55,6 +55,14 @@ pub struct RuleView {
     pub disabled_reason: Option<String>,
     #[serde(default)]
     pub next_run_at: Option<i64>,
+    #[serde(default)]
+    pub disabled_by: Option<DisabledBy>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisabledBy {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -103,9 +111,11 @@ fn checked(ast: Value) -> Result<Rule, Refusal> {
 const SELECT_VIEW: &str =
     "SELECT r.id, r.name, r.scope, r.status, r.version, r.owner, v.ast, r.created_at, r.updated_at,
        (SELECT MAX(created_at) FROM rule_runs WHERE rule = r.id), s.event, s.reason, s.at,
-       r.disabled_reason, (SELECT due_at FROM rule_timers WHERE key = 'schedule/' || r.id)
+       r.disabled_reason, (SELECT due_at FROM rule_timers WHERE key = 'schedule/' || r.id),
+       d.id, d.name
      FROM rules r JOIN rule_versions v ON v.rule = r.id AND v.version = r.version
-     LEFT JOIN rule_skips s ON s.rule = r.id";
+     LEFT JOIN rule_skips s ON s.rule = r.id
+     LEFT JOIN members d ON d.id = r.disabled_by";
 
 fn row_view(r: &rusqlite::Row) -> rusqlite::Result<RuleView> {
     let ast: String = r.get(6)?;
@@ -114,6 +124,13 @@ fn row_view(r: &rusqlite::Row) -> rusqlite::Result<RuleView> {
             event,
             reason: r.get(11)?,
             at: r.get(12)?,
+        }),
+        None => None,
+    };
+    let disabled_by = match r.get::<_, Option<String>>(15)? {
+        Some(id) => Some(DisabledBy {
+            id,
+            name: r.get(16)?,
         }),
         None => None,
     };
@@ -131,6 +148,7 @@ fn row_view(r: &rusqlite::Row) -> rusqlite::Result<RuleView> {
         last_skip,
         disabled_reason: r.get(13)?,
         next_run_at: r.get(14)?,
+        disabled_by,
     })
 }
 
@@ -193,7 +211,7 @@ impl Store {
                 "INSERT INTO rules (id, owner, scope, name, status, version, created_at, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
                  ON CONFLICT(id) DO UPDATE SET name = excluded.name, version = excluded.version,
-                   status = excluded.status, disabled_reason = NULL,
+                   status = excluded.status, disabled_reason = NULL, disabled_by = NULL,
                    updated_at = excluded.updated_at",
                 params![id, by.id, scope, rule.name, LIVE, version, now],
             )?;

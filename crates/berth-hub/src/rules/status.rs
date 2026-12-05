@@ -18,13 +18,15 @@ use crate::store::{now_ms, Store};
 const DISABLED: &str = "disabled";
 
 pub(super) fn prepare(db: &Connection) -> Result<()> {
-    let has_reason: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('rules') WHERE name = 'disabled_reason')",
-        [],
-        |r| r.get(0),
-    )?;
-    if !has_reason {
-        db.execute_batch("ALTER TABLE rules ADD COLUMN disabled_reason TEXT;")?;
+    for column in ["disabled_reason", "disabled_by"] {
+        let present: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('rules') WHERE name = ?1)",
+            [column],
+            |r| r.get(0),
+        )?;
+        if !present {
+            db.execute_batch(&format!("ALTER TABLE rules ADD COLUMN {column} TEXT;"))?;
+        }
     }
     Ok(())
 }
@@ -89,7 +91,7 @@ impl Store {
         self.atomic(out, |s, out| {
             if enabled {
                 s.db.execute(
-                    "UPDATE rules SET status = ?2, disabled_reason = NULL, updated_at = ?3
+                    "UPDATE rules SET status = ?2, disabled_reason = NULL, disabled_by = NULL, updated_at = ?3
                      WHERE id = ?1",
                     params![id, LIVE, now],
                 )?;
@@ -101,9 +103,10 @@ impl Store {
                 schedule(&s.db, id, &serde_json::from_str::<Rule>(&ast)?, true)?;
             } else {
                 s.db.execute(
-                    "UPDATE rules SET status = ?2, disabled_reason = ?3, updated_at = ?4
+                    "UPDATE rules SET status = ?2, disabled_reason = ?3, disabled_by = ?4,
+                       updated_at = ?5
                      WHERE id = ?1",
-                    params![id, DISABLED, format!("turned off by {}", by.name), now],
+                    params![id, DISABLED, format!("turned off by {}", by.name), by.id, now],
                 )?;
                 s.db.execute(
                     "DELETE FROM rule_timers WHERE key = ?1",

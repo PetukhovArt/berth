@@ -479,6 +479,17 @@ async fn an_event_of_a_project_starts_the_rules_of_its_workspace_and_of_those_it
     };
     let refused = runs_of("of c");
     assert_eq!(refused.len(), 1, "{refused:?}");
+    let stopped = &canvas
+        .rules
+        .iter()
+        .find(|r| r.rule.name == "of c")
+        .expect("the rule is on the canvas")
+        .rule;
+    assert_eq!(stopped.status, "disabled");
+    assert_eq!(
+        stopped.disabled_by, None,
+        "the hub stopped it, not a member"
+    );
     assert_eq!(refused[0].status, "failed");
     let reason = refused[0].reason.as_deref().unwrap_or_default();
     assert!(
@@ -939,7 +950,7 @@ async fn a_workspace_rule_is_turned_off_or_deleted_by_its_owner_or_a_rules_team_
         .find(|r| r.name == "lead")
         .unwrap()
         .id;
-    let (_lee_id, lee) = person(&url, "lee", &lead_role).await;
+    let (lee_id, lee) = person(&url, "lee", &lead_role).await;
     let (eve_id, eve) = person(&url, "eve", "admin").await;
     let (_ann_id, ann) = person(&url, "ann", "member").await;
     let shop = workspace(&eve, "shop").await;
@@ -963,9 +974,16 @@ async fn a_workspace_rule_is_turned_off_or_deleted_by_its_owner_or_a_rules_team_
     let off = lee.set_rule_status(&rule.id, false).await.unwrap();
     assert_eq!(off.status, "disabled");
     assert_eq!(off.disabled_reason.as_deref(), Some("turned off by lee"));
+    assert_eq!(
+        off.disabled_by
+            .as_ref()
+            .map(|by| (by.id.as_str(), by.name.as_str())),
+        Some((lee_id.as_str(), "lee"))
+    );
     let on = eve.set_rule_status(&rule.id, true).await.unwrap();
     assert_eq!(on.status, "live");
     assert_eq!(on.disabled_reason, None);
+    assert_eq!(on.disabled_by, None);
     let rows = audit_of(&url, &rule.id).await;
     assert_eq!(rows[0].0, AuditAction::RuleEnabled, "{rows:?}");
     assert_eq!(rows[0].1, eve_id);
