@@ -752,10 +752,10 @@ async fn handle_client(
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }
-                ClientRequest::ListDefinitions { req_id } => {
+                ClientRequest::ListDefinitions { req_id, project } => {
                     let out_tx = out_tx.clone();
                     tokio::spawn(async move {
-                        let result = crate::hub_definitions::list().await;
+                        let result = crate::hub_definitions::list(project).await;
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }

@@ -16,6 +16,16 @@ pub(crate) async fn hold_checkouts() -> tokio::sync::MutexGuard<'static, ()> {
     LAYING.lock().await
 }
 
+pub(crate) fn finds_bundle(
+    clones: &Clones,
+    project_id: &str,
+    definition_hub: &str,
+    scope: &Scope,
+    name: &str,
+) -> Result<bool> {
+    Ok(bundles::find_named(clones, project_id, definition_hub, scope, name)?.is_some())
+}
+
 const RECORDED: &str = "SELECT a.definition, w.project_id FROM agents a
      JOIN worktrees w ON w.id = a.worktree_id
      WHERE a.archived = 0 AND a.definition IS NOT NULL";

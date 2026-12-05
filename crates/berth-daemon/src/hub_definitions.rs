@@ -1,6 +1,6 @@
 use anyhow::{anyhow, Context, Result};
 use berth_core::definitions::{self, Definition, Scope};
-use berth_core::{host_text, AgentId};
+use berth_core::{host_text, AgentId, ProjectId};
 use berth_hub::client::HubClient;
 use berth_hub::{StoreChange, StoreCommitted};
 use serde::Serialize;
@@ -8,9 +8,11 @@ use serde_json::{json, Value};
 
 use crate::channel_posts::{save_pending, Pending};
 use crate::config::Config;
+use crate::definition_start::{missing_bundle, DefinitionRef};
 use crate::embedded_hub;
 use crate::hub_store_clone::{fetch_hub, Clones};
 use crate::rule_hubs::RuleHubs;
+use crate::shared_setup::finds_bundle;
 use crate::store::Store;
 
 #[derive(Debug, Serialize)]
@@ -26,6 +28,7 @@ struct Listed {
     setup: Option<String>,
     version: Option<String>,
     error: Option<String>,
+    unavailable: Option<String>,
 }
 
 fn folder_scope(path: &str) -> Option<(Scope, &str)> {
@@ -52,6 +55,7 @@ fn listed(clones: &Clones, hub: &str, path: &str, scope: Scope, stem: &str) -> L
         setup: None,
         version: None,
         error: None,
+        unavailable: None,
     };
     let parsed = clones.read(hub, path).and_then(|text| {
         definitions::parse_definition(&text, Some(stem)).map_err(|errors| {
@@ -99,9 +103,34 @@ fn list_in(clones: &Clones, team: Option<&str>) -> Vec<Listed> {
     found
 }
 
-pub(crate) async fn list() -> Result<String> {
+fn mark_unavailable(clones: &Clones, project_id: &str, found: &mut [Listed]) {
+    for entry in found.iter_mut().filter(|entry| entry.error.is_none()) {
+        let Some(bundle) = entry.setup.clone() else {
+            continue;
+        };
+        let Ok(scope) = serde_json::from_value::<Scope>(Value::String(entry.scope.clone())) else {
+            continue;
+        };
+        let reference = DefinitionRef {
+            scope,
+            name: entry.name.clone(),
+        };
+        entry.unavailable =
+            match finds_bundle(clones, project_id, &entry.hub, &reference.scope, &bundle) {
+                Ok(true) => None,
+                Ok(false) => Some(missing_bundle(&reference, &bundle, &entry.hub)),
+                Err(e) => Some(format!("{e:#}")),
+            };
+    }
+}
+
+pub(crate) async fn list(project: Option<ProjectId>) -> Result<String> {
     let team = embedded_hub::team(&Config::load()).map(|team| team.url);
-    let found = list_in(&Clones::here(), team.as_deref());
+    let clones = Clones::here();
+    let mut found = list_in(&clones, team.as_deref());
+    if let Some(project) = project {
+        mark_unavailable(&clones, project.as_str(), &mut found);
+    }
     Ok(serde_json::to_string(&found)?)
 }
 
@@ -419,5 +448,33 @@ mod tests {
         assert_eq!(found[1].model.as_deref(), Some("opus"));
         assert_eq!(found[2].setup.as_deref(), Some("review-tools"));
         assert_eq!(found[2].scope, "org");
+    }
+
+    #[test]
+    fn a_definition_whose_bundle_is_not_fetched_cannot_start_in_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let clones = Clones::at(dir.path().to_path_buf());
+        let write = |path: &str, text: &str| {
+            let file = clones.dir(TEAM).join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        };
+        std::fs::create_dir_all(clones.dir(TEAM).join(".git")).unwrap();
+        write(
+            "org/definitions/reviewer.yaml",
+            "v: 1\nname: reviewer\nscope: org\nharness: codex\nsetup: review-tools\n",
+        );
+        write(
+            "org/definitions/plain.yaml",
+            "v: 1\nname: plain\nscope: org\nharness: claude\n",
+        );
+
+        let mut found = list_in(&clones, Some(TEAM));
+        mark_unavailable(&clones, "p-1", &mut found);
+        let names: Vec<&str> = found.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["plain", "reviewer"]);
+        assert_eq!(found[0].unavailable, None);
+        let reason = berth_core::host_text::plain(found[1].unavailable.as_deref().unwrap());
+        assert!(reason.contains("review-tools"), "{reason}");
     }
 }

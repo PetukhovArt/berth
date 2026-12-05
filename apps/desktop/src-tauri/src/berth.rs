@@ -931,7 +931,7 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::ListLocalChannels { req_id }
         | ClientRequest::ReadLocalChannel { req_id, .. }
         | ClientRequest::SyncHubStore { req_id }
-        | ClientRequest::ListDefinitions { req_id }
+        | ClientRequest::ListDefinitions { req_id, .. }
         | ClientRequest::ApplyDefinition { req_id, .. }
         | ClientRequest::DeleteDefinition { req_id, .. }
         | ClientRequest::CheckRule { req_id, .. }

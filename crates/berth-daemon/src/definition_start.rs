@@ -211,6 +211,16 @@ fn framed(definition: &Definition, prompt: Option<&str>) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
+pub(crate) fn missing_bundle(reference: &DefinitionRef, bundle: &str, hub: &str) -> String {
+    host_text!(
+        "daemon.definitionNoBundle",
+        "the Definition `{definition}` names the Setup Bundle `{bundle}`, which the Hub Store of {hub} does not hold",
+        definition = reference,
+        bundle = bundle,
+        hub = hub_label(hub)
+    )
+}
+
 fn lay_bundle(
     setup: &StartSetup,
     store: &Store,
@@ -235,15 +245,7 @@ fn lay_bundle(
     let bundle = setup
         .find_bundle(project, hub, &definition.scope, name)
         .map_err(failed)?
-        .ok_or_else(|| {
-            anyhow!(host_text!(
-                "daemon.definitionNoBundle",
-                "the Definition `{definition}` names the Setup Bundle `{bundle}`, which the Hub Store of {hub} does not hold",
-                definition = reference,
-                bundle = name,
-                hub = hub_label(hub)
-            ))
-        })?;
+        .ok_or_else(|| anyhow!(missing_bundle(reference, name, hub)))?;
     setup
         .lay(store, project, worktree, Some(bundle))
         .map_err(failed)?;
@@ -300,9 +302,9 @@ impl Daemon {
                     effort: definition.effort.clone(),
                     prompt,
                     definition: Some(resolved.id.clone()),
+                    access: None,
                 };
                 self.create_acp_agent(
-                    access: None,
                     request.worktree,
                     request.name,
                     &provider,
@@ -321,9 +323,9 @@ impl Daemon {
                     auto_title: request.auto_title,
                     starting_prompt: prompt,
                     definition: Some(resolved.id.clone()),
+                    access: None,
                 })
                 .await?
-                    access: None,
             }
         };
         Ok(created)

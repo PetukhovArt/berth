@@ -62,6 +62,7 @@ fn waits_for_owner(reply: &Value) -> Option<String> {
 pub fn run_list() -> Result<()> {
     let listed = hub_reply(ClientRequest::ListDefinitions {
         req_id: ONE_SHOT_REQ_ID,
+        project: None,
     })?;
     let listed = listed.as_array().cloned().unwrap_or_default();
     if listed.is_empty() {

@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
-import { VButton, VDialog, VInputText, VMessage, VSelect, VTextarea, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VDialog, VInputText, VMessage, VSelect, VTag, VTextarea, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { chordJoiner, modifierGlyphs, onlyPrimaryPressed, primaryModifier, primaryPressed } from '../../../shared/lib/platform';
 import { invoke } from '../../../bridge';
-import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, resumeConversation, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices } from '../../../entities/session';
+import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices } from '../../../entities/session';
 import { chatAgentFor, defaultChatAgent, enabledNativeAgent, useProviders, type Provider } from '../../../shared/api/providers';
 import { useSessionTarget } from '../model/sessionTarget';
 import { useKindStates, type KindState } from '../model/kindStates';
 import { useProjectConversations } from '../model/conversations';
-import { deletePreset, presets, savePreset, withPromptFrame, type AgentPreset } from '../model/presets';
+import { dismissMovedPresets, movedPresets, withPromptFrame } from '../model/presets';
+import { NO_DEFINITION, useDefinitionChoice, type DefinitionOption, type HarnessInfo } from '../model/definitionChoice';
 import NewSessionTarget from './NewSessionTarget.vue';
 import ContinueConversation from './ContinueConversation.vue';
 import ChipField from './ChipField.vue';
@@ -55,7 +56,10 @@ const KINDS = computed<KindOption[]>(() => {
 const acpProviderOf = (kind: Kind): string | null => (kind.startsWith('acp:') ? kind.slice('acp:'.length) : null);
 
 function generatedName(kind: Kind): string {
-  const base = acpProviderOf(kind) ?? kind;
+  return numberedName(acpProviderOf(kind) ?? kind);
+}
+
+function numberedName(base: string): string {
   const taken = location.takenNames.value;
   let n = 1;
   while (taken.has(`${base}-${n}`)) n++;
@@ -87,8 +91,6 @@ const effort = shallowRef<string | null>(values.value['sessions.default_effort']
 const prompt = shallowRef(props.prompt ?? '');
 const before = shallowRef('');
 const after = shallowRef('');
-const activePreset = shallowRef<string | null>(null);
-const presetName = shallowRef('');
 const action = useAction();
 const started = shallowRef<{ text: string; session: SessionRef } | null>(null);
 const berth = useBerth();
@@ -97,7 +99,27 @@ const noProjects = computed(() => berth?.connection.value.state === 'connected' 
 const expanded = shallowRef(false);
 const backgroundKey = `${modifierGlyphs[primaryModifier]}${chordJoiner}Enter`;
 const takesLaunchOptions = (value: Kind) => value !== 'terminal' && (acpProviderOf(value) === null || !!providers.value.find((provider) => provider.acp && provider.on_by_default && `acp:${provider.id}` === value));
-const launchOptions = computed(() => takesLaunchOptions(kind.value) && !continuing.value);
+function harnessOf(harness: string): HarnessInfo {
+  if (!providers.value.length) return { label: harness, block: null };
+  const option = KINDS.value.find((item) => item.value === harness || item.value === `acp:${harness}`);
+  if (!option) return { label: harness, block: t('agents.newSession.definitionHarnessOff', { harness }) };
+  const label = option.provider?.name ?? option.label;
+  if (option.state === 'missing') return { label, block: t('agents.newSession.definitionHarnessMissing', { name: label }) };
+  if (option.state === 'signedOut') return { label, block: t('agents.newSession.definitionHarnessSignedOut', { name: label }) };
+  return { label, block: null };
+}
+const definitions = useDefinitionChoice(location.project, harnessOf);
+const chosenDefinition = computed<DefinitionOption | null>(() => (continuing.value ? null : definitions.picked.value));
+const summaryOf = (option: DefinitionOption) => {
+  const definition = option.definition;
+  return [
+    { key: 'harness', label: t('agents.newSession.definitionHarness'), value: definition?.harness ? harnessOf(definition.harness).label : '', mono: false },
+    { key: 'model', label: t('agents.newSession.model'), value: definition?.model ?? t('agents.newSession.defaultModel'), mono: !!definition?.model },
+    { key: 'effort', label: t('agents.newSession.effort'), value: definition?.effort ?? t('agents.newSession.defaultEffort'), mono: !!definition?.effort },
+    ...(definition?.setup ? [{ key: 'setup', label: t('agents.newSession.definitionBundle'), value: definition.setup, mono: true }] : []),
+  ];
+};
+const launchOptions = computed(() => takesLaunchOptions(kind.value) && !continuing.value && !chosenDefinition.value);
 const listedProvider = computed(() => {
   const id = acpProviderOf(kind.value) ?? kind.value;
   return id === 'claude' || id === 'codex' ? id : null;
@@ -112,14 +134,14 @@ watch(model, (next) => {
   if (wanted && chosen?.efforts.length && !chosen.efforts.includes(wanted)) effort.value = null;
 });
 
-const defaultName = computed(() => generatedName(kind.value));
+const defaultName = computed(() => (chosenDefinition.value?.definition ? numberedName(chosenDefinition.value.definition.name) : generatedName(kind.value)));
 
 watch(defaultName, (next, previous) => {
   if (name.value.trim() === previous || !name.value.trim()) name.value = next;
 });
 
 const extras = shallowRef<Kind[]>([]);
-const kinds = computed<Kind[]>(() => (kind.value === 'terminal' || continuing.value ? [kind.value] : [kind.value, ...extras.value.filter((extra) => extra !== kind.value)]));
+const kinds = computed<Kind[]>(() => (kind.value === 'terminal' || continuing.value || chosenDefinition.value ? [kind.value] : [kind.value, ...extras.value.filter((extra) => extra !== kind.value)]));
 const extraOptions = computed(() => KINDS.value.filter((option) => option.value !== 'terminal' && option.value !== kind.value && !option.disabled));
 const many = computed(() => kinds.value.length > 1);
 
@@ -145,33 +167,6 @@ function pickKind(value: unknown, remapToChat = false): boolean {
   return true;
 }
 
-function applyPreset(preset: AgentPreset) {
-  if (activePreset.value === preset.name) {
-    activePreset.value = null;
-    return;
-  }
-  if (!pickKind(preset.kind, true)) return;
-  activePreset.value = preset.name;
-  model.value = preset.model;
-  effort.value = preset.effort;
-  before.value = preset.before;
-  after.value = preset.after;
-}
-
-function saveCurrent() {
-  const trimmed = presetName.value.trim();
-  if (!trimmed || kind.value === 'terminal') return;
-  const takes = takesLaunchOptions(kind.value);
-  savePreset({ name: trimmed, kind: kind.value, model: takes ? (optional(model.value) ?? '') : '', effort: takes ? (optional(effort.value) ?? '') : '', before: before.value, after: after.value });
-  activePreset.value = trimmed;
-  presetName.value = '';
-}
-
-function removePreset(name: string) {
-  deletePreset(name);
-  if (activePreset.value === name) activePreset.value = null;
-}
-
 const optional = (text: string | null) => text?.trim() || null;
 
 const warmWorktree = computed(() => (location.plan.value.kind === 'use' && providers.value.length ? location.plan.value.worktree.id : null));
@@ -179,7 +174,7 @@ const warmWorktree = computed(() => (location.plan.value.kind === 'use' && provi
 const warmTarget = computed(() => {
   const worktree = warmWorktree.value;
   const chosen = kind.value;
-  if (!worktree || continuing.value || chosen === 'terminal' || acpProviderOf(chosen)) return null;
+  if (!worktree || continuing.value || chosenDefinition.value || chosen === 'terminal' || acpProviderOf(chosen)) return null;
   return { worktree, kind: chosen, model: optional(model.value), effort: optional(effort.value) };
 });
 
@@ -216,9 +211,23 @@ function startedInBackground(label: string, session: SessionRef, count: number) 
   if (location.creating.value) location.fresh.value = '';
 }
 
+async function startDefinition(option: DefinitionOption, background: boolean) {
+  await action.run(async () => {
+    const [worktree] = await location.resolve(['']);
+    if (!worktree) return;
+    const sessionName = name.value.trim() || defaultName.value;
+    const id = await startFromDefinition({ worktree, name: sessionName, definition: option.value, prompt: optional(prompt.value), autoTitle: sessionName === defaultName.value });
+    const created = entitySessionRef(id);
+    if (!created) emit('close');
+    else if (background) startedInBackground(sessionName, created, 1);
+    else emit('created', created);
+  });
+}
+
 async function submit(background = false) {
   started.value = null;
   if (continuing.value) return continueConversation(background);
+  if (chosenDefinition.value) return startDefinition(chosenDefinition.value, background);
   const chosen = kinds.value;
   const defaults = chosen.map(generatedName);
   const names = chosen.length > 1 ? defaults : [name.value.trim() || defaults[0]];
@@ -318,9 +327,15 @@ function onVisible(visible: boolean) {
     </div>
     <form v-else class="form" data-testid="new-session-form" @submit.prevent="submit()" @keydown="onFormKey">
       <div class="body">
+        <VMessage v-if="movedPresets" severity="info" size="small" data-testid="new-session-presets-moved">
+          <span class="moved">
+            <span>{{ t('agents.newSession.presetsMoved', { count: movedPresets }) }}</span>
+            <VButton link size="small" :label="t('agents.newSession.dismiss')" data-testid="new-session-presets-moved-dismiss" @click="dismissMovedPresets" />
+          </span>
+        </VMessage>
         <ContinueConversation v-if="continuing" v-model="pickedConversation" :conversations="conversations" />
         <VTextarea
-          v-else-if="kind !== 'terminal'"
+          v-else-if="kind !== 'terminal' || chosenDefinition"
           v-model="prompt"
           rows="2"
           auto-resize
@@ -333,7 +348,7 @@ function onVisible(visible: boolean) {
         />
         <NewSessionTarget :state="location" :project-locked="projectLocked" :resume="continuing" @enter="onBranchEnter">
           <template #type>
-            <ChipField v-if="!continuing" :label="t('agents.newSession.agent')" data-testid="new-session-kind-field">
+            <ChipField v-if="!continuing && !chosenDefinition" :label="t('agents.newSession.agent')" data-testid="new-session-kind-field">
               <template #default="{ labelId, controlId }">
                 <VSelect
                   :model-value="kind"
@@ -366,6 +381,54 @@ function onVisible(visible: boolean) {
           </template>
         </NewSessionTarget>
         <div class="chips" data-testid="new-session-options">
+          <ChipField v-if="!continuing" class="field-input" :label="t('agents.newSession.definition')" data-testid="new-session-definition-field">
+            <template #default="{ labelId, controlId }">
+              <VSelect
+                :model-value="definitions.chosen.value ?? NO_DEFINITION"
+                :options="definitions.groups.value"
+                option-label="title"
+                option-value="value"
+                option-disabled="disabled"
+                option-group-label="label"
+                option-group-children="items"
+                filter
+                :filter-fields="['title', 'meta', 'scope']"
+                :filter-placeholder="t('agents.newSession.definitionFilter')"
+                class="chip definition-chip"
+                :label-id="controlId"
+                :aria-labelledby="labelId"
+                data-testid="new-session-definition"
+                @update:model-value="definitions.choose"
+              >
+                <template #value>
+                  <span class="definition-value">
+                    <span class="definition-label">{{ t('agents.newSession.definition') }}</span>
+                    <span class="definition-name">{{ chosenDefinition?.title ?? t('agents.newSession.noDefinition') }}</span>
+                  </span>
+                </template>
+                <template #optiongroup="{ option }">
+                  <span v-if="option.label" class="definition-group">{{ option.label }}</span>
+                </template>
+                <template #option="{ option }">
+                  <span class="definition-option" :data-disabled="option.disabled || undefined" :data-testid="`new-session-definition-${option.value || 'none'}`">
+                    <span class="definition-text">
+                      <span class="definition-title">{{ option.title }}</span>
+                      <span v-if="option.meta" class="definition-meta" :class="{ mono: !!option.definition }">{{ option.meta }}</span>
+                      <span v-if="option.reason" class="definition-reason">{{ option.reason }}</span>
+                    </span>
+                    <VTag v-if="option.scope" severity="secondary" class="definition-scope" :value="option.scope" />
+                  </span>
+                </template>
+                <template v-if="definitions.empty.value" #footer>
+                  <div class="definitions-empty" data-testid="new-session-definitions-empty">
+                    <span class="definitions-empty-title">{{ t('agents.newSession.definitionsEmpty') }}</span>
+                    <span>{{ t('agents.newSession.definitionsEmptyHow') }}</span>
+                    <code class="definitions-empty-command">berth definitions apply &lt;file&gt;</code>
+                  </div>
+                </template>
+              </VSelect>
+            </template>
+          </ChipField>
           <template v-if="launchOptions">
             <ChipField class="field-input" :label="t('agents.newSession.model')" data-testid="new-session-model-field">
               <template #default="{ labelId, controlId }">
@@ -406,11 +469,25 @@ function onVisible(visible: boolean) {
             <template #icon><component :is="expanded ? ChevronUp : ChevronDown" :size="14" aria-hidden="true" /></template>
           </VButton>
         </div>
+        <div v-if="chosenDefinition" class="summary" data-testid="new-session-definition-summary">
+          <div class="summary-head">
+            <span class="summary-note">{{ t('agents.newSession.definitionReadOnly') }}</span>
+            <VTag v-if="chosenDefinition.scope" severity="secondary" :value="chosenDefinition.scope" />
+            <VTag v-if="chosenDefinition.definition?.version" severity="secondary" class="mono" :value="`${chosenDefinition.definition.name}@${shortDefinitionVersion(chosenDefinition.definition.version)}`" />
+          </div>
+          <dl class="summary-grid">
+            <template v-for="row in summaryOf(chosenDefinition)" :key="row.key">
+              <dt>{{ row.label }}</dt>
+              <dd :class="{ mono: row.mono }">{{ row.value }}</dd>
+            </template>
+          </dl>
+          <span class="summary-note">{{ t('agents.newSession.definitionChange') }}</span>
+        </div>
         <label v-if="expanded && location.plan.value.kind === 'create'" class="row">
           <span class="row-label">{{ t('agents.newSession.setupCommand') }}</span>
           <VInputText v-model="location.setup.value" :placeholder="t('agents.newSession.setupPlaceholder')" class="row-input mono" data-testid="new-session-setup" />
         </label>
-        <div v-if="expanded && kind !== 'terminal' && !continuing" class="extras" data-testid="new-session-extras">
+        <div v-if="expanded && kind !== 'terminal' && !continuing && !chosenDefinition" class="extras" data-testid="new-session-extras">
           <span class="extras-label">{{ t('agents.newSession.alsoStart') }}</span>
           <VButton
             v-for="option in extraOptions"
@@ -423,28 +500,7 @@ function onVisible(visible: boolean) {
             @click="toggleExtra(option.value)"
           />
         </div>
-        <div v-if="expanded && presets.length && !continuing" class="extras" data-testid="new-session-presets">
-          <span class="extras-label">{{ t('agents.newSession.presets') }}</span>
-          <span v-for="preset in presets" :key="preset.name" class="preset">
-            <VButton
-              :label="preset.name"
-              size="small"
-              :outlined="activePreset !== preset.name"
-              :aria-pressed="activePreset === preset.name"
-              :data-testid="`new-session-preset-${preset.name}`"
-              @click="applyPreset(preset)"
-            />
-            <VButton
-              icon="pi pi-times"
-              size="small"
-              text
-              :aria-label="t('agents.newSession.deletePreset', { name: preset.name })"
-              :data-testid="`new-session-preset-delete-${preset.name}`"
-              @click="removePreset(preset.name)"
-            />
-          </span>
-        </div>
-        <div v-if="expanded && kind !== 'terminal' && !continuing" class="pair">
+        <div v-if="expanded && kind !== 'terminal' && !continuing && !chosenDefinition" class="pair">
           <label class="field">
             <span>{{ t('agents.newSession.before') }}</span>
             <VInputText v-model="before" data-testid="new-session-before" />
@@ -453,10 +509,6 @@ function onVisible(visible: boolean) {
             <span>{{ t('agents.newSession.after') }}</span>
             <VInputText v-model="after" data-testid="new-session-after" />
           </label>
-        </div>
-        <div v-if="expanded && kind !== 'terminal' && !continuing" class="extras">
-          <VInputText v-model="presetName" :placeholder="t('agents.newSession.presetName')" data-testid="new-session-preset-name" @keydown.enter.prevent="saveCurrent" />
-          <VButton :label="t('agents.newSession.savePreset')" size="small" outlined :disabled="!presetName.trim()" data-testid="new-session-preset-save" @click="saveCurrent" />
         </div>
       </div>
       <VMessage v-if="daemonDown" severity="error" size="small" data-testid="new-session-daemon-down">{{ t('agents.notices.offline') }}</VMessage>
@@ -650,9 +702,141 @@ function onVisible(visible: boolean) {
   margin-right: 4px;
 }
 
-.preset {
-  display: inline-flex;
+.moved {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: var(--vr-space-2);
+}
+
+.definition-value {
+  display: inline-flex;
+  gap: 6px;
+  min-width: 0;
+}
+
+.definition-label {
+  color: var(--vr-color-text-muted);
+}
+
+.definition-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.definition-group {
+  font-size: var(--vr-font-size-xs);
+  color: var(--vr-color-text-muted);
+}
+
+.definition-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 18rem;
+  max-width: 26rem;
+}
+
+.definition-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.definition-option[data-disabled] .definition-title,
+.definition-option[data-disabled] .definition-meta {
+  opacity: 0.55;
+}
+
+.definition-title,
+.definition-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.definition-meta,
+.definition-reason {
+  font-size: var(--vr-font-size-xs);
+  color: var(--vr-color-text-muted);
+}
+
+.definition-reason {
+  white-space: normal;
+}
+
+.definition-scope {
+  flex: none;
+}
+
+.definitions-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px 10px;
+  font-size: var(--vr-font-size-xs);
+  color: var(--vr-color-text-muted);
+}
+
+.definitions-empty-title {
+  font-weight: 500;
+  color: var(--vr-color-text);
+}
+
+.definitions-empty-command {
+  align-self: flex-start;
+  padding: 4px 8px;
+  border: 1px solid var(--vr-color-border);
+  border-radius: var(--vr-radius-md);
+  background: var(--vr-color-surface-sunken);
+  font-family: var(--vr-font-mono);
+  color: var(--vr-color-text);
+}
+
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vr-space-2);
+  padding: 10px;
+  border: 1px solid var(--vr-color-border);
+  border-radius: var(--vr-radius-md);
+  background: var(--vr-color-surface-sunken);
+}
+
+.summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vr-space-2);
+}
+
+.summary-head .summary-note {
+  flex: 1;
+}
+
+.summary-note {
+  font-size: var(--vr-font-size-xs);
+  color: var(--vr-color-text-muted);
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+  font-size: var(--vr-font-size-xs);
+}
+
+.summary-grid dt {
+  color: var(--vr-color-text-muted);
+}
+
+.summary-grid dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .field {

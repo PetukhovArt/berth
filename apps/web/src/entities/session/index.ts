@@ -54,6 +54,8 @@ export { MIN_MESSAGE_QUERY, isSearchableMessageQuery, searchConversations } from
 export type { ConversationHit, ConversationSearch } from './model/messageSearch';
 export { clearMessageFocus, focusMessage, messageFocusOf } from './model/messageFocus';
 export { useAction } from './model/useAction';
+export { applyDefinition, definitionRef, listDefinitions, ORG_SCOPE, PERSONAL_SCOPE, recordedDefinition, shortDefinitionVersion, startFromDefinition, useKnownDefinitions, workspaceOfScope } from './model/definitions';
+export type { AgentDefinition, DefinitionDraft } from './model/definitions';
 export { addProject, addWorkspace, openTeamWorkspace, openWorkspace, refreshTeamOrg, removeProject, removeWorkspace, renameProject, renameWorkspace, setProjectPins, useOpenTeamWorkspace, useOpenWorkspace, useTeamOrg } from './model/workspaces';
 export { useWorktreeOptions } from './model/worktrees';
 export { default as HarnessIcon } from './ui/HarnessIcon.vue';

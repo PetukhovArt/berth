@@ -5,8 +5,8 @@ use berth_core::acp::{
 };
 use berth_core::codec::{read_frame, write_frame};
 use berth_core::{
-    AgentId, Backend, ClientRequest, ContextFill, FeedbackKind, FeedbackRequest, ServerEvent,
-    SpawnWorktree, WorktreeId,
+    AgentId, Backend, ClientRequest, ContextFill, FeedbackKind, FeedbackRequest, ProjectId,
+    ServerEvent, SpawnWorktree, WorktreeId,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -297,7 +297,10 @@ async fn organization_requests_round_trip() {
 #[tokio::test]
 async fn hub_store_requests_round_trip() {
     assert_round_trips_by_debug_form(ClientRequest::SyncHubStore { req_id: 1 }).await;
-    assert_round_trips_by_debug_form(ClientRequest::ListDefinitions { req_id: 1 }).await;
+    for project in [None, Some(ProjectId("p-1".into()))] {
+        assert_round_trips_by_debug_form(ClientRequest::ListDefinitions { req_id: 1, project })
+            .await;
+    }
     for agent in [None, Some(agent())] {
         assert_round_trips_by_debug_form(ClientRequest::ApplyDefinition {
             req_id: 1,
