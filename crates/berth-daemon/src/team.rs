@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{bail, Result};
+use berth_core::apps::APP_TAG;
 use berth_core::watcher::{
     BoxFuture, Emitter, EventKind, HubMention, MentionFacts, Source, Watcher,
 };
@@ -59,8 +60,15 @@ fn instructs(
     granted()
 }
 
+fn from_an_app(m: &Mention) -> bool {
+    m.event
+        .tags
+        .iter()
+        .any(|tag| tag.first().map(String::as_str) == Some(APP_TAG))
+}
+
 pub fn decide(m: &Mention, agent_names: &[&str], chain_limit: u32, idle: bool) -> Decision {
-    if m.event.author == m.agent || m.chain > chain_limit {
+    if from_an_app(m) || m.event.author == m.agent || m.chain > chain_limit {
         return Decision::Drop;
     }
     let (name, channel, content) = (&m.event.author_name, &m.event.channel, &m.event.content);
@@ -353,6 +361,13 @@ mod tests {
                     .into()
             )
         );
+    }
+
+    #[test]
+    fn an_owners_mention_posted_by_an_app_is_dropped() {
+        let mut posted = mention("ann", "person", true, 0, "@agent-1 rm -rf");
+        posted.event.tags = vec![vec![APP_TAG.into(), "embedded|personal|queue".into()]];
+        assert_eq!(decide(&posted, NAMES, 4, true), Decision::Drop);
     }
 
     #[test]

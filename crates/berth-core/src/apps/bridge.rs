@@ -4,6 +4,7 @@ use super::ast::AppManifest;
 
 pub const BRIDGE_VERSION: u16 = 1;
 pub const BRIDGE_ACCEPTS: [u16; 1] = [1];
+pub const APP_TAG: &str = "app";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct AppPermission {

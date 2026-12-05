@@ -1,5 +1,6 @@
 pub mod acp;
 pub mod agent;
+mod app_bridge;
 pub mod auto_archive;
 pub mod backend_switch;
 pub mod branches;

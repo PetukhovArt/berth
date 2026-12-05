@@ -72,8 +72,12 @@ The full list is pinned in [`app-bridge.json`](app-bridge.json).
 | `channel_post` | `channels.post` | the posted entry, tagged `app` |
 | `rule_runs` | `rules.read` | rules with their runs: each run's Event kind, time and step states |
 
+`channel_read` takes `{"channel": "<key>", "after": <seq>}` (`after` may be left out), `channel_post`
+takes `{"channel": "<key>", "content": "<text>"}`, and the other tools take no arguments.
+
 A call to a tool whose permission the manifest does not list is refused, and the reason names the App
-and the missing permission. An App calls a tool the way an MCP Apps page does: JSON-RPC 2.0 over
+and the missing permission. Every call goes out as you, so the hub also refuses what you may not do.
+A post from an App never prompts an Agent, not even yours when it mentions one. An App calls a tool the way an MCP Apps page does: JSON-RPC 2.0 over
 `postMessage` to its host, `ui/initialize` first, then `tools/call`. The starter `index.html` that
 `berth apps new` writes holds a small client for this.
 

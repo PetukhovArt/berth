@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 
 pub use crate::rules::Diagnostic;
 pub use ast::*;
-pub use bridge::{allowed, BRIDGE_ACCEPTS, BRIDGE_VERSION};
+pub use bridge::{allowed, APP_TAG, BRIDGE_ACCEPTS, BRIDGE_VERSION};
 pub use validate::validate;
 
 use crate::rules::parse::{locate, yaml_diagnostic, Node};

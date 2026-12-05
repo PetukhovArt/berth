@@ -218,6 +218,36 @@ fn read_in(
     }
 }
 
+pub(crate) fn manifest_for(clones: &Clones, app_ref: &str) -> Result<AppManifest> {
+    let unknown = || {
+        anyhow!(host_text!(
+            "daemon.appRefUnknown",
+            "no App `{app_ref}` on this machine: open the App again",
+            app_ref = app_ref.to_owned()
+        ))
+    };
+    let mut parts = app_ref.rsplitn(3, '|');
+    let (Some(name), Some(scope), Some(hub)) = (parts.next(), parts.next(), parts.next()) else {
+        return Err(unknown());
+    };
+    let found = clones
+        .tree(hub)
+        .into_iter()
+        .find_map(|path| {
+            let (found_scope, found_name, folder) = app_folder(&path)?;
+            let personal_here = found_scope != Scope::Personal || hub == embedded_hub::KEY;
+            let same = personal_here && found_name == name && found_scope.to_string() == scope;
+            same.then(|| Found {
+                hub: hub.to_owned(),
+                scope: found_scope,
+                name: name.to_owned(),
+                folder: folder.to_owned(),
+            })
+        })
+        .ok_or_else(unknown)?;
+    Ok(opened(clones, &found)?.manifest)
+}
+
 fn projects_in(store: &Store, workspace: Option<String>) -> Result<BTreeSet<String>> {
     let workspace = match workspace {
         Some(id) => id,
