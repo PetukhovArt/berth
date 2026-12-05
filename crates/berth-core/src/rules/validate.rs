@@ -1,6 +1,10 @@
 use std::collections::BTreeSet;
 
+use serde::{Deserialize, Serialize};
+
 use super::ast::*;
+use super::decide::rule_version;
+use super::parse::to_yaml;
 use super::template::placeholders;
 use crate::watcher::EVENT_KINDS;
 
@@ -18,18 +22,106 @@ pub struct Problem {
 
 impl Problem {
     pub fn path_text(&self) -> String {
-        let mut out = String::new();
-        for seg in &self.path {
-            match seg {
-                Seg::Key(key) if out.is_empty() => out.push_str(key),
-                Seg::Key(key) => {
-                    out.push('.');
-                    out.push_str(key);
-                }
-                Seg::Index(index) => out.push_str(&format!("[{index}]")),
+        path_text(&self.path)
+    }
+}
+
+fn path_text(path: &[Seg]) -> String {
+    let mut out = String::new();
+    for seg in path {
+        match seg {
+            Seg::Key(key) if out.is_empty() => out.push_str(key),
+            Seg::Key(key) => {
+                out.push('.');
+                out.push_str(key);
+            }
+            Seg::Index(index) => out.push_str(&format!("[{index}]")),
+        }
+    }
+    out
+}
+
+pub fn node_of(path: &[Seg]) -> (String, String) {
+    let key = |at: usize| match path.get(at) {
+        Some(Seg::Key(key)) => Some(key.as_str()),
+        _ => None,
+    };
+    match (key(0), key(1)) {
+        (Some("trigger"), _) => return ("trigger".to_owned(), path_text(&path[1..])),
+        (Some("reaction"), Some("steps")) if matches!(path.get(2), Some(Seg::Index(_))) => {}
+        _ => return ("rule".to_owned(), path_text(path)),
+    }
+    let mut node = String::new();
+    let mut at = 2;
+    while let Some(Seg::Index(index)) = path.get(at) {
+        node.push_str(&index.to_string());
+        at += 1;
+        let kind = key(at);
+        if kind.is_some() {
+            at += 1;
+        }
+        match key(at) {
+            Some(arm @ ("then" | "else"))
+                if kind == Some("if") && matches!(path.get(at + 1), Some(Seg::Index(_))) =>
+            {
+                node.push('.');
+                node.push_str(arm);
+                node.push('.');
+                at += 1;
+            }
+            _ => break,
+        }
+    }
+    (node, path_text(&path[at..]))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeProblem {
+    pub node: String,
+    pub field: String,
+    pub path: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Checked {
+    pub problems: Vec<NodeProblem>,
+    pub yaml: String,
+    pub version: String,
+}
+
+pub fn check(json: &str) -> Checked {
+    let rule: Rule = match serde_json::from_str(json) {
+        Ok(rule) => rule,
+        Err(e) => {
+            return Checked {
+                problems: vec![NodeProblem {
+                    node: "rule".to_owned(),
+                    field: String::new(),
+                    path: String::new(),
+                    message: format!("not a rule: {e}"),
+                }],
+                yaml: String::new(),
+                version: String::new(),
             }
         }
-        out
+    };
+    let problems = validate(&rule)
+        .into_iter()
+        .map(|problem| {
+            let (node, field) = node_of(&problem.path);
+            NodeProblem {
+                node,
+                field,
+                path: problem.path_text(),
+                message: problem.message,
+            }
+        })
+        .collect();
+    Checked {
+        problems,
+        yaml: to_yaml(&rule),
+        version: rule_version(&rule),
     }
 }
 

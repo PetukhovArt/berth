@@ -102,6 +102,35 @@ fn an_unknown_event_kind_names_the_kinds_there_are() {
 }
 
 #[test]
+fn check_names_the_canvas_node_of_a_problem_and_the_version_the_hub_would_store() {
+    let rule = parse_rule(FIX_RED_PIPELINE).expect("valid rule");
+    let checked = check(&serde_json::to_string(&rule).expect("json"));
+    assert_eq!(checked.problems, Vec::new());
+    assert_eq!(checked.version, decide::rule_version(&rule));
+    assert_eq!(checked.yaml, to_yaml(&rule));
+
+    let text = FIX_RED_PIPELINE.replace(
+        "          - ask: { text: \"Fixer stuck?\", options: [retry, stop] }\n",
+        "          - ask: { text: \"Fixer stuck?\", options: [retry, stop] }\n        else:\n          - post: { channel: ops, text: \"\" }\n",
+    );
+    let broken: Rule = serde_saphyr::from_str(&text).expect("the shape is a rule");
+    let checked = check(&serde_json::to_string(&broken).expect("json"));
+    assert_eq!(
+        checked.problems,
+        vec![NodeProblem {
+            node: "2.else.0".to_owned(),
+            field: "text".to_owned(),
+            path: "reaction.steps[2].if.else[0].post.text".to_owned(),
+            message: "the text is empty".to_owned(),
+        }]
+    );
+
+    let not_a_rule = check("{\"v\": 1}");
+    assert_eq!(not_a_rule.problems.len(), 1);
+    assert_eq!(not_a_rule.problems[0].node, "rule");
+}
+
+#[test]
 fn the_json_schema_in_docs_matches_the_rust_types() {
     let file =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/rules.schema.json");

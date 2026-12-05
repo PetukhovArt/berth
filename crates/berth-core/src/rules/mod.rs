@@ -8,6 +8,7 @@ pub mod validate;
 pub use ast::*;
 pub use decide::{progress, StepProgress, StepState};
 pub use parse::{parse_rule, to_yaml, Diagnostic};
+pub use validate::{check, Checked, NodeProblem};
 
 pub fn json_schema() -> String {
     let schema = schemars::schema_for!(Rule);
