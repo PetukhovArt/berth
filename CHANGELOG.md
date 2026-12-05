@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added notifications when a Jira task is assigned to you or the status of your task changes and holds for 3 minutes, on the desktop and on the phone when push is on; tasks waiting when the app starts stay quiet, and clicking it opens the task (#70)
 - Added Usage under Settings > Team > Model access: the tokens and cost the hub holds for team Model Accounts, grouped by account, rule, Workspace or member over 7 days, 30 days or all time; a member without `models.manage` sees their own rows (#105)
 - Added who pays, the tokens of each model and the cost to the Usage section of the session inspector, kept after the session ends, and Model rates in Settings > Sessions to price sessions on your own sign-in (#105)
 - Added Model access to Settings > Team: allow your own sign-in, a gateway or a service account per Workspace with a default account, and add, edit, turn off or delete team Model Accounts with their URL, secret, models and rates; a Member sees what applies to them, and the hub on this machine takes accounts of your own (#105)

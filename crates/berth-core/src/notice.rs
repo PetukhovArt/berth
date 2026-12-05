@@ -4,9 +4,14 @@ use serde::{Deserialize, Serialize};
 
 pub mod channel;
 pub mod forge;
+pub mod task;
 
 pub const HOLD_MS: i64 = 180_000;
 pub const BURST_MS: i64 = 60_000;
+
+pub fn kind(signal: &str) -> &str {
+    signal.split_once(':').map_or(signal, |(kind, _)| kind)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Fact {
