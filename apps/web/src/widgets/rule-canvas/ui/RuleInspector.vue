@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue';
-import { armSize, lineDiff, ruleStatus, shortVersion, splitPath, stepOf, stepsOf, TRIGGER_PATH, withReactionField, withRuleField, withStepFields, withTrigger, type RuleAst, type RuleDraft, type RuleStep, type ShownRule } from '../../../entities/rule';
+import { armSize, lineDiff, ruleStatus, shortVersion, splitPath, stepOf, stepsOf, TRIGGER_PATH, withReactionField, withRuleField, withStepFields, withTrigger, type RuleAst, type RuleDraft, type LocalWebhooks, type RuleStep, type ShownRule } from '../../../entities/rule';
 import { highlightLines } from '../../../shared/lib/content/highlight';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { ChevronLeft, ChevronRight, Trash2, X } from '../../../shared/ui/icons';
@@ -10,7 +10,9 @@ import type { DraftCheck } from '../model/edit';
 import DiffLines from './DiffLines.vue';
 import RuleDetail from './RuleDetail.vue';
 import RuleForm from './RuleForm.vue';
+import RuleControls from './RuleControls.vue';
 import RuleStatus from './RuleStatus.vue';
+import RuleSwitch from './RuleSwitch.vue';
 import StepForm from './StepForm.vue';
 import TriggerForm from './TriggerForm.vue';
 
@@ -29,8 +31,13 @@ const props = defineProps<{
   followed: string | null;
   canEarlier: boolean;
   canLater: boolean;
+  toggle: boolean;
+  answer: boolean;
+  removable: boolean;
+  busy: boolean;
+  webhooks: LocalWebhooks | null;
 }>();
-const emit = defineEmits<{ close: []; edit: [change: (ast: RuleAst) => RuleAst]; move: [delta: -1 | 1]; remove: [target: HTMLElement]; pick: [run: string | null] }>();
+const emit = defineEmits<{ close: []; edit: [change: (ast: RuleAst) => RuleAst]; move: [delta: -1 | 1]; remove: [target: HTMLElement]; pick: [run: string | null]; toggle: [enabled: boolean]; answer: [allow: boolean]; deleteRule: [target: HTMLElement] }>();
 const tab = defineModel<InspectorTab>('tab', { required: true });
 const { t } = useI18n();
 
@@ -98,6 +105,7 @@ defineExpose({ showChanges });
       <div class="title-row">
         <component :is="icon" v-if="icon" :size="14" class="icon" />
         <h2 class="name">{{ title }}</h2>
+        <RuleSwitch v-if="toggle" :rule="rule" :busy="busy" @toggle="emit('toggle', $event)" />
         <VButton v-tooltip="t('rules.detail.close')" text severity="secondary" size="small" :aria-label="t('rules.detail.close')" data-testid="rule-inspector-close" @click="emit('close')">
           <template #icon><X :size="14" /></template>
         </VButton>
@@ -115,7 +123,7 @@ defineExpose({ showChanges });
     <VTabs v-model="tabValue" class="tabs" :options="tabs" :label="title" test-id="rule-inspector-tab" />
     <div class="body">
       <template v-if="tab === 'node' && trigger">
-        <TriggerForm :trigger="record(ast.trigger)" :problems="problemsOf(TRIGGER_PATH)" :event-kinds="eventKinds" :next-run-at="rule.next_run_at" @change="(patch) => emit('edit', (current) => withTrigger(current, patch))" />
+        <TriggerForm :trigger="record(ast.trigger)" :problems="problemsOf(TRIGGER_PATH)" :event-kinds="eventKinds" :next-run-at="rule.next_run_at" :webhooks="webhooks" @change="(patch) => emit('edit', (current) => withTrigger(current, patch))" />
       </template>
       <template v-else-if="tab === 'node' && step && node">
         <StepForm
@@ -131,6 +139,7 @@ defineExpose({ showChanges });
         />
       </template>
       <template v-else-if="tab === 'rule'">
+        <RuleControls :rule="rule" :answer="answer" :remove="removable" :busy="busy" @answer="emit('answer', $event)" @remove="emit('deleteRule', $event)" />
         <RuleForm
           :ast="ast"
           :scope-name="scopeName"

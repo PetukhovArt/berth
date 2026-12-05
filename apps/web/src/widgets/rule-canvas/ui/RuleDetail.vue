@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { freshSkip, isPaintable, ruleStatus, runTone, shortVersion, stepsOf, stoppedAt, triggerOf, turnedOff, TRIGGER_PATH, type RuleRun, type RuleStep, type ShownRule, type StepState } from '../../../entities/rule';
+import { freshSkip, isPaintable, ruleStatus, runTone, shortVersion, stepsOf, stoppedAt, triggerOf, TRIGGER_PATH, type RuleRun, type RuleStep, type ShownRule, type StepState } from '../../../entities/rule';
 import { copyText } from '../../../shared/lib/atlassian';
 import { highlightLines } from '../../../shared/lib/content/highlight';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { Copy, SkipForward, X } from '../../../shared/ui/icons';
-import { VButton, VMessage, VRowButton, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VRowButton, vTooltip } from '../../../shared/ui/kit';
 import { RUN_COLOR, runStatusKey, STATE_COLOR, STATE_ICON } from '../lib/look';
 import { useWhen } from '../lib/when';
+import RuleControls from './RuleControls.vue';
 import RuleStatus from './RuleStatus.vue';
+import RuleSwitch from './RuleSwitch.vue';
 
-const props = defineProps<{ rule: ShownRule; owner: string; run: string | null; followed?: string | null; steps?: boolean; runsOnly?: boolean; note?: string | null }>();
-const emit = defineEmits<{ close: []; pick: [run: string | null] }>();
+const props = defineProps<{ rule: ShownRule; owner: string; run: string | null; followed?: string | null; steps?: boolean; runsOnly?: boolean; note?: string | null; toggle?: boolean; answer?: boolean; remove?: boolean; busy?: boolean }>();
+const emit = defineEmits<{ close: []; pick: [run: string | null]; toggle: [enabled: boolean]; answer: [allow: boolean]; remove: [target: HTMLElement] }>();
 const { t, formatDate } = useI18n();
 const when = useWhen();
 
@@ -20,8 +22,6 @@ const runs = computed(() => props.rule.runs);
 const picked = computed(() => runs.value.find((run) => run.id === props.run) ?? null);
 const painted = computed(() => picked.value ?? runs.value.find((run) => run.id === props.followed) ?? null);
 const hasOld = computed(() => runs.value.some((run) => !isPaintable(props.rule, run)));
-const off = computed(() => turnedOff(props.rule));
-const waiting = computed(() => props.rule.waiting);
 const skip = computed(() => props.rule.last_skip);
 const skipFirst = computed(() => freshSkip(props.rule) !== null);
 
@@ -66,6 +66,7 @@ function pick(run: RuleRun) {
     <header v-if="!runsOnly" class="head">
       <div class="title-row">
         <h2 class="name">{{ rule.name }}</h2>
+        <RuleSwitch v-if="toggle" :rule="rule" :busy="busy" @toggle="emit('toggle', $event)" />
         <VButton v-tooltip="t('rules.detail.close')" text severity="secondary" size="small" :aria-label="t('rules.detail.close')" data-testid="rule-detail-close" @click="emit('close')">
           <template #icon><X :size="14" /></template>
         </VButton>
@@ -76,11 +77,7 @@ function pick(run: RuleRun) {
         <span>{{ t('rules.detail.owner', { owner }) }} · {{ t('rules.detail.version', { version: shortVersion(rule.version) }) }} · {{ t('rules.detail.updated', { date: formatDate(rule.updated_at, { dateStyle: 'medium' }) }) }}</span>
         <span v-if="rule.next_run_at !== null" data-testid="rule-next-run">{{ t('rules.nextRun', { time: when(rule.next_run_at) }) }}</span>
       </div>
-      <VMessage v-if="off?.by === 'person'" severity="secondary" size="small" data-testid="rule-off">{{ t('rules.detail.offByPerson', { name: off.name }) }}</VMessage>
-      <VMessage v-else-if="off?.by === 'hub'" severity="error" size="small" data-testid="rule-off">{{ t('rules.detail.offByHub', { reason: off.reason }) }}</VMessage>
-      <VMessage v-if="waiting" severity="warn" size="small" data-testid="rule-waiting">
-        {{ t(rule.status === 'live' ? 'rules.detail.waitingOverLive' : 'rules.detail.waitingNew', { agent: waiting.agent, version: shortVersion(waiting.version), time: when(waiting.created_at) }) }}
-      </VMessage>
+      <RuleControls :rule="rule" :answer="answer" :remove="remove" :busy="busy" @answer="emit('answer', $event)" @remove="emit('remove', $event)" />
       <p v-if="note" class="subtle" data-testid="rule-edit-note">{{ note }}</p>
     </header>
     <div class="body">

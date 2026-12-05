@@ -1,4 +1,4 @@
-import type { CanvasRule, DisabledBy, OrgProject, OrgWorkspace, RuleCanvas, RuleCanvases, RuleOrg, RuleCheck, RuleProblem, RuleRun, RuleSkip, StepProgress, StepState, TeamCanvas, WaitingVersion, WorkspaceLink } from './types';
+import type { CanvasRule, DisabledBy, LocalWebhooks, OrgProject, OrgWorkspace, RuleCanvas, RuleCanvases, RuleOrg, RuleCheck, RuleProblem, RuleRun, RuleSkip, StepProgress, StepState, TeamCanvas, WaitingVersion, WorkspaceLink } from './types';
 
 type Raw = Record<string, unknown>;
 
@@ -43,7 +43,7 @@ function skip(value: unknown): RuleSkip | null {
 
 function waiting(value: unknown): WaitingVersion | null {
   const raw = record(value);
-  return raw && typeof raw.version === 'string' ? { version: raw.version, agent: text(raw.agent), created_at: number(raw.created_at) } : null;
+  return raw && typeof raw.version === 'string' ? { version: raw.version, agent: text(raw.agent), diff: text(raw.diff), created_at: number(raw.created_at) } : null;
 }
 
 function disabledBy(value: unknown): DisabledBy | null {
@@ -127,9 +127,14 @@ export function parseCheck(json: string): RuleCheck | null {
   }
 }
 
+function webhooks(value: unknown): LocalWebhooks | null {
+  const raw = record(value);
+  return raw && typeof raw.port === 'number' ? { enabled: raw.enabled === true, port: raw.port, expose: raw.expose === true } : null;
+}
+
 export function parseCanvases(json: string): RuleCanvases | null {
   const raw = record(JSON.parse(json));
   if (!raw || !('personal' in raw)) return null;
   const local = record(raw.local);
-  return { personal: canvas(raw.personal), team: team(raw.team), hubProjects: strings(local?.hub_projects), eventKinds: strings(local?.event_kinds) };
+  return { personal: canvas(raw.personal), team: team(raw.team), hubProjects: strings(local?.hub_projects), eventKinds: strings(local?.event_kinds), webhooks: webhooks(local?.webhooks) };
 }

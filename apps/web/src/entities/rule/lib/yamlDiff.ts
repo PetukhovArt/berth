@@ -36,6 +36,13 @@ export function lineDiff(before: string, after: string): DiffLine[] {
   return out;
 }
 
+export function parseDiff(text: string): DiffLine[] {
+  return lines(text).map((line) => {
+    const sign = line[0];
+    return { sign: sign === '-' || sign === '+' ? sign : ' ', text: line.slice(2) };
+  });
+}
+
 export function changedOnly(diff: DiffLine[]): DiffLine[] {
   const near = (index: number) => diff.slice(Math.max(0, index - CONTEXT), index + CONTEXT + 1).some((line) => line.sign !== ' ');
   return diff.filter((line, index) => line.sign !== ' ' || near(index));

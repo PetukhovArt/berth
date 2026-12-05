@@ -20,11 +20,34 @@ async function checkRule(json: string): Promise<RuleCheck> {
   return checked;
 }
 
-export async function publishDraft(draft: RuleDraft, base: string): Promise<string> {
-  const raw = hubJson(await call({ PublishRule: { hub: draft.hub, id: draft.id, base, rule_json: JSON.stringify(draft.ast) } }));
-  const reply: unknown = JSON.parse(raw);
-  const rule = typeof reply === 'object' && reply !== null && 'rule' in reply ? (reply.rule as Record<string, unknown> | null) : null;
-  return typeof rule?.version === 'string' ? rule.version : '';
+export type MintedHook = { path: string; port: number; secret: string; listening: boolean };
+export type Published = { id: string; version: string; hook: MintedHook | null };
+
+const recordOf = (value: unknown): Record<string, unknown> | null => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
+
+function hookOf(value: unknown): MintedHook | null {
+  const raw = recordOf(value);
+  if (!raw || typeof raw.path !== 'string' || typeof raw.secret !== 'string') return null;
+  return { path: raw.path, port: typeof raw.port === 'number' ? raw.port : 0, secret: raw.secret, listening: raw.listening === true };
+}
+
+export async function publishDraft(draft: RuleDraft, base: string): Promise<Published> {
+  const raw = hubJson(await call({ PublishRule: { hub: draft.hub, id: draft.id, base: draft.id === null ? null : base, rule_json: JSON.stringify(draft.ast) } }));
+  const reply = recordOf(JSON.parse(raw));
+  const rule = recordOf(reply?.rule);
+  return { id: typeof rule?.id === 'string' ? rule.id : '', version: typeof rule?.version === 'string' ? rule.version : '', hook: hookOf(reply?.hook) };
+}
+
+export async function setRuleStatus(hub: string, id: string, enabled: boolean): Promise<void> {
+  hubJson(await call({ SetRuleStatus: { hub, id, enabled } }));
+}
+
+export async function deleteRule(id: string): Promise<void> {
+  hubJson(await call({ DeleteRule: { id } }));
+}
+
+export async function answerApproval(hub: string, rule: string, allow: boolean): Promise<void> {
+  hubJson(await call({ AnswerRuleApproval: { hub, rule, allow } }));
 }
 
 export function useDraftChecks(drafts: Drafts): Readonly<ShallowRef<ReadonlyMap<string, DraftCheck>>> {

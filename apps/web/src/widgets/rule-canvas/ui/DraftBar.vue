@@ -7,7 +7,7 @@ import { VButton, VPopover, VTag, vTooltip } from '../../../shared/ui/kit';
 import DiffLines from './DiffLines.vue';
 
 export type DraftBarView =
-  | { mode: 'draft' | 'refused'; name: string; base: string; version: string; scope: string; problems: number; blocked: string | null; message: string | null; busy: boolean; changes: DiffLine[] }
+  | { mode: 'draft' | 'refused'; fresh: boolean; name: string; base: string; version: string; scope: string; problems: number; blocked: string | null; message: string | null; busy: boolean; changes: DiffLine[] }
   | { mode: 'conflict'; name: string; base: string; theirs: string; time: string; opened: boolean; busy: boolean; theirChange: DiffLine[] }
   | { mode: 'published'; name: string; version: string };
 
@@ -49,7 +49,7 @@ function confirm() {
       <span v-else class="dot" />
       <span class="head">{{ view.mode === 'refused' ? t('rules.edit.bar.refused') : t('rules.edit.bar.unsaved') }}</span>
       <span v-if="view.message" class="text" data-testid="rule-draft-refusal">{{ view.message }}</span>
-      <span v-else class="where">{{ t('rules.edit.bar.from', { name: view.name, version: view.base }) }}</span>
+      <span v-else class="where">{{ view.fresh ? t('rules.edit.bar.fresh', { name: view.name }) : t('rules.edit.bar.from', { name: view.name, version: view.base }) }}</span>
       <VTag v-if="view.problems" class="problems" :value="t('rules.edit.problems', { count: view.problems })" severity="danger" data-testid="rule-draft-problems" />
       <span v-if="!view.message" class="spacer" />
       <VButton text severity="secondary" size="small" :label="t('rules.edit.bar.discard')" data-testid="rule-draft-discard" @click="emit('discard')" />
@@ -60,7 +60,7 @@ function confirm() {
       <VPopover ref="popover">
         <div class="publish" role="dialog" :aria-label="t('rules.edit.publish.title', { name: view.name, version: view.version })" data-testid="rule-publish-popover">
           <span class="publish-title">{{ t('rules.edit.publish.title', { name: view.name, version: view.version }) }}</span>
-          <span class="publish-line">{{ t('rules.edit.publish.line', { base: view.base, version: view.version, scope: view.scope }) }}</span>
+          <span class="publish-line">{{ view.fresh ? t('rules.edit.publish.freshLine', { version: view.version, scope: view.scope }) : t('rules.edit.publish.line', { base: view.base, version: view.version, scope: view.scope }) }}</span>
           <DiffLines :lines="diff" test-id="rule-publish-diff" />
           <div class="publish-buttons">
             <VButton text severity="secondary" size="small" :label="t('rules.edit.publish.cancel')" data-testid="rule-publish-cancel" @click="popover?.hide()" />

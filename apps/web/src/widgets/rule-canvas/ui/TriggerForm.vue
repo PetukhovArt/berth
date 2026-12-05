@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { isSpan, type RuleProblem } from '../../../entities/rule';
+import { isSpan, type LocalWebhooks, type RuleProblem } from '../../../entities/rule';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { VInputText, VMessage, VSelect, VSelectButton } from '../../../shared/ui/kit';
 import { placeProblems } from '../lib/problems';
@@ -11,7 +11,7 @@ import FormField from './FormField.vue';
 type Raw = Record<string, unknown>;
 type Source = 'any' | 'schedule' | 'webhook' | 'forge';
 
-const props = defineProps<{ trigger: Raw; problems: readonly RuleProblem[]; eventKinds: readonly string[]; nextRunAt: number | null }>();
+const props = defineProps<{ trigger: Raw; problems: readonly RuleProblem[]; eventKinds: readonly string[]; nextRunAt: number | null; webhooks?: LocalWebhooks | null }>();
 const emit = defineEmits<{ change: [patch: Raw] }>();
 const { t } = useI18n();
 const when = useWhen();
@@ -98,7 +98,10 @@ const optional = (value: string | undefined) => (value?.trim() ? value.trim() : 
       </FormField>
       <p v-if="nextRunAt !== null" class="muted">{{ t('rules.nextRun', { time: when(nextRunAt) }) }}</p>
     </template>
-    <VMessage v-else-if="source === 'webhook'" severity="info" size="small" data-testid="rule-trigger-webhook">{{ t('rules.edit.trigger.webhookPersonal') }}</VMessage>
+    <template v-else-if="source === 'webhook'">
+      <VMessage v-if="webhooks && !webhooks.enabled" severity="warn" size="small" data-testid="rule-trigger-webhooks-off">{{ t('rules.hook.off') }}</VMessage>
+      <VMessage severity="info" size="small" data-testid="rule-trigger-webhook">{{ t('rules.edit.trigger.webhookPersonal') }}</VMessage>
+    </template>
     <FormField v-else-if="source === 'forge'" :label="t('rules.edit.trigger.project')" :hint="t('rules.edit.optional')" :errors="placed.at('source.forge')" input-id="rule-trigger-project">
       <VInputText id="rule-trigger-project" class="mono" :model-value="text(sourceBody.project)" placeholder="org/app" data-testid="rule-trigger-project" @update:model-value="setSourceField('project', optional($event))" />
     </FormField>

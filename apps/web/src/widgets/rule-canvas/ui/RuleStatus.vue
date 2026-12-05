@@ -7,8 +7,8 @@ import { VTag, vTooltip } from '../../../shared/ui/kit';
 const props = defineProps<{ badge: RuleBadge | null }>();
 const { t } = useI18n();
 
-const SEVERITY: Record<string, 'success' | 'warn' | 'danger' | 'secondary'> = { live: 'success', pending: 'warn', denied: 'danger', disabled: 'secondary' };
-const known = (status: string): status is 'live' | 'pending' | 'denied' | 'disabled' => status in SEVERITY;
+const SEVERITY: Record<string, 'success' | 'warn' | 'danger' | 'secondary'> = { live: 'success', pending: 'warn', denied: 'danger', disabled: 'secondary', draft: 'secondary' };
+const known = (status: string): status is 'live' | 'pending' | 'denied' | 'disabled' | 'draft' => status in SEVERITY;
 
 const shown = computed(() => (props.badge?.status === 'live' && props.badge.agent ? 'pending' : (props.badge?.status ?? '')));
 const label = computed(() => (known(shown.value) ? t(`rules.status.${shown.value}`) : shown.value));

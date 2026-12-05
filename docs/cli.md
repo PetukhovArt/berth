@@ -74,6 +74,10 @@ shows in `berth rules list`. `berth triggers --remove` deletes the rule. Schedul
 by an older berth turn into rules the first time the daemon starts, with the same time, target,
 prompt, webhook path and secret; the old copy is kept but no longer runs.
 
+The rules canvas in the desktop app makes the same rules with its Schedule and Webhook templates. A
+rule that gets a second step, on the canvas or in YAML, drops out of `berth triggers`, since a trigger
+is one `send_prompt` step, and stays in `berth rules list`.
+
 A one-time schedule runs once and then drops out of `berth triggers`; its rule stays in
 `berth rules list` until you remove it. Schedules survive a restart: a run missed while the daemon was
 down happens once when it starts, never once per missed period. A repeating schedule is re-armed

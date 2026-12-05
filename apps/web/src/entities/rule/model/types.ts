@@ -14,7 +14,7 @@ export type RuleRun = {
 };
 export type RuleSkip = { event: string; reason: string; at: number };
 export type DisabledBy = { id: string; name: string };
-export type WaitingVersion = { version: string; agent: string; created_at: number };
+export type WaitingVersion = { version: string; agent: string; diff: string; created_at: number };
 export type CanvasRule = {
   id: string;
   name: string;
@@ -40,7 +40,8 @@ export type WorkspaceLink = { provider: string; consumer: string; read: boolean;
 export type RuleOrg = { workspaces: OrgWorkspace[]; projects: OrgProject[]; links: WorkspaceLink[] };
 export type RuleCanvas = { org: RuleOrg; rules: CanvasRule[] };
 export type TeamCanvas = { url: string; canvas: RuleCanvas | null; error: string | null };
-export type RuleCanvases = { personal: RuleCanvas | null; team: TeamCanvas | null; hubProjects: string[]; eventKinds: string[] };
+export type LocalWebhooks = { enabled: boolean; port: number; expose: boolean };
+export type RuleCanvases = { personal: RuleCanvas | null; team: TeamCanvas | null; hubProjects: string[]; eventKinds: string[]; webhooks: LocalWebhooks | null };
 export type RuleProblem = { node: string; field: string; message: string };
 export type RuleCheck = { problems: RuleProblem[]; yaml: string; version: string };
 export type RuleHub = 'personal' | 'team';

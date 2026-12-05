@@ -6,6 +6,7 @@ import {
   canMove,
   deleteStep,
   discardDraft,
+  DRAFT_STATUS,
   editRule,
   groupRules,
   insertStep,
@@ -16,12 +17,15 @@ import {
   paintOf,
   runTone,
   shortVersion,
+  startRule,
   stepAt,
   stepOf,
   stoppedAt,
   TRIGGER_PATH,
   useRuleDrafts,
+  withNewRules,
   type InsertAt,
+  type RuleHub,
   type RuleAst,
   type RuleRun,
   type ShownRule,
@@ -32,12 +36,15 @@ import { describeError, useHubAdmin } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import ConfirmPopover from '../../../shared/ui/ConfirmPopover.vue';
 import { Minus, Plus, RefreshCw, Scan } from '../../../shared/ui/icons';
+import type { MintedHook } from '../model/edit';
 import { useIsPhone, VButton, VDialog, VMessage, VSelectButton, VTag, VToggleSwitch, vTooltip } from '../../../shared/ui/kit';
 import { LEGEND, RUN_COLOR, runStatusKey, STATE_COLOR, STATE_ICON } from '../lib/look';
 import { problemCounts } from '../lib/problems';
 import { useRuleCanvas } from '../model/canvas';
-import { publishDraft, useDraftChecks } from '../model/edit';
+import { answerApproval, deleteRule, publishDraft, setRuleStatus, useDraftChecks } from '../model/edit';
 import DraftBar, { type DraftBarView } from './DraftBar.vue';
+import HookDialog from './HookDialog.vue';
+import NewRuleDialog from './NewRuleDialog.vue';
 import RuleDetail from './RuleDetail.vue';
 import RuleInspector, { type InspectorTab } from './RuleInspector.vue';
 import RuleList from './RuleList.vue';
@@ -71,6 +78,18 @@ const confirmDelete = useTemplateRef<InstanceType<typeof ConfirmPopover>>('confi
 const desk = useTemplateRef<HTMLElement>('desk');
 const deskWidth = shallowRef(Number.POSITIVE_INFINITY);
 const pendingDelete = shallowRef<{ key: string; path: string; count: number } | null>(null);
+const confirmRuleDelete = useTemplateRef<InstanceType<typeof ConfirmPopover>>('confirmRuleDelete');
+const deleting = shallowRef<ShownRule | null>(null);
+const acting = shallowRef<string | null>(null);
+const actionError = shallowRef<string | null>(null);
+const creating = shallowRef(false);
+const minted = shallowRef<{ name: string; hook: MintedHook } | null>(null);
+const mintedOpen = computed({
+  get: () => minted.value !== null,
+  set: (open: boolean) => {
+    if (!open) minted.value = null;
+  },
+});
 
 const resize = new ResizeObserver((entries) => {
   for (const entry of entries) deskWidth.value = entry.contentRect.width;
@@ -87,7 +106,8 @@ const scopeOptions = computed(() => [
   { value: 'all', label: t('rules.filter.all'), title: t('rules.filter.allTitle'), testId: 'rules-filter-all' },
 ]);
 
-const published = computed(() => (canvases.value ? groupRules(canvases.value, scope.value === 'all') : { groups: [], links: [] }));
+const withDrafts = computed(() => (canvases.value && !phone.value ? withNewRules(canvases.value, drafts.value, me.value?.id ?? null) : canvases.value));
+const published = computed(() => (withDrafts.value ? groupRules(withDrafts.value, scope.value === 'all') : { groups: [], links: [] }));
 const shown = computed(() => ({
   links: published.value.links,
   groups: published.value.groups.map((group) => ({
@@ -105,6 +125,11 @@ const draft = computed(() => (selected.value ? (drafts.value.get(selected.value)
 const check = computed(() => (selected.value ? (checks.value.get(selected.value) ?? null) : null));
 
 const isMine = (value: ShownRule) => value.hub === 'personal' || (me.value !== null && value.owner === me.value.id);
+const mayTeam = computed(() => me.value?.permissions.includes('rules.team') ?? false);
+const isPublished = (value: ShownRule) => value.status !== DRAFT_STATUS;
+const mayToggle = (value: ShownRule) => isPublished(value) && (isMine(value) || (value.scope.startsWith('workspace:') && mayTeam.value));
+const mayAnswer = (value: ShownRule) => isPublished(value) && isMine(value) && value.waiting !== null;
+const teamWorkspaces = computed(() => canvases.value?.team?.canvas?.org.workspaces ?? []);
 const editable = computed(() => !phone.value && publishedRule.value !== null && isMine(publishedRule.value));
 const edit = computed(() => (editable.value && selected.value ? { key: selected.value, node: node.value } : null));
 const draftKeys = computed(() => new Set(drafts.value.keys()));
@@ -277,16 +302,72 @@ async function publish(key: string, base: string) {
   if (!current || publishing.value) return;
   publishing.value = key;
   try {
-    const version = await publishDraft(current, base);
+    const done = await publishDraft(current, base);
+    const shownKey = current.id === null && done.id ? `${current.hub}:${done.id}` : key;
     discardDraft(key);
-    remember(key, { kind: 'published', version });
+    remember(shownKey, { kind: 'published', version: done.version });
     theirsOpen.value = null;
+    if (done.hook) minted.value = { name: typeof current.ast.name === 'string' ? current.ast.name : current.name, hook: done.hook };
+    publishing.value = null;
+    await refresh();
+    if (shownKey !== key) {
+      selected.value = shownKey;
+      node.value = null;
+      tab.value = 'runs';
+    }
   } catch (error) {
     remember(key, { kind: 'refused', message: describeError(error) });
-  } finally {
     publishing.value = null;
     await refresh();
   }
+}
+
+function createRule(hub: RuleHub, ast: RuleAst) {
+  const key = startRule(hub, ast);
+  if (hub === 'team') scope.value = 'all';
+  selected.value = key;
+  node.value = TRIGGER_PATH;
+  tab.value = 'node';
+}
+
+async function act(key: string, work: () => Promise<void>) {
+  if (acting.value) return;
+  acting.value = key;
+  actionError.value = null;
+  try {
+    await work();
+  } catch (error) {
+    actionError.value = describeError(error);
+  } finally {
+    acting.value = null;
+    await refresh();
+  }
+}
+
+function toggle(enabled: boolean) {
+  const target = publishedRule.value;
+  if (target) void act(target.key, () => setRuleStatus(target.hub, target.id, enabled));
+}
+
+function answer(allow: boolean) {
+  const target = publishedRule.value;
+  if (target) void act(target.key, () => answerApproval(target.hub, target.id, allow));
+}
+
+function askDeleteRule(target: HTMLElement) {
+  deleting.value = publishedRule.value;
+  confirmRuleDelete.value?.show(target);
+}
+
+function confirmDeleteRule() {
+  const target = deleting.value;
+  deleting.value = null;
+  confirmRuleDelete.value?.hide();
+  if (!target) return;
+  void act(target.key, async () => {
+    await deleteRule(target.id);
+    discardDraft(target.key);
+  });
 }
 
 function showRuns() {
@@ -323,6 +404,7 @@ const bar = computed<DraftBarView | null>(() => {
   const refused = outcome?.kind === 'refused' ? outcome.message : null;
   return {
     mode: refused ? 'refused' : 'draft',
+    fresh: mine.id === null,
     name: current.name,
     base: shortVersion(mine.base),
     version: result ? shortVersion(result.version) : t('rules.edit.publish.checking'),
@@ -390,8 +472,12 @@ const pickedStatus = computed(() => {
       <VButton severity="secondary" size="small" :label="phone ? undefined : t('rules.refresh')" :aria-label="t('rules.refresh')" :loading="loading" data-testid="rules-refresh" @click="refresh()">
         <template #icon><RefreshCw :size="13" /></template>
       </VButton>
+      <VButton v-if="!phone && canvases" size="small" :label="t('rules.create.button')" data-testid="rules-new" @click="creating = true">
+        <template #icon><Plus :size="13" /></template>
+      </VButton>
     </div>
-    <div v-if="failure || teamError !== null || (canvases && !team) || (phone && behind && canvases)" class="notices">
+    <div v-if="failure || actionError || teamError !== null || (canvases && !team) || (phone && behind && canvases)" class="notices">
+      <VMessage v-if="actionError" severity="error" size="small" closable data-testid="rules-action-failed" @close="actionError = null">{{ actionError }}</VMessage>
       <VMessage v-if="failure" severity="error" size="small" data-testid="rules-failed">{{ t('rules.failed', { message: failure }) }}</VMessage>
       <VMessage v-if="phone && behind && canvases" severity="warn" size="small" data-testid="rules-behind">{{ t('rules.live.behind') }}</VMessage>
       <VMessage v-if="teamError !== null" severity="warn" size="small" data-testid="rules-team-error">{{ t('rules.empty.team', { message: teamError }) }}</VMessage>
@@ -409,12 +495,16 @@ const pickedStatus = computed(() => {
     />
     <div v-if="canvases && !shown.groups.length" class="empty" data-testid="rules-empty">
       <p class="empty-title">{{ allRules.length ? t('rules.empty.near') : t('rules.empty.title') }}</p>
+      <p v-if="!allRules.length" class="subtle">{{ t('rules.empty.lead') }}</p>
+      <VButton v-if="!phone" size="small" :label="t('rules.create.button')" data-testid="rules-empty-new" @click="creating = true">
+        <template #icon><Plus :size="13" /></template>
+      </VButton>
       <p v-if="!allRules.length" class="subtle">{{ t('rules.empty.hint') }}</p>
     </div>
     <div v-else-if="phone" class="phone-body">
       <RuleList :groups="shown.groups" :selected="selected" :live="liveRuns" @open="select" />
       <VDialog v-model:visible="sheetOpen" modal dismissable-mask :show-header="false" :draggable="false" class="rule-sheet" data-testid="rule-sheet">
-        <RuleDetail v-if="publishedRule" :rule="publishedRule" :owner="ownerOf(publishedRule)" :run="run" :followed="followed?.id ?? null" :note="readOnlyNote" steps @close="selected = null" @pick="run = $event" />
+        <RuleDetail v-if="publishedRule" :rule="publishedRule" :owner="ownerOf(publishedRule)" :run="run" :followed="followed?.id ?? null" :note="readOnlyNote" steps :toggle="mayToggle(publishedRule)" :answer="mayAnswer(publishedRule)" :busy="acting === publishedRule.key" @close="selected = null" @pick="run = $event" @toggle="toggle" @answer="answer" />
       </VDialog>
     </div>
     <div v-else-if="canvases" ref="desk" class="desk" :data-drawer="drawer || undefined">
@@ -474,15 +564,26 @@ const pickedStatus = computed(() => {
         :followed="followed?.id ?? null"
         :can-earlier="node !== null && canMove(rule.ast as RuleAst, node, -1)"
         :can-later="node !== null && canMove(rule.ast as RuleAst, node, 1)"
+        :toggle="mayToggle(publishedRule)"
+        :answer="mayAnswer(publishedRule)"
+        :removable="mayToggle(publishedRule)"
+        :busy="acting === publishedRule.key"
+        :webhooks="canvases.webhooks"
         @close="close"
+        @toggle="toggle"
+        @answer="answer"
+        @delete-rule="askDeleteRule"
         @edit="applyEdit"
         @move="(delta) => selected && node && move(selected, node, delta)"
         @remove="(target) => selected && node && remove(target, selected, node)"
         @pick="run = $event"
       />
-      <RuleDetail v-else-if="publishedRule" class="side" :rule="publishedRule" :owner="ownerOf(publishedRule)" :run="run" :followed="followed?.id ?? null" :note="readOnlyNote" @close="close" @pick="run = $event" />
+      <RuleDetail v-else-if="publishedRule" class="side" :rule="publishedRule" :owner="ownerOf(publishedRule)" :run="run" :followed="followed?.id ?? null" :note="readOnlyNote" :toggle="mayToggle(publishedRule)" :answer="mayAnswer(publishedRule)" :remove="mayToggle(publishedRule)" :busy="acting === publishedRule.key" @close="close" @pick="run = $event" @toggle="toggle" @answer="answer" @remove="askDeleteRule" />
     </div>
     <ConfirmPopover ref="confirmDelete" :question="t('rules.edit.deleteIf', { count: pendingDelete?.count ?? 0 })" :confirm-label="t('rules.edit.deleteStep')" testid="rule-delete-if-confirm" @confirm="confirmRemove" @cancel="pendingDelete = null" />
+    <ConfirmPopover ref="confirmRuleDelete" :question="t('rules.remove.question', { name: deleting?.name ?? '' })" :confirm-label="t('rules.remove.confirm')" testid="rule-delete-confirm" @confirm="confirmDeleteRule" @cancel="deleting = null" />
+    <NewRuleDialog v-model:visible="creating" :workspaces="team?.canvas ? teamWorkspaces : []" :may-team="mayTeam" @create="createRule" />
+    <HookDialog v-if="minted" v-model:visible="mintedOpen" :name="minted.name" :hook="minted.hook" />
   </div>
 </template>
 
