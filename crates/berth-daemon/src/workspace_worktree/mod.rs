@@ -293,7 +293,10 @@ async fn place_read(
 }
 
 pub async fn list(store: &Store, configured: &BTreeMap<String, String>) -> Result<Listed> {
-    sweep(store);
+    {
+        let _open = opens().lock().await;
+        sweep(store);
+    }
     let mut workspace_worktrees = Vec::new();
     for row in all(store)? {
         let mut listed = Vec::new();
