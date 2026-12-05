@@ -327,7 +327,10 @@ impl Store {
             )
             .optional()?;
         let newly_registered = match existing {
-            Some((owner, _)) if owner != member.id => {
+            Some((owner, removed))
+                if owner != member.id
+                    && (removed.is_none() || member.role.id == crate::sandbox::ROLE) =>
+            {
                 return Err(Refusal::Denied(
                     "this Machine id is registered to another member".into(),
                 ));
@@ -350,10 +353,10 @@ impl Store {
             Some((_, Some(_))) => {
                 claim_name_freeing_removed(&tx, &b.id, &name)?;
                 tx.execute(
-                    "UPDATE machines SET name = ?2, team = 0, labels = ?3, facts = ?4, accepts = ?5,
-                       registered_at = ?6, last_seen = ?6, removed_at = NULL
+                    "UPDATE machines SET member = ?7, name = ?2, team = 0, labels = ?3, facts = ?4,
+                       accepts = ?5, registered_at = ?6, last_seen = ?6, removed_at = NULL
                      WHERE id = ?1",
-                    params![b.id, name, labels_text, facts, accepts, now],
+                    params![b.id, name, labels_text, facts, accepts, now, member.id],
                 )?;
                 true
             }
