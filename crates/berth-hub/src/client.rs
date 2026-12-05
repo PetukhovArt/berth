@@ -499,6 +499,20 @@ impl HubClient {
         )?)
     }
 
+    pub async fn set_rule_status(&self, id: &str, enabled: bool) -> Result<RuleView> {
+        let hub = self.hub_version().await?;
+        if !hub.capabilities.iter().any(|c| c == CAPABILITY_RULE_EDIT) {
+            bail!(
+                "the hub runs berth {}, which cannot turn a rule off or on: update it to {BERTH_VERSION} or newer",
+                hub.version
+            );
+        }
+        let body = json!({ "id": id, "enabled": enabled });
+        Ok(serde_json::from_value(
+            self.call("POST", "/rules/status", Some(body)).await?,
+        )?)
+    }
+
     pub async fn delete_rule(&self, id: &str) -> Result<()> {
         self.rules_call("POST", "/rules/delete", Some(json!({ "id": id })))
             .await?;

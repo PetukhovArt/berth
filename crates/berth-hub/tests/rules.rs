@@ -859,3 +859,118 @@ async fn an_edit_by_id_meets_the_yaml_publish_refuses_a_stale_base_and_supersede
         ("live".into(), edited.rule.version.clone())
     );
 }
+
+#[tokio::test]
+async fn a_workspace_rule_is_turned_off_or_deleted_by_its_owner_or_a_rules_team_holder_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    admin(&url)
+        .admin_change(&AdminChange::SaveRole {
+            id: None,
+            name: "lead".into(),
+            permissions: ["rules.write", "rules.team"].map(String::from).to_vec(),
+        })
+        .await
+        .unwrap();
+    let lead_role = admin(&url)
+        .admin_view()
+        .await
+        .unwrap()
+        .roles
+        .into_iter()
+        .find(|r| r.name == "lead")
+        .unwrap()
+        .id;
+    let (_lee_id, lee) = person(&url, "lee", &lead_role).await;
+    let (eve_id, eve) = person(&url, "eve", "admin").await;
+    let (_ann_id, ann) = person(&url, "ann", "member").await;
+    let shop = workspace(&eve, "shop").await;
+    let rule = lee
+        .publish_rule(&team_rule("team", &shop))
+        .await
+        .unwrap()
+        .rule;
+
+    for refused in [
+        ann.set_rule_status(&rule.id, false).await.unwrap_err(),
+        ann.delete_rule(&rule.id).await.unwrap_err(),
+    ] {
+        let refused = refused.to_string();
+        assert!(
+            refused.contains("(403)") && refused.contains("`rules.team`"),
+            "{refused}"
+        );
+    }
+
+    let off = lee.set_rule_status(&rule.id, false).await.unwrap();
+    assert_eq!(off.status, "disabled");
+    assert_eq!(off.disabled_reason.as_deref(), Some("turned off by lee"));
+    let on = eve.set_rule_status(&rule.id, true).await.unwrap();
+    assert_eq!(on.status, "live");
+    assert_eq!(on.disabled_reason, None);
+    let rows = audit_of(&url, &rule.id).await;
+    assert_eq!(rows[0].0, AuditAction::RuleEnabled, "{rows:?}");
+    assert_eq!(rows[0].1, eve_id);
+    assert_eq!(rows[1].0, AuditAction::RuleDisabled, "{rows:?}");
+
+    eve.delete_rule(&rule.id).await.unwrap();
+    assert!(lee.rules().await.unwrap().is_empty());
+    assert_eq!(
+        audit_of(&url, &rule.id).await[0].0,
+        AuditAction::RuleDeleted
+    );
+}
+
+fn scheduled_rule(name: &str, at_ms: i64) -> Value {
+    let text = format!(
+        "v: 1
+name: {name}
+trigger: {{ on: schedule.due, source: {{ schedule: {{ at_ms: {at_ms} }} }} }}
+reaction:
+  steps:
+    - send_prompt: {{ to: {{ agent: a }}, text: go }}
+"
+    );
+    serde_json::to_value(parse_rule(&text).unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn a_schedule_rule_turned_off_starts_no_run_and_starts_again_when_turned_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    let (_id, ann) = person(&url, "ann", "member").await;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let due = now + 2500;
+    let kept = ann
+        .publish_rule(&scheduled_rule("kept off", due))
+        .await
+        .unwrap()
+        .rule;
+    let back = ann
+        .publish_rule(&scheduled_rule("back on", due))
+        .await
+        .unwrap()
+        .rule;
+    ann.set_rule_status(&kept.id, false).await.unwrap();
+    ann.set_rule_status(&back.id, false).await.unwrap();
+    ann.set_rule_status(&back.id, true).await.unwrap();
+
+    for _ in 0..60 {
+        if ran(&ann, "back on").await {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        ran(&ann, "back on").await,
+        "turned on again, it ran at its time"
+    );
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(
+        !ran(&ann, "kept off").await,
+        "a rule turned off started a run"
+    );
+}

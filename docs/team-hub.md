@@ -226,7 +226,9 @@ registered, and a hub without `org` is left alone.
 A rule with `scope: workspace:<id>` is a team rule: `berth rules apply` publishes it to the team
 hub, and only a person whose role holds `rules.team` (the Admin role by default) may publish one, for a
 Workspace the hub has. `berth rules list` shows your personal rules and the ones you published on the
-team hub, and `berth rules rm` deletes either. A personal rule stays on the hub on this machine.
+team hub, and `berth rules rm` deletes either. A person whose role holds `rules.team` may also
+turn off or delete a workspace rule another member published; only its owner publishes a new
+version of it. A personal rule stays on the hub on this machine.
 
 The daemon sends an Event that belongs to one of its Projects, such as a `hub.mention` of an Agent
 working in it, to the team hub with that Project's hub id. The Event starts the rules of the

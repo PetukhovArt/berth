@@ -20,6 +20,7 @@ pub(crate) mod canvas;
 mod cause;
 pub(crate) mod run;
 pub(crate) mod skip;
+pub(crate) mod status;
 mod team;
 
 const RULE_TABLES: &str = "
@@ -48,6 +49,8 @@ pub struct RuleView {
     pub last_run_at: Option<i64>,
     #[serde(default)]
     pub last_skip: Option<RuleSkip>,
+    #[serde(default)]
+    pub disabled_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -71,6 +74,7 @@ pub(crate) fn prepare_rules(db: &Connection) -> Result<()> {
     db.execute_batch(run::RUN_TABLES)?;
     db.execute_batch(skip::SKIP_TABLE)?;
     team::prepare(db)?;
+    status::prepare(db)?;
     db.execute_batch(approval::APPROVAL_TABLE)?;
     Ok(())
 }
@@ -94,7 +98,8 @@ fn checked(ast: Value) -> Result<Rule, Refusal> {
 
 const SELECT_VIEW: &str =
     "SELECT r.id, r.name, r.scope, r.status, r.version, r.owner, v.ast, r.created_at, r.updated_at,
-       (SELECT MAX(created_at) FROM rule_runs WHERE rule = r.id), s.event, s.reason, s.at
+       (SELECT MAX(created_at) FROM rule_runs WHERE rule = r.id), s.event, s.reason, s.at,
+       r.disabled_reason
      FROM rules r JOIN rule_versions v ON v.rule = r.id AND v.version = r.version
      LEFT JOIN rule_skips s ON s.rule = r.id";
 
@@ -120,6 +125,7 @@ fn row_view(r: &rusqlite::Row) -> rusqlite::Result<RuleView> {
         updated_at: r.get(8)?,
         last_run_at: r.get(9)?,
         last_skip,
+        disabled_reason: r.get(13)?,
     })
 }
 
@@ -182,7 +188,8 @@ impl Store {
                 "INSERT INTO rules (id, owner, scope, name, status, version, created_at, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
                  ON CONFLICT(id) DO UPDATE SET name = excluded.name, version = excluded.version,
-                   status = excluded.status, updated_at = excluded.updated_at",
+                   status = excluded.status, disabled_reason = NULL,
+                   updated_at = excluded.updated_at",
                 params![id, by.id, scope, rule.name, LIVE, version, now],
             )?;
             run::schedule(&s.db, &id, rule, before.is_some())?;
@@ -262,18 +269,9 @@ impl Store {
         Ok((edit.id.clone(), held, status))
     }
 
-    fn delete_own_rule(&mut self, by: &Member, id: &str) -> Result<(), Refusal> {
+    fn delete_rule(&mut self, by: &Member, id: &str) -> Result<(), Refusal> {
+        let status::Managed { name, version, .. } = self.managed_rule(by, id)?;
         let tx = self.db.transaction()?;
-        let found: Option<(String, String)> = tx
-            .query_row(
-                "SELECT name, version FROM rules WHERE id = ?1 AND owner = ?2",
-                params![id, by.id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        let Some((name, version)) = found else {
-            return Err(Refusal::NotFound(format!("no rule `{id}`")));
-        };
         run::forget(&tx, id)?;
         tx.execute("DELETE FROM rule_approvals WHERE rule = ?1", [id])?;
         tx.execute("DELETE FROM rule_versions WHERE rule = ?1", [id])?;
@@ -372,6 +370,6 @@ pub(crate) async fn delete(
 ) -> Reply {
     let mut store = s.store.lock().unwrap();
     let m = authorize(&store, &headers, Need::Signed)?.into_member()?;
-    store.delete_own_rule(&m, &b.id)?;
+    store.delete_rule(&m, &b.id)?;
     Ok(Json(json!({ "ok": true })))
 }

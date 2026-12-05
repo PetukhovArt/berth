@@ -141,12 +141,16 @@ pub enum AuditAction {
     WorkspaceRemoved,
     #[serde(rename = "store.committed")]
     StoreCommitted,
+    #[serde(rename = "rule.disabled")]
+    RuleDisabled,
+    #[serde(rename = "rule.enabled")]
+    RuleEnabled,
     #[serde(rename = "unknown", other)]
     Unknown,
 }
 
 impl AuditAction {
-    const ALL: [AuditAction; 19] = [
+    const ALL: [AuditAction; 21] = [
         Self::RoleSaved,
         Self::RoleDeleted,
         Self::MemberRole,
@@ -166,6 +170,8 @@ impl AuditAction {
         Self::WorkspaceUnlinked,
         Self::WorkspaceRemoved,
         Self::StoreCommitted,
+        Self::RuleDisabled,
+        Self::RuleEnabled,
     ];
 
     fn key(self) -> &'static str {
@@ -189,6 +195,8 @@ impl AuditAction {
             Self::WorkspaceUnlinked => "workspace.unlinked",
             Self::WorkspaceRemoved => "workspace.removed",
             Self::StoreCommitted => "store.committed",
+            Self::RuleDisabled => "rule.disabled",
+            Self::RuleEnabled => "rule.enabled",
             Self::Unknown => "unknown",
         }
     }

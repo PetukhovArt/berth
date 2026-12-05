@@ -313,8 +313,9 @@ impl Store {
 
     fn stop(&self, run: &Loaded, reason: &str) -> Result<()> {
         self.db.execute(
-            "UPDATE rules SET status = 'disabled', updated_at = ?2 WHERE id = ?1",
-            params![run.rule_id, now_ms()],
+            "UPDATE rules SET status = 'disabled', disabled_reason = ?3, updated_at = ?2
+             WHERE id = ?1",
+            params![run.rule_id, now_ms(), reason],
         )?;
         self.end(&run.id, "failed", Some(reason))
     }
