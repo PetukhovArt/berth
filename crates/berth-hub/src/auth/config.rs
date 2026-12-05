@@ -1,5 +1,8 @@
+use crate::hub_store::MirrorTarget;
 use crate::models::SecretKey;
 use anyhow::{anyhow, bail, Context, Result};
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::net::IpAddr;
@@ -16,6 +19,7 @@ pub struct AuthConfig {
     pub lifetimes: Lifetimes,
     pub providers: Vec<ProviderConfig>,
     pub secret_key: SecretKey,
+    pub(crate) store_mirror: Option<MirrorTarget>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +92,86 @@ struct File {
     provider: Vec<ProviderSection>,
     #[serde(default)]
     secrets: Option<SecretsSection>,
+    #[serde(default)]
+    store: Option<StoreSection>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoreSection {
+    mirror: Option<String>,
+    mirror_token_env: Option<String>,
+    mirror_token_file: Option<PathBuf>,
+}
+
+const MIRROR_USER: &str = "oauth2";
+
+fn read_mirror(section: &StoreSection, base: &Path) -> Result<Option<MirrorTarget>> {
+    let token = match (&section.mirror_token_env, &section.mirror_token_file) {
+        (None, None) => None,
+        (Some(var), None) => Some(
+            std::env::var(var)
+                .with_context(|| format!("[store]: the environment variable {var} is not set"))?,
+        ),
+        (None, Some(file)) => {
+            let path = base.join(file);
+            Some(std::fs::read_to_string(&path).with_context(|| {
+                format!("[store]: cannot read the mirror token {}", path.display())
+            })?)
+        }
+        _ => bail!("[store]: set at most one of mirror_token_env and mirror_token_file"),
+    };
+    let token = token.map(|t| t.trim().to_string());
+    if token.as_deref() == Some("") {
+        bail!("[store]: the mirror token is empty");
+    }
+    let Some(mirror) = section.mirror.as_deref().map(str::trim) else {
+        if token.is_some() {
+            bail!(
+                "[store]: a mirror token needs `mirror`, the URL of the repository on your forge"
+            );
+        }
+        return Ok(None);
+    };
+    if mirror.is_empty() {
+        bail!("[store] mirror is empty");
+    }
+    let web = Url::parse(mirror)
+        .ok()
+        .filter(|url| matches!(url.scheme(), "http" | "https"));
+    let Some(mut url) = web else {
+        if token.is_some() {
+            bail!("[store]: a mirror token works with an https mirror; an ssh mirror signs in with the ssh key of the user the hub runs as");
+        }
+        if mirror.contains("://") && Url::parse(mirror).is_ok_and(|u| u.password().is_some()) {
+            bail!("[store] mirror: keep the password out of the URL");
+        }
+        return Ok(Some(MirrorTarget {
+            url: mirror.to_string(),
+            header: None,
+        }));
+    };
+    if url.password().is_some() {
+        bail!("[store] mirror: keep the token out of the URL, set mirror_token_env or mirror_token_file");
+    }
+    if token.is_some() && url.scheme() == "http" && !is_loopback_host(&url) {
+        bail!("[store]: a mirror token is sent only over https (plain http only on loopback)");
+    }
+    let user = match url.username() {
+        "" => MIRROR_USER.to_string(),
+        user => user.to_string(),
+    };
+    let _ = url.set_username("");
+    let header = token.map(|token| {
+        format!(
+            "Authorization: Basic {}",
+            STANDARD.encode(format!("{user}:{token}"))
+        )
+    });
+    Ok(Some(MirrorTarget {
+        url: url.to_string(),
+        header,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -271,11 +355,16 @@ impl AuthConfig {
             Some(section) => read_secret_key(section, base)?,
             None => SecretKey::Unset,
         };
+        let store_mirror = match &file.store {
+            Some(section) => read_mirror(section, base)?,
+            None => None,
+        };
         Ok(Self {
             public_url,
             lifetimes,
             providers,
             secret_key,
+            store_mirror,
         })
     }
 

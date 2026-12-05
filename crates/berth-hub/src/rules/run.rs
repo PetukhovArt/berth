@@ -968,6 +968,7 @@ pub(crate) async fn execute(s: Shared) {
         announce(&s, out);
         crate::hub_store::settle_proposals(&s).await;
         crate::hub_store::mirror_rules(&s).await;
+        crate::hub_store::mirror_to_forge(&s).await;
         tokio::time::sleep(TICK).await;
     }
 }

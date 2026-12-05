@@ -15,6 +15,7 @@ use serde_json::json;
 use std::collections::BTreeSet;
 
 mod definition;
+mod forge_mirror;
 pub mod hook;
 mod path;
 mod policy;
@@ -23,6 +24,8 @@ mod repo;
 mod rules_mirror;
 pub(crate) mod smart_http;
 
+pub use forge_mirror::StoreMirror;
+pub(crate) use forge_mirror::{mirror_to_forge, MirrorTarget};
 pub(crate) use proposal::{prepare_proposals, settle_proposals};
 pub(crate) use repo::HubStore;
 pub use repo::StoreEntry;
@@ -59,9 +62,13 @@ fn reader(s: &Shared, headers: &HeaderMap) -> Result<Member, Refusal> {
 }
 
 pub(crate) async fn view(State(s): State<Shared>, headers: HeaderMap) -> Reply {
-    reader(&s, &headers)?;
+    let by = reader(&s, &headers)?;
     let git = s.hub_store.ready().await?.to_string();
     let head = s.hub_store.head().await.map_err(Refusal::Internal)?;
+    let mirror = by
+        .holds(Permission::AdminManage)
+        .then(|| s.hub_store.forge_mirror.view())
+        .flatten();
     let proposals = s
         .store
         .lock()
@@ -74,6 +81,7 @@ pub(crate) async fn view(State(s): State<Shared>, headers: HeaderMap) -> Reply {
         "git": git,
         "clone_path": smart_http::CLONE_PATH,
         "proposals": proposals,
+        "mirror": mirror,
     })))
 }
 

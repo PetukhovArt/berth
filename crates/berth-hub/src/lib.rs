@@ -28,7 +28,9 @@ pub use auth::mock;
 pub use auth::sessions::SessionView;
 pub use ceiling::Ceiling;
 pub use context::{Touching, NOTE_MAX_BYTES};
-pub use hub_store::{StoreChange, StoreCommitted, StoreEntry, StoreFile, STORE_FILE_MAX};
+pub use hub_store::{
+    StoreChange, StoreCommitted, StoreEntry, StoreFile, StoreMirror, STORE_FILE_MAX,
+};
 pub use mention::{mention_key, mentions_in};
 pub use models::{
     AccountStatus, AccountView, Lease, LeaseAsk, ModelChange, ModelRights, ModelsView, SecretKey,

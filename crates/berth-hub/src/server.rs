@@ -135,6 +135,14 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
     let acceptor = options.tls.as_ref().map(acceptor).transpose()?;
     let auth = options.auth.unwrap_or_default();
     auth.check_transport(acceptor.is_some())?;
+    let store_mirror = if options.personal_hub {
+        None
+    } else {
+        auth.store_mirror.clone()
+    };
+    if let Some(mirror) = &store_mirror {
+        tracing::info!(mirror = %mirror.url, "Hub Store: mirroring `main` to the forge");
+    }
     let secret_key = match options.secret_key {
         SecretKey::Unset => auth.secret_key.clone(),
         given => given,
@@ -149,7 +157,7 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         store: Arc::new(Mutex::new(store)),
         presence: Arc::new(Mutex::new(Presence::new(presence_ttl))),
         touched: Arc::new(Mutex::new(Touched::new(presence_ttl))),
-        hub_store: Arc::new(HubStore::beside(db)),
+        hub_store: Arc::new(HubStore::beside(db, store_mirror)),
         appended: tokio::sync::broadcast::channel(APPENDED_BACKLOG).0,
         rule_frames: tokio::sync::broadcast::channel(RULE_FRAMES_BACKLOG).0,
         ended: tokio::sync::broadcast::channel(ENDED_BACKLOG).0,

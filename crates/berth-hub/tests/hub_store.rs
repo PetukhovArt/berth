@@ -1,7 +1,8 @@
 use berth_core::rules::{parse_rule, to_yaml, Rule};
 use berth_hub::client::HubClient;
 use berth_hub::{
-    serve, AdminChange, AuditAction, OrgChange, StoreChange, EVENT_TAG, KIND_ANSWER, KIND_REQUEST,
+    serve, serve_with, AdminChange, AuditAction, AuthConfig, Options, OrgChange, StoreChange,
+    StoreMirror, EVENT_TAG, HUB_PROTOCOL, KIND_ANSWER, KIND_REQUEST, PROTOCOL_HEADER,
 };
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -483,5 +484,132 @@ async fn publishing_changing_and_deleting_a_workspace_rule_mirrors_each_into_the
             action,
             AuditAction::StoreCommitted | AuditAction::StorePushed
         ))
+    );
+}
+
+fn forge_git(forge: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .args(args)
+        .env("GIT_DIR", forge)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_NAME", "someone")
+        .env("GIT_AUTHOR_EMAIL", "someone@forge.example")
+        .env("GIT_COMMITTER_NAME", "someone")
+        .env("GIT_COMMITTER_EMAIL", "someone@forge.example")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?} on the forge failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+async fn mirror_view(url: &str, token: &str) -> Option<StoreMirror> {
+    let view: serde_json::Value = reqwest::Client::new()
+        .get(format!("{url}/store"))
+        .bearer_auth(token)
+        .header(PROTOCOL_HEADER, HUB_PROTOCOL.to_string())
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    serde_json::from_value(view["mirror"].clone()).unwrap()
+}
+
+async fn until_mirror(url: &str, token: &str, done: impl Fn(&StoreMirror) -> bool) -> StoreMirror {
+    let mut last = None;
+    for _ in 0..150 {
+        last = mirror_view(url, token).await;
+        if last.as_ref().is_some_and(&done) {
+            return last.unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the mirror state did not settle in 15 s: {last:?}");
+}
+
+#[tokio::test]
+async fn the_store_main_reaches_the_forge_mirror_and_a_forge_main_moved_on_its_own_is_kept() {
+    require_git();
+    let dir = tempfile::tempdir().unwrap();
+    let forge = dir.path().join("forge.git");
+    let init = std::process::Command::new("git")
+        .args(["init", "--quiet", "--bare", "--initial-branch=main"])
+        .arg(&forge)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(
+        init.status.success(),
+        "{}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+    let config = format!(
+        "[store]\nmirror = \"{}\"\n",
+        forge.display().to_string().replace('\\', "/")
+    );
+    let hub = serve_with(
+        &dir.path().join("hub.db"),
+        "127.0.0.1:0".parse().unwrap(),
+        Options {
+            admin_token: Some("admin-secret".into()),
+            auth: Some(AuthConfig::parse(&config, dir.path()).unwrap()),
+            ..Options::default()
+        },
+    )
+    .await
+    .unwrap();
+    let url = format!("http://{}", hub.addr);
+    let (ada_id, ada_token) = person(&url, "ada", "admin").await;
+    let ada = HubClient::new(&url, &ada_token).unwrap();
+    let own = format!("members/{ada_id}/definitions/fixer.yaml");
+
+    let first = ada
+        .store_commit(&save(&own, FIXER), None)
+        .await
+        .unwrap()
+        .commit;
+    let pushed = until_mirror(&url, &ada_token, |m| {
+        m.pushed.as_deref() == Some(first.as_str())
+    })
+    .await;
+    assert_eq!(forge_git(&forge, &["rev-parse", "refs/heads/main"]), first);
+    assert_eq!(pushed.error, None);
+    assert!(pushed.pushed_at_ms.is_some());
+
+    let tree = format!("{first}^{{tree}}");
+    let stray = forge_git(
+        &forge,
+        &[
+            "commit-tree",
+            tree.as_str(),
+            "-p",
+            first.as_str(),
+            "-m",
+            "edited on the forge",
+        ],
+    );
+    forge_git(&forge, &["update-ref", "refs/heads/main", stray.as_str()]);
+    let other = format!("members/{ada_id}/definitions/other.yaml");
+    ada.store_commit(&save(&other, OTHER), None).await.unwrap();
+    let refused = until_mirror(&url, &ada_token, |m| m.error.is_some()).await;
+    assert_eq!(
+        forge_git(&forge, &["rev-parse", "refs/heads/main"]),
+        stray,
+        "the hub never overwrites the forge's `main`"
+    );
+    assert_eq!(refused.pushed.as_deref(), Some(first.as_str()));
+    let error = refused.error.unwrap();
+    assert!(error.contains("one way"), "{error}");
+
+    let (_, mia_token) = person(&url, "mia", "member").await;
+    assert_eq!(
+        mirror_view(&url, &mia_token).await,
+        None,
+        "only an admin sees the mirror"
     );
 }

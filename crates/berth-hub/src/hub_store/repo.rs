@@ -1,3 +1,4 @@
+use super::forge_mirror::{ForgeMirror, MirrorTarget};
 use super::hook;
 use super::path::case_clash;
 use super::rules_mirror::RulesMirror;
@@ -63,15 +64,17 @@ pub(crate) struct HubStore {
     write: tokio::sync::Mutex<()>,
     git_version: tokio::sync::OnceCell<String>,
     pub(crate) rules_mirror: RulesMirror,
+    pub(crate) forge_mirror: ForgeMirror,
 }
 
 impl HubStore {
-    pub(crate) fn beside(db: &Path) -> Self {
+    pub(crate) fn beside(db: &Path, mirror: Option<MirrorTarget>) -> Self {
         Self {
             dir: db.with_extension("store"),
             write: tokio::sync::Mutex::new(()),
             git_version: tokio::sync::OnceCell::new(),
             rules_mirror: RulesMirror::owed_at_start(),
+            forge_mirror: ForgeMirror::to(mirror),
         }
     }
 
@@ -124,7 +127,7 @@ impl HubStore {
         cmd
     }
 
-    fn in_repo(&self) -> Command {
+    pub(super) fn in_repo(&self) -> Command {
         let mut cmd = self.command();
         cmd.env("GIT_DIR", self.repo());
         cmd
@@ -677,7 +680,7 @@ pub(crate) fn is_commit_id(text: &str) -> bool {
     matches!(text.len(), 40 | 64) && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-async fn run(cmd: &mut Command, input: Option<&[u8]>) -> Result<Output> {
+pub(super) async fn run(cmd: &mut Command, input: Option<&[u8]>) -> Result<Output> {
     cmd.stdin(if input.is_some() {
         Stdio::piped()
     } else {

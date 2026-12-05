@@ -350,6 +350,37 @@ the hub checks the push as above. A push from inside an Agent session signs in w
 `agent:<id>`, so the hub checks it as that Agent's push, not as yours. See `berth store clone` in
 [cli.md](cli.md#hub-store).
 
+### Mirror to your forge
+
+The hub can push the Hub Store's `main` to a repository on your company forge, so the team can
+browse it there and the forge's backups hold it too. Make an empty repository on the forge and name
+it in `hub.toml`:
+
+```toml
+[store]
+mirror = "https://gitlab.example.com/team/berth-store.git"
+mirror_token_env = "BERTH_STORE_MIRROR_TOKEN"   # or mirror_token_file = "mirror.token"
+```
+
+The token is a forge access token that may push to that repository. The hub sends it as the
+password, with `oauth2` as the user name unless the URL names one, as in
+`https://berth-bot@gitlab.example.com/...`; a token or password written in the URL is refused, and a
+token goes only over https (plain http only on loopback). The hub passes the token to git in its
+environment, never on the command line or in a git config file, and logs the URL without it. An ssh
+URL such as `git@gitlab.example.com:team/berth-store.git` takes no token: git signs in with the ssh
+key of the user the hub runs as.
+
+Only `main` is mirrored: no `proposals/` branch and no tag. The hub pushes it within a second or two
+of every change to `main` (a save, a push, a merged proposal, a rules commit) and once when it
+starts, never inside the request that made the change, so a forge that is down never fails a save.
+A failed push is tried five times, each logged as a warning, then again at the next change or hub
+start. The mirror is one way and the hub never force-pushes: do not edit the forge's copy. When its
+`main` has commits the Hub Store does not have, the forge refuses the push, the hub stops trying until
+the next change and keeps the error; put the forge's `main` back to a commit of the Hub Store to let
+it go on. For a person with `admin.manage`, `GET /store` shows `mirror`: the URL, the last commit
+pushed with its time (`pushed`, `pushed_at_ms`), and the last error (`error`, `error_at_ms`). The hub
+a daemon runs for you alone mirrors nothing.
+
 ## Model access
 
 Model Access is who pays for an Agent's model calls and where they go. There are three kinds:
