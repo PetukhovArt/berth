@@ -24,6 +24,7 @@ pub mod notice;
 pub mod paths;
 pub mod platform;
 pub mod protocol;
+pub mod remote_target;
 pub mod rules;
 pub mod transport;
 pub mod watcher;

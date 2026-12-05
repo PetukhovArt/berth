@@ -521,6 +521,14 @@ export const SETTINGS = {
     description: 'update.autoSetting.description',
     category: 'app',
   },
+  'remote.ssh': {
+    type: 'string',
+    default: '',
+    label: 'remote.def.ssh.label',
+    description: 'remote.def.ssh.description',
+    category: 'remote',
+    placeholder: 'remote.def.ssh.placeholder',
+  },
   'remote.port': {
     type: 'number',
     default: 4477,

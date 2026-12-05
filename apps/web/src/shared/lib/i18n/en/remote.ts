@@ -17,6 +17,16 @@ export const remote = {
       label: 'Port',
       description: 'TCP port of the remote access server.',
     },
+    ssh: {
+      label: 'Remote machine (ssh)',
+      description: 'The ssh destination of another machine, as user@host or a Host from ~/.ssh/config. The app then shows the Daemon of that machine. Empty: this machine. A change applies at the next start of the app.',
+      placeholder: 'user@host',
+      keywords: 'ssh remote machine host daemon berth_remote',
+      pending: 'Applies at the next start of the app.',
+      restart: 'Restart',
+      overridden: 'BERTH_REMOTE is set to {value} and wins over this setting. Unset it to use the setting.',
+      refused: 'Not saved: an ssh destination cannot start with "-".',
+    },
   },
   panel: {
     warningTitle: 'Remote access gives full terminal control',

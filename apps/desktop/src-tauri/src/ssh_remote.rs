@@ -1,9 +1,12 @@
 use std::io;
 use std::process::Stdio;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use berth_core::env;
+use berth_core::remote_target::{self, RefusedTarget, RemoteTarget};
 use berth_core::transport::{Forward, Stream};
+use serde::Serialize;
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
 
@@ -19,8 +22,45 @@ struct Tunnel {
 
 static TUNNEL: Mutex<Option<Tunnel>> = Mutex::const_new(None);
 
+const SETTING_KEY: &str = "remote.ssh";
+
+static CHOSEN: OnceLock<Result<Option<RemoteTarget>, RefusedTarget>> = OnceLock::new();
+
+fn chosen() -> &'static Result<Option<RemoteTarget>, RefusedTarget> {
+    CHOSEN.get_or_init(|| {
+        let settings: serde_json::Value =
+            serde_json::from_str(&crate::settings::settings_text()).unwrap_or_default();
+        let setting = settings
+            .get(SETTING_KEY)
+            .and_then(serde_json::Value::as_str);
+        remote_target::choose(env::non_empty(env::REMOTE).as_deref(), setting)
+    })
+}
+
 pub fn target() -> Option<String> {
-    env::non_empty(env::REMOTE)
+    match chosen() {
+        Ok(Some(target)) => Some(target.destination.clone()),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct StartedTarget {
+    target: Option<RemoteTarget>,
+    refused: Option<RefusedTarget>,
+}
+
+pub fn started_target() -> StartedTarget {
+    match chosen() {
+        Ok(target) => StartedTarget {
+            target: target.clone(),
+            refused: None,
+        },
+        Err(refused) => StartedTarget {
+            target: None,
+            refused: Some(refused.clone()),
+        },
+    }
 }
 
 pub async fn connect(target: &str) -> io::Result<Stream> {
@@ -39,6 +79,7 @@ pub async fn connect(target: &str) -> io::Result<Stream> {
     ])
     .arg("-L")
     .arg(format!("{}:{socket}", forward.ssh_spec()))
+    .arg("--")
     .arg(target);
     ssh.stdout(Stdio::null()).stderr(Stdio::null());
     let mut child = ssh.spawn().map_err(spawn_error)?;
@@ -66,6 +107,7 @@ pub async fn connect(target: &str) -> io::Result<Stream> {
 
 async fn remote_socket(target: &str) -> io::Result<String> {
     let output = ssh()
+        .arg("--")
         .arg(target)
         .arg(REMOTE_START)
         .output()

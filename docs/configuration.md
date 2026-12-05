@@ -486,6 +486,7 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `remote.enabled` | `false` | Remote access | serve Berth to a phone or a browser (see [remote access](remote-access-tailscale.md)) |
 | `remote.bind` | `localhost` | Remote access | where it listens: `localhost`, `lan`, `tailscale` (the machine's 100.x address) or `tailscale-https` (localhost, published with `tailscale serve`) |
 | `remote.port` | `4477` | Remote access | TCP port of the remote access server, 1024 to 65535 |
+| `remote.ssh` | empty | Remote access | `ssh` destination of another machine whose Daemon the desktop app shows; empty is this machine; applies at the next app start; `BERTH_REMOTE` wins over it (see [Berth on another machine](#berth-on-another-machine)) |
 | `app.autoUpdate` | `true` | Updates | every 10 minutes check for a newer version and get it ready in the background, then offer a restart |
 | `app.sourceRepo` | empty | Updates | the berth checkout a working copy builds `main` from; empty means the checkout this build came from |
 
@@ -565,8 +566,11 @@ recognition is unavailable).
 
 ### Berth on another machine
 
-Set `BERTH_REMOTE=user@host` (or a `Host` name from your ssh config) in the environment the desktop app
-starts from, then restart the app. The app runs your own `ssh` binary twice: once to start the Daemon on
+Enter `user@host` (or a `Host` name from your ssh config) in Settings > Remote access > Remote machine
+(ssh), the `remote.ssh` setting, then press Restart in that row. The app reads the setting once at start.
+`BERTH_REMOTE=user@host` in the environment the desktop app starts from does the same and wins over the
+setting; the row then says so. A value that starts with `-` is refused, because `ssh` would read it as an
+option. The row is shown only in the desktop app, not on a phone or in a browser. The app runs your own `ssh` binary twice: once to start the Daemon on
 the server and learn its socket (`berth socket`), installing berth with `install.sh` first when the
 server has none, and once as a `-L` forward from a local port or socket to that Daemon socket. berth
 stores no ssh credentials. Login must work without a prompt (`BatchMode`): an ssh key, agent or
@@ -575,7 +579,7 @@ certificate, and a host key already in `known_hosts`.
 The server must be a Linux or macOS machine. Sessions, terminals and their output come from the server;
 what the app does on the local disk (opening files, git, worktree cleanup) still looks at this machine's
 paths. A server whose berth is older than the app shows as incompatible: run `berth upgrade` there.
-Unset the variable to go back to the local Daemon.
+Empty the setting and restart, or unset the variable, to go back to the local Daemon.
 
 Agent PTYs additionally carry `BERTH_AGENT_ID`, `BERTH_API_URL` and `BERTH_API_TOKEN` so hooks and
 `berth rename` / `worktree` / `enter` / `spawn` can find their own session. They are scrubbed from plain

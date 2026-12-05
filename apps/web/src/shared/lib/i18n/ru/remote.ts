@@ -20,6 +20,16 @@ export const remote: Translation<typeof en> = {
       label: 'Порт',
       description: 'TCP-порт сервера удалённого доступа.',
     },
+    ssh: {
+      label: 'Удалённая машина (ssh)',
+      description: 'ssh-адрес другой машины: user@host или Host из ~/.ssh/config. Тогда приложение показывает Daemon той машины. Пусто: эта машина. Изменение действует после перезапуска приложения.',
+      placeholder: 'user@host',
+      keywords: 'ssh удалённая машина хост демон berth_remote',
+      pending: 'Действует после перезапуска приложения.',
+      restart: 'Перезапустить',
+      overridden: 'Задана BERTH_REMOTE={value}, она важнее этой настройки. Уберите её, чтобы работала настройка.',
+      refused: 'Не сохранено: ssh-адрес не может начинаться с «-».',
+    },
   },
   panel: {
     warningTitle: 'Удалённый доступ даёт полное управление терминалами',

@@ -251,7 +251,15 @@ pub async fn app_daemon_update() -> Result<(), String> {
 
 #[tauri::command]
 pub fn app_restart(app: AppHandle) -> Result<(), String> {
+    if !crate::platform::SELF_UPDATE {
+        app.restart();
+    }
     working_copy::app_restart(&app)
+}
+
+#[tauri::command]
+pub fn remote_ssh_started() -> crate::ssh_remote::StartedTarget {
+    crate::ssh_remote::started_target()
 }
 
 pub fn web_source<R: Runtime>(app: &AppHandle<R>) -> WebSource {
@@ -455,6 +463,7 @@ pub fn run() {
             app_rollback,
             app_daemon_update,
             app_restart,
+            remote_ssh_started,
             crate::release_update::app_version,
             crate::release_update::app_release_status,
             crate::release_update::app_release_check,

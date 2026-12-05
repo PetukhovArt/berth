@@ -13,7 +13,7 @@ import { leaveSettings, requestedSettingsCategory, viewBeforeSettings } from '..
 import { useDock } from '../../../shared/model/dock';
 import SettingRow from './SettingRow.vue';
 import { KeymapPanel } from '../../../features/keymap-editor';
-import { RemotePanel } from '../../../features/remote-access';
+import { RemotePanel, SshMachineRow } from '../../../features/remote-access';
 import { ProvidersPanel } from '../../../features/manage-providers';
 import { PushToggle } from '../../../features/web-push';
 import { VoiceModelsRow } from '../../../features/voice-input';
@@ -65,6 +65,7 @@ const showChat = computed(() => panelShown('chat', `${t('settings.category.chat'
 const showTeam = computed(() => panelShown('team', `${t('hub.category').toLowerCase()} ${t('hub.keywords')}`));
 const showUpdates = computed(() => isDesktop && panelShown('app', `${t('update.category').toLowerCase()} ${t('update.versions.keywords')}`));
 const showDiagnostics = computed(() => panelShown('diagnostics', `${t('diagnostics.category').toLowerCase()} ${t('diagnostics.keywords')}`));
+const showSshMachine = computed(() => isDesktop && panelShown('remote', `${t('remote.category').toLowerCase()} ${t('remote.def.ssh.label').toLowerCase()} ${t('remote.def.ssh.keywords')} remote.ssh`));
 const showDockLayout =computed(() => panelShown('appearance', `${t('settings.category.appearance').toLowerCase()} ${t('settings.layout.keywords')}`));
 const showVoiceModels =computed(() => Boolean(voiceModels.value?.supported) && panelShown('sessions', t('voice.models.keywords')));
 const groups = computed(() =>
@@ -72,7 +73,7 @@ const groups = computed(() =>
     ...entry,
     keys: SETTING_KEYS.filter((key) => {
       const def = SETTINGS[key];
-      if (def.category !== entry.id) return false;
+      if (def.category !== entry.id || key === 'remote.ssh') return false;
       if (!normalizedQuery.value) return entry.id === category.value;
       return [t(def.label), key, t(def.description)].some((field) => field.toLowerCase().includes(normalizedQuery.value));
     }),
@@ -233,13 +234,17 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
             <h2 v-if="normalizedQuery">{{ t(group.label) }}</h2>
             <SettingRow v-for="key in group.keys" :key="key" :setting-key="key" />
           </section>
+          <section v-if="showSshMachine" class="group" data-testid="settings-ssh-machine">
+            <h2 v-if="normalizedQuery">{{ t('remote.category') }}</h2>
+            <SshMachineRow />
+          </section>
           <section v-if="showDockLayout" class="group" data-testid="settings-dock-layout">
             <DockLayoutRow />
           </section>
           <section v-if="showVoiceModels" class="group" data-testid="settings-voice-models">
             <VoiceModelsRow />
           </section>
-          <p v-if="!groups.length && !showConnectors && !showProviders && !showRouter && !showChat && !showTeam && !showVoiceModels && !showUpdates && !showDockLayout && !showDiagnostics" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
+          <p v-if="!groups.length && !showConnectors && !showProviders && !showRouter && !showChat && !showTeam && !showVoiceModels && !showUpdates && !showDockLayout && !showDiagnostics && !showSshMachine" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
         </div>
       </div>
     </div>
