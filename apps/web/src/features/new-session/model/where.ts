@@ -1,9 +1,10 @@
 import { computed, shallowRef } from 'vue';
-import { listOtherMachines, type Isolation, type Machine } from '../../../entities/session';
+import { listOtherMachines, useHubAdmin, useMay, type Isolation, type Machine } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
 
 const THIS_MACHINE = '';
 export const ANY_WITH_LABELS = '*';
+const SANDBOX = '#sandbox';
 const CONTAINER_LABEL = 'isolation:container';
 
 export function useWhere() {
@@ -14,17 +15,23 @@ export function useWhere() {
   const chosen = shallowRef(THIS_MACHINE);
   const labels = shallowRef('');
   const isolation = shallowRef<Isolation>('host');
-  const shown = computed(() => machines.value.length > 0);
+  const hub = useHubAdmin();
+  const maySandbox = useMay('machines.sandbox');
+  const sandboxAllowed = computed(() => hub.me.value !== null && maySandbox.value.ok);
+  const shown = computed(() => machines.value.length > 0 || sandboxAllowed.value);
   const options = computed(() => [
     { label: t('agents.newSession.where.thisMachine'), value: THIS_MACHINE },
     ...machines.value.map((machine) => ({ label: machine.name, value: machine.name })),
     { label: t('agents.newSession.where.anyWithLabels'), value: ANY_WITH_LABELS },
+    ...(sandboxAllowed.value ? [{ label: t('agents.newSession.where.sandbox'), value: SANDBOX }] : []),
   ]);
   const isolations = computed(() => [
     { label: t('agents.newSession.where.host'), value: 'host' },
     { label: t('agents.newSession.where.container'), value: 'container' },
   ]);
   const remote = computed(() => shown.value && chosen.value !== THIS_MACHINE);
+  const sandbox = computed(() => chosen.value === SANDBOX);
+  const placedIsolation = computed<Isolation>(() => (sandbox.value ? 'sandbox' : isolation.value));
   const machine = computed(() => machines.value.find((item) => item.name === chosen.value) ?? null);
   const notice = computed(() => {
     const named = machine.value;
@@ -37,10 +44,10 @@ export function useWhere() {
     machine.value
       ? { machine: machine.value.name }
       : {
-          label: labels.value
+          label: (sandbox.value ? '' : labels.value)
             .split(/[\s,]+/)
             .map((label) => label.trim())
             .filter(Boolean),
         };
-  return { shown, options, isolations, chosen, labels, isolation, remote, notice, target };
+  return { shown, options, isolations, chosen, labels, isolation, remote, sandbox, placedIsolation, notice, target };
 }

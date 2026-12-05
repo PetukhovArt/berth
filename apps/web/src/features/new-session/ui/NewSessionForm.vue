@@ -255,7 +255,7 @@ async function place() {
       effort: optional(effort.value),
       prompt: withPromptFrame({ before: before.value, after: after.value }, prompt.value) ?? '',
       on: where.target(),
-      isolation: where.isolation.value,
+      isolation: where.placedIsolation.value,
     });
     prompt.value = '';
   });
@@ -569,7 +569,7 @@ function onVisible(visible: boolean) {
             </template>
           </ChipField>
           <VInputText v-if="placing && where.chosen.value === ANY_WITH_LABELS" v-model="where.labels.value" class="mono" :aria-label="t('agents.newSession.where.labels')" placeholder="os:linux, gpu" data-testid="new-session-where-labels" />
-          <VSelectButton v-if="placing" v-model="where.isolation.value" :options="where.isolations.value" :label="t('agents.newSession.where.isolation')" data-testid="new-session-where-isolation" />
+          <VSelectButton v-if="placing && !where.sandbox.value" v-model="where.isolation.value" :options="where.isolations.value" :label="t('agents.newSession.where.isolation')" data-testid="new-session-where-isolation" />
         </div>
         <VMessage v-if="placing && where.notice.value" :severity="where.notice.value.severity" size="small" data-testid="new-session-where-notice">{{ where.notice.value.text }}</VMessage>
         <label v-if="expanded && location.plan.value.kind === 'create'" class="row">

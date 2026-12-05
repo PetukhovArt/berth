@@ -124,6 +124,7 @@ export const agents = {
       label: 'Where',
       thisMachine: 'This machine',
       anyWithLabels: 'Any Machine with labels',
+      sandbox: 'A cloud sandbox',
       labels: 'Labels',
       isolation: 'Isolation',
       host: 'host',

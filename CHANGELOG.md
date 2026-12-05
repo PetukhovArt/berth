@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added "A cloud sandbox" under Where in the New Session form, shown when your team hub role holds `machines.sandbox` (#109)
 - Added cloud sandboxes to Settings > Team > Machines: each one's provider, state and time left, why it is being destroyed, and Stop (#109)
 - Added `docker/sandbox.Dockerfile`: a Sandbox Image with berth, Claude Code and a Workspace's repos already cloned, for a `[[sandbox]]` provider of the team hub (#109)
 - Added `berth start --isolation sandbox [--sandbox <provider>]` to start a session in a cloud sandbox of your team hub; `berth machines list` shows its state and `berth machines rm` stops it (#109)

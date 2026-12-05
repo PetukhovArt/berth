@@ -126,6 +126,7 @@ export const agents: Translation<typeof en> = {
     where: {
       label: 'Где',
       thisMachine: 'Эта машина',
+      sandbox: 'Облачная песочница',
       anyWithLabels: 'Любая машина с метками',
       labels: 'Метки',
       isolation: 'Изоляция',

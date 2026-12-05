@@ -3,7 +3,7 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import { BerthCallError, call } from './berth';
 
 export type Machine = { id: string; name: string; live: boolean; labels: readonly string[]; webUrl: string | null };
-export type Isolation = 'host' | 'container';
+export type Isolation = 'host' | 'container' | 'sandbox';
 export type PlaceAsk = { project: string; branch: string | null; base: string | null; harness: string; model: string | null; effort: string | null; prompt: string; on: { machine: string } | { label: string[] }; isolation: Isolation };
 export type Placement = { machine: string; isolation: Isolation };
 
