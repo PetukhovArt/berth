@@ -333,3 +333,40 @@ the token is not kept in the clone. Change files there, commit, and `git push` a
 the hub checks the push as above. A push from inside an Agent session signs in with the user name
 `agent:<id>`, so the hub checks it as that Agent's push, not as yours. See `berth store clone` in
 [cli.md](cli.md#hub-store).
+
+## Model access
+
+Model Access is who pays for an Agent's model calls and where they go. There are three kinds:
+`personal` is the member's own sign-in or API key on their machine, which berth never reads or moves;
+`gateway` is a proxy the team runs (the model router or any Anthropic-compatible one); and
+`service_account` is a vendor API key the team owns.
+
+A policy says which kinds may be used, for the whole Organization (scope `org`) or for one Workspace
+(scope `workspace:<id>`), with an optional default account. A Workspace narrows the Organization: the
+kinds allowed there are the ones both policies allow, and a missing policy restricts nothing.
+
+A Model Account is one gateway or one service account kept on the hub: a name, its kind, the API it
+speaks (`anthropic` for now), the gateway's URL, the models it serves (none listed means any), the
+Workspaces it is for (none listed means all) and its secret. The name `personal` is taken by the
+member's own sign-in. Policies and Model Accounts live in `hub.db`, never in the Hub Store.
+
+A secret is stored encrypted with AES-256-GCM under a key the hub reads from `hub.toml`:
+
+```toml
+[secrets]
+key_env = "BERTH_HUB_SECRETS_KEY"   # or key_file = "secrets.key"
+```
+
+The key is 32 random bytes written in base64, as `openssl rand -base64 32` prints them. A hub without
+`[secrets]` keeps policies and accounts but refuses to save a secret. The hub a daemon runs for you
+alone makes its own key, `embedded-hub.key` beside `embedded-hub.db`, readable only by you. A copy of
+`hub.db` alone does not reveal a secret, but whoever runs the hub and holds the key can. A lost key
+cannot be recovered: enter the secrets again under a new one.
+
+No route returns a secret. `GET /models` shows each account with `has_secret` and the last four
+characters of the secret, so an admin can tell which one is set, and nobody can read it back. Rotating
+a secret replaces it. `GET /models` is open to every signed-in person; `POST /models/change` sets
+policies and accounts and needs `models.manage`. Every change writes one row to the audit:
+`model.policy_set`, `model.account_saved`, `model.account_rotated` or `model.account_removed`. A hub
+that has these routes lists `model_access` under `capabilities` at `GET /version`. Nothing in the app
+or in `berth` uses them yet.

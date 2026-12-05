@@ -3,6 +3,7 @@ use crate::auth::flow::{self, Auth};
 use crate::auth::identities;
 use crate::context::{self, Touched};
 use crate::hub_store::{smart_http, HubStore};
+use crate::models::{Keyring, SecretKey};
 use crate::presence::{Presence, Present, PRESENCE_TTL};
 use crate::protocol::{
     HubVersion, Peer, CAPABILITIES, HUB_PROTOCOL, PROTOCOL_HEADER, UNVERSIONED_BERTH,
@@ -76,6 +77,7 @@ pub struct Options {
     pub ping_every: Duration,
     pub protocol: u32,
     pub personal_hub: bool,
+    pub secret_key: SecretKey,
 }
 
 impl Default for Options {
@@ -88,6 +90,7 @@ impl Default for Options {
             ping_every: PING_EVERY,
             protocol: HUB_PROTOCOL,
             personal_hub: false,
+            secret_key: SecretKey::Unset,
         }
     }
 }
@@ -132,9 +135,14 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
     let acceptor = options.tls.as_ref().map(acceptor).transpose()?;
     let auth = options.auth.unwrap_or_default();
     auth.check_transport(acceptor.is_some())?;
+    let secret_key = match options.secret_key {
+        SecretKey::Unset => auth.secret_key.clone(),
+        given => given,
+    };
     let auth = Arc::new(Auth::new(auth)?);
     let mut store = Store::open(db)?;
     store.personal_hub = options.personal_hub;
+    store.keyring = Keyring::of(secret_key, db);
     let admin_token = store.admin_token(options.admin_token)?;
     let presence_ttl = options.presence_ttl;
     let state = Shared {
@@ -198,6 +206,8 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         .route("/store/tree", get(crate::hub_store::tree))
         .route("/store/file", get(crate::hub_store::file))
         .route("/store/commit", post(crate::hub_store::commit))
+        .route("/models", get(crate::models::view))
+        .route("/models/change", post(crate::models::change))
         .route("/stream", get(crate::stream::stream))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),

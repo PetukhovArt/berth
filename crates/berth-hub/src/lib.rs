@@ -6,6 +6,7 @@ mod context;
 pub mod hub_store;
 pub mod login;
 mod mention;
+mod models;
 mod org;
 mod presence;
 mod protocol;
@@ -29,15 +30,16 @@ pub use ceiling::Ceiling;
 pub use context::{Touching, NOTE_MAX_BYTES};
 pub use hub_store::{StoreChange, StoreCommitted, StoreEntry, StoreFile, STORE_FILE_MAX};
 pub use mention::{mention_key, mentions_in};
+pub use models::{AccountStatus, AccountView, ModelChange, ModelRights, ModelsView, SecretKey};
 pub use org::{
     from_forge_groups, reach, slug_of, OrgChange, OrgProject, OrgProposal, OrgView, OrgWorkspace,
     Organization, ProposalStatus, ResolvedRemote, WorkspaceLink, RESOLVE_MAX,
 };
 pub use presence::{Present, PRESENCE_TTL};
 pub use protocol::{
-    HubVersion, Incompatible, Peer, Update, BERTH_VERSION, CAPABILITY_ORG, CAPABILITY_RULES,
-    CAPABILITY_RULE_CANVAS, CAPABILITY_RULE_EDIT, CAPABILITY_RULE_STREAM, CAPABILITY_STORE,
-    HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
+    HubVersion, Incompatible, Peer, Update, BERTH_VERSION, CAPABILITY_MODEL_ACCESS, CAPABILITY_ORG,
+    CAPABILITY_RULES, CAPABILITY_RULE_CANVAS, CAPABILITY_RULE_EDIT, CAPABILITY_RULE_STREAM,
+    CAPABILITY_STORE, HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
 };
 pub use rights::{Me, Permission, RoleRef};
 pub use rules::canvas::{CanvasRule, RuleCanvas, RunEvent, RunView, WaitingVersion, CANVAS_RUNS};

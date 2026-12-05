@@ -467,10 +467,14 @@ Every approved person holds one role, and a role is a set of permissions:
 | `store.read` | read the files of the Hub Store |
 | `store.write` | save files in their own folder of the Hub Store, `members/<their id>/` |
 | `store.team` | save files in the `org/` and `workspaces/` folders of the Hub Store |
+| `models.use` | use the team's gateways for their Agents (see Model access in [team-hub.md](team-hub.md#model-access)) |
+| `models.service` | use the team's service accounts for their Agents |
+| `models.manage` | set which kinds of Model Access each Workspace allows, and add, rotate and remove Model Accounts |
 | `admin.manage` | approve devices, change roles, revoke devices, edit roles, read the audit log |
 
 The hub comes with three roles: Admin holds every permission but `rules.autopublish`, Member all
-but `admin.manage`, `channels.delete`, `rules.team`, `rules.autopublish`, `workspaces.manage` and `store.team`, and Guest only
+but `admin.manage`, `channels.delete`, `rules.team`, `rules.autopublish`, `workspaces.manage`, `store.team`,
+`models.service` and `models.manage`, and Guest only
 `channels.read` and `channels.post`. `--role` takes `admin`, `member`, `guest` or the id
 of a role made in the app. Running `approve` again on an approved device changes its role, and the
 change applies to its next request. The first admin is made with the token `serve` printed:

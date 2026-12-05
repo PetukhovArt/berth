@@ -315,6 +315,14 @@ _Avoid_: agent template, role file
 A Shared Setup directory kept in a Hub Store at `org/setup/<bundle>/` or `workspaces/<workspace id>/setup/<bundle>/`. The one named `default` is laid into every checkout in its scope after the `shared_setup` key, from the daemon's own copy of the store (`hub-store/` in the data directory); `plan_many` merges all sources item by item, a later source winning, and reports each item it replaced.
 _Avoid_: preset, setup package
 
+**Model Access**
+Who pays for an Agent's model calls and where they go, one of three Access Kinds (`berth_core::model_access::AccessKind`): `personal` (the member's own sign-in or API key, which berth never reads or moves), `gateway` and `service_account` (both a Model Account). A policy (`AccessPolicy`, `model_access` in `hub.db`) allows kinds for scope `org` or `workspace:<id>`, set through `POST /models/change` with `models.manage`; a Workspace narrows the Organization (`EffectivePolicy`), and a missing policy restricts nothing.
+_Avoid_: billing, provider, credentials
+
+**Model Account**
+One gateway or one service account kept on the hub (`ModelAccount`, `model_accounts` in `hub.db`): a name, its kind, its `api`, the gateway URL, the models and Workspaces it serves and its secret, encrypted under the hub's `[secrets]` key. No route returns the secret; `GET /models` shows `has_secret` and its last four characters. The name `personal` is reserved for the member's own sign-in. It is neither an Identity nor a Connector: it belongs to the team, not to a person or an app.
+_Avoid_: account (alone), key, credential
+
 **Remote Key**
 The one name of a git remote, `host/path` lowercased, with no user, port or `.git` (`berth_core::git_remote::remote_key`): `git@host:group/repo.git` and `https://user@host/group/repo` give the same key.
 _Avoid_: normalized URL, repo id

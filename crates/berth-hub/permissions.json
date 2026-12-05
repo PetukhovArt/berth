@@ -15,5 +15,8 @@
   "store.read":      { "builtin": ["admin", "member"] },
   "store.write":     { "builtin": ["admin", "member"] },
   "store.team":      { "builtin": ["admin"] },
+  "models.use":      { "builtin": ["admin", "member"] },
+  "models.service":  { "builtin": ["admin"] },
+  "models.manage":   { "builtin": ["admin"] },
   "admin.manage":    { "builtin": ["admin"] }
 }

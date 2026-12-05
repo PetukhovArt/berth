@@ -3,12 +3,13 @@ use crate::auth::flow::ProviderView;
 use crate::ceiling::{Ceiling, CeilingBody, CeilingReply};
 use crate::context::Touching;
 use crate::hub_store::{StoreChange, StoreCommitted, StoreFile};
+use crate::models::{ModelChange, ModelsView};
 use crate::org::{OrgChange, OrgProposal, OrgView, ResolvedRemote};
 use crate::presence::Present;
 use crate::protocol::{
-    HubVersion, Peer, BERTH_VERSION, CAPABILITY_RULES, CAPABILITY_RULE_CANVAS,
-    CAPABILITY_RULE_EDIT, CAPABILITY_RULE_STREAM, CAPABILITY_STORE, HUB_PROTOCOL, PROTOCOL_HEADER,
-    VERSION_HEADER,
+    HubVersion, Peer, BERTH_VERSION, CAPABILITY_MODEL_ACCESS, CAPABILITY_RULES,
+    CAPABILITY_RULE_CANVAS, CAPABILITY_RULE_EDIT, CAPABILITY_RULE_STREAM, CAPABILITY_STORE,
+    HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
 };
 use crate::rights::Me;
 use crate::rules::canvas::{RuleCanvas, CANVAS_RUNS};
@@ -407,6 +408,34 @@ impl HubClient {
     pub async fn admin_view(&self) -> Result<AdminView> {
         Ok(serde_json::from_value(
             self.call("GET", "/admin", None).await?,
+        )?)
+    }
+
+    async fn models_call(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
+        let hub = self.hub_version().await?;
+        if !hub
+            .capabilities
+            .iter()
+            .any(|c| c == CAPABILITY_MODEL_ACCESS)
+        {
+            bail!(
+                "the hub runs berth {}, which keeps no Model Access: update it to {BERTH_VERSION} or newer",
+                hub.version
+            );
+        }
+        self.call(method, path, body).await
+    }
+
+    pub async fn models(&self) -> Result<ModelsView> {
+        Ok(serde_json::from_value(
+            self.models_call("GET", "/models", None).await?,
+        )?)
+    }
+
+    pub async fn models_change(&self, change: &ModelChange) -> Result<ModelsView> {
+        Ok(serde_json::from_value(
+            self.models_call("POST", "/models/change", Some(json!(change)))
+                .await?,
         )?)
     }
 

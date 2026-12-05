@@ -1,3 +1,4 @@
+use crate::models::SecretKey;
 use anyhow::{anyhow, bail, Context, Result};
 use serde::Deserialize;
 use std::collections::HashSet;
@@ -14,6 +15,7 @@ pub struct AuthConfig {
     pub public_url: Option<Url>,
     pub lifetimes: Lifetimes,
     pub providers: Vec<ProviderConfig>,
+    pub secret_key: SecretKey,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +86,29 @@ struct File {
     auth: AuthSection,
     #[serde(default)]
     provider: Vec<ProviderSection>,
+    #[serde(default)]
+    secrets: Option<SecretsSection>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SecretsSection {
+    key_env: Option<String>,
+    key_file: Option<PathBuf>,
+}
+
+fn read_secret_key(section: &SecretsSection, base: &Path) -> Result<SecretKey> {
+    let text = match (&section.key_env, &section.key_file) {
+        (Some(var), None) => std::env::var(var)
+            .with_context(|| format!("[secrets]: the environment variable {var} is not set"))?,
+        (None, Some(file)) => {
+            let path = base.join(file);
+            std::fs::read_to_string(&path)
+                .with_context(|| format!("[secrets]: cannot read the key {}", path.display()))?
+        }
+        _ => bail!("[secrets]: set exactly one of key_env and key_file"),
+    };
+    SecretKey::parse_base64(&text).context("[secrets]")
 }
 
 #[derive(Default, Deserialize)]
@@ -242,10 +267,15 @@ impl AuthConfig {
         if !providers.is_empty() && public_url.is_none() {
             bail!("[auth] public_url is needed once a provider is set: the provider sends people back to it");
         }
+        let secret_key = match &file.secrets {
+            Some(section) => read_secret_key(section, base)?,
+            None => SecretKey::Unset,
+        };
         Ok(Self {
             public_url,
             lifetimes,
             providers,
+            secret_key,
         })
     }
 

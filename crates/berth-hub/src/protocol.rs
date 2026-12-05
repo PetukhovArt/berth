@@ -11,13 +11,15 @@ pub const CAPABILITY_RULE_CANVAS: &str = "rule_canvas";
 pub const CAPABILITY_STORE: &str = "store";
 pub const CAPABILITY_RULE_EDIT: &str = "rule_edit";
 pub const CAPABILITY_RULE_STREAM: &str = "rule_stream";
-pub(crate) const CAPABILITIES: [&str; 6] = [
+pub const CAPABILITY_MODEL_ACCESS: &str = "model_access";
+pub(crate) const CAPABILITIES: [&str; 7] = [
     CAPABILITY_ORG,
     CAPABILITY_RULES,
     CAPABILITY_RULE_CANVAS,
     CAPABILITY_STORE,
     CAPABILITY_RULE_EDIT,
     CAPABILITY_RULE_STREAM,
+    CAPABILITY_MODEL_ACCESS,
 ];
 pub(crate) const UNVERSIONED_BERTH: &str = "0.27 or older";
 const UNVERSIONED_HUB_PROTOCOL: u32 = 1;

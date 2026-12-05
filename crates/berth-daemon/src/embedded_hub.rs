@@ -76,6 +76,7 @@ async fn launch(store: &Store) -> Result<Running> {
         SocketAddr::from(([127, 0, 0, 1], 0)),
         berth_hub::Options {
             personal_hub: true,
+            secret_key: berth_hub::SecretKey::BesideDatabase,
             ..berth_hub::Options::default()
         },
     )

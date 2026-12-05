@@ -1,5 +1,6 @@
 use crate::admin::prepare_roles;
 use crate::mention::{mention_key, mentions_in};
+use crate::models::Keyring;
 use anyhow::{anyhow, bail, Result};
 use rand::Rng;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -59,6 +60,7 @@ const CHANNELS_SEEN_BY: &str = "SELECT channel FROM channel_members WHERE member
 pub struct Store {
     pub(crate) db: Connection,
     pub(crate) personal_hub: bool,
+    pub(crate) keyring: Keyring,
 }
 
 pub(crate) fn random_token() -> String {
@@ -121,9 +123,11 @@ impl Store {
         crate::org::prepare_org(&db)?;
         crate::rules::prepare_rules(&db)?;
         crate::hub_store::prepare_proposals(&db)?;
+        crate::models::prepare_models(&db)?;
         Ok(Self {
             db,
             personal_hub: false,
+            keyring: Keyring::Unset,
         })
     }
 

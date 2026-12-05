@@ -56,7 +56,6 @@ These terms name things the code does not have yet. They move to [GLOSSARY.md](G
 - Channel, in its wider meaning: the thread people read for each task or Workspace Worktree, where agents post summaries, questions and results. Today a Channel is a stream on the team hub, or on the embedded hub when no team hub is set, and a session can show it beside its terminal; it becomes the first view of every session, solo users included.
 - Machine: a daemon registered on a hub, with labels that say what it can run.
 - Isolation: how an Agent is separated from others on its Machine: on the host, in a container, or later in a cloud sandbox.
-- Model Access: where an agent's model calls are billed and routed: a personal subscription, an API key, an organization gateway or a service account.
 - App: a screen built from a folder of web files and a manifest, shown in a dock panel, inside a Channel or on the canvas.
 
 ## Decisions and background
