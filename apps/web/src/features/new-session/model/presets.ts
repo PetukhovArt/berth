@@ -41,7 +41,10 @@ function slugOf(name: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return slug || 'preset';
+  if (slug) return slug;
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) >>> 0;
+  return `preset-${hash.toString(36)}`;
 }
 
 function draftOf(preset: AgentPreset): DefinitionDraft {
