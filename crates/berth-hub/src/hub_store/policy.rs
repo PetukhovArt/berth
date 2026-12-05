@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 pub(crate) const FILE_MODE: &str = "100644";
 const SYMLINK_MODE: &str = "120000";
 const GITLINK_MODE: &str = "160000";
+pub(crate) const PROPOSALS: &str = "refs/heads/proposals/";
 pub(crate) const AGENT_REFUSED: &str =
-    "an Agent cannot write to the Hub Store yet: make the change as yourself";
+    "an Agent cannot push to the Hub Store yet: its save waits on a proposal branch for its owner's approval";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct StoreWriter {
@@ -62,35 +63,54 @@ pub(crate) struct RefUpdate {
 }
 
 pub(crate) fn decide(by: &StoreWriter, updates: &[RefUpdate]) -> Result<(), Refusal> {
-    if by.agent.is_some() {
-        return Err(Refusal::Denied(AGENT_REFUSED.into()));
-    }
     for update in updates {
-        if update.name != MAIN {
-            return Err(Refusal::Denied(format!(
-                "`{}` is not a branch of the Hub Store: push to `main`",
-                update.name
-            )));
-        }
-        match update.moved {
-            RefMove::Create | RefMove::FastForward => {}
-            RefMove::Rewrite => {
-                return Err(Refusal::Denied(
-                    "the push does not fast-forward `main`: fetch, rebase onto it and push again"
-                        .into(),
-                ))
-            }
-            RefMove::Delete => {
-                return Err(Refusal::Denied(
-                    "`main` of the Hub Store cannot be deleted".into(),
-                ))
-            }
+        match by.agent.as_deref() {
+            Some(agent) => proposal_allowed(agent, update)?,
+            None => main_allowed(update)?,
         }
         for changed in &update.changes {
             path_allowed(by, changed)?;
         }
     }
     Ok(())
+}
+
+fn proposal_allowed(agent: &str, update: &RefUpdate) -> Result<(), Refusal> {
+    let own = format!("{PROPOSALS}{agent}/");
+    let named = update
+        .name
+        .strip_prefix(own.as_str())
+        .is_some_and(|name| !name.is_empty() && !name.contains('/'));
+    if !named {
+        return Err(Refusal::Denied(format!(
+            "an Agent writes only its own proposal branches `proposals/{agent}/<name>`, not `{}`",
+            update.name
+        )));
+    }
+    if update.moved != RefMove::Create {
+        return Err(Refusal::Denied(
+            "a proposal branch is written once: save the change again as a new proposal".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn main_allowed(update: &RefUpdate) -> Result<(), Refusal> {
+    if update.name != MAIN {
+        return Err(Refusal::Denied(format!(
+            "`{}` is not a branch of the Hub Store: push to `main`",
+            update.name
+        )));
+    }
+    match update.moved {
+        RefMove::Create | RefMove::FastForward => Ok(()),
+        RefMove::Rewrite => Err(Refusal::Denied(
+            "the push does not fast-forward `main`: fetch, rebase onto it and push again".into(),
+        )),
+        RefMove::Delete => Err(Refusal::Denied(
+            "`main` of the Hub Store cannot be deleted".into(),
+        )),
+    }
 }
 
 fn path_allowed(by: &StoreWriter, changed: &Changed) -> Result<(), Refusal> {
@@ -245,13 +265,31 @@ mod tests {
     }
 
     #[test]
-    fn an_acting_agent_is_refused_in_one_sentence() {
+    fn an_acting_agent_creates_only_its_own_proposal_branch_within_its_owners_rights() {
         let mut agent = member();
         agent.agent = Some("a-1".into());
-        let own = update(
-            RefMove::FastForward,
-            &[("members/m-1/definitions/a.yaml", Some(FILE_MODE))],
+        let own = [("members/m-1/definitions/a.yaml", Some(FILE_MODE))];
+        let mut proposal = update(RefMove::Create, &own);
+        proposal[0].name = format!("{PROPOSALS}a-1/a-3f9a1c");
+        assert!(decide(&agent, &proposal).is_ok());
+
+        let main = update(RefMove::FastForward, &own);
+        assert!(refused(&agent, &main).contains("proposal branches"));
+        let mut other = proposal.clone();
+        other[0].name = format!("{PROPOSALS}a-2/a-3f9a1c");
+        assert!(refused(&agent, &other).contains("`proposals/a-1/<name>`"));
+        let mut moved = proposal.clone();
+        moved[0].moved = RefMove::FastForward;
+        assert!(refused(&agent, &moved).contains("written once"));
+
+        let mut team = update(
+            RefMove::Create,
+            &[("workspaces/w-1/definitions/x.yaml", Some(FILE_MODE))],
         );
-        assert_eq!(refused(&agent, &own), AGENT_REFUSED);
+        team[0].name = proposal[0].name.clone();
+        assert_eq!(
+            refused(&agent, &team),
+            "your role `Member` does not grant `store.team`: workspaces/w-1/definitions/x.yaml"
+        );
     }
 }

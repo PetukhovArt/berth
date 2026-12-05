@@ -1,12 +1,14 @@
 use crate::admin::{record, AuditAction};
 use crate::org::{workspace_exists, ORG_ID};
 use crate::rights::{authorize, Member, Need, Permission, Refusal};
+use crate::rules::Approval;
 use crate::server::{Reply, Shared};
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use path::{area, commit_folder, PermissionArea};
 use policy::{decide, Changed, RefMove, RefUpdate, StoreWriter, FILE_MODE};
+use proposal::{branch_ref, ActingAgent};
 use repo::{Signature, MAIN};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -16,9 +18,11 @@ mod definition;
 pub mod hook;
 mod path;
 mod policy;
+mod proposal;
 mod repo;
 pub(crate) mod smart_http;
 
+pub(crate) use proposal::{prepare_proposals, settle_proposals};
 pub(crate) use repo::HubStore;
 pub use repo::StoreEntry;
 
@@ -31,10 +35,12 @@ pub struct StoreChange {
     pub content: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StoreCommitted {
     pub commit: String,
     pub branch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<Approval>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,11 +60,18 @@ pub(crate) async fn view(State(s): State<Shared>, headers: HeaderMap) -> Reply {
     reader(&s, &headers)?;
     let git = s.hub_store.ready().await?.to_string();
     let head = s.hub_store.head().await.map_err(Refusal::Internal)?;
+    let proposals = s
+        .store
+        .lock()
+        .unwrap()
+        .open_store_proposals()
+        .map_err(Refusal::Internal)?;
     Ok(Json(json!({
         "org": ORG_ID,
         "head": head,
         "git": git,
         "clone_path": smart_http::CLONE_PATH,
+        "proposals": proposals,
     })))
 }
 
@@ -154,22 +167,43 @@ pub(crate) async fn commit(
     headers: HeaderMap,
     Json(b): Json<CommitBody>,
 ) -> Reply {
-    let by = {
+    let (by, agent) = {
         let store = s.store.lock().unwrap();
         let by = authorize(&store, &headers, Need::Signed)?.into_member()?;
-        checked_changes(&store, &by, b.as_agent.as_deref(), &b.changes)?;
-        by
+        let agent = match b.as_agent.as_deref() {
+            Some(agent) => {
+                let id = by.acting_for(&store, Some(agent))?;
+                let first = b.changes.first().map(|c| c.path.as_str()).unwrap_or("");
+                Some(ActingAgent::of(&store, id, first).map_err(Refusal::Internal)?)
+            }
+            None => None,
+        };
+        checked_changes(&store, &by, agent.as_ref(), &b.changes)?;
+        (by, agent)
     };
     s.hub_store.ready().await?;
+    let message = commit_message(
+        b.message.as_deref(),
+        &b.changes,
+        &by,
+        agent.as_ref().map(|a| a.id.as_str()),
+    );
+    if let Some(agent) = &agent {
+        return proposal::propose(&s, &by, agent, &b.changes, b.base.as_deref(), &message).await;
+    }
     let changes: Vec<(String, Option<String>)> = b
         .changes
         .iter()
         .map(|c| (c.path.clone(), c.content.clone()))
         .collect();
-    let message = commit_message(b.message.as_deref(), &b.changes, &by);
     let landed = s
         .hub_store
-        .commit(&signature(&by), &changes, b.base.as_deref(), &message)
+        .commit(
+            &signature_of(&by.id, &by.name),
+            &changes,
+            b.base.as_deref(),
+            &message,
+        )
         .await?;
     if landed.changed {
         let store = s.store.lock().unwrap();
@@ -189,13 +223,14 @@ pub(crate) async fn commit(
     Ok(Json(json!(StoreCommitted {
         commit: landed.commit,
         branch: "main".into(),
+        approval: None,
     })))
 }
 
 fn checked_changes(
     store: &crate::store::Store,
     by: &Member,
-    as_agent: Option<&str>,
+    agent: Option<&ActingAgent>,
     changes: &[StoreChange],
 ) -> Result<(), (StatusCode, String)> {
     if changes.is_empty() {
@@ -208,11 +243,15 @@ fn checked_changes(
             return Err(Refusal::Invalid(format!("`{path}` is changed twice")).into());
         }
     }
+    let (name, moved) = match agent {
+        Some(agent) => (branch_ref(&agent.branch), RefMove::Create),
+        None => (MAIN.to_string(), RefMove::FastForward),
+    };
     decide(
-        &StoreWriter::of(by, as_agent),
+        &StoreWriter::of(by, agent.map(|a| a.id.as_str())),
         &[RefUpdate {
-            name: MAIN.into(),
-            moved: RefMove::FastForward,
+            name,
+            moved,
             changes: changes
                 .iter()
                 .map(|c| Changed {
@@ -248,7 +287,12 @@ fn checked_changes(
     Ok(())
 }
 
-fn commit_message(given: Option<&str>, changes: &[StoreChange], by: &Member) -> String {
+fn commit_message(
+    given: Option<&str>,
+    changes: &[StoreChange],
+    by: &Member,
+    agent: Option<&str>,
+) -> String {
     let subject = match given.map(str::trim).filter(|m| !m.is_empty()) {
         Some(given) => given.to_string(),
         None => match changes {
@@ -256,12 +300,15 @@ fn commit_message(given: Option<&str>, changes: &[StoreChange], by: &Member) -> 
             many => format!("save {} files", many.len()),
         },
     };
-    format!("{subject}\n\nBerth-Member: {}\n", by.id)
+    let mut message = format!("{subject}\n\nBerth-Member: {}\n", by.id);
+    if let Some(agent) = agent {
+        message.push_str(&format!("Berth-Agent: {agent}\n"));
+    }
+    message
 }
 
-fn signature(by: &Member) -> Signature {
-    let name: String = by
-        .name
+pub(crate) fn signature_of(id: &str, name: &str) -> Signature {
+    let name: String = name
         .chars()
         .map(|c| {
             if matches!(c, '<' | '>') || c.is_control() {
@@ -274,10 +321,10 @@ fn signature(by: &Member) -> Signature {
     let name = name.trim();
     Signature {
         name: if name.is_empty() {
-            by.id.clone()
+            id.to_string()
         } else {
             name.to_string()
         },
-        email: format!("{}@hub.berth", by.id),
+        email: format!("{id}@hub.berth"),
     }
 }

@@ -275,7 +275,7 @@ Workspace and `members/<member id>/` for one person. A person whose role holds `
 and Admin by default) saves files in their own `members/` folder, and only `store.team` (the Admin
 role by default) saves files in `org/` and `workspaces/`. A refused save names the role, the missing
 permission and the path. `store.read` lets a person read every file in every folder, so keep secrets
-out of the Hub Store. An Agent cannot save files in it yet.
+out of the Hub Store. An Agent's save waits for its owner, as described below.
 
 A save is a commit on `main`: `POST /store/commit` with a list of changes, each a path and its text
 or `null` to delete it, up to 256 KB of UTF-8 text per file. With `base`, the commit the files were
@@ -283,6 +283,20 @@ read at, a save is refused with 409 when one of its files changed since then. `G
 current commit, `GET /store/tree` the files, and `GET /store/file?path=` one file. Every save that
 changes something writes one row to the audit. A hub that has these routes lists `store` under
 `capabilities` at `GET /version`. Nothing in the app or in `berth` uses them yet.
+
+A save with `as_agent` does not touch `main`. The hub checks it against the owner's rights, so an
+Agent cannot save into a folder its owner may not write, and commits it on a branch of its own,
+`proposals/<agent id>/<name>`, where the name comes from the first file and a short id (for
+`members/m-1/definitions/fixer.yaml`, `fixer-3f9a1c`). The Agent's owner then gets a request in the
+`store` Channel with the diff (cut at 16 KB) and Approve or Reject, the same kind of request an
+Agent's rule gets, and the answer to the save carries it as `approval`. Approve merges the branch into
+`main`, as a fast-forward when `main` has not moved and as a merge commit by the owner when it has,
+and deletes the branch. When a file the branch changes was also changed on `main`, nothing merges, the
+branch stays, and a new request says so: approve it again after `main` changes, or reject it. Reject
+deletes the branch and leaves `main` as it was. `GET /store` lists the proposals still open under
+`proposals`. The audit gets a `store.proposed` row when the branch is made and a `store.approved` row
+when it merges. The owner's answer is applied within a second or two, and a hub that stops in between
+applies it when it starts again.
 
 To read the whole Hub Store, clone it with git from the path `GET /store` gives as `clone_path`:
 

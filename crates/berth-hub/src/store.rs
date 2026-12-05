@@ -120,6 +120,7 @@ impl Store {
         crate::auth::prepare_auth(&mut db)?;
         crate::org::prepare_org(&db)?;
         crate::rules::prepare_rules(&db)?;
+        crate::hub_store::prepare_proposals(&db)?;
         Ok(Self {
             db,
             personal_hub: false,

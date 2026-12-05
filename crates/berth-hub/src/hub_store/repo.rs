@@ -48,6 +48,15 @@ pub(crate) struct Landed {
     pub(crate) changed: bool,
 }
 
+pub(crate) enum Merged {
+    Landed {
+        before: Option<String>,
+        after: String,
+    },
+    AlreadyOnMain,
+    Conflict,
+}
+
 pub(crate) struct HubStore {
     dir: PathBuf,
     write: tokio::sync::Mutex<()>,
@@ -291,6 +300,31 @@ impl HubStore {
         base: Option<&str>,
         message: &str,
     ) -> Result<Landed, Refusal> {
+        self.commit_to(MAIN, by, by, changes, base, message).await
+    }
+
+    pub(crate) async fn propose_on_new_branch(
+        &self,
+        branch: &str,
+        author: &Signature,
+        committer: &Signature,
+        changes: &[(String, Option<String>)],
+        base: Option<&str>,
+        message: &str,
+    ) -> Result<Landed, Refusal> {
+        self.commit_to(branch, author, committer, changes, base, message)
+            .await
+    }
+
+    async fn commit_to(
+        &self,
+        target: &str,
+        author: &Signature,
+        committer: &Signature,
+        changes: &[(String, Option<String>)],
+        base: Option<&str>,
+        message: &str,
+    ) -> Result<Landed, Refusal> {
         let _write = self.write.lock().await;
         self.ensure().await?;
         let before = self.head().await?;
@@ -322,20 +356,22 @@ impl HubStore {
         let mut commit = self.in_repo();
         commit
             .args(["-c", "commit.gpgsign=false", "commit-tree", tree.as_str()])
-            .env("GIT_AUTHOR_NAME", &by.name)
-            .env("GIT_AUTHOR_EMAIL", &by.email)
-            .env("GIT_COMMITTER_NAME", &by.name)
-            .env("GIT_COMMITTER_EMAIL", &by.email);
+            .env("GIT_AUTHOR_NAME", &author.name)
+            .env("GIT_AUTHOR_EMAIL", &author.email)
+            .env("GIT_COMMITTER_NAME", &committer.name)
+            .env("GIT_COMMITTER_EMAIL", &committer.email);
         if let Some(before) = &before {
             commit.args(["-p", before.as_str()]);
         }
         commit.args(["-F", "-"]);
         let new = checked(&mut commit, Some(message.as_bytes())).await?;
         let new = String::from_utf8_lossy(&new).trim().to_string();
+        let old = match target {
+            MAIN => before.as_deref().unwrap_or(ZERO_OID),
+            _ => ZERO_OID,
+        };
         let mut update = self.in_repo();
-        update
-            .args(["update-ref", MAIN, new.as_str()])
-            .arg(before.as_deref().unwrap_or(ZERO_OID));
+        update.args(["update-ref", target, new.as_str(), old]);
         if checked(&mut update, None).await.is_err() {
             return Err(Refusal::Conflict(
                 "the Hub Store changed while saving: try again".into(),
@@ -346,6 +382,110 @@ impl HubStore {
             commit: new,
             changed: true,
         })
+    }
+
+    pub(crate) async fn merge_proposal(
+        &self,
+        branch: &str,
+        tip: &str,
+        by: &Signature,
+        message: &str,
+    ) -> Result<Merged> {
+        let _write = self.write.lock().await;
+        self.ensure().await?;
+        let before = self.head().await?;
+        if let Some(main) = &before {
+            if self.is_ancestor(tip, main).await? {
+                self.drop_branch(branch, tip).await?;
+                return Ok(Merged::AlreadyOnMain);
+            }
+        }
+        let mut moved_main = None;
+        if let Some(main) = &before {
+            if !self.is_ancestor(main, tip).await? {
+                moved_main = Some(main.as_str());
+            }
+        }
+        let after = match moved_main {
+            Some(main) => match self.merge_commit(main, tip, by, message).await? {
+                Some(merged) => merged,
+                None => return Ok(Merged::Conflict),
+            },
+            None => tip.to_string(),
+        };
+        let old = before.as_deref().unwrap_or(ZERO_OID);
+        self.git(&["update-ref", MAIN, after.as_str(), old]).await?;
+        self.drop_branch(branch, tip).await?;
+        Ok(Merged::Landed { before, after })
+    }
+
+    async fn merge_commit(
+        &self,
+        main: &str,
+        tip: &str,
+        by: &Signature,
+        message: &str,
+    ) -> Result<Option<String>> {
+        let mut merge = self.in_repo();
+        merge.args(["merge-tree", "--write-tree", main, tip]);
+        let out = run(&mut merge, None).await?;
+        match out.status.code() {
+            Some(0) => {}
+            Some(1) => return Ok(None),
+            _ => bail!(
+                "git merge-tree: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ),
+        }
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let tree = stdout.lines().next().unwrap_or_default().trim().to_string();
+        if !is_commit_id(&tree) {
+            bail!("git merge-tree printed `{stdout}`");
+        }
+        let listed = self.list(&tree).await?;
+        if case_clash(listed.iter().map(|e| e.path.as_str())).is_some() {
+            return Ok(None);
+        }
+        let mut commit = self.in_repo();
+        commit
+            .args(["-c", "commit.gpgsign=false", "commit-tree", tree.as_str()])
+            .args(["-p", main, "-p", tip, "-F", "-"])
+            .env("GIT_AUTHOR_NAME", &by.name)
+            .env("GIT_AUTHOR_EMAIL", &by.email)
+            .env("GIT_COMMITTER_NAME", &by.name)
+            .env("GIT_COMMITTER_EMAIL", &by.email);
+        let new = checked(&mut commit, Some(message.as_bytes())).await?;
+        Ok(Some(String::from_utf8_lossy(&new).trim().to_string()))
+    }
+
+    pub(crate) async fn delete_branch(&self, branch: &str, tip: &str) -> Result<()> {
+        let _write = self.write.lock().await;
+        if !self.exists() {
+            return Ok(());
+        }
+        self.drop_branch(branch, tip).await
+    }
+
+    async fn drop_branch(&self, branch: &str, tip: &str) -> Result<()> {
+        if self.rev(branch).await?.is_none() {
+            return Ok(());
+        }
+        self.git(&["update-ref", "-d", branch, tip]).await?;
+        Ok(())
+    }
+
+    async fn is_ancestor(&self, old: &str, new: &str) -> Result<bool> {
+        let mut cmd = self.in_repo();
+        cmd.args(["merge-base", "--is-ancestor", old, new]);
+        let out = run(&mut cmd, None).await?;
+        match out.status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => bail!(
+                "git merge-base: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ),
+        }
     }
 
     async fn unchanged_since(

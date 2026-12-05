@@ -26,7 +26,7 @@ const SUPERSEDED: &str = "superseded";
 const SUPERSEDED_TEXT: &str = "Closed: the rule's owner published a newer version";
 const OPTIONS: [&str; 2] = ["Approve", "Reject"];
 
-fn line_diff(old: &[&str], new: &[&str]) -> String {
+pub(crate) fn line_diff(old: &[&str], new: &[&str]) -> String {
     let (n, m) = (old.len(), new.len());
     let mut common = vec![vec![0u32; m + 1]; n + 1];
     for i in (0..n).rev() {
@@ -251,7 +251,7 @@ impl Store {
         Ok(Some(waiting))
     }
 
-    fn verdict_of(&self, owner: &str, channel: &str, seq: i64) -> Result<Option<bool>> {
+    pub(crate) fn verdict_of(&self, owner: &str, channel: &str, seq: i64) -> Result<Option<bool>> {
         let needle = serde_json::to_string(&[EVENT_TAG, &seq.to_string()])?;
         let answers = self.rows(
             "SELECT content FROM events WHERE channel = ?1 AND seq > ?2 AND kind = ?3

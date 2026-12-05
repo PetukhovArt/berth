@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use skip::RuleSkip;
 
-mod approval;
+pub(crate) mod approval;
 pub(crate) mod canvas;
 mod cause;
 pub(crate) mod frame;

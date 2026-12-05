@@ -1,7 +1,11 @@
 use berth_hub::client::HubClient;
-use berth_hub::{serve, AdminChange, AuditAction, StoreChange};
+use berth_hub::{
+    serve, AdminChange, AuditAction, StoreChange, EVENT_TAG, KIND_ANSWER, KIND_REQUEST,
+};
+use std::time::Duration;
 
 const FIXER: &str = "v: 1\nname: fixer\nscope: personal\nharness: claude\n";
+const OTHER: &str = "v: 1\nname: other\nscope: personal\nharness: claude\n";
 
 fn require_git() {
     let found = std::process::Command::new("git")
@@ -208,4 +212,134 @@ async fn an_invalid_definition_is_refused_on_commit_with_its_line_and_reason() {
     assert!(refused.contains("scope `org`"), "{refused}");
 
     assert!(mia.store_file(&own).await.is_err());
+}
+
+fn store_refs(dir: &std::path::Path) -> String {
+    let out = std::process::Command::new("git")
+        .args(["for-each-ref", "--format=%(refname)"])
+        .env("GIT_DIR", dir.join("hub.store").join("org.git"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+async fn answer(hub: &HubClient, channel: &str, request: i64, verdict: &str) {
+    let tags = [vec![EVENT_TAG.to_string(), request.to_string()]];
+    hub.publish(channel, KIND_ANSWER, verdict, &tags, None)
+        .await
+        .unwrap();
+}
+
+async fn until_branch_gone(dir: &std::path::Path, branch: &str) {
+    let full = format!("refs/heads/{branch}");
+    for _ in 0..100 {
+        if !store_refs(dir).lines().any(|r| r == full) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("`{branch}` was still in the Hub Store 10 s after its owner answered");
+}
+
+async fn audit_actions(url: &str) -> Vec<(AuditAction, String)> {
+    HubClient::new(url, "admin-secret")
+        .unwrap()
+        .admin_view()
+        .await
+        .unwrap()
+        .audit
+        .into_iter()
+        .map(|e| (e.action, e.actor))
+        .collect()
+}
+
+#[tokio::test]
+async fn an_agents_change_waits_on_its_branch_until_its_owner_approves_it() {
+    require_git();
+    let dir = tempfile::tempdir().unwrap();
+    let url = start(&dir).await;
+    let (mia_id, mia) = member(&url, "mia").await;
+    let agent = mia.agent("agent-1").await.unwrap();
+    let own = format!("members/{mia_id}/definitions/fixer.yaml");
+
+    let proposed = mia
+        .store_commit_as(&save(&own, FIXER), None, Some(&agent))
+        .await
+        .unwrap();
+    let request = proposed
+        .approval
+        .clone()
+        .expect("an Agent's change waits for its owner");
+    assert!(
+        proposed
+            .branch
+            .starts_with(&format!("proposals/{agent}/fixer-")),
+        "{}",
+        proposed.branch
+    );
+    assert!(
+        mia.store_file(&own).await.is_err(),
+        "the change reached main before approval"
+    );
+    let branch = format!("refs/heads/{}", proposed.branch);
+    assert!(store_refs(dir.path()).lines().any(|r| r == branch));
+    let asked = mia
+        .read(&request.channel, request.seq - 1, None)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|e| e.seq == request.seq)
+        .expect("the request is in the channel");
+    assert_eq!(asked.kind, KIND_REQUEST);
+    assert_eq!(asked.author, agent);
+    assert!(
+        asked
+            .tags
+            .iter()
+            .any(|t| t.len() == 2 && t[0] == "detail" && t[1].contains("+ harness: claude")),
+        "{:?}",
+        asked.tags
+    );
+
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(
+        mia.store_file(&own).await.is_err(),
+        "the change reached main unanswered"
+    );
+
+    answer(&mia, &request.channel, request.seq, "Approve").await;
+    until_branch_gone(dir.path(), &proposed.branch).await;
+    assert_eq!(mia.store_file(&own).await.unwrap().content, FIXER);
+    let mut approved = false;
+    for _ in 0..50 {
+        let rows = audit_actions(&url).await;
+        assert!(
+            rows.contains(&(AuditAction::StoreProposed, mia_id.clone())),
+            "{rows:?}"
+        );
+        if rows.contains(&(AuditAction::StoreApproved, mia_id.clone())) {
+            approved = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(approved, "the merge left no `store.approved` audit row");
+
+    let other = format!("members/{mia_id}/definitions/other.yaml");
+    let rejected = mia
+        .store_commit_as(&save(&other, OTHER), None, Some(&agent))
+        .await
+        .unwrap();
+    let request = rejected
+        .approval
+        .clone()
+        .expect("an Agent's change waits for its owner");
+    answer(&mia, &request.channel, request.seq, "Reject").await;
+    until_branch_gone(dir.path(), &rejected.branch).await;
+    assert!(
+        mia.store_file(&other).await.is_err(),
+        "a rejected change reached main"
+    );
+    assert_eq!(mia.store_file(&own).await.unwrap().content, FIXER);
 }

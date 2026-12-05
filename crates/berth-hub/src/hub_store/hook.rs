@@ -1,6 +1,6 @@
 use super::definition::{self, is_definition};
 use super::path::{area, case_clash};
-use super::policy::{decide, Changed, RefMove, RefUpdate, StoreWriter};
+use super::policy::{decide, Changed, RefMove, RefUpdate, StoreWriter, AGENT_REFUSED};
 use super::repo::MAIN;
 use crate::rights::Refusal;
 use axum::http::StatusCode;
@@ -33,6 +33,9 @@ fn checked_push() -> Result<(), String> {
     std::io::stdin()
         .read_to_string(&mut input)
         .map_err(|e| format!("the hook could not read the pushed refs: {e}"))?;
+    if by.agent.is_some() {
+        return Err(AGENT_REFUSED.into());
+    }
     let mut updates = Vec::new();
     let mut tips = Vec::new();
     for line in input.lines().filter(|l| !l.trim().is_empty()) {

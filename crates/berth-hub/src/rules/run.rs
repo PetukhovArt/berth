@@ -892,6 +892,7 @@ impl Store {
             );
         }
         report("approvals", self.settle_approvals(out));
+        report("Hub Store proposals", self.mark_answered_proposals());
         Ok(())
     }
 
@@ -946,6 +947,7 @@ pub(crate) async fn execute(s: Shared) {
         }
         first = false;
         announce(&s, out);
+        crate::hub_store::settle_proposals(&s).await;
         tokio::time::sleep(TICK).await;
     }
 }
