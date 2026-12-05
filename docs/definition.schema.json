@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Definition",
+  "description": "A berth Agent Definition: the role an Agent plays, with its harness, model, effort, framing text and Setup Bundle.",
+  "type": "object",
+  "properties": {
+    "effort": {
+      "description": "The reasoning effort; the harness's default when left out.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "harness": {
+      "description": "An Agent Kind key, such as `claude` or `codex`, or `acp:<provider id>`.",
+      "type": "string"
+    },
+    "instructions": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Instructions"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "model": {
+      "description": "The model; the harness's default when left out.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "name": {
+      "description": "Lowercase letters, digits and `-`; equals the file name without `.yaml`.",
+      "type": "string"
+    },
+    "note": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "scope": {
+      "$ref": "#/$defs/Scope"
+    },
+    "setup": {
+      "description": "A Setup Bundle name, looked up in the Workspace, then in the Organization.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "title": {
+      "description": "The name shown to people.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "v": {
+      "description": "The Definition format version, 1.",
+      "type": "integer",
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "name",
+    "scope",
+    "harness"
+  ],
+  "$defs": {
+    "Instructions": {
+      "description": "Text put around the task prompt the Agent starts with.",
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "Put after the task prompt.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "before": {
+          "description": "Put before the task prompt.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Scope": {
+      "description": "`personal`, `workspace:<id>` or `org`; it must match the folder the file is in.",
+      "type": "string",
+      "pattern": "^(personal|org|workspace:.+)$"
+    }
+  }
+}

@@ -302,6 +302,10 @@ _Avoid_: draft map, suggestion
 The git repository a hub keeps for its Organization (`HubStore`, `<db stem>.store/org.git` beside `hub.db`), made on the first save. Files live under `org/`, `workspaces/<workspace id>/` and `members/<member id>/`; a save is a commit on `main` through `POST /store/commit`, checked per path against `store.write` (the person's own folder) and `store.team` (`org/` and `workspaces/`). The hub runs the `git` program and needs 2.38 or newer. The SQLite `Store` of `hub.db` is a different thing.
 _Avoid_: repo (alone), config repo, store (alone)
 
+**Agent Definition**
+A role an Agent plays, as a YAML file in the strict format of `berth_core::definitions::Definition` (`docs/definition.schema.json`): `name`, which equals the file name, `scope` (`personal`, `workspace:<id>` or `org`, matching its Hub Store folder), `harness` (an Agent Kind key or `acp:<provider id>`), optional `model`, `effort`, `instructions.before`/`after` and a Setup Bundle in `setup`. Its version is the hash of its canonical JSON. `berth definitions check` reads one; the hub refuses a `definitions/*.yaml` save that fails the same check.
+_Avoid_: agent template, role file
+
 **Remote Key**
 The one name of a git remote, `host/path` lowercased, with no user, port or `.git` (`berth_core::git_remote::remote_key`): `git@host:group/repo.git` and `https://user@host/group/repo` give the same key.
 _Avoid_: normalized URL, repo id

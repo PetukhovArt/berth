@@ -1,5 +1,6 @@
 mod channel;
 mod client;
+mod definitions;
 mod hub_sign_in;
 mod mcp;
 mod org;
@@ -222,6 +223,13 @@ enum Command {
     Rules {
         #[command(subcommand)]
         command: RulesCommand,
+    },
+    #[command(
+        about = "Check Agent Definitions written in YAML: the role an Agent plays, with its harness, model, effort and Setup Bundle"
+    )]
+    Definitions {
+        #[command(subcommand)]
+        command: DefinitionsCommand,
     },
     #[command(
         about = "Read and post in channels: on the team hub set in the config, or on this machine when none is set; prints JSON"
@@ -580,6 +588,14 @@ enum RulesCommand {
 }
 
 #[derive(Subcommand)]
+enum DefinitionsCommand {
+    #[command(
+        about = "Check a Definition file against the Definition format; prints each problem with its line and column"
+    )]
+    Check { file: std::path::PathBuf },
+}
+
+#[derive(Subcommand)]
 enum SharedSetupCommand {
     #[command(
         about = "Fetch the shared setup when it is a repository, then update every checkout from it"
@@ -707,6 +723,9 @@ fn main() -> Result<()> {
             RulesCommand::Apply { file } => rules::run_apply(&file),
             RulesCommand::List => rules::run_list(),
             RulesCommand::Rm { id } => rules::run_rm(id),
+        },
+        Some(Command::Definitions { command }) => match command {
+            DefinitionsCommand::Check { file } => definitions::run_check(&file),
         },
         Some(Command::Post {
             kind,

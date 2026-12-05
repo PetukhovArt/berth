@@ -1,6 +1,8 @@
 use berth_hub::client::HubClient;
 use berth_hub::{serve, AdminChange, AuditAction, StoreChange};
 
+const FIXER: &str = "v: 1\nname: fixer\nscope: personal\nharness: claude\n";
+
 fn require_git() {
     let found = std::process::Command::new("git")
         .arg("--version")
@@ -87,15 +89,12 @@ async fn a_member_clones_the_store_and_a_guest_or_a_stranger_cannot() {
     let own = format!("members/{mia_id}/definitions/fixer.yaml");
     HubClient::new(&url, &mia_token)
         .unwrap()
-        .store_commit(&save(&own, "v: 1\nname: fixer\n"), None)
+        .store_commit(&save(&own, FIXER), None)
         .await
         .unwrap();
     let clone = dir.path().join("clone");
     git_clone(dir.path(), &remote, &clone).await;
-    assert_eq!(
-        std::fs::read_to_string(clone.join(&own)).unwrap(),
-        "v: 1\nname: fixer\n"
-    );
+    assert_eq!(std::fs::read_to_string(clone.join(&own)).unwrap(), FIXER);
 
     let refs = format!("{url}/store/org.git/info/refs?service=git-upload-pack");
     let http = reqwest::Client::new();
@@ -149,12 +148,9 @@ async fn a_member_writes_their_own_folder_and_is_refused_a_team_folder() {
     );
 
     let own = format!("members/{mia_id}/definitions/fixer.yaml");
-    let landed = mia
-        .store_commit(&save(&own, "v: 1\nname: fixer\n"), None)
-        .await
-        .unwrap();
+    let landed = mia.store_commit(&save(&own, FIXER), None).await.unwrap();
     let file = mia.store_file(&own).await.unwrap();
-    assert_eq!(file.content, "v: 1\nname: fixer\n");
+    assert_eq!(file.content, FIXER);
     assert_eq!(file.commit, landed.commit);
 
     let committed: Vec<_> = HubClient::new(&url, "admin-secret")
@@ -168,4 +164,34 @@ async fn a_member_writes_their_own_folder_and_is_refused_a_team_folder() {
         .collect();
     assert_eq!(committed.len(), 1);
     assert_eq!(committed[0].actor, mia_id);
+}
+
+#[tokio::test]
+async fn an_invalid_definition_is_refused_on_commit_with_its_line_and_reason() {
+    require_git();
+    let dir = tempfile::tempdir().unwrap();
+    let url = start(&dir).await;
+    let (mia_id, mia) = member(&url, "mia").await;
+    let own = format!("members/{mia_id}/definitions/fixer.yaml");
+
+    let bad_harness = FIXER.replace("harness: claude", "harness: clod");
+    let refused = mia
+        .store_commit(&save(&own, &bad_harness), None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refused.contains("(400)") && refused.contains("4:") && refused.contains("`clod`"),
+        "{refused}"
+    );
+
+    let team_scope = FIXER.replace("scope: personal", "scope: org");
+    let refused = mia
+        .store_commit(&save(&own, &team_scope), None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("scope `org`"), "{refused}");
+
+    assert!(mia.store_file(&own).await.is_err());
 }

@@ -55,7 +55,6 @@ These terms name things the code does not have yet. They move to [GLOSSARY.md](G
 - Project, in its new meaning: one repo, known on the hub by its normalized git remote, or one path inside a monorepo; it belongs to exactly one Workspace. Today a Project is a repo added to Berth on one machine; it becomes that Project's checkout.
 - Workspace Worktree: one checkout for a session across the repos of a Workspace, each repo either writable on the session branch or read-only on its base branch.
 - Channel, in its wider meaning: the thread people read for each task or Workspace Worktree, where agents post summaries, questions and results. Today a Channel is a stream on the team hub, or on the embedded hub when no team hub is set, and a session can show it beside its terminal; it becomes the first view of every session, solo users included.
-- Agent Definition: a role an Agent plays, with its harness, model, instructions, setup bundle, machine needs, limits and account. An Agent runs from a Definition on a Machine.
 - Machine: a daemon registered on a hub, with labels that say what it can run.
 - Isolation: how an Agent is separated from others on its Machine: on the host, in a container, or later in a cloud sandbox.
 - Model Access: where an agent's model calls are billed and routed: a personal subscription, an API key, an organization gateway or a service account.

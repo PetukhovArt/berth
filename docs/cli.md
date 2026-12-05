@@ -177,6 +177,36 @@ fourth starts no run, and `berth rules list` shows why. An `ask` posts the quest
 holds `rules.write`, or `channels.post` for a `post` or an `ask`, stops and turns its rule off until
 you publish it again.
 
+## Agent Definitions
+
+An Agent Definition names a role an Agent plays: its harness, model, effort, the text put around the
+task prompt and a Setup Bundle. It is a YAML file named after the Definition; the format is
+[`definition.schema.json`](definition.schema.json), generated from the Rust types.
+
+```sh
+berth definitions check <file>
+                         # prints each problem as <file>:<line>:<column>: <reason>; needs no daemon
+```
+
+```yaml
+v: 1
+name: pipeline-fixer          # lowercase letters, digits and -; the file is pipeline-fixer.yaml
+title: Pipeline fixer
+scope: workspace:w-3f9a       # personal, workspace:<id> or org
+harness: claude               # an Agent Kind key, or acp:<provider id>
+model: opus
+effort: high
+instructions:
+  before: You fix failing CI pipelines.
+  after: Push once the pipeline is green.
+setup: review-tools
+```
+
+On the team hub a Definition is a file in the Hub Store: `members/<id>/definitions/<name>.yaml` for
+`personal`, `workspaces/<id>/definitions/<name>.yaml` for `workspace:<id>` and
+`org/definitions/<name>.yaml` for `org`. The hub refuses a save of one that does not pass the check,
+or whose scope does not match its folder, with the line and the reason.
+
 ## JSON for scripts and chat bots
 
 ```sh

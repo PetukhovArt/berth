@@ -1,0 +1,109 @@
+use std::borrow::Cow;
+use std::fmt;
+
+use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+pub const DEFINITION_VERSION: u16 = 1;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(
+    description = "A berth Agent Definition: the role an Agent plays, with its harness, model, effort, framing text and Setup Bundle."
+)]
+pub struct Definition {
+    #[schemars(description = "The Definition format version, 1.")]
+    pub v: u16,
+    #[schemars(
+        description = "Lowercase letters, digits and `-`; equals the file name without `.yaml`."
+    )]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "The name shown to people.")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub scope: Scope,
+    #[schemars(
+        description = "An Agent Kind key, such as `claude` or `codex`, or `acp:<provider id>`."
+    )]
+    pub harness: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "The model; the harness's default when left out.")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "The reasoning effort; the harness's default when left out.")]
+    pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<Instructions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        description = "A Setup Bundle name, looked up in the Workspace, then in the Organization."
+    )]
+    pub setup: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(description = "Text put around the task prompt the Agent starts with.")]
+pub struct Instructions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "Put before the task prompt.")]
+    pub before: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "Put after the task prompt.")]
+    pub after: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Scope {
+    Personal,
+    Workspace(String),
+    Org,
+}
+
+impl fmt::Display for Scope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Scope::Personal => f.write_str("personal"),
+            Scope::Workspace(id) => write!(f, "workspace:{id}"),
+            Scope::Org => f.write_str("org"),
+        }
+    }
+}
+
+impl Serialize for Scope {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for Scope {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(d)?;
+        match text.split_once(':') {
+            None if text == "personal" => Ok(Scope::Personal),
+            None if text == "org" => Ok(Scope::Org),
+            Some(("workspace", id)) if !id.trim().is_empty() => {
+                Ok(Scope::Workspace(id.trim().to_owned()))
+            }
+            _ => Err(serde::de::Error::custom(format!(
+                "scope `{text}` is not `personal`, `workspace:<id>` or `org`"
+            ))),
+        }
+    }
+}
+
+impl JsonSchema for Scope {
+    fn schema_name() -> Cow<'static, str> {
+        "Scope".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "type": "string",
+            "pattern": "^(personal|org|workspace:.+)$",
+            "description": "`personal`, `workspace:<id>` or `org`; it must match the folder the file is in."
+        })
+    }
+}

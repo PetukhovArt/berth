@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeSet;
 
+mod definition;
 mod path;
 mod repo;
 pub(crate) mod smart_http;
@@ -227,6 +228,7 @@ fn checked_changes(
                 ))
                 .into());
             }
+            definition::checked(path, &area, text)?;
         }
     }
     Ok(())

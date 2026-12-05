@@ -45,7 +45,7 @@ pub fn to_yaml(rule: &Rule) -> String {
     serde_saphyr::to_string(rule).unwrap_or_default()
 }
 
-fn yaml_diagnostic(error: &serde_saphyr::Error) -> Diagnostic {
+pub(crate) fn yaml_diagnostic(error: &serde_saphyr::Error) -> Diagnostic {
     let (line, column) = error
         .location()
         .map(|at| (at.line(), at.column()))
@@ -66,7 +66,7 @@ fn yaml_diagnostic(error: &serde_saphyr::Error) -> Diagnostic {
     }
 }
 
-fn locate(tree: Option<&Spanned<Node>>, problem: Problem) -> Diagnostic {
+pub(crate) fn locate(tree: Option<&Spanned<Node>>, problem: Problem) -> Diagnostic {
     let path = problem.path_text();
     let (mut line, mut column) = (0, 0);
     let mut segs = problem.path.iter();
@@ -85,7 +85,7 @@ fn locate(tree: Option<&Spanned<Node>>, problem: Problem) -> Diagnostic {
 }
 
 #[derive(Debug)]
-enum Node {
+pub(crate) enum Node {
     Map(Vec<(String, Spanned<Node>)>),
     Seq(Vec<Spanned<Node>>),
     Leaf,
