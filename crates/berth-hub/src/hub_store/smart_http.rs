@@ -146,8 +146,12 @@ fn credentials(headers: &HeaderMap) -> (String, String) {
         .ok()
         .and_then(|raw| String::from_utf8(raw).ok())
         .and_then(|pair| {
-            pair.split_once(':')
-                .map(|(user, password)| (user.to_string(), password.to_string()))
+            let (agent_prefix, rest) = match pair.strip_prefix(AGENT_USER) {
+                Some(rest) => (AGENT_USER, rest),
+                None => ("", pair.as_str()),
+            };
+            rest.split_once(':')
+                .map(|(user, password)| (format!("{agent_prefix}{user}"), password.to_string()))
         })
         .unwrap_or_default()
 }
