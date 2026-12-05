@@ -134,6 +134,7 @@ pub(super) async fn take(
         agent_kind,
         model: model.map(str::to_owned),
         dispatch: None,
+        work: None,
     };
     let lease = hub.models_lease(&ask).await.with_context(|| {
         host_text!(

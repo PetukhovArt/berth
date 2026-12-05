@@ -188,6 +188,7 @@ pub enum StartedBy {
     Person,
     PersonalRule,
     WorkspaceRule,
+    Sandbox,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

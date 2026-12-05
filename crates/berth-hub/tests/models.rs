@@ -279,6 +279,7 @@ fn ask(account: &str, project: Option<&str>) -> LeaseAsk {
         agent_kind: AgentKind::Claude,
         model: None,
         dispatch: None,
+        work: None,
     }
 }
 

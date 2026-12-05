@@ -43,6 +43,7 @@ pub(super) async fn take_for_dispatch(
         agent_kind,
         model: model.map(str::to_owned),
         dispatch: Some(dispatch.key),
+        work: None,
     };
     Some(dispatch.hub.models_lease(&ask).await.map(|lease| Leased {
         hub_key: dispatch.hub_key,

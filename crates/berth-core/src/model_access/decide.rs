@@ -90,7 +90,10 @@ pub fn decide(
         workspace: policy.workspace.clone(),
         reason,
     };
-    let by_rule = ask.started_by == StartedBy::WorkspaceRule;
+    let by_rule = matches!(
+        ask.started_by,
+        StartedBy::WorkspaceRule | StartedBy::Sandbox
+    );
     let personal = !by_rule && policy.allows(AccessKind::Personal);
     match &ask.access {
         Some(Requested::Personal) if personal => Ok(Choice::Personal),

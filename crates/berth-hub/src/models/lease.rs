@@ -32,6 +32,8 @@ pub struct LeaseAsk {
     pub model: Option<String>,
     #[serde(default)]
     pub dispatch: Option<String>,
+    #[serde(default)]
+    pub work: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,10 +66,10 @@ impl fmt::Debug for Lease {
 }
 
 struct FromRule {
-    rule: String,
-    run: String,
+    rule: Option<String>,
+    run: Option<String>,
     workspace: Option<String>,
-    workspace_rule: bool,
+    started_by: StartedBy,
 }
 
 pub(crate) async fn lease(
@@ -83,9 +85,10 @@ pub(crate) async fn lease(
 
 impl Store {
     fn lease(&self, member: &Member, ask: &LeaseAsk) -> Result<Lease, Refusal> {
-        let from_rule = match &ask.dispatch {
-            Some(key) => Some(dispatched(&self.db, &member.id, key)?),
-            None => None,
+        let from_rule = match (&ask.dispatch, &ask.work) {
+            (Some(key), _) => Some(dispatched(&self.db, &member.id, key)?),
+            (None, Some(work)) => Some(sandbox_work(&self.db, &member.id, work)?),
+            (None, None) => None,
         };
         let workspace = match (&from_rule, &ask.project) {
             (Some(rule), _) => rule.workspace.clone(),
@@ -115,11 +118,9 @@ impl Store {
             .map(|v| v.account.clone())
             .collect();
         let policy = EffectivePolicy::of(&policies(&self.db)?, workspace.as_ref());
-        let started_by = match &from_rule {
-            Some(rule) if rule.workspace_rule => StartedBy::WorkspaceRule,
-            Some(_) => StartedBy::PersonalRule,
-            None => StartedBy::Person,
-        };
+        let started_by = from_rule
+            .as_ref()
+            .map_or(StartedBy::Person, |r| r.started_by);
         let choice = decide(
             &policy,
             &usable,
@@ -164,8 +165,8 @@ impl Store {
                 view.id,
                 member.id,
                 policy.workspace.as_ref().map(|w| w.id.as_str()),
-                from_rule.as_ref().map(|r| r.rule.as_str()),
-                from_rule.as_ref().map(|r| r.run.as_str()),
+                from_rule.as_ref().and_then(|r| r.rule.as_deref()),
+                from_rule.as_ref().and_then(|r| r.run.as_deref()),
                 ask.agent_kind.as_str(),
                 at,
                 expires_at
@@ -219,15 +220,44 @@ fn dispatched(db: &Connection, member: &str, key: &str) -> Result<FromRule, Refu
     let Some((run, rule, scope, workspace)) = row else {
         return Err(Refusal::NotFound(format!("no prompt `{key}` waits on you")));
     };
-    let (workspace_rule, workspace) = match word::<Scope>(&scope)? {
-        Scope::Workspace(id) => (true, workspace.or(Some(id))),
-        Scope::Personal => (false, workspace),
+    let (started_by, workspace) = match word::<Scope>(&scope)? {
+        Scope::Workspace(id) => (StartedBy::WorkspaceRule, workspace.or(Some(id))),
+        Scope::Personal => (StartedBy::PersonalRule, workspace),
+    };
+    Ok(FromRule {
+        rule: Some(rule),
+        run: Some(run),
+        workspace,
+        started_by,
+    })
+}
+
+fn sandbox_work(db: &Connection, member: &str, work: &str) -> Result<FromRule, Refusal> {
+    let row: Option<(String, Option<String>, Option<String>)> = db
+        .query_row(
+            "SELECT w.payload, w.run, r.rule FROM machine_work w
+             JOIN machines m ON m.id = w.machine LEFT JOIN rule_runs r ON r.id = w.run
+             WHERE w.id = ?1 AND m.member = ?2 AND m.provider <> 'registered'",
+            params![work, member],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let Some((payload, run, rule)) = row else {
+        return Err(Refusal::NotFound(format!(
+            "no work `{work}` runs in a sandbox of yours"
+        )));
+    };
+    let payload: serde_json::Value =
+        serde_json::from_str(&payload).map_err(|e| Refusal::Internal(e.into()))?;
+    let workspace = match payload["project"]["id"].as_str() {
+        Some(project) => workspace_of(db, project)?,
+        None => None,
     };
     Ok(FromRule {
         rule,
         run,
         workspace,
-        workspace_rule,
+        started_by: StartedBy::Sandbox,
     })
 }
 
