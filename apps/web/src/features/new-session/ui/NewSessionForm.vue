@@ -604,7 +604,7 @@ function onVisible(visible: boolean) {
       <VMessage v-else-if="action.error.value" severity="error" size="small" data-testid="new-session-error">{{ action.error.value }}</VMessage>
       <p v-if="placed" class="started" role="status" data-testid="new-session-placed">
         <span>{{ t('agents.newSession.where.placed', { machine: placed.machine }) }}</span>
-        <VButton v-if="placed.channel" link size="small" :label="t('agents.newSession.where.openChannel')" data-testid="new-session-placed-open" @click="openChannel(placed.channel)" />
+        <VButton v-if="placed.channel" link size="small" :label="t('agents.newSession.where.openChannel')" data-testid="new-session-placed-open" @click="openChannel(placed.channel); emit('close')" />
       </p>
       <p v-if="started" class="started" role="status" data-testid="new-session-started">
         <span>{{ started.text }}</span>
