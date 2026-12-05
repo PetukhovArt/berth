@@ -346,18 +346,25 @@ impl Store {
             )?;
         let reason = reason.unwrap_or_default();
         if reason != FINISHED {
-            let result: Option<Option<String>> = self
+            let texts: Option<(String, Option<String>)> = self
                 .db
                 .query_row(
-                    "SELECT result FROM machine_work WHERE id = ?1",
+                    "SELECT payload, result FROM machine_work WHERE id = ?1",
                     [&work],
-                    |r| r.get(0),
+                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?;
-            let channel = result
-                .flatten()
-                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-                .and_then(|v| v["channel"].as_str().map(str::to_owned));
+            // The order carries the Channel; the result only after the sandbox reported.
+            let channel = texts.and_then(|(payload, result)| {
+                [Some(payload), result]
+                    .into_iter()
+                    .flatten()
+                    .find_map(|text| {
+                        serde_json::from_str::<Value>(&text)
+                            .ok()
+                            .and_then(|v| v["channel"].as_str().map(str::to_owned))
+                    })
+            });
             if let Some(channel) = channel {
                 match self.post(&channel, &member, KIND_MESSAGE, gone_line(&reason), &[]) {
                     Ok(event) => out.push(event),
