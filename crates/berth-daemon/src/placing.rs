@@ -25,6 +25,8 @@ pub(crate) struct PlaceAsk {
     pub(crate) on: PlaceTarget,
     #[serde(default = "on_the_host")]
     pub(crate) isolation: Isolation,
+    #[serde(default)]
+    pub(crate) sandbox: Option<String>,
 }
 
 fn on_the_host() -> Isolation {
@@ -107,7 +109,11 @@ pub(crate) async fn place_in(daemon: &Daemon, hubs: &RuleHubs, ask: PlaceAsk) ->
         .map(|b| crate::channel_key::channel_key(&project.name, b, &[prompt]));
     let placement = Placement {
         on: ask.on,
-        needs: Vec::new(),
+        needs: ask
+            .sandbox
+            .iter()
+            .map(|provider| format!("sandbox:{provider}"))
+            .collect(),
         work: MachineWork::StartAgent {
             project: WorkProject {
                 id: hub_project_id,

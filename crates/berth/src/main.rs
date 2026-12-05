@@ -222,10 +222,17 @@ enum Command {
         #[arg(
             long,
             value_name = "ISOLATION",
-            value_parser = ["host", "container"],
-            help = "With --on or --label: run the Agent on the Machine itself (host, the default) or in a container there"
+            value_parser = ["host", "container", "sandbox"],
+            help = "With --on or --label: run the Agent on the Machine itself (host, the default) or in a container there; sandbox alone starts it in a cloud sandbox the team hub creates"
         )]
         isolation: Option<String>,
+        #[arg(
+            long,
+            value_name = "PROVIDER",
+            requires = "isolation",
+            help = "With --isolation sandbox: the id of the hub's [[sandbox]] provider to use instead of its first one"
+        )]
+        sandbox: Option<String>,
         #[arg(
             long,
             value_name = "PROJECT",
@@ -1007,6 +1014,7 @@ fn main() -> Result<()> {
             on,
             label,
             isolation,
+            sandbox,
             write,
             read,
         }) => {
@@ -1025,8 +1033,8 @@ fn main() -> Result<()> {
                 write,
                 read,
             };
-            if on.is_some() || !label.is_empty() {
-                machines::run_place(req, on, label, isolation)
+            if on.is_some() || !label.is_empty() || isolation.as_deref() == Some("sandbox") {
+                machines::run_place(req, on, label, isolation, sandbox)
             } else {
                 start::run_start(req)
             }

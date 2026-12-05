@@ -328,11 +328,15 @@ berth machines check           # what this machine offers: id, name, labels, iso
                                # on the PATH, capacity, and whether each hub has it registered
 berth machines team <name> [--off]   # approve a Machine its owner offers as a team Machine (machines.manage),
                                      # or take it back; the owner can take it back too
-berth machines rm <name>       # take a Machine off the hub; its pending work fails
+berth machines rm <name>       # take a Machine off the hub; its pending work fails; on a cloud sandbox you
+                               # placed, stop it so the hub destroys it now
 berth machines add <ssh destination> [--name <name>]   # install berth on a host over ssh, start its daemon and
                                # pair it with your team hub; approves it when you hold admin.manage
 berth start <project> <prompt...> --on <machine> | --label <label>... [--worktree <branch>] [--isolation host]
                                # start the session on another Machine through the team hub
+berth start <project> <prompt...> --isolation sandbox [--sandbox <provider>]
+                               # start the session in a cloud sandbox of your team hub (machines.sandbox);
+                               # berth machines list shows its state under detail.sandbox
 ```
 
 With `--on` or `--label` the hub picks a live Machine you may use: your own, a team Machine, or one

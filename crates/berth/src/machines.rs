@@ -179,6 +179,7 @@ pub fn run_place(
     on: Option<String>,
     labels: Vec<String>,
     isolation: Option<String>,
+    sandbox: Option<String>,
 ) -> Result<()> {
     let prompt = req.prompt.trim();
     if prompt.is_empty() {
@@ -199,6 +200,7 @@ pub fn run_place(
         "prompt": prompt,
         "on": target,
         "isolation": isolation.as_deref().unwrap_or("host"),
+        "sandbox": sandbox,
     });
     let placed = hub_reply(ClientRequest::PlaceAgent {
         req_id: ONE_SHOT_REQ_ID,
