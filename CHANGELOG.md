@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `docker/sandbox.Dockerfile`: a Sandbox Image with berth, Claude Code and a Workspace's repos already cloned, for a `[[sandbox]]` provider of the team hub (#109)
 - Added `berth start --isolation sandbox [--sandbox <provider>]` to start a session in a cloud sandbox of your team hub; `berth machines list` shows its state and `berth machines rm` stops it (#109)
 - Added `isolation: sandbox` for a rule's `run_agent` step: it starts its Agent in a cloud sandbox of the team hub, and publishing such a rule needs `machines.sandbox` (#109)
 - Added cloud sandboxes: work placed with isolation `sandbox` runs its Agent in a sandbox that a `[[sandbox]]` provider in the team hub's `hub.toml` creates, the sandbox pushes the branch and posts the result in the Channel, and the hub destroys it when the run ends or its time is up (#109)

@@ -560,3 +560,19 @@ process dies, or 2 minutes before the deadline. The daemon then pushes the Workt
 `origin` (a commit the Agent did not make is not made for it), posts a Result in the Channel with the
 outcome, the branch, the commit and whether it was pushed, and tells the hub through
 `POST /sandboxes/ended`. Uncommitted files, the terminal and the transcript are gone with the sandbox.
+
+`docker/sandbox.Dockerfile` builds a Sandbox Image: berth, Claude Code and the repos you name, cloned
+and added as Projects, run as a non-root user. A token for private repos is a BuildKit secret, so it
+stays out of the image:
+
+```sh
+docker build -f docker/sandbox.Dockerfile -t berth-sandbox:latest \
+  --build-arg REPOS="https://github.com/acme/shop.git" --secret id=git_token,env=GH_TOKEN .
+```
+
+`SETUP` is an optional shell command run after the clones. The entrypoint writes `hub_url` and
+`hub_token` into the daemon's `config.json`, unsets the token, runs `gh auth setup-git` when `GH_TOKEN`
+is set, and runs the daemon once under `timeout` until `BERTH_SANDBOX_DEADLINE`, with no restart loop.
+Any other provider works the same way: its `create` command boots this image with the env file and
+prints a handle, and its `destroy` command removes the box. This recipe has not been run on a Windows
+hub host.
