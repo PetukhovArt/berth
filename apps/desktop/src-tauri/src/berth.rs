@@ -126,6 +126,15 @@ pub enum WatchEvent {
         seq: i64,
     },
     HubChanged,
+    RuleRun {
+        hub: String,
+        rule: String,
+        run_json: String,
+    },
+    RulesChanged {
+        hub: String,
+        rule: String,
+    },
     Error {
         message: String,
     },
@@ -692,6 +701,16 @@ impl Actor {
                 WatchEvent::ChannelAppended { channel, seq }
             }
             ServerEvent::HubChanged => WatchEvent::HubChanged,
+            ServerEvent::RuleRun {
+                hub,
+                rule,
+                run_json,
+            } => WatchEvent::RuleRun {
+                hub,
+                rule,
+                run_json,
+            },
+            ServerEvent::RulesChanged { hub, rule } => WatchEvent::RulesChanged { hub, rule },
             ServerEvent::Error { message, .. } => WatchEvent::Error { message },
             ServerEvent::Scrollback {
                 session,

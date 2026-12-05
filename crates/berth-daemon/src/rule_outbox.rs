@@ -76,6 +76,17 @@ pub(crate) fn queue_for_hubs(store: &Store, team_key: Option<&str>, event: &Even
     Ok(())
 }
 
+pub(crate) fn is_empty(store: &Store, hub_key: &str) -> bool {
+    store
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM rule_outbox WHERE hub_key = ?1",
+            [hub_key],
+            |r| r.get::<_, i64>(0),
+        )
+        .is_ok_and(|queued| queued == 0)
+}
+
 pub(crate) fn send_soon(store: Arc<Store>, hub_key: String, hub: Result<HubClient>) {
     if let Ok(hub) = hub {
         tokio::spawn(async move { flush(&store, &hub_key, &hub).await });

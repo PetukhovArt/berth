@@ -1,5 +1,6 @@
+use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Result};
 use berth_core::rules::decide::Recipient;
@@ -9,9 +10,11 @@ use rusqlite::{params, OptionalExtension};
 
 use crate::registry::Daemon;
 use crate::rule_hubs::RuleHubs;
+use crate::rule_stream::{HubsOf, RulePush};
 use crate::store::Store;
 
 const PULL_EVERY: Duration = Duration::from_secs(5);
+const LIVE_PULL_EVERY: Duration = Duration::from_secs(60);
 const LOST_BY_AN_EARLIER_DAEMON: &str =
     "unknown: berth stopped while it delivered this prompt, so it is not delivered again";
 
@@ -63,17 +66,38 @@ fn forget(store: &Store, hub_key: &str, key: &str) -> Result<()> {
 }
 
 impl Daemon {
-    pub(crate) async fn run_rule_dispatch(self: Arc<Self>) {
+    pub(crate) async fn run_rule_dispatch(self: Arc<Self>, push: Arc<RulePush>) {
+        self.dispatch_rules(Arc::new(RuleHubs::now), push).await
+    }
+
+    pub(crate) async fn dispatch_rules(self: &Arc<Self>, hubs_of: HubsOf, push: Arc<RulePush>) {
+        let mut pulled: HashMap<String, Instant> = HashMap::new();
+        let mut woken = true;
         loop {
-            let hubs = RuleHubs::now();
+            let hubs = hubs_of();
             for (hub_key, hub) in hubs.reachable() {
+                let every = self.pull_every(&push, hub_key);
+                let due = woken || pulled.get(hub_key).is_none_or(|at| at.elapsed() >= every);
+                if !due {
+                    continue;
+                }
                 crate::rule_outbox::flush(&self.store, hub_key, hub).await;
                 self.pull_rule_dispatch(hub_key, hub).await;
+                pulled.insert(hub_key.to_owned(), Instant::now());
             }
-            tokio::select! {
+            woken = tokio::select! {
                 _ = self.shutdown.cancelled() => break,
-                _ = tokio::time::sleep(PULL_EVERY) => {}
-            }
+                _ = tokio::time::sleep(PULL_EVERY) => false,
+                _ = push.woken() => true,
+            };
+        }
+    }
+
+    fn pull_every(&self, push: &RulePush, hub_key: &str) -> Duration {
+        if push.is_live(hub_key) && crate::rule_outbox::is_empty(&self.store, hub_key) {
+            LIVE_PULL_EVERY
+        } else {
+            PULL_EVERY
         }
     }
 

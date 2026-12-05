@@ -51,6 +51,7 @@ mod rule_canvas;
 mod rule_dispatch;
 mod rule_hubs;
 mod rule_outbox;
+mod rule_stream;
 pub mod sampler;
 pub mod self_end;
 pub mod server;
@@ -242,7 +243,9 @@ async fn serve() -> Result<()> {
     tokio::spawn(daemon.clone().run_touched_report());
     tokio::spawn(daemon.clone().run_channel_requests(hub_push.clone()));
     tokio::spawn(daemon.clone().run_channel_posts(hub_push.clone()));
-    tokio::spawn(daemon.clone().run_rule_dispatch());
+    let rule_push = std::sync::Arc::new(rule_stream::RulePush::default());
+    tokio::spawn(daemon.clone().run_rule_streams(rule_push.clone()));
+    tokio::spawn(daemon.clone().run_rule_dispatch(rule_push));
     watchers::start(&daemon, &config::Config::load(), hub_push, bridge).await;
 
     // Learn which agent CLIs are installed before anyone asks, so a create

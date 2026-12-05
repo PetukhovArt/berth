@@ -364,6 +364,21 @@ async fn hub_store_git_requests_round_trip() {
 }
 
 #[tokio::test]
+async fn rule_stream_events_round_trip() {
+    assert_round_trips_by_debug_form(ServerEvent::RuleRun {
+        hub: "personal".into(),
+        rule: "r-1".into(),
+        run_json: "{}".into(),
+    })
+    .await;
+    assert_round_trips_by_debug_form(ServerEvent::RulesChanged {
+        hub: "team".into(),
+        rule: "r-1".into(),
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn client_requests_for_chats_round_trip_full_and_minimal() {
     for attachments in [vec![], uploads()] {
         assert_round_trips_by_debug_form(ClientRequest::AcpPrompt {
