@@ -790,3 +790,72 @@ async fn a_rule_post_mentions_an_agent_and_that_mention_does_not_start_the_rule_
     assert_eq!(skip.event, "e3");
     assert!(skip.reason.contains("chain"), "{}", skip.reason);
 }
+
+#[tokio::test]
+async fn an_edit_by_id_meets_the_yaml_publish_refuses_a_stale_base_and_supersedes_an_agent_version()
+{
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    let (_ann_id, ann) = person(&url, "ann", "member").await;
+    let agent = ann.agent("agent-1").await.unwrap();
+    let from_yaml = ann.publish_rule(&as_written()).await.unwrap().rule;
+
+    let by_agent = serde_json::to_value(
+        parse_rule(&RULE.replace("failed\"", "failed, says the agent\"")).unwrap(),
+    )
+    .unwrap();
+    let request = ann
+        .publish_rule_as(&by_agent, Some(&agent))
+        .await
+        .unwrap()
+        .approval
+        .expect("the agent's version waits for approval");
+
+    let stored = &from_yaml.ast;
+    let canvas: Value = serde_json::from_str(&format!(
+        r#"{{"reaction": {{"steps": {}}},
+            "trigger": {{"min_interval": "600s", "source": {}, "on": {}}},
+            "name": {}, "v": 1}}"#,
+        stored["reaction"]["steps"],
+        stored["trigger"]["source"],
+        stored["trigger"]["on"],
+        stored["name"],
+    ))
+    .unwrap();
+    let same = ann
+        .publish_rule_edit(&canvas, &from_yaml.id, Some(from_yaml.version.as_str()))
+        .await
+        .unwrap();
+    assert!(!same.changed);
+    assert_eq!(same.rule.version, from_yaml.version);
+
+    let mut renamed = second_version();
+    renamed["name"] = json!("fix red pipeline again");
+    let edited = ann
+        .publish_rule_edit(&renamed, &from_yaml.id, Some(from_yaml.version.as_str()))
+        .await
+        .unwrap();
+    assert!(edited.changed);
+    assert_eq!(edited.rule.id, from_yaml.id);
+    assert_eq!(edited.rule.name, "fix red pipeline again");
+
+    let mut stale = second_version();
+    stale["name"] = json!("fix red pipeline thrice");
+    let refused = ann
+        .publish_rule_edit(&stale, &from_yaml.id, Some(from_yaml.version.as_str()))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("(409)"), "{refused}");
+    let listed = ann.rules().await.unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].name, "fix red pipeline again");
+    assert_eq!(listed[0].version, edited.rule.version);
+
+    answer(&ann, &request.channel, request.seq, "allow").await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(
+        status_of(&ann, &from_yaml.id).await,
+        ("live".into(), edited.rule.version.clone())
+    );
+}

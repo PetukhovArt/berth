@@ -2,7 +2,7 @@ use crate::admin::{record, AuditAction};
 use crate::org::workspace_exists;
 use crate::rights::{authorize, Member, Need, Permission, Refusal};
 use crate::server::{Reply, Shared};
-use crate::store::{now_ms, random_token, Store};
+use crate::store::{now_ms, random_token, Event, Store};
 use anyhow::Result;
 use axum::extract::State;
 use axum::http::HeaderMap;
@@ -136,22 +136,31 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    fn publish_rule(&mut self, by: &Member, rule: &Rule) -> Result<Published, Refusal> {
+    fn publish_rule(
+        &self,
+        by: &Member,
+        rule: &Rule,
+        edit: Option<&Edit>,
+        out: &mut Vec<Event>,
+    ) -> Result<Published, Refusal> {
         let scope = rule.scope.to_string();
         let version = rule_version(rule);
         let ast = serde_json::to_string(rule).map_err(anyhow::Error::from)?;
-        let tx = self.db.transaction()?;
-        let before: Option<(String, String, String)> = tx
-            .query_row(
-                "SELECT id, version, status FROM rules WHERE owner = ?1 AND scope = ?2 AND name = ?3",
-                params![by.id, scope, rule.name],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .optional()?;
+        let before: Option<(String, String, String)> = match edit {
+            Some(edit) => Some(self.edited(by, &scope, rule, edit)?),
+            None => self
+                .db
+                .query_row(
+                    "SELECT id, version, status FROM rules WHERE owner = ?1 AND scope = ?2 AND name = ?3",
+                    params![by.id, scope, rule.name],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?,
+        };
         if let Some((id, held, status)) = &before {
             if *held == version && status == LIVE {
                 return Ok(Published {
-                    rule: view(&tx, id)?,
+                    rule: view(&self.db, id)?,
                     changed: false,
                     approval: None,
                 });
@@ -162,36 +171,95 @@ impl Store {
             Some((id, _, _)) => id.clone(),
             None => format!("rule-{}", &random_token()[..12]),
         };
-        tx.execute(
-            "INSERT OR IGNORE INTO rule_versions (rule, version, v, ast, author, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![id, version, rule.v, ast, by.id, now],
-        )?;
-        tx.execute(
-            "INSERT INTO rules (id, owner, scope, name, status, version, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
-             ON CONFLICT(id) DO UPDATE SET version = excluded.version,
-               status = excluded.status, updated_at = excluded.updated_at",
-            params![id, by.id, scope, rule.name, LIVE, version, now],
-        )?;
-        run::schedule(&tx, &id, rule, before.is_some())?;
-        record(
-            &tx,
-            (&by.id, &by.name),
-            AuditAction::RulePublished,
-            &id,
-            json!({
-                "before": before.as_ref().map(|(_, version, _)| json!({ "version": version })),
-                "after": { "name": rule.name, "scope": scope, "version": version },
-            }),
-        )?;
-        let rule = view(&tx, &id)?;
-        tx.commit()?;
+        let mut published = None;
+        self.atomic(out, |s, out| {
+            s.db.execute(
+                "INSERT OR IGNORE INTO rule_versions (rule, version, v, ast, author, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![id, version, rule.v, ast, by.id, now],
+            )?;
+            s.db.execute(
+                "INSERT INTO rules (id, owner, scope, name, status, version, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
+                 ON CONFLICT(id) DO UPDATE SET name = excluded.name, version = excluded.version,
+                   status = excluded.status, updated_at = excluded.updated_at",
+                params![id, by.id, scope, rule.name, LIVE, version, now],
+            )?;
+            run::schedule(&s.db, &id, rule, before.is_some())?;
+            s.supersede_approvals(&id, out)?;
+            record(
+                &s.db,
+                (&by.id, &by.name),
+                AuditAction::RulePublished,
+                &id,
+                json!({
+                    "before": before.as_ref().map(|(_, version, _)| json!({ "version": version })),
+                    "after": { "name": rule.name, "scope": scope, "version": version },
+                }),
+            )?;
+            published = Some(view(&s.db, &id)?);
+            Ok(())
+        })?;
         Ok(Published {
-            rule,
+            rule: published.expect("set by the committed transaction"),
             changed: true,
             approval: None,
         })
+    }
+
+    fn edited(
+        &self,
+        by: &Member,
+        scope: &str,
+        rule: &Rule,
+        edit: &Edit,
+    ) -> Result<(String, String, String), Refusal> {
+        let found: Option<(String, String, String, String)> = self
+            .db
+            .query_row(
+                "SELECT owner, scope, version, status FROM rules WHERE id = ?1",
+                [edit.id.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+        let Some((owner, held_scope, held, status)) = found else {
+            return Err(Refusal::NotFound(format!("no rule `{}`", edit.id)));
+        };
+        if owner != by.id {
+            return Err(Refusal::Denied(format!(
+                "only the owner of rule `{}` publishes a new version of it",
+                edit.id
+            )));
+        }
+        if held_scope != scope {
+            return Err(Refusal::Invalid(format!(
+                "rule `{}` is {held_scope} and keeps that scope; publish a new rule for {scope}",
+                edit.id
+            )));
+        }
+        if let Some(base) = edit.base.as_deref().filter(|base| *base != held) {
+            return Err(Refusal::Conflict(format!(
+                "rule `{}` changed on the hub: it is at version {}, the edit started from {}",
+                edit.id,
+                short(&held),
+                short(base)
+            )));
+        }
+        let clash: Option<String> = self
+            .db
+            .query_row(
+                "SELECT id FROM rules WHERE owner = ?1 AND scope = ?2 AND name = ?3 AND id != ?4",
+                params![by.id, scope, rule.name, edit.id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if clash.is_some() {
+            return Err(Refusal::Conflict(format!(
+                "you already have a rule named `{}` in {scope}",
+                rule.name
+            )));
+        }
+        Ok((edit.id.clone(), held, status))
     }
 
     fn delete_own_rule(&mut self, by: &Member, id: &str) -> Result<(), Refusal> {
@@ -234,6 +302,19 @@ pub(crate) struct PublishBody {
     rule: Value,
     #[serde(default)]
     as_agent: Option<String>,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    base: Option<String>,
+}
+
+pub(crate) struct Edit {
+    id: String,
+    base: Option<String>,
+}
+
+fn short(version: &str) -> &str {
+    version.get(..12).unwrap_or(version)
 }
 
 pub(crate) async fn publish(
@@ -241,7 +322,7 @@ pub(crate) async fn publish(
     headers: HeaderMap,
     Json(b): Json<PublishBody>,
 ) -> Reply {
-    let mut store = s.store.lock().unwrap();
+    let store = s.store.lock().unwrap();
     let who = authorize(&store, &headers, Permission::RulesWrite)?;
     let rule = checked(b.rule)?;
     if let Scope::Workspace(workspace) = &rule.scope {
@@ -249,23 +330,33 @@ pub(crate) async fn publish(
         workspace_exists(&store.db, workspace)?;
     }
     let m = who.into_member()?;
+    let edit = match (b.id, b.base) {
+        (Some(id), base) => Some(Edit { id, base }),
+        (None, Some(_)) => {
+            return Err(Refusal::Invalid("`base` names the version of the rule `id`".into()).into())
+        }
+        (None, None) => None,
+    };
     let agent = match b.as_agent.as_deref() {
+        Some(_) if edit.is_some() => {
+            return Err(Refusal::Invalid(
+                "an Agent publishes a rule by its name, not by `id`".into(),
+            )
+            .into())
+        }
         Some(agent) => Some(m.acting_for(&store, Some(agent))?),
         None => None,
     };
+    let mut out = Vec::new();
     let published = match agent {
-        Some(agent) if !m.holds(Permission::RulesAutopublish) => {
-            let mut out = Vec::new();
-            let published = store
-                .submit_rule(&m, &agent, &rule, &mut out)
-                .map_err(Refusal::Internal)?;
-            for event in out {
-                let _ = s.appended.send(event);
-            }
-            published
-        }
-        _ => store.publish_rule(&m, &rule)?,
+        Some(agent) if !m.holds(Permission::RulesAutopublish) => store
+            .submit_rule(&m, &agent, &rule, &mut out)
+            .map_err(Refusal::Internal)?,
+        _ => store.publish_rule(&m, &rule, edit.as_ref(), &mut out)?,
     };
+    for event in out {
+        let _ = s.appended.send(event);
+    }
     Ok(Json(json!(published)))
 }
 

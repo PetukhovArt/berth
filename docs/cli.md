@@ -151,7 +151,8 @@ When an Agent runs `berth rules apply` from its session, the version does not go
 posts an approval request to the Channel `rules` with the YAML diff against the live version, or the
 whole rule if it is new, which shows in your Inbox while no team hub is set. Approve makes that version live and logs
 `rule.approved`; Reject leaves the live version as it was. A role with `rules.autopublish` skips the
-wait.
+wait. When you publish a version of the rule yourself while an Agent's version waits, the request
+closes and a later Approve changes nothing.
 
 The hub runs a rule whose Trigger is `schedule.due` with a `schedule` source: once at `at_ms`, then
 every `every`, and a rule made by `berth webhook` on `webhook.called` when its hook is called. A rule

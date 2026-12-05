@@ -8,7 +8,9 @@ use super::run::{schedule, RULES_CHANNEL};
 use super::{view, Approval, Published, LIVE};
 use crate::admin::{record, AuditAction};
 use crate::rights::{Member, Permission};
-use crate::store::{now_ms, random_token, Event, Store, EVENT_TAG, KIND_ANSWER, KIND_REQUEST};
+use crate::store::{
+    now_ms, random_token, Event, Store, EVENT_TAG, KIND_ANSWER, KIND_REQUEST, KIND_SETTLED,
+};
 
 pub(super) const APPROVAL_TABLE: &str = "
     CREATE TABLE IF NOT EXISTS rule_approvals (
@@ -18,6 +20,8 @@ pub(super) const APPROVAL_TABLE: &str = "
 
 const PENDING: &str = "pending";
 const DENIED: &str = "denied";
+const SUPERSEDED: &str = "superseded";
+const SUPERSEDED_TEXT: &str = "Closed: the rule's owner published a newer version";
 const OPTIONS: [&str; 2] = ["Approve", "Reject"];
 
 fn line_diff(old: &[&str], new: &[&str]) -> String {
@@ -274,6 +278,34 @@ impl Store {
                 "after": { "name": rule.name, "scope": rule.scope.to_string(), "version": version },
             }),
         )?;
+        Ok(())
+    }
+
+    pub(super) fn supersede_approvals(&self, rule: &str, out: &mut Vec<Event>) -> Result<()> {
+        let open = self.rows(
+            "SELECT channel, seq, agent FROM rule_approvals WHERE rule = ?1 AND status = ?2",
+            params![rule, PENDING],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
+        )?;
+        self.db.execute(
+            "UPDATE rule_approvals SET status = ?3 WHERE rule = ?1 AND status = ?2",
+            params![rule, PENDING, SUPERSEDED],
+        )?;
+        for (channel, seq, agent) in open {
+            let tags = [vec![EVENT_TAG.to_owned(), seq.to_string()]];
+            match self.post(&channel, &agent, KIND_SETTLED, SUPERSEDED_TEXT, &tags) {
+                Ok(event) => out.push(event),
+                Err(e) => {
+                    tracing::warn!(rule = %rule, error = %e, "rules: closing a superseded approval failed")
+                }
+            }
+        }
         Ok(())
     }
 

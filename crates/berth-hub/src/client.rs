@@ -6,8 +6,8 @@ use crate::hub_store::{StoreChange, StoreCommitted, StoreFile};
 use crate::org::{OrgChange, OrgProposal, OrgView, ResolvedRemote};
 use crate::presence::Present;
 use crate::protocol::{
-    HubVersion, Peer, BERTH_VERSION, CAPABILITY_RULES, CAPABILITY_RULE_CANVAS, CAPABILITY_STORE,
-    HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
+    HubVersion, Peer, BERTH_VERSION, CAPABILITY_RULES, CAPABILITY_RULE_CANVAS,
+    CAPABILITY_RULE_EDIT, CAPABILITY_STORE, HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
 };
 use crate::rights::Me;
 use crate::rules::canvas::{RuleCanvas, CANVAS_RUNS};
@@ -477,6 +477,25 @@ impl HubClient {
         let body = json!({ "rule": ast, "as_agent": as_agent });
         Ok(serde_json::from_value(
             self.rules_call("POST", "/rules", Some(body)).await?,
+        )?)
+    }
+
+    pub async fn publish_rule_edit(
+        &self,
+        ast: &Value,
+        id: &str,
+        base: Option<&str>,
+    ) -> Result<Published> {
+        let hub = self.hub_version().await?;
+        if !hub.capabilities.iter().any(|c| c == CAPABILITY_RULE_EDIT) {
+            bail!(
+                "the hub runs berth {}, which cannot edit a rule in place: update it to {BERTH_VERSION} or newer",
+                hub.version
+            );
+        }
+        let body = json!({ "rule": ast, "id": id, "base": base });
+        Ok(serde_json::from_value(
+            self.call("POST", "/rules", Some(body)).await?,
         )?)
     }
 
