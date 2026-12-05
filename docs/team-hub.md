@@ -284,6 +284,16 @@ Git asks for a user name and a password: any user name works, and the password i
 (`hub_token` in `config.json`) or a Hub Session's access token. You can also put both in the URL, as
 in `https://me:<token>@hub.example.com/store/org.git`, but git then keeps the token in the clone's
 `.git/config`. Cloning needs `store.read`, so a Guest is refused with 403, and git without a token
-gets 401 and asks for one. A Hub Store nobody has saved to yet clones as an empty repository. Pushing
-to the clone is not open yet and is refused with 403: save files through `POST /store/commit`. The
+gets 401 and asks for one. A Hub Store nobody has saved to yet clones as an empty repository. The
 clone routes do not check the hub protocol, since git sends no `berth-hub-protocol` header.
+
+`git push` to the clone follows the same rights as a save, checked by a `pre-receive` hook the hub
+puts in the repository. A push may only fast-forward `main`; another branch, a tag, a force push or a
+deleted `main` is refused. Every path the push changes must be in a folder you may write, and a
+symlink, a submodule, a `rules/` folder or `org/apps/` is refused to everyone. A refused push rejects
+all of its refs and git prints the reason after `remote:`, as in ``your role `Member` does not grant
+`store.team`: workspaces/w-1/definitions/fixer.yaml``. The audit row of a push records the person
+whose token pushed, not the author written in the commits. The hook runs the `berth` program the hub
+was started from, so a push is refused with 503 by a hub that runs inside another program, and a push
+straight into `hub.store/` on the hub host is refused because only the hub passes the pusher to the
+hook. An Agent cannot push yet. A push request may be up to 128 MB.

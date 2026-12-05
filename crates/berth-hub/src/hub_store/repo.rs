@@ -1,3 +1,4 @@
+use super::hook;
 use super::path::case_clash;
 use crate::org::ORG_ID;
 use crate::rights::Refusal;
@@ -70,6 +71,14 @@ impl HubStore {
         self.repo().join("HEAD").is_file()
     }
 
+    fn hook_file(&self) -> PathBuf {
+        self.repo().join("hooks").join("pre-receive")
+    }
+
+    fn hooked(&self) -> bool {
+        std::fs::read(self.hook_file()).is_ok_and(|text| text == hook::SCRIPT.as_bytes())
+    }
+
     pub(crate) async fn ready(&self) -> Result<&str, (StatusCode, String)> {
         self.git_version
             .get_or_try_init(|| async {
@@ -116,33 +125,98 @@ impl HubStore {
     }
 
     async fn ensure(&self) -> Result<()> {
-        if self.exists() {
-            return Ok(());
+        if !self.exists() {
+            tokio::fs::create_dir_all(&self.dir)
+                .await
+                .context("create the Hub Store directory")?;
+            tokio::fs::write(self.dir.join(EMPTY_GLOBAL_CONFIG), b"")
+                .await
+                .context("write the Hub Store's git config")?;
+            let mut init = self.command();
+            init.args(["init", "--quiet", "--bare", "--initial-branch=main"])
+                .arg(self.repo());
+            checked(&mut init, None).await?;
+            self.git(&["config", "receive.fsckObjects", "true"]).await?;
         }
-        tokio::fs::create_dir_all(&self.dir)
+        if !self.hooked() {
+            self.write_hook().await?;
+        }
+        Ok(())
+    }
+
+    async fn write_hook(&self) -> Result<()> {
+        let file = self.hook_file();
+        tokio::fs::create_dir_all(self.repo().join("hooks"))
             .await
-            .context("create the Hub Store directory")?;
-        tokio::fs::write(self.dir.join(EMPTY_GLOBAL_CONFIG), b"")
+            .context("create the Hub Store's hooks directory")?;
+        tokio::fs::write(&file, hook::SCRIPT)
             .await
-            .context("write the Hub Store's git config")?;
-        let mut init = self.command();
-        init.args(["init", "--quiet", "--bare", "--initial-branch=main"])
-            .arg(self.repo());
-        checked(&mut init, None).await?;
-        self.git(&["config", "receive.fsckObjects", "true"]).await?;
+            .context("write the Hub Store's pre-receive hook")?;
+        berth_core::platform::make_executable(&file)
+            .context("make the Hub Store's pre-receive hook executable")?;
+        self.git(&["config", "http.receivepack", "true"]).await?;
         Ok(())
     }
 
     pub(crate) async fn http_backend(&self) -> Result<Command> {
-        if !self.exists() {
+        if !self.exists() || !self.hooked() {
             let _write = self.write.lock().await;
             self.ensure().await?;
         }
+        Ok(self.backend())
+    }
+
+    pub(crate) async fn lock_for_push(&self) -> Result<tokio::sync::MutexGuard<'_, ()>> {
+        let write = self.write.lock().await;
+        self.ensure().await?;
+        Ok(write)
+    }
+
+    pub(crate) fn backend(&self) -> Command {
         let mut cmd = self.command();
         cmd.arg("http-backend")
             .env("GIT_PROJECT_ROOT", &self.dir)
             .env("GIT_HTTP_EXPORT_ALL", "1");
-        Ok(cmd)
+        cmd
+    }
+
+    pub(crate) async fn refs(&self) -> Result<BTreeMap<String, String>> {
+        let out = self
+            .git(&["for-each-ref", "--format=%(refname) %(objectname)"])
+            .await?;
+        Ok(String::from_utf8_lossy(&out)
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .map(|(name, oid)| (name.to_string(), oid.trim().to_string()))
+            .collect())
+    }
+
+    pub(crate) async fn changed_paths(
+        &self,
+        before: Option<&str>,
+        after: &str,
+    ) -> Result<Vec<String>> {
+        let Some(before) = before else {
+            let entries = self.list(after).await?;
+            return Ok(entries.into_iter().map(|e| e.path).collect());
+        };
+        let out = self
+            .git(&[
+                "diff-tree",
+                "-r",
+                "-z",
+                "--no-commit-id",
+                "--no-renames",
+                "--name-only",
+                before,
+                after,
+            ])
+            .await?;
+        Ok(out
+            .split(|b| *b == 0)
+            .filter(|p| !p.is_empty())
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .collect())
     }
 
     async fn rev(&self, rev: &str) -> Result<Option<String>> {

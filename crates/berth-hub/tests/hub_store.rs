@@ -124,7 +124,21 @@ async fn a_member_clones_the_store_and_a_guest_or_a_stranger_cannot() {
         .send()
         .await
         .unwrap();
-    assert_eq!(push.status(), reqwest::StatusCode::FORBIDDEN);
+    assert_eq!(push.status(), reqwest::StatusCode::OK);
+
+    let unchecked = http
+        .post(format!("{url}/store/org.git/git-receive-pack"))
+        .basic_auth("mia", Some(&mia_token))
+        .header("content-type", "application/x-git-receive-pack-request")
+        .body(Vec::<u8>::new())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        unchecked.status(),
+        reqwest::StatusCode::SERVICE_UNAVAILABLE,
+        "a hub that is not the `berth` program cannot run the push check, so it takes no push"
+    );
 }
 
 #[tokio::test]

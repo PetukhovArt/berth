@@ -229,6 +229,10 @@ pub fn restrict_to_owner(file: &std::fs::File) -> io::Result<()> {
     imp::restrict_to_owner(file)
 }
 
+pub fn make_executable(path: &Path) -> io::Result<()> {
+    imp::make_executable(path)
+}
+
 /// The `PATH` a login shell would give a program, for a process that was
 /// not started from one (an app launched from the Dock or Finder inherits
 /// `launchd`'s minimal `PATH`, one started from a `.desktop` file the

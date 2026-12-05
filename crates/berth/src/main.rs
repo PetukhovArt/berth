@@ -525,6 +525,8 @@ enum HubCommand {
         about = "Sign out of the hub: the daemon ends its Hub Session and falls back to hub_token"
     )]
     Logout,
+    #[command(hide = true, name = "_store-hook")]
+    StoreHook,
     #[command(about = "Revoke a device: its token and its Agents stop working at once")]
     Revoke {
         url: String,
@@ -815,6 +817,7 @@ fn main() -> Result<()> {
                 link,
             } => hub_sign_in::run_login(url, provider, link),
             HubCommand::Logout => hub_sign_in::run_logout(),
+            HubCommand::StoreHook => std::process::exit(berth_hub::hub_store::hook::pre_receive()),
         },
         Some(Command::Org { command }) => match command {
             OrgCommand::Propose { file } => org::run_propose(file.as_deref()),

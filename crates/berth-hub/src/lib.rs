@@ -3,7 +3,7 @@ mod auth;
 mod ceiling;
 pub mod client;
 mod context;
-mod hub_store;
+pub mod hub_store;
 pub mod login;
 mod mention;
 mod org;

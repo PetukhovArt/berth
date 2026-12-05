@@ -99,6 +99,10 @@ pub fn restrict_to_owner(file: &std::fs::File) -> io::Result<()> {
     file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))
 }
 
+pub fn make_executable(path: &Path) -> io::Result<()> {
+    std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+}
+
 pub fn login_shell(default: &str) -> String {
     std::env::var("SHELL")
         .ok()

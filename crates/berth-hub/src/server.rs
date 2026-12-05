@@ -211,7 +211,10 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
             smart_http::UPLOAD_PACK,
             post(smart_http::upload_pack).layer(DefaultBodyLimit::max(smart_http::REQUEST_MAX)),
         )
-        .route(smart_http::RECEIVE_PACK, post(smart_http::receive_pack))
+        .route(
+            smart_http::RECEIVE_PACK,
+            post(smart_http::receive_pack).layer(DefaultBodyLimit::max(smart_http::PUSH_MAX)),
+        )
         .with_state(state);
     let listener = tokio::net::TcpListener::bind(bind).await?;
     let addr = listener.local_addr()?;

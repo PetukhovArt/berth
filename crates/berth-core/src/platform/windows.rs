@@ -211,6 +211,10 @@ pub fn restrict_to_owner(_file: &std::fs::File) -> io::Result<()> {
     Ok(())
 }
 
+pub fn make_executable(_path: &Path) -> io::Result<()> {
+    Ok(())
+}
+
 pub fn login_shell_path() -> Option<OsString> {
     None
 }

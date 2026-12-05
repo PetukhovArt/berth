@@ -1,5 +1,4 @@
-use crate::rights::{Member, Permission, Refusal};
-use axum::http::StatusCode;
+use crate::rights::Refusal;
 use std::collections::BTreeMap;
 
 const PATH_MAX: usize = 1024;
@@ -44,33 +43,6 @@ pub(crate) fn area(path: &str) -> Result<PermissionArea<'_>, Refusal> {
             "is outside the folders of the Hub Store: `org/`, `workspaces/<id>/` and `members/<id>/`",
         ),
     }
-}
-
-pub(crate) fn allowed(
-    by: &Member,
-    path: &str,
-    area: &PermissionArea,
-) -> Result<(), (StatusCode, String)> {
-    let permission = match area {
-        PermissionArea::Member(id) if *id == by.id.as_str() => Permission::StoreWrite,
-        PermissionArea::Member(_) => {
-            return Err(Refusal::Denied(format!(
-                "`{path}` is in another member's folder: you write only `members/{}/`",
-                by.id
-            ))
-            .into())
-        }
-        PermissionArea::Org | PermissionArea::Workspace(_) => Permission::StoreTeam,
-    };
-    if by.holds(permission) {
-        return Ok(());
-    }
-    let (status, text): (StatusCode, String) = Refusal::Missing {
-        role: Some(by.role.name.clone()),
-        permission,
-    }
-    .into();
-    Err((status, format!("{text}: {path}")))
 }
 
 pub(crate) fn commit_folder(path: &str) -> &str {

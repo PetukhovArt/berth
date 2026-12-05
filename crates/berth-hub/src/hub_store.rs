@@ -5,14 +5,17 @@ use crate::server::{Reply, Shared};
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
-use path::{allowed, area, commit_folder, PermissionArea};
+use path::{area, commit_folder, PermissionArea};
+use policy::{decide, Changed, RefMove, RefUpdate, StoreWriter, FILE_MODE};
 use repo::{Signature, MAIN};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeSet;
 
 mod definition;
+pub mod hook;
 mod path;
+mod policy;
 mod repo;
 pub(crate) mod smart_http;
 
@@ -151,16 +154,10 @@ pub(crate) async fn commit(
     headers: HeaderMap,
     Json(b): Json<CommitBody>,
 ) -> Reply {
-    if b.as_agent.is_some() {
-        return Err(Refusal::Denied(
-            "an Agent cannot write to the Hub Store yet: make the change as yourself".into(),
-        )
-        .into());
-    }
     let by = {
         let store = s.store.lock().unwrap();
         let by = authorize(&store, &headers, Need::Signed)?.into_member()?;
-        checked_changes(&store, &by, &b.changes)?;
+        checked_changes(&store, &by, b.as_agent.as_deref(), &b.changes)?;
         by
     };
     s.hub_store.ready().await?;
@@ -198,6 +195,7 @@ pub(crate) async fn commit(
 fn checked_changes(
     store: &crate::store::Store,
     by: &Member,
+    as_agent: Option<&str>,
     changes: &[StoreChange],
 ) -> Result<(), (StatusCode, String)> {
     if changes.is_empty() {
@@ -209,8 +207,24 @@ fn checked_changes(
         if !seen.insert(path) {
             return Err(Refusal::Invalid(format!("`{path}` is changed twice")).into());
         }
+    }
+    decide(
+        &StoreWriter::of(by, as_agent),
+        &[RefUpdate {
+            name: MAIN.into(),
+            moved: RefMove::FastForward,
+            changes: changes
+                .iter()
+                .map(|c| Changed {
+                    path: c.path.clone(),
+                    new_mode: c.content.as_ref().map(|_| FILE_MODE.to_string()),
+                })
+                .collect(),
+        }],
+    )?;
+    for change in changes {
+        let path = change.path.as_str();
         let area = area(path)?;
-        allowed(by, path, &area)?;
         if let PermissionArea::Workspace(id) = area {
             workspace_exists(&store.db, id)?;
         }
