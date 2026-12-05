@@ -1,0 +1,30 @@
+export const apps = {
+  title: 'Apps',
+  action: { open: 'Open App…' },
+  reload: 'Reload',
+  opening: 'Opening the App…',
+  sandbox: 'Runs in a sandbox: it reaches Berth only through the App Bridge.',
+  stalled: 'The App did not start within 5 s.',
+  badCall: 'A tool call needs the tool name',
+  badLink: 'An App may open only http and https links',
+  may: 'May: {list}',
+  mayNothing: 'May: nothing',
+  permission: {
+    sessionsRead: 'read your Sessions',
+    channelsRead: 'read Channels',
+    channelsPost: 'post to Channels',
+    rulesRead: 'read rules and their runs',
+    rulesWrite: 'start your personal rules',
+  },
+  scope: {
+    personal: 'Personal',
+    workspace: 'Workspace {id}',
+    org: 'Organization',
+    default: 'Default',
+  },
+  empty: {
+    text: 'No Apps yet. Ask an Agent to build one:',
+    ask: 'Build me an App that lists my Sessions waiting for me, then run berth apps publish.',
+    copy: 'Copy',
+  },
+} as const;

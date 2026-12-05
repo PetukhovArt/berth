@@ -7,6 +7,14 @@ permission the App names in its manifest. An App has no network, no other files 
 Start one with `berth apps new <dir>`, check it with `berth apps check <dir>` and publish it with
 `berth apps publish <dir>` ([command reference](cli.md#apps)).
 
+## Opening an App
+
+`Open App…` in the command palette, or the Apps button at the foot of the sidebar, lists the Apps you
+can open; a click opens one in a dock panel. The panel header shows the App's title, its scope and
+what it may do. A call the App may not make shows its reason at the foot of the panel, and the App
+keeps running. An App that does not answer `ui/initialize` within 5 seconds shows an error; `Reload`
+reads it again.
+
 ## Where an App lives
 
 | Scope | Folder in the Hub Store | Hub | Who may save it |
@@ -106,6 +114,12 @@ A fork that this Berth can no longer open, for example one written for an App Br
 not speak, opens as the default with a notice that says why.
 
 ## Secrets
+
+An App runs in two nested frames with `sandbox="allow-scripts"`, and the outer one sets a Content
+Security Policy that allows only inline script and style and `data:` and `blob:` images. The App
+cannot fetch, load a file, open a window or navigate away. One leak remains: a
+`<link rel="preconnect">` to a host still opens a connection to that host, so an App can send a short
+string out in the host name. Open an App only if you trust whoever published it.
 
 An App has no place for a secret. A key written into `index.html` is stored in clear text in the Hub
 Store, where everyone who can read the Hub Store sees it. An App that needs an outside service asks a

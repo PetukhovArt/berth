@@ -25,6 +25,8 @@ const SearchView = defineAsyncComponent(() => import('../../../widgets/search').
 const RulesView = defineAsyncComponent(() => import('../../../widgets/rule-canvas').then((m) => m.RulesView));
 const MetricsPanel = defineAsyncComponent(() => import('../../../widgets/metrics').then((m) => m.MetricsPanel));
 const ChannelView = defineAsyncComponent(() => import('../../../widgets/channel').then((m) => m.ChannelView));
+const AppPanel = defineAsyncComponent(() => import('../../../widgets/app-panel').then((m) => m.AppPanel));
+const AppList = defineAsyncComponent(() => import('../../../widgets/app-panel').then((m) => m.AppList));
 const MarkdownFile =defineAsyncComponent(() => import('../../../widgets/markdown-file').then((m) => m.MarkdownFile));
 
 localStorage.removeItem('berth.agents.layout');
@@ -93,6 +95,12 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
       </template>
       <template #panel-rules="{ api }">
         <RulesView class="vr-fade-in" :panel="api" />
+      </template>
+      <template #panel-apps>
+        <AppList class="vr-fade-in" />
+      </template>
+      <template #panel-app="{ params }">
+        <AppPanel v-if="typeof params.name === 'string'" class="vr-fade-in" :name="params.name" />
       </template>
       <template #panel-channel="{ params, api }">
         <ChannelView v-if="typeof params.key === 'string'" class="vr-fade-in" :channel="params.key" :local="params.local === true" :panel="api" />

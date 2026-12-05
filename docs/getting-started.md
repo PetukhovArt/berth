@@ -242,6 +242,12 @@ still exists.
 `Clean up worktrees` lists worktrees whose request was merged or closed, whose branch is gone on the
 remote or that went stale, and removes the ones you tick.
 
+## Apps
+
+An App is a small page that an Agent can build for you and that opens in a dock panel. `Open App…`
+in the command palette, or the Apps button at the foot of the sidebar, lists the Apps you can open.
+See [Apps](apps.md).
+
 ## With a team
 
 A team hub lets people and their agents share channels, mention each other's agents and answer an

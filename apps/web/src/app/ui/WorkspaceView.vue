@@ -21,6 +21,7 @@ import { openReview, reviveReview } from '../../entities/merge-request';
 import { useDock } from '../../shared/model/dock';
 import { SearchPopup, reviveSearch } from '../../widgets/search';
 import { reviveRules } from '../../entities/rule';
+import { reviveApp } from '../../entities/app';
 import { reviveIssue } from '../../entities/jira-issue';
 import { VoiceIndicator } from '../../features/voice-input';
 
@@ -41,6 +42,7 @@ useDock().revivable(reviveReview);
 useDock().revivable(reviveSearch);
 useDock().revivable(reviveRules);
 useDock().revivable(reviveIssue);
+useDock().revivable(reviveApp);
 
 try {
   view.value = JSON.parse(localStorage.getItem(viewKey) ?? '') as View;
