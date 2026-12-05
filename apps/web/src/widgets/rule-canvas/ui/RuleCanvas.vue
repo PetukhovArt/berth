@@ -1,24 +1,54 @@
 <script setup lang="ts">
 import '@vue-flow/core/dist/style.css';
-import { computed, watch } from 'vue';
+import { computed, shallowRef, useTemplateRef, watch } from 'vue';
 import { useVueFlow, VueFlow } from '@vue-flow/core';
-import type { GroupLink, RuleGroup, StepState } from '../../../entities/rule';
+import { STEP_KINDS, type GroupLink, type InsertAt, type RuleGroup, type StepKind, type StepState } from '../../../entities/rule';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { layoutCanvas } from '../lib/layout';
-import { provideSelectRule } from '../lib/select-scope';
+import { VMenu } from '../../../shared/ui/kit';
+import { layoutCanvas, type CanvasEdit } from '../lib/layout';
+import { KIND_ICON } from '../lib/look';
+import { provideCanvasActions } from '../lib/select-scope';
+import AddNode from './AddNode.vue';
 import GroupNode from './GroupNode.vue';
 import LaneNode from './LaneNode.vue';
+import SlotNode from './SlotNode.vue';
 import StepNode from './StepNode.vue';
 
-const props = defineProps<{ groups: RuleGroup[]; links: GroupLink[]; selected: string | null; paints: ReadonlyMap<string, Map<string, StepState>>; live: ReadonlySet<string>; fitKey: string }>();
-const emit = defineEmits<{ select: [key: string] }>();
+const props = defineProps<{
+  groups: RuleGroup[];
+  links: GroupLink[];
+  selected: string | null;
+  paints: ReadonlyMap<string, Map<string, StepState>>;
+  live: ReadonlySet<string>;
+  fitKey: string;
+  edit: CanvasEdit | null;
+  drafts: ReadonlySet<string>;
+  problems: ReadonlyMap<string, ReadonlyMap<string, number>>;
+}>();
+const emit = defineEmits<{
+  select: [key: string];
+  selectNode: [key: string, path: string];
+  insert: [key: string, at: InsertAt, kind: StepKind];
+  move: [key: string, path: string, delta: -1 | 1];
+  remove: [target: HTMLElement, key: string, path: string];
+}>();
 const { t } = useI18n();
 
 const FLOW_ID = 'berth-rule-canvas';
 const FIT = { padding: 0.08, maxZoom: 1 };
 const { fitView, zoomIn, zoomOut, viewport, onNodesInitialized } = useVueFlow(FLOW_ID);
 
-const layout = computed(() => layoutCanvas(props.groups, props.links, { selected: props.selected, paints: props.paints, live: props.live, linkLabel: (work) => (work ? t('rules.link.readWork') : t('rules.link.read')) }));
+const layout = computed(() =>
+  layoutCanvas(props.groups, props.links, {
+    selected: props.selected,
+    paints: props.paints,
+    live: props.live,
+    linkLabel: (work) => (work ? t('rules.link.readWork') : t('rules.link.read')),
+    edit: props.edit,
+    drafts: props.drafts,
+    problems: props.problems,
+  }),
+);
 let fitPending = true;
 watch(
   () => props.fitKey,
@@ -30,7 +60,31 @@ onNodesInitialized(() => {
   void fitView(FIT);
 });
 
-provideSelectRule((key) => emit('select', key));
+const menu = useTemplateRef<InstanceType<typeof VMenu>>('menu');
+const inserting = shallowRef<{ key: string; at: InsertAt } | null>(null);
+const kinds = computed(() =>
+  STEP_KINDS.map((kind) => ({
+    label: kind,
+    hint: t(`rules.edit.kindHint.${kind}`),
+    glyph: KIND_ICON[kind],
+    testid: `rule-add-${kind}`,
+    command: () => {
+      const target = inserting.value;
+      if (target) emit('insert', target.key, target.at, kind);
+    },
+  })),
+);
+
+provideCanvasActions({
+  select: (key) => emit('select', key),
+  selectNode: (key, path) => emit('selectNode', key, path),
+  insert: (event, key, at) => {
+    inserting.value = { key, at };
+    menu.value?.show(event);
+  },
+  move: (key, path, delta) => emit('move', key, path, delta),
+  remove: (target, key, path) => emit('remove', target, key, path),
+});
 
 defineExpose({
   zoom: computed(() => Math.round(viewport.value.zoom * 100)),
@@ -59,7 +113,10 @@ defineExpose({
     <template #node-group="{ data }"><GroupNode :data="data" /></template>
     <template #node-lane="{ data }"><LaneNode :data="data" /></template>
     <template #node-step="{ data }"><StepNode :data="data" /></template>
+    <template #node-add="{ data }"><AddNode :data="data" /></template>
+    <template #node-slot="{ data }"><SlotNode :data="data" /></template>
   </VueFlow>
+  <VMenu ref="menu" :model="kinds" :label="t('rules.edit.addStep')" data-testid="rule-add-menu" />
 </template>
 
 <style scoped>

@@ -10,7 +10,7 @@ import { RUN_COLOR, runStatusKey, STATE_COLOR, STATE_ICON } from '../lib/look';
 import { useWhen } from '../lib/when';
 import RuleStatus from './RuleStatus.vue';
 
-const props = defineProps<{ rule: ShownRule; owner: string; run: string | null; followed?: string | null; steps?: boolean }>();
+const props = defineProps<{ rule: ShownRule; owner: string; run: string | null; followed?: string | null; steps?: boolean; runsOnly?: boolean; note?: string | null }>();
 const emit = defineEmits<{ close: []; pick: [run: string | null] }>();
 const { t, formatDate } = useI18n();
 const when = useWhen();
@@ -63,7 +63,7 @@ function pick(run: RuleRun) {
 
 <template>
   <section class="detail" data-testid="rule-detail">
-    <header class="head">
+    <header v-if="!runsOnly" class="head">
       <div class="title-row">
         <h2 class="name">{{ rule.name }}</h2>
         <VButton v-tooltip="t('rules.detail.close')" text severity="secondary" size="small" :aria-label="t('rules.detail.close')" data-testid="rule-detail-close" @click="emit('close')">
@@ -81,15 +81,16 @@ function pick(run: RuleRun) {
       <VMessage v-if="waiting" severity="warn" size="small" data-testid="rule-waiting">
         {{ t(rule.status === 'live' ? 'rules.detail.waitingOverLive' : 'rules.detail.waitingNew', { agent: waiting.agent, version: shortVersion(waiting.version), time: when(waiting.created_at) }) }}
       </VMessage>
+      <p v-if="note" class="subtle" data-testid="rule-edit-note">{{ note }}</p>
     </header>
     <div class="body">
-      <div class="section-head">
+      <div v-if="!runsOnly" class="section-head">
         <h3>{{ t('rules.detail.yaml') }}</h3>
         <VButton severity="secondary" size="small" :label="t('rules.detail.copy')" data-testid="rule-yaml-copy" @click="copyText(rule.yaml)">
           <template #icon><Copy :size="13" /></template>
         </VButton>
       </div>
-      <pre class="yaml" data-testid="rule-yaml"><code><span v-for="(line, index) in lines" :key="index" class="line"><span class="number">{{ index + 1 }}</span><span v-html="line" /></span></code></pre>
+      <pre v-if="!runsOnly" class="yaml" data-testid="rule-yaml"><code><span v-for="(line, index) in lines" :key="index" class="line"><span class="number">{{ index + 1 }}</span><span v-html="line" /></span></code></pre>
       <div class="section-head">
         <h3>{{ t('rules.detail.lastRuns', { count: runs.length }) }}</h3>
         <span v-if="runs.length" class="subtle">{{ t('rules.detail.newestFirst') }}</span>

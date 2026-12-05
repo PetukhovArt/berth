@@ -1,40 +1,121 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, shallowRef, useTemplateRef, watch } from 'vue';
+import { computed, defineAsyncComponent, onScopeDispose, shallowRef, useTemplateRef, watch } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
-import { groupRules, liveRun, paintOf, runTone, stepAt, stoppedAt, type RuleRun, type ShownRule, type StepState } from '../../../entities/rule';
-import { useHubAdmin } from '../../../entities/session';
+import {
+  armSize,
+  canMove,
+  deleteStep,
+  discardDraft,
+  editRule,
+  groupRules,
+  insertStep,
+  isBehind,
+  lineDiff,
+  liveRun,
+  moveStep,
+  paintOf,
+  runTone,
+  shortVersion,
+  stepAt,
+  stepOf,
+  stoppedAt,
+  TRIGGER_PATH,
+  useRuleDrafts,
+  type InsertAt,
+  type RuleAst,
+  type RuleRun,
+  type ShownRule,
+  type StepKind,
+  type StepState,
+} from '../../../entities/rule';
+import { describeError, useHubAdmin } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
+import ConfirmPopover from '../../../shared/ui/ConfirmPopover.vue';
 import { Minus, Plus, RefreshCw, Scan } from '../../../shared/ui/icons';
-import { useIsPhone, VButton, VDialog, VMessage, VSelectButton, VToggleSwitch, vTooltip } from '../../../shared/ui/kit';
+import { useIsPhone, VButton, VDialog, VMessage, VSelectButton, VTag, VToggleSwitch, vTooltip } from '../../../shared/ui/kit';
 import { LEGEND, RUN_COLOR, runStatusKey, STATE_COLOR, STATE_ICON } from '../lib/look';
+import { problemCounts } from '../lib/problems';
 import { useRuleCanvas } from '../model/canvas';
+import { publishDraft, useDraftChecks } from '../model/edit';
+import DraftBar, { type DraftBarView } from './DraftBar.vue';
 import RuleDetail from './RuleDetail.vue';
+import RuleInspector, { type InspectorTab } from './RuleInspector.vue';
 import RuleList from './RuleList.vue';
 
 const RuleCanvas = defineAsyncComponent(() => import('./RuleCanvas.vue'));
+
+const DRAWER_BELOW_PX = 1100;
+
+type Outcome = { kind: 'published'; version: string } | { kind: 'refused'; message: string };
 
 const props = defineProps<{ panel?: DockviewPanelApi }>();
 const { t, formatTime } = useI18n();
 const phone = useIsPhone();
 const { canvases, failure, loading, updatedAt, behind, scope: canvasScope, refresh } = useRuleCanvas(props.panel);
 const { me, admin } = useHubAdmin();
+const drafts = useRuleDrafts();
+const checks = useDraftChecks(drafts);
 
 const scope = shallowRef<'near' | 'all'>('near');
 const selected = shallowRef<string | null>(null);
+const node = shallowRef<string | null>(null);
+const tab = shallowRef<InspectorTab>('runs');
 const run = shallowRef<string | null>(null);
 const follow = shallowRef(true);
+const outcomes = shallowRef<ReadonlyMap<string, Outcome>>(new Map());
+const publishing = shallowRef<string | null>(null);
+const theirsOpen = shallowRef<string | null>(null);
 const canvas = useTemplateRef<{ zoom: number; zoomIn: () => void; zoomOut: () => void; fit: () => void }>('canvas');
+const inspector = useTemplateRef<InstanceType<typeof RuleInspector>>('inspector');
+const confirmDelete = useTemplateRef<InstanceType<typeof ConfirmPopover>>('confirmDelete');
+const desk = useTemplateRef<HTMLElement>('desk');
+const deskWidth = shallowRef(Number.POSITIVE_INFINITY);
+const pendingDelete = shallowRef<{ key: string; path: string; count: number } | null>(null);
+
+const resize = new ResizeObserver((entries) => {
+  for (const entry of entries) deskWidth.value = entry.contentRect.width;
+});
+watch(desk, (element, old) => {
+  if (old) resize.unobserve(old);
+  if (element) resize.observe(element);
+});
+onScopeDispose(() => resize.disconnect());
+const drawer = computed(() => deskWidth.value < DRAWER_BELOW_PX);
 
 const scopeOptions = computed(() => [
   { value: 'near', label: t('rules.filter.near'), title: t('rules.filter.nearTitle'), testId: 'rules-filter-near' },
   { value: 'all', label: t('rules.filter.all'), title: t('rules.filter.allTitle'), testId: 'rules-filter-all' },
 ]);
 
-const shown = computed(() => (canvases.value ? groupRules(canvases.value, scope.value === 'all') : { groups: [], links: [] }));
+const published = computed(() => (canvases.value ? groupRules(canvases.value, scope.value === 'all') : { groups: [], links: [] }));
+const shown = computed(() => ({
+  links: published.value.links,
+  groups: published.value.groups.map((group) => ({
+    ...group,
+    rules: group.rules.map((each) => {
+      const draft = drafts.value.get(each.key);
+      return draft ? { ...each, ast: draft.ast } : each;
+    }),
+  })),
+}));
 const allRules = computed(() => (canvases.value ? groupRules(canvases.value, true).groups.flatMap((group) => group.rules) : []));
+const publishedRule = computed<ShownRule | null>(() => published.value.groups.flatMap((group) => group.rules).find((each) => each.key === selected.value) ?? null);
 const rule = computed<ShownRule | null>(() => shown.value.groups.flatMap((group) => group.rules).find((each) => each.key === selected.value) ?? null);
+const draft = computed(() => (selected.value ? (drafts.value.get(selected.value) ?? null) : null));
+const check = computed(() => (selected.value ? (checks.value.get(selected.value) ?? null) : null));
+
+const isMine = (value: ShownRule) => value.hub === 'personal' || (me.value !== null && value.owner === me.value.id);
+const editable = computed(() => !phone.value && publishedRule.value !== null && isMine(publishedRule.value));
+const edit = computed(() => (editable.value && selected.value ? { key: selected.value, node: node.value } : null));
+const draftKeys = computed(() => new Set(drafts.value.keys()));
+const problems = computed(() => {
+  const all = new Map<string, ReadonlyMap<string, number>>();
+  for (const [key, each] of checks.value) if (each.result?.problems.length) all.set(key, problemCounts(each.result.problems));
+  return all;
+});
+
 const pickedRun = computed(() => rule.value?.runs.find((each) => each.id === run.value) ?? null);
-const paint = computed(() => (rule.value ? paintOf(rule.value, pickedRun.value) : null));
+const paint = computed(() => (rule.value && !draft.value ? paintOf(rule.value, pickedRun.value) : null));
 const liveRuns = computed(() => {
   const found = new Map<string, RuleRun>();
   if (!follow.value) return found;
@@ -52,6 +133,7 @@ const liveElsewhere = computed(() => {
 const paints = computed(() => {
   const all = new Map<string, Map<string, StepState>>();
   for (const each of shown.value.groups.flatMap((group) => group.rules)) {
+    if (drafts.value.has(each.key)) continue;
     const live = liveRuns.value.get(each.key);
     const own = each.key === selected.value && pickedRun.value ? paint.value : live ? paintOf(each, live) : null;
     if (own) all.set(each.key, own);
@@ -63,19 +145,195 @@ const fitKey = computed(() => `${canvasScope.value ?? ''}|${scope.value}`);
 const team = computed(() => canvases.value?.team ?? null);
 const teamError = computed(() => team.value?.error ?? null);
 
-watch(selected, () => (run.value = null));
+watch(selected, () => {
+  run.value = null;
+  theirsOpen.value = null;
+});
 watch(rule, (value) => {
   if (!value) selected.value = null;
 });
+watch([rule, node], ([value, path]) => {
+  if (value && path && path !== TRIGGER_PATH && !stepOf(value.ast as RuleAst, path)) node.value = null;
+});
 
 function ownerOf(value: ShownRule): string {
-  if (value.hub === 'personal' || value.owner === me.value?.id) return t('rules.detail.you');
+  if (isMine(value)) return t('rules.detail.you');
   return admin.value?.members.find((member) => member.id === value.owner)?.name ?? value.owner.slice(0, 8);
 }
 
+const scopeName = computed(() => {
+  const value = rule.value;
+  if (!value?.scope.startsWith('workspace:')) return t('rules.personal');
+  const id = value.scope.slice('workspace:'.length);
+  return canvases.value?.team?.canvas?.org.workspaces.find((workspace) => workspace.id === id)?.name ?? id;
+});
+const readOnlyNote = computed(() => {
+  if (!publishedRule.value) return null;
+  if (phone.value) return t('rules.edit.phoneNote');
+  return isMine(publishedRule.value) ? null : t('rules.edit.notOwner', { owner: ownerOf(publishedRule.value) });
+});
+
 function select(key: string) {
-  selected.value = selected.value === key && !phone.value ? null : key;
+  const closing = selected.value === key && !phone.value && node.value === null;
+  selected.value = closing ? null : key;
+  node.value = null;
+  tab.value = 'runs';
 }
+
+function selectNode(key: string, path: string) {
+  selected.value = key;
+  node.value = path;
+  tab.value = 'node';
+}
+
+function close() {
+  selected.value = null;
+  node.value = null;
+}
+
+function forget(key: string) {
+  if (!outcomes.value.has(key)) return;
+  const next = new Map(outcomes.value);
+  next.delete(key);
+  outcomes.value = next;
+}
+
+function remember(key: string, outcome: Outcome) {
+  const next = new Map(outcomes.value);
+  next.set(key, outcome);
+  outcomes.value = next;
+}
+
+function ruleByKey(key: string): ShownRule | null {
+  return published.value.groups.flatMap((group) => group.rules).find((each) => each.key === key) ?? null;
+}
+
+function change(key: string, apply: (ast: RuleAst) => RuleAst) {
+  const target = ruleByKey(key);
+  if (!target || !isMine(target) || phone.value) return;
+  forget(key);
+  editRule(target, apply);
+}
+
+function applyEdit(apply: (ast: RuleAst) => RuleAst) {
+  if (selected.value) change(selected.value, apply);
+}
+
+function insert(key: string, at: InsertAt, kind: StepKind) {
+  let path = '';
+  change(key, (ast) => {
+    const inserted = insertStep(ast, at, kind);
+    path = inserted.path;
+    return inserted.ast;
+  });
+  if (path) selectNode(key, path);
+}
+
+function move(key: string, path: string, delta: -1 | 1) {
+  let moved = path;
+  change(key, (ast) => {
+    const next = moveStep(ast, path, delta);
+    moved = next.path;
+    return next.ast;
+  });
+  if (selected.value === key && node.value === path) node.value = moved;
+}
+
+function removeNow(key: string, path: string) {
+  change(key, (ast) => deleteStep(ast, path));
+  if (selected.value === key && node.value === path) {
+    node.value = null;
+    tab.value = 'rule';
+  }
+}
+
+function remove(target: HTMLElement, key: string, path: string) {
+  const ast = (drafts.value.get(key)?.ast ?? ruleByKey(key)?.ast) as RuleAst | undefined;
+  const found = ast ? stepOf(ast, path) : null;
+  const count = ast && found?.kind === 'if' ? armSize(ast, path, 'then') + armSize(ast, path, 'else') : 0;
+  if (!count) {
+    removeNow(key, path);
+    return;
+  }
+  pendingDelete.value = { key, path, count };
+  confirmDelete.value?.show(target);
+}
+
+function confirmRemove() {
+  const pending = pendingDelete.value;
+  pendingDelete.value = null;
+  confirmDelete.value?.hide();
+  if (pending) removeNow(pending.key, pending.path);
+}
+
+function discard(key: string) {
+  discardDraft(key);
+  forget(key);
+  theirsOpen.value = null;
+}
+
+async function publish(key: string, base: string) {
+  const current = drafts.value.get(key);
+  if (!current || publishing.value) return;
+  publishing.value = key;
+  try {
+    const version = await publishDraft(current, base);
+    discardDraft(key);
+    remember(key, { kind: 'published', version });
+    theirsOpen.value = null;
+  } catch (error) {
+    remember(key, { kind: 'refused', message: describeError(error) });
+  } finally {
+    publishing.value = null;
+    await refresh();
+  }
+}
+
+function showRuns() {
+  node.value = null;
+  tab.value = 'runs';
+}
+
+function showDiff() {
+  if (!node.value && tab.value === 'node') tab.value = 'rule';
+  inspector.value?.showChanges();
+}
+
+const bar = computed<DraftBarView | null>(() => {
+  const current = publishedRule.value;
+  if (!current || phone.value) return null;
+  const mine = draft.value;
+  const outcome = outcomes.value.get(current.key) ?? null;
+  if (!mine) return outcome?.kind === 'published' ? { mode: 'published', name: current.name, version: shortVersion(outcome.version) } : null;
+  const busy = publishing.value === current.key;
+  if (isBehind(mine, current)) {
+    return { mode: 'conflict', name: current.name, base: shortVersion(mine.base), theirs: shortVersion(current.version), time: formatTime(current.updated_at), opened: theirsOpen.value === current.key, busy, theirChange: lineDiff(mine.baseYaml, current.yaml) };
+  }
+  const result = check.value?.result ?? null;
+  const failed = check.value?.failure ?? null;
+  const blocked = failed
+    ? t('rules.edit.bar.checkFailed', { message: failed })
+    : !result
+      ? t('rules.edit.bar.checkFirst')
+      : result.problems.length
+        ? t('rules.edit.bar.fixFirst')
+        : result.version === current.version
+          ? t('rules.edit.bar.nothing')
+          : null;
+  const refused = outcome?.kind === 'refused' ? outcome.message : null;
+  return {
+    mode: refused ? 'refused' : 'draft',
+    name: current.name,
+    base: shortVersion(mine.base),
+    version: result ? shortVersion(result.version) : t('rules.edit.publish.checking'),
+    scope: scopeName.value,
+    problems: result?.problems.length ?? 0,
+    blocked,
+    message: refused,
+    busy,
+    changes: result ? lineDiff(mine.baseYaml, result.yaml) : [],
+  };
+});
 
 const sheetOpen = computed({
   get: () => phone.value && rule.value !== null,
@@ -86,13 +344,13 @@ const sheetOpen = computed({
 
 const stopped = computed(() => {
   const at = pickedRun.value ? stoppedAt(pickedRun.value) : null;
-  return at && rule.value ? (stepAt(rule.value.ast, at)?.kind ?? at) : null;
+  return at && publishedRule.value ? (stepAt(publishedRule.value.ast, at)?.kind ?? at) : null;
 });
 const followedLine = computed(() => {
   const current = followed.value;
-  if (!current || !rule.value) return '';
+  if (!current || !publishedRule.value) return '';
   const at = stoppedAt(current);
-  const step = at ? stepAt(rule.value.ast, at) : null;
+  const step = at ? stepAt(publishedRule.value.ast, at) : null;
   const time = formatTime(current.created_at);
   if (step?.kind === 'ask') return t('rules.live.ask', { text: step.detail });
   return step ? t('rules.live.at', { time, step: [step.kind, step.detail].filter(Boolean).join(' ') }) : t('rules.live.run', { time });
@@ -107,8 +365,8 @@ const pickedStatus = computed(() => {
   <div class="rules" data-testid="rules-view">
     <div class="toolbar vr-toolbar">
       <span class="title vr-wide-only">{{ t('rules.title') }}</span>
-      <span class="subtle vr-wide-only">{{ t('rules.readOnly') }}</span>
       <VSelectButton v-model="scope" class="scope" :options="scopeOptions" :label="t('rules.filter.label')" data-testid="rules-filter" />
+      <VTag v-if="drafts.size && !phone" class="drafts" :value="t('rules.edit.drafts', { count: drafts.size })" severity="warn" data-testid="rules-drafts" />
       <span class="spacer" />
       <span v-if="updatedAt" class="subtle info vr-wide-only" data-testid="rules-updated">
         <template v-if="team">{{ t('rules.teamHub', { url: team.url }) }} · </template>{{ t('rules.updated', { time: formatTime(updatedAt) }) }}
@@ -139,6 +397,16 @@ const pickedStatus = computed(() => {
       <VMessage v-if="teamError !== null" severity="warn" size="small" data-testid="rules-team-error">{{ t('rules.empty.team', { message: teamError }) }}</VMessage>
       <p v-else-if="canvases && !team" class="subtle note" data-testid="rules-no-team">{{ t('rules.empty.noTeam') }}</p>
     </div>
+    <DraftBar
+      v-if="bar && selected"
+      :view="bar"
+      @discard="discard(selected)"
+      @show-diff="showDiff"
+      @publish="draft && publish(selected, draft.base)"
+      @toggle-theirs="theirsOpen = theirsOpen === selected ? null : selected"
+      @publish-over="publishedRule && publish(selected, publishedRule.version)"
+      @show-runs="showRuns"
+    />
     <div v-if="canvases && !shown.groups.length" class="empty" data-testid="rules-empty">
       <p class="empty-title">{{ allRules.length ? t('rules.empty.near') : t('rules.empty.title') }}</p>
       <p v-if="!allRules.length" class="subtle">{{ t('rules.empty.hint') }}</p>
@@ -146,12 +414,28 @@ const pickedStatus = computed(() => {
     <div v-else-if="phone" class="phone-body">
       <RuleList :groups="shown.groups" :selected="selected" :live="liveRuns" @open="select" />
       <VDialog v-model:visible="sheetOpen" modal dismissable-mask :show-header="false" :draggable="false" class="rule-sheet" data-testid="rule-sheet">
-        <RuleDetail v-if="rule" :rule="rule" :owner="ownerOf(rule)" :run="run" :followed="followed?.id ?? null" steps @close="selected = null" @pick="run = $event" />
+        <RuleDetail v-if="publishedRule" :rule="publishedRule" :owner="ownerOf(publishedRule)" :run="run" :followed="followed?.id ?? null" :note="readOnlyNote" steps @close="selected = null" @pick="run = $event" />
       </VDialog>
     </div>
-    <div v-else-if="canvases" class="desk">
+    <div v-else-if="canvases" ref="desk" class="desk" :data-drawer="drawer || undefined">
       <div class="stage">
-        <RuleCanvas ref="canvas" :groups="shown.groups" :links="shown.links" :selected="selected" :paints="paints" :live="live" :fit-key="fitKey" @select="select" />
+        <RuleCanvas
+          ref="canvas"
+          :groups="shown.groups"
+          :links="shown.links"
+          :selected="selected"
+          :paints="paints"
+          :live="live"
+          :fit-key="fitKey"
+          :edit="edit"
+          :drafts="draftKeys"
+          :problems="problems"
+          @select="select"
+          @select-node="selectNode"
+          @insert="insert"
+          @move="move"
+          @remove="remove"
+        />
         <div v-if="behind" class="run-bar behind" role="status" data-testid="rules-behind">
           <RefreshCw :size="13" />
           <span>{{ t('rules.live.behind') }}</span>
@@ -173,8 +457,32 @@ const pickedStatus = computed(() => {
           </span>
         </div>
       </div>
-      <RuleDetail v-if="rule" class="side" :rule="rule" :owner="ownerOf(rule)" :run="run" :followed="followed?.id ?? null" @close="selected = null" @pick="run = $event" />
+      <RuleInspector
+        v-if="rule && publishedRule && editable"
+        ref="inspector"
+        v-model:tab="tab"
+        class="side"
+        :rule="publishedRule"
+        :ast="rule.ast as RuleAst"
+        :draft="draft"
+        :check="check"
+        :node="node"
+        :owner="ownerOf(publishedRule)"
+        :scope-name="scopeName"
+        :event-kinds="canvases.eventKinds"
+        :run="run"
+        :followed="followed?.id ?? null"
+        :can-earlier="node !== null && canMove(rule.ast as RuleAst, node, -1)"
+        :can-later="node !== null && canMove(rule.ast as RuleAst, node, 1)"
+        @close="close"
+        @edit="applyEdit"
+        @move="(delta) => selected && node && move(selected, node, delta)"
+        @remove="(target) => selected && node && remove(target, selected, node)"
+        @pick="run = $event"
+      />
+      <RuleDetail v-else-if="publishedRule" class="side" :rule="publishedRule" :owner="ownerOf(publishedRule)" :run="run" :followed="followed?.id ?? null" :note="readOnlyNote" @close="close" @pick="run = $event" />
     </div>
+    <ConfirmPopover ref="confirmDelete" :question="t('rules.edit.deleteIf', { count: pendingDelete?.count ?? 0 })" :confirm-label="t('rules.edit.deleteStep')" testid="rule-delete-if-confirm" @confirm="confirmRemove" @cancel="pendingDelete = null" />
   </div>
 </template>
 
@@ -277,9 +585,25 @@ const pickedStatus = computed(() => {
 }
 
 .desk {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
+}
+
+.drafts {
+  flex: none;
+}
+
+.desk[data-drawer] .side {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  width: 340px;
+  max-width: 90%;
+  box-shadow: var(--vr-shadow-dialog);
 }
 
 .stage {
