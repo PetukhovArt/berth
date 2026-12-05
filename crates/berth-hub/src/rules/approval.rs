@@ -4,6 +4,7 @@ use berth_core::rules::{to_yaml, Rule};
 use rusqlite::{params, OptionalExtension};
 use serde_json::json;
 
+use super::canvas::WaitingVersion;
 use super::run::{schedule, RULES_CHANNEL};
 use super::{view, Approval, Published, LIVE};
 use crate::admin::{record, AuditAction};
@@ -218,6 +219,40 @@ impl Store {
                 },
             )
             .optional()?)
+    }
+
+    pub(super) fn waiting_version(&self, rule: &str) -> Result<Option<WaitingVersion>> {
+        let found = self
+            .db
+            .query_row(
+                "SELECT a.version, a.agent, a.channel, a.seq, e.content, e.tags, a.created_at
+                 FROM rule_approvals a JOIN events e ON e.channel = a.channel AND e.seq = a.seq
+                 WHERE a.rule = ?1 AND a.status = ?2 ORDER BY a.created_at DESC LIMIT 1",
+                params![rule, PENDING],
+                |r| {
+                    Ok((
+                        WaitingVersion {
+                            version: r.get(0)?,
+                            agent: r.get(1)?,
+                            channel: r.get(2)?,
+                            seq: r.get(3)?,
+                            title: r.get(4)?,
+                            diff: String::new(),
+                            created_at: r.get(6)?,
+                        },
+                        r.get::<_, String>(5)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((mut waiting, tags)) = found else {
+            return Ok(None);
+        };
+        let tags: Vec<Vec<String>> = serde_json::from_str(&tags).unwrap_or_default();
+        if let Some(detail) = tags.into_iter().find(|t| t.len() == 2 && t[0] == "detail") {
+            waiting.diff = detail[1].clone();
+        }
+        Ok(Some(waiting))
     }
 
     fn verdict_of(&self, owner: &str, channel: &str, seq: i64) -> Result<Option<bool>> {

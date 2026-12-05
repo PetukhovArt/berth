@@ -51,6 +51,8 @@ pub struct RuleView {
     pub last_skip: Option<RuleSkip>,
     #[serde(default)]
     pub disabled_reason: Option<String>,
+    #[serde(default)]
+    pub next_run_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -99,7 +101,7 @@ fn checked(ast: Value) -> Result<Rule, Refusal> {
 const SELECT_VIEW: &str =
     "SELECT r.id, r.name, r.scope, r.status, r.version, r.owner, v.ast, r.created_at, r.updated_at,
        (SELECT MAX(created_at) FROM rule_runs WHERE rule = r.id), s.event, s.reason, s.at,
-       r.disabled_reason
+       r.disabled_reason, (SELECT due_at FROM rule_timers WHERE key = 'schedule/' || r.id)
      FROM rules r JOIN rule_versions v ON v.rule = r.id AND v.version = r.version
      LEFT JOIN rule_skips s ON s.rule = r.id";
 
@@ -126,6 +128,7 @@ fn row_view(r: &rusqlite::Row) -> rusqlite::Result<RuleView> {
         last_run_at: r.get(9)?,
         last_skip,
         disabled_reason: r.get(13)?,
+        next_run_at: r.get(14)?,
     })
 }
 

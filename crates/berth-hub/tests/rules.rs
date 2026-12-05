@@ -670,6 +670,64 @@ async fn the_canvas_shows_workspace_rules_with_their_runs_and_only_the_callers_p
     assert_eq!(names(&canvas), ["eve's own", "team"]);
 }
 
+#[tokio::test]
+async fn the_canvas_shows_a_waiting_agent_version_with_its_diff_the_next_run_and_open_proposals() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    let (_ann_id, ann) = person(&url, "ann", "member").await;
+    let (_bob_id, bob) = person(&url, "bob", "member").await;
+    let agent = ann.agent("agent-1").await.unwrap();
+    let live = ann.publish_rule(&as_written()).await.unwrap().rule;
+    let request = ann
+        .publish_rule_as(&second_version(), Some(&agent))
+        .await
+        .unwrap()
+        .approval
+        .expect("the agent's version waits for approval");
+    let at = 4_102_444_800_000;
+    ann.publish_rule(&scheduled_rule("nightly", at))
+        .await
+        .unwrap();
+    let proposal = bob
+        .propose_org(&[OrgChange::SaveWorkspace {
+            id: None,
+            name: "Shop".into(),
+            slug: "shop".into(),
+        }])
+        .await
+        .unwrap();
+
+    let canvas = ann.rule_canvas().await.unwrap();
+    assert_eq!(names(&canvas), ["fix red pipeline", "nightly"]);
+    let changed = &canvas.rules[0];
+    assert_eq!(changed.rule.version, live.version, "the live version runs");
+    let waiting = changed.waiting.as_ref().expect("the agent's version shows");
+    let wanted: Rule = serde_json::from_value(second_version()).unwrap();
+    assert_eq!(waiting.version, rule_version(&wanted));
+    assert_eq!(waiting.agent, agent);
+    assert_eq!(
+        (waiting.channel.as_str(), waiting.seq),
+        (request.channel.as_str(), request.seq)
+    );
+    assert!(
+        waiting
+            .diff
+            .lines()
+            .any(|l| l.starts_with("+ ") && l.contains("failed again")),
+        "{}",
+        waiting.diff
+    );
+    assert_eq!(changed.rule.next_run_at, None);
+    assert_eq!(canvas.rules[1].rule.next_run_at, Some(at));
+    assert!(canvas.rules[1].waiting.is_none());
+    let open: Vec<&str> = canvas.proposals.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(open, [proposal.id.as_str()]);
+
+    let canvas = bob.rule_canvas().await.unwrap();
+    assert!(canvas.rules.is_empty(), "{:?}", names(&canvas));
+    assert_eq!(canvas.proposals.len(), 1, "any signed member reads them");
+}
+
 fn mention_event(id: &str) -> RuleEvent {
     RuleEvent {
         id: id.into(),

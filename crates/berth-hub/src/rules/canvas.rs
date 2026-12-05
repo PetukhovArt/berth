@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{row_view, RuleView, SELECT_VIEW};
-use crate::org::OrgView;
+use crate::org::{OrgChange, OrgProposal, OrgView, ProposalStatus};
 use crate::rights::{authorize, Member, Need, Permission, Refusal};
 use crate::server::{Reply, Shared};
 use crate::store::Store;
@@ -22,6 +22,8 @@ pub struct RuleCanvas {
     pub org: OrgView,
     #[serde(default)]
     pub rules: Vec<CanvasRule>,
+    #[serde(default)]
+    pub proposals: Vec<OrgProposal>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -32,6 +34,20 @@ pub struct CanvasRule {
     pub yaml: String,
     #[serde(default)]
     pub runs: Vec<RunView>,
+    #[serde(default)]
+    pub waiting: Option<WaitingVersion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitingVersion {
+    pub version: String,
+    pub agent: String,
+    pub channel: String,
+    pub seq: i64,
+    pub title: String,
+    #[serde(default)]
+    pub diff: String,
+    pub created_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -117,18 +133,54 @@ impl Store {
         Ok(runs)
     }
 
+    fn open_proposals(&self) -> Result<Vec<OrgProposal>> {
+        let rows = self.rows(
+            "SELECT id, author, created_at, map FROM org_proposals WHERE status = 'open'
+             ORDER BY created_at DESC, id",
+            [],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            },
+        )?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(id, author, created_at, map)| {
+                let changes: Vec<OrgChange> = serde_json::from_str(&map).ok()?;
+                Some(OrgProposal {
+                    id,
+                    author,
+                    created_at,
+                    status: ProposalStatus::Open,
+                    changes,
+                })
+            })
+            .collect())
+    }
+
     fn rule_canvas(&self, m: &Member, runs: usize) -> Result<RuleCanvas> {
         let mut rules = Vec::new();
         for rule in self.rules_seen_by(m)? {
+            let waiting = if rule.owner == m.id {
+                self.waiting_version(&rule.id)?
+            } else {
+                None
+            };
             rules.push(CanvasRule {
                 yaml: yaml_of(&rule.ast),
                 runs: self.last_runs(&rule.id, runs)?,
+                waiting,
                 rule,
             });
         }
         Ok(RuleCanvas {
             org: self.org_view()?,
             rules,
+            proposals: self.open_proposals()?,
         })
     }
 }
