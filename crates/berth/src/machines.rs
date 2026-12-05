@@ -181,6 +181,18 @@ pub fn run_place(
     isolation: Option<String>,
     sandbox: Option<String>,
 ) -> Result<()> {
+    if isolation.as_deref() == Some("container") && on.is_none() && labels.is_empty() {
+        bail!("--isolation container needs --on or --label: name the Machine whose container runs the Agent");
+    }
+    if req.chat
+        || req.name.is_some()
+        || req.definition.is_some()
+        || req.access.is_some()
+        || !req.write.is_empty()
+        || !req.read.is_empty()
+    {
+        bail!("--chat, --name, --definition, --access, --write and --read work only for a session started here, not for one placed on a Machine or in a sandbox");
+    }
     let prompt = req.prompt.trim();
     if prompt.is_empty() {
         bail!("the prompt is empty: the new session needs a task to start on");

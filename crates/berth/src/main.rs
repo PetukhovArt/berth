@@ -1033,7 +1033,10 @@ fn main() -> Result<()> {
                 write,
                 read,
             };
-            if on.is_some() || !label.is_empty() || isolation.as_deref() == Some("sandbox") {
+            if on.is_some()
+                || !label.is_empty()
+                || isolation.as_deref().is_some_and(|i| i != "host")
+            {
                 machines::run_place(req, on, label, isolation, sandbox)
             } else {
                 start::run_start(req)
