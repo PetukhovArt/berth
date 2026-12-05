@@ -293,14 +293,17 @@ async fn poll_tasks(connectors: Arc<Connectors>, emit: Emitter) {
         if !task_notice::KINDS.iter().any(|kind| on(kind)) {
             continue;
         }
-        let Some(issues) = search_tasks(&connectors, TASK_JQL).await else {
+        let Some(issues) = search_tasks(&connectors, on(task_notice::TASK_MENTION)).await else {
             continue;
         };
         let mut observed = Vec::new();
         let mut subjects = Vec::new();
-        for issue in issues {
+        for (issue, mentions) in issues {
             let object = task_notice::object(&issue.connector, &issue.key);
-            observed.push(task_notice::assigned(object.clone(), &issue.status));
+            observed.push(match mentions {
+                Some(count) => task_notice::mentioned(object.clone(), count),
+                None => task_notice::assigned(object.clone(), &issue.status),
+            });
             subjects.push(Subject {
                 object,
                 label: issue.key,
@@ -318,16 +321,29 @@ async fn poll_tasks(connectors: Arc<Connectors>, emit: Emitter) {
     }
 }
 
-async fn search_tasks(connectors: &Connectors, jql: &str) -> Option<Vec<JiraIssueSummary>> {
+async fn search_tasks(
+    connectors: &Connectors,
+    mentions: bool,
+) -> Option<Vec<(JiraIssueSummary, Option<u64>)>> {
     let mut issues = Vec::new();
     for record in connectors.records() {
         if record.kind != Kind::Jira {
             continue;
         }
-        let found = jira::jira_search(connectors, record.id, jql.to_string(), None, Some(100))
-            .await
-            .ok()?;
-        issues.extend(found.issues);
+        let found = jira::jira_search(
+            connectors,
+            record.id.clone(),
+            TASK_JQL.to_string(),
+            None,
+            Some(100),
+        )
+        .await
+        .ok()?;
+        issues.extend(found.issues.into_iter().map(|issue| (issue, None)));
+        if mentions {
+            let found = jira::mentions(connectors, record.id).await.ok()?;
+            issues.extend(found.into_iter().map(|(issue, count)| (issue, Some(count))));
+        }
     }
     Some(issues)
 }

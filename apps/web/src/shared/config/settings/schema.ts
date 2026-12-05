@@ -189,6 +189,13 @@ export const SETTINGS = {
     description: 'settings.def.notifyTaskStatus.description',
     category: 'notifications',
   },
+  'notifications.taskMention': {
+    type: 'boolean',
+    default: true,
+    label: 'settings.def.notifyTaskMention.label',
+    description: 'settings.def.notifyTaskMention.description',
+    category: 'notifications',
+  },
   'terminal.font_family': {
     type: 'string',
     default: monoFont,

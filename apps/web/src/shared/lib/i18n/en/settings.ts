@@ -147,6 +147,10 @@ export const settings = {
       label: 'The status of your Jira task changes',
       description: 'Notify when a task assigned to you stays in a new status for 3 minutes. Desktop app, and the phone when push is on.',
     },
+    notifyTaskMention: {
+      label: 'You are mentioned in a Jira comment',
+      description: 'Notify when someone mentions you in a comment on a Jira task; mentions in one minute come as one notification with their count. Desktop app, and the phone when push is on.',
+    },
     launchAtLogin: {
       label: 'Launch Berth at login',
       description: 'Starts Berth when you sign in to your computer. It opens hidden in the tray or menu bar and does not take focus. Desktop app only.',

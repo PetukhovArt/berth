@@ -12,6 +12,7 @@ export const attention = {
     channelUnread: 'New messages in {label} ({count})',
     taskAssigned: '{label} is assigned to you: {title}',
     taskStatus: '{label} moved to {status}: {title}',
+    taskMention: 'You are mentioned in {label} ({count}): {title}',
     several: '{label} needs you: {title}',
   },
   dismiss: 'Dismiss',

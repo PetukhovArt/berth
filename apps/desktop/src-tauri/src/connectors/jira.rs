@@ -6,6 +6,8 @@ use super::types::{Kind, Person};
 use super::{Connectors, Ctx};
 
 const FIELDS: &str = "summary,status,priority,issuetype,assignee,updated";
+const MENTION_FIELDS: &str = "summary,status,priority,issuetype,assignee,updated,comment";
+const MENTION_JQL: &str = "comment ~ currentUser() AND updated >= -7d";
 
 #[derive(Debug, Serialize)]
 pub struct JiraIssueSummary {
@@ -133,6 +135,68 @@ fn names(list: &Value) -> Vec<String> {
         .collect()
 }
 
+async fn search(ctx: &Ctx, jql: &str, start: u32, limit: u32, fields: &str) -> ApiResult<Value> {
+    let (start_text, limit_text) = (start.to_string(), limit.to_string());
+    if is_cloud(ctx) {
+        ctx.api
+            .json(
+                &format!("{}/search/jql", api(ctx)),
+                &[
+                    ("jql", jql),
+                    ("maxResults", limit_text.as_str()),
+                    ("fields", fields),
+                ],
+            )
+            .await
+    } else {
+        ctx.api
+            .json(
+                &format!("{}/search", api(ctx)),
+                &[
+                    ("jql", jql),
+                    ("startAt", start_text.as_str()),
+                    ("maxResults", limit_text.as_str()),
+                    ("fields", fields),
+                ],
+            )
+            .await
+    }
+}
+
+pub async fn mentions(
+    state: &Connectors,
+    connector: String,
+) -> Result<Vec<(JiraIssueSummary, u64)>, String> {
+    let ctx = state.ctx(&connector, &[Kind::Jira]).await?;
+    let me = whoami(&ctx).await?.username;
+    let (jql, mark) = if is_cloud(&ctx) {
+        (MENTION_JQL.to_string(), format!("[~accountid:{me}]"))
+    } else {
+        (
+            format!("comment ~ \"{me}\" AND updated >= -7d"),
+            format!("[~{me}]"),
+        )
+    };
+    let found = search(&ctx, &jql, 0, 100, MENTION_FIELDS).await?;
+    Ok(found["issues"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|issue| {
+            let count = issue["fields"]["comment"]["comments"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|comment| {
+                    text(&comment["body"]).contains(&mark)
+                        && person(&comment["author"]).is_none_or(|author| author.username != me)
+                })
+                .count();
+            Some((summary(&ctx, issue)?, count as u64))
+        })
+        .collect())
+}
+
 pub async fn jira_search(
     state: &Connectors,
     connector: String,
@@ -143,31 +207,7 @@ pub async fn jira_search(
     let ctx = state.ctx(&connector, &[Kind::Jira]).await?;
     let start = start.unwrap_or(0);
     let limit = limit.unwrap_or(50).clamp(1, 100);
-    let (start_text, limit_text) = (start.to_string(), limit.to_string());
-    let found = if is_cloud(&ctx) {
-        ctx.api
-            .json(
-                &format!("{}/search/jql", api(&ctx)),
-                &[
-                    ("jql", jql.as_str()),
-                    ("maxResults", limit_text.as_str()),
-                    ("fields", FIELDS),
-                ],
-            )
-            .await?
-    } else {
-        ctx.api
-            .json(
-                &format!("{}/search", api(&ctx)),
-                &[
-                    ("jql", jql.as_str()),
-                    ("startAt", start_text.as_str()),
-                    ("maxResults", limit_text.as_str()),
-                    ("fields", FIELDS),
-                ],
-            )
-            .await?
-    };
+    let found = search(&ctx, &jql, start, limit, FIELDS).await?;
     let issues: Vec<JiraIssueSummary> = found["issues"]
         .as_array()
         .into_iter()
