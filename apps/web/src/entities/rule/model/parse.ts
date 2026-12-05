@@ -1,4 +1,4 @@
-import type { CanvasRule, OrgProject, OrgWorkspace, RuleCanvas, RuleCanvases, RuleOrg, RuleRun, StepProgress, StepState, TeamCanvas, WorkspaceLink } from './types';
+import type { CanvasRule, OrgProject, OrgWorkspace, RuleCanvas, RuleCanvases, RuleOrg, RuleRun, RuleSkip, StepProgress, StepState, TeamCanvas, WaitingVersion, WorkspaceLink } from './types';
 
 type Raw = Record<string, unknown>;
 
@@ -9,6 +9,7 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 const maybeText = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 const number = (value: unknown): number => (typeof value === 'number' ? value : 0);
+const maybeNumber = (value: unknown): number | null => (typeof value === 'number' ? value : null);
 
 function step(value: unknown): StepProgress | null {
   const raw = record(value);
@@ -34,6 +35,16 @@ function run(value: unknown): RuleRun | null {
   };
 }
 
+function skip(value: unknown): RuleSkip | null {
+  const raw = record(value);
+  return raw && typeof raw.at === 'number' ? { event: text(raw.event), reason: text(raw.reason), at: raw.at } : null;
+}
+
+function waiting(value: unknown): WaitingVersion | null {
+  const raw = record(value);
+  return raw && typeof raw.version === 'string' ? { version: raw.version, agent: text(raw.agent), created_at: number(raw.created_at) } : null;
+}
+
 function rule(value: unknown): CanvasRule | null {
   const raw = record(value);
   if (!raw || typeof raw.id !== 'string' || typeof raw.name !== 'string') return null;
@@ -47,9 +58,13 @@ function rule(value: unknown): CanvasRule | null {
     ast: raw.ast,
     created_at: number(raw.created_at),
     updated_at: number(raw.updated_at),
-    last_run_at: typeof raw.last_run_at === 'number' ? raw.last_run_at : null,
+    last_run_at: maybeNumber(raw.last_run_at),
+    last_skip: skip(raw.last_skip),
+    disabled_reason: maybeText(raw.disabled_reason),
+    next_run_at: maybeNumber(raw.next_run_at),
     yaml: text(raw.yaml),
     runs: list(raw.runs).map(run).filter((item): item is RuleRun => item !== null),
+    waiting: waiting(raw.waiting),
   };
 }
 

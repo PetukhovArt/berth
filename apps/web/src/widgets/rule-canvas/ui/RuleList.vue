@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { stepsOf, triggerOf, type RuleGroup, type RuleStep, type ShownRule } from '../../../entities/rule';
+import { ruleBadge, stepsOf, triggerOf, type RuleGroup, type RuleStep, type ShownRule } from '../../../entities/rule';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { ChevronRight, Layers, UserRound, Zap } from '../../../shared/ui/icons';
 import { VRowButton } from '../../../shared/ui/kit';
-import { BADGED_STATUS } from '../lib/look';
 import RuleStatus from './RuleStatus.vue';
 
 defineProps<{ groups: RuleGroup[]; selected: string | null }>();
@@ -44,7 +43,7 @@ function chips(rule: ShownRule): string[] {
         <span class="row-body">
           <span class="row-head">
             <span class="name">{{ rule.name }}</span>
-            <RuleStatus v-if="BADGED_STATUS.includes(rule.status)" :status="rule.status" />
+            <RuleStatus :badge="ruleBadge(rule)" />
             <ChevronRight :size="12" class="subtle" />
           </span>
           <span class="steps">

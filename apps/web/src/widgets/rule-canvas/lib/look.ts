@@ -25,7 +25,5 @@ export const RUN_COLOR: Record<RunTone, string> = {
   other: 'var(--vr-color-text-muted)',
 };
 
-export const BADGED_STATUS: readonly string[] = ['pending', 'denied', 'disabled'];
-
 const KNOWN_RUN = ['live', 'done', 'failed', 'abandoned'] as const;
 export const runStatusKey = (status: string) => KNOWN_RUN.find((known) => known === status) ?? null;

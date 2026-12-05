@@ -1,27 +1,28 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { isPaintable, runTone, shortVersion, stepsOf, stoppedAt, triggerOf, TRIGGER_PATH, type RuleRun, type RuleStep, type ShownRule, type StepState } from '../../../entities/rule';
+import { freshSkip, isPaintable, ruleStatus, runTone, shortVersion, stepsOf, stoppedAt, triggerOf, turnedOff, TRIGGER_PATH, type RuleRun, type RuleStep, type ShownRule, type StepState } from '../../../entities/rule';
 import { copyText } from '../../../shared/lib/atlassian';
 import { highlightLines } from '../../../shared/lib/content/highlight';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { Copy, X } from '../../../shared/ui/icons';
-import { VButton, VRowButton, vTooltip } from '../../../shared/ui/kit';
+import { Copy, SkipForward, X } from '../../../shared/ui/icons';
+import { VButton, VMessage, VRowButton, vTooltip } from '../../../shared/ui/kit';
 import { RUN_COLOR, runStatusKey, STATE_COLOR, STATE_ICON } from '../lib/look';
+import { useWhen } from '../lib/when';
 import RuleStatus from './RuleStatus.vue';
 
 const props = defineProps<{ rule: ShownRule; owner: string; run: string | null; steps?: boolean }>();
 const emit = defineEmits<{ close: []; pick: [run: string | null] }>();
-const { t, formatDate, formatTime } = useI18n();
+const { t, formatDate } = useI18n();
+const when = useWhen();
 
 const lines = computed(() => highlightLines(props.rule.yaml.trimEnd(), 'rule.yaml'));
 const runs = computed(() => props.rule.runs);
 const picked = computed(() => runs.value.find((run) => run.id === props.run) ?? null);
 const hasOld = computed(() => runs.value.some((run) => !isPaintable(props.rule, run)));
-
-const DAY = 86_400_000;
-function when(ms: number): string {
-  return Date.now() - ms < DAY && new Date(ms).getDate() === new Date().getDate() ? formatTime(ms) : formatDate(ms, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-}
+const off = computed(() => turnedOff(props.rule));
+const waiting = computed(() => props.rule.waiting);
+const skip = computed(() => props.rule.last_skip);
+const skipFirst = computed(() => freshSkip(props.rule) !== null);
 
 function runLabel(run: RuleRun): string {
   const status = runStatusKey(run.status);
@@ -69,10 +70,16 @@ function pick(run: RuleRun) {
         </VButton>
       </div>
       <div class="meta">
-        <RuleStatus :status="rule.status" />
+        <RuleStatus :badge="ruleStatus(rule)" />
         <span class="mono">{{ rule.scope }}</span>
         <span>{{ t('rules.detail.owner', { owner }) }} · {{ t('rules.detail.version', { version: shortVersion(rule.version) }) }} · {{ t('rules.detail.updated', { date: formatDate(rule.updated_at, { dateStyle: 'medium' }) }) }}</span>
+        <span v-if="rule.next_run_at !== null" data-testid="rule-next-run">{{ t('rules.nextRun', { time: when(rule.next_run_at) }) }}</span>
       </div>
+      <VMessage v-if="off?.by === 'person'" severity="secondary" size="small" data-testid="rule-off">{{ t('rules.detail.offByPerson', { name: off.name }) }}</VMessage>
+      <VMessage v-else-if="off?.by === 'hub'" severity="error" size="small" data-testid="rule-off">{{ t('rules.detail.offByHub', { reason: off.reason }) }}</VMessage>
+      <VMessage v-if="waiting" severity="warn" size="small" data-testid="rule-waiting">
+        {{ t(rule.status === 'live' ? 'rules.detail.waitingOverLive' : 'rules.detail.waitingNew', { agent: waiting.agent, version: shortVersion(waiting.version), time: when(waiting.created_at) }) }}
+      </VMessage>
     </header>
     <div class="body">
       <div class="section-head">
@@ -86,8 +93,15 @@ function pick(run: RuleRun) {
         <h3>{{ t('rules.detail.lastRuns', { count: runs.length }) }}</h3>
         <span v-if="runs.length" class="subtle">{{ t('rules.detail.newestFirst') }}</span>
       </div>
-      <p v-if="!runs.length" class="subtle">{{ t('rules.detail.noRuns') }}</p>
+      <p v-if="!runs.length && !skipFirst" class="subtle">{{ t('rules.detail.noRuns') }}</p>
       <div v-else class="runs" data-testid="rule-runs">
+        <div v-if="skip && skipFirst" class="run skip-row" data-testid="rule-skip">
+          <span class="run-line">
+            <span class="time">{{ when(skip.at) }}</span>
+            <span class="run-status skipped"><SkipForward :size="11" />{{ t('rules.skip.label') }}</span>
+            <span v-tooltip="skip.reason" class="why">{{ skip.reason }}</span>
+          </span>
+        </div>
         <VRowButton
           v-for="item in runs"
           :key="item.id"
@@ -108,6 +122,7 @@ function pick(run: RuleRun) {
           </span>
         </VRowButton>
       </div>
+      <p v-if="skip && !skipFirst" class="subtle" data-testid="rule-skip">{{ t('rules.skip.older', { time: when(skip.at), reason: skip.reason }) }}</p>
       <p v-if="runs.length" class="subtle">{{ hasOld ? t('rules.detail.oldHint') : t('rules.detail.pickHint') }}</p>
       <template v-if="steps && picked && stepStates.length">
         <h3>{{ t('rules.detail.stepsIn', { time: when(picked.created_at) }) }}</h3>
@@ -255,6 +270,15 @@ h3 {
 .run[aria-disabled='true'] {
   opacity: 0.6;
   cursor: default;
+}
+
+.skip-row {
+  display: flex;
+  align-items: center;
+}
+
+.skipped {
+  color: var(--vr-status-idle);
 }
 
 .run-line {

@@ -1,6 +1,5 @@
 import { MarkerType } from '@vue-flow/core';
-import { BADGED_STATUS } from './look';
-import { stepsOf, triggerOf, triggerSummary, TRIGGER_PATH, type GroupLink, type RuleGroup, type RuleStep, type ShownRule, type StepKind, type StepState } from '../../../entities/rule';
+import { freshSkip, ruleBadge, stepsOf, triggerOf, triggerSummary, TRIGGER_PATH, type GroupLink, type RuleBadge, type RuleGroup, type RuleSkip, type RuleStep, type ShownRule, type StepKind, type StepState } from '../../../entities/rule';
 
 export const NODE_W = 132;
 export const NODE_H = 44;
@@ -16,7 +15,7 @@ const MIN_GROUP_W = 280;
 export const LINK_OUT_Y = 48;
 export const LINK_IN_Y = 100;
 
-export type StepNodeData = { ruleKey: string; path: string; kind: StepKind | 'trigger'; caption: string; detail: string; badge: string | null; filtered: boolean; state: StepState | null };
+export type StepNodeData = { ruleKey: string; path: string; kind: StepKind | 'trigger'; caption: string; detail: string; badge: RuleBadge | null; skip: RuleSkip | null; nextRunAt: number | null; filtered: boolean; state: StepState | null };
 export type LaneNodeData = { ruleKey: string; name: string; selected: boolean; width: number; height: number };
 export type GroupNodeData = { group: RuleGroup; width: number; height: number };
 
@@ -117,8 +116,8 @@ function laneOf(rule: ShownRule, groupId: string, top: number, options: Options)
     selectable: false,
     focusable: false,
     data: spot.step
-      ? { ruleKey: rule.key, path: spot.step.path, kind: spot.step.kind, caption: spot.step.kind, detail: spot.step.detail, badge: null, filtered: false, state: paint?.get(spot.step.path) ?? null }
-      : { ruleKey: rule.key, path: TRIGGER_PATH, kind: 'trigger', caption: triggerSummary(trigger), detail: trigger.on, badge: BADGED_STATUS.includes(rule.status) ? rule.status : null, filtered: trigger.filtered, state: paint?.get(TRIGGER_PATH) ?? null },
+      ? { ruleKey: rule.key, path: spot.step.path, kind: spot.step.kind, caption: spot.step.kind, detail: spot.step.detail, badge: null, skip: null, nextRunAt: null, filtered: false, state: paint?.get(spot.step.path) ?? null }
+      : { ruleKey: rule.key, path: TRIGGER_PATH, kind: 'trigger', caption: triggerSummary(trigger), detail: trigger.on, badge: ruleBadge(rule), skip: freshSkip(rule), nextRunAt: rule.next_run_at, filtered: trigger.filtered, state: paint?.get(TRIGGER_PATH) ?? null },
   }));
   const edges: FlowEdge[] = placed.edges.map((edge, index) => ({
     id: `${rule.key}#${index}`,

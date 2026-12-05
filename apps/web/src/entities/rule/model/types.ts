@@ -12,6 +12,8 @@ export type RuleRun = {
   event: RunEvent | null;
   steps: StepProgress[];
 };
+export type RuleSkip = { event: string; reason: string; at: number };
+export type WaitingVersion = { version: string; agent: string; created_at: number };
 export type CanvasRule = {
   id: string;
   name: string;
@@ -23,8 +25,12 @@ export type CanvasRule = {
   created_at: number;
   updated_at: number;
   last_run_at: number | null;
+  last_skip: RuleSkip | null;
+  disabled_reason: string | null;
+  next_run_at: number | null;
   yaml: string;
   runs: RuleRun[];
+  waiting: WaitingVersion | null;
 };
 export type OrgWorkspace = { id: string; name: string; slug: string };
 export type OrgProject = { id: string; name: string; workspace: string | null };

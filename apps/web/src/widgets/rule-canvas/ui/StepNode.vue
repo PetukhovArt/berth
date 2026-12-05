@@ -2,21 +2,25 @@
 import { computed } from 'vue';
 import { Handle, Position } from '@vue-flow/core';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { Funnel } from '../../../shared/ui/icons';
+import { Funnel, SkipForward } from '../../../shared/ui/icons';
 import { vTooltip } from '../../../shared/ui/kit';
 import { KIND_ICON, STATE_COLOR, STATE_ICON } from '../lib/look';
 import { NODE_H, NODE_W, type StepNodeData } from '../lib/layout';
 import { useSelectRule } from '../lib/select-scope';
+import { useWhen } from '../lib/when';
 import RuleStatus from './RuleStatus.vue';
 
 const props = defineProps<{ data: StepNodeData }>();
 const { t } = useI18n();
 const select = useSelectRule();
+const when = useWhen();
 
 const trigger = computed(() => props.data.kind === 'trigger');
+const skipped = computed(() => (props.data.skip ? t('rules.skip.line', { time: when(props.data.skip.at), reason: props.data.skip.reason }) : null));
 const label = computed(() => {
   const head = trigger.value ? `${t('rules.trigger')} ${props.data.detail}` : `${props.data.kind} ${props.data.detail}`;
-  return props.data.state ? `${head}, ${t(`rules.state.${props.data.state}`)}` : head;
+  const next = props.data.nextRunAt === null ? '' : `, ${t('rules.nextRun', { time: when(props.data.nextRunAt) })}`;
+  return props.data.state ? `${head}${next}, ${t(`rules.state.${props.data.state}`)}` : `${head}${next}`;
 });
 const tone = computed(() => (props.data.state ? { '--state': STATE_COLOR[props.data.state] } : undefined));
 </script>
@@ -41,7 +45,8 @@ const tone = computed(() => (props.data.state ? { '--state': STATE_COLOR[props.d
     <span class="top">
       <component :is="KIND_ICON[data.kind]" :size="11" class="icon" />
       <span class="caption">{{ data.caption }}</span>
-      <RuleStatus v-if="data.badge" :status="data.badge" />
+      <RuleStatus :badge="data.badge" />
+      <span v-if="skipped" v-tooltip="skipped" class="mark skip" role="img" :aria-label="skipped" data-testid="rule-skip-mark"><SkipForward :size="11" /></span>
       <span v-if="data.filtered" v-tooltip="t('rules.filtered')" class="mark"><Funnel :size="11" /></span>
       <component :is="STATE_ICON[data.state]" v-if="data.state" :size="12" :stroke-width="2.2" class="state" />
     </span>
@@ -107,6 +112,10 @@ const tone = computed(() => (props.data.state ? { '--state': STATE_COLOR[props.d
 .mark {
   display: inline-flex;
   flex: none;
+}
+
+.skip {
+  color: var(--vr-status-idle);
 }
 
 .caption,

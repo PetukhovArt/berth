@@ -21,6 +21,11 @@ function roleName(value: unknown, admin: HubAdmin): string | null {
   return role === undefined || role === value ? null : roleName(role, admin);
 }
 
+function linkEnds(target: string): { provider: string; consumer: string } {
+  const [provider = target, consumer = ''] = target.split('->');
+  return { provider, consumer };
+}
+
 export function auditSentence(entry: HubAuditEntry, admin: HubAdmin): string {
   const actor = entry.actor_name || entry.actor;
   const detail = parseDetail(entry.detail);
@@ -56,6 +61,36 @@ export function auditSentence(entry: HubAuditEntry, admin: HubAdmin): string {
       return t('hub.audit.rulePublished', { actor, rule: String(field(detail.after, 'name') ?? entry.target) });
     case 'rule.deleted':
       return t('hub.audit.ruleDeleted', { actor, rule: String(field(detail.before, 'name') ?? entry.target) });
+    case 'rule.approved':
+      return t('hub.audit.ruleApproved', { actor, rule: String(field(detail.after, 'name') ?? entry.target) });
+    case 'rule.disabled':
+      return t('hub.audit.ruleDisabled', { actor, rule: String(field(detail.after, 'name') ?? entry.target) });
+    case 'rule.enabled':
+      return t('hub.audit.ruleEnabled', { actor, rule: String(field(detail.after, 'name') ?? entry.target) });
+    case 'workspace.saved':
+      return t(detail.before === null ? 'hub.audit.workspaceCreated' : 'hub.audit.workspaceSaved', { actor, workspace: String(field(detail.after, 'name') ?? entry.target) });
+    case 'workspace.removed':
+      return t('hub.audit.workspaceRemoved', { actor, workspace: String(field(detail.before, 'name') ?? entry.target) });
+    case 'project.assigned': {
+      const workspace = field(detail.after, 'workspace');
+      return typeof workspace === 'string' ? t('hub.audit.projectAssigned', { actor, project: entry.target, workspace }) : t('hub.audit.projectUnassigned', { actor, project: entry.target });
+    }
+    case 'workspace.linked':
+      return t(field(detail.after, 'work') === true ? 'hub.audit.workspaceLinkedWork' : 'hub.audit.workspaceLinked', { actor, ...linkEnds(entry.target) });
+    case 'workspace.unlinked':
+      return t('hub.audit.workspaceUnlinked', { actor, ...linkEnds(entry.target) });
+    case 'namespace.claimed':
+      return t('hub.audit.namespaceClaimed', { actor, namespace: entry.target });
+    case 'namespace.released':
+      return t('hub.audit.namespaceReleased', { actor, namespace: entry.target });
+    case 'store.committed': {
+      const paths = field(entry.detail, 'paths');
+      return t('hub.audit.storeCommitted', { actor, count: Array.isArray(paths) ? paths.length : 0 });
+    }
+    case 'store.pushed': {
+      const paths = field(entry.detail, 'paths');
+      return t('hub.audit.storePushed', { actor, ref: entry.target, count: Array.isArray(paths) ? paths.length : 0 });
+    }
     default:
       return t('hub.audit.unknown', { actor, action: entry.action, target: entry.target });
   }

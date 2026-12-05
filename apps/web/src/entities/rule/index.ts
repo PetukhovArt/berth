@@ -1,4 +1,5 @@
-export type { RuleCanvases, RuleRun, ShownRule, StepState } from './model/types';
+export type { RuleCanvases, RuleRun, RuleSkip, ShownRule, StepState } from './model/types';
+export { freshSkip, ruleBadge, ruleStatus, turnedOff, type RuleBadge } from './lib/status';
 export { parseCanvases } from './model/parse';
 export { stepAt, stepsOf, triggerOf, triggerSummary, type RuleStep, type StepKind } from './lib/steps';
 export { groupRules, type GroupLink, type RuleGroup } from './lib/groups';
