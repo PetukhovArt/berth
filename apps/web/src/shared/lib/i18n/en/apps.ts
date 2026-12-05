@@ -22,6 +22,19 @@ export const apps = {
     org: 'Organization',
     default: 'Default',
   },
+  fork: {
+    action: 'Fork',
+    hint: 'Copy this default App into your own Apps to change it',
+  },
+  rebase: {
+    behind: 'The default {name} changed since your fork.',
+    action: 'Rebase',
+    running: 'Rebasing your fork on the new {name}…',
+    done: 'Rebased on the new {name}.',
+    conflicts: 'Rebase stopped at conflicts: the marked files are in {dir}.',
+    resolve: 'Resolve with an Agent',
+    prompt: 'The rebase of my App fork `{name}` stopped at conflicts. In {dir}, index.html holds the conflict markers (yours, base, default); base.html and default.html are beside it. Resolve the conflicts in index.html, keeping my changes and the new default, then run `berth apps publish {dir}`.',
+  },
   empty: {
     text: 'No Apps yet. Ask an Agent to build one:',
     ask: 'Build me an App that lists my Sessions waiting for me, then run berth apps publish.',

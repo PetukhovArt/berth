@@ -110,6 +110,10 @@ merge is saved with the new base; when you and the default changed the same line
 and the marked `index.html` waits in `app-rebase/board/` in the data directory, beside `base.html`
 and `default.html`.
 
+The panel does the same: a default App's panel has `Fork`, a fork that is behind shows a notice with
+`Rebase`, and a rebase that stops at conflicts offers `Resolve with an Agent`, which opens the New
+Session form with a prompt that names the folder and ends with `berth apps publish`.
+
 A fork that this Berth can no longer open, for example one written for an App Bridge version it does
 not speak, opens as the default with a notice that says why.
 

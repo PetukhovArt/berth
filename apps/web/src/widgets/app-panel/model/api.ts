@@ -16,3 +16,7 @@ export const listApps = (workspace: string | null) => hubJson<ListedApp[]>({ Lis
 export const readApp = (name: string, workspace: string | null) => hubJson<OpenedApp>({ ReadApp: { name, workspace } });
 
 export const appCall = (appRef: string, tool: string, args: unknown) => hubJson<unknown>({ AppCall: { app_ref: appRef, tool, args_json: JSON.stringify(args ?? {}) } });
+
+export type AppChanged = { up_to_date?: boolean; conflicts?: string };
+
+export const changeApp = (change: { fork: { name: string } } | { rebase: { name: string } }) => hubJson<AppChanged>({ ChangeApp: { change_json: JSON.stringify(change), agent: null } });

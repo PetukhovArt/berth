@@ -42,6 +42,7 @@
 - Added a default App `board`, and `berth apps fork` and `berth apps rebase`: a fork that no longer works with this Berth is shown as the default with a notice (#108)
 - Added the `app.called` Event: an App with `rules.write` can start a personal rule (#108)
 - Added Apps in the desktop app: `Open App…` lists the Apps you can open, and an App from the Hub Store opens in a dock panel, in a sandbox, and reads and posts only what its manifest lists (#108)
+- Added `Fork` on a default App's panel, and after an update that changes the default, `Rebase` on your fork's panel; a rebase that stops at conflicts offers to resolve them with an Agent (#108)
 - Added editing of your own rules on the rules canvas: add a step with the `+` on an edge, change the Trigger, each step and the rule settings in the inspector, see problems on their step before you publish, and publish with a diff; a draft stays on this device until you publish or discard it, and an edit made on the hub meanwhile shows both versions before you publish over it (#107)
 - Added New rule on the rules canvas with Blank, Schedule and Webhook templates, a switch that turns a rule off and on, Delete rule, and Approve or Reject of a version an Agent wrote; a webhook rule shows its URL and secret once when you publish it (#107)
 - Added Org Proposals on the rules canvas: a chip shows the open proposal, the canvas draws its new Workspaces, Projects and links over the map, and a holder of Manage Workspaces applies it as proposed or only the ticked changes (#107)

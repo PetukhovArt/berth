@@ -6,8 +6,9 @@ import { openUrl } from '../../../shared/api/connectors/api';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { hostText } from '../../../shared/lib/i18n/hostText';
 import { isDark } from '../../../shared/ui/appearance';
-import { describeError, useOpenWorkspace } from '../../../entities/session';
-import { appCall, readApp, type OpenedApp } from '../model/api';
+import { describeError, useAction, useOpenWorkspace } from '../../../entities/session';
+import { startCreateInMain } from '../../../features/new-session';
+import { appCall, changeApp, readApp, type OpenedApp } from '../model/api';
 import { rpcMessage, webLink, wrapperDoc, type RpcMessage } from '../model/frame';
 import { mayText, scopeLabel } from '../model/labels';
 
@@ -25,6 +26,9 @@ const failure = shallowRef<string | null>(null);
 const started = shallowRef(false);
 const stalled = shallowRef(false);
 const refused = shallowRef<string | null>(null);
+const loads = shallowRef(0);
+const changing = useAction();
+const rebased = shallowRef<'done' | { conflicts: string } | null>(null);
 let startTimer: ReturnType<typeof setTimeout> | undefined;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let generation = 0;
@@ -49,6 +53,7 @@ async function load() {
     if (mine !== generation) return;
     app.value = opened;
     doc.value = wrapperDoc(opened.html);
+    loads.value++;
     startTimer = setTimeout(() => (stalled.value = !started.value), START_MS);
   } catch (error) {
     if (mine === generation) {
@@ -56,6 +61,29 @@ async function load() {
       failure.value = describeError(error);
     }
   }
+}
+
+const forkable = computed(() => app.value?.scope === 'default' && !app.value.fell_back);
+
+function fork() {
+  rebased.value = null;
+  void changing.run(async () => {
+    await changeApp({ fork: { name: props.name } });
+    await load();
+  });
+}
+
+function rebaseFork() {
+  rebased.value = null;
+  void changing.run(async () => {
+    const reply = await changeApp({ rebase: { name: props.name } });
+    rebased.value = reply.conflicts ? { conflicts: reply.conflicts } : 'done';
+    if (!reply.conflicts) await load();
+  });
+}
+
+function resolveWithAgent(dir: string) {
+  startCreateInMain({ prompt: t('apps.rebase.prompt', { name: props.name, dir }) });
 }
 
 function showRefusal(text: string) {
@@ -131,15 +159,25 @@ onBeforeUnmount(() => {
       <span class="title">{{ title }}</span>
       <VTag v-if="app" :value="scopeLabel(app.scope)" severity="secondary" rounded data-testid="app-scope" />
       <span v-tooltip="may" class="may" data-testid="app-may">{{ may }}</span>
+      <VButton v-if="forkable" v-tooltip="t('apps.fork.hint')" size="small" severity="secondary" :label="t('apps.fork.action')" :loading="changing.busy.value" data-testid="app-fork" @click="fork" />
       <VButton v-tooltip="t('apps.reload')" size="small" severity="secondary" text :aria-label="t('apps.reload')" data-testid="app-reload" @click="load">
         <template #icon><RefreshCw :size="14" /></template>
       </VButton>
     </header>
     <VMessage v-if="app?.fell_back" class="notice" severity="warn" size="small" data-testid="app-fell-back">{{ hostText(app.fell_back) }}</VMessage>
+    <VMessage v-if="changing.error.value" class="notice" severity="error" size="small" data-testid="app-change-error">{{ changing.error.value }}</VMessage>
+    <VMessage v-if="changing.busy.value && app?.behind" class="notice" severity="secondary" size="small" data-testid="app-rebasing">{{ t('apps.rebase.running', { name }) }}</VMessage>
+    <VMessage v-else-if="rebased && rebased !== 'done'" class="notice" severity="warn" size="small" data-testid="app-rebase-conflicts">
+      <span class="notice-row">{{ t('apps.rebase.conflicts', { dir: rebased.conflicts }) }}<VButton size="small" :label="t('apps.rebase.resolve')" data-testid="app-rebase-resolve" @click="resolveWithAgent(rebased.conflicts)" /></span>
+    </VMessage>
+    <VMessage v-else-if="rebased === 'done'" class="notice" severity="success" size="small" data-testid="app-rebased">{{ t('apps.rebase.done', { name }) }}</VMessage>
+    <VMessage v-else-if="app?.behind" class="notice" severity="info" size="small" data-testid="app-behind">
+      <span class="notice-row">{{ t('apps.rebase.behind', { name }) }}<VButton size="small" :label="t('apps.rebase.action')" data-testid="app-rebase" @click="rebaseFork" /></span>
+    </VMessage>
     <div class="body">
       <VMessage v-if="failure" class="center" severity="error" size="small" data-testid="app-error">{{ failure }}</VMessage>
       <template v-else-if="app">
-        <iframe ref="frame" :key="doc" class="frame" sandbox="allow-scripts" :srcdoc="doc" :title="title" data-testid="app-frame" />
+        <iframe ref="frame" :key="loads" class="frame" sandbox="allow-scripts" :srcdoc="doc" :title="title" data-testid="app-frame" />
         <div v-if="!started" class="cover" role="status" data-testid="app-state">
           <VMessage v-if="stalled" severity="error" size="small" data-testid="app-stalled">{{ t('apps.stalled') }}</VMessage>
           <template v-else>
@@ -198,6 +236,13 @@ onBeforeUnmount(() => {
 .notice {
   flex: none;
   margin: var(--vr-space-2) var(--vr-space-3) 0;
+}
+
+.notice-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vr-space-2);
 }
 
 .body {
