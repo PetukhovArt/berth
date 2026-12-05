@@ -328,7 +328,7 @@ mod tests {
 
     #[test]
     fn ls_tree_gives_each_path_its_mode() {
-        let out = b"100644 blob aaaa\tmembers/m-1/a.yaml\0120000 blob bbbb\torg/setup/x/link\0160000 commit cccc\torg/setup/x/sub\0";
+        let out = b"100644 blob aaaa\tmembers/m-1/a.yaml\x00120000 blob bbbb\torg/setup/x/link\x00160000 commit cccc\torg/setup/x/sub\0";
         let modes = parse_ls_tree(out).unwrap();
         assert_eq!(modes["members/m-1/a.yaml"], "100644");
         assert_eq!(modes["org/setup/x/link"], "120000");

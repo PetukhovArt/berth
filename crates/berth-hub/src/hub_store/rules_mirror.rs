@@ -93,7 +93,7 @@ async fn reconcile(s: &Shared) -> Result<()> {
             continue;
         }
         changes.push((path.clone(), Some(rule.yaml.clone())));
-        mirrored.push(Mirrored::Written(*rule));
+        mirrored.push(Mirrored::Written(rule));
     }
     for path in held.keys().filter(|path| !wanted.contains_key(*path)) {
         changes.push((path.clone(), None));

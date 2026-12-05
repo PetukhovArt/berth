@@ -31,8 +31,8 @@ pub(crate) fn area(path: &str) -> Result<PermissionArea<'_>, Refusal> {
     }
     match parts.as_slice() {
         ["org", _, ..] => Ok(PermissionArea::Org),
-        ["workspaces", id, _, ..] => Ok(PermissionArea::Workspace(*id)),
-        ["members", id, _, ..] => Ok(PermissionArea::Member(*id)),
+        ["workspaces", id, _, ..] => Ok(PermissionArea::Workspace(id)),
+        ["members", id, _, ..] => Ok(PermissionArea::Member(id)),
         _ => bad(
             "is outside the folders of the Hub Store: `org/`, `workspaces/<id>/` and `members/<id>/`",
         ),

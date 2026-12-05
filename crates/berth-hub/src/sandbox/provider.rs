@@ -216,10 +216,7 @@ impl SandboxProvider {
             })?;
             vars.push((name.clone(), value));
         }
-        if let Some((name, _)) = vars
-            .iter()
-            .find(|(_, v)| v.contains(|c: char| c == '\n' || c == '\r'))
-        {
+        if let Some((name, _)) = vars.iter().find(|(_, v)| v.contains(['\n', '\r'])) {
             bail!("{name} holds a line break, which an env file cannot carry");
         }
         Ok(vars)

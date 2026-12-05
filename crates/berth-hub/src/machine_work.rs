@@ -47,6 +47,10 @@ pub struct Requester {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a wire payload read once per work item; Unknown is only the serde fallback"
+)]
 pub enum MachineWork {
     StartAgent {
         project: WorkProject,
