@@ -283,6 +283,7 @@ export const host = {
     personalNotAllowed: 'Ваш собственный вход не разрешён для агентов в {scope}: {pick}',
     pick: 'выберите {accounts}',
     pickNone: 'здесь вам не открыт ни один командный аккаунт',
+    preferenceNotAllowed: 'Definition предпочитает {prefer}, но ни один из них не открыт агентам {agent_kind} в {scope}: там разрешено {allowed}',
     workspace: 'Workspace `{name}`',
   },
 } as const;

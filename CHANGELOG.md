@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `model_access` to Agent Definitions: `prefer` lists the Access Kinds to try in order and `account` names a Model Account, and a start from the Definition is refused with the reason when the Workspace allows none of them (#105)
+- Added `berth start --on <machine>` and `--label <label>`: the team hub sends the session to a live Machine you may use, which clones the Project when it has none, starts the Agent and adds you to its Channel (#104)
 - Added `berth access usage`: the daemon reports the token counts of sessions on a team Model Account to the hub every minute, never those on your own sign-in, and the command shows what the hub holds by account, rule, Workspace or member (#105)
 - Added the token count and cost of each session to `berth sessions`: berth keeps the counts of ended sessions, reads Claude chats too, measures team-paid sessions while no app is open, and prices them with the team account's rates or with `model_rates` in `config.json` (#105)
 - Added `berth workspace-worktree write <project>` and `berth workspace-worktree read <project>`: an Agent in a session across several Projects moves a read Project to write, which creates that Project's worktree on the session branch with the uncommitted changes of its read checkout, or adds a Project to read (#106)

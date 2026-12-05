@@ -1,5 +1,6 @@
 use super::ast::{Definition, Isolation, Unattended, DEFINITION_VERSION};
 use crate::agent::AgentKind;
+use crate::model_access::AccessKind;
 use crate::rules::validate::{Problem, Seg};
 
 pub const ACP_PREFIX: &str = "acp:";
@@ -45,6 +46,25 @@ pub fn validate(definition: &Definition, file_stem: Option<&str>) -> Vec<Problem
     ] {
         if value.as_deref().is_some_and(|text| text.trim().is_empty()) {
             flag(&[key], format!("`{key}` is empty: leave it out instead"));
+        }
+    }
+    if let Some(access) = &definition.model_access {
+        if access.prefer.contains(&AccessKind::Unknown) {
+            flag(
+                &["model_access", "prefer"],
+                "`prefer` lists a kind that is not `personal`, `gateway` or `service_account`"
+                    .to_owned(),
+            );
+        }
+        if access
+            .account
+            .as_deref()
+            .is_some_and(|name| name.trim().is_empty())
+        {
+            flag(
+                &["model_access", "account"],
+                "`account` is empty: leave it out instead".to_owned(),
+            );
         }
     }
     if let Some(instructions) = &definition.instructions {

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
+use berth_core::definitions::ModelAccessPreference;
 use berth_core::model_access::{
     decide, Ask, Choice, EffectivePolicy, ModelAccount, ModelRates, Refusal, RefusalReason,
     Requested, StartedBy,
@@ -180,6 +181,33 @@ pub(crate) async fn gate(
         )),
         Err(refusal) => bail!(refusal.text()),
     }
+}
+
+pub(crate) async fn preferred(
+    store: &Store,
+    worktree: &WorktreeId,
+    agent_kind: AgentKind,
+    preference: &ModelAccessPreference,
+) -> Result<Option<String>> {
+    if let Some(account) = &preference.account {
+        return Ok(Some(account.clone()));
+    }
+    if preference.prefer.is_empty() {
+        return Ok(None);
+    }
+    let hubs = hubs();
+    let (project, hub_key) = fresh_hub_of(store, &hubs, worktree).await?;
+    let Some(cached) = cache::cached(store, &hub_key)? else {
+        return Ok(None);
+    };
+    berth_core::model_access::preferred(
+        &cached.policy_for(&project),
+        &cached.accounts_on(),
+        agent_kind,
+        &preference.prefer,
+    )
+    .map(|requested| requested.map(|requested| requested.to_string()))
+    .map_err(|refusal| anyhow::anyhow!(refusal.text()))
 }
 
 pub(crate) fn check_model(store: &Store, agent: &AgentId, model: Option<&str>) -> Result<()> {

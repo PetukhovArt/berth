@@ -36,6 +36,44 @@ pub enum RefusalReason {
     AccountNeeded {
         accounts: Vec<String>,
     },
+    PreferenceNotAllowed {
+        prefer: Vec<AccessKind>,
+        agent_kind: AgentKind,
+        allowed: Vec<AccessKind>,
+    },
+}
+
+pub fn preferred(
+    policy: &EffectivePolicy,
+    accounts: &[ModelAccount],
+    agent_kind: AgentKind,
+    prefer: &[AccessKind],
+) -> Result<Option<Requested>, Refusal> {
+    if prefer.is_empty() {
+        return Ok(None);
+    }
+    for kind in prefer {
+        if !policy.allows(*kind) {
+            continue;
+        }
+        if *kind == AccessKind::Personal {
+            return Ok(Some(Requested::Personal));
+        }
+        let open = accounts.iter().find(|account| {
+            account.kind == *kind && policy.admits(account) && account.api.serves(agent_kind)
+        });
+        if let Some(account) = open {
+            return Ok(Some(Requested::Account(account.name.clone())));
+        }
+    }
+    Err(Refusal {
+        workspace: policy.workspace.clone(),
+        reason: RefusalReason::PreferenceNotAllowed {
+            prefer: prefer.to_vec(),
+            agent_kind,
+            allowed: policy.kinds.clone(),
+        },
+    })
 }
 
 pub fn decide(
@@ -187,8 +225,25 @@ impl Refusal {
                 scope = scope,
                 pick = pick(accounts)
             ),
+            RefusalReason::PreferenceNotAllowed {
+                prefer,
+                agent_kind,
+                allowed,
+            } => crate::host_text!(
+                "modelAccess.preferenceNotAllowed",
+                "The Definition prefers {prefer}, and none of them is open to {agent_kind} agents in {scope}, which allows {allowed}",
+                prefer = kinds(prefer),
+                agent_kind = agent_kind.as_str(),
+                scope = scope,
+                allowed = kinds(allowed)
+            ),
         }
     }
+}
+
+fn kinds(kinds: &[AccessKind]) -> String {
+    let names: Vec<String> = kinds.iter().map(|kind| kind.as_str().to_owned()).collect();
+    listed(&names)
 }
 
 impl fmt::Display for Refusal {

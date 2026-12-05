@@ -283,6 +283,7 @@ export const host = {
     personalNotAllowed: 'Your own sign-in is not allowed for agents in {scope}: {pick}',
     pick: 'pick {accounts}',
     pickNone: 'no team account is open to you here',
+    preferenceNotAllowed: 'The Definition prefers {prefer}, and none of them is open to {agent_kind} agents in {scope}, which allows {allowed}',
     workspace: 'Workspace `{name}`',
   },
 } as const;

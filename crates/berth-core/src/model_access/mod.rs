@@ -1,14 +1,16 @@
 mod cost;
 mod decide;
 
+use std::borrow::Cow;
 use std::fmt;
 
+use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::agent::AgentKind;
 
 pub use cost::{cost, ModelRate, ModelRates};
-pub use decide::{decide, Refusal, RefusalReason};
+pub use decide::{decide, preferred, Refusal, RefusalReason};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -34,6 +36,20 @@ impl AccessKind {
             AccessKind::ServiceAccount => "service_account",
             AccessKind::Unknown => "unknown",
         }
+    }
+}
+
+impl JsonSchema for AccessKind {
+    fn schema_name() -> Cow<'static, str> {
+        "AccessKind".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "type": "string",
+            "enum": ["personal", "gateway", "service_account"],
+            "description": "Who pays for the model calls: `personal` is your own sign-in, `gateway` a team proxy, `service_account` a team API key."
+        })
     }
 }
 

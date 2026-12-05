@@ -53,6 +53,16 @@
         "null"
       ]
     },
+    "model_access": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ModelAccessPreference"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "name": {
       "description": "Lowercase letters, digits and `-`; equals the file name without `.yaml`.",
       "type": "string"
@@ -106,6 +116,15 @@
     "harness"
   ],
   "$defs": {
+    "AccessKind": {
+      "description": "Who pays for the model calls: `personal` is your own sign-in, `gateway` a team proxy, `service_account` a team API key.",
+      "type": "string",
+      "enum": [
+        "personal",
+        "gateway",
+        "service_account"
+      ]
+    },
     "Instructions": {
       "description": "Text put around the task prompt the Agent starts with.",
       "type": "object",
@@ -152,6 +171,27 @@
       "required": [
         "labels"
       ]
+    },
+    "ModelAccessPreference": {
+      "description": "Who pays for the Agent's model calls, within what the Workspace's Model Access allows. Left out, the Workspace default applies.",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "A Model Account by name; it wins over `prefer`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prefer": {
+          "description": "Access Kinds in the order to try; the first one the Workspace allows wins.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AccessKind"
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "Scope": {
       "description": "`personal`, `workspace:<id>` or `org`; it must match the folder the file is in.",

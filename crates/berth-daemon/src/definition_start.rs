@@ -282,6 +282,22 @@ impl Daemon {
         self.check_runnable(&launch, &providers)
             .await
             .map_err(|reason| cannot_run(&reference, &definition.harness, &reason))?;
+        let access = match &definition.model_access {
+            Some(preference) => {
+                let agent_kind = match &launch {
+                    Launch::Chat(provider) => AgentKind::of_provider(provider),
+                    Launch::Native(kind) => *kind,
+                };
+                crate::model_access::preferred(
+                    &self.store,
+                    &request.worktree,
+                    agent_kind,
+                    preference,
+                )
+                .await?
+            }
+            None => None,
+        };
         let _laying = hold_checkouts().await;
         if lay_bundle(
             &setup,
@@ -302,7 +318,7 @@ impl Daemon {
                     effort: definition.effort.clone(),
                     prompt,
                     definition: Some(resolved.id.clone()),
-                    access: None,
+                    access,
                 };
                 self.create_acp_agent(
                     request.worktree,
@@ -323,7 +339,7 @@ impl Daemon {
                     auto_title: request.auto_title,
                     starting_prompt: prompt,
                     definition: Some(resolved.id.clone()),
-                    access: None,
+                    access,
                 })
                 .await?
             }

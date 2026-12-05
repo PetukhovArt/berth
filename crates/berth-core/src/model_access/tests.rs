@@ -151,3 +151,45 @@ fn cost_is_none_when_one_model_has_no_rate() {
     };
     assert_eq!(cost(&mixed, &rates), None);
 }
+
+#[test]
+fn a_definition_preferring_gateway_gets_the_workspaces_gateway_until_the_policy_drops_it() {
+    let corp = gateway("corp-gateway");
+    let prefer = [AccessKind::Gateway, AccessKind::Personal];
+    let open = EffectivePolicy::of(&[], Some(&payments()));
+    assert_eq!(
+        preferred(
+            &open,
+            std::slice::from_ref(&corp),
+            AgentKind::Claude,
+            &prefer
+        ),
+        Ok(Some(Requested::Account("corp-gateway".to_owned())))
+    );
+    assert_eq!(
+        preferred(&open, std::slice::from_ref(&corp), AgentKind::Claude, &[]),
+        Ok(None)
+    );
+
+    let no_gateway = EffectivePolicy::of(
+        &[policy(
+            PolicyScope::Workspace("w-pay".to_owned()),
+            &[AccessKind::Personal],
+            None,
+        )],
+        Some(&payments()),
+    );
+    let refused = preferred(
+        &no_gateway,
+        std::slice::from_ref(&corp),
+        AgentKind::Claude,
+        &[AccessKind::Gateway],
+    )
+    .expect_err("the Workspace allows no gateway");
+    assert!(matches!(
+        refused.reason,
+        RefusalReason::PreferenceNotAllowed { .. }
+    ));
+    assert!(refused.to_string().contains("`payments`"), "{refused}");
+    assert!(refused.to_string().contains("`gateway`"), "{refused}");
+}

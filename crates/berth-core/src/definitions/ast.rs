@@ -5,6 +5,7 @@ use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub use crate::machines::{Isolation, MachineNeeds};
+use crate::model_access::AccessKind;
 
 pub const DEFINITION_VERSION: u16 = 1;
 
@@ -33,6 +34,8 @@ pub struct Definition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(description = "The model; the harness's default when left out.")]
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_access: Option<ModelAccessPreference>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(description = "The reasoning effort; the harness's default when left out.")]
     pub effort: Option<String>,
@@ -74,6 +77,22 @@ pub struct Instructions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(description = "Put after the task prompt.")]
     pub after: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(
+    description = "Who pays for the Agent's model calls, within what the Workspace's Model Access allows. Left out, the Workspace default applies."
+)]
+pub struct ModelAccessPreference {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(
+        description = "Access Kinds in the order to try; the first one the Workspace allows wins."
+    )]
+    pub prefer: Vec<AccessKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "A Model Account by name; it wins over `prefer`.")]
+    pub account: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
