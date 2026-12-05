@@ -140,6 +140,12 @@ async fn watch_forge(connectors: Arc<Connectors>, reaction: Arc<Reaction>, emit:
                 react(&mut watch, &emit, &reaction, seen.events).await
             }
             _ = tick.tick() => {
+                if read_settings().archive_on_merge {
+                    if let Some(groups) = merged_together(&berth).await {
+                        let effects = watch.apply(Delta::MergedTogether(groups), read_settings());
+                        carry_out(&berth, &connectors, effects).await;
+                    }
+                }
                 for lookup in watch.due(Instant::now(), read_settings()) {
                     tokio::spawn(ask_forge(connectors.clone(), lookup, answers_tx.clone()));
                 }
@@ -276,6 +282,28 @@ fn from_daemon(event: WatchEvent) -> Option<Delta> {
         WatchEvent::Status { agent, status, .. } => Delta::Status { agent, status },
         _ => return None,
     })
+}
+
+async fn merged_together(berth: &Berth) -> Option<Vec<Vec<WorktreeId>>> {
+    let request = serde_json::to_value(ClientRequest::ListWorkspaceWorktrees { req_id: 0 }).ok()?;
+    let reply = berth::berth_call(berth, request).await.ok()?;
+    let listed: Value = serde_json::from_str(reply["Hub"]["json"].as_str()?).ok()?;
+    let groups = listed["workspace_worktrees"]
+        .as_array()?
+        .iter()
+        .map(|folder| {
+            folder["entries"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|entry| entry["mode"] == "write")
+                .filter_map(|entry| entry["worktree"].as_str())
+                .map(|id| WorktreeId(id.to_owned()))
+                .collect::<Vec<_>>()
+        })
+        .filter(|group| group.len() > 1)
+        .collect();
+    Some(groups)
 }
 
 async fn ask_forge(

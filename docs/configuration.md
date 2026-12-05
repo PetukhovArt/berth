@@ -467,7 +467,7 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `sessions.mrPrompt` | empty | Sessions | first prompt of a session opened from a merge request, with `{url}`, `{title}`, `{description}`, `{branch}`, `{target}`, `{issue}` and `{author}`; empty uses the built-in prompt in the interface language |
 | `sessions.mrEndedSession` | `ask` | Sessions | what Open in session does when the merge request's worktree has an ended session and no live one: `ask`, `continue` the ended one, or start a `new` one |
 | `sessions.worktreeBase` | `{}` | Sessions | writes `worktree_base` |
-| `sessions.archiveOnMerge` | `false` | Sessions | when the merge request of a worktree is merged, its idle sessions move to Ended and leave the Inbox |
+| `sessions.archiveOnMerge` | `false` | Sessions | when the merge request of a worktree is merged, its idle sessions move to Ended and leave the Inbox; a session across several Projects waits until the merge requests of all its write Projects are merged |
 | `sessions.archiveOnClose` | `true` | Sessions | closing an agent's tab ends its session; off, the close button asks what to do |
 | `sessions.externalDays` | `14` | Sessions | how many days back the tree shows Claude Code and Codex sessions started outside Berth; `0` hides them |
 | `cleanup.staleDays` | `30` | Sessions | Cleanup offers an unmerged worktree once it has had no commits and no sessions for this many days |

@@ -241,6 +241,7 @@ pub enum Delta {
         agent: AgentId,
         status: AgentStatus,
     },
+    MergedTogether(Vec<Vec<WorktreeId>>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -326,6 +327,8 @@ pub struct MergeWatch {
     watching: Vec<MergeRequestRef>,
     watch_polls: HashMap<MergeRequestRef, Poll>,
     pending: HashMap<String, Pending>,
+    merged_together: Vec<Vec<WorktreeId>>,
+    merged_in_group: BTreeSet<WorktreeId>,
 }
 
 impl MergeWatch {
@@ -339,6 +342,8 @@ impl MergeWatch {
             watching: Vec::new(),
             watch_polls: HashMap::new(),
             pending: HashMap::new(),
+            merged_together: Vec::new(),
+            merged_in_group: BTreeSet::new(),
         }
     }
 
@@ -381,6 +386,12 @@ impl MergeWatch {
             Delta::Removed(EntityId::Worktree(id)) => {
                 self.worktrees.remove(&id);
                 self.polls.remove(&id);
+                self.merged_in_group.remove(&id);
+            }
+            Delta::MergedTogether(groups) => {
+                self.merged_in_group
+                    .retain(|id| groups.iter().any(|group| group.contains(id)));
+                self.merged_together = groups;
             }
             Delta::Removed(_) => {}
             Delta::Status { agent, status } => {
@@ -405,7 +416,11 @@ impl MergeWatch {
             .worktrees
             .values()
             .filter(|worktree| !worktree.is_main && !worktree.branch.is_empty())
-            .filter(|worktree| !self.idle_agents(&worktree.id).is_empty())
+            .filter(|worktree| {
+                self.group_of(&worktree.id)
+                    .iter()
+                    .any(|id| !self.idle_agents(id).is_empty())
+            })
             .map(|worktree| worktree.id.clone())
             .collect();
         let mut lookups = Vec::new();
@@ -471,8 +486,25 @@ impl MergeWatch {
         effects
     }
 
+    fn group_of(&self, worktree: &WorktreeId) -> Vec<WorktreeId> {
+        self.merged_together
+            .iter()
+            .find(|group| group.contains(worktree))
+            .cloned()
+            .unwrap_or_else(|| vec![worktree.clone()])
+    }
+
     fn merged(&mut self, worktree: &WorktreeId) -> Vec<Effect> {
-        let agents = self.idle_agents(worktree);
+        let group = self.group_of(worktree);
+        if group.len() > 1 {
+            self.merged_in_group.insert(worktree.clone());
+            if !group.iter().all(|id| self.merged_in_group.contains(id)) {
+                return Vec::new();
+            }
+        }
+        let mut agents: Vec<AgentId> = group.iter().flat_map(|id| self.idle_agents(id)).collect();
+        agents.sort();
+        agents.dedup();
         if agents.is_empty() {
             return Vec::new();
         }
@@ -878,6 +910,26 @@ mod tests {
             world.poll();
         }
         assert_eq!(world.ended, ids(&["a", "b"]));
+    }
+
+    #[test]
+    fn a_session_across_several_projects_ends_once_every_one_is_merged() {
+        let mut world = FakeWorld::new(
+            BOTH,
+            vec![worktree("api", "feat"), worktree("web", "feat")],
+            vec![agent("a", "api", AgentStatus::Finished)],
+        );
+        world.send(Delta::MergedTogether(vec![vec![
+            WorktreeId("api".into()),
+            WorktreeId("web".into()),
+        ]]));
+        world.merged("api");
+        world.poll();
+        assert!(world.ended.is_empty(), "web is still open");
+        world.merged("web");
+        world.later(CHECK_EVERY);
+        world.poll();
+        assert_eq!(world.ended, ids(&["a"]));
     }
 
     #[test]
