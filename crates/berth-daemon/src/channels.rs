@@ -53,6 +53,12 @@ pub(crate) struct Own {
     agents: HashMap<String, AgentId>,
 }
 
+impl Own {
+    pub(crate) fn new(me: String, agents: HashMap<String, AgentId>) -> Own {
+        Own { me, agents }
+    }
+}
+
 pub(crate) fn live_agents(store: &Store) -> Vec<AgentId> {
     let conn = store.conn();
     let Ok(mut st) = conn.prepare("SELECT id FROM agents WHERE archived = 0") else {

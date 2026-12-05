@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use berth_core::ServerEvent;
 use berth_hub::client::HubClient;
-use berth_hub::{RuleFrame, RuleNext, CAPABILITY_RULE_STREAM};
+use berth_hub::{
+    Event, RuleFrame, RuleNext, CAPABILITY_RULE_STREAM, KIND_ANSWER, KIND_REQUEST, KIND_SETTLED,
+};
 use tokio::sync::Notify;
 
 use crate::embedded_hub;
@@ -144,7 +146,7 @@ impl Daemon {
             };
             match next {
                 Ok(RuleNext::Frame(frame)) => self.on_rule_frame(slot, frame, push),
-                Ok(RuleNext::Event(_)) => {}
+                Ok(RuleNext::Event(event)) => self.on_personal_request(slot, event),
                 Ok(RuleNext::Closed) => break StreamEnd::Dropped,
                 Ok(RuleNext::RightsChanged) => break StreamEnd::RightsChanged,
                 Err(e) => {
@@ -155,6 +157,19 @@ impl Daemon {
         };
         push.set_live(hub_key, false);
         end
+    }
+
+    fn on_personal_request(&self, slot: Slot, event: Event) {
+        let request = matches!(event.kind, KIND_REQUEST | KIND_ANSWER | KIND_SETTLED);
+        if matches!(slot, Slot::Personal)
+            && request
+            && crate::channels::hub_key() != embedded_hub::KEY
+        {
+            self.broadcast(ServerEvent::ChannelAppended {
+                channel: event.channel,
+                seq: event.seq,
+            });
+        }
     }
 
     fn on_rule_frame(&self, slot: Slot, frame: RuleFrame, push: &RulePush) {

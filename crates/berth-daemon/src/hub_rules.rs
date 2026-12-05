@@ -259,7 +259,8 @@ pub(crate) mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
-    use crate::channel_posts::load_pending;
+    use crate::channel_posts::{answer_posted_in, load_pending, open_questions_in};
+    use crate::registry::tests::{seed_agent, seed_projects, seed_worktree, test_daemon};
 
     pub(crate) async fn test_hub(dir: &std::path::Path, name: &str) -> (Hub, HubClient) {
         let addr = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
@@ -373,6 +374,71 @@ reaction:
         };
         let refused = apply_in(&store, &alone, &rule, None).await.unwrap_err();
         assert!(refused.to_string().contains("team hub"), "{refused}");
+    }
+
+    #[tokio::test]
+    async fn an_agents_personal_rule_waits_in_the_inbox_and_is_answered_on_this_machines_hub_while_a_team_hub_is_set(
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let (_embedded_hub, embedded) = test_hub(dir.path(), "embedded").await;
+        let (_team_hub, team) = test_hub(dir.path(), "team").await;
+        let hubs = hubs(&embedded, &team);
+        let daemon = test_daemon();
+        seed_projects(&daemon, &["p"]);
+        seed_worktree(&daemon, "p", "w", "/tmp", true);
+        seed_agent(&daemon, "a-1", "w", None);
+        let store = &daemon.store;
+        let agent = AgentId("a-1".into());
+
+        let published = apply_in(
+            store,
+            &hubs,
+            &mention_rule("mine", "personal"),
+            Some(agent.clone()),
+        )
+        .await
+        .unwrap();
+        let published: Value = serde_json::from_str(&published).unwrap();
+        let rule = published["rule"]["id"].as_str().unwrap().to_owned();
+        let asked = load_pending(store, embedded_hub::KEY).unwrap();
+        assert_eq!(asked.len(), 1, "{published}");
+        assert!(load_pending(store, TEAM).unwrap().is_empty());
+        let asked = &asked[0];
+
+        let open = open_questions_in(store, &hubs).await.unwrap();
+        let listed: Vec<(&str, i64)> = open.iter().map(|e| (e.channel.as_str(), e.seq)).collect();
+        assert_eq!(listed, [(asked.channel.as_str(), asked.seq)]);
+        assert_eq!(open[0].author_agent, Some(agent.clone()));
+        let alone = RuleHubs {
+            embedded: Ok(embedded.clone()),
+            team: None,
+        };
+        assert_eq!(open_questions_in(store, &alone).await.unwrap().len(), 1);
+
+        let answered = answer_posted_in(store, &hubs, &asked.channel, asked.seq, "1")
+            .await
+            .unwrap()
+            .expect("the answer did not find the request held for the embedded hub");
+        assert!(answered.from_me);
+        assert!(
+            open_questions_in(store, &hubs).await.unwrap().is_empty(),
+            "an answered request stayed in the Inbox"
+        );
+
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let rules = embedded.rules().await.unwrap();
+            let status = rules.iter().find(|r| r.id == rule).unwrap().status.clone();
+            if status == "live" {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "the embedded hub never took the answer: the rule is {status}"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert!(team.rules().await.unwrap().is_empty());
     }
 
     fn webhook_rule(name: &str) -> String {

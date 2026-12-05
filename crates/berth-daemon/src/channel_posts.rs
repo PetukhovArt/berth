@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,9 +9,11 @@ use berth_hub::{Event, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST, KIND_
 use rusqlite::params;
 
 use crate::channel_requests::wake_event;
-use crate::channels::{hub, hub_key, mark, own};
+use crate::channels::{hub, hub_key, mark, own, Own};
+use crate::embedded_hub;
 use crate::hub_stream::HubPush;
 use crate::registry::Daemon;
+use crate::rule_hubs::RuleHubs;
 use crate::store::Store;
 
 pub const POST_GUIDANCE: &str = "[berth] When you need the person on this task, post to its \
@@ -206,21 +209,50 @@ fn open_request(events: &[Event], p: &Pending, owner: &str) -> Option<Event> {
     events.iter().find(|e| e.seq == p.seq).cloned()
 }
 
-pub async fn open_questions(store: &Store) -> Result<Vec<ChannelEvent>> {
-    let pending = load_pending(store, &hub_key())?;
-    if pending.is_empty() {
-        return Ok(Vec::new());
+fn asking_hubs_team_first(hubs: &RuleHubs) -> Vec<(&str, &HubClient)> {
+    let mut asking = Vec::new();
+    if let Some(Ok(team)) = hubs.team() {
+        asking.push(team);
     }
-    let hub = hub()?;
-    let owner = hub.me().await?.id;
-    let own = own(store, &hub).await;
+    if let Ok(embedded) = hubs.embedded() {
+        asking.push((embedded_hub::KEY, embedded));
+    }
+    asking
+}
+
+pub async fn open_questions(store: &Store) -> Result<Vec<ChannelEvent>> {
+    open_questions_in(store, &RuleHubs::now()).await
+}
+
+pub(crate) async fn open_questions_in(store: &Store, hubs: &RuleHubs) -> Result<Vec<ChannelEvent>> {
     let mut out = Vec::new();
-    for p in pending.iter().filter(|p| asker_alive(store, &p.agent)) {
-        let Ok(events) = hub.read(&p.channel, p.seq - 1, Some(&p.member)).await else {
+    for (key, hub) in asking_hubs_team_first(hubs) {
+        let pending: Vec<Pending> = load_pending(store, key)?
+            .into_iter()
+            .filter(|p| asker_alive(store, &p.agent))
+            .collect();
+        if pending.is_empty() {
             continue;
+        }
+        let owner = match hub.me().await {
+            Ok(me) => me.id,
+            Err(e) => {
+                tracing::debug!(hub = %key, error = %format!("{e:#}"), "reading the open questions failed");
+                continue;
+            }
         };
-        if let Some(event) = open_request(&events, p, &owner) {
-            out.push(mark(event, &own)?);
+        let askers = pending
+            .iter()
+            .map(|p| (p.member.clone(), p.agent.clone()))
+            .collect();
+        let own = Own::new(owner.clone(), askers);
+        for p in &pending {
+            let Ok(events) = hub.read(&p.channel, p.seq - 1, Some(&p.member)).await else {
+                continue;
+            };
+            if let Some(event) = open_request(&events, p, &owner) {
+                out.push(mark(event, &own)?);
+            }
         }
     }
     Ok(out)
@@ -248,7 +280,24 @@ pub async fn answer_posted(
     request: i64,
     answer: &str,
 ) -> Result<Option<ChannelEvent>> {
-    let Some(pending) = find_pending(store, &hub_key(), channel, request)? else {
+    answer_posted_in(store, &RuleHubs::now(), channel, request, answer).await
+}
+
+pub(crate) async fn answer_posted_in(
+    store: &Store,
+    hubs: &RuleHubs,
+    channel: &str,
+    request: i64,
+    answer: &str,
+) -> Result<Option<ChannelEvent>> {
+    let mut held = None;
+    for (key, hub) in asking_hubs_team_first(hubs) {
+        if let Some(pending) = find_pending(store, key, channel, request)? {
+            held = Some((hub, pending));
+            break;
+        }
+    }
+    let Some((hub, pending)) = held else {
         return Ok(None);
     };
     if resolve_answer(&pending.options, answer).is_none() {
@@ -261,7 +310,6 @@ pub async fn answer_posted(
             )
         });
     }
-    let hub = hub()?;
     let event = hub
         .publish(
             channel,
@@ -271,7 +319,8 @@ pub async fn answer_posted(
             None,
         )
         .await?;
-    Ok(Some(mark(event, &own(store, &hub).await)?))
+    let me = event.author.clone();
+    Ok(Some(mark(event, &Own::new(me, HashMap::new()))?))
 }
 
 impl Daemon {
@@ -369,21 +418,22 @@ impl Daemon {
     }
 
     async fn posts_pass(self: &Arc<Self>) {
-        let key = hub_key();
-        let pending = match load_pending(&self.store, &key) {
-            Ok(pending) => pending,
-            Err(e) => {
-                tracing::warn!(error = %e, "reading posted questions failed");
-                return;
+        let hubs = RuleHubs::now();
+        for (key, hub) in asking_hubs_team_first(&hubs) {
+            let pending = match load_pending(&self.store, key) {
+                Ok(pending) => pending,
+                Err(e) => {
+                    tracing::warn!(error = %e, "reading posted questions failed");
+                    return;
+                }
+            };
+            if pending.is_empty() {
+                continue;
             }
-        };
-        if pending.is_empty() {
-            return;
-        }
-        let Ok(hub) = hub() else { return };
-        let Ok(me) = hub.me().await else { return };
-        for p in pending {
-            self.settle_posted(&hub, &me.id, &key, p).await;
+            let Ok(me) = hub.me().await else { continue };
+            for p in pending {
+                self.settle_posted(hub, &me.id, key, p).await;
+            }
         }
     }
 
