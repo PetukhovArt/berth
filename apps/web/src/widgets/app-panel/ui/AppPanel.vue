@@ -82,6 +82,11 @@ function rebaseFork() {
   });
 }
 
+function reload() {
+  rebased.value = null;
+  void load();
+}
+
 function resolveWithAgent(dir: string) {
   startCreateInMain({ prompt: t('apps.rebase.prompt', { name: props.name, dir }) });
 }
@@ -160,7 +165,7 @@ onBeforeUnmount(() => {
       <VTag v-if="app" :value="scopeLabel(app.scope)" severity="secondary" rounded data-testid="app-scope" />
       <span v-tooltip="may" class="may" data-testid="app-may">{{ may }}</span>
       <VButton v-if="forkable" v-tooltip="t('apps.fork.hint')" size="small" severity="secondary" :label="t('apps.fork.action')" :loading="changing.busy.value" data-testid="app-fork" @click="fork" />
-      <VButton v-tooltip="t('apps.reload')" size="small" severity="secondary" text :aria-label="t('apps.reload')" data-testid="app-reload" @click="load">
+      <VButton v-tooltip="t('apps.reload')" size="small" severity="secondary" text :aria-label="t('apps.reload')" data-testid="app-reload" @click="reload">
         <template #icon><RefreshCw :size="14" /></template>
       </VButton>
     </header>
