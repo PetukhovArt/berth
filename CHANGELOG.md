@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `berth apps new` and `berth apps check` to start and check an App, a folder with `app.yaml` and one `index.html` whose manifest lists the App Bridge permissions it uses (#108)
 - Added editing of your own rules on the rules canvas: add a step with the `+` on an edge, change the Trigger, each step and the rule settings in the inspector, see problems on their step before you publish, and publish with a diff; a draft stays on this device until you publish or discard it, and an edit made on the hub meanwhile shows both versions before you publish over it (#107)
 - Added New rule on the rules canvas with Blank, Schedule and Webhook templates, a switch that turns a rule off and on, Delete rule, and Approve or Reject of a version an Agent wrote; a webhook rule shows its URL and secret once when you publish it (#107)
 - Added a notification when people post to a Channel you are in, with the count of new messages, on the desktop and on the phone when push is on; messages within one minute come as one, posts of your own Agents stay quiet, clicking it opens the Channel, and `notifications.channelUnread` turns it off (#70)

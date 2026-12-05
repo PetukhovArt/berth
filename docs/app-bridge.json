@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "accepts": [
+    1
+  ],
+  "permissions": [
+    {
+      "key": "sessions.read",
+      "may": "read your Sessions",
+      "publisher_needs": null
+    },
+    {
+      "key": "channels.read",
+      "may": "read Channels",
+      "publisher_needs": "channels.read"
+    },
+    {
+      "key": "channels.post",
+      "may": "post to Channels",
+      "publisher_needs": "channels.post"
+    },
+    {
+      "key": "rules.read",
+      "may": "read rules and their runs",
+      "publisher_needs": "rules.read"
+    }
+  ],
+  "tools": [
+    {
+      "name": "sessions_list",
+      "permission": "sessions.read",
+      "returns": "the reader's Sessions: id, name, Agent Kind, status, Attention, Project and branch"
+    },
+    {
+      "name": "channels_list",
+      "permission": "channels.read",
+      "returns": "the Channels the reader is in"
+    },
+    {
+      "name": "channel_read",
+      "permission": "channels.read",
+      "returns": "the entries of one Channel"
+    },
+    {
+      "name": "channel_post",
+      "permission": "channels.post",
+      "returns": "the posted entry, tagged `app`"
+    },
+    {
+      "name": "rule_runs",
+      "permission": "rules.read",
+      "returns": "rules with their runs: each run's Event kind, time and step states"
+    }
+  ]
+}

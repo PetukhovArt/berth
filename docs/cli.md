@@ -264,6 +264,20 @@ Agent's change. With `--hub personal`, or with no team hub, it clones the Hub St
 machine from its directory, with no credential helper. That copy is for reading: a push to it is
 refused, so change your personal Definitions with `berth definitions apply`.
 
+## Apps
+
+An App is a folder with an `app.yaml` manifest and one self-contained `index.html`. What goes in
+each and which App Bridge tools an App can call is in [apps](apps.md).
+
+```sh
+berth apps new <dir> [--name <name>]
+                         # write a starter App into <dir>: app.yaml and an index.html with a small
+                         # App Bridge client; the name is the folder's unless --name is given
+berth apps check <dir>   # check the manifest, the App Bridge version, the permissions and the size
+                         # of index.html; prints each problem as <file>:<line>:<column>: <reason>
+                         # and needs no daemon
+```
+
 ## JSON for scripts and chat bots
 
 ```sh

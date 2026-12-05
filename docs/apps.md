@@ -1,0 +1,72 @@
+# Apps
+
+An App is a small page that runs in a Berth panel. It is one HTML document with its script and style
+inline, and it reaches Berth only through the App Bridge: a closed list of tools, each behind a
+permission the App names in its manifest. An App has no network, no other files and no secret storage.
+
+Start one with `berth apps new <dir>` and check it with `berth apps check <dir>`
+([command reference](cli.md#apps)).
+
+## The folder
+
+```
+review-queue/
+  app.yaml      # the manifest
+  index.html    # the App, one self-contained document
+```
+
+A fork of a default App also holds `base.html`, the default it was last based on. Any other file in the
+folder fails the check.
+
+`index.html` may be at most 256 KB. Put scripts, styles and images inline (`data:` URLs); a link to
+another file or site does not load.
+
+## The manifest
+
+The format is [`app.schema.json`](app.schema.json), generated from the Rust types.
+
+```yaml
+v: 1
+name: review-queue          # lowercase letters, digits and -; equals the folder name
+title: Review queue         # shown in the panel header
+scope: personal             # personal, workspace:<id> or org
+bridge: 1                   # the App Bridge version the App was written for
+permissions: [sessions.read, channels.read]
+fork:                       # only on a fork of a default App
+  of: board
+  base: "<version of the default it was last based on>"
+```
+
+The App version is a hash of the manifest and `index.html`; `berth apps check` prints its first 12
+characters.
+
+## The App Bridge
+
+This Berth speaks App Bridge 1. A manifest whose `bridge` this Berth does not speak fails the check.
+The full list is pinned in [`app-bridge.json`](app-bridge.json).
+
+| Permission | Lets the App | The publisher must hold |
+|---|---|---|
+| `sessions.read` | read your Sessions | nothing: it reads only your own machine |
+| `channels.read` | read Channels | `channels.read` |
+| `channels.post` | post to Channels | `channels.post` |
+| `rules.read` | read rules and their runs | `rules.read` |
+
+| Tool | Needs | Returns |
+|---|---|---|
+| `sessions_list` | `sessions.read` | your Sessions: id, name, Agent Kind, status, Attention, Project and branch |
+| `channels_list` | `channels.read` | the Channels you are in |
+| `channel_read` | `channels.read` | the entries of one Channel |
+| `channel_post` | `channels.post` | the posted entry, tagged `app` |
+| `rule_runs` | `rules.read` | rules with their runs: each run's Event kind, time and step states |
+
+A call to a tool whose permission the manifest does not list is refused, and the reason names the App
+and the missing permission. An App calls a tool the way an MCP Apps page does: JSON-RPC 2.0 over
+`postMessage` to its host, `ui/initialize` first, then `tools/call`. The starter `index.html` that
+`berth apps new` writes holds a small client for this.
+
+## Secrets
+
+An App has no place for a secret. A key written into `index.html` is stored in clear text in the Hub
+Store, where everyone who can read the Hub Store sees it. An App that needs an outside service asks a
+rule to call it.

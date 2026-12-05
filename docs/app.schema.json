@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AppManifest",
+  "description": "A berth App manifest, `app.yaml`: the App's name, scope, the App Bridge version it was written for and the App Bridge permissions it uses. The App itself is one `index.html` beside it.",
+  "type": "object",
+  "properties": {
+    "bridge": {
+      "description": "The App Bridge version the App was written for.",
+      "type": "integer",
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0
+    },
+    "fork": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AppFork"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "name": {
+      "description": "Lowercase letters, digits and `-`; equals the App's folder name.",
+      "type": "string"
+    },
+    "permissions": {
+      "description": "The App Bridge permissions the App uses, such as `sessions.read`, `channels.read`, `channels.post` or `rules.read`; a tool whose permission is not listed is refused.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "scope": {
+      "$ref": "#/$defs/Scope"
+    },
+    "title": {
+      "description": "The name shown to people in the panel header.",
+      "type": "string"
+    },
+    "v": {
+      "description": "The App format version, 1.",
+      "type": "integer",
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "name",
+    "title",
+    "scope",
+    "bridge"
+  ],
+  "$defs": {
+    "AppFork": {
+      "description": "Set only on a fork of a default App.",
+      "type": "object",
+      "properties": {
+        "base": {
+          "description": "The version of the default App the fork was last based on.",
+          "type": "string"
+        },
+        "of": {
+          "description": "The name of the default App this App was forked from.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "of",
+        "base"
+      ]
+    },
+    "Scope": {
+      "description": "`personal`, `workspace:<id>` or `org`; it must match the folder the file is in.",
+      "type": "string",
+      "pattern": "^(personal|org|workspace:.+)$"
+    }
+  }
+}

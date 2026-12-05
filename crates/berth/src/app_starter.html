@@ -1,0 +1,62 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>{{title}}</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 12px; }
+  li { margin: 4px 0; }
+  .error { color: #c33; }
+</style>
+</head>
+<body>
+<h1>{{title}}</h1>
+<ul id="sessions"></ul>
+<p id="error" class="error"></p>
+<script>
+  const pending = new Map();
+  let nextId = 1;
+
+  function request(method, params) {
+    const id = nextId++;
+    window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+    return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+  }
+
+  function notify(method, params) {
+    window.parent.postMessage({ jsonrpc: '2.0', method, params }, '*');
+  }
+
+  window.addEventListener('message', (event) => {
+    if (event.source !== window.parent) return;
+    const message = event.data;
+    if (!message || message.jsonrpc !== '2.0' || !pending.has(message.id)) return;
+    const { resolve, reject } = pending.get(message.id);
+    pending.delete(message.id);
+    if (message.error) reject(new Error(message.error.message));
+    else resolve(message.result);
+  });
+
+  function callTool(name, args) {
+    return request('tools/call', { name, arguments: args || {} });
+  }
+
+  async function main() {
+    await request('ui/initialize', { appInfo: { name: '{{name}}', version: '1' } });
+    notify('ui/notifications/initialized', {});
+    const sessions = await callTool('sessions_list');
+    const list = document.getElementById('sessions');
+    for (const session of sessions.structuredContent || []) {
+      const item = document.createElement('li');
+      item.textContent = session.name + ': ' + session.status;
+      list.append(item);
+    }
+    notify('ui/notifications/size-changed', { height: document.body.scrollHeight });
+  }
+
+  main().catch((error) => {
+    document.getElementById('error').textContent = error.message;
+  });
+</script>
+</body>
+</html>

@@ -1,4 +1,5 @@
 mod access;
+mod apps;
 mod channel;
 mod client;
 mod definitions;
@@ -239,6 +240,13 @@ enum Command {
     Definitions {
         #[command(subcommand)]
         command: DefinitionsCommand,
+    },
+    #[command(
+        about = "Start and check Apps: a folder with an app.yaml manifest and one self-contained index.html that runs in a panel and reaches Berth only through the App Bridge"
+    )]
+    Apps {
+        #[command(subcommand)]
+        command: AppsCommand,
     },
     #[command(
         about = "Fetch the Hub Store of each hub into this machine's read-only copy of it, or clone it with git to change it"
@@ -643,6 +651,22 @@ enum DefinitionsCommand {
 }
 
 #[derive(Subcommand)]
+enum AppsCommand {
+    #[command(
+        about = "Write a starter App into <dir>: app.yaml and an index.html with a small App Bridge client; the name is the folder's unless --name is given"
+    )]
+    New {
+        dir: std::path::PathBuf,
+        #[arg(long)]
+        name: Option<String>,
+    },
+    #[command(
+        about = "Check an App folder: the manifest against the App format, the App Bridge version, the permissions and the size of index.html"
+    )]
+    Check { dir: std::path::PathBuf },
+}
+
+#[derive(Subcommand)]
 enum StoreCommand {
     #[command(
         about = "Fetch the Hub Store of this machine's hub and of the team hub now; a hub that does not answer keeps the copy fetched last"
@@ -802,6 +826,10 @@ fn main() -> Result<()> {
             DefinitionsCommand::Apply { file } => definitions::run_apply(&file),
             DefinitionsCommand::List => definitions::run_list(),
             DefinitionsCommand::Rm { scope, name } => definitions::run_rm(scope, name),
+        },
+        Some(Command::Apps { command }) => match command {
+            AppsCommand::New { dir, name } => apps::run_new(&dir, name),
+            AppsCommand::Check { dir } => apps::run_check(&dir),
         },
         Some(Command::Store { command }) => match command {
             StoreCommand::Sync => store::run_sync(),
