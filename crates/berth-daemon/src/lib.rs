@@ -31,6 +31,7 @@ mod hub_store_credential;
 mod hub_stream;
 pub mod launch;
 pub mod lifecycle;
+mod machines;
 pub mod messenger;
 pub mod metrics;
 mod model_access;
@@ -253,6 +254,7 @@ async fn serve() -> Result<()> {
     let rule_push = std::sync::Arc::new(rule_stream::RulePush::default());
     tokio::spawn(daemon.clone().run_rule_streams(rule_push.clone()));
     tokio::spawn(daemon.clone().run_rule_dispatch(rule_push));
+    tokio::spawn(daemon.clone().run_machine_registration());
     watchers::start(&daemon, &config::Config::load(), hub_push, bridge).await;
 
     // Learn which agent CLIs are installed before anyone asks, so a create

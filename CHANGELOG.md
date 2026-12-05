@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added Machines: the daemon registers this machine with its labels on the hub on this machine and on the team hub, `berth machines list` shows the Machines of each hub with their owner and whether they are live, and `berth machines check` shows what this machine offers; `machine_name`, `machine_labels`, `machine_accept` and `machine_max_agents` in `config.json` set its name, extra labels, who may use it and how many Agents it runs (#104)
 - Added the Agent Definition a session started from to its session header, with its Workspace or Org, a mark when the hub holds a newer version, and `removed from the hub` once it is deleted there (#101)
 - Added Agent Definitions to New Session in place of presets: pick one from the Personal and Team groups, see its harness, model, effort and Setup Bundle read only, a Definition that cannot start in this Project is shown with the reason, the last choice is kept per Project, and saved presets become personal Definitions once (#101)
 - Added `remote.ssh` in Settings > Remote access: the ssh destination of another machine whose Daemon the desktop app shows, applied with the Restart button in the row; `BERTH_REMOTE` still wins when it is set, and a value starting with `-` is refused (#63)

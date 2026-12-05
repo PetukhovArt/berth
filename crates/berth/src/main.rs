@@ -4,6 +4,7 @@ mod channel;
 mod client;
 mod definitions;
 mod hub_sign_in;
+mod machines;
 mod mcp;
 mod org;
 mod resume;
@@ -254,6 +255,13 @@ enum Command {
     Apps {
         #[command(subcommand)]
         command: AppsCommand,
+    },
+    #[command(
+        about = "The Machines that run Agents for a hub: this daemon registers itself as one on each hub it reaches"
+    )]
+    Machines {
+        #[command(subcommand)]
+        command: MachinesCommand,
     },
     #[command(
         about = "Fetch the Hub Store of each hub into this machine's read-only copy of it, or clone it with git to change it"
@@ -717,6 +725,21 @@ enum AppsCommand {
 }
 
 #[derive(Subcommand)]
+enum MachinesCommand {
+    #[command(
+        about = "List the Machines of each hub this daemon reaches: name, owner, live or offline, and for your own and the team's Machines their team status, Agents running and labels"
+    )]
+    List {
+        #[arg(long, help = "Print the list as JSON")]
+        json: bool,
+    },
+    #[command(
+        about = "Show what this machine offers as a Machine: its id and name, labels, isolation kinds, the agent CLIs found on the PATH, capacity, and whether each hub has it registered"
+    )]
+    Check,
+}
+
+#[derive(Subcommand)]
 enum StoreCommand {
     #[command(
         about = "Fetch the Hub Store of this machine's hub and of the team hub now; a hub that does not answer keeps the copy fetched last"
@@ -882,6 +905,10 @@ fn main() -> Result<()> {
         Some(Command::Apps { command }) => match command {
             AppsCommand::New { dir, name } => apps::run_new(&dir, name),
             AppsCommand::Check { dir } => apps::run_check(&dir),
+        },
+        Some(Command::Machines { command }) => match command {
+            MachinesCommand::List { json } => machines::run_list(json),
+            MachinesCommand::Check => machines::run_check(),
         },
         Some(Command::Store { command }) => match command {
             StoreCommand::Sync => store::run_sync(),

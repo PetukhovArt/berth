@@ -278,6 +278,22 @@ berth apps check <dir>   # check the manifest, the App Bridge version, the permi
                          # and needs no daemon
 ```
 
+## Machines
+
+A Machine is a daemon that runs Agents for a hub. The daemon registers this machine on the hub on
+this machine and on the team hub, with labels such as `os:linux`, `arch:x86_64`, `isolation:host`
+and `harness:claude` for each agent CLI it finds, plus the ones in `machine_labels`. It registers
+again every 30 seconds, and a hub shows a Machine as live for 45 seconds after that. On the team hub
+you see your own Machines and the team's in full, and of a colleague's own Machine only its name,
+owner and whether it is live.
+
+```sh
+berth machines list [--json]   # the Machines of each hub: name, owner, live or offline, and for your
+                               # own and the team's their team status, Agents running and labels
+berth machines check           # what this machine offers: id, name, labels, isolation, the agent CLIs
+                               # on the PATH, capacity, and whether each hub has it registered
+```
+
 ## JSON for scripts and chat bots
 
 ```sh
@@ -504,11 +520,16 @@ Every approved person holds one role, and a role is a set of permissions:
 | `models.use` | use the team's gateways for their Agents (see Model access in [team-hub.md](team-hub.md#model-access)) |
 | `models.service` | use the team's service accounts for their Agents |
 | `models.manage` | set which kinds of Model Access each Workspace allows, and add, rotate and remove Model Accounts |
+| `machines.read` | list the Machines of the hub: their own and the team's in full, a colleague's by name, owner and live only |
+| `machines.place` | start an Agent on a team Machine |
+| `machines.manage` | approve a Machine its owner offers to the team, take it back, rename or remove any Machine, and see every Machine in full |
+| `machines.host_unattended` | let a workspace rule start its Agent on the host instead of in a container; no built-in role holds it |
 | `admin.manage` | approve devices, change roles, revoke devices, edit roles, read the audit log |
 
-The hub comes with three roles: Admin holds every permission but `rules.autopublish`, Member all
+The hub comes with three roles: Admin holds every permission but `rules.autopublish` and
+`machines.host_unattended`, Member all
 but `admin.manage`, `channels.delete`, `rules.team`, `rules.autopublish`, `workspaces.manage`, `store.team`,
-`models.service` and `models.manage`, and Guest only
+`models.service`, `models.manage`, `machines.manage` and `machines.host_unattended`, and Guest only
 `channels.read` and `channels.post`. `--role` takes `admin`, `member`, `guest` or the id
 of a role made in the app. Running `approve` again on an approved device changes its role, and the
 change applies to its next request. The first admin is made with the token `serve` printed:

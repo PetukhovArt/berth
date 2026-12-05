@@ -354,6 +354,7 @@ async fn workspace_worktree_requests_round_trip() {
     })
     .await;
     assert_round_trips_by_debug_form(ClientRequest::ListWorkspaceWorktrees { req_id: 1 }).await;
+    assert_round_trips_by_debug_form(ClientRequest::ListMachines { req_id: 1 }).await;
 }
 
 #[tokio::test]

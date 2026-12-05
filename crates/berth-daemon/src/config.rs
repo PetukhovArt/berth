@@ -47,6 +47,10 @@ pub struct Config {
     pub worktree_base: std::collections::BTreeMap<String, String>,
     pub providers: crate::acp::providers::ProvidersConfig,
     pub shared_setup: Option<String>,
+    pub machine_name: Option<String>,
+    pub machine_labels: Vec<String>,
+    pub machine_accept: Vec<String>,
+    pub machine_max_agents: u32,
 }
 
 impl Default for Config {
@@ -78,11 +82,16 @@ impl Default for Config {
             messenger_webhook_url: None,
             providers: Default::default(),
             shared_setup: None,
+            machine_name: None,
+            machine_labels: Vec::new(),
+            machine_accept: vec![MACHINE_ACCEPT_OWN.to_owned()],
+            machine_max_agents: 4,
         }
     }
 }
 
 pub const DEFAULT_WEBHOOK_PORT: u16 = 47821;
+pub const MACHINE_ACCEPT_OWN: &str = "own";
 
 impl Config {
     pub fn load() -> Self {

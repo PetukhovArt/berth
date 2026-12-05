@@ -501,6 +501,12 @@ const MIGRATIONS: &[&str] = &[
     CREATE UNIQUE INDEX workspace_worktree_entry_worktree
       ON workspace_worktree_entries (worktree_id) WHERE worktree_id IS NOT NULL;
     ",
+    "
+    CREATE TABLE machine_identity (
+      id      INTEGER PRIMARY KEY CHECK (id = 1),
+      machine TEXT NOT NULL
+    );
+    ",
 ];
 
 pub struct Store {

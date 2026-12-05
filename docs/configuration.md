@@ -71,6 +71,10 @@ file or a missing key means the default.
 | `messenger_webhook_url` | none | an incoming-webhook URL to post `{"text": "..."}` to; set turns the chat bridge on |
 | `channel_chain_limit` | `4` | how many Agent-authored messages in a row a channel delivers to Sessions before it stops, so two Agents cannot loop |
 | `git_init_on_create` | `true` | `git init` a directory that `Add Project` creates because it did not exist |
+| `machine_name` | the host name | the name of this machine on the hubs it registers on; a team hub refuses a name another Machine has (see Machines in [cli.md](cli.md#machines)) |
+| `machine_labels` | `[]` | labels added to the ones berth finds, such as `["gpu", "vpn"]`; work that asks for a label goes only to a Machine that has it |
+| `machine_accept` | `["own"]` | who may start Agents on this machine: `own` for your own member, `team` to offer it to the team (an admin approves it), or member ids |
+| `machine_max_agents` | `4` | how many Agents this machine runs at once for work from a hub; a full Machine is skipped |
 | `shared_setup` | none | a directory, or a git URL, holding the skills, MCP servers, hooks, Claude plugins and instructions berth installs into every project (see below) |
 | `providers` | `{}` | which agents berth may start. `providers.acp.<id>` turns a chat (ACP) provider on or off with `enabled`, or defines one with `name`, `command`, `args` and `driver`; `providers.<kind>.enabled` set to `false` turns off a terminal agent such as `cursor`. Settings > Providers writes it (see [Chat or terminal](#chat-or-terminal)) |
 | `worktree_base` | `{}` | project name (or repo folder name) to the branch a new worktree starts from, like `{"my-app": "develop"}`. A project not listed starts from `develop`, `main` or `master`, the first one it has. The branch is fetched from `origin` first; when the fetch fails the local branch is used. Applies to `berth worktree` without `--base` and to `New worktree…` in the desktop app, whose `sessions.worktreeBase` sets it |

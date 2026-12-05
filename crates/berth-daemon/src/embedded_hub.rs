@@ -104,6 +104,7 @@ async fn keep(daemon: &Daemon) -> Result<()> {
     *RUNNING.lock().unwrap() = Some(running);
     crate::trigger_rules::migrate(store, &client).await;
     crate::workspace_hub::launched(daemon, &client).await;
+    crate::machines::register_soon();
     Ok(())
 }
 
