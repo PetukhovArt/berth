@@ -627,6 +627,8 @@ berth access account add <name> --gateway <url> | --service-account [--models <m
                                                   # add a Model Account; reads its token or API key from stdin (needs models.manage)
 berth access account rotate <name>                # replace a Model Account's secret, read from stdin
 berth access account rm <name>                    # remove a Model Account
+berth access usage [--by account|rule|workspace|member] [--since 7d]
+                                                  # the token counts and cost the hub holds for team accounts; your own rows without models.manage
 berth start <project> <prompt...> --access <account|personal>
                                                   # start a session paid by this account, or on your own sign-in
 ```

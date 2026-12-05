@@ -626,6 +626,23 @@ enum AccessCommand {
         #[command(subcommand)]
         command: AccountCommand,
     },
+    #[command(
+        about = "Show the token counts and cost the hub holds for team accounts, by account, rule, Workspace or member; your own rows without models.manage"
+    )]
+    Usage {
+        #[arg(
+            long,
+            value_name = "GROUP",
+            help = "Group by account, rule, workspace or member"
+        )]
+        by: Option<String>,
+        #[arg(
+            long,
+            value_name = "AGE",
+            help = "Only usage reported in this last span, such as 7d, 12h or 30m"
+        )]
+        since: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1047,6 +1064,9 @@ fn main() -> Result<()> {
         Some(Command::Access { command }) => match command {
             None => access::run_show(),
             Some(AccessCommand::Set { scope, kinds }) => access::run_set(&scope, &kinds),
+            Some(AccessCommand::Usage { by, since }) => {
+                access::run_usage(by.as_deref(), since.as_deref())
+            }
             Some(AccessCommand::Account { command }) => match command {
                 AccountCommand::Add {
                     name,

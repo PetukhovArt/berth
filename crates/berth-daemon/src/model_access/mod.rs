@@ -1,6 +1,7 @@
 mod cache;
 mod dispatch;
 mod lease;
+mod report;
 #[cfg(test)]
 mod tests;
 
@@ -14,7 +15,7 @@ use berth_core::model_access::{
 };
 use berth_core::{AgentId, AgentKind, ServerEvent, WorktreeId};
 use berth_hub::client::HubClient;
-use berth_hub::ModelChange;
+use berth_hub::{ModelChange, UsageGroup, UsageQuery};
 use serde_json::json;
 use tokio::sync::broadcast;
 
@@ -352,6 +353,32 @@ pub(crate) async fn change(store: &Store, hub: &str, change_json: &str) -> Resul
     .to_string())
 }
 
+pub(crate) async fn usage(hub: &str, group: Option<&str>, from_ms: Option<i64>) -> Result<String> {
+    let group = match group.map(str::trim).filter(|g| !g.is_empty()) {
+        None => UsageGroup::default(),
+        Some(text) => serde_json::from_value(serde_json::Value::String(text.to_owned()))
+            .with_context(|| {
+                format!("`{text}` is not a usage grouping: take account, rule, workspace or member")
+            })?,
+    };
+    let hubs = hubs();
+    let (hub_key, client) = crate::hub_rules::named(&hubs, hub)?;
+    let view = client
+        .models_usage(&UsageQuery {
+            group,
+            from_ms,
+            to_ms: None,
+            mine: false,
+        })
+        .await?;
+    Ok(json!({
+        "hub": hub_label(hub_key),
+        "hub_key": hub_key,
+        "view": view,
+    })
+    .to_string())
+}
+
 async fn hub_changed(events: &mut broadcast::Receiver<ServerEvent>) -> bool {
     loop {
         match events.recv().await {
@@ -365,6 +392,7 @@ async fn hub_changed(events: &mut broadcast::Receiver<ServerEvent>) -> bool {
 
 impl Daemon {
     pub(crate) async fn run_model_access(self: Arc<Self>) {
+        tokio::spawn(self.clone().run_usage_reports());
         let mut events = self.events.subscribe();
         loop {
             refresh_all(&self.store, &hubs()).await;

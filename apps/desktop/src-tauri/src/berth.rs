@@ -952,6 +952,7 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::RefreshWorkspaceWorktree { req_id, .. }
         | ClientRequest::ListMachines { req_id }
         | ClientRequest::GetUsage { req_id, .. }
+        | ClientRequest::GetModelUsage { req_id, .. }
         | ClientRequest::GetMetrics { req_id } => Some(req_id),
         ClientRequest::Hello { .. }
         | ClientRequest::Subscribe

@@ -823,6 +823,19 @@ async fn handle_client(
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }
+                ClientRequest::GetModelUsage {
+                    req_id,
+                    hub,
+                    group,
+                    from_ms,
+                } => {
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let result =
+                            crate::model_access::usage(&hub, group.as_deref(), from_ms).await;
+                        let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
+                    });
+                }
                 ClientRequest::GetUsage { req_id, agent } => {
                     let store = daemon.store.clone();
                     let out_tx = out_tx.clone();

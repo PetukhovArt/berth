@@ -40,6 +40,38 @@ pub fn run_show() -> Result<()> {
     })
 }
 
+fn since_ms(text: &str) -> Result<i64> {
+    let text = text.trim();
+    let wrong = || anyhow!("`{text}` is not a span: write a number and d, h or m, such as 7d");
+    let unit_ms: i64 = match text.chars().last() {
+        Some('d') => 86_400_000,
+        Some('h') => 3_600_000,
+        Some('m') => 60_000,
+        _ => return Err(wrong()),
+    };
+    let count: i64 = text[..text.len() - 1].parse().map_err(|_| wrong())?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis() as i64;
+    Ok(now - count.saturating_mul(unit_ms))
+}
+
+pub fn run_usage(by: Option<&str>, since: Option<&str>) -> Result<()> {
+    let from_ms = since.map(since_ms).transpose()?;
+    runtime()?.block_on(async {
+        let (hub, _) = target_hub().await?;
+        let usage = hub_reply(ClientRequest::GetModelUsage {
+            req_id: ONE_SHOT_REQ_ID,
+            hub,
+            group: by.map(str::to_owned),
+            from_ms,
+        })
+        .await?;
+        println!("{}", serde_json::to_string_pretty(&usage)?);
+        Ok(())
+    })
+}
+
 fn kinds_of(words: &[String]) -> Result<Vec<AccessKind>> {
     let mut kinds = Vec::new();
     for word in words.iter().flat_map(|w| w.split(',')).map(str::trim) {

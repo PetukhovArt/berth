@@ -372,6 +372,13 @@ async fn workspace_worktree_requests_round_trip() {
     for agent in [None, Some(AgentId("a-1".into()))] {
         assert_round_trips_by_debug_form(ClientRequest::GetUsage { req_id: 1, agent }).await;
     }
+    assert_round_trips_by_debug_form(ClientRequest::GetModelUsage {
+        req_id: 1,
+        hub: "team".into(),
+        group: Some("rule".into()),
+        from_ms: Some(1_700_000_000_000),
+    })
+    .await;
 }
 
 #[tokio::test]

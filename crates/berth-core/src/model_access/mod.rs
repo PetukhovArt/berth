@@ -226,5 +226,13 @@ pub enum Choice {
     Account(ModelAccount),
 }
 
+pub fn usage_session(session_id: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(session_id.as_bytes())[..16]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests;

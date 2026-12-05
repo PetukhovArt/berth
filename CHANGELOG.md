@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `berth access usage`: the daemon reports the token counts of sessions on a team Model Account to the hub every minute, never those on your own sign-in, and the command shows what the hub holds by account, rule, Workspace or member (#105)
 - Added the token count and cost of each session to `berth sessions`: berth keeps the counts of ended sessions, reads Claude chats too, measures team-paid sessions while no app is open, and prices them with the team account's rates or with `model_rates` in `config.json` (#105)
 - Added `berth workspace-worktree write <project>` and `berth workspace-worktree read <project>`: an Agent in a session across several Projects moves a read Project to write, which creates that Project's worktree on the session branch with the uncommitted changes of its read checkout, or adds a Project to read (#106)
 - Added `berth workspace-worktree refresh`: fetch the base branch of a session's read Projects and move their shared checkout to it (#106)
