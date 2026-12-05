@@ -3,6 +3,7 @@ import DAEMON_DEFAULTS from '../../../../../../crates/berth-core/daemon-defaults
 import { t } from '../../../shared/lib/i18n/i18n';
 import { worktreeBasePrefetch, worktreeBaseSource } from '../../../shared/api/connectors/api';
 import { showBaseNotice } from './baseNotice';
+import { useWorkspaceWorktreeEntries, type WorkspaceWorktreeEntries } from './workspaceWorktree';
 import { useSettings } from '../../../shared/config/settings/store';
 import { acknowledged, call, describeError, loadProjectSetup, saveProjectSetup, BerthCallError, useBerth, worktreesOfProject, type Branch, type Worktree } from '../../../entities/session';
 
@@ -30,6 +31,7 @@ export type SessionTarget = {
   creating: ComputedRef<boolean>;
   plan: ComputedRef<TargetPlan>;
   takenNames: ComputedRef<ReadonlySet<string>>;
+  entries: WorkspaceWorktreeEntries;
   resolve: (suffixes: string[]) => Promise<string[]>;
 };
 
@@ -61,6 +63,7 @@ export function useSessionTarget(initialWorktree: string | null): SessionTarget 
   const branchesError = shallowRef<string | null>(null);
   const loading = shallowRef(false);
   const count = shallowRef(1);
+  const entries = useWorkspaceWorktreeEntries(project);
 
   const projects = computed<Option[]>(() =>
     (berth?.tree.value ?? []).flatMap((workspace) => workspace.projects.map((candidate) => ({ id: candidate.id, label: candidate.name }))),
@@ -214,18 +217,31 @@ export function useSessionTarget(initialWorktree: string | null): SessionTarget 
     return current.kind === 'create' && (branches.value?.some((branch) => branch.name === current.branch) ?? false);
   });
 
+  async function saveSetup(id: string) {
+    const command = setup.value.trim();
+    if (command === savedSetup.value) return;
+    await saveProjectSetup(id, command);
+    savedSetup.value = command;
+  }
+
+  async function openWorkspaceWorktree(branch: string, suffixes: string[]): Promise<string[]> {
+    const id = project.value;
+    if (!id) throw new BerthCallError(t('agents.newSession.noTarget'));
+    await saveSetup(id);
+    const opened = await entries.open(branch);
+    if (opened.warnings.length) showBaseNotice(t('agents.newSession.workspaceWorktreeWarnings', { warnings: opened.warnings.join('; ') }));
+    return suffixes.map(() => opened.worktree);
+  }
+
   async function resolve(suffixes: string[]): Promise<string[]> {
     const current = plan.value;
     if (current.kind === 'incomplete') throw new BerthCallError(current.reason);
+    if (creating.value && entries.active.value) return openWorkspaceWorktree(current.kind === 'use' ? current.worktree.branch : current.branch, suffixes);
     if (current.kind === 'use') return suffixes.map(() => current.worktree.id);
     const id = project.value;
     if (!id) throw new BerthCallError(t('agents.newSession.noTarget'));
     const base = current.fetch && current.base ? await fetchBase(id, current.base) : current.base;
-    const command = setup.value.trim();
-    if (command !== savedSetup.value) {
-      await saveProjectSetup(id, command);
-      savedSetup.value = command;
-    }
+    await saveSetup(id);
     const made = new Map<string, string>();
     const ids: string[] = [];
     for (const suffix of suffixes) {
@@ -243,5 +259,5 @@ export function useSessionTarget(initialWorktree: string | null): SessionTarget 
     return ids;
   }
 
-  return { project, target, mode, existing, fresh, setup, base, baseOptions, baseChoice, branches, branchesError, loading, count, projects, targets, creating, plan, takenNames, sharesBranch, resolve };
+  return { project, target, mode, existing, fresh, setup, base, baseOptions, baseChoice, branches, branchesError, loading, count, projects, targets, creating, plan, takenNames, sharesBranch, entries, resolve };
 }

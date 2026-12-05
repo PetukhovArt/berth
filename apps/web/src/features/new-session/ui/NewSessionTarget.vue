@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { VMessage, VSelect, VTextarea } from '../../../shared/ui/kit';
+import { VMessage, VSelect, VSelectButton, VTag, VTextarea } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useBerth } from '../../../entities/session';
 import type { BranchMode, SessionTarget } from '../model/sessionTarget';
+import type { EntryMode } from '../model/workspaceWorktree';
 import ChipField from './ChipField.vue';
 
 const props = defineProps<{ state: SessionTarget; projectLocked: boolean; resume: boolean }>();
@@ -24,7 +25,25 @@ function onBranchPaste(event: ClipboardEvent) {
   field.dispatchEvent(new Event('input', { bubbles: true }));
 }
 const berth = useBerth();
-const { project, target, mode, existing, fresh, setup, base, baseOptions, baseChoice, branches, branchesError, loading, count, sharesBranch, projects, targets, creating, plan } = props.state;
+const { project, target, mode, existing, fresh, setup, base, baseOptions, baseChoice, branches, branchesError, loading, count, sharesBranch, projects, targets, creating, plan, entries } = props.state;
+
+const ENTRY_MODES = computed<{ value: EntryMode; label: string; title?: string; testId: string }[]>(() => [
+  { value: 'off', label: t('agents.newSession.entryOff'), testId: 'new-session-entry-off' },
+  { value: 'read', label: t('agents.newSession.entryRead'), title: t('agents.newSession.entryReadHint'), testId: 'new-session-entry-read' },
+  { value: 'write', label: t('agents.newSession.entryWrite'), title: t('agents.newSession.entryWriteHint'), testId: 'new-session-entry-write' },
+]);
+
+const showEntries = computed(() => creating.value && entries.candidates.value.length > 0);
+
+function setEntry(project: string, value: unknown) {
+  if (value === 'off' || value === 'read' || value === 'write') entries.set(project, value);
+}
+
+const entriesPlan = computed(() => {
+  const write = [projectLabel.value, ...entries.write.value.map((entry) => entry.label)].join(', ');
+  const read = entries.read.value.map((entry) => entry.label).join(', ');
+  return read ? t('agents.newSession.planWorkspaceWorktreeRead', { write, read }) : t('agents.newSession.planWorkspaceWorktree', { write });
+});
 
 const baseModel = computed({
   get: () => base.value,
@@ -54,6 +73,7 @@ const setupNote = computed(() => (plan.value.kind === 'create' && setup.value.tr
 const summary = computed(() => {
   const current = plan.value;
   if (current.kind === 'incomplete') return current.reason;
+  if (creating.value && entries.active.value) return entriesPlan.value;
   if (current.kind === 'use') {
     const { is_main: main, branch } = current.worktree;
     if (props.resume) return t(main ? 'agents.newSession.planMainResume' : 'agents.newSession.planUseResume', { branch });
@@ -84,7 +104,7 @@ const summary = computed(() => {
           <VSelect v-model="target" :options="targets" option-label="label" option-value="id" class="chip" :label-id="controlId" :aria-labelledby="labelId" data-testid="new-session-worktree" />
         </template>
       </ChipField>
-      <ChipField v-if="creating && baseOptions.length" :label="t('agents.newSession.base')" data-testid="new-session-base-field">
+      <ChipField v-if="creating && baseOptions.length && !entries.active.value":label="t('agents.newSession.base')" data-testid="new-session-base-field">
         <template #default="{ labelId, controlId }">
           <VSelect
             v-model="baseModel"
@@ -127,7 +147,26 @@ const summary = computed(() => {
       <span class="row-label">{{ t('agents.newSession.newBranch') }}</span>
       <VTextarea v-model="fresh" rows="1" auto-resize :placeholder="t('agents.newSession.typeBranch')" class="row-input mono branch" data-testid="new-session-new-branch" @keydown.enter="onBranchEnter" @paste="onBranchPaste" />
     </label>
-    <VMessage v-if="branchesError" severity="warn" size="small" data-testid="new-session-branches-error">{{ t('agents.newSession.branchesFailed', { error: branchesError }) }}</VMessage>
+    <div v-if="showEntries" class="entries" role="group" :aria-label="t('agents.newSession.entries')" data-testid="new-session-entries">
+      <div class="entries-head">
+        <span class="row-label">{{ t('agents.newSession.entries') }}</span>
+        <span class="entries-hint">{{ t('agents.newSession.entriesHint') }}</span>
+      </div>
+      <div class="entry" data-testid="new-session-entry-primary">
+        <span class="entry-name">{{ projectLabel }}</span>
+        <VTag severity="secondary" :value="t('agents.newSession.entryPrimary')" />
+      </div>
+      <div v-for="candidate in entries.candidates.value" :key="candidate.id" class="entry" :data-testid="`new-session-entry-${candidate.label}`">
+        <span class="entry-name">{{ candidate.label }}</span>
+        <VSelectButton
+          :model-value="entries.modes.value[candidate.id] ?? 'off'"
+          :options="ENTRY_MODES"
+          :label="t('agents.newSession.entryMode', { project: candidate.label })"
+          @update:model-value="(value) => setEntry(candidate.id, value)"
+        />
+      </div>
+    </div>
+    <VMessage v-if="branchesError"severity="warn" size="small" data-testid="new-session-branches-error">{{ t('agents.newSession.branchesFailed', { error: branchesError }) }}</VMessage>
     <div class="summary" :data-plan="plan.kind" data-testid="new-session-plan">
       <svg class="arrow" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
       <div>
@@ -211,6 +250,43 @@ const summary = computed(() => {
   font-size: var(--vr-font-size-xs);
 }
 
+.entries {
+  display: flex;
+  flex-direction: column;
+}
+
+.entries-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--vr-space-2);
+  padding-bottom: var(--vr-space-1);
+}
+
+.entries-hint {
+  font-size: var(--vr-font-size-xs);
+  color: var(--vr-color-text-subtle);
+}
+
+.entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 2rem;
+  padding: 2px 0;
+  border-top: 1px solid var(--vr-color-border);
+}
+
+.entry-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--vr-font-size-sm);
+  color: var(--vr-color-text);
+}
+
 .arrow {
   flex: none;
   margin-top: 2px;
@@ -236,6 +312,19 @@ const summary = computed(() => {
   flex-direction: column;
   align-items: stretch;
   gap: var(--vr-space-1);
+}
+
+:root[data-vr-viewport='phone'] .entry {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--vr-space-1);
+  min-height: var(--vr-size-row-touch);
+  padding: var(--vr-space-2) 0;
+}
+
+:root[data-vr-viewport='phone'] .entry-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 :root[data-vr-viewport='phone'] .row-label {

@@ -48,24 +48,6 @@ export const inspector = {
   checkpoints: {
     title: 'Checkpoints',
   },
-  projects: {
-    title: 'Projects',
-    mode: {
-      write: 'write',
-      read: 'read',
-    },
-    dirty: 'uncommitted changes',
-    makeWritable: 'Make writable',
-    making: 'Making writable…',
-    makeWritableTitle: 'Create a worktree of this Project on the session branch, with the changes made in its read checkout',
-    madeWritable: '{name} is writable now, on {branch}',
-    refresh: 'Refresh the read Projects',
-    moved: '{name}: moved to {head}',
-    current: '{name}: already up to date',
-    kept: '{name}: kept, it has uncommitted changes',
-    mark: 'One session with {names}',
-    markEntry: '{name} ({mode})',
-  },
   taskNote: {
     title: 'Task note',
     empty: 'No note yet. Every new Agent in this worktree gets the note at start.',

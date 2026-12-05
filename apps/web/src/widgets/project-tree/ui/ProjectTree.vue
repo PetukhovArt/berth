@@ -12,7 +12,6 @@ import EndedRow from './EndedRow.vue';
 import ExternalSessionRow from './ExternalSessionRow.vue';
 import MarkdownPicker from './MarkdownPicker.vue';
 import SessionRow from './SessionRow.vue';
-import WorkspaceWorktreeMark from './WorkspaceWorktreeMark.vue';
 import { useExternalSessions, NavNotices, openChannelFor, StatusIcon, useOpenWorkspace, useSessionDock } from '../../../entities/session';
 import { ProjectActions, WorkspaceActions, RepoActions } from '../../../features/manage-workspace';
 import { channelKeyOf, TypeIcon } from '../../../entities/jira-issue';
@@ -240,7 +239,6 @@ const moreItems = computed(() => {
         </template>
         <template #badges="{ node }">
           <CleanupBadge v-if="node.kind === 'worktree' && node.data?.worktree && !node.data.worktree.main" :worktree-id="node.data.worktree.id" />
-          <WorkspaceWorktreeMark v-if="node.kind === 'worktree' && node.data?.worktree && !node.data.worktree.main" :worktree-id="node.data.worktree.id" />
           <WorktreeBadge v-if="node.kind === 'worktree' && node.data?.worktree" :path="node.data.worktree.path" :branch="node.data.worktree.branch" :summary="node.data.worktreeMr" @open="(ref) => openReview(ref)">
             <template #pipeline="{ pipeline }"><StatusIcon v-if="pipeline !== 'none'" :tone="pipelineTone(pipeline)" /></template>
           </WorktreeBadge>

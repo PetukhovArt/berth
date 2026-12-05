@@ -107,6 +107,11 @@ agent the model, the effort and an optional first prompt. The form selects `Clau
   Settings → Providers. It has no terminal.
 - A plain terminal runs a shell in the worktree.
 
+With `New worktree…` the `Projects` rows list the other projects of the same workspace. `Write` gives a
+project its own worktree on the new branch, `Read` links the shared read-only checkout of its base
+branch, and the session starts in one folder that holds them all. `berth workspace-worktree list` shows
+these folders.
+
 A session opens on its terminal, or on its Chat view when it has no terminal; `sessions.first_view`
 changes that. `Ctrl+Space` then `C`, `T` or `L` shows its Chat view, its terminal or its Channel.
 

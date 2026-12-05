@@ -12,7 +12,6 @@ import CheckpointsSection from './CheckpointsSection.vue';
 import TaskNoteSection from './TaskNoteSection.vue';
 import OverlapsSection from './OverlapsSection.vue';
 import PeopleSection from './PeopleSection.vue';
-import ProjectsSection from './ProjectsSection.vue';
 
 const MAIN_MIN_WIDTH = 560;
 const MAX_WIDTH = 520;
@@ -119,7 +118,6 @@ function onHandleKey(event: KeyboardEvent) {
     <div v-if="shown" class="scroll">
       <template v-if="session && worktree">
         <WorktreeSection :path="worktree.path" :branch="worktree.branch" :refresh-key="refreshKey" />
-        <ProjectsSection :worktree-id="worktree.id" :refresh-key="refreshKey" />
         <WorkspaceMergeRequestSection v-if="writeWorktrees.length > 1" :worktrees="writeWorktrees" :own="worktree" :refresh-key="refreshKey" />
         <MergeRequestSection v-else-if="worktree.branch" :path="worktree.path" :branch="worktree.branch" :refresh-key="refreshKey" />
         <UsageSection v-if="agent" :panel-key="session.key" :kind="limitKind(agent)" />
