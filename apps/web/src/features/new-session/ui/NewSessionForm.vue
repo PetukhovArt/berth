@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
-import { VButton, VDialog, VInputText, VMessage, VSelect, VTag, VTextarea, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VDialog, VInputText, VMessage, VSelect, VSelectButton, VTag, VTextarea, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { chordJoiner, modifierGlyphs, onlyPrimaryPressed, primaryModifier, primaryPressed } from '../../../shared/lib/platform';
 import { invoke } from '../../../bridge';
-import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices, worktreesOfProject } from '../../../entities/session';
+import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, openChannel, placeAgent, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices, worktreesOfProject } from '../../../entities/session';
 import { chatAgentFor, defaultChatAgent, enabledNativeAgent, useProviders, type Provider } from '../../../shared/api/providers';
 import { useSessionTarget } from '../model/sessionTarget';
 import { useKindStates, type KindState } from '../model/kindStates';
@@ -15,6 +15,7 @@ import { useProjectConversations } from '../model/conversations';
 import { dismissMovedPresets, movedPresets, withPromptFrame } from '../model/presets';
 import { NO_DEFINITION, useDefinitionChoice, type DefinitionOption, type HarnessInfo } from '../model/definitionChoice';
 import { usePaidBy } from '../model/paidBy';
+import { ANY_WITH_LABELS, useWhere } from '../model/where';
 import NewSessionTarget from './NewSessionTarget.vue';
 import ContinueConversation from './ContinueConversation.vue';
 import ChipField from './ChipField.vue';
@@ -234,10 +235,38 @@ async function startDefinition(option: DefinitionOption, background: boolean) {
   });
 }
 
+const where = useWhere();
+const whereShown = computed(() => where.shown.value && !continuing.value && !chosenDefinition.value && kind.value !== 'terminal');
+const placing = computed(() => whereShown.value && where.remote.value);
+const placeBlocked = computed(() => placing.value && where.notice.value?.severity === 'error');
+const placed = shallowRef<{ machine: string; channel: string | null } | null>(null);
+
+async function place() {
+  const plan = location.plan.value;
+  const project = location.project.value;
+  if (plan.kind === 'incomplete' || !project) return;
+  await action.run(async () => {
+    placed.value = await placeAgent({
+      project,
+      branch: plan.kind === 'use' ? plan.worktree.branch : plan.branch,
+      base: plan.kind === 'create' ? plan.base : null,
+      harness: acpProviderOf(kind.value) ?? kind.value,
+      model: optional(model.value),
+      effort: optional(effort.value),
+      prompt: withPromptFrame({ before: before.value, after: after.value }, prompt.value) ?? '',
+      on: where.target(),
+      isolation: where.isolation.value,
+    });
+    prompt.value = '';
+  });
+}
+
 async function submit(background = false) {
   started.value = null;
+  placed.value = null;
   if (continuing.value) return continueConversation(background);
   if (chosenDefinition.value) return startDefinition(chosenDefinition.value, background);
+  if (placing.value) return place();
   const chosen = kinds.value;
   const defaults = chosen.map(generatedName);
   const names = chosen.length > 1 ? defaults : [name.value.trim() || defaults[0]];
@@ -282,7 +311,7 @@ async function submit(background = false) {
 }
 
 function startable(): boolean {
-  return location.plan.value.kind !== 'incomplete' && !action.busy.value && (!continuing.value || !!chosenConversation.value);
+  return location.plan.value.kind !== 'incomplete' && !action.busy.value && (!continuing.value || !!chosenConversation.value) && !placeBlocked.value;
 }
 
 function onPromptKey(event: KeyboardEvent) {
@@ -533,6 +562,16 @@ function onVisible(visible: boolean) {
           </dl>
           <span class="summary-note">{{ t('agents.newSession.definitionChange') }}</span>
         </div>
+        <div v-if="whereShown" class="where" data-testid="new-session-where">
+          <ChipField class="field-input" :label="t('agents.newSession.where.label')" data-testid="new-session-where-field">
+            <template #default="{ labelId, controlId }">
+              <VSelect v-model="where.chosen.value" :options="where.options.value" option-label="label" option-value="value" class="chip" :label-id="controlId" :aria-labelledby="labelId" data-testid="new-session-where-machine" />
+            </template>
+          </ChipField>
+          <VInputText v-if="placing && where.chosen.value === ANY_WITH_LABELS" v-model="where.labels.value" class="mono" :aria-label="t('agents.newSession.where.labels')" placeholder="os:linux, gpu" data-testid="new-session-where-labels" />
+          <VSelectButton v-if="placing" v-model="where.isolation.value" :options="where.isolations.value" :label="t('agents.newSession.where.isolation')" data-testid="new-session-where-isolation" />
+        </div>
+        <VMessage v-if="placing && where.notice.value" :severity="where.notice.value.severity" size="small" data-testid="new-session-where-notice">{{ where.notice.value.text }}</VMessage>
         <label v-if="expanded && location.plan.value.kind === 'create'" class="row">
           <span class="row-label">{{ t('agents.newSession.setupCommand') }}</span>
           <VInputText v-model="location.setup.value" :placeholder="t('agents.newSession.setupPlaceholder')" class="row-input mono" data-testid="new-session-setup" />
@@ -563,6 +602,10 @@ function onVisible(visible: boolean) {
       </div>
       <VMessage v-if="daemonDown" severity="error" size="small" data-testid="new-session-daemon-down">{{ t('agents.notices.offline') }}</VMessage>
       <VMessage v-else-if="action.error.value" severity="error" size="small" data-testid="new-session-error">{{ action.error.value }}</VMessage>
+      <p v-if="placed" class="started" role="status" data-testid="new-session-placed">
+        <span>{{ t('agents.newSession.where.placed', { machine: placed.machine }) }}</span>
+        <VButton v-if="placed.channel" link size="small" :label="t('agents.newSession.where.openChannel')" data-testid="new-session-placed-open" @click="openChannel(placed.channel)" />
+      </p>
       <p v-if="started" class="started" role="status" data-testid="new-session-started">
         <span>{{ started.text }}</span>
         <VButton link size="small" :label="t('agents.newSession.startedOpen')" data-testid="new-session-started-open" @click="emit('created', started.session)" />
@@ -580,7 +623,7 @@ function onVisible(visible: boolean) {
           focus="none"
           :confirm-label="continuing ? t('agents.newSession.continueStart') : many ? t('agents.newSession.startMany', { count: kinds.length }) : t('common.create')"
           :busy="action.busy.value"
-          :disabled="location.plan.value.kind === 'incomplete' || (continuing && !chosenConversation)"
+          :disabled="location.plan.value.kind === 'incomplete' || (continuing && !chosenConversation) || placeBlocked"
           cancel-testid="new-session-cancel"
           confirm-testid="new-session-submit"
           @cancel="emit('close')"
@@ -591,6 +634,13 @@ function onVisible(visible: boolean) {
 </template>
 
 <style scoped>
+.where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .form {
   display: flex;
   flex-direction: column;

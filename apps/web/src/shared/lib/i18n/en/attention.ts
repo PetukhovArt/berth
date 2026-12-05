@@ -84,6 +84,10 @@ export const attention = {
   },
   channel: {
     messages: 'Channel {key}',
+    placedOn: 'on {machine}, {isolation}, started by you',
+    placedOpen: 'Open on {machine}',
+    placedOffline: '{machine} is offline.',
+    placedNoRoute: 'No route to {machine}: it reports no web address.',
     empty: 'No messages yet.',
     placeholder: 'Write to the Channel',
     send: 'Send',

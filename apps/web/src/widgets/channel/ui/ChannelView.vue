@@ -2,11 +2,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { VButton, VMessage, VTag, VTextarea, vTooltip } from '../../../shared/ui/kit';
-import { Bot, UserRound } from '../../../shared/ui/icons';
+import { Bot, Layers, UserRound } from '../../../shared/ui/icons';
+import { openUrl } from '../../../bridge';
 import JumpToLatest from '../../../shared/ui/jump-to-latest/JumpToLatest.vue';
 import { useJumpToLatest } from '../../../shared/ui/jump-to-latest/useJumpToLatest';
 import { t, useI18n } from '../../../shared/lib/i18n/i18n';
-import { agentName, ChannelRequestCard, channelRequestOf, describeError, grantChannelAccess, isAgentMessage, isChannelReply, isNoteMessage, isOwnAgentRequest, onChannelAppended, ownAgentsFor, postKindOf, postNote, postToChannel, joinChannel, promoteChannelMessage, readChannel, readLocalChannel, readChannelGrants, readPresence, refreshChannels, revokeChannelGrant, settlementOf, useMay, type ChannelGrant, type ChannelMessage, type ChannelPresent } from '../../../entities/session';
+import { agentName, ChannelRequestCard, channelRequestOf, describeError, grantChannelAccess, isAgentMessage, isChannelReply, isNoteMessage, isOwnAgentRequest, onChannelAppended, ownAgentsFor, postKindOf, postNote, postToChannel, joinChannel, listOtherMachines, placedChannels, promoteChannelMessage, readChannel, readLocalChannel, readChannelGrants, readPresence, refreshChannels, revokeChannelGrant, settlementOf, useMay, type ChannelGrant, type ChannelMessage, type ChannelPresent, type Machine } from '../../../entities/session';
 
 const POLL_MS = 4000;
 const PIN_PX = 48;
@@ -176,7 +177,14 @@ const shownChange = props.panel?.onDidVisibilityChange((event) => {
 document.addEventListener('visibilitychange', catchUp);
 if (props.local) window.addEventListener('focus', catchUp);
 
+const placement = computed(() => placedChannels.value[props.channel] ?? null);
+const placedMachine = shallowRef<Machine | null>(null);
+
 onMounted(async () => {
+  const placedOn = placement.value?.machine;
+  if (placedOn) void listOtherMachines()
+    .then((machines) => (placedMachine.value = machines.find((machine) => machine.name === placedOn) ?? null))
+    .catch(() => undefined);
   if (props.join) await joinChannel(props.channel);
   if (!stopped) void poll();
 });
@@ -196,6 +204,13 @@ onBeforeUnmount(() => {
       {{ t('attention.channel.messages', { key: channel }) }}
       <VTag v-if="local" :value="t('attention.channels.local.tag')" severity="secondary" data-testid="channel-local-tag" />
     </header>
+    <div v-if="placement" class="placed" data-testid="channel-placed">
+      <Layers :size="14" aria-hidden="true" />
+      <span class="placed-text">{{ t('attention.channel.placedOn', { machine: placement.machine, isolation: placement.isolation === 'container' ? t('agents.newSession.where.container') : t('agents.newSession.where.host') }) }}</span>
+      <VButton v-if="placedMachine?.webUrl" link size="small" :label="t('attention.channel.placedOpen', { machine: placement.machine })" data-testid="channel-placed-open" @click="openUrl(placedMachine.webUrl)" />
+    </div>
+    <VMessage v-if="placedMachine && !placedMachine.live" class="banner" severity="warn" size="small" data-testid="channel-placed-offline">{{ t('attention.channel.placedOffline', { machine: placedMachine.name }) }}</VMessage>
+    <VMessage v-else-if="placedMachine && !placedMachine.webUrl" class="banner" severity="info" size="small" data-testid="channel-placed-no-route">{{ t('attention.channel.placedNoRoute', { machine: placedMachine.name }) }}</VMessage>
     <VMessage v-if="local" class="banner" severity="secondary" size="small" data-testid="channel-local-banner">{{ t('attention.channels.local.banner') }}</VMessage>
     <p v-if="present.length" class="presence" data-testid="channel-presence">{{ t('attention.channel.present', { who: present.map((p) => (p.agents.length ? `${p.name} (${p.agents.join(', ')})` : p.name)).join('; ') }) }}</p>
     <p v-if="activeNote" class="note" data-testid="channel-note">
@@ -257,6 +272,20 @@ onBeforeUnmount(() => {
   height: 100%;
   min-height: 0;
   background: var(--vr-color-surface);
+}
+
+.placed {
+  display: flex;
+  gap: var(--vr-space-2);
+  align-items: center;
+  padding: var(--vr-space-2) var(--vr-space-4);
+  font-size: var(--vr-font-size-sm);
+  color: var(--vr-color-text-muted);
+}
+
+.placed-text {
+  flex: 1;
+  min-width: 0;
 }
 
 .head {

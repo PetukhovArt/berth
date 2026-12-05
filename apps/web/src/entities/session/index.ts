@@ -56,6 +56,8 @@ export { clearMessageFocus, focusMessage, messageFocusOf } from './model/message
 export { useAction } from './model/useAction';
 export { applyDefinition, definitionRef, listDefinitions, ORG_SCOPE, PERSONAL_SCOPE, recordedDefinition, shortDefinitionVersion, startFromDefinition, useKnownDefinitions, workspaceOfScope } from './model/definitions';
 export type { AgentDefinition, DefinitionDraft } from './model/definitions';
+export { listOtherMachines, placeAgent, placedChannels } from './model/machines';
+export type { Isolation, Machine } from './model/machines';
 export { addProject, addWorkspace, openTeamWorkspace, openWorkspace, refreshTeamOrg, removeProject, removeWorkspace, renameProject, renameWorkspace, setProjectPins, useOpenTeamWorkspace, useOpenWorkspace, useTeamOrg } from './model/workspaces';
 export { useWorktreeOptions } from './model/worktrees';
 export { folderOfWorktree, makeWritable, primaryWrite, refreshReadProjects, refreshWorkspaceWorktrees, useWorkspaceWorktrees } from './model/workspaceWorktrees';
