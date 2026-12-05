@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added the Agent Definition a session started from to its session header, with its Workspace or Org, a mark when the hub holds a newer version, and `removed from the hub` once it is deleted there (#101)
 - Added Agent Definitions to New Session in place of presets: pick one from the Personal and Team groups, see its harness, model, effort and Setup Bundle read only, a Definition that cannot start in this Project is shown with the reason, the last choice is kept per Project, and saved presets become personal Definitions once (#101)
 - Added `remote.ssh` in Settings > Remote access: the ssh destination of another machine whose Daemon the desktop app shows, applied with the Restart button in the row; `BERTH_REMOTE` still wins when it is set, and a value starting with `-` is refused (#63)
 - Added `berth apps new` and `berth apps check` to start and check an App, a folder with `app.yaml` and one `index.html` whose manifest lists the App Bridge permissions it uses (#108)

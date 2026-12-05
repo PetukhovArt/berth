@@ -1104,6 +1104,7 @@ impl Daemon {
             routed_from: None,
             route_suggestion: None,
             resume_failure: None,
+            definition,
             acp_provider: None,
             backend: Backend::Terminal,
         };
@@ -1111,7 +1112,7 @@ impl Daemon {
             &agent,
             auto_title,
             None,
-            definition.as_deref(),
+            agent.definition.as_deref(),
         )?;
         access.hold_for(&agent.id);
         let recorded = access.record_for(&self.store, &agent.id);
@@ -2302,6 +2303,7 @@ pub(crate) mod tests {
                 routed_from: None,
                 route_suggestion: None,
                 resume_failure: None,
+                definition: None,
                 acp_provider: None,
                 backend: Backend::Terminal,
             })
@@ -2494,6 +2496,7 @@ pub(crate) mod tests {
                     routed_from: None,
                     route_suggestion: None,
                     resume_failure: None,
+                    definition: None,
                     acp_provider: None,
                     backend: Backend::Terminal,
                 },

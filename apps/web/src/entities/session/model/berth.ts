@@ -44,6 +44,7 @@ type Agent = {
   route_suggestion?: RouteSuggestion | null;
   resume_failure?: ResumeFailure | null;
   acp_provider?: string | null;
+  definition?: string | null;
 };
 type ResumeFailure = 'no_session_id' | 'no_transcript' | 'cli_exited';
 type ProviderErrorKind = 'overloaded' | 'server' | 'network' | 'usage_limit' | 'auth' | 'model' | 'other';

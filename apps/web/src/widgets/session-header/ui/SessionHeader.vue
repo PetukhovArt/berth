@@ -21,6 +21,8 @@ import type { MenuAction } from '../../../shared/lib/menuAction';
 import { isDesktop } from '../../../bridge';
 import { inspectorShown } from '../../../shared/model/inspector';
 import { useHeaderFit } from '../model/headerFit';
+import { useDefinitionMark } from '../model/definitionMark';
+import DefinitionChip from './DefinitionChip.vue';
 
 const props = defineProps<{ panel: DockviewPanelApi; active: boolean }>();
 const { t, formatTime } = useI18n();
@@ -102,6 +104,8 @@ const meta = computed(() =>
   [agent.value ? KIND_LABEL[agent.value.kind] : undefined, modelName.value, place.value, mr.value ? numberLabel(mr.value) : undefined, routedFrom.value].filter(Boolean).join(' · '),
 );
 
+const definition = useDefinitionMark(() => agent.value?.definition);
+
 const phone = useIsPhone();
 const { detail } = useDock();
 const menu = useTemplateRef<InstanceType<typeof VMenu>>('menu');
@@ -131,7 +135,7 @@ function defer(entry: MenuAction, anchor: HTMLElement | null) {
 const menuGroups = computed<MenuAction[][]>(() => {
   const present = (entries: (MenuAction | null | undefined | false)[]) => entries.filter((entry): entry is MenuAction => !!entry);
   return [
-    present([!phone.value && last.value && overlap.value?.item]),
+    present([last.value && definition.item.value, !phone.value && last.value && overlap.value?.item]),
     present([last.value && continueAs.value?.item, backend.value?.item, route.value?.item]),
     present([checkpoints.value?.item, agentLog.value?.item]),
     present([share.value?.item, taskNote.value?.item]),
@@ -184,6 +188,7 @@ watch(
         <span v-if="share?.shared" v-tooltip="t('remote.share.openShared')" class="shared" data-testid="session-header-shared">{{ t('remote.share.shared') }}</span>
         <ContextMeter v-if="context" :fill="context" :bar="fit < FIT_METER_PERCENT" />
         <OverlapChip v-if="agent && !inspectorShown" v-show="!last" ref="overlap" :agent-id="agent.id" :compact="fit >= FIT_OVERLAP_SHORT" />
+        <DefinitionChip v-if="definition.shown.value" v-show="!last" :mark="definition.shown.value" :compact="fit >= FIT_VIEWS_ICONS" />
       </div>
       <div v-if="meta" class="meta" data-testid="session-header-meta">{{ meta }}</div>
     </div>

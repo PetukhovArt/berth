@@ -53,6 +53,7 @@ fn chat_agent(store: &Store, id: &str) -> AgentId {
             routed_from: None,
             route_suggestion: None,
             resume_failure: None,
+            definition: None,
             acp_provider: None,
             backend: Backend::Chat,
         })

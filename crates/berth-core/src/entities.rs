@@ -159,6 +159,8 @@ pub struct Agent {
     pub route_suggestion: Option<RouteSuggestion>,
     #[serde(default)]
     pub resume_failure: Option<ResumeFailure>,
+    #[serde(default)]
+    pub definition: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

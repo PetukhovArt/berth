@@ -392,6 +392,7 @@ mod tests {
             routed_from: None,
             route_suggestion: None,
             resume_failure: None,
+            definition: None,
             acp_provider: None,
             backend: Backend::Terminal,
         }

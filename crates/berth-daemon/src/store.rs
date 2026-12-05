@@ -1715,7 +1715,8 @@ const PROJECT_COLUMNS: &str = "id, name, repo_path, sort_order, workspace_id, pi
 const WORKTREE_COLUMNS: &str = "id, project_id, path, branch, is_main, sort_order";
 const AGENT_COLUMNS: &str = "id, worktree_id, name, status, archived, kind, \
                              claude_session_id, sort_order, status_changed_at, model, effort, \
-                             archived_at, unseen, acp_provider, ended_at, backend";
+                             archived_at, unseen, acp_provider, ended_at, backend, \
+                             definition";
 const TERMINAL_COLUMNS: &str = "id, worktree_id, name, sort_order, session_id";
 const ORPHAN_COLUMNS: &str =
     "session_id, project_id, kind, name, branch, worktree_path,      created_at, orphaned_at";
@@ -1777,6 +1778,7 @@ fn row_to_agent(r: &rusqlite::Row) -> rusqlite::Result<Agent> {
         routed_from: None,
         route_suggestion: None,
         resume_failure: None,
+        definition: r.get(16)?,
         acp_provider,
     })
 }
@@ -1857,12 +1859,18 @@ mod tests {
             routed_from: None,
             route_suggestion: None,
             resume_failure: None,
+            definition: None,
             acp_provider: None,
             backend: Backend::Terminal,
         };
         let pr_url = "https://github.com/PetukhovArt/berth/pull/42";
         store
-            .insert_agent_with_launch_context(&agent, false, Some(pr_url), None)
+            .insert_agent_with_launch_context(
+                &agent,
+                false,
+                Some(pr_url),
+                Some("personal/reviewer@abc123"),
+            )
             .unwrap();
         let codex_agent = Agent {
             id: AgentId::generate(),
@@ -1885,6 +1893,7 @@ mod tests {
             routed_from: None,
             route_suggestion: None,
             resume_failure: None,
+            definition: None,
             acp_provider: None,
             backend: Backend::Terminal,
         };
@@ -1910,6 +1919,7 @@ mod tests {
             routed_from: None,
             route_suggestion: None,
             resume_failure: None,
+            definition: None,
             acp_provider: None,
             backend: Backend::Terminal,
         };
@@ -1924,6 +1934,11 @@ mod tests {
         assert_eq!(agents[0].session_id.as_deref(), Some("sess-123"));
         assert_eq!(agents[0].model.as_deref(), Some("opus"));
         assert_eq!(agents[0].effort.as_deref(), Some("high"));
+        assert_eq!(
+            agents[0].definition.as_deref(),
+            Some("personal/reviewer@abc123")
+        );
+        assert_eq!(agents[1].definition, None);
         assert_eq!(
             store.agent_pr_url(&agents[0].id).unwrap().as_deref(),
             Some(pr_url)
@@ -2424,6 +2439,7 @@ mod tests {
             routed_from: None,
             route_suggestion: None,
             resume_failure: None,
+            definition: None,
             acp_provider: None,
             backend: Backend::Terminal,
         };
@@ -2578,6 +2594,7 @@ mod tests {
                     routed_from: None,
                     route_suggestion: None,
                     resume_failure: None,
+                    definition: None,
                     acp_provider: None,
                     backend: Backend::Terminal,
                 })
@@ -2652,6 +2669,7 @@ mod tests {
                 routed_from: None,
                 route_suggestion: None,
                 resume_failure: None,
+                definition: None,
                 acp_provider: None,
                 backend: Backend::Terminal,
             };
@@ -2771,6 +2789,7 @@ mod tests {
             routed_from: None,
             route_suggestion: None,
             resume_failure: None,
+            definition: None,
             acp_provider: None,
             backend: Backend::Terminal,
         };
