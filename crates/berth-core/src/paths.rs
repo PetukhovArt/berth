@@ -98,6 +98,10 @@ pub fn embedded_hub_db() -> PathBuf {
     data_dir().join("embedded-hub.db")
 }
 
+pub fn hub_store_clones_dir() -> PathBuf {
+    data_dir().join("hub-store")
+}
+
 /// User settings file (JSON). Lives beside the DB so `BERTH_DATA_DIR`
 /// isolates it for tests and parallel instances too.
 pub fn config_path() -> PathBuf {

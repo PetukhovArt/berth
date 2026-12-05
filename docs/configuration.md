@@ -11,7 +11,7 @@ app's own, in `~/.berth`.
 | Linux | `~/.local/share/berth/` (data), `~/.local/state/berth/` (logs) |
 | Windows | `%APPDATA%\berth\data\` |
 
-That directory holds `config.json`, `berth.db`, `search-index.db` (the desktop app's full-text index of Claude and Codex transcripts, a cache it rebuilds when missing), and a `state/` subdirectory with `daemon.log`. The hub the daemon runs for you keeps `embedded-hub.db` there, and `embedded-hub.store/` once something is saved to its Hub Store; `berth hub serve` keeps `hub.db` and `hub.store/` (see [Team hub](team-hub.md#hub-store)).
+That directory holds `config.json`, `berth.db`, `search-index.db` (the desktop app's full-text index of Claude and Codex transcripts, a cache it rebuilds when missing), and a `state/` subdirectory with `daemon.log`. The hub the daemon runs for you keeps `embedded-hub.db` there, and `embedded-hub.store/` once something is saved to its Hub Store; `berth hub serve` keeps `hub.db` and `hub.store/` (see [Team hub](team-hub.md#hub-store)). `hub-store/` holds the daemon's own read-only copy of the Hub Store of each hub, one folder per hub, which `berth store sync` fetches; deleting it only makes the next fetch start over.
 
 ## Moving from pacer
 

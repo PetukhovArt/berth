@@ -295,6 +295,11 @@ async fn organization_requests_round_trip() {
 }
 
 #[tokio::test]
+async fn hub_store_requests_round_trip() {
+    assert_round_trips_by_debug_form(ClientRequest::SyncHubStore { req_id: 1 }).await;
+}
+
+#[tokio::test]
 async fn client_requests_for_chats_round_trip_full_and_minimal() {
     for attachments in [vec![], uploads()] {
         assert_round_trips_by_debug_form(ClientRequest::AcpPrompt {

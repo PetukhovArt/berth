@@ -9,6 +9,7 @@ mod rules;
 mod sessions;
 mod shared_setup;
 mod start;
+mod store;
 mod triggers;
 mod upgrade;
 
@@ -230,6 +231,11 @@ enum Command {
     Definitions {
         #[command(subcommand)]
         command: DefinitionsCommand,
+    },
+    #[command(about = "Fetch the Hub Store of each hub into this machine's read-only copy of it")]
+    Store {
+        #[command(subcommand)]
+        command: StoreCommand,
     },
     #[command(
         about = "Read and post in channels: on the team hub set in the config, or on this machine when none is set; prints JSON"
@@ -596,6 +602,14 @@ enum DefinitionsCommand {
 }
 
 #[derive(Subcommand)]
+enum StoreCommand {
+    #[command(
+        about = "Fetch the Hub Store of this machine's hub and of the team hub now; a hub that does not answer keeps the copy fetched last"
+    )]
+    Sync,
+}
+
+#[derive(Subcommand)]
 enum SharedSetupCommand {
     #[command(
         about = "Fetch the shared setup when it is a repository, then update every checkout from it"
@@ -726,6 +740,9 @@ fn main() -> Result<()> {
         },
         Some(Command::Definitions { command }) => match command {
             DefinitionsCommand::Check { file } => definitions::run_check(&file),
+        },
+        Some(Command::Store { command }) => match command {
+            StoreCommand::Sync => store::run_sync(),
         },
         Some(Command::Post {
             kind,

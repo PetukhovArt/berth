@@ -207,6 +207,15 @@ On the team hub a Definition is a file in the Hub Store: `members/<id>/definitio
 `org/definitions/<name>.yaml` for `org`. The hub refuses a save of one that does not pass the check,
 or whose scope does not match its folder, with the line and the reason.
 
+## Hub Store
+
+```sh
+berth store sync         # fetch the Hub Store of this machine's hub and of the team hub into the
+                         # daemon's read-only copy; a hub that does not answer keeps the copy fetched last
+```
+
+The daemon also fetches it each time the hub stream connects.
+
 ## JSON for scripts and chat bots
 
 ```sh

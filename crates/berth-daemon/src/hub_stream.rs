@@ -99,6 +99,7 @@ impl Daemon {
         push.set_live(true);
         self.broadcast(ServerEvent::HubChanged);
         crate::workspace_hub::sync_soon(self.store.clone());
+        crate::hub_store_clone::sync_soon();
         let mut switched = crate::hub_session::HOLDER.watch_switches();
         let end = loop {
             let next = tokio::select! {

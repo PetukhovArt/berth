@@ -14,6 +14,7 @@ use serde_json::Value;
 
 use crate::store::Store;
 
+pub(crate) use apply::fingerprint;
 pub use apply::Report;
 pub use plan::{SetupFile, SETUP_FILE};
 
