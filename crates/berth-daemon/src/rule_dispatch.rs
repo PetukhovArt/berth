@@ -395,13 +395,8 @@ reaction:
         seed_projects(&daemon, &["shop"]);
         seed_worktree(&daemon, "shop", "w-shop", "/tmp/shop", true);
 
-        let start = gate(
-            &daemon.store,
-            &WorktreeId("w-shop".into()),
-            AgentKind::Claude,
-            None,
-            None,
-        );
+        let worktree = WorktreeId("w-shop".into());
+        let start = gate(&daemon.store, &worktree, AgentKind::Claude, None, None);
         let access = leased_by_dispatch(TEAM, &team, &key, start).await.unwrap();
 
         let Access::Leased(leased) = &access else {
