@@ -25,6 +25,27 @@
         }
       ]
     },
+    "isolation": {
+      "description": "Left out, the start decides: `host` for a person, `container` for a workspace rule.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Isolation"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "machine": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MachineNeeds"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "model": {
       "description": "The model; the harness's default when left out.",
       "type": [
@@ -57,6 +78,16 @@
       "type": [
         "string",
         "null"
+      ]
+    },
+    "unattended": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Unattended"
+        },
+        {
+          "type": "null"
+        }
       ]
     },
     "v": {
@@ -96,10 +127,44 @@
       },
       "additionalProperties": false
     },
+    "Isolation": {
+      "description": "Where the Agent runs: `host` on the Machine itself, `container` in a container on the Machine, `sandbox` in a cloud sandbox the team hub creates for the run.",
+      "type": "string",
+      "enum": [
+        "host",
+        "container",
+        "sandbox"
+      ]
+    },
+    "MachineNeeds": {
+      "description": "What a Machine must offer to run the Agent.",
+      "type": "object",
+      "properties": {
+        "labels": {
+          "description": "Labels the Machine must carry, every one of them, such as `os:linux` or `gpu`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "labels"
+      ]
+    },
     "Scope": {
       "description": "`personal`, `workspace:<id>` or `org`; it must match the folder the file is in.",
       "type": "string",
       "pattern": "^(personal|org|workspace:.+)$"
+    },
+    "Unattended": {
+      "description": "`ask` keeps the harness's permission prompts; `bypass` runs without them and needs `isolation` `container` or `sandbox`.",
+      "type": "string",
+      "enum": [
+        "ask",
+        "bypass"
+      ]
     }
   }
 }

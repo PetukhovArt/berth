@@ -4,6 +4,8 @@ use std::fmt;
 use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+pub use crate::machines::{Isolation, MachineNeeds};
+
 pub const DEFINITION_VERSION: u16 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -41,6 +43,25 @@ pub struct Definition {
         description = "A Setup Bundle name, looked up in the Workspace, then in the Organization."
     )]
     pub setup: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<MachineNeeds>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        description = "Left out, the start decides: `host` for a person, `container` for a workspace rule."
+    )]
+    pub isolation: Option<Isolation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unattended: Option<Unattended>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(
+    description = "`ask` keeps the harness's permission prompts; `bypass` runs without them and needs `isolation` `container` or `sandbox`."
+)]
+pub enum Unattended {
+    Ask,
+    Bypass,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

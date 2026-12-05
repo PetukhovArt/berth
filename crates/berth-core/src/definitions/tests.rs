@@ -56,3 +56,41 @@ fn the_json_schema_in_docs_matches_the_rust_types() {
         "docs/definition.schema.json is stale: run the test with BERTH_SCHEMA_BLESS=1"
     );
 }
+
+#[test]
+fn bypass_on_the_host_is_refused_and_machine_labels_round_trip() {
+    let text = format!(
+        "{PIPELINE_FIXER}machine:\n  labels: [\"os:linux\", gpu]\nisolation: container\nunattended: bypass\n"
+    );
+    let definition = parse_definition(&text, Some("pipeline-fixer")).expect("valid");
+    assert_eq!(
+        definition.machine,
+        Some(MachineNeeds {
+            labels: vec!["os:linux".to_owned(), "gpu".to_owned()],
+        })
+    );
+    assert_eq!(definition.isolation, Some(Isolation::Container));
+    assert_eq!(definition.unattended, Some(Unattended::Bypass));
+    let again =
+        parse_definition(&to_yaml(&definition), Some("pipeline-fixer")).expect("rendered YAML");
+    assert_eq!(again, definition);
+
+    for isolation in ["isolation: host\n", ""] {
+        let text = format!("{PIPELINE_FIXER}{isolation}unattended: bypass\n");
+        let errors =
+            parse_definition(&text, Some("pipeline-fixer")).expect_err("bypass on the host");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].path, "unattended", "{}", errors[0]);
+    }
+
+    let plain = parse_definition(PIPELINE_FIXER, Some("pipeline-fixer")).expect("valid");
+    assert!(!to_yaml(&plain).contains("isolation"));
+}
+
+#[test]
+fn a_sandbox_definition_parses_and_may_run_without_prompts() {
+    let text = format!("{PIPELINE_FIXER}isolation: sandbox\nunattended: bypass\n");
+    let definition = parse_definition(&text, Some("pipeline-fixer")).expect("valid");
+    assert_eq!(definition.isolation, Some(Isolation::Sandbox));
+    assert_eq!(definition.unattended, Some(Unattended::Bypass));
+}

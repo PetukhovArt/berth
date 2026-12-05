@@ -16,6 +16,7 @@ pub mod git_remote;
 pub mod host_text;
 pub mod ids;
 pub mod legacy;
+pub mod machines;
 pub mod merge_watch;
 pub mod model_access;
 pub mod notice;

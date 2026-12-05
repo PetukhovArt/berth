@@ -1,4 +1,4 @@
-use super::ast::{Definition, DEFINITION_VERSION};
+use super::ast::{Definition, Isolation, Unattended, DEFINITION_VERSION};
 use crate::agent::AgentKind;
 use crate::rules::validate::{Problem, Seg};
 
@@ -64,6 +64,32 @@ pub fn validate(definition: &Definition, file_stem: Option<&str>) -> Vec<Problem
         if let Some(why) = name_problem(setup) {
             flag(&["setup"], format!("the Setup Bundle name `{setup}` {why}"));
         }
+    }
+    if let Some(machine) = &definition.machine {
+        if machine.labels.is_empty() {
+            flag(
+                &["machine", "labels"],
+                "`labels` is empty: leave `machine` out instead".to_owned(),
+            );
+        }
+        for label in &machine.labels {
+            if label.is_empty() || label.chars().any(char::is_whitespace) {
+                flag(
+                    &["machine", "labels"],
+                    format!("the label `{label}` is empty or holds a space"),
+                );
+            }
+        }
+    }
+    if definition.unattended == Some(Unattended::Bypass)
+        && !definition
+            .isolation
+            .is_some_and(Isolation::walls_off_the_host)
+    {
+        flag(
+            &["unattended"],
+            "`unattended: bypass` runs the Agent without permission prompts, so it needs `isolation: container` or `isolation: sandbox`".to_owned(),
+        );
     }
     problems
 }

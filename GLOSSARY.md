@@ -316,7 +316,7 @@ The git repository a hub keeps for its Organization (`HubStore`, `<db stem>.stor
 _Avoid_: repo (alone), config repo, store (alone)
 
 **Agent Definition**
-A role an Agent plays, as a YAML file in the strict format of `berth_core::definitions::Definition` (`docs/definition.schema.json`): `name`, which equals the file name, `scope` (`personal`, `workspace:<id>` or `org`, matching its Hub Store folder), `harness` (an Agent Kind key or `acp:<provider id>`), optional `model`, `effort`, `instructions.before`/`after` and a Setup Bundle in `setup`. Its version is the hash of its canonical JSON. `berth definitions check` reads one; the hub refuses a `definitions/*.yaml` save that fails the same check.
+A role an Agent plays, as a YAML file in the strict format of `berth_core::definitions::Definition` (`docs/definition.schema.json`): `name`, which equals the file name, `scope` (`personal`, `workspace:<id>` or `org`, matching its Hub Store folder), `harness` (an Agent Kind key or `acp:<provider id>`), optional `model`, `effort`, `instructions.before`/`after`, a Setup Bundle in `setup`, the labels a Machine must carry in `machine.labels`, `isolation` (`host`, `container` or `sandbox`) and `unattended` (`ask` or `bypass`, which needs `container` or `sandbox`). Its version is the hash of its canonical JSON. `berth definitions check` reads one; the hub refuses a `definitions/*.yaml` save that fails the same check.
 _Avoid_: agent template, role file
 
 **Setup Bundle**
