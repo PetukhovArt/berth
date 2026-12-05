@@ -163,8 +163,9 @@ export function armSize(ast: RuleAst, path: string, arm: StepArm): number {
   return sequence(ast, `${path}.${arm}`, false)?.length ?? 0;
 }
 
-function valueText(value: unknown): string {
-  return typeof value === 'string' ? value : JSON.stringify(value);
+function valueText(value: unknown, quoteLookalikes: boolean): string {
+  if (typeof value !== 'string') return JSON.stringify(value);
+  return quoteLookalikes && parsed(value.trim()) !== value ? JSON.stringify(value) : value;
 }
 
 function rowOf(filter: unknown, not: boolean): FilterRow | null {
@@ -178,7 +179,7 @@ function rowOf(filter: unknown, not: boolean): FilterRow | null {
   if (!Array.isArray(args) || args.length !== 2 || typeof args[0] !== 'string') return null;
   const known = FILTER_OPS.find((each) => each === op);
   if (!known) return null;
-  return { path: args[0], op: known, value: valueText(args[1]), not };
+  return { path: args[0], op: known, value: valueText(args[1], known === 'eq'), not };
 }
 
 export function flatFilter(filter: unknown): FlatFilter | null {
