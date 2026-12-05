@@ -311,6 +311,10 @@ _Avoid_: repo (alone), config repo, store (alone)
 A role an Agent plays, as a YAML file in the strict format of `berth_core::definitions::Definition` (`docs/definition.schema.json`): `name`, which equals the file name, `scope` (`personal`, `workspace:<id>` or `org`, matching its Hub Store folder), `harness` (an Agent Kind key or `acp:<provider id>`), optional `model`, `effort`, `instructions.before`/`after` and a Setup Bundle in `setup`. Its version is the hash of its canonical JSON. `berth definitions check` reads one; the hub refuses a `definitions/*.yaml` save that fails the same check.
 _Avoid_: agent template, role file
 
+**Setup Bundle**
+A Shared Setup directory kept in a Hub Store at `org/setup/<bundle>/` or `workspaces/<workspace id>/setup/<bundle>/`. The one named `default` is laid into every checkout in its scope after the `shared_setup` key, from the daemon's own copy of the store (`hub-store/` in the data directory); `plan_many` merges all sources item by item, a later source winning, and reports each item it replaced.
+_Avoid_: preset, setup package
+
 **Remote Key**
 The one name of a git remote, `host/path` lowercased, with no user, port or `.git` (`berth_core::git_remote::remote_key`): `git@host:group/repo.git` and `https://user@host/group/repo` give the same key.
 _Avoid_: normalized URL, repo id

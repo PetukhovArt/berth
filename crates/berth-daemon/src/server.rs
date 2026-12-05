@@ -704,8 +704,9 @@ async fn handle_client(
                 }
                 ClientRequest::SyncHubStore { req_id } => {
                     let out_tx = out_tx.clone();
+                    let store = daemon.store.clone();
                     tokio::spawn(async move {
-                        let result = crate::hub_store_clone::sync().await;
+                        let result = crate::hub_store_clone::sync(&store, true).await;
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }

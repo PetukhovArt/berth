@@ -222,7 +222,8 @@ or whose scope does not match its folder, with the line and the reason.
 
 ```sh
 berth store sync         # fetch the Hub Store of this machine's hub and of the team hub into the
-                         # daemon's read-only copy; a hub that does not answer keeps the copy fetched last
+                         # daemon's read-only copy and lay their default Setup Bundles into every
+                         # project and worktree; a hub that does not answer keeps the copy fetched last
 berth store clone [<dir>] [--hub personal|team]
                          # clone a Hub Store with git into <dir> (hub-store by default), the team hub's
                          # when you are signed in to one; git there signs in through berth
@@ -231,7 +232,9 @@ berth store credential <action>
                          # get, store or erase, people do not
 ```
 
-The daemon also fetches it each time the hub stream connects.
+The daemon also fetches it each time the hub stream connects, and lays the Setup Bundles again when
+they changed. What a Setup Bundle is and where it lands is in
+[configuration](configuration.md#setup-bundles-from-the-hub-store).
 
 `berth store clone` needs git 2.9 or newer. It sets `berth store credential` as the clone's only git
 credential helper, so each `git pull` or `git push` there asks the daemon for the token, and the

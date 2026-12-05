@@ -1,5 +1,6 @@
 mod acp;
 mod apply;
+mod bundles;
 mod hooks;
 mod mcp;
 mod plan;
@@ -12,11 +13,17 @@ use berth_core::platform::NoWindow;
 use berth_core::{Project, Worktree};
 use serde_json::Value;
 
+use crate::hub_store_clone::Clones;
 use crate::store::Store;
+use bundles::Bundle;
+use plan::SetupSource;
 
 pub(crate) use apply::fingerprint;
 pub use apply::Report;
+pub(crate) use bundles::lay_default_bundles;
 pub use plan::{SetupFile, SETUP_FILE};
+
+const CONFIG_KEY_LABEL: &str = "the `shared_setup` key";
 
 #[derive(Debug, Default)]
 pub struct SharedSetup {
@@ -98,19 +105,42 @@ impl SharedSetup {
         Ok(Self { root, file })
     }
 
-    pub fn sync(&self, project: &Project, checkout: &Path) -> Result<Report> {
-        self.sync_with_codex_home(project, checkout, &crate::hooks::installer::codex_home())
+    fn source<'a>(&'a self, label: &'a str) -> SetupSource<'a> {
+        SetupSource {
+            label,
+            root: &self.root,
+            file: &self.file,
+        }
     }
 
-    fn sync_with_codex_home(
+    fn with<'a>(&'a self, bundles: &'a [Bundle]) -> Vec<SetupSource<'a>> {
+        std::iter::once(self.source(CONFIG_KEY_LABEL))
+            .chain(bundles.iter().map(Bundle::source))
+            .collect()
+    }
+
+    pub fn sync(&self, project: &Project, checkout: &Path) -> Result<Report> {
+        let clones = Clones::here();
+        self.sync_with(
+            &bundles::of_project(&clones, project),
+            &bundles::every(&clones),
+            project,
+            checkout,
+            &crate::hooks::installer::codex_home(),
+        )
+    }
+
+    fn sync_with(
         &self,
+        bundles: &[Bundle],
+        every_bundle: &[Bundle],
         project: &Project,
         checkout: &Path,
         codex_home: &Path,
     ) -> Result<Report> {
-        let plan = self.file.plan(&self.root, project)?;
+        let plan = plan::plan_many(&self.with(bundles), project)?;
         let mut report = apply::apply(checkout, &plan)?;
-        let codex_groups = self.file.codex_hook_groups_of_every_project(&self.root)?;
+        let codex_groups = plan::codex_hook_groups_of_every_project(&self.with(every_bundle))?;
         if apply::merge_codex_home(codex_home, &codex_groups)? {
             report
                 .written
@@ -118,17 +148,28 @@ impl SharedSetup {
         }
         Ok(report)
     }
+
+    #[cfg(test)]
+    fn sync_with_codex_home(
+        &self,
+        project: &Project,
+        checkout: &Path,
+        codex_home: &Path,
+    ) -> Result<Report> {
+        self.sync_with(&[], &[], project, checkout, codex_home)
+    }
 }
 
 fn acp_mcp_servers(project: &Project, http: bool) -> Vec<Value> {
-    match SharedSetup::load() {
-        Ok(Some(setup)) => setup.file.acp_servers(project, http),
-        Ok(None) => Vec::new(),
+    let setup = match SharedSetup::load() {
+        Ok(setup) => setup.unwrap_or_default(),
         Err(e) => {
             tracing::warn!(error = %format!("{e:#}"), "loading the shared setup failed");
-            Vec::new()
+            return Vec::new();
         }
-    }
+    };
+    let bundles = bundles::of_project(&Clones::here(), project);
+    plan::acp_servers(&setup.with(&bundles), project, http)
 }
 
 pub fn insert_adopted_worktree(
@@ -142,16 +183,39 @@ pub fn insert_adopted_worktree(
 }
 
 pub fn sync_checkout(project: &Project, checkout: &Path) {
+    sync_checkout_taking_back(project, checkout, false);
+}
+
+fn sync_checkout_taking_back(project: &Project, checkout: &Path, bundles_laid_before: bool) {
     let setup = match SharedSetup::load() {
-        Ok(Some(setup)) => setup,
-        Ok(None) => return,
+        Ok(setup) => setup,
         Err(e) => {
             tracing::warn!(error = %format!("{e:#}"), "loading the shared setup failed");
             return;
         }
     };
-    match setup.sync(project, checkout) {
+    let clones = Clones::here();
+    let bundles = bundles::of_project(&clones, project);
+    let any_bundle = bundles_laid_before || !bundles.is_empty();
+    let Some(setup) = setup.or_else(|| any_bundle.then(SharedSetup::default)) else {
+        return;
+    };
+    let codex_home = crate::hooks::installer::codex_home();
+    match setup.sync_with(
+        &bundles,
+        &bundles::every(&clones),
+        project,
+        checkout,
+        &codex_home,
+    ) {
         Ok(report) => {
+            if !report.overridden.is_empty() {
+                tracing::warn!(
+                    checkout = %checkout.display(),
+                    replaced = ?report.overridden,
+                    "two setup sources give the same item: the later one is laid"
+                );
+            }
             if !report.kept_as_found.is_empty() {
                 tracing::info!(
                     checkout = %checkout.display(),

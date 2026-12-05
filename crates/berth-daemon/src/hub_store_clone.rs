@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -11,6 +12,7 @@ use tokio::time::Instant;
 
 use crate::config::Config;
 use crate::embedded_hub;
+use crate::store::Store;
 
 pub(crate) const START_FETCH_BOUND: Duration = Duration::from_secs(2);
 const STORE_GIT_PATH: &str = "/store/org.git";
@@ -104,6 +106,10 @@ impl Clones {
     #[cfg(test)]
     pub(crate) fn at(root: PathBuf) -> Self {
         Self { root }
+    }
+
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
     }
 
     pub(crate) fn dir(&self, hub: &str) -> PathBuf {
@@ -236,7 +242,7 @@ fn walk(dir: &Path, prefix: &str, found: &mut Vec<String>) {
     }
 }
 
-pub(crate) async fn sync() -> Result<String> {
+pub(crate) async fn sync(store: &Store, into_every_checkout: bool) -> Result<String> {
     let clones = Clones::here();
     let mut synced = Vec::new();
     for source in StoreSource::now() {
@@ -253,12 +259,13 @@ pub(crate) async fn sync() -> Result<String> {
             error,
         });
     }
+    crate::shared_setup::lay_default_bundles(store, into_every_checkout).await;
     Ok(serde_json::to_string(&synced)?)
 }
 
-pub(crate) fn sync_soon() {
-    tokio::spawn(async {
-        let _ = sync().await;
+pub(crate) fn sync_soon(store: Arc<Store>) {
+    tokio::spawn(async move {
+        let _ = sync(&store, false).await;
     });
 }
 

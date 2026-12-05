@@ -401,3 +401,62 @@ fn sync_routes_hooks_plugins_and_approvals_and_takes_them_back() {
         serde_json::json!({"hooks": {"Stop": [{"_berthManaged": true, "hooks": []}]}})
     );
 }
+
+const TEAM_BUNDLE: &str = r#"
+[[set]]
+kinds = ["claude"]
+mcp = ["docs", "search"]
+
+[mcp.docs]
+command = "docs-mcp"
+
+[mcp.search]
+command = "search-v1"
+"#;
+
+const PERSONAL_BUNDLE: &str = r#"
+[[set]]
+kinds = ["claude"]
+mcp = ["tracker", "search"]
+
+[mcp.tracker]
+url = "https://tracker.example.com/mcp"
+
+[mcp.search]
+command = "search-v2"
+"#;
+
+#[test]
+fn two_sources_with_one_mcp_server_each_give_one_mcp_json_holding_both() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = berth_core::paths::canonical_or_raw(tmp.path());
+    let team = setup_at(&base.join("team"), TEAM_BUNDLE);
+    let personal = setup_at(&base.join("personal"), PERSONAL_BUNDLE);
+    let repo = base.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-b", "main"]);
+    let project = Project {
+        workspace_id: Default::default(),
+        id: ProjectId("p".into()),
+        name: "repo".into(),
+        repo_path: repo.clone(),
+        sort_order: 0,
+        pin_order: None,
+    };
+
+    let sources = [team.source("team"), personal.source("personal")];
+    let plan = super::plan::plan_many(&sources, &project).unwrap();
+    let report = super::apply::apply(&repo, &plan).unwrap();
+
+    let mcp: Value = serde_json::from_str(&read(&repo.join(".mcp.json"))).unwrap();
+    let servers = mcp["mcpServers"].as_object().unwrap();
+    assert_eq!(
+        servers.keys().collect::<Vec<_>>(),
+        ["docs", "search", "tracker"]
+    );
+    assert_eq!(servers["search"]["command"], "search-v2");
+    assert_eq!(
+        report.overridden,
+        ["MCP server `search`: personal replaces team"]
+    );
+}

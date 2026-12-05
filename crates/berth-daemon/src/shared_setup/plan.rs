@@ -43,7 +43,7 @@ struct Set {
     plugins: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Plugin {
     marketplace: String,
@@ -60,6 +60,13 @@ pub(super) struct Plan {
     pub claude_mcp_servers: Vec<String>,
     pub claude_settings_keys: Vec<(String, String, Value)>,
     pub skipped: Vec<String>,
+    pub overridden: Vec<String>,
+}
+
+pub(super) struct SetupSource<'a> {
+    pub label: &'a str,
+    pub root: &'a Path,
+    pub file: &'a SetupFile,
 }
 
 fn setup_of(kind: AgentKind) -> &'static Setup {
@@ -121,6 +128,228 @@ struct Selection {
     mcp: SelectedInOrder,
     hooks: SelectedInOrder,
     plugins: SelectedInOrder,
+}
+
+type SelectedWithSource = Vec<(String, Vec<AgentKind>, usize)>;
+
+#[derive(Default)]
+struct MergedSelection {
+    skills: SelectedWithSource,
+    instructions: SelectedWithSource,
+    mcp: SelectedWithSource,
+    hooks: SelectedWithSource,
+    plugins: SelectedWithSource,
+}
+
+#[derive(Clone, Copy)]
+enum Item {
+    Skill,
+    Instructions,
+    Mcp,
+    Hook,
+    Plugin,
+}
+
+impl Item {
+    fn label(self) -> &'static str {
+        match self {
+            Item::Skill => "skill",
+            Item::Instructions => "instructions",
+            Item::Mcp => "MCP server",
+            Item::Hook => "hook",
+            Item::Plugin => "plugin",
+        }
+    }
+
+    fn same_in(self, a: &SetupSource, b: &SetupSource, name: &str) -> bool {
+        match self {
+            Item::Skill => skill_files(a.root, name).ok() == skill_files(b.root, name).ok(),
+            Item::Instructions => {
+                let file = format!("{name}.md");
+                file_bytes(a.root, "instructions", &file)
+                    == file_bytes(b.root, "instructions", &file)
+            }
+            Item::Hook => {
+                let file = format!("{name}.json");
+                file_bytes(a.root, "hooks", &file) == file_bytes(b.root, "hooks", &file)
+            }
+            Item::Mcp => a.file.mcp.get(name) == b.file.mcp.get(name),
+            Item::Plugin => a.file.plugins.get(name) == b.file.plugins.get(name),
+        }
+    }
+}
+
+fn skill_files(root: &Path, name: &str) -> Result<BTreeMap<String, Vec<u8>>> {
+    let mut files = BTreeMap::new();
+    copy_dir(&root.join("skills").join(name), name, &mut files)?;
+    Ok(files)
+}
+
+fn file_bytes(root: &Path, dir: &str, file: &str) -> Option<Vec<u8>> {
+    std::fs::read(root.join(dir).join(file)).ok()
+}
+
+fn select_later_wins(
+    sources: &[SetupSource],
+    project: &Project,
+    overridden: &mut Vec<String>,
+) -> MergedSelection {
+    let mut merged = MergedSelection::default();
+    for (at, source) in sources.iter().enumerate() {
+        let selection = source.file.select(project);
+        let mut merge = |into: &mut SelectedWithSource, selected: SelectedInOrder, item: Item| {
+            merge_later_wins(into, selected, at, item, sources, overridden)
+        };
+        merge(&mut merged.skills, selection.skills, Item::Skill);
+        merge(
+            &mut merged.instructions,
+            selection.instructions,
+            Item::Instructions,
+        );
+        merge(&mut merged.mcp, selection.mcp, Item::Mcp);
+        merge(&mut merged.hooks, selection.hooks, Item::Hook);
+        merge(&mut merged.plugins, selection.plugins, Item::Plugin);
+    }
+    merged
+}
+
+fn merge_later_wins(
+    merged: &mut SelectedWithSource,
+    selected: SelectedInOrder,
+    at: usize,
+    item: Item,
+    sources: &[SetupSource],
+    overridden: &mut Vec<String>,
+) {
+    for (name, kinds) in selected {
+        let Some(i) = merged.iter().position(|entry| entry.0 == name) else {
+            merged.push((name, kinds, at));
+            continue;
+        };
+        let before = merged[i].2;
+        if !item.same_in(&sources[before], &sources[at], &name) {
+            overridden.push(format!(
+                "{} `{name}`: {} replaces {}",
+                item.label(),
+                sources[at].label,
+                sources[before].label
+            ));
+        }
+        merged[i].2 = at;
+        for kind in kinds {
+            if !merged[i].1.contains(&kind) {
+                merged[i].1.push(kind);
+            }
+        }
+    }
+}
+
+pub(super) fn plan_many(sources: &[SetupSource], project: &Project) -> Result<Plan> {
+    let mut plan = Plan::default();
+    let selection = select_later_wins(sources, project, &mut plan.overridden);
+    plan_skills(sources, &selection.skills, &mut plan)?;
+    plan_instructions(sources, &selection.instructions, &mut plan)?;
+    plan_mcp(sources, &selection.mcp, &mut plan)?;
+    plan_hooks(sources, &selection.hooks, &mut plan)?;
+    plan_plugins(sources, &selection.plugins, &mut plan);
+    let mut seen = std::collections::BTreeSet::new();
+    plan.skipped.retain(|line| seen.insert(line.clone()));
+    Ok(plan)
+}
+
+fn plan_mcp(sources: &[SetupSource], mcp: &SelectedWithSource, plan: &mut Plan) -> Result<()> {
+    let mut files: BTreeMap<&str, McpFile> = BTreeMap::new();
+    for (name, kinds, at) in mcp {
+        let server = &sources[*at].file.mcp[name];
+        for target in kinds.iter().filter_map(|k| setup_of(*k).mcp.as_ref()) {
+            files
+                .entry(target.file)
+                .or_insert_with(|| McpFile::new(&target.format))
+                .insert(name, server);
+            if target.approved_in_settings {
+                plan.claude_mcp_servers.push(name.clone());
+            }
+        }
+    }
+    for (file, servers) in files {
+        plan.whole_files.insert(file.into(), servers.render()?);
+    }
+    Ok(())
+}
+
+const MARKETPLACES: &str = "extraKnownMarketplaces";
+
+fn plan_plugins(sources: &[SetupSource], plugins: &SelectedWithSource, plan: &mut Plan) {
+    for (name, kinds, at) in plugins {
+        if !kinds.iter().any(|k| setup_of(*k).plugins) {
+            continue;
+        }
+        let plugin = &sources[*at].file.plugins[name];
+        let id = format!(
+            "{}@{}",
+            plugin.plugin.as_deref().unwrap_or(name),
+            plugin.marketplace
+        );
+        plan.claude_settings_keys
+            .push(("enabledPlugins".into(), id, json!(true)));
+        let Some(source) = &plugin.source else {
+            continue;
+        };
+        let wanted = json!({ "source": source });
+        let known = plan
+            .claude_settings_keys
+            .iter()
+            .position(|entry| entry.0 == MARKETPLACES && entry.1 == plugin.marketplace);
+        match known {
+            None => plan.claude_settings_keys.push((
+                MARKETPLACES.to_string(),
+                plugin.marketplace.clone(),
+                wanted,
+            )),
+            Some(i) if plan.claude_settings_keys[i].2 != wanted => {
+                plan.overridden.push(format!(
+                    "marketplace `{}`: {} gives it another source",
+                    plugin.marketplace, sources[*at].label
+                ));
+                plan.claude_settings_keys[i].2 = wanted;
+            }
+            Some(_) => {}
+        }
+    }
+}
+
+pub(super) fn codex_hook_groups_of_every_project(
+    sources: &[SetupSource],
+) -> Result<Vec<(String, Value)>> {
+    let mut names: Vec<(&String, usize)> = Vec::new();
+    for (at, source) in sources.iter().enumerate() {
+        for set in &source.file.sets {
+            let kinds = set.kinds.as_deref().unwrap_or(&ALL);
+            if hook_setup(kinds, HookFormat::Codex).is_none() {
+                continue;
+            }
+            for name in &set.hooks {
+                match names.iter().position(|(n, _)| *n == name) {
+                    Some(i) => names[i].1 = at,
+                    None => names.push((name, at)),
+                }
+            }
+        }
+    }
+    let mut groups = Vec::new();
+    for (name, at) in names {
+        groups.extend(HookItem::read(sources[at].root, name)?.codex(&mut Vec::new()));
+    }
+    Ok(groups)
+}
+
+pub(super) fn acp_servers(sources: &[SetupSource], project: &Project, http: bool) -> Vec<Value> {
+    select_later_wins(sources, project, &mut Vec::new())
+        .mcp
+        .iter()
+        .filter(|(_, kinds, _)| kinds.iter().any(|k| setup_of(*k).mcp_over_acp))
+        .filter_map(|(name, _, at)| sources[*at].file.mcp[name].acp(name, http))
+        .collect()
 }
 
 impl SetupFile {
@@ -190,102 +419,15 @@ impl SetupFile {
         }
         selection
     }
-
-    pub(super) fn plan(&self, root: &Path, project: &Project) -> Result<Plan> {
-        let selection = self.select(project);
-        let mut plan = Plan::default();
-        plan_skills(root, &selection.skills, &mut plan)?;
-        plan_instructions(root, &selection.instructions, &mut plan)?;
-        self.plan_mcp(&selection.mcp, &mut plan)?;
-        plan_hooks(root, &selection.hooks, &mut plan)?;
-        self.plan_plugins(&selection.plugins, &mut plan);
-        let mut seen = std::collections::BTreeSet::new();
-        plan.skipped.retain(|line| seen.insert(line.clone()));
-        Ok(plan)
-    }
-
-    fn plan_mcp(&self, mcp: &SelectedInOrder, plan: &mut Plan) -> Result<()> {
-        let mut files: BTreeMap<&str, McpFile> = BTreeMap::new();
-        for (name, kinds) in mcp {
-            let server = &self.mcp[name];
-            for target in kinds.iter().filter_map(|k| setup_of(*k).mcp.as_ref()) {
-                files
-                    .entry(target.file)
-                    .or_insert_with(|| McpFile::new(&target.format))
-                    .insert(name, server);
-                if target.approved_in_settings {
-                    plan.claude_mcp_servers.push(name.clone());
-                }
-            }
-        }
-        for (file, servers) in files {
-            plan.whole_files.insert(file.into(), servers.render()?);
-        }
-        Ok(())
-    }
-
-    fn plan_plugins(&self, plugins: &SelectedInOrder, plan: &mut Plan) {
-        for (name, kinds) in plugins {
-            if !kinds.iter().any(|k| setup_of(*k).plugins) {
-                continue;
-            }
-            let plugin = &self.plugins[name];
-            let id = format!(
-                "{}@{}",
-                plugin.plugin.as_deref().unwrap_or(name),
-                plugin.marketplace
-            );
-            plan.claude_settings_keys
-                .push(("enabledPlugins".into(), id, json!(true)));
-            if let Some(source) = &plugin.source {
-                let entry = (
-                    "extraKnownMarketplaces".to_string(),
-                    plugin.marketplace.clone(),
-                    json!({ "source": source }),
-                );
-                if !plan.claude_settings_keys.contains(&entry) {
-                    plan.claude_settings_keys.push(entry);
-                }
-            }
-        }
-    }
-
-    pub(super) fn codex_hook_groups_of_every_project(
-        &self,
-        root: &Path,
-    ) -> Result<Vec<(String, Value)>> {
-        let mut names: Vec<&String> = Vec::new();
-        for set in &self.sets {
-            let kinds = set.kinds.as_deref().unwrap_or(&ALL);
-            if hook_setup(kinds, HookFormat::Codex).is_none() {
-                continue;
-            }
-            for name in &set.hooks {
-                if !names.contains(&name) {
-                    names.push(name);
-                }
-            }
-        }
-        let mut groups = Vec::new();
-        for name in names {
-            groups.extend(HookItem::read(root, name)?.codex(&mut Vec::new()));
-        }
-        Ok(groups)
-    }
-
-    pub(super) fn acp_servers(&self, project: &Project, http: bool) -> Vec<Value> {
-        self.select(project)
-            .mcp
-            .iter()
-            .filter(|(_, kinds)| kinds.iter().any(|k| setup_of(*k).mcp_over_acp))
-            .filter_map(|(name, _)| self.mcp[name].acp(name, http))
-            .collect()
-    }
 }
 
-fn plan_skills(root: &Path, skills: &SelectedInOrder, plan: &mut Plan) -> Result<()> {
-    for (name, kinds) in skills {
-        let src = root.join("skills").join(name);
+fn plan_skills(
+    sources: &[SetupSource],
+    skills: &SelectedWithSource,
+    plan: &mut Plan,
+) -> Result<()> {
+    for (name, kinds, at) in skills {
+        let src = sources[*at].root.join("skills").join(name);
         if !src.is_dir() {
             bail!("skill `{name}`: {} is not a directory", src.display());
         }
@@ -299,10 +441,19 @@ fn plan_skills(root: &Path, skills: &SelectedInOrder, plan: &mut Plan) -> Result
     Ok(())
 }
 
-fn plan_instructions(root: &Path, instructions: &SelectedInOrder, plan: &mut Plan) -> Result<()> {
+fn plan_instructions(
+    sources: &[SetupSource],
+    instructions: &SelectedWithSource,
+    plan: &mut Plan,
+) -> Result<()> {
     let mut agents_md_sections = Vec::new();
-    for (name, kinds) in instructions {
-        let body = read_text(&root.join("instructions").join(format!("{name}.md")))?;
+    for (name, kinds, at) in instructions {
+        let body = read_text(
+            &sources[*at]
+                .root
+                .join("instructions")
+                .join(format!("{name}.md")),
+        )?;
         for rule in kinds.iter().filter_map(|k| setup_of(*k).rule.as_ref()) {
             let text = match rule.format {
                 RuleFormat::Plain => body.clone(),
@@ -330,10 +481,10 @@ fn plan_instructions(root: &Path, instructions: &SelectedInOrder, plan: &mut Pla
     Ok(())
 }
 
-fn plan_hooks(root: &Path, hooks: &SelectedInOrder, plan: &mut Plan) -> Result<()> {
+fn plan_hooks(sources: &[SetupSource], hooks: &SelectedWithSource, plan: &mut Plan) -> Result<()> {
     let mut grok_groups = Vec::new();
-    for (name, kinds) in hooks {
-        let item = HookItem::read(root, name)?;
+    for (name, kinds, at) in hooks {
+        let item = HookItem::read(sources[*at].root, name)?;
         for format in HookFormat::ALL {
             let Some(setup) = hook_setup(kinds, format) else {
                 continue;

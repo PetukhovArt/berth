@@ -37,12 +37,14 @@ pub struct Report {
     pub removed: Vec<String>,
     pub kept_as_found: Vec<String>,
     pub skipped: Vec<String>,
+    pub overridden: Vec<String>,
 }
 
 pub(super) fn apply(checkout: &Path, plan: &Plan) -> Result<Report> {
     let (git_dir, common_dir) = git_dirs(checkout)?;
     let mut report = Report {
         skipped: plan.skipped.clone(),
+        overridden: plan.overridden.clone(),
         ..Report::default()
     };
 

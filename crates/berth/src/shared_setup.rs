@@ -9,7 +9,7 @@ pub fn run_sync() -> Result<()> {
         let setup = match SharedSetup::fetch().await? {
             Some(setup) => setup,
             None => {
-                println!("no shared_setup in the config: removing what berth installed before");
+                println!("no shared_setup in the config: only the Hub Store's Setup Bundles stay");
                 SharedSetup::default()
             }
         };
@@ -36,6 +36,9 @@ pub fn run_sync() -> Result<()> {
                     }
                     for line in report.skipped {
                         println!("  skipped {line}");
+                    }
+                    for line in report.overridden {
+                        println!("  {line}");
                     }
                 }
                 Err(e) => {

@@ -184,6 +184,25 @@ named. berth also lists the files it writes or creates in the repository's `.git
 they stay out of `git status` and out of commits. Remove `shared_setup` and run
 `berth shared-setup sync` to take everything back out.
 
+### Setup Bundles from the Hub Store
+
+A Hub Store holds the same directories as Setup Bundles: `org/setup/<bundle>/` for the whole
+Organization and `workspaces/<workspace id>/setup/<bundle>/` for one Workspace, each with its own
+`berth-setup.toml`. A bundle named `default` goes into every checkout, beside the `shared_setup` key.
+berth reads them in this order: the `shared_setup` key, `org/setup/default` of the hub on this
+machine, `org/setup/default` of the team hub, then the `default` of the team hub Workspace that holds
+the Project. A later source wins on an item two of them give: its skill, instructions, hook, MCP
+server or plugin replaces the earlier one, and `berth shared-setup sync` prints each such item (the
+daemon logs it). Items of different sources that share a file, such as the MCP servers in `.mcp.json`
+or the instructions in `AGENTS.md`, all go into that file.
+
+berth reads the bundles from the daemon's own copy of each Hub Store in `hub-store/` in the data
+directory, so a new worktree gets them with the hub offline too. The daemon fetches that copy, and
+the Workspace of each Project, when the hub stream connects, and lays the bundles into every project
+and worktree when they changed; `berth store sync` fetches and lays them at once. A bundle berth
+cannot read is left out and logged. A team bundle can carry hooks, which run on every member's
+machine, so only a role with `store.team` (Admin by default) can save one.
+
 ## Chat or terminal
 
 A new Claude or Grok session opens in the chat view: berth drives the CLI over a protocol and keeps the
