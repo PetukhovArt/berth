@@ -111,6 +111,9 @@ condition, `send_prompt` to an Agent, and `run_agent` to start an Agent on a Mac
 picks (`project`, `branch`, `prompt`, `harness`, `on: { machine: <name> }` or `on: { label: [..] }`,
 `isolation`). A workspace rule's `run_agent` runs in a container; `isolation: host` there needs
 `machines.host_unattended`, and a personal rule's Agent on the host goes only to your own Machines.
+`isolation: sandbox` starts the Agent in a cloud sandbox of the team hub (see
+[cloud sandboxes](team-hub.md#cloud-sandboxes)); publishing it needs `machines.sandbox`, and the step
+fails when the provider runs its `max_live` sandboxes already.
 People and Agents write rules in YAML. The format is
 [`rules.schema.json`](rules.schema.json), generated from the Rust types. Put comments in `note`
 fields: berth keeps a rule as data and writes its YAML from that, so `#` comments are not kept.

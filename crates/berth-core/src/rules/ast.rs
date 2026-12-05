@@ -270,15 +270,17 @@ impl Reaction {
         count(&self.steps)
     }
 
-    pub fn runs_an_agent_on_the_host(&self) -> bool {
-        fn any(steps: &[Step]) -> bool {
+    pub fn runs_an_agent_in(&self, isolation: Isolation) -> bool {
+        fn any(steps: &[Step], isolation: Isolation) -> bool {
             steps.iter().any(|step| match step {
-                Step::If(branch) => any(&branch.then) || any(&branch.otherwise),
-                Step::RunAgent(run) => run.isolation == Some(Isolation::Host),
+                Step::If(branch) => {
+                    any(&branch.then, isolation) || any(&branch.otherwise, isolation)
+                }
+                Step::RunAgent(run) => run.isolation == Some(isolation),
                 _ => false,
             })
         }
-        any(&self.steps)
+        any(&self.steps, isolation)
     }
 }
 

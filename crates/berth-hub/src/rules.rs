@@ -7,6 +7,7 @@ use anyhow::Result;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::Json;
+use berth_core::machines::Isolation;
 use berth_core::rules::decide::rule_version;
 use berth_core::rules::validate::validate;
 use berth_core::rules::{Rule, Scope};
@@ -352,10 +353,13 @@ pub(crate) async fn publish(
     let rule = checked(b.rule)?;
     if let Scope::Workspace(workspace) = &rule.scope {
         who.require(Permission::RulesTeam)?;
-        if rule.reaction.runs_an_agent_on_the_host() {
+        if rule.reaction.runs_an_agent_in(Isolation::Host) {
             who.require(Permission::MachinesHostUnattended)?;
         }
         workspace_exists(&store.db, workspace)?;
+    }
+    if rule.reaction.runs_an_agent_in(Isolation::Sandbox) {
+        who.require(Permission::MachinesSandbox)?;
     }
     let m = who.into_member()?;
     let edit = match (b.id, b.base) {

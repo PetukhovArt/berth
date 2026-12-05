@@ -373,12 +373,6 @@ impl Validator {
                     }
                     _ => {}
                 }
-                if run.isolation == Some(crate::machines::Isolation::Sandbox) {
-                    self.report_at(
-                        "isolation",
-                        "no hub creates sandboxes yet: use `host` or `container`",
-                    );
-                }
             }
         }
         if let Some(id) = step.id() {
