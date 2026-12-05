@@ -178,6 +178,7 @@ const READ_ONLY_REQUESTS: &[&str] = &[
     "ListLocalChannels",
     "ReadLocalChannel",
     "ListDefinitions",
+    "CheckRule",
 ];
 
 fn acts_as_agent(request: &Value) -> bool {

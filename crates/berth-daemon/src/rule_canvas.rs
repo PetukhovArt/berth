@@ -1,9 +1,11 @@
 use anyhow::Result;
 use berth_core::ids::DEFAULT_WORKSPACE_ID;
+use berth_core::watcher::EVENT_KINDS;
 use berth_hub::RuleCanvas;
 use rusqlite::params;
 use serde::Serialize;
 
+use crate::config::Config;
 use crate::rule_hubs::RuleHubs;
 use crate::store::Store;
 
@@ -26,6 +28,25 @@ struct TeamCanvas {
 #[derive(Serialize)]
 struct Local {
     hub_projects: Vec<String>,
+    event_kinds: Vec<&'static str>,
+    webhooks: Webhooks,
+}
+
+#[derive(Serialize)]
+struct Webhooks {
+    enabled: bool,
+    port: u16,
+    expose: bool,
+}
+
+impl Webhooks {
+    fn of(config: &Config) -> Self {
+        Self {
+            enabled: config.webhooks,
+            port: config.webhook_port,
+            expose: config.webhook_expose,
+        }
+    }
 }
 
 pub(crate) async fn list(store: &Store, workspace: Option<String>) -> Result<String> {
@@ -62,7 +83,11 @@ async fn list_in(store: &Store, hubs: &RuleHubs, workspace: Option<String>) -> R
     Ok(serde_json::to_string(&Canvases {
         personal,
         team,
-        local: Local { hub_projects },
+        local: Local {
+            hub_projects,
+            event_kinds: EVENT_KINDS.to_vec(),
+            webhooks: Webhooks::of(&Config::load()),
+        },
     })?)
 }
 

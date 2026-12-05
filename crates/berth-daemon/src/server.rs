@@ -632,9 +632,59 @@ async fn handle_client(
                     });
                 }
                 ClientRequest::DeleteRule { req_id, id } => {
+                    let daemon = daemon.clone();
                     let out_tx = out_tx.clone();
                     tokio::spawn(async move {
-                        let result = crate::hub_rules::delete(&id).await;
+                        let result = crate::hub_rules::delete(&daemon.store, &id).await;
+                        let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
+                    });
+                }
+                ClientRequest::CheckRule { req_id, rule_json } => {
+                    let result = crate::hub_rules::check(&rule_json);
+                    let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
+                }
+                ClientRequest::PublishRule {
+                    req_id,
+                    hub,
+                    id,
+                    base,
+                    rule_json,
+                } => {
+                    let daemon = daemon.clone();
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let result = crate::hub_rules::publish(
+                            &daemon.store,
+                            &hub,
+                            id.as_deref(),
+                            base.as_deref(),
+                            &rule_json,
+                        )
+                        .await;
+                        let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
+                    });
+                }
+                ClientRequest::SetRuleStatus {
+                    req_id,
+                    hub,
+                    id,
+                    enabled,
+                } => {
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let result = crate::hub_rules::set_status(&hub, &id, enabled).await;
+                        let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
+                    });
+                }
+                ClientRequest::AnswerRuleApproval {
+                    req_id,
+                    hub,
+                    rule,
+                    allow,
+                } => {
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let result = crate::hub_rules::answer_approval(&hub, &rule, allow).await;
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }

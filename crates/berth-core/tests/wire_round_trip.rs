@@ -315,6 +315,42 @@ async fn hub_store_requests_round_trip() {
 }
 
 #[tokio::test]
+async fn rule_edit_requests_round_trip() {
+    assert_round_trips_by_debug_form(ClientRequest::CheckRule {
+        req_id: 1,
+        rule_json: "{}".into(),
+    })
+    .await;
+    for (id, base) in [
+        (None, None),
+        (Some("r-1".to_string()), Some("v-1".to_string())),
+    ] {
+        assert_round_trips_by_debug_form(ClientRequest::PublishRule {
+            req_id: 1,
+            hub: "personal".into(),
+            id,
+            base,
+            rule_json: "{}".into(),
+        })
+        .await;
+    }
+    assert_round_trips_by_debug_form(ClientRequest::SetRuleStatus {
+        req_id: 1,
+        hub: "team".into(),
+        id: "r-1".into(),
+        enabled: false,
+    })
+    .await;
+    assert_round_trips_by_debug_form(ClientRequest::AnswerRuleApproval {
+        req_id: 1,
+        hub: "personal".into(),
+        rule: "r-1".into(),
+        allow: true,
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn client_requests_for_chats_round_trip_full_and_minimal() {
     for attachments in [vec![], uploads()] {
         assert_round_trips_by_debug_form(ClientRequest::AcpPrompt {

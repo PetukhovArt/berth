@@ -172,6 +172,50 @@ pub(crate) async fn publish(
     Ok(())
 }
 
+pub(crate) struct MintedHook {
+    pub(crate) trigger: String,
+    pub(crate) secret: String,
+}
+
+pub(crate) fn mint_hook(store: &Store, rule: &str) -> Result<Option<MintedHook>> {
+    let conn = store.conn();
+    let minted: Option<String> = conn
+        .query_row(
+            "SELECT trigger FROM trigger_rules WHERE rule = ?1 AND secret IS NOT NULL",
+            [rule],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if minted.is_some() {
+        return Ok(None);
+    }
+    let hook = MintedHook {
+        trigger: ulid::Ulid::generate().to_string(),
+        secret: crate::triggers::generate_secret(),
+    };
+    conn.execute(
+        "INSERT INTO trigger_rules (trigger, rule, secret) VALUES (?1, ?2, ?3)",
+        params![hook.trigger, rule, hook.secret],
+    )?;
+    Ok(Some(hook))
+}
+
+pub(crate) fn forget_rule(store: &Store, rule: &str) -> Result<()> {
+    let triggers: Vec<String> = {
+        let conn = store.conn();
+        let mut st = conn.prepare("SELECT trigger FROM trigger_rules WHERE rule = ?1")?;
+        let rows = st.query_map([rule], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for trigger in triggers {
+        store.delete_trigger(&TriggerId(trigger.clone()))?;
+        store
+            .conn()
+            .execute("DELETE FROM trigger_rules WHERE trigger = ?1", [&trigger])?;
+    }
+    Ok(())
+}
+
 pub(crate) async fn migrate(store: &Store, hub: &HubClient) {
     let pending = mapped(store).and_then(|mapped| {
         let mut pending = Vec::new();

@@ -1,13 +1,18 @@
-use anyhow::{anyhow, Context, Result};
-use berth_core::rules::Scope;
-use berth_core::{AgentId, ServerEvent};
+use anyhow::{anyhow, bail, Context, Result};
+use berth_core::rules::{Rule, Scope, SourceSpec};
+use berth_core::{host_text, AgentId, ServerEvent};
 use berth_hub::client::HubClient;
-use serde_json::Value;
+use berth_hub::{BERTH_VERSION, CAPABILITY_RULE_EDIT, EVENT_TAG, KIND_ANSWER};
+use serde_json::{json, Value};
 
 use crate::channel_posts::{save_pending, Pending};
+use crate::config::Config;
 use crate::embedded_hub;
 use crate::rule_hubs::RuleHubs;
 use crate::store::Store;
+
+pub(crate) const HUB_PERSONAL: &str = "personal";
+pub(crate) const HUB_TEAM: &str = "team";
 
 pub(crate) async fn list() -> Result<String> {
     list_in(&RuleHubs::now()).await
@@ -73,11 +78,11 @@ async fn apply_in(
     Ok(serde_json::to_string(&published)?)
 }
 
-pub(crate) async fn delete(id: &str) -> Result<String> {
-    delete_in(&RuleHubs::now(), id).await
+pub(crate) async fn delete(store: &Store, id: &str) -> Result<String> {
+    delete_in(store, &RuleHubs::now(), id).await
 }
 
-async fn delete_in(hubs: &RuleHubs, id: &str) -> Result<String> {
+async fn delete_in(store: &Store, hubs: &RuleHubs, id: &str) -> Result<String> {
     let personal = match hubs.embedded() {
         Ok(hub) => hub.delete_rule(id).await,
         Err(e) => Err(e),
@@ -92,7 +97,146 @@ async fn delete_in(hubs: &RuleHubs, id: &str) -> Result<String> {
             .await
             .map_err(|team| anyhow!("{e:#}; on the team hub: {team:#}"))?;
     }
-    Ok(serde_json::json!({ "id": id }).to_string())
+    crate::trigger_rules::forget_rule(store, id)?;
+    Ok(json!({ "id": id }).to_string())
+}
+
+pub(crate) fn check(rule_json: &str) -> Result<String> {
+    Ok(serde_json::to_string(&berth_core::rules::check(rule_json))?)
+}
+
+fn named<'a>(hubs: &'a RuleHubs, hub: &str) -> Result<(&'a str, &'a HubClient)> {
+    match hub {
+        HUB_PERSONAL => Ok((embedded_hub::KEY, hubs.embedded()?)),
+        HUB_TEAM => hubs.team().ok_or_else(|| {
+            anyhow!(host_text!(
+                "daemon.ruleNeedsTeamHub",
+                "no team hub is set: sign in to one with `berth hub` first"
+            ))
+        })?,
+        other => Err(anyhow!(host_text!(
+            "daemon.ruleHubUnknown",
+            "no rule hub `{hub}`: name `personal` or `team`",
+            hub = other
+        ))),
+    }
+}
+
+async fn require_edit(hub_key: &str, hub: &HubClient) -> Result<()> {
+    let found = hub.hub_version().await?;
+    if found.capabilities.iter().any(|c| c == CAPABILITY_RULE_EDIT) {
+        return Ok(());
+    }
+    bail!(host_text!(
+        "daemon.ruleHubTooOld",
+        "the hub {hub} runs berth {version}, which cannot edit rules: update it to berth {ours} or newer",
+        hub = hub_key,
+        version = found.version,
+        ours = BERTH_VERSION
+    ))
+}
+
+fn is_webhook(ast: &Value) -> bool {
+    serde_json::from_value::<Rule>(ast.clone())
+        .is_ok_and(|rule| matches!(rule.trigger.source, SourceSpec::Webhook(_)))
+}
+
+pub(crate) async fn publish(
+    store: &Store,
+    hub: &str,
+    id: Option<&str>,
+    base: Option<&str>,
+    rule_json: &str,
+) -> Result<String> {
+    publish_in(store, &RuleHubs::now(), hub, id, base, rule_json).await
+}
+
+async fn publish_in(
+    store: &Store,
+    hubs: &RuleHubs,
+    hub_name: &str,
+    id: Option<&str>,
+    base: Option<&str>,
+    rule_json: &str,
+) -> Result<String> {
+    let ast: Value = serde_json::from_str(rule_json).context("the rule is not JSON")?;
+    let (hub_key, hub) = named(hubs, hub_name)?;
+    let webhook = is_webhook(&ast);
+    if webhook && hub_name != HUB_PERSONAL {
+        bail!(host_text!(
+            "daemon.webhookRulePersonal",
+            "a webhook rule is personal: its calls reach only the hub on this machine"
+        ));
+    }
+    require_edit(hub_key, hub).await?;
+    let published = match id {
+        Some(id) => hub.publish_rule_edit(&ast, id, base).await?,
+        None => hub.publish_rule(&ast).await?,
+    };
+    let mut reply = serde_json::to_value(&published)?;
+    if webhook {
+        if let Some(minted) = crate::trigger_rules::mint_hook(store, &published.rule.id)? {
+            let config = Config::load();
+            reply["hook"] = json!({
+                "path": format!("/hooks/{}", minted.trigger),
+                "port": config.webhook_port,
+                "secret": minted.secret,
+                "listening": config.webhooks,
+            });
+        }
+    }
+    Ok(reply.to_string())
+}
+
+pub(crate) async fn set_status(hub: &str, id: &str, enabled: bool) -> Result<String> {
+    set_status_in(&RuleHubs::now(), hub, id, enabled).await
+}
+
+async fn set_status_in(hubs: &RuleHubs, hub_name: &str, id: &str, enabled: bool) -> Result<String> {
+    let (hub_key, hub) = named(hubs, hub_name)?;
+    require_edit(hub_key, hub).await?;
+    Ok(serde_json::to_string(
+        &hub.set_rule_status(id, enabled).await?,
+    )?)
+}
+
+pub(crate) async fn answer_approval(hub: &str, rule: &str, allow: bool) -> Result<String> {
+    answer_approval_in(&RuleHubs::now(), hub, rule, allow).await
+}
+
+async fn answer_approval_in(
+    hubs: &RuleHubs,
+    hub_name: &str,
+    rule: &str,
+    allow: bool,
+) -> Result<String> {
+    let (_, hub) = named(hubs, hub_name)?;
+    let waiting = hub
+        .rule_canvas()
+        .await?
+        .rules
+        .into_iter()
+        .find(|canvas| canvas.rule.id == rule)
+        .and_then(|canvas| canvas.waiting)
+        .ok_or_else(|| {
+            anyhow!(host_text!(
+                "daemon.ruleNotWaiting",
+                "no version of rule {rule} waits for approval",
+                rule = rule
+            ))
+        })?;
+    let answer = if allow { "allow" } else { "deny" };
+    let refers = vec![vec![EVENT_TAG.to_owned(), waiting.seq.to_string()]];
+    let posted = hub
+        .publish(&waiting.channel, KIND_ANSWER, answer, &refers, None)
+        .await?;
+    Ok(json!({
+        "rule": rule,
+        "version": waiting.version,
+        "allow": allow,
+        "seq": posted.seq,
+    })
+    .to_string())
 }
 
 pub(crate) fn reply(req_id: u64, result: Result<String>) -> ServerEvent {
@@ -107,8 +251,12 @@ pub(crate) fn reply(req_id: u64, result: Result<String>) -> ServerEvent {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use berth_core::rules::parse_rule;
+    use berth_core::rules::{
+        parse_rule, Reaction, SendPrompt, Span, Step, Target, Template, Trigger, WebhookSource,
+        MIN_INTERVAL_FLOOR_SECS, RULE_VERSION,
+    };
     use berth_hub::{Hub, OrgChange};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
     use crate::channel_posts::load_pending;
@@ -209,7 +357,7 @@ reaction:
         );
         let rules = team.rules().await.unwrap();
         let id = rules.iter().find(|r| r.name == "team").unwrap().id.clone();
-        delete_in(&hubs, &id).await.unwrap();
+        delete_in(&store, &hubs, &id).await.unwrap();
         let left: Vec<String> = team
             .rules()
             .await
@@ -225,5 +373,142 @@ reaction:
         };
         let refused = apply_in(&store, &alone, &rule, None).await.unwrap_err();
         assert!(refused.to_string().contains("team hub"), "{refused}");
+    }
+
+    fn webhook_rule(name: &str) -> String {
+        let rule = Rule {
+            v: RULE_VERSION,
+            name: name.into(),
+            note: None,
+            scope: Scope::Personal,
+            trigger: Trigger {
+                on: "webhook.called".into(),
+                source: SourceSpec::Webhook(WebhookSource {}),
+                filter: None,
+                min_interval: Some(Span {
+                    secs: MIN_INTERVAL_FLOOR_SECS,
+                }),
+                note: None,
+            },
+            reaction: Reaction {
+                steps: vec![Step::SendPrompt(SendPrompt {
+                    id: None,
+                    note: None,
+                    to: Target::Agent("a".into()),
+                    text: Template("go".into()),
+                })],
+                on_error: Default::default(),
+                on_restart: Default::default(),
+                concurrency: Default::default(),
+            },
+        };
+        serde_json::to_string(&rule).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_webhook_rule_published_from_the_canvas_gets_a_hook_that_starts_a_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_embedded_hub, embedded) = test_hub(dir.path(), "embedded").await;
+        let store = Store::open_in_memory().unwrap();
+        let alone = RuleHubs {
+            embedded: Ok(embedded.clone()),
+            team: None,
+        };
+        let rule = webhook_rule("on call");
+
+        let reply = publish_in(&store, &alone, HUB_PERSONAL, None, None, &rule)
+            .await
+            .unwrap();
+        let reply: Value = serde_json::from_str(&reply).unwrap();
+        let id = reply["rule"]["id"].as_str().unwrap().to_owned();
+        let path = reply["hook"]["path"].as_str().unwrap();
+        let trigger = path.strip_prefix("/hooks/").unwrap().to_owned();
+        let secret = reply["hook"]["secret"].as_str().unwrap().to_owned();
+        assert_eq!(
+            crate::trigger_rules::hook(&store, &trigger).unwrap(),
+            Some((id.clone(), secret)),
+            "the webhook listener does not know the hook"
+        );
+
+        let again = publish_in(&store, &alone, HUB_PERSONAL, Some(&id), None, &rule)
+            .await
+            .unwrap();
+        let again: Value = serde_json::from_str(&again).unwrap();
+        assert!(
+            again["hook"].is_null(),
+            "an edit minted a second hook: {again}"
+        );
+
+        let called = crate::trigger_rules::webhook_event(
+            &id,
+            &trigger,
+            Some("d1"),
+            crate::triggers::now_ms(),
+        );
+        crate::rule_outbox::queue(&store, &called).unwrap();
+        crate::rule_outbox::flush(&store, embedded_hub::KEY, &embedded).await;
+        assert_eq!(embedded.rule_dispatch().await.unwrap().len(), 1);
+
+        delete_in(&store, &alone, &id).await.unwrap();
+        assert!(
+            crate::trigger_rules::hook(&store, &trigger)
+                .unwrap()
+                .is_none(),
+            "the hook of a deleted rule still takes calls"
+        );
+    }
+
+    async fn hub_without_rule_edit() -> String {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body = json!({
+            "protocol": berth_hub::HUB_PROTOCOL,
+            "version": "0.40.0",
+            "accepts": [berth_hub::HUB_PROTOCOL],
+            "capabilities": [berth_hub::CAPABILITY_RULES],
+        })
+        .to_string();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let body = body.clone();
+                tokio::spawn(async move {
+                    let mut request = [0u8; 4096];
+                    let _ = socket.read(&mut request).await;
+                    let reply = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(reply.as_bytes()).await;
+                    let _ = socket.shutdown().await;
+                });
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn an_edit_for_a_team_hub_without_rule_edit_is_refused_and_names_the_hub() {
+        let old = hub_without_rule_edit().await;
+        let hubs = RuleHubs {
+            embedded: Err(anyhow!("no hub on this machine in this test")),
+            team: Some((TEAM.to_owned(), HubClient::new(&old, "token"))),
+        };
+        let store = Store::open_in_memory().unwrap();
+        let rule = mention_rule("ours", "workspace:w-1");
+
+        let refused = publish_in(&store, &hubs, HUB_TEAM, Some("r-1"), Some("v-1"), &rule)
+            .await
+            .unwrap_err();
+        let said = berth_core::host_text::plain(&format!("{refused:#}"));
+        assert!(said.contains(TEAM) && said.contains("update"), "{said}");
+
+        let refused = set_status_in(&hubs, HUB_TEAM, "r-1", false)
+            .await
+            .unwrap_err();
+        let said = berth_core::host_text::plain(&format!("{refused:#}"));
+        assert!(said.contains(TEAM), "{said}");
     }
 }
