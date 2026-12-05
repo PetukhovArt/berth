@@ -347,7 +347,8 @@ reaction:
                 |r| r.get(0),
             )
             .unwrap();
-        let result = plain(&result);
+        let result: serde_json::Value = serde_json::from_str(&result).unwrap();
+        let result = plain(result["error"].as_str().unwrap());
         assert!(
             result.contains("No team account serves claude agents in Workspace `shop`"),
             "{result}"

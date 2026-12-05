@@ -1,23 +1,23 @@
-{"session":{"caps":{"embedded_files":true,"images":true,"mcp":"toggle","questions":"typed","rewind":true,"steer":true,"terminal_view":false},"commands":[],"options":[{"category":"Model","choices":4,"current":"default","id":"model"},{"category":"ThoughtLevel","choices":5,"current":"medium","id":"effort"},{"category":"Mode","choices":4,"current":"default","id":"mode"}],"queue":[]}}
-{"item":{"seq":1,"item":{"User":{"text":"Use the Bash tool to run `mkdir dir1`. Then reply done. Do not use any other tool.","attachments":[],"rewind":{"checkpoint":1,"after":null}}}}}
+{"session":{"caps":{"embedded_files":true,"images":true,"mcp":"toggle","questions":"typed","reload":true,"rewind":true,"steer":true,"terminal_view":false},"commands":[],"options":[{"category":"Model","choices":4,"current":"default","id":"model"},{"category":"ThoughtLevel","choices":5,"current":"medium","id":"effort"},{"category":"Mode","choices":4,"current":"default","id":"mode"}],"queue":[]}}
+{"item":{"item":{"User":{"attachments":[],"rewind":{"after":null,"checkpoint":1},"text":"Use the Bash tool to run `mkdir dir1`. Then reply done. Do not use any other tool."}},"seq":1}}
 {"status":"running"}
-{"session":{"caps":{"embedded_files":true,"images":true,"mcp":"toggle","questions":"typed","rewind":true,"steer":true,"terminal_view":false},"commands":[],"options":[{"category":"Model","choices":4,"current":"default","id":"model"},{"category":"ThoughtLevel","choices":5,"current":"medium","id":"effort"},{"category":"Mode","choices":4,"current":"default","id":"mode"}],"queue":[]}}
-{"session":{"caps":{"embedded_files":true,"images":true,"mcp":"toggle","questions":"typed","rewind":true,"steer":true,"terminal_view":false},"commands":["deep-research","design","design-sync"],"options":[{"category":"Model","choices":4,"current":"default","id":"model"},{"category":"ThoughtLevel","choices":5,"current":"medium","id":"effort"},{"category":"Mode","choices":4,"current":"default","id":"mode"}],"queue":[]}}
-{"item":{"seq":2,"item":{"Tool":{"id":"toolu_01AP5J1kSgi6Rcrfy3yE62n4","title":"Bash","kind":"execute","status":"in_progress","detail":"mkdir dir1","diff":null,"output":null}}}}
+{"session":{"caps":{"embedded_files":true,"images":true,"mcp":"toggle","questions":"typed","reload":true,"rewind":true,"steer":true,"terminal_view":false},"commands":[],"options":[{"category":"Model","choices":4,"current":"default","id":"model"},{"category":"ThoughtLevel","choices":5,"current":"medium","id":"effort"},{"category":"Mode","choices":4,"current":"default","id":"mode"}],"queue":[]}}
+{"session":{"caps":{"embedded_files":true,"images":true,"mcp":"toggle","questions":"typed","reload":true,"rewind":true,"steer":true,"terminal_view":false},"commands":["deep-research","design","design-sync"],"options":[{"category":"Model","choices":4,"current":"default","id":"model"},{"category":"ThoughtLevel","choices":5,"current":"medium","id":"effort"},{"category":"Mode","choices":4,"current":"default","id":"mode"}],"queue":[]}}
+{"item":{"item":{"Tool":{"detail":"mkdir dir1","diff":null,"id":"toolu_01AP5J1kSgi6Rcrfy3yE62n4","kind":"execute","output":null,"status":"in_progress","title":"Bash"}},"seq":2}}
 {"status":"needs_feedback"}
-{"feedback":{"kind":"Permission","title":"Bash","detail":"mkdir dir1","options":["Allow","Always allow","Deny"],"always_allow":false,"form":null}}
-{"session":{"caps":{"embedded_files":true,"images":true,"mcp":"toggle","questions":"typed","rewind":true,"steer":true,"terminal_view":false},"commands":["deep-research","design","design-sync"],"options":[{"category":"Model","choices":4,"current":"default","id":"model"},{"category":"ThoughtLevel","choices":5,"current":"medium","id":"effort"},{"category":"Mode","choices":4,"current":"default","id":"mode"}],"queue":[]}}
+{"feedback":{"always_allow":false,"detail":"mkdir dir1","form":null,"kind":"Permission","options":["Allow","Always allow","Deny"],"title":"Bash"}}
+{"session":{"caps":{"embedded_files":true,"images":true,"mcp":"toggle","questions":"typed","reload":true,"rewind":true,"steer":true,"terminal_view":false},"commands":["deep-research","design","design-sync"],"options":[{"category":"Model","choices":4,"current":"default","id":"model"},{"category":"ThoughtLevel","choices":5,"current":"medium","id":"effort"},{"category":"Mode","choices":4,"current":"default","id":"mode"}],"queue":[]}}
 {"feedback":null}
 {"status":"running"}
-{"item":{"seq":2,"item":{"Tool":{"id":"toolu_01AP5J1kSgi6Rcrfy3yE62n4","title":"Bash","kind":"execute","status":"completed","detail":"mkdir dir1","diff":null,"output":"Shell cwd was reset to <workspace>"}}}}
-{"item":{"seq":3,"item":{"Thought":{"text":""}}}}
-{"item":{"seq":4,"item":{"Assistant":{"text":"Done."}}}}
-{"item":{"seq":1,"item":{"User":{"text":"Use the Bash tool to run `mkdir dir1`. Then reply done. Do not use any other tool.","attachments":[],"rewind":{"checkpoint":1,"after":"e45f1d09-a633-4ac0-97d5-4facbcfd29a2"}}}}}
+{"item":{"item":{"Tool":{"detail":"mkdir dir1","diff":null,"id":"toolu_01AP5J1kSgi6Rcrfy3yE62n4","kind":"execute","output":"Shell cwd was reset to <workspace>","status":"completed","title":"Bash"}},"seq":2}}
+{"item":{"item":{"Thought":{"text":""}},"seq":3}}
+{"item":{"item":{"Assistant":{"text":"Done."}},"seq":4}}
+{"item":{"item":{"User":{"attachments":[],"rewind":{"after":"e45f1d09-a633-4ac0-97d5-4facbcfd29a2","checkpoint":1},"text":"Use the Bash tool to run `mkdir dir1`. Then reply done. Do not use any other tool."}},"seq":1}}
 {"status":"finished"}
-{"item":{"seq":5,"item":{"User":{"text":"Use the Bash tool to run `mkdir dir2`. Then reply done. Do not use any other tool.","attachments":[],"rewind":{"checkpoint":2,"after":null}}}}}
+{"item":{"item":{"User":{"attachments":[],"rewind":{"after":null,"checkpoint":2},"text":"Use the Bash tool to run `mkdir dir2`. Then reply done. Do not use any other tool."}},"seq":5}}
 {"status":"running"}
-{"session":{"caps":{"embedded_files":true,"images":true,"mcp":"toggle","questions":"typed","rewind":true,"steer":true,"terminal_view":false},"commands":["deep-research","design","design-sync"],"options":[{"category":"Model","choices":4,"current":"default","id":"model"},{"category":"ThoughtLevel","choices":5,"current":"medium","id":"effort"},{"category":"Mode","choices":4,"current":"acceptEdits","id":"mode"}],"queue":[]}}
-{"item":{"seq":6,"item":{"Tool":{"id":"toolu_01PsugYS9MhAsskGr83R8ZjJ","title":"Bash","kind":"execute","status":"completed","detail":"mkdir dir2","diff":null,"output":"Shell cwd was reset to <workspace>"}}}}
-{"item":{"seq":7,"item":{"Assistant":{"text":"done"}}}}
-{"item":{"seq":5,"item":{"User":{"text":"Use the Bash tool to run `mkdir dir2`. Then reply done. Do not use any other tool.","attachments":[],"rewind":{"checkpoint":2,"after":"44024739-755d-4714-9050-a9df356842cd"}}}}}
+{"session":{"caps":{"embedded_files":true,"images":true,"mcp":"toggle","questions":"typed","reload":true,"rewind":true,"steer":true,"terminal_view":false},"commands":["deep-research","design","design-sync"],"options":[{"category":"Model","choices":4,"current":"default","id":"model"},{"category":"ThoughtLevel","choices":5,"current":"medium","id":"effort"},{"category":"Mode","choices":4,"current":"acceptEdits","id":"mode"}],"queue":[]}}
+{"item":{"item":{"Tool":{"detail":"mkdir dir2","diff":null,"id":"toolu_01PsugYS9MhAsskGr83R8ZjJ","kind":"execute","output":"Shell cwd was reset to <workspace>","status":"completed","title":"Bash"}},"seq":6}}
+{"item":{"item":{"Assistant":{"text":"done"}},"seq":7}}
+{"item":{"item":{"User":{"attachments":[],"rewind":{"after":"44024739-755d-4714-9050-a9df356842cd","checkpoint":2},"text":"Use the Bash tool to run `mkdir dir2`. Then reply done. Do not use any other tool."}},"seq":5}}
 {"status":"finished"}

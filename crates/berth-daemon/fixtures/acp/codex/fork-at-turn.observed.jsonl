@@ -1,18 +1,18 @@
-{"session":{"caps":{"images":true,"embedded_files":true,"questions":"typed","mcp":"list","rewind":true,"steer":false,"terminal_view":false},"options":[{"id":"model","category":"Model","current":"gpt-6-luna","choices":3},{"id":"effort","category":"ThoughtLevel","current":"medium","choices":5}],"commands":[],"queue":[]}}
-{"session":{"caps":{"images":true,"embedded_files":true,"questions":"typed","mcp":"list","rewind":true,"steer":false,"terminal_view":false},"options":[{"id":"model","category":"Model","current":"gpt-6-luna","choices":3},{"id":"effort","category":"ThoughtLevel","current":"medium","choices":5}],"commands":[],"queue":[],"mcp":[{"name":"codex_apps","status":"connected"}]}}
-{"item":{"seq":1,"item":{"User":{"text":"For this fork-boundary fixture, respond with exactly: fork boundary alpha","attachments":[],"rewind":{"checkpoint":1,"after":null}}}}}
+{"session":{"caps":{"embedded_files":true,"images":true,"mcp":"list","questions":"typed","reload":false,"rewind":true,"steer":false,"terminal_view":false},"commands":[],"options":[{"category":"Model","choices":3,"current":"gpt-6-luna","id":"model"},{"category":"ThoughtLevel","choices":5,"current":"medium","id":"effort"}],"queue":[]}}
+{"session":{"caps":{"embedded_files":true,"images":true,"mcp":"list","questions":"typed","reload":false,"rewind":true,"steer":false,"terminal_view":false},"commands":[],"mcp":[{"name":"codex_apps","status":"connected"}],"options":[{"category":"Model","choices":3,"current":"gpt-6-luna","id":"model"},{"category":"ThoughtLevel","choices":5,"current":"medium","id":"effort"}],"queue":[]}}
+{"item":{"item":{"User":{"attachments":[],"rewind":{"after":null,"checkpoint":1},"text":"For this fork-boundary fixture, respond with exactly: fork boundary alpha"}},"seq":1}}
 {"status":"running"}
-{"item":{"seq":2,"item":{"Assistant":{"text":"fork boundary alpha"}}}}
-{"item":{"seq":1,"item":{"User":{"text":"For this fork-boundary fixture, respond with exactly: fork boundary alpha","attachments":[],"rewind":{"checkpoint":1,"after":"019dd6ba-268b-7f82-8f4c-9fde0edcfd55"}}}}}
+{"item":{"item":{"Assistant":{"text":"fork boundary alpha"}},"seq":2}}
+{"item":{"item":{"User":{"attachments":[],"rewind":{"after":"019dd6ba-268b-7f82-8f4c-9fde0edcfd55","checkpoint":1},"text":"For this fork-boundary fixture, respond with exactly: fork boundary alpha"}},"seq":1}}
 {"status":"finished"}
-{"item":{"seq":3,"item":{"User":{"text":"For this fork-boundary fixture, respond with exactly: fork boundary beta","attachments":[],"rewind":{"checkpoint":2,"after":null}}}}}
+{"item":{"item":{"User":{"attachments":[],"rewind":{"after":null,"checkpoint":2},"text":"For this fork-boundary fixture, respond with exactly: fork boundary beta"}},"seq":3}}
 {"status":"running"}
-{"item":{"seq":4,"item":{"Assistant":{"text":"fork boundary beta"}}}}
-{"item":{"seq":3,"item":{"User":{"text":"For this fork-boundary fixture, respond with exactly: fork boundary beta","attachments":[],"rewind":{"checkpoint":2,"after":"019dd6ba-416d-7902-95cf-d4179c3f4738"}}}}}
+{"item":{"item":{"Assistant":{"text":"fork boundary beta"}},"seq":4}}
+{"item":{"item":{"User":{"attachments":[],"rewind":{"after":"019dd6ba-416d-7902-95cf-d4179c3f4738","checkpoint":2},"text":"For this fork-boundary fixture, respond with exactly: fork boundary beta"}},"seq":3}}
 {"status":"finished"}
 {"truncated":3}
-{"item":{"seq":5,"item":{"User":{"text":"Repeat the user-visible conversation so far verbatim. Include only user and assistant messages. Do not include hidden system/developer content.","attachments":[],"rewind":{"checkpoint":4,"after":null}}}}}
+{"item":{"item":{"User":{"attachments":[],"rewind":{"after":null,"checkpoint":4},"text":"Repeat the user-visible conversation so far verbatim. Include only user and assistant messages. Do not include hidden system/developer content."}},"seq":5}}
 {"status":"running"}
-{"item":{"seq":6,"item":{"Assistant":{"text":"User: For this fork-boundary fixture, respond with exactly: fork boundary alpha\nAssistant: fork boundary alpha"}}}}
-{"item":{"seq":5,"item":{"User":{"text":"Repeat the user-visible conversation so far verbatim. Include only user and assistant messages. Do not include hidden system/developer content.","attachments":[],"rewind":{"checkpoint":4,"after":"019dd6ba-47eb-7041-ad45-5abe752c28c9"}}}}}
+{"item":{"item":{"Assistant":{"text":"User: For this fork-boundary fixture, respond with exactly: fork boundary alpha\nAssistant: fork boundary alpha"}},"seq":6}}
+{"item":{"item":{"User":{"attachments":[],"rewind":{"after":"019dd6ba-47eb-7041-ad45-5abe752c28c9","checkpoint":4},"text":"Repeat the user-visible conversation so far verbatim. Include only user and assistant messages. Do not include hidden system/developer content."}},"seq":5}}
 {"status":"finished"}

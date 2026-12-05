@@ -1,9 +1,9 @@
-{"item":{"seq":1,"item":{"Notice":{"text":"generic needs you to sign in."}}}}
+{"item":{"item":{"Notice":{"text":"generic needs you to sign in."}},"seq":1}}
 {"status":"needs_feedback"}
-{"feedback":{"kind":"Question","title":"Sign in to generic","detail":"The agent opens its own sign-in flow, usually in the browser.","options":["Log in with the browser"],"always_allow":false,"form":null}}
+{"feedback":{"always_allow":false,"detail":"The agent opens its own sign-in flow, usually in the browser.","form":null,"kind":"Question","options":["Log in with the browser"],"title":"Sign in to generic"}}
 {"feedback":null}
-{"session":{"caps":{"images":false,"embedded_files":false,"questions":"typed","mcp":"list","rewind":false,"steer":false,"terminal_view":false},"options":[],"commands":[],"queue":[]}}
-{"item":{"seq":2,"item":{"User":{"text":"hello","attachments":[],"rewind":{"checkpoint":1,"after":null}}}}}
+{"session":{"caps":{"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":[],"options":[],"queue":[]}}
+{"item":{"item":{"User":{"attachments":[],"rewind":{"after":null,"checkpoint":1},"text":"hello"}},"seq":2}}
 {"status":"running"}
-{"item":{"seq":3,"item":{"Assistant":{"text":"signed in"}}}}
+{"item":{"item":{"Assistant":{"text":"signed in"}},"seq":3}}
 {"status":"finished"}

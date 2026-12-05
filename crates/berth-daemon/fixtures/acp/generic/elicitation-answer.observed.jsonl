@@ -1,9 +1,9 @@
-{"session":{"caps":{"images":false,"embedded_files":false,"questions":"typed","mcp":"list","rewind":false,"steer":false,"terminal_view":false},"options":[],"commands":[],"queue":[]}}
-{"item":{"seq":1,"item":{"User":{"text":"set it up","attachments":[],"rewind":{"checkpoint":1,"after":null}}}}}
+{"session":{"caps":{"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":[],"options":[],"queue":[]}}
+{"item":{"item":{"User":{"attachments":[],"rewind":{"after":null,"checkpoint":1},"text":"set it up"}},"seq":1}}
 {"status":"running"}
 {"status":"needs_feedback"}
-{"feedback":{"kind":"Question","title":"Which stack?","detail":null,"options":[],"always_allow":false,"form":{"questions":[{"id":"stack","header":"Stack","text":"Stack","choices":[{"value":"web","name":"Web","description":null},{"value":"cli","name":"CLI","description":null}],"multi_select":false,"free_text_allowed":false},{"id":"extras","header":"Extras","text":"Extras","choices":[{"value":"lint","name":"Lint","description":null},{"value":"ci","name":"CI","description":null}],"multi_select":true,"free_text_allowed":false},{"id":"note","header":"Note","text":"Note","choices":[],"multi_select":false,"free_text_allowed":true}]}}}
+{"feedback":{"always_allow":false,"detail":null,"form":{"questions":[{"choices":[{"description":null,"name":"Web","value":"web"},{"description":null,"name":"CLI","value":"cli"}],"free_text_allowed":false,"header":"Stack","id":"stack","multi_select":false,"text":"Stack"},{"choices":[{"description":null,"name":"Lint","value":"lint"},{"description":null,"name":"CI","value":"ci"}],"free_text_allowed":false,"header":"Extras","id":"extras","multi_select":true,"text":"Extras"},{"choices":[],"free_text_allowed":true,"header":"Note","id":"note","multi_select":false,"text":"Note"}]},"kind":"Question","options":[],"title":"Which stack?"}}
 {"feedback":null}
 {"status":"running"}
-{"item":{"seq":2,"item":{"Assistant":{"text":"Done."}}}}
+{"item":{"item":{"Assistant":{"text":"Done."}},"seq":2}}
 {"status":"finished"}

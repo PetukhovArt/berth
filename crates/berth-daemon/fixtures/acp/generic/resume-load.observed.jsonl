@@ -1,10 +1,10 @@
-{"session":{"caps":{"images":false,"embedded_files":false,"questions":"typed","mcp":"list","rewind":false,"steer":false,"terminal_view":false},"options":[],"commands":[],"queue":[]}}
-{"item":{"seq":1,"item":{"User":{"text":"one","attachments":[],"rewind":{"checkpoint":1,"after":null}}}}}
+{"session":{"caps":{"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":[],"options":[],"queue":[]}}
+{"item":{"item":{"User":{"attachments":[],"rewind":{"after":null,"checkpoint":1},"text":"one"}},"seq":1}}
 {"status":"running"}
-{"item":{"seq":2,"item":{"Assistant":{"text":"first answer"}}}}
+{"item":{"item":{"Assistant":{"text":"first answer"}},"seq":2}}
 {"status":"finished"}
-{"session":{"caps":{"images":false,"embedded_files":false,"questions":"typed","mcp":"list","rewind":false,"steer":false,"terminal_view":false},"options":[],"commands":[],"queue":[]}}
-{"item":{"seq":3,"item":{"User":{"text":"two","attachments":[],"rewind":{"checkpoint":2,"after":null}}}}}
+{"session":{"caps":{"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":[],"options":[],"queue":[]}}
+{"item":{"item":{"User":{"attachments":[],"rewind":{"after":null,"checkpoint":2},"text":"two"}},"seq":3}}
 {"status":"running"}
-{"item":{"seq":4,"item":{"Assistant":{"text":"second answer"}}}}
+{"item":{"item":{"Assistant":{"text":"second answer"}},"seq":4}}
 {"status":"finished"}
