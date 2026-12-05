@@ -1,7 +1,7 @@
 use berth_hub::client::HubClient;
 use berth_hub::{
-    from_forge_groups, reach, serve, AdminChange, AuditAction, OrgChange, OrgView, ProposalStatus,
-    CAPABILITY_ORG,
+    from_forge_groups, reach, serve, AdminChange, AuditAction, MemberStatus, OrgChange, OrgView,
+    ProposalStatus, CAPABILITY_ORG,
 };
 use serde_json::{json, Value};
 
@@ -394,5 +394,174 @@ async fn a_claimed_namespace_keeps_remotes_outside_it_off_the_hub() {
         org.projects.len(),
         3,
         "with no namespace left the hub lists every Project again, and never stored the refused one"
+    );
+}
+
+fn pre_organization_db(path: &std::path::Path) {
+    let db = rusqlite::Connection::open(path).unwrap();
+    db.execute_batch(
+        "CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+         CREATE TABLE members (
+           id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL,
+           owner TEXT, token TEXT NOT NULL, status TEXT NOT NULL,
+           role TEXT, created_at INTEGER NOT NULL, display TEXT);
+         CREATE TABLE channels (key TEXT PRIMARY KEY, created_at INTEGER NOT NULL,
+           shared INTEGER NOT NULL DEFAULT 0, owner TEXT);
+         CREATE TABLE channel_members (
+           channel TEXT NOT NULL, member TEXT NOT NULL, last_read INTEGER NOT NULL DEFAULT 0,
+           PRIMARY KEY (channel, member));
+         CREATE TABLE events (
+           seq INTEGER PRIMARY KEY AUTOINCREMENT, kind INTEGER NOT NULL, author TEXT NOT NULL,
+           channel TEXT NOT NULL, tags TEXT NOT NULL, content TEXT NOT NULL,
+           created_at INTEGER NOT NULL);
+         INSERT INTO meta (k, v) VALUES ('admin_token', 'old-admin');
+         INSERT INTO members (id, name, kind, token, status, role, created_at)
+           VALUES ('m-old', 'ann', 'person', 'old-device-token', 'approved', 'member', 1);
+         INSERT INTO members (id, name, kind, token, status, role, created_at)
+           VALUES ('m-pending', 'pat', 'person', 'pending-token', 'pending', NULL, 2);
+         INSERT INTO members (id, name, kind, token, status, role, created_at)
+           VALUES ('m-revoked', 'rex', 'person', 'revoked-token', 'revoked', NULL, 3);
+         INSERT INTO channels (key, created_at, owner) VALUES ('OLD-1', 1, 'm-old');
+         INSERT INTO channel_members (channel, member) VALUES ('OLD-1', 'm-old');
+         INSERT INTO events (kind, author, channel, tags, content, created_at)
+           VALUES (1, 'm-old', 'OLD-1', '[]', 'first words', 10);
+         INSERT INTO events (kind, author, channel, tags, content, created_at)
+           VALUES (1, 'm-old', 'OLD-1', '[]', 'second words', 11);",
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_single_team_hub_upgrades_into_one_organization_with_its_history_members_and_tokens() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hub.db");
+    pre_organization_db(&path);
+    let mut first_read = None;
+    for start_number in 0..2 {
+        let hub = serve(&path, "127.0.0.1:0".parse().unwrap(), None, None)
+            .await
+            .unwrap();
+        assert_eq!(hub.admin_token, "old-admin");
+        let url = format!("http://{}", hub.addr);
+
+        let ann = HubClient::new(&url, "old-device-token").unwrap();
+        let events = ann.read("OLD-1", 0, None).await.unwrap();
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert_eq!(
+            events
+                .iter()
+                .map(|e| e.content.as_str())
+                .collect::<Vec<_>>(),
+            ["first words", "second words"]
+        );
+        assert!(events
+            .iter()
+            .all(|e| e.author == "m-old" && e.author_name == "ann"));
+        let seqs: Vec<i64> = events.iter().map(|e| e.seq).collect();
+        match &first_read {
+            None => first_read = Some(seqs),
+            Some(before) => assert_eq!(&seqs, before, "start {start_number}"),
+        }
+
+        let org = ann.org().await.unwrap();
+        assert_eq!(org.organization.id, "org");
+        assert!(org.workspaces.is_empty());
+
+        let view = HubClient::new(&url, "old-admin")
+            .unwrap()
+            .admin_view()
+            .await
+            .unwrap();
+        let listed: Vec<(&str, MemberStatus)> = view
+            .members
+            .iter()
+            .map(|m| (m.name.as_str(), m.status))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("ann", MemberStatus::Approved),
+                ("pat", MemberStatus::Pending),
+                ("rex", MemberStatus::Revoked),
+            ]
+        );
+        for token in ["pending-token", "revoked-token"] {
+            let refused = HubClient::new(&url, token)
+                .unwrap()
+                .channels()
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(refused.contains("(401)"), "{token}: {refused}");
+        }
+        hub.task.abort();
+        let _ = hub.task.await;
+    }
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let count = |table: &str| -> i64 {
+        db.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!(count("organization"), 1);
+    assert_eq!(count("events"), 2);
+}
+
+async fn team_hub(dir: &tempfile::TempDir, name: &str, admin: &str) -> String {
+    let hub = serve(
+        &dir.path().join(format!("{name}.db")),
+        "127.0.0.1:0".parse().unwrap(),
+        Some(admin.into()),
+        None,
+    )
+    .await
+    .unwrap();
+    format!("http://{}", hub.addr)
+}
+
+#[tokio::test]
+async fn two_hubs_side_by_side_share_no_channel_member_or_event() {
+    let dir = tempfile::tempdir().unwrap();
+    let acme = team_hub(&dir, "acme", "acme-admin").await;
+    let globex = team_hub(&dir, "globex", "admin-secret").await;
+
+    let (id, token) = HubClient::pair(&acme, "ann").await.unwrap();
+    HubClient::new(&acme, "acme-admin")
+        .unwrap()
+        .admin_change(&AdminChange::SetRole {
+            member: id.clone(),
+            role: "member".into(),
+        })
+        .await
+        .unwrap();
+    let ann = HubClient::new(&acme, &token).unwrap();
+    ann.create_channel("general").await.unwrap();
+    ann.post("general", "acme only", None).await.unwrap();
+    assert_eq!(ann.read("general", 0, None).await.unwrap().len(), 1);
+
+    let bob = person(&globex, "bob", "member").await;
+    assert!(bob.channels().await.unwrap().is_empty());
+    let refused = HubClient::new(&globex, &token)
+        .unwrap()
+        .channels()
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("(401)"), "{refused}");
+    let refused = HubClient::new(&globex, "acme-admin")
+        .unwrap()
+        .admin_view()
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("(401)"), "{refused}");
+    let view = HubClient::new(&globex, "admin-secret")
+        .unwrap()
+        .admin_view()
+        .await
+        .unwrap();
+    assert!(
+        view.members.iter().all(|m| m.id != id),
+        "{:?}",
+        view.members
     );
 }

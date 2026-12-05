@@ -234,6 +234,31 @@ else the first remote), resolves them in one call and keeps the ids. A Project w
 registered, and a hub without `org` is left alone. A remote the hub refused is not sent again until
 the hub's namespaces change or the daemon restarts.
 
+## Several organizations
+
+One hub serves one Organization. To serve several companies, run one hub per Organization:
+
+```sh
+berth hub serve --db acme/hub.db --config acme/hub.toml --bind 127.0.0.1:7843
+berth hub serve --db globex/hub.db --config globex/hub.toml --bind 127.0.0.1:7844
+```
+
+Give each hub its own `--db`, its own `hub.toml` and its own admin token. Reach each one at its own
+host name or port, for example behind a reverse proxy that passes the `Host` header through. A
+`hub_url` is a host and a port and takes no path, so `https://hub.example.com/acme` does not work.
+Each hub has its own database, so nothing is shared: channels, Events, members, roles, sign-in
+providers, the Hub Store with its `.store` directory, Model access and the secrets key all stay with
+one Organization, and a token of one hub is refused by the other. Back up each `hub.db` and its
+`.store` directory. Always pass `--db`: two hubs started without it open the same default file.
+
+This does not give you:
+
+- one process or one address for all Organizations;
+- a way to add an Organization without shell access and a new process;
+- a shared sign-in page, or landing a newcomer in an Organization by their email domain;
+- one person in two Organizations: each hub knows them as a separate member, and a daemon talks to
+  one team hub.
+
 ## Workspace rules
 
 A rule with `scope: workspace:<id>` is a team rule: `berth rules apply` publishes it to the team
