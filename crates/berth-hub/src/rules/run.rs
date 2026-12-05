@@ -17,7 +17,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{skip, team, LIVE};
+use super::{cause, skip, team, LIVE};
 use crate::rights::{authorize, role_permissions, Need, Permission, Refusal};
 use crate::server::{Reply, Shared};
 use crate::store::{now_ms, Event, Store, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST};
@@ -87,6 +87,7 @@ struct Message<'a> {
     kind: u32,
     text: &'a str,
     tags: Vec<Vec<String>>,
+    mentions: bool,
 }
 
 enum Feed {
@@ -344,16 +345,18 @@ impl Store {
 
     fn rule_post(
         &self,
-        owner: &str,
+        run: &Loaded,
         key: &str,
         message: Message,
         out: &mut Vec<Event>,
     ) -> Result<i64> {
+        let owner = run.owner.as_str();
         let Message {
             channel,
             kind,
             text,
             mut tags,
+            mentions,
         } = message;
         let tag = vec![RULE_TAG.to_owned(), key.to_owned()];
         let posted: Option<i64> = self
@@ -376,6 +379,14 @@ impl Store {
             self.create_channel(channel, owner)?;
         }
         tags.push(tag);
+        tags.push(cause::tag(&run.id, &run.rule_id, run.state.event.as_ref()));
+        if mentions {
+            for mention in self.mention_tags(channel, owner, text)? {
+                if !tags.contains(&mention) {
+                    tags.push(mention);
+                }
+            }
+        }
         let event = self.post(channel, owner, kind, text, &tags)?;
         let seq = event.seq;
         out.push(event);
@@ -405,8 +416,9 @@ impl Store {
                     kind: KIND_MESSAGE,
                     text,
                     tags: vec![],
+                    mentions: true,
                 };
-                let posted = self.rule_post(&run.owner, key, message, out);
+                let posted = self.rule_post(run, key, message, out);
                 return Ok(Effect::Next(match posted {
                     Ok(seq) => InputKind::StepDone {
                         step,
@@ -430,8 +442,9 @@ impl Store {
                     kind: KIND_REQUEST,
                     text,
                     tags,
+                    mentions: false,
                 };
-                let seq = self.rule_post(&run.owner, key, message, out)?;
+                let seq = self.rule_post(run, key, message, out)?;
                 self.db.execute(
                     "INSERT OR IGNORE INTO rule_waits (key, run, step, channel, seq, options)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -504,8 +517,9 @@ impl Store {
                     kind: KIND_MESSAGE,
                     text,
                     tags: vec![],
+                    mentions: false,
                 };
-                if let Err(e) = self.rule_post(&run.owner, &key, message, out) {
+                if let Err(e) = self.rule_post(run, &key, message, out) {
                     tracing::warn!(run = %run.id, error = %e, "telling the owner a rule failed did not work");
                 }
             }
@@ -682,7 +696,11 @@ impl Store {
             )?);
         }
         let mut answered = HashSet::new();
+        let caused_by = cause::of(&event);
         for (run, step, rule_id) in waits {
+            if caused_by.as_ref().is_some_and(|cause| cause.run == run) {
+                continue;
+            }
             let kind = InputKind::Matched {
                 step,
                 event: event.clone(),
@@ -730,6 +748,10 @@ impl Store {
                 || trigger_matches(&rule.trigger, &event).is_err()
                 || self.ran_on(&rule_id, &version, &event)?
             {
+                continue;
+            }
+            if let Some(reason) = caused_by.as_ref().and_then(|cause| cause.refusal(&rule_id)) {
+                skip::record_last(&self.db, &rule_id, &event.id, &reason)?;
                 continue;
             }
             if let Some(reason) = self.held(&rule_id, &rule, now_ms())? {

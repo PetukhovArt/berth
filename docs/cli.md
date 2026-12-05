@@ -165,8 +165,11 @@ no gap for a schedule), starts no run; the hub keeps the last such Event of each
 and `berth rules list` prints it under the rule. The hub records each step before the next one,
 so after berth restarts a run goes on from the step it was at and never repeats a finished one; a
 run with `on_restart: abandon` ends instead. A `post` goes to its Channel as you, and the hub makes
-the Channel if it does not exist. An `ask` posts the question to the Channel `rules` and waits for
-your answer there, as the option's number or its text. Your daemon picks up a `send_prompt` within
+the Channel if it does not exist; an `@name` in its text mentions that Agent as your own message
+would. A mention that a rule's post makes never starts that same rule again, and when rules start
+each other through their posts, the third in a chain is the last: the Event that would start a
+fourth starts no run, and `berth rules list` shows why. An `ask` posts the question to the Channel
+`rules` and waits for your answer there, as the option's number or its text. Your daemon picks up a `send_prompt` within
 5 seconds and types it into the Agent at most once: if berth stops while it types, the step ends as
 `unknown` and the prompt is not typed again. When a step fails, the run stops, and with
 `on_error: notify_owner` the reason goes to the Channel `rules`. A run whose publisher no longer

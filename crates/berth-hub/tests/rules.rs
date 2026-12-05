@@ -718,3 +718,54 @@ async fn the_event_that_answers_a_waiting_run_does_not_also_start_its_rule() {
     assert_eq!(runs.len(), 1, "{runs:?}");
     assert_ne!(runs[0].status, "live");
 }
+
+const MENTIONS_AN_AGENT: &str = r#"v: 1
+name: mentions back
+trigger: { on: hub.mention }
+reaction:
+  steps:
+    - post: { channel: ci, text: "@agent-1 look" }
+"#;
+
+#[tokio::test]
+async fn a_rule_post_mentions_an_agent_and_that_mention_does_not_start_the_rule_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    let (_id, ann) = person(&url, "ann", "member").await;
+    let agent = ann.agent("agent-1").await.unwrap();
+    let rule = serde_json::to_value(parse_rule(MENTIONS_AN_AGENT).unwrap()).unwrap();
+    ann.publish_rule(&rule).await.unwrap();
+
+    assert_eq!(ann.rule_inbound(&mention_event("e1")).await.unwrap(), 1);
+    let mentions = ann.mentions(0).await.unwrap();
+    assert_eq!(mentions.len(), 1, "the rule's post mentions no Agent");
+    assert_eq!(mentions[0].agent, agent);
+    assert!(mentions[0].from_owner);
+
+    let echo = RuleEvent {
+        payload: json!({ "hub": "embedded", "mention": mentions[0] }),
+        ..mention_event("e2")
+    };
+    assert_eq!(ann.rule_inbound(&echo).await.unwrap(), 0);
+    let skip = ann.rules().await.unwrap()[0]
+        .last_skip
+        .clone()
+        .expect("the refusal is recorded");
+    assert_eq!(skip.event, "e2");
+    assert!(
+        skip.reason.contains("does not start itself"),
+        "{}",
+        skip.reason
+    );
+
+    let deep = RuleEvent {
+        payload: json!({ "mention": { "event": {
+            "tags": [["rule-run", "run-x", "rule-other", "3"]]
+        } } }),
+        ..mention_event("e3")
+    };
+    assert_eq!(ann.rule_inbound(&deep).await.unwrap(), 0);
+    let skip = ann.rules().await.unwrap()[0].last_skip.clone().unwrap();
+    assert_eq!(skip.event, "e3");
+    assert!(skip.reason.contains("chain"), "{}", skip.reason);
+}

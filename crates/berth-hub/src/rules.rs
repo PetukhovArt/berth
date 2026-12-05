@@ -17,6 +17,7 @@ use skip::RuleSkip;
 
 mod approval;
 pub(crate) mod canvas;
+mod cause;
 pub(crate) mod run;
 pub(crate) mod skip;
 mod team;
