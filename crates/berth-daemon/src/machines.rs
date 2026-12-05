@@ -5,7 +5,7 @@ use anyhow::Result;
 use berth_core::machines::Isolation;
 use berth_core::{AgentId, AgentKind};
 use berth_hub::client::HubClient;
-use berth_hub::{MachineRegistration, MachineView};
+use berth_hub::{MachineChange, MachineRegistration, MachineView};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 use serde_json::json;
@@ -189,6 +189,17 @@ async fn list_in(daemon: &Daemon, config: &Config, hubs: &RuleHubs) -> Result<St
         });
     }
     Ok(serde_json::to_string(&Machines { this, hubs: listed })?)
+}
+
+pub(crate) async fn change(change_json: &str) -> Result<String> {
+    let change: MachineChange = serde_json::from_str(change_json)?;
+    let hubs = RuleHubs::now();
+    let (_, hub) = match hubs.team() {
+        Some(team) => team?,
+        None => (crate::embedded_hub::KEY, hubs.embedded()?),
+    };
+    let machines = hub.machine_change(&change).await?;
+    Ok(serde_json::to_string(&machines)?)
 }
 
 impl Daemon {

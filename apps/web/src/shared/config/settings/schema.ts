@@ -175,20 +175,6 @@ export const SETTINGS = {
     description: 'settings.def.notifyChannelUnread.description',
     category: 'notifications',
   },
-  'notifications.taskAssigned': {
-    type: 'boolean',
-    default: true,
-    label: 'settings.def.notifyTaskAssigned.label',
-    description: 'settings.def.notifyTaskAssigned.description',
-    category: 'notifications',
-  },
-  'notifications.taskStatus': {
-    type: 'boolean',
-    default: true,
-    label: 'settings.def.notifyTaskStatus.label',
-    description: 'settings.def.notifyTaskStatus.description',
-    category: 'notifications',
-  },
   'terminal.font_family': {
     type: 'string',
     default: monoFont,

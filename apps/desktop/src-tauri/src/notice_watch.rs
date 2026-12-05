@@ -4,8 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use berth_core::notice::channel as channel_notice;
 use berth_core::notice::forge::{self as forge_notice, InboxFacts};
-use berth_core::notice::task as task_notice;
-use berth_core::notice::{kind as signal_kind, Gate, Notice, Subject};
+use berth_core::notice::{Gate, Notice, Subject};
 use berth_core::watcher::{
     BoxFuture, Dispatch, Emitter, Event, EventKind, NoticeObserved, Source, Watcher,
 };
@@ -16,8 +15,7 @@ use tauri::{AppHandle, Emitter as _};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 use crate::berth::{self, Berth, WatchEvent};
-use crate::connectors::jira::{self, JiraIssueSummary};
-use crate::connectors::types::{Kind, Reason};
+use crate::connectors::types::Reason;
 use crate::connectors::{forge, Connectors};
 use crate::settings;
 use crate::sink::Sink;
@@ -28,9 +26,6 @@ const FLUSH: Duration = Duration::from_secs(15);
 const FORGE_INBOX: &str = "forge-inbox";
 const CHANNEL_POLL: Duration = Duration::from_secs(30);
 const CHANNELS: &str = "channels";
-const TASK_POLL: Duration = Duration::from_secs(120);
-const TASKS: &str = "tasks";
-const TASK_JQL: &str = "assignee = currentUser() AND resolution = Unresolved ORDER BY updated DESC";
 
 #[derive(Clone, Serialize)]
 struct Raised {
@@ -40,7 +35,6 @@ struct Raised {
     label: String,
     title: String,
     url: String,
-    detail: String,
     count: u64,
 }
 
@@ -64,20 +58,6 @@ impl Watcher for ForgeInbox {
 
     fn run(self: Box<Self>, emit: Emitter) -> BoxFuture<'static, ()> {
         Box::pin(poll_forge(self.connectors, emit))
-    }
-}
-
-struct Tasks {
-    connectors: Arc<Connectors>,
-}
-
-impl Watcher for Tasks {
-    fn source(&self) -> Source {
-        Source::new(TASKS, "")
-    }
-
-    fn run(self: Box<Self>, emit: Emitter) -> BoxFuture<'static, ()> {
-        Box::pin(poll_tasks(self.connectors, emit))
     }
 }
 
@@ -115,9 +95,9 @@ fn now_ms() -> i64 {
 
 fn read_kinds() -> impl Fn(&str) -> bool {
     let value: Value = serde_json::from_str(&settings::settings_text()).unwrap_or(Value::Null);
-    move |signal: &str| {
+    move |kind: &str| {
         value
-            .get(format!("notifications.{}", signal_kind(signal)))
+            .get(format!("notifications.{kind}"))
             .and_then(Value::as_bool)
             .unwrap_or(true)
     }
@@ -127,7 +107,6 @@ fn served(watcher: &str) -> (&'static str, &'static [&'static str]) {
     match watcher {
         FORGE_INBOX => ("forge", &forge_notice::KINDS),
         CHANNELS => ("channel", &channel_notice::KINDS),
-        TASKS => ("task", &task_notice::KINDS),
         _ => ("", &[]),
     }
 }
@@ -135,13 +114,7 @@ fn served(watcher: &str) -> (&'static str, &'static [&'static str]) {
 pub async fn run(app: AppHandle, connectors: Arc<Connectors>) {
     let (events_tx, mut events) = unbounded_channel();
     let forward = Arc::new(Forward(events_tx));
-    let watchers: [Box<dyn Watcher>; 3] = [
-        Box::new(ForgeInbox {
-            connectors: connectors.clone(),
-        }),
-        Box::new(Tasks { connectors }),
-        Box::new(Channels),
-    ];
+    let watchers: [Box<dyn Watcher>; 2] = [Box::new(ForgeInbox { connectors }), Box::new(Channels)];
     for watcher in watchers {
         let emit = Emitter::new(watcher.source(), forward.clone());
         tauri::async_runtime::spawn(watcher.run(emit));
@@ -188,11 +161,7 @@ pub async fn run(app: AppHandle, connectors: Arc<Connectors>) {
                 let _ = app.emit(RAISED_EVENT, raised);
             }
         }
-        let waiting: usize = tracks
-            .iter()
-            .filter(|(watcher, _)| watcher.as_str() != TASKS)
-            .map(|(_, track)| track.gate.waiting(&on))
-            .sum();
+        let waiting: usize = tracks.values().map(|track| track.gate.waiting(&on)).sum();
         crate::tray::tray_notices(&app, u32::try_from(waiting).unwrap_or(u32::MAX));
     }
 }
@@ -203,19 +172,10 @@ fn to_raised(
     notice: Notice,
     on: &impl Fn(&str) -> bool,
 ) -> Option<Raised> {
-    let signals: Vec<String> = notice.signals.into_iter().filter(|kind| on(kind)).collect();
-    let mut kinds: Vec<String> = signals
-        .iter()
-        .map(|signal| signal_kind(signal).to_string())
-        .collect();
-    kinds.dedup();
+    let kinds: Vec<String> = notice.signals.into_iter().filter(|kind| on(kind)).collect();
     if kinds.is_empty() {
         return None;
     }
-    let detail = signals
-        .iter()
-        .find_map(|signal| signal.split_once(':').map(|(_, detail)| detail.to_string()))
-        .unwrap_or_default();
     let subject = subjects.get(&notice.object);
     Some(Raised {
         source,
@@ -223,7 +183,6 @@ fn to_raised(
         label: subject.map(|s| s.label.clone()).unwrap_or_default(),
         title: subject.map(|s| s.title.clone()).unwrap_or_default(),
         url: subject.map(|s| s.url.clone()).unwrap_or_default(),
-        detail,
         count: notice.count,
         key: notice.object,
     })
@@ -283,53 +242,6 @@ async fn poll_forge(connectors: Arc<Connectors>, emit: Emitter) {
         )
         .await;
     }
-}
-
-async fn poll_tasks(connectors: Arc<Connectors>, emit: Emitter) {
-    let mut tick = tokio::time::interval(TASK_POLL);
-    loop {
-        tick.tick().await;
-        let on = read_kinds();
-        if !task_notice::KINDS.iter().any(|kind| on(kind)) {
-            continue;
-        }
-        let Some(issues) = search_tasks(&connectors, TASK_JQL).await else {
-            continue;
-        };
-        let mut observed = Vec::new();
-        let mut subjects = Vec::new();
-        for issue in issues {
-            let object = task_notice::object(&issue.connector, &issue.key);
-            observed.push(task_notice::assigned(object.clone(), &issue.status));
-            subjects.push(Subject {
-                object,
-                label: issue.key,
-                title: issue.summary,
-                url: issue.url,
-            });
-        }
-        let at_ms = now_ms();
-        emit.emit(
-            format!("{TASKS}:{at_ms}"),
-            at_ms,
-            EventKind::NoticeObserved(NoticeObserved { observed, subjects }),
-        )
-        .await;
-    }
-}
-
-async fn search_tasks(connectors: &Connectors, jql: &str) -> Option<Vec<JiraIssueSummary>> {
-    let mut issues = Vec::new();
-    for record in connectors.records() {
-        if record.kind != Kind::Jira {
-            continue;
-        }
-        let found = jira::jira_search(connectors, record.id, jql.to_string(), None, Some(100))
-            .await
-            .ok()?;
-        issues.extend(found.issues);
-    }
-    Some(issues)
 }
 
 async fn poll_channels(emit: Emitter) {

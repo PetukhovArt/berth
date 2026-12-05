@@ -313,18 +313,23 @@ pub fn run_hub_serve(
     })
 }
 
-fn hub_at(url: &str, token: &str) -> Result<HubClient> {
+pub(crate) fn hub_at(url: &str, token: &str) -> Result<HubClient> {
     let config = berth_daemon::config::Config::load();
     HubClient::trusting(url, token, config.hub_ca.as_deref().map(Path::new))
 }
 
-pub fn run_hub_pair(url: String, name: String) -> Result<()> {
+pub fn run_hub_pair(url: String, name: String, save: bool) -> Result<()> {
     runtime()?.block_on(async {
         let (id, token) = hub_at(&url, "")?.pair_device(&name).await?;
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&json!({ "ok": true, "id": id, "token": token }))?
-        );
+        if save {
+            crate::machines_add::save_hub(&url, &token)?;
+        }
+        let printed = if save {
+            json!({ "ok": true, "id": id, "saved": true })
+        } else {
+            json!({ "ok": true, "id": id, "token": token })
+        };
+        println!("{}", serde_json::to_string_pretty(&printed)?);
         Ok(())
     })
 }

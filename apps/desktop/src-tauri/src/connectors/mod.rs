@@ -234,7 +234,7 @@ impl Connectors {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn records(&self) -> Vec<Record> {
+    fn records(&self) -> Vec<Record> {
         self.lock().records.clone()
     }
 

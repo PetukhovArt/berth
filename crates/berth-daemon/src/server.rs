@@ -961,6 +961,16 @@ async fn handle_client(
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }
+                ClientRequest::ChangeMachine {
+                    req_id,
+                    change_json,
+                } => {
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let result = crate::machines::change(&change_json).await;
+                        let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
+                    });
+                }
                 ClientRequest::SignInHub {
                     req_id,
                     url,

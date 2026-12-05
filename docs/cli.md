@@ -319,6 +319,11 @@ berth machines list [--json]   # the Machines of each hub: name, owner, live or 
                                # own and the team's their team status, Agents running and labels
 berth machines check           # what this machine offers: id, name, labels, isolation, the agent CLIs
                                # on the PATH, capacity, and whether each hub has it registered
+berth machines team <name> [--off]   # approve a Machine its owner offers as a team Machine (machines.manage),
+                                     # or take it back; the owner can take it back too
+berth machines rm <name>       # take a Machine off the hub; its pending work fails
+berth machines add <ssh destination> [--name <name>]   # install berth on a host over ssh, start its daemon and
+                               # pair it with your team hub; approves it when you hold admin.manage
 berth start <project> <prompt...> --on <machine> | --label <label>... [--worktree <branch>] [--isolation host]
                                # start the session on another Machine through the team hub
 ```
@@ -523,6 +528,7 @@ steps: it pairs, then an admin approves it with a role.
 berth hub serve [--bind <addr:port>] [--db <file>] [--admin-token <token>] [--cert <pem> --key <pem>]  # run the hub
 berth hub serve --config <hub.toml> [...]                              # the same, with sign-in providers (see team-hub.md)
 berth hub pair <url> <name>                                            # step one, on the device: prints its id and token, which open nothing yet
+berth hub pair <url> <name> --save                                     # the same, but writes hub_url and hub_token to config.json and prints only the id
 berth hub approve <url> --admin-token <token> <id> [--role member]     # step two, as admin
 berth hub devices <url> --admin-token <token>                          # list devices with status and role, and the roles
 berth hub revoke <url> --admin-token <token> <id>                      # cut a device off

@@ -5,6 +5,7 @@ mod client;
 mod definitions;
 mod hub_sign_in;
 mod machines;
+mod machines_add;
 mod mcp;
 mod org;
 mod resume;
@@ -565,7 +566,15 @@ enum HubCommand {
         config: Option<std::path::PathBuf>,
     },
     #[command(about = "Step one: admit this device; prints its token, which opens nothing yet")]
-    Pair { url: String, name: String },
+    Pair {
+        url: String,
+        name: String,
+        #[arg(
+            long,
+            help = "Write the URL and the token to hub_url and hub_token in config.json and print only the id"
+        )]
+        save: bool,
+    },
     #[command(
         about = "Step two: approve an admitted device with a role, or change the role of an approved one"
     )]
@@ -807,6 +816,28 @@ enum MachinesCommand {
         about = "Show what this machine offers as a Machine: its id and name, labels, isolation kinds, the agent CLIs found on the PATH, capacity, and whether each hub has it registered"
     )]
     Check,
+    #[command(
+        about = "Approve a Machine its owner offers as a team Machine, or take it back with --off (machines.manage, or the owner)"
+    )]
+    Team {
+        name: String,
+        #[arg(long, help = "Make it a Machine of its owner only again")]
+        off: bool,
+    },
+    #[command(about = "Take a Machine off the hub; its pending work fails")]
+    Rm { name: String },
+    #[command(
+        about = "Install berth on a host over ssh, start its daemon and pair it with your team hub; approves it when you hold admin.manage"
+    )]
+    Add {
+        #[arg(help = "The ssh destination, such as user@build-box")]
+        destination: String,
+        #[arg(
+            long,
+            help = "The device name on the hub; the host part of the destination when left out"
+        )]
+        name: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1032,6 +1063,9 @@ fn main() -> Result<()> {
         Some(Command::Machines { command }) => match command {
             MachinesCommand::List { json } => machines::run_list(json),
             MachinesCommand::Check => machines::run_check(),
+            MachinesCommand::Team { name, off } => machines::run_team(name, off),
+            MachinesCommand::Rm { name } => machines::run_rm(name),
+            MachinesCommand::Add { destination, name } => machines_add::run_add(destination, name),
         },
         Some(Command::Store { command }) => match command {
             StoreCommand::Sync => store::run_sync(),
@@ -1090,7 +1124,7 @@ fn main() -> Result<()> {
                     .map(|(cert, key)| berth_hub::TlsFiles { cert, key });
                 channel::run_hub_serve(bind, db, admin_token, tls, config)
             }
-            HubCommand::Pair { url, name } => channel::run_hub_pair(url, name),
+            HubCommand::Pair { url, name, save } => channel::run_hub_pair(url, name, save),
             HubCommand::Approve {
                 url,
                 admin_token,

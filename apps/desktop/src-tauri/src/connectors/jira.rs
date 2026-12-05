@@ -9,16 +9,16 @@ const FIELDS: &str = "summary,status,priority,issuetype,assignee,updated";
 
 #[derive(Debug, Serialize)]
 pub struct JiraIssueSummary {
-    pub connector: String,
-    pub key: String,
-    pub summary: String,
-    pub status: String,
+    connector: String,
+    key: String,
+    summary: String,
+    status: String,
     status_category: &'static str,
     priority: Option<String>,
     issue_type: String,
     assignee: Option<Person>,
     updated: String,
-    pub url: String,
+    url: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -54,7 +54,7 @@ pub struct JiraIssue {
 #[derive(Debug, Serialize)]
 pub struct JiraSearch {
     total: u64,
-    pub issues: Vec<JiraIssueSummary>,
+    issues: Vec<JiraIssueSummary>,
 }
 
 fn is_cloud(ctx: &Ctx) -> bool {

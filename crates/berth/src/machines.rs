@@ -143,6 +143,23 @@ pub fn run_check() -> Result<()> {
     Ok(())
 }
 
+fn change(change: Value) -> Result<()> {
+    let machines = hub_reply(ClientRequest::ChangeMachine {
+        req_id: ONE_SHOT_REQ_ID,
+        change_json: change.to_string(),
+    })?;
+    println!("{}", serde_json::to_string_pretty(&machines)?);
+    Ok(())
+}
+
+pub fn run_team(name: String, off: bool) -> Result<()> {
+    change(json!({ "SetTeam": { "machine": name, "team": !off } }))
+}
+
+pub fn run_rm(name: String) -> Result<()> {
+    change(json!({ "Remove": { "machine": name } }))
+}
+
 async fn project_of(req: &StartRequest) -> Result<String> {
     let mut conn = connect_or_spawn().await?;
     let s = snapshot(&mut conn).await?;

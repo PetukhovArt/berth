@@ -506,8 +506,6 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `notifications.reviewQueued` | `true` | Notifications | the same when a merge request of someone else has been assigned to you for 3 minutes |
 | `notifications.ownMrDiscussion` | `true` | Notifications | the same when new unresolved threads open on your own merge request; threads that open within one minute come as one notification |
 | `notifications.channelUnread` | `true` | Notifications | the same when people post to a Channel you are in; the desktop app checks every 30 seconds, and messages within one minute come as one notification with their count. Posts of your own Agents and messages waiting when the app starts stay quiet; clicking it opens the Channel |
-| `notifications.taskAssigned` | `true` | Notifications | the same when an unresolved Jira task has been assigned to you for 3 minutes; the desktop app checks every 2 minutes, also while its window is hidden. Tasks already assigned when the app starts stay quiet; clicking it opens the task |
-| `notifications.taskStatus` | `true` | Notifications | the same when a task assigned to you has been in a new status for 3 minutes |
 | `files.autoSave` | `off` | Files | `off` saves with `mod-s`, `onBlur` saves when the editor loses focus, `afterDelay` one second after the last edit |
 | `tree.jiraProjects` | `{}` | Connectors | Jira key to project name, like `{"APP": "my-app"}`, so a Jira issue links to a project when no branch of it names the issue |
 | `connectors.trackerWriteBack` | `false` | Connectors | when an Agent finishes, post its status and branch as a comment on the Jira issue whose key is in the branch name, or the GitLab issue whose number starts it |
