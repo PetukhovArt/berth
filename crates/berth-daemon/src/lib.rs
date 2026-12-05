@@ -71,6 +71,7 @@ pub mod turn_summary;
 pub mod usage;
 pub mod usage_limits;
 mod watchers;
+mod workspace_hub;
 pub mod worktree_base;
 pub mod worktree_seed;
 pub mod worktree_setup;

@@ -15,7 +15,7 @@ mod proposal;
 pub(crate) use change::{change, workspace_exists};
 pub use change::{reach, OrgChange};
 pub(crate) use proposal::{apply as apply_proposal, list as proposals, propose};
-pub use proposal::{from_forge_groups, OrgProposal, ProposalStatus};
+pub use proposal::{from_forge_groups, slug_of, OrgProposal, ProposalStatus};
 
 pub const RESOLVE_MAX: usize = 200;
 const ORG_ID: &str = "org";

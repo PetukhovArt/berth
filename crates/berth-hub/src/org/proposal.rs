@@ -87,7 +87,7 @@ pub fn from_forge_groups(org: &OrgView) -> Vec<OrgChange> {
     changes
 }
 
-fn slug_of(path: &str) -> String {
+pub fn slug_of(path: &str) -> String {
     let mut slug = String::new();
     for c in path.chars().map(|c| c.to_ascii_lowercase()) {
         if c.is_ascii_lowercase() || c.is_ascii_digit() {

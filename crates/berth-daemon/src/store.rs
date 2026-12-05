@@ -454,6 +454,14 @@ const MIGRATIONS: &[&str] = &[
     DROP TABLE rule_outbox;
     ALTER TABLE rule_outbox_by_hub RENAME TO rule_outbox;
     ",
+    "
+    CREATE TABLE hub_workspaces (
+      workspace_id  TEXT NOT NULL,
+      hub_key       TEXT NOT NULL,
+      hub_workspace TEXT NOT NULL,
+      PRIMARY KEY (workspace_id, hub_key)
+    );
+    ",
 ];
 
 pub struct Store {

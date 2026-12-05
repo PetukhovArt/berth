@@ -589,6 +589,7 @@ impl Daemon {
         self.broadcast(ServerEvent::EntityUpserted {
             entity: Entity::Workspace(workspace.clone()),
         });
+        crate::workspace_hub::sync_soon(self.store.clone());
         Ok(EntityId::Workspace(workspace.id))
     }
 
@@ -602,6 +603,7 @@ impl Daemon {
         self.broadcast(ServerEvent::EntityUpserted {
             entity: Entity::Workspace(workspace),
         });
+        crate::workspace_hub::sync_soon(self.store.clone());
         Ok(())
     }
 
@@ -641,6 +643,7 @@ impl Daemon {
         self.broadcast(ServerEvent::EntityRemoved {
             id: EntityId::Workspace(id.clone()),
         });
+        crate::workspace_hub::sync_soon(self.store.clone());
         Ok(())
     }
 
@@ -761,7 +764,7 @@ impl Daemon {
                 entity: Entity::Worktree(worktree),
             });
         }
-        crate::hub_projects::register_soon(self.store.clone());
+        crate::workspace_hub::sync_soon(self.store.clone());
         Ok(EntityId::Project(project.id))
     }
 
@@ -801,6 +804,7 @@ impl Daemon {
         self.broadcast(ServerEvent::EntityRemoved {
             id: EntityId::Project(id.clone()),
         });
+        crate::workspace_hub::sync_soon(self.store.clone());
         Ok(())
     }
 

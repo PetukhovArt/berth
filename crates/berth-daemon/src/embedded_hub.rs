@@ -93,6 +93,7 @@ async fn keep(store: &Store) -> Result<()> {
     let client = running.client.clone();
     *RUNNING.lock().unwrap() = Some(running);
     crate::trigger_rules::migrate(store, &client).await;
+    crate::workspace_hub::launched(store, &client).await;
     Ok(())
 }
 

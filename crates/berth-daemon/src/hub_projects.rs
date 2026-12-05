@@ -1,11 +1,10 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use anyhow::Result;
 use berth_core::git_remote::remote_key;
 use berth_hub::client::HubClient;
-use berth_hub::{ResolvedRemote, CAPABILITY_ORG, RESOLVE_MAX};
+use berth_hub::{OrgChange, OrgView, ResolvedRemote, CAPABILITY_ORG, RESOLVE_MAX};
 use rusqlite::params;
 
 use crate::git::git;
@@ -13,11 +12,11 @@ use crate::store::Store;
 
 const PREFERRED_REMOTE: &str = "origin";
 
-static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 pub(crate) trait OrgHub {
     async fn knows_org(&self) -> Result<bool>;
     async fn resolve(&self, remotes: &[String]) -> Result<Vec<ResolvedRemote>>;
+    async fn org(&self) -> Result<OrgView>;
+    async fn change(&self, change: &OrgChange) -> Result<OrgView>;
 }
 
 impl OrgHub for HubClient {
@@ -33,21 +32,14 @@ impl OrgHub for HubClient {
     async fn resolve(&self, remotes: &[String]) -> Result<Vec<ResolvedRemote>> {
         self.resolve_projects(remotes).await
     }
-}
 
-pub(crate) fn register_soon(store: Arc<Store>) {
-    tokio::spawn(async move {
-        let _turn = ONE_AT_A_TIME.lock().await;
-        let outcome = async {
-            let hub_key = crate::channels::hub_key();
-            let hub = crate::channels::hub()?;
-            register(&store, &hub_key, &hub).await
-        }
-        .await;
-        if let Err(e) = outcome {
-            tracing::debug!(error = %e, "could not register Projects with the hub");
-        }
-    });
+    async fn org(&self) -> Result<OrgView> {
+        HubClient::org(self).await
+    }
+
+    async fn change(&self, change: &OrgChange) -> Result<OrgView> {
+        self.org_change(change).await
+    }
 }
 
 pub(crate) async fn register(store: &Store, hub_key: &str, hub: &impl OrgHub) -> Result<usize> {
@@ -130,12 +122,12 @@ async fn remote_of(repo: &Path) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use berth_core::{Project, ProjectId};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    fn git_in(dir: &Path, args: &[&str]) {
+    pub(crate) fn git_in(dir: &Path, args: &[&str]) {
         let status = std::process::Command::new("git")
             .arg("-C")
             .arg(dir)
@@ -145,7 +137,7 @@ mod tests {
         assert!(status.success(), "git {args:?}");
     }
 
-    fn repo(root: &Path, name: &str, remotes: &[(&str, &str)]) -> PathBuf {
+    pub(crate) fn repo(root: &Path, name: &str, remotes: &[(&str, &str)]) -> PathBuf {
         let dir = root.join(name);
         std::fs::create_dir(&dir).unwrap();
         git_in(&dir, &["init", "-q"]);
@@ -180,9 +172,20 @@ mod tests {
             .optional()?)
     }
 
-    struct Counting<H> {
-        hub: H,
-        resolves: AtomicUsize,
+    pub(crate) struct Counting<H> {
+        pub(crate) hub: H,
+        pub(crate) resolves: AtomicUsize,
+        pub(crate) changes: AtomicUsize,
+    }
+
+    impl<H> Counting<H> {
+        pub(crate) fn new(hub: H) -> Self {
+            Counting {
+                hub,
+                resolves: AtomicUsize::new(0),
+                changes: AtomicUsize::new(0),
+            }
+        }
     }
 
     impl<H: OrgHub> OrgHub for Counting<H> {
@@ -193,6 +196,15 @@ mod tests {
         async fn resolve(&self, remotes: &[String]) -> Result<Vec<ResolvedRemote>> {
             self.resolves.fetch_add(1, Ordering::SeqCst);
             self.hub.resolve(remotes).await
+        }
+
+        async fn org(&self) -> Result<OrgView> {
+            self.hub.org().await
+        }
+
+        async fn change(&self, change: &OrgChange) -> Result<OrgView> {
+            self.changes.fetch_add(1, Ordering::SeqCst);
+            self.hub.change(change).await
         }
     }
 
@@ -206,9 +218,21 @@ mod tests {
         async fn resolve(&self, _: &[String]) -> Result<Vec<ResolvedRemote>> {
             panic!("a hub without the org capability is never asked")
         }
+
+        async fn org(&self) -> Result<OrgView> {
+            panic!("a hub without the org capability is never asked")
+        }
+
+        async fn change(&self, _: &OrgChange) -> Result<OrgView> {
+            panic!("a hub without the org capability is never asked")
+        }
     }
 
     async fn real_hub(dir: &Path) -> HubClient {
+        real_hub_as(dir, "member").await
+    }
+
+    pub(crate) async fn real_hub_as(dir: &Path, role: &str) -> HubClient {
         let hub = berth_hub::serve(
             &dir.join("hub.db"),
             "127.0.0.1:0".parse().unwrap(),
@@ -223,7 +247,7 @@ mod tests {
             .unwrap()
             .admin_change(&berth_hub::AdminChange::SetRole {
                 member,
-                role: "member".into(),
+                role: role.into(),
             })
             .await
             .unwrap();
@@ -251,10 +275,7 @@ mod tests {
         add(&store, "shop", &shop);
         add(&store, "web", &web);
         add(&store, "bare", &bare);
-        let hub = Counting {
-            hub: real_hub(tmp.path()).await,
-            resolves: AtomicUsize::new(0),
-        };
+        let hub = Counting::new(real_hub(tmp.path()).await);
 
         assert_eq!(register(&store, "embedded", &hub).await.unwrap(), 2);
         let org = hub.hub.org().await.unwrap();
