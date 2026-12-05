@@ -285,6 +285,13 @@ async fn feedback_request_round_trips_with_and_without_a_form() {
 #[tokio::test]
 async fn organization_requests_round_trip() {
     assert_round_trips_by_debug_form(ClientRequest::GetOrg { req_id: 1 }).await;
+    assert_round_trips_by_debug_form(ClientRequest::ListLocalChannels { req_id: 1 }).await;
+    assert_round_trips_by_debug_form(ClientRequest::ReadLocalChannel {
+        req_id: 1,
+        channel: "PROJ-1".into(),
+        after: 0,
+    })
+    .await;
 }
 
 #[tokio::test]

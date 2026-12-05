@@ -131,6 +131,28 @@ pub async fn list_channels() -> Result<Vec<ChannelSummary>> {
     convert(hub()?.channels().await?)
 }
 
+/// The Channels of the hub on this machine while a team hub is set: they stay
+/// there, and every other channel call talks to the team hub. Empty with no
+/// team hub, since `list_channels` lists them then.
+pub async fn list_local_channels() -> Result<Vec<ChannelSummary>> {
+    if embedded_hub::team(&Config::load()).is_none() {
+        return Ok(Vec::new());
+    }
+    convert(embedded_hub::client()?.channels().await?)
+}
+
+/// Reads a Channel of the hub on this machine. It moves the read mark there
+/// only, which fires no notice, and never touches the team hub.
+pub async fn read_local_channel(channel: &str, after: i64) -> Result<Vec<ChannelEvent>> {
+    let hub = embedded_hub::client()?;
+    let events = hub.read(channel, after, None).await?;
+    let own = Own {
+        me: hub.me().await.map(|me| me.id).unwrap_or_default(),
+        agents: HashMap::new(),
+    };
+    events.into_iter().map(|e| mark(e, &own)).collect()
+}
+
 pub async fn read_channel(
     store: &Store,
     channel: &str,

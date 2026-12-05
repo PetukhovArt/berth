@@ -909,6 +909,8 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::ProposeOrg { req_id, .. }
         | ClientRequest::ApplyOrgProposal { req_id, .. }
         | ClientRequest::GetOrg { req_id }
+        | ClientRequest::ListLocalChannels { req_id }
+        | ClientRequest::ReadLocalChannel { req_id, .. }
         | ClientRequest::GetMetrics { req_id } => Some(req_id),
         ClientRequest::Hello { .. }
         | ClientRequest::Subscribe

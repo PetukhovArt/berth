@@ -601,6 +601,36 @@ async fn handle_client(
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }
+                ClientRequest::ListLocalChannels { req_id } => {
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let ev = match crate::channels::list_local_channels().await {
+                            Ok(channels) => ServerEvent::Channels { req_id, channels },
+                            Err(e) => ServerEvent::Error {
+                                req_id: Some(req_id),
+                                message: format!("{e:#}"),
+                            },
+                        };
+                        let _ = out_tx.send(ev).await;
+                    });
+                }
+                ClientRequest::ReadLocalChannel {
+                    req_id,
+                    channel,
+                    after,
+                } => {
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let ev = match crate::channels::read_local_channel(&channel, after).await {
+                            Ok(events) => ServerEvent::ChannelEvents { req_id, events },
+                            Err(e) => ServerEvent::Error {
+                                req_id: Some(req_id),
+                                message: format!("{e:#}"),
+                            },
+                        };
+                        let _ = out_tx.send(ev).await;
+                    });
+                }
                 ClientRequest::DeleteRule { req_id, id } => {
                     let out_tx = out_tx.clone();
                     tokio::spawn(async move {

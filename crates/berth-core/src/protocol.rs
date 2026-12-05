@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 /// Bump on any breaking change to these enums. The daemon refuses mismatched
 /// clients; the client then offers a kill-and-restart of the old daemon.
-pub const PROTOCOL_VERSION: u32 = 81;
+pub const PROTOCOL_VERSION: u32 = 82;
 
 /// Max IPC frame size (length prefix sanity bound).
 pub const MAX_FRAME_LEN: u32 = 4 * 1024 * 1024;
@@ -707,6 +707,18 @@ pub enum ClientRequest {
     /// answered as `Hub` JSON.
     GetOrg {
         req_id: u64,
+    },
+
+    /// The Channels left on the hub on this machine once a team hub is set,
+    /// answered as `Channels`.
+    ListLocalChannels {
+        req_id: u64,
+    },
+
+    ReadLocalChannel {
+        req_id: u64,
+        channel: String,
+        after: i64,
     },
 }
 
