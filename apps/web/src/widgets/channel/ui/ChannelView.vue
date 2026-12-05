@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { VButton, VMessage, VTag, VTextarea, vTooltip } from '../../../shared/ui/kit';
 import { Bot, Layers, UserRound } from '../../../shared/ui/icons';
@@ -182,15 +182,24 @@ const placedMachine = shallowRef<Machine | null>(null);
 const placedSandbox = computed(() => placement.value?.isolation === 'sandbox');
 const sandboxGone = shallowRef(false);
 
+watch(
+  () => placement.value?.machine,
+  (placedOn) => {
+    placedMachine.value = null;
+    sandboxGone.value = false;
+    if (placedOn) void listOtherMachines()
+      .then((machines) => {
+        if (placement.value?.machine !== placedOn) return;
+        const found = machines.find((machine) => machine.name === placedOn) ?? null;
+        if (placedSandbox.value) sandboxGone.value = !found;
+        else placedMachine.value = found;
+      })
+      .catch(() => undefined);
+  },
+  { immediate: true },
+);
+
 onMounted(async () => {
-  const placedOn = placement.value?.machine;
-  if (placedOn) void listOtherMachines()
-    .then((machines) => {
-      const found = machines.find((machine) => machine.name === placedOn) ?? null;
-      if (placedSandbox.value) sandboxGone.value = !found;
-      else placedMachine.value = found;
-    })
-    .catch(() => undefined);
   if (props.join) await joinChannel(props.channel);
   if (!stopped) void poll();
 });
