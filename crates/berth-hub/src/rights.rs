@@ -35,11 +35,12 @@ pub enum Permission {
     MachinesPlace,
     MachinesManage,
     MachinesHostUnattended,
+    MachinesSandbox,
     AdminManage,
 }
 
 impl Permission {
-    pub const ALL: [Permission; 24] = [
+    pub const ALL: [Permission; 25] = [
         Self::ChannelsRead,
         Self::ChannelsPost,
         Self::ChannelsCreate,
@@ -63,6 +64,7 @@ impl Permission {
         Self::MachinesPlace,
         Self::MachinesManage,
         Self::MachinesHostUnattended,
+        Self::MachinesSandbox,
         Self::AdminManage,
     ];
 
@@ -91,6 +93,7 @@ impl Permission {
             Self::MachinesPlace => "machines.place",
             Self::MachinesManage => "machines.manage",
             Self::MachinesHostUnattended => "machines.host_unattended",
+            Self::MachinesSandbox => "machines.sandbox",
             Self::AdminManage => "admin.manage",
         }
     }
@@ -409,7 +412,7 @@ impl Store {
     fn member_by_token(&self, presented: &str) -> Result<Option<Member>> {
         let mut st = self.db.prepare(
             "SELECT m.id, m.name, m.token, r.id, r.name FROM members m JOIN roles r ON r.id = m.role
-             WHERE m.kind = 'person' AND m.status = 'approved'",
+             WHERE m.kind IN ('person', 'sandbox') AND m.status = 'approved'",
         )?;
         let mut rows = st.query([])?;
         let mut found = None;

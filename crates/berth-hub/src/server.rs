@@ -175,7 +175,13 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         ping_every: options.ping_every,
         protocol: options.protocol,
     };
-    let executor = crate::rules::run::execute(state.clone());
+    let executor = {
+        let rules = crate::rules::run::execute(state.clone());
+        let sandboxes = crate::sandbox::keep(state.clone());
+        async move {
+            tokio::join!(rules, sandboxes);
+        }
+    };
     let app = Router::new()
         .route("/pair", post(pair))
         .route("/auth/providers", get(flow::providers))
@@ -238,6 +244,7 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         .route("/machines/placed", get(crate::machine_work::placed))
         .route("/machines/work", get(crate::machine_work::work))
         .route("/machines/work/done", post(crate::machine_work::work_done))
+        .route("/sandboxes/ended", post(crate::sandbox::ended))
         .route("/stream", get(crate::stream::stream))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),

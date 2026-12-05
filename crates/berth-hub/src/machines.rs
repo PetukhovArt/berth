@@ -60,6 +60,8 @@ pub struct MachineDetail {
     pub provider: String,
     pub registered_at: i64,
     pub last_seen: i64,
+    #[serde(default)]
+    pub sandbox: Option<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -330,6 +332,11 @@ impl Store {
                     "this Machine id is registered to another member".into(),
                 ));
             }
+            None if member.role.id == crate::sandbox::ROLE => {
+                return Err(Refusal::Denied(
+                    "a sandbox registers only the Machine the hub made for it".into(),
+                ));
+            }
             None => {
                 claim_name_freeing_removed(&tx, &b.id, &name)?;
                 tx.execute(
@@ -435,7 +442,9 @@ impl Store {
             }
             MachineChange::Remove { machine } => {
                 let row = find_by_id_or_name(&tx, &machine)?;
-                owner_or_manager(actor, &row)?;
+                if !crate::sandbox::requested_by(&tx, &row.id, &actor.id)? {
+                    owner_or_manager(actor, &row)?;
+                }
                 tx.execute(
                     "UPDATE machines SET removed_at = ?2, team = 0 WHERE id = ?1",
                     params![row.id, now_ms()],
@@ -501,6 +510,7 @@ impl Store {
             let full = sees_every_machine || owner == viewer.id || team == TeamStatus::Team;
             let detail = if full {
                 Some(MachineDetail {
+                    sandbox: crate::sandbox::view_of(&self.db, &id)?,
                     labels: serde_json::from_str(&labels)?,
                     facts: serde_json::from_str(&facts)?,
                     accepts,

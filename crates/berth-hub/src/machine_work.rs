@@ -328,8 +328,81 @@ impl Store {
         needs.sort();
         needs.dedup();
 
+        let sandbox = if isolation == Isolation::Sandbox {
+            Some(crate::sandbox::order(
+                &self.db,
+                &self.sandboxes,
+                member,
+                &needs,
+                &project,
+            )?)
+        } else {
+            None
+        };
+        let (machine, machine_name) = match &sandbox {
+            Some(order) => (order.machine().to_owned(), order.name().to_owned()),
+            None => self.pick_machine(member, &on, &needs, &project, seen, own_only)?,
+        };
+
+        let id = match queued {
+            Some(id) => id.to_owned(),
+            None => format!("{ID_PREFIX}{}", &random_token()[..16]),
+        };
+        let payload = serde_json::to_string(&work).map_err(|e| Refusal::Internal(e.into()))?;
+        let now = now_ms();
+        let tx = self.db.transaction()?;
+        if queued.is_some() {
+            tx.execute(
+                "UPDATE machine_work SET machine = ?2, payload = ?3, status = ?4, updated_at = ?5
+                 WHERE id = ?1",
+                params![id, machine, payload, PENDING, now],
+            )?;
+        } else {
+            tx.execute(
+                "INSERT INTO machine_work (id, machine, requester, payload, status, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+                params![id, machine, member.id, payload, PENDING, now],
+            )?;
+        }
+        if let Some(order) = &sandbox {
+            order.write(&tx, member, &id)?;
+        }
+        record(
+            &tx,
+            (member.id.as_str(), member.name.as_str()),
+            AuditAction::AgentPlaced,
+            &id,
+            json!({
+                "machine": machine,
+                "machine_name": machine_name,
+                "project": project,
+                "isolation": isolation,
+            }),
+        )?;
+        tx.commit()?;
+        Ok(PlacedWork {
+            id,
+            machine,
+            machine_name,
+            status: WorkStatus::Pending,
+            work: serde_json::to_value(&work).map_err(|e| Refusal::Internal(e.into()))?,
+            result: None,
+            created_at: now,
+            updated_at: now,
+        })
+    }
+
+    fn pick_machine(
+        &self,
+        member: &Member,
+        on: &PlaceTarget,
+        needs: &[String],
+        project: &str,
+        seen: &MachinesSeen,
+        own_only: bool,
+    ) -> Result<(String, String), Refusal> {
         let machines = listed(&self.db)?;
-        let allowed: Vec<&Listed> = match &on {
+        let allowed: Vec<&Listed> = match on {
             PlaceTarget::Machine(name) => {
                 let m = machines
                     .iter()
@@ -359,9 +432,9 @@ impl Store {
         }
         let candidates = allowed
             .iter()
-            .map(|m| candidate(&self.db, m, &project, seen))
+            .map(|m| candidate(&self.db, m, project, seen))
             .collect::<Result<Vec<_>>>()?;
-        let chosen = pick(&needs, &candidates).map_err(|refused| {
+        let chosen = pick(needs, &candidates).map_err(|refused| {
             let reasons: Vec<String> = refused
                 .iter()
                 .map(|(name, why)| format!("`{name}` {why}"))
@@ -371,51 +444,7 @@ impl Store {
                 reasons.join("; ")
             ))
         })?;
-        let (machine, machine_name) = (chosen.id.clone(), chosen.name.clone());
-
-        let id = match queued {
-            Some(id) => id.to_owned(),
-            None => format!("{ID_PREFIX}{}", &random_token()[..16]),
-        };
-        let payload = serde_json::to_string(&work).map_err(|e| Refusal::Internal(e.into()))?;
-        let now = now_ms();
-        let tx = self.db.transaction()?;
-        if queued.is_some() {
-            tx.execute(
-                "UPDATE machine_work SET machine = ?2, payload = ?3, status = ?4, updated_at = ?5
-                 WHERE id = ?1",
-                params![id, machine, payload, PENDING, now],
-            )?;
-        } else {
-            tx.execute(
-                "INSERT INTO machine_work (id, machine, requester, payload, status, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-                params![id, machine, member.id, payload, PENDING, now],
-            )?;
-        }
-        record(
-            &tx,
-            (member.id.as_str(), member.name.as_str()),
-            AuditAction::AgentPlaced,
-            &id,
-            json!({
-                "machine": machine,
-                "machine_name": machine_name,
-                "project": project,
-                "isolation": isolation,
-            }),
-        )?;
-        tx.commit()?;
-        Ok(PlacedWork {
-            id,
-            machine,
-            machine_name,
-            status: WorkStatus::Pending,
-            work: serde_json::to_value(&work).map_err(|e| Refusal::Internal(e.into()))?,
-            result: None,
-            created_at: now,
-            updated_at: now,
-        })
+        Ok((chosen.id.clone(), chosen.name.clone()))
     }
 
     pub(crate) fn placed_by(&self, member: &Member) -> Result<Vec<PlacedWork>> {

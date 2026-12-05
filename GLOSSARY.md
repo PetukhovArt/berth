@@ -324,8 +324,20 @@ One daemon, with its data dir, on one host, registered on a hub (`machines` in `
 _Avoid_: runner, worker, node, host (alone)
 
 **Isolation**
-How an Agent on a Machine is kept from the others (`berth_core::machines::Isolation`): `host` runs it as the daemon's user, `container` runs it in a container of its own with only its checkout and its home mounted (`container.rs`). `sandbox` is reserved for a cloud sandbox the hub creates; nothing makes one yet. An unattended Agent of a workspace rule runs in `container` unless its publisher holds `machines.host_unattended`.
+How an Agent on a Machine is kept from the others (`berth_core::machines::Isolation`): `host` runs it as the daemon's user, `container` runs it in a container of its own with only its checkout and its home mounted (`container.rs`). `sandbox` runs it in a Sandbox the hub creates for it. An unattended Agent of a workspace rule runs in `container` unless its publisher holds `machines.host_unattended`.
 _Avoid_: sandbox (for a container), mode
+
+**Sandbox**
+A Machine a team hub creates for one placed Agent and destroys after it (`sandboxes` in `hub.db`, `crates/berth-hub/src/sandbox.rs`): a Linux box running a berth daemon that registers with a member of kind `sandbox` and role `sandbox`, made for it and revoked when it is destroyed. Its capacity is one Agent, and placement never picks it for other work.
+_Avoid_: container (for a sandbox), VM, runner
+
+**Sandbox Provider**
+One `[[sandbox]]` entry of `hub.toml` (`SandboxProvider`): the `create` and `destroy` commands the hub runs on its host, the address a sandbox reaches the hub at, the Sandbox Image and the limits `max_minutes` and `max_live`.
+_Avoid_: Machine Provider, provider (alone: that is a Sign-in Provider)
+
+**Sandbox Image**
+The image a Sandbox Provider boots: berth, the harness CLI and a Workspace's repos already cloned and added (`[sandbox.images]` picks one per Workspace).
+_Avoid_: snapshot, checkpoint
 
 **Hub Store**
 The git repository a hub keeps for its Organization (`HubStore`, `<db stem>.store/org.git` beside `hub.db`), made on the first save. Files live under `org/`, `workspaces/<workspace id>/` and `members/<member id>/`; a save is a commit on `main` through `POST /store/commit`, checked per path against `store.write` (the person's own folder) and `store.team` (`org/` and `workspaces/`). The hub runs the `git` program and needs 2.38 or newer. The SQLite `Store` of `hub.db` is a different thing.

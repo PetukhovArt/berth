@@ -22,5 +22,6 @@
   "machines.place":  { "builtin": ["admin", "member"] },
   "machines.manage": { "builtin": ["admin"] },
   "machines.host_unattended": { "builtin": [] },
+  "machines.sandbox": { "builtin": ["admin"] },
   "admin.manage":    { "builtin": ["admin"] }
 }

@@ -513,3 +513,43 @@ Under `rule`, the row without an id is the sessions a person started; under `wor
 no Workspace. A role with `models.manage` reads every member's rows, or its own with `mine=1`; anyone
 else always gets only their own, and the answer says so with `mine`. The numbers attribute spend to an
 account, rule, Workspace or member. The bill is the vendor's or the gateway's.
+
+## Cloud sandboxes
+
+A team hub can run an Agent in a cloud sandbox: a Linux box the hub creates for one placed Agent and
+destroys after it. Each `[[sandbox]]` entry in `hub.toml` is a Sandbox Provider, two commands the hub
+runs on its own host:
+
+```toml
+[[sandbox]]
+id = "docker"
+hub_url = "http://host.docker.internal:7843"   # the address a sandbox reaches the hub at
+image = "berth-sandbox:latest"
+create = ["docker", "run", "-d", "--rm", "--name", "berth-{machine}", "--env-file", "{env_file}", "--memory", "4g", "{image}"]
+destroy = ["docker", "rm", "-f", "berth-{machine}"]
+env = ["GH_TOKEN"]      # hub environment variables copied into the sandbox
+max_minutes = 60        # the hub destroys a sandbox this long after it was ordered
+max_live = 2            # sandboxes of this provider that may exist at once
+boot_seconds = 300      # time the sandbox has to start pulling its work
+[sandbox.images]        # optional: an image per Workspace id
+w-payments = "berth-sandbox-payments:2026-12-05"
+```
+
+The placeholders are `{machine}`, `{image}`, `{env_file}`, `{handle}` and `{minutes}`. The first line
+`create` prints is the handle `destroy` gets. `destroy` must exit 0 when the sandbox is already gone.
+The env file holds `BERTH_SANDBOX`, `BERTH_MACHINE_ID`, `BERTH_SANDBOX_DEADLINE`, `BERTH_HUB_URL`,
+`BERTH_HUB_TOKEN` and the variables `env` names. Only the hub's user can read it, and it is deleted
+when `create` returns. The token never goes into a command line, and provider errors are stored with
+these values replaced by `<redacted>`. The hub a daemon runs for you alone has no sandboxes.
+
+Placing work with isolation `sandbox` needs `machines.sandbox` (Admin only by default). The hub
+refuses the order when the provider already runs `max_live` sandboxes; a `sandbox:<id>` label picks a
+provider, else the first one is used. It then makes a member of kind `sandbox` with its own token and
+the role `sandbox` (seeded once, editable like any role), and a Machine owned by that member. The daemon
+in the sandbox registers that Machine, pulls the work and starts the Agent. The hub destroys the
+sandbox when the daemon reports the run ended, when `max_minutes` pass, when it does not start within
+`boot_seconds`, when it stops asking for work for 3 minutes, or when the person who placed it or a holder
+of `machines.manage` removes its Machine. A destroy that fails is retried with a growing wait, and the
+sandbox still counts against `max_live` until it succeeds. Then the hub posts why the sandbox is gone
+in the Agent's Channel (unless the run finished), revokes the sandbox's member and removes its Machine.
+The audit records `sandbox.created` and `sandbox.destroyed`.
