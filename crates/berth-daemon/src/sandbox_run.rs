@@ -97,8 +97,17 @@ impl Daemon {
         let deadline = mode.deadline_ms - BEFORE_DEADLINE_MS;
         tokio::spawn(async move {
             let mut events = daemon.events.subscribe();
-            let mut quiet_since: Option<Instant> = None;
+            let before = daemon
+                .store
+                .get_agent(&agent)
+                .ok()
+                .flatten()
+                .map(|a| a.status);
+            let mut quiet_since = (before == Some(AgentStatus::Finished)).then(Instant::now);
             let outcome = loop {
+                if before == Some(AgentStatus::Terminated) {
+                    break "failed";
+                }
                 let left = Duration::from_millis(u64::try_from(deadline - epoch_ms()).unwrap_or(0));
                 let wait = match quiet_since {
                     Some(at) => FINISHED_SETTLE.saturating_sub(at.elapsed()).min(left),

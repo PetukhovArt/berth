@@ -243,15 +243,31 @@ impl Host for ContainerHost {
     }
 }
 
+struct SandboxHost(DaemonHost);
+
+impl Host for SandboxHost {
+    fn spawn(&self, spec: LaunchSpec) -> Result<Wire> {
+        self.0.spawn(spec)
+    }
+
+    fn permission_mode(&self) -> Option<&'static str> {
+        Some(BYPASS_PERMISSIONS)
+    }
+}
+
 pub(crate) fn host_for(store: &Store, agent: &AgentId) -> Result<Arc<dyn Host>> {
     let placed = crate::machine_work::isolation_of(store, agent).filter(|(isolation, _)| {
         *isolation != Isolation::Sandbox || crate::sandbox_run::mode().is_none()
     });
     let unattended = match placed {
         None | Some((Isolation::Host, _)) => {
-            return Ok(Arc::new(DaemonHost {
+            let host = DaemonHost {
                 agent: agent.clone(),
-            }));
+            };
+            if crate::sandbox_run::mode().is_some() {
+                return Ok(Arc::new(SandboxHost(host)));
+            }
+            return Ok(Arc::new(host));
         }
         Some((Isolation::Container, unattended)) => unattended,
         Some((Isolation::Sandbox, _)) => {
