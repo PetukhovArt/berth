@@ -12,8 +12,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 mod change;
+mod lease;
 mod secret;
 pub use change::ModelChange;
+pub(crate) use lease::lease;
+pub use lease::{Lease, LeaseAsk, LEASE_TTL_MS};
 pub(crate) use secret::Keyring;
 pub use secret::SecretKey;
 
@@ -25,7 +28,12 @@ const MODEL_TABLES: &str = "
       id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, api TEXT NOT NULL,
       base_url TEXT, models TEXT NOT NULL DEFAULT '[]', workspaces TEXT NOT NULL DEFAULT '[]',
       rates TEXT NOT NULL DEFAULT '{}', secret BLOB, secret_tail TEXT,
-      status TEXT NOT NULL DEFAULT 'on', rotated_at INTEGER, created_at INTEGER NOT NULL);";
+      status TEXT NOT NULL DEFAULT 'on', rotated_at INTEGER, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS model_leases (
+      id TEXT PRIMARY KEY, account TEXT NOT NULL, member TEXT NOT NULL, workspace TEXT,
+      rule TEXT, run TEXT, agent_kind TEXT NOT NULL, at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS model_leases_account ON model_leases (account, at);";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -61,6 +69,8 @@ pub struct AccountView {
     #[serde(default)]
     pub rotated_at: Option<i64>,
     pub created_at: i64,
+    #[serde(default)]
+    pub leased_to_revoked: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,13 +166,18 @@ struct AccountRow {
     status: String,
     rotated_at: Option<i64>,
     created_at: i64,
+    leased_to_revoked: bool,
 }
 
 pub(crate) fn accounts(db: &Connection) -> Result<Vec<AccountView>> {
     let rows = db
         .prepare(
             "SELECT id, name, kind, api, base_url, models, workspaces, rates,
-                    secret IS NOT NULL, secret_tail, status, rotated_at, created_at
+                    secret IS NOT NULL, secret_tail, status, rotated_at, created_at,
+                    EXISTS (SELECT 1 FROM model_leases l LEFT JOIN members m ON m.id = l.member
+                            WHERE l.account = model_accounts.id
+                              AND l.at >= COALESCE(model_accounts.rotated_at, 0)
+                              AND (m.id IS NULL OR m.status = 'revoked'))
              FROM model_accounts ORDER BY name",
         )?
         .query_map([], |r| {
@@ -180,6 +195,7 @@ pub(crate) fn accounts(db: &Connection) -> Result<Vec<AccountView>> {
                 status: r.get(10)?,
                 rotated_at: r.get(11)?,
                 created_at: r.get(12)?,
+                leased_to_revoked: r.get(13)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -203,6 +219,7 @@ fn account_view(row: AccountRow) -> Result<AccountView> {
         secret_tail: row.secret_tail,
         rotated_at: row.rotated_at,
         created_at: row.created_at,
+        leased_to_revoked: row.leased_to_revoked,
     })
 }
 

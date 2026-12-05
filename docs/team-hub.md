@@ -379,10 +379,25 @@ alone makes its own key, `embedded-hub.key` beside `embedded-hub.db`, readable o
 `hub.db` alone does not reveal a secret, but whoever runs the hub and holds the key can. A lost key
 cannot be recovered: enter the secrets again under a new one.
 
-No route returns a secret. `GET /models` shows each account with `has_secret` and the last four
+Only a lease returns a secret. `GET /models` shows each account with `has_secret` and the last four
 characters of the secret, so an admin can tell which one is set, and nobody can read it back. Rotating
 a secret replaces it. `GET /models` is open to every signed-in person; `POST /models/change` sets
 policies and accounts and needs `models.manage`. Every change writes one row to the audit:
 `model.policy_set`, `model.account_saved`, `model.account_rotated` or `model.account_removed`. A hub
 that has these routes lists `model_access` under `capabilities` at `GET /version`. Nothing in the app
 or in `berth` uses them yet.
+
+A member's daemon gets a team secret through `POST /models/lease`, naming the account, the Project the
+Agent works in and the Agent Kind. The hub checks the policy of that Project's Workspace (a Project in
+no Workspace follows the Organization's) and answers with the secret, the gateway's URL and the models
+the account serves. A gateway token goes to anyone whose role grants `models.use` (Admin and Member by
+default); a service-account key also needs `models.service` (Admin only by default). The admin token
+is not a member and cannot lease, and a Guest holds neither permission. An account that is off, has no
+secret yet, or is of a kind the Workspace does not allow is refused in one sentence that names it.
+Your own sign-in is never leased: the daemon starts it without asking the hub. Each lease is a row in
+`hub.db` with the account, the member, the Workspace, the rule run that asked for it if any, the Agent
+Kind and the time; it is valid for 12 hours, and leases are not written to the audit. Turning an
+account off or revoking a member stops new leases at once, but a secret already leased stays valid on
+that machine until you rotate it, and for a gateway change the proxy's key too. `GET /models` marks an
+account with `leased_to_revoked` when it was leased to a member who is now revoked since its last
+rotation: rotate that one.

@@ -3,7 +3,7 @@ use crate::auth::flow::ProviderView;
 use crate::ceiling::{Ceiling, CeilingBody, CeilingReply};
 use crate::context::Touching;
 use crate::hub_store::{StoreChange, StoreCommitted, StoreFile};
-use crate::models::{ModelChange, ModelsView};
+use crate::models::{Lease, LeaseAsk, ModelChange, ModelsView};
 use crate::org::{OrgChange, OrgProposal, OrgView, ResolvedRemote};
 use crate::presence::Present;
 use crate::protocol::{
@@ -448,6 +448,13 @@ impl HubClient {
     pub async fn models_change(&self, change: &ModelChange) -> Result<ModelsView> {
         Ok(serde_json::from_value(
             self.models_call("POST", "/models/change", Some(json!(change)))
+                .await?,
+        )?)
+    }
+
+    pub async fn models_lease(&self, ask: &LeaseAsk) -> Result<Lease> {
+        Ok(serde_json::from_value(
+            self.models_call("POST", "/models/lease", Some(json!(ask)))
                 .await?,
         )?)
     }

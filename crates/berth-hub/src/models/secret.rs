@@ -76,13 +76,6 @@ impl Keyring {
         Ok(nonce_then_sealed)
     }
 
-    #[cfg_attr(
-        not(test),
-        allow(
-            dead_code,
-            reason = "the lease route opens secrets; until then only tests do"
-        )
-    )]
     pub(crate) fn open(&self, account: &str, nonce_then_sealed: &[u8]) -> Result<String, Refusal> {
         let key = aead_key(&self.key()?)?;
         if nonce_then_sealed.len() < NONCE_LEN {

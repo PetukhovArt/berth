@@ -320,8 +320,12 @@ Who pays for an Agent's model calls and where they go, one of three Access Kinds
 _Avoid_: billing, provider, credentials
 
 **Model Account**
-One gateway or one service account kept on the hub (`ModelAccount`, `model_accounts` in `hub.db`): a name, its kind, its `api`, the gateway URL, the models and Workspaces it serves and its secret, encrypted under the hub's `[secrets]` key. No route returns the secret; `GET /models` shows `has_secret` and its last four characters. The name `personal` is reserved for the member's own sign-in. It is neither an Identity nor a Connector: it belongs to the team, not to a person or an app.
+One gateway or one service account kept on the hub (`ModelAccount`, `model_accounts` in `hub.db`): a name, its kind, its `api`, the gateway URL, the models and Workspaces it serves and its secret, encrypted under the hub's `[secrets]` key. Only a Lease returns the secret; `GET /models` shows `has_secret` and its last four characters. The name `personal` is reserved for the member's own sign-in. It is neither an Identity nor a Connector: it belongs to the team, not to a person or an app.
 _Avoid_: account (alone), key, credential
+
+**Lease**
+The hub handing one Model Account's secret to a member's daemon for one Agent (`POST /models/lease`, `Lease`, `model_leases` in `hub.db`): the hub decides it with the Workspace's policy, needs `models.use` (and `models.service` for a service account), and records account, member, Workspace, rule run, Agent Kind and time. It is valid for 12 hours, and it is an accounting record, not a scoped credential: the value is the account's own secret until it is rotated.
+_Avoid_: grant, checkout, token (alone)
 
 **Remote Key**
 The one name of a git remote, `host/path` lowercased, with no user, port or `.git` (`berth_core::git_remote::remote_key`): `git@host:group/repo.git` and `https://user@host/group/repo` give the same key.

@@ -1,10 +1,11 @@
+use berth_core::agent::AgentKind;
 use berth_core::model_access::{
     AccessKind, AccessPolicy, EffectivePolicy, ModelAccount, ModelApi, PolicyScope, WorkspaceRef,
 };
 use berth_hub::client::HubClient;
 use berth_hub::{
-    serve, serve_with, AdminChange, AuditAction, AuthConfig, ModelChange, Options, OrgChange,
-    CAPABILITY_MODEL_ACCESS, HUB_PROTOCOL, PROTOCOL_HEADER,
+    serve, serve_with, AccountStatus, AdminChange, AuditAction, AuthConfig, LeaseAsk, ModelChange,
+    Options, OrgChange, CAPABILITY_MODEL_ACCESS, HUB_PROTOCOL, LEASE_TTL_MS, PROTOCOL_HEADER,
 };
 use std::path::Path;
 
@@ -253,4 +254,194 @@ async fn a_hub_without_a_secrets_key_refuses_to_store_a_secret_and_names_the_set
         .to_string();
     assert!(refused.contains("[secrets]"), "{refused}");
     assert!(!eve.models().await.unwrap().keeps_secrets);
+}
+
+fn fixture_secret(tail: &str) -> String {
+    ["fixture", "lease", "value", tail].join("-")
+}
+
+fn set_secret(account: &str, secret: &str) -> ModelChange {
+    ModelChange::SetSecret {
+        account: account.into(),
+        secret: secret.into(),
+    }
+}
+
+fn ask(account: &str, project: Option<&str>) -> LeaseAsk {
+    LeaseAsk {
+        account: Some(account.into()),
+        project: project.map(String::from),
+        agent_kind: AgentKind::Claude,
+        model: None,
+        dispatch: None,
+    }
+}
+
+async fn project_in(admin: &HubClient, workspace: &str) -> String {
+    let project = admin
+        .resolve_projects(&["git@example.com:org/app.git".into()])
+        .await
+        .unwrap()[0]
+        .project
+        .clone()
+        .unwrap();
+    admin
+        .org_change(&OrgChange::AssignProject {
+            project: project.clone(),
+            workspace: Some(workspace.into()),
+        })
+        .await
+        .unwrap();
+    project
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+}
+
+#[tokio::test]
+async fn a_member_leases_a_gateway_open_to_the_workspace_until_its_policy_drops_gateways() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = keyed_hub(dir.path()).await;
+    let (_, eve) = person(&url, "eve", "admin").await;
+    let (_, ann) = person(&url, "ann", "member").await;
+    let shop = workspace(&eve, "shop").await;
+    let project = project_in(&eve, &shop).await;
+    let secret = fixture_secret("0007");
+    eve.models_change(&gateway("corp-gateway", Some("http://127.0.0.1:9")))
+        .await
+        .unwrap();
+    eve.models_change(&set_secret("corp-gateway", &secret))
+        .await
+        .unwrap();
+    eve.models_change(&policy(
+        PolicyScope::Workspace(shop.clone()),
+        &[AccessKind::Personal, AccessKind::Gateway],
+    ))
+    .await
+    .unwrap();
+
+    let before = now_ms();
+    let lease = ann
+        .models_lease(&ask("corp-gateway", Some(&project)))
+        .await
+        .unwrap();
+    assert_eq!(lease.secret, secret);
+    assert_eq!(lease.kind, AccessKind::Gateway);
+    assert_eq!(lease.base_url.as_deref(), Some("http://127.0.0.1:9"));
+    assert!(lease.expires_at >= before + LEASE_TTL_MS);
+    assert!(!format!("{lease:?}").contains(&secret));
+
+    eve.models_change(&policy(
+        PolicyScope::Workspace(shop.clone()),
+        &[AccessKind::Personal, AccessKind::ServiceAccount],
+    ))
+    .await
+    .unwrap();
+    let refused = ann
+        .models_lease(&ask("corp-gateway", Some(&project)))
+        .await
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(refused.contains("`shop`"), "{refused}");
+    assert!(refused.contains("`corp-gateway`"), "{refused}");
+    assert!(!refused.contains(&secret), "{refused}");
+}
+
+#[tokio::test]
+async fn a_service_account_key_is_leased_only_to_a_holder_of_models_service() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = keyed_hub(dir.path()).await;
+    let (_, eve) = person(&url, "eve", "admin").await;
+    let (_, ann) = person(&url, "ann", "member").await;
+    let secret = fixture_secret("0011");
+    eve.models_change(&ModelChange::SaveAccount {
+        id: None,
+        account: ModelAccount {
+            name: "corp-key".into(),
+            kind: AccessKind::ServiceAccount,
+            api: ModelApi::Anthropic,
+            models: Vec::new(),
+            workspaces: Vec::new(),
+            rates: Default::default(),
+        },
+        base_url: None,
+    })
+    .await
+    .unwrap();
+    eve.models_change(&set_secret("corp-key", &secret))
+        .await
+        .unwrap();
+
+    let refused = ann
+        .models_lease(&ask("corp-key", None))
+        .await
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(refused.contains("models.service"), "{refused}");
+    let lease = eve.models_lease(&ask("corp-key", None)).await.unwrap();
+    assert_eq!(lease.secret, secret);
+    assert_eq!(lease.kind, AccessKind::ServiceAccount);
+}
+
+#[tokio::test]
+async fn an_account_that_is_off_and_a_revoked_member_get_no_secret() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = keyed_hub(dir.path()).await;
+    let (_, eve) = person(&url, "eve", "admin").await;
+    let (ann_id, ann_token) = HubClient::pair(&url, "ann").await.unwrap();
+    let operator = HubClient::new(&url, ADMIN).unwrap();
+    operator
+        .admin_change(&AdminChange::SetRole {
+            member: ann_id.clone(),
+            role: "member".into(),
+        })
+        .await
+        .unwrap();
+    let ann = HubClient::new(&url, &ann_token).unwrap();
+    let secret = fixture_secret("0013");
+    eve.models_change(&gateway("corp-gateway", Some("http://127.0.0.1:9")))
+        .await
+        .unwrap();
+    eve.models_change(&set_secret("corp-gateway", &secret))
+        .await
+        .unwrap();
+    ann.models_lease(&ask("corp-gateway", None)).await.unwrap();
+
+    eve.models_change(&ModelChange::SetAccountStatus {
+        account: "corp-gateway".into(),
+        status: AccountStatus::Off,
+    })
+    .await
+    .unwrap();
+    let off = ann
+        .models_lease(&ask("corp-gateway", None))
+        .await
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(off.contains("is off"), "{off}");
+    eve.models_change(&ModelChange::SetAccountStatus {
+        account: "corp-gateway".into(),
+        status: AccountStatus::On,
+    })
+    .await
+    .unwrap();
+
+    operator
+        .admin_change(&AdminChange::Revoke { member: ann_id })
+        .await
+        .unwrap();
+    assert!(ann.models_lease(&ask("corp-gateway", None)).await.is_err());
+    assert!(eve.models().await.unwrap().accounts[0].leased_to_revoked);
+
+    eve.models_change(&set_secret("corp-gateway", &fixture_secret("0017")))
+        .await
+        .unwrap();
+    assert!(!eve.models().await.unwrap().accounts[0].leased_to_revoked);
 }

@@ -208,6 +208,7 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         .route("/store/commit", post(crate::hub_store::commit))
         .route("/models", get(crate::models::view))
         .route("/models/change", post(crate::models::change))
+        .route("/models/lease", post(crate::models::lease))
         .route("/stream", get(crate::stream::stream))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
