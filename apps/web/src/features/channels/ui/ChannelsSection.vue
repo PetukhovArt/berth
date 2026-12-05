@@ -29,10 +29,13 @@ const CHANNEL_PANEL = 'channel:';
 const openKeys = computed(() => new Set([...dockShown.value, activeKey.value].flatMap((id) => (id?.startsWith(CHANNEL_PANEL) ? [id.slice(CHANNEL_PANEL.length)] : []))));
 const asking = computed(() => new Set(questions.value.map((question) => question.channel)));
 const listed = (channel: ChannelSummary) => channel.shared || channel.people_wrote || channel.unread > 0 || asking.value.has(channel.key) || openKeys.value.has(channel.key) || liveBranches.value.some((live) => channelFitsWorktree(channel.key, live.project, live.branch));
+const { state } = useHubAdmin();
+const onHub = computed(() => state.value === 'member' || state.value === 'admin' || state.value === 'local');
+const teamChannels = computed(() => (onHub.value ? channels.value : []));
 const all = shallowRef(false);
-const relevant = computed(() => channels.value.filter(listed));
-const hidden = computed(() => (filtering.value ? 0 : channels.value.length - relevant.value.length));
-const shown = computed(() => (filtering.value ? channels.value.filter((channel) => matchesWords(props.query, channel.key)) : all.value ? channels.value : relevant.value));
+const relevant = computed(() => teamChannels.value.filter(listed));
+const hidden = computed(() => (filtering.value ? 0 : teamChannels.value.length - relevant.value.length));
+const shown = computed(() => (filtering.value ? teamChannels.value.filter((channel) => matchesWords(props.query, channel.key)) : all.value ? teamChannels.value : relevant.value));
 const phone = useIsPhone();
 const { channels: localChannels, notice } = useLocalChannels();
 const localExpanded = shallowRef(false);
@@ -49,8 +52,6 @@ function showLocal() {
 function toggleLocal() {
   if (!filtering.value) localExpanded.value = !localExpanded.value;
 }
-const { state } = useHubAdmin();
-const onHub = computed(() => state.value === 'member' || state.value === 'admin' || state.value === 'local');
 const isAdmin = computed(() => state.value === 'admin');
 const mayDelete = useMay('channels.delete');
 
@@ -142,19 +143,19 @@ async function create() {
 </script>
 
 <template>
-  <section v-if="onHub && (!filtering || shown.length || localShown.length)" class="channels" data-testid="channels-section">
+  <section v-if="(onHub || localChannels.length) && (!filtering || shown.length || localShown.length)" class="channels" data-testid="channels-section">
     <div class="head">
       <VButton v-tooltip="t('attention.channels.toggle')" class="toggle" size="small" text severity="secondary" :aria-expanded="open" :aria-disabled="filtering" :aria-label="t('attention.channels.toggle')" data-testid="channels-toggle" @click="toggle">
         <ChevronRight :size="14" class="chevron vr-chevron" />
         <span class="title">{{ t('attention.channels.title') }}</span>
         <VBadge v-if="shown.length" :value="shown.length" severity="secondary" size="small" />
       </VButton>
-      <VButton v-tooltip="t('attention.channels.add')" size="small" text severity="secondary" :aria-label="t('attention.channels.add')" data-testid="channels-add" @click="startForm">
+      <VButton v-if="onHub" v-tooltip="t('attention.channels.add')" size="small" text severity="secondary" :aria-label="t('attention.channels.add')" data-testid="channels-add" @click="startForm">
         <template #icon><Plus :size="14" /></template>
       </VButton>
     </div>
     <template v-if="open">
-      <form v-if="form" class="form" data-testid="channels-form" @submit.prevent="create">
+      <form v-if="form && onHub" class="form" data-testid="channels-form" @submit.prevent="create">
         <VInputText ref="nameInput" v-model="name" autocomplete="off" :aria-label="t('attention.channels.name')" :placeholder="t('attention.channels.namePlaceholder')" :disabled="saving" data-testid="channels-name" @keydown.esc="form = false" />
         <VCheckbox v-if="isAdmin" v-model="shared" v-tooltip="t('attention.channels.sharedHint')" :label="t('attention.channels.shared')" :disabled="saving" data-testid="channels-shared" />
         <VMessage v-if="error" severity="error" size="small" data-testid="channels-error">{{ error }}</VMessage>
