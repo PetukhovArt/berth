@@ -225,6 +225,20 @@ enum Command {
             help = "With --on or --label: run the Agent on the Machine itself (host, the default) or in a container there"
         )]
         isolation: Option<String>,
+        #[arg(
+            long,
+            value_name = "PROJECT",
+            conflicts_with_all = ["base", "on", "label"],
+            help = "Another Project of the same Workspace the session writes to: it gets a worktree on the --worktree branch in the session's folder; repeat for more"
+        )]
+        write: Vec<String>,
+        #[arg(
+            long,
+            value_name = "PROJECT",
+            conflicts_with_all = ["base", "on", "label"],
+            help = "A Project of the same Workspace the session reads: the shared read-only checkout of its base branch, linked into the session's folder; repeat for more"
+        )]
+        read: Vec<String>,
     },
     #[command(
         about = "Type a prompt into a session, or start a new session on it, after --in (once), repeating with --every"
@@ -391,7 +405,7 @@ enum Command {
         command: WorkspaceCommand,
     },
     #[command(
-        about = "Change the Workspace Worktree this session works in: make one of its read Projects writable, add a Project to read, or move the read ones to their base (run from inside a berth agent session)"
+        about = "List the Workspace Worktrees, or change the one this session works in: make one of its read Projects writable, add a Project to read, or move the read ones to their base (run from inside a berth agent session)"
     )]
     WorkspaceWorktree {
         #[command(subcommand)]
@@ -861,6 +875,10 @@ enum WorkspaceWorktreeCommand {
         about = "Fetch the base branch of each read Project and move its shared checkout there; one with uncommitted changes stays where it is"
     )]
     Refresh,
+    #[command(
+        about = "Print the Workspace Worktrees on this machine with their Projects, modes and checkouts, and the shared read checkouts, as JSON"
+    )]
+    List,
 }
 
 fn main() -> Result<()> {
@@ -899,6 +917,7 @@ fn main() -> Result<()> {
                 workspace_worktree::run_set(project, false)
             }
             WorkspaceWorktreeCommand::Refresh => workspace_worktree::run_refresh(),
+            WorkspaceWorktreeCommand::List => workspace_worktree::run_list(),
         },
         Some(Command::SharedSetup {
             command: SharedSetupCommand::Sync,
@@ -949,6 +968,8 @@ fn main() -> Result<()> {
             on,
             label,
             isolation,
+            write,
+            read,
         }) => {
             let req = start::StartRequest {
                 project,
@@ -962,6 +983,8 @@ fn main() -> Result<()> {
                 name,
                 definition,
                 access,
+                write,
+                read,
             };
             if on.is_some() || !label.is_empty() {
                 machines::run_place(req, on, label, isolation)

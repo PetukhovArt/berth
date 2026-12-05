@@ -1807,8 +1807,9 @@ impl Daemon {
         self.pending_ends.lock().unwrap().remove(&agent.id);
         // Managed status hooks; a failure here degrades to "no status
         // updates", never blocks the spawn.
-        if let Err(e) = (terminal.hooks.install)(&worktree.path) {
-            tracing::warn!(error = %e, cwd = %worktree.path.display(), "hook install failed");
+        let dir = crate::workspace_worktree::launch_dir(&self.store, worktree);
+        if let Err(e) = (terminal.hooks.install)(&dir) {
+            tracing::warn!(error = %e, cwd = %dir.display(), "hook install failed");
         }
 
         // BERTH_AGENT_CMD overrides for tests; default is the kind's CLI.
@@ -1867,7 +1868,7 @@ impl Daemon {
         let spec = SpawnSpec {
             program,
             args,
-            cwd: worktree.path.clone(),
+            cwd: dir,
             env: agent_env,
             scrub_env: env::AGENT_SESSION_VARS,
             cols,

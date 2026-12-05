@@ -98,7 +98,9 @@ impl Daemon {
                 return;
             }
         };
-        if let Err(e) = crate::orphans::carry_transcript(session_id, &checkouts, &target.path) {
+        let (checkouts, to) =
+            crate::workspace_worktree::transcript_reach(&self.store, target, checkouts);
+        if let Err(e) = crate::orphans::carry_transcript(session_id, &checkouts, &to) {
             tracing::warn!(agent = %agent.id, error = %e, "transcript carry failed");
         }
     }

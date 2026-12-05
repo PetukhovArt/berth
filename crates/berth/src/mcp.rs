@@ -142,7 +142,9 @@ fn tool_list() -> Value {
                     "chat": { "type": "boolean", "description": "Start a chat session instead of a terminal one (default false)" },
                     "name": { "type": "string", "description": "Session title (default: agent-N, retitled by the agent on its first prompt)" },
                     "definition": { "type": "string", "description": "Start from an Agent Definition, such as personal/reviewer or org/fixer, which sets the harness, model and effort; not with kind, model, effort or chat" },
-                    "access": { "type": "string", "description": "Who pays for the session: a Model Account's name or personal (default: the Workspace's default); not with definition" }
+                    "access": { "type": "string", "description": "Who pays for the session: a Model Account's name or personal (default: the Workspace's default); not with definition" },
+                    "write": { "type": "array", "items": { "type": "string" }, "description": "Other Projects of the same Workspace the session writes to: each gets a worktree on the `worktree` branch in the session's folder; not with base" },
+                    "read": { "type": "array", "items": { "type": "string" }, "description": "Projects of the same Workspace the session reads: the shared read-only checkout of each one's base branch, linked into the session's folder; not with base" }
                 },
                 "required": ["project", "prompt"]
             }
@@ -209,6 +211,14 @@ fn call_tool(backend: &dyn Backend, name: &str, args: &Value) -> Result<Value, S
         }
         "berth_start" => {
             let text = |key: &str| args[key].as_str().map(str::to_string);
+            let texts = |key: &str| -> Vec<String> {
+                args[key]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            };
             let project = text("project").ok_or("`project` is required")?;
             let prompt = text("prompt").ok_or("`prompt` is required")?;
             let kind = text("kind").map(|k| parse_agent_kind(&k)).transpose()?;
@@ -224,6 +234,8 @@ fn call_tool(backend: &dyn Backend, name: &str, args: &Value) -> Result<Value, S
                 name: text("name"),
                 definition: text("definition"),
                 access: text("access"),
+                write: texts("write"),
+                read: texts("read"),
             })
         }
         "berth_resume" => {

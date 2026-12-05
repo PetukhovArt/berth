@@ -43,6 +43,8 @@ pub struct StartRequest {
     pub name: Option<String>,
     pub definition: Option<String>,
     pub access: Option<String>,
+    pub write: Vec<String>,
+    pub read: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -190,6 +192,9 @@ async fn place(
     target: &Target,
     s: &Snapshot,
 ) -> Result<Place> {
+    if !req.write.is_empty() || !req.read.is_empty() {
+        return open_workspace_worktree(conn, req, project, s).await;
+    }
     let Some(name) = &req.worktree else {
         if req.base.is_some() {
             bail!("`base` needs `worktree`: it is the start point of the new worktree's branch");
@@ -246,6 +251,79 @@ async fn place(
         worktree,
         created_branch: Some(branch),
         warning: chosen.warning.map(|w| format!("the worktree was {w}")),
+    })
+}
+
+async fn open_workspace_worktree(
+    conn: &mut Connection,
+    req: &StartRequest,
+    project: &Project,
+    s: &Snapshot,
+) -> Result<Place> {
+    if req.base.is_some() {
+        bail!("`base` does not go with `write` or `read`: each project's worktree starts from that project's base branch");
+    }
+    let branch = req
+        .worktree
+        .as_deref()
+        .map(berth_core::branch_name::slugify)
+        .unwrap_or_default();
+    let ids = |names: &[String]| -> Result<Vec<ProjectId>> {
+        names
+            .iter()
+            .map(|name| {
+                let dir = local_dir(name).ok();
+                resolve_project(
+                    name,
+                    dir.as_deref(),
+                    &s.workspaces,
+                    &s.projects,
+                    &s.worktrees,
+                )
+                .map(|target| target.project)
+            })
+            .collect()
+    };
+    let mut write = vec![project.id.clone()];
+    write.extend(ids(&req.write)?);
+    let read = ids(&req.read)?;
+    write_frame(
+        &mut conn.stream,
+        &ClientRequest::OpenWorkspaceWorktree {
+            req_id: WORKTREE_REQ,
+            branch,
+            write,
+            read,
+        },
+    )
+    .await?;
+    let opened: Value = loop {
+        match read_frame::<ServerEvent, _>(&mut conn.stream).await? {
+            Some(ServerEvent::Hub { req_id, json }) if req_id == WORKTREE_REQ => {
+                break serde_json::from_str(&json)?
+            }
+            Some(ServerEvent::Error {
+                req_id: Some(r),
+                message,
+            }) if r == WORKTREE_REQ => bail!("{}", plain(&message)),
+            Some(_) => continue,
+            None => bail!("daemon closed the connection before replying"),
+        }
+    };
+    let worktree = opened["worktree"]
+        .as_str()
+        .map(|id| WorktreeId(id.to_owned()))
+        .context("the daemon opened no Workspace Worktree")?;
+    let warnings: Vec<&str> = opened["warnings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    Ok(Place {
+        worktree,
+        created_branch: opened["dir"].as_str().map(str::to_owned),
+        warning: (!warnings.is_empty()).then(|| warnings.join("; ")),
     })
 }
 

@@ -503,6 +503,12 @@ async fn containers_of(repo: &Path, worktree_paths: &[String]) -> Containers {
         if !seen.insert(container_key.clone()) {
             continue;
         }
+        if container
+            .join(berth_core::paths::WORKSPACE_WORKTREE_MARKER)
+            .exists()
+        {
+            continue;
+        }
         let leftovers = if is_within(&container_key, &repo_key) {
             let spelled = container.to_string_lossy().into_owned();
             matches!(

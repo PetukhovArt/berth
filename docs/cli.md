@@ -336,8 +336,10 @@ berth send <session> <message...> [--no-enter]
                          # type a message into a running session and press Enter
 berth start <project> <prompt...> [--worktree <branch> [--base <ref>]] [--kind <claude|codex|grok|gemini>]
             [--model <m>] [--effort <e>] [--chat] [--name <title>] [--definition <scope>/<name>]
-            [--access <account|personal>]
-                         # start a new session in a project, opening on <prompt>
+            [--access <account|personal>] [--write <project>]... [--read <project>]...
+                         # start a new session in a project, opening on <prompt>; with --write or
+                         # --read the session spans several Projects of one Workspace (see
+                         # Workspace Worktrees)
 berth resume <session> [prompt...]
                          # bring back an ended or archived session and type the prompt into it
 berth overlaps [--session <session>]
@@ -668,6 +670,27 @@ berth workspace list           # list workspaces; * marks the default
 berth workspace rename <a> <b> # rename a workspace
 berth workspace delete <name>  # delete an empty workspace
 ```
+
+## Workspace Worktrees
+
+```sh
+berth start <project> <prompt...> --worktree <branch> --write <project>... --read <project>...
+                               # one session across Projects of one Workspace, in one folder
+berth workspace-worktree list  # the Workspace Worktrees on this machine and their Projects, as JSON
+```
+
+A session can work in several Projects of one Workspace. `<project>` and each `--write` Project get
+a worktree on `<branch>` (a generated name when `--worktree` is left out), and each `--read` Project
+is a link to one shared checkout of its base branch, at `<repo>-worktrees/.berth-read`. All of them
+sit side by side in one folder, `<workspace>-workspace-worktrees/<branch>` beside the first
+Project's repo, and the session starts in that folder. The folder is not a git repository: commit
+and push in each write folder. Berth writes a `CLAUDE.md` and an `AGENTS.md` there that list the
+Projects and their modes, and adds the read checkouts to Claude's `additionalDirectories`, because
+Claude asks before it reads a file through a link. A search from the folder does not enter a read
+folder; name it to search it.
+
+An Agent in the session changes it with the `berth workspace-worktree` commands under Run by agents.
+The folder goes away once no write Project is left in it; the shared read checkouts stay.
 
 ## Shared setup
 

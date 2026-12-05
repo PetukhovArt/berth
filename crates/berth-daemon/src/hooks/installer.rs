@@ -264,6 +264,26 @@ pub fn install_claude_settings(cwd: &Path) -> Result<()> {
     write_hooks_root(&dir, CLAUDE_SETTINGS_FILE, &root)
 }
 
+pub fn add_claude_directories(cwd: &Path, dirs: &[PathBuf]) -> Result<()> {
+    let dir = cwd.join(CLAUDE_DIR);
+    let path = dir.join(CLAUDE_SETTINGS_FILE);
+    let mut root = load_hooks_root(&path)?;
+    let root_obj = root_object_mut(&mut root, &path)?;
+    let perms = root_obj.entry("permissions").or_insert_with(|| json!({}));
+    let perms_obj = object_mut(perms, "\"permissions\"", &path)?;
+    let listed = perms_obj
+        .entry("additionalDirectories")
+        .or_insert_with(|| json!([]));
+    let listed = array_mut(listed, "permissions.additionalDirectories", &path)?;
+    for added in dirs {
+        let added = added.to_string_lossy().into_owned();
+        if !listed.iter().any(|v| v.as_str() == Some(added.as_str())) {
+            listed.push(json!(added));
+        }
+    }
+    write_hooks_root(&dir, CLAUDE_SETTINGS_FILE, &root)
+}
+
 fn strip_managed_hooks(root_obj: &mut Map<String, Value>, path: &Path) -> Result<()> {
     let Some(hooks) = root_obj.get_mut("hooks") else {
         return Ok(());

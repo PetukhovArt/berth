@@ -91,12 +91,12 @@ pub(crate) fn terminal_sources(
             let launch_args = crate::agent::terminal(agent.kind)
                 .map(|t| t.command(&launch, env::var(env::AGENT_CMD).as_deref()).1)
                 .unwrap_or_default();
-            let cwd = daemon
+            let worktree = daemon
                 .store
                 .get_worktree(&agent.worktree_id)
                 .ok()
-                .flatten()?
-                .path;
+                .flatten()?;
+            let cwd = crate::workspace_worktree::launch_dir(&daemon.store, &worktree);
             Some(Source {
                 agent: id.clone(),
                 format,

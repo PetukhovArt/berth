@@ -48,6 +48,14 @@ pub fn run_set(project: String, write: bool) -> Result<()> {
     Ok(())
 }
 
+pub fn run_list() -> Result<()> {
+    let listed = hub_reply(ClientRequest::ListWorkspaceWorktrees {
+        req_id: ONE_SHOT_REQ_ID,
+    })?;
+    println!("{}", serde_json::to_string_pretty(&listed)?);
+    Ok(())
+}
+
 pub fn run_refresh() -> Result<()> {
     let refreshed = hub_reply(ClientRequest::RefreshWorkspaceWorktree {
         req_id: ONE_SHOT_REQ_ID,

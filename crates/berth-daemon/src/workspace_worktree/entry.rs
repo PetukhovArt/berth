@@ -10,8 +10,8 @@ use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 
 use super::{
-    entries, entry_path, free_name, insert_entry, opens, place_read, place_write, read, row_of,
-    EntryRow, Mode, Row,
+    entries, entry_path, free_name, guide, insert_entry, opens, place_read, place_write, read,
+    row_of, EntryRow, Mode, Row,
 };
 use crate::git;
 use crate::not_found;
@@ -137,10 +137,16 @@ pub async fn set_entry(
         } else {
             Mode::Read
         };
-        return add(daemon, configured, &row, &existing, &project, mode).await;
+        let added = add(daemon, configured, &row, &existing, &project, mode).await?;
+        guide::write(&daemon.store, &row);
+        return Ok(added);
     };
     match (entry.mode, request.write) {
-        (Mode::Read, true) => promote(daemon, configured, &row, entry, &project).await,
+        (Mode::Read, true) => {
+            let promoted = promote(daemon, configured, &row, entry, &project).await?;
+            guide::write(&daemon.store, &row);
+            Ok(promoted)
+        }
         (Mode::Write, false) => bail!(
             "{} is writable in this session and cannot go back to read: delete its worktree to drop it",
             project.name

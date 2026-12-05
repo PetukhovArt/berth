@@ -42,7 +42,7 @@ impl Daemon {
             .then(|| crate::orphans::resume_notice(&orphan, &worktree))
             .flatten();
         if transcripts {
-            carry_transcript_into_reach(&orphan.session_id, &live, &worktree);
+            carry_transcript_into_reach(&self.store, &orphan.session_id, &live, &worktree);
         }
         let id = self.spawn_resumed(
             &worktree,
@@ -107,7 +107,7 @@ impl Daemon {
             _ => given,
         };
         if transcripts {
-            carry_transcript_into_reach(session_id, &live, &worktree);
+            carry_transcript_into_reach(&self.store, session_id, &live, &worktree);
         }
         let id = self.spawn_resumed(&worktree, kind, session_id, name, notice.as_deref())?;
         if orphan_record.is_some() {
@@ -308,9 +308,16 @@ impl Daemon {
     }
 }
 
-fn carry_transcript_into_reach(session_id: &str, live: &[Worktree], worktree: &Worktree) {
+fn carry_transcript_into_reach(
+    store: &crate::store::Store,
+    session_id: &str,
+    live: &[Worktree],
+    worktree: &Worktree,
+) {
     let checkouts: Vec<PathBuf> = live.iter().map(|w| w.path.clone()).collect();
-    if let Err(e) = crate::orphans::carry_transcript(session_id, &checkouts, &worktree.path) {
+    let (checkouts, target) =
+        crate::workspace_worktree::transcript_reach(store, worktree, checkouts);
+    if let Err(e) = crate::orphans::carry_transcript(session_id, &checkouts, &target) {
         tracing::warn!(error = %e, "transcript carry failed");
     }
 }

@@ -227,7 +227,7 @@ fn chat_inputs(daemon: &Daemon) -> Vec<AgentTranscript> {
                 .get_worktree(&agent.worktree_id)
                 .ok()
                 .flatten()
-                .map(|w| w.path)?;
+                .map(|w| crate::workspace_worktree::launch_dir(&daemon.store, &w))?;
             Some(AgentTranscript {
                 agent: id,
                 kind,
@@ -264,7 +264,7 @@ fn transcript_inputs(
                 .get_worktree(&agent.worktree_id)
                 .ok()
                 .flatten()
-                .map(|w| w.path)?;
+                .map(|w| crate::workspace_worktree::launch_dir(&daemon.store, &w))?;
             Some(AgentTranscript {
                 agent: id.clone(),
                 kind: agent.kind,

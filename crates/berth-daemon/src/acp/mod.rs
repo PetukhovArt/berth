@@ -264,7 +264,8 @@ impl Daemon {
             auto_title,
             definition,
         )?;
-        if let Err(spawn_error) = self.acp_start(&id, &worktree.path, &provider, None, host) {
+        let dir = crate::workspace_worktree::launch_dir(&self.store, &worktree);
+        if let Err(spawn_error) = self.acp_start(&id, &dir, &provider, None, host) {
             let _ = self.store.delete_agent(&id);
             return Err(spawn_error);
         }
@@ -312,7 +313,8 @@ impl Daemon {
         let host = Arc::new(DaemonHost {
             agent: agent_id.clone(),
         });
-        let live = self.acp_start(agent_id, &worktree.path, &provider, agent.session_id, host)?;
+        let dir = crate::workspace_worktree::launch_dir(&self.store, &worktree);
+        let live = self.acp_start(agent_id, &dir, &provider, agent.session_id, host)?;
         self.try_broadcast_acp_agent(agent_id);
         Ok(live)
     }

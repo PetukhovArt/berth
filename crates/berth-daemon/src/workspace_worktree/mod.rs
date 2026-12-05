@@ -1,4 +1,5 @@
 pub mod entry;
+mod guide;
 pub mod place;
 pub mod read;
 
@@ -8,7 +9,7 @@ use std::sync::{Arc, OnceLock};
 
 use anyhow::{bail, Context, Result};
 use berth_core::platform;
-use berth_core::{Project, ProjectId, WorkspaceId, WorktreeId};
+use berth_core::{Project, ProjectId, WorkspaceId, Worktree, WorktreeId};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 
@@ -17,8 +18,9 @@ use crate::not_found;
 use crate::registry::Daemon;
 use crate::store::Store;
 
-pub const MARKER: &str = ".berth-workspace-worktree";
-const GENERATED: [&str; 3] = [MARKER, "CLAUDE.md", "AGENTS.md"];
+pub const MARKER: &str = berth_core::paths::WORKSPACE_WORKTREE_MARKER;
+const GENERATED: [&str; 3] = [MARKER, guide::FILES[0], guide::FILES[1]];
+const CLAUDE_SETTINGS: &str = ".claude/settings.local.json";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -244,6 +246,7 @@ pub async fn open(
             warnings.join("; ")
         );
     };
+    guide::write(&daemon.store, &row);
     Ok(Opened {
         workspace_worktree: row.id,
         worktree,
@@ -368,6 +371,47 @@ async fn state_of(path: &Path) -> (Option<String>, bool) {
     (head, dirty)
 }
 
+pub fn launch_dir(store: &Store, worktree: &Worktree) -> PathBuf {
+    match primary_of(store, &worktree.id) {
+        Ok(Some(dir)) if dir.is_dir() => dir,
+        Ok(_) => worktree.path.clone(),
+        Err(e) => {
+            tracing::warn!(worktree = %worktree.id, error = %format!("{e:#}"), "Workspace Worktree lookup failed");
+            worktree.path.clone()
+        }
+    }
+}
+
+pub fn transcript_reach(
+    store: &Store,
+    worktree: &Worktree,
+    checkouts: Vec<PathBuf>,
+) -> (Vec<PathBuf>, PathBuf) {
+    let dir = launch_dir(store, worktree);
+    if dir == worktree.path {
+        (checkouts, dir)
+    } else {
+        (vec![dir.clone()], dir)
+    }
+}
+
+fn primary_of(store: &Store, worktree: &WorktreeId) -> Result<Option<PathBuf>> {
+    let dir = store
+        .conn()
+        .query_row(
+            "SELECT w.dir FROM workspace_worktree_entries e
+             JOIN workspace_worktrees w ON w.id = e.workspace_worktree
+             WHERE e.worktree_id = ?1 AND e.mode = 'write'
+               AND e.position = (SELECT MIN(p.position) FROM workspace_worktree_entries p
+                                 WHERE p.workspace_worktree = e.workspace_worktree
+                                   AND p.mode = 'write')",
+            params![worktree.as_str()],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?;
+    Ok(dir.map(PathBuf::from))
+}
+
 pub fn sweep(store: &Store) {
     if let Err(e) = sweep_closed(store) {
         tracing::warn!(error = %e, "sweeping Workspace Worktrees failed");
@@ -396,9 +440,10 @@ fn close(store: &Store, row: &Row, entries: &[EntryRow]) -> Result<()> {
             tracing::warn!(entry = %at.display(), error = %e, "removing a read entry failed");
         }
     }
-    for name in GENERATED {
+    for name in GENERATED.into_iter().chain([CLAUDE_SETTINGS]) {
         let _ = std::fs::remove_file(row.dir.join(name));
     }
+    let _ = std::fs::remove_dir(row.dir.join(".claude"));
     if let Err(e) = std::fs::remove_dir(&row.dir) {
         tracing::debug!(dir = %row.dir.display(), error = %e, "Workspace Worktree folder kept");
     }

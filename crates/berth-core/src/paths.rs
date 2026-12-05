@@ -1,6 +1,8 @@
 use crate::env;
 use std::path::{Path, PathBuf};
 
+pub const WORKSPACE_WORKTREE_MARKER: &str = ".berth-workspace-worktree";
+
 /// Where the runtime dir lands when neither override nor `XDG_RUNTIME_DIR`
 /// is set. World-writable, so the per-uid subdir is what carries mode 0700.
 #[cfg(unix)]
