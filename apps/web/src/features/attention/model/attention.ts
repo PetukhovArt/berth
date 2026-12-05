@@ -1,17 +1,19 @@
 import { shallowRef, watch } from 'vue';
 import { agentName, attentionEdge, channelPanelId, openChannel, openQuestionChannel, openQuestionsLoaded, useBerth, useOpenQuestions, useSessionDock, useSessionStates, type AttentionKind, type OpenQuestion, type SessionState } from '../../../entities/session';
 import { hostWindow, isDesktop, listen, openUrl } from '../../../bridge';
+import { reviveIssue } from '../../../entities/jira-issue';
 import { reviveReview } from '../../../entities/merge-request';
 import { useSettings } from '../../../shared/config/settings/store';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useDock } from '../../../shared/model/dock';
 
-type RaisedKind = 'reviewRequested' | 'reviewQueued' | 'ownMrDiscussion' | 'channelUnread';
+const RAISED_KINDS = ['reviewRequested', 'reviewQueued', 'ownMrDiscussion', 'channelUnread', 'taskAssigned', 'taskStatus'] as const;
+type RaisedKind = (typeof RAISED_KINDS)[number];
 type NoticeKind = AttentionKind | 'question' | RaisedKind;
 export type AttentionToast = { id: number; key: string; kind: NoticeKind; text: string; open: () => void };
 type Notice = { key: string; panel: string; agent: string | null; kind: NoticeKind; text: string; url?: string; open: () => void };
 type AttentionEvent = { key: string; agent: string | null; kind: NoticeKind; text: string; url?: string };
-type Raised = { key: string; source: string; kinds: string[]; label: string; title: string; url: string; count: number };
+type Raised = { key: string; source: string; kinds: string[]; label: string; title: string; url: string; detail: string; count: number };
 
 const RAISED_EVENT = 'notice://raised';
 
@@ -27,9 +29,11 @@ const SETTING = {
   reviewQueued: 'notifications.reviewQueued',
   ownMrDiscussion: 'notifications.ownMrDiscussion',
   channelUnread: 'notifications.channelUnread',
+  taskAssigned: 'notifications.taskAssigned',
+  taskStatus: 'notifications.taskStatus',
 } as const satisfies Record<NoticeKind, string>;
 
-const isRaisedKind = (kind: string): kind is RaisedKind => kind === 'reviewRequested' || kind === 'reviewQueued' || kind === 'ownMrDiscussion' || kind === 'channelUnread';
+const isRaisedKind = (kind: string): kind is RaisedKind => (RAISED_KINDS as readonly string[]).includes(kind);
 
 const CHANNEL_OBJECT = 'channel:';
 const raisedChannel = (raised: Raised): string | null => (raised.source === 'channel' && raised.key.startsWith(CHANNEL_OBJECT) ? raised.key.slice(CHANNEL_OBJECT.length) : null);
@@ -130,7 +134,7 @@ function watchQuestions(): () => void {
 }
 
 function raisedText(raised: Raised, kinds: RaisedKind[]): string {
-  const params = { label: raised.label, title: raised.title, count: raised.count };
+  const params = { label: raised.label, title: raised.title, count: raised.count, status: raised.detail };
   const [only] = kinds;
   return kinds.length === 1 && only ? t(`attention.notice.${only}`, params) : t('attention.notice.several', params);
 }
@@ -138,7 +142,7 @@ function raisedText(raised: Raised, kinds: RaisedKind[]): string {
 function openRaised(raised: Raised): void {
   const channel = raisedChannel(raised);
   if (channel) return openChannel(channel);
-  const panel = reviveReview(raised.key);
+  const panel = raised.source === 'task' ? reviveIssue(raised.key) : reviveReview(raised.key);
   if (panel) useDock().openPanel(panel);
   else if (raised.url) void openUrl(raised.url);
 }
@@ -147,7 +151,8 @@ function watchRaised(): () => void {
   let stopped = false;
   let unlisten: (() => void) | null = null;
   void listen<Raised>(RAISED_EVENT, ({ payload: raised }) => {
-    const kinds = raised.kinds.filter(isRaisedKind);
+    const assigned = raised.kinds.includes('taskAssigned');
+    const kinds = raised.kinds.filter(isRaisedKind).filter((kind) => !(assigned && kind === 'taskStatus'));
     const [kind] = kinds;
     if (!kind) return;
     const channel = raisedChannel(raised);
