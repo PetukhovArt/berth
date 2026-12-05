@@ -51,13 +51,9 @@ pub enum ModelApi {
     Unknown,
 }
 
-const AGENT_KINDS_BY_API: &[(ModelApi, AgentKind)] = &[(ModelApi::Anthropic, AgentKind::Claude)];
-
 impl ModelApi {
     pub fn serves(self, kind: AgentKind) -> bool {
-        AGENT_KINDS_BY_API
-            .iter()
-            .any(|(api, served)| *api == self && *served == kind)
+        kind.model_apis().contains(&self)
     }
 }
 

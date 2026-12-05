@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::model_access::ModelApi;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentKind {
@@ -80,6 +82,18 @@ impl AgentKind {
             AgentKind::Grok => Some("grok"),
             AgentKind::Gemini => Some("gemini"),
             AgentKind::Cursor | AgentKind::OpenCode | AgentKind::Acp => None,
+        }
+    }
+
+    pub fn model_apis(&self) -> &'static [ModelApi] {
+        match self {
+            AgentKind::Claude => &[ModelApi::Anthropic],
+            AgentKind::Codex
+            | AgentKind::Cursor
+            | AgentKind::OpenCode
+            | AgentKind::Grok
+            | AgentKind::Gemini
+            | AgentKind::Acp => &[],
         }
     }
 }
