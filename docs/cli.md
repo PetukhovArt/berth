@@ -450,6 +450,11 @@ pass it to `apply --file`. A change is `{"SaveWorkspace": {"id": null, "name": "
 `{"RemoveWorkspace": {"id": "shop"}}`; a Workspace is
 named by its id or its slug, so one change can put a Project in a Workspace an earlier change makes.
 
+The hub in your daemon holds your own Workspaces (`berth workspace`), kept equal to the tree. Applying
+a proposal there changes the tree too: a new Workspace appears, a renamed one takes its new name, and
+a Project you added to one Workspace only moves to the Workspace the map puts it in, with its pins,
+worktrees and sessions.
+
 ## Workspaces
 
 ```sh

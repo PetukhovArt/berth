@@ -586,9 +586,10 @@ async fn handle_client(
                     id,
                     edited_changes_json,
                 } => {
+                    let daemon = daemon.clone();
                     let out_tx = out_tx.clone();
                     tokio::spawn(async move {
-                        let result = crate::hub_org::apply(&id, edited_changes_json).await;
+                        let result = crate::hub_org::apply(&daemon, &id, edited_changes_json).await;
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }

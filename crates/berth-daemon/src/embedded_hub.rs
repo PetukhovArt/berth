@@ -84,7 +84,8 @@ async fn launch(store: &Store) -> Result<Running> {
     }
 }
 
-async fn keep(store: &Store) -> Result<()> {
+async fn keep(daemon: &Daemon) -> Result<()> {
+    let store = &daemon.store;
     let up = RUNNING.lock().unwrap().as_ref().is_some_and(Running::up);
     if up {
         return Ok(());
@@ -93,19 +94,19 @@ async fn keep(store: &Store) -> Result<()> {
     let client = running.client.clone();
     *RUNNING.lock().unwrap() = Some(running);
     crate::trigger_rules::migrate(store, &client).await;
-    crate::workspace_hub::launched(store, &client).await;
+    crate::workspace_hub::launched(daemon, &client).await;
     Ok(())
 }
 
 pub async fn start(daemon: Arc<Daemon>) {
-    let mut failed = report(keep(&daemon.store).await, false);
+    let mut failed = report(keep(&daemon).await, false);
     tokio::spawn(async move {
         loop {
             tokio::select! {
                 _ = daemon.shutdown.cancelled() => break,
                 _ = tokio::time::sleep(RECHECK) => {}
             }
-            failed = report(keep(&daemon.store).await, failed);
+            failed = report(keep(&daemon).await, failed);
         }
         if let Some(running) = RUNNING.lock().unwrap().take() {
             running.task.abort();
