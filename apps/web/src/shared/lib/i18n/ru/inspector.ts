@@ -48,6 +48,24 @@ export const inspector = {
   checkpoints: {
     title: 'Чекпоинты',
   },
+  projects: {
+    title: 'Проекты',
+    mode: {
+      write: 'запись',
+      read: 'чтение',
+    },
+    dirty: 'есть незакоммиченные изменения',
+    makeWritable: 'Разрешить запись',
+    making: 'Разрешаю запись…',
+    makeWritableTitle: 'Создать worktree этого Проекта на ветке сессии вместе с изменениями из его копии для чтения',
+    madeWritable: 'В {name} теперь можно писать, ветка {branch}',
+    refresh: 'Обновить Проекты для чтения',
+    moved: '{name}: перешёл на {head}',
+    current: '{name}: уже актуален',
+    kept: '{name}: оставлен, в нём есть незакоммиченные изменения',
+    mark: 'Одна сессия вместе с {names}',
+    markEntry: '{name} ({mode})',
+  },
   taskNote: {
     title: 'Заметка к задаче',
     empty: 'Заметки пока нет. Каждый новый Агент в этом worktree получает её при старте.',
