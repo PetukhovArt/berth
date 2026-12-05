@@ -145,3 +145,22 @@ export async function agentUsage(): Promise<AgentUsage[]> {
     return row && typeof row.agent === 'string' ? [{ agent: row.agent, paidBy: text(row.paid_by) || PERSONAL_ACCESS, byModel: parseTokens(row.by_model), cost: numberOr(row.cost) }] : [];
   });
 }
+
+export type UsageGroup = 'account' | 'rule' | 'workspace' | 'member';
+
+type HubUsageRow = { key: string; name: string; input: number; output: number; cost: number | null };
+
+export type HubUsage = { mine: boolean; rows: HubUsageRow[] };
+
+export async function hubUsage(hub: string, group: UsageGroup, fromMs: number | null): Promise<HubUsage> {
+  const raw = record(hubJson(await call({ GetModelUsage: { hub, group, from_ms: fromMs } })));
+  const view = record(raw?.view);
+  const rows = list(view?.rows).flatMap((item, index): HubUsageRow[] => {
+    const row = record(item);
+    if (!row) return [];
+    const tokens = parseTokens(row.by_model);
+    const key = text(row.id) || String(index);
+    return [{ key, name: text(row.name) || text(row.id), input: tokens.reduce((sum, model) => sum + model.input + model.cache, 0), output: tokens.reduce((sum, model) => sum + model.output, 0), cost: numberOr(row.cost) }];
+  });
+  return { mine: view?.mine === true, rows };
+}

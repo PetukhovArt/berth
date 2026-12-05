@@ -6,6 +6,7 @@ import { useMay, useTeamOrg, type HubAccess } from '../../../entities/session';
 import { useModelAccess } from '../model/modelAccess';
 import AccessPolicies from './AccessPolicies.vue';
 import AccessAccounts from './AccessAccounts.vue';
+import HubUsage from './HubUsage.vue';
 
 const TEAM = 'team';
 const STALE_MS = 5 * 60 * 1000;
@@ -36,6 +37,7 @@ const minutes = (ms: number) => Math.max(1, Math.round(ms / 60000));
         <VMessage v-if="entry.hub === TEAM && !entry.models.keepsSecrets && manages(entry)" severity="warn" size="small" data-testid="model-access-no-key">{{ t('access.settings.noKey') }}</VMessage>
         <AccessPolicies v-if="entry.hub === TEAM" :hub="entry.hub" :models="entry.models" :workspaces="org?.workspaces ?? []" :manage="manages(entry)" :access="access" />
         <AccessAccounts :hub="entry.hub" :models="entry.models" :manage="manages(entry)" :access="access" />
+        <HubUsage v-if="entry.models.accounts.length" :hub="entry.hub" />
       </template>
     </div>
   </section>

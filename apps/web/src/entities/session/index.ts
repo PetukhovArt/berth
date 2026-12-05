@@ -75,3 +75,5 @@ export { ACCESS_KINDS, changeModelAccess, modelAccessHubs } from './model/modelA
 export type { AccessPolicy, AccountView, HubAccess, ModelChange, ModelRate } from './model/modelAccess';
 export { agentUsage } from './model/modelAccess';
 export type { AgentUsage } from './model/modelAccess';
+export { hubUsage } from './model/modelAccess';
+export type { HubUsage, UsageGroup } from './model/modelAccess';
