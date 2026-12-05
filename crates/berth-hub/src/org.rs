@@ -18,7 +18,7 @@ pub(crate) use proposal::{apply as apply_proposal, list as proposals, propose};
 pub use proposal::{from_forge_groups, slug_of, OrgProposal, ProposalStatus};
 
 pub const RESOLVE_MAX: usize = 200;
-const ORG_ID: &str = "org";
+pub(crate) const ORG_ID: &str = "org";
 const ORG_NAME: &str = "Organization";
 
 const ORG_TABLES: &str = "

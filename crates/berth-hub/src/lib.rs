@@ -3,6 +3,7 @@ mod auth;
 mod ceiling;
 pub mod client;
 mod context;
+mod hub_store;
 pub mod login;
 mod mention;
 mod org;
@@ -26,6 +27,7 @@ pub use auth::mock;
 pub use auth::sessions::SessionView;
 pub use ceiling::Ceiling;
 pub use context::{Touching, NOTE_MAX_BYTES};
+pub use hub_store::{StoreChange, StoreCommitted, StoreEntry, StoreFile, STORE_FILE_MAX};
 pub use mention::{mention_key, mentions_in};
 pub use org::{
     from_forge_groups, reach, slug_of, OrgChange, OrgProject, OrgProposal, OrgView, OrgWorkspace,
@@ -34,7 +36,7 @@ pub use org::{
 pub use presence::{Present, PRESENCE_TTL};
 pub use protocol::{
     HubVersion, Incompatible, Peer, Update, BERTH_VERSION, CAPABILITY_ORG, CAPABILITY_RULES,
-    CAPABILITY_RULE_CANVAS, HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
+    CAPABILITY_RULE_CANVAS, CAPABILITY_STORE, HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
 };
 pub use rights::{Me, Permission, RoleRef};
 pub use rules::canvas::{CanvasRule, RuleCanvas, RunEvent, RunView, CANVAS_RUNS};

@@ -12,5 +12,8 @@
   "rules.team":      { "builtin": ["admin"] },
   "rules.autopublish": { "builtin": [] },
   "workspaces.manage": { "builtin": ["admin"] },
+  "store.read":      { "builtin": ["admin", "member"] },
+  "store.write":     { "builtin": ["admin", "member"] },
+  "store.team":      { "builtin": ["admin"] },
   "admin.manage":    { "builtin": ["admin"] }
 }

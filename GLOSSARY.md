@@ -298,6 +298,10 @@ _Avoid_: edge, dependency arrow
 A list of `OrgChange`s kept on the hub (`OrgProposal`, `org_proposals` in `hub.db`) that changes nothing until someone with `workspaces.manage` applies it, as proposed or edited; the edited list is the one kept. `berth org propose` makes one from forge groups (`berth_hub::from_forge_groups`) or a file.
 _Avoid_: draft map, suggestion
 
+**Hub Store**
+The git repository a hub keeps for its Organization (`HubStore`, `<db stem>.store/org.git` beside `hub.db`), made on the first save. Files live under `org/`, `workspaces/<workspace id>/` and `members/<member id>/`; a save is a commit on `main` through `POST /store/commit`, checked per path against `store.write` (the person's own folder) and `store.team` (`org/` and `workspaces/`). The hub runs the `git` program and needs 2.38 or newer. The SQLite `Store` of `hub.db` is a different thing.
+_Avoid_: repo (alone), config repo, store (alone)
+
 **Remote Key**
 The one name of a git remote, `host/path` lowercased, with no user, port or `.git` (`berth_core::git_remote::remote_key`): `git@host:group/repo.git` and `https://user@host/group/repo` give the same key.
 _Avoid_: normalized URL, repo id

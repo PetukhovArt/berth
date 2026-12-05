@@ -27,6 +27,11 @@ export const hub = {
     workspaces: {
       manage: 'Manage Workspaces',
     },
+    store: {
+      read: 'Read the Hub Store',
+      write: 'Write your own folder in the Hub Store',
+      team: 'Write team folders in the Hub Store',
+    },
     admin: {
       manage: 'Manage the hub',
     },
@@ -55,6 +60,11 @@ export const hub = {
     workspaces: {
       manage: 'Create Workspaces, put Projects in them, link them and grant read or work across a link.',
     },
+    store: {
+      read: 'Read the files of the Hub Store.',
+      write: 'Save files in your own folder of the Hub Store, members/<your id>/.',
+      team: 'Save files in the org/ and workspaces/ folders of the Hub Store, which every member uses.',
+    },
     admin: {
       manage: 'Approve people, edit roles and read the audit.',
     },
@@ -65,6 +75,7 @@ export const hub = {
     context: 'Context',
     rules: 'Rules',
     workspaces: 'Workspaces',
+    store: 'Hub Store',
     admin: 'Administration',
   },
   state: {

@@ -30,6 +30,11 @@ export const hub: Translation<typeof en> = {
     workspaces: {
       manage: 'Управлять рабочими пространствами',
     },
+    store: {
+      read: 'Читать Hub Store',
+      write: 'Писать в свою папку Hub Store',
+      team: 'Писать в общие папки Hub Store',
+    },
     admin: {
       manage: 'Управлять хабом',
     },
@@ -58,6 +63,11 @@ export const hub: Translation<typeof en> = {
     workspaces: {
       manage: 'Создавать рабочие пространства, добавлять в них проекты, связывать их и давать чтение или работу по связи.',
     },
+    store: {
+      read: 'Читать файлы Hub Store.',
+      write: 'Сохранять файлы в своей папке Hub Store, members/<ваш id>/.',
+      team: 'Сохранять файлы в папках org/ и workspaces/ Hub Store, которыми пользуются все участники.',
+    },
     admin: {
       manage: 'Одобрять людей, менять роли и читать журнал.',
     },
@@ -68,6 +78,7 @@ export const hub: Translation<typeof en> = {
     context: 'Контекст',
     rules: 'Правила',
     workspaces: 'Рабочие пространства',
+    store: 'Hub Store',
     admin: 'Управление',
   },
   state: {

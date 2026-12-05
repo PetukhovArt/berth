@@ -236,3 +236,26 @@ the step fails, the rule canvas shows the run's reason naming the link, and the 
 rule step reads the provider's repos yet, so `read` changes nothing for rules. An Event from a
 person without `rules.write`, a Guest by default, starts no workspace rule. The prompt goes to the daemons of the person who published the rule, which pull it
 from the team hub and type it once.
+
+## Hub Store
+
+The hub keeps a git repository for its Organization, the Hub Store, in a `hub.store/` directory beside
+`hub.db` (`--db` moves both). It is made the first time someone saves a file, so a hub nobody writes
+to has none. The Hub Store runs the `git` program, so the hub host needs git 2.38 or newer on its
+`PATH`; without it, or with an older one, the Hub Store answers 503 with a sentence that says so and
+the rest of the hub works as before. The hub reads neither the host's system nor its global git
+config. Back up `hub.store/` together with `hub.db`.
+
+Files live in three folders: `org/` for the whole Organization, `workspaces/<workspace id>/` for one
+Workspace and `members/<member id>/` for one person. A person whose role holds `store.write` (Member
+and Admin by default) saves files in their own `members/` folder, and only `store.team` (the Admin
+role by default) saves files in `org/` and `workspaces/`. A refused save names the role, the missing
+permission and the path. `store.read` lets a person read every file in every folder, so keep secrets
+out of the Hub Store. An Agent cannot save files in it yet.
+
+A save is a commit on `main`: `POST /store/commit` with a list of changes, each a path and its text
+or `null` to delete it, up to 256 KB of UTF-8 text per file. With `base`, the commit the files were
+read at, a save is refused with 409 when one of its files changed since then. `GET /store` gives the
+current commit, `GET /store/tree` the files, and `GET /store/file?path=` one file. Every save that
+changes something writes one row to the audit. A hub that has these routes lists `store` under
+`capabilities` at `GET /version`. Nothing in the app or in `berth` uses them yet.

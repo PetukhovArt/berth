@@ -25,11 +25,14 @@ pub enum Permission {
     RulesTeam,
     RulesAutopublish,
     WorkspacesManage,
+    StoreRead,
+    StoreWrite,
+    StoreTeam,
     AdminManage,
 }
 
 impl Permission {
-    pub const ALL: [Permission; 14] = [
+    pub const ALL: [Permission; 17] = [
         Self::ChannelsRead,
         Self::ChannelsPost,
         Self::ChannelsCreate,
@@ -43,6 +46,9 @@ impl Permission {
         Self::RulesTeam,
         Self::RulesAutopublish,
         Self::WorkspacesManage,
+        Self::StoreRead,
+        Self::StoreWrite,
+        Self::StoreTeam,
         Self::AdminManage,
     ];
 
@@ -61,6 +67,9 @@ impl Permission {
             Self::RulesTeam => "rules.team",
             Self::RulesAutopublish => "rules.autopublish",
             Self::WorkspacesManage => "workspaces.manage",
+            Self::StoreRead => "store.read",
+            Self::StoreWrite => "store.write",
+            Self::StoreTeam => "store.team",
             Self::AdminManage => "admin.manage",
         }
     }

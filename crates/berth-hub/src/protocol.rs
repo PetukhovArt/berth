@@ -8,8 +8,13 @@ pub const BERTH_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const CAPABILITY_ORG: &str = "org";
 pub const CAPABILITY_RULES: &str = "rules";
 pub const CAPABILITY_RULE_CANVAS: &str = "rule_canvas";
-pub(crate) const CAPABILITIES: [&str; 3] =
-    [CAPABILITY_ORG, CAPABILITY_RULES, CAPABILITY_RULE_CANVAS];
+pub const CAPABILITY_STORE: &str = "store";
+pub(crate) const CAPABILITIES: [&str; 4] = [
+    CAPABILITY_ORG,
+    CAPABILITY_RULES,
+    CAPABILITY_RULE_CANVAS,
+    CAPABILITY_STORE,
+];
 pub(crate) const UNVERSIONED_BERTH: &str = "0.27 or older";
 const UNVERSIONED_HUB_PROTOCOL: u32 = 1;
 

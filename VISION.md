@@ -60,7 +60,6 @@ These terms name things the code does not have yet. They move to [GLOSSARY.md](G
 - Isolation: how an Agent is separated from others on its Machine: on the host, in a container, or later in a cloud sandbox.
 - Model Access: where an agent's model calls are billed and routed: a personal subscription, an API key, an organization gateway or a service account.
 - App: a screen built from a folder of web files and a manifest, shown in a dock panel, inside a Channel or on the canvas.
-- Hub Store: the git repository a hub keeps per Organization for its rules, Definitions, Apps and setup bundles.
 
 ## Decisions and background
 

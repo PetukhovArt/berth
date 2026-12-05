@@ -395,10 +395,13 @@ Every approved person holds one role, and a role is a set of permissions:
 | `rules.team` | publish rules for a whole workspace (not taken yet) |
 | `rules.autopublish` | let rules their Agents write go live without their review; no built-in role holds it |
 | `workspaces.manage` | create Workspaces on the hub, put Projects in them, link them, and apply a proposed map (see Organization) |
+| `store.read` | read the files of the Hub Store |
+| `store.write` | save files in their own folder of the Hub Store, `members/<their id>/` |
+| `store.team` | save files in the `org/` and `workspaces/` folders of the Hub Store |
 | `admin.manage` | approve devices, change roles, revoke devices, edit roles, read the audit log |
 
 The hub comes with three roles: Admin holds every permission but `rules.autopublish`, Member all
-but `admin.manage`, `channels.delete`, `rules.team`, `rules.autopublish` and `workspaces.manage`, and Guest only
+but `admin.manage`, `channels.delete`, `rules.team`, `rules.autopublish`, `workspaces.manage` and `store.team`, and Guest only
 `channels.read` and `channels.post`. `--role` takes `admin`, `member`, `guest` or the id
 of a role made in the app. Running `approve` again on an approved device changes its role, and the
 change applies to its next request. The first admin is made with the token `serve` printed:

@@ -2,6 +2,7 @@ use crate::auth::config::AuthConfig;
 use crate::auth::flow::{self, Auth};
 use crate::auth::identities;
 use crate::context::{self, Touched};
+use crate::hub_store::HubStore;
 use crate::presence::{Presence, Present, PRESENCE_TTL};
 use crate::protocol::{
     HubVersion, Peer, CAPABILITIES, HUB_PROTOCOL, PROTOCOL_HEADER, UNVERSIONED_BERTH,
@@ -35,6 +36,7 @@ pub(crate) struct Shared {
     pub(crate) store: Arc<Mutex<Store>>,
     presence: Arc<Mutex<Presence>>,
     pub(crate) touched: Arc<Mutex<Touched>>,
+    pub(crate) hub_store: Arc<HubStore>,
     pub(crate) appended: tokio::sync::broadcast::Sender<Event>,
     pub(crate) ended: tokio::sync::broadcast::Sender<Ended>,
     pub(crate) auth: Arc<Auth>,
@@ -133,6 +135,7 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         store: Arc::new(Mutex::new(store)),
         presence: Arc::new(Mutex::new(Presence::new(presence_ttl))),
         touched: Arc::new(Mutex::new(Touched::new(presence_ttl))),
+        hub_store: Arc::new(HubStore::beside(db)),
         appended: tokio::sync::broadcast::channel(APPENDED_BACKLOG).0,
         ended: tokio::sync::broadcast::channel(ENDED_BACKLOG).0,
         auth,
@@ -183,6 +186,10 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
             "/touched",
             get(context::touched).post(context::report_touched),
         )
+        .route("/store", get(crate::hub_store::view))
+        .route("/store/tree", get(crate::hub_store::tree))
+        .route("/store/file", get(crate::hub_store::file))
+        .route("/store/commit", post(crate::hub_store::commit))
         .route("/stream", get(crate::stream::stream))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
