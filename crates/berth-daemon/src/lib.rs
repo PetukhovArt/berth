@@ -160,6 +160,7 @@ async fn serve() -> Result<()> {
     tracing::info!(port = hook_env.port, "hook receiver listening");
 
     let daemon = registry::Daemon::new(store, hook_env);
+    workspace_worktree::sweep(&daemon.store);
     let live = daemon.take_live_sessions();
     tokio::spawn(daemon.clone().restore_live_sessions(live));
 

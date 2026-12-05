@@ -345,6 +345,18 @@ async fn hub_store_requests_round_trip() {
 }
 
 #[tokio::test]
+async fn workspace_worktree_requests_round_trip() {
+    assert_round_trips_by_debug_form(ClientRequest::OpenWorkspaceWorktree {
+        req_id: 1,
+        branch: "feat-x".into(),
+        write: vec![ProjectId("p-api".into()), ProjectId("p-web".into())],
+        read: vec![ProjectId("p-sdk".into())],
+    })
+    .await;
+    assert_round_trips_by_debug_form(ClientRequest::ListWorkspaceWorktrees { req_id: 1 }).await;
+}
+
+#[tokio::test]
 async fn rule_edit_requests_round_trip() {
     assert_round_trips_by_debug_form(ClientRequest::CheckRule {
         req_id: 1,

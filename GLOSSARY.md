@@ -34,12 +34,20 @@ The Project's own checkout. Every Project has exactly one.
 _Avoid_: main checkout, root row
 
 **Worktree Dir**
-The convention for where new Worktrees go: `<repo>/../<repo-name>-worktrees/<branch>`.
+The convention for where new Worktrees go: `<repo>/../<repo-name>-worktrees/<branch>`. A Worktree opened as an Entry of a Workspace Worktree goes into that folder instead.
 _Avoid_: sibling dir
 
 **Read Worktree**
 The one shared checkout of a Project's base branch, at `<repo>/../<repo-name>-worktrees/.berth-read`: detached at `origin/<base>` (the local base without an `origin`), never on a branch, keyed by repo path, and without a Worktree row. Sessions that only read a Project link to it.
 _Avoid_: read checkout, mirror
+
+**Workspace Worktree**
+One folder for one session branch across Projects of one Workspace, at `<primary repo>/../<workspace>-workspace-worktrees/<branch>`. It holds one Entry per Project and needs at least one write Entry; its Agents live in the Worktree of its first write Entry.
+_Avoid_: multi-repo worktree, workspace checkout
+
+**Entry**
+One Project in a Workspace Worktree, under its folder name: in mode `write` a real Worktree on the session branch, in mode `read` a link to the Project's Read Worktree.
+_Avoid_: member, slot
 
 **Session**
 One row in the sessions list: an Agent or a Terminal Session, bound to a Worktree and backed by a PTY Session in the Daemon.

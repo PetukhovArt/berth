@@ -479,6 +479,28 @@ const MIGRATIONS: &[&str] = &[
       account  TEXT NOT NULL
     );
     ",
+    "
+    CREATE TABLE workspace_worktrees (
+      id           TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL,
+      branch       TEXT NOT NULL,
+      dir          TEXT NOT NULL UNIQUE,
+      created_at   INTEGER NOT NULL,
+      UNIQUE (workspace_id, branch)
+    );
+    CREATE TABLE workspace_worktree_entries (
+      workspace_worktree TEXT NOT NULL REFERENCES workspace_worktrees(id) ON DELETE CASCADE,
+      project_id         TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      name               TEXT NOT NULL,
+      mode               TEXT NOT NULL,
+      worktree_id        TEXT REFERENCES worktrees(id) ON DELETE CASCADE,
+      position           INTEGER NOT NULL,
+      PRIMARY KEY (workspace_worktree, project_id),
+      UNIQUE (workspace_worktree, name)
+    );
+    CREATE UNIQUE INDEX workspace_worktree_entry_worktree
+      ON workspace_worktree_entries (worktree_id) WHERE worktree_id IS NOT NULL;
+    ",
 ];
 
 pub struct Store {

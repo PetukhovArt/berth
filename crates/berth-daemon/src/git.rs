@@ -289,6 +289,16 @@ pub async fn has_remote(repo: &Path, name: &str) -> bool {
 /// existing branch when `-b` fails because it already exists.
 pub async fn add_worktree(repo: &Path, branch: &str, base: Option<&str>) -> Result<PathBuf> {
     let path = worktree_dir(repo, branch);
+    add_worktree_at(repo, &path, branch, base).await?;
+    Ok(path)
+}
+
+pub async fn add_worktree_at(
+    repo: &Path,
+    path: &Path,
+    branch: &str,
+    base: Option<&str>,
+) -> Result<()> {
     if path.exists() {
         bail!(host_text!(
             "daemon.worktreePathExists",
@@ -305,11 +315,11 @@ pub async fn add_worktree(repo: &Path, branch: &str, base: Option<&str>) -> Resu
         args.push(base);
     }
     match git(repo, &args).await {
-        Ok(_) => Ok(path),
+        Ok(_) => Ok(()),
         Err(e) if e.to_string().contains("already exists") => {
             // Branch exists: check it out instead of creating.
             git(repo, &["worktree", "add", &path_str, branch]).await?;
-            Ok(path)
+            Ok(())
         }
         Err(e) => Err(e),
     }

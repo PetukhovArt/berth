@@ -30,7 +30,9 @@ streams live output.
 ## Domain tree
 
 **Workspace → Project → Worktree → Session** (an agent or a plain terminal). Exactly one workspace is
-open per client connection. Worktrees are real `git worktree`s under `<repo>/../<repo-name>-worktrees/`.
+open per client connection. Worktrees are real `git worktree`s under `<repo>/../<repo-name>-worktrees/`. A Workspace Worktree
+(`workspace_worktree/`) is one folder per session branch with a Worktree for each write Project and a
+link to the shared Read Worktree for each read Project.
 Everything persists in SQLite under the data dir.
 
 ## Agent status (not MCP)

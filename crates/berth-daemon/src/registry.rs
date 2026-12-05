@@ -74,7 +74,7 @@ pub struct Daemon {
     pub shutdown: tokio_util::sync::CancellationToken,
     /// Serializes worktree create/delete with the background auto-sync so
     /// a checkout is never adopted twice while its row is mid-insert.
-    worktree_ops: tokio::sync::Mutex<()>,
+    pub(crate) worktree_ops: tokio::sync::Mutex<()>,
     pub(crate) prewarm: crate::prewarm::PrewarmPool,
     /// Cached `command -v` results per CLI so a missing binary doesn't get
     /// re-probed (login shell spawn) on every prewarm request.
@@ -818,38 +818,9 @@ impl Daemon {
         branch: &str,
         base: Option<&str>,
     ) -> Result<EntityId> {
-        let _ops = self.worktree_ops.lock().await;
-        let project = self
-            .store
-            .get_project(project_id)?
-            .with_context(not_found::project)?;
-        let branch = &match branch.trim() {
-            "" => {
-                let taken = git::list_branches(&project.repo_path)
-                    .await
-                    .unwrap_or_default();
-                berth_core::branch_name::random_name(&taken)
-            }
-            named => named.to_string(),
-        };
-        let path = git::add_worktree(&project.repo_path, branch, base).await?;
-        // Before the row exists, so the agent that `berth worktree` moves in
-        // finds its `.env` and skills already there rather than seconds later.
-        crate::worktree_seed::seed(&project.repo_path, &path).await;
-        crate::shared_setup::sync_checkout(&self.store, &project, &path);
-        let worktree = Worktree {
-            id: WorktreeId::generate(),
-            project_id: project_id.clone(),
-            path,
-            branch: branch.to_string(),
-            is_main: false,
-            sort_order: 0,
-        };
-        self.store.insert_worktree(&worktree)?;
-        self.broadcast(ServerEvent::EntityUpserted {
-            entity: Entity::Worktree(worktree.clone()),
-        });
-        self.run_project_setup(&worktree);
+        let worktree =
+            crate::workspace_worktree::place::create_at(self, project_id, branch, base, None)
+                .await?;
         Ok(EntityId::Worktree(worktree.id))
     }
 
