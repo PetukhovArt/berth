@@ -532,6 +532,16 @@ const MIGRATIONS: &[&str] = &[
       PRIMARY KEY (hub_key, id)
     );
     ",
+    "
+    CREATE TABLE agent_placements (
+      agent_id       TEXT PRIMARY KEY,
+      hub_key        TEXT NOT NULL,
+      work           TEXT NOT NULL,
+      requester      TEXT NOT NULL,
+      requester_name TEXT NOT NULL,
+      isolation      TEXT NOT NULL
+    );
+    ",
 ];
 
 pub struct Store {

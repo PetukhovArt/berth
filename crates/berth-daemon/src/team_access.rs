@@ -145,7 +145,7 @@ fn colleague(events: &[Event], who: &str) -> Result<(String, String)> {
     }
 }
 
-fn insert_grant(
+pub(crate) fn insert_grant(
     store: &Store,
     channel: &str,
     agent: &AgentId,

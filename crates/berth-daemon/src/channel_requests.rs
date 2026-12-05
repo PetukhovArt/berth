@@ -113,12 +113,14 @@ pub fn request_event(request: &FeedbackRequest) -> (String, Vec<Vec<String>>) {
 pub fn owner_answer(
     events: &[Event],
     seq: i64,
-    owner: &str,
+    answerers: &[&str],
     request: &FeedbackRequest,
 ) -> Option<(Answer, String)> {
     events
         .iter()
-        .filter(|e| e.kind == KIND_ANSWER && e.author == owner && refers_to(e, seq))
+        .filter(|e| {
+            e.kind == KIND_ANSWER && answerers.contains(&e.author.as_str()) && refers_to(e, seq)
+        })
         .find_map(|e| {
             Answer::parse(&e.content)
                 .filter(|a| a.fits(request))
@@ -358,7 +360,10 @@ impl Daemon {
             if let Some(last) = events.last() {
                 p.read_after = last.seq;
             }
-            let Some((answer, by)) = owner_answer(&events, p.seq, owner, &p.request) else {
+            let requester = crate::machine_work::requester_of(&self.store, agent);
+            let mut answerers = vec![owner];
+            answerers.extend(requester.as_deref());
+            let Some((answer, by)) = owner_answer(&events, p.seq, &answerers, &p.request) else {
                 continue;
             };
             match self.apply_answer(agent, answer).await {
@@ -533,10 +538,49 @@ mod tests {
             answer(14, "m-ann", "deny", 10),
         ];
         assert_eq!(
-            owner_answer(&events, 10, "m-ann", &request),
+            owner_answer(&events, 10, &["m-ann"], &request),
             Some((Answer::Deny, "m-ann-name".into()))
         );
-        assert_eq!(owner_answer(&events[..3], 10, "m-ann", &request), None);
+        assert_eq!(owner_answer(&events[..3], 10, &["m-ann"], &request), None);
+    }
+
+    #[test]
+    fn the_person_who_placed_an_agent_answers_its_request() {
+        let store = Store::open_in_memory().unwrap();
+        let placed = AgentId("agent-1".into());
+        let requester = berth_hub::Requester {
+            member: "m-bob".into(),
+            name: "bob".into(),
+        };
+        crate::machine_work::remember_placement(
+            &store,
+            &placed,
+            "https://team.example",
+            "mw-1",
+            &requester,
+            berth_core::machines::Isolation::Host,
+        )
+        .unwrap();
+        let request = permission();
+        let events = vec![
+            answer(11, "m-eve", "deny", 10),
+            answer(12, "m-bob", "allow", 10),
+        ];
+        let answerers_of = |agent: &AgentId| {
+            let mut answerers = vec!["m-ann".to_owned()];
+            answerers.extend(crate::machine_work::requester_of(&store, agent));
+            answerers
+        };
+
+        let of_placed = answerers_of(&placed);
+        let of_placed: Vec<&str> = of_placed.iter().map(String::as_str).collect();
+        assert_eq!(
+            owner_answer(&events, 10, &of_placed, &request),
+            Some((Answer::Allow, "m-bob-name".into()))
+        );
+        let of_own = answerers_of(&AgentId("agent-2".into()));
+        let of_own: Vec<&str> = of_own.iter().map(String::as_str).collect();
+        assert_eq!(owner_answer(&events, 10, &of_own, &request), None);
     }
 
     #[test]

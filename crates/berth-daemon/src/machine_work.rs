@@ -132,6 +132,44 @@ async fn clone_into(remote: &str, dir: &Path) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn remember_placement(
+    store: &Store,
+    agent: &AgentId,
+    hub_key: &str,
+    work: &str,
+    requester: &Requester,
+    isolation: Isolation,
+) -> Result<()> {
+    store.conn().execute(
+        "INSERT OR REPLACE INTO agent_placements
+           (agent_id, hub_key, work, requester, requester_name, isolation)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            agent.as_str(),
+            hub_key,
+            work,
+            requester.member,
+            requester.name,
+            isolation.as_str()
+        ],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn requester_of(store: &Store, agent: &AgentId) -> Option<String> {
+    store
+        .conn()
+        .query_row(
+            "SELECT requester FROM agent_placements WHERE agent_id = ?1",
+            [agent.as_str()],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
+        .filter(|member| !member.is_empty())
+}
+
 async fn accepts(hub: &HubClient, config: &Config, requester: &Requester) -> Result<()> {
     if config
         .machine_accept
@@ -191,7 +229,7 @@ impl Daemon {
             Ok(Some(outcome)) => outcome,
             Ok(None) => {
                 let outcome = self
-                    .start_placed(hub_key, hub, &item.work)
+                    .start_placed(hub_key, hub, &item.id, &item.work)
                     .await
                     .map_err(|e| format!("{e:#}"));
                 if let Err(e) = settle(&self.store, hub_key, &item.id, &outcome) {
@@ -232,6 +270,7 @@ impl Daemon {
         self: &Arc<Self>,
         hub_key: &str,
         hub: &HubClient,
+        work_id: &str,
         work: &MachineWork,
     ) -> Result<Started> {
         let MachineWork::StartAgent {
@@ -288,12 +327,30 @@ impl Daemon {
         let EntityId::Agent(agent) = created else {
             bail!("starting the Agent returned no Agent");
         };
+        if let Err(e) =
+            remember_placement(&self.store, &agent, hub_key, work_id, requester, *isolation)
+        {
+            tracing::warn!(agent = %agent, error = %e, "recording who placed the Agent failed");
+        }
         let machine = crate::machines::machine_name(&config);
         let channel = match self
             .announce_placed(hub, &agent, &name, channel.as_deref(), requester, &machine)
             .await
         {
-            Ok(key) => Some(key),
+            Ok(key) => {
+                if !requester.member.is_empty() {
+                    if let Err(e) = crate::team_access::insert_grant(
+                        &self.store,
+                        &key,
+                        &agent,
+                        &requester.member,
+                        &requester.name,
+                    ) {
+                        tracing::warn!(agent = %agent, error = %e, "granting the requester failed");
+                    }
+                }
+                Some(key)
+            }
             Err(e) => {
                 tracing::warn!(agent = %agent, error = %e, "telling the requester in a Channel failed");
                 None
