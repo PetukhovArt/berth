@@ -2,7 +2,7 @@ import { computed, shallowRef } from 'vue';
 import { listOtherMachines, useHubAdmin, useMay, type Isolation, type Machine } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
 
-const THIS_MACHINE = '';
+const THIS_MACHINE = '#this';
 export const ANY_WITH_LABELS = '*';
 const SANDBOX = '#sandbox';
 const CONTAINER_LABEL = 'isolation:container';
