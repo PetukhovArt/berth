@@ -1,7 +1,7 @@
-use berth_core::rules::decide::Recipient;
+use berth_core::rules::decide::{run_id, Recipient};
 use berth_core::rules::parse_rule;
-use berth_hub::client::{DispatchStep, HubClient, RuleDispatch};
-use berth_hub::{serve, AdminChange, Hub};
+use berth_hub::client::{DispatchAccess, DispatchStep, HubClient, RuleDispatch};
+use berth_hub::{serve, AdminChange, Hub, OrgChange};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -105,4 +105,82 @@ reaction:
     assert!(ann.rule_dispatch().await.unwrap().is_empty());
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert_eq!(posts(&ann).await, ["fixing"]);
+}
+
+#[tokio::test]
+async fn a_workspace_rules_new_agent_prompt_is_served_only_to_a_daemon_that_asks_for_access() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    let (id, token) = HubClient::pair(&url, "eve").await.unwrap();
+    HubClient::new(&url, "admin-secret")
+        .unwrap()
+        .admin_change(&AdminChange::SetRole {
+            member: id,
+            role: "admin".into(),
+        })
+        .await
+        .unwrap();
+    let eve = HubClient::new(&url, &token).unwrap();
+    let shop = eve
+        .org_change(&OrgChange::SaveWorkspace {
+            id: None,
+            name: "shop".into(),
+            slug: "shop".into(),
+        })
+        .await
+        .unwrap()
+        .workspaces
+        .into_iter()
+        .find(|w| w.slug == "shop")
+        .unwrap()
+        .id;
+    let at = now_ms();
+    let rule = format!(
+        r#"v: 1
+name: nightly
+scope: workspace:{shop}
+trigger:
+  on: schedule.due
+  source: {{ schedule: {{ at_ms: {at} }} }}
+reaction:
+  steps:
+    - send_prompt: {{ to: {{ agent: agent-1 }}, text: "look" }}
+    - send_prompt: {{ to: {{ new_agent: {{ worktree: wt-1, kind: claude }} }}, text: "fix" }}
+"#
+    );
+    let ast = serde_json::to_value(parse_rule(&rule).unwrap()).unwrap();
+    let published = eve.publish_rule(&ast).await.unwrap().rule;
+
+    let existing = dispatched(&eve).await;
+    assert_eq!(eve.rule_dispatch_with_access().await.unwrap(), existing);
+    let [first] = existing.as_slice() else {
+        panic!("{existing:?}")
+    };
+    assert_eq!(first.access, None);
+    eve.rule_dispatch_done(&first.key, Ok(Some("agent-1")))
+        .await
+        .unwrap();
+
+    let marked = eve.rule_dispatch_with_access().await.unwrap();
+    let [second] = marked.as_slice() else {
+        panic!("{marked:?}")
+    };
+    assert!(matches!(
+        &second.step,
+        DispatchStep::SendPrompt {
+            to: Recipient::NewAgent { .. },
+            ..
+        }
+    ));
+    let event = format!("{}@{at}", published.id);
+    assert_eq!(
+        second.access,
+        Some(DispatchAccess {
+            workspace: shop,
+            rule: published.id.clone(),
+            run: run_id(&published.id, &published.version, &event),
+        })
+    );
+    assert!(eve.rule_dispatch().await.unwrap().is_empty());
+    assert_eq!(eve.rule_dispatch_with_access().await.unwrap(), marked);
 }

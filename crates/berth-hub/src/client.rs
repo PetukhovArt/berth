@@ -13,7 +13,7 @@ use crate::protocol::{
 };
 use crate::rights::Me;
 use crate::rules::canvas::{RuleCanvas, CANVAS_RUNS};
-pub use crate::rules::run::{DispatchDone, DispatchStep, RuleDispatch};
+pub use crate::rules::run::{DispatchAccess, DispatchDone, DispatchStep, RuleDispatch};
 use crate::rules::{Published, RuleView};
 use crate::store::{ChannelSummary, Event, Mention, KIND_MESSAGE};
 use crate::stream::{RuleSubscription, Subscription};
@@ -610,8 +610,15 @@ impl HubClient {
     }
 
     pub async fn rule_dispatch(&self) -> Result<Vec<RuleDispatch>> {
-        let rows: Vec<Value> =
-            serde_json::from_value(self.rules_call("GET", "/rules/dispatch", None).await?)?;
+        self.dispatch_rows("/rules/dispatch").await
+    }
+
+    pub async fn rule_dispatch_with_access(&self) -> Result<Vec<RuleDispatch>> {
+        self.dispatch_rows("/rules/dispatch?access=1").await
+    }
+
+    async fn dispatch_rows(&self, path: &str) -> Result<Vec<RuleDispatch>> {
+        let rows: Vec<Value> = serde_json::from_value(self.rules_call("GET", path, None).await?)?;
         Ok(rows
             .into_iter()
             .filter_map(|row| {
@@ -619,6 +626,7 @@ impl HubClient {
                 Some(serde_json::from_value(row).unwrap_or(RuleDispatch {
                     key,
                     step: DispatchStep::Unknown,
+                    access: None,
                 }))
             })
             .collect())

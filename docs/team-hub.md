@@ -401,3 +401,7 @@ account off or revoking a member stops new leases at once, but a secret already 
 that machine until you rotate it, and for a gateway change the proxy's key too. `GET /models` marks an
 account with `leased_to_revoked` when it was leased to a member who is now revoked since its last
 rotation: rotate that one.
+
+A workspace rule's `send_prompt` to a new Agent is marked as needing a team Model Account, and the hub
+gives it only to a daemon new enough to lease one, so an older daemon never starts it on your own
+sign-in and the run waits for a newer one; a prompt to an existing Agent is not marked.

@@ -2,7 +2,7 @@ use std::collections::{HashSet, VecDeque};
 use std::time::Duration;
 
 use anyhow::Result;
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::Json;
 use berth_core::rules::decide::{
@@ -59,10 +59,19 @@ pub enum DispatchStep {
     Unknown,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DispatchAccess {
+    pub workspace: String,
+    pub rule: String,
+    pub run: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RuleDispatch {
     pub key: String,
     pub step: DispatchStep,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<DispatchAccess>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -483,12 +492,21 @@ impl Store {
                         error,
                     }));
                 }
+                let access = match (&run.rule.scope, to) {
+                    (Scope::Workspace(own), Recipient::NewAgent { .. }) => Some(DispatchAccess {
+                        workspace: run.workspace.clone().unwrap_or_else(|| own.clone()),
+                        rule: run.rule_id.clone(),
+                        run: run.id.clone(),
+                    }),
+                    _ => None,
+                };
                 let payload = RuleDispatch {
                     key: key.clone(),
                     step: DispatchStep::SendPrompt {
                         to: to.clone(),
                         text: text.clone(),
                     },
+                    access,
                 };
                 let queued = self.db.execute(
                     "INSERT OR IGNORE INTO rule_dispatch
@@ -954,7 +972,18 @@ pub(crate) async fn execute(s: Shared) {
     }
 }
 
-pub(crate) async fn dispatch(State(s): State<Shared>, headers: HeaderMap) -> Reply {
+#[derive(Deserialize)]
+pub(crate) struct DispatchQuery {
+    #[serde(default)]
+    access: Option<u8>,
+}
+
+pub(crate) async fn dispatch(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<DispatchQuery>,
+) -> Reply {
+    let with_access = q.access == Some(1);
     let store = s.store.lock().unwrap();
     let m = authorize(&store, &headers, Need::Signed)?.into_member()?;
     let rows = store
@@ -966,7 +995,8 @@ pub(crate) async fn dispatch(State(s): State<Shared>, headers: HeaderMap) -> Rep
         .map_err(Refusal::Internal)?;
     let rows: Vec<Value> = rows
         .iter()
-        .filter_map(|row| serde_json::from_str(row).ok())
+        .filter_map(|row| serde_json::from_str::<Value>(row).ok())
+        .filter(|row| with_access || row.get("access").is_none_or(Value::is_null))
         .collect();
     Ok(Json(json!(rows)))
 }
