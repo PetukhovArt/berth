@@ -1,5 +1,5 @@
 import { computed, ref, shallowRef, watch } from 'vue';
-import { attentionOf, externalTarget, urgencyOf, useBerth, useExternalSessions, useSessionDock, useSessionStates, useOpenWorkspace, type AttentionKind, type SessionNode, type SessionState } from '../../../entities/session';
+import { attentionOf, externalTarget, urgencyOf, useBerth, useExternalSessions, useSessionDock, useSessionStates, useOpenTeamWorkspace, useOpenWorkspace, type AttentionKind, type SessionNode, type SessionState } from '../../../entities/session';
 import { useDock } from '../../../shared/model/dock';
 
 export type InboxEntry = { key: string; state: SessionState; kind: AttentionKind; since: number | null; place: string; node: SessionNode | undefined };
@@ -58,7 +58,10 @@ function createInbox() {
     setInterval(() => (now.value = Date.now()), TICK_MS);
   }
   const openWorkspace = useOpenWorkspace();
+  const openTeamWorkspace = useOpenTeamWorkspace();
   const openProjects = computed(() => {
+    const team = openTeamWorkspace.value;
+    if (team) return team.projects;
     const id = openWorkspace.value;
     const workspace = id ? berth?.tree.value.find((node) => node.id === id) : undefined;
     return workspace ? new Set(workspace.projects.map((project) => project.id)) : null;

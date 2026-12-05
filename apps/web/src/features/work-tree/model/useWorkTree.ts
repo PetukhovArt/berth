@@ -1,5 +1,5 @@
 import { computed, effectScope, shallowRef, watch } from 'vue';
-import { useExternalSessions, useBerth, useOpenWorkspace, useSessionStates } from '../../../entities/session';
+import { useExternalSessions, useBerth, useOpenTeamWorkspace, useOpenWorkspace, useSessionStates } from '../../../entities/session';
 import { createMyIssues } from '../../../entities/jira-issue';
 import { useConnectors, type ChangeRequestRef, type InboxItem } from '../../../shared/api/connectors/api';
 import { itemId, useForgeInbox } from '../../../entities/merge-request';
@@ -67,6 +67,7 @@ function createWorkTree(scope: Scope) {
   const external = useExternalSessions();
   const states = useSessionStates();
   const openWorkspace = useOpenWorkspace();
+  const openTeamWorkspace = useOpenTeamWorkspace();
   const { connectors } = useConnectors();
   const inbox = useForgeInbox();
   const jira = createMyIssues(scope);
@@ -182,9 +183,16 @@ function createWorkTree(scope: Scope) {
     },
   );
 
+  const scopedTree = computed(() => {
+    const tree = berth?.tree.value ?? [];
+    const team = openTeamWorkspace.value;
+    if (team) return tree.map((workspace) => ({ ...workspace, projects: workspace.projects.filter((project) => team.projects.has(project.id)) })).filter((workspace) => workspace.projects.length);
+    return tree.filter((workspace) => !openWorkspace.value || workspace.id === openWorkspace.value);
+  });
+
   const sources = computed<Sources>(() => ({
     berth: berth !== null,
-    workspaces: (berth?.tree.value ?? []).filter((workspace) => !openWorkspace.value || workspace.id === openWorkspace.value),
+    workspaces: scopedTree.value,
     entities: berth?.entities.value,
     external: external?.sessions.value ?? [],
     archivedExternal: external?.archived.value ?? [],

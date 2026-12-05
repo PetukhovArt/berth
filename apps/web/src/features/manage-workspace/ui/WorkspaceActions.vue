@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
-import { VButton, VInputText, VMessage } from '../../../shared/ui/kit';
+import { VButton, VInputText, VMessage, vTooltip } from '../../../shared/ui/kit';
+import { Pencil, Trash2 } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useBerth, useAction, addWorkspace, removeWorkspace, renameWorkspace } from '../../../entities/session';
 import ActionMenu from '../../../shared/ui/ActionMenu.vue';
 import ConfirmPopover from '../../../shared/ui/ConfirmPopover.vue';
 
-const props = defineProps<{ workspaceId?: string }>();
+const props = defineProps<{ workspaceId?: string; inline?: boolean }>();
 
 type Mode = 'idle' | 'creating' | 'renaming';
 
@@ -56,8 +57,16 @@ function askRemove() {
 
 <template>
   <div v-if="berth" ref="root" class="actions">
+    <template v-if="workspaceId && inline">
+      <VButton v-if="!editing" v-tooltip="t('common.rename')" size="small" text severity="secondary" :aria-label="t('common.rename')" data-testid="workspace-rename" @click="open('renaming', current?.name ?? '')">
+        <template #icon><Pencil :size="13" /></template>
+      </VButton>
+      <VButton v-if="!editing" v-tooltip="t('common.delete')" size="small" text severity="secondary" :aria-label="t('common.delete')" data-testid="workspace-delete" @click="askRemove">
+        <template #icon><Trash2 :size="13" /></template>
+      </VButton>
+    </template>
     <ActionMenu
-      v-if="workspaceId"
+      v-else-if="workspaceId"
       testid="workspace-menu"
       :label="t('agents.workspace.actions')"
       :remove-label="t('common.delete')"

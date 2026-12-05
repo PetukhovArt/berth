@@ -11,6 +11,7 @@ This file holds the terms the code has today. Platform terms that are planned bu
 
 **Workspace**
 A named group of Projects. Exactly one Workspace is open per client connection; the others keep running in the background.
+A personal Workspace is a row in the Daemon, and the Daemon keeps the Workspaces of its embedded hub equal to its own (`workspace_hub`), so the same Projects are grouped the same way on that hub. A team Workspace is one team's set of co-dependent repos on the team hub; it is never stored on the machine. The title bar switcher lists it under Team as a scope of the client (`GetOrg`): choosing it shows in the tree, the Inbox and the rules canvas only the checkouts of its Projects on the hub, and it cannot be renamed or deleted there.
 _Avoid_: project group
 
 **Open Workspace**

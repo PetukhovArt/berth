@@ -1,6 +1,6 @@
-import { onScopeDispose, shallowRef, watch } from 'vue';
+import { computed, onScopeDispose, shallowRef, watch } from 'vue';
 import { parseCanvases, type RuleCanvases } from '../../../entities/rule';
-import { BerthCallError, call, describeError, onHubChanged, useOpenWorkspace } from '../../../entities/session';
+import { BerthCallError, call, describeError, onHubChanged, useOpenTeamWorkspace, useOpenWorkspace } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
 
 async function listRuleCanvas(workspace: string | null): Promise<RuleCanvases> {
@@ -13,6 +13,8 @@ async function listRuleCanvas(workspace: string | null): Promise<RuleCanvases> {
 
 export function useRuleCanvas() {
   const workspace = useOpenWorkspace();
+  const team = useOpenTeamWorkspace();
+  const scope = computed(() => (team.value ? `team:${team.value.id}:${team.value.hubProjects.join(',')}` : workspace.value));
   const canvases = shallowRef<RuleCanvases | null>(null);
   const failure = shallowRef<string | null>(null);
   const loading = shallowRef(false);
@@ -23,9 +25,10 @@ export function useRuleCanvas() {
     const mine = ++generation;
     loading.value = true;
     try {
-      const next = await listRuleCanvas(workspace.value);
+      const teamScope = team.value;
+      const next = await listRuleCanvas(teamScope ? null : workspace.value);
       if (mine !== generation) return;
-      canvases.value = next;
+      canvases.value = teamScope ? { ...next, hubProjects: teamScope.hubProjects } : next;
       failure.value = null;
       updatedAt.value = Date.now();
     } catch (error) {
@@ -35,7 +38,7 @@ export function useRuleCanvas() {
     }
   }
 
-  watch(workspace, () => void refresh(), { immediate: true });
+  watch(scope, () => void refresh(), { immediate: true });
   onScopeDispose(onHubChanged(() => void refresh()));
 
   return { canvases, failure, loading, updatedAt, refresh };
