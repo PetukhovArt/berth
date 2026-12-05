@@ -523,6 +523,15 @@ const MIGRATIONS: &[&str] = &[
       PRIMARY KEY (agent_id, session, model)
     );
     ",
+    "
+    CREATE TABLE machine_work_taken (
+      hub_key  TEXT NOT NULL,
+      id       TEXT NOT NULL,
+      taken_at INTEGER NOT NULL,
+      outcome  TEXT,
+      PRIMARY KEY (hub_key, id)
+    );
+    ",
 ];
 
 pub struct Store {

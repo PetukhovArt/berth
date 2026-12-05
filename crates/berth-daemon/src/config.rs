@@ -51,6 +51,7 @@ pub struct Config {
     pub machine_labels: Vec<String>,
     pub machine_accept: Vec<String>,
     pub machine_max_agents: u32,
+    pub machine_projects_dir: Option<String>,
     pub model_rates: berth_core::model_access::ModelRates,
 }
 
@@ -87,6 +88,7 @@ impl Default for Config {
             machine_labels: Vec::new(),
             machine_accept: vec![MACHINE_ACCEPT_OWN.to_owned()],
             machine_max_agents: 4,
+            machine_projects_dir: None,
             model_rates: Default::default(),
         }
     }
@@ -94,6 +96,7 @@ impl Default for Config {
 
 pub const DEFAULT_WEBHOOK_PORT: u16 = 47821;
 pub const MACHINE_ACCEPT_OWN: &str = "own";
+pub const MACHINE_ACCEPT_TEAM: &str = "team";
 
 impl Config {
     pub fn load() -> Self {

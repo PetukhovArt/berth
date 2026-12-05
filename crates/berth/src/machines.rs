@@ -1,8 +1,10 @@
-use anyhow::Result;
+use anyhow::{bail, Result};
 use berth_core::ClientRequest;
-use serde_json::Value;
+use serde_json::{json, Value};
 
-use crate::client::ONE_SHOT_REQ_ID;
+use crate::client::{connect_or_spawn, local_dir, ONE_SHOT_REQ_ID};
+use crate::sessions::snapshot;
+use crate::start::{resolve_project, StartRequest};
 use crate::store::{hub_name, hub_reply};
 
 fn machines() -> Result<Value> {
@@ -128,5 +130,53 @@ pub fn run_check() -> Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+async fn project_of(req: &StartRequest) -> Result<String> {
+    let mut conn = connect_or_spawn().await?;
+    let s = snapshot(&mut conn).await?;
+    let dir = local_dir(&req.project).ok();
+    let target = resolve_project(
+        &req.project,
+        dir.as_deref(),
+        &s.workspaces,
+        &s.projects,
+        &s.worktrees,
+    )?;
+    Ok(target.project.0)
+}
+
+pub fn run_place(
+    req: StartRequest,
+    on: Option<String>,
+    labels: Vec<String>,
+    isolation: Option<String>,
+) -> Result<()> {
+    let prompt = req.prompt.trim();
+    if prompt.is_empty() {
+        bail!("the prompt is empty: the new session needs a task to start on");
+    }
+    let project = crate::client::runtime()?.block_on(project_of(&req))?;
+    let target = match on {
+        Some(machine) => json!({ "machine": machine }),
+        None => json!({ "label": labels }),
+    };
+    let ask = json!({
+        "project": project,
+        "branch": req.worktree,
+        "base": req.base,
+        "harness": req.kind.unwrap_or_default().as_str(),
+        "model": req.model,
+        "effort": req.effort,
+        "prompt": prompt,
+        "on": target,
+        "isolation": isolation.as_deref().unwrap_or("host"),
+    });
+    let placed = hub_reply(ClientRequest::PlaceAgent {
+        req_id: ONE_SHOT_REQ_ID,
+        placement_json: ask.to_string(),
+    })?;
+    println!("{}", serde_json::to_string_pretty(&placed)?);
     Ok(())
 }

@@ -204,6 +204,27 @@ enum Command {
             help = "Who pays for the session: a Model Account's name or personal (default: the Workspace's default)"
         )]
         access: Option<String>,
+        #[arg(
+            long,
+            value_name = "MACHINE",
+            conflicts_with_all = ["label", "definition", "chat", "name", "access"],
+            help = "Start the session on this Machine of your hub instead of here: the hub sends it the work, and it checks the Project out when it has no copy; prints the placed work as JSON"
+        )]
+        on: Option<String>,
+        #[arg(
+            long,
+            value_name = "LABEL",
+            conflicts_with_all = ["on", "definition", "chat", "name", "access"],
+            help = "Start the session on one of your or the team's Machines that carries this label, such as gpu; repeat for more labels"
+        )]
+        label: Vec<String>,
+        #[arg(
+            long,
+            value_name = "ISOLATION",
+            value_parser = ["host", "container"],
+            help = "With --on or --label: run the Agent on the Machine itself (host, the default) or in a container there"
+        )]
+        isolation: Option<String>,
     },
     #[command(
         about = "Type a prompt into a session, or start a new session on it, after --in (once), repeating with --every"
@@ -925,19 +946,29 @@ fn main() -> Result<()> {
             name,
             definition,
             access,
-        }) => start::run_start(start::StartRequest {
-            project,
-            prompt: prompt.join(" "),
-            worktree,
-            base,
-            kind,
-            model,
-            effort,
-            chat,
-            name,
-            definition,
-            access,
-        }),
+            on,
+            label,
+            isolation,
+        }) => {
+            let req = start::StartRequest {
+                project,
+                prompt: prompt.join(" "),
+                worktree,
+                base,
+                kind,
+                model,
+                effort,
+                chat,
+                name,
+                definition,
+                access,
+            };
+            if on.is_some() || !label.is_empty() {
+                machines::run_place(req, on, label, isolation)
+            } else {
+                start::run_start(req)
+            }
+        }
         Some(Command::Schedule {
             prompt,
             delay,

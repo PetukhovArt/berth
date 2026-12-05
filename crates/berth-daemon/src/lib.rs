@@ -33,6 +33,7 @@ mod hub_store_credential;
 mod hub_stream;
 pub mod launch;
 pub mod lifecycle;
+mod machine_work;
 mod machines;
 pub mod messenger;
 pub mod metrics;
@@ -42,6 +43,7 @@ mod org_view;
 pub mod orphans;
 pub mod overlaps;
 pub mod pacer_migration;
+mod placing;
 pub mod presence;
 pub mod prewarm;
 pub mod project_pins;
@@ -258,6 +260,7 @@ async fn serve() -> Result<()> {
     tokio::spawn(daemon.clone().run_rule_streams(rule_push.clone()));
     tokio::spawn(daemon.clone().run_rule_dispatch(rule_push));
     tokio::spawn(daemon.clone().run_machine_registration());
+    tokio::spawn(daemon.clone().run_machine_work());
     watchers::start(&daemon, &config::Config::load(), hub_push, bridge).await;
 
     // Learn which agent CLIs are installed before anyone asks, so a create

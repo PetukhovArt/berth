@@ -315,7 +315,17 @@ berth machines list [--json]   # the Machines of each hub: name, owner, live or 
                                # own and the team's their team status, Agents running and labels
 berth machines check           # what this machine offers: id, name, labels, isolation, the agent CLIs
                                # on the PATH, capacity, and whether each hub has it registered
+berth start <project> <prompt...> --on <machine> | --label <label>... [--worktree <branch>] [--isolation host]
+                               # start the session on another Machine through the team hub
 ```
+
+With `--on` or `--label` the hub picks a live Machine you may use: your own, a team Machine, or one
+whose owner lists you in `machine_accept`; a label target looks only at your own and the team's. It
+prefers a Machine that already has the Project, then the one running the fewest Agents. That Machine
+takes the work within 5 seconds, clones the Project from its origin into `machine_projects_dir` when it
+has no copy, starts the Agent on the host and adds you to the session's Channel, where it says it
+started. A Machine that cannot take it says why, one line per Machine. Container isolation is not
+there yet.
 
 ## JSON for scripts and chat bots
 

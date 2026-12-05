@@ -1,0 +1,529 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{anyhow, bail, Context, Result};
+use berth_core::machines::Isolation;
+use berth_core::{AgentId, AgentKind, EntityId, ProjectId, WorktreeId};
+use berth_hub::client::HubClient;
+use berth_hub::{MachineWork, Requester, WorkDone, WorkItem, WorkProject, KIND_MESSAGE};
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+use crate::config::{Config, MACHINE_ACCEPT_TEAM};
+use crate::registry::{CreateAgentSpec, Daemon};
+use crate::rule_hubs::RuleHubs;
+use crate::store::Store;
+
+const PULL_EVERY: Duration = Duration::from_secs(5);
+const PROJECTS_DIR: &str = "machine-projects";
+const LOST_BY_AN_EARLIER_DAEMON: &str =
+    "unknown: berth stopped while it started this Agent, so it is not started again";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Started {
+    agent: String,
+    channel: Option<String>,
+}
+
+type Outcome = std::result::Result<Started, String>;
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn take_before_start(store: &Store, hub_key: &str, id: &str) -> Result<Option<Outcome>> {
+    let conn = store.conn();
+    let before: Option<Option<String>> = conn
+        .query_row(
+            "SELECT outcome FROM machine_work_taken WHERE hub_key = ?1 AND id = ?2",
+            params![hub_key, id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match before {
+        Some(Some(outcome)) => Ok(Some(serde_json::from_str(&outcome)?)),
+        Some(None) => Ok(Some(Err(LOST_BY_AN_EARLIER_DAEMON.to_owned()))),
+        None => {
+            conn.execute(
+                "INSERT INTO machine_work_taken (hub_key, id, taken_at) VALUES (?1, ?2, ?3)",
+                params![hub_key, id, now_ms()],
+            )?;
+            Ok(None)
+        }
+    }
+}
+
+fn settle(store: &Store, hub_key: &str, id: &str, outcome: &Outcome) -> Result<()> {
+    store.conn().execute(
+        "UPDATE machine_work_taken SET outcome = ?3 WHERE hub_key = ?1 AND id = ?2",
+        params![hub_key, id, serde_json::to_string(outcome)?],
+    )?;
+    Ok(())
+}
+
+fn forget(store: &Store, hub_key: &str, id: &str) -> Result<()> {
+    store.conn().execute(
+        "DELETE FROM machine_work_taken WHERE hub_key = ?1 AND id = ?2",
+        params![hub_key, id],
+    )?;
+    Ok(())
+}
+
+fn local_project(store: &Store, hub_key: &str, hub_project: &str) -> Result<Option<ProjectId>> {
+    let found: Option<String> = store
+        .conn()
+        .query_row(
+            "SELECT h.project_id FROM hub_projects h JOIN projects p ON p.id = h.project_id
+             WHERE h.hub_key = ?1 AND h.hub_project = ?2 ORDER BY p.sort_order LIMIT 1",
+            params![hub_key, hub_project],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(found.map(ProjectId))
+}
+
+fn project_at(store: &Store, dir: &Path) -> Result<Option<ProjectId>> {
+    let (projects, _, _, _) = store.load_tree()?;
+    Ok(projects
+        .into_iter()
+        .find(|p| p.repo_path == dir)
+        .map(|p| p.id))
+}
+
+fn projects_dir(config: &Config) -> PathBuf {
+    match config.machine_projects_dir.as_deref().map(str::trim) {
+        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
+        _ => berth_core::paths::data_dir().join(PROJECTS_DIR),
+    }
+}
+
+fn folder_of(hub_project: &str) -> String {
+    hub_project
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+async fn clone_into(remote: &str, dir: &Path) -> Result<()> {
+    let parent = dir
+        .parent()
+        .ok_or_else(|| anyhow!("no folder above {}", dir.display()))?;
+    tokio::fs::create_dir_all(parent)
+        .await
+        .with_context(|| format!("create {}", parent.display()))?;
+    let target = dir.to_string_lossy().into_owned();
+    crate::git::git(parent, &["clone", "--quiet", "--", remote, &target])
+        .await
+        .with_context(|| {
+            format!(
+                "cloning {remote} on this Machine failed: clone it by hand and add it with `berth add`"
+            )
+        })?;
+    Ok(())
+}
+
+async fn accepts(hub: &HubClient, config: &Config, requester: &Requester) -> Result<()> {
+    if config
+        .machine_accept
+        .iter()
+        .any(|a| a == MACHINE_ACCEPT_TEAM || a == &requester.member)
+    {
+        return Ok(());
+    }
+    if hub.me().await?.id == requester.member {
+        return Ok(());
+    }
+    bail!(
+        "this Machine takes no work from {}: its owner lists who may in `machine_accept`",
+        requester.name
+    )
+}
+
+impl Daemon {
+    pub(crate) async fn run_machine_work(self: Arc<Self>) {
+        loop {
+            match crate::machines::machine_id(&self.store) {
+                Ok(machine) => {
+                    let hubs = RuleHubs::now();
+                    for (hub_key, hub) in hubs.reachable() {
+                        self.pull_machine_work(&machine, hub_key, hub).await;
+                    }
+                }
+                Err(e) => tracing::warn!(error = %e, "reading this Machine's id failed"),
+            }
+            tokio::select! {
+                _ = self.shutdown.cancelled() => break,
+                _ = tokio::time::sleep(PULL_EVERY) => {}
+            }
+        }
+    }
+
+    pub(crate) async fn pull_machine_work(
+        self: &Arc<Self>,
+        machine: &str,
+        hub_key: &str,
+        hub: &HubClient,
+    ) {
+        match hub.machine_work(machine).await {
+            Ok(items) => {
+                for item in items {
+                    self.take_machine_work(hub_key, hub, item).await;
+                }
+            }
+            Err(e) => {
+                tracing::debug!(hub = hub_key, error = %e, "reading the work placed on this Machine failed")
+            }
+        }
+    }
+
+    async fn take_machine_work(self: &Arc<Self>, hub_key: &str, hub: &HubClient, item: WorkItem) {
+        let outcome = match take_before_start(&self.store, hub_key, &item.id) {
+            Ok(Some(outcome)) => outcome,
+            Ok(None) => {
+                let outcome = self
+                    .start_placed(hub_key, hub, &item.work)
+                    .await
+                    .map_err(|e| format!("{e:#}"));
+                if let Err(e) = settle(&self.store, hub_key, &item.id, &outcome) {
+                    tracing::warn!(work = %item.id, error = %e, "recording placed work failed");
+                }
+                outcome
+            }
+            Err(e) => {
+                tracing::warn!(work = %item.id, error = %e, "taking placed work failed");
+                return;
+            }
+        };
+        let done = match outcome {
+            Ok(started) => WorkDone {
+                id: item.id.clone(),
+                agent: Some(started.agent),
+                channel: started.channel,
+                error: None,
+            },
+            Err(error) => WorkDone {
+                id: item.id.clone(),
+                agent: None,
+                channel: None,
+                error: Some(error),
+            },
+        };
+        match hub.machine_work_done(&done).await {
+            Ok(()) => {
+                if let Err(e) = forget(&self.store, hub_key, &item.id) {
+                    tracing::warn!(work = %item.id, error = %e, "forgetting placed work failed");
+                }
+            }
+            Err(e) => tracing::debug!(work = %item.id, error = %e, "reporting placed work failed"),
+        }
+    }
+
+    async fn start_placed(
+        self: &Arc<Self>,
+        hub_key: &str,
+        hub: &HubClient,
+        work: &MachineWork,
+    ) -> Result<Started> {
+        let MachineWork::StartAgent {
+            project,
+            branch,
+            base,
+            harness,
+            model,
+            effort,
+            prompt,
+            isolation,
+            requester,
+            channel,
+            ..
+        } = work
+        else {
+            bail!("this Machine runs a berth too old for this work: update berth on it");
+        };
+        if *isolation != Isolation::Host {
+            bail!(
+                "this Machine runs Agents on the host only, not in `{}` isolation",
+                isolation.as_str()
+            );
+        }
+        let config = Config::load();
+        accepts(hub, &config, requester).await?;
+        let kind = AgentKind::parse(harness)
+            .filter(|kind| AgentKind::NATIVE.contains(kind))
+            .ok_or_else(|| anyhow!("no harness `{harness}` in berth"))?;
+        let project_id = self.project_for(hub_key, project, &config).await?;
+        let worktree = self
+            .worktree_for(&project_id, branch.as_deref(), base.as_deref())
+            .await?;
+        let (_, _, agents, _) = self.store.load_tree()?;
+        let taken = agents
+            .iter()
+            .filter(|a| a.worktree_id == worktree)
+            .map(|a| a.name.clone())
+            .collect::<Vec<_>>();
+        let name = crate::sibling::sibling_name(&taken);
+        let created = self
+            .create_agent_by_default(CreateAgentSpec {
+                worktree,
+                name: name.clone(),
+                kind,
+                model: model.clone(),
+                effort: effort.clone(),
+                auto_title: true,
+                starting_prompt: Some(prompt.clone()),
+                definition: None,
+                access: None,
+            })
+            .await?;
+        let EntityId::Agent(agent) = created else {
+            bail!("starting the Agent returned no Agent");
+        };
+        let machine = crate::machines::machine_name(&config);
+        let channel = match self
+            .announce_placed(hub, &agent, &name, channel.as_deref(), requester, &machine)
+            .await
+        {
+            Ok(key) => Some(key),
+            Err(e) => {
+                tracing::warn!(agent = %agent, error = %e, "telling the requester in a Channel failed");
+                None
+            }
+        };
+        Ok(Started {
+            agent: agent.0,
+            channel,
+        })
+    }
+
+    async fn project_for(
+        self: &Arc<Self>,
+        hub_key: &str,
+        project: &WorkProject,
+        config: &Config,
+    ) -> Result<ProjectId> {
+        if let Some(id) = local_project(&self.store, hub_key, &project.id)? {
+            return Ok(id);
+        }
+        let dir = projects_dir(config).join(folder_of(&project.id));
+        let id = match project_at(&self.store, &dir)? {
+            Some(id) => id,
+            None => {
+                if !dir.exists() {
+                    if project.remote.trim().is_empty() {
+                        bail!(
+                            "this Machine has no checkout of `{}` and the work names no remote to clone",
+                            project.name
+                        );
+                    }
+                    clone_into(&project.remote, &dir).await?;
+                }
+                let name = Some(project.name.trim().to_owned()).filter(|n| !n.is_empty());
+                let EntityId::Project(id) = self.add_project(&dir, name, false, None).await? else {
+                    bail!("adding the clone returned no Project");
+                };
+                id
+            }
+        };
+        self.store.conn().execute(
+            "INSERT OR REPLACE INTO hub_projects (project_id, hub_key, hub_project)
+             VALUES (?1, ?2, ?3)",
+            params![id.0, hub_key, project.id],
+        )?;
+        Ok(id)
+    }
+
+    async fn worktree_for(
+        self: &Arc<Self>,
+        project: &ProjectId,
+        branch: Option<&str>,
+        base: Option<&str>,
+    ) -> Result<WorktreeId> {
+        let (_, worktrees, _, _) = self.store.load_tree()?;
+        let of_project: Vec<_> = worktrees
+            .iter()
+            .filter(|w| &w.project_id == project)
+            .collect();
+        let Some(branch) = branch.map(str::trim).filter(|b| !b.is_empty()) else {
+            return of_project
+                .iter()
+                .find(|w| w.is_main)
+                .map(|w| w.id.clone())
+                .ok_or_else(|| anyhow!("the Project has no root worktree on this Machine"));
+        };
+        if let Some(w) = of_project.iter().find(|w| w.branch == branch) {
+            return Ok(w.id.clone());
+        }
+        let (worktree, warning) = self
+            .create_worktree_from_base(project, branch, base)
+            .await?;
+        if let Some(warning) = warning {
+            tracing::info!(branch = %branch, warning = %warning, "placed work: the worktree was made with a warning");
+        }
+        Ok(worktree.id)
+    }
+
+    async fn announce_placed(
+        &self,
+        hub: &HubClient,
+        agent: &AgentId,
+        name: &str,
+        channel: Option<&str>,
+        requester: &Requester,
+        machine: &str,
+    ) -> Result<String> {
+        let key = match channel {
+            Some(key) => key.to_owned(),
+            None => self.agent_channel_key(agent)?,
+        };
+        let member = hub.register_agent(agent.as_str(), Some(name)).await?;
+        hub.create_channel(&key).await?;
+        if !requester.member.is_empty() {
+            hub.add_member(&key, &requester.member).await?;
+        }
+        let text = format!("Started on {machine} for {}.", requester.name);
+        hub.publish(&key, KIND_MESSAGE, &text, &[], Some(member.as_str()))
+            .await?;
+        Ok(key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hub_projects::tests::git_in;
+    use crate::hub_rules::tests::{test_hub, TEAM};
+    use crate::registry::tests::test_daemon;
+    use berth_hub::{MachineRegistration, PlaceTarget, Placement, WorkStatus};
+    use serde_json::json;
+
+    fn bare_repo_with_a_commit(root: &Path) -> PathBuf {
+        let seed = root.join("seed");
+        std::fs::create_dir(&seed).unwrap();
+        git_in(&seed, &["init", "-q", "-b", "main"]);
+        std::fs::write(seed.join("README.md"), "shop").unwrap();
+        git_in(&seed, &["add", "README.md"]);
+        git_in(
+            &seed,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-q",
+                "-m",
+                "seed",
+            ],
+        );
+        let bare = root.join("shop.git");
+        git_in(
+            root,
+            &[
+                "clone",
+                "-q",
+                "--bare",
+                &seed.to_string_lossy(),
+                &bare.to_string_lossy(),
+            ],
+        );
+        bare
+    }
+
+    #[tokio::test]
+    async fn work_for_a_repo_this_machine_lacks_is_cloned_once_and_never_started_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let remote = bare_repo_with_a_commit(dir.path());
+        let daemon = test_daemon();
+        let clones = dir.path().join("machines");
+        let config = Config {
+            machine_projects_dir: Some(clones.to_string_lossy().into_owned()),
+            ..Config::default()
+        };
+        let project = WorkProject {
+            id: "hp-shop".into(),
+            remote: remote.to_string_lossy().into_owned(),
+            name: "shop".into(),
+        };
+
+        let first = daemon.project_for(TEAM, &project, &config).await.unwrap();
+        let again = daemon.project_for(TEAM, &project, &config).await.unwrap();
+        assert_eq!(first, again, "the second work reuses the clone");
+        assert!(clones.join("hp-shop").join("README.md").exists());
+        let worktree = daemon
+            .worktree_for(&first, Some("fix-login"), None)
+            .await
+            .unwrap();
+        let made = daemon.store.get_worktree(&worktree).unwrap().unwrap();
+        assert_eq!(made.branch, "fix-login");
+        assert_eq!(
+            daemon
+                .worktree_for(&first, Some("fix-login"), None)
+                .await
+                .unwrap(),
+            worktree
+        );
+
+        let (_hub, team) = test_hub(dir.path(), "team").await;
+        let machine = crate::machines::machine_id(&daemon.store).unwrap();
+        team.register_machine(&MachineRegistration {
+            id: machine.clone(),
+            name: "box".into(),
+            labels: vec!["isolation:host".into()],
+            facts: json!({}),
+            accepts: vec!["own".into()],
+        })
+        .await
+        .unwrap();
+        let placed = team
+            .place(&Placement {
+                on: PlaceTarget::Machine("box".into()),
+                needs: vec![],
+                work: MachineWork::StartAgent {
+                    project: project.clone(),
+                    branch: Some("fix-login".into()),
+                    base: None,
+                    definition: None,
+                    harness: "claude".into(),
+                    model: None,
+                    effort: None,
+                    prompt: "fix the login page".into(),
+                    isolation: Isolation::Host,
+                    unattended: false,
+                    requester: Requester::default(),
+                    channel: None,
+                },
+            })
+            .await
+            .unwrap();
+        daemon
+            .store
+            .conn()
+            .execute(
+                "INSERT INTO machine_work_taken (hub_key, id, taken_at) VALUES (?1, ?2, 0)",
+                params![TEAM, placed.id],
+            )
+            .unwrap();
+
+        daemon.pull_machine_work(&machine, TEAM, &team).await;
+
+        assert!(team.machine_work(&machine).await.unwrap().is_empty());
+        let mine = team.placed().await.unwrap();
+        assert_eq!(mine[0].status, WorkStatus::Failed);
+        let error = mine[0].result.as_ref().unwrap()["error"].to_string();
+        assert!(error.contains(LOST_BY_AN_EARLIER_DAEMON), "{error}");
+        assert!(
+            daemon.store.load_tree().unwrap().2.is_empty(),
+            "work taken before a crash started an Agent again"
+        );
+    }
+}

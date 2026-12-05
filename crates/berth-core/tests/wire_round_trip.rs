@@ -355,6 +355,11 @@ async fn workspace_worktree_requests_round_trip() {
     .await;
     assert_round_trips_by_debug_form(ClientRequest::ListWorkspaceWorktrees { req_id: 1 }).await;
     assert_round_trips_by_debug_form(ClientRequest::ListMachines { req_id: 1 }).await;
+    assert_round_trips_by_debug_form(ClientRequest::PlaceAgent {
+        req_id: 1,
+        placement_json: "{}".into(),
+    })
+    .await;
     assert_round_trips_by_debug_form(ClientRequest::SetWorkspaceWorktreeEntry {
         req_id: 1,
         agent: Some(AgentId("a-1".into())),

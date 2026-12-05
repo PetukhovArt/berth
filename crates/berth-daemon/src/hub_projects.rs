@@ -155,7 +155,7 @@ fn unregistered(store: &Store, hub_key: &str) -> Result<Vec<(String, PathBuf)>> 
     Ok(rows)
 }
 
-async fn remote_of(repo: &Path) -> Option<String> {
+pub(crate) async fn remote_of(repo: &Path) -> Option<String> {
     let names = git(repo, &["remote"]).await.ok()?;
     let names: Vec<&str> = names
         .lines()

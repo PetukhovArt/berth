@@ -75,6 +75,7 @@ file or a missing key means the default.
 | `machine_labels` | `[]` | labels added to the ones berth finds, such as `["gpu", "vpn"]`; work that asks for a label goes only to a Machine that has it |
 | `machine_accept` | `["own"]` | who may start Agents on this machine: `own` for your own member, `team` to offer it to the team (an admin approves it), or member ids |
 | `machine_max_agents` | `4` | how many Agents this machine runs at once for work from a hub; a full Machine is skipped |
+| `machine_projects_dir` | `machine-projects` in the data dir | where this machine clones a Project that work from a hub names and it has no copy of; the clone is added as a Project |
 | `model_rates` | `{}` | rates per million tokens by model id prefix, used to show a cost for sessions on your own sign-in, like `{"claude-sonnet": {"input": 3, "output": 15}}`; `cache_read`, `cache_write_5m` and `cache_write_1h` are optional. The longest matching prefix wins; berth has no prices of its own, and empty shows tokens only |
 | `shared_setup` | none | a directory, or a git URL, holding the skills, MCP servers, hooks, Claude plugins and instructions berth installs into every project (see below) |
 | `providers` | `{}` | which agents berth may start. `providers.acp.<id>` turns a chat (ACP) provider on or off with `enabled`, or defines one with `name`, `command`, `args` and `driver`; `providers.<kind>.enabled` set to `false` turns off a terminal agent such as `cursor`. Settings > Providers writes it (see [Chat or terminal](#chat-or-terminal)) |

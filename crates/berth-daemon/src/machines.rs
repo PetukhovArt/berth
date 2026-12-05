@@ -57,7 +57,7 @@ fn host_name() -> Option<String> {
         .filter(|name| !name.is_empty())
 }
 
-fn machine_name(config: &Config) -> String {
+pub(crate) fn machine_name(config: &Config) -> String {
     config
         .machine_name
         .as_deref()
