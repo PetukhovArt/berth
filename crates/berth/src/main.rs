@@ -1,3 +1,4 @@
+mod access;
 mod channel;
 mod client;
 mod definitions;
@@ -285,6 +286,13 @@ enum Command {
         #[command(subcommand)]
         command: OrgCommand,
     },
+    #[command(
+        about = "Show the Model Access of this directory's Workspace as JSON: the kinds allowed, the accounts you can use, who pays by default"
+    )]
+    Access {
+        #[command(subcommand)]
+        command: Option<AccessCommand>,
+    },
     #[command(about = "List sessions as JSON (live ones; --all adds ended and archived)")]
     Sessions {
         #[arg(long, help = "Include ended and archived sessions")]
@@ -567,6 +575,18 @@ enum OrgCommand {
             help = "The edited map: a JSON list of OrgChange, or a proposal with `changes`"
         )]
         file: Option<std::path::PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum AccessCommand {
+    #[command(
+        about = "Allow only these kinds of Model Access for org or workspace:<id>: personal, gateway, service_account. Needs models.manage"
+    )]
+    Set {
+        scope: String,
+        #[arg(required = true, num_args = 1.., help = "The kinds, separated by spaces or commas")]
+        kinds: Vec<String>,
     },
 }
 
@@ -864,6 +884,10 @@ fn main() -> Result<()> {
         Some(Command::Org { command }) => match command {
             OrgCommand::Propose { file } => org::run_propose(file.as_deref()),
             OrgCommand::Apply { id, file } => org::run_apply(id, file.as_deref()),
+        },
+        Some(Command::Access { command }) => match command {
+            None => access::run_show(),
+            Some(AccessCommand::Set { scope, kinds }) => access::run_set(&scope, &kinds),
         },
         Some(Command::Upgrade { force }) => upgrade::run_upgrade(force),
         Some(Command::StaleDaemonNote) => {

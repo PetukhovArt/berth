@@ -137,7 +137,7 @@ impl EffectivePolicy {
         self.kinds.contains(&kind)
     }
 
-    fn admits(&self, account: &ModelAccount) -> bool {
+    pub fn admits(&self, account: &ModelAccount) -> bool {
         self.allows(account.kind)
             && (account.workspaces.is_empty()
                 || self

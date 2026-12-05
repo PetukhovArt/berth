@@ -21,7 +21,7 @@ use plan::SetupSource;
 
 pub(crate) use apply::fingerprint;
 pub use apply::Report;
-pub(crate) use bundles::lay_default_bundles;
+pub(crate) use bundles::{lay_default_bundles, workspace_of_project_in};
 pub(crate) use named::{hold_checkouts, StartSetup};
 pub use plan::{SetupFile, SETUP_FILE};
 

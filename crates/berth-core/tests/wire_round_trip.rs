@@ -326,6 +326,19 @@ async fn hub_store_requests_round_trip() {
         })
         .await;
     }
+    for worktree in [None, Some(WorktreeId("w-1".into()))] {
+        assert_round_trips_by_debug_form(ClientRequest::GetModelAccess {
+            req_id: 1,
+            worktree,
+        })
+        .await;
+    }
+    assert_round_trips_by_debug_form(ClientRequest::ChangeModelAccess {
+        req_id: 1,
+        hub: "team".into(),
+        change_json: r#"{"ClearPolicy":{"scope":"org"}}"#.into(),
+    })
+    .await;
 }
 
 #[tokio::test]

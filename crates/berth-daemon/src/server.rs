@@ -724,6 +724,26 @@ async fn handle_client(
                         reply(&out_tx, req_id, result.map(Some)).await;
                     });
                 }
+                ClientRequest::GetModelAccess { req_id, worktree } => {
+                    let store = daemon.store.clone();
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let result = crate::model_access::get(&store, worktree).await;
+                        let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
+                    });
+                }
+                ClientRequest::ChangeModelAccess {
+                    req_id,
+                    hub,
+                    change_json,
+                } => {
+                    let store = daemon.store.clone();
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let result = crate::model_access::change(&store, &hub, &change_json).await;
+                        let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
+                    });
+                }
                 ClientRequest::SyncHubStore { req_id } => {
                     let out_tx = out_tx.clone();
                     let store = daemon.store.clone();

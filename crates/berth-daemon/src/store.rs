@@ -465,6 +465,13 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE agents ADD COLUMN definition TEXT;
     ",
+    "
+    CREATE TABLE model_access_cache (
+      hub_key    TEXT PRIMARY KEY,
+      view       TEXT NOT NULL,
+      fetched_at INTEGER NOT NULL
+    );
+    ",
 ];
 
 pub struct Store {

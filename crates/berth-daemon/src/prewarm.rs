@@ -156,6 +156,9 @@ impl Daemon {
         let Some(worktree) = self.store.get_worktree(worktree_id)? else {
             return Ok(());
         };
+        if !crate::model_access::prewarm_allowed(&self.store, worktree_id, kind) {
+            return Ok(());
+        }
         let target = Target {
             worktree: worktree_id.clone(),
             kind,

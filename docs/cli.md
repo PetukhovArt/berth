@@ -549,6 +549,26 @@ a proposal there changes the tree too: a new Workspace appears, a renamed one ta
 a Project you added to one Workspace only moves to the Workspace the map puts it in, with its pins,
 worktrees and sessions.
 
+## Model access
+
+The hub says which kinds of Model Access each Workspace allows: `personal` (your own sign-in of the
+agent's CLI), `gateway` and `service_account` (team accounts on the hub). A Workspace narrows the
+Organization, and a scope with no setting allows every kind.
+
+```sh
+berth access                                      # the Model Access of this directory's Workspace as JSON: the kinds allowed, the accounts you can use, who pays by default
+berth access set <scope> <kinds>                  # allow only these kinds for org or workspace:<id>: personal, gateway, service_account (needs models.manage)
+```
+
+A Project the team hub keeps follows the team hub's setting; any other Project follows the hub on
+this machine. `berth access` outside a worktree prints what every hub holds. `set` changes the team
+hub when one is set and keeps the scope's default account.
+
+Where the Workspace does not allow `personal`, berth refuses to start an Agent there and says which
+accounts to pick; this berth cannot start an Agent on a team account yet. The daemon keeps the last
+setting it read from each hub, so a start is refused also while the hub is down; it allows
+`personal` only until it has read one.
+
 ## Workspaces
 
 ```sh

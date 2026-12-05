@@ -33,6 +33,7 @@ pub mod launch;
 pub mod lifecycle;
 pub mod messenger;
 pub mod metrics;
+mod model_access;
 mod not_found;
 mod org_view;
 pub mod orphans;
@@ -239,6 +240,7 @@ async fn serve() -> Result<()> {
     let hub_push = std::sync::Arc::new(hub_stream::HubPush::default());
     tokio::spawn(daemon.clone().run_hub_stream(hub_push.clone()));
     tokio::spawn(daemon.clone().run_presence_report());
+    tokio::spawn(daemon.clone().run_model_access());
     let bridge = std::sync::Arc::new(messenger::Bridge::default());
     tokio::spawn(daemon.clone().run_messenger_bridge(bridge.clone()));
     tokio::spawn(daemon.clone().run_turn_summary());

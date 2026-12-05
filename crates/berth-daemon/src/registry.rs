@@ -1042,6 +1042,7 @@ impl Daemon {
             .store
             .get_worktree(&worktree_id)?
             .with_context(not_found::worktree)?;
+        crate::model_access::gate(&self.store, &worktree_id, kind, model.as_deref()).await?;
         // A warm session for this (worktree, kind) hands over its PTY and
         // its pre-generated id — the CLI booted while the user typed the
         // name, so the create feels instant.

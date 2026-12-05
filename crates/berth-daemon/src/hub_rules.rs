@@ -106,7 +106,7 @@ pub(crate) fn check(rule_json: &str) -> Result<String> {
     Ok(serde_json::to_string(&berth_core::rules::check(rule_json))?)
 }
 
-fn named<'a>(hubs: &'a RuleHubs, hub: &str) -> Result<(&'a str, &'a HubClient)> {
+pub(crate) fn named<'a>(hubs: &'a RuleHubs, hub: &str) -> Result<(&'a str, &'a HubClient)> {
     match hub {
         HUB_PERSONAL => Ok((embedded_hub::KEY, hubs.embedded()?)),
         HUB_TEAM => hubs.team().ok_or_else(|| {

@@ -179,6 +179,7 @@ const READ_ONLY_REQUESTS: &[&str] = &[
     "ReadLocalChannel",
     "ListDefinitions",
     "CheckRule",
+    "GetModelAccess",
 ];
 
 fn acts_as_agent(request: &Value) -> bool {

@@ -186,6 +186,13 @@ impl Daemon {
     ) -> Result<EntityId> {
         let config = crate::config::Config::load();
         let provider = providers::resolve_enabled(&config.providers, provider_id)?;
+        crate::model_access::gate(
+            &self.store,
+            &worktree,
+            berth_core::AgentKind::of_provider(&provider.id),
+            launch.model.as_deref(),
+        )
+        .await?;
         let id = AgentId::generate();
         let host = Arc::new(DaemonHost { agent: id.clone() });
         let created = self.create_acp_agent_with(

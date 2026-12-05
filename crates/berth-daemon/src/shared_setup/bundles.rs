@@ -5,6 +5,7 @@ use anyhow::{Context, Result};
 use berth_core::definitions::Scope;
 use berth_core::Project;
 use berth_hub::client::HubClient;
+use berth_hub::OrgView;
 use serde::{Deserialize, Serialize};
 
 use super::plan::SetupSource;
@@ -281,7 +282,14 @@ async fn workspace_of_project(
     hub_key: &str,
     client: &HubClient,
 ) -> Result<BTreeMap<String, String>> {
-    let view = client.org().await?;
+    workspace_of_project_in(store, hub_key, &client.org().await?)
+}
+
+pub(crate) fn workspace_of_project_in(
+    store: &Store,
+    hub_key: &str,
+    view: &OrgView,
+) -> Result<BTreeMap<String, String>> {
     let workspace_of: BTreeMap<&str, &str> = view
         .projects
         .iter()
