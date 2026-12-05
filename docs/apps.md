@@ -81,6 +81,22 @@ A post from an App never prompts an Agent, not even yours when it mentions one. 
 `postMessage` to its host, `ui/initialize` first, then `tools/call`. The starter `index.html` that
 `berth apps new` writes holds a small client for this.
 
+## Default Apps and forks
+
+Berth ships one default App, `board`: a card for each of your Sessions with its status, and the open
+questions of your Channels. A name you have no App for opens the default of that name.
+
+`berth apps fork board` copies the default into your personal Apps with `base.html`, the default it
+was copied from, and `fork` in the manifest. Change it there like any other App. When an update of
+Berth ships a changed default, `berth apps list` marks the fork as behind, and
+`berth apps rebase board` merges the new default into your changes with `git merge-file`. A clean
+merge is saved with the new base; when you and the default changed the same lines, nothing is saved
+and the marked `index.html` waits in `app-rebase/board/` in the data directory, beside `base.html`
+and `default.html`.
+
+A fork that this Berth can no longer open, for example one written for an App Bridge version it does
+not speak, opens as the default with a notice that says why.
+
 ## Secrets
 
 An App has no place for a secret. A key written into `index.html` is stored in clear text in the Hub

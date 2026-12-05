@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 
 use anyhow::{anyhow, bail, Context, Result};
 use berth_core::apps::{
-    self, AppChange, AppFork, AppManifest, Scope, BASE_FILE, HTML_PUBLISH_MAX, HTML_READ_MAX,
-    INDEX_FILE, MANIFEST_FILE,
+    self, AppChange, AppFork, AppManifest, DefaultApp, Scope, BASE_FILE, HTML_PUBLISH_MAX,
+    HTML_READ_MAX, INDEX_FILE, MANIFEST_FILE,
 };
 use berth_core::ids::DEFAULT_WORKSPACE_ID;
 use berth_core::{host_text, AgentId};
@@ -13,7 +13,7 @@ use rusqlite::params;
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::config::Config;
+use crate::app_forks::{self, DEFAULT_HUB, DEFAULT_SCOPE};
 use crate::embedded_hub;
 use crate::hub_definitions::{as_member, fetched, hold_for_owner, Saved};
 use crate::hub_store_clone::Clones;
@@ -53,6 +53,7 @@ struct Listed {
     version: Option<String>,
     permissions: Vec<String>,
     fork: Option<AppFork>,
+    behind: bool,
     error: Option<String>,
 }
 
@@ -131,7 +132,7 @@ fn opened(clones: &Clones, found: &Found) -> Result<Opened> {
     Ok(Opened { manifest, html })
 }
 
-fn listed(clones: &Clones, found: &Found) -> Listed {
+fn listed(clones: &Clones, found: &Found, defaults: &[DefaultApp]) -> Listed {
     let mut entry = Listed {
         hub: found.hub.clone(),
         app_ref: found.app_ref(),
@@ -142,10 +143,12 @@ fn listed(clones: &Clones, found: &Found) -> Listed {
         version: None,
         permissions: Vec::new(),
         fork: None,
+        behind: false,
         error: None,
     };
     match opened(clones, found) {
         Ok(app) => {
+            entry.behind = app_forks::behind(defaults, app.manifest.fork.as_ref());
             entry.version = Some(apps::app_version(&app.manifest, &app.html));
             entry.title = Some(app.manifest.title);
             entry.permissions = app.manifest.permissions;
@@ -156,17 +159,44 @@ fn listed(clones: &Clones, found: &Found) -> Listed {
     entry
 }
 
-fn list_in(clones: &Clones, team: Option<&str>, open: &BTreeSet<String>) -> Vec<Listed> {
-    found_in(clones, team, open)
+fn list_in(
+    clones: &Clones,
+    team: Option<&str>,
+    open: &BTreeSet<String>,
+    defaults: &[DefaultApp],
+) -> Vec<Listed> {
+    let mut all: Vec<Listed> = found_in(clones, team, open)
         .iter()
-        .map(|found| listed(clones, found))
-        .collect()
+        .map(|found| listed(clones, found, defaults))
+        .collect();
+    for app in defaults {
+        let shipped = app.shipped();
+        all.push(Listed {
+            hub: DEFAULT_HUB.to_owned(),
+            app_ref: app_forks::default_ref(app.name),
+            scope: DEFAULT_SCOPE.to_owned(),
+            name: app.name.to_owned(),
+            folder: String::new(),
+            title: shipped.as_ref().ok().map(|s| s.manifest.title.clone()),
+            version: shipped.as_ref().ok().map(|s| s.version.clone()),
+            permissions: shipped
+                .as_ref()
+                .map(|s| s.manifest.permissions.clone())
+                .unwrap_or_default(),
+            fork: None,
+            behind: false,
+            error: shipped.err(),
+        });
+    }
+    all.sort_by(|a, b| a.name.cmp(&b.name));
+    all
 }
 
 fn read_in(
     clones: &Clones,
     team: Option<&str>,
     open: &BTreeSet<String>,
+    defaults: &[DefaultApp],
     name: &str,
 ) -> Result<Value> {
     let mut skipped: Option<(Found, String)> = None;
@@ -181,16 +211,8 @@ fn read_in(
                 continue;
             }
         };
-        let fell_back = skipped.as_ref().map(|(broken, why)| {
-            host_text!(
-                "daemon.appFellBack",
-                "App `{name}` ({broken}) cannot be opened: {why}; showing the {scope} one",
-                name = name.to_owned(),
-                broken = broken.scope.to_string(),
-                why = why.clone(),
-                scope = found.scope.to_string()
-            )
-        });
+        let fell_back = fell_back(name, &skipped, &found.scope.to_string());
+        let behind = app_forks::behind(defaults, app.manifest.fork.as_ref());
         return Ok(json!({
             "app_ref": found.app_ref(),
             "hub": found.hub,
@@ -200,7 +222,12 @@ fn read_in(
             "manifest": app.manifest,
             "html": app.html,
             "fell_back": fell_back,
+            "behind": behind,
         }));
+    }
+    if let Some(default) = app_forks::shipped(defaults, name) {
+        let fell_back = fell_back(name, &skipped, DEFAULT_SCOPE);
+        return Ok(app_forks::default_reply(name, default, fell_back));
     }
     match skipped {
         Some((broken, why)) => Err(anyhow!(host_text!(
@@ -218,6 +245,19 @@ fn read_in(
     }
 }
 
+fn fell_back(name: &str, skipped: &Option<(Found, String)>, scope: &str) -> Option<String> {
+    skipped.as_ref().map(|(broken, why)| {
+        host_text!(
+            "daemon.appFellBack",
+            "App `{name}` ({broken}) cannot be opened: {why}; showing the {scope} one",
+            name = name.to_owned(),
+            broken = broken.scope.to_string(),
+            why = why.clone(),
+            scope = scope.to_owned()
+        )
+    })
+}
+
 pub(crate) fn manifest_for(clones: &Clones, app_ref: &str) -> Result<AppManifest> {
     let unknown = || {
         anyhow!(host_text!(
@@ -230,6 +270,12 @@ pub(crate) fn manifest_for(clones: &Clones, app_ref: &str) -> Result<AppManifest
     let (Some(name), Some(scope), Some(hub)) = (parts.next(), parts.next(), parts.next()) else {
         return Err(unknown());
     };
+    if hub == DEFAULT_HUB {
+        return app_forks::shipped(&apps::DEFAULT_APPS, name)
+            .filter(|_| scope == DEFAULT_SCOPE)
+            .map(|default| default.manifest)
+            .ok_or_else(unknown);
+    }
     let found = clones
         .tree(hub)
         .into_iter()
@@ -300,22 +346,41 @@ async fn open_workspaces(
     })
 }
 
+async fn team_with_apps(hubs: &RuleHubs) -> Option<String> {
+    let (key, team) = hubs.team()?.ok()?;
+    match team.require_apps().await {
+        Ok(()) => Some(key.to_owned()),
+        Err(e) => {
+            tracing::debug!(error = %format!("{e:#}"), "the team hub's Apps are not served");
+            None
+        }
+    }
+}
+
 pub(crate) async fn list(store: &Store, workspace: Option<String>) -> Result<String> {
     let hubs = RuleHubs::now();
     let open = open_workspaces(store, &hubs, workspace).await;
-    let team = embedded_hub::team(&Config::load()).map(|team| team.url);
+    let team = team_with_apps(&hubs).await;
     Ok(serde_json::to_string(&list_in(
         &Clones::here(),
         team.as_deref(),
         &open,
+        &apps::DEFAULT_APPS,
     ))?)
 }
 
 pub(crate) async fn read(store: &Store, name: &str, workspace: Option<String>) -> Result<String> {
     let hubs = RuleHubs::now();
     let open = open_workspaces(store, &hubs, workspace).await;
-    let team = embedded_hub::team(&Config::load()).map(|team| team.url);
-    Ok(read_in(&Clones::here(), team.as_deref(), &open, name)?.to_string())
+    let team = team_with_apps(&hubs).await;
+    Ok(read_in(
+        &Clones::here(),
+        team.as_deref(),
+        &open,
+        &apps::DEFAULT_APPS,
+        name,
+    )?
+    .to_string())
 }
 
 fn hub_for<'a>(hubs: &'a RuleHubs, scope: &Scope) -> Result<(&'a str, &'a HubClient)> {
@@ -331,7 +396,7 @@ fn hub_for<'a>(hubs: &'a RuleHubs, scope: &Scope) -> Result<(&'a str, &'a HubCli
     }
 }
 
-async fn folder_of(hub: &HubClient, scope: &Scope, name: &str) -> Result<String> {
+pub(crate) async fn folder_of(hub: &HubClient, scope: &Scope, name: &str) -> Result<String> {
     Ok(match scope {
         Scope::Personal => format!("members/{}/apps/{name}", hub.me().await?.id),
         Scope::Workspace(id) => format!("workspaces/{id}/apps/{name}"),
@@ -339,7 +404,7 @@ async fn folder_of(hub: &HubClient, scope: &Scope, name: &str) -> Result<String>
     })
 }
 
-fn invalid(reason: &str) -> anyhow::Error {
+pub(crate) fn invalid(reason: &str) -> anyhow::Error {
     anyhow!(host_text!(
         "daemon.appInvalid",
         "the App is not valid: {reason}",
@@ -347,7 +412,7 @@ fn invalid(reason: &str) -> anyhow::Error {
     ))
 }
 
-fn waits(reply: &Value) -> String {
+pub(crate) fn waits(reply: &Value) -> String {
     host_text!(
         "daemon.appWaitsForOwner",
         "the change to App `{name}` ({scope}) waits for your owner to approve it in the Inbox",
@@ -378,6 +443,13 @@ async fn change_in(
             publish_in(store, hubs, manifest, &html, agent).await
         }
         AppChange::Delete { scope, name } => delete_in(store, hubs, &scope, &name, agent).await,
+        AppChange::Fork { name } => {
+            app_forks::fork_in(store, hubs, &apps::DEFAULT_APPS, &name, agent).await
+        }
+        AppChange::Rebase { name } => {
+            let scratch = app_forks::rebase_root();
+            app_forks::rebase_in(store, hubs, &apps::DEFAULT_APPS, &scratch, &name, agent).await
+        }
     }
 }
 
@@ -554,7 +626,7 @@ mod tests {
     }
 
     fn names(clones: &Clones) -> Vec<String> {
-        list_in(clones, Some(TEAM), &BTreeSet::new())
+        list_in(clones, Some(TEAM), &BTreeSet::new(), &[])
             .into_iter()
             .map(|listed| listed.name)
             .collect()
@@ -576,7 +648,7 @@ mod tests {
         assert!(!saved.proposed, "{}", saved.reply);
         clones.fetch(&embedded_source, None).await.unwrap();
         assert_eq!(names(&clones), ["queue"]);
-        let read = read_in(&clones, Some(TEAM), &BTreeSet::new(), "queue").unwrap();
+        let read = read_in(&clones, Some(TEAM), &BTreeSet::new(), &[], "queue").unwrap();
         assert_eq!(read["html"], PAGE, "CRLF is stored as LF");
         assert_eq!(read["scope"], "personal");
         assert!(read["fell_back"].is_null(), "{read}");
@@ -682,7 +754,7 @@ mod tests {
         );
         let open = BTreeSet::from(["w-1".to_owned()]);
 
-        let read = read_in(&clones, Some(TEAM), &open, "board").unwrap();
+        let read = read_in(&clones, Some(TEAM), &open, &[], "board").unwrap();
         assert_eq!(read["html"], "w-1");
         assert_eq!(read["app_ref"], format!("{TEAM}|workspace:w-1|board"));
 
@@ -693,10 +765,10 @@ mod tests {
             "personal",
             "mine",
         );
-        let read = read_in(&clones, Some(TEAM), &open, "board").unwrap();
+        let read = read_in(&clones, Some(TEAM), &open, &[], "board").unwrap();
         assert_eq!(read["html"], "mine");
         assert_eq!(read["scope"], "personal");
-        let scopes: Vec<String> = list_in(&clones, Some(TEAM), &open)
+        let scopes: Vec<String> = list_in(&clones, Some(TEAM), &open, &[])
             .into_iter()
             .map(|listed| listed.scope)
             .collect();
@@ -708,7 +780,7 @@ mod tests {
             &format!("members/m-1/apps/board/{MANIFEST_FILE}"),
             "v: 1\nname: board\ntitle: Board\nscope: personal\nbridge: 0\n",
         );
-        let read = read_in(&clones, Some(TEAM), &open, "board").unwrap();
+        let read = read_in(&clones, Some(TEAM), &open, &[], "board").unwrap();
         assert_eq!(read["html"], "w-1");
         let notice = berth_core::host_text::plain(read["fell_back"].as_str().unwrap());
         assert!(notice.contains("bridge"), "{notice}");

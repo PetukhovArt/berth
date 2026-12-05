@@ -335,6 +335,14 @@ _Avoid_: preset, setup package
 A screen kept in a Hub Store as a folder `apps/<name>/` under `members/<member id>/`, `workspaces/<workspace id>/` or `org/`: a strict manifest `app.yaml` (`berth_core::apps::AppManifest`, `docs/app.schema.json`) with its `name`, `title`, `scope`, the App Bridge version in `bridge` and the App Bridge permissions it uses, and one self-contained `index.html`. Its version is the hash of the manifest and the HTML. The daemon lists and reads Apps from its own copy of each Hub Store (`hub_apps.rs`); a name opens the personal App first, then the open team Workspace's, then the Organization's. The hub refuses an App that asks for a Permission its saver lacks.
 _Avoid_: widget, plugin, extension
 
+**Default App**
+An App shipped inside `berth-core` (`berth_core::apps::DEFAULT_APPS`, `apps/defaults/<name>/`), served by the daemon with the scope `default` and the `app_ref` `default|default|<name>`. A name opens it when no personal, Workspace or Organization App of that name opens. v1 ships one, `board`.
+_Avoid_: built-in App, stock App
+
+**App Fork**
+A personal App made from a Default App by `berth apps fork` (`app_forks.rs`): its manifest has `fork` with the default's name in `of` and the default's version it is based on in `base`, and its folder holds that default as `base.html`. It is behind when `base` differs from the shipped default's version; `berth apps rebase` merges the new default in with a three-way merge and saves only a clean merge.
+_Avoid_: copy, override
+
 **App Bridge**
 The closed list of tools an App calls through its host (`berth_core::apps::bridge`, pinned in `docs/app-bridge.json`), each behind a permission the App's manifest must list, with its version in `BRIDGE_VERSION`. Always "App Bridge", never "bridge" alone: `bridge.ts` and the chat bridge are other things.
 _Avoid_: bridge (alone), Bridge API

@@ -1,15 +1,16 @@
 use anyhow::{anyhow, Result};
-use berth_core::apps::{self, APP_TAG};
+use berth_core::apps::{self, bridge, APP_TAG};
 use berth_core::host_text;
 use berth_hub::client::HubClient;
 use berth_hub::KIND_MESSAGE;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::hub_apps;
+use crate::embedded_hub;
 use crate::hub_store_clone::Clones;
 use crate::rule_hubs::RuleHubs;
 use crate::store::Store;
+use crate::{app_forks, hub_apps};
 
 #[derive(Deserialize)]
 struct ChannelRead {
@@ -61,8 +62,20 @@ async fn call_in(
     args_json: &str,
 ) -> Result<String> {
     let manifest = hub_apps::manifest_for(clones, app_ref)?;
-    apps::allowed(&manifest, tool)
-        .map_err(|why| anyhow!(host_text!("daemon.appToolRefused", "{why}", why = why)))?;
+    apps::allowed(&manifest, tool).map_err(|why| match bridge::tool(tool) {
+        Some(found) => anyhow!(host_text!(
+            "daemon.appToolRefused",
+            "App `{name}` may not {may}: its manifest does not list `{permission}`",
+            name = manifest.name.clone(),
+            may = bridge::permission(found.permission).map_or(found.permission, |p| p.may),
+            permission = found.permission
+        )),
+        None => anyhow!(host_text!("daemon.appNoTool", "{why}", why = why)),
+    })?;
+    let hub = app_ref.rsplitn(3, '|').nth(2).unwrap_or_default();
+    if hub != embedded_hub::KEY && hub != app_forks::DEFAULT_HUB {
+        reader(hubs)?.require_apps().await?;
+    }
     tracing::info!(app = %app_ref, tool, "App Bridge call");
     let args: Value = if args_json.trim().is_empty() {
         Value::Null

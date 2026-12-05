@@ -9,7 +9,7 @@ use crate::models::{Lease, LeaseAsk, ModelChange, ModelsView, UsageQuery, UsageR
 use crate::org::{OrgChange, OrgProposal, OrgView, ResolvedRemote};
 use crate::presence::Present;
 use crate::protocol::{
-    HubVersion, Peer, BERTH_VERSION, CAPABILITY_MACHINES, CAPABILITY_MODEL_ACCESS,
+    HubVersion, Peer, BERTH_VERSION, CAPABILITY_APPS, CAPABILITY_MACHINES, CAPABILITY_MODEL_ACCESS,
     CAPABILITY_RULES, CAPABILITY_RULE_CANVAS, CAPABILITY_RULE_EDIT, CAPABILITY_RULE_STREAM,
     CAPABILITY_STORE, HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
 };
@@ -546,6 +546,17 @@ impl HubClient {
     pub async fn machine_work_done(&self, done: &WorkDone) -> Result<()> {
         self.machines_call("POST", "/machines/work/done", Some(json!(done)))
             .await?;
+        Ok(())
+    }
+
+    pub async fn require_apps(&self) -> Result<()> {
+        let hub = self.hub_version().await?;
+        if !hub.capabilities.iter().any(|c| c == CAPABILITY_APPS) {
+            bail!(
+                "the hub runs berth {}, which does not check Apps on save: update it to {BERTH_VERSION} or newer",
+                hub.version
+            );
+        }
         Ok(())
     }
 

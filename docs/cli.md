@@ -296,6 +296,9 @@ berth apps publish <dir> # check the folder, then save it to the Hub Store of it
 berth apps list          # the Apps you can open, with scope, title, permissions and version
 berth apps rm <scope> <name>
                          # delete an App; scope is personal, workspace:<id> or org
+berth apps fork <name>   # copy a default App, such as board, into your personal Apps to change it
+berth apps rebase <name> # merge the default shipped with this berth into your fork; on a conflict
+                         # nothing is saved and the folder with the marked index.html is printed
 ```
 
 `berth apps publish` run by an Agent does not change the Hub Store at once: the change waits for the

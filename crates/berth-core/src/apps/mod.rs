@@ -1,5 +1,6 @@
 pub mod ast;
 pub mod bridge;
+pub mod defaults;
 pub mod validate;
 
 use serde_saphyr::Spanned;
@@ -8,6 +9,7 @@ use sha2::{Digest, Sha256};
 pub use crate::rules::Diagnostic;
 pub use ast::*;
 pub use bridge::{allowed, APP_TAG, BRIDGE_ACCEPTS, BRIDGE_VERSION};
+pub use defaults::{default_app, DefaultApp, Shipped, DEFAULT_APPS};
 pub use validate::validate;
 
 use crate::rules::parse::{locate, yaml_diagnostic, Node};
@@ -30,6 +32,10 @@ pub fn parse_app(text: &str, folder: Option<&str>) -> Result<AppManifest, Vec<Di
         .into_iter()
         .map(|problem| locate(tree.as_ref(), problem))
         .collect())
+}
+
+pub fn parse_unchecked(text: &str) -> Result<AppManifest, Diagnostic> {
+    serde_saphyr::from_str(text).map_err(|e| yaml_diagnostic(&e))
 }
 
 pub fn to_yaml(manifest: &AppManifest) -> String {

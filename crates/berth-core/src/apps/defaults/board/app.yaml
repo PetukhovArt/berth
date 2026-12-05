@@ -1,0 +1,6 @@
+v: 1
+name: board
+title: Board
+scope: personal
+bridge: 1
+permissions: [sessions.read, channels.read]

@@ -207,9 +207,14 @@ pub fn run_list() -> Result<()> {
             .as_array()
             .map(|listed| listed.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default();
+        let behind = if entry["behind"] == true {
+            ", behind: `berth apps rebase`"
+        } else {
+            ""
+        };
         let fork = entry["fork"]["of"]
             .as_str()
-            .map(|of| format!("  fork of {of}"))
+            .map(|of| format!("  fork of {of}{behind}"))
             .unwrap_or_default();
         println!(
             "{}  {}  {}  {}  {}{fork}",
@@ -239,5 +244,40 @@ pub fn run_rm(scope: String, name: String) -> Result<()> {
         return Ok(());
     }
     println!("deleted App `{name}` ({scope})");
+    Ok(())
+}
+
+pub fn run_fork(name: String) -> Result<()> {
+    let forked = change(&AppChange::Fork { name: name.clone() })?;
+    if let Some(waits) = waits_for_owner(&forked) {
+        println!("{waits}");
+        return Ok(());
+    }
+    println!(
+        "forked the default App `{name}` into {} on the hub on this machine",
+        forked["folder"].as_str().unwrap_or_default()
+    );
+    Ok(())
+}
+
+pub fn run_rebase(name: String) -> Result<()> {
+    let rebased = change(&AppChange::Rebase { name: name.clone() })?;
+    if let Some(folder) = rebased["conflicts"].as_str() {
+        bail!(
+            "the default App and your fork of `{name}` both changed the same lines; nothing was saved. The marked {INDEX_FILE} is in {folder}, beside {BASE_FILE} and default.html"
+        );
+    }
+    if let Some(waits) = waits_for_owner(&rebased) {
+        println!("{waits}");
+        return Ok(());
+    }
+    if rebased["up_to_date"] == true {
+        println!("your fork of `{name}` is already based on the shipped default");
+        return Ok(());
+    }
+    println!(
+        "rebased your fork of `{name}` on the shipped default, version {}",
+        short(&rebased["version"])
+    );
     Ok(())
 }

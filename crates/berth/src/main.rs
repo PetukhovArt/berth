@@ -287,7 +287,7 @@ enum Command {
         command: DefinitionsCommand,
     },
     #[command(
-        about = "Start, check, publish, list and delete Apps: a folder with an app.yaml manifest and one self-contained index.html that runs in a panel and reaches Berth only through the App Bridge"
+        about = "Start, check, publish, list, delete and fork Apps: a folder with an app.yaml manifest and one self-contained index.html that runs in a panel and reaches Berth only through the App Bridge"
     )]
     Apps {
         #[command(subcommand)]
@@ -801,6 +801,14 @@ enum AppsCommand {
     List,
     #[command(about = "Delete an App: its scope (personal, workspace:<id> or org) and name")]
     Rm { scope: String, name: String },
+    #[command(
+        about = "Copy a default App into your own Apps on the hub on this machine, to change it; it stays based on the default it was copied from"
+    )]
+    Fork { name: String },
+    #[command(
+        about = "Merge the default App shipped with this berth into your fork of it; on a conflict nothing is saved and the folder with the marked files is printed"
+    )]
+    Rebase { name: String },
 }
 
 #[derive(Subcommand)]
@@ -1059,6 +1067,8 @@ fn main() -> Result<()> {
             AppsCommand::Publish { dir } => apps::run_publish(&dir),
             AppsCommand::List => apps::run_list(),
             AppsCommand::Rm { scope, name } => apps::run_rm(scope, name),
+            AppsCommand::Fork { name } => apps::run_fork(name),
+            AppsCommand::Rebase { name } => apps::run_rebase(name),
         },
         Some(Command::Machines { command }) => match command {
             MachinesCommand::List { json } => machines::run_list(json),

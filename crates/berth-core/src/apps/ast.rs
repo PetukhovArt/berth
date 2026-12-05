@@ -44,4 +44,6 @@ pub struct AppFork {
 pub enum AppChange {
     Publish { manifest: AppManifest, html: String },
     Delete { scope: Scope, name: String },
+    Fork { name: String },
+    Rebase { name: String },
 }
