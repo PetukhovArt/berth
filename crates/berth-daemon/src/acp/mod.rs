@@ -257,7 +257,10 @@ impl Daemon {
         Ok(created)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the plain fields of one Agent row; a struct for one internal call adds churn in every caller"
+    )]
     pub(crate) fn create_acp_agent_with(
         self: &Arc<Self>,
         id: AgentId,
