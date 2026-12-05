@@ -28,7 +28,7 @@ const liveBranches = computed(() => {
 const CHANNEL_PANEL = 'channel:';
 const openKeys = computed(() => new Set([...dockShown.value, activeKey.value].flatMap((id) => (id?.startsWith(CHANNEL_PANEL) ? [id.slice(CHANNEL_PANEL.length)] : []))));
 const asking = computed(() => new Set(questions.value.map((question) => question.channel)));
-const listed = (channel: ChannelSummary) => channel.shared || channel.unread > 0 || asking.value.has(channel.key) || openKeys.value.has(channel.key) || liveBranches.value.some((live) => channelFitsWorktree(channel.key, live.project, live.branch));
+const listed = (channel: ChannelSummary) => channel.shared || channel.people_wrote || channel.unread > 0 || asking.value.has(channel.key) || openKeys.value.has(channel.key) || liveBranches.value.some((live) => channelFitsWorktree(channel.key, live.project, live.branch));
 const all = shallowRef(false);
 const relevant = computed(() => channels.value.filter(listed));
 const hidden = computed(() => (filtering.value ? 0 : channels.value.length - relevant.value.length));

@@ -34,6 +34,7 @@ mod tests {
             unread,
             shared: false,
             mine: false,
+            people_wrote: false,
         }
     }
 

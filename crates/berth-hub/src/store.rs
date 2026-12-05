@@ -37,6 +37,9 @@ pub struct ChannelSummary {
     /// The caller made this channel, so it may delete it without `channels.delete`.
     #[serde(default)]
     pub mine: bool,
+    /// A person posted in this channel as themselves: not through an Agent, a rule or a turn summary.
+    #[serde(default)]
+    pub people_wrote: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -458,17 +461,22 @@ impl Store {
                        AND author <> cm.member
                        AND author NOT IN (SELECT id FROM members WHERE kind = 'agent' AND owner = cm.member)),
                     COALESCE(c.shared, 0),
-                    COALESCE(c.owner = cm.member, 0)
+                    COALESCE(c.owner = cm.member, 0),
+                    EXISTS(SELECT 1 FROM events e JOIN members m ON m.id = e.author
+                       WHERE e.channel = cm.channel AND m.kind = 'person' AND e.kind IN (?2, ?3)
+                         AND instr(e.tags, '[\"rule-run\",') = 0
+                         AND instr(e.tags, '[\"post\",\"summary\"]') = 0)
              FROM channel_members cm LEFT JOIN channels c ON c.key = cm.channel
              WHERE cm.member = ?1 ORDER BY cm.channel",
         )?;
-        let rows = st.query_map([member], |r| {
+        let rows = st.query_map(params![member, KIND_MESSAGE, KIND_ANSWER], |r| {
             Ok(ChannelSummary {
                 key: r.get(0)?,
                 head: r.get(1)?,
                 unread: r.get(2)?,
                 shared: r.get(3)?,
                 mine: r.get(4)?,
+                people_wrote: r.get(5)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

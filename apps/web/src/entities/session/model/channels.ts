@@ -8,7 +8,7 @@ export const agentName = (agent: string) => useBerth()?.entities.value.agents.ge
 
 export { onChannelAppended };
 
-export type ChannelSummary = { key: string; head: number; unread: number; shared: boolean; mine: boolean };
+export type ChannelSummary = { key: string; head: number; unread: number; shared: boolean; mine: boolean; people_wrote: boolean };
 export type ChannelMessage = { seq: number; kind: number; author: string; authorName: string; authorKind: string; tags: string[][]; content: string; createdAt: number; authorAgent: string | null; mentionedAgents: string[]; promotable: boolean; grantable: boolean };
 export type ChannelGrant = { channel: string; agent: string; member: string; member_name: string };
 

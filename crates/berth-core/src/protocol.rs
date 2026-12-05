@@ -1240,6 +1240,8 @@ pub struct ChannelSummary {
     pub shared: bool,
     #[serde(default)]
     pub mine: bool,
+    #[serde(default)]
+    pub people_wrote: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

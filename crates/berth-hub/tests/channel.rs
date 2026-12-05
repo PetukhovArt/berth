@@ -1,5 +1,5 @@
 use berth_hub::client::HubClient;
-use berth_hub::{serve, AdminChange, Hub, MemberStatus};
+use berth_hub::{serve, AdminChange, Hub, MemberStatus, KIND_MESSAGE};
 
 async fn start(dir: &std::path::Path) -> (Hub, String) {
     let hub = serve(
@@ -350,4 +350,35 @@ async fn an_admin_lists_members_and_revokes_devices() {
         .tags
         .is_empty());
     assert_eq!(ann.read("c", 0, None).await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_channel_counts_as_written_by_people_only_after_a_person_posts_as_themselves() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(dir.path()).await;
+    let (_a, ann) = person(&url, "ann", "member").await;
+    let (bob_id, bob) = person(&url, "bob", "member").await;
+    ann.create_channel("c").await.unwrap();
+    ann.add_member("c", &bob_id).await.unwrap();
+    let agent = ann.agent("agent-7").await.unwrap();
+    let summary = vec![vec!["post".to_string(), "summary".to_string()]];
+    ann.publish("c", KIND_MESSAGE, "turn summary", &summary, Some(&agent))
+        .await
+        .unwrap();
+    assert!(!bob.channels().await.unwrap()[0].people_wrote);
+
+    let rule_run = vec![vec![
+        "rule-run".to_string(),
+        "run-1".to_string(),
+        "rule-1".to_string(),
+        "1".to_string(),
+    ]];
+    ann.publish("c", KIND_MESSAGE, "nightly report", &rule_run, None)
+        .await
+        .unwrap();
+    assert!(!bob.channels().await.unwrap()[0].people_wrote);
+
+    ann.post("c", "looks good", None).await.unwrap();
+    assert!(bob.channels().await.unwrap()[0].people_wrote);
+    assert!(ann.channels().await.unwrap()[0].people_wrote);
 }
