@@ -519,11 +519,8 @@ impl Daemon {
         };
         for dir in dirs.flatten() {
             let agent = AgentId(dir.file_name().to_string_lossy().into_owned());
-            let kept = matches!(
-                self.store.get_agent(&agent),
-                Ok(Some(row)) if !row.archived && !row.is_ended()
-            );
-            if !kept {
+            let gone = matches!(self.store.get_agent(&agent), Ok(None));
+            if gone {
                 remove_isolated(&agent);
             }
         }
