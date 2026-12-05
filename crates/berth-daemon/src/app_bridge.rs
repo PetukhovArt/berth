@@ -1,6 +1,12 @@
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
 use anyhow::{anyhow, Result};
 use berth_core::apps::{self, bridge, APP_TAG};
 use berth_core::host_text;
+use berth_core::rules::filter::RuleEvent;
+use berth_core::watcher::{AppCalled, Event, EventKind, Source, EVENT_VERSION};
 use berth_hub::client::HubClient;
 use berth_hub::KIND_MESSAGE;
 use serde::{Deserialize, Serialize};
@@ -24,6 +30,16 @@ struct ChannelPost {
     channel: String,
     content: String,
 }
+
+#[derive(Deserialize)]
+struct EventEmit {
+    action: String,
+    #[serde(default)]
+    data: Value,
+}
+
+const EMIT_GAP: Duration = Duration::from_secs(5);
+static LAST_EMIT: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 
 #[derive(Serialize)]
 struct SessionRow {
@@ -108,8 +124,48 @@ async fn call_in(
             }
             Ok(canvases.to_string())
         }
+        "event_emit" => {
+            let emit: EventEmit =
+                serde_json::from_value(args).map_err(|e| bad_args(tool, &e.to_string()))?;
+            emit_event(store, hubs, app_ref, &manifest.name, emit).await
+        }
         _ => Err(anyhow!("the App Bridge has no tool `{tool}`")),
     }
+}
+
+async fn emit_event(
+    store: &Store,
+    hubs: &RuleHubs,
+    app_ref: &str,
+    app: &str,
+    emit: EventEmit,
+) -> Result<String> {
+    {
+        let mut last = LAST_EMIT.lock().unwrap();
+        let last = last.get_or_insert_with(HashMap::new);
+        if last.get(app_ref).is_some_and(|at| at.elapsed() < EMIT_GAP) {
+            return Err(anyhow!(host_text!(
+                "daemon.appEmitTooSoon",
+                "App `{app}` may start a rule once every 5 s",
+                app = app.to_owned()
+            )));
+        }
+        last.insert(app_ref.to_owned(), Instant::now());
+    }
+    let event = Event {
+        v: EVENT_VERSION,
+        id: format!("app:{app_ref}:{}", ulid::Ulid::generate()),
+        source: Source::new("app", app_ref),
+        at_ms: crate::triggers::now_ms(),
+        kind: EventKind::AppCalled(AppCalled {
+            app: app.to_owned(),
+            action: emit.action,
+            data: emit.data,
+        }),
+    };
+    crate::rule_outbox::queue(store, &RuleEvent::from_event(&event))?;
+    crate::rule_outbox::flush(store, embedded_hub::KEY, hubs.embedded()?).await;
+    Ok(serde_json::json!({ "event": event.id }).to_string())
 }
 
 fn bad_args(tool: &str, why: &str) -> anyhow::Error {

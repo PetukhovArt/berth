@@ -261,7 +261,7 @@ An adapter that turns one outside source into Events (`watchers/`, the trait in 
 _Avoid_: listener, poller, source loop
 
 **Event**
-One fact from a source, in one shape for every source: a version, a stable id, the Source (which Watcher, which instance), the time and a kind with its payload, such as `schedule.due`, `webhook.called`, `hub.mention`, `messenger.message` or `forge.pipeline_failed`. The daemon logs each one (`event kind=...`) and its reaction turns it into today's prompt; the forge Events stay inside the desktop app, where one reaction per merge request observation joins its Events into one prompt. Not a `ServerEvent`, a hook event or a hub event.
+One fact from a source, in one shape for every source: a version, a stable id, the Source (which Watcher, which instance), the time and a kind with its payload, such as `schedule.due`, `webhook.called`, `hub.mention`, `messenger.message`, `forge.pipeline_failed` or `app.called` (from an App's `event_emit`). The daemon logs each one (`event kind=...`) and its reaction turns it into today's prompt; the forge Events stay inside the desktop app, where one reaction per merge request observation joins its Events into one prompt. Not a `ServerEvent`, a hook event or a hub event.
 _Avoid_: trigger (a Trigger picks Events), notification
 
 **Checkpoint**

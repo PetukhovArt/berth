@@ -181,6 +181,7 @@ export const host = {
     answerEmpty: 'напишите ответ',
     answerNeedsRunningAgent: 'так можно ответить только запущенному ACP-агенту',
     answerNotAnOption: 'ответьте номером одного из вариантов',
+    appEmitTooSoon: 'App `{app}` может запускать правило не чаще раза в 5 с',
     appFellBack: 'App `{name}` ({broken}) не открывается: {why}; показан App из {scope}',
     appForkExists:
       'у вас уже есть App `{name}`: обновите его через `berth apps rebase {name}` или удалите через `berth apps rm personal {name}`',

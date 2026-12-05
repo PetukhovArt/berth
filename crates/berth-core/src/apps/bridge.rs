@@ -20,7 +20,7 @@ pub struct BridgeTool {
     pub returns: &'static str,
 }
 
-pub static PERMISSIONS: [AppPermission; 4] = [
+pub static PERMISSIONS: [AppPermission; 5] = [
     AppPermission {
         key: "sessions.read",
         may: "read your Sessions",
@@ -41,9 +41,14 @@ pub static PERMISSIONS: [AppPermission; 4] = [
         may: "read rules and their runs",
         publisher_needs: Some("rules.read"),
     },
+    AppPermission {
+        key: "rules.write",
+        may: "start your personal rules",
+        publisher_needs: Some("rules.write"),
+    },
 ];
 
-pub static TOOLS: [BridgeTool; 5] = [
+pub static TOOLS: [BridgeTool; 6] = [
     BridgeTool {
         name: "sessions_list",
         permission: "sessions.read",
@@ -69,6 +74,12 @@ pub static TOOLS: [BridgeTool; 5] = [
         name: "rule_runs",
         permission: "rules.read",
         returns: "rules with their runs: each run's Event kind, time and step states",
+    },
+    BridgeTool {
+        name: "event_emit",
+        permission: "rules.write",
+        returns:
+            "the id of the `app.called` Event queued for your personal rules; one per App every 5 s",
     },
 ];
 

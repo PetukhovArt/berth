@@ -181,6 +181,7 @@ export const host = {
     answerEmpty: 'write the answer',
     answerNeedsRunningAgent: 'only a running ACP agent can be answered this way',
     answerNotAnOption: 'answer with the number of one of the options',
+    appEmitTooSoon: 'App `{app}` may start a rule once every 5 s',
     appFellBack: 'App `{name}` ({broken}) cannot be opened: {why}; showing the {scope} one',
     appForkExists:
       'you already have an App `{name}`: rebase it with `berth apps rebase {name}`, or delete it with `berth apps rm personal {name}`',

@@ -68,6 +68,8 @@ pub enum EventKind {
     ForgeMerged(Merged),
     #[serde(rename = "notice.observed")]
     NoticeObserved(NoticeObserved),
+    #[serde(rename = "app.called")]
+    AppCalled(AppCalled),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,7 +169,14 @@ pub struct NoticeObserved {
     pub subjects: Vec<Subject>,
 }
 
-pub const EVENT_KINDS: [&str; 9] = [
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppCalled {
+    pub app: String,
+    pub action: String,
+    pub data: serde_json::Value,
+}
+
+pub const EVENT_KINDS: [&str; 10] = [
     "schedule.due",
     "webhook.called",
     "messenger.message",
@@ -177,6 +186,7 @@ pub const EVENT_KINDS: [&str; 9] = [
     "forge.conflicts",
     "forge.merged",
     "notice.observed",
+    "app.called",
 ];
 
 impl EventKind {
@@ -191,6 +201,7 @@ impl EventKind {
             EventKind::ForgeConflicts(_) => "forge.conflicts",
             EventKind::ForgeMerged(_) => "forge.merged",
             EventKind::NoticeObserved(_) => "notice.observed",
+            EventKind::AppCalled(_) => "app.called",
         }
     }
 }

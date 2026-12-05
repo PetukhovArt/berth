@@ -63,6 +63,7 @@ The full list is pinned in [`app-bridge.json`](app-bridge.json).
 | `channels.read` | read Channels | `channels.read` |
 | `channels.post` | post to Channels | `channels.post` |
 | `rules.read` | read rules and their runs | `rules.read` |
+| `rules.write` | start your personal rules | `rules.write` |
 
 | Tool | Needs | Returns |
 |---|---|---|
@@ -71,9 +72,16 @@ The full list is pinned in [`app-bridge.json`](app-bridge.json).
 | `channel_read` | `channels.read` | the entries of one Channel |
 | `channel_post` | `channels.post` | the posted entry, tagged `app` |
 | `rule_runs` | `rules.read` | rules with their runs: each run's Event kind, time and step states |
+| `event_emit` | `rules.write` | the id of the `app.called` Event queued for your personal rules |
 
 `channel_read` takes `{"channel": "<key>", "after": <seq>}` (`after` may be left out), `channel_post`
-takes `{"channel": "<key>", "content": "<text>"}`, and the other tools take no arguments.
+takes `{"channel": "<key>", "content": "<text>"}`, `event_emit` takes
+`{"action": "<name>", "data": <any JSON>}` (`data` may be left out), and the other tools take no
+arguments.
+
+`event_emit` sends the Event `app.called` with `app` (the App's name), `action` and `data` to the hub
+on this machine, so a personal rule `on: app.called` can start on it and filter on the App and the
+action. An App may emit once every 5 seconds; a call sooner is refused.
 
 A call to a tool whose permission the manifest does not list is refused, and the reason names the App
 and the missing permission. Every call goes out as you, so the hub also refuses what you may not do.

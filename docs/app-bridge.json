@@ -23,6 +23,11 @@
       "key": "rules.read",
       "may": "read rules and their runs",
       "publisher_needs": "rules.read"
+    },
+    {
+      "key": "rules.write",
+      "may": "start your personal rules",
+      "publisher_needs": "rules.write"
     }
   ],
   "tools": [
@@ -50,6 +55,11 @@
       "name": "rule_runs",
       "permission": "rules.read",
       "returns": "rules with their runs: each run's Event kind, time and step states"
+    },
+    {
+      "name": "event_emit",
+      "permission": "rules.write",
+      "returns": "the id of the `app.called` Event queued for your personal rules; one per App every 5 s"
     }
   ]
 }
