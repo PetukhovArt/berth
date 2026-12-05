@@ -479,17 +479,14 @@ async fn an_event_of_a_project_starts_the_rules_of_its_workspace_and_of_those_it
     };
     let refused = runs_of("of c");
     assert_eq!(refused.len(), 1, "{refused:?}");
-    let stopped = &canvas
+    let of_c = &canvas
         .rules
         .iter()
         .find(|r| r.rule.name == "of c")
         .expect("the rule is on the canvas")
         .rule;
-    assert_eq!(stopped.status, "disabled");
-    assert_eq!(
-        stopped.disabled_by, None,
-        "the hub stopped it, not a member"
-    );
+    assert_eq!(of_c.status, "live", "a failed step leaves the rule live");
+    assert_eq!(of_c.disabled_by, None);
     assert_eq!(refused[0].status, "failed");
     let reason = refused[0].reason.as_deref().unwrap_or_default();
     assert!(
