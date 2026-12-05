@@ -50,6 +50,7 @@ impl Daemon {
             !live.turn_open.load(Ordering::SeqCst),
             host_text!("daemon.waitForTurnEnd", "wait for the turn to end")
         );
+        crate::model_access::renew_if_needed(&self.store, id).await?;
         let queue = std::mem::take(&mut live.state.lock().unwrap().queue);
         let next_id = live.next_queue_id.load(Ordering::SeqCst);
         self.acp.kill(id);
