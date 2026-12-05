@@ -1,13 +1,21 @@
 <script setup lang="ts">
-import { ruleBadge, stepsOf, triggerOf, type RuleGroup, type RuleStep, type ShownRule } from '../../../entities/rule';
+import { ruleBadge, stepAt, stepsOf, stoppedAt, triggerOf, type RuleGroup, type RuleRun, type RuleStep, type ShownRule } from '../../../entities/rule';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { ChevronRight, Layers, UserRound, Zap } from '../../../shared/ui/icons';
 import { VRowButton } from '../../../shared/ui/kit';
+import { STATE_COLOR, STATE_ICON } from '../lib/look';
 import RuleStatus from './RuleStatus.vue';
 
-defineProps<{ groups: RuleGroup[]; selected: string | null }>();
+const props = defineProps<{ groups: RuleGroup[]; selected: string | null; live: ReadonlyMap<string, RuleRun> }>();
 const emit = defineEmits<{ open: [key: string] }>();
 const { t } = useI18n();
+
+function liveStep(rule: ShownRule): string | null {
+  const run = props.live.get(rule.key);
+  const at = run ? stoppedAt(run) : null;
+  const step = at ? stepAt(rule.ast, at) : null;
+  return step ? [step.kind, step.detail].filter(Boolean).join(' · ') : null;
+}
 
 function chips(rule: ShownRule): string[] {
   const of = (steps: RuleStep[]): string[] =>
@@ -44,9 +52,13 @@ function chips(rule: ShownRule): string[] {
           <span class="row-head">
             <span class="name">{{ rule.name }}</span>
             <RuleStatus :badge="ruleBadge(rule)" />
+            <span v-if="live.has(rule.key)" class="live" data-testid="rule-list-live"><span class="dot" />{{ t('rules.live.lane') }}</span>
             <ChevronRight :size="12" class="subtle" />
           </span>
-          <span class="steps">
+          <span v-if="live.has(rule.key) && liveStep(rule)" class="steps">
+            <span class="step current" :style="{ '--state': STATE_COLOR.waiting }" data-testid="rule-list-live-step"><component :is="STATE_ICON.waiting" :size="11" class="state-icon" />{{ liveStep(rule) }}</span>
+          </span>
+          <span v-else class="steps">
             <span class="step trigger"><Zap :size="11" class="muted" />{{ triggerOf(rule.ast).on }}</span>
             <template v-for="(chip, index) in chips(rule)" :key="index">
               <ChevronRight :size="10" class="subtle" />
@@ -151,6 +163,37 @@ function chips(rule: ShownRule): string[] {
   background: var(--vr-color-surface-muted);
   font-size: var(--vr-font-size-note);
   white-space: nowrap;
+}
+
+.step.current {
+  border-color: var(--state);
+  font-family: var(--vr-font-mono);
+}
+
+.state-icon {
+  flex: none;
+  color: var(--state);
+}
+
+.live {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--vr-radius-chip);
+  background: var(--vr-tint-running);
+  color: var(--vr-status-running);
+  font-size: var(--vr-font-size-note);
+  white-space: nowrap;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--vr-radius-full);
+  background: currentcolor;
 }
 
 .step.trigger {

@@ -60,6 +60,17 @@ export const rules = {
     waitingNew: '{agent}, an Agent, wrote version {version} at {time}. It waits for your approval.',
   },
   run: { at: 'Run {time}', stoppedAt: 'Run {time}, stopped at {step}', clear: 'Clear' },
+  live: {
+    follow: 'Follow live',
+    lane: 'live run',
+    run: 'Live run {time}',
+    at: 'Live run {time}, at {step}',
+    ask: 'Waiting for your answer in the Inbox: {text}',
+    elsewhere: 'run {time} is live',
+    show: 'Show it',
+    stepsIn: 'Steps of the live run of {time}',
+    behind: 'Live updates lost, reconnecting. The canvas may be behind.',
+  },
   legend: 'Step states',
   empty: {
     title: 'No rules yet',

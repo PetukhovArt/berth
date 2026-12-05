@@ -80,6 +80,8 @@ type WatchEvent =
   | { type: 'acp_queue_cleared'; agent: string; texts: string[] }
   | { type: 'channel_appended'; channel: string; seq: number }
   | { type: 'hub_changed' }
+  | { type: 'rule_run'; hub: string; rule: string; run_json: string }
+  | { type: 'rules_changed'; hub: string; rule: string }
   | { type: 'error'; message: string };
 
 type AcpTool = { id: string; title: string; kind: string; status: string; detail: string | null; diff: { path: string; old: string | null; new: string } | null; output: string | null };
@@ -137,6 +139,20 @@ const hubListeners = new Set<() => void>();
 export function onHubChanged(listener: () => void): () => void {
   hubListeners.add(listener);
   return () => hubListeners.delete(listener);
+}
+
+const ruleRunListeners = new Set<(hub: string, rule: string, runJson: string) => void>();
+
+export function onRuleRun(listener: (hub: string, rule: string, runJson: string) => void): () => void {
+  ruleRunListeners.add(listener);
+  return () => ruleRunListeners.delete(listener);
+}
+
+const rulesChangedListeners = new Set<(hub: string, rule: string) => void>();
+
+export function onRulesChanged(listener: (hub: string, rule: string) => void): () => void {
+  rulesChangedListeners.add(listener);
+  return () => rulesChangedListeners.delete(listener);
 }
 
 export type SessionEvent = { type: 'reset'; data: string } | { type: 'output'; data: string } | { type: 'exited'; exit_code: number | null };
@@ -365,6 +381,12 @@ function createStore(): BerthStore {
         return;
       case 'hub_changed':
         for (const listener of hubListeners) listener();
+        return;
+      case 'rule_run':
+        for (const listener of ruleRunListeners) listener(event.hub, event.rule, event.run_json);
+        return;
+      case 'rules_changed':
+        for (const listener of rulesChangedListeners) listener(event.hub, event.rule);
         return;
       case 'error':
         error.value = event.message;

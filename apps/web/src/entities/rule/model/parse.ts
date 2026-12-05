@@ -103,6 +103,14 @@ function team(value: unknown): TeamCanvas | null {
   return { url: text(raw.url), canvas: canvas(raw.canvas), error: maybeText(raw.error) };
 }
 
+export function parseRun(json: string): RuleRun | null {
+  try {
+    return run(JSON.parse(json));
+  } catch {
+    return null;
+  }
+}
+
 export function parseCanvases(json: string): RuleCanvases | null {
   const raw = record(JSON.parse(json));
   if (!raw || !('personal' in raw)) return null;

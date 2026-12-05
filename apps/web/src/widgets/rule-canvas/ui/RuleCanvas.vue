@@ -10,7 +10,7 @@ import GroupNode from './GroupNode.vue';
 import LaneNode from './LaneNode.vue';
 import StepNode from './StepNode.vue';
 
-const props = defineProps<{ groups: RuleGroup[]; links: GroupLink[]; selected: string | null; paint: Map<string, StepState> | null }>();
+const props = defineProps<{ groups: RuleGroup[]; links: GroupLink[]; selected: string | null; paints: ReadonlyMap<string, Map<string, StepState>>; live: ReadonlySet<string>; fitKey: string }>();
 const emit = defineEmits<{ select: [key: string] }>();
 const { t } = useI18n();
 
@@ -18,11 +18,12 @@ const FLOW_ID = 'berth-rule-canvas';
 const FIT = { padding: 0.08, maxZoom: 1 };
 const { fitView, zoomIn, zoomOut, viewport, onNodesInitialized } = useVueFlow(FLOW_ID);
 
-const layout = computed(() => layoutCanvas(props.groups, props.links, { selected: props.selected, paint: props.paint, linkLabel: (work) => (work ? t('rules.link.readWork') : t('rules.link.read')) }));
-const shape = computed(() => layout.value.nodes.map((node) => node.id).join('|'));
-
+const layout = computed(() => layoutCanvas(props.groups, props.links, { selected: props.selected, paints: props.paints, live: props.live, linkLabel: (work) => (work ? t('rules.link.readWork') : t('rules.link.read')) }));
 let fitPending = true;
-watch(shape, () => (fitPending = true));
+watch(
+  () => props.fitKey,
+  () => (fitPending = true),
+);
 onNodesInitialized(() => {
   if (!fitPending) return;
   fitPending = false;

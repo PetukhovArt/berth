@@ -33,6 +33,7 @@ const tone = computed(() => (props.data.state ? { '--state': STATE_COLOR[props.d
     :style="[{ width: `${NODE_W}px`, height: `${NODE_H}px` }, tone]"
     :data-kind="data.kind"
     :data-state="data.state ?? undefined"
+    :data-ring="data.ring || undefined"
     v-tooltip="label"
     :aria-label="label"
     :data-testid="trigger ? 'rule-trigger-node' : 'rule-step-node'"
@@ -96,6 +97,31 @@ const tone = computed(() => (props.data.state ? { '--state': STATE_COLOR[props.d
 
 .step[data-state='failed'] {
   box-shadow: 0 0 0 3px var(--vr-tint-crashed);
+}
+
+.step[data-ring] {
+  box-shadow:
+    0 0 0 4px var(--vr-tint-feedback),
+    0 0 0 1px var(--vr-status-feedback);
+  animation: pulse 1s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    box-shadow:
+      0 0 0 6px var(--vr-tint-feedback),
+      0 0 0 1px var(--vr-status-feedback);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step[data-ring] {
+    animation: none;
+  }
+}
+
+:root.vr-reduce-motion .step[data-ring] {
+  animation: none;
 }
 
 .top {

@@ -15,8 +15,8 @@ const MIN_GROUP_W = 280;
 export const LINK_OUT_Y = 48;
 export const LINK_IN_Y = 100;
 
-export type StepNodeData = { ruleKey: string; path: string; kind: StepKind | 'trigger'; caption: string; detail: string; badge: RuleBadge | null; skip: RuleSkip | null; nextRunAt: number | null; filtered: boolean; state: StepState | null };
-export type LaneNodeData = { ruleKey: string; name: string; selected: boolean; width: number; height: number };
+export type StepNodeData = { ruleKey: string; path: string; kind: StepKind | 'trigger'; caption: string; detail: string; badge: RuleBadge | null; skip: RuleSkip | null; nextRunAt: number | null; filtered: boolean; state: StepState | null; ring: boolean };
+export type LaneNodeData = { ruleKey: string; name: string; selected: boolean; live: boolean; width: number; height: number };
 export type GroupNodeData = { group: RuleGroup; width: number; height: number };
 
 type Base = { id: string; position: { x: number; y: number }; parentNode?: string; zIndex: number; draggable: false; selectable: false; focusable: boolean };
@@ -98,14 +98,15 @@ function blockOf(ruleKey: string, step: RuleStep): Block {
   return branch(id, step, arm(step.thenSteps), arm(step.elseSteps));
 }
 
-type Options = { selected: string | null; paint: Map<string, StepState> | null; linkLabel: (work: boolean) => string };
+type Options = { selected: string | null; paints: ReadonlyMap<string, Map<string, StepState>>; live: ReadonlySet<string>; linkLabel: (work: boolean) => string };
 
 function laneOf(rule: ShownRule, groupId: string, top: number, options: Options) {
   const trigger = triggerOf(rule.ast);
   const triggerId = `${rule.key}/${TRIGGER_PATH}`;
   const lane = sequence([single(triggerId, null), ...stepsOf(rule.ast).map((step) => blockOf(rule.key, step))]);
   const placed = lane.place(0, 0);
-  const paint = options.selected === rule.key ? options.paint : null;
+  const paint = options.paints.get(rule.key) ?? null;
+  const live = options.live.has(rule.key);
   const nodes: FlowNode[] = placed.spots.map((spot) => ({
     id: spot.id,
     type: 'step',
@@ -116,8 +117,8 @@ function laneOf(rule: ShownRule, groupId: string, top: number, options: Options)
     selectable: false,
     focusable: false,
     data: spot.step
-      ? { ruleKey: rule.key, path: spot.step.path, kind: spot.step.kind, caption: spot.step.kind, detail: spot.step.detail, badge: null, skip: null, nextRunAt: null, filtered: false, state: paint?.get(spot.step.path) ?? null }
-      : { ruleKey: rule.key, path: TRIGGER_PATH, kind: 'trigger', caption: triggerSummary(trigger), detail: trigger.on, badge: ruleBadge(rule), skip: freshSkip(rule), nextRunAt: rule.next_run_at, filtered: trigger.filtered, state: paint?.get(TRIGGER_PATH) ?? null },
+      ? { ruleKey: rule.key, path: spot.step.path, kind: spot.step.kind, caption: spot.step.kind, detail: spot.step.detail, badge: null, skip: null, nextRunAt: null, filtered: false, state: paint?.get(spot.step.path) ?? null, ring: live && paint?.get(spot.step.path) === 'waiting' }
+      : { ruleKey: rule.key, path: TRIGGER_PATH, kind: 'trigger', caption: triggerSummary(trigger), detail: trigger.on, badge: ruleBadge(rule), skip: freshSkip(rule), nextRunAt: rule.next_run_at, filtered: trigger.filtered, state: paint?.get(TRIGGER_PATH) ?? null, ring: false },
   }));
   const edges: FlowEdge[] = placed.edges.map((edge, index) => ({
     id: `${rule.key}#${index}`,
@@ -173,7 +174,7 @@ export function layoutCanvas(groups: RuleGroup[], links: GroupLink[], options: O
         draggable: false,
         selectable: false,
         focusable: false,
-        data: { ruleKey: lane.rule.key, name: lane.rule.name, selected: options.selected === lane.rule.key, width: width - 12, height: lane.height + 12 },
+        data: { ruleKey: lane.rule.key, name: lane.rule.name, selected: options.selected === lane.rule.key, live: options.live.has(lane.rule.key), width: width - 12, height: lane.height + 12 },
       });
     }
     nodes.push(...children);

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, shallowRef, useTemplateRef, watch } from 'vue';
-import { groupRules, paintOf, runTone, stepAt, stoppedAt, type ShownRule } from '../../../entities/rule';
+import type { DockviewPanelApi } from 'dockview-vue';
+import { groupRules, liveRun, paintOf, runTone, stepAt, stoppedAt, type RuleRun, type ShownRule, type StepState } from '../../../entities/rule';
 import { useHubAdmin } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { Minus, Plus, RefreshCw, Scan } from '../../../shared/ui/icons';
-import { useIsPhone, VButton, VDialog, VMessage, VSelectButton, vTooltip } from '../../../shared/ui/kit';
+import { useIsPhone, VButton, VDialog, VMessage, VSelectButton, VToggleSwitch, vTooltip } from '../../../shared/ui/kit';
 import { LEGEND, RUN_COLOR, runStatusKey, STATE_COLOR, STATE_ICON } from '../lib/look';
 import { useRuleCanvas } from '../model/canvas';
 import RuleDetail from './RuleDetail.vue';
@@ -12,14 +13,16 @@ import RuleList from './RuleList.vue';
 
 const RuleCanvas = defineAsyncComponent(() => import('./RuleCanvas.vue'));
 
+const props = defineProps<{ panel?: DockviewPanelApi }>();
 const { t, formatTime } = useI18n();
 const phone = useIsPhone();
-const { canvases, failure, loading, updatedAt, refresh } = useRuleCanvas();
+const { canvases, failure, loading, updatedAt, behind, scope: canvasScope, refresh } = useRuleCanvas(props.panel);
 const { me, admin } = useHubAdmin();
 
 const scope = shallowRef<'near' | 'all'>('near');
 const selected = shallowRef<string | null>(null);
 const run = shallowRef<string | null>(null);
+const follow = shallowRef(true);
 const canvas = useTemplateRef<{ zoom: number; zoomIn: () => void; zoomOut: () => void; fit: () => void }>('canvas');
 
 const scopeOptions = computed(() => [
@@ -32,6 +35,31 @@ const allRules = computed(() => (canvases.value ? groupRules(canvases.value, tru
 const rule = computed<ShownRule | null>(() => shown.value.groups.flatMap((group) => group.rules).find((each) => each.key === selected.value) ?? null);
 const pickedRun = computed(() => rule.value?.runs.find((each) => each.id === run.value) ?? null);
 const paint = computed(() => (rule.value ? paintOf(rule.value, pickedRun.value) : null));
+const liveRuns = computed(() => {
+  const found = new Map<string, RuleRun>();
+  if (!follow.value) return found;
+  for (const each of shown.value.groups.flatMap((group) => group.rules)) {
+    const live = liveRun(each);
+    if (live) found.set(each.key, live);
+  }
+  return found;
+});
+const followed = computed(() => (rule.value && !pickedRun.value ? (liveRuns.value.get(rule.value.key) ?? null) : null));
+const liveElsewhere = computed(() => {
+  const live = rule.value ? liveRun(rule.value) : null;
+  return live && pickedRun.value && live.id !== pickedRun.value.id ? live : null;
+});
+const paints = computed(() => {
+  const all = new Map<string, Map<string, StepState>>();
+  for (const each of shown.value.groups.flatMap((group) => group.rules)) {
+    const live = liveRuns.value.get(each.key);
+    const own = each.key === selected.value && pickedRun.value ? paint.value : live ? paintOf(each, live) : null;
+    if (own) all.set(each.key, own);
+  }
+  return all;
+});
+const live = computed(() => new Set([...liveRuns.value.keys()].filter((key) => !(key === selected.value && pickedRun.value))));
+const fitKey = computed(() => `${canvasScope.value ?? ''}|${scope.value}`);
 const team = computed(() => canvases.value?.team ?? null);
 const teamError = computed(() => team.value?.error ?? null);
 
@@ -60,6 +88,15 @@ const stopped = computed(() => {
   const at = pickedRun.value ? stoppedAt(pickedRun.value) : null;
   return at && rule.value ? (stepAt(rule.value.ast, at)?.kind ?? at) : null;
 });
+const followedLine = computed(() => {
+  const current = followed.value;
+  if (!current || !rule.value) return '';
+  const at = stoppedAt(current);
+  const step = at ? stepAt(rule.value.ast, at) : null;
+  const time = formatTime(current.created_at);
+  if (step?.kind === 'ask') return t('rules.live.ask', { text: step.detail });
+  return step ? t('rules.live.at', { time, step: [step.kind, step.detail].filter(Boolean).join(' ') }) : t('rules.live.run', { time });
+});
 const pickedStatus = computed(() => {
   const key = pickedRun.value ? runStatusKey(pickedRun.value.status) : null;
   return key ? t(`rules.runStatus.${key}`) : (pickedRun.value?.status ?? '');
@@ -75,6 +112,10 @@ const pickedStatus = computed(() => {
       <span class="spacer" />
       <span v-if="updatedAt" class="subtle info vr-wide-only" data-testid="rules-updated">
         <template v-if="team">{{ t('rules.teamHub', { url: team.url }) }} · </template>{{ t('rules.updated', { time: formatTime(updatedAt) }) }}
+      </span>
+      <span v-tooltip="t('rules.live.follow')" class="follow">
+        <VToggleSwitch v-model="follow" input-id="rules-follow" :aria-label="t('rules.live.follow')" data-testid="rules-follow" />
+        <label class="vr-wide-only" for="rules-follow">{{ t('rules.live.follow') }}</label>
       </span>
       <div v-if="!phone" class="zoom">
         <VButton v-tooltip="t('rules.zoomOut')" text severity="secondary" size="small" :aria-label="t('rules.zoomOut')" data-testid="rules-zoom-out" @click="canvas?.zoomOut()">
@@ -92,8 +133,9 @@ const pickedStatus = computed(() => {
         <template #icon><RefreshCw :size="13" /></template>
       </VButton>
     </div>
-    <div v-if="failure || teamError !== null || (canvases && !team)" class="notices">
+    <div v-if="failure || teamError !== null || (canvases && !team) || (phone && behind && canvases)" class="notices">
       <VMessage v-if="failure" severity="error" size="small" data-testid="rules-failed">{{ t('rules.failed', { message: failure }) }}</VMessage>
+      <VMessage v-if="phone && behind && canvases" severity="warn" size="small" data-testid="rules-behind">{{ t('rules.live.behind') }}</VMessage>
       <VMessage v-if="teamError !== null" severity="warn" size="small" data-testid="rules-team-error">{{ t('rules.empty.team', { message: teamError }) }}</VMessage>
       <p v-else-if="canvases && !team" class="subtle note" data-testid="rules-no-team">{{ t('rules.empty.noTeam') }}</p>
     </div>
@@ -102,26 +144,36 @@ const pickedStatus = computed(() => {
       <p v-if="!allRules.length" class="subtle">{{ t('rules.empty.hint') }}</p>
     </div>
     <div v-else-if="phone" class="phone-body">
-      <RuleList :groups="shown.groups" :selected="selected" @open="select" />
+      <RuleList :groups="shown.groups" :selected="selected" :live="liveRuns" @open="select" />
       <VDialog v-model:visible="sheetOpen" modal dismissable-mask :show-header="false" :draggable="false" class="rule-sheet" data-testid="rule-sheet">
-        <RuleDetail v-if="rule" :rule="rule" :owner="ownerOf(rule)" :run="run" steps @close="selected = null" @pick="run = $event" />
+        <RuleDetail v-if="rule" :rule="rule" :owner="ownerOf(rule)" :run="run" :followed="followed?.id ?? null" steps @close="selected = null" @pick="run = $event" />
       </VDialog>
     </div>
     <div v-else-if="canvases" class="desk">
       <div class="stage">
-        <RuleCanvas ref="canvas" :groups="shown.groups" :links="shown.links" :selected="selected" :paint="paint" @select="select" />
-        <div v-if="pickedRun && paint" class="run-bar" data-testid="rules-run-bar">
+        <RuleCanvas ref="canvas" :groups="shown.groups" :links="shown.links" :selected="selected" :paints="paints" :live="live" :fit-key="fitKey" @select="select" />
+        <div v-if="behind" class="run-bar behind" role="status" data-testid="rules-behind">
+          <RefreshCw :size="13" />
+          <span>{{ t('rules.live.behind') }}</span>
+        </div>
+        <div v-else-if="pickedRun && paint" class="run-bar" data-testid="rules-run-bar">
           <span class="run-status" :style="{ color: RUN_COLOR[runTone(pickedRun)] }"><span class="dot" />{{ pickedStatus }}</span>
           <span>{{ stopped ? t('rules.run.stoppedAt', { time: formatTime(pickedRun.created_at), step: stopped }) : t('rules.run.at', { time: formatTime(pickedRun.created_at) }) }}</span>
+          <span v-if="liveElsewhere" class="muted">· {{ t('rules.live.elsewhere', { time: formatTime(liveElsewhere.created_at) }) }}</span>
+          <VButton v-if="liveElsewhere" text size="small" :label="t('rules.live.show')" data-testid="rules-run-show-live" @click="run = liveElsewhere.id" />
           <VButton text size="small" :label="t('rules.run.clear')" data-testid="rules-run-clear" @click="run = null" />
         </div>
-        <div v-if="paint" class="legend" :aria-label="t('rules.legend')" data-testid="rules-legend">
+        <div v-else-if="followed" class="run-bar" role="status" data-testid="rules-live-bar">
+          <span class="run-status" :style="{ color: RUN_COLOR.running }"><span class="dot" />{{ t('rules.runStatus.live') }}</span>
+          <span>{{ followedLine }}</span>
+        </div>
+        <div v-if="paints.size" class="legend" :aria-label="t('rules.legend')" data-testid="rules-legend">
           <span v-for="state in LEGEND" :key="state" class="legend-item">
             <component :is="STATE_ICON[state]" :size="12" :stroke-width="2.2" :style="{ color: STATE_COLOR[state] }" />{{ t(`rules.state.${state}`) }}
           </span>
         </div>
       </div>
-      <RuleDetail v-if="rule" class="side" :rule="rule" :owner="ownerOf(rule)" :run="run" @close="selected = null" @pick="run = $event" />
+      <RuleDetail v-if="rule" class="side" :rule="rule" :owner="ownerOf(rule)" :run="run" :followed="followed?.id ?? null" @close="selected = null" @pick="run = $event" />
     </div>
   </div>
 </template>
@@ -163,6 +215,16 @@ const pickedStatus = computed(() => {
   overflow: hidden;
   min-width: 0;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.follow {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--vr-color-text-muted);
+  font-size: var(--vr-font-size-xs);
   white-space: nowrap;
 }
 
@@ -251,6 +313,15 @@ const pickedStatus = computed(() => {
   top: 10px;
   gap: var(--vr-space-2);
   padding: 2px 4px 2px 10px;
+}
+
+.behind {
+  padding: 6px 10px;
+  color: var(--vr-status-feedback);
+}
+
+.muted {
+  color: var(--vr-color-text-muted);
 }
 
 .legend {

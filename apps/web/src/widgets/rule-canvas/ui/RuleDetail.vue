@@ -10,7 +10,7 @@ import { RUN_COLOR, runStatusKey, STATE_COLOR, STATE_ICON } from '../lib/look';
 import { useWhen } from '../lib/when';
 import RuleStatus from './RuleStatus.vue';
 
-const props = defineProps<{ rule: ShownRule; owner: string; run: string | null; steps?: boolean }>();
+const props = defineProps<{ rule: ShownRule; owner: string; run: string | null; followed?: string | null; steps?: boolean }>();
 const emit = defineEmits<{ close: []; pick: [run: string | null] }>();
 const { t, formatDate } = useI18n();
 const when = useWhen();
@@ -18,6 +18,7 @@ const when = useWhen();
 const lines = computed(() => highlightLines(props.rule.yaml.trimEnd(), 'rule.yaml'));
 const runs = computed(() => props.rule.runs);
 const picked = computed(() => runs.value.find((run) => run.id === props.run) ?? null);
+const painted = computed(() => picked.value ?? runs.value.find((run) => run.id === props.followed) ?? null);
 const hasOld = computed(() => runs.value.some((run) => !isPaintable(props.rule, run)));
 const off = computed(() => turnedOff(props.rule));
 const waiting = computed(() => props.rule.waiting);
@@ -44,7 +45,7 @@ function why(run: RuleRun): string {
 }
 
 const stepStates = computed(() => {
-  const run = picked.value;
+  const run = painted.value;
   if (!run || !isPaintable(props.rule, run)) return [];
   const states = new Map<string, StepState>(run.steps.map((step) => [step.path, step.state]));
   states.set(TRIGGER_PATH, 'done');
@@ -124,8 +125,8 @@ function pick(run: RuleRun) {
       </div>
       <p v-if="skip && !skipFirst" class="subtle" data-testid="rule-skip">{{ t('rules.skip.older', { time: when(skip.at), reason: skip.reason }) }}</p>
       <p v-if="runs.length" class="subtle">{{ hasOld ? t('rules.detail.oldHint') : t('rules.detail.pickHint') }}</p>
-      <template v-if="steps && picked && stepStates.length">
-        <h3>{{ t('rules.detail.stepsIn', { time: when(picked.created_at) }) }}</h3>
+      <template v-if="steps && painted && stepStates.length">
+        <h3>{{ t(picked ? 'rules.detail.stepsIn' : 'rules.live.stepsIn', { time: when(painted.created_at) }) }}</h3>
         <div class="chips" data-testid="rule-run-steps">
           <span v-for="step in stepStates" :key="step.path" class="state-chip" :data-state="step.state" v-tooltip="`${step.label}: ${t(`rules.state.${step.state}`)}`" :style="{ '--state': STATE_COLOR[step.state] }">
             <component :is="STATE_ICON[step.state]" :size="12" :stroke-width="2.2" class="state-icon" />{{ step.label }}

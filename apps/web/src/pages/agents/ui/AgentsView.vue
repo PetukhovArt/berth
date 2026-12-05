@@ -91,8 +91,8 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
       <template #panel-search>
         <SearchView class="vr-fade-in" />
       </template>
-      <template #panel-rules>
-        <RulesView class="vr-fade-in" />
+      <template #panel-rules="{ api }">
+        <RulesView class="vr-fade-in" :panel="api" />
       </template>
       <template #panel-channel="{ params, api }">
         <ChannelView v-if="typeof params.key === 'string'" class="vr-fade-in" :channel="params.key" :local="params.local === true" :panel="api" />
