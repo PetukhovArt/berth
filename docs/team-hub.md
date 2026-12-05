@@ -251,6 +251,15 @@ rule step reads the provider's repos yet, so `read` changes nothing for rules. A
 person without `rules.write`, a Guest by default, starts no workspace rule. The prompt goes to the daemons of the person who published the rule, which pull it
 from the team hub and type it once.
 
+A hub that lists `rule_stream` under `capabilities` at `GET /version` can push rule runs live. A
+client opts in with `GET /stream?frames=rules`. That stream then carries `rule_dispatch` (a prompt
+waits for you; the prompt itself still comes only from `GET /rules/dispatch`), `rule_run` (a run's
+step states, one frame per step) and `rule_changed` (a rule was published, turned off or on,
+deleted, approved or skipped an Event; fetch the canvas again). Run and change frames go to the
+rule's owner and, for a workspace rule, to holders of `rules.read`. A stream that does not ask gets
+Events only, so an older daemon keeps working against a newer hub. Daemons still pull prompts every
+5 s whether or not the hub lists `rule_stream`.
+
 ## Hub Store
 
 The hub keeps a git repository for its Organization, the Hub Store, in a `hub.store/` directory beside
