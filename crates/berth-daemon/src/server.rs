@@ -707,6 +707,14 @@ async fn handle_client(
                         reply_done(&out_tx, req_id, rewound).await;
                     });
                 }
+                ClientRequest::AcpReload { req_id, agent } => {
+                    let daemon = daemon.clone();
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let reloaded = daemon.acp_reload(&agent).await;
+                        reply_done(&out_tx, req_id, reloaded).await;
+                    });
+                }
                 ClientRequest::AcpMcpStatus { req_id, agent } => {
                     let daemon = daemon.clone();
                     let out_tx = out_tx.clone();

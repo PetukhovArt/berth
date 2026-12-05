@@ -181,6 +181,7 @@ pub fn chat_caps(initialized: &Value) -> ChatCaps {
         questions: Questions::Typed,
         rewind: flag("rewind"),
         steer: flag("steer"),
+        reload: flag("reload"),
         mcp: match berth.and_then(|meta| str_at(meta, "mcp")) {
             Some("none") => McpAccess::None,
             Some("toggle") => McpAccess::Toggle,

@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 /// Bump on any breaking change to these enums. The daemon refuses mismatched
 /// clients; the client then offers a kill-and-restart of the old daemon.
-pub const PROTOCOL_VERSION: u32 = 79;
+pub const PROTOCOL_VERSION: u32 = 80;
 
 /// Max IPC frame size (length prefix sanity bound).
 pub const MAX_FRAME_LEN: u32 = 4 * 1024 * 1024;
@@ -570,6 +570,13 @@ pub enum ClientRequest {
         req_id: u64,
         agent: AgentId,
         seq: u64,
+    },
+
+    /// Restart the chat agent's process on the same conversation, so it
+    /// reads its plugins and skills again. Refused while a turn is open.
+    AcpReload {
+        req_id: u64,
+        agent: AgentId,
     },
 
     AcpMcpStatus {

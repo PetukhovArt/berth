@@ -118,6 +118,7 @@ fn state(full: bool) -> AcpSessionState {
             rewind: true,
             steer: true,
             terminal_view: true,
+            reload: true,
         },
         options: vec![ConfigOption {
             id: "model".into(),

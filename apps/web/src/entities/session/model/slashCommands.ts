@@ -3,11 +3,11 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import { acpSessionState } from './berth';
 import type { Harness } from './external';
 
-export type SlashCommand = { name: string; description: string };
+export type SlashCommand = { name: string; description: string; reload?: boolean };
 export type SlashSource = { harness: Harness; cwd: string } | { acpAgent: string };
 
 const BUILT_INS = {
-  claude: ['add-dir', 'agents', 'clear', 'compact', 'config', 'context', 'cost', 'doctor', 'export', 'help', 'hooks', 'init', 'mcp', 'memory', 'model', 'permissions', 'plugin', 'resume', 'review', 'rewind', 'security-review', 'status', 'usage'],
+  claude: ['add-dir', 'agents', 'clear', 'compact', 'config', 'context', 'cost', 'doctor', 'export', 'help', 'hooks', 'init', 'mcp', 'memory', 'model', 'permissions', 'plugin', 'reload-plugins', 'reload-skills', 'resume', 'review', 'rewind', 'security-review', 'status', 'usage'],
   codex: ['approvals', 'compact', 'diff', 'init', 'mcp', 'mention', 'model', 'new', 'review', 'status'],
   grok: [],
 } as const satisfies Record<Harness, readonly string[]>;
@@ -36,6 +36,8 @@ const BUILT_IN_KEY = {
   new: 'new',
   permissions: 'permissions',
   plugin: 'plugin',
+  'reload-plugins': 'reloadPlugins',
+  'reload-skills': 'reloadSkills',
   resume: 'resume',
   review: 'review',
   rewind: 'rewind',
@@ -48,8 +50,19 @@ function builtIns(harness: Harness): SlashCommand[] {
   return BUILT_INS[harness].map((name) => ({ name, description: t(`chat.slash.builtIn.${BUILT_IN_KEY[name]}`) }));
 }
 
+function reloadCommands(): SlashCommand[] {
+  return [
+    { name: 'reload-plugins', description: t('chat.slash.reload.plugins'), reload: true },
+    { name: 'reload-skills', description: t('chat.slash.reload.skills'), reload: true },
+  ];
+}
+
 async function acpCommands(agent: string): Promise<SlashCommand[]> {
-  return (await acpSessionState(agent)).commands;
+  const state = await acpSessionState(agent);
+  if (!state.caps.reload) return state.commands;
+  const reload = reloadCommands();
+  const taken = new Set(reload.map((command) => command.name));
+  return [...state.commands.filter((command) => !taken.has(command.name.toLowerCase())), ...reload];
 }
 
 export async function listSlashCommands(source: SlashSource): Promise<SlashCommand[]> {

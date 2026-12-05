@@ -166,6 +166,54 @@ async fn an_agent_moves_to_its_terminal_and_back_to_its_chat() {
     .expect("no notice about the missing terminal turns");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reload_reopens_the_chat_on_the_same_conversation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (daemon, worktree, _) = daemon_in(tmp.path()).await.unwrap();
+    let provider = AcpProvider {
+        id: "claude".into(),
+        name: "Claude".into(),
+        command: "claude-is-never-started".into(),
+        args: Vec::new(),
+        driver: "claude".into(),
+        enabled: true,
+    };
+    let agent = AgentId::generate();
+    let host = Arc::new(DaemonHost {
+        agent: agent.clone(),
+    });
+    daemon
+        .create_acp_agent_with(
+            agent.clone(),
+            worktree,
+            "claude".into(),
+            provider,
+            false,
+            host,
+        )
+        .unwrap();
+    settled(&daemon, &agent).await;
+    let before = daemon.acp.get(&agent).unwrap();
+    let conversation = before.current_session_id().unwrap();
+
+    tokio::time::timeout(EVENT_WAIT, daemon.acp_reload(&agent))
+        .await
+        .unwrap()
+        .unwrap();
+
+    let after = daemon.acp.get(&agent).unwrap();
+    assert!(
+        !Arc::ptr_eq(&before, &after),
+        "the process was not restarted"
+    );
+    assert_eq!(after.current_session_id(), Some(conversation.clone()));
+    assert_eq!(
+        daemon.store.get_agent(&agent).unwrap().unwrap().session_id,
+        Some(conversation)
+    );
+    daemon.acp.kill(&agent);
+}
+
 async fn settled(daemon: &Arc<Daemon>, agent: &AgentId) {
     let live = daemon.acp.get(agent).unwrap();
     tokio::time::timeout(EVENT_WAIT, live.session_id())

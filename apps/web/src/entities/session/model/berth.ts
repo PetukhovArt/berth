@@ -88,7 +88,7 @@ export type AcpAttachment = { Image: { blob: string; mime: string; name: string 
 export type AcpAttachmentUpload = { Image: { mime: string; name: string; data: string } } | { File: { mime: string; name: string; text: string } } | { WorktreeFile: { path: string } };
 type AcpOptionCategory = 'Model' | 'ThoughtLevel' | 'Mode' | 'Other';
 export type AcpConfigOption = { id: string; name: string; category: AcpOptionCategory; current: string; choices: AcpChoice[]; applies: 'now' | 'next_start' };
-export type AcpChatCaps = { images: boolean; embedded_files: boolean; questions: 'none' | 'choice' | 'typed'; mcp: 'none' | 'list' | 'toggle'; rewind: boolean; steer: boolean; terminal_view: boolean };
+export type AcpChatCaps = { images: boolean; embedded_files: boolean; questions: 'none' | 'choice' | 'typed'; mcp: 'none' | 'list' | 'toggle'; rewind: boolean; steer: boolean; terminal_view: boolean; reload: boolean };
 export type AcpQueuedPrompt = { id: number; prompt: { text: string; attachments: AcpAttachment[] } };
 export type AcpMcpAction = 'reconnect' | 'enable' | 'disable' | 'authenticate';
 export type AcpMcpServer = { name: string; status: string | null; error?: string | null; auth_url?: string | null };
@@ -547,6 +547,10 @@ export async function acpSendQueuedNow(agent: string, id: number): Promise<void>
 
 export async function acpRewind(agent: string, seq: number): Promise<void> {
   await acknowledged({ AcpRewind: { agent, seq } });
+}
+
+export async function acpReload(agent: string): Promise<void> {
+  await acknowledged({ AcpReload: { agent } });
 }
 
 export async function acpMcpStatus(agent: string): Promise<void> {

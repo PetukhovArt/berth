@@ -109,6 +109,11 @@ export const chat = {
   },
   slash: {
     list: 'Commands',
+    reload: {
+      plugins: 'Restart the agent to reload its plugins and skills; the conversation is kept',
+      skills: 'Same as /reload-plugins: plugins and skills reload together',
+      done: 'Plugins and skills reloaded, conversation kept',
+    },
     builtIn: {
       addDir: 'Add a working directory',
       agents: 'Manage subagents',
@@ -131,6 +136,8 @@ export const chat = {
       new: 'Start a new conversation',
       permissions: 'Manage tool permissions',
       plugin: 'Manage plugins',
+      reloadPlugins: 'Reload plugins',
+      reloadSkills: 'Reload skills',
       resume: 'Resume a conversation',
       review: 'Review the current changes',
       rewind: 'Rewind the conversation and code',

@@ -888,6 +888,7 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::AcpRemoveQueued { req_id, .. }
         | ClientRequest::AcpSendQueuedNow { req_id, .. }
         | ClientRequest::AcpRewind { req_id, .. }
+        | ClientRequest::AcpReload { req_id, .. }
         | ClientRequest::AcpMcpStatus { req_id, .. }
         | ClientRequest::AcpMcpControl { req_id, .. }
         | ClientRequest::SetConfigOption { req_id, .. }

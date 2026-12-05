@@ -328,7 +328,7 @@ impl ClaudeTranslator {
                     "agentCapabilities": {
                         "sessionCapabilities": {"resume": {}},
                         "promptCapabilities": {"image": true, "embeddedContext": true},
-                        "_meta": {"berth": {"rewind": true, "steer": true, "mcp": "toggle"}},
+                        "_meta": {"berth": {"rewind": true, "steer": true, "reload": true, "mcp": "toggle"}},
                     },
                     "authMethods": [],
                 }),

@@ -6,7 +6,7 @@ import { VButton, VMenu, VSelectButton, VTextarea, useIsPhone, vTooltip } from '
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { PlainKey } from '../../../shared/lib/i18n/translate';
 import { speechLang, useHoldToTalk, type HoldToTalkIssue } from '../../../shared/lib/dictation';
-import { AttachmentChip, ContextMeter, listSlashCommands, matchSlashCommands, uploadName, uploadSrc, type AcpAttachmentUpload, type AcpChatCaps, type AcpConfigOption, type AcpMcpAction, type AcpMcpServer, type ContextFill, type PromptQuote, type SlashCommand, type SlashSource, type TranscriptMessage, useAttachments } from '../../../entities/session';
+import { acpReload, AttachmentChip, ContextMeter, describeError, listSlashCommands, matchSlashCommands, uploadName, uploadSrc, type AcpAttachmentUpload, type AcpChatCaps, type AcpConfigOption, type AcpMcpAction, type AcpMcpServer, type ContextFill, type PromptQuote, type SlashCommand, type SlashSource, type TranscriptMessage, useAttachments } from '../../../entities/session';
 import { useDock } from '../../../shared/model/dock';
 import { isAvailable, showViewInActivePanel } from '../../../features/session-view-switch';
 import { useMention } from '../model/useMention';
@@ -148,8 +148,34 @@ watch(
 
 onBeforeUnmount(() => clearTimeout(noticeTimer));
 
+const reloading = shallowRef(false);
+
+function isReload(name: string | undefined): boolean {
+  const key = name?.toLowerCase();
+  return !!key && commands.value.some((command) => command.reload && command.name.toLowerCase() === key);
+}
+
+async function reload() {
+  const source = props.slashSource;
+  if (!source || !('acpAgent' in source) || reloading.value) return;
+  reloading.value = true;
+  draft.value = '';
+  try {
+    await acpReload(source.acpAgent);
+    say(t('chat.slash.reload.done'), NOTICE_MS);
+  } catch (error) {
+    say(describeError(error), BLOCKED_NOTICE_MS);
+  } finally {
+    reloading.value = false;
+  }
+}
+
 async function sendDraft() {
   const text = draft.value.trim();
+  if (isReload(/^\/(\S+)$/.exec(text)?.[1])) {
+    await reload();
+    return;
+  }
   const uploads = attachments.uploads.value;
   if ((text || uploads.length) && (await props.send(text, false, uploads))) {
     draft.value = '';
@@ -233,7 +259,8 @@ function pickItem(item: PopupItem) {
   if (popupKind.value === 'mention') {
     draft.value = mention.strip();
     attachments.addPath(item.key);
-  } else draft.value = `/${item.key} `;
+  } else if (isReload(item.key)) void reload();
+  else draft.value = `/${item.key} `;
   input.value?.$el.focus();
 }
 

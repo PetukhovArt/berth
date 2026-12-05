@@ -158,6 +158,8 @@ pub struct ChatCaps {
     pub rewind: bool,
     pub steer: bool,
     pub terminal_view: bool,
+    #[serde(default)]
+    pub reload: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
