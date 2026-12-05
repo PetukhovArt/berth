@@ -113,8 +113,14 @@ impl Host for DaemonHost {
         {
             command.env_remove(name);
         }
+        let leased = crate::model_access::leased_env(&self.agent);
+        if !leased.is_empty() {
+            for name in crate::model_access::LEASE_REPLACED_VARS {
+                command.env_remove(name);
+            }
+        }
         command.envs(spec.env.iter().copied());
-        command.envs(crate::model_access::leased_env(&self.agent));
+        command.envs(leased);
         command.env(berth_core::env::AGENT_ID, &self.agent.0);
         pipe(command, &self.agent, &program, None)
     }

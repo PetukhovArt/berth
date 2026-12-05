@@ -198,13 +198,17 @@ impl Host for ContainerHost {
         let checkout = checkout_of(&self.agent);
         std::fs::create_dir_all(claude_dir(&home))
             .with_context(|| format!("create {}", home.display()))?;
+        let leased = crate::model_access::leased_env(&self.agent);
         let mut passed: Vec<(String, String)> = self
             .pass
             .iter()
             .map(|name| name.trim())
+            .filter(|name| {
+                leased.is_empty() || !crate::model_access::LEASE_REPLACED_VARS.contains(name)
+            })
             .filter_map(|name| berth_core::env::non_empty(name).map(|v| (name.to_owned(), v)))
             .collect();
-        passed.extend(crate::model_access::leased_env(&self.agent));
+        passed.extend(leased);
         let names: Vec<String> = passed.iter().map(|(name, _)| name.clone()).collect();
         let args = run_args(
             &RunLine {

@@ -28,7 +28,9 @@ use crate::rule_hubs::RuleHubs;
 use crate::store::Store;
 
 pub(crate) use dispatch::{leased_by_dispatch, leased_by_work};
-pub(crate) use lease::{held_lease, leased_env, release, renew_if_needed, Leased};
+pub(crate) use lease::{
+    held_lease, leased_env, release, renew_if_needed, Leased, LEASE_REPLACED_VARS,
+};
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(2);
 

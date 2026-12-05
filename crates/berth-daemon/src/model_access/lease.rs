@@ -17,6 +17,15 @@ const ANTHROPIC_BASE_URL: &str = "ANTHROPIC_BASE_URL";
 const ANTHROPIC_AUTH_TOKEN: &str = "ANTHROPIC_AUTH_TOKEN";
 const ANTHROPIC_API_KEY: &str = "ANTHROPIC_API_KEY";
 
+pub(crate) const LEASE_REPLACED_VARS: &[&str] = &[
+    ANTHROPIC_BASE_URL,
+    ANTHROPIC_AUTH_TOKEN,
+    ANTHROPIC_API_KEY,
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+];
+
 static HELD: LazyLock<Mutex<HashMap<AgentId, Lease>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
