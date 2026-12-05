@@ -100,6 +100,17 @@ export function auditSentence(entry: HubAuditEntry, admin: HubAdmin): string {
       const paths = field(entry.detail, 'paths');
       return t('hub.audit.storeApproved', { actor, branch: String(field(entry.detail, 'branch') ?? entry.target), count: Array.isArray(paths) ? paths.length : 0 });
     }
+    case 'machine.registered':
+      return t('hub.audit.machineRegistered', { actor, machine: String(field(entry.detail, 'name') ?? entry.target) });
+    case 'machine.changed': {
+      const name = field(detail.after, 'name');
+      if (typeof name === 'string') return t('hub.audit.machineRenamed', { actor, before: String(field(detail.before, 'name') ?? entry.target), machine: name });
+      return t(field(detail.after, 'team') === true ? 'hub.audit.machineTeam' : 'hub.audit.machineTeamOff', { actor, machine: entry.target });
+    }
+    case 'machine.removed':
+      return t('hub.audit.machineRemoved', { actor, machine: String(field(entry.detail, 'name') ?? entry.target) });
+    case 'agent.placed':
+      return t('hub.audit.agentPlaced', { actor, machine: String(field(entry.detail, 'machine_name') ?? field(entry.detail, 'machine') ?? ''), project: String(field(entry.detail, 'project') ?? '') });
     default:
       return t('hub.audit.unknown', { actor, action: entry.action, target: entry.target });
   }

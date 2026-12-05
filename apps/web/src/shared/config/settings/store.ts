@@ -117,7 +117,7 @@ function saveText(candidate: string): string | null {
   return null;
 }
 
-const api = { loaded, values, text, parseError, issues, ioError, set, reset, isModified, checkText, saveText, openExternal: file.openExternal, canOpenExternal: file.canOpenExternal };
+const api = { loaded, values, text, parseError, issues, ioError, set, saved: file.saved, reset, isModified, checkText, saveText, openExternal: file.openExternal, canOpenExternal: file.canOpenExternal };
 
 export function useSettings(): typeof api {
   start();

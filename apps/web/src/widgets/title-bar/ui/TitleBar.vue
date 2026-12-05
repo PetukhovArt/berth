@@ -14,6 +14,7 @@ import { firstRunActive } from '../../../shared/model/firstRun';
 import { UpdateChip } from '../../../features/update';
 import { WorkspaceSwitcher } from '../../../features/manage-workspace';
 import { ConnectorErrors } from '../../../features/work-tree';
+import { AttachedMark } from '../../../features/machines';
 import { VButton, VToggleButton, vTooltip } from '../../../shared/ui/kit';
 import BrandMark from '../../../shared/ui/BrandMark.vue';
 const { t } = useI18n();
@@ -66,6 +67,7 @@ onUnmounted(() => stopResize?.());
     <div class="end">
       <div class="update" data-tauri-drag-region><UpdateChip /></div>
       <div v-if="!firstRunActive" class="tools">
+        <AttachedMark />
         <ConnectorErrors />
         <VToggleButton
           v-if="view.kind === 'agents'"

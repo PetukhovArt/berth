@@ -6,6 +6,7 @@ import { ConnectorsPanel } from '../../../features/manage-connectors';
 import { RouterPanel } from '../../../features/edit-router';
 import { ChatBridgePanel } from '../../../features/chat-bridge';
 import { HubAdminPanel } from '../../../features/hub-admin';
+import { MachinesPanel } from '../../../features/machines';
 import { ModelAccessPanel, ModelRatesRow } from '../../../features/model-access';
 import BackBar from '../../../shared/ui/BackBar.vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
@@ -219,6 +220,7 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
           </section>
           <section v-if="showTeam" class="group" data-testid="settings-team">
             <HubAdminPanel />
+            <MachinesPanel v-if="hasBackend" />
             <ModelAccessPanel />
           </section>
           <section v-if="showRemote" class="group" data-testid="settings-remote">

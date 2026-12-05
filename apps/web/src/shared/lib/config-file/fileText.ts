@@ -10,6 +10,7 @@ type FileText = {
   ioError: ShallowRef<string | null>;
   apply: (next: string) => void;
   save: (next: string) => void;
+  saved: () => Promise<void>;
   start: (afterLoad?: () => void) => void;
   openExternal: () => Promise<void>;
   canOpenExternal: boolean;
@@ -22,6 +23,7 @@ export function createFileText(backend: Backend, onText: (text: string) => void)
   let started = false;
   let pending: string | null = null;
   let flushing = false;
+  let flushed = Promise.resolve();
 
   function apply(next: string): void {
     text.value = next;
@@ -49,7 +51,7 @@ export function createFileText(backend: Backend, onText: (text: string) => void)
     written.push(next);
     if (written.length > ECHO_MEMORY) written.shift();
     pending = next;
-    void flush();
+    if (!flushing) flushed = flush();
   }
 
   function save(next: string): void {
@@ -96,5 +98,5 @@ export function createFileText(backend: Backend, onText: (text: string) => void)
     }
   }
 
-  return { text, ioError, apply, save, start, openExternal, canOpenExternal: backend.openExternal !== null };
+  return { text, ioError, apply, save, saved: () => flushed, start, openExternal, canOpenExternal: backend.openExternal !== null };
 }
