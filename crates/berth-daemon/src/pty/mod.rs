@@ -134,9 +134,8 @@ pub struct SpawnSpec {
     pub cwd: std::path::PathBuf,
     /// Extra env vars (BERTH_* for agents). Plain terminals get none.
     pub env: Vec<(String, String)>,
-    /// Env var names to scrub from the inherited environment. Only ever a
-    /// fixed list (the agent-session vars), so it is borrowed, not built.
-    pub scrub_env: &'static [&'static str],
+    /// Env var names to scrub from the inherited environment.
+    pub scrub_env: Vec<&'static str>,
     pub cols: u16,
     pub rows: u16,
 }
@@ -534,7 +533,7 @@ mod tests {
                 args,
                 cwd: std::env::temp_dir(),
                 env: vec![],
-                scrub_env: &[],
+                scrub_env: Vec::new(),
                 cols: DEFAULT_COLS,
                 rows: DEFAULT_ROWS,
             },
@@ -612,7 +611,7 @@ mod tests {
                 args: vec!["-NoProfile".into(), "-Command".into(), script],
                 cwd: std::env::temp_dir(),
                 env: vec![],
-                scrub_env: &[],
+                scrub_env: Vec::new(),
                 cols: DEFAULT_COLS,
                 rows: DEFAULT_ROWS,
             },
@@ -671,7 +670,7 @@ mod tests {
                 ],
                 cwd: std::env::temp_dir(),
                 env: vec![],
-                scrub_env: &[],
+                scrub_env: Vec::new(),
                 cols: DEFAULT_COLS,
                 rows: DEFAULT_ROWS,
             },

@@ -1866,13 +1866,18 @@ impl Daemon {
             (env::API_TOKEN.into(), self.hook_env.token.clone()),
         ];
         agent_env.extend((terminal.env)());
-        agent_env.extend(crate::model_access::leased_env(&agent.id));
+        let leased = crate::model_access::leased_env(&agent.id);
+        let mut scrub_env = env::AGENT_SESSION_VARS.to_vec();
+        if !leased.is_empty() {
+            scrub_env.extend(crate::model_access::LEASE_REPLACED_VARS);
+        }
+        agent_env.extend(leased);
         let spec = SpawnSpec {
             program,
             args,
             cwd: dir,
             env: agent_env,
-            scrub_env: env::AGENT_SESSION_VARS,
+            scrub_env,
             cols,
             rows,
         };
@@ -1961,7 +1966,7 @@ impl Daemon {
             args,
             cwd: worktree.path.clone(),
             env: vec![],
-            scrub_env: env::AGENT_SESSION_VARS,
+            scrub_env: env::AGENT_SESSION_VARS.to_vec(),
             cols,
             rows,
         };

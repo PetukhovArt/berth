@@ -140,7 +140,7 @@ async fn drive(probe: &Probe, when: TypeWhen) -> Run {
             args,
             cwd: probe.cwd.clone(),
             env: vec![],
-            scrub_env: &[],
+            scrub_env: Vec::new(),
             cols: 120,
             rows: 40,
         },

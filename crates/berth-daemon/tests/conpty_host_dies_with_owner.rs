@@ -25,7 +25,7 @@ async fn owner_of_a_session() {
             args: vec!["-n".into(), "600".into(), "127.0.0.1".into()],
             cwd: std::env::temp_dir(),
             env: vec![],
-            scrub_env: &[],
+            scrub_env: Vec::new(),
             cols: DEFAULT_COLS,
             rows: DEFAULT_ROWS,
         },

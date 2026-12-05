@@ -1927,7 +1927,7 @@ mod tests {
                 args,
                 cwd: std::env::temp_dir(),
                 env: vec![],
-                scrub_env: &[],
+                scrub_env: Vec::new(),
                 cols: DEFAULT_COLS,
                 rows: DEFAULT_ROWS,
             },
