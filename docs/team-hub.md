@@ -204,7 +204,15 @@ role by default) changes them at `POST /org/change`: `SaveWorkspace` with a name
 `AssignProject` to put a Project in a Workspace, `Link` and `Unlink` between a provider and a
 consumer Workspace. A new link carries neither `read` nor `work`; each is turned on with `Link` and
 the flag set to `true`. Every change that changes something writes one row to the audit, and
-`GET /org` lists the links with the Workspaces.
+`GET /org` lists the links with the Workspaces. A change names a Workspace by its id or its slug.
+
+A map can be proposed before anyone applies it. Any approved person posts a list of changes to
+`POST /org/proposals` (`berth org propose`, which without `--file` proposes one Workspace per forge
+group of the Projects in no Workspace), and `GET /org/proposals` lists the proposals. Nothing in the
+Organization changes until someone with `workspaces.manage` posts the proposal's id to
+`POST /org/proposals/apply` (`berth org apply`): its changes apply in one transaction, all or none,
+each audited as above. An edited list sent with the id applies instead of the proposed one, and the
+hub keeps the edited list on the proposal. An applied proposal cannot be applied again.
 
 The daemon registers its own Projects with the hub it talks to: when a Project is added and each time
 the hub stream connects, it reads the remote of every Project the hub does not know yet (`origin`,

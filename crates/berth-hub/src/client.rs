@@ -2,7 +2,7 @@ use crate::admin::{AdminChange, AdminView, MemberStatus};
 use crate::auth::flow::ProviderView;
 use crate::ceiling::{Ceiling, CeilingBody, CeilingReply};
 use crate::context::Touching;
-use crate::org::{OrgChange, OrgView, ResolvedRemote};
+use crate::org::{OrgChange, OrgProposal, OrgView, ResolvedRemote};
 use crate::presence::Present;
 use crate::protocol::{
     HubVersion, Peer, BERTH_VERSION, CAPABILITY_RULES, CAPABILITY_RULE_CANVAS, HUB_PROTOCOL,
@@ -348,6 +348,38 @@ impl HubClient {
         Ok(serde_json::from_value(
             self.call("POST", "/org/change", Some(json!(change)))
                 .await?,
+        )?)
+    }
+
+    pub async fn org_proposals(&self) -> Result<Vec<OrgProposal>> {
+        Ok(serde_json::from_value(
+            self.call("GET", "/org/proposals", None).await?,
+        )?)
+    }
+
+    pub async fn propose_org(&self, changes: &[OrgChange]) -> Result<OrgProposal> {
+        Ok(serde_json::from_value(
+            self.call(
+                "POST",
+                "/org/proposals",
+                Some(json!({ "changes": changes })),
+            )
+            .await?,
+        )?)
+    }
+
+    pub async fn apply_org_proposal(
+        &self,
+        id: &str,
+        edited: Option<&[OrgChange]>,
+    ) -> Result<OrgView> {
+        Ok(serde_json::from_value(
+            self.call(
+                "POST",
+                "/org/proposals/apply",
+                Some(json!({ "id": id, "changes": edited })),
+            )
+            .await?,
         )?)
     }
 

@@ -905,6 +905,8 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::ApplyRule { req_id, .. }
         | ClientRequest::DeleteRule { req_id, .. }
         | ClientRequest::ListRuleCanvas { req_id, .. }
+        | ClientRequest::ProposeOrg { req_id, .. }
+        | ClientRequest::ApplyOrgProposal { req_id, .. }
         | ClientRequest::GetMetrics { req_id } => Some(req_id),
         ClientRequest::Hello { .. }
         | ClientRequest::Subscribe

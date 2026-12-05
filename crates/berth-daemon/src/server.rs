@@ -571,6 +571,27 @@ async fn handle_client(
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }
+                ClientRequest::ProposeOrg {
+                    req_id,
+                    changes_json,
+                } => {
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let result = crate::hub_org::propose(changes_json).await;
+                        let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
+                    });
+                }
+                ClientRequest::ApplyOrgProposal {
+                    req_id,
+                    id,
+                    edited_changes_json,
+                } => {
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let result = crate::hub_org::apply(&id, edited_changes_json).await;
+                        let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
+                    });
+                }
                 ClientRequest::DeleteRule { req_id, id } => {
                     let out_tx = out_tx.clone();
                     tokio::spawn(async move {

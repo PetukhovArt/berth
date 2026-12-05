@@ -1,5 +1,8 @@
 use berth_hub::client::HubClient;
-use berth_hub::{reach, serve, AdminChange, AuditAction, OrgChange, OrgView, CAPABILITY_ORG};
+use berth_hub::{
+    from_forge_groups, reach, serve, AdminChange, AuditAction, OrgChange, OrgView, ProposalStatus,
+    CAPABILITY_ORG,
+};
 use serde_json::{json, Value};
 
 async fn start(dir: &tempfile::TempDir) -> String {
@@ -172,4 +175,70 @@ async fn a_link_starts_without_read_or_work_and_only_workspaces_manage_turns_the
     let db = rusqlite::Connection::open(dir.path().join("hub.db")).unwrap();
     assert_eq!(reach(&db, &shop).unwrap(), vec![billing.clone()]);
     assert!(reach(&db, &billing).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn nothing_changes_until_a_proposal_is_applied_and_an_edited_apply_wins() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = start(&dir).await;
+    let ann = person(&url, "ann", "admin").await;
+    let bob = member(&url, "bob").await;
+    bob.resolve_projects(&[
+        "git@gitlab.example.com:acme/shop/api.git".into(),
+        "https://gitlab.example.com/acme/shop/web".into(),
+    ])
+    .await
+    .unwrap();
+    let org = bob.org().await.unwrap();
+    let changes = from_forge_groups(&org);
+    assert_eq!(changes.len(), 3, "{changes:?}");
+
+    let proposal = bob.propose_org(&changes).await.unwrap();
+    assert_eq!(proposal.status, ProposalStatus::Open);
+    assert_eq!(bob.org().await.unwrap(), org);
+    let refused = bob
+        .apply_org_proposal(&proposal.id, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refused.contains("(403)") && refused.contains("`workspaces.manage`"),
+        "{refused}"
+    );
+    assert_eq!(bob.org().await.unwrap(), org);
+
+    let mut edited = changes.clone();
+    edited[0] = save("Shop", "shop");
+    for change in &mut edited[1..] {
+        if let OrgChange::AssignProject { workspace, .. } = change {
+            *workspace = Some("shop".into());
+        }
+    }
+    let applied = ann
+        .apply_org_proposal(&proposal.id, Some(&edited))
+        .await
+        .unwrap();
+    let shop = workspace(&applied, "shop");
+    assert_eq!(applied.workspaces.len(), 1, "{applied:?}");
+    assert!(
+        applied
+            .projects
+            .iter()
+            .all(|p| p.workspace.as_deref() == Some(shop.as_str())),
+        "{applied:?}"
+    );
+    let stored = ann.org_proposals().await.unwrap();
+    assert_eq!(stored[0].status, ProposalStatus::Applied);
+    assert_eq!(stored[0].changes, edited);
+    assert_eq!(
+        audit_of(&url, &shop).await[0].0,
+        AuditAction::WorkspaceSaved
+    );
+
+    let again = ann
+        .apply_org_proposal(&proposal.id, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(again.contains("(409)"), "{again}");
 }

@@ -59,23 +59,31 @@ type Link = (bool, bool);
 impl Store {
     fn apply_org(&mut self, actor: (&str, &str), change: OrgChange) -> Result<(), Refusal> {
         let tx = self.db.transaction()?;
-        match change {
-            OrgChange::SaveWorkspace { id, name, slug } => {
-                save_workspace(&tx, actor, id, name.trim(), slug.trim())?
-            }
-            OrgChange::AssignProject { project, workspace } => {
-                assign_project(&tx, actor, &project, workspace)?
-            }
-            OrgChange::Link {
-                provider,
-                consumer,
-                read,
-                work,
-            } => link(&tx, actor, &provider, &consumer, (read, work))?,
-            OrgChange::Unlink { provider, consumer } => unlink(&tx, actor, &provider, &consumer)?,
-        }
+        apply_change(&tx, actor, change)?;
         tx.commit()?;
         Ok(())
+    }
+}
+
+pub(super) fn apply_change(
+    db: &Connection,
+    actor: (&str, &str),
+    change: OrgChange,
+) -> Result<(), Refusal> {
+    match change {
+        OrgChange::SaveWorkspace { id, name, slug } => {
+            save_workspace(db, actor, id, name.trim(), slug.trim())
+        }
+        OrgChange::AssignProject { project, workspace } => {
+            assign_project(db, actor, &project, workspace)
+        }
+        OrgChange::Link {
+            provider,
+            consumer,
+            read,
+            work,
+        } => link(db, actor, &provider, &consumer, (read, work)),
+        OrgChange::Unlink { provider, consumer } => unlink(db, actor, &provider, &consumer),
     }
 }
 
@@ -159,9 +167,7 @@ fn assign_project(
         )
         .optional()?
         .ok_or_else(|| Refusal::NotFound(format!("no Project `{project}`")))?;
-    if let Some(w) = &workspace {
-        workspace_exists(db, w)?;
-    }
+    let workspace = workspace.map(|w| workspace_id(db, &w)).transpose()?;
     if before == workspace {
         return Ok(());
     }
@@ -186,11 +192,11 @@ fn link(
     consumer: &str,
     after: Link,
 ) -> Result<(), Refusal> {
+    let provider = &workspace_id(db, provider)?;
+    let consumer = &workspace_id(db, consumer)?;
     if provider == consumer {
         return Err(Refusal::Invalid("a Workspace cannot link to itself".into()));
     }
-    workspace_exists(db, provider)?;
-    workspace_exists(db, consumer)?;
     let before = link_of(db, provider, consumer)?;
     if before == Some(after) {
         return Ok(());
@@ -216,6 +222,8 @@ fn unlink(
     provider: &str,
     consumer: &str,
 ) -> Result<(), Refusal> {
+    let provider = &workspace_id(db, provider)?;
+    let consumer = &workspace_id(db, consumer)?;
     let before =
         link_of(db, provider, consumer)?.ok_or_else(|| Refusal::NotFound("no such link".into()))?;
     db.execute(
@@ -243,6 +251,16 @@ pub(crate) fn workspace_exists(db: &Connection, id: &str) -> Result<(), Refusal>
     } else {
         Err(Refusal::NotFound(format!("no Workspace `{id}`")))
     }
+}
+
+fn workspace_id(db: &Connection, key: &str) -> Result<String, Refusal> {
+    db.query_row(
+        "SELECT id FROM workspaces WHERE id = ?1 OR slug = ?1 ORDER BY id = ?1 DESC LIMIT 1",
+        [key],
+        |r| r.get(0),
+    )
+    .optional()?
+    .ok_or_else(|| Refusal::NotFound(format!("no Workspace `{key}`")))
 }
 
 fn link_of(db: &Connection, provider: &str, consumer: &str) -> rusqlite::Result<Option<Link>> {

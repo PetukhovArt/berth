@@ -11,8 +11,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 mod change;
+mod proposal;
 pub(crate) use change::{change, workspace_exists};
 pub use change::{reach, OrgChange};
+pub(crate) use proposal::{apply as apply_proposal, list as proposals, propose};
+pub use proposal::{from_forge_groups, OrgProposal, ProposalStatus};
 
 pub const RESOLVE_MAX: usize = 200;
 const ORG_ID: &str = "org";
@@ -33,7 +36,10 @@ const ORG_TABLES: &str = "
     CREATE TABLE IF NOT EXISTS workspace_links (
       provider TEXT NOT NULL, consumer TEXT NOT NULL,
       read INTEGER NOT NULL DEFAULT 0, work INTEGER NOT NULL DEFAULT 0,
-      PRIMARY KEY (provider, consumer), CHECK (provider <> consumer));";
+      PRIMARY KEY (provider, consumer), CHECK (provider <> consumer));
+    CREATE TABLE IF NOT EXISTS org_proposals (
+      id TEXT PRIMARY KEY, author TEXT NOT NULL, created_at INTEGER NOT NULL,
+      map TEXT NOT NULL, status TEXT NOT NULL);";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Organization {

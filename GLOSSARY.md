@@ -294,6 +294,10 @@ _Avoid_: hub repo, shared project
 A directed dependency between two Workspaces on the hub (`WorkspaceLink`, `workspace_links` in `hub.db`): the consumer depends on the provider. It starts with `read` and `work` off; turning either on is an `OrgChange::Link` that needs `workspaces.manage`. `berth_hub::reach(provider)` lists the consumers whose link has `read` on. With `read` on, a consumer's workspace rules see the Events of the provider's Projects; with `work` on too, their `send_prompt` steps may act on those Events.
 _Avoid_: edge, dependency arrow
 
+**Org Proposal**
+A list of `OrgChange`s kept on the hub (`OrgProposal`, `org_proposals` in `hub.db`) that changes nothing until someone with `workspaces.manage` applies it, as proposed or edited; the edited list is the one kept. `berth org propose` makes one from forge groups (`berth_hub::from_forge_groups`) or a file.
+_Avoid_: draft map, suggestion
+
 **Remote Key**
 The one name of a git remote, `host/path` lowercased, with no user, port or `.git` (`berth_core::git_remote::remote_key`): `git@host:group/repo.git` and `https://user@host/group/repo` give the same key.
 _Avoid_: normalized URL, repo id

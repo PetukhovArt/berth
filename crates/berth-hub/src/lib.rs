@@ -28,8 +28,8 @@ pub use ceiling::Ceiling;
 pub use context::{Touching, NOTE_MAX_BYTES};
 pub use mention::{mention_key, mentions_in};
 pub use org::{
-    reach, OrgChange, OrgProject, OrgView, OrgWorkspace, Organization, ResolvedRemote,
-    WorkspaceLink, RESOLVE_MAX,
+    from_forge_groups, reach, OrgChange, OrgProject, OrgProposal, OrgView, OrgWorkspace,
+    Organization, ProposalStatus, ResolvedRemote, WorkspaceLink, RESOLVE_MAX,
 };
 pub use presence::{Present, PRESENCE_TTL};
 pub use protocol::{

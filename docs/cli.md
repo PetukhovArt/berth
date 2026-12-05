@@ -391,10 +391,11 @@ Every approved person holds one role, and a role is a set of permissions:
 | `rules.write` | publish and delete their own rules (see Rules) |
 | `rules.team` | publish rules for a whole workspace (not taken yet) |
 | `rules.autopublish` | let rules their Agents write go live without their review; no built-in role holds it |
+| `workspaces.manage` | create Workspaces on the hub, put Projects in them, link them, and apply a proposed map (see Organization) |
 | `admin.manage` | approve devices, change roles, revoke devices, edit roles, read the audit log |
 
 The hub comes with three roles: Admin holds every permission but `rules.autopublish`, Member all
-but `admin.manage`, `channels.delete`, `rules.team` and `rules.autopublish`, and Guest only
+but `admin.manage`, `channels.delete`, `rules.team`, `rules.autopublish` and `workspaces.manage`, and Guest only
 `channels.read` and `channels.post`. `--role` takes `admin`, `member`, `guest` or the id
 of a role made in the app. Running `approve` again on an approved device changes its role, and the
 change applies to its next request. The first admin is made with the token `serve` printed:
@@ -421,6 +422,26 @@ mention reaches its Agent and an open Channel view shows the message without wai
 poll. When that connection drops, the daemon reconnects and asks for everything after the last
 message it saw, and polls every 5 seconds until it is back. Revoking a device also closes its open
 connection.
+
+## Organization
+
+The hub you talk to (the team hub, or the one in your daemon) keeps Workspaces of Projects for the
+whole team. Nobody draws that map by hand: propose one, read it, then apply it.
+
+```sh
+berth org propose                    # one Workspace per forge group of the Projects in no Workspace; prints the proposal
+berth org propose --file map.json    # propose the changes in the file instead
+berth org apply <id>                 # apply the proposal as proposed (needs workspaces.manage)
+berth org apply <id> --file map.json # apply the edited map; the hub keeps it instead of the proposed one
+```
+
+A proposal changes nothing until it is applied. Any approved person can propose; applying needs
+`workspaces.manage`, the same as each change it holds, and the audit logs each change. A file holds a
+JSON list of changes, or the proposal `berth org propose` printed: save it, edit its `changes`, and
+pass it to `apply --file`. A change is `{"SaveWorkspace": {"id": null, "name": "Shop", "slug":
+"shop"}}`, `{"AssignProject": {"project": "<id>", "workspace": "shop"}}`, `{"Link": {"provider":
+"shop", "consumer": "billing", "read": false, "work": false}}` or `{"Unlink": {...}}`; a Workspace is
+named by its id or its slug, so one change can put a Project in a Workspace an earlier change makes.
 
 ## Workspaces
 

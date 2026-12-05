@@ -2,6 +2,7 @@ mod channel;
 mod client;
 mod hub_sign_in;
 mod mcp;
+mod org;
 mod resume;
 mod rules;
 mod sessions;
@@ -253,6 +254,13 @@ enum Command {
     Hub {
         #[command(subcommand)]
         command: HubCommand,
+    },
+    #[command(
+        about = "Propose a map of the hub's Organization, Workspaces and their Projects, and apply it"
+    )]
+    Org {
+        #[command(subcommand)]
+        command: OrgCommand,
     },
     #[command(about = "List sessions as JSON (live ones; --all adds ended and archived)")]
     Sessions {
@@ -513,6 +521,31 @@ enum HubCommand {
 }
 
 #[derive(Subcommand)]
+enum OrgCommand {
+    #[command(
+        about = "Propose a map that changes nothing until it is applied: one Workspace per forge group of the Projects in no Workspace, or the changes in --file; prints the proposal as JSON"
+    )]
+    Propose {
+        #[arg(
+            long,
+            help = "A JSON list of OrgChange, or a proposal printed by `berth org propose`"
+        )]
+        file: Option<std::path::PathBuf>,
+    },
+    #[command(
+        about = "Apply a proposal; with --file, the edited changes are applied and kept instead. Needs workspaces.manage"
+    )]
+    Apply {
+        id: String,
+        #[arg(
+            long,
+            help = "The edited map: a JSON list of OrgChange, or a proposal with `changes`"
+        )]
+        file: Option<std::path::PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
 enum RulesCommand {
     #[command(
         about = "Check a rule file against the rule format; prints each problem with its line and column"
@@ -746,6 +779,10 @@ fn main() -> Result<()> {
                 link,
             } => hub_sign_in::run_login(url, provider, link),
             HubCommand::Logout => hub_sign_in::run_logout(),
+        },
+        Some(Command::Org { command }) => match command {
+            OrgCommand::Propose { file } => org::run_propose(file.as_deref()),
+            OrgCommand::Apply { id, file } => org::run_apply(id, file.as_deref()),
         },
         Some(Command::Upgrade { force }) => upgrade::run_upgrade(force),
         Some(Command::StaleDaemonNote) => {

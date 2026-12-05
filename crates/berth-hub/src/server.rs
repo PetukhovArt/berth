@@ -155,6 +155,11 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         .route("/org/projects/resolve", post(crate::org::resolve))
         .route("/org/change", post(crate::org::change))
         .route(
+            "/org/proposals",
+            get(crate::org::proposals).post(crate::org::propose),
+        )
+        .route("/org/proposals/apply", post(crate::org::apply_proposal))
+        .route(
             "/rules",
             get(crate::rules::list).post(crate::rules::publish),
         )
