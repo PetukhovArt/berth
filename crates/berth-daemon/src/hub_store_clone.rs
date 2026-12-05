@@ -47,15 +47,17 @@ pub(crate) struct StoreSource {
     remote: Remote,
 }
 
+pub(crate) fn embedded_repository() -> PathBuf {
+    paths::embedded_hub_db()
+        .with_extension("store")
+        .join("org.git")
+}
+
 impl StoreSource {
     fn embedded() -> Self {
         Self {
             hub: embedded_hub::KEY.to_owned(),
-            remote: Remote::RepositoryPath(
-                paths::embedded_hub_db()
-                    .with_extension("store")
-                    .join("org.git"),
-            ),
+            remote: Remote::RepositoryPath(embedded_repository()),
         }
     }
 

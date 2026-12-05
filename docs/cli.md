@@ -236,10 +236,11 @@ The daemon also fetches it each time the hub stream connects.
 `berth store clone` needs git 2.9 or newer. It sets `berth store credential` as the clone's only git
 credential helper, so each `git pull` or `git push` there asks the daemon for the token, and the
 token is never written into `.git/config` or onto a command line. With `hub_ca` set it also sets
-`http.sslCAInfo` in the clone. The helper answers only for the Hub Store address of a hub the daemon
+`http.sslCAInfo` in the clone. The helper answers only for the Hub Store address of the team hub the daemon
 knows. Inside an Agent session it signs in as that Agent, so the hub checks a push there as the
-Agent's change. The hub on this machine takes a new port each time the daemon starts, so a clone of
-it stops reaching it after a restart: clone it again.
+Agent's change. With `--hub personal`, or with no team hub, it clones the Hub Store of the hub on this
+machine from its directory, with no credential helper. That copy is for reading: a push to it is
+refused, so change your personal Definitions with `berth definitions apply`.
 
 ## JSON for scripts and chat bots
 

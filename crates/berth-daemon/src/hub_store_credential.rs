@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use anyhow::Result;
 use berth_core::AgentId;
 use berth_hub::client::HubClient;
@@ -5,6 +7,7 @@ use serde::Serialize;
 
 use crate::config::Config;
 use crate::embedded_hub;
+use crate::hub_store_clone::embedded_repository;
 use crate::rule_hubs::RuleHubs;
 
 const STORE_PATH: &str = "store/org.git";
@@ -57,21 +60,28 @@ pub(crate) fn stores() -> Result<String> {
     let team_ca = Config::load().hub_ca;
     Ok(serde_json::to_string(&stores_in(
         &RuleHubs::now(),
+        &embedded_repository(),
         team_ca.as_deref(),
     ))?)
 }
 
-fn stores_in(hubs: &RuleHubs, team_ca: Option<&str>) -> Vec<CloneSource> {
-    hubs.reachable()
-        .into_iter()
-        .map(|(hub, client)| CloneSource {
+fn stores_in(hubs: &RuleHubs, embedded_repo: &Path, team_ca: Option<&str>) -> Vec<CloneSource> {
+    let mut stores = Vec::new();
+    if embedded_repo.join("HEAD").is_file() {
+        stores.push(CloneSource {
+            hub: embedded_hub::KEY.to_owned(),
+            url: embedded_repo.display().to_string(),
+            ca: None,
+        });
+    }
+    if let Some(Ok((hub, client))) = hubs.team() {
+        stores.push(CloneSource {
             hub: hub.to_owned(),
             url: store_url(client),
-            ca: team_ca
-                .filter(|_| hub != embedded_hub::KEY)
-                .map(str::to_owned),
-        })
-        .collect()
+            ca: team_ca.map(str::to_owned),
+        });
+    }
+    stores
 }
 
 pub(crate) async fn credential(url: &str, agent: Option<AgentId>) -> Result<String> {
@@ -90,12 +100,14 @@ async fn credential_in(
     if !path.is_empty() && path != STORE_PATH {
         return Ok(None);
     }
-    let found = hubs.reachable().into_iter().find(|(_, client)| {
-        origin(&client.url_with_port()).is_some_and(|(s, a, _)| s == scheme && a == authority)
-    });
-    let Some((hub, client)) = found else {
+    let Some(Ok((hub, client))) = hubs.team() else {
         return Ok(None);
     };
+    let same_hub =
+        origin(&client.url_with_port()).is_some_and(|(s, a, _)| s == scheme && a == authority);
+    if !same_hub {
+        return Ok(None);
+    }
     let username = match agent {
         Some(agent) => format!("{AGENT_USER}{}", client.agent(agent.as_str()).await?),
         None => PERSON_USER.to_owned(),
@@ -134,12 +146,10 @@ mod tests {
         assert_eq!(by_agent.username, format!("agent:{member}"));
         assert!(by_agent.password == team.token());
 
-        let personal = credential_in(&hubs, &store_url(&embedded), None)
+        assert!(credential_in(&hubs, &store_url(&embedded), None)
             .await
             .unwrap()
-            .unwrap();
-        assert_eq!(personal.hub, embedded_hub::KEY);
-        assert!(personal.password == embedded.token());
+            .is_none());
 
         let elsewhere = "https://elsewhere.example/store/org.git";
         assert!(credential_in(&hubs, elsewhere, None)

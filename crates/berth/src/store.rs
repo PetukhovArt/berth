@@ -82,7 +82,7 @@ fn pick(stores: &[Value], hub: Option<CloneHub>) -> Result<&Value> {
     match (found, hub) {
         (Some(store), _) => Ok(store),
         (None, Some(CloneHub::Team)) => bail!("no team hub: sign in to one with `berth hub` first"),
-        (None, _) => bail!("the hub on this machine is not running"),
+        (None, _) => bail!("nothing is saved in the Hub Store on this machine yet"),
     }
 }
 
@@ -110,28 +110,34 @@ pub fn run_clone(dir: Option<PathBuf>, hub: Option<CloneHub>) -> Result<()> {
         );
     };
     let dir = dir.unwrap_or_else(|| PathBuf::from(DEFAULT_DIR));
+    let personal = hub_key == EMBEDDED;
     let mut git = Command::new("git");
-    git.env("GIT_TERMINAL_PROMPT", "0")
-        .arg("clone")
-        .args(["-c", "credential.helper="])
-        .arg("-c")
-        .arg(format!("credential.helper={}", credential_helper()?))
-        .args(["-c", "credential.useHttpPath=true"]);
-    if let Some(ca) = store["ca"].as_str() {
-        git.arg("-c").arg(format!("http.sslCAInfo={ca}"));
+    git.env("GIT_TERMINAL_PROMPT", "0").arg("clone");
+    if !personal {
+        git.args(["-c", "credential.helper="])
+            .arg("-c")
+            .arg(format!("credential.helper={}", credential_helper()?))
+            .args(["-c", "credential.useHttpPath=true"]);
+        if let Some(ca) = store["ca"].as_str() {
+            git.arg("-c").arg(format!("http.sslCAInfo={ca}"));
+        }
     }
     git.arg("--").arg(url).arg(&dir);
     let status = git.status().context(GIT_MISSING)?;
     if !status.success() {
         bail!("git could not clone the Hub Store of {}", hub_name(hub_key));
     }
-    println!(
-        "cloned the Hub Store of {} into {}: git pull and git push there sign in through berth",
-        hub_name(hub_key),
-        dir.display()
-    );
-    if hub_key == EMBEDDED {
-        println!("the hub on this machine takes a new port each time the daemon starts: clone again after a restart");
+    if personal {
+        println!(
+            "cloned the Hub Store of this machine into {} to read: a push there is refused, so change it with `berth definitions apply`",
+            dir.display()
+        );
+    } else {
+        println!(
+            "cloned the Hub Store of {} into {}: git pull and git push there sign in through berth",
+            hub_name(hub_key),
+            dir.display()
+        );
     }
     Ok(())
 }

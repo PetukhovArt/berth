@@ -629,7 +629,7 @@ enum StoreCommand {
         #[arg(
             long,
             value_enum,
-            help = "personal for the hub on this machine, team for the team hub; the team hub when you are signed in to one"
+            help = "personal for a copy of the hub on this machine to read, team for the team hub; the team hub when you are signed in to one"
         )]
         hub: Option<store::CloneHub>,
     },
