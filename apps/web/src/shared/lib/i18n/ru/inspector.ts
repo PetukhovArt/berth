@@ -34,6 +34,9 @@ export const inspector = {
     create: 'Создать',
     createTitle: 'Закоммитить, отправить и открыть merge request для этой ветки',
     createBlocked: 'В merge request пока нечего класть, или ветка отстаёт от origin',
+    titleMany: 'Merge request-ы',
+    merged: 'Влито: {merged} из {total}',
+    lookupFailed: 'Не удалось проверить',
   },
   usage: {
     title: 'Расход',

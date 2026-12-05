@@ -34,6 +34,9 @@ export const inspector = {
     create: 'Create',
     createTitle: 'Commit, push and open a merge request for this branch',
     createBlocked: 'Nothing to put in a merge request yet, or the branch is behind origin',
+    titleMany: 'Merge requests',
+    merged: '{merged} of {total} merged',
+    lookupFailed: 'Could not look it up',
   },
   usage: {
     title: 'Usage',

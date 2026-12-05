@@ -5,6 +5,8 @@ import { INSPECTOR_MIN_WIDTH, inspectorOpen, inspectorShown, inspectorWidth } fr
 import { limitKind, useBerth, useSessionDock } from '../../../entities/session';
 import WorktreeSection from './WorktreeSection.vue';
 import MergeRequestSection from './MergeRequestSection.vue';
+import WorkspaceMergeRequestSection from './WorkspaceMergeRequestSection.vue';
+import { useWriteWorktrees } from '../model/writeWorktrees';
 import UsageSection from './UsageSection.vue';
 import CheckpointsSection from './CheckpointsSection.vue';
 import TaskNoteSection from './TaskNoteSection.vue';
@@ -37,6 +39,7 @@ const worktree = computed(() => {
 });
 const projectName = computed(() => (worktree.value ? (berth?.entities.value.projects.get(worktree.value.project_id)?.name ?? '') : ''));
 const refreshKey = computed(() => session.value?.status);
+const writeWorktrees = useWriteWorktrees(() => worktree.value?.id, refreshKey);
 
 watchEffect(() => {
   inspectorShown.value = shown.value;
@@ -115,7 +118,8 @@ function onHandleKey(event: KeyboardEvent) {
     <div v-if="shown" class="scroll">
       <template v-if="session && worktree">
         <WorktreeSection :path="worktree.path" :branch="worktree.branch" :refresh-key="refreshKey" />
-        <MergeRequestSection v-if="worktree.branch" :path="worktree.path" :branch="worktree.branch" :refresh-key="refreshKey" />
+        <WorkspaceMergeRequestSection v-if="writeWorktrees.length > 1" :worktrees="writeWorktrees" :own="worktree" :refresh-key="refreshKey" />
+        <MergeRequestSection v-else-if="worktree.branch" :path="worktree.path" :branch="worktree.branch" :refresh-key="refreshKey" />
         <UsageSection v-if="agent" :panel-key="session.key" :kind="limitKind(agent)" />
         <CheckpointsSection v-if="agent" :agent-id="agent.id" :kind="agent.kind" :backend="agent.backend" :session-id="agent.session_id" :refresh-key="refreshKey" />
         <TaskNoteSection :worktree-id="worktree.id" />
