@@ -308,3 +308,11 @@ whose token pushed, not the author written in the commits. The hook runs the `be
 was started from, so a push is refused with 503 by a hub that runs inside another program, and a push
 straight into `hub.store/` on the hub host is refused because only the hub passes the pusher to the
 hook. An Agent cannot push yet. A push request may be up to 128 MB.
+
+On a machine whose daemon is signed in to the hub, `berth store clone` clones the Hub Store into
+`hub-store/` without asking for a token: it sets `berth store credential` as the clone's git
+credential helper, which asks the daemon for the current token each time git talks to the hub, so
+the token is not kept in the clone. Change files there, commit, and `git push` as in any repository;
+the hub checks the push as above. A push from inside an Agent session signs in with the user name
+`agent:<id>`, so the hub checks it as that Agent's push, not as yours. See `berth store clone` in
+[cli.md](cli.md#hub-store).

@@ -232,7 +232,9 @@ enum Command {
         #[command(subcommand)]
         command: DefinitionsCommand,
     },
-    #[command(about = "Fetch the Hub Store of each hub into this machine's read-only copy of it")]
+    #[command(
+        about = "Fetch the Hub Store of each hub into this machine's read-only copy of it, or clone it with git to change it"
+    )]
     Store {
         #[command(subcommand)]
         command: StoreCommand,
@@ -619,6 +621,22 @@ enum StoreCommand {
         about = "Fetch the Hub Store of this machine's hub and of the team hub now; a hub that does not answer keeps the copy fetched last"
     )]
     Sync,
+    #[command(
+        about = "Clone a Hub Store with git into <dir> (hub-store by default); git pull and git push there sign in through berth, so no token is written into the clone"
+    )]
+    Clone {
+        dir: Option<std::path::PathBuf>,
+        #[arg(
+            long,
+            value_enum,
+            help = "personal for the hub on this machine, team for the team hub; the team hub when you are signed in to one"
+        )]
+        hub: Option<store::CloneHub>,
+    },
+    #[command(
+        about = "The git credential helper that berth store clone sets: git runs it with get, store or erase, people do not"
+    )]
+    Credential { action: String },
 }
 
 #[derive(Subcommand)]
@@ -758,6 +776,8 @@ fn main() -> Result<()> {
         },
         Some(Command::Store { command }) => match command {
             StoreCommand::Sync => store::run_sync(),
+            StoreCommand::Clone { dir, hub } => store::run_clone(dir, hub),
+            StoreCommand::Credential { action } => store::run_credential(&action),
         },
         Some(Command::Post {
             kind,

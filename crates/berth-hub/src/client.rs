@@ -101,6 +101,14 @@ impl HubClient {
         format!("{scheme}://{}", self.endpoint.authority)
     }
 
+    pub fn url_with_port(&self) -> String {
+        self.hub_key()
+    }
+
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
     pub async fn hub_version(&self) -> Result<HubVersion> {
         let known = KNOWN_HUBS.lock().unwrap().get(&self.hub_key()).cloned();
         match known {

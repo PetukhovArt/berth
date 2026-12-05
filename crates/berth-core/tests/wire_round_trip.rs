@@ -351,6 +351,19 @@ async fn rule_edit_requests_round_trip() {
 }
 
 #[tokio::test]
+async fn hub_store_git_requests_round_trip() {
+    assert_round_trips_by_debug_form(ClientRequest::HubStores { req_id: 1 }).await;
+    for agent in [None, Some(agent())] {
+        assert_round_trips_by_debug_form(ClientRequest::StoreCredential {
+            req_id: 1,
+            url: "https://hub.example.com/store/org.git".into(),
+            agent,
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
 async fn client_requests_for_chats_round_trip_full_and_minimal() {
     for attachments in [vec![], uploads()] {
         assert_round_trips_by_debug_form(ClientRequest::AcpPrompt {

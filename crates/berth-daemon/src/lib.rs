@@ -26,6 +26,7 @@ mod hub_projects;
 mod hub_rules;
 mod hub_session;
 mod hub_store_clone;
+mod hub_store_credential;
 mod hub_stream;
 pub mod launch;
 pub mod lifecycle;

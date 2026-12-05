@@ -223,9 +223,23 @@ or whose scope does not match its folder, with the line and the reason.
 ```sh
 berth store sync         # fetch the Hub Store of this machine's hub and of the team hub into the
                          # daemon's read-only copy; a hub that does not answer keeps the copy fetched last
+berth store clone [<dir>] [--hub personal|team]
+                         # clone a Hub Store with git into <dir> (hub-store by default), the team hub's
+                         # when you are signed in to one; git there signs in through berth
+berth store credential <action>
+                         # the git credential helper that `berth store clone` sets; git runs it with
+                         # get, store or erase, people do not
 ```
 
 The daemon also fetches it each time the hub stream connects.
+
+`berth store clone` needs git 2.9 or newer. It sets `berth store credential` as the clone's only git
+credential helper, so each `git pull` or `git push` there asks the daemon for the token, and the
+token is never written into `.git/config` or onto a command line. With `hub_ca` set it also sets
+`http.sslCAInfo` in the clone. The helper answers only for the Hub Store address of a hub the daemon
+knows. Inside an Agent session it signs in as that Agent, so the hub checks a push there as the
+Agent's change. The hub on this machine takes a new port each time the daemon starts, so a clone of
+it stops reaching it after a restart: clone it again.
 
 ## JSON for scripts and chat bots
 
