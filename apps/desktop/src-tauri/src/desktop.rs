@@ -358,6 +358,8 @@ pub fn run() {
             chat_bridge_write,
             berth_worktree_base_read,
             berth_worktree_base_write,
+            berth_model_rates_read,
+            berth_model_rates_write,
             providers_read,
             providers_write,
             providers_save_acp,

@@ -124,3 +124,24 @@ export async function modelAccessHubs(): Promise<HubAccess[]> {
 export async function changeModelAccess(hub: string, change: ModelChange): Promise<HubAccess | null> {
   return parseHubAccess(hubJson(await call({ ChangeModelAccess: { hub, change_json: JSON.stringify(change) } })));
 }
+
+type UsageTokens = { model: string; input: number; output: number; cache: number };
+
+export type AgentUsage = { agent: string; paidBy: string; byModel: UsageTokens[]; cost: number | null };
+
+function parseTokens(value: unknown): UsageTokens[] {
+  return list(value).flatMap((item): UsageTokens[] => {
+    const raw = record(item);
+    if (!raw || typeof raw.model !== 'string') return [];
+    const count = (key: string) => numberOr(raw[key]) ?? 0;
+    return [{ model: raw.model, input: count('input'), output: count('output'), cache: count('cache_read') + count('cache_write_5m') + count('cache_write_1h') }];
+  });
+}
+
+export async function agentUsage(): Promise<AgentUsage[]> {
+  const raw = record(hubJson(await call({ GetUsage: { agent: null } })));
+  return list(raw?.agents).flatMap((item): AgentUsage[] => {
+    const row = record(item);
+    return row && typeof row.agent === 'string' ? [{ agent: row.agent, paidBy: text(row.paid_by) || PERSONAL_ACCESS, byModel: parseTokens(row.by_model), cost: numberOr(row.cost) }] : [];
+  });
+}

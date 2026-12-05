@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added who pays, the tokens of each model and the cost to the Usage section of the session inspector, kept after the session ends, and Model rates in Settings > Sessions to price sessions on your own sign-in (#105)
 - Added Model access to Settings > Team: allow your own sign-in, a gateway or a service account per Workspace with a default account, and add, edit, turn off or delete team Model Accounts with their URL, secret, models and rates; a Member sees what applies to them, and the hub on this machine takes accounts of your own (#105)
 - Added Paid by to New Session: start an agent on your own sign-in or on a team Model Account the Workspace allows, with the Workspace default picked first and a choice the Workspace forbids shown off with the reason (#105)
 - Added `berth start --on <machine>` and `--label <label>`: the team hub sends the session to a live Machine you may use, which clones the Project when it has none, starts the Agent and adds you to its Channel, where you answer its questions and instruct it as its owner does (#104)

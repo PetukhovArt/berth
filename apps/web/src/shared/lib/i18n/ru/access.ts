@@ -17,6 +17,20 @@ export const access: Translation<typeof en> = {
     gateway: 'Gateway',
     serviceAccount: 'Service account',
   },
+  usage: {
+    reported: 'передаётся на хаб',
+    inOut: '{input} ввод · {output} вывод',
+    cost: 'Стоимость',
+    noRates: 'Без стоимости: у модели этой сессии нет цены.',
+    addRates: 'Добавить цены',
+  },
+  rates: {
+    label: 'Цены моделей',
+    keywords: 'цена стоимость токены за миллион модели model rates',
+    description: 'За миллион токенов, по префиксу id модели, например claude-opus. Нужны, чтобы показать стоимость сессий на вашем собственном входе.',
+    empty: 'Встроенных цен нет. Без цены у сессии видны только токены.',
+    saved: 'Сохранено',
+  },
   settings: {
     title: 'Доступ к моделям',
     keywords: 'доступ модели аккаунт gateway service account api ключ секрет политика кто платит model access',

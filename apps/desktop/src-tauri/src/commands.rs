@@ -69,6 +69,8 @@ macro_rules! plain_commands {
             free chat_bridge_write(telegram_token: String, telegram_chat: String, telegram_owner: String, webhook_url: String) = $crate::chat_bridge::chat_bridge_write;
             free berth_worktree_base_read() = $crate::settings::berth_worktree_base_read;
             free berth_worktree_base_write(value: std::collections::BTreeMap<String, String>) = $crate::settings::berth_worktree_base_write;
+            free berth_model_rates_read() = $crate::settings::berth_model_rates_read;
+            free berth_model_rates_write(value: berth_core::model_access::ModelRates) = $crate::settings::berth_model_rates_write;
             free providers_read() = $crate::providers::providers_read;
             free providers_write(id: String, acp: bool, enabled: bool) = $crate::providers::providers_write;
             free providers_save_acp(id: String, name: String, command: String, args: Vec<String>) = $crate::providers::providers_save_acp;

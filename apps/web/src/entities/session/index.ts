@@ -73,3 +73,5 @@ export { PERSONAL_ACCESS, worktreeAccess } from './model/modelAccess';
 export type { AccessKind, WorktreeAccess } from './model/modelAccess';
 export { ACCESS_KINDS, changeModelAccess, modelAccessHubs } from './model/modelAccess';
 export type { AccessPolicy, AccountView, HubAccess, ModelChange, ModelRate } from './model/modelAccess';
+export { agentUsage } from './model/modelAccess';
+export type { AgentUsage } from './model/modelAccess';

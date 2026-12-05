@@ -6,7 +6,7 @@ import { ConnectorsPanel } from '../../../features/manage-connectors';
 import { RouterPanel } from '../../../features/edit-router';
 import { ChatBridgePanel } from '../../../features/chat-bridge';
 import { HubAdminPanel } from '../../../features/hub-admin';
-import { ModelAccessPanel } from '../../../features/model-access';
+import { ModelAccessPanel, ModelRatesRow } from '../../../features/model-access';
 import BackBar from '../../../shared/ui/BackBar.vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { withViewTransition } from '../../../shared/ui/motion/motion';
@@ -22,7 +22,7 @@ import { UpdatesPanel } from '../../../features/update';
 import { DiagnosticsPanel } from '../../../features/diagnostics';
 import { DockLayoutRow } from '../../../features/dock-layout';
 import { voiceModels } from '../../../shared/lib/nativeVoice';
-import { isDesktop } from '../../../bridge';
+import { hasBackend, isDesktop } from '../../../bridge';
 import SettingsJsonEditor from '../../../shared/ui/SettingsJsonEditor.vue';
 import { CATEGORIES, SETTINGS, SETTING_KEYS } from '../../../shared/config/settings/schema';
 import { useSettings } from '../../../shared/config/settings/store';
@@ -69,6 +69,7 @@ const showDiagnostics = computed(() => panelShown('diagnostics', `${t('diagnosti
 const showSshMachine = computed(() => isDesktop && panelShown('remote', `${t('remote.category').toLowerCase()} ${t('remote.def.ssh.label').toLowerCase()} ${t('remote.def.ssh.keywords')} remote.ssh`));
 const showDockLayout =computed(() => panelShown('appearance', `${t('settings.category.appearance').toLowerCase()} ${t('settings.layout.keywords')}`));
 const showVoiceModels =computed(() => Boolean(voiceModels.value?.supported) && panelShown('sessions', t('voice.models.keywords')));
+const showModelRates = computed(() => hasBackend && panelShown('sessions', `${t('access.rates.label').toLowerCase()} ${t('access.rates.keywords')} model_rates`));
 const groups = computed(() =>
   CATEGORIES.map((entry) => ({
     ...entry,
@@ -246,7 +247,10 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
           <section v-if="showVoiceModels" class="group" data-testid="settings-voice-models">
             <VoiceModelsRow />
           </section>
-          <p v-if="!groups.length && !showConnectors && !showProviders && !showRouter && !showChat && !showTeam && !showVoiceModels && !showUpdates && !showDockLayout && !showDiagnostics && !showSshMachine" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
+          <section v-if="showModelRates" class="group" data-testid="settings-model-rates">
+            <ModelRatesRow />
+          </section>
+          <p v-if="!groups.length && !showConnectors && !showProviders && !showRouter && !showChat && !showTeam && !showVoiceModels && !showModelRates && !showUpdates && !showDockLayout && !showDiagnostics && !showSshMachine" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
         </div>
       </div>
     </div>

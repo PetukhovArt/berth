@@ -266,6 +266,23 @@ pub async fn berth_worktree_base_write(value: BTreeMap<String, String>) -> Resul
     berth_config_write(WORKTREE_BASE_KEY, value)
 }
 
+const MODEL_RATES_KEY: &str = "model_rates";
+
+pub async fn berth_model_rates_read() -> Result<berth_core::model_access::ModelRates, String> {
+    let map = berth_config_object(&berth_core::paths::config_path())?;
+    Ok(map
+        .get(MODEL_RATES_KEY)
+        .and_then(|value| serde_json::from_value(value.clone()).ok())
+        .unwrap_or_default())
+}
+
+pub async fn berth_model_rates_write(
+    value: berth_core::model_access::ModelRates,
+) -> Result<(), String> {
+    let value = serde_json::to_value(value).map_err(|e| e.to_string())?;
+    berth_config_write(MODEL_RATES_KEY, value)
+}
+
 pub(crate) fn berth_config_write(key: &str, value: serde_json::Value) -> Result<(), String> {
     berth_config_update(&[(key, Some(value))])
 }

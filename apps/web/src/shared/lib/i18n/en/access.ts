@@ -14,6 +14,20 @@ export const access = {
     gateway: 'Gateway',
     serviceAccount: 'Service account',
   },
+  usage: {
+    reported: 'reported to the hub',
+    inOut: '{input} in · {output} out',
+    cost: 'Cost',
+    noRates: 'No cost: a model of this session has no rate.',
+    addRates: 'Add rates',
+  },
+  rates: {
+    label: 'Model rates',
+    keywords: 'price cost rate tokens per million model rates',
+    description: 'Per million tokens, by model id prefix, such as claude-opus. Used to show a cost for sessions on your own sign-in.',
+    empty: 'No prices are built in. Without a rate a session shows tokens only.',
+    saved: 'Saved',
+  },
   settings: {
     title: 'Model access',
     keywords: 'model access account gateway service account api key secret policy who pays',
