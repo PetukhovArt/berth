@@ -338,7 +338,10 @@ pub(super) fn codex_hook_groups_of_every_project(
     }
     let mut groups = Vec::new();
     for (name, at) in names {
-        groups.extend(HookItem::read(sources[at].root, name)?.codex(&mut Vec::new()));
+        match HookItem::read(sources[at].root, name) {
+            Ok(item) => groups.extend(item.codex(&mut Vec::new())),
+            Err(e) => unreadable(&sources[at], "hook", name, &e),
+        }
     }
     Ok(groups)
 }
@@ -463,7 +466,9 @@ fn plan_skills(
     for (name, kinds, at) in skills {
         let src = sources[*at].root.join("skills").join(name);
         if !src.is_dir() {
-            bail!("skill `{name}`: {} is not a directory", src.display());
+            let e = anyhow::anyhow!("{} is not a directory", src.display());
+            unreadable(&sources[*at], "skill", name, &e);
+            continue;
         }
         let mut dirs: Vec<&str> = kinds.iter().map(|k| setup_of(*k).skills).collect();
         dirs.sort();
@@ -482,12 +487,17 @@ fn plan_instructions(
 ) -> Result<()> {
     let mut agents_md_sections = Vec::new();
     for (name, kinds, at) in instructions {
-        let body = read_text(
-            &sources[*at]
-                .root
-                .join("instructions")
-                .join(format!("{name}.md")),
-        )?;
+        let path = sources[*at]
+            .root
+            .join("instructions")
+            .join(format!("{name}.md"));
+        let body = match read_text(&path) {
+            Ok(body) => body,
+            Err(e) => {
+                unreadable(&sources[*at], "instructions", name, &e);
+                continue;
+            }
+        };
         for rule in kinds.iter().filter_map(|k| setup_of(*k).rule.as_ref()) {
             let text = match rule.format {
                 RuleFormat::Plain => body.clone(),
@@ -518,7 +528,13 @@ fn plan_instructions(
 fn plan_hooks(sources: &[SetupSource], hooks: &SelectedWithSource, plan: &mut Plan) -> Result<()> {
     let mut grok_groups = Vec::new();
     for (name, kinds, at) in hooks {
-        let item = HookItem::read(sources[*at].root, name)?;
+        let item = match HookItem::read(sources[*at].root, name) {
+            Ok(item) => item,
+            Err(e) => {
+                unreadable(&sources[*at], "hook", name, &e);
+                continue;
+            }
+        };
         for format in HookFormat::ALL {
             let Some(setup) = hook_setup(kinds, format) else {
                 continue;
@@ -583,6 +599,14 @@ fn check_single_path_component(name: &str) -> Result<()> {
         bail!("`{name}` is not a valid item name");
     }
     Ok(())
+}
+
+fn unreadable(source: &SetupSource, item: &str, name: &str, e: &anyhow::Error) {
+    tracing::warn!(
+        source = %source.label,
+        error = %format!("{e:#}"),
+        "skipping the shared setup {item} `{name}` berth cannot read"
+    );
 }
 
 fn read_text(path: &Path) -> Result<String> {
