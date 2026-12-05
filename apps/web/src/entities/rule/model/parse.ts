@@ -1,4 +1,4 @@
-import type { CanvasRule, DisabledBy, LocalWebhooks, OrgProject, OrgWorkspace, RuleCanvas, RuleCanvases, RuleOrg, RuleCheck, RuleProblem, RuleRun, RuleSkip, StepProgress, StepState, TeamCanvas, WaitingVersion, WorkspaceLink } from './types';
+import type { CanvasRule, DisabledBy, LocalWebhooks, OrgChange, OrgProject, OrgProposal, OrgWorkspace, RuleCanvas, RuleCanvases, RuleOrg, RuleCheck, RuleProblem, RuleRun, RuleSkip, StepProgress, StepState, TeamCanvas, WaitingVersion, WorkspaceLink } from './types';
 
 type Raw = Record<string, unknown>;
 
@@ -92,10 +92,46 @@ function org(value: unknown): RuleOrg {
   return { workspaces, projects, links };
 }
 
+function orgChange(value: unknown): OrgChange | null {
+  const raw = record(value);
+  const [variant, body] = raw ? (Object.entries(raw)[0] ?? []) : [];
+  const b = record(body);
+  if (!b) return null;
+  switch (variant) {
+    case 'SaveWorkspace':
+      return typeof b.name === 'string' && typeof b.slug === 'string' ? { SaveWorkspace: { id: maybeText(b.id), name: b.name, slug: b.slug } } : null;
+    case 'AssignProject':
+      return typeof b.project === 'string' ? { AssignProject: { project: b.project, workspace: maybeText(b.workspace) } } : null;
+    case 'Link':
+      return typeof b.provider === 'string' && typeof b.consumer === 'string' ? { Link: { provider: b.provider, consumer: b.consumer, read: b.read === true, work: b.work === true } } : null;
+    case 'Unlink':
+      return typeof b.provider === 'string' && typeof b.consumer === 'string' ? { Unlink: { provider: b.provider, consumer: b.consumer } } : null;
+    case 'RemoveWorkspace':
+      return typeof b.id === 'string' ? { RemoveWorkspace: { id: b.id } } : null;
+    case 'ClaimNamespace':
+      return typeof b.namespace === 'string' ? { ClaimNamespace: { namespace: b.namespace } } : null;
+    case 'ReleaseNamespace':
+      return typeof b.namespace === 'string' ? { ReleaseNamespace: { namespace: b.namespace } } : null;
+    default:
+      return null;
+  }
+}
+
+function proposal(value: unknown): OrgProposal | null {
+  const raw = record(value);
+  if (!raw || typeof raw.id !== 'string') return null;
+  const changes = list(raw.changes).map(orgChange).filter((item): item is OrgChange => item !== null);
+  return changes.length ? { id: raw.id, author: text(raw.author), created_at: number(raw.created_at), changes } : null;
+}
+
 function canvas(value: unknown): RuleCanvas | null {
   const raw = record(value);
   if (!raw) return null;
-  return { org: org(raw.org), rules: list(raw.rules).map(rule).filter((item): item is CanvasRule => item !== null) };
+  return {
+    org: org(raw.org),
+    rules: list(raw.rules).map(rule).filter((item): item is CanvasRule => item !== null),
+    proposals: list(raw.proposals).map(proposal).filter((item): item is OrgProposal => item !== null),
+  };
 }
 
 function team(value: unknown): TeamCanvas | null {

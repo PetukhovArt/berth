@@ -43,7 +43,11 @@ const layout = computed(() =>
     selected: props.selected,
     paints: props.paints,
     live: props.live,
-    linkLabel: (work) => (work ? t('rules.link.readWork') : t('rules.link.read')),
+    linkLabel: (link) => {
+      const kind = link.work ? t('rules.link.readWork') : t('rules.link.read');
+      if (link.change === 'add') return t('rules.proposals.edgeAdd', { kind });
+      return link.change === 'remove' ? t('rules.proposals.edgeRemove', { kind }) : kind;
+    },
     edit: props.edit,
     drafts: props.drafts,
     problems: props.problems,
@@ -147,6 +151,26 @@ defineExpose({
 
 .rule-canvas :deep(.link-edge.dashed .vue-flow__edge-path) {
   stroke-dasharray: 5 4;
+}
+
+.rule-canvas :deep(.link-edge.proposed .vue-flow__edge-path) {
+  stroke: var(--vr-status-running);
+  stroke-dasharray: 5 4;
+}
+
+.rule-canvas :deep(.link-edge.proposed .vue-flow__edge-text) {
+  fill: var(--vr-status-running);
+}
+
+.rule-canvas :deep(.link-edge.struck .vue-flow__edge-path) {
+  stroke: var(--vr-status-crashed);
+  stroke-dasharray: 2 4;
+  opacity: 0.7;
+}
+
+.rule-canvas :deep(.link-edge.struck .vue-flow__edge-text) {
+  fill: var(--vr-status-crashed);
+  text-decoration: line-through;
 }
 
 .rule-canvas :deep(.vue-flow__edge-textbg) {

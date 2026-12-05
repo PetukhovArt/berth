@@ -1,5 +1,5 @@
 import { onScopeDispose, shallowRef, watch, type ShallowRef } from 'vue';
-import { parseCheck, type RuleCheck, type RuleDraft } from '../../../entities/rule';
+import { parseCheck, type OrgChange, type RuleCheck, type RuleDraft } from '../../../entities/rule';
 import { BerthCallError, call, describeError } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
 
@@ -48,6 +48,10 @@ export async function deleteRule(id: string): Promise<void> {
 
 export async function answerApproval(hub: string, rule: string, allow: boolean): Promise<void> {
   hubJson(await call({ AnswerRuleApproval: { hub, rule, allow } }));
+}
+
+export async function applyOrgProposal(id: string, edited: readonly OrgChange[] | null): Promise<void> {
+  hubJson(await call({ ApplyOrgProposal: { id, edited_changes_json: edited ? JSON.stringify(edited) : null } }));
 }
 
 export function useDraftChecks(drafts: Drafts): Readonly<ShallowRef<ReadonlyMap<string, DraftCheck>>> {

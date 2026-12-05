@@ -14,6 +14,7 @@ import {
   lineDiff,
   liveRun,
   moveStep,
+  orgNames,
   paintOf,
   runTone,
   shortVersion,
@@ -24,7 +25,9 @@ import {
   TRIGGER_PATH,
   useRuleDrafts,
   withNewRules,
+  withProposal,
   type InsertAt,
+  type OrgProposal,
   type RuleHub,
   type RuleAst,
   type RuleRun,
@@ -32,19 +35,21 @@ import {
   type StepKind,
   type StepState,
 } from '../../../entities/rule';
-import { describeError, useHubAdmin } from '../../../entities/session';
+import { describeError, useHubAdmin, useMay } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import ConfirmPopover from '../../../shared/ui/ConfirmPopover.vue';
-import { Minus, Plus, RefreshCw, Scan } from '../../../shared/ui/icons';
+import { Minus, Network, Plus, RefreshCw, Scan } from '../../../shared/ui/icons';
 import type { MintedHook } from '../model/edit';
 import { useIsPhone, VButton, VDialog, VMessage, VSelectButton, VTag, VToggleSwitch, vTooltip } from '../../../shared/ui/kit';
 import { LEGEND, RUN_COLOR, runStatusKey, STATE_COLOR, STATE_ICON } from '../lib/look';
 import { problemCounts } from '../lib/problems';
 import { useRuleCanvas } from '../model/canvas';
 import { answerApproval, deleteRule, publishDraft, setRuleStatus, useDraftChecks } from '../model/edit';
+import { useOrgProposals } from '../model/proposals';
 import DraftBar, { type DraftBarView } from './DraftBar.vue';
 import HookDialog from './HookDialog.vue';
 import NewRuleDialog from './NewRuleDialog.vue';
+import ProposalPanel from './ProposalPanel.vue';
 import RuleDetail from './RuleDetail.vue';
 import RuleInspector, { type InspectorTab } from './RuleInspector.vue';
 import RuleList from './RuleList.vue';
@@ -61,6 +66,8 @@ const phone = useIsPhone();
 const { canvases, failure, loading, updatedAt, behind, scope: canvasScope, refresh } = useRuleCanvas(props.panel);
 const { me, admin } = useHubAdmin();
 const drafts = useRuleDrafts();
+const proposals = useOrgProposals(canvases, refresh);
+const mayManage = useMay('workspaces.manage');
 const checks = useDraftChecks(drafts);
 
 const scope = shallowRef<'near' | 'all'>('near');
@@ -107,7 +114,30 @@ const scopeOptions = computed(() => [
 ]);
 
 const withDrafts = computed(() => (canvases.value && !phone.value ? withNewRules(canvases.value, drafts.value, me.value?.id ?? null) : canvases.value));
-const published = computed(() => (withDrafts.value ? groupRules(withDrafts.value, scope.value === 'all') : { groups: [], links: [] }));
+const teamOrg = computed(() => canvases.value?.team?.canvas?.org ?? { workspaces: [], projects: [], links: [] });
+const published = computed(() => {
+  const grouped = withDrafts.value ? groupRules(withDrafts.value, scope.value === 'all') : { groups: [], links: [] };
+  const overlay = phone.value ? null : proposals.overlay.value;
+  return overlay ? withProposal(grouped, teamOrg.value, overlay) : grouped;
+});
+const proposalNames = computed(() => orgNames(teamOrg.value, proposals.proposal.value?.changes ?? []));
+const proposalOpen = computed({
+  get: () => proposals.open.value && proposals.proposal.value !== null,
+  set: (open: boolean) => {
+    if (!open) proposals.close();
+  },
+});
+const proposalProps = computed(() => ({
+  proposal: proposals.proposal.value as OrgProposal,
+  proposals: proposals.proposals.value,
+  names: proposalNames.value,
+  ticked: proposals.ticked.value,
+  author: memberName,
+  refusal: mayManage.value.ok ? null : mayManage.value.reason,
+  busy: proposals.busy.value,
+  failure: proposals.failure.value,
+  applied: proposals.applied.value,
+}));
 const shown = computed(() => ({
   links: published.value.links,
   groups: published.value.groups.map((group) => ({
@@ -181,9 +211,18 @@ watch([rule, node], ([value, path]) => {
   if (value && path && path !== TRIGGER_PATH && !stepOf(value.ast as RuleAst, path)) node.value = null;
 });
 
+function memberName(id: string): string {
+  if (me.value?.id === id) return me.value.name;
+  return admin.value?.members.find((member) => member.id === id)?.name ?? id.slice(0, 8);
+}
+
 function ownerOf(value: ShownRule): string {
-  if (isMine(value)) return t('rules.detail.you');
-  return admin.value?.members.find((member) => member.id === value.owner)?.name ?? value.owner.slice(0, 8);
+  return isMine(value) ? t('rules.detail.you') : memberName(value.owner);
+}
+
+function toggleProposals() {
+  if (!proposals.open.value) selected.value = null;
+  proposals.toggle();
 }
 
 const scopeName = computed(() => {
@@ -449,6 +488,19 @@ const pickedStatus = computed(() => {
       <span class="title vr-wide-only">{{ t('rules.title') }}</span>
       <VSelectButton v-model="scope" class="scope" :options="scopeOptions" :label="t('rules.filter.label')" data-testid="rules-filter" />
       <VTag v-if="drafts.size && !phone" class="drafts" :value="t('rules.edit.drafts', { count: drafts.size })" severity="warn" data-testid="rules-drafts" />
+      <VButton
+        v-if="proposals.proposal.value"
+        v-tooltip="t('rules.proposals.toggle')"
+        size="small"
+        :severity="proposals.open.value ? 'info' : 'secondary'"
+        :label="phone ? String(proposals.proposal.value.changes.length) : t('rules.proposals.chip', { count: proposals.proposal.value.changes.length })"
+        :aria-label="t('rules.proposals.toggle')"
+        :aria-pressed="proposals.open.value"
+        data-testid="rules-proposals"
+        @click="toggleProposals"
+      >
+        <template #icon><Network :size="13" /></template>
+      </VButton>
       <span class="spacer" />
       <span v-if="updatedAt" class="subtle info vr-wide-only" data-testid="rules-updated">
         <template v-if="team">{{ t('rules.teamHub', { url: team.url }) }} · </template>{{ t('rules.updated', { time: formatTime(updatedAt) }) }}
@@ -505,6 +557,9 @@ const pickedStatus = computed(() => {
       <RuleList :groups="shown.groups" :selected="selected" :live="liveRuns" @open="select" />
       <VDialog v-model:visible="sheetOpen" modal dismissable-mask :show-header="false" :draggable="false" class="rule-sheet" data-testid="rule-sheet">
         <RuleDetail v-if="publishedRule" :rule="publishedRule" :owner="ownerOf(publishedRule)" :run="run" :followed="followed?.id ?? null" :note="readOnlyNote" steps :toggle="mayToggle(publishedRule)" :answer="mayAnswer(publishedRule)" :busy="acting === publishedRule.key" @close="selected = null" @pick="run = $event" @toggle="toggle" @answer="answer" />
+      </VDialog>
+      <VDialog v-model:visible="proposalOpen" modal dismissable-mask :show-header="false" :draggable="false" class="rule-sheet" data-testid="org-proposal-sheet">
+        <ProposalPanel v-if="proposals.proposal.value" v-bind="proposalProps" phone @tick="proposals.tick" @pick="proposals.pick" @apply="proposals.apply" @close="proposals.close" />
       </VDialog>
     </div>
     <div v-else-if="canvases" ref="desk" class="desk" :data-drawer="drawer || undefined">
@@ -578,6 +633,7 @@ const pickedStatus = computed(() => {
         @remove="(target) => selected && node && remove(target, selected, node)"
         @pick="run = $event"
       />
+      <ProposalPanel v-else-if="!publishedRule && proposalOpen && proposals.proposal.value" class="side" v-bind="proposalProps" @tick="proposals.tick" @pick="proposals.pick" @apply="proposals.apply" @close="proposals.close" />
       <RuleDetail v-else-if="publishedRule" class="side" :rule="publishedRule" :owner="ownerOf(publishedRule)" :run="run" :followed="followed?.id ?? null" :note="readOnlyNote" :toggle="mayToggle(publishedRule)" :answer="mayAnswer(publishedRule)" :remove="mayToggle(publishedRule)" :busy="acting === publishedRule.key" @close="close" @pick="run = $event" @toggle="toggle" @answer="answer" @remove="askDeleteRule" />
     </div>
     <ConfirmPopover ref="confirmDelete" :question="t('rules.edit.deleteIf', { count: pendingDelete?.count ?? 0 })" :confirm-label="t('rules.edit.deleteStep')" testid="rule-delete-if-confirm" @confirm="confirmRemove" @cancel="pendingDelete = null" />

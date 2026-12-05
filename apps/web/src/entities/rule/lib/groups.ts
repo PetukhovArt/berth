@@ -2,9 +2,10 @@ import type { RuleCanvases, RuleOrg, ShownRule } from '../model/types';
 
 const PERSONAL_GROUP = 'personal';
 
-export type RuleGroup = { id: string; personal: boolean; title: string; projects: string[]; rules: ShownRule[] };
-export type GroupLink = { provider: string; consumer: string; work: boolean };
-type RuleGroups = { groups: RuleGroup[]; links: GroupLink[] };
+export type RuleGroup = { id: string; personal: boolean; title: string; projects: string[]; rules: ShownRule[]; proposed: boolean; added: string[] };
+type LinkChange = 'add' | 'remove';
+export type GroupLink = { provider: string; consumer: string; work: boolean; change: LinkChange | null };
+export type RuleGroups = { groups: RuleGroup[]; links: GroupLink[] };
 
 const WORKSPACE_SCOPE = 'workspace:';
 
@@ -52,14 +53,16 @@ export function groupRules(canvases: RuleCanvases, everything: boolean): RuleGro
   const drawn = [...byWorkspace.keys()];
   const links = org.links
     .filter((link) => (link.read || link.work) && link.provider !== link.consumer && byWorkspace.has(link.provider) && byWorkspace.has(link.consumer))
-    .map((link) => ({ provider: link.provider, consumer: link.consumer, work: link.work }));
+    .map((link) => ({ provider: link.provider, consumer: link.consumer, work: link.work, change: null }));
   const groups: RuleGroup[] = ordered(drawn, links, title).map((id) => ({
     id,
     personal: false,
     title: title(id),
     projects: org.projects.filter((project) => project.workspace === id).map((project) => project.name),
     rules: byWorkspace.get(id) ?? [],
+    proposed: false,
+    added: [],
   }));
-  if (personal.length) groups.push({ id: PERSONAL_GROUP, personal: true, title: '', projects: [], rules: personal });
+  if (personal.length) groups.push({ id: PERSONAL_GROUP, personal: true, title: '', projects: [], rules: personal, proposed: false, added: [] });
   return { groups, links };
 }

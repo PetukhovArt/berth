@@ -131,7 +131,7 @@ type Options = {
   selected: string | null;
   paints: ReadonlyMap<string, Map<string, StepState>>;
   live: ReadonlySet<string>;
-  linkLabel: (work: boolean) => string;
+  linkLabel: (link: GroupLink) => string;
   edit: CanvasEdit | null;
   drafts: ReadonlySet<string>;
   problems: ReadonlyMap<string, ReadonlyMap<string, number>>;
@@ -237,7 +237,7 @@ export function layoutCanvas(groups: RuleGroup[], links: GroupLink[], options: O
       top += lane.height + LANE_GAP;
     }
     const width = Math.max(MIN_GROUP_W, PAD * 2 + cols * STEP_X - (STEP_X - NODE_W));
-    const height = top - LANE_GAP + PAD;
+    const height = Math.max(top - LANE_GAP + PAD, HEAD + PAD);
     const position = group.personal && x > 0 ? { x: 0, y: rowHeight + GROUP_GAP_Y } : { x, y: 0 };
     if (!group.personal) {
       placedAt.set(groupId, x);
@@ -272,10 +272,10 @@ export function layoutCanvas(groups: RuleGroup[], links: GroupLink[], options: O
       sourceHandle: rightward ? 'right-out' : 'left-out',
       targetHandle: rightward ? 'left-in' : 'right-in',
       type: 'smoothstep',
-      label: options.linkLabel(link.work),
+      label: options.linkLabel(link),
       zIndex: 0,
       markerEnd: { type: MarkerType.ArrowClosed, color: 'var(--vr-color-text-muted)' },
-      class: link.work ? 'link-edge' : 'link-edge dashed',
+      class: ['link-edge', link.work ? '' : 'dashed', link.change === 'add' ? 'proposed' : '', link.change === 'remove' ? 'struck' : ''].filter(Boolean).join(' '),
     });
   });
   return { nodes, edges };

@@ -93,7 +93,7 @@ export function withNewRules(canvases: RuleCanvases, all: Drafts, me: string | n
   const teamCanvas = canvases.team?.canvas;
   return {
     ...canvases,
-    personal: personal.length ? { org: canvases.personal?.org ?? { workspaces: [], projects: [], links: [] }, rules: [...(canvases.personal?.rules ?? []), ...personal] } : canvases.personal,
+    personal: personal.length ? { org: canvases.personal?.org ?? { workspaces: [], projects: [], links: [] }, rules: [...(canvases.personal?.rules ?? []), ...personal], proposals: canvases.personal?.proposals ?? [] } : canvases.personal,
     team: team.length && canvases.team && teamCanvas ? { ...canvases.team, canvas: { ...teamCanvas, rules: [...teamCanvas.rules, ...team] } } : canvases.team,
   };
 }

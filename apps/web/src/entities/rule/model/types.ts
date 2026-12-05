@@ -38,7 +38,16 @@ export type OrgWorkspace = { id: string; name: string; slug: string };
 export type OrgProject = { id: string; name: string; workspace: string | null };
 export type WorkspaceLink = { provider: string; consumer: string; read: boolean; work: boolean };
 export type RuleOrg = { workspaces: OrgWorkspace[]; projects: OrgProject[]; links: WorkspaceLink[] };
-export type RuleCanvas = { org: RuleOrg; rules: CanvasRule[] };
+export type OrgChange =
+  | { SaveWorkspace: { id: string | null; name: string; slug: string } }
+  | { AssignProject: { project: string; workspace: string | null } }
+  | { Link: { provider: string; consumer: string; read: boolean; work: boolean } }
+  | { Unlink: { provider: string; consumer: string } }
+  | { RemoveWorkspace: { id: string } }
+  | { ClaimNamespace: { namespace: string } }
+  | { ReleaseNamespace: { namespace: string } };
+export type OrgProposal = { id: string; author: string; created_at: number; changes: OrgChange[] };
+export type RuleCanvas = { org: RuleOrg; rules: CanvasRule[]; proposals: OrgProposal[] };
 export type TeamCanvas = { url: string; canvas: RuleCanvas | null; error: string | null };
 export type LocalWebhooks = { enabled: boolean; port: number; expose: boolean };
 export type RuleCanvases = { personal: RuleCanvas | null; team: TeamCanvas | null; hubProjects: string[]; eventKinds: string[]; webhooks: LocalWebhooks | null };
