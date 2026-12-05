@@ -202,8 +202,9 @@ A Workspace on the hub groups the Projects one team owns, and a link from one Wo
 says the second one depends on the first. A person whose role holds `workspaces.manage` (the Admin
 role by default) changes them at `POST /org/change`: `SaveWorkspace` with a name and a slug,
 `AssignProject` to put a Project in a Workspace, `Link` and `Unlink` between a provider and a
-consumer Workspace. A new link carries neither `read` nor `work`; each is turned on with `Link` and
-the flag set to `true`. Every change that changes something writes one row to the audit, and
+consumer Workspace. The provider is the Workspace depended on, and its Events reach the consumer's
+rules. A new link carries Events and grants neither `read` nor `work`; each is turned on with `Link`
+and the flag set to `true`. Every change that changes something writes one row to the audit, and
 `GET /org` lists the links with the Workspaces. A change names a Workspace by its id or its slug.
 
 A map can be proposed before anyone applies it. Any approved person posts a list of changes to
@@ -228,8 +229,9 @@ team hub, and `berth rules rm` deletes either. A personal rule stays on the hub 
 
 The daemon sends an Event that belongs to one of its Projects, such as a `hub.mention` of an Agent
 working in it, to the team hub with that Project's hub id. The Event starts the rules of the
-Project's Workspace and of every Workspace a link with `read` on reaches from it. A `send_prompt` of
-a rule from another Workspace runs only when that link also has `work` on; without it the step fails
-and the rule stays live. An Event from a person without `rules.write`, a Guest by default, starts no
-workspace rule. The prompt goes to the daemons of the person who published the rule, which pull it
+Project's Workspace and of every consumer Workspace linked from it, with no grant on the link. A
+`send_prompt` of a rule from another Workspace runs only when that link has `work` on; without it
+the step fails, the rule canvas shows the run's reason naming the link, and the rule stays live. No
+rule step reads the provider's repos yet, so `read` changes nothing for rules. An Event from a
+person without `rules.write`, a Guest by default, starts no workspace rule. The prompt goes to the daemons of the person who published the rule, which pull it
 from the team hub and type it once.

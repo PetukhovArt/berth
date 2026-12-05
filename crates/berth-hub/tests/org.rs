@@ -173,7 +173,13 @@ async fn a_link_starts_without_read_or_work_and_only_workspaces_manage_turns_the
     assert_eq!(rows[0].1["after"]["read"], json!(true));
 
     let db = rusqlite::Connection::open(dir.path().join("hub.db")).unwrap();
-    assert_eq!(reach(&db, &shop).unwrap(), vec![billing.clone()]);
+    let mut consumers = vec![billing.clone(), search.clone()];
+    consumers.sort();
+    assert_eq!(
+        reach(&db, &shop).unwrap(),
+        consumers,
+        "a link carries Events with read and work off"
+    );
     assert!(reach(&db, &billing).unwrap().is_empty());
 }
 

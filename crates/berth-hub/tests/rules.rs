@@ -433,6 +433,7 @@ async fn an_event_of_a_project_starts_the_rules_of_its_workspace_and_of_those_it
     let a = workspace(&eve, "a").await;
     let b = workspace(&eve, "b").await;
     let c = workspace(&eve, "c").await;
+    let d = workspace(&eve, "d").await;
     let project = eve
         .resolve_projects(&["git@example.com:org/app.git".into()])
         .await
@@ -446,25 +447,45 @@ async fn an_event_of_a_project_starts_the_rules_of_its_workspace_and_of_those_it
     })
     .await
     .unwrap();
-    link(&eve, &a, &c, true, true).await;
-    for (name, w) in [("of a", &a), ("of b", &b), ("of c", &c)] {
+    link(&eve, &a, &c, false, false).await;
+    link(&eve, &a, &d, false, true).await;
+    for (name, w) in [("of a", &a), ("of b", &b), ("of c", &c), ("of d", &d)] {
         eve.publish_rule(&team_rule(name, w)).await.unwrap();
     }
 
-    assert_eq!(inbound(&url, &token, "e1", &project).await, 2);
+    assert_eq!(inbound(&url, &token, "e1", &project).await, 3);
     assert!(ran(&eve, "of a").await);
     assert!(!ran(&eve, "of b").await, "b has no link from a");
-    assert!(ran(&eve, "of c").await);
-    assert_eq!(eve.rule_dispatch().await.unwrap().len(), 2);
-
-    link(&eve, &a, &b, true, false).await;
-    assert_eq!(inbound(&url, &token, "e2", &project).await, 1);
-    assert!(ran(&eve, "of b").await, "the link a->b has read on");
+    assert!(
+        ran(&eve, "of c").await,
+        "a link carries Events with no grant"
+    );
+    assert!(ran(&eve, "of d").await);
     assert_eq!(
         eve.rule_dispatch().await.unwrap().len(),
         2,
-        "b's prompt acts in a, and the link a->b has work off"
+        "a's own prompt and d's, whose link a->d has work on"
     );
+
+    let canvas = eve.rule_canvas().await.unwrap();
+    let runs_of = |name: &str| {
+        canvas
+            .rules
+            .iter()
+            .find(|r| r.rule.name == name)
+            .expect("the rule is on the canvas")
+            .runs
+            .clone()
+    };
+    let refused = runs_of("of c");
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(refused[0].status, "failed");
+    let reason = refused[0].reason.as_deref().unwrap_or_default();
+    assert!(
+        reason.contains(&format!("the link {a}->{c} has work off")),
+        "{reason}"
+    );
+    assert_ne!(runs_of("of d")[0].status, "failed");
 }
 
 #[tokio::test]

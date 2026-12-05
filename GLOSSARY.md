@@ -291,7 +291,7 @@ One repo as the hub knows it (`OrgProject`, `projects` in `hub.db`), keyed by it
 _Avoid_: hub repo, shared project
 
 **Workspace Link**
-A directed dependency between two Workspaces on the hub (`WorkspaceLink`, `workspace_links` in `hub.db`): the consumer depends on the provider. It starts with `read` and `work` off; turning either on is an `OrgChange::Link` that needs `workspaces.manage`. `berth_hub::reach(provider)` lists the consumers whose link has `read` on. With `read` on, a consumer's workspace rules see the Events of the provider's Projects; with `work` on too, their `send_prompt` steps may act on those Events.
+A directed dependency between two Workspaces on the hub (`WorkspaceLink`, `workspace_links` in `hub.db`): the consumer depends on the provider. It starts with `read` and `work` off; turning either on is an `OrgChange::Link` that needs `workspaces.manage`. A link carries Events without either: `berth_hub::reach(provider)` lists every consumer, and a consumer's workspace rules start on the Events of the provider's Projects. `work` lets their `send_prompt` steps act on those Events; `read` is for reading the provider's repos, which no rule step does yet.
 _Avoid_: edge, dependency arrow
 
 **Org Proposal**

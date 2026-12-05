@@ -35,11 +35,9 @@ pub enum OrgChange {
 }
 
 pub fn reach(db: &Connection, provider: &str) -> rusqlite::Result<Vec<String>> {
-    db.prepare(
-        "SELECT consumer FROM workspace_links WHERE provider = ?1 AND read = 1 ORDER BY consumer",
-    )?
-    .query_map([provider], |r| r.get(0))?
-    .collect()
+    db.prepare("SELECT consumer FROM workspace_links WHERE provider = ?1 ORDER BY consumer")?
+        .query_map([provider], |r| r.get(0))?
+        .collect()
 }
 
 pub(crate) async fn change(
