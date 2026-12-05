@@ -168,6 +168,13 @@ export const SETTINGS = {
     description: 'settings.def.notifyOwnMrDiscussion.description',
     category: 'notifications',
   },
+  'notifications.ownMrChangesRequested': {
+    type: 'boolean',
+    default: true,
+    label: 'settings.def.notifyOwnMrChangesRequested.label',
+    description: 'settings.def.notifyOwnMrChangesRequested.description',
+    category: 'notifications',
+  },
   'notifications.channelUnread': {
     type: 'boolean',
     default: true,

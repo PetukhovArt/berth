@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added a notification when your own merge request is sent back for changes in a connected GitHub or GitLab and stays so for 3 minutes, on the desktop and on the phone when push is on (#70)
 - Added a notification when someone mentions you in a comment on a Jira task, on the desktop and on the phone when push is on; mentions within one minute come as one with their count (#70)
 - Added notifications when a Jira task is assigned to you or the status of your task changes and holds for 3 minutes, on the desktop and on the phone when push is on; tasks waiting when the app starts stay quiet, and clicking it opens the task (#70)
 - Added Usage under Settings > Team > Model access: the tokens and cost the hub holds for team Model Accounts, grouped by account, rule, Workspace or member over 7 days, 30 days or all time; a member without `models.manage` sees their own rows (#105)

@@ -7,7 +7,7 @@ import { useSettings } from '../../../shared/config/settings/store';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useDock } from '../../../shared/model/dock';
 
-const RAISED_KINDS = ['reviewRequested', 'reviewQueued', 'ownMrDiscussion', 'channelUnread', 'taskAssigned', 'taskStatus', 'taskMention'] as const;
+const RAISED_KINDS = ['reviewRequested', 'reviewQueued', 'ownMrDiscussion', 'ownMrChangesRequested', 'channelUnread', 'taskAssigned', 'taskStatus', 'taskMention'] as const;
 type RaisedKind = (typeof RAISED_KINDS)[number];
 type NoticeKind = AttentionKind | 'question' | RaisedKind;
 export type AttentionToast = { id: number; key: string; kind: NoticeKind; text: string; open: () => void };
@@ -28,6 +28,7 @@ const SETTING = {
   reviewRequested: 'notifications.reviewRequested',
   reviewQueued: 'notifications.reviewQueued',
   ownMrDiscussion: 'notifications.ownMrDiscussion',
+  ownMrChangesRequested: 'notifications.ownMrChangesRequested',
   channelUnread: 'notifications.channelUnread',
   taskAssigned: 'notifications.taskAssigned',
   taskStatus: 'notifications.taskStatus',

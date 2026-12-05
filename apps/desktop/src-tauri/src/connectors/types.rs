@@ -106,6 +106,7 @@ pub struct ChangeRequestSummary {
     pub pipeline: PipelineState,
     pub unresolved_threads: Option<u32>,
     pub approval: Option<Approval>,
+    pub changes_requested: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

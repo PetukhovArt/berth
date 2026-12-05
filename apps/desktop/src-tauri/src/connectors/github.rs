@@ -147,6 +147,13 @@ fn summary(connector: &str, node: &Value) -> Option<ChangeRequestSummary> {
         pipeline: rollup(node),
         unresolved_threads: unresolved,
         approval: None,
+        changes_requested: node["latestOpinionatedReviews"]["nodes"]
+            .as_array()
+            .is_some_and(|reviews| {
+                reviews
+                    .iter()
+                    .any(|review| review["state"] == "CHANGES_REQUESTED")
+            }),
     })
 }
 

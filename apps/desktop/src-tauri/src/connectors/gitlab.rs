@@ -98,6 +98,7 @@ fn summary(ctx: &Ctx, mr: &Value, project: &str) -> Option<ChangeRequestSummary>
             .unwrap_or(PipelineState::None),
         unresolved_threads: None,
         approval: None,
+        changes_requested: mr["detailed_merge_status"] == "requested_changes",
     })
 }
 

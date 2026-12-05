@@ -3,7 +3,13 @@ use super::{Fact, Observed};
 pub const REVIEW_REQUESTED: &str = "reviewRequested";
 pub const REVIEW_QUEUED: &str = "reviewQueued";
 pub const OWN_MR_DISCUSSION: &str = "ownMrDiscussion";
-pub const KINDS: [&str; 3] = [REVIEW_REQUESTED, REVIEW_QUEUED, OWN_MR_DISCUSSION];
+pub const OWN_MR_CHANGES_REQUESTED: &str = "ownMrChangesRequested";
+pub const KINDS: [&str; 4] = [
+    REVIEW_REQUESTED,
+    REVIEW_QUEUED,
+    OWN_MR_DISCUSSION,
+    OWN_MR_CHANGES_REQUESTED,
+];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InboxFacts {
@@ -15,6 +21,7 @@ pub struct InboxFacts {
     pub reviewer: bool,
     pub assignee: bool,
     pub unresolved_threads: Option<u32>,
+    pub changes_requested: bool,
 }
 
 pub fn object(connector: &str, project: &str, number: u64) -> String {
@@ -27,6 +34,11 @@ pub fn observed(items: &[InboxFacts]) -> Vec<Observed> {
         .filter_map(|item| {
             let mut facts = Vec::new();
             if item.author {
+                if item.changes_requested {
+                    facts.push(Fact::Held {
+                        signal: OWN_MR_CHANGES_REQUESTED.into(),
+                    });
+                }
                 if let Some(count) = item.unresolved_threads {
                     facts.push(Fact::Messages {
                         signal: OWN_MR_DISCUSSION.into(),

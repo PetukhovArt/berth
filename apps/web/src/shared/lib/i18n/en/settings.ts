@@ -135,6 +135,10 @@ export const settings = {
       label: 'New threads on your merge request',
       description: 'Notify when new unresolved threads open on your own merge request; threads in one minute come as one notification. Desktop app, and the phone when push is on.',
     },
+    notifyOwnMrChangesRequested: {
+      label: 'Your merge request is sent back for changes',
+      description: 'Notify when a reviewer requests changes on your own merge request and the request holds for 3 minutes. Desktop app, and the phone when push is on.',
+    },
     notifyChannelUnread: {
       label: 'New messages in a Channel',
       description: 'Notify when people post to a Channel you are in; messages in one minute come as one notification with their count. Posts of your own Agents stay quiet. Desktop app, and the phone when push is on.',

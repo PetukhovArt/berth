@@ -263,6 +263,7 @@ async fn poll_forge(connectors: Arc<Connectors>, emit: Emitter) {
                 reviewer: item.reasons.contains(&Reason::Reviewer),
                 assignee: item.reasons.contains(&Reason::Assignee),
                 unresolved_threads: summary.unresolved_threads,
+                changes_requested: summary.changes_requested,
                 connector: summary.connector,
                 project: summary.project,
                 number: summary.number,
