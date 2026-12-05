@@ -702,6 +702,28 @@ async fn handle_client(
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }
+                ClientRequest::CreateAgentFromDefinition {
+                    req_id,
+                    worktree,
+                    name,
+                    definition,
+                    prompt,
+                    auto_title,
+                } => {
+                    let daemon = daemon.clone();
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let request = crate::definition_start::FromDefinition {
+                            worktree,
+                            name,
+                            definition,
+                            prompt,
+                            auto_title,
+                        };
+                        let result = daemon.create_agent_from_definition(request).await;
+                        reply(&out_tx, req_id, result.map(Some)).await;
+                    });
+                }
                 ClientRequest::SyncHubStore { req_id } => {
                     let out_tx = out_tx.clone();
                     let store = daemon.store.clone();

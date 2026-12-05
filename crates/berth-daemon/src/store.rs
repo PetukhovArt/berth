@@ -462,6 +462,9 @@ const MIGRATIONS: &[&str] = &[
       PRIMARY KEY (workspace_id, hub_key)
     );
     ",
+    "
+    ALTER TABLE agents ADD COLUMN definition TEXT;
+    ",
 ];
 
 pub struct Store {

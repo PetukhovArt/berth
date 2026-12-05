@@ -273,10 +273,6 @@ pub(crate) async fn fetch_hub(hub: &str) {
     fetch_within(hub, None).await;
 }
 
-#[allow(
-    dead_code,
-    reason = "starting an Agent from a Definition calls it, in the slice that adds that start"
-)]
 pub(crate) async fn fetch_before_start(hub: &str) {
     fetch_within(hub, Some(Instant::now() + START_FETCH_BOUND)).await;
 }

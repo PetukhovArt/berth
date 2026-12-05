@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
+use berth_core::definitions::Scope;
 use berth_core::Project;
 use berth_hub::client::HubClient;
 use serde::{Deserialize, Serialize};
@@ -16,7 +17,7 @@ use crate::store::Store;
 const DEFAULT_BUNDLE: &str = "default";
 const HUBS_FILE: &str = "bundle-hubs.json";
 
-pub(super) struct Bundle {
+pub(crate) struct Bundle {
     label: String,
     setup: SharedSetup,
 }
@@ -24,6 +25,10 @@ pub(super) struct Bundle {
 impl Bundle {
     pub(super) fn source(&self) -> SetupSource<'_> {
         self.setup.source(&self.label)
+    }
+
+    pub(super) fn label(&self) -> &str {
+        &self.label
     }
 }
 
@@ -145,6 +150,66 @@ pub(super) fn of_project(clones: &Clones, project: &Project) -> Vec<Bundle> {
     bundles
 }
 
+pub(super) fn find_named(
+    clones: &Clones,
+    project: &Project,
+    definition_hub: &str,
+    scope: &Scope,
+    name: &str,
+) -> Result<Option<Bundle>> {
+    for (hub, path) in named_places(clones, project, definition_hub, scope, name) {
+        let root = clones.dir(&hub).join(&path);
+        if !root.join(SETUP_FILE).is_file() {
+            continue;
+        }
+        let label = format!("`{path}` on {}", hub_name(&hub));
+        let setup = SharedSetup::read(root).with_context(|| label.clone())?;
+        return Ok(Some(Bundle { label, setup }));
+    }
+    Ok(None)
+}
+
+fn named_places(
+    clones: &Clones,
+    project: &Project,
+    definition_hub: &str,
+    scope: &Scope,
+    name: &str,
+) -> Vec<(String, String)> {
+    let mut hubs = BundleHubs::read(clones).hubs;
+    if !hubs
+        .iter()
+        .any(|hub| crate::hub_session::same_hub(&hub.key, definition_hub))
+    {
+        hubs.insert(
+            0,
+            BundleHub {
+                key: definition_hub.to_owned(),
+                workspace_of_project: BTreeMap::new(),
+            },
+        );
+    }
+    let mut places = Vec::new();
+    for hub in hubs {
+        let own = crate::hub_session::same_hub(&hub.key, definition_hub);
+        if !own && *scope != Scope::Personal {
+            continue;
+        }
+        let workspace = match scope {
+            Scope::Workspace(id) if own => Some(id.clone()),
+            _ => hub.workspace_of_project.get(project.id.as_str()).cloned(),
+        };
+        if let Some(workspace) = workspace {
+            places.push((
+                hub.key.clone(),
+                format!("workspaces/{workspace}/setup/{name}"),
+            ));
+        }
+        places.push((hub.key.clone(), format!("org/setup/{name}")));
+    }
+    places
+}
+
 pub(super) fn every(clones: &Clones) -> Vec<Bundle> {
     let mut bundles = Vec::new();
     for hub in BundleHubs::read(clones).hubs {
@@ -235,6 +300,7 @@ fn linked_projects(store: &Store, hub_key: &str) -> Result<Vec<(String, String)>
 }
 
 fn lay_into_every_checkout(store: &Store, bundles_laid_before: bool) {
+    let clones = Clones::here();
     let (projects, worktrees, _, _) = match store.load_tree() {
         Ok(tree) => tree,
         Err(e) => {
@@ -247,7 +313,8 @@ fn lay_into_every_checkout(store: &Store, bundles_laid_before: bool) {
             continue;
         };
         if worktree.path.is_dir() {
-            super::sync_checkout_taking_back(project, &worktree.path, bundles_laid_before);
+            let named = super::named::named_in_worktree(&clones, store, project, &worktree.id);
+            super::sync_checkout_taking_back(project, &worktree.path, bundles_laid_before, named);
         }
     }
 }

@@ -186,6 +186,13 @@ enum Command {
             help = "Session title (default: agent-N, which the agent retitles on its first prompt)"
         )]
         name: Option<String>,
+        #[arg(
+            long,
+            value_name = "SCOPE/NAME",
+            conflicts_with_all = ["kind", "model", "effort", "chat"],
+            help = "Start from an Agent Definition, such as personal/reviewer or org/fixer: its harness, model, effort, framing text and Setup Bundle"
+        )]
+        definition: Option<String>,
     },
     #[command(
         about = "Type a prompt into a session, or start a new session on it, after --in (once), repeating with --every"
@@ -733,6 +740,7 @@ fn main() -> Result<()> {
             effort,
             chat,
             name,
+            definition,
         }) => start::run_start(start::StartRequest {
             project,
             prompt: prompt.join(" "),
@@ -743,6 +751,7 @@ fn main() -> Result<()> {
             effort,
             chat,
             name,
+            definition,
         }),
         Some(Command::Schedule {
             prompt,

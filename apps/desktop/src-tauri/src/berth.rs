@@ -940,6 +940,7 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::AnswerRuleApproval { req_id, .. }
         | ClientRequest::HubStores { req_id }
         | ClientRequest::StoreCredential { req_id, .. }
+        | ClientRequest::CreateAgentFromDefinition { req_id, .. }
         | ClientRequest::GetMetrics { req_id } => Some(req_id),
         ClientRequest::Hello { .. }
         | ClientRequest::Subscribe

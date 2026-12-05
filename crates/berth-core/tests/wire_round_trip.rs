@@ -6,7 +6,7 @@ use berth_core::acp::{
 use berth_core::codec::{read_frame, write_frame};
 use berth_core::{
     AgentId, Backend, ClientRequest, ContextFill, FeedbackKind, FeedbackRequest, ServerEvent,
-    SpawnWorktree,
+    SpawnWorktree, WorktreeId,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -312,6 +312,17 @@ async fn hub_store_requests_round_trip() {
             scope: "org".into(),
             name: "reviewer".into(),
             agent,
+        })
+        .await;
+    }
+    for prompt in [None, Some("fix the build".to_string())] {
+        assert_round_trips_by_debug_form(ClientRequest::CreateAgentFromDefinition {
+            req_id: 1,
+            worktree: WorktreeId("w-1".into()),
+            name: "fixer-1".into(),
+            definition: "workspace:w-3f9a/pipeline-fixer".into(),
+            prompt,
+            auto_title: true,
         })
         .await;
     }

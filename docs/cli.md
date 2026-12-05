@@ -220,6 +220,19 @@ On the team hub a Definition is a file in the Hub Store: `members/<id>/definitio
 `org/definitions/<name>.yaml` for `org`. The hub refuses a save of one that does not pass the check,
 or whose scope does not match its folder, with the line and the reason.
 
+### Start from a Definition
+
+`berth start <project> <prompt...> --definition <scope>/<name>`, such as `--definition personal/fixer`
+or `--definition workspace:w-3f9a/pipeline-fixer`, starts a session from a Definition; the `berth_start`
+MCP tool takes the same `definition`. The daemon fetches the Hub Store first and waits for it at most
+2 seconds; a hub that does not answer leaves the copy fetched last. The session gets the Definition's
+harness, model and effort, its `before` and `after` text around the prompt, and its Setup Bundle laid
+into the worktree before the agent starts. The bundle is looked up in the Workspace, then in `org`.
+A harness that runs as a chat on this machine starts a chat session. `--kind`, `--model`, `--effort`
+and `--chat` do not go with `--definition`. A Definition that cannot be read, names a harness this
+machine cannot run or a Setup Bundle the Hub Store does not hold starts nothing, and the error says
+why. The bundle stays laid in that worktree while a session started from the Definition is not archived.
+
 ## Hub Store
 
 ```sh
@@ -255,7 +268,7 @@ berth attention          # only the sessions that need you
 berth send <session> <message...> [--no-enter]
                          # type a message into a running session and press Enter
 berth start <project> <prompt...> [--worktree <branch> [--base <ref>]] [--kind <claude|codex|grok|gemini>]
-            [--model <m>] [--effort <e>] [--chat] [--name <title>]
+            [--model <m>] [--effort <e>] [--chat] [--name <title>] [--definition <scope>/<name>]
                          # start a new session in a project, opening on <prompt>
 berth resume <session> [prompt...]
                          # bring back an ended or archived session and type the prompt into it

@@ -3,6 +3,7 @@ mod apply;
 mod bundles;
 mod hooks;
 mod mcp;
+mod named;
 mod plan;
 mod settings;
 
@@ -10,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use berth_core::platform::NoWindow;
-use berth_core::{Project, Worktree};
+use berth_core::{Project, Worktree, WorktreeId};
 use serde_json::Value;
 
 use crate::hub_store_clone::Clones;
@@ -21,6 +22,7 @@ use plan::SetupSource;
 pub(crate) use apply::fingerprint;
 pub use apply::Report;
 pub(crate) use bundles::lay_default_bundles;
+pub(crate) use named::StartSetup;
 pub use plan::{SetupFile, SETUP_FILE};
 
 const CONFIG_KEY_LABEL: &str = "the `shared_setup` key";
@@ -160,7 +162,12 @@ impl SharedSetup {
     }
 }
 
-fn acp_mcp_servers(project: &Project, http: bool) -> Vec<Value> {
+fn acp_mcp_servers(
+    store: &Store,
+    project: &Project,
+    worktree: &WorktreeId,
+    http: bool,
+) -> Vec<Value> {
     let setup = match SharedSetup::load() {
         Ok(setup) => setup.unwrap_or_default(),
         Err(e) => {
@@ -168,7 +175,9 @@ fn acp_mcp_servers(project: &Project, http: bool) -> Vec<Value> {
             return Vec::new();
         }
     };
-    let bundles = bundles::of_project(&Clones::here(), project);
+    let clones = Clones::here();
+    let mut bundles = bundles::of_project(&clones, project);
+    bundles.extend(named::named_in_worktree(&clones, store, project, worktree));
     plan::acp_servers(&setup.with(&bundles), project, http)
 }
 
@@ -183,10 +192,15 @@ pub fn insert_adopted_worktree(
 }
 
 pub fn sync_checkout(project: &Project, checkout: &Path) {
-    sync_checkout_taking_back(project, checkout, false);
+    sync_checkout_taking_back(project, checkout, false, Vec::new());
 }
 
-fn sync_checkout_taking_back(project: &Project, checkout: &Path, bundles_laid_before: bool) {
+fn sync_checkout_taking_back(
+    project: &Project,
+    checkout: &Path,
+    bundles_laid_before: bool,
+    named: Vec<Bundle>,
+) {
     let setup = match SharedSetup::load() {
         Ok(setup) => setup,
         Err(e) => {
@@ -195,7 +209,8 @@ fn sync_checkout_taking_back(project: &Project, checkout: &Path, bundles_laid_be
         }
     };
     let clones = Clones::here();
-    let bundles = bundles::of_project(&clones, project);
+    let mut bundles = bundles::of_project(&clones, project);
+    bundles.extend(named);
     let any_bundle = bundles_laid_before || !bundles.is_empty();
     let Some(setup) = setup.or_else(|| any_bundle.then(SharedSetup::default)) else {
         return;

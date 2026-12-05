@@ -12,6 +12,7 @@ pub mod cli_title;
 pub mod codex_server;
 pub mod config;
 mod context_fill;
+mod definition_start;
 pub mod embedded_hub;
 pub mod enter_project;
 pub mod external_archive;

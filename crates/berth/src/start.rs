@@ -41,6 +41,7 @@ pub struct StartRequest {
     pub effort: Option<String>,
     pub chat: bool,
     pub name: Option<String>,
+    pub definition: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -252,6 +253,10 @@ pub(crate) async fn start(req: &StartRequest) -> Result<Value> {
     if prompt.is_empty() {
         bail!("the prompt is empty: the new session needs a task to start on");
     }
+    let overrides = req.kind.is_some() || req.model.is_some() || req.effort.is_some() || req.chat;
+    if req.definition.is_some() && overrides {
+        bail!("a Definition sets the harness, model and effort: leave out kind, model, effort and chat");
+    }
     let mut conn = connect_or_spawn().await?;
     let s = snapshot(&mut conn).await?;
     let dir = local_dir(&req.project).ok();
@@ -277,7 +282,16 @@ pub(crate) async fn start(req: &StartRequest) -> Result<Value> {
         _ => (default_name(&s.agents, &place.worktree), true),
     };
     let starting_prompt = Some(prompt.to_string());
-    let request = if req.chat {
+    let request = if let Some(definition) = &req.definition {
+        ClientRequest::CreateAgentFromDefinition {
+            req_id: AGENT_REQ,
+            worktree: place.worktree.clone(),
+            name,
+            definition: definition.clone(),
+            prompt: starting_prompt,
+            auto_title,
+        }
+    } else if req.chat {
         ClientRequest::CreateAcpAgent {
             req_id: AGENT_REQ,
             worktree: place.worktree.clone(),
