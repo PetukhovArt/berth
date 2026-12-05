@@ -174,6 +174,7 @@ const READ_ONLY_REQUESTS: &[&str] = &[
     "GetHubProviders",
     "ListRules",
     "ListRuleCanvas",
+    "ListWorkspaceWorktrees",
     "GetOrg",
     "ListLocalChannels",
     "ReadLocalChannel",
