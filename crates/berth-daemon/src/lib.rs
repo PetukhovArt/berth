@@ -30,6 +30,7 @@ pub mod lifecycle;
 pub mod messenger;
 pub mod metrics;
 mod not_found;
+mod org_view;
 pub mod orphans;
 pub mod overlaps;
 pub mod pacer_migration;
