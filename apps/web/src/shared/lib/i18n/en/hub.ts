@@ -236,5 +236,21 @@ export const hub = {
     failed: 'Cannot list the Machines: {error}',
     attached: 'Attached to {destination}',
     back: 'Back to this machine',
+    sandbox: {
+      status: { ordered: 'ordered', creating: 'creating', booting: 'booting', running: 'running', destroying: 'ending' },
+      reason: {
+        finished: 'the work ended',
+        time_limit: 'time limit reached',
+        boot_timeout: 'it did not start in time',
+        lost: 'lost contact with the sandbox',
+        stopped: 'someone stopped it',
+        failed: 'its Agent failed',
+        create_failed: 'it could not be created',
+        hub_restarted: 'the hub restarted while creating it',
+      },
+      left: '{minutes} min left',
+      ending: 'Destroying the sandbox: {reason}',
+      stop: 'Stop',
+    },
   },
 } as const;

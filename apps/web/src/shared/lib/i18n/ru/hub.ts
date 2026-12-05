@@ -239,5 +239,21 @@ export const hub: Translation<typeof en> = {
     failed: 'Не удалось получить список машин: {error}',
     attached: 'Подключено к {destination}',
     back: 'Вернуться на эту машину',
+    sandbox: {
+      status: { ordered: 'заказана', creating: 'создаётся', booting: 'загружается', running: 'работает', destroying: 'завершается' },
+      reason: {
+        finished: 'работа завершена',
+        time_limit: 'достигнут лимит времени',
+        boot_timeout: 'она не запустилась вовремя',
+        lost: 'связь с песочницей потеряна',
+        stopped: 'её остановили',
+        failed: 'её агент упал',
+        create_failed: 'её не удалось создать',
+        hub_restarted: 'hub перезапустился во время создания',
+      },
+      left: 'осталось {minutes} мин',
+      ending: 'Удаляем песочницу: {reason}',
+      stop: 'Остановить',
+    },
   },
 };

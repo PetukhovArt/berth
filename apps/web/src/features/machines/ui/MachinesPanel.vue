@@ -3,7 +3,7 @@ import { onMounted, shallowRef } from 'vue';
 import { ChevronRight, Layers, SquareTerminal } from '../../../shared/ui/icons';
 import { VButton, VMessage, VRowButton, VTag } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { describeError, useMay } from '../../../entities/session';
+import { describeError, sandboxReason, useMay } from '../../../entities/session';
 import { isDesktop } from '../../../bridge';
 import { changeMachine, listMachines, switchMachine, type Machine } from '../model/machines';
 
@@ -15,6 +15,9 @@ const open = shallowRef<string | null>(null);
 const busy = shallowRef(false);
 
 const prefixed = (m: Machine, prefix: string) => m.labels.filter((label) => label.startsWith(prefix)).map((label) => label.slice(prefix.length));
+const SANDBOX_STATUSES = ['ordered', 'creating', 'booting', 'running', 'destroying'] as const;
+const sandboxStatus = (status: string) => (SANDBOX_STATUSES.some((known) => known === status) ? t(`hub.machines.sandbox.status.${status as (typeof SANDBOX_STATUSES)[number]}`) : status);
+const minutesLeft = (deadlineAt: number) => Math.max(0, Math.ceil((deadlineAt - Date.now()) / 60_000));
 
 async function load() {
   try {
@@ -57,8 +60,11 @@ onMounted(load);
             <span class="head">
               <span class="name">{{ m.me ? t('hub.machines.this', { name: m.name }) : m.name }}</span>
               <VTag :value="t(m.live ? 'hub.machines.live' : 'hub.machines.offline')" :severity="m.live ? 'success' : 'secondary'" rounded />
-              <VTag v-if="m.team" :value="t(`hub.machines.team.${m.team}`)" :severity="m.team === 'team' ? 'info' : m.team === 'offered' ? 'warn' : 'secondary'" rounded />
+              <VTag v-if="m.sandbox" :value="sandboxStatus(m.sandbox.status)" :severity="m.sandbox.status === 'running' ? 'success' : m.sandbox.status === 'destroying' ? 'warn' : 'info'" rounded data-testid="machine-sandbox-status" />
+              <VTag v-if="m.sandbox" class="mono" :value="m.sandbox.provider" severity="secondary" />
+              <VTag v-else-if="m.team" :value="t(`hub.machines.team.${m.team}`)" :severity="m.team === 'team' ? 'info' : m.team === 'offered' ? 'warn' : 'secondary'" rounded />
             </span>
+            <span v-if="m.sandbox?.status === 'destroying' && m.sandbox.reason" class="muted">{{ t('hub.machines.sandbox.ending', { reason: sandboxReason(m.sandbox.reason) }) }}</span>
             <span v-if="!m.team" class="muted">{{ t('hub.machines.owner') }}: {{ m.owner }}</span>
             <span v-else class="tags">
               <VTag v-for="label in m.labels" :key="label" class="mono" :value="label" severity="secondary" />
@@ -66,11 +72,13 @@ onMounted(load);
             </span>
           </span>
           <template v-if="m.team" #trailing>
-            <span class="mono muted">{{ t('hub.machines.agents', { running: m.running, max: m.max }) }}</span>
+            <span v-if="m.sandbox" class="mono muted" data-testid="machine-sandbox-left">{{ t('hub.machines.sandbox.left', { minutes: minutesLeft(m.sandbox.deadlineAt) }) }}</span>
+            <span v-else class="mono muted">{{ t('hub.machines.agents', { running: m.running, max: m.max }) }}</span>
             <ChevronRight :size="12" class="muted chevron" :data-open="open === m.id" />
           </template>
         </VRowButton>
         <div v-if="open === m.id" class="facts" :data-testid="`machine-facts-${m.name}`">
+          <VMessage v-if="m.sandbox?.error" severity="error" size="small" data-testid="machine-sandbox-error">{{ m.sandbox.error }}</VMessage>
           <VMessage v-if="m.containerOff !== null" severity="warn" size="small">{{ t('hub.machines.containerOff', { why: m.containerOff }) }}</VMessage>
           <VMessage v-if="m.max && m.running >= m.max" severity="info" size="small">{{ t('hub.machines.full', { running: m.running, max: m.max }) }}</VMessage>
           <dl>
@@ -88,12 +96,13 @@ onMounted(load);
             <dd><VTag v-for="project in m.projects" :key="project" :value="project" severity="secondary" /></dd>
           </dl>
           <div class="actions">
-            <VButton v-if="isDesktop && !m.me" :label="t('hub.machines.attach')" size="small" severity="secondary" :disabled="busy" data-testid="machine-attach" @click="attach(m)">
+            <VButton v-if="isDesktop && !m.me && !m.sandbox" :label="t('hub.machines.attach')" size="small" severity="secondary" :disabled="busy" data-testid="machine-attach" @click="attach(m)">
               <template #icon><SquareTerminal :size="14" /></template>
             </VButton>
             <VButton v-if="m.team === 'offered' && manage.ok" :label="t('hub.machines.approve')" size="small" severity="secondary" :disabled="busy" data-testid="machine-approve" @click="setTeam(m, true)" />
             <VButton v-if="m.team === 'team'" :label="t('hub.machines.takeBack')" size="small" severity="secondary" :disabled="busy" data-testid="machine-take-back" @click="setTeam(m, false)" />
-            <VButton :label="t('hub.machines.remove')" size="small" severity="danger" text :disabled="busy" data-testid="machine-remove" @click="remove(m)" />
+            <VButton v-if="m.sandbox" :label="t('hub.machines.sandbox.stop')" size="small" severity="danger" text :disabled="busy || m.sandbox.status === 'destroying'" data-testid="machine-sandbox-stop" @click="remove(m)" />
+            <VButton v-else :label="t('hub.machines.remove')" size="small" severity="danger" text :disabled="busy" data-testid="machine-remove" @click="remove(m)" />
           </div>
         </div>
       </li>

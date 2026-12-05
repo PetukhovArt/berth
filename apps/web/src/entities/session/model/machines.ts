@@ -8,6 +8,9 @@ export type PlaceAsk = { project: string; branch: string | null; base: string | 
 export type Placement = { machine: string; isolation: Isolation };
 
 const PLACED_KEY = 'berth.placedChannels';
+const SANDBOX_REASONS = ['finished', 'time_limit', 'boot_timeout', 'lost', 'stopped', 'failed', 'create_failed', 'hub_restarted'] as const;
+
+export const sandboxReason = (reason: string): string => (SANDBOX_REASONS.some((known) => known === reason) ? t(`hub.machines.sandbox.reason.${reason as (typeof SANDBOX_REASONS)[number]}`) : reason);
 const EMBEDDED_HUB = 'embedded';
 
 type Raw = Record<string, unknown>;

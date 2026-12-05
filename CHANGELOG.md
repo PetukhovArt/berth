@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added cloud sandboxes to Settings > Team > Machines: each one's provider, state and time left, why it is being destroyed, and Stop (#109)
 - Added `docker/sandbox.Dockerfile`: a Sandbox Image with berth, Claude Code and a Workspace's repos already cloned, for a `[[sandbox]]` provider of the team hub (#109)
 - Added `berth start --isolation sandbox [--sandbox <provider>]` to start a session in a cloud sandbox of your team hub; `berth machines list` shows its state and `berth machines rm` stops it (#109)
 - Added `isolation: sandbox` for a rule's `run_agent` step: it starts its Agent in a cloud sandbox of the team hub, and publishing such a rule needs `machines.sandbox` (#109)
@@ -13,9 +14,9 @@
 - Added who pays, the tokens of each model and the cost to the Usage section of the session inspector, kept after the session ends, and Model rates in Settings > Sessions to price sessions on your own sign-in (#105)
 - Added Model access to Settings > Team: allow your own sign-in, a gateway or a service account per Workspace with a default account, and add, edit, turn off or delete team Model Accounts with their URL, secret, models and rates; a Member sees what applies to them, and the hub on this machine takes accounts of your own (#105)
 - Added Paid by to New Session: start an agent on your own sign-in or on a team Model Account the Workspace allows, with the Workspace default picked first and a choice the Workspace forbids shown off with the reason (#105)
+- Added `model_access` to Agent Definitions: `prefer` lists the Access Kinds to try in order and `account` names a Model Account, and a start from the Definition is refused with the reason when the Workspace allows none of them (#105)
 - Added `berth start --on <machine>` and `--label <label>`: the team hub sends the session to a live Machine you may use, which clones the Project when it has none, starts the Agent and adds you to its Channel, where you answer its questions and instruct it as its owner does (#104)
 - Added Machines to Settings > Team: each Machine of your hub with its status, labels, isolation, Agent CLIs, capacity and Projects, with Approve as team, Take back and Remove, and in the desktop app Attach over ssh, which shows an Attached to mark in the title bar with Back to this machine (#104)
-- Added `model_access` to Agent Definitions: `prefer` lists the Access Kinds to try in order and `account` names a Model Account, and a start from the Definition is refused with the reason when the Workspace allows none of them (#105)
 - Added `berth access usage`: the daemon reports the token counts of sessions on a team Model Account to the hub every minute, never those on your own sign-in, and the command shows what the hub holds by account, rule, Workspace or member (#105)
 - Added the token count and cost of each session to `berth sessions`: berth keeps the counts of ended sessions, reads Claude chats too, measures team-paid sessions while no app is open, and prices them with the team account's rates or with `model_rates` in `config.json` (#105)
 - Added `berth workspace-worktree write <project>` and `berth workspace-worktree read <project>`: an Agent in a session across several Projects moves a read Project to write, which creates that Project's worktree on the session branch with the uncommitted changes of its read checkout, or adds a Project to read (#106)

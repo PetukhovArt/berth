@@ -5,6 +5,7 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 
 type MachineTeam = 'own' | 'offered' | 'team';
+type Sandbox = { provider: string; status: string; reason: string; error: string; deadlineAt: number };
 
 export type Machine = {
   id: string;
@@ -19,6 +20,7 @@ export type Machine = {
   max: number;
   projects: string[];
   containerOff: string | null;
+  sandbox: Sandbox | null;
 };
 
 export type MachineList = { machines: Machine[]; error: string | null };
@@ -42,6 +44,7 @@ function parseMachine(value: unknown, thisId: string): Machine {
   const capacity = record(facts.capacity);
   const container = record(facts.container);
   const team = text(detail?.team);
+  const sandbox = detail?.sandbox ? record(detail.sandbox) : null;
   return {
     id: text(raw.id),
     name: text(raw.name),
@@ -55,6 +58,7 @@ function parseMachine(value: unknown, thisId: string): Machine {
     max: count(capacity.max),
     projects: list(facts.projects).map(text).filter(Boolean),
     containerOff: container.offered === false ? text(container.why) : null,
+    sandbox: sandbox && { provider: text(sandbox.provider), status: text(sandbox.status), reason: text(sandbox.reason), error: text(sandbox.error), deadlineAt: count(sandbox.deadline_at) },
   };
 }
 
