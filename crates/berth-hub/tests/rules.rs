@@ -1050,3 +1050,151 @@ async fn a_schedule_rule_turned_off_starts_no_run_and_starts_again_when_turned_o
         "a rule turned off started a run"
     );
 }
+
+fn run_agent_rule(name: &str, workspace: &str, project: &str, isolation: &str) -> Value {
+    let text = format!(
+        "v: 1
+name: {name}
+scope: workspace:{workspace}
+trigger: {{ on: hub.mention }}
+reaction:
+  steps:
+    - run_agent:
+        id: build
+        project: {project}
+        branch: try-box
+        prompt: fix the login page
+        on: {{ label: [gpu] }}{isolation}
+"
+    );
+    serde_json::to_value(parse_rule(&text).unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn a_workspace_rule_starts_its_agent_in_a_container_on_a_team_machine_with_the_publisher_offline(
+) {
+    use berth_core::machines::Isolation;
+    use berth_hub::{MachineChange, MachineRegistration, MachineWork, WorkDone};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    let (_eve_id, eve) = person(&url, "eve", "admin").await;
+    let (bob_id, bob_token) = HubClient::pair(&url, "bob").await.unwrap();
+    admin(&url)
+        .admin_change(&AdminChange::SetRole {
+            member: bob_id,
+            role: "member".into(),
+        })
+        .await
+        .unwrap();
+    let bob = HubClient::new(&url, &bob_token).unwrap();
+    let shop = workspace(&eve, "shop").await;
+    let project = eve
+        .resolve_projects(&["git@example.com:org/app.git".into()])
+        .await
+        .unwrap()[0]
+        .project
+        .clone()
+        .unwrap();
+    eve.org_change(&OrgChange::AssignProject {
+        project: project.clone(),
+        workspace: Some(shop.clone()),
+    })
+    .await
+    .unwrap();
+    let machine = "mc-bobbox00001";
+    bob.register_machine(&MachineRegistration {
+        id: machine.into(),
+        name: "bob-box".into(),
+        labels: ["os:linux", "gpu", "isolation:host", "isolation:container"]
+            .iter()
+            .map(|l| l.to_string())
+            .collect(),
+        facts: json!({ "capacity": { "max": 4, "running": 0 } }),
+        accepts: vec!["own".into(), "team".into()],
+    })
+    .await
+    .unwrap();
+    eve.machine_change(&MachineChange::SetTeam {
+        machine: "bob-box".into(),
+        team: true,
+    })
+    .await
+    .unwrap();
+
+    let on_the_host = eve
+        .publish_rule(&run_agent_rule(
+            "on the host",
+            &shop,
+            &project,
+            "\n        isolation: host",
+        ))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        on_the_host.contains("`machines.host_unattended`"),
+        "{on_the_host}"
+    );
+    eve.publish_rule(&run_agent_rule("build", &shop, &project, ""))
+        .await
+        .unwrap();
+
+    assert_eq!(inbound(&url, &bob_token, "e1", &project).await, 1);
+    let mut work = Vec::new();
+    for _ in 0..50 {
+        work = bob.machine_work(machine).await.unwrap();
+        if !work.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert_eq!(work.len(), 1, "the rule's Agent reached the team Machine");
+    let MachineWork::StartAgent {
+        project: placed_project,
+        isolation,
+        requester,
+        branch,
+        ..
+    } = &work[0].work
+    else {
+        panic!("{:?}", work[0].work);
+    };
+    assert_eq!(
+        *isolation,
+        Isolation::Container,
+        "a workspace rule's Agent is walled off"
+    );
+    assert_eq!(
+        requester.name, "eve",
+        "the publisher places it, offline or not"
+    );
+    assert_eq!(placed_project.id, project);
+    assert_eq!(branch.as_deref(), Some("try-box"));
+
+    bob.machine_work_done(&WorkDone {
+        id: work[0].id.clone(),
+        agent: Some("agent-7".into()),
+        channel: Some("app/try-box".into()),
+        error: None,
+    })
+    .await
+    .unwrap();
+
+    let mut status = String::new();
+    for _ in 0..50 {
+        let canvas = eve.rule_canvas().await.unwrap();
+        status = canvas
+            .rules
+            .iter()
+            .find(|r| r.rule.name == "build")
+            .and_then(|r| r.runs.first())
+            .map(|run| run.status.clone())
+            .unwrap_or_default();
+        if status == "done" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(status, "done", "the run goes on once the Agent started");
+}

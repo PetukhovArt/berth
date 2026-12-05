@@ -350,6 +350,36 @@ impl Validator {
                 });
                 self.template("text", &send.text);
             }
+            Step::RunAgent(run) => {
+                self.template("project", &run.project);
+                if let Some(branch) = &run.branch {
+                    self.template("branch", branch);
+                }
+                self.template("prompt", &run.prompt);
+                if let Some(harness) = run.harness.as_ref().filter(|harness| {
+                    serde_json::from_value::<crate::AgentKind>(serde_json::Value::String(
+                        (*harness).clone(),
+                    ))
+                    .is_err()
+                }) {
+                    self.report_at("harness", format!("`{harness}` is not an Agent Kind"));
+                }
+                match &run.on {
+                    Some(RunOn::Machine(name)) if name.trim().is_empty() => self.key("on", |v| {
+                        v.report_at("machine", "the Machine name is empty")
+                    }),
+                    Some(RunOn::Label(labels)) if labels.iter().any(|l| l.trim().is_empty()) => {
+                        self.key("on", |v| v.report_at("label", "a label is empty"))
+                    }
+                    _ => {}
+                }
+                if run.isolation == Some(crate::machines::Isolation::Sandbox) {
+                    self.report_at(
+                        "isolation",
+                        "no hub creates sandboxes yet: use `host` or `container`",
+                    );
+                }
+            }
         }
         if let Some(id) = step.id() {
             self.step_id(id);

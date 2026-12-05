@@ -21,6 +21,7 @@ pub(crate) mod canvas;
 mod cause;
 pub(crate) mod frame;
 pub(crate) mod mirror;
+pub(crate) mod place;
 pub(crate) mod run;
 pub(crate) mod skip;
 pub(crate) mod status;
@@ -351,6 +352,9 @@ pub(crate) async fn publish(
     let rule = checked(b.rule)?;
     if let Scope::Workspace(workspace) = &rule.scope {
         who.require(Permission::RulesTeam)?;
+        if rule.reaction.runs_an_agent_on_the_host() {
+            who.require(Permission::MachinesHostUnattended)?;
+        }
         workspace_exists(&store.db, workspace)?;
     }
     let m = who.into_member()?;

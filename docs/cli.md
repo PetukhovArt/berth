@@ -107,7 +107,11 @@ ignored: a hook only ever sends the prompt you saved, and never runs a command.
 
 A rule is a Trigger, which picks the Events it cares about, and a Reaction, a chain of steps from a
 closed set: `post` to a Channel, `ask` in the Inbox, `wait` for a span or an Event, `if` on a
-condition, and `send_prompt` to an Agent. People and Agents write rules in YAML. The format is
+condition, `send_prompt` to an Agent, and `run_agent` to start an Agent on a Machine the hub
+picks (`project`, `branch`, `prompt`, `harness`, `on: { machine: <name> }` or `on: { label: [..] }`,
+`isolation`). A workspace rule's `run_agent` runs in a container; `isolation: host` there needs
+`machines.host_unattended`, and a personal rule's Agent on the host goes only to your own Machines.
+People and Agents write rules in YAML. The format is
 [`rules.schema.json`](rules.schema.json), generated from the Rust types. Put comments in `note`
 fields: berth keeps a rule as data and writes its YAML from that, so `#` comments are not kept.
 

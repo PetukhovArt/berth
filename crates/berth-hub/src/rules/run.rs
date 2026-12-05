@@ -5,6 +5,7 @@ use anyhow::Result;
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::Json;
+use berth_core::machines::Isolation;
 use berth_core::rules::decide::{
     advance, restart, run_id, Command, Input, InputKind, Recipient, RunState,
 };
@@ -255,6 +256,17 @@ impl Store {
 
     fn feed(&self, run: &str, first: Feed, out: &mut Out) -> Result<()> {
         self.feed_taken(run, first, out).map(|_| ())
+    }
+
+    pub(super) fn feed_input(&self, run: &str, kind: InputKind, out: &mut Out) -> Result<()> {
+        self.feed(
+            run,
+            Feed::Input(Input {
+                at_ms: now_ms(),
+                kind,
+            }),
+            out,
+        )
     }
 
     fn feed_taken(&self, run: &str, first: Feed, out: &mut Out) -> Result<bool> {
@@ -524,6 +536,54 @@ impl Store {
                 )?;
                 if queued > 0 {
                     out.dispatch(&run.owner);
+                }
+            }
+            Command::Place {
+                key,
+                project,
+                branch,
+                prompt,
+                harness,
+                model,
+                effort,
+                on,
+                isolation,
+            } => {
+                let step = step_of(key).to_owned();
+                let elsewhere =
+                    team::work_refused(&self.db, &run.rule.scope, run.workspace.as_deref())?;
+                if let Some(error) = elsewhere {
+                    return Ok(Effect::Next(InputKind::StepFailed { step, error }));
+                }
+                let team_rule = matches!(run.rule.scope, Scope::Workspace(_));
+                let isolation = isolation.unwrap_or(if team_rule {
+                    Isolation::Container
+                } else {
+                    Isolation::Host
+                });
+                if team_rule && isolation == Isolation::Host {
+                    if let Some(reason) =
+                        refused(&self.db, &run.owner, Permission::MachinesHostUnattended)?
+                    {
+                        return Ok(Effect::Refused(reason));
+                    }
+                }
+                let ask = super::place::Ask {
+                    project,
+                    branch: branch.as_deref(),
+                    prompt,
+                    harness,
+                    model: model.as_deref(),
+                    effort: effort.as_deref(),
+                    on,
+                    isolation,
+                    own_only: !team_rule && isolation == Isolation::Host,
+                };
+                if let Err(e) = self.queue_placement(&run.id, &step, &run.owner, &ask, at) {
+                    return Ok(Effect::Next(InputKind::StepFailed {
+                        step,
+                        error: format!("{e:#}"),
+                    }));
                 }
             }
             Command::Cancel { key } => self.cancel("key", key)?,
@@ -963,6 +1023,13 @@ pub(crate) async fn execute(s: Shared) {
         let ticked = s.store.lock().unwrap().tick(first, &mut out);
         if let Err(e) = ticked {
             tracing::warn!(error = %e, "rules: a pass failed");
+        }
+        {
+            let mut store = s.store.lock().unwrap();
+            let seen = s.machines_seen.lock().unwrap();
+            if let Err(e) = store.place_waiting(&seen, &mut out) {
+                tracing::warn!(error = %e, "rules: placing Agents on Machines failed");
+            }
         }
         first = false;
         announce(&s, out);

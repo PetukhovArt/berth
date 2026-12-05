@@ -5,6 +5,8 @@ use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
+use crate::machines::Isolation;
+
 pub const RULE_VERSION: u16 = 1;
 pub const MAX_STEPS_IN_REACTION: usize = 50;
 pub const MIN_INTERVAL_FLOOR_SECS: u64 = 5;
@@ -267,6 +269,17 @@ impl Reaction {
         }
         count(&self.steps)
     }
+
+    pub fn runs_an_agent_on_the_host(&self) -> bool {
+        fn any(steps: &[Step]) -> bool {
+            steps.iter().any(|step| match step {
+                Step::If(branch) => any(&branch.then) || any(&branch.otherwise),
+                Step::RunAgent(run) => run.isolation == Some(Isolation::Host),
+                _ => false,
+            })
+        }
+        any(&self.steps)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
@@ -304,6 +317,7 @@ pub enum Step {
     Wait(Wait),
     If(If),
     SendPrompt(SendPrompt),
+    RunAgent(RunAgent),
 }
 
 impl Step {
@@ -314,6 +328,7 @@ impl Step {
             Step::Wait(_) => "wait",
             Step::If(_) => "if",
             Step::SendPrompt(_) => "send_prompt",
+            Step::RunAgent(_) => "run_agent",
         }
     }
 
@@ -324,6 +339,7 @@ impl Step {
             Step::Wait(s) => s.id.as_deref(),
             Step::If(s) => s.id.as_deref(),
             Step::SendPrompt(s) => s.id.as_deref(),
+            Step::RunAgent(s) => s.id.as_deref(),
         }
     }
 }
@@ -409,6 +425,42 @@ pub struct SendPrompt {
     pub note: Option<String>,
     pub to: Target,
     pub text: Template,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(
+    description = "Starts an Agent on a Machine the hub picks; the outcome is `done` once it started, with `agent`, `machine` and `channel`. A workspace rule runs it in a container unless `isolation` says `host`; `project` names the hub Project by id or name."
+)]
+pub struct RunAgent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub project: Template,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<Template>,
+    pub prompt: Template,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "The Agent Kind, `claude` when left out.")]
+    pub harness: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<RunOn>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolation: Option<Isolation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RunOn {
+    #[schemars(description = "A Machine, by name.")]
+    Machine(String),
+    #[schemars(description = "Any Machine of the publisher or of the team that has every label.")]
+    Label(Vec<String>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

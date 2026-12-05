@@ -1,6 +1,7 @@
 use crate::admin::{record, AuditAction};
 use crate::machines::{checked_labels, offered, MachinesSeen};
 use crate::rights::{authorize, Member, Need, Permission, Refusal};
+use crate::rules::frame::{announce, Out};
 use crate::server::{Reply, Shared};
 use crate::store::{now_ms, random_token, Store};
 use anyhow::Result;
@@ -274,6 +275,17 @@ impl Store {
         placement: Placement,
         seen: &MachinesSeen,
     ) -> Result<PlacedWork, Refusal> {
+        self.place_as(member, placement, seen, None, false)
+    }
+
+    pub(crate) fn place_as(
+        &mut self,
+        member: &Member,
+        placement: Placement,
+        seen: &MachinesSeen,
+        queued: Option<&str>,
+        own_only: bool,
+    ) -> Result<PlacedWork, Refusal> {
         let Placement {
             on,
             needs,
@@ -323,6 +335,12 @@ impl Store {
                     .iter()
                     .find(|m| &m.name == name || &m.id == name)
                     .ok_or_else(|| Refusal::NotFound(format!("no Machine `{name}`")))?;
+                if own_only && m.member != member.id {
+                    return Err(Refusal::Denied(format!(
+                        "a personal rule runs Agents on the host only on its publisher's own Machines, and `{}` is not one",
+                        m.name
+                    )));
+                }
                 may_place_on(member, m)?;
                 vec![m]
             }
@@ -330,7 +348,7 @@ impl Store {
                 .iter()
                 .filter(|m| {
                     (m.member == member.id && member.holds(Permission::AgentsJoin))
-                        || (m.team() && member.holds(Permission::MachinesPlace))
+                        || (!own_only && m.team() && member.holds(Permission::MachinesPlace))
                 })
                 .collect(),
         };
@@ -355,15 +373,26 @@ impl Store {
         })?;
         let (machine, machine_name) = (chosen.id.clone(), chosen.name.clone());
 
-        let id = format!("{ID_PREFIX}{}", &random_token()[..16]);
+        let id = match queued {
+            Some(id) => id.to_owned(),
+            None => format!("{ID_PREFIX}{}", &random_token()[..16]),
+        };
         let payload = serde_json::to_string(&work).map_err(|e| Refusal::Internal(e.into()))?;
         let now = now_ms();
         let tx = self.db.transaction()?;
-        tx.execute(
-            "INSERT INTO machine_work (id, machine, requester, payload, status, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-            params![id, machine, member.id, payload, PENDING, now],
-        )?;
+        if queued.is_some() {
+            tx.execute(
+                "UPDATE machine_work SET machine = ?2, payload = ?3, status = ?4, updated_at = ?5
+                 WHERE id = ?1",
+                params![id, machine, payload, PENDING, now],
+            )?;
+        } else {
+            tx.execute(
+                "INSERT INTO machine_work (id, machine, requester, payload, status, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+                params![id, machine, member.id, payload, PENDING, now],
+            )?;
+        }
         record(
             &tx,
             (member.id.as_str(), member.name.as_str()),
@@ -481,24 +510,25 @@ impl Store {
             .collect())
     }
 
-    fn work_done(&self, member: &Member, done: &WorkDone) -> Result<(), Refusal> {
-        let row: Option<String> = self
+    fn work_done(&self, member: &Member, done: &WorkDone) -> Result<Option<RunStep>, Refusal> {
+        let row: Option<(String, Option<String>, Option<String>, String)> = self
             .db
             .query_row(
-                "SELECT w.status FROM machine_work w JOIN machines m ON m.id = w.machine
+                "SELECT w.status, w.run, w.step, m.name FROM machine_work w
+                 JOIN machines m ON m.id = w.machine
                  WHERE w.id = ?1 AND m.member = ?2",
                 params![done.id, member.id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
-        let Some(status) = row else {
+        let Some((status, run, step, machine_name)) = row else {
             return Err(Refusal::NotFound(format!(
                 "no work `{}` waits on your Machines",
                 done.id
             )));
         };
         if status != PENDING {
-            return Ok(());
+            return Ok(None);
         }
         let status = if done.error.is_some() { FAILED } else { DONE };
         let result = serde_json::to_string(done).map_err(|e| Refusal::Internal(e.into()))?;
@@ -506,8 +536,18 @@ impl Store {
             "UPDATE machine_work SET status = ?2, result = ?3, updated_at = ?4 WHERE id = ?1",
             params![done.id, status, result, now_ms()],
         )?;
-        Ok(())
+        Ok(run.zip(step).map(|(run, step)| RunStep {
+            run,
+            step,
+            machine_name,
+        }))
     }
+}
+
+pub(crate) struct RunStep {
+    pub(crate) run: String,
+    pub(crate) step: String,
+    pub(crate) machine_name: String,
 }
 
 pub(crate) async fn place(
@@ -552,8 +592,16 @@ pub(crate) async fn work_done(
     headers: HeaderMap,
     Json(done): Json<WorkDone>,
 ) -> Reply {
-    let store = s.store.lock().unwrap();
-    let member = authorize(&store, &headers, Need::Signed)?.into_member()?;
-    store.work_done(&member, &done)?;
+    let mut out = Out::default();
+    {
+        let store = s.store.lock().unwrap();
+        let member = authorize(&store, &headers, Need::Signed)?.into_member()?;
+        if let Some(fed) = store.work_done(&member, &done)? {
+            store
+                .feed_placed(&fed, &done, &mut out)
+                .map_err(Refusal::Internal)?;
+        }
+    }
+    announce(&s, out);
     Ok(Json(json!({ "ok": true })))
 }

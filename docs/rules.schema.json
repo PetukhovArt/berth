@@ -310,6 +310,15 @@
         "then"
       ]
     },
+    "Isolation": {
+      "description": "Where the Agent runs: `host` on the Machine itself, `container` in a container on the Machine, `sandbox` in a cloud sandbox the team hub creates for the run.",
+      "type": "string",
+      "enum": [
+        "host",
+        "container",
+        "sandbox"
+      ]
+    },
     "NewAgent": {
       "type": "object",
       "properties": {
@@ -402,6 +411,117 @@
       "additionalProperties": false,
       "required": [
         "steps"
+      ]
+    },
+    "RunAgent": {
+      "description": "Starts an Agent on a Machine the hub picks; the outcome is `done` once it started, with `agent`, `machine` and `channel`. A workspace rule runs it in a container unless `isolation` says `host`; `project` names the hub Project by id or name.",
+      "type": "object",
+      "properties": {
+        "branch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Template"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "harness": {
+          "description": "The Agent Kind, `claude` when left out.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "isolation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Isolation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "on": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunOn"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "project": {
+          "$ref": "#/$defs/Template"
+        },
+        "prompt": {
+          "$ref": "#/$defs/Template"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "project",
+        "prompt"
+      ]
+    },
+    "RunOn": {
+      "oneOf": [
+        {
+          "description": "A Machine, by name.",
+          "type": "object",
+          "properties": {
+            "machine": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "machine"
+          ]
+        },
+        {
+          "description": "Any Machine of the publisher or of the team that has every label.",
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "label"
+          ]
+        }
       ]
     },
     "ScheduleSource": {
@@ -574,6 +694,18 @@
           "additionalProperties": false,
           "required": [
             "send_prompt"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "run_agent": {
+              "$ref": "#/$defs/RunAgent"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "run_agent"
           ]
         }
       ]

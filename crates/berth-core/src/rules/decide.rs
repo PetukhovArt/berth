@@ -4,9 +4,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::ast::{Filter, OnError, OnRestart, Rule, Step, Target};
+use super::ast::{Filter, OnError, OnRestart, Rule, RunOn, Step, Target};
 use super::filter::{context, holds, resolve, RuleEvent};
 use super::template::render;
+use crate::machines::Isolation;
+
+const DEFAULT_HARNESS: &str = "claude";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Input {
@@ -52,6 +55,17 @@ pub enum Command {
         key: String,
         to: Recipient,
         text: String,
+    },
+    Place {
+        key: String,
+        project: String,
+        branch: Option<String>,
+        prompt: String,
+        harness: String,
+        model: Option<String>,
+        effort: Option<String>,
+        on: RunOn,
+        isolation: Option<Isolation>,
     },
     Cancel {
         key: String,
@@ -527,6 +541,26 @@ impl Run<'_> {
                     key,
                     to,
                     text: render(&send.text.0, &here, true),
+                });
+                Awaiting::Result
+            }
+            Step::RunAgent(run) => {
+                self.commands.push(Command::Place {
+                    key,
+                    project: render(&run.project.0, &here, false),
+                    branch: run
+                        .branch
+                        .as_ref()
+                        .map(|branch| render(&branch.0, &here, false)),
+                    prompt: render(&run.prompt.0, &here, true),
+                    harness: run
+                        .harness
+                        .clone()
+                        .unwrap_or_else(|| DEFAULT_HARNESS.to_owned()),
+                    model: run.model.clone(),
+                    effort: run.effort.clone(),
+                    on: run.on.clone().unwrap_or(RunOn::Label(Vec::new())),
+                    isolation: run.isolation,
                 });
                 Awaiting::Result
             }
