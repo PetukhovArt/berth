@@ -1,1 +1,1 @@
-export { isAppPanel, openApp, openApps, reviveApp } from './model/panel';
+export { isAppPanel, pickedApp, openApp, openApps, reviveApp } from './model/panel';

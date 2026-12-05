@@ -1,5 +1,8 @@
+import { shallowRef } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { titleKey, useDock, type PanelSpec } from '../../../shared/model/dock';
+
+export const pickedApp = shallowRef<{ name: string } | null>(null);
 
 const APPS_PANEL = 'apps';
 const APP_PREFIX = 'app:';
@@ -21,4 +24,5 @@ export function openApps(): void {
 
 export function openApp(name: string): void {
   useDock().openPanel(appPanel(name));
+  pickedApp.value = { name };
 }

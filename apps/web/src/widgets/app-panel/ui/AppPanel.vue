@@ -7,6 +7,7 @@ import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { hostText } from '../../../shared/lib/i18n/hostText';
 import { isDark } from '../../../shared/ui/appearance';
 import { describeError, useAction, useOpenWorkspace } from '../../../entities/session';
+import { pickedApp } from '../../../entities/app';
 import { startCreateInMain } from '../../../features/new-session';
 import { appCall, changeApp, readApp, type OpenedApp } from '../model/api';
 import { rpcMessage, webLink, wrapperDoc, type RpcMessage } from '../model/frame';
@@ -142,6 +143,10 @@ async function onMessage(event: MessageEvent) {
 
 watch([isDark, locale], () => {
   if (started.value) post({ method: 'ui/notifications/host-context-changed', params: hostContext() });
+});
+
+watch(pickedApp, (picked) => {
+  if (picked?.name === props.name) reload();
 });
 
 onMounted(() => {
