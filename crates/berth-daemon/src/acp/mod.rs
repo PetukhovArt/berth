@@ -257,6 +257,7 @@ impl Daemon {
         Ok(created)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn create_acp_agent_with(
         self: &Arc<Self>,
         id: AgentId,
