@@ -5,9 +5,9 @@ export const PERSONAL_ACCESS = 'personal';
 
 export type AccessKind = 'personal' | 'gateway' | 'service_account';
 
-const ACCESS_KINDS: readonly AccessKind[] = ['personal', 'gateway', 'service_account'];
+export const ACCESS_KINDS: readonly AccessKind[] = ['personal', 'gateway', 'service_account'];
 
-type ModelRate = { input: number; output: number; cache_read?: number | null; cache_write_5m?: number | null; cache_write_1h?: number | null };
+export type ModelRate = { input: number; output: number; cache_read?: number | null; cache_write_5m?: number | null; cache_write_1h?: number | null };
 
 type ModelAccount = { name: string; kind: AccessKind; api: string; models: string[]; workspaces: string[]; rates: Record<string, ModelRate> };
 
@@ -67,4 +67,60 @@ export async function worktreeAccess(worktree: string): Promise<WorktreeAccess> 
     cached: typeof raw?.fetched_at === 'number',
     ageMs: numberOr(raw?.age_ms),
   };
+}
+
+export type AccessPolicy = { scope: string; kinds: AccessKind[]; default_account: string | null };
+
+export type AccountView = ModelAccount & { id: string; baseUrl: string | null; on: boolean; hasSecret: boolean; secretTail: string | null; leasedToRevoked: boolean };
+
+type HubModels = { policies: AccessPolicy[]; accounts: AccountView[]; mayLease: boolean; keepsSecrets: boolean };
+
+export type HubAccess = { hub: string; models: HubModels | null; ageMs: number | null };
+
+export type ModelChange =
+  | { SetPolicy: AccessPolicy }
+  | { ClearPolicy: { scope: string } }
+  | { SaveAccount: { id: string | null; account: ModelAccount; base_url: string | null } }
+  | { SetSecret: { account: string; secret: string } }
+  | { SetAccountStatus: { account: string; status: 'on' | 'off' } }
+  | { DeleteAccount: { account: string } };
+
+function parseAccountView(value: unknown): AccountView | null {
+  const account = parseAccount(value);
+  const raw = record(value);
+  if (!account || !raw) return null;
+  return {
+    ...account,
+    id: text(raw.id),
+    baseUrl: typeof raw.base_url === 'string' ? raw.base_url : null,
+    on: raw.status === 'on',
+    hasSecret: raw.has_secret === true,
+    secretTail: typeof raw.secret_tail === 'string' ? raw.secret_tail : null,
+    leasedToRevoked: raw.leased_to_revoked === true,
+  };
+}
+
+function parseModels(value: unknown): HubModels | null {
+  const raw = record(value);
+  if (!raw) return null;
+  const policies = list(raw.policies).flatMap((item): AccessPolicy[] => {
+    const policy = record(item);
+    return policy && typeof policy.scope === 'string' ? [{ scope: policy.scope, kinds: list(policy.kinds).filter(isAccessKind), default_account: typeof policy.default_account === 'string' ? policy.default_account : null }] : [];
+  });
+  return { policies, accounts: list(raw.accounts).flatMap((item) => parseAccountView(item) ?? []), mayLease: record(raw.mine)?.use === true, keepsSecrets: raw.keeps_secrets === true };
+}
+
+function parseHubAccess(value: unknown): HubAccess | null {
+  const raw = record(value);
+  if (!raw || typeof raw.hub !== 'string') return null;
+  return { hub: raw.hub, models: parseModels(raw.view), ageMs: numberOr(raw.age_ms) };
+}
+
+export async function modelAccessHubs(): Promise<HubAccess[]> {
+  const raw = record(hubJson(await call({ GetModelAccess: { worktree: null } })));
+  return list(raw?.hubs).flatMap((item) => parseHubAccess(item) ?? []);
+}
+
+export async function changeModelAccess(hub: string, change: ModelChange): Promise<HubAccess | null> {
+  return parseHubAccess(hubJson(await call({ ChangeModelAccess: { hub, change_json: JSON.stringify(change) } })));
 }

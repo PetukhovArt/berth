@@ -69,3 +69,5 @@ export { changeHub, hubProviders, permissionHint, permissionLabel, refreshHub, s
 export type { HubAdmin, HubAuditEntry, HubChange, HubMember, HubMemberSession, HubProvider, HubRole, HubView } from './model/hub';
 export { PERSONAL_ACCESS, worktreeAccess } from './model/modelAccess';
 export type { AccessKind, WorktreeAccess } from './model/modelAccess';
+export { ACCESS_KINDS, changeModelAccess, modelAccessHubs } from './model/modelAccess';
+export type { AccessPolicy, AccountView, HubAccess, ModelChange, ModelRate } from './model/modelAccess';

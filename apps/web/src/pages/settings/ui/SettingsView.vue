@@ -6,6 +6,7 @@ import { ConnectorsPanel } from '../../../features/manage-connectors';
 import { RouterPanel } from '../../../features/edit-router';
 import { ChatBridgePanel } from '../../../features/chat-bridge';
 import { HubAdminPanel } from '../../../features/hub-admin';
+import { ModelAccessPanel } from '../../../features/model-access';
 import BackBar from '../../../shared/ui/BackBar.vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { withViewTransition } from '../../../shared/ui/motion/motion';
@@ -62,7 +63,7 @@ const showRouter = computed(() => panelShown('router', `${t('settings.category.r
 const showProviders = computed(() => panelShown('providers', `${t('settings.category.providers').toLowerCase()} ${t('settings.providerKeywords')}`));
 const showConnectors = computed(() => panelShown('connectors', t('settings.connectorKeywords')));
 const showChat = computed(() => panelShown('chat', `${t('settings.category.chat').toLowerCase()} ${t('settings.chatKeywords')}`));
-const showTeam = computed(() => panelShown('team', `${t('hub.category').toLowerCase()} ${t('hub.keywords')}`));
+const showTeam = computed(() => panelShown('team', `${t('hub.category').toLowerCase()} ${t('hub.keywords')} ${t('access.settings.keywords')}`));
 const showUpdates = computed(() => isDesktop && panelShown('app', `${t('update.category').toLowerCase()} ${t('update.versions.keywords')}`));
 const showDiagnostics = computed(() => panelShown('diagnostics', `${t('diagnostics.category').toLowerCase()} ${t('diagnostics.keywords')}`));
 const showSshMachine = computed(() => isDesktop && panelShown('remote', `${t('remote.category').toLowerCase()} ${t('remote.def.ssh.label').toLowerCase()} ${t('remote.def.ssh.keywords')} remote.ssh`));
@@ -217,6 +218,7 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
           </section>
           <section v-if="showTeam" class="group" data-testid="settings-team">
             <HubAdminPanel />
+            <ModelAccessPanel />
           </section>
           <section v-if="showRemote" class="group" data-testid="settings-remote">
             <RemotePanel />
