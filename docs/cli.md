@@ -105,7 +105,8 @@ berth rules apply <file>
                          # check, then publish as your personal rule: a new version of your rule
                          # with the same name, or a new rule; prints its id and version;
                          # a rule with scope workspace:<id> goes to the team hub
-berth rules list         # your published rules: id, status, version, scope and name
+berth rules list         # your published rules: id, status, version, scope and name, and the last
+                         # Event that started no run since the last run, with the reason
 berth rules rm <id>      # delete one of your rules with all its versions
 ```
 
@@ -158,7 +159,10 @@ on `hub.mention` (a Channel message that mentions one of your Agents) or `messen
 message you send the chat bridge bot) starts on those Events, and a `wait until` on one of these
 kinds goes on when a matching Event comes. Your daemon keeps each such Event until the hub has taken
 it, so one that comes while the hub is down starts its rule later, once, and one a day old is
-dropped. Other Events do not reach rules yet. The hub records each step before the next one,
+dropped. Other Events do not reach rules yet. An Event that comes while a run of its rule is still
+going, or within the rule's `min_interval` after the last run started (60 s when the rule sets none,
+no gap for a schedule), starts no run; the hub keeps the last such Event of each rule with the reason,
+and `berth rules list` prints it under the rule. The hub records each step before the next one,
 so after berth restarts a run goes on from the step it was at and never repeats a finished one; a
 run with `on_restart: abandon` ends instead. A `post` goes to its Channel as you, and the hub makes
 the Channel if it does not exist. An `ask` posts the question to the Channel `rules` and waits for

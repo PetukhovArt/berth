@@ -17,7 +17,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{team, LIVE};
+use super::{skip, team, LIVE};
 use crate::rights::{authorize, role_permissions, Need, Permission, Refusal};
 use crate::server::{Reply, Shared};
 use crate::store::{now_ms, Event, Store, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST};
@@ -180,6 +180,7 @@ pub(super) fn schedule(
 pub(super) fn forget(db: &Connection, rule_id: &str) -> Result<()> {
     let runs = "SELECT id FROM rule_runs WHERE rule = ?1 AND status = 'live'";
     db.execute("DELETE FROM rule_timers WHERE rule = ?1", [rule_id])?;
+    skip::forget(db, rule_id)?;
     db.execute(
         &format!("DELETE FROM rule_waits WHERE run IN ({runs})"),
         [rule_id],
@@ -581,7 +582,7 @@ impl Store {
             return Ok(());
         };
         let held = self.held(rule_id, &rule, now)?;
-        if held && rule.reaction.concurrency == Concurrency::Queue {
+        if held.is_some() && rule.reaction.concurrency == Concurrency::Queue {
             return Ok(());
         }
         match next_fire(schedule, due, now) {
@@ -598,21 +599,41 @@ impl Store {
             kind: "schedule.due".into(),
             payload: json!({ "run_at": due }),
         };
-        if held || trigger_matches(&rule.trigger, &event).is_err() {
+        if trigger_matches(&rule.trigger, &event).is_err() {
             return Ok(());
+        }
+        if let Some(reason) = held {
+            return skip::record_last(&self.db, rule_id, &event.id, &reason);
         }
         self.start_run(rule_id, &version, &owner, event, None, out)
     }
 
-    fn held(&self, rule_id: &str, rule: &Rule, now: i64) -> Result<bool> {
+    fn held(&self, rule_id: &str, rule: &Rule, now: i64) -> Result<Option<String>> {
         let (live, last): (bool, Option<i64>) = self.db.query_row(
             "SELECT EXISTS(SELECT 1 FROM rule_runs WHERE rule = ?1 AND status = ?2),
                     (SELECT MAX(created_at) FROM rule_runs WHERE rule = ?1)",
             params![rule_id, RUN_LIVE],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
+        if live {
+            return Ok(Some("a run of this rule is still going".to_owned()));
+        }
         let gap = min_gap_ms(rule);
-        Ok(live || last.is_some_and(|last| now - last < gap))
+        Ok(last.filter(|last| now - last < gap).map(|last| {
+            format!(
+                "it came {} s after the last run, inside the rule's min_interval of {} s",
+                (now - last) / 1000,
+                gap / 1000
+            )
+        }))
+    }
+
+    fn ran_on(&self, rule_id: &str, version: &str, event: &RuleEvent) -> Result<bool> {
+        Ok(self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM rule_runs WHERE id = ?1)",
+            [run_id(rule_id, version, &event.id)],
+            |r| r.get(0),
+        )?)
     }
 
     fn inbound(
@@ -686,8 +707,12 @@ impl Store {
                 && event.source.instance != rule_id;
             if other_hook
                 || trigger_matches(&rule.trigger, &event).is_err()
-                || self.held(&rule_id, &rule, now_ms())?
+                || self.ran_on(&rule_id, &version, &event)?
             {
+                continue;
+            }
+            if let Some(reason) = self.held(&rule_id, &rule, now_ms())? {
+                skip::record_last(&self.db, &rule_id, &event.id, &reason)?;
                 continue;
             }
             let from_workspace = workspace

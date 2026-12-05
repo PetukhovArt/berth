@@ -13,10 +13,12 @@ use berth_core::rules::{Rule, Scope};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use skip::RuleSkip;
 
 mod approval;
 pub(crate) mod canvas;
 pub(crate) mod run;
+pub(crate) mod skip;
 mod team;
 
 const RULE_TABLES: &str = "
@@ -43,6 +45,8 @@ pub struct RuleView {
     pub updated_at: i64,
     #[serde(default)]
     pub last_run_at: Option<i64>,
+    #[serde(default)]
+    pub last_skip: Option<RuleSkip>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -64,6 +68,7 @@ pub struct Approval {
 pub(crate) fn prepare_rules(db: &Connection) -> Result<()> {
     db.execute_batch(RULE_TABLES)?;
     db.execute_batch(run::RUN_TABLES)?;
+    db.execute_batch(skip::SKIP_TABLE)?;
     team::prepare(db)?;
     db.execute_batch(approval::APPROVAL_TABLE)?;
     Ok(())
@@ -88,11 +93,20 @@ fn checked(ast: Value) -> Result<Rule, Refusal> {
 
 const SELECT_VIEW: &str =
     "SELECT r.id, r.name, r.scope, r.status, r.version, r.owner, v.ast, r.created_at, r.updated_at,
-       (SELECT MAX(created_at) FROM rule_runs WHERE rule = r.id)
-     FROM rules r JOIN rule_versions v ON v.rule = r.id AND v.version = r.version";
+       (SELECT MAX(created_at) FROM rule_runs WHERE rule = r.id), s.event, s.reason, s.at
+     FROM rules r JOIN rule_versions v ON v.rule = r.id AND v.version = r.version
+     LEFT JOIN rule_skips s ON s.rule = r.id";
 
 fn row_view(r: &rusqlite::Row) -> rusqlite::Result<RuleView> {
     let ast: String = r.get(6)?;
+    let last_skip = match r.get::<_, Option<String>>(10)? {
+        Some(event) => Some(RuleSkip {
+            event,
+            reason: r.get(11)?,
+            at: r.get(12)?,
+        }),
+        None => None,
+    };
     Ok(RuleView {
         id: r.get(0)?,
         name: r.get(1)?,
@@ -104,6 +118,7 @@ fn row_view(r: &rusqlite::Row) -> rusqlite::Result<RuleView> {
         created_at: r.get(7)?,
         updated_at: r.get(8)?,
         last_run_at: r.get(9)?,
+        last_skip,
     })
 }
 

@@ -38,6 +38,7 @@ pub use protocol::{
 };
 pub use rights::{Me, Permission, RoleRef};
 pub use rules::canvas::{CanvasRule, RuleCanvas, RunEvent, RunView, CANVAS_RUNS};
+pub use rules::skip::RuleSkip;
 pub use rules::{Approval, Published, RuleView};
 pub use server::{serve, serve_with, serve_with_ttl, Hub, Options};
 pub use store::{

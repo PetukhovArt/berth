@@ -648,3 +648,43 @@ async fn the_canvas_shows_workspace_rules_with_their_runs_and_only_the_callers_p
     let canvas = eve.rule_canvas().await.unwrap();
     assert_eq!(names(&canvas), ["eve's own", "team"]);
 }
+
+fn mention_event(id: &str) -> RuleEvent {
+    RuleEvent {
+        id: id.into(),
+        source: Source::new("hub", ""),
+        at_ms: 1,
+        kind: "hub.mention".into(),
+        payload: json!({}),
+    }
+}
+
+#[tokio::test]
+async fn an_event_inside_min_interval_starts_no_run_and_the_rule_shows_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    let (_id, ann) = person(&url, "ann", "member").await;
+    ann.publish_rule(&mention_rule("mine", "personal"))
+        .await
+        .unwrap();
+    assert_eq!(ann.rule_inbound(&mention_event("e1")).await.unwrap(), 1);
+    let taken = ann.rule_dispatch().await.unwrap();
+    ann.rule_dispatch_done(&taken[0].key, Ok(Some("agent-1")))
+        .await
+        .unwrap();
+    assert!(ann.rules().await.unwrap()[0].last_skip.is_none());
+
+    assert_eq!(ann.rule_inbound(&mention_event("e2")).await.unwrap(), 0);
+    assert_eq!(
+        ann.rule_inbound(&mention_event("e1")).await.unwrap(),
+        0,
+        "a repeated Event"
+    );
+
+    let skip = ann.rules().await.unwrap()[0]
+        .last_skip
+        .clone()
+        .expect("the skipped Event is recorded");
+    assert_eq!(skip.event, "e2", "a repeated Event is not a skip");
+    assert!(skip.reason.contains("min_interval"), "{}", skip.reason);
+}

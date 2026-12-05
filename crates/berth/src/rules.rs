@@ -198,6 +198,14 @@ pub fn run_list() -> Result<()> {
             text("scope"),
             text("name")
         );
+        let skip = &rule["last_skip"];
+        if skip.is_object() && skip["at"].as_i64() >= rule["last_run_at"].as_i64() {
+            println!(
+                "    last Event that started no run: {}, {}",
+                skip["event"].as_str().unwrap_or_default(),
+                skip["reason"].as_str().unwrap_or_default()
+            );
+        }
     }
     Ok(())
 }
