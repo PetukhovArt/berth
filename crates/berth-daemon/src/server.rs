@@ -722,9 +722,12 @@ async fn handle_client(
                     definition_json,
                     agent,
                 } => {
+                    let daemon = daemon.clone();
                     let out_tx = out_tx.clone();
                     tokio::spawn(async move {
-                        let result = crate::hub_definitions::apply(&definition_json, agent).await;
+                        let result =
+                            crate::hub_definitions::apply(&daemon.store, &definition_json, agent)
+                                .await;
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }
@@ -732,10 +735,14 @@ async fn handle_client(
                     req_id,
                     scope,
                     name,
+                    agent,
                 } => {
+                    let daemon = daemon.clone();
                     let out_tx = out_tx.clone();
                     tokio::spawn(async move {
-                        let result = crate::hub_definitions::delete(&scope, &name).await;
+                        let result =
+                            crate::hub_definitions::delete(&daemon.store, &scope, &name, agent)
+                                .await;
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }

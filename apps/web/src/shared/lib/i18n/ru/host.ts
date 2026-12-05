@@ -195,6 +195,7 @@ export const host = {
     definitionInvalid: 'Definition с ошибкой: {reason}',
     definitionNeedsTeamHub: 'Definition со scope {scope} хранится на team hub: сначала войдите в него через `berth hub`',
     definitionScope: 'scope `{scope}` не `personal`, не `workspace:<id>` и не `org`',
+    definitionWaitsForOwner: 'изменение Definition `{name}` ({scope}) ждёт, пока владелец одобрит его в Inbox',
     entryEmpty: 'пустая запись',
     entryNeedsChannel: 'укажите канал через --channel или запустите команду внутри сессии',
     entryNeedsSession: 'вопрос или запрос подтверждения задают из сессии: ответу нужно куда прийти',

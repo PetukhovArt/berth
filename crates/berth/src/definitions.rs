@@ -41,6 +41,10 @@ pub fn run_apply(file: &Path) -> Result<()> {
         definition_json: serde_json::to_string(&definition)?,
         agent: crate::channel::own_agent(),
     })?;
+    if let Some(waits) = waits_for_owner(&published) {
+        println!("{waits}");
+        return Ok(());
+    }
     println!(
         "published Definition `{}` ({}) on {}, version {}",
         definition.name,
@@ -49,6 +53,10 @@ pub fn run_apply(file: &Path) -> Result<()> {
         short(&published["version"])
     );
     Ok(())
+}
+
+fn waits_for_owner(reply: &Value) -> Option<String> {
+    reply["waits"].as_str().map(berth_core::host_text::plain)
 }
 
 pub fn run_list() -> Result<()> {
@@ -80,11 +88,16 @@ pub fn run_list() -> Result<()> {
 }
 
 pub fn run_rm(scope: String, name: String) -> Result<()> {
-    hub_reply(ClientRequest::DeleteDefinition {
+    let deleted = hub_reply(ClientRequest::DeleteDefinition {
         req_id: ONE_SHOT_REQ_ID,
         scope: scope.clone(),
         name: name.clone(),
+        agent: crate::channel::own_agent(),
     })?;
+    if let Some(waits) = waits_for_owner(&deleted) {
+        println!("{waits}");
+        return Ok(());
+    }
     println!("deleted Definition `{name}` ({scope})");
     Ok(())
 }

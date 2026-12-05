@@ -189,6 +189,8 @@ export const hub = {
     namespaceReleased: '{actor} released the Namespace {namespace}',
     storeCommitted: { one: '{actor} committed {count} file to the Hub Store', other: '{actor} committed {count} files to the Hub Store' },
     storePushed: '{actor} pushed {ref} to the Hub Store, changed files: {count}',
+    storeProposed: 'The Agent {agent} of {actor} proposed {branch} for the Hub Store, changed files: {count}',
+    storeApproved: '{actor} approved {branch} into the Hub Store, changed files: {count}',
     unknown: '{actor}: {action} {target}',
   },
 } as const;

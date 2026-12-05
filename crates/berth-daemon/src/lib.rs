@@ -62,6 +62,7 @@ pub mod sibling;
 pub mod status;
 pub mod stop_agent;
 pub mod store;
+mod store_proposals;
 pub mod subagents;
 pub mod task_notes;
 pub mod team;
@@ -243,6 +244,7 @@ async fn serve() -> Result<()> {
     tokio::spawn(daemon.clone().run_touched_report());
     tokio::spawn(daemon.clone().run_channel_requests(hub_push.clone()));
     tokio::spawn(daemon.clone().run_channel_posts(hub_push.clone()));
+    tokio::spawn(daemon.clone().run_store_proposals(hub_push.clone()));
     let rule_push = std::sync::Arc::new(rule_stream::RulePush::default());
     tokio::spawn(daemon.clone().run_rule_streams(rule_push.clone()));
     tokio::spawn(daemon.clone().run_rule_dispatch(rule_push));

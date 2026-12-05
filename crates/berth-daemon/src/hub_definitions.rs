@@ -2,14 +2,16 @@ use anyhow::{anyhow, Context, Result};
 use berth_core::definitions::{self, Definition, Scope};
 use berth_core::{host_text, AgentId};
 use berth_hub::client::HubClient;
-use berth_hub::StoreChange;
+use berth_hub::{StoreChange, StoreCommitted};
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{json, Value};
 
+use crate::channel_posts::{save_pending, Pending};
 use crate::config::Config;
 use crate::embedded_hub;
 use crate::hub_store_clone::{fetch_hub, Clones};
 use crate::rule_hubs::RuleHubs;
+use crate::store::Store;
 
 #[derive(Debug, Serialize)]
 struct Listed {
@@ -132,17 +134,75 @@ fn invalid(reason: &str) -> anyhow::Error {
     ))
 }
 
-pub(crate) async fn apply(definition_json: &str, agent: Option<AgentId>) -> Result<String> {
-    let (hub, reply) = apply_in(&RuleHubs::now(), definition_json, agent).await?;
-    fetch_hub(&hub).await;
-    Ok(reply)
+struct Saved {
+    hub: String,
+    reply: Value,
+    proposed: bool,
+}
+
+async fn fetched(saved: Saved) -> String {
+    if !saved.proposed {
+        fetch_hub(&saved.hub).await;
+    }
+    saved.reply.to_string()
+}
+
+async fn as_member(hub: &HubClient, agent: &Option<AgentId>) -> Result<Option<String>> {
+    match agent {
+        Some(agent) => Ok(Some(hub.agent(agent.as_str()).await?)),
+        None => Ok(None),
+    }
+}
+
+fn wait_for_owner(
+    store: &Store,
+    hub_key: &str,
+    agent: Option<AgentId>,
+    member: Option<String>,
+    committed: &StoreCommitted,
+    reply: &mut Value,
+) -> bool {
+    let (Some(agent), Some(member), Some(approval)) = (agent, member, &committed.approval) else {
+        return false;
+    };
+    let asked = Pending {
+        channel: approval.channel.clone(),
+        seq: approval.seq,
+        agent,
+        member,
+        title: approval.title.clone(),
+        options: approval.options.clone(),
+    };
+    if let Err(e) = save_pending(store, hub_key, &asked) {
+        tracing::warn!(error = %e, "saving the approval request of a Hub Store change failed");
+    }
+    let waits = host_text!(
+        "daemon.definitionWaitsForOwner",
+        "the change to Definition `{name}` ({scope}) waits for your owner to approve it in the Inbox",
+        name = reply["name"].as_str().unwrap_or_default().to_owned(),
+        scope = reply["scope"].as_str().unwrap_or_default().to_owned()
+    );
+    reply["approval"] = json!(approval);
+    reply["branch"] = json!(committed.branch);
+    reply["waits"] = json!(waits);
+    true
+}
+
+pub(crate) async fn apply(
+    store: &Store,
+    definition_json: &str,
+    agent: Option<AgentId>,
+) -> Result<String> {
+    let saved = apply_in(store, &RuleHubs::now(), definition_json, agent).await?;
+    Ok(fetched(saved).await)
 }
 
 async fn apply_in(
+    store: &Store,
     hubs: &RuleHubs,
     definition_json: &str,
     agent: Option<AgentId>,
-) -> Result<(String, String)> {
+) -> Result<Saved> {
     let definition: Definition =
         serde_json::from_str(definition_json).map_err(|e| invalid(&e.to_string()))?;
     let yaml = definitions::to_yaml(&definition);
@@ -152,10 +212,7 @@ async fn apply_in(
     })?;
     let (hub_key, hub) = hub_for(hubs, &definition.scope)?;
     let path = path_of(hub, &definition.scope, &definition.name).await?;
-    let member = match &agent {
-        Some(agent) => Some(hub.agent(agent.as_str()).await?),
-        None => None,
-    };
+    let member = as_member(hub, &agent).await?;
     let committed = hub
         .store_commit_as(
             &[StoreChange {
@@ -166,7 +223,7 @@ async fn apply_in(
             member.as_deref(),
         )
         .await?;
-    let reply = json!({
+    let mut reply = json!({
         "hub": hub_key,
         "scope": definition.scope.to_string(),
         "name": definition.name,
@@ -174,16 +231,31 @@ async fn apply_in(
         "commit": committed.commit,
         "version": definitions::definition_version(&definition),
     });
-    Ok((hub_key.to_owned(), reply.to_string()))
+    let proposed = wait_for_owner(store, hub_key, agent, member, &committed, &mut reply);
+    Ok(Saved {
+        hub: hub_key.to_owned(),
+        reply,
+        proposed,
+    })
 }
 
-pub(crate) async fn delete(scope: &str, name: &str) -> Result<String> {
-    let (hub, reply) = delete_in(&RuleHubs::now(), scope, name).await?;
-    fetch_hub(&hub).await;
-    Ok(reply)
+pub(crate) async fn delete(
+    store: &Store,
+    scope: &str,
+    name: &str,
+    agent: Option<AgentId>,
+) -> Result<String> {
+    let saved = delete_in(store, &RuleHubs::now(), scope, name, agent).await?;
+    Ok(fetched(saved).await)
 }
 
-async fn delete_in(hubs: &RuleHubs, scope_text: &str, name: &str) -> Result<(String, String)> {
+async fn delete_in(
+    store: &Store,
+    hubs: &RuleHubs,
+    scope_text: &str,
+    name: &str,
+    agent: Option<AgentId>,
+) -> Result<Saved> {
     let scope: Scope = serde_json::from_value(serde_json::Value::String(scope_text.to_owned()))
         .map_err(|_| {
             anyhow!(host_text!(
@@ -210,23 +282,30 @@ async fn delete_in(hubs: &RuleHubs, scope_text: &str, name: &str) -> Result<(Str
     let (hub_key, hub) = hub_for(hubs, &scope)?;
     let path = path_of(hub, &scope, name).await?;
     hub.store_file(&path).await.with_context(missing)?;
+    let member = as_member(hub, &agent).await?;
     let committed = hub
-        .store_commit(
+        .store_commit_as(
             &[StoreChange {
                 path: path.clone(),
                 content: None,
             }],
             None,
+            member.as_deref(),
         )
         .await?;
-    let reply = json!({
+    let mut reply = json!({
         "hub": hub_key,
         "scope": scope.to_string(),
         "name": name,
         "path": path,
         "commit": committed.commit,
     });
-    Ok((hub_key.to_owned(), reply.to_string()))
+    let proposed = wait_for_owner(store, hub_key, agent, member, &committed, &mut reply);
+    Ok(Saved {
+        hub: hub_key.to_owned(),
+        reply,
+        proposed,
+    })
 }
 
 #[cfg(test)]
@@ -246,16 +325,17 @@ mod tests {
         let (_team_hub, team) = test_hub(dir.path(), "team").await;
         let shop = workspace(&team, "shop").await;
         let hubs = hubs(&embedded, &team);
+        let store = Store::open_in_memory().unwrap();
 
-        let (hub, _) = apply_in(&hubs, &definition_json("mine", "personal"), None)
+        let saved = apply_in(&store, &hubs, &definition_json("mine", "personal"), None)
             .await
             .unwrap();
-        assert_eq!(hub, embedded_hub::KEY);
+        assert_eq!(saved.hub, embedded_hub::KEY);
         let scope = format!("workspace:{shop}");
-        let (hub, _) = apply_in(&hubs, &definition_json("fixer", &scope), None)
+        let saved = apply_in(&store, &hubs, &definition_json("fixer", &scope), None)
             .await
             .unwrap();
-        assert_eq!(hub, TEAM);
+        assert_eq!(saved.hub, TEAM);
 
         let me = embedded.me().await.unwrap();
         let personal = format!("members/{}/definitions/mine.yaml", me.id);
@@ -265,15 +345,35 @@ mod tests {
         assert!(embedded.store_file(&shared).await.is_err());
 
         let by_agent = apply_in(
+            &store,
             &hubs,
             &definition_json("helper", "personal"),
             Some(AgentId("a-1".into())),
         )
         .await
-        .unwrap_err();
-        assert!(by_agent.to_string().contains("Agent"), "{by_agent}");
+        .unwrap();
+        assert!(by_agent.proposed, "{}", by_agent.reply);
+        assert!(by_agent.reply["approval"].is_object(), "{}", by_agent.reply);
+        let waits = berth_core::host_text::plain(by_agent.reply["waits"].as_str().unwrap());
+        assert!(
+            waits.contains("helper") && waits.contains("approve"),
+            "{waits}"
+        );
+        let helper = format!("members/{}/definitions/helper.yaml", me.id);
+        assert!(
+            embedded.store_file(&helper).await.is_err(),
+            "an Agent's change reached main before its owner approved it"
+        );
+        assert_eq!(
+            crate::channel_posts::load_pending(&store, embedded_hub::KEY)
+                .unwrap()
+                .len(),
+            1
+        );
 
-        delete_in(&hubs, &scope, "fixer").await.unwrap();
+        delete_in(&store, &hubs, &scope, "fixer", None)
+            .await
+            .unwrap();
         assert!(team.store_file(&shared).await.is_err());
     }
 

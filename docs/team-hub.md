@@ -299,7 +299,10 @@ file, and a file both changed is a conflict as above. Reject
 deletes the branch and leaves `main` as it was. `GET /store` lists the proposals still open under
 `proposals`. The audit gets a `store.proposed` row when the branch is made and a `store.approved` row
 when it merges. The owner's answer is applied within a second or two, and a hub that stops in between
-applies it when it starts again.
+applies it when it starts again. The request shows up in the Inbox of the daemon on the machine where
+the Agent runs, with the diff and Approve or Reject, also for a proposal that Agent pushed with git or
+made while the daemon was down: the daemon reads `GET /store` each time its hub stream connects and
+each time the `store` Channel gets a post.
 
 To read the whole Hub Store, clone it with git from the path `GET /store` gives as `clone_path`:
 

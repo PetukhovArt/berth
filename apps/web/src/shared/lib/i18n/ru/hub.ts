@@ -192,6 +192,8 @@ export const hub: Translation<typeof en> = {
     namespaceReleased: '{actor} освободил Namespace {namespace}',
     storeCommitted: { one: '{actor} записал {count} файл в Hub Store', few: '{actor} записал {count} файла в Hub Store', many: '{actor} записал {count} файлов в Hub Store', other: '{actor} записал {count} файла в Hub Store' },
     storePushed: '{actor} отправил {ref} в Hub Store, изменено файлов: {count}',
+    storeProposed: 'Agent {agent} пользователя {actor} предложил {branch} для Hub Store, изменено файлов: {count}',
+    storeApproved: '{actor} одобрил {branch} в Hub Store, изменено файлов: {count}',
     unknown: '{actor}: {action} {target}',
   },
 };

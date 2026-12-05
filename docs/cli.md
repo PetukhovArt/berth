@@ -196,8 +196,10 @@ berth definitions rm <scope> <name>
                          # delete a Definition, such as `berth definitions rm org reviewer`
 ```
 
-Run from inside an Agent session, `berth definitions apply` publishes as that Agent, which the hub
-refuses for now: publish the Definition yourself.
+Run from inside an Agent session, `berth definitions apply` and `berth definitions rm` change the
+Hub Store as that Agent: the change waits on a branch of its own until you approve it in the Inbox,
+and the command says so and exits 0. The daemon's copy of the Hub Store gets the change within a few
+seconds after you approve; `berth store sync` fetches it at once.
 
 ```yaml
 v: 1

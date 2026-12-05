@@ -37,6 +37,19 @@ pub struct HubSession {
     pub expires_in: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct StoreProposal {
+    pub branch: String,
+    pub agent: String,
+    pub owner: String,
+    pub title: String,
+    pub status: String,
+    pub channel: String,
+    pub seq: i64,
+    #[serde(default)]
+    pub options: Vec<String>,
+}
+
 static KNOWN_HUBS: LazyLock<Mutex<HashMap<String, HubVersion>>> = LazyLock::new(Default::default);
 
 #[derive(Clone)]
@@ -472,6 +485,14 @@ impl HubClient {
             )
             .await?,
         )?)
+    }
+
+    pub async fn store_proposals(&self) -> Result<Vec<StoreProposal>> {
+        let view = self.store_call("GET", "/store", None).await?;
+        match view.get("proposals") {
+            Some(proposals) => Ok(serde_json::from_value(proposals.clone())?),
+            None => Ok(Vec::new()),
+        }
     }
 
     pub async fn store_file(&self, path: &str) -> Result<StoreFile> {

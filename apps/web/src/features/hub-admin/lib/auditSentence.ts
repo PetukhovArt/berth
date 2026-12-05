@@ -91,6 +91,15 @@ export function auditSentence(entry: HubAuditEntry, admin: HubAdmin): string {
       const paths = field(entry.detail, 'paths');
       return t('hub.audit.storePushed', { actor, ref: entry.target, count: Array.isArray(paths) ? paths.length : 0 });
     }
+    case 'store.proposed': {
+      const paths = field(entry.detail, 'paths');
+      const agent = field(entry.detail, 'agent');
+      return t('hub.audit.storeProposed', { actor, agent: typeof agent === 'string' ? memberOf(agent) : '', branch: entry.target, count: Array.isArray(paths) ? paths.length : 0 });
+    }
+    case 'store.approved': {
+      const paths = field(entry.detail, 'paths');
+      return t('hub.audit.storeApproved', { actor, branch: String(field(entry.detail, 'branch') ?? entry.target), count: Array.isArray(paths) ? paths.length : 0 });
+    }
     default:
       return t('hub.audit.unknown', { actor, action: entry.action, target: entry.target });
   }

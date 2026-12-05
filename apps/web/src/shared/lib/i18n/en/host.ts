@@ -195,6 +195,7 @@ export const host = {
     definitionInvalid: 'the Definition is not valid: {reason}',
     definitionNeedsTeamHub: 'a {scope} Definition lives on the team hub: sign in to one with `berth hub` first',
     definitionScope: 'scope `{scope}` is not `personal`, `workspace:<id>` or `org`',
+    definitionWaitsForOwner: 'the change to Definition `{name}` ({scope}) waits for your owner to approve it in the Inbox',
     entryEmpty: 'the post is empty',
     entryNeedsChannel: 'name a channel with --channel, or run this inside a session',
     entryNeedsSession: 'a question or an approval is asked from inside a session, so the answer has somewhere to go',

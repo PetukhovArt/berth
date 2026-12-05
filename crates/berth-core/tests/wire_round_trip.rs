@@ -306,12 +306,15 @@ async fn hub_store_requests_round_trip() {
         })
         .await;
     }
-    assert_round_trips_by_debug_form(ClientRequest::DeleteDefinition {
-        req_id: 1,
-        scope: "org".into(),
-        name: "reviewer".into(),
-    })
-    .await;
+    for agent in [None, Some(agent())] {
+        assert_round_trips_by_debug_form(ClientRequest::DeleteDefinition {
+            req_id: 1,
+            scope: "org".into(),
+            name: "reviewer".into(),
+            agent,
+        })
+        .await;
+    }
 }
 
 #[tokio::test]
