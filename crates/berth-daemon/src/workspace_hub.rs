@@ -104,10 +104,13 @@ pub(crate) fn take(store: &Store, view: &OrgView) -> Result<Vec<ServerEvent>> {
         .map(|(local, _)| local.clone())
         .collect();
     for local in gone {
+        let id = WorkspaceId(local.clone());
+        if store.count_workspace_projects(&id)? > 0 {
+            continue;
+        }
         mapping.remove(&local);
         unmap(store, &local)?;
-        let id = WorkspaceId(local);
-        if store.count_workspace_projects(&id)? > 0 || store.count_workspaces()? <= 1 {
+        if store.count_workspaces()? <= 1 {
             continue;
         }
         if store.active_workspace_id()? == id {
@@ -235,10 +238,7 @@ pub(crate) async fn sync(store: &Store, hub: &impl OrgHub) -> Result<usize> {
 
     for workspace in &workspaces {
         let local = workspace.id.as_str();
-        if mapping
-            .get(local)
-            .is_some_and(|hub_id| on_hub(&view, hub_id))
-        {
+        if mapping.contains_key(local) {
             continue;
         }
         let adopted = {
@@ -292,7 +292,11 @@ pub(crate) async fn sync(store: &Store, hub: &impl OrgHub) -> Result<usize> {
     }
 
     for (hub_project, locals) in local_rows(store)? {
-        let homes: Vec<&String> = locals.iter().filter_map(|w| mapping.get(w)).collect();
+        let homes: Vec<&String> = locals
+            .iter()
+            .filter_map(|w| mapping.get(w))
+            .filter(|hub_id| on_hub(&view, hub_id))
+            .collect();
         let Some(oldest) = homes.first() else {
             continue;
         };
