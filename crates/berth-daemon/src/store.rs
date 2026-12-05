@@ -1018,14 +1018,14 @@ impl Store {
     // ---- agents ----
 
     pub fn insert_agent(&self, a: &Agent) -> Result<()> {
-        self.insert_agent_with_launch_context(a, false, None)
+        self.insert_agent_with_launch_context(a, false, None, None)
     }
 
     /// `auto_title` marks the row as awaiting one agent-driven title
     /// (`berth rename` from inside the CLI). The flag is store-internal:
     /// clients never see it, they only observe the eventual rename.
     pub fn insert_agent_with_auto_title(&self, a: &Agent, auto_title: bool) -> Result<()> {
-        self.insert_agent_with_launch_context(a, auto_title, None)
+        self.insert_agent_with_launch_context(a, auto_title, None, None)
     }
 
     /// Persist an AGENT plus the launch-only context that must be rebuilt
@@ -1036,10 +1036,11 @@ impl Store {
         a: &Agent,
         auto_title: bool,
         pr_url: Option<&str>,
+        definition: Option<&str>,
     ) -> Result<()> {
         self.conn.lock().unwrap().execute(
-            "INSERT INTO agents (id, worktree_id, name, status, archived, archived_at, kind, claude_session_id, sort_order, created_at, status_changed_at, model, effort, auto_title_pending, unseen, pr_url, backend)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+            "INSERT INTO agents (id, worktree_id, name, status, archived, archived_at, kind, claude_session_id, sort_order, created_at, status_changed_at, model, effort, auto_title_pending, unseen, pr_url, backend, definition)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
             params![
                 a.id.as_str(),
                 a.worktree_id.as_str(),
@@ -1058,6 +1059,7 @@ impl Store {
                 a.unseen as i64,
                 pr_url,
                 a.backend.as_str(),
+                definition,
             ],
         )?;
         Ok(())
@@ -1083,12 +1085,13 @@ impl Store {
         name: &str,
         provider: &str,
         auto_title: bool,
+        definition: Option<&str>,
     ) -> Result<()> {
         let kind = AgentKind::of_provider(provider);
         let now = now_ms();
         self.conn.lock().unwrap().execute(
-            "INSERT INTO agents (id, worktree_id, name, status, archived, archived_at, kind, sort_order, created_at, status_changed_at, auto_title_pending, unseen, acp_provider, backend)
-             VALUES (?1, ?2, ?3, ?4, 0, 0, ?5, 0, ?6, ?6, ?7, 0, ?8, ?9)",
+            "INSERT INTO agents (id, worktree_id, name, status, archived, archived_at, kind, sort_order, created_at, status_changed_at, auto_title_pending, unseen, acp_provider, backend, definition)
+             VALUES (?1, ?2, ?3, ?4, 0, 0, ?5, 0, ?6, ?6, ?7, 0, ?8, ?9, ?10)",
             params![
                 id.as_str(),
                 worktree.as_str(),
@@ -1099,6 +1102,7 @@ impl Store {
                 auto_title as i64,
                 provider,
                 Backend::Chat.as_str(),
+                definition,
             ],
         )?;
         Ok(())
@@ -1844,7 +1848,7 @@ mod tests {
         };
         let pr_url = "https://github.com/PetukhovArt/berth/pull/42";
         store
-            .insert_agent_with_launch_context(&agent, false, Some(pr_url))
+            .insert_agent_with_launch_context(&agent, false, Some(pr_url), None)
             .unwrap();
         let codex_agent = Agent {
             id: AgentId::generate(),

@@ -297,6 +297,7 @@ impl Run {
                     name,
                     provider,
                     false,
+                    None,
                     self.host.clone(),
                 )?;
                 self.agent = Some(id.clone());
@@ -307,6 +308,7 @@ impl Run {
                         model,
                         effort,
                         prompt: None,
+                        definition: None,
                     },
                 );
             }

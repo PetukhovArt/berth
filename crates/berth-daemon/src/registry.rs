@@ -44,6 +44,7 @@ pub(crate) struct CreateAgentSpec {
     pub auto_title: bool,
     /// The CLI's positional first prompt (an AGENT PRESET launch). Request-only.
     pub starting_prompt: Option<String>,
+    pub definition: Option<String>,
 }
 
 /// Wall-clock epoch ms, matching the store's `status_changed_at` stamps.
@@ -759,7 +760,7 @@ impl Daemon {
                 sort_order: 0,
             };
             self.store.insert_worktree(&worktree)?;
-            crate::shared_setup::sync_checkout(&project, &worktree.path);
+            crate::shared_setup::sync_checkout(&self.store, &project, &worktree.path);
             self.broadcast(ServerEvent::EntityUpserted {
                 entity: Entity::Worktree(worktree),
             });
@@ -834,7 +835,7 @@ impl Daemon {
         // Before the row exists, so the agent that `berth worktree` moves in
         // finds its `.env` and skills already there rather than seconds later.
         crate::worktree_seed::seed(&project.repo_path, &path).await;
-        crate::shared_setup::sync_checkout(&project, &path);
+        crate::shared_setup::sync_checkout(&self.store, &project, &path);
         let worktree = Worktree {
             id: WorktreeId::generate(),
             project_id: project_id.clone(),
@@ -1025,6 +1026,7 @@ impl Daemon {
             effort,
             auto_title,
             starting_prompt,
+            definition,
         } = spec;
         if kind.program().is_none() {
             bail!(
@@ -1094,8 +1096,12 @@ impl Daemon {
             acp_provider: None,
             backend: Backend::Terminal,
         };
-        self.store
-            .insert_agent_with_auto_title(&agent, auto_title)?;
+        self.store.insert_agent_with_launch_context(
+            &agent,
+            auto_title,
+            None,
+            definition.as_deref(),
+        )?;
         if adopted.is_none() {
             // Cold path: boot the CLI right away.
             let spawned = self.spawn_agent_session_with(
@@ -2180,6 +2186,7 @@ pub(crate) mod tests {
             effort: None,
             auto_title: true,
             starting_prompt: starting.map(String::from),
+            definition: None,
         };
         // Validation runs before the worktree lookup, so an unknown
         // worktree is fine here and every failure is the prompt's own.

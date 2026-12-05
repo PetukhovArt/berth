@@ -61,6 +61,7 @@ async fn a_turn_finishes_only_after_the_answer_sent_before_its_reply() {
             "mock".into(),
             provider,
             false,
+            None,
             host,
         )
         .unwrap();
@@ -129,6 +130,7 @@ async fn an_agent_moves_to_its_terminal_and_back_to_its_chat() {
             "mock".into(),
             provider,
             false,
+            None,
             host,
         )
         .unwrap();
@@ -189,6 +191,7 @@ async fn a_reload_reopens_the_chat_on_the_same_conversation() {
             "claude".into(),
             provider,
             false,
+            None,
             host,
         )
         .unwrap();
@@ -257,6 +260,7 @@ async fn a_chosen_claude_effort_and_mode_survive_a_reopen() {
             "claude".into(),
             provider.clone(),
             false,
+            None,
             host(),
         )
         .unwrap();

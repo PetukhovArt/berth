@@ -22,7 +22,7 @@ use plan::SetupSource;
 pub(crate) use apply::fingerprint;
 pub use apply::Report;
 pub(crate) use bundles::lay_default_bundles;
-pub(crate) use named::StartSetup;
+pub(crate) use named::{hold_checkouts, StartSetup};
 pub use plan::{SetupFile, SETUP_FILE};
 
 const CONFIG_KEY_LABEL: &str = "the `shared_setup` key";
@@ -123,9 +123,12 @@ impl SharedSetup {
 
     pub fn sync(&self, project: &Project, checkout: &Path) -> Result<Report> {
         let clones = Clones::here();
+        let db = named::read_only_db();
+        let mut laid = bundles::of_project(&clones, project);
+        laid.extend(named::named_at_checkout(&clones, db.as_ref(), checkout));
         self.sync_with(
-            &bundles::of_project(&clones, project),
-            &bundles::every(&clones),
+            &laid,
+            &named::every_named_at(&clones, db.as_ref()),
             project,
             checkout,
             &crate::hooks::installer::codex_home(),
@@ -177,7 +180,7 @@ fn acp_mcp_servers(
     };
     let clones = Clones::here();
     let mut bundles = bundles::of_project(&clones, project);
-    bundles.extend(named::named_in_worktree(&clones, store, project, worktree));
+    bundles.extend(named::named_in_worktree(&clones, store, worktree));
     plan::acp_servers(&setup.with(&bundles), project, http)
 }
 
@@ -187,12 +190,13 @@ pub fn insert_adopted_worktree(
     worktree: &Worktree,
 ) -> Result<()> {
     store.insert_worktree(worktree)?;
-    sync_checkout(project, &worktree.path);
+    sync_checkout(store, project, &worktree.path);
     Ok(())
 }
 
-pub fn sync_checkout(project: &Project, checkout: &Path) {
-    sync_checkout_taking_back(project, checkout, false, Vec::new());
+pub fn sync_checkout(store: &Store, project: &Project, checkout: &Path) {
+    let every = named::every_with_named(&Clones::here(), store);
+    sync_checkout_taking_back(project, checkout, false, Vec::new(), &every);
 }
 
 fn sync_checkout_taking_back(
@@ -200,6 +204,7 @@ fn sync_checkout_taking_back(
     checkout: &Path,
     bundles_laid_before: bool,
     named: Vec<Bundle>,
+    every: &[Bundle],
 ) {
     let setup = match SharedSetup::load() {
         Ok(setup) => setup,
@@ -216,13 +221,7 @@ fn sync_checkout_taking_back(
         return;
     };
     let codex_home = crate::hooks::installer::codex_home();
-    match setup.sync_with(
-        &bundles,
-        &bundles::every(&clones),
-        project,
-        checkout,
-        &codex_home,
-    ) {
+    match setup.sync_with(&bundles, every, project, checkout, &codex_home) {
         Ok(report) => {
             if !report.overridden.is_empty() {
                 tracing::warn!(

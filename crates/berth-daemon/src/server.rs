@@ -825,6 +825,7 @@ async fn handle_client(
                         model,
                         effort,
                         prompt: starting_prompt,
+                        definition: None,
                     };
                     let result = daemon
                         .create_acp_agent(worktree, name, &provider, auto_title, launch)
@@ -1240,6 +1241,7 @@ async fn handle_client(
                                             effort,
                                             auto_title,
                                             starting_prompt,
+                                            definition: None,
                                         })
                                         .await
                                 }

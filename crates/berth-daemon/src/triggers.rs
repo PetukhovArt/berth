@@ -223,6 +223,7 @@ impl Daemon {
                     effort: None,
                     auto_title: true,
                     starting_prompt: Some(prompt.to_owned()),
+                    definition: None,
                 })
                 .await
                 .map(|_| ())

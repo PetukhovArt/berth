@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use anyhow::{anyhow, Context, Result};
 use berth_core::definitions::{self, Definition, Scope, ACP_PREFIX};
-use berth_core::{host_text, AgentId, AgentKind, EntityId, Project, Worktree, WorktreeId};
+use berth_core::{host_text, AgentKind, EntityId, Project, Worktree, WorktreeId};
 
 use crate::acp::providers::{self, ProvidersConfig};
 use crate::acp::ChatLaunch;
@@ -12,7 +12,7 @@ use crate::embedded_hub;
 use crate::hub_store_clone::{fetch_before_start, Clones};
 use crate::not_found;
 use crate::registry::{cli_missing_message, CreateAgentSpec, Daemon};
-use crate::shared_setup::StartSetup;
+use crate::shared_setup::{hold_checkouts, StartSetup};
 use crate::store::Store;
 
 pub(crate) struct FromDefinition {
@@ -250,14 +250,6 @@ fn lay_bundle(
     Ok(true)
 }
 
-fn record(store: &Store, agent: &AgentId, definition: &str) -> Result<()> {
-    store.conn().execute(
-        "UPDATE agents SET definition = ?2 WHERE id = ?1",
-        rusqlite::params![agent.as_str(), definition],
-    )?;
-    Ok(())
-}
-
 impl Daemon {
     pub(crate) async fn create_agent_from_definition(
         self: &Arc<Self>,
@@ -288,6 +280,7 @@ impl Daemon {
         self.check_runnable(&launch, &providers)
             .await
             .map_err(|reason| cannot_run(&reference, &definition.harness, &reason))?;
+        let _laying = hold_checkouts().await;
         if lay_bundle(
             &setup,
             &self.store,
@@ -306,6 +299,7 @@ impl Daemon {
                     model: definition.model.clone(),
                     effort: definition.effort.clone(),
                     prompt,
+                    definition: Some(resolved.id.clone()),
                 };
                 self.create_acp_agent(
                     request.worktree,
@@ -325,15 +319,11 @@ impl Daemon {
                     effort: definition.effort.clone(),
                     auto_title: request.auto_title,
                     starting_prompt: prompt,
+                    definition: Some(resolved.id.clone()),
                 })
                 .await?
             }
         };
-        if let EntityId::Agent(agent) = &created {
-            if let Err(e) = record(&self.store, agent, &resolved.id) {
-                tracing::warn!(agent = %agent, error = %format!("{e:#}"), "recording the Definition an Agent started from failed");
-            }
-        }
         Ok(created)
     }
 
@@ -362,10 +352,10 @@ impl Daemon {
 mod tests {
     use std::path::Path;
 
-    use berth_core::{ProjectId, WorktreeId};
+    use berth_core::{AgentId, ProjectId, WorktreeId};
 
     use super::*;
-    use crate::registry::tests::{seed_agent, seed_worktree, test_daemon};
+    use crate::registry::tests::{seed_worktree, test_daemon};
 
     const REVIEW_BUNDLE: &str = "[[set]]\nkinds = [\"claude\"]\nskills = [\"review\"]\n";
 
@@ -473,8 +463,17 @@ mod tests {
         assert!(laid);
         assert_eq!(std::fs::read_to_string(&skill).unwrap(), "review");
 
-        seed_agent(&daemon, "a1", "w", None);
-        record(&daemon.store, &AgentId("a1".into()), &resolved.id).unwrap();
+        daemon
+            .store
+            .insert_acp_agent(
+                &AgentId("a1".into()),
+                &worktree.id,
+                "a1",
+                "claude",
+                false,
+                Some(&resolved.id),
+            )
+            .unwrap();
         let stored: String = daemon
             .store
             .conn()

@@ -30,6 +30,13 @@ impl Bundle {
     pub(super) fn label(&self) -> &str {
         &self.label
     }
+
+    pub(super) fn read_again(&self) -> Result<Bundle> {
+        Ok(Bundle {
+            label: self.label.clone(),
+            setup: SharedSetup::read(self.setup.root.clone())?,
+        })
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -152,12 +159,12 @@ pub(super) fn of_project(clones: &Clones, project: &Project) -> Vec<Bundle> {
 
 pub(super) fn find_named(
     clones: &Clones,
-    project: &Project,
+    project_id: &str,
     definition_hub: &str,
     scope: &Scope,
     name: &str,
 ) -> Result<Option<Bundle>> {
-    for (hub, path) in named_places(clones, project, definition_hub, scope, name) {
+    for (hub, path) in named_places(clones, project_id, definition_hub, scope, name) {
         let root = clones.dir(&hub).join(&path);
         if !root.join(SETUP_FILE).is_file() {
             continue;
@@ -171,7 +178,7 @@ pub(super) fn find_named(
 
 fn named_places(
     clones: &Clones,
-    project: &Project,
+    project_id: &str,
     definition_hub: &str,
     scope: &Scope,
     name: &str,
@@ -197,7 +204,7 @@ fn named_places(
         }
         let workspace = match scope {
             Scope::Workspace(id) if own => Some(id.clone()),
-            _ => hub.workspace_of_project.get(project.id.as_str()).cloned(),
+            _ => hub.workspace_of_project.get(project_id).cloned(),
         };
         if let Some(workspace) = workspace {
             places.push((
@@ -234,6 +241,7 @@ pub(crate) async fn lay_default_bundles(store: &Store, into_every_checkout: bool
         }
     }
     if into_every_checkout || now.laid != before.laid {
+        let _laying = super::named::hold_checkouts().await;
         lay_into_every_checkout(store, before.laid.is_some());
     }
 }
@@ -308,13 +316,20 @@ fn lay_into_every_checkout(store: &Store, bundles_laid_before: bool) {
             return;
         }
     };
+    let every = super::named::every_with_named(&clones, store);
     for worktree in &worktrees {
         let Some(project) = projects.iter().find(|p| p.id == worktree.project_id) else {
             continue;
         };
         if worktree.path.is_dir() {
-            let named = super::named::named_in_worktree(&clones, store, project, &worktree.id);
-            super::sync_checkout_taking_back(project, &worktree.path, bundles_laid_before, named);
+            let named = super::named::named_in_worktree(&clones, store, &worktree.id);
+            super::sync_checkout_taking_back(
+                project,
+                &worktree.path,
+                bundles_laid_before,
+                named,
+                &every,
+            );
         }
     }
 }

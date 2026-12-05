@@ -188,8 +188,15 @@ impl Daemon {
         let provider = providers::resolve_enabled(&config.providers, provider_id)?;
         let id = AgentId::generate();
         let host = Arc::new(DaemonHost { agent: id.clone() });
-        let created =
-            self.create_acp_agent_with(id.clone(), worktree, name, provider, auto_title, host)?;
+        let created = self.create_acp_agent_with(
+            id.clone(),
+            worktree,
+            name,
+            provider,
+            auto_title,
+            launch.definition.as_deref(),
+            host,
+        )?;
         self.acp_launch(id, launch);
         Ok(created)
     }
@@ -201,6 +208,7 @@ impl Daemon {
         name: String,
         provider: AcpProvider,
         auto_title: bool,
+        definition: Option<&str>,
         host: Arc<dyn Host>,
     ) -> Result<EntityId> {
         let worktree = self
@@ -211,8 +219,14 @@ impl Daemon {
             "" => provider.name.clone(),
             trimmed => trimmed.to_string(),
         };
-        self.store
-            .insert_acp_agent(&id, &worktree_id, &name, &provider.id, auto_title)?;
+        self.store.insert_acp_agent(
+            &id,
+            &worktree_id,
+            &name,
+            &provider.id,
+            auto_title,
+            definition,
+        )?;
         if let Err(spawn_error) = self.acp_start(&id, &worktree.path, &provider, None, host) {
             let _ = self.store.delete_agent(&id);
             return Err(spawn_error);

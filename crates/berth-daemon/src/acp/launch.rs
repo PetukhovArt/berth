@@ -9,6 +9,7 @@ pub struct ChatLaunch {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub prompt: Option<String>,
+    pub definition: Option<String>,
 }
 
 impl Daemon {
