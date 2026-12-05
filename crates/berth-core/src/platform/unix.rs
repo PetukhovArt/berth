@@ -111,6 +111,10 @@ pub fn make_executable(path: &Path) -> io::Result<()> {
     std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
 }
 
+pub fn posix_shell() -> Option<PathBuf> {
+    Some(PathBuf::from("/bin/sh"))
+}
+
 pub fn login_shell(default: &str) -> String {
     std::env::var("SHELL")
         .ok()

@@ -263,6 +263,24 @@ pub fn login_shell() -> Option<String> {
     None
 }
 
+pub fn posix_shell() -> Option<PathBuf> {
+    let git = resolve_program("git")?;
+    let mut level = git.parent();
+    for _ in 0..3 {
+        let current = level?;
+        for candidate in [
+            current.join("bin").join("bash.exe"),
+            current.join("usr").join("bin").join("bash.exe"),
+        ] {
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        level = current.parent();
+    }
+    None
+}
+
 /// Resolve bare program names the way a shell would, because
 /// `CreateProcess` will not.
 mod resolve {

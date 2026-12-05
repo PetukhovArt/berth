@@ -262,6 +262,14 @@ pub fn login_shell() -> Option<String> {
     imp::login_shell()
 }
 
+/// A POSIX `sh` to run a hook's command line with `-c`: `/bin/sh` on unix,
+/// Git for Windows' `bash.exe` on Windows, found beside the `git` on
+/// `PATH`. Not `sh` from `PATH` there, which can be the WSL launcher.
+/// `None` when there is none, and the hook is skipped.
+pub fn posix_shell() -> Option<PathBuf> {
+    imp::posix_shell()
+}
+
 /// `-l` login, `-i` interactive, `-c` take the command line: between them
 /// a command sees the profile and rc files a terminal tab would.
 pub const LOGIN_SHELL_ARGS: [&str; 3] = ["-l", "-i", "-c"];

@@ -5,6 +5,7 @@ mod hooks;
 mod mcp;
 mod named;
 mod plan;
+mod run;
 mod settings;
 
 use std::path::{Path, PathBuf};
