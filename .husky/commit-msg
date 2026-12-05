@@ -1,0 +1,4 @@
+if ! node scripts/invariants.mjs --subject "$1"; then
+  echo "commit-msg: write the subject as type(scope)?: text, English ASCII only (feat, fix, perf, refactor, docs, chore, ci, test, build, style, revert)." >&2
+  exit 1
+fi
