@@ -13,7 +13,7 @@ const FORM = 'account-form';
 const API = 'anthropic';
 
 type TeamKind = 'gateway' | 'service_account';
-type RateRow = { prefix: string; input: string; output: string };
+type RateRow = { prefix: string; input: string; output: string; cache: Omit<ModelRate, 'input' | 'output'> };
 type Draft = { id: string | null; name: string; kind: TeamKind; baseUrl: string; secret: string; secretTail: string | null; models: string; workspaces: string; rates: RateRow[] };
 
 const draft = shallowRef<Draft | null>(null);
@@ -42,7 +42,7 @@ function startEdit(account: AccountView) {
     secretTail: account.secretTail,
     models: account.models.join(', '),
     workspaces: account.workspaces.join(', '),
-    rates: Object.entries(account.rates).map(([prefix, rate]) => ({ prefix, input: rateText(rate.input), output: rateText(rate.output) })),
+    rates: Object.entries(account.rates).map(([prefix, rate]) => ({ prefix, input: rateText(rate.input), output: rateText(rate.output), cache: { cache_read: rate.cache_read, cache_write_5m: rate.cache_write_5m, cache_write_1h: rate.cache_write_1h } })),
   };
 }
 
@@ -55,7 +55,7 @@ function updateRate(index: number, patch: Partial<RateRow>) {
   if (current) update({ rates: current.rates.map((row, i) => (i === index ? { ...row, ...patch } : row)) });
 }
 
-const addRate = () => update({ rates: [...(draft.value?.rates ?? []), { prefix: '', input: '', output: '' }] });
+const addRate = () => update({ rates: [...(draft.value?.rates ?? []), { prefix: '', input: '', output: '', cache: {} }] });
 const removeRate = (index: number) => update({ rates: (draft.value?.rates ?? []).filter((_, i) => i !== index) });
 
 function ratesOf(rows: RateRow[]): Record<string, ModelRate> {
@@ -63,7 +63,7 @@ function ratesOf(rows: RateRow[]): Record<string, ModelRate> {
     rows.flatMap((row): [string, ModelRate][] => {
       const input = Number(row.input);
       const output = Number(row.output);
-      return row.prefix.trim() && Number.isFinite(input) && Number.isFinite(output) && row.input.trim() && row.output.trim() ? [[row.prefix.trim(), { input, output }]] : [];
+      return row.prefix.trim() && Number.isFinite(input) && Number.isFinite(output) && row.input.trim() && row.output.trim() ? [[row.prefix.trim(), { ...row.cache, input, output }]] : [];
     }),
   );
 }

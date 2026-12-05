@@ -6,7 +6,7 @@ import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { invoke } from '../../../bridge';
 import { describeError, type ModelRate } from '../../../entities/session';
 
-type RateRow = { prefix: string; input: string; output: string };
+type RateRow = { prefix: string; input: string; output: string; cache: Omit<ModelRate, 'input' | 'output'> };
 
 const { t } = useI18n();
 const rows = shallowRef<RateRow[]>([]);
@@ -18,7 +18,7 @@ const saved = shallowRef(false);
 onMounted(async () => {
   try {
     const rates = await invoke<Record<string, ModelRate>>('berth_model_rates_read');
-    rows.value = Object.entries(rates).map(([prefix, rate]) => ({ prefix, input: String(rate.input), output: String(rate.output) }));
+    rows.value = Object.entries(rates).map(([prefix, rate]) => ({ prefix, input: String(rate.input), output: String(rate.output), cache: { cache_read: rate.cache_read, cache_write_5m: rate.cache_write_5m, cache_write_1h: rate.cache_write_1h } }));
   } catch (error) {
     failure.value = describeError(error);
   } finally {
@@ -32,7 +32,7 @@ function edit(index: number, patch: Partial<RateRow>) {
 }
 
 function add() {
-  rows.value = [...rows.value, { prefix: '', input: '', output: '' }];
+  rows.value = [...rows.value, { prefix: '', input: '', output: '', cache: {} }];
   saved.value = false;
 }
 
@@ -46,7 +46,7 @@ async function save() {
     rows.value.flatMap((row): [string, ModelRate][] => {
       const input = Number(row.input);
       const output = Number(row.output);
-      return row.prefix.trim() && row.input.trim() && row.output.trim() && Number.isFinite(input) && Number.isFinite(output) ? [[row.prefix.trim(), { input, output }]] : [];
+      return row.prefix.trim() && row.input.trim() && row.output.trim() && Number.isFinite(input) && Number.isFinite(output) ? [[row.prefix.trim(), { ...row.cache, input, output }]] : [];
     }),
   );
   busy.value = true;
