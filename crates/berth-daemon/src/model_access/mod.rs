@@ -1,4 +1,5 @@
 mod cache;
+mod dispatch;
 mod lease;
 #[cfg(test)]
 mod tests;
@@ -24,6 +25,7 @@ use crate::registry::{epoch_ms, Daemon};
 use crate::rule_hubs::RuleHubs;
 use crate::store::Store;
 
+pub(crate) use dispatch::leased_by_dispatch;
 pub(crate) use lease::{leased_env, release, renew_if_needed, Leased};
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(2);
@@ -138,6 +140,9 @@ pub(crate) async fn gate(
     model: Option<&str>,
     access: Option<&str>,
 ) -> Result<Access> {
+    if let Some(leased) = dispatch::take_for_dispatch(agent_kind, model).await {
+        return Ok(Access::Leased(leased?));
+    }
     let requested = access
         .map(str::trim)
         .filter(|access| !access.is_empty())

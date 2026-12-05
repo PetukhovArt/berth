@@ -217,6 +217,99 @@ async fn an_invalid_definition_is_refused_on_commit_with_its_line_and_reason() {
     assert!(mia.store_file(&own).await.is_err());
 }
 
+const BOARD: &str =
+    "v: 1\nname: board\ntitle: Board\nscope: org\nbridge: 1\npermissions: [channels.read]\n";
+const BOARD_HTML: &str = "<!doctype html><p>board</p>\n";
+
+async fn custom_role(url: &str, name: &str, permissions: &[&str]) -> String {
+    HubClient::new(url, "admin-secret")
+        .unwrap()
+        .admin_change(&AdminChange::SaveRole {
+            id: None,
+            name: name.into(),
+            permissions: permissions.iter().map(|p| (*p).to_string()).collect(),
+        })
+        .await
+        .unwrap()
+        .roles
+        .into_iter()
+        .find(|r| r.name == name)
+        .unwrap()
+        .id
+}
+
+#[tokio::test]
+async fn an_app_lands_in_org_apps_only_within_its_publishers_permissions() {
+    require_git();
+    let dir = tempfile::tempdir().unwrap();
+    let url = start(&dir).await;
+    let (_, ada_token) = person(&url, "ada", "admin").await;
+    let ada = HubClient::new(&url, &ada_token).unwrap();
+    let app = vec![
+        StoreChange {
+            path: "org/apps/board/app.yaml".into(),
+            content: Some(BOARD.into()),
+        },
+        StoreChange {
+            path: "org/apps/board/index.html".into(),
+            content: Some(BOARD_HTML.into()),
+        },
+    ];
+    ada.store_commit(&app, None).await.unwrap();
+    assert_eq!(
+        ada.store_file("org/apps/board/app.yaml")
+            .await
+            .unwrap()
+            .content,
+        BOARD
+    );
+
+    let reviewer = custom_role(
+        &url,
+        "Reviewer",
+        &["store.read", "store.write", "store.team"],
+    )
+    .await;
+    let (rex_id, rex_token) = person(&url, "rex", "member").await;
+    HubClient::new(&url, "admin-secret")
+        .unwrap()
+        .admin_change(&AdminChange::SetRole {
+            member: rex_id,
+            role: reviewer,
+        })
+        .await
+        .unwrap();
+    let rex = HubClient::new(&url, &rex_token).unwrap();
+    let refused = rex.store_commit(&app, None).await.unwrap_err().to_string();
+    assert!(
+        refused.contains("(403)") && refused.contains("`channels.read`"),
+        "{refused}"
+    );
+
+    let html_only = save("org/apps/board/index.html", "<p>changed</p>\n");
+    let refused = rex
+        .store_commit(&html_only, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("`channels.read`"), "{refused}");
+    assert_eq!(
+        ada.store_file("org/apps/board/index.html")
+            .await
+            .unwrap()
+            .content,
+        BOARD_HTML
+    );
+
+    let stray = save("org/apps/board/style.css", "p {}\n");
+    let refused = ada
+        .store_commit(&stray, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("not a file of an App"), "{refused}");
+}
+
 fn store_refs(dir: &std::path::Path) -> String {
     let out = std::process::Command::new("git")
         .args(["for-each-ref", "--format=%(refname)"])

@@ -1,3 +1,4 @@
+use super::app::app_path;
 use super::path::{area, in_rules_folder, PermissionArea};
 use super::repo::MAIN;
 use crate::rights::{Member, Permission, Refusal};
@@ -121,6 +122,7 @@ fn path_allowed(by: &StoreWriter, changed: &Changed) -> Result<(), Refusal> {
             "`{path}`: rules are changed with `berth rules apply` or on the canvas, and the hub writes them to the Hub Store itself"
         )));
     }
+    app_path(path)?;
     match changed.new_mode.as_deref() {
         Some(SYMLINK_MODE) => {
             return Err(Refusal::Invalid(format!(
@@ -240,7 +242,7 @@ mod tests {
     }
 
     #[test]
-    fn symlinks_submodules_rules_and_apps_are_refused_to_everyone() {
+    fn symlinks_submodules_and_rules_are_refused_to_everyone() {
         for (path, mode, says) in [
             ("org/setup/x/link", SYMLINK_MODE, "symlink"),
             ("org/setup/x/sub", GITLINK_MODE, "submodule"),
@@ -249,7 +251,6 @@ mod tests {
                 FILE_MODE,
                 "berth rules apply",
             ),
-            ("org/apps/a.yaml", FILE_MODE, "org/apps/"),
         ] {
             let text = refused(
                 &admin(),

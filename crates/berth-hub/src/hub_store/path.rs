@@ -30,9 +30,6 @@ pub(crate) fn area(path: &str) -> Result<PermissionArea<'_>, Refusal> {
         }
     }
     match parts.as_slice() {
-        ["org", "apps", ..] => Err(Refusal::Denied(
-            "`org/apps/` is kept for Apps, which the Hub Store does not take yet".into(),
-        )),
         ["org", _, ..] => Ok(PermissionArea::Org),
         ["workspaces", id, _, ..] => Ok(PermissionArea::Workspace(*id)),
         ["members", id, _, ..] => Ok(PermissionArea::Member(*id)),

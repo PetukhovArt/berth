@@ -1,3 +1,4 @@
+use super::app::{self, AppPath};
 use super::definition::{self, is_definition};
 use super::path::{area, case_clash};
 use super::policy::{decide, Changed, RefMove, RefUpdate, StoreWriter, AGENT_REFUSED};
@@ -67,8 +68,34 @@ fn checked_push() -> Result<(), String> {
             let blob = git_ok(&["cat-file", "blob", spec.as_str()])?;
             checked_definition(&changed.path, &blob)?;
         }
+        let apps = app::written(
+            update
+                .changes
+                .iter()
+                .map(|c| (c.path.as_str(), c.new_mode.is_some())),
+        )
+        .map_err(sentence)?;
+        for found in apps {
+            let spec = format!("{tip}:{}", found.manifest_path());
+            let out = git(&["cat-file", "blob", spec.as_str()])?;
+            let blob = out.status.success().then_some(out.stdout);
+            checked_app(&found, blob.as_deref(), &by)?;
+        }
     }
     Ok(())
+}
+
+fn checked_app(found: &AppPath, blob: Option<&[u8]>, by: &StoreWriter) -> Result<(), String> {
+    let Some(blob) = blob else {
+        return Err(sentence(app::missing(found)));
+    };
+    let text = std::str::from_utf8(blob).map_err(|_| {
+        format!(
+            "`{}` is not UTF-8 text, which an App manifest must be",
+            found.manifest_path()
+        )
+    })?;
+    app::checked(found, text, by).map_err(sentence)
 }
 
 fn checked_definition(path: &str, blob: &[u8]) -> Result<(), String> {

@@ -102,7 +102,7 @@ impl Daemon {
     }
 
     async fn pull_rule_dispatch(self: &Arc<Self>, hub_key: &str, hub: &HubClient) {
-        match hub.rule_dispatch().await {
+        match hub.rule_dispatch_with_access().await {
             Ok(rows) => {
                 for row in rows {
                     self.deliver_rule_prompt(hub_key, hub, row).await;
@@ -123,10 +123,14 @@ impl Daemon {
         let outcome = match take_before_typing(&self.store, hub_key, &row.key) {
             Ok(Some(outcome)) => outcome,
             Ok(None) => {
-                let outcome = self
-                    .send_rule_prompt(&row.step)
-                    .await
-                    .map_err(|e| format!("{e:#}"));
+                let sent = match &row.access {
+                    Some(_) => {
+                        let start = self.send_rule_prompt(&row.step);
+                        crate::model_access::leased_by_dispatch(hub_key, hub, &row.key, start).await
+                    }
+                    None => self.send_rule_prompt(&row.step).await,
+                };
+                let outcome = sent.map_err(|e| format!("{e:#}"));
                 if let Err(e) = settle(&self.store, hub_key, &row.key, &outcome) {
                     tracing::warn!(key = %row.key, error = %e, "recording a rule prompt failed");
                 }
@@ -194,12 +198,18 @@ impl Daemon {
 
 #[cfg(test)]
 mod tests {
+    use berth_core::host_text::plain;
+    use berth_core::model_access::{AccessKind, ModelAccount, ModelApi};
     use berth_core::rules::filter::RuleEvent;
+    use berth_core::rules::parse_rule;
     use berth_core::watcher::Source;
+    use berth_hub::{ModelChange, OrgChange};
 
     use super::*;
     use crate::hooks::HookEnv;
-    use crate::hub_rules::tests::{mention_rule, test_hub, TEAM};
+    use crate::hub_rules::tests::{mention_rule, test_hub, workspace, TEAM};
+    use crate::model_access::{gate, leased_by_dispatch, leased_env, Access};
+    use crate::registry::tests::{seed_projects, seed_worktree, test_daemon};
 
     fn taken(store: &Store, hub_key: &str) -> i64 {
         store
@@ -261,6 +271,155 @@ mod tests {
         assert!(
             result.contains(LOST_BY_AN_EARLIER_DAEMON),
             "a prompt taken before a crash was typed again: {result}"
+        );
+    }
+
+    fn mentioned() -> RuleEvent {
+        RuleEvent {
+            id: "e-1".into(),
+            source: Source::new("hub", ""),
+            at_ms: 1,
+            kind: "hub.mention".into(),
+            payload: serde_json::json!({}),
+        }
+    }
+
+    async fn workspace_rule_prompt_to_a_new_agent(team: &HubClient) -> String {
+        let shop = workspace(team, "shop").await;
+        let project = team
+            .resolve_projects(&["git@example.com:org/shop.git".to_owned()])
+            .await
+            .unwrap()[0]
+            .project
+            .clone()
+            .unwrap();
+        team.org_change(&OrgChange::AssignProject {
+            project: project.clone(),
+            workspace: Some(shop.clone()),
+        })
+        .await
+        .unwrap();
+        let rule = format!(
+            "v: 1
+name: fixer
+scope: workspace:{shop}
+trigger: {{ on: hub.mention }}
+reaction:
+  steps:
+    - send_prompt: {{ to: {{ new_agent: {{ worktree: w-shop, kind: claude }} }}, text: fix }}
+"
+        );
+        let ast = serde_json::to_value(parse_rule(&rule).unwrap()).unwrap();
+        team.publish_rule(&ast).await.unwrap();
+        assert_eq!(
+            team.rule_inbound_of(&mentioned(), Some(project.as_str()))
+                .await
+                .unwrap(),
+            1
+        );
+        assert!(team.rule_dispatch().await.unwrap().is_empty());
+        let marked = team.rule_dispatch_with_access().await.unwrap();
+        let [row] = marked.as_slice() else {
+            panic!("{marked:?}")
+        };
+        assert!(row.access.is_some(), "{row:?}");
+        row.key.clone()
+    }
+
+    #[tokio::test]
+    async fn a_workspace_rules_new_agent_with_no_team_account_fails_its_step_and_starts_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_team_hub, team) = test_hub(dir.path(), "team").await;
+        let key = workspace_rule_prompt_to_a_new_agent(&team).await;
+        let daemon = test_daemon();
+        seed_projects(&daemon, &["shop"]);
+        seed_worktree(&daemon, "shop", "w-shop", "/tmp/shop", true);
+
+        daemon.pull_rule_dispatch(TEAM, &team).await;
+
+        assert!(daemon.store.load_tree().unwrap().2.is_empty());
+        assert!(team.rule_dispatch_with_access().await.unwrap().is_empty());
+        let db = rusqlite::Connection::open(dir.path().join("team.db")).unwrap();
+        let result: String = db
+            .query_row(
+                "SELECT result FROM rule_dispatch WHERE key = ?1",
+                [&key],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let result = plain(&result);
+        assert!(
+            result.contains("No team account serves claude agents in Workspace `shop`"),
+            "{result}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_workspace_rules_new_agent_runs_on_the_account_the_hub_leases_for_the_dispatch() {
+        let dir = tempfile::tempdir().unwrap();
+        let served = berth_hub::serve_with(
+            &dir.path().join("team.db"),
+            std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
+            berth_hub::Options {
+                secret_key: berth_hub::SecretKey::BesideDatabase,
+                ..berth_hub::Options::default()
+            },
+        )
+        .await
+        .unwrap();
+        let team = crate::embedded_hub::owner(&Store::open_in_memory().unwrap(), &served)
+            .await
+            .unwrap();
+        team.models_change(&ModelChange::SaveAccount {
+            id: None,
+            account: ModelAccount {
+                name: "corp-gateway".into(),
+                kind: AccessKind::Gateway,
+                api: ModelApi::Anthropic,
+                models: Vec::new(),
+                workspaces: Vec::new(),
+                rates: Default::default(),
+            },
+            base_url: Some("https://llm.example".into()),
+        })
+        .await
+        .unwrap();
+        team.models_change(&ModelChange::SetSecret {
+            account: "corp-gateway".into(),
+            secret: "gw-token".into(),
+        })
+        .await
+        .unwrap();
+        let key = workspace_rule_prompt_to_a_new_agent(&team).await;
+        let daemon = test_daemon();
+        seed_projects(&daemon, &["shop"]);
+        seed_worktree(&daemon, "shop", "w-shop", "/tmp/shop", true);
+
+        let start = gate(
+            &daemon.store,
+            &WorktreeId("w-shop".into()),
+            AgentKind::Claude,
+            None,
+            None,
+        );
+        let access = leased_by_dispatch(TEAM, &team, &key, start).await.unwrap();
+
+        let Access::Leased(leased) = &access else {
+            panic!("a workspace rule's Agent started on its owner's own sign-in")
+        };
+        assert_eq!(leased.lease.account, "corp-gateway");
+        assert_eq!(leased.hub_key, TEAM);
+        let agent = AgentId::generate();
+        access.hold_for(&agent);
+        let env = leased_env(&agent);
+        crate::model_access::release(&agent);
+        assert!(
+            env.contains(&("ANTHROPIC_BASE_URL".into(), "https://llm.example".into())),
+            "{env:?}"
+        );
+        assert!(
+            env.contains(&("ANTHROPIC_AUTH_TOKEN".into(), "gw-token".into())),
+            "{env:?}"
         );
     }
 }

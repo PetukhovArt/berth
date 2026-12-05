@@ -1,3 +1,4 @@
+use super::app::proposal_title;
 use super::repo::{Landed, Merged, MAIN};
 use super::{signature_of, StoreChange, StoreCommitted};
 use crate::admin::{record, AuditAction};
@@ -123,6 +124,9 @@ fn request_tags(title: &str, detail: Option<&str>) -> Vec<Vec<String>> {
 }
 
 fn title_of(changes: &[StoreChange]) -> String {
+    if let Some(title) = proposal_title(changes) {
+        return title;
+    }
     match changes {
         [one] => format!("Save `{}` to the Hub Store?", one.path),
         many => format!("Save {} files to the Hub Store?", many.len()),

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeSet;
 
+mod app;
 mod definition;
 mod forge_mirror;
 pub mod hook;
@@ -177,7 +178,7 @@ pub(crate) async fn commit(
     headers: HeaderMap,
     Json(b): Json<CommitBody>,
 ) -> Reply {
-    let (by, agent) = {
+    let (by, agent, manifests) = {
         let store = s.store.lock().unwrap();
         let by = authorize(&store, &headers, Need::Signed)?.into_member()?;
         let agent = match b.as_agent.as_deref() {
@@ -188,10 +189,12 @@ pub(crate) async fn commit(
             }
             None => None,
         };
-        checked_changes(&store, &by, agent.as_ref(), &b.changes)?;
-        (by, agent)
+        let manifests = checked_changes(&store, &by, agent.as_ref(), &b.changes)?;
+        (by, agent, manifests)
     };
     s.hub_store.ready().await?;
+    let writer = StoreWriter::of(&by, agent.as_ref().map(|a| a.id.as_str()));
+    app::checked_on_main(&s.hub_store, &manifests, &writer).await?;
     let message = commit_message(
         b.message.as_deref(),
         &b.changes,
@@ -242,7 +245,7 @@ fn checked_changes(
     by: &Member,
     agent: Option<&ActingAgent>,
     changes: &[StoreChange],
-) -> Result<(), (StatusCode, String)> {
+) -> Result<Vec<String>, (StatusCode, String)> {
     if changes.is_empty() {
         return Err(Refusal::Invalid("a commit needs at least one change".into()).into());
     }
@@ -257,8 +260,9 @@ fn checked_changes(
         Some(agent) => (branch_ref(&agent.branch), RefMove::Create),
         None => (MAIN.to_string(), RefMove::FastForward),
     };
+    let writer = StoreWriter::of(by, agent.map(|a| a.id.as_str()));
     decide(
-        &StoreWriter::of(by, agent.map(|a| a.id.as_str())),
+        &writer,
         &[RefUpdate {
             name,
             moved,
@@ -294,7 +298,7 @@ fn checked_changes(
             definition::checked(path, &area, text)?;
         }
     }
-    Ok(())
+    app::saved_manifests(changes, &writer).map_err(Into::into)
 }
 
 fn commit_message(

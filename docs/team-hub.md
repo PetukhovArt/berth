@@ -302,6 +302,17 @@ role by default) saves files in `org/` and `workspaces/`. A refused save names t
 permission and the path. `store.read` lets a person read every file in every folder, so keep secrets
 out of the Hub Store. An Agent's save waits for its owner, as described below.
 
+An App is a folder `apps/<name>/` in any of the three, holding `app.yaml`, `index.html` and, on a
+fork, `base.html`; any other file there is refused (see [Apps](apps.md)). Every save or push that
+writes a file of an App, the HTML alone included, checks the App's `app.yaml` as it will be after the
+save: it must be a valid manifest whose `name` is the folder name and whose `scope` matches the folder,
+and the person saving must hold each hub permission the App lists, since whoever saves an App
+publishes it. A refusal names it, as in ``App `board` asks for `channels.read`, which your role
+`Reviewer` does not grant``. An Agent's save is checked against its owner, and its request in the
+`store` Channel reads "Publish App `board` (personal)? It may read Channels". The check is made at the
+save only: an App stays as it is when its publisher's role changes later. A hub that checks Apps lists
+`apps` under `capabilities` at `GET /version`.
+
 A save is a commit on `main`: `POST /store/commit` with a list of changes, each a path and its text
 or `null` to delete it, up to 256 KB of UTF-8 text per file. With `base`, the commit the files were
 read at, a save is refused with 409 when one of its files changed since then. `GET /store` gives the
@@ -345,8 +356,8 @@ clone routes do not check the hub protocol, since git sends no `berth-hub-protoc
 `git push` to the clone follows the same rights as a save, checked by a `pre-receive` hook the hub
 puts in the repository. A push may only fast-forward `main`; another branch, a tag, a force push or a
 deleted `main` is refused. Every path the push changes must be in a folder you may write, and a
-symlink, a submodule, a `rules/` folder or `org/apps/` is refused to everyone. A Definition file in a
-`definitions/` folder is checked as a save checks it. A refused push rejects
+symlink, a submodule or a `rules/` folder is refused to everyone. A Definition file in a
+`definitions/` folder and an App folder are checked as a save checks them. A refused push rejects
 all of its refs and git prints the reason after `remote:`, as in ``your role `Member` does not grant
 `store.team`: workspaces/w-1/definitions/fixer.yaml``. The audit row of a push records the person
 whose token pushed, not the author written in the commits. The hook runs the `berth` program the hub

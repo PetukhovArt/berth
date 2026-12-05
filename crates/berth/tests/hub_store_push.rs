@@ -130,6 +130,101 @@ fn commit_file(dir: &Path, clone: &Path, path: &str, text: &str) {
     );
 }
 
+async fn with_role(url: &str, name: &str, role: &str) -> String {
+    let (id, token) = HubClient::pair(url, name).await.unwrap();
+    HubClient::new(url, ADMIN_TOKEN)
+        .unwrap()
+        .admin_change(&AdminChange::SetRole {
+            member: id,
+            role: role.into(),
+        })
+        .await
+        .unwrap();
+    token
+}
+
+fn clone_as(dir: &Path, url: &str, name: &str, token: &str) -> std::path::PathBuf {
+    let remote = format!(
+        "{}/store/org.git",
+        url.replacen("http://", &format!("http://{name}:{token}@"), 1)
+    );
+    let clone = dir.join(name);
+    git_ok(
+        dir,
+        dir,
+        &["clone", "--quiet", &remote, clone.to_str().unwrap()],
+    );
+    clone
+}
+
+fn push_refused(dir: &Path, clone: &Path) -> String {
+    let refused = git(dir, clone, &["push", "origin", "HEAD:refs/heads/main"]);
+    let stderr = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(!refused.status.success(), "{stderr}");
+    stderr
+}
+
+#[tokio::test]
+async fn an_app_push_is_refused_when_the_pusher_lacks_a_permission_it_lists() {
+    require_git();
+    let dir = tempfile::tempdir().unwrap();
+    let hub = serve(dir.path());
+    let manifest =
+        "v: 1\nname: board\ntitle: Board\nscope: org\nbridge: 1\npermissions: [channels.read]\n";
+    let reviewer = HubClient::new(&hub.url, ADMIN_TOKEN)
+        .unwrap()
+        .admin_change(&AdminChange::SaveRole {
+            id: None,
+            name: "Reviewer".into(),
+            permissions: ["store.read", "store.write", "store.team"]
+                .map(String::from)
+                .to_vec(),
+        })
+        .await
+        .unwrap()
+        .roles
+        .into_iter()
+        .find(|r| r.name == "Reviewer")
+        .unwrap()
+        .id;
+    let rex_token = with_role(&hub.url, "rex", &reviewer).await;
+    let ada_token = with_role(&hub.url, "ada", "admin").await;
+
+    let rex = clone_as(dir.path(), &hub.url, "rex", &rex_token);
+    commit_file(dir.path(), &rex, "org/apps/board/app.yaml", manifest);
+    let stderr = push_refused(dir.path(), &rex);
+    assert!(stderr.contains("`channels.read`"), "{stderr}");
+
+    let ada = clone_as(dir.path(), &hub.url, "ada", &ada_token);
+    commit_file(dir.path(), &ada, "org/apps/board/app.yaml", manifest);
+    commit_file(
+        dir.path(),
+        &ada,
+        "org/apps/board/index.html",
+        "<p>board</p>\n",
+    );
+    git_ok(
+        dir.path(),
+        &ada,
+        &["push", "--quiet", "origin", "HEAD:refs/heads/main"],
+    );
+
+    git_ok(dir.path(), &rex, &["fetch", "--quiet", "origin"]);
+    git_ok(
+        dir.path(),
+        &rex,
+        &["reset", "--quiet", "--hard", "origin/main"],
+    );
+    commit_file(
+        dir.path(),
+        &rex,
+        "org/apps/board/index.html",
+        "<p>changed</p>\n",
+    );
+    let stderr = push_refused(dir.path(), &rex);
+    assert!(stderr.contains("`channels.read`"), "{stderr}");
+}
+
 #[tokio::test]
 async fn a_member_pushes_to_their_own_folder_and_is_refused_a_team_folder() {
     require_git();
