@@ -82,7 +82,7 @@ fn one_line(text: &str) -> String {
         .join(" ")
 }
 
-fn base_branch(
+pub(crate) fn base_branch(
     project: &Project,
     configured: &BTreeMap<String, String>,
     local: &[String],

@@ -112,6 +112,7 @@ pub struct WorktreeEntry {
 pub async fn list_worktrees(repo: &Path) -> Result<Vec<WorktreeEntry>> {
     let out = git(repo, &["worktree", "list", "--porcelain"]).await?;
     let mut entries = parse_worktree_list(&out);
+    entries.retain(|entry| !is_read_worktree(&entry.path));
     for entry in &mut entries {
         if entry.branch != "(detached)" && !entry.branch.starts_with("detached @ ") {
             continue;
@@ -312,6 +313,22 @@ pub async fn add_worktree(repo: &Path, branch: &str, base: Option<&str>) -> Resu
         }
         Err(e) => Err(e),
     }
+}
+
+pub const READ_WORKTREE: &str = ".berth-read";
+
+pub fn is_read_worktree(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name == std::ffi::OsStr::new(READ_WORKTREE))
+}
+
+pub async fn add_detached(repo: &Path, path: &Path, start: &str) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let path_str = path.to_string_lossy().into_owned();
+    git(repo, &["worktree", "add", "--detach", &path_str, start]).await?;
+    Ok(())
 }
 
 pub async fn remove_worktree(repo: &Path, worktree_path: &Path, force: bool) -> Result<()> {

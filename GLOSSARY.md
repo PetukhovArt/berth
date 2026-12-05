@@ -37,6 +37,10 @@ _Avoid_: main checkout, root row
 The convention for where new Worktrees go: `<repo>/../<repo-name>-worktrees/<branch>`.
 _Avoid_: sibling dir
 
+**Read Worktree**
+The one shared checkout of a Project's base branch, at `<repo>/../<repo-name>-worktrees/.berth-read`: detached at `origin/<base>` (the local base without an `origin`), never on a branch, keyed by repo path, and without a Worktree row. Sessions that only read a Project link to it.
+_Avoid_: read checkout, mirror
+
 **Session**
 One row in the sessions list: an Agent or a Terminal Session, bound to a Worktree and backed by a PTY Session in the Daemon.
 _Avoid_: tab

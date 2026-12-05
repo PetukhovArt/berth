@@ -68,6 +68,14 @@ pub fn symlink(target: &Path, link: &Path, _kind_of: &Path) -> io::Result<()> {
     std::os::unix::fs::symlink(target, link)
 }
 
+pub fn link_dir(target: &Path, link: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+pub fn unlink_dir(link: &Path) -> io::Result<()> {
+    std::fs::remove_file(link)
+}
+
 pub fn is_link(meta: &std::fs::Metadata) -> bool {
     meta.file_type().is_symlink()
 }

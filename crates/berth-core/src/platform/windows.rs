@@ -157,6 +157,46 @@ pub fn symlink(target: &Path, link: &Path, kind_of: &Path) -> io::Result<()> {
     }
 }
 
+pub fn link_dir(target: &Path, link: &Path) -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    let line = format!(
+        "/C mklink /J \"{}\" \"{}\"",
+        cmd_safe_path(link)?,
+        cmd_safe_path(target)?
+    );
+    let out = Command::new("cmd")
+        .raw_arg(line)
+        .stdin(Stdio::null())
+        .no_window()
+        .output()?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    Err(io::Error::other(format!(
+        "mklink /J failed: {}",
+        if stderr.is_empty() { stdout } else { stderr }
+    )))
+}
+
+pub fn unlink_dir(link: &Path) -> io::Result<()> {
+    std::fs::remove_dir(link)
+}
+
+fn cmd_safe_path(path: &Path) -> io::Result<String> {
+    let text = strip_verbatim_prefix(path.to_path_buf())
+        .to_string_lossy()
+        .replace('/', "\\");
+    if text.contains(['"', '%', '^', '&', '|', '<', '>']) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("cmd cannot take this path: {text}"),
+        ));
+    }
+    Ok(text)
+}
+
 pub fn is_link(meta: &std::fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
     const REPARSE_POINT: u32 = 0x400;

@@ -199,6 +199,14 @@ pub fn symlink(target: &Path, link: &Path, kind_of: &Path) -> io::Result<()> {
     imp::symlink(target, link, kind_of)
 }
 
+pub fn link_dir(target: &Path, link: &Path) -> io::Result<()> {
+    imp::link_dir(target, link)
+}
+
+pub fn unlink_dir(link: &Path) -> io::Result<()> {
+    imp::unlink_dir(link)
+}
+
 /// Is this entry a link — a symlink, or on Windows any reparse point (a
 /// junction included)?
 pub fn is_link(meta: &std::fs::Metadata) -> bool {
@@ -300,5 +308,22 @@ mod tests {
             }),
             "pid {me} missing from the table"
         );
+    }
+
+    #[test]
+    fn a_dir_link_reads_through_and_removes_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("read checkout");
+        std::fs::create_dir(&target).unwrap();
+        std::fs::write(target.join("a.txt"), "x").unwrap();
+        let link = tmp.path().join("entry");
+        let forward = PathBuf::from(target.to_string_lossy().replace('\\', "/"));
+        link_dir(&forward, &link).unwrap();
+
+        assert!(is_link(&std::fs::symlink_metadata(&link).unwrap()));
+        assert_eq!(std::fs::read_to_string(link.join("a.txt")).unwrap(), "x");
+        unlink_dir(&link).unwrap();
+        assert!(!link.exists());
+        assert!(target.join("a.txt").exists());
     }
 }
