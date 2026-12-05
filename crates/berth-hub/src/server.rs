@@ -9,6 +9,7 @@ use crate::protocol::{
     VERSION_HEADER,
 };
 use crate::rights::{authorize, Need, Permission};
+use crate::rules::frame::Sent;
 use crate::store::{Event, Store, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST, KIND_SETTLED};
 use crate::stream::{Ended, EndedWhy, PING_EVERY};
 use crate::tls::{acceptor, TlsFiles, TlsListener};
@@ -30,6 +31,7 @@ use std::time::Duration;
 
 const APPENDED_BACKLOG: usize = 256;
 const ENDED_BACKLOG: usize = 16;
+const RULE_FRAMES_BACKLOG: usize = 256;
 
 #[derive(Clone)]
 pub(crate) struct Shared {
@@ -38,6 +40,7 @@ pub(crate) struct Shared {
     pub(crate) touched: Arc<Mutex<Touched>>,
     pub(crate) hub_store: Arc<HubStore>,
     pub(crate) appended: tokio::sync::broadcast::Sender<Event>,
+    pub(crate) rule_frames: tokio::sync::broadcast::Sender<Sent>,
     pub(crate) ended: tokio::sync::broadcast::Sender<Ended>,
     pub(crate) auth: Arc<Auth>,
     pub(crate) ping_every: Duration,
@@ -140,6 +143,7 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         touched: Arc::new(Mutex::new(Touched::new(presence_ttl))),
         hub_store: Arc::new(HubStore::beside(db)),
         appended: tokio::sync::broadcast::channel(APPENDED_BACKLOG).0,
+        rule_frames: tokio::sync::broadcast::channel(RULE_FRAMES_BACKLOG).0,
         ended: tokio::sync::broadcast::channel(ENDED_BACKLOG).0,
         auth,
         ping_every: options.ping_every,

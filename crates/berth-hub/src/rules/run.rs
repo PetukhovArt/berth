@@ -17,10 +17,11 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::frame::{announce, Out};
 use super::{cause, skip, team, LIVE};
 use crate::rights::{authorize, role_permissions, Need, Permission, Refusal};
 use crate::server::{Reply, Shared};
-use crate::store::{now_ms, Event, Store, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST};
+use crate::store::{now_ms, Store, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST};
 
 pub(super) const RUN_TABLES: &str = "
     CREATE TABLE IF NOT EXISTS rule_runs (
@@ -204,16 +205,16 @@ pub(super) fn forget(db: &Connection, rule_id: &str) -> Result<()> {
 impl Store {
     pub(super) fn atomic(
         &self,
-        out: &mut Vec<Event>,
-        f: impl FnOnce(&Store, &mut Vec<Event>) -> Result<()>,
+        out: &mut Out,
+        f: impl FnOnce(&Store, &mut Out) -> Result<()>,
     ) -> Result<()> {
-        let mark = out.len();
+        let mark = out.mark();
         self.db.execute_batch("BEGIN IMMEDIATE")?;
         match f(self, out).and_then(|()| Ok(self.db.execute_batch("COMMIT")?)) {
             Ok(()) => Ok(()),
             Err(e) => {
                 let _ = self.db.execute_batch("ROLLBACK");
-                out.truncate(mark);
+                out.rewind(mark);
                 Err(e)
             }
         }
@@ -243,11 +244,11 @@ impl Store {
         }))
     }
 
-    fn feed(&self, run: &str, first: Feed, out: &mut Vec<Event>) -> Result<()> {
+    fn feed(&self, run: &str, first: Feed, out: &mut Out) -> Result<()> {
         self.feed_taken(run, first, out).map(|_| ())
     }
 
-    fn feed_taken(&self, run: &str, first: Feed, out: &mut Vec<Event>) -> Result<bool> {
+    fn feed_taken(&self, run: &str, first: Feed, out: &mut Out) -> Result<bool> {
         let Some(mut run) = self.load(run)? else {
             return Ok(false);
         };
@@ -265,7 +266,7 @@ impl Store {
             }
             for need in needs {
                 if let Some(reason) = refused(&self.db, &run.owner, need)? {
-                    return self.stop(&run, &reason).map(|()| taken);
+                    return self.stop(&run, &reason, out).map(|()| taken);
                 }
             }
             let (at, logged, (state, commands)) = match &feed {
@@ -304,20 +305,25 @@ impl Store {
                 match self.carry_out(&run, command, at, out)? {
                     Effect::Nothing => {}
                     Effect::Next(kind) => feeds.push_back(Feed::Input(Input { at_ms: at, kind })),
-                    Effect::Refused(reason) => return self.stop(&run, &reason).map(|()| taken),
+                    Effect::Refused(reason) => {
+                        return self.stop(&run, &reason, out).map(|()| taken)
+                    }
                 }
             }
+            out.run(self, &run.id)?;
         }
         Ok(taken)
     }
 
-    fn stop(&self, run: &Loaded, reason: &str) -> Result<()> {
+    fn stop(&self, run: &Loaded, reason: &str, out: &mut Out) -> Result<()> {
         self.db.execute(
             "UPDATE rules SET status = 'disabled', disabled_reason = ?3, updated_at = ?2
              WHERE id = ?1",
             params![run.rule_id, now_ms(), reason],
         )?;
-        self.end(&run.id, "failed", Some(reason))
+        self.end(&run.id, "failed", Some(reason))?;
+        out.changed(&self.db, &run.rule_id)?;
+        out.run(self, &run.id)
     }
 
     fn end(&self, run: &str, status: &str, reason: Option<&str>) -> Result<()> {
@@ -344,13 +350,7 @@ impl Store {
         Ok(())
     }
 
-    fn rule_post(
-        &self,
-        run: &Loaded,
-        key: &str,
-        message: Message,
-        out: &mut Vec<Event>,
-    ) -> Result<i64> {
+    fn rule_post(&self, run: &Loaded, key: &str, message: Message, out: &mut Out) -> Result<i64> {
         let owner = run.owner.as_str();
         let Message {
             channel,
@@ -394,13 +394,7 @@ impl Store {
         Ok(seq)
     }
 
-    fn carry_out(
-        &self,
-        run: &Loaded,
-        command: &Command,
-        at: i64,
-        out: &mut Vec<Event>,
-    ) -> Result<Effect> {
+    fn carry_out(&self, run: &Loaded, command: &Command, at: i64, out: &mut Out) -> Result<Effect> {
         let posts = matches!(command, Command::Post { .. } | Command::Ask { .. });
         if let Some(reason) = posts
             .then(|| refused(&self.db, &run.owner, Permission::ChannelsPost))
@@ -495,7 +489,7 @@ impl Store {
                         text: text.clone(),
                     },
                 };
-                self.db.execute(
+                let queued = self.db.execute(
                     "INSERT OR IGNORE INTO rule_dispatch
                      (key, run, step, owner, payload, status, created_at, updated_at)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
@@ -509,6 +503,9 @@ impl Store {
                         at
                     ],
                 )?;
+                if queued > 0 {
+                    out.dispatch(&run.owner);
+                }
             }
             Command::Cancel { key } => self.cancel("key", key)?,
             Command::NotifyOwner { key, text } => {
@@ -543,7 +540,7 @@ impl Store {
         owner: &str,
         event: RuleEvent,
         workspace: Option<&str>,
-        out: &mut Vec<Event>,
+        out: &mut Out,
     ) -> Result<()> {
         let id = run_id(rule_id, version, &event.id);
         let now = now_ms();
@@ -573,13 +570,7 @@ impl Store {
         self.feed(&id, Feed::Input(input), out)
     }
 
-    fn fire_schedule(
-        &self,
-        key: &str,
-        rule_id: &str,
-        due: i64,
-        out: &mut Vec<Event>,
-    ) -> Result<()> {
+    fn fire_schedule(&self, key: &str, rule_id: &str, due: i64, out: &mut Out) -> Result<()> {
         let now = now_ms();
         let found: Option<(String, String, String)> = self
             .db
@@ -626,7 +617,8 @@ impl Store {
             return Ok(());
         }
         if let Some(reason) = held {
-            return skip::record_last(&self.db, rule_id, &event.id, &reason);
+            skip::record_last(&self.db, rule_id, &event.id, &reason)?;
+            return out.changed(&self.db, rule_id);
         }
         self.start_run(rule_id, &version, &owner, event, None, out)
     }
@@ -664,7 +656,7 @@ impl Store {
         from: &str,
         event: RuleEvent,
         project: Option<&str>,
-        out: &mut Vec<Event>,
+        out: &mut Out,
     ) -> Result<usize> {
         let workspace = match project {
             Some(project) => team::workspace_of(&self.db, project)?,
@@ -753,10 +745,12 @@ impl Store {
             }
             if let Some(reason) = caused_by.as_ref().and_then(|cause| cause.refusal(&rule_id)) {
                 skip::record_last(&self.db, &rule_id, &event.id, &reason)?;
+                out.changed(&self.db, &rule_id)?;
                 continue;
             }
             if let Some(reason) = self.held(&rule_id, &rule, now_ms())? {
                 skip::record_last(&self.db, &rule_id, &event.id, &reason)?;
+                out.changed(&self.db, &rule_id)?;
                 continue;
             }
             let from_workspace = workspace
@@ -809,7 +803,7 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    fn tick(&self, first: bool, out: &mut Vec<Event>) -> Result<()> {
+    fn tick(&self, first: bool, out: &mut Out) -> Result<()> {
         let now = now_ms();
         let report = |what: &str, outcome: Result<()>| {
             if let Err(e) = outcome {
@@ -901,12 +895,7 @@ impl Store {
         Ok(())
     }
 
-    fn dispatch_done(
-        &self,
-        owner: &str,
-        done: &DispatchDone,
-        out: &mut Vec<Event>,
-    ) -> Result<bool> {
+    fn dispatch_done(&self, owner: &str, done: &DispatchDone, out: &mut Out) -> Result<bool> {
         let row: Option<(String, String, String)> = self
             .db
             .query_row(
@@ -947,16 +936,10 @@ impl Store {
     }
 }
 
-fn announce(s: &Shared, out: Vec<Event>) {
-    for event in out {
-        let _ = s.appended.send(event);
-    }
-}
-
 pub(crate) async fn execute(s: Shared) {
     let mut first = true;
     loop {
-        let mut out = Vec::new();
+        let mut out = Out::default();
         let ticked = s.store.lock().unwrap().tick(first, &mut out);
         if let Err(e) = ticked {
             tracing::warn!(error = %e, "rules: a pass failed");
@@ -997,7 +980,7 @@ pub(crate) async fn inbound(
     headers: HeaderMap,
     Json(Inbound { event, project }): Json<Inbound>,
 ) -> Reply {
-    let mut out = Vec::new();
+    let mut out = Out::default();
     let mut taken = 0;
     {
         let store = s.store.lock().unwrap();
@@ -1019,7 +1002,7 @@ pub(crate) async fn dispatch_done(
     headers: HeaderMap,
     Json(done): Json<DispatchDone>,
 ) -> Reply {
-    let mut out = Vec::new();
+    let mut out = Out::default();
     {
         let store = s.store.lock().unwrap();
         let m = authorize(&store, &headers, Need::Signed)?.into_member()?;

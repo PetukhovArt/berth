@@ -7,6 +7,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::json;
 
+use super::frame::{announce, Out};
 use super::run::schedule;
 use super::{view, RuleView, LIVE};
 use crate::admin::{record, AuditAction};
@@ -65,7 +66,13 @@ impl Store {
         })
     }
 
-    fn set_rule_status(&self, by: &Member, id: &str, enabled: bool) -> Result<RuleView, Refusal> {
+    fn set_rule_status(
+        &self,
+        by: &Member,
+        id: &str,
+        enabled: bool,
+        out: &mut Out,
+    ) -> Result<RuleView, Refusal> {
         let rule = self.managed_rule(by, id)?;
         let wanted = if enabled { LIVE } else { DISABLED };
         if rule.status == wanted {
@@ -79,8 +86,7 @@ impl Store {
             )));
         }
         let now = now_ms();
-        let mut out = Vec::new();
-        self.atomic(&mut out, |s, _| {
+        self.atomic(out, |s, out| {
             if enabled {
                 s.db.execute(
                     "UPDATE rules SET status = ?2, disabled_reason = NULL, updated_at = ?3
@@ -119,7 +125,7 @@ impl Store {
                     "after": { "name": rule.name, "status": wanted },
                 }),
             )?;
-            Ok(())
+            out.changed(&s.db, id)
         })?;
         Ok(view(&self.db, id)?)
     }
@@ -136,8 +142,12 @@ pub(crate) async fn set(
     headers: HeaderMap,
     Json(b): Json<StatusBody>,
 ) -> Reply {
-    let store = s.store.lock().unwrap();
-    let m = authorize(&store, &headers, Need::Signed)?.into_member()?;
-    let rule = store.set_rule_status(&m, &b.id, b.enabled)?;
+    let mut out = Out::default();
+    let rule = {
+        let store = s.store.lock().unwrap();
+        let m = authorize(&store, &headers, Need::Signed)?.into_member()?;
+        store.set_rule_status(&m, &b.id, b.enabled, &mut out)?
+    };
+    announce(&s, out);
     Ok(Json(json!(rule)))
 }

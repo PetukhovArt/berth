@@ -2,7 +2,7 @@ use crate::admin::{record, AuditAction};
 use crate::org::workspace_exists;
 use crate::rights::{authorize, Member, Need, Permission, Refusal};
 use crate::server::{Reply, Shared};
-use crate::store::{now_ms, random_token, Event, Store};
+use crate::store::{now_ms, random_token, Store};
 use anyhow::Result;
 use axum::extract::State;
 use axum::http::HeaderMap;
@@ -10,6 +10,7 @@ use axum::Json;
 use berth_core::rules::decide::rule_version;
 use berth_core::rules::validate::validate;
 use berth_core::rules::{Rule, Scope};
+use frame::{announce, Out};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -18,6 +19,7 @@ use skip::RuleSkip;
 mod approval;
 pub(crate) mod canvas;
 mod cause;
+pub(crate) mod frame;
 pub(crate) mod run;
 pub(crate) mod skip;
 pub(crate) mod status;
@@ -150,7 +152,7 @@ impl Store {
         by: &Member,
         rule: &Rule,
         edit: Option<&Edit>,
-        out: &mut Vec<Event>,
+        out: &mut Out,
     ) -> Result<Published, Refusal> {
         let scope = rule.scope.to_string();
         let version = rule_version(rule);
@@ -197,6 +199,7 @@ impl Store {
             )?;
             run::schedule(&s.db, &id, rule, before.is_some())?;
             s.supersede_approvals(&id, out)?;
+            out.changed(&s.db, &id)?;
             record(
                 &s.db,
                 (&by.id, &by.name),
@@ -272,9 +275,10 @@ impl Store {
         Ok((edit.id.clone(), held, status))
     }
 
-    fn delete_rule(&mut self, by: &Member, id: &str) -> Result<(), Refusal> {
+    fn delete_rule(&mut self, by: &Member, id: &str, out: &mut Out) -> Result<(), Refusal> {
         let status::Managed { name, version, .. } = self.managed_rule(by, id)?;
         let tx = self.db.transaction()?;
+        out.changed(&tx, id)?;
         run::forget(&tx, id)?;
         tx.execute("DELETE FROM rule_approvals WHERE rule = ?1", [id])?;
         tx.execute("DELETE FROM rule_versions WHERE rule = ?1", [id])?;
@@ -348,16 +352,15 @@ pub(crate) async fn publish(
         Some(agent) => Some(m.acting_for(&store, Some(agent))?),
         None => None,
     };
-    let mut out = Vec::new();
+    let mut out = Out::default();
     let published = match agent {
         Some(agent) if !m.holds(Permission::RulesAutopublish) => store
             .submit_rule(&m, &agent, &rule, &mut out)
             .map_err(Refusal::Internal)?,
         _ => store.publish_rule(&m, &rule, edit.as_ref(), &mut out)?,
     };
-    for event in out {
-        let _ = s.appended.send(event);
-    }
+    drop(store);
+    announce(&s, out);
     Ok(Json(json!(published)))
 }
 
@@ -371,8 +374,12 @@ pub(crate) async fn delete(
     headers: HeaderMap,
     Json(b): Json<DeleteBody>,
 ) -> Reply {
-    let mut store = s.store.lock().unwrap();
-    let m = authorize(&store, &headers, Need::Signed)?.into_member()?;
-    store.delete_rule(&m, &b.id)?;
+    let mut out = Out::default();
+    {
+        let mut store = s.store.lock().unwrap();
+        let m = authorize(&store, &headers, Need::Signed)?.into_member()?;
+        store.delete_rule(&m, &b.id, &mut out)?;
+    }
+    announce(&s, out);
     Ok(Json(json!({ "ok": true })))
 }

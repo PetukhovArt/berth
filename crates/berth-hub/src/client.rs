@@ -7,14 +7,15 @@ use crate::org::{OrgChange, OrgProposal, OrgView, ResolvedRemote};
 use crate::presence::Present;
 use crate::protocol::{
     HubVersion, Peer, BERTH_VERSION, CAPABILITY_RULES, CAPABILITY_RULE_CANVAS,
-    CAPABILITY_RULE_EDIT, CAPABILITY_STORE, HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
+    CAPABILITY_RULE_EDIT, CAPABILITY_RULE_STREAM, CAPABILITY_STORE, HUB_PROTOCOL, PROTOCOL_HEADER,
+    VERSION_HEADER,
 };
 use crate::rights::Me;
 use crate::rules::canvas::{RuleCanvas, CANVAS_RUNS};
 pub use crate::rules::run::{DispatchDone, DispatchStep, RuleDispatch};
 use crate::rules::{Published, RuleView};
 use crate::store::{ChannelSummary, Event, Mention, KIND_MESSAGE};
-use crate::stream::Subscription;
+use crate::stream::{RuleSubscription, Subscription};
 use crate::tls::Endpoint;
 use anyhow::{anyhow, bail, Result};
 use berth_core::rules::filter::RuleEvent;
@@ -612,6 +613,18 @@ impl HubClient {
     pub async fn subscribe(&self, after: Option<i64>) -> Result<Subscription> {
         compatible(&self.probe().await?)?;
         Subscription::open(&self.endpoint, &self.token, after).await
+    }
+
+    pub async fn subscribe_rules(&self) -> Result<RuleSubscription> {
+        let hub = self.probe().await?;
+        compatible(&hub)?;
+        if !hub.capabilities.iter().any(|c| c == CAPABILITY_RULE_STREAM) {
+            bail!(
+                "the hub runs berth {}, which sends no live rule runs: update it to {BERTH_VERSION} or newer",
+                hub.version
+            );
+        }
+        RuleSubscription::open(&self.endpoint, &self.token).await
     }
 
     pub async fn report_presence(&self, channels: &HashMap<String, Vec<String>>) -> Result<()> {

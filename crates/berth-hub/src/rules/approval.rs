@@ -5,12 +5,13 @@ use rusqlite::{params, OptionalExtension};
 use serde_json::json;
 
 use super::canvas::WaitingVersion;
+use super::frame::Out;
 use super::run::{schedule, RULES_CHANNEL};
 use super::{view, Approval, Published, LIVE};
 use crate::admin::{record, AuditAction};
 use crate::rights::{Member, Permission};
 use crate::store::{
-    now_ms, random_token, Event, Store, EVENT_TAG, KIND_ANSWER, KIND_REQUEST, KIND_SETTLED,
+    now_ms, random_token, Store, EVENT_TAG, KIND_ANSWER, KIND_REQUEST, KIND_SETTLED,
 };
 
 pub(super) const APPROVAL_TABLE: &str = "
@@ -77,7 +78,7 @@ impl Store {
         by: &Member,
         agent: &str,
         rule: &Rule,
-        out: &mut Vec<Event>,
+        out: &mut Out,
     ) -> Result<Published> {
         let mut published = None;
         self.atomic(out, |s, out| {
@@ -87,13 +88,7 @@ impl Store {
         Ok(published.expect("set by the committed transaction"))
     }
 
-    fn submit(
-        &self,
-        by: &Member,
-        agent: &str,
-        rule: &Rule,
-        out: &mut Vec<Event>,
-    ) -> Result<Published> {
+    fn submit(&self, by: &Member, agent: &str, rule: &Rule, out: &mut Out) -> Result<Published> {
         let scope = rule.scope.to_string();
         let version = rule_version(rule);
         let before: Option<(String, String, String)> = self
@@ -194,6 +189,7 @@ impl Store {
             options: OPTIONS.map(String::from).to_vec(),
         };
         out.push(event);
+        out.changed(&self.db, &id)?;
         Ok(Published {
             rule: view(&self.db, &id)?,
             changed: true,
@@ -317,7 +313,7 @@ impl Store {
         Ok(())
     }
 
-    pub(super) fn supersede_approvals(&self, rule: &str, out: &mut Vec<Event>) -> Result<()> {
+    pub(super) fn supersede_approvals(&self, rule: &str, out: &mut Out) -> Result<()> {
         let open = self.rows(
             "SELECT channel, seq, agent FROM rule_approvals WHERE rule = ?1 AND status = ?2",
             params![rule, PENDING],
@@ -345,7 +341,7 @@ impl Store {
         Ok(())
     }
 
-    pub(super) fn settle_approvals(&self, out: &mut Vec<Event>) -> Result<()> {
+    pub(super) fn settle_approvals(&self, out: &mut Out) -> Result<()> {
         let open = self.rows(
             "SELECT a.rule, a.version, a.channel, a.seq, r.owner
              FROM rule_approvals a JOIN rules r ON r.id = a.rule WHERE a.status = ?1",
@@ -364,7 +360,11 @@ impl Store {
             let Some(allow) = self.verdict_of(&owner, &channel, seq)? else {
                 continue;
             };
-            if let Err(e) = self.atomic(out, |s, _| s.decide(&rule, &version, &owner, allow)) {
+            let decided = self.atomic(out, |s, out| {
+                s.decide(&rule, &version, &owner, allow)?;
+                out.changed(&s.db, &rule)
+            });
+            if let Err(e) = decided {
                 tracing::warn!(rule = %rule, error = %e, "rules: deciding an approval failed");
             }
         }

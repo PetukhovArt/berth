@@ -83,6 +83,43 @@ fn ended(status: &str) -> Option<RunOutcome> {
     serde_json::from_value(Value::String(status.to_owned())).ok()
 }
 
+const SELECT_RUN: &str =
+    "SELECT r.id, r.version, r.status, r.reason, r.workspace, r.created_at, r.updated_at,
+       r.state, v.ast
+     FROM rule_runs r LEFT JOIN rule_versions v ON v.rule = r.rule AND v.version = r.version";
+
+type RunRow = (RunView, String, Option<String>);
+
+fn run_row(r: &rusqlite::Row) -> rusqlite::Result<RunRow> {
+    let run = RunView {
+        id: r.get(0)?,
+        version: r.get(1)?,
+        status: r.get(2)?,
+        reason: r.get(3)?,
+        workspace: r.get(4)?,
+        created_at: r.get(5)?,
+        updated_at: r.get(6)?,
+        event: None,
+        steps: Vec::new(),
+    };
+    Ok((run, r.get(7)?, r.get(8)?))
+}
+
+fn with_steps((mut run, state, ast): RunRow) -> RunView {
+    let state: Option<RunState> = serde_json::from_str(&state).ok();
+    let version: Option<Rule> = ast.and_then(|ast| serde_json::from_str(&ast).ok());
+    if let Some(state) = &state {
+        run.event = state.event.as_ref().map(|e| RunEvent {
+            kind: e.kind.clone(),
+            at_ms: e.at_ms,
+        });
+        if let Some(rule) = &version {
+            run.steps = progress(rule, state, ended(&run.status));
+        }
+    }
+    run
+}
+
 impl Store {
     fn rules_seen_by(&self, m: &Member) -> Result<Vec<RuleView>> {
         let mut st = self.db.prepare(&format!(
@@ -94,43 +131,17 @@ impl Store {
     }
 
     fn last_runs(&self, rule: &str, limit: usize) -> Result<Vec<RunView>> {
-        let mut st = self.db.prepare(
-            "SELECT r.id, r.version, r.status, r.reason, r.workspace, r.created_at, r.updated_at,
-               r.state, v.ast
-             FROM rule_runs r LEFT JOIN rule_versions v ON v.rule = r.rule AND v.version = r.version
-             WHERE r.rule = ?1 ORDER BY r.created_at DESC, r.id LIMIT ?2",
+        let rows = self.rows(
+            &format!("{SELECT_RUN} WHERE r.rule = ?1 ORDER BY r.created_at DESC, r.id LIMIT ?2"),
+            params![rule, limit as i64],
+            run_row,
         )?;
-        let rows = st.query_map(params![rule, limit as i64], |r| {
-            let run = RunView {
-                id: r.get(0)?,
-                version: r.get(1)?,
-                status: r.get(2)?,
-                reason: r.get(3)?,
-                workspace: r.get(4)?,
-                created_at: r.get(5)?,
-                updated_at: r.get(6)?,
-                event: None,
-                steps: Vec::new(),
-            };
-            Ok((run, r.get::<_, String>(7)?, r.get::<_, Option<String>>(8)?))
-        })?;
-        let mut runs = Vec::new();
-        for row in rows {
-            let (mut run, state, ast) = row?;
-            let state: Option<RunState> = serde_json::from_str(&state).ok();
-            let version: Option<Rule> = ast.and_then(|ast| serde_json::from_str(&ast).ok());
-            if let Some(state) = &state {
-                run.event = state.event.as_ref().map(|e| RunEvent {
-                    kind: e.kind.clone(),
-                    at_ms: e.at_ms,
-                });
-                if let Some(rule) = &version {
-                    run.steps = progress(rule, state, ended(&run.status));
-                }
-            }
-            runs.push(run);
-        }
-        Ok(runs)
+        Ok(rows.into_iter().map(with_steps).collect())
+    }
+
+    pub(super) fn run_view(&self, run: &str) -> Result<Option<RunView>> {
+        let rows = self.rows(&format!("{SELECT_RUN} WHERE r.id = ?1"), [run], run_row)?;
+        Ok(rows.into_iter().map(with_steps).next())
     }
 
     fn open_proposals(&self) -> Result<Vec<OrgProposal>> {
