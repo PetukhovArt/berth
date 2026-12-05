@@ -13,9 +13,22 @@ use std::process::{Command, Stdio};
 
 pub(crate) const PROGRAM_VAR: &str = "BERTH_STORE_HOOK";
 pub(crate) const PUSHER_VAR: &str = "BERTH_STORE_PUSHER";
-pub(crate) const SCRIPT: &str = "#!/bin/sh\nexec \"$BERTH_STORE_HOOK\" hub _store-hook\n";
-const NO_PUSHER: &str =
-    "the Hub Store takes a push only through the hub: push to `<hub url>/store/org.git`";
+macro_rules! no_pusher {
+    () => {
+        "the Hub Store takes a push only through the hub: push to `<hub url>/store/org.git`"
+    };
+}
+pub(crate) const SCRIPT: &str = concat!(
+    "#!/bin/sh\n",
+    "if [ -z \"$BERTH_STORE_HOOK\" ]; then\n",
+    "  echo '",
+    no_pusher!(),
+    "' >&2\n",
+    "  exit 1\n",
+    "fi\n",
+    "exec \"$BERTH_STORE_HOOK\" hub _store-hook\n",
+);
+const NO_PUSHER: &str = no_pusher!();
 
 pub fn pre_receive() -> i32 {
     match checked_push() {
@@ -244,6 +257,15 @@ mod tests {
         let value = pusher_env(&by);
         assert!(!value.contains(['/', '+', '=', ':']), "{value}");
         assert_eq!(pusher_from_env(Some(&value)).unwrap(), by);
+    }
+
+    #[test]
+    fn the_hook_script_refuses_a_push_that_did_not_come_through_the_hub() {
+        let check = SCRIPT.find("-z \"$BERTH_STORE_HOOK\"").unwrap();
+        let exec = SCRIPT.find("exec \"$BERTH_STORE_HOOK\"").unwrap();
+        assert!(check < exec, "{SCRIPT}");
+        assert!(SCRIPT.contains(&format!("echo '{NO_PUSHER}' >&2\n  exit 1\n")));
+        assert!(!NO_PUSHER.contains('\''));
     }
 
     #[test]

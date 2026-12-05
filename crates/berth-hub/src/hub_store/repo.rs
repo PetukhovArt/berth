@@ -150,6 +150,30 @@ impl HubStore {
         if !self.hooked() {
             self.write_hook().await?;
         }
+        self.pin_hooks_path().await
+    }
+
+    async fn pin_hooks_path(&self) -> Result<()> {
+        let mut hooks = self.repo().join("hooks");
+        if hooks.is_relative() {
+            hooks = std::env::current_dir()
+                .context("find the hub's working directory")?
+                .join(hooks);
+        }
+        let hooks = hooks.to_string_lossy().into_owned();
+        let hooks = if std::path::MAIN_SEPARATOR == '\\' {
+            hooks.replace('\\', "/")
+        } else {
+            hooks
+        };
+        let mut get = self.in_repo();
+        get.args(["config", "--local", "--get", "core.hooksPath"]);
+        let out = run(&mut get, None).await?;
+        if out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == hooks {
+            return Ok(());
+        }
+        self.git(&["config", "--local", "core.hooksPath", hooks.as_str()])
+            .await?;
         Ok(())
     }
 
