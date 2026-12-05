@@ -17,7 +17,9 @@ use crate::store::{now_ms, Store};
 
 const UNPLACED: &str = "unplaced";
 const FAILED: &str = "failed";
+const PENDING: &str = "pending";
 const ID_PREFIX: &str = "mw-";
+const RUN_ENDED: &str = "the rule run ended before a Machine started the Agent";
 
 pub(crate) struct Ask<'a> {
     pub(crate) project: &'a str,
@@ -74,6 +76,24 @@ fn member_of(db: &Connection, id: &str) -> Result<Option<Member>> {
         role_name,
         None,
     )?))
+}
+
+pub(super) fn fail_unstarted_work_of_runs(db: &Connection, runs: &str, value: &str) -> Result<()> {
+    db.execute(
+        &format!(
+            "UPDATE machine_work SET status = ?2, result = ?3, updated_at = ?4
+             WHERE status IN (?5, ?6) AND run IN ({runs})"
+        ),
+        params![
+            value,
+            FAILED,
+            json!({ "error": RUN_ENDED }).to_string(),
+            now_ms(),
+            UNPLACED,
+            PENDING
+        ],
+    )?;
+    Ok(())
 }
 
 fn refusal_text(refusal: Refusal) -> String {

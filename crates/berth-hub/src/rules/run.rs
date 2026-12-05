@@ -197,6 +197,7 @@ pub(super) fn forget(db: &Connection, rule_id: &str) -> Result<()> {
         &format!("DELETE FROM rule_waits WHERE run IN ({runs})"),
         [rule_id],
     )?;
+    super::place::fail_unstarted_work_of_runs(db, runs, rule_id)?;
     db.execute(
         &format!(
             "UPDATE rule_dispatch SET status = 'cancelled', updated_at = ?2
@@ -350,6 +351,7 @@ impl Store {
 
     fn end(&self, run: &str, status: &str, reason: Option<&str>) -> Result<()> {
         self.cancel("run", run)?;
+        super::place::fail_unstarted_work_of_runs(&self.db, "SELECT ?1", run)?;
         self.db.execute(
             "UPDATE rule_runs SET status = ?2, reason = ?3, updated_at = ?4 WHERE id = ?1",
             params![run, status, reason, now_ms()],
