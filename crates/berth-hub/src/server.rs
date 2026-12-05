@@ -72,6 +72,7 @@ pub struct Options {
     pub auth: Option<AuthConfig>,
     pub ping_every: Duration,
     pub protocol: u32,
+    pub personal_hub: bool,
 }
 
 impl Default for Options {
@@ -83,6 +84,7 @@ impl Default for Options {
             auth: None,
             ping_every: PING_EVERY,
             protocol: HUB_PROTOCOL,
+            personal_hub: false,
         }
     }
 }
@@ -128,7 +130,8 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
     let auth = options.auth.unwrap_or_default();
     auth.check_transport(acceptor.is_some())?;
     let auth = Arc::new(Auth::new(auth)?);
-    let store = Store::open(db)?;
+    let mut store = Store::open(db)?;
+    store.personal_hub = options.personal_hub;
     let admin_token = store.admin_token(options.admin_token)?;
     let presence_ttl = options.presence_ttl;
     let state = Shared {

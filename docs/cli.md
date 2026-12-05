@@ -477,9 +477,15 @@ A proposal changes nothing until it is applied. Any approved person can propose;
 JSON list of changes, or the proposal `berth org propose` printed: save it, edit its `changes`, and
 pass it to `apply --file`. A change is `{"SaveWorkspace": {"id": null, "name": "Shop", "slug":
 "shop"}}`, `{"AssignProject": {"project": "<id>", "workspace": "shop"}}`, `{"Link": {"provider":
-"shop", "consumer": "billing", "read": false, "work": false}}`, `{"Unlink": {...}}` or
-`{"RemoveWorkspace": {"id": "shop"}}`; a Workspace is
+"shop", "consumer": "billing", "read": false, "work": false}}`, `{"Unlink": {...}}`,
+`{"RemoveWorkspace": {"id": "shop"}}`, `{"ClaimNamespace": {"namespace": "gitlab.example.com/acme"}}`
+or `{"ReleaseNamespace": {...}}`; a Workspace is
 named by its id or its slug, so one change can put a Project in a Workspace an earlier change makes.
+
+A team hub that claims a namespace keeps Projects only for remotes inside it, so the remotes of your
+private repos stay off it; while it claims none, it keeps one for every remote its members register,
+and `berth org apply` says so. To claim one, put the `ClaimNamespace` change in a file, then run
+`berth org propose --file` and `berth org apply` (see [team-hub.md](team-hub.md)).
 
 The hub in your daemon holds your own Workspaces (`berth workspace`), kept equal to the tree. Applying
 a proposal there changes the tree too: a new Workspace appears, a renamed one takes its new name, and

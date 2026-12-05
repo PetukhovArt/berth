@@ -286,8 +286,12 @@ _Avoid_: instruct permission check, trust list
 The company on a hub (`organization` in `hub.db`, `GET /org`). A hub holds exactly one, `org`; its Workspaces and its Projects on the hub hang off it.
 _Avoid_: team, tenant, company
 
+**Namespace**
+A forge host and a group path the Organization claims, such as `gitlab.example.com/acme`, or a host alone (`namespaces` in `hub.db`, `OrgChange::ClaimNamespace` and `ReleaseNamespace`, with `workspaces.manage`). Once a team hub claims one, it makes a Project on the hub only for a remote inside a Namespace and stops listing those outside every Namespace that are in no Workspace; while it claims none it takes every remote. The hub in a daemon (`Options::personal_hub`) takes every remote either way.
+_Avoid_: group (alone), scope
+
 **Project on the hub**
-One repo as the hub knows it (`OrgProject`, `projects` in `hub.db`), keyed by its Remote Key, so every member's clone of that repo is the same Project on the hub. A daemon asks for its id with `POST /org/projects/resolve`; the row is made on first ask, with no Workspace yet. The local Project on one machine is a checkout of it.
+One repo as the hub knows it (`OrgProject`, `projects` in `hub.db`), keyed by its Remote Key, so every member's clone of that repo is the same Project on the hub. A daemon asks for its id with `POST /org/projects/resolve`; the row is made on first ask, with no Workspace yet, when the hub admits the remote (see Namespace). The local Project on one machine is a checkout of it.
 _Avoid_: hub repo, shared project
 
 **Workspace Link**

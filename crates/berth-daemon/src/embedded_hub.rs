@@ -71,7 +71,15 @@ async fn launch(store: &Store) -> Result<Running> {
     if let Some(dir) = db.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let hub = berth_hub::serve(&db, SocketAddr::from(([127, 0, 0, 1], 0)), None, None).await?;
+    let hub = berth_hub::serve_with(
+        &db,
+        SocketAddr::from(([127, 0, 0, 1], 0)),
+        berth_hub::Options {
+            personal_hub: true,
+            ..berth_hub::Options::default()
+        },
+    )
+    .await?;
     match owner(store, &hub).await {
         Ok(client) => Ok(Running {
             client,

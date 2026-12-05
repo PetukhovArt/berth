@@ -319,3 +319,80 @@ reaction:
     let again = ann.org_change(&remove).await.unwrap_err().to_string();
     assert!(again.contains("(404)"), "{again}");
 }
+
+#[tokio::test]
+async fn a_claimed_namespace_keeps_remotes_outside_it_off_the_hub() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = start(&dir).await;
+    let ann = person(&url, "ann", "admin").await;
+    let bob = member(&url, "bob").await;
+    let tools = "git@github.com:bob/tools.git".to_string();
+    let old = "git@github.com:bob/old.git".to_string();
+    let diary = "git@github.com:bob/diary.git".to_string();
+    let shop = "git@gitlab.example.com:acme/shop.git".to_string();
+
+    let before = bob
+        .resolve_projects(&[tools.clone(), old.clone()])
+        .await
+        .unwrap();
+    let tools_id = before[0].project.clone().expect("no namespace claimed");
+    assert!(before[1].project.is_some(), "no namespace claimed");
+    let org = bob.org().await.unwrap();
+    assert!(org.namespaces.is_empty());
+    assert_eq!(org.projects.len(), 2);
+    ann.org_change(&save("Tools", "tools")).await.unwrap();
+    ann.org_change(&OrgChange::AssignProject {
+        project: tools_id.clone(),
+        workspace: Some("tools".into()),
+    })
+    .await
+    .unwrap();
+
+    let claim = OrgChange::ClaimNamespace {
+        namespace: "https://GitLab.example.com/Acme/".into(),
+    };
+    let refused = bob.org_change(&claim).await.unwrap_err().to_string();
+    assert!(refused.contains("(403)"), "{refused}");
+    let org = ann.org_change(&claim).await.unwrap();
+    assert_eq!(org.namespaces, vec!["gitlab.example.com/acme".to_string()]);
+    assert_eq!(
+        org.projects.iter().map(|p| &p.id).collect::<Vec<_>>(),
+        vec![&tools_id],
+        "a Project outside the namespace stays listed only while it is in a Workspace"
+    );
+    let rows = audit_of(&url, "gitlab.example.com/acme").await;
+    assert_eq!(rows[0].0, AuditAction::NamespaceClaimed, "{rows:?}");
+
+    let resolved = bob
+        .resolve_projects(&[shop.clone(), diary.clone(), old.clone(), tools.clone()])
+        .await
+        .unwrap();
+    let shop_id = resolved[0].project.clone().expect("inside the namespace");
+    assert_eq!(resolved[1].project, None);
+    assert_eq!(resolved[2].project, None);
+    assert_eq!(resolved[3].project.as_deref(), Some(tools_id.as_str()));
+    let org = bob.org().await.unwrap();
+    let remotes: Vec<&str> = org.projects.iter().map(|p| p.remote.as_str()).collect();
+    assert_eq!(
+        remotes,
+        vec!["github.com/bob/tools", "gitlab.example.com/acme/shop"]
+    );
+    let again = ann
+        .resolve_projects(&["https://gitlab.example.com/acme/shop".into()])
+        .await
+        .unwrap();
+    assert_eq!(again[0].project.as_deref(), Some(shop_id.as_str()));
+
+    ann.org_change(&OrgChange::ReleaseNamespace {
+        namespace: "gitlab.example.com/acme".into(),
+    })
+    .await
+    .unwrap();
+    let org = bob.org().await.unwrap();
+    assert!(org.namespaces.is_empty());
+    assert_eq!(
+        org.projects.len(),
+        3,
+        "with no namespace left the hub lists every Project again, and never stored the refused one"
+    );
+}

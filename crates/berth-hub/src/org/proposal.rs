@@ -272,6 +272,7 @@ mod tests {
                 name: "Organization".into(),
                 created_at: 0,
             },
+            namespaces: Vec::new(),
             workspaces: vec![OrgWorkspace {
                 id: "w-1".into(),
                 name: "Billing".into(),

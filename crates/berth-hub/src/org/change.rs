@@ -35,6 +35,12 @@ pub enum OrgChange {
     RemoveWorkspace {
         id: String,
     },
+    ClaimNamespace {
+        namespace: String,
+    },
+    ReleaseNamespace {
+        namespace: String,
+    },
 }
 
 pub fn reach(db: &Connection, provider: &str) -> rusqlite::Result<Vec<String>> {
@@ -86,6 +92,10 @@ pub(super) fn apply_change(
         } => link(db, actor, &provider, &consumer, (read, work)),
         OrgChange::Unlink { provider, consumer } => unlink(db, actor, &provider, &consumer),
         OrgChange::RemoveWorkspace { id } => remove_workspace(db, actor, &id),
+        OrgChange::ClaimNamespace { namespace } => super::namespace::claim(db, actor, &namespace),
+        OrgChange::ReleaseNamespace { namespace } => {
+            super::namespace::release(db, actor, &namespace)
+        }
     }
 }
 

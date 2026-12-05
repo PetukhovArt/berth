@@ -6,14 +6,16 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use berth_core::git_remote::GitRemote;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 mod change;
+mod namespace;
 mod proposal;
 pub(crate) use change::{change, workspace_exists};
 pub use change::{reach, OrgChange};
+use namespace::Admission;
 pub(crate) use proposal::{apply as apply_proposal, list as proposals, propose};
 pub use proposal::{from_forge_groups, slug_of, OrgProposal, ProposalStatus};
 
@@ -79,6 +81,8 @@ pub struct WorkspaceLink {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrgView {
     pub organization: Organization,
+    #[serde(default)]
+    pub namespaces: Vec<String>,
     #[serde(default)]
     pub workspaces: Vec<OrgWorkspace>,
     #[serde(default)]
@@ -162,6 +166,7 @@ impl Store {
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
+        let admission = Admission::of(&self.db, self.personal_hub)?;
         let projects = self
             .db
             .prepare(
@@ -178,7 +183,10 @@ impl Store {
                     created_at: r.get(5)?,
                 })
             })?
-            .collect::<rusqlite::Result<_>>()?;
+            .collect::<rusqlite::Result<Vec<OrgProject>>>()?
+            .into_iter()
+            .filter(|p| p.workspace.is_some() || admission.admits(&p.remote))
+            .collect();
         let links = self
             .db
             .prepare(
@@ -196,6 +204,7 @@ impl Store {
             .collect::<rusqlite::Result<_>>()?;
         Ok(OrgView {
             organization,
+            namespaces: admission.namespaces(),
             workspaces,
             projects,
             links,
@@ -203,11 +212,13 @@ impl Store {
     }
 
     fn resolve_projects(&mut self, remotes: &[String]) -> Result<Vec<ResolvedRemote>> {
+        let personal_hub = self.personal_hub;
         let tx = self.db.transaction()?;
+        let admission = Admission::of(&tx, personal_hub)?;
         let mut resolved = Vec::with_capacity(remotes.len());
         for remote in remotes {
             let project = match GitRemote::parse(remote) {
-                Some(parsed) => Some(project_of(&tx, &parsed)?),
+                Some(parsed) => project_of(&tx, &parsed, &admission)?,
                 None => None,
             };
             resolved.push(ResolvedRemote {
@@ -220,17 +231,31 @@ impl Store {
     }
 }
 
-fn project_of(db: &Connection, remote: &GitRemote) -> Result<String> {
+fn project_of(
+    db: &Connection,
+    remote: &GitRemote,
+    admission: &Admission,
+) -> Result<Option<String>> {
     let key = remote.key();
+    if !admission.admits(&key) {
+        return Ok(db
+            .query_row(
+                "SELECT id FROM projects
+                 WHERE remote = ?1 AND subpath = '' AND workspace IS NOT NULL",
+                [&key],
+                |r| r.get(0),
+            )
+            .optional()?);
+    }
     let name = remote.path.rsplit('/').next().unwrap_or(&remote.path);
     db.execute(
         "INSERT INTO projects (id, remote, subpath, name, created_at) VALUES (?1, ?2, '', ?3, ?4)
          ON CONFLICT (remote, subpath) DO NOTHING",
         params![format!("p-{}", &random_token()[..12]), key, name, now_ms()],
     )?;
-    Ok(db.query_row(
+    Ok(Some(db.query_row(
         "SELECT id FROM projects WHERE remote = ?1 AND subpath = ''",
         [&key],
         |r| r.get(0),
-    )?)
+    )?))
 }

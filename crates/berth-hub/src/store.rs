@@ -58,6 +58,7 @@ const CHANNELS_SEEN_BY: &str = "SELECT channel FROM channel_members WHERE member
 
 pub struct Store {
     pub(crate) db: Connection,
+    pub(crate) personal_hub: bool,
 }
 
 pub(crate) fn random_token() -> String {
@@ -119,7 +120,10 @@ impl Store {
         crate::auth::prepare_auth(&mut db)?;
         crate::org::prepare_org(&db)?;
         crate::rules::prepare_rules(&db)?;
-        Ok(Self { db })
+        Ok(Self {
+            db,
+            personal_hub: false,
+        })
     }
 
     pub fn admin_token(&self, preset: Option<String>) -> Result<String> {

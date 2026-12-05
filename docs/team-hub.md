@@ -198,6 +198,17 @@ of a remote at `POST /org/projects/resolve`, which adds the Project the first ti
 hub that has them lists `org` under `capabilities` at `GET /version`. Nothing in the app shows them
 yet.
 
+What the team sees of your Projects depends on the namespaces the Organization claims. A namespace
+is a forge host and a group path, such as `gitlab.example.com/acme`, or a host alone for every repo
+on it. While the hub claims no namespace, it adds a Project for the remote of every Project a
+member's daemon registers, private ones included, and every member reads it at `GET /org`. Once it
+claims one, it adds Projects only for remotes inside a namespace: for any other remote `resolve`
+answers with no Project and stores nothing, and `GET /org` stops listing the Projects outside every
+namespace that are in no Workspace. A person with `workspaces.manage` claims a namespace with
+`ClaimNamespace` and gives it up with `ReleaseNamespace`, both at `POST /org/change` or in a
+proposal, each audited; `GET /org` lists the claimed ones under `namespaces`. The hub in your daemon
+serves only you and takes every remote, with or without a namespace.
+
 A Workspace on the hub groups the Projects one team owns, and a link from one Workspace to another
 says the second one depends on the first. A person whose role holds `workspaces.manage` (the Admin
 role by default) changes them at `POST /org/change`: `SaveWorkspace` with a name and a slug,
@@ -219,7 +230,8 @@ hub keeps the edited list on the proposal. An applied proposal cannot be applied
 The daemon registers its own Projects with the hub it talks to: when a Project is added and each time
 the hub stream connects, it reads the remote of every Project the hub does not know yet (`origin`,
 else the first remote), resolves them in one call and keeps the ids. A Project with no remote is not
-registered, and a hub without `org` is left alone.
+registered, and a hub without `org` is left alone. A remote the hub refused is not sent again until
+the hub's namespaces change or the daemon restarts.
 
 ## Workspace rules
 

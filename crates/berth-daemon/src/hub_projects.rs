@@ -1,5 +1,6 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use anyhow::Result;
 use berth_core::git_remote::remote_key;
@@ -59,6 +60,12 @@ pub(crate) async fn register(store: &Store, hub_key: &str, hub: &impl OrgHub) ->
         );
         return Ok(0);
     }
+    let namespaces = hub.org().await?.namespaces;
+    let refused_before = refused_under(hub_key, &namespaces);
+    by_remote.retain(|remote, _| !refused_before.contains(remote));
+    if by_remote.is_empty() {
+        return Ok(0);
+    }
     let remotes: Vec<String> = by_remote
         .keys()
         .cloned()
@@ -66,16 +73,20 @@ pub(crate) async fn register(store: &Store, hub_key: &str, hub: &impl OrgHub) ->
         .into_iter()
         .collect();
     let mut rows = Vec::new();
+    let mut refused = BTreeSet::new();
     for chunk in remotes.chunks(RESOLVE_MAX) {
         for resolved in hub.resolve(chunk).await? {
-            let (Some(hub_project), Some(projects)) =
-                (resolved.project, by_remote.get(&resolved.remote))
-            else {
+            let Some(projects) = by_remote.get(&resolved.remote) else {
+                continue;
+            };
+            let Some(hub_project) = resolved.project else {
+                refused.insert(resolved.remote);
                 continue;
             };
             rows.extend(projects.iter().map(|p| (p.clone(), hub_project.clone())));
         }
     }
+    remember_refused(hub_key, namespaces, refused);
     let conn = store.conn();
     for (project, hub_project) in &rows {
         conn.execute(
@@ -85,6 +96,45 @@ pub(crate) async fn register(store: &Store, hub_key: &str, hub: &impl OrgHub) ->
         )?;
     }
     Ok(rows.len())
+}
+
+struct Refused {
+    namespaces: Vec<String>,
+    remotes: BTreeSet<String>,
+}
+
+static REFUSED: Mutex<BTreeMap<String, Refused>> = Mutex::new(BTreeMap::new());
+
+fn refused_under(hub_key: &str, namespaces: &[String]) -> BTreeSet<String> {
+    REFUSED
+        .lock()
+        .unwrap()
+        .get(hub_key)
+        .filter(|refused| refused.namespaces == namespaces)
+        .map(|refused| refused.remotes.clone())
+        .unwrap_or_default()
+}
+
+fn remember_refused(hub_key: &str, namespaces: Vec<String>, remotes: BTreeSet<String>) {
+    let mut all = REFUSED.lock().unwrap();
+    if let Some(refused) = all
+        .get_mut(hub_key)
+        .filter(|refused| refused.namespaces == namespaces)
+    {
+        refused.remotes.extend(remotes);
+        return;
+    }
+    if remotes.is_empty() {
+        all.remove(hub_key);
+    } else {
+        all.insert(
+            hub_key.to_owned(),
+            Refused {
+                namespaces,
+                remotes,
+            },
+        );
+    }
 }
 
 fn unregistered(store: &Store, hub_key: &str) -> Result<Vec<(String, PathBuf)>> {
@@ -298,6 +348,46 @@ pub(crate) mod tests {
 
         assert_eq!(register(&store, "embedded", &hub).await.unwrap(), 0);
         assert_eq!(hub.resolves.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_refused_remote_is_not_asked_again_until_the_namespaces_change() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let shop = repo(
+            tmp.path(),
+            "shop",
+            &[("origin", "git@gitlab.example.com:acme/shop.git")],
+        );
+        let diary = repo(
+            tmp.path(),
+            "diary",
+            &[("origin", "git@github.com:ann/diary.git")],
+        );
+        add(&store, "shop", &shop);
+        add(&store, "diary", &diary);
+        let hub = Counting::new(real_hub_as(tmp.path(), "admin").await);
+        let claim = |namespace: &str| OrgChange::ClaimNamespace {
+            namespace: namespace.into(),
+        };
+        hub.hub
+            .org_change(&claim("gitlab.example.com/acme"))
+            .await
+            .unwrap();
+        let team = "https://refusing-team.example.com";
+
+        assert_eq!(register(&store, team, &hub).await.unwrap(), 1);
+        assert!(hub_project(&store, "shop", team).unwrap().is_some());
+        assert_eq!(hub_project(&store, "diary", team).unwrap(), None);
+        assert_eq!(hub.resolves.load(Ordering::SeqCst), 1);
+
+        assert_eq!(register(&store, team, &hub).await.unwrap(), 0);
+        assert_eq!(hub.resolves.load(Ordering::SeqCst), 1);
+
+        hub.hub.org_change(&claim("github.com/ann")).await.unwrap();
+        assert_eq!(register(&store, team, &hub).await.unwrap(), 1);
+        assert!(hub_project(&store, "diary", team).unwrap().is_some());
+        assert_eq!(hub.resolves.load(Ordering::SeqCst), 2);
     }
 
     #[tokio::test]
