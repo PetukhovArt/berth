@@ -13,6 +13,9 @@ type Config = { providers: Record<string, Provider>; models: Record<string, stri
 const configPath = process.env.BERTH_ROUTES ?? process.env.VEYRA_ROUTES ?? join(homedir(), '.berth', 'routes.yaml')
 const port = Number(process.env.BERTH_ROUTER_PORT ?? process.env.VEYRA_ROUTER_PORT ?? 4466)
 const clientKey = process.env.BERTH_ROUTER_KEY ?? process.env.VEYRA_ROUTER_KEY
+const bind = process.env.BERTH_ROUTER_BIND || '127.0.0.1'
+const loopback = bind === 'localhost' || bind === '::1' || /^(::ffff:)?127\./.test(bind)
+if (!loopback && !clientKey) throw new Error(`BERTH_ROUTER_BIND=${bind} is reachable from other machines: set BERTH_ROUTER_KEY too`)
 const proxy = process.env.HTTPS_PROXY ?? process.env.https_proxy
 if (!proxy) throw new Error('HTTPS_PROXY is required: the router never calls upstream without it')
 const dispatcher = new ProxyAgent(proxy)
@@ -140,4 +143,7 @@ createServer((req, res) => {
     if (!res.headersSent) send(res, 500, { type: 'error', error: { type: 'api_error', message: error.message } })
     else res.end()
   })
-}).listen(port, '127.0.0.1', () => console.error(`model-router on http://127.0.0.1:${port}, config ${configPath}, proxy ${proxy}`))
+}).listen(port, bind, () => {
+  const host = bind.includes(':') ? `[${bind}]` : bind
+  console.error(`model-router on http://${host}:${port}, config ${configPath}, proxy ${proxy}`)
+})

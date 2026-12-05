@@ -411,9 +411,16 @@ routes:
 | Variable | Effect |
 |---|---|
 | `BERTH_ROUTES` | the routes file (default `~/.berth/routes.yaml`) |
-| `BERTH_ROUTER_PORT` | the port it listens on, on `127.0.0.1` only (default 4466) |
+| `BERTH_ROUTER_PORT` | the port it listens on (default 4466) |
+| `BERTH_ROUTER_BIND` | the address it listens on (default `127.0.0.1`); an address other machines can reach needs `BERTH_ROUTER_KEY`, and without it the router refuses to start |
 | `BERTH_ROUTER_KEY` | when set, a client must send it as `Authorization: Bearer` or `x-api-key` |
 | `HTTPS_PROXY` | required: the router sends every upstream request through this proxy and refuses to start without it |
+
+To share one router with a team, start it with `BERTH_ROUTER_BIND=0.0.0.0` and a `BERTH_ROUTER_KEY`,
+then register it on the team hub as a gateway Model Account (see Model access in `docs/team-hub.md`):
+`berth access account add corp-gateway --gateway http://<host>:4466`, with the key on stdin. A
+member's Agent that uses that account gets the URL as `ANTHROPIC_BASE_URL` and the key as
+`ANTHROPIC_AUTH_TOKEN`, which the router accepts as `Authorization: Bearer`.
 
 ## Desktop app settings
 
