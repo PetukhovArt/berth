@@ -30,6 +30,7 @@ impl Daemon {
         }
         let provider = match to {
             Backend::Terminal => {
+                crate::container::refuse_move(&self.store, id)?;
                 if agent::terminal(agent.kind).is_none() {
                     bail!(host_text!(
                         "daemon.noTerminalMode",

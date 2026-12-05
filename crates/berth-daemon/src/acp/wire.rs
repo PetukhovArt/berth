@@ -48,7 +48,17 @@ pub struct LaunchSpec {
 
 pub trait Host: Send + Sync {
     fn spawn(&self, spec: LaunchSpec) -> Result<Wire>;
+
+    fn claude_config_dir(&self) -> Option<PathBuf> {
+        None
+    }
+
+    fn permission_mode(&self) -> Option<&'static str> {
+        None
+    }
 }
+
+pub(crate) type Stop = Box<dyn Fn() + Send + Sync>;
 
 #[derive(Debug)]
 pub struct SpawnFailed(String);
@@ -70,10 +80,14 @@ type StderrTail = Arc<Mutex<VecDeque<String>>>;
 struct StdioProcess {
     pid: Option<u32>,
     stderr: StderrTail,
+    stop: Option<Stop>,
 }
 
 impl Process for StdioProcess {
     fn kill(&self) {
+        if let Some(stop) = &self.stop {
+            stop();
+        }
         if let Some(pid) = self.pid {
             if let Err(error) = platform::kill_process_tree(pid) {
                 tracing::debug!(pid, error, "ACP agent kill failed");
@@ -92,15 +106,7 @@ impl Host for DaemonHost {
             .with_context(|| format!("`{}` is not installed", spec.program))?;
         let (program, lead) = super::shim::unwrap(program);
         let mut command = Command::new(&program);
-        command
-            .args(&lead)
-            .args(&spec.args)
-            .current_dir(&spec.cwd)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .no_window();
+        command.args(&lead).args(&spec.args).current_dir(&spec.cwd);
         for name in berth_core::env::AGENT_SESSION_VARS
             .iter()
             .chain(berth_core::env::HOST_AGENT_SESSION_VARS)
@@ -110,29 +116,45 @@ impl Host for DaemonHost {
         command.envs(spec.env.iter().copied());
         command.envs(crate::model_access::leased_env(&self.agent));
         command.env(berth_core::env::AGENT_ID, &self.agent.0);
-        platform::lead_process_tree(&mut command);
-        let mut child = command.spawn().map_err(|error| {
-            anyhow::Error::new(SpawnFailed(format!("start {}: {error}", program.display())))
-        })?;
-        let stdin = child.stdin.take().context("agent stdin")?;
-        let stdout = child.stdout.take().context("agent stdout")?;
-        let stderr = child.stderr.take().context("agent stderr")?;
-        let process = Arc::new(StdioProcess {
-            pid: child.id(),
-            stderr: Default::default(),
-        });
-        let (inbound_tx, inbound) = mpsc::unbounded_channel();
-        let (outbound, outbound_rx) = mpsc::unbounded_channel();
-        let log = berth_core::paths::acp_log_path(&self.agent.0);
-        tokio::spawn(write_stdin(stdin, outbound_rx));
-        tokio::spawn(read_stderr(stderr, process.stderr.clone(), open_log(&log)));
-        tokio::spawn(read_stdout(stdout, child, inbound_tx));
-        Ok(Wire {
-            inbound,
-            outbound,
-            process,
-        })
+        pipe(command, &self.agent, &program, None)
     }
+}
+
+pub(crate) fn pipe(
+    mut command: Command,
+    agent: &AgentId,
+    program: &Path,
+    stop: Option<Stop>,
+) -> Result<Wire> {
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .no_window();
+    platform::lead_process_tree(&mut command);
+    let mut child = command.spawn().map_err(|error| {
+        anyhow::Error::new(SpawnFailed(format!("start {}: {error}", program.display())))
+    })?;
+    let stdin = child.stdin.take().context("agent stdin")?;
+    let stdout = child.stdout.take().context("agent stdout")?;
+    let stderr = child.stderr.take().context("agent stderr")?;
+    let process = Arc::new(StdioProcess {
+        pid: child.id(),
+        stderr: Default::default(),
+        stop,
+    });
+    let (inbound_tx, inbound) = mpsc::unbounded_channel();
+    let (outbound, outbound_rx) = mpsc::unbounded_channel();
+    let log = berth_core::paths::acp_log_path(&agent.0);
+    tokio::spawn(write_stdin(stdin, outbound_rx));
+    tokio::spawn(read_stderr(stderr, process.stderr.clone(), open_log(&log)));
+    tokio::spawn(read_stdout(stdout, child, inbound_tx));
+    Ok(Wire {
+        inbound,
+        outbound,
+        process,
+    })
 }
 
 fn open_log(path: &Path) -> Option<std::fs::File> {

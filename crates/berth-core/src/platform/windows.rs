@@ -263,6 +263,14 @@ pub fn login_shell() -> Option<String> {
     None
 }
 
+pub fn container_runtime(_names: &[&str]) -> Option<PathBuf> {
+    None
+}
+
+pub fn container_user() -> Option<String> {
+    None
+}
+
 pub fn posix_shell() -> Option<PathBuf> {
     let git = resolve_program("git")?;
     let mut level = git.parent();

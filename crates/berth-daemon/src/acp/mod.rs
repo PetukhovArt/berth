@@ -49,7 +49,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
 use tokio::time::sleep_until;
 use transcript::Transcript;
-use wire::{DaemonHost, Host};
+use wire::Host;
 
 const SESSION_READY_TIMEOUT: Duration = Duration::from_secs(180);
 const ACP_PROTOCOL_VERSION: u64 = 1;
@@ -208,6 +208,26 @@ impl Daemon {
         auto_title: bool,
         launch: ChatLaunch,
     ) -> Result<EntityId> {
+        self.create_acp_agent_as(
+            AgentId::generate(),
+            worktree,
+            name,
+            provider_id,
+            auto_title,
+            launch,
+        )
+        .await
+    }
+
+    pub(crate) async fn create_acp_agent_as(
+        self: &Arc<Self>,
+        id: AgentId,
+        worktree: WorktreeId,
+        name: String,
+        provider_id: &str,
+        auto_title: bool,
+        launch: ChatLaunch,
+    ) -> Result<EntityId> {
         let config = crate::config::Config::load();
         let provider = providers::resolve_enabled(&config.providers, provider_id)?;
         let access = crate::model_access::gate(
@@ -218,8 +238,7 @@ impl Daemon {
             launch.access.as_deref(),
         )
         .await?;
-        let id = AgentId::generate();
-        let host = Arc::new(DaemonHost { agent: id.clone() });
+        let host = crate::container::host_for(&self.store, &id)?;
         access.hold_for(&id);
         let created = self
             .create_acp_agent_with(
@@ -310,9 +329,7 @@ impl Daemon {
             .get_worktree(&agent.worktree_id)?
             .with_context(not_found::worktree)?;
         self.ensure_leased(agent_id)?;
-        let host = Arc::new(DaemonHost {
-            agent: agent_id.clone(),
-        });
+        let host = crate::container::host_for(&self.store, agent_id)?;
         let dir = crate::workspace_worktree::launch_dir(&self.store, &worktree);
         let live = self.acp_start(agent_id, &dir, &provider, agent.session_id, host)?;
         self.try_broadcast_acp_agent(agent_id);

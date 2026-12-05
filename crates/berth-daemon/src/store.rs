@@ -542,6 +542,7 @@ const MIGRATIONS: &[&str] = &[
       isolation      TEXT NOT NULL
     );
     ",
+    "ALTER TABLE agent_placements ADD COLUMN unattended INTEGER NOT NULL DEFAULT 0",
 ];
 
 pub struct Store {

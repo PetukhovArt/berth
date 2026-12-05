@@ -106,6 +106,16 @@ pub fn run_check() -> Result<()> {
     );
     println!("labels      {}", labels.join(" "));
     println!("isolation   {}", isolation.join(" "));
+    let container = &this["facts"]["container"];
+    if container["offered"].as_bool() == Some(true) {
+        println!(
+            "container   {} with image {}",
+            text(&container["runtime"]),
+            text(&container["image"])
+        );
+    } else if let Some(why) = container["why"].as_str() {
+        println!("container   not offered: {why}");
+    }
     if harnesses.is_empty() {
         println!("harnesses   none found on the PATH");
     } else {

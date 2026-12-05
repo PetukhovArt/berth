@@ -2,6 +2,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use anyhow::Result;
+use berth_core::machines::Isolation;
 use berth_core::{AgentId, AgentKind};
 use berth_hub::client::HubClient;
 use berth_hub::{MachineRegistration, MachineView};
@@ -72,8 +73,11 @@ async fn labels(daemon: &Daemon, config: &Config) -> Vec<String> {
     let mut labels = vec![
         format!("os:{}", std::env::consts::OS),
         format!("arch:{}", std::env::consts::ARCH),
-        "isolation:host".to_owned(),
+        Isolation::Host.label(),
     ];
+    if crate::container::offer(config).is_ok() {
+        labels.push(Isolation::Container.label());
+    }
     for kind in AgentKind::NATIVE {
         if daemon.cli_available(kind).await {
             labels.push(format!("harness:{}", kind.as_str()));
@@ -107,6 +111,13 @@ fn hub_project_ids(store: &Store, hub_key: &str) -> Result<Vec<String>> {
     Ok(rows)
 }
 
+fn container_fact(config: &Config) -> serde_json::Value {
+    match crate::container::offer(config) {
+        Ok(offer) => json!({ "offered": true, "runtime": offer.runtime, "image": offer.image }),
+        Err(why) => json!({ "offered": false, "why": why }),
+    }
+}
+
 pub(crate) async fn registration(
     daemon: &Daemon,
     config: &Config,
@@ -122,6 +133,7 @@ pub(crate) async fn registration(
             "capacity": { "max": config.machine_max_agents, "running": running_agents(store)? },
             "projects": hub_project_ids(store, hub_key)?,
             "berth": env!("CARGO_PKG_VERSION"),
+            "container": container_fact(config),
         }),
         accepts: config.machine_accept.clone(),
     })

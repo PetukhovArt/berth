@@ -1263,6 +1263,7 @@ impl Daemon {
         if &agent.worktree_id == worktree_id {
             return Ok(());
         }
+        crate::container::refuse_move(&self.store, id)?;
         let target = self.sibling_worktree(&agent, worktree_id)?;
         self.pending_moves.lock().unwrap().remove(id);
         let sref = SessionRef::Agent(id.clone());
@@ -1357,6 +1358,7 @@ impl Daemon {
         id: &AgentId,
         target: &Worktree,
     ) -> Result<EnterOutcome> {
+        crate::container::refuse_move(&self.store, id)?;
         let alive = self.is_alive(&SessionRef::Agent(id.clone()));
         // Same invalidation as `move_agent`: every cwd this process reports
         // until it respawns is the old checkout's.

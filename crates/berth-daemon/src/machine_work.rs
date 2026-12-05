@@ -10,6 +10,7 @@ use berth_hub::{MachineWork, Requester, WorkDone, WorkItem, WorkProject, KIND_ME
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+use crate::acp::ChatLaunch;
 use crate::config::{Config, MACHINE_ACCEPT_TEAM};
 use crate::registry::{CreateAgentSpec, Daemon};
 use crate::rule_hubs::RuleHubs;
@@ -156,6 +157,37 @@ pub(crate) fn remember_placement(
     Ok(())
 }
 
+fn mark_unattended(store: &Store, agent: &AgentId) -> Result<()> {
+    store.conn().execute(
+        "UPDATE agent_placements SET unattended = 1 WHERE agent_id = ?1",
+        [agent.as_str()],
+    )?;
+    Ok(())
+}
+
+fn forget_placement(store: &Store, agent: &AgentId) -> Result<()> {
+    store.conn().execute(
+        "DELETE FROM agent_placements WHERE agent_id = ?1",
+        [agent.as_str()],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn isolation_of(store: &Store, agent: &AgentId) -> Option<(Isolation, bool)> {
+    let (isolation, unattended): (String, bool) = store
+        .conn()
+        .query_row(
+            "SELECT isolation, unattended FROM agent_placements WHERE agent_id = ?1",
+            [agent.as_str()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .ok()
+        .flatten()?;
+    let isolation = serde_json::from_value(serde_json::Value::String(isolation)).ok()?;
+    Some((isolation, unattended))
+}
+
 pub(crate) fn requester_of(store: &Store, agent: &AgentId) -> Option<String> {
     store
         .conn()
@@ -282,6 +314,7 @@ impl Daemon {
             effort,
             prompt,
             isolation,
+            unattended,
             requester,
             channel,
             ..
@@ -289,18 +322,51 @@ impl Daemon {
         else {
             bail!("this Machine runs a berth too old for this work: update berth on it");
         };
-        if *isolation != Isolation::Host {
-            bail!(
-                "this Machine runs Agents on the host only, not in `{}` isolation",
-                isolation.as_str()
-            );
-        }
         let config = Config::load();
+        match isolation {
+            Isolation::Host => {}
+            Isolation::Container => {
+                crate::container::offer(&config)
+                    .map_err(|why| anyhow!("this Machine runs no container Agents: {why}"))?;
+            }
+            Isolation::Sandbox => bail!("this Machine runs no Agents in `sandbox` isolation"),
+        }
         accepts(hub, &config, requester).await?;
         let kind = AgentKind::parse(harness)
             .filter(|kind| AgentKind::NATIVE.contains(kind))
             .ok_or_else(|| anyhow!("no harness `{harness}` in berth"))?;
         let project_id = self.project_for(hub_key, project, &config).await?;
+        if *isolation == Isolation::Container {
+            let agent = AgentId::generate();
+            let name = crate::sibling::sibling_name(&[]);
+            remember_placement(&self.store, &agent, hub_key, work_id, requester, *isolation)?;
+            if *unattended {
+                mark_unattended(&self.store, &agent)?;
+            }
+            let from = crate::container::CheckoutFrom {
+                project: &project_id,
+                remote: &project.remote,
+                branch: branch.as_deref(),
+                base: base.as_deref(),
+            };
+            let launch = ChatLaunch {
+                model: model.clone(),
+                effort: effort.clone(),
+                prompt: Some(prompt.clone()),
+                definition: None,
+                access: None,
+            };
+            if let Err(e) = self
+                .start_contained(agent.clone(), from, name.clone(), kind, launch)
+                .await
+            {
+                let _ = forget_placement(&self.store, &agent);
+                return Err(e);
+            }
+            return self
+                .tell_requester(hub, &config, agent, &name, channel.as_deref(), requester)
+                .await;
+        }
         let worktree = self
             .worktree_for(&project_id, branch.as_deref(), base.as_deref())
             .await?;
@@ -332,9 +398,22 @@ impl Daemon {
         {
             tracing::warn!(agent = %agent, error = %e, "recording who placed the Agent failed");
         }
-        let machine = crate::machines::machine_name(&config);
+        self.tell_requester(hub, &config, agent, &name, channel.as_deref(), requester)
+            .await
+    }
+
+    async fn tell_requester(
+        &self,
+        hub: &HubClient,
+        config: &Config,
+        agent: AgentId,
+        name: &str,
+        channel: Option<&str>,
+        requester: &Requester,
+    ) -> Result<Started> {
+        let machine = crate::machines::machine_name(config);
         let channel = match self
-            .announce_placed(hub, &agent, &name, channel.as_deref(), requester, &machine)
+            .announce_placed(hub, &agent, name, channel, requester, &machine)
             .await
         {
             Ok(key) => {

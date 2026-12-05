@@ -26,11 +26,13 @@ pub struct Claude;
 
 impl Driver for Claude {
     fn open(&self, provider: &AcpProvider, cwd: &Path, host: Arc<dyn Host>) -> Result<Wire> {
-        let translator = ClaudeTranslator::new(
+        let mut translator = ClaudeTranslator::new(
             provider.command.clone(),
             provider.args.clone(),
             cwd.to_path_buf(),
         );
+        translator.config_dir = host.claude_config_dir();
+        translator.mode = host.permission_mode().map(str::to_owned);
         Ok(run(translator, host))
     }
 }
@@ -65,6 +67,7 @@ struct ClaudeTranslator {
     command: String,
     extra_args: Vec<String>,
     cwd: PathBuf,
+    config_dir: Option<PathBuf>,
     session: String,
     start: Start,
     model: Option<String>,
@@ -117,6 +120,7 @@ impl ClaudeTranslator {
             command,
             extra_args,
             cwd,
+            config_dir: None,
             session: new_session_id(),
             start: Start::Fresh,
             model: None,
@@ -246,9 +250,7 @@ impl ClaudeTranslator {
         }
         let start = std::mem::replace(&mut self.start, Start::Resume);
         let start = match start {
-            Start::Resume if crate::orphans::find_transcript(&self.session).is_none() => {
-                Start::Fresh
-            }
+            Start::Resume if self.transcript().is_none() => Start::Fresh,
             other => other,
         };
         match start {
@@ -269,6 +271,15 @@ impl ClaudeTranslator {
             args,
             cwd: self.cwd.clone(),
             env: vec![("CLAUDE_CODE_ENABLE_TODO_TOOLS", "true")],
+        }
+    }
+
+    fn transcript(&self) -> Option<PathBuf> {
+        match &self.config_dir {
+            Some(dir) => {
+                crate::orphans::find_transcript_under(&dir.join("projects"), &self.session)
+            }
+            None => crate::orphans::find_transcript(&self.session),
         }
     }
 

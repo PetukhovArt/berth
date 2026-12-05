@@ -270,6 +270,14 @@ pub fn posix_shell() -> Option<PathBuf> {
     imp::posix_shell()
 }
 
+pub fn container_runtime(names: &[&str]) -> Option<PathBuf> {
+    imp::container_runtime(names)
+}
+
+pub fn container_user() -> Option<String> {
+    imp::container_user()
+}
+
 /// `-l` login, `-i` interactive, `-c` take the command line: between them
 /// a command sees the profile and rc files a terminal tab would.
 pub const LOGIN_SHELL_ARGS: [&str; 3] = ["-l", "-i", "-c"];

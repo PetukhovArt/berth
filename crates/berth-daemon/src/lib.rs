@@ -12,6 +12,7 @@ pub mod checkpoints;
 pub mod cli_title;
 pub mod codex_server;
 pub mod config;
+mod container;
 mod context_fill;
 mod definition_start;
 pub mod embedded_hub;
@@ -261,6 +262,7 @@ async fn serve() -> Result<()> {
     tokio::spawn(daemon.clone().run_rule_dispatch(rule_push));
     tokio::spawn(daemon.clone().run_machine_registration());
     tokio::spawn(daemon.clone().run_machine_work());
+    tokio::spawn(daemon.clone().clear_leftover_containers());
     watchers::start(&daemon, &config::Config::load(), hub_push, bridge).await;
 
     // Learn which agent CLIs are installed before anyone asks, so a create

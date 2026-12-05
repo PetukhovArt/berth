@@ -111,6 +111,15 @@ pub fn make_executable(path: &Path) -> io::Result<()> {
     std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
 }
 
+pub fn container_runtime(names: &[&str]) -> Option<PathBuf> {
+    names.iter().find_map(|name| resolve_program(name))
+}
+
+pub fn container_user() -> Option<String> {
+    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+    Some(format!("{uid}:{gid}"))
+}
+
 pub fn posix_shell() -> Option<PathBuf> {
     Some(PathBuf::from("/bin/sh"))
 }

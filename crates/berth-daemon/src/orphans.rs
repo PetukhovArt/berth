@@ -169,10 +169,13 @@ pub(crate) fn transcript_path(cwd: &Path, session_id: &str) -> Option<PathBuf> {
 /// `<session_id>.jsonl`. A CLI session id is a UUID, so at most one can.
 /// A couple of dozen stats; the caller caches the answer.
 pub(crate) fn find_transcript(session_id: &str) -> Option<PathBuf> {
+    find_transcript_under(&claude_projects_dir()?, session_id)
+}
+
+pub(crate) fn find_transcript_under(root: &Path, session_id: &str) -> Option<PathBuf> {
     if !names_one_file(session_id) {
         return None;
     }
-    let root = claude_projects_dir()?;
     let file = format!("{session_id}.jsonl");
     std::fs::read_dir(root)
         .ok()?
