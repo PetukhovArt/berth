@@ -32,6 +32,11 @@ export const hub = {
       write: 'Write your own folder in the Hub Store',
       team: 'Write team folders in the Hub Store',
     },
+    models: {
+      use: 'Use team Model gateways',
+      service: 'Use team service accounts',
+      manage: 'Manage Model Access',
+    },
     machines: {
       read: 'Read Machines',
       place: 'Place Agents on Machines',
@@ -72,6 +77,11 @@ export const hub = {
       write: 'Save files in your own folder of the Hub Store, members/<your id>/.',
       team: 'Save files in the org/ and workspaces/ folders of the Hub Store, which every member uses.',
     },
+    models: {
+      use: 'Let your Agents use the gateways of the team.',
+      service: 'Let your Agents use the service accounts of the team.',
+      manage: 'Set which kinds of Model Access each Workspace allows, and add, rotate and remove Model Accounts.',
+    },
     machines: {
       read: 'See the Machines of the hub: your own and the team ones in full, the name and status of a colleague\'s.',
       place: 'Start Agents on team Machines.',
@@ -90,6 +100,7 @@ export const hub = {
     rules: 'Rules',
     workspaces: 'Workspaces',
     store: 'Hub Store',
+    models: 'Models',
     machines: 'Machines',
     admin: 'Administration',
   },
