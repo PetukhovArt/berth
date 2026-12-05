@@ -137,12 +137,14 @@ pub enum AuditAction {
     WorkspaceLinked,
     #[serde(rename = "workspace.unlinked")]
     WorkspaceUnlinked,
+    #[serde(rename = "workspace.removed")]
+    WorkspaceRemoved,
     #[serde(rename = "unknown", other)]
     Unknown,
 }
 
 impl AuditAction {
-    const ALL: [AuditAction; 17] = [
+    const ALL: [AuditAction; 18] = [
         Self::RoleSaved,
         Self::RoleDeleted,
         Self::MemberRole,
@@ -160,6 +162,7 @@ impl AuditAction {
         Self::ProjectAssigned,
         Self::WorkspaceLinked,
         Self::WorkspaceUnlinked,
+        Self::WorkspaceRemoved,
     ];
 
     fn key(self) -> &'static str {
@@ -181,6 +184,7 @@ impl AuditAction {
             Self::ProjectAssigned => "project.assigned",
             Self::WorkspaceLinked => "workspace.linked",
             Self::WorkspaceUnlinked => "workspace.unlinked",
+            Self::WorkspaceRemoved => "workspace.removed",
             Self::Unknown => "unknown",
         }
     }

@@ -202,7 +202,8 @@ A Workspace on the hub groups the Projects one team owns, and a link from one Wo
 says the second one depends on the first. A person whose role holds `workspaces.manage` (the Admin
 role by default) changes them at `POST /org/change`: `SaveWorkspace` with a name and a slug,
 `AssignProject` to put a Project in a Workspace, `Link` and `Unlink` between a provider and a
-consumer Workspace. The provider is the Workspace depended on, and its Events reach the consumer's
+consumer Workspace, `RemoveWorkspace` to delete a Workspace, which takes its Projects out of it and
+deletes its links and is refused while a rule is scoped to it. The provider is the Workspace depended on, and its Events reach the consumer's
 rules. A new link carries Events and grants neither `read` nor `work`; each is turned on with `Link`
 and the flag set to `true`. Every change that changes something writes one row to the audit, and
 `GET /org` lists the links with the Workspaces. A change names a Workspace by its id or its slug.

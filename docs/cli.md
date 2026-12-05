@@ -443,7 +443,8 @@ A proposal changes nothing until it is applied. Any approved person can propose;
 JSON list of changes, or the proposal `berth org propose` printed: save it, edit its `changes`, and
 pass it to `apply --file`. A change is `{"SaveWorkspace": {"id": null, "name": "Shop", "slug":
 "shop"}}`, `{"AssignProject": {"project": "<id>", "workspace": "shop"}}`, `{"Link": {"provider":
-"shop", "consumer": "billing", "read": false, "work": false}}` or `{"Unlink": {...}}`; a Workspace is
+"shop", "consumer": "billing", "read": false, "work": false}}`, `{"Unlink": {...}}` or
+`{"RemoveWorkspace": {"id": "shop"}}`; a Workspace is
 named by its id or its slug, so one change can put a Project in a Workspace an earlier change makes.
 
 ## Workspaces

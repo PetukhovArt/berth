@@ -248,3 +248,74 @@ async fn nothing_changes_until_a_proposal_is_applied_and_an_edited_apply_wins() 
         .to_string();
     assert!(again.contains("(409)"), "{again}");
 }
+
+#[tokio::test]
+async fn removing_a_workspace_frees_its_projects_and_links() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = start(&dir).await;
+    let ann = person(&url, "ann", "admin").await;
+    let resolved = ann
+        .resolve_projects(&["git@gitlab.example.com:acme/shop.git".into()])
+        .await
+        .unwrap();
+    let project = resolved[0].project.clone().expect("a repo remote");
+    ann.org_change(&save("Shop", "shop")).await.unwrap();
+    let org = ann.org_change(&save("Billing", "billing")).await.unwrap();
+    let (shop, billing) = (workspace(&org, "shop"), workspace(&org, "billing"));
+    ann.org_change(&OrgChange::AssignProject {
+        project: project.clone(),
+        workspace: Some(shop.clone()),
+    })
+    .await
+    .unwrap();
+    for (provider, consumer) in [(&shop, &billing), (&billing, &shop)] {
+        ann.org_change(&OrgChange::Link {
+            provider: provider.clone(),
+            consumer: consumer.clone(),
+            read: true,
+            work: false,
+        })
+        .await
+        .unwrap();
+    }
+
+    let rule = berth_core::rules::parse_rule(&format!(
+        "v: 1
+name: shop rule
+scope: workspace:{shop}
+trigger: {{ on: hub.mention }}
+reaction:
+  steps:
+    - send_prompt: {{ to: {{ agent: a }}, text: go }}
+"
+    ))
+    .unwrap();
+    let published = ann
+        .publish_rule(&serde_json::to_value(rule).unwrap())
+        .await
+        .unwrap();
+    let remove = OrgChange::RemoveWorkspace { id: "shop".into() };
+    let refused = ann.org_change(&remove).await.unwrap_err().to_string();
+    assert!(refused.contains("(409)"), "{refused}");
+    assert_eq!(ann.org().await.unwrap().workspaces.len(), 2);
+
+    ann.delete_rule(&published.rule.id).await.unwrap();
+    let org = ann.org_change(&remove).await.unwrap();
+    assert_eq!(
+        org.workspaces
+            .iter()
+            .map(|w| w.id.as_str())
+            .collect::<Vec<_>>(),
+        vec![billing.as_str()]
+    );
+    assert!(org.links.is_empty(), "{org:?}");
+    let freed = org.projects.iter().find(|p| p.id == project).unwrap();
+    assert_eq!(freed.workspace, None);
+    let rows = audit_of(&url, &shop).await;
+    assert_eq!(rows[0].0, AuditAction::WorkspaceRemoved, "{rows:?}");
+    assert_eq!(rows[0].1["before"]["projects"], json!([project]));
+    assert_eq!(rows[0].1["before"]["links"], json!(2));
+
+    let again = ann.org_change(&remove).await.unwrap_err().to_string();
+    assert!(again.contains("(404)"), "{again}");
+}

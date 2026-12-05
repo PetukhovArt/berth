@@ -32,6 +32,9 @@ pub enum OrgChange {
         provider: String,
         consumer: String,
     },
+    RemoveWorkspace {
+        id: String,
+    },
 }
 
 pub fn reach(db: &Connection, provider: &str) -> rusqlite::Result<Vec<String>> {
@@ -82,6 +85,7 @@ pub(super) fn apply_change(
             work,
         } => link(db, actor, &provider, &consumer, (read, work)),
         OrgChange::Unlink { provider, consumer } => unlink(db, actor, &provider, &consumer),
+        OrgChange::RemoveWorkspace { id } => remove_workspace(db, actor, &id),
     }
 }
 
@@ -234,6 +238,49 @@ fn unlink(
         AuditAction::WorkspaceUnlinked,
         &link_target(provider, consumer),
         json!({ "before": link_state(before), "after": null }),
+    )?;
+    Ok(())
+}
+
+fn remove_workspace(db: &Connection, actor: (&str, &str), key: &str) -> Result<(), Refusal> {
+    let id = workspace_id(db, key)?;
+    let scoped: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM rules WHERE scope = ?1)",
+        [format!("workspace:{id}")],
+        |r| r.get(0),
+    )?;
+    if scoped {
+        return Err(Refusal::Conflict(format!(
+            "rules are scoped to the Workspace `{id}`: delete them first"
+        )));
+    }
+    let (name, slug): (String, String) = db.query_row(
+        "SELECT name, slug FROM workspaces WHERE id = ?1",
+        [&id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let projects: Vec<String> = db
+        .prepare("SELECT id FROM projects WHERE workspace = ?1 ORDER BY id")?
+        .query_map([&id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    db.execute(
+        "UPDATE projects SET workspace = NULL WHERE workspace = ?1",
+        [&id],
+    )?;
+    let links = db.execute(
+        "DELETE FROM workspace_links WHERE provider = ?1 OR consumer = ?1",
+        [&id],
+    )?;
+    db.execute("DELETE FROM workspaces WHERE id = ?1", [&id])?;
+    record(
+        db,
+        actor,
+        AuditAction::WorkspaceRemoved,
+        &id,
+        json!({
+            "before": { "name": name, "slug": slug, "projects": projects, "links": links },
+            "after": null,
+        }),
     )?;
     Ok(())
 }
