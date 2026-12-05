@@ -23,7 +23,7 @@ use crate::cli_title;
 use crate::context_fill::{self, ContextReader};
 use crate::metrics::CpuTimes;
 use crate::registry::Daemon;
-use crate::usage::{AgentTranscript, UsageTailer};
+use crate::usage::{AgentTranscript, Sweep, UsageTailer};
 use berth_core::{env, AgentId, ContextFill, SessionRef, TerminalId, TokenUsage};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -62,6 +62,10 @@ pub async fn run(daemon: Arc<Daemon>) {
         // going to do anyway — the first sweep has nothing to subtract.
         if daemon.events.receiver_count() == 0 {
             cpu = None;
+            if tick.is_multiple_of(TOKENS_EVERY) {
+                tailer = sweep_leased(&daemon, tailer).await;
+            }
+            tick = tick.wrapping_add(1);
             continue;
         }
 
@@ -160,6 +164,7 @@ pub async fn run(daemon: Arc<Daemon>) {
             }
         }
         if let Some(swept) = swept {
+            persist(&daemon, &swept);
             last_tokens = swept.tokens;
         }
         if let Some(context) = context {
@@ -175,6 +180,65 @@ pub async fn run(daemon: Arc<Daemon>) {
     }
 }
 
+fn persist(daemon: &Daemon, swept: &Sweep) {
+    if let Err(e) = crate::usage_store::record(&daemon.store, swept) {
+        tracing::warn!(error = %format!("{e:#}"), "saving token usage failed");
+    }
+}
+
+async fn sweep_leased(daemon: &Arc<Daemon>, mut tailer: UsageTailer) -> UsageTailer {
+    let leased: Vec<AgentTranscript> = transcript_inputs(daemon, &daemon.session_pids())
+        .into_iter()
+        .filter(|t| crate::model_access::is_leased(&daemon.store, &t.agent))
+        .collect();
+    if leased.is_empty() {
+        return tailer;
+    }
+    let swept = tokio::task::spawn_blocking(move || {
+        let swept = tailer.sweep(&leased);
+        (tailer, swept)
+    })
+    .await;
+    match swept {
+        Ok((returned, swept)) => {
+            persist(daemon, &swept);
+            returned
+        }
+        Err(err) => {
+            tracing::warn!(error = %err, "unattended token sweep failed; token cursors reset");
+            UsageTailer::default()
+        }
+    }
+}
+
+fn chat_inputs(daemon: &Daemon) -> Vec<AgentTranscript> {
+    daemon
+        .acp
+        .live_sessions()
+        .into_iter()
+        .filter_map(|(id, session_id)| {
+            let agent = daemon.store.get_agent(&id).ok().flatten()?;
+            let kind = agent.kind.of_chat_row(agent.acp_provider.as_deref());
+            if !agent::transcripts(kind) {
+                return None;
+            }
+            let cwd = daemon
+                .store
+                .get_worktree(&agent.worktree_id)
+                .ok()
+                .flatten()
+                .map(|w| w.path)?;
+            Some(AgentTranscript {
+                agent: id,
+                kind,
+                cwd,
+                session_id: Some(session_id),
+                hinted: None,
+            })
+        })
+        .collect()
+}
+
 /// What the tailer needs to find each live Claude conversation: where the
 /// session runs, its CLI session id, and the path the hooks reported.
 fn transcript_inputs(
@@ -184,7 +248,8 @@ fn transcript_inputs(
     // Point lookups per live agent, not `load_tree`: this runs on a timer
     // forever, and a handful of running sessions should not cost a scan of
     // every project, worktree and terminal the install ever had.
-    pids.iter()
+    let mut inputs: Vec<AgentTranscript> = pids
+        .iter()
         .filter_map(|(sref, _, _)| match sref {
             SessionRef::Agent(id) => Some(id),
             SessionRef::Terminal(_) => None,
@@ -208,5 +273,7 @@ fn transcript_inputs(
                 hinted: daemon.transcript_path(id),
             })
         })
-        .collect()
+        .collect();
+    inputs.extend(chat_inputs(daemon));
+    inputs
 }

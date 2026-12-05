@@ -72,6 +72,15 @@ impl AcpSessions {
         self.live.lock().unwrap().contains_key(agent)
     }
 
+    pub(crate) fn live_sessions(&self) -> Vec<(AgentId, String)> {
+        self.live
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|(id, live)| Some((id.clone(), live.current_session_id()?)))
+            .collect()
+    }
+
     #[cfg(test)]
     pub(crate) fn shared_setup_root(&self) -> Option<PathBuf> {
         self.shared_setup_root.lock().unwrap().clone()

@@ -776,6 +776,20 @@ async fn handle_client(
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }
+                ClientRequest::GetUsage { req_id, agent } => {
+                    let store = daemon.store.clone();
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let rates = crate::config::Config::load().model_rates;
+                        let result = tokio::task::spawn_blocking(move || {
+                            crate::usage_store::get(&store, agent.as_ref(), &rates)
+                        })
+                        .await
+                        .map_err(anyhow::Error::from)
+                        .and_then(|r| r);
+                        let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
+                    });
+                }
                 ClientRequest::ListMachines { req_id } => {
                     let daemon = daemon.clone();
                     let out_tx = out_tx.clone();

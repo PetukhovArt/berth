@@ -507,6 +507,22 @@ const MIGRATIONS: &[&str] = &[
       machine TEXT NOT NULL
     );
     ",
+    "
+    CREATE TABLE agent_usage (
+      agent_id       TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      session        TEXT NOT NULL,
+      model          TEXT NOT NULL,
+      input          INTEGER NOT NULL DEFAULT 0,
+      output         INTEGER NOT NULL DEFAULT 0,
+      cache_read     INTEGER NOT NULL DEFAULT 0,
+      cache_write_5m INTEGER NOT NULL DEFAULT 0,
+      cache_write_1h INTEGER NOT NULL DEFAULT 0,
+      lease          TEXT,
+      updated_at     INTEGER NOT NULL,
+      reported_at    INTEGER,
+      PRIMARY KEY (agent_id, session, model)
+    );
+    ",
 ];
 
 pub struct Store {

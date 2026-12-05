@@ -182,6 +182,7 @@ const READ_ONLY_REQUESTS: &[&str] = &[
     "ListDefinitions",
     "CheckRule",
     "GetModelAccess",
+    "GetUsage",
 ];
 
 fn acts_as_agent(request: &Value) -> bool {

@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use berth_core::model_access::{
-    decide, Ask, Choice, EffectivePolicy, ModelAccount, Refusal, RefusalReason, Requested,
-    StartedBy,
+    decide, Ask, Choice, EffectivePolicy, ModelAccount, ModelRates, Refusal, RefusalReason,
+    Requested, StartedBy,
 };
 use berth_core::{AgentId, AgentKind, ServerEvent, WorktreeId};
 use berth_hub::client::HubClient;
@@ -26,7 +26,7 @@ use crate::rule_hubs::RuleHubs;
 use crate::store::Store;
 
 pub(crate) use dispatch::leased_by_dispatch;
-pub(crate) use lease::{leased_env, release, renew_if_needed, Leased};
+pub(crate) use lease::{held_lease, leased_env, release, renew_if_needed, Leased};
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -223,6 +223,39 @@ pub(crate) fn check_model(store: &Store, agent: &AgentId, model: Option<&str>) -
         },
     }
     .text())
+}
+
+pub(crate) fn is_leased(store: &Store, agent: &AgentId) -> bool {
+    matches!(lease::recorded(store, agent), Ok(Some(_)))
+}
+
+pub(crate) struct Payer {
+    pub(crate) account: Option<String>,
+    pub(crate) rates: ModelRates,
+}
+
+pub(crate) fn payer(store: &Store, agent: &AgentId, personal: &ModelRates) -> Result<Payer> {
+    let Some((hub_key, account)) = lease::recorded(store, agent)? else {
+        return Ok(Payer {
+            account: None,
+            rates: personal.clone(),
+        });
+    };
+    let rates = cache::cached(store, &hub_key)?
+        .and_then(|cached| {
+            cached
+                .view
+                .models
+                .accounts
+                .into_iter()
+                .find(|a| a.account.name == account)
+        })
+        .map(|a| a.account.rates)
+        .unwrap_or_default();
+    Ok(Payer {
+        account: Some(account),
+        rates,
+    })
 }
 
 pub(crate) fn prewarm_allowed(store: &Store, worktree: &WorktreeId, agent_kind: AgentKind) -> bool {

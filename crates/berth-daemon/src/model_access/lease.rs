@@ -62,6 +62,13 @@ pub(crate) fn held_models(agent: &AgentId) -> Option<(String, Vec<String>)> {
         .map(|lease| (lease.account.clone(), lease.models.clone()))
 }
 
+pub(crate) fn held_lease(agent: &AgentId) -> Option<String> {
+    HELD.lock()
+        .unwrap()
+        .get(agent)
+        .map(|lease| lease.lease.clone())
+}
+
 fn hold(agent: &AgentId, lease: Lease) {
     HELD.lock().unwrap().insert(agent.clone(), lease);
 }

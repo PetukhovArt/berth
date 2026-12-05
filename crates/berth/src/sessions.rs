@@ -8,6 +8,7 @@ use berth_core::{
     Worktree, WorktreeOverlaps,
 };
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::time::Duration;
 
 const SUBMIT_DELAY: Duration = Duration::from_millis(150);
@@ -172,17 +173,50 @@ pub(crate) async fn snapshot(conn: &mut Connection) -> Result<Snapshot> {
     }
 }
 
+async fn usage_by_agent() -> HashMap<String, Value> {
+    let request = ClientRequest::GetUsage {
+        req_id: ONE_SHOT_REQ_ID,
+        agent: None,
+    };
+    let Ok(ServerEvent::Hub { json, .. }) = crate::channel::call(request).await else {
+        return HashMap::new();
+    };
+    let Ok(usage) = serde_json::from_str::<Value>(&json) else {
+        return HashMap::new();
+    };
+    usage["agents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| Some((a["agent"].as_str()?.to_owned(), a.clone())))
+        .collect()
+}
+
+fn with_usage(mut document: Value, usage: &HashMap<String, Value>) -> Value {
+    if let Some(rows) = document["sessions"].as_array_mut() {
+        for row in rows {
+            let found = row["id"].as_str().and_then(|id| usage.get(id)).cloned();
+            row["tokens"] = found
+                .as_ref()
+                .map_or(Value::Null, |u| u["by_model"].clone());
+            row["cost"] = found.map_or(Value::Null, |u| u["cost"].clone());
+        }
+    }
+    document
+}
+
 pub(crate) async fn list(all: bool, only_attention: bool) -> Result<Value> {
     let mut conn = connect_or_spawn().await?;
     let s = snapshot(&mut conn).await?;
-    Ok(sessions_document(
+    let document = sessions_document(
         &s.workspaces,
         &s.projects,
         &s.worktrees,
         &s.agents,
         all,
         only_attention,
-    ))
+    );
+    Ok(with_usage(document, &usage_by_agent().await))
 }
 
 fn session_or_caller(session: Option<&str>) -> Result<String> {

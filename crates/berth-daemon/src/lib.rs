@@ -79,6 +79,7 @@ pub mod triggers;
 pub mod turn_summary;
 pub mod usage;
 pub mod usage_limits;
+mod usage_store;
 mod watchers;
 mod workspace_hub;
 pub mod workspace_worktree;

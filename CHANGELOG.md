@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added the token count and cost of each session to `berth sessions`: berth keeps the counts of ended sessions, reads Claude chats too, measures team-paid sessions while no app is open, and prices them with the team account's rates or with `model_rates` in `config.json` (#105)
 - Added shared setup hooks for OpenCode and other ACP agents: berth runs a hook's commands itself when a chat session starts, takes a prompt, finishes a tool call or ends a turn, and `berth shared-setup sync` names the events it leaves out (#66)
 - Added Machines: the daemon registers this machine with its labels on the hub on this machine and on the team hub, `berth machines list` shows the Machines of each hub with their owner and whether they are live, and `berth machines check` shows what this machine offers; `machine_name`, `machine_labels`, `machine_accept` and `machine_max_agents` in `config.json` set its name, extra labels, who may use it and how many Agents it runs (#104)
 - Added the Agent Definition a session started from to its session header, with its Workspace or Org, a mark when the hub holds a newer version, and `removed from the hub` once it is deleted there (#101)

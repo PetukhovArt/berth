@@ -319,7 +319,9 @@ Each prints one JSON object on stdout. On success it holds `"ok": true`. On fail
 `attention`, `alive`, `archived`, `kind`, `model`, `status_changed_at` (epoch ms), `workspace`,
 `project`, `branch` and `path`. `attention` is `"needs_feedback"` when the agent waits on a
 permission prompt or question, `"unseen"` when it finished a turn nobody has read, `"terminated"`
-when its process died mid-run, else `null`.
+when its process died mid-run, else `null`. `tokens` is the token count by model berth read from
+the CLI's transcript (Claude only; `null` when not measured) and `cost` its price from the rates of
+the team account the session runs on or from `model_rates` (`null` when a model has no rate).
 
 `<session>` is an id, a unique id prefix or an exact name. `send` returns
 `{"ok": true, "session": {"id", "name"}, "submitted": true, "bytes": N}`. It refuses a session

@@ -69,6 +69,7 @@ struct Cursor {
 #[derive(Default)]
 pub(crate) struct Sweep {
     pub tokens: HashMap<AgentId, TokenUsage>,
+    pub sessions: HashMap<AgentId, String>,
     /// The `/rename` title each measured conversation holds, if any.
     pub titles: Vec<(AgentId, String)>,
 }
@@ -121,6 +122,8 @@ impl UsageTailer {
                 continue;
             }
             out.tokens.insert(agent.agent.clone(), cursor.total.clone());
+            out.sessions
+                .insert(agent.agent.clone(), cursor.session_id.clone());
             if let Some(title) = &cursor.title {
                 out.titles.push((agent.agent.clone(), title.clone()));
             }

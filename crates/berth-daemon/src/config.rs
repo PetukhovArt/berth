@@ -51,6 +51,7 @@ pub struct Config {
     pub machine_labels: Vec<String>,
     pub machine_accept: Vec<String>,
     pub machine_max_agents: u32,
+    pub model_rates: berth_core::model_access::ModelRates,
 }
 
 impl Default for Config {
@@ -86,6 +87,7 @@ impl Default for Config {
             machine_labels: Vec::new(),
             machine_accept: vec![MACHINE_ACCEPT_OWN.to_owned()],
             machine_max_agents: 4,
+            model_rates: Default::default(),
         }
     }
 }
