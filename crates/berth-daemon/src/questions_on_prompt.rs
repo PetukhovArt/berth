@@ -5,9 +5,14 @@ use std::time::{Duration, Instant};
 use berth_core::AgentId;
 use berth_hub::{EVENT_TAG, KIND_SETTLED};
 
-use crate::channel_posts::{forget_pending, load_pending, Pending};
-use crate::channels::{hub, hub_key};
+use crate::channel_posts::{
+    asking_hubs_team_first, asking_keys_team_first, find_pending, forget_pending, load_pending,
+    Pending,
+};
+use crate::hub_rules::RULES_CHANNEL;
 use crate::registry::Daemon;
+use crate::rule_hubs::RuleHubs;
+use crate::store_proposals::STORE_CHANNEL;
 
 const NOTE_TTL: Duration = Duration::from_secs(30 * 60);
 const NOTES_PER_AGENT: usize = 16;
@@ -20,6 +25,10 @@ struct Typed {
 
 static TYPED_BY_BERTH: LazyLock<Mutex<HashMap<AgentId, Vec<Typed>>>> =
     LazyLock::new(Default::default);
+
+fn decided_on_the_hub(p: &Pending) -> bool {
+    p.channel == RULES_CHANNEL || p.channel == STORE_CHANNEL
+}
 
 fn same_prompt(a: &str, b: &str) -> bool {
     a.split_whitespace().eq(b.split_whitespace())
@@ -64,23 +73,40 @@ impl Daemon {
         if typed_by_berth(agent, prompt) {
             return Vec::new();
         }
-        match load_pending(&self.store, &hub_key()) {
-            Ok(pending) => pending.into_iter().filter(|p| &p.agent == agent).collect(),
-            Err(e) => {
-                tracing::warn!(agent = %agent.0, error = %e, "reading posted questions failed");
-                Vec::new()
+        let mut asked = Vec::new();
+        for key in asking_keys_team_first(&RuleHubs::now()) {
+            match load_pending(&self.store, key) {
+                Ok(pending) => asked.extend(
+                    pending
+                        .into_iter()
+                        .filter(|p| &p.agent == agent && !decided_on_the_hub(p)),
+                ),
+                Err(e) => {
+                    tracing::warn!(agent = %agent.0, error = %e, "reading posted questions failed");
+                }
             }
         }
+        asked
     }
 
     pub async fn close_questions(&self, asked: Vec<Pending>) {
         if asked.is_empty() {
             return;
         }
-        let key = hub_key();
-        let hub = hub();
+        let hubs = RuleHubs::now();
+        let keys = asking_keys_team_first(&hubs);
+        let reachable = asking_hubs_team_first(&hubs);
         for p in asked {
-            if let Ok(hub) = &hub {
+            let held = keys.iter().copied().find(|key| {
+                find_pending(&self.store, key, &p.channel, p.seq)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|row| row.agent == p.agent)
+            });
+            let Some(key) = held else {
+                continue;
+            };
+            if let Some((_, hub)) = reachable.iter().find(|(at, _)| *at == key) {
                 let tags = [vec![EVENT_TAG.to_string(), p.seq.to_string()]];
                 if let Err(e) = hub
                     .publish(&p.channel, KIND_SETTLED, CLOSED, &tags, Some(&p.member))
@@ -89,7 +115,7 @@ impl Daemon {
                     tracing::warn!(channel = %p.channel, error = %e, "closing a posted question failed");
                 }
             }
-            forget_pending(&self.store, &key, &p.channel, p.seq);
+            forget_pending(&self.store, key, &p.channel, p.seq);
         }
     }
 

@@ -2,7 +2,7 @@ import { computed, shallowRef } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useDock, type PanelSpec } from '../../../shared/model/dock';
 import { BerthCallError, call, onHubChanged } from './berth';
-import { channelMessages, type ChannelMessage, type ChannelSummary } from './channels';
+import { channelMessages, openChannel, type ChannelMessage, type ChannelSummary, type OpenQuestion } from './channels';
 
 const LOCAL_PREFIX = 'channel-local:';
 const DISMISSED_KEY = 'berth.channels.localNoticeDismissed';
@@ -15,6 +15,11 @@ export const reviveLocalChannel = (id: string): PanelSpec | undefined => (id.sta
 
 export function openLocalChannel(key: string): void {
   useDock().openPanel(localChannelPanel(key));
+}
+
+export function openQuestionChannel(question: OpenQuestion): void {
+  if (question.personal) openLocalChannel(question.channel);
+  else openChannel(question.channel);
 }
 
 export async function readLocalChannel(channel: string, after: number): Promise<ChannelMessage[]> {

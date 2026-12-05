@@ -2,7 +2,7 @@
 import { computed, shallowRef, useTemplateRef } from 'vue';
 import { ChevronRight, Ellipsis, MessageSquare } from '../../../shared/ui/icons';
 import { useIsPhone, VBadge, VButton, VContextMenu, VMessage, VRowButton, vTooltip } from '../../../shared/ui/kit';
-import { agentName, allowRequest, continueAfterLimit, alwaysAllowRequest, ChannelRequestCard, chooseOption, denyRequest, isYesNoPermission, offersAlways, openChannel, restartAgent, StatusIcon, useAction, useHollow, useBerth, useChannelUnread, useOpenQuestions, useSessionDock, type OpenQuestion, type SessionRef } from '../../../entities/session';
+import { agentName, allowRequest, continueAfterLimit, alwaysAllowRequest, ChannelRequestCard, chooseOption, denyRequest, isYesNoPermission, offersAlways, openChannel, openQuestionChannel, restartAgent, StatusIcon, useAction, useHollow, useBerth, useChannelUnread, useOpenQuestions, useSessionDock, type OpenQuestion, type SessionRef } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { shortAge } from '../../../shared/lib/shortAge';
@@ -168,7 +168,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
         </VButton>
       </div>
       <div v-for="question in shownQuestions" :key="`${question.channel}:${question.message.seq}`" class="item" data-testid="inbox-question" data-kind="question">
-        <VRowButton v-tooltip="question.channel" class="row" align="start" @click="openChannel(question.channel)">
+        <VRowButton v-tooltip="question.channel" class="row" align="start" @click="openQuestionChannel(question)">
           <template #leading><MessageSquare :size="14" class="channel-icon" /></template>
           <span class="body">
             <span class="line">

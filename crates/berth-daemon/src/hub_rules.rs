@@ -13,6 +13,7 @@ use crate::store::Store;
 
 pub(crate) const HUB_PERSONAL: &str = "personal";
 pub(crate) const HUB_TEAM: &str = "team";
+pub(crate) const RULES_CHANNEL: &str = "rules";
 
 pub(crate) async fn list() -> Result<String> {
     list_in(&RuleHubs::now()).await
@@ -409,11 +410,15 @@ reaction:
         let listed: Vec<(&str, i64)> = open.iter().map(|e| (e.channel.as_str(), e.seq)).collect();
         assert_eq!(listed, [(asked.channel.as_str(), asked.seq)]);
         assert_eq!(open[0].author_agent, Some(agent.clone()));
+        let personal = vec!["hub".to_owned(), HUB_PERSONAL.to_owned()];
+        assert!(open[0].tags.contains(&personal), "{:?}", open[0].tags);
         let alone = RuleHubs {
             embedded: Ok(embedded.clone()),
             team: None,
         };
-        assert_eq!(open_questions_in(store, &alone).await.unwrap().len(), 1);
+        let alone = open_questions_in(store, &alone).await.unwrap();
+        assert_eq!(alone.len(), 1);
+        assert!(!alone[0].tags.iter().any(|t| t[0] == "hub"));
 
         let answered = answer_posted_in(store, &hubs, &asked.channel, asked.seq, "1")
             .await

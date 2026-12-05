@@ -183,7 +183,7 @@ export async function openChannelFor(key: string): Promise<void> {
   openChannel(key);
 }
 
-export type OpenQuestion = { channel: string; message: ChannelMessage; request: ChannelRequest };
+export type OpenQuestion = { channel: string; message: ChannelMessage; request: ChannelRequest; personal: boolean };
 
 async function listOpenQuestions(): Promise<OpenQuestion[]> {
   const reply = await call({ ListOpenQuestions: {} });
@@ -191,7 +191,7 @@ async function listOpenQuestions(): Promise<OpenQuestion[]> {
   const keys = 'ChannelEvents' in reply ? reply.ChannelEvents.events.map((event) => event.channel) : [];
   return list.flatMap((message, index) => {
     const request = channelRequestOf(message);
-    return request ? [{ channel: keys[index] ?? '', message, request }] : [];
+    return request ? [{ channel: keys[index] ?? '', message, request, personal: tagValues(message, 'hub')[0] === 'personal' }] : [];
   });
 }
 

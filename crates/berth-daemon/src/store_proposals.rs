@@ -15,7 +15,7 @@ use crate::registry::Daemon;
 use crate::rule_hubs::RuleHubs;
 use crate::store::Store;
 
-const STORE_CHANNEL: &str = "store";
+pub(crate) const STORE_CHANNEL: &str = "store";
 const WAITING: &str = "pending";
 const SETTLE_WAIT: Duration = Duration::from_secs(2);
 const SETTLE_TRIES: u32 = 5;

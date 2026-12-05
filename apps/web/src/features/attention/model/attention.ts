@@ -1,5 +1,5 @@
 import { shallowRef, watch } from 'vue';
-import { agentName, attentionEdge, channelPanelId, openChannel, openQuestionsLoaded, useBerth, useOpenQuestions, useSessionDock, useSessionStates, type AttentionKind, type OpenQuestion, type SessionState } from '../../../entities/session';
+import { agentName, attentionEdge, channelPanelId, openChannel, openQuestionChannel, openQuestionsLoaded, useBerth, useOpenQuestions, useSessionDock, useSessionStates, type AttentionKind, type OpenQuestion, type SessionState } from '../../../entities/session';
 import { hostWindow, isDesktop, listen, openUrl } from '../../../bridge';
 import { reviveReview } from '../../../entities/merge-request';
 import { useSettings } from '../../../shared/config/settings/store';
@@ -122,7 +122,7 @@ function watchQuestions(): () => void {
         const author = question.message.authorAgent;
         const name = author ? agentName(author) : question.message.authorName;
         const text = t(question.request.kind === 'approval' ? 'attention.approval' : 'attention.question', { name, title: question.request.title });
-        deliver({ key, panel: channelPanelId(question.channel), agent: author, kind: 'question', text, open: () => openChannel(question.channel) });
+        deliver({ key, panel: channelPanelId(question.channel), agent: author, kind: 'question', text, open: () => openQuestionChannel(question) });
       }
     },
     { immediate: true },

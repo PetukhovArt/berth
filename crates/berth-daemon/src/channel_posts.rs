@@ -209,7 +209,15 @@ fn open_request(events: &[Event], p: &Pending, owner: &str) -> Option<Event> {
     events.iter().find(|e| e.seq == p.seq).cloned()
 }
 
-fn asking_hubs_team_first(hubs: &RuleHubs) -> Vec<(&str, &HubClient)> {
+pub const HUB_MARK_TAG: &str = "hub";
+
+pub(crate) fn asking_keys_team_first(hubs: &RuleHubs) -> Vec<&str> {
+    let mut keys: Vec<&str> = hubs.team_key().into_iter().collect();
+    keys.push(embedded_hub::KEY);
+    keys
+}
+
+pub(crate) fn asking_hubs_team_first(hubs: &RuleHubs) -> Vec<(&str, &HubClient)> {
     let mut asking = Vec::new();
     if let Some(Ok(team)) = hubs.team() {
         asking.push(team);
@@ -218,6 +226,15 @@ fn asking_hubs_team_first(hubs: &RuleHubs) -> Vec<(&str, &HubClient)> {
         asking.push((embedded_hub::KEY, embedded));
     }
     asking
+}
+
+fn hub_mark(hubs: &RuleHubs, key: &str) -> Option<&'static str> {
+    hubs.team_key()?;
+    Some(if key == embedded_hub::KEY {
+        crate::hub_rules::HUB_PERSONAL
+    } else {
+        crate::hub_rules::HUB_TEAM
+    })
 }
 
 pub async fn open_questions(store: &Store) -> Result<Vec<ChannelEvent>> {
@@ -246,12 +263,19 @@ pub(crate) async fn open_questions_in(store: &Store, hubs: &RuleHubs) -> Result<
             .map(|p| (p.member.clone(), p.agent.clone()))
             .collect();
         let own = Own::new(owner.clone(), askers);
+        let marked = hub_mark(hubs, key);
         for p in &pending {
             let Ok(events) = hub.read(&p.channel, p.seq - 1, Some(&p.member)).await else {
                 continue;
             };
             if let Some(event) = open_request(&events, p, &owner) {
-                out.push(mark(event, &own)?);
+                let mut event = mark(event, &own)?;
+                if let Some(hub_name) = marked {
+                    event
+                        .tags
+                        .push(vec![HUB_MARK_TAG.to_owned(), hub_name.to_owned()]);
+                }
+                out.push(event);
             }
         }
     }
