@@ -1,5 +1,6 @@
 use super::hook;
 use super::path::case_clash;
+use super::rules_mirror::RulesMirror;
 use crate::org::ORG_ID;
 use crate::rights::Refusal;
 use anyhow::{bail, Context, Result};
@@ -61,6 +62,7 @@ pub(crate) struct HubStore {
     dir: PathBuf,
     write: tokio::sync::Mutex<()>,
     git_version: tokio::sync::OnceCell<String>,
+    pub(crate) rules_mirror: RulesMirror,
 }
 
 impl HubStore {
@@ -69,6 +71,7 @@ impl HubStore {
             dir: db.with_extension("store"),
             write: tokio::sync::Mutex::new(()),
             git_version: tokio::sync::OnceCell::new(),
+            rules_mirror: RulesMirror::owed_at_start(),
         }
     }
 
@@ -325,6 +328,17 @@ impl HubStore {
         message: &str,
     ) -> Result<Landed, Refusal> {
         self.commit_to(MAIN, by, by, changes, base, message).await
+    }
+
+    pub(crate) async fn mirror(
+        &self,
+        author: &Signature,
+        committer: &Signature,
+        changes: &[(String, Option<String>)],
+        message: &str,
+    ) -> Result<Landed, Refusal> {
+        self.commit_to(MAIN, author, committer, changes, None, message)
+            .await
     }
 
     pub(crate) async fn propose_on_new_branch(

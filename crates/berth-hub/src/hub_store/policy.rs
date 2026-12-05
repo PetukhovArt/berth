@@ -1,4 +1,4 @@
-use super::path::{area, PermissionArea};
+use super::path::{area, in_rules_folder, PermissionArea};
 use super::repo::MAIN;
 use crate::rights::{Member, Permission, Refusal};
 use axum::http::StatusCode;
@@ -116,6 +116,11 @@ fn main_allowed(update: &RefUpdate) -> Result<(), Refusal> {
 fn path_allowed(by: &StoreWriter, changed: &Changed) -> Result<(), Refusal> {
     let path = changed.path.as_str();
     let area = area(path)?;
+    if in_rules_folder(path) {
+        return Err(Refusal::Denied(format!(
+            "`{path}`: rules are changed with `berth rules apply` or on the canvas, and the hub writes them to the Hub Store itself"
+        )));
+    }
     match changed.new_mode.as_deref() {
         Some(SYMLINK_MODE) => {
             return Err(Refusal::Invalid(format!(
@@ -252,6 +257,27 @@ mod tests {
             );
             assert!(text.contains(says), "{path}: {text}");
         }
+    }
+
+    #[test]
+    fn a_rules_folder_is_refused_to_everyone_for_a_write_and_a_delete() {
+        for (path, mode) in [
+            ("workspaces/w-1/rules/rule-1.yaml", Some(FILE_MODE)),
+            ("workspaces/w-1/rules/rule-1.yaml", None),
+            ("org/rules/r.yaml", Some(FILE_MODE)),
+            ("members/m-1/rules/r.yaml", Some(FILE_MODE)),
+        ] {
+            let text = refused(&admin(), &update(RefMove::FastForward, &[(path, mode)]));
+            assert_eq!(
+                text,
+                format!("`{path}`: rules are changed with `berth rules apply` or on the canvas, and the hub writes them to the Hub Store itself")
+            );
+        }
+        let beside = update(
+            RefMove::FastForward,
+            &[("workspaces/w-1/definitions/rules.yaml", Some(FILE_MODE))],
+        );
+        assert!(decide(&admin(), &beside).is_ok());
     }
 
     #[test]

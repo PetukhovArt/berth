@@ -15,7 +15,7 @@ use crate::rights::{authorize, Member, Need, Permission, Refusal};
 use crate::server::{Reply, Shared};
 use crate::store::{now_ms, Store};
 
-const DISABLED: &str = "disabled";
+pub(super) const DISABLED: &str = "disabled";
 
 pub(super) fn prepare(db: &Connection) -> Result<()> {
     for column in ["disabled_reason", "disabled_by"] {

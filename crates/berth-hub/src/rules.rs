@@ -20,6 +20,7 @@ pub(crate) mod approval;
 pub(crate) mod canvas;
 mod cause;
 pub(crate) mod frame;
+pub(crate) mod mirror;
 pub(crate) mod run;
 pub(crate) mod skip;
 pub(crate) mod status;

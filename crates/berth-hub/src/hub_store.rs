@@ -20,11 +20,13 @@ mod path;
 mod policy;
 mod proposal;
 mod repo;
+mod rules_mirror;
 pub(crate) mod smart_http;
 
 pub(crate) use proposal::{prepare_proposals, settle_proposals};
 pub(crate) use repo::HubStore;
 pub use repo::StoreEntry;
+pub(crate) use rules_mirror::mirror_rules;
 
 pub const STORE_FILE_MAX: usize = 256 * 1024;
 

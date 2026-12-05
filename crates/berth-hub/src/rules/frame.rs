@@ -128,6 +128,13 @@ pub(crate) fn announce(s: &Shared, out: Out) {
     for event in out.events {
         let _ = s.appended.send(event);
     }
+    let team_rule_changed = out
+        .frames
+        .iter()
+        .any(|sent| sent.team && matches!(sent.frame, RuleFrame::RuleChanged { .. }));
+    if team_rule_changed {
+        s.hub_store.rules_mirror.owe();
+    }
     for sent in out.frames {
         let _ = s.rule_frames.send(sent);
     }

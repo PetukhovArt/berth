@@ -1,7 +1,9 @@
+use berth_core::rules::{parse_rule, to_yaml, Rule};
 use berth_hub::client::HubClient;
 use berth_hub::{
-    serve, AdminChange, AuditAction, StoreChange, EVENT_TAG, KIND_ANSWER, KIND_REQUEST,
+    serve, AdminChange, AuditAction, OrgChange, StoreChange, EVENT_TAG, KIND_ANSWER, KIND_REQUEST,
 };
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 const FIXER: &str = "v: 1\nname: fixer\nscope: personal\nharness: claude\n";
@@ -342,4 +344,144 @@ async fn an_agents_change_waits_on_its_branch_until_its_owner_approves_it() {
         "a rejected change reached main"
     );
     assert_eq!(mia.store_file(&own).await.unwrap().content, FIXER);
+}
+
+fn mention_rule(name: &str, scope: &str, text: &str) -> serde_json::Value {
+    let yaml = format!(
+        "v: 1
+name: {name}
+scope: {scope}
+trigger: {{ on: hub.mention }}
+reaction:
+  steps:
+    - send_prompt: {{ to: {{ agent: a }}, text: {text} }}
+"
+    );
+    serde_json::to_value(parse_rule(&yaml).unwrap()).unwrap()
+}
+
+fn store_git(dir: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .args(args)
+        .env("GIT_DIR", dir.join("hub.store").join("org.git"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn main_commits(dir: &std::path::Path) -> usize {
+    store_git(dir, &["rev-list", "--count", "refs/heads/main"])
+        .trim()
+        .parse()
+        .unwrap_or(0)
+}
+
+async fn until_commits(dir: &std::path::Path, count: usize) {
+    for _ in 0..100 {
+        if main_commits(dir) >= count {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!(
+        "`main` of the Hub Store had {} commits 10 s after the rule changed, not {count}",
+        main_commits(dir)
+    );
+}
+
+fn rules_on_main(dir: &std::path::Path) -> BTreeMap<String, String> {
+    store_git(dir, &["ls-tree", "-r", "--name-only", "refs/heads/main"])
+        .lines()
+        .filter(|path| path.contains("/rules/"))
+        .map(|path| {
+            let spec = format!("refs/heads/main:{path}");
+            (path.to_string(), store_git(dir, &["show", spec.as_str()]))
+        })
+        .collect()
+}
+
+async fn live_workspace_rules(hub: &HubClient) -> BTreeMap<String, String> {
+    hub.rules()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter_map(|view| {
+            let workspace = view.scope.strip_prefix("workspace:")?.to_string();
+            let rule: Rule = serde_json::from_value(view.ast).unwrap();
+            Some((
+                format!("workspaces/{workspace}/rules/{}.yaml", view.id),
+                to_yaml(&rule),
+            ))
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn publishing_changing_and_deleting_a_workspace_rule_mirrors_each_into_the_store() {
+    require_git();
+    let dir = tempfile::tempdir().unwrap();
+    let url = start(&dir).await;
+    let (eve_id, eve_token) = person(&url, "eve", "admin").await;
+    let eve = HubClient::new(&url, &eve_token).unwrap();
+    let shop = eve
+        .org_change(&OrgChange::SaveWorkspace {
+            id: None,
+            name: "shop".into(),
+            slug: "shop".into(),
+        })
+        .await
+        .unwrap()
+        .workspaces
+        .into_iter()
+        .find(|w| w.slug == "shop")
+        .unwrap()
+        .id;
+    let team = format!("workspace:{shop}");
+    eve.publish_rule(&mention_rule("mine", "personal", "go"))
+        .await
+        .unwrap();
+
+    let published = eve
+        .publish_rule(&mention_rule("team", &team, "go"))
+        .await
+        .unwrap()
+        .rule;
+    until_commits(dir.path(), 1).await;
+    let mirrored = rules_on_main(dir.path());
+    assert_eq!(mirrored.len(), 1, "{mirrored:?}");
+    assert_eq!(mirrored, live_workspace_rules(&eve).await);
+    let made = store_git(
+        dir.path(),
+        &["log", "-1", "--format=%ae%n%cn%n%s", "refs/heads/main"],
+    );
+    let made: Vec<&str> = made.lines().collect();
+    assert_eq!(made[0], format!("{eve_id}@hub.berth"));
+    assert_eq!(made[1], "berth hub");
+    assert!(
+        made[2].contains("`team`") && made[2].contains(&published.version[..12]),
+        "{made:?}"
+    );
+
+    eve.publish_rule(&mention_rule("team", &team, "go again"))
+        .await
+        .unwrap();
+    until_commits(dir.path(), 2).await;
+    let changed = rules_on_main(dir.path());
+    assert_ne!(changed, mirrored);
+    assert_eq!(changed, live_workspace_rules(&eve).await);
+
+    eve.delete_rule(&published.id).await.unwrap();
+    until_commits(dir.path(), 3).await;
+    assert!(rules_on_main(dir.path()).is_empty());
+    assert!(live_workspace_rules(&eve).await.is_empty());
+
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(main_commits(dir.path()), 3);
+    assert!(
+        !audit_actions(&url).await.iter().any(|(action, _)| matches!(
+            action,
+            AuditAction::StoreCommitted | AuditAction::StorePushed
+        ))
+    );
 }

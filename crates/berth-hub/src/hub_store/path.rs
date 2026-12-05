@@ -34,15 +34,29 @@ pub(crate) fn area(path: &str) -> Result<PermissionArea<'_>, Refusal> {
             "`org/apps/` is kept for Apps, which the Hub Store does not take yet".into(),
         )),
         ["org", _, ..] => Ok(PermissionArea::Org),
-        ["workspaces", _, "rules", ..] => Err(Refusal::Denied(
-            "rules are published with `berth rules apply`, not written to the Hub Store".into(),
-        )),
         ["workspaces", id, _, ..] => Ok(PermissionArea::Workspace(*id)),
         ["members", id, _, ..] => Ok(PermissionArea::Member(*id)),
         _ => bad(
             "is outside the folders of the Hub Store: `org/`, `workspaces/<id>/` and `members/<id>/`",
         ),
     }
+}
+
+pub(crate) fn in_rules_folder(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    matches!(
+        parts.as_slice(),
+        ["org", "rules", ..] | ["workspaces", _, "rules", ..] | ["members", _, "rules", ..]
+    )
+}
+
+pub(crate) fn is_mirrored_rule(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    matches!(parts.as_slice(), ["workspaces", _, "rules", ..])
+}
+
+pub(crate) fn mirrored_rule_path(workspace: &str, rule: &str) -> String {
+    format!("workspaces/{workspace}/rules/{rule}.yaml")
 }
 
 pub(crate) fn commit_folder(path: &str) -> &str {

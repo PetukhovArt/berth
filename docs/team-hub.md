@@ -329,6 +329,19 @@ was started from, so a push is refused with 503 by a hub that runs inside anothe
 straight into `hub.store/` on the hub host is refused because only the hub passes the pusher to the
 hook. An Agent cannot push yet. A push request may be up to 128 MB.
 
+The hub copies every Workspace rule into the Hub Store, one way, as
+`workspaces/<workspace id>/rules/<rule id>.yaml` holding the YAML of the rule's live version. A rule
+that is turned off keeps its file, and a version an Agent wrote is copied only once its owner approves
+it. After a rule is published, edited, approved or deleted, the hub makes one commit on `main` within
+a second or two, authored by the person who made the change, with the hub as committer and the
+rule's name, id and version in the message. Personal rules are never copied, and the hub on your
+machine copies nothing. The rules themselves stay in `hub.db`, so a failing or missing git never stops
+or delays a rule change: the hub tries the commit five times, then again at the next rule change, and
+when it starts it brings the whole `rules/` folders in line with the rules, which also catches up a
+change made just before it stopped. These commits write no audit row of their own, since the rule
+change already has one. A save or push that touches a `rules/` folder is refused: rules are changed
+with `berth rules apply` or on the canvas.
+
 On a machine whose daemon is signed in to the hub, `berth store clone` clones the Hub Store into
 `hub-store/` without asking for a token: it sets `berth store credential` as the clone's git
 credential helper, which asks the daemon for the current token each time git talks to the hub, so
