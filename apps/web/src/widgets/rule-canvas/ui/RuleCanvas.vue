@@ -137,6 +137,7 @@ defineExpose({
   border: 0;
   background: none;
   cursor: default;
+  pointer-events: all !important;
 }
 
 .rule-canvas :deep(.step-edge .vue-flow__edge-path) {
