@@ -7,13 +7,14 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { chordJoiner, modifierGlyphs, onlyPrimaryPressed, primaryModifier, primaryPressed } from '../../../shared/lib/platform';
 import { invoke } from '../../../bridge';
-import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices } from '../../../entities/session';
+import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices, worktreesOfProject } from '../../../entities/session';
 import { chatAgentFor, defaultChatAgent, enabledNativeAgent, useProviders, type Provider } from '../../../shared/api/providers';
 import { useSessionTarget } from '../model/sessionTarget';
 import { useKindStates, type KindState } from '../model/kindStates';
 import { useProjectConversations } from '../model/conversations';
 import { dismissMovedPresets, movedPresets, withPromptFrame } from '../model/presets';
 import { NO_DEFINITION, useDefinitionChoice, type DefinitionOption, type HarnessInfo } from '../model/definitionChoice';
+import { usePaidBy } from '../model/paidBy';
 import NewSessionTarget from './NewSessionTarget.vue';
 import ContinueConversation from './ContinueConversation.vue';
 import ChipField from './ChipField.vue';
@@ -125,6 +126,15 @@ const listedProvider = computed(() => {
   return id === 'claude' || id === 'codex' ? id : null;
 });
 const launchChoices = useLaunchChoices(listedProvider);
+const accessWorktree = computed(() => {
+  const plan = location.plan.value;
+  if (plan.kind === 'use') return plan.worktree.id;
+  const entities = berth?.entities.value;
+  const project = location.project.value;
+  return entities && project ? (worktreesOfProject(entities, project)[0]?.id ?? null) : null;
+});
+const paidBy = usePaidBy(accessWorktree);
+const paidByShown = computed(() => paidBy.shown.value && kind.value !== 'terminal' && !continuing.value && !chosenDefinition.value);
 const modelOptions = launchChoices.models;
 const effortOptions = computed(() => launchChoices.effortsFor(optional(model.value)));
 
@@ -249,6 +259,7 @@ async function submit(background = false) {
               model: takesLaunchOptions(chosenKind) ? optional(model.value) : null,
               effort: takesLaunchOptions(chosenKind) ? optional(effort.value) : null,
               startingPrompt: uploads.length ? null : startingPrompt,
+              access: paidByShown.value ? paidBy.requested.value : null,
             })
             : await createAgent({
               worktree,
@@ -258,6 +269,7 @@ async function submit(background = false) {
               effort: optional(effort.value),
               autoTitle: sessionName === defaults[index],
               startingPrompt,
+              access: paidByShown.value ? paidBy.requested.value : null,
             });
       const created = entitySessionRef(id);
       if (uploads.length && created && 'Agent' in created) await acpPrompt(created.Agent, startingPrompt ?? '', uploads);
@@ -461,6 +473,44 @@ function onVisible(visible: boolean) {
               </template>
             </ChipField>
           </template>
+          <ChipField v-if="paidByShown" class="field-input" :label="t('access.paidBy.label')" :fixed="paidBy.single.value" data-testid="new-session-paid-by-field">
+            <template #default="{ labelId, controlId }">
+              <span v-if="paidBy.single.value" :id="controlId" class="chip paid-by-text" data-testid="new-session-paid-by">
+                <span class="definition-label">{{ t('access.paidBy.label') }}</span>
+                <span class="definition-name">{{ paidBy.chosenTitle.value }}</span>
+              </span>
+              <VSelect
+                v-else
+                :model-value="paidBy.chosen.value"
+                :options="paidBy.options.value"
+                option-label="title"
+                option-value="value"
+                option-disabled="disabled"
+                class="chip definition-chip"
+                :label-id="controlId"
+                :aria-labelledby="labelId"
+                data-testid="new-session-paid-by"
+                @update:model-value="paidBy.pick"
+              >
+                <template #value>
+                  <span class="definition-value">
+                    <span class="definition-label">{{ t('access.paidBy.label') }}</span>
+                    <span class="definition-name">{{ paidBy.chosenTitle.value }}</span>
+                  </span>
+                </template>
+                <template #option="{ option }">
+                  <span class="definition-option" :data-disabled="option.disabled || undefined" :data-testid="`new-session-paid-by-${option.value}`">
+                    <span class="definition-text">
+                      <span class="definition-title">{{ option.title }}</span>
+                      <span class="definition-meta">{{ option.meta }}</span>
+                      <span v-if="option.reason" class="definition-reason">{{ option.reason }}</span>
+                    </span>
+                    <VTag v-if="option.isDefault" severity="secondary" class="definition-scope" :value="t('access.paidBy.workspaceDefault')" />
+                  </span>
+                </template>
+              </VSelect>
+            </template>
+          </ChipField>
           <span class="spacer" />
           <VButton class="chips-action" size="small" severity="secondary" icon-pos="right" :label="continuing ? t('agents.newSession.newTask') : t('agents.newSession.continueMode')" :aria-pressed="continuing" data-testid="new-session-continue" @click="continuing = !continuing">
             <template #icon><component :is="continuing ? ChevronLeft : ChevronRight" :size="14" aria-hidden="true" /></template>
@@ -717,6 +767,14 @@ function onVisible(visible: boolean) {
 
 .definition-label {
   color: var(--vr-color-text-muted);
+}
+
+.paid-by-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 var(--vr-space-2);
+  font-size: var(--vr-font-size-sm);
 }
 
 .definition-name {

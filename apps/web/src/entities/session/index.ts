@@ -67,3 +67,5 @@ export { useAttachments } from './model/useAttachments';
 export { default as StatusIcon } from './ui/StatusIcon.vue';
 export { changeHub, hubProviders, permissionHint, permissionLabel, refreshHub, signInHub, signOutHub, useHubAdmin, useMay } from './model/hub';
 export type { HubAdmin, HubAuditEntry, HubChange, HubMember, HubMemberSession, HubProvider, HubRole, HubView } from './model/hub';
+export { PERSONAL_ACCESS, worktreeAccess } from './model/modelAccess';
+export type { AccessKind, WorktreeAccess } from './model/modelAccess';

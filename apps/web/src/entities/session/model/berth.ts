@@ -505,7 +505,7 @@ export async function acknowledged(request: BerthRequest): Promise<EntityId | nu
   return reply.Ack.created;
 }
 
-export type NewAgent = { worktree: string; name: string; kind: AgentKind; model: string | null; effort: string | null; autoTitle: boolean; startingPrompt: string | null };
+export type NewAgent = { worktree: string; name: string; kind: AgentKind; model: string | null; effort: string | null; autoTitle: boolean; startingPrompt: string | null; access?: string | null };
 
 export function createAgent(agent: NewAgent): Promise<EntityId | null> {
   return acknowledged({
@@ -517,14 +517,15 @@ export function createAgent(agent: NewAgent): Promise<EntityId | null> {
       effort: agent.effort,
       auto_title: agent.autoTitle,
       starting_prompt: agent.startingPrompt,
+      access: agent.access ?? null,
     },
   });
 }
 
-export type ChatLaunch = { model?: string | null; effort?: string | null; startingPrompt?: string | null };
+export type ChatLaunch = { model?: string | null; effort?: string | null; startingPrompt?: string | null; access?: string | null };
 
 export function createAcpAgent(worktree: string, name: string, provider: string, autoTitle: boolean, launch: ChatLaunch = {}): Promise<EntityId | null> {
-  return acknowledged({ CreateAcpAgent: { worktree, name, provider, auto_title: autoTitle, model: launch.model ?? null, effort: launch.effort ?? null, starting_prompt: launch.startingPrompt ?? null } });
+  return acknowledged({ CreateAcpAgent: { worktree, name, provider, auto_title: autoTitle, model: launch.model ?? null, effort: launch.effort ?? null, starting_prompt: launch.startingPrompt ?? null, access: launch.access ?? null } });
 }
 
 export const isChat = (agent: { kind: AgentKind; backend?: Backend }): boolean => (agent.backend ?? (agent.kind === 'acp' ? 'chat' : 'terminal')) === 'chat';
