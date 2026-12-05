@@ -104,6 +104,10 @@ async function restart() {
   border-bottom: 1px solid var(--vr-color-border);
 }
 
+.row.vr-field > * {
+  flex: none;
+}
+
 .meta {
   display: flex;
   flex-direction: column;
