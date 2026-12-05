@@ -426,6 +426,31 @@ impl HubStore {
         by: &Signature,
         message: &str,
     ) -> Result<Option<String>> {
+        let tree = if self.share_history(main, tip).await? {
+            self.merged_tree(main, tip).await?
+        } else {
+            self.tree_with_files_of(main, tip).await?
+        };
+        let Some(tree) = tree else {
+            return Ok(None);
+        };
+        let listed = self.list(&tree).await?;
+        if case_clash(listed.iter().map(|e| e.path.as_str())).is_some() {
+            return Ok(None);
+        }
+        let mut commit = self.in_repo();
+        commit
+            .args(["-c", "commit.gpgsign=false", "commit-tree", tree.as_str()])
+            .args(["-p", main, "-p", tip, "-F", "-"])
+            .env("GIT_AUTHOR_NAME", &by.name)
+            .env("GIT_AUTHOR_EMAIL", &by.email)
+            .env("GIT_COMMITTER_NAME", &by.name)
+            .env("GIT_COMMITTER_EMAIL", &by.email);
+        let new = checked(&mut commit, Some(message.as_bytes())).await?;
+        Ok(Some(String::from_utf8_lossy(&new).trim().to_string()))
+    }
+
+    async fn merged_tree(&self, main: &str, tip: &str) -> Result<Option<String>> {
         let mut merge = self.in_repo();
         merge.args(["merge-tree", "--write-tree", main, tip]);
         let out = run(&mut merge, None).await?;
@@ -442,20 +467,45 @@ impl HubStore {
         if !is_commit_id(&tree) {
             bail!("git merge-tree printed `{stdout}`");
         }
-        let listed = self.list(&tree).await?;
-        if case_clash(listed.iter().map(|e| e.path.as_str())).is_some() {
-            return Ok(None);
+        Ok(Some(tree))
+    }
+
+    async fn tree_with_files_of(&self, main: &str, tip: &str) -> Result<Option<String>> {
+        let on_main: BTreeMap<String, String> = self
+            .list(main)
+            .await?
+            .into_iter()
+            .map(|e| (e.path, e.blob))
+            .collect();
+        let mut changes = Vec::new();
+        for entry in self.list(tip).await? {
+            match on_main.get(&entry.path) {
+                Some(blob) if *blob == entry.blob => continue,
+                Some(_) => return Ok(None),
+                None => {}
+            }
+            let text = String::from_utf8(self.blob(&entry.blob).await?)
+                .with_context(|| format!("`{}` of the proposal is not UTF-8 text", entry.path))?;
+            changes.push((entry.path, Some(text)));
         }
-        let mut commit = self.in_repo();
-        commit
-            .args(["-c", "commit.gpgsign=false", "commit-tree", tree.as_str()])
-            .args(["-p", main, "-p", tip, "-F", "-"])
-            .env("GIT_AUTHOR_NAME", &by.name)
-            .env("GIT_AUTHOR_EMAIL", &by.email)
-            .env("GIT_COMMITTER_NAME", &by.name)
-            .env("GIT_COMMITTER_EMAIL", &by.email);
-        let new = checked(&mut commit, Some(message.as_bytes())).await?;
-        Ok(Some(String::from_utf8_lossy(&new).trim().to_string()))
+        let index = self.dir.join(COMMIT_INDEX);
+        let tree = self.write_tree(&index, Some(main), &changes).await;
+        let _ = tokio::fs::remove_file(&index).await;
+        Ok(Some(tree?))
+    }
+
+    async fn share_history(&self, main: &str, tip: &str) -> Result<bool> {
+        let mut cmd = self.in_repo();
+        cmd.args(["merge-base", main, tip]);
+        let out = run(&mut cmd, None).await?;
+        match out.status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => bail!(
+                "git merge-base: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ),
+        }
     }
 
     pub(crate) async fn delete_branch(&self, branch: &str, tip: &str) -> Result<()> {

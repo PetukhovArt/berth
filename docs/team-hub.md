@@ -292,7 +292,10 @@ Agent cannot save into a folder its owner may not write, and commits it on a bra
 Agent's rule gets, and the answer to the save carries it as `approval`. Approve merges the branch into
 `main`, as a fast-forward when `main` has not moved and as a merge commit by the owner when it has,
 and deletes the branch. When a file the branch changes was also changed on `main`, nothing merges, the
-branch stays, and a new request says so: approve it again after `main` changes, or reject it. Reject
+branch stays, and a new request says so: approve it again after `main` changes, or reject it. When
+git fails at the merge or the delete five times in a row, a new request the same way carries git's
+error. A proposal made while the Hub Store was empty merges onto a `main` saved meanwhile file by
+file, and a file both changed is a conflict as above. Reject
 deletes the branch and leaves `main` as it was. `GET /store` lists the proposals still open under
 `proposals`. The audit gets a `store.proposed` row when the branch is made and a `store.approved` row
 when it merges. The owner's answer is applied within a second or two, and a hub that stops in between

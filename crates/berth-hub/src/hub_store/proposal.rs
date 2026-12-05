@@ -17,7 +17,7 @@ const PROPOSAL_TABLE: &str = "
       branch TEXT PRIMARY KEY, tip TEXT NOT NULL, base TEXT, agent TEXT NOT NULL,
       owner TEXT NOT NULL, title TEXT NOT NULL, paths TEXT NOT NULL, status TEXT NOT NULL,
       channel TEXT NOT NULL, seq INTEGER NOT NULL, created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL);";
+      updated_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0);";
 
 pub(crate) const STORE_CHANNEL: &str = "store";
 const PENDING: &str = "pending";
@@ -30,9 +30,21 @@ const DIFF_MAX: usize = 16 * 1024;
 const DIFF_CELLS_MAX: usize = 1_000_000;
 const NAME_MAX: usize = 40;
 const NAME_ID_LEN: usize = 6;
+const TRIES_MAX: i64 = 5;
+const ERROR_MAX: usize = 300;
 
 pub(crate) fn prepare_proposals(db: &Connection) -> Result<()> {
     db.execute_batch(PROPOSAL_TABLE)?;
+    let has_tries: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('store_proposals') WHERE name = 'tries')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !has_tries {
+        db.execute_batch(
+            "ALTER TABLE store_proposals ADD COLUMN tries INTEGER NOT NULL DEFAULT 0;",
+        )?;
+    }
     Ok(())
 }
 
@@ -411,26 +423,39 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    fn reopen_proposal(&self, p: &Owed) -> Result<Event> {
+    fn reopen_proposal(&self, p: &Owed, title: &str) -> Result<Event> {
         in_transaction(self, |s| {
-            let title = format!(
-                "The files that `{}` changes were changed on `main` meanwhile, so it does not merge: approve to try again, or reject it",
-                p.branch
-            );
             let event = s.post(
                 STORE_CHANNEL,
                 &p.agent,
                 KIND_REQUEST,
-                &title,
-                &request_tags(&title, None),
+                title,
+                &request_tags(title, None),
             )?;
             s.db.execute(
-                "UPDATE store_proposals SET status = ?2, seq = ?3, updated_at = ?4
+                "UPDATE store_proposals SET status = ?2, seq = ?3, tries = 0, updated_at = ?4
                  WHERE branch = ?1 AND status = ?5",
-                params![p.branch, PENDING, event.seq, now_ms(), MERGE_OWED],
+                params![p.branch, PENDING, event.seq, now_ms(), p.status],
             )?;
             Ok(event)
         })
+    }
+
+    fn count_failed_try(&self, p: &Owed, error: &anyhow::Error) -> Result<Option<Event>> {
+        self.db.execute(
+            "UPDATE store_proposals SET tries = tries + 1, updated_at = ?3
+             WHERE branch = ?1 AND status = ?2",
+            params![p.branch, p.status, now_ms()],
+        )?;
+        let tries: i64 = self.db.query_row(
+            "SELECT tries FROM store_proposals WHERE branch = ?1",
+            [&p.branch],
+            |r| r.get(0),
+        )?;
+        if tries < TRIES_MAX {
+            return Ok(None);
+        }
+        Ok(Some(self.reopen_proposal(p, &failed_sentence(p, error))?))
     }
 
     fn approve_proposal(&self, p: &Owed, before: Option<&str>, after: Option<&str>) -> Result<()> {
@@ -483,10 +508,40 @@ pub(crate) async fn settle_proposals(s: &Shared) {
         return;
     }
     for p in owed {
-        if let Err(e) = settle(s, &p).await {
-            tracing::warn!(branch = %p.branch, error = %e, "Hub Store: settling an answered proposal failed, the next pass tries again");
+        let Err(e) = settle(s, &p).await else {
+            continue;
+        };
+        tracing::warn!(branch = %p.branch, error = %format!("{e:#}"), "Hub Store: settling an answered proposal failed");
+        let counted = s.store.lock().unwrap().count_failed_try(&p, &e);
+        match counted {
+            Ok(Some(event)) => {
+                let _ = s.appended.send(event);
+            }
+            Ok(None) => {}
+            Err(e) => {
+                tracing::warn!(branch = %p.branch, error = %e, "Hub Store: counting a failed try of a proposal failed")
+            }
         }
     }
+}
+
+fn failed_sentence(p: &Owed, error: &anyhow::Error) -> String {
+    let what = if p.status == DELETE_OWED {
+        "Deleting"
+    } else {
+        "Merging"
+    };
+    let error: String = format!("{error:#}")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(ERROR_MAX)
+        .collect();
+    format!(
+        "{what} `{}` failed {TRIES_MAX} times with git saying `{error}`: approve to try again, or reject it",
+        p.branch
+    )
 }
 
 async fn settle(s: &Shared, p: &Owed) -> Result<()> {
@@ -507,7 +562,11 @@ async fn settle(s: &Shared, p: &Owed) -> Result<()> {
         .await?;
     let (before, after) = match merged {
         Merged::Conflict => {
-            let event = s.store.lock().unwrap().reopen_proposal(p)?;
+            let title = format!(
+                "The files that `{}` changes were changed on `main` meanwhile, so it does not merge: approve to try again, or reject it",
+                p.branch
+            );
+            let event = s.store.lock().unwrap().reopen_proposal(p, &title)?;
             let _ = s.appended.send(event);
             return Ok(());
         }
