@@ -50,6 +50,7 @@ fn spec(worktree: &str) -> CreateAgentSpec {
         auto_title: false,
         starting_prompt: None,
         definition: None,
+        access: None,
     }
 }
 
@@ -94,6 +95,7 @@ async fn a_workspace_without_personal_refuses_a_start_in_its_project_also_with_t
         &daemon.store,
         &WorktreeId("w-other".into()),
         AgentKind::Claude,
+        None,
         None,
     )
     .await

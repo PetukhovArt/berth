@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 /// Bump on any breaking change to these enums. The daemon refuses mismatched
 /// clients; the client then offers a kill-and-restart of the old daemon.
-pub const PROTOCOL_VERSION: u32 = 90;
+pub const PROTOCOL_VERSION: u32 = 91;
 
 /// Max IPC frame size (length prefix sanity bound).
 pub const MAX_FRAME_LEN: u32 = 4 * 1024 * 1024;
@@ -186,6 +186,8 @@ pub enum ClientRequest {
         /// adoption, since a spare booted bare cannot be handed one.
         #[serde(default)]
         starting_prompt: Option<String>,
+        #[serde(default)]
+        access: Option<String>,
     },
     /// Fire-and-forget: pre-spawn an agent CLI for this (worktree, kind) so
     /// the next CreateAgent adopts an already-booted session.
@@ -537,6 +539,8 @@ pub enum ClientRequest {
         effort: Option<String>,
         #[serde(default)]
         starting_prompt: Option<String>,
+        #[serde(default)]
+        access: Option<String>,
     },
 
     AcpPrompt {

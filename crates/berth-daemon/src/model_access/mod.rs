@@ -1,4 +1,5 @@
 mod cache;
+mod lease;
 #[cfg(test)]
 mod tests;
 
@@ -6,8 +7,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
-use berth_core::model_access::{decide, Ask, Choice, EffectivePolicy, ModelAccount, StartedBy};
-use berth_core::{host_text, AgentKind, ServerEvent, WorktreeId};
+use berth_core::model_access::{
+    decide, Ask, Choice, EffectivePolicy, ModelAccount, Refusal, RefusalReason, Requested,
+    StartedBy,
+};
+use berth_core::{AgentId, AgentKind, ServerEvent, WorktreeId};
 use berth_hub::client::HubClient;
 use berth_hub::ModelChange;
 use serde_json::json;
@@ -19,6 +23,8 @@ use crate::not_found;
 use crate::registry::{epoch_ms, Daemon};
 use crate::rule_hubs::RuleHubs;
 use crate::store::Store;
+
+pub(crate) use lease::{leased_env, release, renew_if_needed, Leased};
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -96,12 +102,32 @@ async fn fresh_hub_of(
     Ok((project, hub_key))
 }
 
-fn ask_personal(agent_kind: AgentKind, model: Option<&str>) -> Ask {
+fn ask_of(agent_kind: AgentKind, model: Option<&str>, access: Option<Requested>) -> Ask {
     Ask {
         agent_kind,
         model: model.map(str::to_owned),
-        access: None,
+        access,
         started_by: StartedBy::Person,
+    }
+}
+
+pub(crate) enum Access {
+    Personal,
+    Leased(Leased),
+}
+
+impl Access {
+    pub(crate) fn hold_for(&self, agent: &AgentId) {
+        if let Access::Leased(leased) = self {
+            leased.hold_for(agent);
+        }
+    }
+
+    pub(crate) fn record_for(&self, store: &Store, agent: &AgentId) -> Result<()> {
+        match self {
+            Access::Personal => Ok(()),
+            Access::Leased(leased) => leased.record_for(store, agent),
+        }
     }
 }
 
@@ -110,37 +136,88 @@ pub(crate) async fn gate(
     worktree: &WorktreeId,
     agent_kind: AgentKind,
     model: Option<&str>,
-) -> Result<()> {
+    access: Option<&str>,
+) -> Result<Access> {
+    let requested = access
+        .map(str::trim)
+        .filter(|access| !access.is_empty())
+        .map(Requested::parse);
     let hubs = hubs();
     let (project, hub_key) = fresh_hub_of(store, &hubs, worktree).await?;
+    let hub = client_of(&hubs, &hub_key);
     let Some(cached) = cache::cached(store, &hub_key)? else {
-        return Ok(());
+        return match requested {
+            Some(Requested::Account(name)) => Ok(Access::Leased(
+                lease::take(store, hub, &hub_key, &project, &name, agent_kind, model).await?,
+            )),
+            _ => Ok(Access::Personal),
+        };
     };
-    let policy = cached.policy_for(&project);
-    match decide(
-        &policy,
+    let choice = decide(
+        &cached.policy_for(&project),
         &cached.accounts_on(),
-        &ask_personal(agent_kind, model),
-    ) {
-        Ok(Choice::Personal) => Ok(()),
-        Ok(Choice::Account(account)) => {
-            let scope = match &policy.workspace {
-                Some(workspace) => host_text!(
-                    "modelAccess.workspace",
-                    "Workspace `{name}`",
-                    name = workspace.name
-                ),
-                None => host_text!("modelAccess.organization", "the Organization"),
-            };
-            bail!(host_text!(
-                "daemon.modelAccessTeamAccountNotYet",
-                "Agents in {scope} run on the team account `{account}`, and this berth cannot start an agent on a team account yet",
-                scope = scope,
-                account = account.name
-            ))
-        }
+        &ask_of(agent_kind, model, requested),
+    );
+    match choice {
+        Ok(Choice::Personal) => Ok(Access::Personal),
+        Ok(Choice::Account(account)) => Ok(Access::Leased(
+            lease::take(
+                store,
+                hub,
+                &hub_key,
+                &project,
+                &account.name,
+                agent_kind,
+                model,
+            )
+            .await?,
+        )),
         Err(refusal) => bail!(refusal.text()),
     }
+}
+
+pub(crate) fn check_model(store: &Store, agent: &AgentId, model: Option<&str>) -> Result<()> {
+    let Some(model) = model else {
+        return Ok(());
+    };
+    let Some((hub_key, account)) = lease::recorded(store, agent)? else {
+        return Ok(());
+    };
+    let cached = cache::cached(store, &hub_key)?;
+    let models = match lease::held_models(agent) {
+        Some((_, models)) => models,
+        None => cached
+            .as_ref()
+            .and_then(|c| {
+                c.view
+                    .models
+                    .accounts
+                    .iter()
+                    .find(|a| a.account.name == account)
+            })
+            .map(|a| a.account.models.clone())
+            .unwrap_or_default(),
+    };
+    if models.is_empty() || models.iter().any(|m| m == model) {
+        return Ok(());
+    }
+    let workspace = match (store.get_agent(agent)?, &cached) {
+        (Some(row), Some(cached)) => {
+            cached
+                .policy_for(&project_of(store, &row.worktree_id)?)
+                .workspace
+        }
+        _ => None,
+    };
+    bail!(Refusal {
+        workspace,
+        reason: RefusalReason::ModelNotServed {
+            account,
+            model: model.to_owned(),
+            models,
+        },
+    }
+    .text())
 }
 
 pub(crate) fn prewarm_allowed(store: &Store, worktree: &WorktreeId, agent_kind: AgentKind) -> bool {
@@ -155,7 +232,7 @@ pub(crate) fn prewarm_allowed(store: &Store, worktree: &WorktreeId, agent_kind: 
             decide(
                 &cached.policy_for(&project),
                 &cached.accounts_on(),
-                &ask_personal(agent_kind, None)
+                &ask_of(agent_kind, None, None)
             ),
             Ok(Choice::Personal)
         ))

@@ -211,7 +211,6 @@ export const host = {
     localHubDown: 'the hub on this machine is not running',
     mainCheckoutUndeletable: 'cannot delete the main checkout — remove the project instead',
     messageAlreadySent: 'that message was already sent',
-    modelAccessTeamAccountNotYet: 'Agents in {scope} run on the team account `{account}`, and this berth cannot start an agent on a team account yet',
     modelTakesNoImages: '{model} takes no images',
     nameEmpty: 'name is empty',
     noAgentHere: 'no Agent {agent} on this machine',
@@ -264,7 +263,10 @@ export const host = {
   modelAccess: {
     accountNeeded: 'Several team accounts are open in {scope} and none is the default: {pick}',
     accountNotUsable: 'Account `{account}` is not open to {agent_kind} agents in {scope}: {pick}',
+    leaseFailed: 'the hub did not lease `{account}`',
+    leaseRenewing: 'The lease on `{account}` ran out: berth is asking the hub for a new one, so start the session again in a moment',
     modelNotServed: 'Account `{account}` in {scope} does not serve model `{model}`: it serves {models}',
+    needsHub: '`{account}` needs the hub, which is not reachable',
     noAccount: 'No team account serves {agent_kind} agents in {scope}, and these agents may not run on your own sign-in',
     organization: 'the Organization',
     personalForWorkspaceRule: 'An agent a workspace rule starts in {scope} runs on a team account, never on your own sign-in: {pick}',

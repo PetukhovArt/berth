@@ -114,6 +114,17 @@ pub(crate) fn cached(store: &Store, hub_key: &str) -> Result<Option<Cached>> {
     }
 }
 
+pub(crate) fn hub_project(store: &Store, project: &str, hub_key: &str) -> Result<Option<String>> {
+    Ok(store
+        .conn()
+        .query_row(
+            "SELECT hub_project FROM hub_projects WHERE project_id = ?1 AND hub_key = ?2",
+            params![project, hub_key],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 pub(crate) fn linked_to(store: &Store, project: &str, hub_key: &str) -> Result<bool> {
     Ok(store
         .conn()

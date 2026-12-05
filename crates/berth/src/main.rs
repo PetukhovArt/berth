@@ -195,6 +195,13 @@ enum Command {
             help = "Start from an Agent Definition, such as personal/reviewer or org/fixer: its harness, model, effort, framing text and Setup Bundle"
         )]
         definition: Option<String>,
+        #[arg(
+            long,
+            value_name = "ACCOUNT",
+            conflicts_with = "definition",
+            help = "Who pays for the session: a Model Account's name or personal (default: the Workspace's default)"
+        )]
+        access: Option<String>,
     },
     #[command(
         about = "Type a prompt into a session, or start a new session on it, after --in (once), repeating with --every"
@@ -596,6 +603,49 @@ enum AccessCommand {
         #[arg(required = true, num_args = 1.., help = "The kinds, separated by spaces or commas")]
         kinds: Vec<String>,
     },
+    #[command(
+        about = "Add, rotate or remove a Model Account on the hub; a secret is read from stdin. Needs models.manage"
+    )]
+    Account {
+        #[command(subcommand)]
+        command: AccountCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum AccountCommand {
+    #[command(about = "Add a gateway or a service account; reads its token or API key from stdin")]
+    Add {
+        name: String,
+        #[arg(
+            long,
+            value_name = "URL",
+            conflicts_with = "service_account",
+            required_unless_present = "service_account",
+            help = "A gateway: the Anthropic-compatible proxy its calls go through"
+        )]
+        gateway: Option<String>,
+        #[arg(long, help = "A service account: a vendor API key")]
+        service_account: bool,
+        #[arg(long, value_delimiter = ',', help = "Only these models (default: any)")]
+        models: Vec<String>,
+        #[arg(
+            long = "workspace",
+            value_name = "ID",
+            help = "Only in this Workspace; repeat for more (default: the whole Organization)"
+        )]
+        workspaces: Vec<String>,
+        #[arg(
+            long = "rate",
+            value_name = "PREFIX=IN,OUT",
+            help = "Price per million input and output tokens for models starting with PREFIX, such as claude-sonnet=3,15; repeat for more"
+        )]
+        rates: Vec<String>,
+    },
+    #[command(about = "Replace a Model Account's secret, read from stdin")]
+    Rotate { name: String },
+    #[command(about = "Remove a Model Account")]
+    Rm { name: String },
 }
 
 #[derive(Subcommand)]
@@ -785,6 +835,7 @@ fn main() -> Result<()> {
             chat,
             name,
             definition,
+            access,
         }) => start::run_start(start::StartRequest {
             project,
             prompt: prompt.join(" "),
@@ -796,6 +847,7 @@ fn main() -> Result<()> {
             chat,
             name,
             definition,
+            access,
         }),
         Some(Command::Schedule {
             prompt,
@@ -916,6 +968,24 @@ fn main() -> Result<()> {
         Some(Command::Access { command }) => match command {
             None => access::run_show(),
             Some(AccessCommand::Set { scope, kinds }) => access::run_set(&scope, &kinds),
+            Some(AccessCommand::Account { command }) => match command {
+                AccountCommand::Add {
+                    name,
+                    gateway,
+                    service_account: _,
+                    models,
+                    workspaces,
+                    rates,
+                } => access::run_account_add(access::NewAccount {
+                    name,
+                    gateway,
+                    models,
+                    workspaces,
+                    rates,
+                }),
+                AccountCommand::Rotate { name } => access::run_account_rotate(&name),
+                AccountCommand::Rm { name } => access::run_account_rm(&name),
+            },
         },
         Some(Command::Upgrade { force }) => upgrade::run_upgrade(force),
         Some(Command::StaleDaemonNote) => {

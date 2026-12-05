@@ -302,6 +302,7 @@ impl Daemon {
                     definition: Some(resolved.id.clone()),
                 };
                 self.create_acp_agent(
+                    access: None,
                     request.worktree,
                     request.name,
                     &provider,
@@ -322,6 +323,7 @@ impl Daemon {
                     definition: Some(resolved.id.clone()),
                 })
                 .await?
+                    access: None,
             }
         };
         Ok(created)

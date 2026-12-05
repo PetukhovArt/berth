@@ -10,6 +10,7 @@ pub struct ChatLaunch {
     pub effort: Option<String>,
     pub prompt: Option<String>,
     pub definition: Option<String>,
+    pub access: Option<String>,
 }
 
 impl Daemon {

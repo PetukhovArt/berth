@@ -840,12 +840,14 @@ async fn handle_client(
                     model,
                     effort,
                     starting_prompt,
+                    access,
                 } => {
                     let launch = ChatLaunch {
                         model,
                         effort,
                         prompt: starting_prompt,
                         definition: None,
+                        access,
                     };
                     let result = daemon
                         .create_acp_agent(worktree, name, &provider, auto_title, launch)
@@ -1241,6 +1243,7 @@ async fn handle_client(
                     effort,
                     auto_title,
                     starting_prompt,
+                    access,
                 } => {
                     // Logged by mode only — never the task or prompt text.
                     let launch_mode = starting_prompt.is_some().then_some("preset");
@@ -1262,6 +1265,7 @@ async fn handle_client(
                                             auto_title,
                                             starting_prompt,
                                             definition: None,
+                                            access,
                                         })
                                         .await
                                 }

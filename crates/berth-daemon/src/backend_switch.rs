@@ -64,6 +64,7 @@ impl Daemon {
             effort: spec.effort,
             prompt: spec.starting_prompt,
             definition: spec.definition,
+            access: spec.access,
         };
         self.create_acp_agent(
             spec.worktree,

@@ -453,6 +453,7 @@ impl Daemon {
             ));
         }
         let model = clean_model(model)?;
+        crate::model_access::check_model(&self.store, id, model.as_deref())?;
         let error = self.provider_errors.get(id);
         self.provider_errors.auto.drop_return(id);
         if let Some(resets_at_ms) = error.as_ref().and_then(|e| e.resets_at_ms) {

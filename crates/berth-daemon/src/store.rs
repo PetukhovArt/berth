@@ -472,6 +472,13 @@ const MIGRATIONS: &[&str] = &[
       fetched_at INTEGER NOT NULL
     );
     ",
+    "
+    CREATE TABLE agent_model_access (
+      agent_id TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+      hub_key  TEXT NOT NULL,
+      account  TEXT NOT NULL
+    );
+    ",
 ];
 
 pub struct Store {

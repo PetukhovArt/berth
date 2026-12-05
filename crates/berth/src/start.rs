@@ -42,6 +42,7 @@ pub struct StartRequest {
     pub chat: bool,
     pub name: Option<String>,
     pub definition: Option<String>,
+    pub access: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -257,6 +258,9 @@ pub(crate) async fn start(req: &StartRequest) -> Result<Value> {
     if req.definition.is_some() && overrides {
         bail!("a Definition sets the harness, model and effort: leave out kind, model, effort and chat");
     }
+    if req.definition.is_some() && req.access.is_some() {
+        bail!("a session started from a Definition takes the Workspace's default account: leave out access");
+    }
     let mut conn = connect_or_spawn().await?;
     let s = snapshot(&mut conn).await?;
     let dir = local_dir(&req.project).ok();
@@ -301,6 +305,7 @@ pub(crate) async fn start(req: &StartRequest) -> Result<Value> {
             model: req.model.clone(),
             effort: req.effort.clone(),
             starting_prompt,
+            access: req.access.clone(),
         }
     } else {
         ClientRequest::CreateAgent {
@@ -312,6 +317,7 @@ pub(crate) async fn start(req: &StartRequest) -> Result<Value> {
             effort: req.effort.clone(),
             auto_title,
             starting_prompt,
+            access: req.access.clone(),
         }
     };
     write_frame(&mut conn.stream, &request).await?;

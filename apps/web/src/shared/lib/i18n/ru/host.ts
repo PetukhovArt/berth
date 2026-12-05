@@ -211,7 +211,6 @@ export const host = {
     localHubDown: 'хаб на этом компьютере не запущен',
     mainCheckoutUndeletable: 'основной checkout удалить нельзя: удалите проект целиком',
     messageAlreadySent: 'это сообщение уже отправлено',
-    modelAccessTeamAccountNotYet: 'Агенты в {scope} работают на командном аккаунте `{account}`, а этот berth пока не умеет запускать агента на командном аккаунте',
     modelTakesNoImages: '{model} не принимает изображения',
     nameEmpty: 'пустое название',
     noAgentHere: 'агента {agent} на этой машине нет',
@@ -264,7 +263,10 @@ export const host = {
   modelAccess: {
     accountNeeded: 'В {scope} открыто несколько командных аккаунтов, и ни один не выбран по умолчанию: {pick}',
     accountNotUsable: 'Аккаунт `{account}` не открыт для агентов {agent_kind} в {scope}: {pick}',
+    leaseFailed: 'хаб не выдал аккаунт `{account}`',
+    leaseRenewing: 'Срок выдачи аккаунта `{account}` истёк: berth просит у хаба новый, запустите сессию снова через минуту',
     modelNotServed: 'Аккаунт `{account}` в {scope} не обслуживает модель `{model}`: он обслуживает {models}',
+    needsHub: 'Аккаунту `{account}` нужен хаб, а он недоступен',
     noAccount: 'Ни один командный аккаунт не обслуживает агентов {agent_kind} в {scope}, а на вашем собственном входе им работать нельзя',
     organization: 'Organization',
     personalForWorkspaceRule: 'Агент, которого запускает правило workspace в {scope}, работает на командном аккаунте и никогда на вашем собственном входе: {pick}',

@@ -373,6 +373,7 @@ async fn full_crud_attach_and_restart_persistence() {
             effort: None,
             auto_title: false,
             starting_prompt: None,
+            access: None,
         },
     )
     .await
@@ -666,6 +667,7 @@ async fn hook_post_from_agent_pty_drives_status() {
             effort: None,
             auto_title: false,
             starting_prompt: None,
+            access: None,
         },
     )
     .await
@@ -988,6 +990,7 @@ async fn hook_cwd_rehomes_agent_to_other_worktree() {
             effort: None,
             auto_title: false,
             starting_prompt: None,
+            access: None,
         },
     )
     .await
@@ -1139,6 +1142,7 @@ async fn move_agent_respawns_live_session_in_target_worktree() {
             effort: None,
             auto_title: false,
             starting_prompt: None,
+            access: None,
         },
     )
     .await
@@ -1310,6 +1314,7 @@ async fn codex_hooks_install_and_drive_status() {
             effort: None,
             auto_title: false,
             starting_prompt: None,
+            access: None,
         },
     )
     .await
@@ -1886,6 +1891,7 @@ async fn prewarmed_session_is_adopted_by_create_agent() {
             effort: None,
             auto_title: false,
             starting_prompt: None,
+            access: None,
         },
     )
     .await
@@ -2008,6 +2014,7 @@ async fn dead_prewarm_falls_back_to_cold_spawn() {
             effort: None,
             auto_title: false,
             starting_prompt: None,
+            access: None,
         },
     )
     .await
@@ -2059,6 +2066,7 @@ async fn create_agent_refuses_when_the_cli_is_not_installed() {
                 effort: None,
                 auto_title: false,
                 starting_prompt: None,
+                access: None,
             },
         )
         .await
@@ -2143,6 +2151,7 @@ async fn create_agent_succeeds_when_the_cli_is_on_the_login_shell_path() {
             effort: None,
             auto_title: false,
             starting_prompt: None,
+            access: None,
         },
     )
     .await
@@ -2212,6 +2221,7 @@ async fn create_agent_get_id(
             effort: None,
             auto_title: false,
             starting_prompt: None,
+            access: None,
         },
     )
     .await
@@ -2378,6 +2388,7 @@ async fn archive_sigkills_an_agent_that_ignores_sighup() {
             effort: None,
             auto_title: false,
             starting_prompt: None,
+            access: None,
         },
     )
     .await
@@ -2493,6 +2504,7 @@ async fn one_warm_spare_per_daemon_and_the_create_on_its_target_adopts_it() {
             effort: None,
             auto_title: false,
             starting_prompt: None,
+            access: None,
         },
     )
     .await
@@ -2541,6 +2553,7 @@ async fn idle_sessions_reap_unwatched_but_spare_busy_and_attached() {
             effort: None,
             auto_title: false,
             starting_prompt: None,
+            access: None,
         },
     )
     .await
@@ -2782,6 +2795,7 @@ async fn auto_title_instruction_and_rename_flow() {
             effort: None,
             auto_title: true,
             starting_prompt: None,
+            access: None,
         },
     )
     .await
@@ -2841,6 +2855,150 @@ async fn auto_title_instruction_and_rename_flow() {
     wait_for_exit(&mut daemon);
 }
 
+async fn change_model_access(c: &mut UnixStream, req_id: u64, change: &berth_hub::ModelChange) {
+    let deadline = tokio::time::Instant::now() + SLOW_TIMEOUT;
+    loop {
+        write_frame(
+            c,
+            &ClientRequest::ChangeModelAccess {
+                req_id,
+                hub: "personal".into(),
+                change_json: serde_json::to_string(change).unwrap(),
+            },
+        )
+        .await
+        .unwrap();
+        let events = read_events_until(c, SLOW_TIMEOUT, |evs| {
+            evs.iter().any(|e| {
+                matches!(e, ServerEvent::Hub { req_id: r, .. } if *r == req_id)
+                    || matches!(e, ServerEvent::Error { req_id: Some(r), .. } if *r == req_id)
+            })
+        })
+        .await;
+        let failed = events.iter().find_map(|e| match e {
+            ServerEvent::Error {
+                req_id: Some(r),
+                message,
+            } if *r == req_id => Some(message.clone()),
+            _ => None,
+        });
+        let Some(message) = failed else {
+            return;
+        };
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the hub on this machine never took the change: {message}"
+        );
+        tokio::time::sleep(POLL_STEP).await;
+    }
+}
+
+async fn create_agent_paid_by(
+    c: &mut UnixStream,
+    worktree: &berth_core::WorktreeId,
+    req_id: u64,
+    access: Option<&str>,
+) -> berth_core::AgentId {
+    write_frame(
+        c,
+        &ClientRequest::CreateAgent {
+            req_id,
+            worktree: worktree.clone(),
+            name: format!("paid-{req_id}"),
+            kind: AgentKind::Claude,
+            model: None,
+            effort: None,
+            auto_title: false,
+            starting_prompt: None,
+            access: access.map(str::to_owned),
+        },
+    )
+    .await
+    .unwrap();
+    let events = read_events_until(c, SLOW_TIMEOUT, |evs| find_ack(evs, req_id).is_some()).await;
+    let ServerEvent::Ack {
+        created: Some(EntityId::Agent(id)),
+        ..
+    } = find_ack(&events, req_id).unwrap()
+    else {
+        panic!("CreateAgent failed: {events:#?}");
+    };
+    id.clone()
+}
+
+#[tokio::test]
+async fn a_session_on_a_gateway_account_gets_its_url_and_token_and_a_personal_one_neither() {
+    use berth_core::model_access::{AccessKind, ModelAccount, ModelApi};
+    use berth_hub::ModelChange;
+
+    let env = TestEnv::new();
+    let repo = env.make_repo();
+    let env_dir = env.tmp.path().join("agent-env");
+    std::fs::create_dir_all(&env_dir).unwrap();
+    let script = env.tmp.path().join("agent.sh");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nenv | grep -E '^(BERTH_|ANTHROPIC_)' > '{}'/$BERTH_AGENT_ID.env\nexec sleep 600\n",
+            env_dir.display()
+        ),
+    )
+    .unwrap();
+    make_executable(&script);
+    let mut daemon = env.spawn_daemon_with_agent_cmd(script.to_str().unwrap());
+
+    let mut c = connect(&env.sock()).await;
+    handshake(&mut c).await;
+    let worktree = add_project_get_main_worktree(&mut c, &repo).await;
+
+    let url = "http://127.0.0.1:9/gateway";
+    let secret = ["e2e", "gateway", "token", "7f3a"].join("-");
+    change_model_access(
+        &mut c,
+        10,
+        &ModelChange::SaveAccount {
+            id: None,
+            account: ModelAccount {
+                name: "corp-gateway".into(),
+                kind: AccessKind::Gateway,
+                api: ModelApi::Anthropic,
+                models: Vec::new(),
+                workspaces: Vec::new(),
+                rates: Default::default(),
+            },
+            base_url: Some(url.into()),
+        },
+    )
+    .await;
+    change_model_access(
+        &mut c,
+        11,
+        &ModelChange::SetSecret {
+            account: "corp-gateway".into(),
+            secret: secret.clone(),
+        },
+    )
+    .await;
+
+    let leased = create_agent_paid_by(&mut c, &worktree.id, 12, Some("corp-gateway")).await;
+    let leased_env = read_env_file(&env_dir.join(format!("{}.env", leased.0))).await;
+    assert_eq!(
+        leased_env.get("ANTHROPIC_BASE_URL").map(String::as_str),
+        Some(url)
+    );
+    assert_eq!(leased_env.get("ANTHROPIC_AUTH_TOKEN"), Some(&secret));
+
+    let personal = create_agent_paid_by(&mut c, &worktree.id, 13, None).await;
+    let personal_env = read_env_file(&env_dir.join(format!("{}.env", personal.0))).await;
+    assert!(
+        personal_env.values().all(|v| v != url && v != &secret),
+        "a personal session got the gateway's env"
+    );
+
+    write_frame(&mut c, &ClientRequest::Shutdown).await.unwrap();
+    wait_for_exit(&mut daemon);
+}
+
 /// `berth worktree <name>` from inside a session, end to end over real
 /// processes: the CLI (what the model runs) creates the checkout in berth's
 /// sibling layout and re-homes the row at once; the live PTY is left alone
@@ -2883,6 +3041,7 @@ async fn berth_worktree_cli_relocates_the_session_when_the_turn_ends() {
             effort: None,
             auto_title: false,
             starting_prompt: None,
+            access: None,
         },
     )
     .await
@@ -3267,6 +3426,7 @@ async fn berth_spawn_cli_starts_a_sibling_session_in_the_same_worktree() {
             effort: None,
             auto_title: false,
             starting_prompt: None,
+            access: None,
         },
     )
     .await

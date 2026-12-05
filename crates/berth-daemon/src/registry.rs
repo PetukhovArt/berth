@@ -45,6 +45,7 @@ pub(crate) struct CreateAgentSpec {
     /// The CLI's positional first prompt (an AGENT PRESET launch). Request-only.
     pub starting_prompt: Option<String>,
     pub definition: Option<String>,
+    pub access: Option<String>,
 }
 
 /// Wall-clock epoch ms, matching the store's `status_changed_at` stamps.
@@ -1027,6 +1028,7 @@ impl Daemon {
             auto_title,
             starting_prompt,
             definition,
+            access,
         } = spec;
         if kind.program().is_none() {
             bail!(
@@ -1042,11 +1044,19 @@ impl Daemon {
             .store
             .get_worktree(&worktree_id)?
             .with_context(not_found::worktree)?;
-        crate::model_access::gate(&self.store, &worktree_id, kind, model.as_deref()).await?;
+        let access = crate::model_access::gate(
+            &self.store,
+            &worktree_id,
+            kind,
+            model.as_deref(),
+            access.as_deref(),
+        )
+        .await?;
         // A warm session for this (worktree, kind) hands over its PTY and
         // its pre-generated id — the CLI booted while the user typed the
         // name, so the create feels instant.
         let adopted = match &starting_prompt {
+            _ if matches!(access, crate::model_access::Access::Leased(_)) => None,
             None => self.take_prewarmed(&worktree_id, kind, model.as_deref(), effort.as_deref()),
             Some(prompt) => {
                 self.take_prewarmed_for_prompt(
@@ -1103,6 +1113,9 @@ impl Daemon {
             None,
             definition.as_deref(),
         )?;
+        access.hold_for(&agent.id);
+        let recorded = access.record_for(&self.store, &agent.id);
+        self.rollback_agent_on_spawn_error(&agent.id, recorded)?;
         if adopted.is_none() {
             // Cold path: boot the CLI right away.
             let spawned = self.spawn_agent_session_with(
@@ -1140,6 +1153,7 @@ impl Daemon {
         match result {
             Ok(value) => Ok(value),
             Err(spawn_error) => {
+                crate::model_access::release(id);
                 if let Err(rollback_error) = self.store.delete_agent(id) {
                     return Err(spawn_error.context(format!(
                         "agent spawn failed and its database rollback also failed: {rollback_error:#}"
@@ -1645,6 +1659,7 @@ impl Daemon {
             .store
             .get_worktree(&agent.worktree_id)?
             .with_context(not_found::worktree)?;
+        crate::model_access::renew_if_needed(&self.store, id).await?;
         if agent.backend == Backend::Chat {
             return self.acp_restart(id);
         }
@@ -1815,6 +1830,7 @@ impl Daemon {
                 kind = agent.kind.as_str()
             ));
         };
+        self.ensure_leased(&agent.id)?;
         self.pending_moves.lock().unwrap().remove(&agent.id);
         self.pending_ends.lock().unwrap().remove(&agent.id);
         // Managed status hooks; a failure here degrades to "no status
@@ -1875,6 +1891,7 @@ impl Daemon {
             (env::API_TOKEN.into(), self.hook_env.token.clone()),
         ];
         agent_env.extend((terminal.env)());
+        agent_env.extend(crate::model_access::leased_env(&agent.id));
         let spec = SpawnSpec {
             program,
             args,
@@ -2188,6 +2205,7 @@ pub(crate) mod tests {
             auto_title: true,
             starting_prompt: starting.map(String::from),
             definition: None,
+            access: None,
         };
         // Validation runs before the worktree lookup, so an unknown
         // worktree is fine here and every failure is the prompt's own.

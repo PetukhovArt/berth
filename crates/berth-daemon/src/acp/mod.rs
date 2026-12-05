@@ -186,24 +186,30 @@ impl Daemon {
     ) -> Result<EntityId> {
         let config = crate::config::Config::load();
         let provider = providers::resolve_enabled(&config.providers, provider_id)?;
-        crate::model_access::gate(
+        let access = crate::model_access::gate(
             &self.store,
             &worktree,
             berth_core::AgentKind::of_provider(&provider.id),
             launch.model.as_deref(),
+            launch.access.as_deref(),
         )
         .await?;
         let id = AgentId::generate();
         let host = Arc::new(DaemonHost { agent: id.clone() });
-        let created = self.create_acp_agent_with(
-            id.clone(),
-            worktree,
-            name,
-            provider,
-            auto_title,
-            launch.definition.as_deref(),
-            host,
-        )?;
+        access.hold_for(&id);
+        let created = self
+            .create_acp_agent_with(
+                id.clone(),
+                worktree,
+                name,
+                provider,
+                auto_title,
+                launch.definition.as_deref(),
+                host,
+            )
+            .inspect_err(|_| crate::model_access::release(&id))?;
+        let recorded = access.record_for(&self.store, &id);
+        self.rollback_agent_on_spawn_error(&id, recorded)?;
         self.acp_launch(id, launch);
         Ok(created)
     }
@@ -278,6 +284,7 @@ impl Daemon {
             .store
             .get_worktree(&agent.worktree_id)?
             .with_context(not_found::worktree)?;
+        self.ensure_leased(agent_id)?;
         let host = Arc::new(DaemonHost {
             agent: agent_id.clone(),
         });

@@ -287,6 +287,7 @@ berth send <session> <message...> [--no-enter]
                          # type a message into a running session and press Enter
 berth start <project> <prompt...> [--worktree <branch> [--base <ref>]] [--kind <claude|codex|grok|gemini>]
             [--model <m>] [--effort <e>] [--chat] [--name <title>] [--definition <scope>/<name>]
+            [--access <account|personal>]
                          # start a new session in a project, opening on <prompt>
 berth resume <session> [prompt...]
                          # bring back an ended or archived session and type the prompt into it
@@ -576,16 +577,29 @@ Organization, and a scope with no setting allows every kind.
 ```sh
 berth access                                      # the Model Access of this directory's Workspace as JSON: the kinds allowed, the accounts you can use, who pays by default
 berth access set <scope> <kinds>                  # allow only these kinds for org or workspace:<id>: personal, gateway, service_account (needs models.manage)
+berth access account add <name> --gateway <url> | --service-account [--models <m,...>] [--workspace <id>] [--rate <prefix>=<in>,<out>]
+                                                  # add a Model Account; reads its token or API key from stdin (needs models.manage)
+berth access account rotate <name>                # replace a Model Account's secret, read from stdin
+berth access account rm <name>                    # remove a Model Account
+berth start <project> <prompt...> --access <account|personal>
+                                                  # start a session paid by this account, or on your own sign-in
 ```
 
 A Project the team hub keeps follows the team hub's setting; any other Project follows the hub on
-this machine. `berth access` outside a worktree prints what every hub holds. `set` changes the team
-hub when one is set and keeps the scope's default account.
+this machine. `berth access` outside a worktree prints what every hub holds. `set` and `account`
+change the team hub when one is set; `set` keeps the scope's default account. A secret is read from
+stdin and never taken as an argument, so it stays out of shell history and the process list.
 
 Where the Workspace does not allow `personal`, berth refuses to start an Agent there and says which
-accounts to pick; this berth cannot start an Agent on a team account yet. The daemon keeps the last
-setting it read from each hub, so a start is refused also while the hub is down; it allows
-`personal` only until it has read one.
+accounts to pick. The daemon keeps the last setting it read from each hub, so a start is refused
+also while the hub is down; it allows `personal` only until it has read one.
+
+A session on a team account, picked with `--access` or the Workspace's default, gets a lease from
+the hub and starts with the account in its env: a gateway sets `ANTHROPIC_BASE_URL` and
+`ANTHROPIC_AUTH_TOKEN`, a service account sets `ANTHROPIC_API_KEY`. The daemon holds the secret in
+memory only. A lease lasts 12 hours; a session restarted after that, or after the daemon restarts,
+leases again, and with the hub down it does not start. A model switch on a team account is refused
+when the account does not serve that model.
 
 ## Workspaces
 

@@ -141,7 +141,8 @@ fn tool_list() -> Value {
                     "effort": { "type": "string", "description": "Reasoning effort the agent starts with (default: the agent's own)" },
                     "chat": { "type": "boolean", "description": "Start a chat session instead of a terminal one (default false)" },
                     "name": { "type": "string", "description": "Session title (default: agent-N, retitled by the agent on its first prompt)" },
-                    "definition": { "type": "string", "description": "Start from an Agent Definition, such as personal/reviewer or org/fixer, which sets the harness, model and effort; not with kind, model, effort or chat" }
+                    "definition": { "type": "string", "description": "Start from an Agent Definition, such as personal/reviewer or org/fixer, which sets the harness, model and effort; not with kind, model, effort or chat" },
+                    "access": { "type": "string", "description": "Who pays for the session: a Model Account's name or personal (default: the Workspace's default); not with definition" }
                 },
                 "required": ["project", "prompt"]
             }
@@ -222,6 +223,7 @@ fn call_tool(backend: &dyn Backend, name: &str, args: &Value) -> Result<Value, S
                 chat: args["chat"].as_bool().unwrap_or(false),
                 name: text("name"),
                 definition: text("definition"),
+                access: text("access"),
             })
         }
         "berth_resume" => {

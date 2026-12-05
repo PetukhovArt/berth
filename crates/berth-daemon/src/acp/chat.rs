@@ -388,6 +388,9 @@ impl Daemon {
             .find(|option| option.id == id)
             .map(|option| option.category)
             .context("the agent has no such option")?;
+        if category == OptionCategory::Model {
+            crate::model_access::check_model(&self.store, agent_id, Some(value))?;
+        }
         self.acp_request_option(agent_id, &live, &sid, id, value)
             .await
             .map_err(|error| anyhow!("{error}"))?;
