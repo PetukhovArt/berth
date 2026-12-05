@@ -180,6 +180,8 @@ const READ_ONLY_REQUESTS: &[&str] = &[
     "ListLocalChannels",
     "ReadLocalChannel",
     "ListDefinitions",
+    "ListApps",
+    "ReadApp",
     "CheckRule",
     "GetModelAccess",
     "GetUsage",

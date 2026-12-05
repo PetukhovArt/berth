@@ -934,6 +934,9 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::ListDefinitions { req_id, .. }
         | ClientRequest::ApplyDefinition { req_id, .. }
         | ClientRequest::DeleteDefinition { req_id, .. }
+        | ClientRequest::ListApps { req_id, .. }
+        | ClientRequest::ReadApp { req_id, .. }
+        | ClientRequest::ChangeApp { req_id, .. }
         | ClientRequest::CheckRule { req_id, .. }
         | ClientRequest::PublishRule { req_id, .. }
         | ClientRequest::SetRuleStatus { req_id, .. }

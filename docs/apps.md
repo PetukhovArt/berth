@@ -4,8 +4,20 @@ An App is a small page that runs in a Berth panel. It is one HTML document with 
 inline, and it reaches Berth only through the App Bridge: a closed list of tools, each behind a
 permission the App names in its manifest. An App has no network, no other files and no secret storage.
 
-Start one with `berth apps new <dir>` and check it with `berth apps check <dir>`
-([command reference](cli.md#apps)).
+Start one with `berth apps new <dir>`, check it with `berth apps check <dir>` and publish it with
+`berth apps publish <dir>` ([command reference](cli.md#apps)).
+
+## Where an App lives
+
+| Scope | Folder in the Hub Store | Hub | Who may save it |
+|---|---|---|---|
+| `personal` | `members/<member id>/apps/<name>/` | the hub on this machine | you |
+| `workspace:<id>` | `workspaces/<id>/apps/<name>/` | the team hub | `store.team` holders |
+| `org` | `org/apps/<name>/` | the team hub | `store.team` holders |
+
+An App an Agent publishes waits for its owner to approve it in the Inbox. A name opens your personal
+App first, then the App of the open team Workspace, then the Organization's. When one of them cannot
+be opened, the next one opens with a notice that says why.
 
 ## The folder
 

@@ -331,6 +331,14 @@ _Avoid_: agent template, role file
 A Shared Setup directory kept in a Hub Store at `org/setup/<bundle>/` or `workspaces/<workspace id>/setup/<bundle>/`. The one named `default` is laid into every checkout in its scope after the `shared_setup` key, from the daemon's own copy of the store (`hub-store/` in the data directory); `plan_many` merges all sources item by item, a later source winning, and reports each item it replaced.
 _Avoid_: preset, setup package
 
+**App**
+A screen kept in a Hub Store as a folder `apps/<name>/` under `members/<member id>/`, `workspaces/<workspace id>/` or `org/`: a strict manifest `app.yaml` (`berth_core::apps::AppManifest`, `docs/app.schema.json`) with its `name`, `title`, `scope`, the App Bridge version in `bridge` and the App Bridge permissions it uses, and one self-contained `index.html`. Its version is the hash of the manifest and the HTML. The daemon lists and reads Apps from its own copy of each Hub Store (`hub_apps.rs`); a name opens the personal App first, then the open team Workspace's, then the Organization's. The hub refuses an App that asks for a Permission its saver lacks.
+_Avoid_: widget, plugin, extension
+
+**App Bridge**
+The closed list of tools an App calls through its host (`berth_core::apps::bridge`, pinned in `docs/app-bridge.json`), each behind a permission the App's manifest must list, with its version in `BRIDGE_VERSION`. Always "App Bridge", never "bridge" alone: `bridge.ts` and the chat bridge are other things.
+_Avoid_: bridge (alone), Bridge API
+
 **Model Access**
 Who pays for an Agent's model calls and where they go, one of three Access Kinds (`berth_core::model_access::AccessKind`): `personal` (the member's own sign-in or API key, which berth never reads or moves), `gateway` and `service_account` (both a Model Account). A policy (`AccessPolicy`, `model_access` in `hub.db`) allows kinds for scope `org` or `workspace:<id>`, set through `POST /models/change` with `models.manage`; a Workspace narrows the Organization (`EffectivePolicy`), and a missing policy restricts nothing.
 _Avoid_: billing, provider, credentials

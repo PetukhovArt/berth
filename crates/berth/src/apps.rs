@@ -1,7 +1,14 @@
 use std::path::Path;
 
-use anyhow::{bail, Context, Result};
-use berth_core::apps::{self, AppManifest, BASE_FILE, HTML_PUBLISH_MAX, INDEX_FILE, MANIFEST_FILE};
+use anyhow::{anyhow, bail, Context, Result};
+use berth_core::apps::{
+    self, AppChange, AppManifest, Scope, BASE_FILE, HTML_PUBLISH_MAX, INDEX_FILE, MANIFEST_FILE,
+};
+use berth_core::ClientRequest;
+use serde_json::Value;
+
+use crate::client::ONE_SHOT_REQ_ID;
+use crate::store::{hub_name, hub_reply};
 
 const STARTER_HTML: &str = include_str!("app_starter.html");
 
@@ -101,7 +108,7 @@ fn stray_files(dir: &Path) -> Result<Vec<String>> {
     Ok(stray)
 }
 
-pub fn run_check(dir: &Path) -> Result<()> {
+fn read_app(dir: &Path) -> Result<(AppManifest, String)> {
     let folder = folder_name(dir)?;
     let manifest = read_manifest(dir, &folder)?;
     let index = dir.join(INDEX_FILE);
@@ -126,6 +133,11 @@ pub fn run_check(dir: &Path) -> Result<()> {
                 .join(", ")
         );
     }
+    Ok((manifest, html))
+}
+
+pub fn run_check(dir: &Path) -> Result<()> {
+    let (manifest, html) = read_app(dir)?;
     let permissions = if manifest.permissions.is_empty() {
         "no permissions".to_owned()
     } else {
@@ -139,5 +151,93 @@ pub fn run_check(dir: &Path) -> Result<()> {
         manifest.bridge,
         &apps::app_version(&manifest, &html)[..12]
     );
+    Ok(())
+}
+
+fn short(value: &Value) -> &str {
+    let text = value.as_str().unwrap_or_default();
+    &text[..text.len().min(12)]
+}
+
+fn waits_for_owner(reply: &Value) -> Option<String> {
+    reply["waits"].as_str().map(berth_core::host_text::plain)
+}
+
+fn change(change: &AppChange) -> Result<Value> {
+    hub_reply(ClientRequest::ChangeApp {
+        req_id: ONE_SHOT_REQ_ID,
+        change_json: serde_json::to_string(change)?,
+        agent: crate::channel::own_agent(),
+    })
+}
+
+pub fn run_publish(dir: &Path) -> Result<()> {
+    let (manifest, html) = read_app(dir)?;
+    let name = manifest.name.clone();
+    let scope = manifest.scope.to_string();
+    let published = change(&AppChange::Publish { manifest, html })?;
+    if let Some(waits) = waits_for_owner(&published) {
+        println!("{waits}");
+        return Ok(());
+    }
+    println!(
+        "published App `{name}` ({scope}) on {}, version {}",
+        hub_name(published["hub"].as_str().unwrap_or_default()),
+        short(&published["version"])
+    );
+    Ok(())
+}
+
+pub fn run_list() -> Result<()> {
+    let listed = hub_reply(ClientRequest::ListApps {
+        req_id: ONE_SHOT_REQ_ID,
+        workspace: None,
+    })?;
+    let listed = listed.as_array().cloned().unwrap_or_default();
+    if listed.is_empty() {
+        println!("no Apps: publish one with `berth apps publish <dir>`, or fetch with `berth store sync`");
+    }
+    for entry in &listed {
+        let text = |key: &str| entry[key].as_str().unwrap_or("-").to_owned();
+        if let Some(error) = entry["error"].as_str() {
+            println!("{}  {}  unreadable: {error}", text("scope"), text("name"));
+            continue;
+        }
+        let permissions: Vec<&str> = entry["permissions"]
+            .as_array()
+            .map(|listed| listed.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        let fork = entry["fork"]["of"]
+            .as_str()
+            .map(|of| format!("  fork of {of}"))
+            .unwrap_or_default();
+        println!(
+            "{}  {}  {}  {}  {}{fork}",
+            text("scope"),
+            text("name"),
+            text("title"),
+            if permissions.is_empty() {
+                "-".to_owned()
+            } else {
+                permissions.join(",")
+            },
+            short(&entry["version"])
+        );
+    }
+    Ok(())
+}
+
+pub fn run_rm(scope: String, name: String) -> Result<()> {
+    let parsed: Scope = serde_json::from_value(Value::String(scope.clone()))
+        .map_err(|_| anyhow!("scope `{scope}` is not `personal`, `workspace:<id>` or `org`"))?;
+    let deleted = change(&AppChange::Delete {
+        scope: parsed,
+        name: name.clone(),
+    })?;
+    if let Some(waits) = waits_for_owner(&deleted) {
+        println!("{waits}");
+        return Ok(());
+    }
+    println!("deleted App `{name}` ({scope})");
     Ok(())
 }

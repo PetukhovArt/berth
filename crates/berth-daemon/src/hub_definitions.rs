@@ -163,20 +163,20 @@ fn invalid(reason: &str) -> anyhow::Error {
     ))
 }
 
-struct Saved {
-    hub: String,
-    reply: Value,
-    proposed: bool,
+pub(crate) struct Saved {
+    pub(crate) hub: String,
+    pub(crate) reply: Value,
+    pub(crate) proposed: bool,
 }
 
-async fn fetched(saved: Saved) -> String {
+pub(crate) async fn fetched(saved: Saved) -> String {
     if !saved.proposed {
         fetch_hub(&saved.hub).await;
     }
     saved.reply.to_string()
 }
 
-async fn as_member(hub: &HubClient, agent: &Option<AgentId>) -> Result<Option<String>> {
+pub(crate) async fn as_member(hub: &HubClient, agent: &Option<AgentId>) -> Result<Option<String>> {
     match agent {
         Some(agent) => Ok(Some(hub.agent(agent.as_str()).await?)),
         None => Ok(None),
@@ -190,6 +190,23 @@ fn wait_for_owner(
     member: Option<String>,
     committed: &StoreCommitted,
     reply: &mut Value,
+) -> bool {
+    let waits = host_text!(
+        "daemon.definitionWaitsForOwner",
+        "the change to Definition `{name}` ({scope}) waits for your owner to approve it in the Inbox",
+        name = reply["name"].as_str().unwrap_or_default().to_owned(),
+        scope = reply["scope"].as_str().unwrap_or_default().to_owned()
+    );
+    hold_for_owner(store, hub_key, (agent, member), committed, reply, waits)
+}
+
+pub(crate) fn hold_for_owner(
+    store: &Store,
+    hub_key: &str,
+    (agent, member): (Option<AgentId>, Option<String>),
+    committed: &StoreCommitted,
+    reply: &mut Value,
+    waits: String,
 ) -> bool {
     let (Some(agent), Some(member), Some(approval)) = (agent, member, &committed.approval) else {
         return false;
@@ -205,12 +222,6 @@ fn wait_for_owner(
     if let Err(e) = save_pending(store, hub_key, &asked) {
         tracing::warn!(error = %e, "saving the approval request of a Hub Store change failed");
     }
-    let waits = host_text!(
-        "daemon.definitionWaitsForOwner",
-        "the change to Definition `{name}` ({scope}) waits for your owner to approve it in the Inbox",
-        name = reply["name"].as_str().unwrap_or_default().to_owned(),
-        scope = reply["scope"].as_str().unwrap_or_default().to_owned()
-    );
     reply["approval"] = json!(approval);
     reply["branch"] = json!(committed.branch);
     reply["waits"] = json!(waits);

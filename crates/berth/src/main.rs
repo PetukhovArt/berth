@@ -250,7 +250,7 @@ enum Command {
         command: DefinitionsCommand,
     },
     #[command(
-        about = "Start and check Apps: a folder with an app.yaml manifest and one self-contained index.html that runs in a panel and reaches Berth only through the App Bridge"
+        about = "Start, check, publish, list and delete Apps: a folder with an app.yaml manifest and one self-contained index.html that runs in a panel and reaches Berth only through the App Bridge"
     )]
     Apps {
         #[command(subcommand)]
@@ -722,6 +722,16 @@ enum AppsCommand {
         about = "Check an App folder: the manifest against the App format, the App Bridge version, the permissions and the size of index.html"
     )]
     Check { dir: std::path::PathBuf },
+    #[command(
+        about = "Check an App folder, then publish it to the Hub Store of its scope: personal on the hub on this machine, workspace:<id> or org on the team hub; from an Agent it waits for its owner in the Inbox"
+    )]
+    Publish { dir: std::path::PathBuf },
+    #[command(
+        about = "List the Apps you can open from this machine's copy of each Hub Store, with their scope, title, permissions and version"
+    )]
+    List,
+    #[command(about = "Delete an App: its scope (personal, workspace:<id> or org) and name")]
+    Rm { scope: String, name: String },
 }
 
 #[derive(Subcommand)]
@@ -905,6 +915,9 @@ fn main() -> Result<()> {
         Some(Command::Apps { command }) => match command {
             AppsCommand::New { dir, name } => apps::run_new(&dir, name),
             AppsCommand::Check { dir } => apps::run_check(&dir),
+            AppsCommand::Publish { dir } => apps::run_publish(&dir),
+            AppsCommand::List => apps::run_list(),
+            AppsCommand::Rm { scope, name } => apps::run_rm(scope, name),
         },
         Some(Command::Machines { command }) => match command {
             MachinesCommand::List { json } => machines::run_list(json),

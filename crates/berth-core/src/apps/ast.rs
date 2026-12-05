@@ -38,3 +38,10 @@ pub struct AppFork {
     #[schemars(description = "The version of the default App the fork was last based on.")]
     pub base: String,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppChange {
+    Publish { manifest: AppManifest, html: String },
+    Delete { scope: Scope, name: String },
+}

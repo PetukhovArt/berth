@@ -276,7 +276,19 @@ berth apps new <dir> [--name <name>]
 berth apps check <dir>   # check the manifest, the App Bridge version, the permissions and the size
                          # of index.html; prints each problem as <file>:<line>:<column>: <reason>
                          # and needs no daemon
+berth apps publish <dir> # check the folder, then save it to the Hub Store of its scope: personal on
+                         # the hub on this machine, workspace:<id> or org on the team hub
+berth apps list          # the Apps you can open, with scope, title, permissions and version
+berth apps rm <scope> <name>
+                         # delete an App; scope is personal, workspace:<id> or org
 ```
+
+`berth apps publish` run by an Agent does not change the Hub Store at once: the change waits for the
+Agent's owner to approve it in the Inbox, and the App is listed only after that. `index.html` is
+stored with LF line endings. `berth apps list` reads the daemon's copy of the Hub Store, so an App
+published from another machine shows after `berth store sync`. When the same name exists in several
+scopes, your personal App wins over the one of the open team Workspace, which wins over the
+Organization's; an App that cannot be opened gives way to the next one.
 
 ## Machines
 

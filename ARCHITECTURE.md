@@ -56,7 +56,8 @@ the LLM Router (`router/`), scheduled prompts and webhooks (`triggers.rs`), the 
 (`watchers/`: each event source runs as a Watcher whose Events reach one reaction in `react.rs`), Checkpoints
 (`checkpoints.rs`), the team side (`team*.rs`, `channels.rs`, `channel_requests.rs`, `hub_stream.rs`,
 `presence.rs`, `task_notes.rs`), Overlaps (`overlaps.rs`, from the modules `team_overlaps.rs` also
-reports to the hub), shared setup (`shared_setup/`), usage limits (`usage_limits.rs`) and
+reports to the hub), shared setup (`shared_setup/`), Agent Definitions (`hub_definitions.rs`) and Apps
+(`hub_apps.rs`: list, read and publish from the daemon's copy of each Hub Store), usage limits (`usage_limits.rs`) and
 the ACP driver (`acp/`).
 
 In the desktop app (`apps/desktop/src-tauri/src`): remote access (`remote.rs`, `remote_devices.rs`,
@@ -72,7 +73,7 @@ and one reaction per observation turns them into effects.
 
 | Crate | Role |
 |---|---|
-| `berth` | Thin CLI: `daemon`, `socket`, `kill`, `add`, `rename`, `worktree`, `enter`, `end-session`, `spawn`, `schedule`, `webhook`, `triggers`, `channel`, `hub`, `sessions`, `attention`, `send`, `start`, `overlaps`, `mcp`, `workspace`, `shared-setup`, `upgrade`; no args prints help. `client.rs` holds the daemon client: auto-spawn, handshake, kill; `start.rs` runs `berth start` and `berth_start` from the requests the New Session form sends |
+| `berth` | Thin CLI: `daemon`, `socket`, `kill`, `add`, `rename`, `worktree`, `enter`, `end-session`, `spawn`, `schedule`, `webhook`, `triggers`, `channel`, `hub`, `sessions`, `attention`, `send`, `start`, `overlaps`, `mcp`, `workspace`, `shared-setup`, `definitions`, `apps`, `store`, `upgrade`; no args prints help. `client.rs` holds the daemon client: auto-spawn, handshake, kill; `start.rs` runs `berth start` and `berth_start` from the requests the New Session form sends |
 | `berth-core` | Shared protocol, entities, IDs, paths, codec |
 | `berth-daemon` | PTYs, SQLite, git, hook receiver, status engine, ACP driver |
 | `berth-hub` | The team hub server: members, Roles and Permissions, Channels and their events, mentions, presence, notes, touched modules, admin and audit, optional TLS, sign-in through OIDC providers with its own Hub Sessions (`auth/`) |
