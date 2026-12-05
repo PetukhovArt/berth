@@ -13,6 +13,7 @@ export type RuleRun = {
   steps: StepProgress[];
 };
 export type RuleSkip = { event: string; reason: string; at: number };
+export type DisabledBy = { id: string; name: string };
 export type WaitingVersion = { version: string; agent: string; created_at: number };
 export type CanvasRule = {
   id: string;
@@ -28,6 +29,7 @@ export type CanvasRule = {
   last_skip: RuleSkip | null;
   disabled_reason: string | null;
   next_run_at: number | null;
+  disabled_by: DisabledBy | null;
   yaml: string;
   runs: RuleRun[];
   waiting: WaitingVersion | null;
