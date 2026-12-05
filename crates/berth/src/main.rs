@@ -226,7 +226,7 @@ enum Command {
         command: RulesCommand,
     },
     #[command(
-        about = "Check Agent Definitions written in YAML: the role an Agent plays, with its harness, model, effort and Setup Bundle"
+        about = "Check, publish, list and delete Agent Definitions written in YAML: the role an Agent plays, with its harness, model, effort and Setup Bundle"
     )]
     Definitions {
         #[command(subcommand)]
@@ -601,6 +601,16 @@ enum DefinitionsCommand {
         about = "Check a Definition file against the Definition format; prints each problem with its line and column"
     )]
     Check { file: std::path::PathBuf },
+    #[command(
+        about = "Check a Definition file, then publish it: personal on the hub on this machine, workspace:<id> or org on the team hub"
+    )]
+    Apply { file: std::path::PathBuf },
+    #[command(
+        about = "List the Definitions in this machine's copy of each Hub Store, with their harness, model, effort and Setup Bundle"
+    )]
+    List,
+    #[command(about = "Delete a Definition: its scope (personal, workspace:<id> or org) and name")]
+    Rm { scope: String, name: String },
 }
 
 #[derive(Subcommand)]
@@ -742,6 +752,9 @@ fn main() -> Result<()> {
         },
         Some(Command::Definitions { command }) => match command {
             DefinitionsCommand::Check { file } => definitions::run_check(&file),
+            DefinitionsCommand::Apply { file } => definitions::run_apply(&file),
+            DefinitionsCommand::List => definitions::run_list(),
+            DefinitionsCommand::Rm { scope, name } => definitions::run_rm(scope, name),
         },
         Some(Command::Store { command }) => match command {
             StoreCommand::Sync => store::run_sync(),

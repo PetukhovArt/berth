@@ -2,6 +2,11 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use berth_core::definitions::{self, Definition};
+use berth_core::ClientRequest;
+use serde_json::Value;
+
+use crate::client::ONE_SHOT_REQ_ID;
+use crate::store::{hub_name, hub_reply};
 
 fn read_definition(file: &Path) -> Result<Definition> {
     let text =
@@ -22,6 +27,66 @@ fn read_definition(file: &Path) -> Result<Definition> {
             if errors.len() == 1 { "" } else { "s" }
         )
     })
+}
+
+fn short(value: &Value) -> &str {
+    let text = value.as_str().unwrap_or_default();
+    &text[..text.len().min(12)]
+}
+
+pub fn run_apply(file: &Path) -> Result<()> {
+    let definition = read_definition(file)?;
+    let published = hub_reply(ClientRequest::ApplyDefinition {
+        req_id: ONE_SHOT_REQ_ID,
+        definition_json: serde_json::to_string(&definition)?,
+        agent: crate::channel::own_agent(),
+    })?;
+    println!(
+        "published Definition `{}` ({}) on {}, version {}",
+        definition.name,
+        definition.scope,
+        hub_name(published["hub"].as_str().unwrap_or_default()),
+        short(&published["version"])
+    );
+    Ok(())
+}
+
+pub fn run_list() -> Result<()> {
+    let listed = hub_reply(ClientRequest::ListDefinitions {
+        req_id: ONE_SHOT_REQ_ID,
+    })?;
+    let listed = listed.as_array().cloned().unwrap_or_default();
+    if listed.is_empty() {
+        println!("no Definitions: publish one with `berth definitions apply <file>`, or fetch with `berth store sync`");
+    }
+    for entry in &listed {
+        let text = |key: &str| entry[key].as_str().unwrap_or("-").to_owned();
+        if let Some(error) = entry["error"].as_str() {
+            println!("{}  {}  unreadable: {error}", text("scope"), text("name"));
+            continue;
+        }
+        println!(
+            "{}  {}  {}  {}  {}  {}  {}",
+            text("scope"),
+            text("name"),
+            text("harness"),
+            text("model"),
+            text("effort"),
+            text("setup"),
+            short(&entry["version"])
+        );
+    }
+    Ok(())
+}
+
+pub fn run_rm(scope: String, name: String) -> Result<()> {
+    hub_reply(ClientRequest::DeleteDefinition {
+        req_id: ONE_SHOT_REQ_ID,
+        scope: scope.clone(),
+        name: name.clone(),
+    })?;
+    println!("deleted Definition `{name}` ({scope})");
+    Ok(())
 }
 
 pub fn run_check(file: &Path) -> Result<()> {

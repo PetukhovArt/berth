@@ -418,11 +418,20 @@ impl HubClient {
         changes: &[StoreChange],
         base: Option<&str>,
     ) -> Result<StoreCommitted> {
+        self.store_commit_as(changes, base, None).await
+    }
+
+    pub async fn store_commit_as(
+        &self,
+        changes: &[StoreChange],
+        base: Option<&str>,
+        as_agent: Option<&str>,
+    ) -> Result<StoreCommitted> {
         Ok(serde_json::from_value(
             self.store_call(
                 "POST",
                 "/store/commit",
-                Some(json!({ "changes": changes, "base": base })),
+                Some(json!({ "changes": changes, "base": base, "as_agent": as_agent })),
             )
             .await?,
         )?)

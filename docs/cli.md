@@ -186,7 +186,18 @@ task prompt and a Setup Bundle. It is a YAML file named after the Definition; th
 ```sh
 berth definitions check <file>
                          # prints each problem as <file>:<line>:<column>: <reason>; needs no daemon
+berth definitions apply <file>
+                         # check, then publish it: personal on the hub on this machine,
+                         # workspace:<id> or org on the team hub
+berth definitions list   # the Definitions in the daemon's copy of each Hub Store: scope, name,
+                         # harness, model, effort, Setup Bundle and version; a file this berth
+                         # cannot read is listed with the reason
+berth definitions rm <scope> <name>
+                         # delete a Definition, such as `berth definitions rm org reviewer`
 ```
+
+Run from inside an Agent session, `berth definitions apply` publishes as that Agent, which the hub
+refuses for now: publish the Definition yourself.
 
 ```yaml
 v: 1

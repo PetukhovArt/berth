@@ -177,6 +177,7 @@ const READ_ONLY_REQUESTS: &[&str] = &[
     "GetOrg",
     "ListLocalChannels",
     "ReadLocalChannel",
+    "ListDefinitions",
 ];
 
 fn acts_as_agent(request: &Value) -> bool {

@@ -297,6 +297,21 @@ async fn organization_requests_round_trip() {
 #[tokio::test]
 async fn hub_store_requests_round_trip() {
     assert_round_trips_by_debug_form(ClientRequest::SyncHubStore { req_id: 1 }).await;
+    assert_round_trips_by_debug_form(ClientRequest::ListDefinitions { req_id: 1 }).await;
+    for agent in [None, Some(agent())] {
+        assert_round_trips_by_debug_form(ClientRequest::ApplyDefinition {
+            req_id: 1,
+            definition_json: "{}".into(),
+            agent,
+        })
+        .await;
+    }
+    assert_round_trips_by_debug_form(ClientRequest::DeleteDefinition {
+        req_id: 1,
+        scope: "org".into(),
+        name: "reviewer".into(),
+    })
+    .await;
 }
 
 #[tokio::test]

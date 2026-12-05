@@ -104,7 +104,7 @@ impl Clones {
         Self { root }
     }
 
-    fn dir(&self, hub: &str) -> PathBuf {
+    pub(crate) fn dir(&self, hub: &str) -> PathBuf {
         self.root.join(crate::shared_setup::fingerprint(
             hub.trim_end_matches('/').as_bytes(),
         ))
@@ -260,12 +260,14 @@ pub(crate) fn sync_soon() {
     });
 }
 
-#[allow(dead_code)]
 pub(crate) async fn fetch_hub(hub: &str) {
     fetch_within(hub, None).await;
 }
 
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "starting an Agent from a Definition calls it, in the slice that adds that start"
+)]
 pub(crate) async fn fetch_before_start(hub: &str) {
     fetch_within(hub, Some(Instant::now() + START_FETCH_BOUND)).await;
 }

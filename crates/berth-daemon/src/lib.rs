@@ -20,6 +20,7 @@ pub mod git;
 pub mod git_exclude;
 pub mod hooks;
 mod hub_admin;
+mod hub_definitions;
 mod hub_org;
 mod hub_projects;
 mod hub_rules;
