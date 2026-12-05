@@ -1,5 +1,6 @@
 use crate::hub_store::MirrorTarget;
 use crate::models::SecretKey;
+use crate::sandbox::provider::{checked, SandboxProvider};
 use anyhow::{anyhow, bail, Context, Result};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -20,6 +21,7 @@ pub struct AuthConfig {
     pub providers: Vec<ProviderConfig>,
     pub secret_key: SecretKey,
     pub(crate) store_mirror: Option<MirrorTarget>,
+    pub(crate) sandboxes: Vec<SandboxProvider>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,6 +96,8 @@ struct File {
     secrets: Option<SecretsSection>,
     #[serde(default)]
     store: Option<StoreSection>,
+    #[serde(default)]
+    sandbox: Vec<SandboxProvider>,
 }
 
 #[derive(Deserialize)]
@@ -365,6 +369,7 @@ impl AuthConfig {
             providers,
             secret_key,
             store_mirror,
+            sandboxes: checked(file.sandbox)?,
         })
     }
 

@@ -30,6 +30,11 @@ pub const LOG: &str = "BERTH_LOG";
 /// Overrides the install script URL `berth upgrade` fetches.
 pub const INSTALL_URL: &str = "BERTH_INSTALL_URL";
 pub const REMOTE: &str = "BERTH_REMOTE";
+pub const SANDBOX: &str = "BERTH_SANDBOX";
+pub const MACHINE_ID: &str = "BERTH_MACHINE_ID";
+pub const SANDBOX_DEADLINE: &str = "BERTH_SANDBOX_DEADLINE";
+pub const HUB_URL: &str = "BERTH_HUB_URL";
+pub const HUB_TOKEN: &str = "BERTH_HUB_TOKEN";
 
 /// Env vars that identify an agent session to the daemon. They are set on
 /// every agent PTY and must never leak into plain terminals.

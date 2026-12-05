@@ -14,6 +14,7 @@ mod presence;
 mod protocol;
 mod rights;
 mod rules;
+mod sandbox;
 mod server;
 mod store;
 mod stream;

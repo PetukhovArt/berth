@@ -1,11 +1,13 @@
 use crate::admin::prepare_roles;
 use crate::mention::{mention_key, mentions_in};
 use crate::models::Keyring;
+use crate::sandbox::provider::Sandboxes;
 use anyhow::{anyhow, bail, Result};
 use rand::Rng;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::sync::Arc;
 use subtle::ConstantTimeEq;
 
 pub const KIND_MESSAGE: u32 = 1;
@@ -61,6 +63,7 @@ pub struct Store {
     pub(crate) db: Connection,
     pub(crate) personal_hub: bool,
     pub(crate) keyring: Keyring,
+    pub(crate) sandboxes: Arc<Sandboxes>,
 }
 
 pub(crate) fn random_token() -> String {
@@ -130,6 +133,7 @@ impl Store {
             db,
             personal_hub: false,
             keyring: Keyring::Unset,
+            sandboxes: Arc::default(),
         })
     }
 

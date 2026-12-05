@@ -12,6 +12,7 @@ use crate::protocol::{
 };
 use crate::rights::{authorize, Need, Permission};
 use crate::rules::frame::Sent;
+use crate::sandbox::provider::Sandboxes;
 use crate::store::{Event, Store, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST, KIND_SETTLED};
 use crate::stream::{Ended, EndedWhy, PING_EVERY};
 use crate::tls::{acceptor, TlsFiles, TlsListener};
@@ -145,6 +146,11 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
     if let Some(mirror) = &store_mirror {
         tracing::info!(mirror = %mirror.url, "Hub Store: mirroring `main` to the forge");
     }
+    let sandboxes = if options.personal_hub {
+        Vec::new()
+    } else {
+        auth.sandboxes.clone()
+    };
     let secret_key = match options.secret_key {
         SecretKey::Unset => auth.secret_key.clone(),
         given => given,
@@ -153,6 +159,7 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
     let mut store = Store::open(db)?;
     store.personal_hub = options.personal_hub;
     store.keyring = Keyring::of(secret_key, db);
+    store.sandboxes = Arc::new(Sandboxes::beside(db, sandboxes));
     let admin_token = store.admin_token(options.admin_token)?;
     let presence_ttl = options.presence_ttl;
     let state = Shared {
