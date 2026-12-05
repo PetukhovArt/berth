@@ -3,6 +3,7 @@ use crate::auth::flow::ProviderView;
 use crate::ceiling::{Ceiling, CeilingBody, CeilingReply};
 use crate::context::Touching;
 use crate::hub_store::{StoreChange, StoreCommitted, StoreFile};
+use crate::machine_work::{MachineWork, PlacedWork, Placement, WorkDone, WorkItem};
 use crate::machines::{MachineChange, MachineRegistration, MachineView};
 use crate::models::{Lease, LeaseAsk, ModelChange, ModelsView, UsageQuery, UsageReport, UsageView};
 use crate::org::{OrgChange, OrgProposal, OrgView, ResolvedRemote};
@@ -511,6 +512,41 @@ impl HubClient {
             self.machines_call("POST", "/machines/change", Some(json!(change)))
                 .await?,
         )?)
+    }
+
+    pub async fn place(&self, placement: &Placement) -> Result<PlacedWork> {
+        Ok(serde_json::from_value(
+            self.machines_call("POST", "/machines/place", Some(json!(placement)))
+                .await?,
+        )?)
+    }
+
+    pub async fn placed(&self) -> Result<Vec<PlacedWork>> {
+        Ok(serde_json::from_value(
+            self.machines_call("GET", "/machines/placed", None).await?,
+        )?)
+    }
+
+    pub async fn machine_work(&self, machine: &str) -> Result<Vec<WorkItem>> {
+        let path = format!("/machines/work?machine={}", percent_encode(machine));
+        let rows: Vec<Value> =
+            serde_json::from_value(self.machines_call("GET", &path, None).await?)?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| {
+                let id = row["id"].as_str()?.to_owned();
+                Some(serde_json::from_value(row).unwrap_or(WorkItem {
+                    id,
+                    work: MachineWork::Unknown,
+                }))
+            })
+            .collect())
+    }
+
+    pub async fn machine_work_done(&self, done: &WorkDone) -> Result<()> {
+        self.machines_call("POST", "/machines/work/done", Some(json!(done)))
+            .await?;
+        Ok(())
     }
 
     async fn store_call(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {

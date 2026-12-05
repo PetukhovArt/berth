@@ -5,6 +5,7 @@ pub mod client;
 mod context;
 pub mod hub_store;
 pub mod login;
+mod machine_work;
 mod machines;
 mod mention;
 mod models;
@@ -31,6 +32,10 @@ pub use ceiling::Ceiling;
 pub use context::{Touching, NOTE_MAX_BYTES};
 pub use hub_store::{
     StoreChange, StoreCommitted, StoreEntry, StoreFile, StoreMirror, STORE_FILE_MAX,
+};
+pub use machine_work::{
+    MachineWork, PlaceTarget, PlacedWork, Placement, Requester, WorkDone, WorkItem, WorkProject,
+    WorkStatus,
 };
 pub use machines::{MachineChange, MachineDetail, MachineRegistration, MachineView, TeamStatus};
 pub use mention::{mention_key, mentions_in};

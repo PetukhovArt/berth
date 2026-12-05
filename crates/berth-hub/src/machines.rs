@@ -97,7 +97,7 @@ impl MachinesSeen {
         self.at.insert(machine.to_string(), Instant::now());
     }
 
-    fn live(&self, machine: &str) -> bool {
+    pub(crate) fn live(&self, machine: &str) -> bool {
         self.at
             .get(machine)
             .is_some_and(|at| at.elapsed() < self.ttl)
@@ -110,6 +110,7 @@ pub(crate) fn prepare_machines(db: &Connection) -> Result<()> {
 }
 
 pub(crate) fn remove_of_revoked_member(db: &Connection, member: &str) -> Result<usize> {
+    crate::machine_work::fail_pending_of_member(db, member)?;
     Ok(db.execute(
         "UPDATE machines SET removed_at = ?2, team = 0 WHERE member = ?1 AND removed_at IS NULL",
         params![member, now_ms()],
@@ -181,7 +182,7 @@ fn checked_name(name: &str) -> Result<String, Refusal> {
     Ok(name.to_string())
 }
 
-fn checked_labels(labels: &[String]) -> Result<Vec<String>, Refusal> {
+pub(crate) fn checked_labels(labels: &[String]) -> Result<Vec<String>, Refusal> {
     let mut out: Vec<String> = Vec::new();
     for label in labels {
         let label = label.trim();
@@ -276,7 +277,7 @@ fn find_by_id_or_name(db: &Connection, machine: &str) -> Result<Row, Refusal> {
     }
 }
 
-fn offered(accepts: &[String]) -> bool {
+pub(crate) fn offered(accepts: &[String]) -> bool {
     accepts.iter().any(|a| a == ACCEPT_TEAM)
 }
 
@@ -439,6 +440,7 @@ impl Store {
                     "UPDATE machines SET removed_at = ?2, team = 0 WHERE id = ?1",
                     params![row.id, now_ms()],
                 )?;
+                crate::machine_work::fail_pending_of_machine(&tx, &row.id)?;
                 record(
                     &tx,
                     who,

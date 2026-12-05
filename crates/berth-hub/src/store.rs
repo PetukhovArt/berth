@@ -125,6 +125,7 @@ impl Store {
         crate::hub_store::prepare_proposals(&db)?;
         crate::models::prepare_models(&db)?;
         crate::machines::prepare_machines(&db)?;
+        crate::machine_work::prepare_machine_work(&db)?;
         Ok(Self {
             db,
             personal_hub: false,

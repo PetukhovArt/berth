@@ -169,12 +169,14 @@ pub enum AuditAction {
     MachineChanged,
     #[serde(rename = "machine.removed")]
     MachineRemoved,
+    #[serde(rename = "agent.placed")]
+    AgentPlaced,
     #[serde(rename = "unknown", other)]
     Unknown,
 }
 
 impl AuditAction {
-    const ALL: [AuditAction; 33] = [
+    const ALL: [AuditAction; 34] = [
         Self::RoleSaved,
         Self::RoleDeleted,
         Self::MemberRole,
@@ -208,6 +210,7 @@ impl AuditAction {
         Self::MachineRegistered,
         Self::MachineChanged,
         Self::MachineRemoved,
+        Self::AgentPlaced,
     ];
 
     fn key(self) -> &'static str {
@@ -245,6 +248,7 @@ impl AuditAction {
             Self::MachineRegistered => "machine.registered",
             Self::MachineChanged => "machine.changed",
             Self::MachineRemoved => "machine.removed",
+            Self::AgentPlaced => "agent.placed",
             Self::Unknown => "unknown",
         }
     }

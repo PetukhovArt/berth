@@ -1,0 +1,559 @@
+use crate::admin::{record, AuditAction};
+use crate::machines::{checked_labels, offered, MachinesSeen};
+use crate::rights::{authorize, Member, Need, Permission, Refusal};
+use crate::server::{Reply, Shared};
+use crate::store::{now_ms, random_token, Store};
+use anyhow::Result;
+use axum::extract::{Query, State};
+use axum::http::HeaderMap;
+use axum::Json;
+use berth_core::machines::{pick, Candidate, Isolation};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+const WORK_TABLES: &str = "
+    CREATE TABLE IF NOT EXISTS machine_work (
+      id TEXT PRIMARY KEY, machine TEXT NOT NULL, requester TEXT NOT NULL, run TEXT, step TEXT,
+      payload TEXT NOT NULL, status TEXT NOT NULL, result TEXT,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS machine_work_machine ON machine_work (machine, status);
+    CREATE INDEX IF NOT EXISTS machine_work_requester ON machine_work (requester, created_at);";
+
+const ID_PREFIX: &str = "mw-";
+const PENDING: &str = "pending";
+const DONE: &str = "done";
+const FAILED: &str = "failed";
+const REMOVED: &str = "the Machine was removed";
+const DEFAULT_MAX_AGENTS: u32 = 4;
+const PLACED_SHOWN: i64 = 50;
+const LAST_SEEN_EVERY_MS: i64 = 60_000;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkProject {
+    pub id: String,
+    #[serde(default)]
+    pub remote: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Requester {
+    pub member: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MachineWork {
+    StartAgent {
+        project: WorkProject,
+        #[serde(default)]
+        branch: Option<String>,
+        #[serde(default)]
+        base: Option<String>,
+        #[serde(default)]
+        definition: Option<String>,
+        harness: String,
+        #[serde(default)]
+        model: Option<String>,
+        #[serde(default)]
+        effort: Option<String>,
+        prompt: String,
+        isolation: Isolation,
+        #[serde(default)]
+        unattended: bool,
+        #[serde(default)]
+        requester: Requester,
+        #[serde(default)]
+        channel: Option<String>,
+    },
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaceTarget {
+    Machine(String),
+    Label(Vec<String>),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Placement {
+    pub on: PlaceTarget,
+    #[serde(default)]
+    pub needs: Vec<String>,
+    pub work: MachineWork,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkStatus {
+    Pending,
+    Done,
+    Failed,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlacedWork {
+    pub id: String,
+    pub machine: String,
+    pub machine_name: String,
+    pub status: WorkStatus,
+    pub work: Value,
+    #[serde(default)]
+    pub result: Option<Value>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkItem {
+    pub id: String,
+    pub work: MachineWork,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkDone {
+    pub id: String,
+    #[serde(default)]
+    pub agent: Option<String>,
+    #[serde(default)]
+    pub channel: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+pub(crate) fn prepare_machine_work(db: &Connection) -> Result<()> {
+    db.execute_batch(WORK_TABLES)?;
+    Ok(())
+}
+
+fn removed_result() -> String {
+    json!({ "error": REMOVED }).to_string()
+}
+
+pub(crate) fn fail_pending_of_machine(db: &Connection, machine: &str) -> Result<usize> {
+    Ok(db.execute(
+        "UPDATE machine_work SET status = ?2, result = ?3, updated_at = ?4
+         WHERE machine = ?1 AND status = ?5",
+        params![machine, FAILED, removed_result(), now_ms(), PENDING],
+    )?)
+}
+
+pub(crate) fn fail_pending_of_member(db: &Connection, member: &str) -> Result<usize> {
+    Ok(db.execute(
+        "UPDATE machine_work SET status = ?2, result = ?3, updated_at = ?4
+         WHERE status = ?5 AND machine IN
+           (SELECT id FROM machines WHERE member = ?1 AND removed_at IS NULL)",
+        params![member, FAILED, removed_result(), now_ms(), PENDING],
+    )?)
+}
+
+struct Listed {
+    id: String,
+    name: String,
+    member: String,
+    approved: bool,
+    labels: Vec<String>,
+    facts: Value,
+    accepts: Vec<String>,
+}
+
+impl Listed {
+    fn team(&self) -> bool {
+        self.approved && offered(&self.accepts)
+    }
+}
+
+fn listed(db: &Connection) -> Result<Vec<Listed>> {
+    let mut st = db.prepare(
+        "SELECT id, name, member, team, labels, facts, accepts FROM machines
+         WHERE removed_at IS NULL ORDER BY name",
+    )?;
+    let rows = st
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, bool>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, String>(6)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut out = Vec::new();
+    for (id, name, member, approved, labels, facts, accepts) in rows {
+        out.push(Listed {
+            id,
+            name,
+            member,
+            approved,
+            labels: serde_json::from_str(&labels).unwrap_or_default(),
+            facts: serde_json::from_str(&facts).unwrap_or(Value::Null),
+            accepts: serde_json::from_str(&accepts).unwrap_or_default(),
+        });
+    }
+    Ok(out)
+}
+
+fn missing(member: &Member, permission: Permission) -> Refusal {
+    Refusal::Missing {
+        role: Some(member.role.name.clone()),
+        permission,
+    }
+}
+
+fn may_place_on(member: &Member, m: &Listed) -> Result<(), Refusal> {
+    if m.member == member.id {
+        return if member.holds(Permission::AgentsJoin) {
+            Ok(())
+        } else {
+            Err(missing(member, Permission::AgentsJoin))
+        };
+    }
+    if m.team() {
+        return if member.holds(Permission::MachinesPlace) {
+            Ok(())
+        } else {
+            Err(missing(member, Permission::MachinesPlace))
+        };
+    }
+    if m.accepts.iter().any(|a| a == &member.id) {
+        return Ok(());
+    }
+    Err(Refusal::Denied(format!(
+        "`{}` belongs to another member and is not a team Machine",
+        m.name
+    )))
+}
+
+fn pending_count(db: &Connection, machine: &str) -> Result<u32> {
+    let n: i64 = db.query_row(
+        "SELECT COUNT(*) FROM machine_work WHERE machine = ?1 AND status = ?2",
+        params![machine, PENDING],
+        |r| r.get(0),
+    )?;
+    Ok(u32::try_from(n).unwrap_or(u32::MAX))
+}
+
+fn candidate(db: &Connection, m: &Listed, project: &str, seen: &MachinesSeen) -> Result<Candidate> {
+    let capacity = &m.facts["capacity"];
+    let max = capacity["max"]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .unwrap_or(DEFAULT_MAX_AGENTS);
+    let reported = capacity["running"]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .unwrap_or(0);
+    let holds_project = m.facts["projects"]
+        .as_array()
+        .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(project)));
+    Ok(Candidate {
+        id: m.id.clone(),
+        name: m.name.clone(),
+        live: seen.live(&m.id),
+        labels: m.labels.clone(),
+        running: reported.saturating_add(pending_count(db, &m.id)?),
+        max,
+        holds_project,
+    })
+}
+
+impl Store {
+    pub(crate) fn place(
+        &mut self,
+        member: &Member,
+        placement: Placement,
+        seen: &MachinesSeen,
+    ) -> Result<PlacedWork, Refusal> {
+        let Placement {
+            on,
+            needs,
+            mut work,
+        } = placement;
+        let (project, isolation) = match &mut work {
+            MachineWork::StartAgent {
+                project,
+                isolation,
+                requester,
+                prompt,
+                harness,
+                ..
+            } => {
+                if project.id.trim().is_empty() || harness.trim().is_empty() {
+                    return Err(Refusal::Invalid(
+                        "placed work names its hub Project and its harness".into(),
+                    ));
+                }
+                if prompt.trim().is_empty() {
+                    return Err(Refusal::Invalid("placed work needs a prompt".into()));
+                }
+                *requester = Requester {
+                    member: member.id.clone(),
+                    name: member.name.clone(),
+                };
+                (project.id.clone(), *isolation)
+            }
+            MachineWork::Unknown => {
+                return Err(Refusal::Invalid(
+                    "this hub does not know that kind of Machine work".into(),
+                ))
+            }
+        };
+        let mut needs = checked_labels(&needs)?;
+        if let PlaceTarget::Label(labels) = &on {
+            needs.extend(checked_labels(labels)?);
+        }
+        needs.push(isolation.label());
+        needs.sort();
+        needs.dedup();
+
+        let machines = listed(&self.db)?;
+        let allowed: Vec<&Listed> = match &on {
+            PlaceTarget::Machine(name) => {
+                let m = machines
+                    .iter()
+                    .find(|m| &m.name == name || &m.id == name)
+                    .ok_or_else(|| Refusal::NotFound(format!("no Machine `{name}`")))?;
+                may_place_on(member, m)?;
+                vec![m]
+            }
+            PlaceTarget::Label(_) => machines
+                .iter()
+                .filter(|m| {
+                    (m.member == member.id && member.holds(Permission::AgentsJoin))
+                        || (m.team() && member.holds(Permission::MachinesPlace))
+                })
+                .collect(),
+        };
+        if allowed.is_empty() {
+            return Err(Refusal::Conflict(
+                "neither a Machine of yours nor a team Machine is on the hub".into(),
+            ));
+        }
+        let candidates = allowed
+            .iter()
+            .map(|m| candidate(&self.db, m, &project, seen))
+            .collect::<Result<Vec<_>>>()?;
+        let chosen = pick(&needs, &candidates).map_err(|refused| {
+            let reasons: Vec<String> = refused
+                .iter()
+                .map(|(name, why)| format!("`{name}` {why}"))
+                .collect();
+            Refusal::Conflict(format!(
+                "no Machine can take this work: {}",
+                reasons.join("; ")
+            ))
+        })?;
+        let (machine, machine_name) = (chosen.id.clone(), chosen.name.clone());
+
+        let id = format!("{ID_PREFIX}{}", &random_token()[..16]);
+        let payload = serde_json::to_string(&work).map_err(|e| Refusal::Internal(e.into()))?;
+        let now = now_ms();
+        let tx = self.db.transaction()?;
+        tx.execute(
+            "INSERT INTO machine_work (id, machine, requester, payload, status, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+            params![id, machine, member.id, payload, PENDING, now],
+        )?;
+        record(
+            &tx,
+            (member.id.as_str(), member.name.as_str()),
+            AuditAction::AgentPlaced,
+            &id,
+            json!({
+                "machine": machine,
+                "machine_name": machine_name,
+                "project": project,
+                "isolation": isolation,
+            }),
+        )?;
+        tx.commit()?;
+        Ok(PlacedWork {
+            id,
+            machine,
+            machine_name,
+            status: WorkStatus::Pending,
+            work: serde_json::to_value(&work).map_err(|e| Refusal::Internal(e.into()))?,
+            result: None,
+            created_at: now,
+            updated_at: now,
+        })
+    }
+
+    pub(crate) fn placed_by(&self, member: &Member) -> Result<Vec<PlacedWork>> {
+        let mut st = self.db.prepare(
+            "SELECT w.id, w.machine, COALESCE(m.name, ''), w.status, w.payload, w.result,
+                    w.created_at, w.updated_at
+             FROM machine_work w LEFT JOIN machines m ON m.id = w.machine
+             WHERE w.requester = ?1 ORDER BY w.created_at DESC, w.id LIMIT ?2",
+        )?;
+        let rows = st
+            .query_map(params![member.id, PLACED_SHOWN], |r| {
+                Ok((
+                    (
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                    ),
+                    (
+                        r.get::<_, String>(4)?,
+                        r.get::<_, Option<String>>(5)?,
+                        r.get::<_, i64>(6)?,
+                        r.get::<_, i64>(7)?,
+                    ),
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(
+                    (id, machine, machine_name, status),
+                    (payload, result, created_at, updated_at),
+                )| {
+                    PlacedWork {
+                        id,
+                        machine,
+                        machine_name,
+                        status: serde_json::from_value(json!(status))
+                            .unwrap_or(WorkStatus::Unknown),
+                        work: serde_json::from_str(&payload).unwrap_or(Value::Null),
+                        result: result.and_then(|r| serde_json::from_str(&r).ok()),
+                        created_at,
+                        updated_at,
+                    }
+                },
+            )
+            .collect())
+    }
+
+    fn owned_machine(&self, member: &Member, machine: &str) -> Result<(), Refusal> {
+        let owner: Option<String> = self
+            .db
+            .query_row(
+                "SELECT member FROM machines WHERE id = ?1 AND removed_at IS NULL",
+                [machine],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match owner {
+            None => Err(Refusal::NotFound(format!(
+                "no Machine `{machine}`: register it first"
+            ))),
+            Some(owner) if owner != member.id => Err(Refusal::Denied(
+                "this Machine is registered to another member".into(),
+            )),
+            Some(_) => Ok(()),
+        }
+    }
+
+    fn pending_work(&self, machine: &str) -> Result<Vec<Value>> {
+        let now = now_ms();
+        self.db.execute(
+            "UPDATE machines SET last_seen = ?2 WHERE id = ?1 AND last_seen < ?3",
+            params![machine, now, now - LAST_SEEN_EVERY_MS],
+        )?;
+        let mut st = self.db.prepare(
+            "SELECT id, payload FROM machine_work WHERE machine = ?1 AND status = ?2
+             ORDER BY created_at, id",
+        )?;
+        let rows = st
+            .query_map(params![machine, PENDING], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, payload)| {
+                let work = serde_json::from_str::<Value>(&payload).unwrap_or(Value::Null);
+                json!({ "id": id, "work": work })
+            })
+            .collect())
+    }
+
+    fn work_done(&self, member: &Member, done: &WorkDone) -> Result<(), Refusal> {
+        let row: Option<String> = self
+            .db
+            .query_row(
+                "SELECT w.status FROM machine_work w JOIN machines m ON m.id = w.machine
+                 WHERE w.id = ?1 AND m.member = ?2",
+                params![done.id, member.id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(status) = row else {
+            return Err(Refusal::NotFound(format!(
+                "no work `{}` waits on your Machines",
+                done.id
+            )));
+        };
+        if status != PENDING {
+            return Ok(());
+        }
+        let status = if done.error.is_some() { FAILED } else { DONE };
+        let result = serde_json::to_string(done).map_err(|e| Refusal::Internal(e.into()))?;
+        self.db.execute(
+            "UPDATE machine_work SET status = ?2, result = ?3, updated_at = ?4 WHERE id = ?1",
+            params![done.id, status, result, now_ms()],
+        )?;
+        Ok(())
+    }
+}
+
+pub(crate) async fn place(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Json(placement): Json<Placement>,
+) -> Reply {
+    let mut store = s.store.lock().unwrap();
+    let member = authorize(&store, &headers, Need::Signed)?.into_member()?;
+    let seen = s.machines_seen.lock().unwrap();
+    let placed = store.place(&member, placement, &seen)?;
+    Ok(Json(json!(placed)))
+}
+
+pub(crate) async fn placed(State(s): State<Shared>, headers: HeaderMap) -> Reply {
+    let store = s.store.lock().unwrap();
+    let member = authorize(&store, &headers, Need::Signed)?.into_member()?;
+    let placed = store.placed_by(&member).map_err(Refusal::Internal)?;
+    Ok(Json(json!(placed)))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct WorkQuery {
+    machine: String,
+}
+
+pub(crate) async fn work(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<WorkQuery>,
+) -> Reply {
+    let store = s.store.lock().unwrap();
+    let member = authorize(&store, &headers, Need::Signed)?.into_member()?;
+    store.owned_machine(&member, &q.machine)?;
+    s.machines_seen.lock().unwrap().touch(&q.machine);
+    let rows = store.pending_work(&q.machine).map_err(Refusal::Internal)?;
+    Ok(Json(json!(rows)))
+}
+
+pub(crate) async fn work_done(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Json(done): Json<WorkDone>,
+) -> Reply {
+    let store = s.store.lock().unwrap();
+    let member = authorize(&store, &headers, Need::Signed)?.into_member()?;
+    store.work_done(&member, &done)?;
+    Ok(Json(json!({ "ok": true })))
+}

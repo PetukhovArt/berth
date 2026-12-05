@@ -227,6 +227,10 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         .route("/machines", get(crate::machines::list))
         .route("/machines/register", post(crate::machines::register))
         .route("/machines/change", post(crate::machines::change))
+        .route("/machines/place", post(crate::machine_work::place))
+        .route("/machines/placed", get(crate::machine_work::placed))
+        .route("/machines/work", get(crate::machine_work::work))
+        .route("/machines/work/done", post(crate::machine_work::work_done))
         .route("/stream", get(crate::stream::stream))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
