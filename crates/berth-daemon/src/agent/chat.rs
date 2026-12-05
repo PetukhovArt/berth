@@ -42,7 +42,7 @@ pub static OPENCODE: Profile = chat_only(&Setup {
         approved_in_settings: false,
     }),
     mcp_over_acp: false,
-    hooks: None,
+    hooks: Some(HookFormat::OverAcp),
     imports_hooks_of: &[],
     plugins: false,
 });
@@ -53,7 +53,7 @@ pub static ACP: Profile = chat_only(&Setup {
     reads_agents_md: true,
     mcp: None,
     mcp_over_acp: true,
-    hooks: None,
+    hooks: Some(HookFormat::OverAcp),
     imports_hooks_of: &[],
     plugins: false,
 });

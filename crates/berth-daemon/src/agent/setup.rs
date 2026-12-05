@@ -6,10 +6,17 @@ pub enum HookFormat {
     Cursor,
     Codex,
     Grok,
+    OverAcp,
 }
 
 impl HookFormat {
-    pub const ALL: [HookFormat; 4] = [Self::Claude, Self::Cursor, Self::Codex, Self::Grok];
+    pub const ALL: [HookFormat; 5] = [
+        Self::Claude,
+        Self::Cursor,
+        Self::Codex,
+        Self::Grok,
+        Self::OverAcp,
+    ];
 }
 
 pub enum RuleFormat {

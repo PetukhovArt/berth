@@ -19,6 +19,7 @@ mod relocate;
 #[cfg(test)]
 mod replay;
 mod rewind;
+mod shared_hooks;
 mod shim;
 mod slash;
 #[cfg(test)]
@@ -62,11 +63,18 @@ pub struct AcpSessions {
     persist: persist::Persist,
     latency: latency::Latency,
     skip_terminal_spawn: AtomicBool,
+    #[cfg(test)]
+    shared_setup_root: Mutex<Option<PathBuf>>,
 }
 
 impl AcpSessions {
     pub fn is_live(&self, agent: &AgentId) -> bool {
         self.live.lock().unwrap().contains_key(agent)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn shared_setup_root(&self) -> Option<PathBuf> {
+        self.shared_setup_root.lock().unwrap().clone()
     }
 
     fn get(&self, agent: &AgentId) -> Option<Arc<AcpLive>> {
@@ -138,9 +146,16 @@ struct AcpLive {
     state: Mutex<AcpSessionState>,
     next_queue_id: AtomicU64,
     prompt_item: Mutex<Option<AcpItemAt>>,
+    shared_hooks: Mutex<Option<shared_hooks::SharedHooks>>,
 }
 
 impl AcpLive {
+    fn fire_shared_hooks(&self, fired: shared_hooks::Fired) {
+        if let Some(hooks) = self.shared_hooks.lock().unwrap().as_ref() {
+            hooks.fire(fired);
+        }
+    }
+
     async fn session_id(&self) -> Result<String> {
         let mut rx = self.ready.subscribe();
         let ready = tokio::time::timeout(SESSION_READY_TIMEOUT, rx.wait_for(Option::is_some))
@@ -323,6 +338,7 @@ impl Daemon {
             state: Default::default(),
             next_queue_id: AtomicU64::new(1),
             prompt_item: Default::default(),
+            shared_hooks: Default::default(),
         });
         map.insert(agent_id.clone(), live.clone());
         drop(map);
@@ -447,13 +463,27 @@ impl Daemon {
             let _ = self.adopt_cli_title(agent_id, title);
             return;
         }
-        let (items, stamp) = {
+        let tool_id = match &update {
+            map::Update::Tool(patch) => Some(patch.id.clone()),
+            _ => None,
+        };
+        let (items, stamp, completed) = {
             let mut transcript = live.transcript.lock().unwrap();
+            let was_completed = tool_id
+                .as_deref()
+                .is_some_and(|id| transcript.completed_tool(id).is_some());
             let items = transcript.apply(update, tokio::time::Instant::now(), read_at);
             let stamp = transcript.stamp(&items);
-            (items, stamp)
+            let completed = tool_id
+                .as_deref()
+                .filter(|_| !was_completed)
+                .and_then(|id| transcript.completed_tool(id).cloned());
+            (items, stamp, completed)
         };
         self.acp_emit(agent_id, items, stamp);
+        if let (Some(tool), Some(sid)) = (completed, live.current_session_id()) {
+            live.fire_shared_hooks(shared_hooks::Fired::tool_done(&sid, &tool));
+        }
     }
 
     fn acp_flush_tail(&self, agent_id: &AgentId, live: &AcpLive) {

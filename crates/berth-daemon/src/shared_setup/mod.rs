@@ -5,14 +5,14 @@ mod hooks;
 mod mcp;
 mod named;
 mod plan;
-mod run;
+pub(crate) mod run;
 mod settings;
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use berth_core::platform::NoWindow;
-use berth_core::{Project, Worktree, WorktreeId};
+use berth_core::{AgentKind, Project, Worktree, WorktreeId};
 use serde_json::Value;
 
 use crate::hub_store_clone::Clones;
@@ -23,6 +23,7 @@ use plan::SetupSource;
 pub(crate) use apply::fingerprint;
 pub use apply::Report;
 pub(crate) use bundles::{lay_default_bundles, workspace_of_project_in};
+pub(crate) use hooks::{claude_tool_name, AcpHook};
 pub(crate) use named::{finds_bundle, hold_checkouts, StartSetup};
 pub use plan::{SetupFile, SETUP_FILE};
 
@@ -166,23 +167,62 @@ impl SharedSetup {
     }
 }
 
-fn acp_mcp_servers(
+#[derive(Default)]
+pub(crate) struct AcpSetup {
+    pub servers: Vec<Value>,
+    pub hooks: Vec<AcpHook>,
+}
+
+struct AcpSources {
+    setup: SharedSetup,
+    clones: Clones,
+}
+
+impl AcpSources {
+    fn here() -> Option<Self> {
+        match SharedSetup::load() {
+            Ok(setup) => Some(Self {
+                setup: setup.unwrap_or_default(),
+                clones: Clones::here(),
+            }),
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "loading the shared setup failed");
+                None
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn at(root: PathBuf) -> Option<Self> {
+        let clones = Clones::at(root.join("hub-clones"));
+        match SharedSetup::read(root) {
+            Ok(setup) => Some(Self { setup, clones }),
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "loading the shared setup failed");
+                None
+            }
+        }
+    }
+}
+
+fn acp_setup(
+    sources: Option<AcpSources>,
     store: &Store,
     project: &Project,
     worktree: &WorktreeId,
     http: bool,
-) -> Vec<Value> {
-    let setup = match SharedSetup::load() {
-        Ok(setup) => setup.unwrap_or_default(),
-        Err(e) => {
-            tracing::warn!(error = %format!("{e:#}"), "loading the shared setup failed");
-            return Vec::new();
-        }
+    agent_kinds: &[AgentKind],
+) -> AcpSetup {
+    let Some(sources) = sources else {
+        return AcpSetup::default();
     };
-    let clones = Clones::here();
-    let mut bundles = bundles::of_project(&clones, project);
-    bundles.extend(named::named_in_worktree(&clones, store, worktree));
-    plan::acp_servers(&setup.with(&bundles), project, http)
+    let mut bundles = bundles::of_project(&sources.clones, project);
+    bundles.extend(named::named_in_worktree(&sources.clones, store, worktree));
+    let with = sources.setup.with(&bundles);
+    AcpSetup {
+        servers: plan::acp_servers(&with, project, http),
+        hooks: plan::acp_hooks(&with, project, agent_kinds),
+    }
 }
 
 pub fn insert_adopted_worktree(

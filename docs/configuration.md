@@ -142,7 +142,7 @@ Where each item lands in a checkout:
 | skill | `.claude/skills/<name>/` | `.agents/skills/<name>/` | `.agents/skills/<name>/` | `.agents/skills/<name>/` | `.agents/skills/<name>/` | `.agents/skills/<name>/` |
 | instructions | `.claude/rules/<name>.md` | `.cursor/rules/<name>.mdc`, always applied | `AGENTS.md` | `AGENTS.md` | `AGENTS.md` | `AGENTS.md` |
 | MCP server | `.mcp.json` | `.cursor/mcp.json` | `.codex/config.toml` | `.opencode/opencode.json` | `.grok/config.toml` | passed to the agent when berth opens its session |
-| hooks | `.claude/settings.local.json` | `.cursor/hooks.json` | `hooks.json` in Codex's home | not installed | `.grok/hooks/berth-shared.json` | not installed |
+| hooks | `.claude/settings.local.json` | `.cursor/hooks.json` | `hooks.json` in Codex's home | run by berth in a chat session | `.grok/hooks/berth-shared.json` | run by berth in a chat session |
 | plugin | `.claude/settings.json` | not installed | not installed | not installed | not installed | not installed |
 
 `AGENTS.md` joins every instructions item in the order the sets name them. Codex reads
@@ -162,13 +162,22 @@ not written again for Cursor or Grok, and one that goes to Cursor is not written
 same reading means a hook given to Claude alone also runs in Cursor and Grok, unless you turn their
 third party imports off.
 
+OpenCode and other ACP agents have no hooks file berth can write, so berth runs their hooks itself in
+a chat session: `SessionStart` when the session opens, `UserPromptSubmit` when you send a prompt,
+`PostToolUse` when a tool call completes and `Stop` when the turn ends. Only `command` handlers run,
+in a POSIX shell (Git Bash on Windows; without it the hooks are skipped), with the event as JSON on
+stdin. berth ignores their output and exit code, so such a hook cannot block a tool or a prompt. A
+`PostToolUse` matcher matches the tool's kind: `Bash` is a command run, `Edit`, `Write` and
+`MultiEdit` an edit, `Read` a read, `Grep` and `Glob` a search, `WebFetch` a fetch. berth reads the
+hooks when it opens the session, so a changed setup reaches the next session. A chat whose CLI has
+its own hooks file in berth's list (Cursor) gets the hook from that file and not again from berth.
+
 Codex asks you to trust a hook file again in every folder, so berth puts the Codex hooks in
 `hooks.json` in Codex's home (`$CODEX_HOME`, or `~/.codex`), the file it already uses for its own
 status hooks, and only when that directory exists. Codex then asks once for each hook. Every hook
 there starts with a check that runs it only in a repository whose `.git/berth-shared-hooks` names
 it, which berth writes for the projects the sets give the hook to. Hook commands run in the
-checkout, so a script they call needs an absolute path. OpenCode hooks are JavaScript plugins and
-ACP agents have no hooks file, so neither gets hooks.
+checkout, so a script they call needs an absolute path.
 
 A plugin goes to Claude only. berth adds the marketplace to `extraKnownMarketplaces` and the plugin
 to `enabledPlugins` in `.claude/settings.json`; Claude Code installs it when you trust the folder. If

@@ -1,4 +1,5 @@
 use super::conn::RpcError;
+use super::shared_hooks::{Fired, SharedHooks};
 use super::{map, mcp, AcpLive, Pending, ACP_PROTOCOL_VERSION};
 use crate::registry::Daemon;
 use crate::status::HookEvent;
@@ -128,6 +129,7 @@ impl Daemon {
                     },
                     Some(sid.clone()),
                 );
+                live.fire_shared_hooks(Fired::session_start(&sid));
                 live.ready.send_replace(Some(Ok(sid)));
                 self.acp_refresh_mcp_later(&agent_id, &live);
             }
@@ -170,7 +172,10 @@ impl Daemon {
         previous_session: Option<&str>,
     ) -> Result<Opened, RpcError> {
         let caps = live.capabilities.lock().unwrap().clone();
-        let servers = self.acp_shared_mcp_servers(agent_id, caps.mcp_http);
+        let setup = self.acp_shared_setup(agent_id, caps.mcp_http);
+        *live.shared_hooks.lock().unwrap() =
+            SharedHooks::start(agent_id.clone(), cwd.to_path_buf(), setup.hooks);
+        let servers = setup.servers;
         if !caps.mcp_status {
             live.state.lock().unwrap().mcp = mcp::configured(&servers);
         }

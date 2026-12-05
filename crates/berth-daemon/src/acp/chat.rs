@@ -1,5 +1,6 @@
 use super::conn::RpcError;
 use super::driver::{INCOMPATIBLE, STEER};
+use super::shared_hooks::Fired;
 use super::{files, map, prompt, AcpLive, AUTO_TITLE_CHARS};
 use crate::not_found;
 use crate::registry::{sanitize_title, Daemon};
@@ -138,6 +139,9 @@ impl Daemon {
             let pushed = daemon.acp_push(&agent_id, &live, item);
             *live.prompt_item.lock().unwrap() = pushed;
             daemon.apply_hook_event(&agent_id, HookEvent::UserPromptSubmit, Some(sid.clone()));
+            if !notice {
+                live.fire_shared_hooks(Fired::prompt(&sid, &prompt));
+            }
             let params = json!({"sessionId": sid, "prompt": blocks});
             tokio::spawn(async move {
                 let outcome = live.conn.request("session/prompt", params).await;
@@ -218,6 +222,7 @@ impl Daemon {
             self.acp_push(agent_id, live, AcpItem::Notice { text });
         }
         self.apply_hook_event(agent_id, HookEvent::Stop, Some(sid.clone()));
+        live.fire_shared_hooks(Fired::stop(&sid));
         self.complete_pending_move(agent_id, &HookEvent::Stop);
         self.complete_pending_end(agent_id, &HookEvent::Stop);
         self.acp_start_queued(agent_id, live, sid).await;

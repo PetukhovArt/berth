@@ -65,6 +65,47 @@ const CURSOR_TOOLS: &[(&str, &str)] = &[
 
 const CURSOR_TOOL_EVENTS: &[&str] = &["PreToolUse", "PostToolUse", "PostToolUseFailure"];
 
+const ACP_EVENTS: &[&str] = &["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"];
+
+const ACP_TOOL_EVENT: &str = "PostToolUse";
+
+const ACP_TOOLS: &[(&str, &str)] = &[
+    ("Bash", "execute"),
+    ("Edit", "edit"),
+    ("Write", "edit"),
+    ("MultiEdit", "edit"),
+    ("Read", "read"),
+    ("Grep", "search"),
+    ("Glob", "search"),
+    ("WebFetch", "fetch"),
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AcpHook {
+    pub event: String,
+    pub tool_kinds: Option<Vec<String>>,
+    pub command: String,
+    pub timeout: Option<u64>,
+}
+
+impl AcpHook {
+    pub(crate) fn fires_on(&self, event: &str, tool_kind: Option<&str>) -> bool {
+        self.event == event
+            && match (&self.tool_kinds, tool_kind) {
+                (None, _) => true,
+                (Some(kinds), Some(kind)) => kinds.iter().any(|k| k == kind),
+                (Some(_), None) => false,
+            }
+    }
+}
+
+pub(crate) fn claude_tool_name(acp_tool_kind: &str) -> Option<&'static str> {
+    ACP_TOOLS
+        .iter()
+        .find(|(_, kind)| *kind == acp_tool_kind)
+        .map(|(claude, _)| *claude)
+}
+
 pub(super) struct HookItem {
     pub name: String,
     events: Vec<(String, Vec<Map<String, Value>>)>,
@@ -132,6 +173,37 @@ impl HookItem {
 
     pub fn grok(&self, skipped: &mut Vec<String>) -> Vec<(String, Value)> {
         self.matcher_groups("grok", GROK_EVENTS, &["command", "http"], skipped)
+    }
+
+    pub fn over_acp(&self, skipped: &mut Vec<String>) -> Vec<AcpHook> {
+        let mut out = Vec::new();
+        for (event, group) in self.matcher_groups("acp", ACP_EVENTS, &["command"], skipped) {
+            let tool_kinds = match group.get("matcher").and_then(Value::as_str) {
+                Some(m) if event == ACP_TOOL_EVENT => match acp_tool_kinds(m) {
+                    Some(kinds) => kinds,
+                    None => {
+                        skipped.push(format!(
+                            "hook `{}`: acp has no tool matching `{m}` in `{event}`",
+                            self.name
+                        ));
+                        continue;
+                    }
+                },
+                _ => None,
+            };
+            for handler in group["hooks"].as_array().into_iter().flatten() {
+                let Some(command) = handler.get("command").and_then(Value::as_str) else {
+                    continue;
+                };
+                out.push(AcpHook {
+                    event: event.clone(),
+                    tool_kinds: tool_kinds.clone(),
+                    command: command.to_string(),
+                    timeout: handler.get("timeout").and_then(Value::as_u64),
+                });
+            }
+        }
+        out
     }
 
     pub fn cursor(&self, skipped: &mut Vec<String>) -> Vec<(String, Value)> {
@@ -263,6 +335,24 @@ fn cursor_tools(matcher: &str) -> Option<String> {
         }
     }
     (!mapped.is_empty()).then(|| mapped.join("|"))
+}
+
+fn acp_tool_kinds(matcher: &str) -> Option<Option<Vec<String>>> {
+    let matcher = matcher.trim();
+    if matcher.is_empty() || matcher == "*" {
+        return Some(None);
+    }
+    let mut kinds: Vec<String> = Vec::new();
+    for tool in matcher.split('|') {
+        let tool = tool.trim();
+        let Some((_, kind)) = ACP_TOOLS.iter().find(|(claude, _)| *claude == tool) else {
+            continue;
+        };
+        if !kinds.iter().any(|k| k == kind) {
+            kinds.push(kind.to_string());
+        }
+    }
+    (!kinds.is_empty()).then_some(Some(kinds))
 }
 
 fn codex_guard(item: &str) -> String {

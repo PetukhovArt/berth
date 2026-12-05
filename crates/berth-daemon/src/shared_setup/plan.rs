@@ -6,7 +6,7 @@ use berth_core::{AgentKind, Project};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use super::hooks::{grok_file, HookItem};
+use super::hooks::{grok_file, AcpHook, HookItem};
 use super::mcp::{mcp_json, mcp_toml, opencode_json, pretty, McpServer, RemoteShape};
 use crate::agent::setup::{HookFormat, McpFormat, RuleFormat, Setup};
 use crate::agent::{self, ALL};
@@ -352,6 +352,40 @@ pub(super) fn acp_servers(sources: &[SetupSource], project: &Project, http: bool
         .collect()
 }
 
+pub(super) fn acp_hooks(
+    sources: &[SetupSource],
+    project: &Project,
+    agent_kinds: &[AgentKind],
+) -> Vec<AcpHook> {
+    let mut hooks = Vec::new();
+    for (name, named, at) in select_later_wins(sources, project, &mut Vec::new()).hooks {
+        if !runs_over_acp(&named, agent_kinds) {
+            continue;
+        }
+        match HookItem::read(sources[at].root, &name) {
+            Ok(item) => hooks.extend(item.over_acp(&mut Vec::new())),
+            Err(e) => tracing::warn!(
+                hook = %name,
+                error = %format!("{e:#}"),
+                "skipping a shared hook berth cannot read"
+            ),
+        }
+    }
+    hooks
+}
+
+pub(super) fn runs_over_acp(named: &[AgentKind], agent_kinds: &[AgentKind]) -> bool {
+    let over_acp = agent_kinds
+        .iter()
+        .any(|k| named.contains(k) && setup_of(*k).hooks == Some(HookFormat::OverAcp));
+    let by_file = agent_kinds.iter().any(|k| {
+        let setup = setup_of(*k);
+        let file = setup.hooks.is_some_and(|f| f != HookFormat::OverAcp);
+        file && (named.contains(k) || setup.imports_hooks_of.iter().any(|i| named.contains(i)))
+    });
+    over_acp && !by_file
+}
+
 impl SetupFile {
     pub fn parse(text: &str) -> Result<Self> {
         let file: SetupFile = toml::from_str(text)?;
@@ -508,6 +542,9 @@ fn plan_hooks(sources: &[SetupSource], hooks: &SelectedWithSource, plan: &mut Pl
                     if !imported {
                         grok_groups.extend(groups);
                     }
+                }
+                HookFormat::OverAcp => {
+                    item.over_acp(&mut plan.skipped);
                 }
             }
         }

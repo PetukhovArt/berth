@@ -97,6 +97,118 @@ async fn a_turn_finishes_only_after_the_answer_sent_before_its_reply() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_shared_hook_runs_when_a_chat_agents_tool_call_completes_and_its_turn_ends() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (daemon, worktree, _) = daemon_in(tmp.path()).await.unwrap();
+    let marker = tmp.path().join("marker.jsonl");
+    let marker_arg = marker.display().to_string().replace('\\', "/");
+    let record = json!([{ "hooks": [{
+        "type": "command",
+        "command": format!("cat >> '{marker_arg}'; echo >> '{marker_arg}'")
+    }] }]);
+    let mut on_edit = record.clone();
+    on_edit[0]["matcher"] = json!("Edit|Write");
+    let setup = tmp.path().join("setup");
+    std::fs::create_dir_all(setup.join("hooks")).unwrap();
+    std::fs::write(
+        setup.join(crate::shared_setup::SETUP_FILE),
+        "[[set]]\nhooks = [\"record\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        setup.join("hooks/record.json"),
+        json!({
+            "SessionStart": record,
+            "UserPromptSubmit": record,
+            "PostToolUse": on_edit,
+            "Stop": record,
+        })
+        .to_string(),
+    )
+    .unwrap();
+    daemon.acp.shared_setup_root.lock().unwrap().replace(setup);
+    let mut events = daemon.events.subscribe();
+    let script = vec![
+        json!({"expect": "initialize", "result": {"protocolVersion": 1, "agentCapabilities": {}, "authMethods": []}}),
+        json!({"expect": "session/new", "result": {"sessionId": "mock-1"}}),
+        json!({"expect": "session/prompt"}),
+        json!({"send": update("tool_call", json!({"toolCallId": "t1", "title": "Edit",
+            "kind": "edit", "status": "completed",
+            "content": [{"type": "diff", "path": "src/a.rs", "newText": "x"}]}))}),
+        json!({"reply_to": "session/prompt", "result": {"stopReason": "end_turn"}}),
+    ];
+    let script_path = tmp.path().join("hooked.json");
+    std::fs::write(&script_path, json!(script).to_string()).unwrap();
+    let provider = AcpProvider {
+        id: "mock".into(),
+        name: "Mock".into(),
+        command: std::env::current_exe().unwrap().display().to_string(),
+        args: mock_agent_args(&script_path),
+        driver: berth_core::acp::ACP_DRIVER.into(),
+        enabled: true,
+    };
+    let agent = AgentId::generate();
+    let host = Arc::new(DaemonHost {
+        agent: agent.clone(),
+    });
+    daemon
+        .create_acp_agent_with(
+            agent.clone(),
+            worktree,
+            "mock".into(),
+            provider,
+            false,
+            None,
+            host,
+        )
+        .unwrap();
+    daemon.acp_prompt(&agent, "go").await.unwrap();
+    tokio::time::timeout(EVENT_WAIT, async {
+        loop {
+            if let ServerEvent::StatusChanged {
+                status: AgentStatus::Finished,
+                ..
+            } = events.recv().await.unwrap()
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("the turn did not finish");
+
+    let fired = tokio::time::timeout(EVENT_WAIT, async {
+        loop {
+            let lines: Vec<serde_json::Value> = std::fs::read_to_string(&marker)
+                .unwrap_or_default()
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            if lines.iter().any(|l| l["hook_event_name"] == "Stop") {
+                return lines;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the Stop hook did not run");
+    let names: Vec<&str> = fired
+        .iter()
+        .map(|l| l["hook_event_name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"]
+    );
+    assert_eq!(fired[1]["prompt"], "go");
+    assert_eq!(fired[2]["tool_name"], "Edit");
+    assert_eq!(fired[2]["tool_input"]["file_path"], "src/a.rs");
+    assert_eq!(fired[3]["session_id"], "mock-1");
+    daemon.acp.kill(&agent);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_agent_moves_to_its_terminal_and_back_to_its_chat() {
     let tmp = tempfile::tempdir().unwrap();
     let (daemon, worktree, _) = daemon_in(tmp.path()).await.unwrap();

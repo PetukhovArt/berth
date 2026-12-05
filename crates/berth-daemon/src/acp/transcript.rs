@@ -51,6 +51,13 @@ impl Transcript {
         }
     }
 
+    pub fn completed_tool(&self, id: &str) -> Option<&AcpTool> {
+        self.tools
+            .get(id)
+            .map(|(_, tool)| tool)
+            .filter(|tool| tool.status == "completed")
+    }
+
     pub fn flush_due(&self) -> Option<Instant> {
         self.open
             .as_ref()

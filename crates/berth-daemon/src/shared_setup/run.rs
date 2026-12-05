@@ -1,5 +1,3 @@
-#![cfg_attr(not(test), allow(dead_code))]
-
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;

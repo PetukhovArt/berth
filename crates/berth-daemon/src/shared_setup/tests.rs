@@ -271,6 +271,44 @@ fn hooks_translate_per_kind_and_name_what_a_kind_lacks() {
     assert!(grok.iter().all(|(_, g)| g.get("_berthShared").is_none()));
 }
 
+#[test]
+fn a_hook_runs_over_acp_only_where_no_hook_file_gets_it_and_names_what_acp_lacks() {
+    use super::plan::runs_over_acp;
+    use berth_core::AgentKind::{Acp, Claude, Cursor, OpenCode};
+    let every = crate::agent::ALL;
+
+    assert!(runs_over_acp(&every, &[Acp, OpenCode]));
+    assert!(runs_over_acp(&[OpenCode], &[Acp, OpenCode]));
+    assert!(!runs_over_acp(&[Claude], &[Acp, OpenCode]));
+    assert!(runs_over_acp(&[Acp], &[Acp, Cursor]));
+    assert!(!runs_over_acp(&every, &[Acp, Cursor]));
+    assert!(!runs_over_acp(&[Acp, Claude], &[Acp, Cursor]));
+    assert!(!runs_over_acp(&every, &[Claude]));
+
+    let item = super::hooks::HookItem::parse("mixed", MIXED_HOOKS).unwrap();
+    let mut skipped = Vec::new();
+    let hooks = item.over_acp(&mut skipped);
+    assert_eq!(
+        hooks,
+        vec![super::AcpHook {
+            event: "PostToolUse".into(),
+            tool_kinds: Some(vec!["edit".into()]),
+            command: "fmt".into(),
+            timeout: None,
+        }]
+    );
+    assert!(hooks[0].fires_on("PostToolUse", Some("edit")));
+    assert!(!hooks[0].fires_on("PostToolUse", Some("execute")));
+    for line in [
+        "hook `mixed`: acp has no `PreToolUse` hook",
+        "hook `mixed`: acp has no `Notification` hook",
+        "hook `mixed`: acp has no `PostToolUseFailure` hook",
+        "hook `mixed`: acp cannot run a `http` handler in `PostToolUse`",
+    ] {
+        assert!(skipped.contains(&line.to_string()), "{skipped:?}");
+    }
+}
+
 const ROUTED: &str = r#"
 [[set]]
 kinds = ["cursor", "codex", "grok"]
