@@ -1282,6 +1282,15 @@ async fn handle_client(
                     let daemon = daemon.clone();
                     let out_tx = out_tx.clone();
                     tokio::spawn(async move {
+                        if !crate::config::Config::load().channels {
+                            let _ = out_tx
+                                .send(ServerEvent::ChannelEvents {
+                                    req_id,
+                                    events: vec![],
+                                })
+                                .await;
+                            return;
+                        }
                         let ev = match daemon
                             .post_entry(channel, kind, content, options, agent)
                             .await

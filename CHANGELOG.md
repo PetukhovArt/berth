@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `channels` (`daemon.channels` in Settings) to turn Channels off: Agents are no longer told to `berth post`, `berth post` posts nothing and the Channels section is hidden
 - Added the cloud sandbox line to the Channel of a session you started in one, with a notice when the sandbox is gone, and `machines.sandbox` and the sandbox audit entries to Settings > Team (#109)
 - Added "A cloud sandbox" under Where in the New Session form, shown when your team hub role holds `machines.sandbox` (#109)
 - Added cloud sandboxes to Settings > Team > Machines: each one's provider, state and time left, why it is being destroyed, and Stop (#109)
@@ -110,6 +111,8 @@
 - Changed the session header to give the session name the free width of one row: status is a dot and a word, the context meter a small bar with its percent, the view switch drops its key letters (each tab's tooltip names its key), and Run in terminal or chat mode, Switch model or agent, Checkpoints, Agent log, Share and Task note move into the `⋯` menu with their names
 - Changed the Channels section of the sidebar to list only the Channels you use: shared ones, those of running Agents, those with unread messages or an open question, and the open one; a "N more" row shows the rest, and the sidebar filter still searches them all
 - Changed the Channels section of the sidebar to also keep listed every Channel a person wrote in themselves; posts of Agents, rules and turn summaries do not count
+- Fixed an Agent in a detached HEAD checkout opening a new `<project>/detached @ <sha>` Channel per commit: it posts to the `<project>` Channel
+- Fixed a Channel staying unread after its question was closed or answered
 - Fixed a terminal in a background dock tab redrawing every frame while its Agent prints, which cost CPU and could grow the app's memory by gigabytes over hours
 - Fixed a Channel open in a background dock tab or a minimized window marking new messages read, so neither its unread count nor a notice appeared; it reads them when you look at it (#70)
 - Fixed the app freezing when a session header with a long name had to fold its buttons, for example on the way back from Settings

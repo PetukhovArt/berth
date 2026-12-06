@@ -35,6 +35,9 @@ impl Daemon {
             .store
             .get_project(&worktree.project_id)?
             .ok_or_else(|| anyhow!("the agent has no project"))?;
+        if !crate::turn_summary::has_branch(&worktree.branch) {
+            return Ok(project.name);
+        }
         Ok(channel_key(&project.name, &worktree.branch, &[]))
     }
 }

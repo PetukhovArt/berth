@@ -352,7 +352,9 @@ async fn receive_hook(
             .flatten()
             .and_then(|agent| crate::agent::terminal(agent.kind))
             .is_some_and(|terminal| terminal.post_guidance_on_start);
-        let guidance = wants_guidance.then_some(crate::channel_posts::POST_GUIDANCE);
+        let guidance = wants_guidance
+            .then(crate::channel_posts::post_guidance)
+            .flatten();
         let body = crate::shared_notes::session_start_injection(guidance, &note, &shared);
         return (StatusCode::OK, body);
     }

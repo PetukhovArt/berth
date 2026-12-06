@@ -218,6 +218,7 @@ const SETTINGS_WITHOUT_FREE_TEXT: &[(&str, SettingValue)] = &[
     ("daemon.grokLimits", SettingValue::Bool),
     ("daemon.checkpointsClaude", SettingValue::Bool),
     ("daemon.turnSummary", SettingValue::Bool),
+    ("daemon.channels", SettingValue::Bool),
     ("daemon.continueAfterLimit", SettingValue::Bool),
     ("daemon.suggestedPrompts", SettingValue::Bool),
     (

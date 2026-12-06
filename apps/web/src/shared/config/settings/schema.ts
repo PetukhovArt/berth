@@ -418,6 +418,13 @@ export const SETTINGS = {
     description: 'settings.def.daemonTurnSummary.description',
     category: 'sessions',
   },
+  'daemon.channels': {
+    type: 'boolean',
+    default: DAEMON_DEFAULTS.channels,
+    label: 'settings.def.daemonChannels.label',
+    description: 'settings.def.daemonChannels.description',
+    category: 'sessions',
+  },
   'daemon.continueAfterLimit': {
     type: 'boolean',
     default: DAEMON_DEFAULTS.continue_after_limit,

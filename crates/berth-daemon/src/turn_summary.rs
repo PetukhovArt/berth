@@ -65,7 +65,7 @@ fn unmentioned(text: &str) -> String {
     text.replace('@', "@\u{2060}")
 }
 
-fn has_branch(branch: &str) -> bool {
+pub(crate) fn has_branch(branch: &str) -> bool {
     !branch.is_empty() && branch != "(detached)" && !branch.starts_with("detached @ ")
 }
 

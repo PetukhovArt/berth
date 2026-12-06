@@ -8,10 +8,12 @@ import { channelFitsWorktree } from '../../../shared/lib/channelKey';
 import { useDock } from '../../../shared/model/dock';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { matchesWords } from '../../../shared/lib/fuzzy';
+import { useSettings } from '../../../shared/config/settings/store';
 
 const props = withDefaults(defineProps<{ query?: string }>(), { query: '' });
 
 const channels = useChannels();
+const { values: settings } = useSettings();
 const filtering = computed(() => props.query.trim().length > 0);
 const berth = useBerth();
 const questions = useOpenQuestions();
@@ -143,7 +145,7 @@ async function create() {
 </script>
 
 <template>
-  <section v-if="(onHub || localChannels.length) && (!filtering || shown.length || localShown.length)" class="channels" data-testid="channels-section">
+  <section v-if="settings['daemon.channels'] && (onHub || localChannels.length) && (!filtering || shown.length || localShown.length)" class="channels" data-testid="channels-section">
     <div class="head">
       <VButton v-tooltip="t('attention.channels.toggle')" class="toggle" size="small" text severity="secondary" :aria-expanded="open" :aria-disabled="filtering" :aria-label="t('attention.channels.toggle')" data-testid="channels-toggle" @click="toggle">
         <ChevronRight :size="14" class="chevron vr-chevron" />

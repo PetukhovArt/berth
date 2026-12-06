@@ -22,6 +22,12 @@ Channel: `berth post --kind question <text>` (add `--option <answer>` per choice
 the task is done, run `berth post --kind result <text>`. Do not post a summary each turn: berth \
 posts one.";
 
+pub fn post_guidance() -> Option<&'static str> {
+    crate::config::Config::load()
+        .channels
+        .then_some(POST_GUIDANCE)
+}
+
 pub const POST_TAG: &str = "post";
 const FALLBACK_POLL: Duration = Duration::from_secs(15);
 const FREE_TEXT_MAX_CHARS: usize = 4000;

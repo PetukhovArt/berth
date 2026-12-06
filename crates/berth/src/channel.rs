@@ -178,13 +178,17 @@ pub async fn post_entry(
     else {
         bail!("unexpected reply");
     };
-    let event = events.first();
+    let Some(event) = events.first() else {
+        return Ok(json!({ "ok": true, "note": CHANNELS_OFF }));
+    };
     Ok(json!({
         "ok": true,
-        "channel": event.map(|e| e.channel.as_str()),
+        "channel": event.channel,
         "event": event,
     }))
 }
+
+const CHANNELS_OFF: &str = "Channels are off (`channels` in the berth config): nothing was posted.";
 
 pub fn run_entry(
     channel: Option<String>,
@@ -194,7 +198,10 @@ pub fn run_entry(
 ) -> Result<()> {
     runtime()?.block_on(async {
         let doc = post_entry(channel, kind, content, options).await?;
-        println!("{}", serde_json::to_string_pretty(&doc)?);
+        match doc["note"].as_str() {
+            Some(note) => println!("{note}"),
+            None => println!("{}", serde_json::to_string_pretty(&doc)?),
+        }
         Ok(())
     })
 }

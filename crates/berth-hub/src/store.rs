@@ -474,7 +474,7 @@ impl Store {
             "SELECT cm.channel,
                     COALESCE((SELECT MAX(seq) FROM events WHERE channel = cm.channel), 0),
                     (SELECT COUNT(*) FROM events WHERE channel = cm.channel AND seq > cm.last_read
-                       AND author <> cm.member
+                       AND kind <> ?4 AND author <> cm.member
                        AND author NOT IN (SELECT id FROM members WHERE kind = 'agent' AND owner = cm.member)),
                     COALESCE(c.shared, 0),
                     COALESCE(c.owner = cm.member, 0),
@@ -485,16 +485,19 @@ impl Store {
              FROM channel_members cm LEFT JOIN channels c ON c.key = cm.channel
              WHERE cm.member = ?1 ORDER BY cm.channel",
         )?;
-        let rows = st.query_map(params![member, KIND_MESSAGE, KIND_ANSWER], |r| {
-            Ok(ChannelSummary {
-                key: r.get(0)?,
-                head: r.get(1)?,
-                unread: r.get(2)?,
-                shared: r.get(3)?,
-                mine: r.get(4)?,
-                people_wrote: r.get(5)?,
-            })
-        })?;
+        let rows = st.query_map(
+            params![member, KIND_MESSAGE, KIND_ANSWER, KIND_SETTLED],
+            |r| {
+                Ok(ChannelSummary {
+                    key: r.get(0)?,
+                    head: r.get(1)?,
+                    unread: r.get(2)?,
+                    shared: r.get(3)?,
+                    mine: r.get(4)?,
+                    people_wrote: r.get(5)?,
+                })
+            },
+        )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 

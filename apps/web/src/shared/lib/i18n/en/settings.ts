@@ -270,6 +270,10 @@ export const settings = {
       label: 'Post a summary when a turn ends',
       description: "When an agent finishes a turn without posting to its channel, Berth posts the start of the agent's last message there as a summary. Stored in the berth config.",
     },
+    daemonChannels: {
+      label: 'Use Channels',
+      description: 'Agents are told to post questions and results to the Channel of their task with `berth post`. Off, agents are not told about it, `berth post` posts nothing and the Channels section is hidden. Stored in the berth config.',
+    },
     daemonContinueAfterLimit: {
       label: 'Continue agents when their usage limit resets',
       description: 'An agent stopped by its usage limit gets a short prompt to continue once the limit resets, unless you prompted it or moved it to another agent meanwhile. Off, the Inbox offers Continue now instead. Stored in the berth config.',

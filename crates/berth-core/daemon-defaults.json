@@ -8,6 +8,7 @@
   "grok_limits": false,
   "checkpoints_claude": false,
   "turn_summary": true,
+  "channels": true,
   "continue_after_limit": true,
   "suggested_prompts": false,
   "worktree_base": {},
