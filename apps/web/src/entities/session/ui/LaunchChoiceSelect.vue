@@ -16,7 +16,7 @@ const options = computed(() => {
   const listed = props.field === 'model' ? choices.models.value.map((entry) => ({ value: entry.value, label: entry.label })) : choices.effortsFor(chosenModel.value).map((entry) => ({ value: entry, label: entry }));
   return [{ value: HARNESS_DEFAULT, label: known.value ? t('agents.launchChoice.defaultIs', { value: known.value }) : t('agents.launchChoice.default') }, ...listed];
 });
-const shown = computed(() => value.value?.trim() || HARNESS_DEFAULT);
+const shown = computed(() => value.value?.trim() || null);
 
 function pick(next: unknown) {
   const text = typeof next === 'string' ? next : '';
@@ -25,5 +25,5 @@ function pick(next: unknown) {
 </script>
 
 <template>
-  <VSelect :model-value="shown" :options="options" option-label="label" option-value="value" editable :aria-label="t(`agents.launchChoice.${field}`)" @update:model-value="pick" />
+  <VSelect :model-value="shown" :placeholder="options[0]?.label" :options="options" option-label="label" option-value="value" editable :aria-label="t(`agents.launchChoice.${field}`)" @update:model-value="pick" />
 </template>
