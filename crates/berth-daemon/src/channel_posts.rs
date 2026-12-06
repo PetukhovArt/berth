@@ -23,8 +23,8 @@ the task is done, run `berth post --kind result <text>`. Do not post a summary e
 posts one.";
 
 pub fn post_guidance() -> Option<&'static str> {
-    crate::config::Config::load()
-        .channels
+    let unit_test_ignores_own_config = cfg!(test);
+    (unit_test_ignores_own_config || crate::config::Config::load().channels)
         .then_some(POST_GUIDANCE)
 }
 
