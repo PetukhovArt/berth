@@ -3,6 +3,12 @@ import type { agents as en } from '../en/agents';
 
 export const agents: Translation<typeof en> = {
   unavailable: 'Сессии работают только в десктопном приложении Berth',
+  launchChoice: {
+    model: 'Модель',
+    effort: 'Усилие',
+    default: 'По умолчанию',
+    defaultIs: 'По умолчанию · {value}',
+  },
   sidePane: {
     resize: 'Ширина списка сессий',
   },
@@ -38,8 +44,6 @@ export const agents: Translation<typeof en> = {
     continueTitle: 'Продолжить в другом агенте',
     continueHint: 'Запускает новую сессию в этом worktree с промптом передачи. Текущая остаётся как есть.',
     continueIn: 'Продолжить в {kind}',
-    model: 'Модель',
-    byDefault: 'По умолчанию',
     cancel: 'Отмена',
     routedFrom: 'продолжение {name}',
     suggestSwitch: 'Попробовать {model}',

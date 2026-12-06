@@ -4,6 +4,7 @@ import { RotateCcw } from '../../../shared/ui/icons';
 import { VButton, VInputText, VSelect, VToggleSwitch, vTooltip } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import LanguageSwitch from '../../../shared/ui/LanguageSwitch.vue';
+import { LaunchChoiceSelect } from '../../../entities/session';
 import { SETTINGS, type SettingKey } from '../../../shared/config/settings/schema';
 import { useSettings } from '../../../shared/config/settings/store';
 
@@ -60,6 +61,16 @@ function commit() {
     <div class="control">
       <VToggleSwitch v-if="def.type === 'boolean'" class="toggle" :input-id="testId" :model-value="value === true" :data-testid="testId" @update:model-value="set(settingKey, $event)" />
       <div v-else-if="settingKey === 'ui.language'"><LanguageSwitch /></div>
+      <LaunchChoiceSelect
+        v-else-if="settingKey === 'sessions.default_model' || settingKey === 'sessions.default_effort'"
+        :model-value="String(value)"
+        :harness="values['sessions.default_kind']"
+        :field="settingKey === 'sessions.default_model' ? 'model' : 'effort'"
+        :model="values['sessions.default_model']"
+        :input-id="testId"
+        :data-testid="testId"
+        @update:model-value="set(settingKey, $event ?? '')"
+      />
       <VSelect
         v-else-if="def.type === 'enum'"
         :model-value="value"

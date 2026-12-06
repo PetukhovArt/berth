@@ -8,7 +8,6 @@ export const router = {
   chainHint: 'Rules with the action "Next in chain" move along this list, top to bottom, and never wrap.',
   chainAdd: 'Add target',
   chainEmpty: 'The chain is empty: a rule with "Next in chain" has nowhere to go. Add a target, for example codex.',
-  modelPlaceholder: 'default model',
   rules: 'Rules',
   ruleAdd: 'Add rule',
   rulesEmpty: 'No rules yet. Without rules berth never suggests a switch. Add one to react to provider errors or usage limits.',

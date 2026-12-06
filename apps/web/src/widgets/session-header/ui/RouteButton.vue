@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue';
-import { VButton, VInputText, VMessage, VPopover, VSelect } from '../../../shared/ui/kit';
+import { VButton, VMessage, VPopover, VSelect } from '../../../shared/ui/kit';
 import { Waypoints } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { toggleAt, type MenuAction } from '../../../shared/lib/menuAction';
-import { continueAgentIn, describeError, entitySessionRef, switchAgentModel, useSessionDock, type AgentKind, type ProviderError } from '../../../entities/session';
+import { continueAgentIn, describeError, entitySessionRef, LaunchChoiceSelect, switchAgentModel, useSessionDock, type AgentKind, type ProviderError } from '../../../entities/session';
 
 const props = defineProps<{ agentId: string; kind: AgentKind; model: string | null; resumable: boolean; error: ProviderError | null }>();
 
@@ -80,7 +80,7 @@ watch(
         <span class="heading">{{ t('agents.route.switchTitle') }}</span>
         <span class="hint">{{ resumable ? t('agents.route.switchHint') : t('agents.route.noSession') }}</span>
         <div class="row">
-          <VInputText v-model="model" class="grow" :aria-label="t('agents.route.model')" :placeholder="t('agents.route.byDefault')" data-testid="route-model" />
+          <LaunchChoiceSelect v-model="model" :harness="kind" field="model" class="grow" append-to="self" data-testid="route-model" />
           <VButton type="submit" :label="t('agents.route.switchModel')" size="small" :disabled="busy || !resumable" data-testid="route-switch" />
         </div>
       </form>
@@ -89,7 +89,7 @@ watch(
         <span class="hint">{{ t('agents.route.continueHint') }}</span>
         <div class="row">
           <VSelect v-model="target" :options="KINDS" option-label="label" option-value="value" append-to="self" data-testid="route-kind" />
-          <VInputText v-model="targetModel" class="grow" :aria-label="t('agents.route.model')" :placeholder="t('agents.route.byDefault')" data-testid="route-target-model" />
+          <LaunchChoiceSelect v-model="targetModel" :harness="target" field="model" class="grow" append-to="self" data-testid="route-target-model" />
         </div>
         <div class="actions">
           <VButton :label="t('agents.route.cancel')" text severity="secondary" size="small" @click="popover?.hide()" />

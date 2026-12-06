@@ -372,8 +372,8 @@ function createStore(): BerthStore {
         holdRestored(event.agent, event.texts);
         return;
       case 'acp_session': {
-        const provider = state.agents.get(event.agent)?.acp_provider;
-        if (provider) rememberLaunchChoices(provider, event.state.options);
+        const agent = state.agents.get(event.agent);
+        if (agent?.acp_provider) rememberLaunchChoices(agent.acp_provider, event.state.options, agent);
         for (const listener of acpSessionListeners) listener(event.agent, event.state);
         return;
       }

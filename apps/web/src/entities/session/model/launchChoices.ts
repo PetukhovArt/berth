@@ -1,33 +1,62 @@
 import { computed, shallowRef, type MaybeRefOrGetter, toValue } from 'vue';
 
-type OfferedChoice = { value: string; name: string; efforts?: string[] };
+type OfferedChoice = { value: string; name: string; description?: string | null; efforts?: string[] };
 type OfferedOption = { category: string; current: string; choices: OfferedChoice[] };
+type Launched = { model: string | null; effort: string | null };
 
 export type LaunchModel = { value: string; label: string; efforts: string[] };
 
 const DEFAULT_MODEL = 'default';
 const GENERIC_EFFORTS = ['low', 'medium', 'high'];
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const STORE_KEY = 'berth.launchChoices';
 
 const STATIC_MODELS: Readonly<Record<string, LaunchModel[]>> = {
   claude: ['opus', 'sonnet', 'haiku', 'fable', 'opus[1m]', 'sonnet[1m]'].map((value) => ({ value, label: value, efforts: CLAUDE_EFFORTS })),
 };
 const STATIC_EFFORTS: Readonly<Record<string, string[]>> = { claude: CLAUDE_EFFORTS };
+const STATIC_DEFAULT_EFFORT: Readonly<Record<string, string>> = { claude: 'medium' };
+const EFFORT_SAME_FOR_EVERY_MODEL = new Set(['claude']);
 
-type Live = { models: LaunchModel[]; defaultEfforts: string[] | null };
-const live = shallowRef<ReadonlyMap<string, Live>>(new Map());
+type Live = { models: LaunchModel[]; defaultEfforts: string[] | null; defaultModel?: string | null; defaultEffort?: string | null };
 
-export function rememberLaunchChoices(provider: string, options: OfferedOption[]): void {
+function readStored(): ReadonlyMap<string, Live> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}');
+    return new Map(typeof parsed === 'object' && parsed !== null ? Object.entries(parsed as Record<string, Live>) : []);
+  } catch {
+    return new Map();
+  }
+}
+
+const live = shallowRef<ReadonlyMap<string, Live>>(readStored());
+
+function modelName(choice: OfferedChoice | undefined): string | null {
+  if (!choice) return null;
+  if (choice.value !== DEFAULT_MODEL) return choice.name;
+  return choice.description?.split(' · ')[0]?.trim() || choice.name;
+}
+
+export function rememberLaunchChoices(provider: string, options: OfferedOption[], launched: Launched): void {
   const model = options.find((option) => option.category === 'Model');
   if (!model?.choices.length) return;
   const effort = options.find((option) => option.category === 'ThoughtLevel');
   const current = effort?.choices.map((choice) => choice.value);
   const entries = model.choices.map((choice) => ({ value: choice.value, label: choice.name, efforts: choice.efforts ?? (choice.value === model.current ? current : undefined) ?? [] }));
+  const before = live.value.get(provider);
+  const listedDefault = model.choices.find((choice) => choice.value === DEFAULT_MODEL);
   const next: Live = {
     models: entries.filter((entry) => entry.value !== DEFAULT_MODEL),
     defaultEfforts: entries.find((entry) => entry.value === DEFAULT_MODEL)?.efforts.filter(Boolean) ?? null,
+    defaultModel: modelName(listedDefault ?? (launched.model ? undefined : model.choices.find((choice) => choice.value === model.current))) ?? before?.defaultModel ?? null,
+    defaultEffort: (launched.effort ? null : effort?.current) || (before?.defaultEffort ?? null),
   };
   live.value = new Map(live.value).set(provider, next);
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(Object.fromEntries(live.value)));
+  } catch {
+    return;
+  }
 }
 
 export function useLaunchChoices(provider: MaybeRefOrGetter<string | null>) {
@@ -43,10 +72,16 @@ export function useLaunchChoices(provider: MaybeRefOrGetter<string | null>) {
     const id = toValue(provider);
     return (id ? STATIC_EFFORTS[id] : undefined) ?? GENERIC_EFFORTS;
   });
+  const defaultModel = computed(() => known.value?.defaultModel ?? null);
   function effortsFor(model: string | null): string[] {
     const chosen = model ? models.value.find((entry) => entry.value === model) : null;
     const listed = chosen ? chosen.efforts : model ? [] : (known.value?.defaultEfforts ?? []);
     return listed.length ? listed : fallbackEfforts.value;
   }
-  return { models, effortsFor };
+  function defaultEffortFor(model: string | null): string | null {
+    const id = toValue(provider);
+    if (!id || (model && !EFFORT_SAME_FOR_EVERY_MODEL.has(id))) return null;
+    return known.value?.defaultEffort ?? STATIC_DEFAULT_EFFORT[id] ?? null;
+  }
+  return { models, effortsFor, defaultModel, defaultEffortFor };
 }

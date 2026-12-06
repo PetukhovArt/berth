@@ -1,5 +1,11 @@
 export const agents = {
   unavailable: 'Sessions work only in the Berth desktop app',
+  launchChoice: {
+    model: 'Model',
+    effort: 'Effort',
+    default: 'Default',
+    defaultIs: 'Default · {value}',
+  },
   sidePane: {
     resize: 'Session list width',
   },
@@ -35,8 +41,6 @@ export const agents = {
     continueTitle: 'Continue in another agent',
     continueHint: 'Starts a new session in this worktree with a handoff prompt. This one stays as it is.',
     continueIn: 'Continue in {kind}',
-    model: 'Model',
-    byDefault: 'Default',
     cancel: 'Cancel',
     routedFrom: 'continued from {name}',
     suggestSwitch: 'Try {model}',

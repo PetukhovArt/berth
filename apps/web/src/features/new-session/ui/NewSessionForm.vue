@@ -7,7 +7,7 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { chordJoiner, modifierGlyphs, onlyPrimaryPressed, primaryModifier, primaryPressed } from '../../../shared/lib/platform';
 import { invoke } from '../../../bridge';
-import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, openChannel, placeAgent, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices, worktreesOfProject } from '../../../entities/session';
+import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, openChannel, placeAgent, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices, LaunchChoiceSelect, worktreesOfProject } from '../../../entities/session';
 import { chatAgentFor, defaultChatAgent, enabledNativeAgent, useProviders, type Provider } from '../../../shared/api/providers';
 import { useSessionTarget } from '../model/sessionTarget';
 import { useKindStates, type KindState } from '../model/kindStates';
@@ -124,7 +124,7 @@ const summaryOf = (option: DefinitionOption) => {
 const launchOptions = computed(() => takesLaunchOptions(kind.value) && !continuing.value && !chosenDefinition.value);
 const listedProvider = computed(() => {
   const id = acpProviderOf(kind.value) ?? kind.value;
-  return id === 'claude' || id === 'codex' ? id : null;
+  return id === 'terminal' ? null : id;
 });
 const launchChoices = useLaunchChoices(listedProvider);
 const accessWorktree = computed(() => {
@@ -137,7 +137,6 @@ const accessWorktree = computed(() => {
 const paidBy = usePaidBy(accessWorktree);
 const paidByShown = computed(() => paidBy.shown.value && kind.value !== 'terminal' && !continuing.value && !chosenDefinition.value);
 const modelOptions = launchChoices.models;
-const effortOptions = computed(() => launchChoices.effortsFor(optional(model.value)));
 
 watch(model, (next) => {
   const wanted = optional(effort.value);
@@ -473,14 +472,11 @@ function onVisible(visible: boolean) {
           <template v-if="launchOptions">
             <ChipField class="field-input" :label="t('agents.newSession.model')" data-testid="new-session-model-field">
               <template #default="{ labelId, controlId }">
-                <VSelect
+                <LaunchChoiceSelect
                   v-model="model"
-                  :options="modelOptions"
-                  option-label="label"
-                  option-value="value"
-                  editable
+                  :harness="listedProvider"
+                  field="model"
                   class="chip chip-input"
-                  :placeholder="t('agents.newSession.defaultModel')"
                   :label-id="controlId"
                   :aria-labelledby="labelId"
                   data-testid="new-session-model"
@@ -489,12 +485,12 @@ function onVisible(visible: boolean) {
             </ChipField>
             <ChipField class="field-input" :label="t('agents.newSession.effort')" data-testid="new-session-effort-field">
               <template #default="{ labelId, controlId }">
-                <VSelect
+                <LaunchChoiceSelect
                   v-model="effort"
-                  :options="effortOptions"
-                  editable
+                  :harness="listedProvider"
+                  field="effort"
+                  :model="model"
                   class="chip chip-input"
-                  :placeholder="t('agents.newSession.defaultEffort')"
                   :label-id="controlId"
                   :aria-labelledby="labelId"
                   data-testid="new-session-effort"

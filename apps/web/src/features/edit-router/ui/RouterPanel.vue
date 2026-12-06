@@ -3,7 +3,7 @@ import { computed, onMounted, ref, shallowRef, type Ref } from 'vue';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from '../../../shared/ui/icons';
 import { VButton, VInputText, VMessage, VSelect, VToggleSwitch, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { describeError } from '../../../entities/session';
+import { describeError, LaunchChoiceSelect } from '../../../entities/session';
 import ConditionRows from './ConditionRows.vue';
 import { ROUTE_KINDS, isObject, type Json } from '../model/conditionRows';
 import { draftJson, loadRouter, newRule, saveRouter, type RouterDraft } from '../model/routerFile';
@@ -123,7 +123,7 @@ onMounted(() => void reload());
           <li v-for="(entry, index) in draft.fallback" :key="index" class="chain-row" :data-testid="`router-chain-${index}`">
             <span class="muted">{{ index + 1 }}</span>
             <VSelect v-model="entry.kind" :options="kindOptions" option-label="label" option-value="value" :aria-label="t('router.chain')" data-testid="router-chain-kind" />
-            <VInputText v-model="entry.model" :placeholder="t('router.modelPlaceholder')" :aria-label="t('router.modelPlaceholder')" data-testid="router-chain-model" />
+            <LaunchChoiceSelect :model-value="entry.model" :harness="entry.kind" field="model" data-testid="router-chain-model" @update:model-value="entry.model = $event ?? ''" />
             <VButton v-tooltip="t('router.moveUp')" size="small" text severity="secondary" :aria-label="t('router.moveUp')" :disabled="index === 0" @click="move(draft.fallback, index, -1)">
               <template #icon><ArrowUp :size="14" /></template>
             </VButton>
@@ -167,7 +167,7 @@ onMounted(() => void reload());
           <template v-if="actionKey(action)">
             <VSelect :model-value="actionKey(action)" :options="actionOptions" option-label="label" option-value="value" data-testid="router-action-type" @update:model-value="setActionKey(rule.actions, at, $event)" />
             <VSelect v-if="actionKey(action) === 'continue_in'" :model-value="str(actionBody(action).kind)" :options="kindOptions" option-label="label" option-value="value" data-testid="router-action-kind" @update:model-value="setActionField(rule.actions, at, 'kind', $event)" />
-            <VInputText v-if="actionKey(action) !== 'next_in_chain'" :model-value="str(actionBody(action).model)" :placeholder="t('router.modelPlaceholder')" :aria-label="t('router.modelPlaceholder')" data-testid="router-action-model" @update:model-value="setActionField(rule.actions, at, 'model', $event ?? '')" />
+            <LaunchChoiceSelect v-if="actionKey(action) !== 'next_in_chain'" :model-value="str(actionBody(action).model)" :harness="actionKey(action) === 'continue_in' ? str(actionBody(action).kind) : null" field="model" data-testid="router-action-model" @update:model-value="setActionField(rule.actions, at, 'model', $event ?? '')" />
           </template>
           <code v-else v-tooltip="t('router.kept')" class="raw" data-testid="router-action-opaque">{{ JSON.stringify(action) }}</code>
           <VButton v-tooltip="t('router.remove')" size="small" text severity="secondary" :aria-label="t('router.remove')" @click="rule.actions.splice(at, 1)">

@@ -63,6 +63,7 @@ export { useWorktreeOptions } from './model/worktrees';
 export { folderOfWorktree, makeWritable, primaryWrite, refreshReadProjects, refreshWorkspaceWorktrees, useWorkspaceWorktrees } from './model/workspaceWorktrees';
 export type { RefreshedProject, WorkspaceWorktreeEntry } from './model/workspaceWorktrees';
 export { default as HarnessIcon } from './ui/HarnessIcon.vue';
+export { default as LaunchChoiceSelect } from './ui/LaunchChoiceSelect.vue';
 export { default as PlanStrip } from './ui/PlanStrip.vue';
 export { default as NavNotices } from './ui/NavNotices.vue';
 export { default as StatusDot } from './ui/StatusDot.vue';
