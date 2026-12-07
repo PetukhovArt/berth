@@ -1089,6 +1089,11 @@ impl Daemon {
         )?;
         access.hold_for(&agent.id);
         if let Some(role) = &role {
+            if let Some(terminal) = crate::agent::terminal(agent.kind) {
+                if let Err(e) = (terminal.trust_dir)(&worktree.path) {
+                    tracing::warn!(agent = %agent.id.0, error = %e, "trusting a role run's folder failed");
+                }
+            }
             let remembered = crate::role_run::remember(&self.store, &agent.id, role);
             self.rollback_agent_on_spawn_error(&agent.id, remembered)?;
             self.watch_role_start(agent.id.clone());

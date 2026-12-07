@@ -4,7 +4,8 @@ note: >-
   An issue handed over with the intake label becomes a Work Item. jig:triage reads it and decides
   where it goes; its exit moves the Work Item and the result goes to the issue's Channel. A blocked
   triage parks the Work Item and asks the owner in the Inbox. An issue that needs a spec gets a plan
-  from jig:planner, posted as a plan card for the owner to answer.
+  from jig:planner, posted as a plan card for the owner to answer; so does one triage finds ready to
+  implement, because no change reaches main here without an approved plan.
 trigger:
   on: tracker.issue_taken
   work_item: "{{payload.issue.key}}"
@@ -48,11 +49,7 @@ reaction:
                 Done when: {{steps.triage.report.doneWhen}}.
                 Why: {{steps.triage.report.summary}}
           - if:
-              cond: { eq: [steps.triage.report.exit, implement] }
-              then:
-                - transition: { from: triage, to: implement }
-          - if:
-              cond: { eq: [steps.triage.report.exit, spec] }
+              cond: { in: [steps.triage.report.exit, [implement, spec]] }
               then:
                 - transition: { from: triage, to: spec }
                 - run_agent:

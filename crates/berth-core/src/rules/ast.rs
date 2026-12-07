@@ -521,7 +521,7 @@ pub struct Card {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(
-    description = "Delivers the work of the Agent of step `from` to `to` (`main` when left out) on that Agent's Machine, only when the rule is personal and every `require` condition holds. `via: push` rebases the Agent's branch on `to` and pushes it fast-forward, so the repository's pre-push checks run, then deletes the branch; `via: merge_request` merges the open pull request of the branch once its checks are green. The outcome is `delivered`, `held` (with `failed`, the names of the conditions that do not hold), `conflict` (the rebase conflicts) or `checks_failed`; nothing is pushed unless it is `delivered`."
+    description = "Delivers the work of the Agent of step `from` to `to` (`main` when left out) on that Agent's Machine, only when the rule is personal and every `require` condition holds. `via: push` rebases the Agent's branch on `to` and pushes it fast-forward, so the repository's pre-push checks run, then deletes the branch; `via: merge_request` merges the open pull request of the branch once its checks are green; `via: discard` drops the work. A Worktree a rule's run made is removed with its branch once its work is delivered by push or discarded. The outcome is `delivered`, `held` (with `failed`, the names of the conditions that do not hold), `conflict` (the rebase conflicts) or `checks_failed`; nothing is pushed unless it is `delivered`."
 )]
 pub struct Deliver {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -544,6 +544,10 @@ pub enum Via {
     #[default]
     Push,
     MergeRequest,
+    #[schemars(
+        description = "Delivers nothing: stops the Agents in the Worktree of step `from`, removes the Worktree and its branch; the outcome is `discarded`."
+    )]
+    Discard,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -557,7 +561,9 @@ pub struct Condition {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RunOn {
-    #[schemars(description = "A Machine, by name.")]
+    #[schemars(
+        description = "A Machine, by name; `{{steps.<id>.machine}}` names the Machine an earlier `run_agent` step ran on."
+    )]
     Machine(String),
     #[schemars(description = "Any Machine of the publisher or of the team that has every label.")]
     Label(Vec<String>),

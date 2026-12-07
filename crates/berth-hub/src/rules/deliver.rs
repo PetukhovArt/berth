@@ -25,7 +25,7 @@ pub(super) struct Delivery<'a> {
 impl Store {
     pub(super) fn queue_delivery(&self, d: Delivery) -> Result<Option<Value>> {
         let mut failed: Vec<String> = Vec::new();
-        if !d.personal {
+        if !d.personal && d.via != Via::Discard {
             failed.push(PERSONAL.to_owned());
         }
         failed.extend(d.failed.iter().cloned());

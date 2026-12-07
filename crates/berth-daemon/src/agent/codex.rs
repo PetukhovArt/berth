@@ -28,6 +28,7 @@ pub static PROFILE: Profile = Profile {
         suggestion_scan: false,
         own_checkpoints: false,
         post_guidance_on_start: true,
+        trust_dir: super::no_trust,
     }),
     history: Some(History {
         transcripts: false,

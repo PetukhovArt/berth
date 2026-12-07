@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `via: discard` to the `deliver` rule step, and a Worktree a rule's run made is removed with its branch once its work is delivered by push or discarded (#128)
+- Added `text` to a role run's step output, `plan` to the `work_item.answered` Event, and `{{steps.<id>.machine}}` in `run_agent`'s `on.machine` (#128)
 - Added reachability to placement: each Machine checks which Project hosts and `run_agent` `reaches` hosts it can connect to, a rule's run goes only to a Machine that reaches them all, and otherwise waits with the unreachable host on its Work Item (#132)
 - Added load-aware placement: Machines report free memory and CPU load, the hub skips a loaded one and prefers the most headroom, a rule's run waits with its reason on the Work Item when no Machine has room, `run_agent` takes named `semaphores` that `machine_semaphores` limits, and Agents started by rules run below normal priority (#114)
 - Added the project Channel: in a Channel named like a project, a question goes to a foreman Agent of the Workspace, a message naming a taken issue goes to its run, `/issue <text>` drafts an issue in the bound tracker behind a card, `/take <key>` hands an issue to the factory without its label, and `/new` and `/help` work (#121)
@@ -124,6 +126,7 @@
 - Changed the session header to give the session name the free width of one row: status is a dot and a word, the context meter a small bar with its percent, the view switch drops its key letters (each tab's tooltip names its key), and Run in terminal or chat mode, Switch model or agent, Checkpoints, Agent log, Share and Task note move into the `⋯` menu with their names
 - Changed the Channels section of the sidebar to list only the Channels you use: shared ones, those of running Agents, those with unread messages or an open question, and the open one; a "N more" row shows the rest, and the sidebar filter still searches them all
 - Changed the Channels section of the sidebar to also keep listed every Channel a person wrote in themselves; posts of Agents, rules and turn summaries do not count
+- Fixed a role run in a new Worktree stopping at Claude's trust prompt (#128)
 - Fixed dock tabs taking an equal wide slot each with empty space after a short name: while all tabs fit, a tab is as wide as its name needs
 - Fixed an Agent in a detached HEAD checkout opening a new `<project>/detached @ <sha>` Channel per commit: it posts to the `<project>` Channel
 - Fixed a Channel staying unread after its question was closed or answered

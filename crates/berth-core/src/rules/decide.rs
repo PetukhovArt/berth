@@ -592,7 +592,11 @@ impl Run<'_> {
                         .unwrap_or_else(|| DEFAULT_HARNESS.to_owned()),
                     model: run.model.clone(),
                     effort: run.effort.clone(),
-                    on: run.on.clone().unwrap_or(RunOn::Label(Vec::new())),
+                    on: match &run.on {
+                        Some(RunOn::Machine(name)) => RunOn::Machine(render(name, &here, false)),
+                        Some(on) => on.clone(),
+                        None => RunOn::Label(Vec::new()),
+                    },
                     isolation: run.isolation,
                     role: run.role.clone(),
                     stage: run.stage.clone(),

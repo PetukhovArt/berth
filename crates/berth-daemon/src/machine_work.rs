@@ -277,6 +277,16 @@ impl Daemon {
                 let delivered =
                     crate::deliver::deliver(&daemon.store, &agent, branch.as_deref(), &to, via)
                         .await;
+                if let Ok(report) = &delivered {
+                    if crate::deliver::leaves_no_worktree(via, report) {
+                        if let Err(e) =
+                            crate::deliver::remove_worktree(&daemon, &agent, branch.as_deref())
+                                .await
+                        {
+                            tracing::warn!(agent = %agent, error = %e, "removing a delivered Worktree failed");
+                        }
+                    }
+                }
                 let done = match delivered {
                     Ok(report) => WorkDone {
                         id: item.id.clone(),
@@ -677,6 +687,69 @@ mod tests {
             ],
         );
         bare
+    }
+
+    #[tokio::test]
+    async fn a_placed_agents_worktree_and_branch_go_once_its_work_is_delivered() {
+        let dir = tempfile::tempdir().unwrap();
+        let remote = bare_repo_with_a_commit(dir.path());
+        let daemon = test_daemon();
+        let config = Config {
+            machine_projects_dir: Some(dir.path().join("machines").to_string_lossy().into_owned()),
+            ..Config::default()
+        };
+        let project = WorkProject {
+            id: "hp-shop".into(),
+            remote: remote.to_string_lossy().into_owned(),
+            name: "shop".into(),
+        };
+        let checkout = daemon.project_for(TEAM, &project, &config).await.unwrap();
+        let placed = daemon
+            .worktree_for(&checkout, Some("factory/K-1"), None)
+            .await
+            .unwrap();
+        let own = daemon
+            .worktree_for(&checkout, Some("by-hand"), None)
+            .await
+            .unwrap();
+        crate::registry::tests::seed_agent(&daemon, "agent-placed", &placed.0, None);
+        crate::registry::tests::seed_agent(&daemon, "agent-own", &own.0, None);
+        let requester = Requester {
+            member: "ann".into(),
+            name: "ann".into(),
+        };
+        let agent = AgentId("agent-placed".into());
+        remember_placement(
+            &daemon.store,
+            &agent,
+            TEAM,
+            "mw-1",
+            &requester,
+            Isolation::Host,
+        )
+        .unwrap();
+        let placed_dir = daemon.store.get_worktree(&placed).unwrap().unwrap().path;
+        let own_dir = daemon.store.get_worktree(&own).unwrap().unwrap().path;
+        let repo = daemon
+            .store
+            .get_project(&checkout)
+            .unwrap()
+            .unwrap()
+            .repo_path;
+
+        crate::deliver::remove_worktree(&daemon, "agent-own", None)
+            .await
+            .unwrap();
+        crate::deliver::remove_worktree(&daemon, "agent-placed", None)
+            .await
+            .unwrap();
+
+        assert!(!placed_dir.exists(), "the placed Agent's Worktree is gone");
+        assert!(daemon.store.get_worktree(&placed).unwrap().is_none());
+        assert!(own_dir.exists(), "a Worktree no rule made stays");
+        let branches = crate::git::list_branches(&repo).await.unwrap();
+        assert!(!branches.iter().any(|b| b == "factory/K-1"), "{branches:?}");
+        assert!(branches.iter().any(|b| b == "by-hand"), "{branches:?}");
     }
 
     #[tokio::test]

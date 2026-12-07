@@ -206,7 +206,7 @@ async fn factory_hub(dir: &std::path::Path) -> HubClient {
     .await
     .unwrap();
     let rules = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../factory/rules");
-    for file in ["triage.yaml", "closed.yaml", "answered.yaml"] {
+    for file in ["triage.yaml", "closed.yaml", "answered.yaml", "replan.yaml"] {
         let text = std::fs::read_to_string(rules.join(file)).unwrap();
         let ast = serde_json::to_value(parse_rule(&text).unwrap()).unwrap();
         ann.publish_rule(&ast).await.unwrap();
@@ -259,15 +259,22 @@ async fn the_factory_rules_move_a_handed_over_issue_by_its_triage_report() {
         "designDepth": "none"
     });
     done(&ann, &work, Some(report)).await;
-    settles(&ann, "org/berth#1", "implement").await;
+    settles(&ann, "org/berth#1", "spec").await;
     let said = posts(&ann, "org/berth#1").await;
     assert!(
         said[0].starts_with("Triage: implement. Goal: login works."),
         "{said:?}"
     );
 
+    let plan = next_work(&ann, std::slice::from_ref(&work.id)).await;
+    assert_eq!(
+        role_of(&plan).0.role,
+        "jig:planner",
+        "a ready issue is planned before it is built"
+    );
+
     ann.rule_inbound(&taken("org/berth#2")).await.unwrap();
-    let work = next_work(&ann, &[work.id]).await;
+    let work = next_work(&ann, &[work.id, plan.id]).await;
     let report = json!({
         "status": "blocked", "summary": "the issue cannot be read", "evidence": [],
         "notChecked": [], "questions": [], "decisions": []
@@ -339,7 +346,7 @@ async fn a_plan_card_answered_in_the_issue_moves_the_work_item_and_a_later_inbox
     ann.rule_inbound(&commented(key, "approve\nD1: rename the labels"))
         .await
         .unwrap();
-    settles(&ann, key, "implement").await;
+    settles(&ann, key, "examine").await;
     let log = ann.work_item(key).await.unwrap().log;
     assert!(
         log.iter().any(|e| e.kind == "decision"

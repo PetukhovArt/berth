@@ -130,12 +130,18 @@ A `run_agent` step with `role: <agent>` runs a role, such as `jig:triage`. Claud
 `berth.role`, `berth.stage`, `berth.task` and `berth.workspace`, so its telemetry carries them. The
 step ends when the Agent ends its turn with a role report: a `STATUS:` line and one fenced `json` block
 that ends the last message, with `status`, `summary`, `evidence`, `notChecked`, `decisions` and
-`questions`. The step output holds the report as `report` and its status as `status`, so a later step
-reads `steps.<id>.report.<field>`. A run that ends without a valid report, or whose Agent crashes, is
+`questions`. The step output holds the report as `report`, its status as `status`, the Machine it ran on as
+`machine` and the report as text as `text`, so a later step reads `steps.<id>.report.<field>`
+or posts `{{steps.<id>.text}}`: a verifier's evidence, failures and what was not checked, an
+implementer's risk and commits, an examiner's hidden scenarios. `on: { machine:
+"{{steps.<id>.machine}}" }` runs a later step on the same Machine, and the same `branch` there
+reuses the Worktree. A run that ends without a valid report, or whose Agent crashes, is
 retried twice from a new session; the third failure fails the step. With `stage: <name>` and a Work
 Item, the report and its `decisions` go to the Work Item's log, the next role prompt starts with the
 decisions recorded so far, and a later run of the same stage resumes the same session on the same
-Machine. A role run starts on the host or in a sandbox, not in a container.
+Machine. A role run starts on the host or in a sandbox, not in a container. Before a Claude role run starts,
+its folder is marked trusted in Claude's config, so an unattended run does not stop at Claude's trust
+prompt in a new Worktree.
 
 The step `card: { from: <step id> }` turns the role report of that earlier `run_agent` step into a
 plan card: the goal, the done criterion, the agent's decisions (D1, D2, ...), its questions (Q1,
@@ -148,7 +154,7 @@ With `--mirror comments` the card is also posted to the issue, and a comment the
 the allowlist that starts a line with `approve` or `reject` answers it the same way. The first
 answer settles the card: the Work Item's log gets an `answered` entry and one `decision` entry by
 `human` per override, and a `work_item.answered` Event (`work_item`, `approved`, `source`,
-`text`, `answers`, `overrides`) starts the next run. A later answer is posted to the Channel as
+`text`, `answers`, `overrides`, and `plan`: the report the card showed) starts the next run. A later answer is posted to the Channel as
 late and logged as `late_answer`; it changes nothing. A new card on the same Work Item replaces
 the open one.
 
@@ -159,9 +165,11 @@ step, and only for a personal rule whose every `require` condition holds. Each c
 repositories where work goes straight to `main`) the Agent's branch is rebased on `to` (`main` when
 left out) and pushed fast-forward, so the repository's own pre-push checks run; then the branch is
 deleted. With `via: merge_request` the open pull request of the branch is merged once every check
-on its head commit is green. The step's `outcome` is `delivered`, `held` with `failed` (the names of
+on its head commit is green. With `via: discard` nothing is delivered: the work is dropped, for any
+rule. A Worktree a rule's run made is removed with its branch, and the Agents in it stopped, once its
+work is delivered by push or discarded. The step's `outcome` is `delivered`, `held` with `failed` (the names of
 the conditions that do not hold, `a personal project` among them for a Workspace rule),
-`conflict` when the rebase conflicts, or `checks_failed` when the push is refused; only
+`conflict` when the rebase conflicts, `checks_failed` with the push's `error` when it is refused, or `discarded`; only
 `delivered` changes the repository. Branch on the outcome with `if`: an `ask` makes the Work Item
 wait for the owner, a `transition` sends it back to implement.
 

@@ -243,6 +243,8 @@ pub struct WorkItemAnswered {
     pub text: String,
     pub answers: Vec<CardAnswer>,
     pub overrides: Vec<CardOverride>,
+    #[serde(default)]
+    pub plan: serde_json::Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

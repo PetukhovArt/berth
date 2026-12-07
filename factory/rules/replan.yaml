@@ -1,0 +1,26 @@
+v: 1
+name: factory replan
+note: >-
+  The owner rejected a plan card: jig:planner revises the plan with the answer, and a new card
+  follows.
+trigger:
+  on: work_item.answered
+  work_item: "{{payload.work_item}}"
+  filter:
+    all:
+      - { eq: [work_item.state, plan] }
+      - { eq: [payload.approved, false] }
+reaction:
+  steps:
+    - transition: { from: plan, to: spec }
+    - run_agent:
+        id: plan
+        project: berth
+        role: "jig:planner"
+        stage: plan
+        isolation: host
+        prompt: >-
+          The owner did not approve your plan for {{work_item.key}}. Their answer:
+          {{payload.text}}. Revise the plan card.
+    - card: { from: plan }
+    - transition: { from: spec, to: plan }

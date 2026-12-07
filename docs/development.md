@@ -38,7 +38,12 @@ The desktop app's local speech engine is the `voice` cargo feature, off by defau
 
 `factory/rules/` holds the rules that run this repository's own issues through the factory: an issue
 labelled `factory-inbox` gets a `jig:triage` run, and its exit moves the Work Item and goes to the
-issue's Channel. Publish them with `berth rules apply factory/rules/<file>.yaml` on a daemon whose
+issue's Channel. An issue to build gets a plan card from `jig:planner`; once the owner approves it,
+`jig:examiner` writes hidden scenarios, `jig:implementer` builds the plan on the branch
+`factory/<issue>` in its own Worktree, and `jig:verifier` checks the visible and the hidden
+scenarios, with two rounds before the owner is asked. The Channel then shows the evidence, what was
+not checked and the risk; a low risk is pushed to `main` fast-forward by policy, any other waits for
+the owner, and a push the pre-push checks refuse goes back to the implementer once. Publish them with `berth rules apply factory/rules/<file>.yaml` on a daemon whose
 Workspace is bound to this repository (`berth tracker bind`) and has a project named `berth`.
 
 `vendor/vt100` is a patched copy of the terminal parser, wired in through `[patch.crates-io]`; the

@@ -9,6 +9,7 @@ use std::path::Path;
 
 mod choice;
 mod limits;
+mod trust;
 pub(crate) mod window;
 
 pub const KIND: AgentKind = AgentKind::Claude;
@@ -27,6 +28,7 @@ pub static PROFILE: Profile = Profile {
         suggestion_scan: true,
         own_checkpoints: true,
         post_guidance_on_start: false,
+        trust_dir: trust::trust_dir,
     }),
     history: Some(History {
         transcripts: true,

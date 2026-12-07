@@ -222,6 +222,7 @@ fn answered(card: &Card, parsed: &Parsed, source: &str, text: &str) -> WorkItemA
         text: text.to_owned(),
         answers,
         overrides,
+        plan: card.report.clone(),
     }
 }
 

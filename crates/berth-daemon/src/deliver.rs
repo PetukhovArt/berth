@@ -9,6 +9,7 @@ use crate::git::git;
 use crate::store::Store;
 
 const DELIVERED: &str = "delivered";
+const DISCARDED: &str = "discarded";
 const CONFLICT: &str = "conflict";
 const CHECKS_FAILED: &str = "checks_failed";
 const HELD: &str = "held";
@@ -147,7 +148,47 @@ pub(crate) async fn deliver(
     match via {
         Via::Push => push(&dir, branch, to).await,
         Via::MergeRequest => merge_request(&dir, branch, to).await,
+        Via::Discard => Ok(outcome(DISCARDED, json!({}))),
     }
+}
+
+pub(crate) fn leaves_no_worktree(via: Via, report: &Value) -> bool {
+    match via {
+        Via::Discard => true,
+        Via::Push => report["outcome"] == DELIVERED,
+        Via::MergeRequest => false,
+    }
+}
+
+pub(crate) async fn remove_worktree(
+    daemon: &std::sync::Arc<crate::registry::Daemon>,
+    agent: &str,
+    branch: Option<&str>,
+) -> Result<()> {
+    let id = AgentId(agent.to_owned());
+    if !crate::factory_priority::started_by_the_factory(&daemon.store, &id) {
+        return Ok(());
+    }
+    let row = daemon
+        .store
+        .get_agent(&id)?
+        .ok_or_else(|| anyhow!("no Agent `{agent}` on this Machine"))?;
+    let worktree_id = WorktreeId(row.worktree_id.0.clone());
+    let Some(worktree) = daemon.store.get_worktree(&worktree_id)? else {
+        return Ok(());
+    };
+    if worktree.is_main {
+        return Ok(());
+    }
+    let repo = daemon
+        .store
+        .get_project(&worktree.project_id)?
+        .map(|p| p.repo_path)
+        .ok_or_else(|| anyhow!("the Worktree of `{agent}` has no Project"))?;
+    let branch = branch.map(str::to_owned).unwrap_or(worktree.branch.clone());
+    daemon.delete_worktree(&worktree_id, true).await?;
+    let _ = git(&repo, &["branch", "-D", &branch]).await;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -48,7 +48,9 @@ and its own database, or an unfinished binary is driving your live sessions.
   set the isolation env vars yourself, and use `scripts\update.ps1` to install and cut over. The
   commands are in `docs/windows.md`.
 
-Work on `main` only: no feature branches, no worktrees, jig slots included.
+Work on `main` only: no feature branches, no worktrees, jig slots included. One exception: a factory
+run (`factory/rules/`) builds on a temporary branch in its own worktree, shares the main checkout's
+Rust build cache, and reaches `main` only by a fast-forward push that runs the pre-push checks.
 
 Commit every finished fix or feature on your own, without being asked, once its checks pass: stage only
 the files and hunks the task touched, since other sessions leave uncommitted work in the same checkout.

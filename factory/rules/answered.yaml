@@ -1,31 +1,217 @@
 v: 1
 name: factory answered
 note: >-
-  The owner's answer to a plan card, from the Inbox or the issue. An approved plan moves the Work Item
-  to implement; a rejected one goes back to jig:planner with the answer, and a new card follows.
+  The owner's approval of a plan card, from the Inbox or the issue, runs the rest of the factory
+  in this run: jig:examiner writes hidden scenarios that only the verifier sees, jig:implementer
+  builds the plan on a temporary branch in its own worktree, and jig:verifier checks the visible and
+  the hidden scenarios. A failed verification goes back to the same implementer session; after two
+  failed rounds the owner drops the branch or keeps it to finish by hand. A passing branch is shown in the issue's Channel with its
+  evidence, what was not checked and its risk; a low risk is delivered to main by policy, any other
+  waits for the owner. Delivery rebases and pushes fast-forward, so the pre-push checks run; a
+  failed push goes back to the implementer once. The worktree and branch are removed at the end.
 trigger:
   on: work_item.answered
   work_item: "{{payload.work_item}}"
-  filter: { eq: [work_item.state, plan] }
+  filter:
+    all:
+      - { eq: [work_item.state, plan] }
+      - { eq: [payload.approved, true] }
 reaction:
   steps:
+    - transition: { from: plan, to: examine }
+    - run_agent:
+        id: examine
+        project: berth
+        role: "jig:examiner"
+        stage: examine
+        isolation: host
+        prompt: >-
+          Write the hidden scenarios for {{work_item.key}}. Read the issue with its comments:
+          berth tracker get {{work_item.key}}. The approved plan card: {{payload.plan}}.
+    - transition: { from: examine, to: implement }
+    - run_agent:
+        id: build
+        project: berth
+        branch: "factory/{{work_item.key}}"
+        role: "jig:implementer"
+        stage: implement
+        isolation: host
+        semaphores: [cargo]
+        prompt: >-
+          Build the approved plan for {{work_item.key}} in this worktree and commit on its
+          branch; do not push. Read the issue: berth tracker get {{work_item.key}}.
+          The plan card: {{payload.plan}}. The owner's answers to its questions:
+          {{payload.answers}}. Decisions the owner changed: {{payload.overrides}}.
+          Build Rust with CARGO_TARGET_DIR=../../berth/target, so this checkout shares the
+          main checkout's build cache.
+    - transition: { from: implement, to: verify }
+    - run_agent:
+        id: check
+        project: berth
+        branch: "factory/{{work_item.key}}"
+        on: { machine: "{{steps.build.machine}}" }
+        role: "jig:verifier"
+        stage: verify
+        isolation: host
+        semaphores: [cargo]
+        prompt: >-
+          Verify the branch of this worktree for {{work_item.key}}. Visible scenarios, the
+          plan's Validation: {{payload.plan.validation}}. Hidden scenarios (set hidden):
+          {{steps.examine.text}}. The implementer's report: {{steps.build.text}}.
+          Build Rust with CARGO_TARGET_DIR=../../berth/target.
     - if:
-        cond: { eq: [payload.approved, true] }
+        cond: { eq: [steps.check.report.verdict, FAIL] }
         then:
-          - transition: { from: plan, to: implement }
+          - transition: { from: verify, to: implement }
           - post:
               channel: "{{work_item.key}}"
-              text: "The plan is approved: implementation starts."
-        else:
-          - transition: { from: plan, to: spec }
+              text: "Verification failed, back to implementation:\n{{steps.check.text}}"
           - run_agent:
-              id: plan
+              id: build2
               project: berth
-              role: "jig:planner"
-              stage: plan
+              branch: "factory/{{work_item.key}}"
+              on: { machine: "{{steps.build.machine}}" }
+              role: "jig:implementer"
+              stage: implement
               isolation: host
+              semaphores: [cargo]
               prompt: >-
-                The owner did not approve your plan for {{work_item.key}}. Their answer:
-                {{payload.text}}. Revise the plan card.
-          - card: { from: plan }
-          - transition: { from: spec, to: plan }
+                The verifier failed your branch for {{work_item.key}}. Fix these findings on
+                the same branch and commit: {{steps.check.text}}
+          - transition: { from: implement, to: verify }
+          - run_agent:
+              id: check2
+              project: berth
+              branch: "factory/{{work_item.key}}"
+              on: { machine: "{{steps.build.machine}}" }
+              role: "jig:verifier"
+              stage: verify
+              isolation: host
+              semaphores: [cargo]
+              prompt: >-
+                The implementer fixed the findings of your last run for {{work_item.key}}.
+                Verify the branch again, visible and hidden scenarios. Its report:
+                {{steps.build2.text}}
+    - if:
+        cond:
+          all:
+            - { eq: [steps.check.report.verdict, FAIL] }
+            - { eq: [steps.check2.report.verdict, FAIL] }
+        then:
+          - post:
+              channel: "{{work_item.key}}"
+              text: "Verification failed twice:\n{{steps.check2.text}}"
+          - ask:
+              id: rounds
+              text: >-
+                Verification of {{work_item.key}} failed twice. Last findings:
+                {{steps.check2.text}}
+                Drop the branch, or keep it for you to finish by hand?
+              options: [drop, keep]
+          - if:
+              cond: { eq: [steps.rounds.outcome, keep] }
+              then:
+                - transition: { from: verify, to: blocked }
+                - post:
+                    channel: "{{work_item.key}}"
+                    text: "The branch factory/{{work_item.key}} is kept on {{steps.build.machine}} for the owner."
+    - if:
+        cond:
+          any:
+            - { in: [steps.check.report.verdict, [PASS, PASS+NOTES]] }
+            - { in: [steps.check2.report.verdict, [PASS, PASS+NOTES]] }
+        then:
+          - post:
+              channel: "{{work_item.key}}"
+              text: "Ready to deliver {{work_item.key}}; a low risk goes to main by policy, any other waits for the owner.\n{{steps.build.text}}\n{{steps.check.text}}\n{{steps.check2.text}}"
+          - if:
+              cond: { not: { eq: [steps.build.report.risk.level, low] } }
+              then:
+                - ask:
+                    id: gate
+                    text: >-
+                      {{work_item.key}} passed verification with risk
+                      {{steps.build.report.risk.level}}: {{steps.build.report.risk.why}}.
+                      Deliver it to main, or drop the branch?
+                    options: [deliver, drop]
+          - if:
+              cond:
+                any:
+                  - { eq: [steps.build.report.risk.level, low] }
+                  - { eq: [steps.gate.outcome, deliver] }
+              then:
+                - transition: { from: verify, to: deliver }
+                - deliver: { id: ship, from: build, via: push }
+                - if:
+                    cond: { eq: [steps.ship.outcome, delivered] }
+                    then:
+                      - transition: { from: deliver, to: done }
+                      - post:
+                          channel: "{{work_item.key}}"
+                          text: "Delivered to main at {{steps.ship.head}}."
+                    else:
+                      - transition: { from: deliver, to: implement }
+                      - post:
+                          channel: "{{work_item.key}}"
+                          text: "The push was refused ({{steps.ship.outcome}}), back to implementation:\n{{steps.ship.error}}"
+                      - run_agent:
+                          id: fix
+                          project: berth
+                          branch: "factory/{{work_item.key}}"
+                          on: { machine: "{{steps.build.machine}}" }
+                          role: "jig:implementer"
+                          stage: implement
+                          isolation: host
+                          semaphores: [cargo]
+                          prompt: >-
+                            Delivering your branch for {{work_item.key}} to main failed
+                            ({{steps.ship.outcome}}). Fix it on the same branch and commit:
+                            {{steps.ship.error}}
+                      - transition: { from: implement, to: verify }
+                      - run_agent:
+                          id: recheck
+                          project: berth
+                          branch: "factory/{{work_item.key}}"
+                          on: { machine: "{{steps.build.machine}}" }
+                          role: "jig:verifier"
+                          stage: verify
+                          isolation: host
+                          semaphores: [cargo]
+                          prompt: >-
+                            The implementer fixed a refused push for {{work_item.key}}.
+                            Verify the branch again. Its report: {{steps.fix.text}}
+                      - if:
+                          cond: { in: [steps.recheck.report.verdict, [PASS, PASS+NOTES]] }
+                          then:
+                            - transition: { from: verify, to: deliver }
+                            - deliver: { id: ship2, from: build, via: push }
+                            - if:
+                                cond: { eq: [steps.ship2.outcome, delivered] }
+                                then:
+                                  - transition: { from: deliver, to: done }
+                                  - post:
+                                      channel: "{{work_item.key}}"
+                                      text: "Delivered to main at {{steps.ship2.head}}."
+                                else:
+                                  - deliver: { id: drop_ship, from: build, via: discard }
+                                  - transition: { from: deliver, to: blocked }
+                          else:
+                            - deliver: { id: drop_recheck, from: build, via: discard }
+                            - transition: { from: verify, to: blocked }
+                            - post:
+                                channel: "{{work_item.key}}"
+                                text: "Verification failed after the refused push: the branch is dropped.\n{{steps.recheck.text}}"
+              else:
+                - deliver: { id: drop_gate, from: build, via: discard }
+                - transition: { from: verify, to: closed }
+    - if:
+        cond:
+          all:
+            - { eq: [steps.check2.report.verdict, FAIL] }
+            - { eq: [steps.rounds.outcome, drop] }
+        then:
+          - deliver: { id: drop, from: build, via: discard }
+          - transition: { from: verify, to: closed }
+          - post:
+              channel: "{{work_item.key}}"
+              text: "The owner dropped the branch after two failed rounds."

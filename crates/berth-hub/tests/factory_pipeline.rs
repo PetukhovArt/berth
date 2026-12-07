@@ -1,0 +1,388 @@
+use berth_core::rules::filter::RuleEvent;
+use berth_core::rules::parse_rule;
+use berth_core::rules::Via;
+use berth_core::watcher::Source;
+use berth_hub::client::HubClient;
+use berth_hub::{
+    serve, AdminChange, Hub, MachineRegistration, MachineWork, QueuedWork, WorkDone, EVENT_TAG,
+    KIND_ANSWER, KIND_REQUEST,
+};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const MACHINE: &str = "mc-annbox00001";
+const KEY: &str = "org/berth#4";
+
+struct Factory {
+    db: PathBuf,
+    hub: Hub,
+    token: String,
+    ann: HubClient,
+    seen: Vec<String>,
+}
+
+async fn start(db: &Path) -> Hub {
+    serve(
+        db,
+        "127.0.0.1:0".parse().unwrap(),
+        Some("admin-secret".into()),
+        None,
+    )
+    .await
+    .unwrap()
+}
+
+impl Factory {
+    async fn new(dir: &Path) -> Self {
+        let db = dir.join("hub.db");
+        let hub = start(&db).await;
+        let url = format!("http://{}", hub.addr);
+        let (id, token) = HubClient::pair(&url, "ann").await.unwrap();
+        HubClient::new(&url, "admin-secret")
+            .unwrap()
+            .admin_change(&AdminChange::SetRole {
+                member: id,
+                role: "admin".into(),
+            })
+            .await
+            .unwrap();
+        let ann = HubClient::new(&url, &token).unwrap();
+        ann.resolve_projects(&["git@example.com:org/berth.git".into()])
+            .await
+            .unwrap();
+        ann.register_machine(&MachineRegistration {
+            id: MACHINE.into(),
+            name: "ann-box".into(),
+            labels: vec!["os:linux".into(), "isolation:host".into()],
+            facts: json!({ "capacity": { "max": 4, "running": 0 } }),
+            accepts: vec!["own".into()],
+        })
+        .await
+        .unwrap();
+        let rules = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../factory/rules");
+        for file in ["triage.yaml", "closed.yaml", "answered.yaml", "replan.yaml"] {
+            let text = std::fs::read_to_string(rules.join(file)).unwrap();
+            let ast = serde_json::to_value(parse_rule(&text).unwrap()).unwrap();
+            ann.publish_rule(&ast).await.unwrap();
+        }
+        Self {
+            db,
+            hub,
+            token,
+            ann,
+            seen: Vec::new(),
+        }
+    }
+
+    async fn restart(&mut self) {
+        self.hub.task.abort();
+        let _ = (&mut self.hub.task).await;
+        self.hub = start(&self.db).await;
+        let url = format!("http://{}", self.hub.addr);
+        self.ann = HubClient::new(&url, &self.token).unwrap();
+        self.ann
+            .register_machine(&MachineRegistration {
+                id: MACHINE.into(),
+                name: "ann-box".into(),
+                labels: vec!["os:linux".into(), "isolation:host".into()],
+                facts: json!({ "capacity": { "max": 4, "running": 0 } }),
+                accepts: vec!["own".into()],
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn next(&mut self) -> QueuedWork {
+        for _ in 0..150 {
+            let work = self.ann.machine_work(MACHINE).await.unwrap();
+            if let Some(fresh) = work.into_iter().find(|w| !self.seen.contains(&w.id)) {
+                self.seen.push(fresh.id.clone());
+                return fresh;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!(
+            "no new work reached the Machine; the Work Item: {:?}",
+            self.ann.work_item(KEY).await.unwrap().item
+        );
+    }
+
+    async fn role(&mut self, want: &str) -> (QueuedWork, String, Option<String>) {
+        let work = self.next().await;
+        let MachineWork::StartAgent {
+            role,
+            prompt,
+            branch,
+            ..
+        } = &work.work
+        else {
+            panic!("{:?}", work.work)
+        };
+        assert_eq!(role.as_ref().map(|r| r.role.as_str()), Some(want));
+        let (prompt, branch) = (prompt.clone(), branch.clone());
+        (work, prompt, branch)
+    }
+
+    async fn done(&self, work: &QueuedWork, report: Value) {
+        self.ann
+            .machine_work_done(&WorkDone {
+                id: work.id.clone(),
+                agent: Some("agent-1".into()),
+                report: Some(report),
+                ..WorkDone::default()
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn settles(&self, want: &str) {
+        for _ in 0..100 {
+            if self.ann.work_item(KEY).await.unwrap().item.state == want {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!(
+            "{KEY} never reached {want}: {:?}",
+            self.ann.work_item(KEY).await.unwrap().item.state
+        );
+    }
+
+    async fn said(&self, channel: &str) -> Vec<String> {
+        self.ann
+            .read(channel, 0, None)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|e| e.content)
+            .collect()
+    }
+
+    async fn answer_ask(&self, about: &str, option: &str) {
+        for _ in 0..100 {
+            let asked = self
+                .ann
+                .read("rules", 0, None)
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|e| e.kind == KIND_REQUEST && e.content.contains(about));
+            if let Some(asked) = asked {
+                let tags = [vec![EVENT_TAG.to_string(), asked.seq.to_string()]];
+                self.ann
+                    .publish("rules", KIND_ANSWER, option, &tags, None)
+                    .await
+                    .unwrap();
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("no question about `{about}` in the Inbox");
+    }
+}
+
+fn event(kind: &str, at: i64, payload: Value) -> RuleEvent {
+    RuleEvent {
+        id: format!("{KEY}:{kind}@{at}"),
+        source: Source::new("tracker", ""),
+        at_ms: at,
+        kind: kind.into(),
+        payload,
+    }
+}
+
+fn report(extra: Value) -> Value {
+    let mut base = json!({
+        "status": "done", "summary": "done", "evidence": [], "notChecked": [],
+        "questions": [], "decisions": []
+    });
+    base.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    base
+}
+
+fn built(level: &str) -> Value {
+    report(json!({
+        "branch": format!("factory/{KEY}"),
+        "commits": [{ "sha": "0123456789ab", "subject": "fix: the login" }],
+        "risk": { "level": level, "axes": {}, "why": "touches one module", "closed": [],
+                  "open": [], "floor": [] },
+        "validation": [{ "id": "HP-1", "result": "passed" }]
+    }))
+}
+
+fn checked(verdict: &str) -> Value {
+    let result = if verdict == "FAIL" {
+        "failed"
+    } else {
+        "passed"
+    };
+    report(json!({
+        "verdict": verdict,
+        "items": [
+            { "item": "HP-1", "set": "visible", "check": "the login test", "result": "passed" },
+            { "item": "HID-1", "set": "hidden", "check": "an empty password", "result": result },
+            { "item": "HID-2", "set": "hidden", "check": "a slow network", "result": "not checked" }
+        ]
+    }))
+}
+
+async fn to_plan_card(f: &mut Factory) {
+    let taken = json!({ "workspace": "default", "issue": { "key": KEY, "title": "a bug" } });
+    f.ann
+        .rule_inbound(&event("tracker.issue_taken", 1, taken))
+        .await
+        .unwrap();
+    let (triage, _, _) = f.role("jig:triage").await;
+    let exit = report(json!({
+        "exit": "implement", "goal": "login works", "doneWhen": "the login test passes",
+        "repositories": ["org/berth"], "found": [], "designDepth": "none"
+    }));
+    f.done(&triage, exit).await;
+    let (plan, _, _) = f.role("jig:planner").await;
+    let card = report(json!({
+        "card": "ready", "goal": "login works", "doneWhen": "the login test passes",
+        "validation": [{ "kind": "HP", "id": "HP-1", "scenario": "a user logs in" }]
+    }));
+    f.done(&plan, card).await;
+    f.settles("plan").await;
+}
+
+async fn approve(f: &Factory) {
+    let comment = json!({
+        "workspace": "default", "issue": { "key": KEY, "title": "a bug" },
+        "actor": "ann", "allowed": true,
+        "comment": { "author": "ann", "body": "approve", "at": "2026-12-07T00:00:00Z" }
+    });
+    f.ann
+        .rule_inbound(&event("tracker.issue_commented", 2, comment))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_approved_plan_is_built_verified_twice_and_delivered_over_hub_restarts() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = Factory::new(dir.path()).await;
+    to_plan_card(&mut f).await;
+    approve(&f).await;
+
+    let (examine, prompt, _) = f.role("jig:examiner").await;
+    assert!(
+        prompt.contains("a user logs in"),
+        "the examiner reads the plan: {prompt}"
+    );
+    f.restart().await;
+    let hidden = report(json!({ "scenarios": [
+        { "id": "HID-1", "scenario": "an empty password is refused", "basis": "the ticket" }
+    ] }));
+    f.done(&examine, hidden).await;
+
+    let (build, prompt, branch) = f.role("jig:implementer").await;
+    assert_eq!(branch.as_deref(), Some("factory/org/berth#4"));
+    assert!(
+        !prompt.contains("HID-"),
+        "the implementer never sees hidden scenarios: {prompt}"
+    );
+    assert!(prompt.contains("a user logs in"), "{prompt}");
+    f.done(&build, built("medium")).await;
+
+    let (check, prompt, branch) = f.role("jig:verifier").await;
+    assert_eq!(branch.as_deref(), Some("factory/org/berth#4"));
+    assert!(
+        prompt.contains("HID-1: an empty password is refused"),
+        "{prompt}"
+    );
+    f.restart().await;
+    f.done(&check, checked("FAIL")).await;
+
+    let (fix, prompt, _) = f.role("jig:implementer").await;
+    assert!(
+        prompt.contains("an empty password"),
+        "the findings go back: {prompt}"
+    );
+    f.done(&fix, built("medium")).await;
+    let (recheck, _, _) = f.role("jig:verifier").await;
+    f.restart().await;
+    f.done(&recheck, checked("PASS")).await;
+
+    f.answer_ask("passed verification with risk", "deliver")
+        .await;
+    let ship = f.next().await;
+    let MachineWork::Deliver { agent, via, .. } = &ship.work else {
+        panic!("{:?}", ship.work)
+    };
+    assert_eq!((agent.as_str(), *via), ("agent-1", Via::Push));
+    f.restart().await;
+    f.done(&ship, json!({ "outcome": "delivered", "head": "abc123" }))
+        .await;
+    f.settles("done").await;
+
+    let said = f.said(KEY).await;
+    let ready = said
+        .iter()
+        .find(|s| s.starts_with("Ready to deliver"))
+        .expect("the delivery is shown");
+    assert!(
+        ready.contains("Evidence:\n- HP-1 (visible): the login test"),
+        "{ready}"
+    );
+    assert!(
+        ready.contains("Not checked:\n- HID-2 (hidden): a slow network"),
+        "{ready}"
+    );
+    assert!(
+        ready.contains("Risk: medium (touches one module)"),
+        "{ready}"
+    );
+    assert!(
+        said.iter().any(|s| s.contains("Verification failed")),
+        "{said:?}"
+    );
+    assert!(
+        said.iter().any(|s| s == "Delivered to main at abc123."),
+        "{said:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_push_goes_back_to_the_implementer_and_two_refusals_drop_the_branch() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = Factory::new(dir.path()).await;
+    to_plan_card(&mut f).await;
+    approve(&f).await;
+    let (examine, _, _) = f.role("jig:examiner").await;
+    f.done(&examine, report(json!({ "scenarios": [] }))).await;
+    let (build, _, _) = f.role("jig:implementer").await;
+    f.done(&build, built("low")).await;
+    let (check, _, _) = f.role("jig:verifier").await;
+    f.done(&check, checked("PASS")).await;
+
+    let ship = f.next().await;
+    assert!(matches!(
+        ship.work,
+        MachineWork::Deliver { via: Via::Push, .. }
+    ));
+    let refused = json!({ "outcome": "checks_failed", "error": "pre-push: clippy failed" });
+    f.done(&ship, refused.clone()).await;
+    let (fix, prompt, _) = f.role("jig:implementer").await;
+    assert!(prompt.contains("pre-push: clippy failed"), "{prompt}");
+    f.done(&fix, built("low")).await;
+    let (recheck, _, _) = f.role("jig:verifier").await;
+    f.done(&recheck, checked("PASS")).await;
+    let ship2 = f.next().await;
+    f.done(&ship2, refused).await;
+
+    let drop = f.next().await;
+    assert!(matches!(
+        drop.work,
+        MachineWork::Deliver {
+            via: Via::Discard,
+            ..
+        }
+    ));
+    f.done(&drop, json!({ "outcome": "discarded" })).await;
+    f.settles("blocked").await;
+}

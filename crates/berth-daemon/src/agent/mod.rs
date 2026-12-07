@@ -62,6 +62,9 @@ pub struct Terminal {
     /// Gets the Channel posting note from the SessionStart hook, having no
     /// system prompt flag of its own to carry it.
     pub post_guidance_on_start: bool,
+    /// Lets an unattended role run start in a folder the CLI has not seen,
+    /// where it would otherwise stop at its trust prompt.
+    pub trust_dir: fn(&Path) -> Result<()>,
 }
 
 pub type TitleFn = fn(Option<&Path>, &str, &mut CodexIndex) -> Option<String>;
@@ -139,6 +142,10 @@ fn no_args() -> Vec<String> {
 
 fn no_env() -> Vec<(String, String)> {
     Vec::new()
+}
+
+pub(crate) fn no_trust(_: &Path) -> Result<()> {
+    Ok(())
 }
 
 impl Terminal {
