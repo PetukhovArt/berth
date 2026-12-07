@@ -414,7 +414,7 @@
       ]
     },
     "RunAgent": {
-      "description": "Starts an Agent on a Machine the hub picks; the outcome is `done` once it started, with `agent`, `machine` and `channel`. A workspace rule runs it in a container unless `isolation` says `host`; `project` names the hub Project by id or name.",
+      "description": "Starts an Agent on a Machine the hub picks; the outcome is `done` once it started, with `agent`, `machine` and `channel`; with `role` it is `done` once the Agent ends that role with its report, which the output holds as `report`. A workspace rule runs it in a container unless `isolation` says `host`; `project` names the hub Project by id or name.",
       "type": "object",
       "properties": {
         "branch": {
@@ -483,6 +483,20 @@
         },
         "prompt": {
           "$ref": "#/$defs/Template"
+        },
+        "role": {
+          "description": "The role the Agent plays, such as `jig:triage`: the harness starts as that agent, and the step waits for the role report (a `STATUS:` line and one JSON block ending the last message). A failed run is retried twice.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stage": {
+          "description": "The stage of the Work Item this run belongs to: a later run of the same stage resumes the same session. Needs `role` and the Trigger's `work_item`.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false,

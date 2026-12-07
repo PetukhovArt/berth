@@ -559,8 +559,24 @@ impl Store {
                 effort,
                 on,
                 isolation,
+                role,
+                stage,
             } => {
                 let step = step_of(key).to_owned();
+                let planned = match role {
+                    Some(role) => Some(super::role::plan(
+                        &self.db,
+                        run.state.work_item.as_deref(),
+                        role,
+                        stage.as_deref(),
+                        prompt,
+                    )?),
+                    None => None,
+                };
+                let prompt = planned
+                    .as_ref()
+                    .map_or(prompt.as_str(), |p| p.prompt.as_str());
+                let on = planned.as_ref().and_then(|p| p.on.as_ref()).unwrap_or(on);
                 let elsewhere =
                     team::work_refused(&self.db, &run.rule.scope, run.workspace.as_deref())?;
                 if let Some(error) = elsewhere {
@@ -589,6 +605,7 @@ impl Store {
                     on,
                     isolation,
                     own_only: !team_rule && isolation == Isolation::Host,
+                    role: planned.as_ref().map(|p| p.role.clone()),
                 };
                 if let Err(e) = self.queue_placement(&run.id, &step, &run.owner, &ask, at) {
                     return Ok(Effect::Next(InputKind::StepFailed {

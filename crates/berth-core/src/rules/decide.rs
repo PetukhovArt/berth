@@ -66,6 +66,10 @@ pub enum Command {
         effort: Option<String>,
         on: RunOn,
         isolation: Option<Isolation>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stage: Option<String>,
     },
     Transition {
         key: String,
@@ -573,6 +577,8 @@ impl Run<'_> {
                     effort: run.effort.clone(),
                     on: run.on.clone().unwrap_or(RunOn::Label(Vec::new())),
                     isolation: run.isolation,
+                    role: run.role.clone(),
+                    stage: run.stage.clone(),
                 });
                 Awaiting::Result
             }

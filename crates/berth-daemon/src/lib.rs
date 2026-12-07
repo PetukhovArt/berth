@@ -55,6 +55,7 @@ pub mod registry;
 pub mod restore;
 pub mod resume_check;
 pub mod resume_conversation;
+mod role_run;
 pub mod router;
 mod rule_canvas;
 mod rule_dispatch;
@@ -256,6 +257,7 @@ async fn serve() -> Result<()> {
     let bridge = std::sync::Arc::new(messenger::Bridge::default());
     tokio::spawn(daemon.clone().run_messenger_bridge(bridge.clone()));
     tokio::spawn(daemon.clone().run_turn_summary());
+    tokio::spawn(daemon.clone().run_role_reports());
     tokio::spawn(daemon.clone().run_touched_report());
     tokio::spawn(daemon.clone().run_channel_requests(hub_push.clone()));
     tokio::spawn(daemon.clone().run_channel_posts(hub_push.clone()));

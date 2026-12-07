@@ -1,5 +1,5 @@
 use super::setup::{Setup, AGENTS_SKILLS};
-use super::{no_args, no_env, History, Hooks, Launch, Profile, Terminal};
+use super::{no_args, no_env, no_role, History, Hooks, Launch, Profile, Terminal};
 use crate::hooks::installer;
 use anyhow::Result;
 use std::path::Path;
@@ -11,6 +11,7 @@ pub static PROFILE: Profile = Profile {
         program: "gemini",
         args,
         leading_args: no_args,
+        role_args: no_role,
         hooks: HOOKS,
         env: no_env,
         screen_errors: &["api error", "resource_exhausted", "quota exceeded"],

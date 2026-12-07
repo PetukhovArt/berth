@@ -1473,6 +1473,7 @@ async fn handle_client(
                                             starting_prompt,
                                             definition: None,
                                             access,
+                                            role: None,
                                         })
                                         .await
                                 }

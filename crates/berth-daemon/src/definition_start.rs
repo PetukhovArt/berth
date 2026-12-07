@@ -340,6 +340,7 @@ impl Daemon {
                     starting_prompt: prompt,
                     definition: Some(resolved.id.clone()),
                     access,
+                    role: None,
                 })
                 .await?
             }

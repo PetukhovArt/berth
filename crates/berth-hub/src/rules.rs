@@ -23,6 +23,7 @@ mod cause;
 pub(crate) mod frame;
 pub(crate) mod mirror;
 pub(crate) mod place;
+pub(crate) mod role;
 pub(crate) mod run;
 pub(crate) mod skip;
 pub(crate) mod status;

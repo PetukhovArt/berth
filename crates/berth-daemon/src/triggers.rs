@@ -225,6 +225,7 @@ impl Daemon {
                     starting_prompt: Some(prompt.to_owned()),
                     definition: None,
                     access: None,
+                    role: None,
                 })
                 .await
                 .map(|_| ())

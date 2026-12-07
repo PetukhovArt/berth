@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::frame::Out;
 use crate::machine_work::{
-    MachineWork, PlaceTarget, Placement, Requester, RunStep, WorkDone, WorkProject,
+    MachineWork, PlaceTarget, Placement, Requester, RoleRun, RunStep, WorkDone, WorkProject,
 };
 use crate::machines::MachinesSeen;
 use crate::rights::{Member, Refusal};
@@ -31,6 +31,7 @@ pub(crate) struct Ask<'a> {
     pub(crate) on: &'a RunOn,
     pub(crate) isolation: Isolation,
     pub(crate) own_only: bool,
+    pub(crate) role: Option<RoleRun>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -140,25 +141,57 @@ impl Store {
                         name: owner_name,
                     },
                     channel: None,
+                    role: ask.role.clone(),
                 },
             },
             own_only: ask.own_only,
         };
+        let id = format!("{ID_PREFIX}{run}-{step}");
+        self.insert_queued(&id, owner, run, step, &queued, at)
+    }
+
+    fn insert_queued(
+        &self,
+        id: &str,
+        owner: &str,
+        run: &str,
+        step: &str,
+        queued: &Queued,
+        at: i64,
+    ) -> Result<()> {
+        let payload = serde_json::to_string(queued)?;
         self.db.execute(
             "INSERT OR IGNORE INTO machine_work
-               (id, machine, requester, run, step, payload, status, created_at, updated_at)
-             VALUES (?1, '', ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
-            params![
-                format!("{ID_PREFIX}{run}-{step}"),
-                owner,
-                run,
-                step,
-                serde_json::to_string(&queued)?,
-                UNPLACED,
-                at
-            ],
+               (id, machine, requester, run, step, payload, status, created_at, updated_at, ask)
+             VALUES (?1, '', ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?5)",
+            params![id, owner, run, step, payload, UNPLACED, at],
         )?;
         Ok(())
+    }
+
+    fn retry_placement(&self, work: &str, fed: &RunStep) -> Result<bool> {
+        let row: Option<(String, Option<String>)> = self
+            .db
+            .query_row(
+                "SELECT requester, ask FROM machine_work WHERE id = ?1",
+                [work],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((owner, Some(ask))) = row else {
+            return Ok(false);
+        };
+        let mut queued: Queued = serde_json::from_str(&ask)?;
+        if let MachineWork::StartAgent {
+            role: Some(role), ..
+        } = &mut queued.placement.work
+        {
+            role.resume = None;
+        }
+        let attempt = super::role::attempts(&self.db, &fed.run, &fed.step)? + 1;
+        let id = format!("{ID_PREFIX}{}-{}-{attempt}", fed.run, fed.step);
+        self.insert_queued(&id, &owner, &fed.run, &fed.step, &queued, now_ms())?;
+        Ok(true)
     }
 
     pub(crate) fn place_waiting(&mut self, seen: &MachinesSeen, out: &mut Out) -> Result<()> {
@@ -208,6 +241,22 @@ impl Store {
     }
 
     pub(crate) fn feed_placed(&self, fed: &RunStep, done: &WorkDone, out: &mut Out) -> Result<()> {
+        if let Some(role) = super::role::role_of(&self.db, &done.id)? {
+            let kind = match super::role::settle(&self.db, fed, done, &role)? {
+                super::role::Settled::Retry(error) => {
+                    tracing::info!(run = %fed.run, step = %fed.step, error = %error, "rules: retrying a role run");
+                    if self.retry_placement(&done.id, fed)? {
+                        return Ok(());
+                    }
+                    InputKind::StepFailed {
+                        step: fed.step.clone(),
+                        error,
+                    }
+                }
+                super::role::Settled::Feed(kind) => kind,
+            };
+            return self.atomic(out, |store, out| store.feed_input(&fed.run, kind, out));
+        }
         let kind = match &done.error {
             Some(error) => InputKind::StepFailed {
                 step: fed.step.clone(),

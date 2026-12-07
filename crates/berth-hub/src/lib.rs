@@ -36,8 +36,8 @@ pub use hub_store::{
     StoreChange, StoreCommitted, StoreEntry, StoreFile, StoreMirror, STORE_FILE_MAX,
 };
 pub use machine_work::{
-    MachineWork, PlaceTarget, PlacedWork, Placement, QueuedWork, Requester, WorkDone, WorkProject,
-    WorkStatus,
+    MachineWork, PlaceTarget, PlacedWork, Placement, QueuedWork, Requester, RoleRun, WorkDone,
+    WorkProject, WorkStatus,
 };
 pub use machines::{MachineChange, MachineDetail, MachineRegistration, MachineView, TeamStatus};
 pub use mention::{mention_key, mentions_in};

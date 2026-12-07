@@ -7,6 +7,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::machine_work::RoleRun;
 use crate::rights::{authorize, Permission, Refusal};
 use crate::server::{Reply, Shared};
 use crate::store::now_ms;
@@ -22,6 +23,8 @@ const MOVED: &str = "moved";
 const REFUSED: &str = "refused";
 const RUN_STARTED: &str = "run_started";
 const RUN_REFUSED: &str = "run_refused";
+const REPORTED: &str = "reported";
+const DECISION: &str = "decision";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkItemView {
@@ -187,6 +190,91 @@ pub(crate) fn run_refused(
             detail: json!({ "rule": rule, "event": event }),
         },
     )
+}
+
+pub(crate) fn reported(
+    db: &Connection,
+    key: &str,
+    run: &str,
+    role: &RoleRun,
+    (agent, machine): (&str, &str),
+    report: &Value,
+) -> Result<()> {
+    append(
+        db,
+        key,
+        Entry {
+            kind: REPORTED,
+            from: None,
+            to: None,
+            run: Some(run),
+            detail: json!({
+                "role": role.role,
+                "stage": role.stage,
+                "agent": agent,
+                "machine": machine,
+                "status": report["status"],
+                "summary": report["summary"],
+            }),
+        },
+    )?;
+    let decisions = report["decisions"].as_array().cloned().unwrap_or_default();
+    for decision in decisions {
+        let mut detail = decision;
+        detail["role"] = json!(role.role);
+        append(
+            db,
+            key,
+            Entry {
+                kind: DECISION,
+                from: None,
+                to: None,
+                run: Some(run),
+                detail,
+            },
+        )?;
+    }
+    Ok(())
+}
+
+fn details_of(db: &Connection, key: &str, kind: &str) -> Result<Vec<Value>> {
+    let mut st =
+        db.prepare("SELECT detail FROM work_item_log WHERE key = ?1 AND kind = ?2 ORDER BY n")?;
+    let rows = st
+        .query_map(params![key, kind], |r| r.get::<_, Option<String>>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows
+        .into_iter()
+        .flatten()
+        .filter_map(|d| serde_json::from_str(&d).ok())
+        .collect())
+}
+
+pub(crate) fn decisions(db: &Connection, key: &str) -> Result<Vec<String>> {
+    Ok(details_of(db, key, DECISION)?
+        .iter()
+        .filter_map(|d| {
+            let decision = d["decision"].as_str()?;
+            let why = d["why"].as_str().unwrap_or_default();
+            let by = d["by"].as_str().unwrap_or("agent");
+            Some(format!("{decision} (why: {why}; by {by})"))
+        })
+        .collect())
+}
+
+pub(crate) fn session_of(
+    db: &Connection,
+    key: &str,
+    stage: &str,
+) -> Result<Option<(String, String)>> {
+    Ok(details_of(db, key, REPORTED)?
+        .iter()
+        .rev()
+        .find(|d| d["stage"].as_str() == Some(stage))
+        .and_then(|d| {
+            let agent = d["agent"].as_str().filter(|a| !a.is_empty())?;
+            Some((agent.to_owned(), d["machine"].as_str()?.to_owned()))
+        }))
 }
 
 pub(crate) fn transition(

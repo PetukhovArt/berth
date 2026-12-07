@@ -73,9 +73,22 @@ pub enum MachineWork {
         requester: Requester,
         #[serde(default)]
         channel: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<RoleRun>,
     },
     #[serde(other)]
     Unknown,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoleRun {
+    pub role: String,
+    #[serde(default)]
+    pub stage: Option<String>,
+    #[serde(default)]
+    pub task: Option<String>,
+    #[serde(default)]
+    pub resume: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,7 +135,7 @@ pub struct QueuedWork {
     pub work: MachineWork,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct WorkDone {
     pub id: String,
     #[serde(default)]
@@ -131,10 +144,20 @@ pub struct WorkDone {
     pub channel: Option<String>,
     #[serde(default)]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<Value>,
 }
 
 pub(crate) fn prepare_machine_work(db: &Connection) -> Result<()> {
     db.execute_batch(WORK_TABLES)?;
+    let has_ask: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('machine_work') WHERE name = 'ask')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !has_ask {
+        db.execute_batch("ALTER TABLE machine_work ADD COLUMN ask TEXT;")?;
+    }
     Ok(())
 }
 

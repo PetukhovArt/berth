@@ -131,6 +131,7 @@ pub(crate) async fn place_in(daemon: &Daemon, hubs: &RuleHubs, ask: PlaceAsk) ->
             unattended: false,
             requester: Requester::default(),
             channel,
+            role: None,
         },
     };
     let placed = hub.place(&placement).await?;

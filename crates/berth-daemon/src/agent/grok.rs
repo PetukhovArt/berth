@@ -1,5 +1,5 @@
 use super::setup::{HookFormat, Mcp, McpFormat, Setup, AGENTS_SKILLS};
-use super::{no_args, Hooks, Launch, Limits, Profile, Terminal};
+use super::{no_args, no_role, Hooks, Launch, Limits, Profile, Terminal};
 use crate::channel_posts::post_guidance;
 use crate::hooks::{installer, AUTO_TITLE_INSTRUCTION};
 use crate::launch;
@@ -14,6 +14,7 @@ pub static PROFILE: Profile = Profile {
         program: "grok",
         args,
         leading_args: no_args,
+        role_args: no_role,
         hooks: HOOKS,
         env: launch::grok_hook_shell_env,
         screen_errors: &[

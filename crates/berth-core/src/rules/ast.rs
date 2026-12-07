@@ -440,7 +440,7 @@ pub struct SendPrompt {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(
-    description = "Starts an Agent on a Machine the hub picks; the outcome is `done` once it started, with `agent`, `machine` and `channel`. A workspace rule runs it in a container unless `isolation` says `host`; `project` names the hub Project by id or name."
+    description = "Starts an Agent on a Machine the hub picks; the outcome is `done` once it started, with `agent`, `machine` and `channel`; with `role` it is `done` once the Agent ends that role with its report, which the output holds as `report`. A workspace rule runs it in a container unless `isolation` says `host`; `project` names the hub Project by id or name."
 )]
 pub struct RunAgent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -462,6 +462,16 @@ pub struct RunAgent {
     pub on: Option<RunOn>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isolation: Option<Isolation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        description = "The role the Agent plays, such as `jig:triage`: the harness starts as that agent, and the step waits for the role report (a `STATUS:` line and one JSON block ending the last message). A failed run is retried twice."
+    )]
+    pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        description = "The stage of the Work Item this run belongs to: a later run of the same stage resumes the same session. Needs `role` and the Trigger's `work_item`."
+    )]
+    pub stage: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -550,6 +550,19 @@ const MIGRATIONS: &[&str] = &[
       updated_at   INTEGER NOT NULL
     );
     ",
+    "
+    CREATE TABLE agent_roles (
+      agent_id TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+      hub_key  TEXT NOT NULL,
+      work     TEXT NOT NULL,
+      role     TEXT NOT NULL,
+      stage    TEXT,
+      task     TEXT,
+      report   TEXT,
+      error    TEXT
+    );
+    CREATE INDEX agent_roles_work ON agent_roles (hub_key, work);
+    ",
 ];
 
 pub struct Store {

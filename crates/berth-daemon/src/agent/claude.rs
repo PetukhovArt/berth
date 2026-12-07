@@ -18,6 +18,7 @@ pub static PROFILE: Profile = Profile {
         program: "claude",
         args,
         leading_args,
+        role_args: as_agent,
         hooks: HOOKS,
         env: no_env,
         screen_errors: &["please run /login", "credit balance is too low"],
@@ -105,6 +106,10 @@ fn install_hooks(worktree: &Path) -> Result<()> {
     } else {
         installer::install_claude_hooks(worktree)
     }
+}
+
+fn as_agent(role: &str) -> Vec<String> {
+    vec!["--agent".to_owned(), role.to_owned()]
 }
 
 fn leading_args() -> Vec<String> {

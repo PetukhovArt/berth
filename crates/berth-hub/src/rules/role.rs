@@ -1,0 +1,119 @@
+use anyhow::Result;
+use berth_core::rules::decide::InputKind;
+use berth_core::rules::RunOn;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Value};
+
+use crate::machine_work::{MachineWork, RoleRun, RunStep, WorkDone};
+use crate::work_items;
+
+pub(crate) const MAX_ATTEMPTS: i64 = 3;
+const NO_REPORT: &str =
+    "the Machine reported the Agent started, not its role report: update berth on that Machine";
+
+pub(crate) struct Planned {
+    pub(crate) role: RoleRun,
+    pub(crate) prompt: String,
+    pub(crate) on: Option<RunOn>,
+}
+
+pub(crate) fn plan(
+    db: &Connection,
+    task: Option<&str>,
+    role: &str,
+    stage: Option<&str>,
+    prompt: &str,
+) -> Result<Planned> {
+    let earlier = match (task, stage) {
+        (Some(key), Some(stage)) => work_items::session_of(db, key, stage)?,
+        _ => None,
+    };
+    let decisions = match task {
+        Some(key) => work_items::decisions(db, key)?,
+        None => Vec::new(),
+    };
+    let prompt = if decisions.is_empty() {
+        prompt.to_owned()
+    } else {
+        let task = task.unwrap_or_default();
+        let lines: Vec<String> = decisions.iter().map(|d| format!("- {d}")).collect();
+        format!(
+            "Decisions recorded for {task} so far:\n{}\n\n{prompt}",
+            lines.join("\n")
+        )
+    };
+    Ok(Planned {
+        role: RoleRun {
+            role: role.to_owned(),
+            stage: stage.map(str::to_owned),
+            task: task.map(str::to_owned),
+            resume: earlier.as_ref().map(|(agent, _)| agent.clone()),
+        },
+        prompt,
+        on: earlier.map(|(_, machine)| RunOn::Machine(machine)),
+    })
+}
+
+pub(crate) fn role_of(db: &Connection, work: &str) -> Result<Option<RoleRun>> {
+    let payload: Option<String> = db
+        .query_row(
+            "SELECT payload FROM machine_work WHERE id = ?1",
+            [work],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let work: Option<MachineWork> = payload.and_then(|p| serde_json::from_str(&p).ok());
+    Ok(match work {
+        Some(MachineWork::StartAgent { role, .. }) => role,
+        _ => None,
+    })
+}
+
+pub(crate) fn attempts(db: &Connection, run: &str, step: &str) -> Result<i64> {
+    Ok(db.query_row(
+        "SELECT COUNT(*) FROM machine_work WHERE run = ?1 AND step = ?2",
+        params![run, step],
+        |r| r.get(0),
+    )?)
+}
+
+pub(crate) enum Settled {
+    Retry(String),
+    Feed(InputKind),
+}
+
+pub(crate) fn settle(
+    db: &Connection,
+    fed: &RunStep,
+    done: &WorkDone,
+    role: &RoleRun,
+) -> Result<Settled> {
+    let step = fed.step.clone();
+    let failure = match (&done.error, &done.report) {
+        (Some(error), _) => Some(error.clone()),
+        (None, None) => Some(NO_REPORT.to_owned()),
+        (None, Some(_)) => None,
+    };
+    if let Some(error) = failure {
+        if attempts(db, &fed.run, &fed.step)? < MAX_ATTEMPTS {
+            return Ok(Settled::Retry(error));
+        }
+        let tries = format!("{error} (after {MAX_ATTEMPTS} attempts)");
+        return Ok(Settled::Feed(InputKind::StepFailed { step, error: tries }));
+    }
+    let report = done.report.clone().unwrap_or(Value::Null);
+    if let Some(key) = &role.task {
+        let agent = done.agent.as_deref().unwrap_or_default();
+        work_items::reported(db, key, &fed.run, role, (agent, &fed.machine_name), &report)?;
+    }
+    Ok(Settled::Feed(InputKind::StepDone {
+        step,
+        output: json!({
+            "agent": done.agent,
+            "machine": fed.machine_name,
+            "channel": done.channel,
+            "status": report["status"],
+            "report": report,
+        }),
+    }))
+}

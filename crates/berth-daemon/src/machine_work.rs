@@ -274,20 +274,31 @@ impl Daemon {
                 return;
             }
         };
-        let done = match outcome {
+        let mut done = match outcome {
             Ok(started) => WorkDone {
                 id: item.id.clone(),
                 agent: Some(started.agent),
                 channel: started.channel,
-                error: None,
+                ..WorkDone::default()
             },
             Err(error) => WorkDone {
                 id: item.id.clone(),
-                agent: None,
-                channel: None,
                 error: Some(error),
+                ..WorkDone::default()
             },
         };
+        if done.error.is_none() {
+            match crate::role_run::reported(&self.store, hub_key, &item.id) {
+                Ok(None) => {}
+                Ok(Some(crate::role_run::Reported::Waiting)) => return,
+                Ok(Some(crate::role_run::Reported::Report(report))) => done.report = Some(report),
+                Ok(Some(crate::role_run::Reported::Failed(error))) => done.error = Some(error),
+                Err(e) => {
+                    tracing::warn!(work = %item.id, error = %e, "reading a role report failed");
+                    return;
+                }
+            }
+        }
         match hub.machine_work_done(&done).await {
             Ok(()) => {
                 if let Err(e) = forget(&self.store, hub_key, &item.id) {
@@ -317,11 +328,27 @@ impl Daemon {
             unattended,
             requester,
             channel,
+            role,
             ..
         } = work
         else {
             bail!("this Machine runs a berth too old for this work: update berth on it");
         };
+        let role = role.clone().map(|run| crate::role_run::RoleLaunch {
+            hub_key: hub_key.to_owned(),
+            work: work_id.to_owned(),
+            run,
+        });
+        if let Some(launch) = &role {
+            if let Some(earlier) = launch.run.resume.clone().map(AgentId) {
+                if self.resume_role(&earlier, launch, prompt).await? {
+                    return Ok(Started {
+                        agent: earlier.0,
+                        channel: channel.clone(),
+                    });
+                }
+            }
+        }
         let config = Config::load();
         match isolation {
             Isolation::Host => {}
@@ -346,6 +373,11 @@ impl Daemon {
             .filter(|kind| AgentKind::NATIVE.contains(kind))
             .ok_or_else(|| anyhow!("no harness `{harness}` in berth"))?;
         let project_id = self.project_for(hub_key, project, &config).await?;
+        if *isolation == Isolation::Container && role.is_some() {
+            bail!(
+                "a role run starts on the host or in a sandbox; containers do not report roles yet"
+            );
+        }
         if *isolation == Isolation::Container {
             let agent = AgentId::generate();
             let name = crate::sibling::sibling_name(&[]);
@@ -397,6 +429,7 @@ impl Daemon {
             starting_prompt: Some(prompt.clone()),
             definition: None,
             access: None,
+            role,
         });
         let created = if in_sandbox {
             crate::model_access::leased_by_work(hub_key, hub, work_id, start).await?
@@ -668,6 +701,7 @@ mod tests {
                     unattended: false,
                     requester: Requester::default(),
                     channel: None,
+                    role: None,
                 },
             })
             .await

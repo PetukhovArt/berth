@@ -275,7 +275,7 @@ impl Validator {
                 .chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
         if !well_formed {
-            self.report_at(key, format!("state `{state}` may hold only a-z, 0-9 and _"));
+            self.report_at(key, format!("`{state}` may hold only a-z, 0-9 and _"));
         }
     }
 
@@ -401,6 +401,24 @@ impl Validator {
                     .is_err()
                 }) {
                     self.report_at("harness", format!("`{harness}` is not an Agent Kind"));
+                }
+                if run.role.as_ref().is_some_and(|role| role.trim().is_empty()) {
+                    self.report_at("role", "the role is empty");
+                }
+                if let Some(stage) = &run.stage {
+                    if run.role.is_none() {
+                        self.report_at(
+                            "stage",
+                            "a `stage` resumes a role's session: name the `role`",
+                        );
+                    }
+                    if !self.work_item {
+                        self.report_at(
+                            "stage",
+                            "a `stage` belongs to a Work Item: the Trigger needs `work_item`",
+                        );
+                    }
+                    self.state_name("stage", stage);
                 }
                 match &run.on {
                     Some(RunOn::Machine(name)) if name.trim().is_empty() => self.key("on", |v| {

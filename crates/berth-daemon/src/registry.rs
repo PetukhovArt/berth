@@ -46,6 +46,7 @@ pub(crate) struct CreateAgentSpec {
     pub starting_prompt: Option<String>,
     pub definition: Option<String>,
     pub access: Option<String>,
+    pub role: Option<crate::role_run::RoleLaunch>,
 }
 
 /// Wall-clock epoch ms, matching the store's `status_changed_at` stamps.
@@ -1000,6 +1001,7 @@ impl Daemon {
             starting_prompt,
             definition,
             access,
+            role,
         } = spec;
         if kind.program().is_none() {
             bail!(
@@ -1027,7 +1029,7 @@ impl Daemon {
         // its pre-generated id — the CLI booted while the user typed the
         // name, so the create feels instant.
         let adopted = match &starting_prompt {
-            _ if matches!(access, crate::model_access::Access::Leased(_)) => None,
+            _ if matches!(access, crate::model_access::Access::Leased(_)) || role.is_some() => None,
             None => self.take_prewarmed(&worktree_id, kind, model.as_deref(), effort.as_deref()),
             Some(prompt) => {
                 self.take_prewarmed_for_prompt(
@@ -1086,6 +1088,10 @@ impl Daemon {
             agent.definition.as_deref(),
         )?;
         access.hold_for(&agent.id);
+        if let Some(role) = &role {
+            let remembered = crate::role_run::remember(&self.store, &agent.id, role);
+            self.rollback_agent_on_spawn_error(&agent.id, remembered)?;
+        }
         let recorded = access.record_for(&self.store, &agent.id);
         self.rollback_agent_on_spawn_error(&agent.id, recorded)?;
         if adopted.is_none() {
@@ -1844,10 +1850,11 @@ impl Daemon {
             system_prompt: pr_system_prompt.as_deref(),
         };
         let (program, args, resumed) = terminal.command(&launch_args, cmd_override.as_deref());
+        let (role_args, role_env) = crate::role_run::launch(&self.store, agent);
         let args = if cmd_override.is_some() {
             args
         } else {
-            [(terminal.leading_args)(), args].concat()
+            [(terminal.leading_args)(), role_args, args].concat()
         };
         // Put the agent in the environment the user's own terminal would
         // give it (see `crate::launch`). Overrides (tests) stay verbatim.
@@ -1866,6 +1873,7 @@ impl Daemon {
             (env::API_TOKEN.into(), self.hook_env.token.clone()),
         ];
         agent_env.extend((terminal.env)());
+        agent_env.extend(role_env);
         let leased = crate::model_access::leased_env(&agent.id);
         let mut scrub_env = env::AGENT_SESSION_VARS.to_vec();
         if !leased.is_empty() {
@@ -2186,6 +2194,7 @@ pub(crate) mod tests {
             starting_prompt: starting.map(String::from),
             definition: None,
             access: None,
+            role: None,
         };
         // Validation runs before the worktree lookup, so an unknown
         // worktree is fine here and every failure is the prompt's own.

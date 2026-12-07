@@ -51,6 +51,7 @@ fn spec(worktree: &str) -> CreateAgentSpec {
         starting_prompt: None,
         definition: None,
         access: None,
+        role: None,
     }
 }
 

@@ -243,6 +243,10 @@ _Avoid_: cron job, automation, scheduled prompt (that is a rule with a schedule 
 The hub's record of one task handed to rules, kept across runs (`crates/berth-hub/src/work_items.rs`): a key (the tracker issue key, the same as its Channel's, or a key the factory makes for a note with no issue), a state and a log. A Trigger names the key with `work_item`; the first Event with a new key makes the Work Item in state `new`. The state is the fold of the log (`created`, `moved`; a `refused` transition or a `run_refused` changes nothing), and the `transition` step appends a move only while the state is still the expected `from`. At most one run per key is live, across all rules.
 _Avoid_: task (an Agent's job in a Worktree), ticket, job; `QueuedWork` is work placed on a Machine
 
+**Role report**
+How a `run_agent` step with a `role` ends: the Agent's last message starts with `STATUS: done|issues|blocked|question` and ends with one fenced `json` block in the schema the harness publishes for that role. The daemon reads it when the turn ends (`crates/berth-daemon/src/role_run.rs`), and the hub stores it as the step output and, for a Work Item, as a `reported` log entry with one `decision` entry per decision.
+_Avoid_: result, summary (a Channel post kind), verdict
+
 **Tracker Binding**
 What links a Workspace to its trackers, kept by the daemon (`workspace_trackers`, `crates/berth-daemon/src/tracker/`): the task tracker project, the forge projects, how a merge request names its task (`key_in_branch`, `key_in_title`, `closing_reference`), the mirror rights (`labels`, `comments`) and the allowlist of people whose label counts. A `berth tracker` call outside it is refused.
 _Avoid_: tracker config, integration

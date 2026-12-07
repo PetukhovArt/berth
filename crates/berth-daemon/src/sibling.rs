@@ -77,6 +77,7 @@ impl Daemon {
             starting_prompt: Some(starting_prompt.to_string()),
             definition: None,
             access: None,
+            role: None,
         })
     }
 

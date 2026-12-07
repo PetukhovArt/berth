@@ -170,6 +170,7 @@ fn start(isolation: Isolation) -> MachineWork {
         unattended: false,
         requester: Requester::default(),
         channel: None,
+        role: None,
     }
 }
 
@@ -263,6 +264,7 @@ async fn work_lands_on_the_machine_that_meets_its_labels_and_a_colleagues_laptop
         agent: Some("agent-1".into()),
         channel: Some("berth/fix-login".into()),
         error: None,
+        report: None,
     })
     .await
     .unwrap();

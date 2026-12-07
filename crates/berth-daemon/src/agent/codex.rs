@@ -14,6 +14,7 @@ pub static PROFILE: Profile = Profile {
         program: "codex",
         args,
         leading_args,
+        role_args: super::no_role,
         hooks: HOOKS,
         env: no_env,
         screen_errors: &[

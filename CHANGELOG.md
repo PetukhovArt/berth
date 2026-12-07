@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `role` and `stage` to a rule's `run_agent` step: the Agent starts as that role, the step waits for its role report and passes the report on, a failed run is retried twice, and a later run of the same stage resumes its session (#115)
 - Added `berth tracker` and the `berth_tracker` MCP tool: Agents read, create, comment on, label and link the GitHub issues of their Workspace with the tokens of your Connectors, also while the app is closed, inside the tracker binding `berth tracker bind` sets (#113)
 - Added Work Items to rules: a Trigger's `work_item` ties Events to one task's record on the hub, its filter can read `work_item.state`, the `transition` step moves the state only from the expected one, and one run per Work Item is live at a time (#112)
 - Added `channels` (`daemon.channels` in Settings) to turn Channels off: Agents are no longer told to `berth post`, `berth post` posts nothing and the Channels section is hidden

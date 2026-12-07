@@ -125,6 +125,18 @@ and `min_interval` counts per key and only when the rule sets it. The state is r
 it survives a restart. `GET /work-items` on the hub lists them, and `GET /work-items/log?key=<key>`
 returns one with its log; both need `rules.write`.
 
+A `run_agent` step with `role: <agent>` runs a role, such as `jig:triage`. Claude Code starts with
+`--agent <role>`; every harness gets `JIG_ROLE=<role>` and `OTEL_RESOURCE_ATTRIBUTES` with
+`berth.role`, `berth.stage`, `berth.task` and `berth.workspace`, so its telemetry carries them. The
+step ends when the Agent ends its turn with a role report: a `STATUS:` line and one fenced `json` block
+that ends the last message, with `status`, `summary`, `evidence`, `notChecked`, `decisions` and
+`questions`. The step output holds the report as `report` and its status as `status`, so a later step
+reads `steps.<id>.report.<field>`. A run that ends without a valid report, or whose Agent crashes, is
+retried twice from a new session; the third failure fails the step. With `stage: <name>` and a Work
+Item, the report and its `decisions` go to the Work Item's log, the next role prompt starts with the
+decisions recorded so far, and a later run of the same stage resumes the same session on the same
+Machine. A role run starts on the host or in a sandbox, not in a container.
+
 People and Agents write rules in YAML. The format is
 [`rules.schema.json`](rules.schema.json), generated from the Rust types. Put comments in `note`
 fields: berth keeps a rule as data and writes its YAML from that, so `#` comments are not kept.

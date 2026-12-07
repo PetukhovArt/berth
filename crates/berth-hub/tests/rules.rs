@@ -1174,6 +1174,7 @@ async fn a_workspace_rule_starts_its_agent_in_a_container_on_a_team_machine_with
         agent: Some("agent-7".into()),
         channel: Some("app/try-box".into()),
         error: None,
+        report: None,
     })
     .await
     .unwrap();
