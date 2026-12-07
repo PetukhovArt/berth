@@ -556,6 +556,13 @@ export const SETTINGS = {
     description: 'update.autoSetting.description',
     category: 'app',
   },
+  'diagnostics.send': {
+    type: 'boolean',
+    default: false,
+    label: 'diagnostics.sendSetting.label',
+    description: 'diagnostics.sendSetting.description',
+    category: 'diagnostics',
+  },
   'remote.ssh': {
     type: 'string',
     default: '',

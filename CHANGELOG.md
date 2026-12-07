@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added Send via GitHub to Settings > Diagnostics, behind `diagnostics.send` (off by default): after you confirm, it opens a public issue on github.com/PetukhovArt/berth in your browser with the report filled in (#76)
 - Added the tracker Watcher: an issue labelled `factory-inbox` (`berth tracker bind --label`) and later changes to it (closed, label removed, description edited, a comment) become `tracker.*` Events for rules, and a closed issue ends its Work Item's live run (#116)
 - Added `role` and `stage` to a rule's `run_agent` step: the Agent starts as that role, the step waits for its role report and passes the report on, a failed run is retried twice, and a later run of the same stage resumes its session (#115)
 - Added `berth tracker` and the `berth_tracker` MCP tool: Agents read, create, comment on, label and link the GitHub issues of their Workspace with the tokens of your Connectors, also while the app is closed, inside the tracker binding `berth tracker bind` sets (#113)

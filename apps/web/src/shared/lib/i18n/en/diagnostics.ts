@@ -17,6 +17,15 @@ export const diagnostics = {
   saved: 'Saved to {path}',
   open: 'Open',
   failed: 'Could not build the report: {error}',
+  send: 'Send via GitHub',
+  sendConfirm: 'Berth opens a new public issue on github.com/PetukhovArt/berth in your browser, filled in with the report text above. Anyone can read it once you submit it there.',
+  sendConfirmButton: 'Open GitHub',
+  sent: 'The issue form is open in your browser. Berth cannot see whether you submitted it.',
+  sentPartial: 'The report is too long for a link, so the issue form holds its first part. The full report is copied to the clipboard: paste it into the issue before you submit it. Berth cannot see whether you submitted it.',
+  sendSetting: {
+    label: 'Send reports via GitHub',
+    description: 'Shows a Send button that opens a public GitHub issue with the report in your browser. Off: Berth sends nothing, copy and save stay.',
+  },
   source: {
     app: 'App, OS and build target',
     daemon: 'Daemon state over its socket',
