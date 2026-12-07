@@ -20,6 +20,7 @@ mod deliver;
 pub mod embedded_hub;
 pub mod enter_project;
 pub mod external_archive;
+mod factory_priority;
 pub mod feedback;
 mod front_door;
 pub mod git;

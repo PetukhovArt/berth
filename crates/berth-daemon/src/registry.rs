@@ -1892,6 +1892,7 @@ impl Daemon {
         };
         let sref = SessionRef::Agent(agent.id.clone());
         let session = PtySession::spawn(sref, spec)?;
+        crate::factory_priority::lower_if_factory(&self.store, &agent.id, session.child_pid);
         self.install_session(session.clone());
         self.leave_ended(&agent.id);
         if unsaved_conversation {

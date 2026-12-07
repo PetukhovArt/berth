@@ -106,6 +106,26 @@ pub fn has_child_processes(pid: u32) -> bool {
         .any(|p| p.parent().map(|pp| pp.as_u32()) == Some(pid))
 }
 
+pub fn lower_priority(pid: u32) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, SetPriorityClass, BELOW_NORMAL_PRIORITY_CLASS, PROCESS_SET_INFORMATION,
+    };
+    unsafe {
+        let process = OpenProcess(PROCESS_SET_INFORMATION, 0, pid);
+        if process.is_null() {
+            return Err(io::Error::last_os_error().to_string());
+        }
+        let set = SetPriorityClass(process, BELOW_NORMAL_PRIORITY_CLASS);
+        let error = io::Error::last_os_error();
+        CloseHandle(process);
+        if set == 0 {
+            return Err(error.to_string());
+        }
+    }
+    Ok(())
+}
+
 pub fn kill_process_tree(pid: u32) -> Result<(), String> {
     let out = Command::new("taskkill")
         .args(["/PID", &pid.to_string(), "/T", "/F"])

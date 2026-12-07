@@ -38,6 +38,8 @@ pub struct WorkItemView {
     #[serde(default)]
     pub waiting: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_for: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<CardView>,
 }
 
@@ -375,7 +377,12 @@ const SELECT_VIEW: &str = "SELECT w.key, w.created_at,
        (SELECT seq FROM work_item_cards c WHERE c.work_item = w.key AND c.status = 'open'
         ORDER BY seq DESC LIMIT 1),
        (SELECT text FROM work_item_cards c WHERE c.work_item = w.key AND c.status = 'open'
-        ORDER BY seq DESC LIMIT 1)
+        ORDER BY seq DESC LIMIT 1),
+       (SELECT json_extract(m.result, '$.waiting') FROM machine_work m
+          JOIN rule_runs r ON r.id = m.run
+        WHERE r.work_item = w.key AND r.status = 'live' AND m.status = 'unplaced'
+          AND json_extract(m.result, '$.waiting') IS NOT NULL
+        ORDER BY m.created_at LIMIT 1)
      FROM work_items w";
 
 fn view_rows(db: &Connection, sql: &str, p: impl rusqlite::Params) -> Result<Vec<WorkItemView>> {
@@ -390,12 +397,13 @@ fn view_rows(db: &Connection, sql: &str, p: impl rusqlite::Params) -> Result<Vec
                 r.get::<_, bool>(4)?,
                 r.get::<_, Option<i64>>(5)?,
                 r.get::<_, Option<String>>(6)?,
+                r.get::<_, Option<String>>(7)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     rows.into_iter()
         .map(
-            |(key, created_at, updated_at, live_run, waiting, seq, text)| {
+            |(key, created_at, updated_at, live_run, waiting, seq, text, waiting_for)| {
                 let card = seq.zip(text).map(|(seq, text)| CardView { seq, text });
                 Ok(WorkItemView {
                     state: state(db, &key)?.unwrap_or_else(|| WORK_ITEM_NEW.to_owned()),
@@ -403,7 +411,8 @@ fn view_rows(db: &Connection, sql: &str, p: impl rusqlite::Params) -> Result<Vec
                     created_at,
                     updated_at: updated_at.unwrap_or(created_at),
                     live_run,
-                    waiting: waiting || card.is_some(),
+                    waiting: waiting || card.is_some() || waiting_for.is_some(),
+                    waiting_for,
                     card,
                 })
             },

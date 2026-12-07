@@ -76,6 +76,7 @@ file or a missing key means the default.
 | `machine_labels` | `[]` | labels added to the ones berth finds, such as `["gpu", "vpn"]`; work that asks for a label goes only to a Machine that has it |
 | `machine_accept` | `["own"]` | who may start Agents on this machine: `own` for your own member, `team` to offer it to the team (an admin approves it), or member ids |
 | `machine_max_agents` | `4` | how many Agents this machine runs at once for work from a hub; a full Machine is skipped |
+| `machine_semaphores` | `{}` | named semaphores this machine grants, with how many permits each, such as `{"cargo": 2, "stand": 1}`; a rule's `run_agent` step that names one waits for a free permit, and a name not listed here is not limited |
 | `machine_projects_dir` | `machine-projects` in the data dir | where this machine clones a Project that work from a hub names and it has no copy of; the clone is added as a Project |
 | `container_runtime` | `auto` | what runs container Agents: `auto` takes `docker`, else `podman`, from the PATH; `docker`, `podman` or another name; `off` offers no container isolation. Linux and macOS only: a Windows machine offers `isolation:host` only |
 | `container_image` | none | the image a container Agent runs in, holding the harness CLIs (`docker/agent.Dockerfile` builds one); until it is set this machine offers no container isolation |

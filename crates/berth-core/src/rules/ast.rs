@@ -478,6 +478,11 @@ pub struct RunAgent {
         description = "The stage of the Work Item this run belongs to: a later run of the same stage resumes the same session. Needs `role` and the Trigger's `work_item`."
     )]
     pub stage: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(
+        description = "Named semaphores the run takes one permit of each, such as `cargo` or `stand`, on the Machine that runs it. A Machine grants as many permits of a name as its `machine_semaphores` setting says and any number of a name it does not list; the run waits for a Machine with a free permit and gives it back when its work is done."
+    )]
+    pub semaphores: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

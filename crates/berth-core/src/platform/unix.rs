@@ -64,6 +64,16 @@ pub fn kill_process_tree(pid: u32) -> Result<(), String> {
     }
 }
 
+pub fn lower_priority(pid: u32) -> Result<(), String> {
+    const BELOW_NORMAL: libc::c_int = 10;
+    let done = unsafe { libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, BELOW_NORMAL) };
+    if done == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error().to_string())
+    }
+}
+
 pub fn symlink(target: &Path, link: &Path, _kind_of: &Path) -> io::Result<()> {
     std::os::unix::fs::symlink(target, link)
 }

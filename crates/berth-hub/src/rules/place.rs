@@ -19,6 +19,7 @@ const UNPLACED: &str = "unplaced";
 const FAILED: &str = "failed";
 const PENDING: &str = "pending";
 const ID_PREFIX: &str = "mw-";
+pub(crate) const WAITING: &str = "waiting";
 const RUN_ENDED: &str = "the rule run ended before a Machine started the Agent";
 
 pub(crate) struct Ask<'a> {
@@ -32,6 +33,7 @@ pub(crate) struct Ask<'a> {
     pub(crate) isolation: Isolation,
     pub(crate) own_only: bool,
     pub(crate) role: Option<RoleRun>,
+    pub(crate) semaphores: &'a [String],
 }
 
 #[derive(Serialize, Deserialize)]
@@ -142,6 +144,7 @@ impl Store {
                     },
                     channel: None,
                     role: ask.role.clone(),
+                    semaphores: ask.semaphores.to_vec(),
                 },
             },
             own_only: ask.own_only,
@@ -210,8 +213,16 @@ impl Store {
             },
         )?;
         for (id, owner, run, step, payload) in waiting {
-            let Err(error) = self.place_one(&id, &owner, &payload, seen) else {
-                continue;
+            let error = match self.place_one(&id, &owner, &payload, seen) {
+                Ok(()) => continue,
+                Err(Refusal::Busy(why)) => {
+                    self.db.execute(
+                        "UPDATE machine_work SET result = ?2 WHERE id = ?1",
+                        params![id, json!({ WAITING: why }).to_string()],
+                    )?;
+                    continue;
+                }
+                Err(refusal) => refusal_text(refusal),
             };
             self.db.execute(
                 "UPDATE machine_work SET status = ?2, result = ?3, updated_at = ?4 WHERE id = ?1",
@@ -230,14 +241,14 @@ impl Store {
         owner: &str,
         payload: &str,
         seen: &MachinesSeen,
-    ) -> std::result::Result<(), String> {
-        let member = member_of(&self.db, owner)
-            .map_err(|e| format!("{e:#}"))?
-            .ok_or_else(|| "the publisher is no longer a member of the hub".to_owned())?;
-        let queued: Queued = serde_json::from_str(payload).map_err(|e| e.to_string())?;
+    ) -> std::result::Result<(), Refusal> {
+        let member = member_of(&self.db, owner)?.ok_or_else(|| {
+            Refusal::Conflict("the publisher is no longer a member of the hub".to_owned())
+        })?;
+        let queued: Queued =
+            serde_json::from_str(payload).map_err(|e| Refusal::Internal(e.into()))?;
         self.place_as(&member, queued.placement, seen, Some(id), queued.own_only)
             .map(drop)
-            .map_err(refusal_text)
     }
 
     pub(crate) fn feed_placed(&self, fed: &RunStep, done: &WorkDone, out: &mut Out) -> Result<()> {

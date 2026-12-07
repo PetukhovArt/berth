@@ -469,7 +469,15 @@ berth start <project> <prompt...> --isolation sandbox [--sandbox <provider>]
 
 With `--on` or `--label` the hub picks a live Machine you may use: your own, a team Machine, or one
 whose owner lists you in `machine_accept`; a label target looks only at your own and the team's. It
-prefers a Machine that already has the Project, then the one running the fewest Agents. That Machine
+prefers a Machine that already has the Project, then the one with the most headroom (free memory
+and idle CPU, which each Machine reports when it registers), then the one running the fewest Agents.
+A Machine with less than 1024 MB of memory free or a CPU more than 90% busy is skipped, and so is
+one whose permits of a semaphore the work needs are all taken (`machine_semaphores` in
+[configuration](configuration.md), `semaphores` on a rule's `run_agent` step). When every Machine
+is skipped only for such a reason (full, loaded or out of permits), a rule's run waits instead of
+failing: its Work Item reads as waiting, with the reason, and the run starts on the first Machine
+that frees up. A permit is held from placement until the Machine reports the work done. Agents that
+rules start run below normal priority, and so does everything they start. That Machine
 takes the work within 5 seconds, clones the Project from its origin into `machine_projects_dir` when it
 has no copy, starts the Agent on the host and adds you to the session's Channel, where it says it
 started. A Machine that cannot take it says why, one line per Machine. Container isolation is not

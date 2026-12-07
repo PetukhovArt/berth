@@ -171,6 +171,7 @@ fn start(isolation: Isolation) -> MachineWork {
         requester: Requester::default(),
         channel: None,
         role: None,
+        semaphores: Vec::new(),
     }
 }
 

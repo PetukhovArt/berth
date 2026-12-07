@@ -8,7 +8,7 @@ use anyhow::Result;
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::Json;
-use berth_core::machines::{pick, Candidate, Isolation};
+use berth_core::machines::{pick, Candidate, Isolation, Load, Permits};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -75,6 +75,8 @@ pub enum MachineWork {
         channel: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         role: Option<RoleRun>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        semaphores: Vec<String>,
     },
     Deliver {
         agent: String,
@@ -294,6 +296,20 @@ fn candidate(db: &Connection, m: &Listed, project: &str, seen: &MachinesSeen) ->
     let holds_project = m.facts["projects"]
         .as_array()
         .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(project)));
+    let load = serde_json::from_value::<Load>(m.facts["load"].clone()).ok();
+    let mut permits = Vec::new();
+    if let Some(declared) = m.facts["semaphores"].as_object() {
+        for (name, max) in declared {
+            let Some(max) = max.as_u64().and_then(|n| u32::try_from(n).ok()) else {
+                continue;
+            };
+            permits.push(Permits {
+                name: name.clone(),
+                max,
+                held: permits_held(db, &m.id, name)?,
+            });
+        }
+    }
     Ok(Candidate {
         id: m.id.clone(),
         name: m.name.clone(),
@@ -302,7 +318,19 @@ fn candidate(db: &Connection, m: &Listed, project: &str, seen: &MachinesSeen) ->
         running: reported.saturating_add(pending_count(db, &m.id)?),
         max,
         holds_project,
+        load,
+        permits,
     })
+}
+
+fn permits_held(db: &Connection, machine: &str, name: &str) -> Result<u32> {
+    let n: i64 = db.query_row(
+        "SELECT COUNT(*) FROM machine_work WHERE machine = ?1 AND status = ?2
+           AND EXISTS (SELECT 1 FROM json_each(payload, '$.semaphores') WHERE value = ?3)",
+        params![machine, PENDING, name],
+        |r| r.get(0),
+    )?;
+    Ok(u32::try_from(n).unwrap_or(u32::MAX))
 }
 
 impl Store {
@@ -328,13 +356,14 @@ impl Store {
             needs,
             mut work,
         } = placement;
-        let (project, isolation) = match &mut work {
+        let (project, isolation, wants) = match &mut work {
             MachineWork::StartAgent {
                 project,
                 isolation,
                 requester,
                 prompt,
                 harness,
+                semaphores,
                 ..
             } => {
                 if project.id.trim().is_empty() || harness.trim().is_empty() {
@@ -349,7 +378,7 @@ impl Store {
                     member: member.id.clone(),
                     name: member.name.clone(),
                 };
-                (project.id.clone(), *isolation)
+                (project.id.clone(), *isolation, semaphores.clone())
             }
             MachineWork::Deliver { .. } => {
                 return Err(Refusal::Invalid(
@@ -383,7 +412,7 @@ impl Store {
         };
         let (machine, machine_name) = match &sandbox {
             Some(order) => (order.machine().to_owned(), order.name().to_owned()),
-            None => self.pick_machine(member, &on, &needs, &project, seen, own_only)?,
+            None => self.pick_machine(member, &on, &needs, &wants, &project, seen, own_only)?,
         };
 
         let id = match queued {
@@ -438,11 +467,16 @@ impl Store {
         })
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each argument is one placement input; a struct for one private caller adds nothing"
+    )]
     fn pick_machine(
         &self,
         member: &Member,
         on: &PlaceTarget,
         needs: &[String],
+        wants: &[String],
         project: &str,
         seen: &MachinesSeen,
         own_only: bool,
@@ -480,15 +514,17 @@ impl Store {
             .iter()
             .map(|m| candidate(&self.db, m, project, seen))
             .collect::<Result<Vec<_>>>()?;
-        let chosen = pick(needs, &candidates).map_err(|refused| {
+        let chosen = pick(needs, wants, &candidates).map_err(|refused| {
             let reasons: Vec<String> = refused
                 .iter()
                 .map(|(name, why)| format!("`{name}` {why}"))
                 .collect();
-            Refusal::Conflict(format!(
-                "no Machine can take this work: {}",
-                reasons.join("; ")
-            ))
+            let text = format!("no Machine can take this work: {}", reasons.join("; "));
+            if refused.iter().all(|(_, why)| why.waits()) {
+                Refusal::Busy(text)
+            } else {
+                Refusal::Conflict(text)
+            }
         })?;
         Ok((chosen.id.clone(), chosen.name.clone()))
     }

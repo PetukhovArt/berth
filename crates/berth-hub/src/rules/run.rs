@@ -565,6 +565,7 @@ impl Store {
                 isolation,
                 role,
                 stage,
+                semaphores,
             } => {
                 let step = step_of(key).to_owned();
                 let planned = match role {
@@ -610,6 +611,7 @@ impl Store {
                     isolation,
                     own_only: !team_rule && isolation == Isolation::Host,
                     role: planned.as_ref().map(|p| p.role.clone()),
+                    semaphores,
                 };
                 if let Err(e) = self.queue_placement(&run.id, &step, &run.owner, &ask, at) {
                     return Ok(Effect::Next(InputKind::StepFailed {

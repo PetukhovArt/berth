@@ -134,6 +134,8 @@ pub(crate) async fn registration(
         labels,
         facts: json!({
             "capacity": { "max": config.machine_max_agents, "running": running_agents(store)? },
+            "load": crate::metrics::host_load(),
+            "semaphores": config.machine_semaphores,
             "projects": hub_project_ids(store, hub_key)?,
             "berth": env!("CARGO_PKG_VERSION"),
             "container": container_fact(config),

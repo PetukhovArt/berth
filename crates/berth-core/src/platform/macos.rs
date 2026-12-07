@@ -9,8 +9,8 @@ use super::{Capabilities, Os};
 
 pub use super::unix::{
     container_runtime, container_user, has_child_processes, is_link, kill_process_tree,
-    lead_process_tree, link_dir, make_executable, no_window_std, no_window_tokio, owner_only,
-    posix_shell, resolve_program, restrict_to_owner, strip_verbatim_prefix, symlink,
+    lead_process_tree, link_dir, lower_priority, make_executable, no_window_std, no_window_tokio,
+    owner_only, posix_shell, resolve_program, restrict_to_owner, strip_verbatim_prefix, symlink,
     termination_signal, unlink_dir, EXECUTABLE_SUFFIXES, PROFILE_HOME_VAR,
 };
 

@@ -169,6 +169,7 @@ fn item(waiting: bool) -> WorkItemView {
         updated_at: 1,
         live_run: Some("run-1".into()),
         waiting,
+        waiting_for: None,
         card: None,
     }
 }

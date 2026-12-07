@@ -483,6 +483,7 @@ impl Daemon {
         {
             tracing::warn!(agent = %agent, error = %e, "recording who placed the Agent failed");
         }
+        crate::factory_priority::lower_live(self, &agent);
         let started = self
             .tell_requester(
                 hub,
@@ -741,6 +742,7 @@ mod tests {
                     requester: Requester::default(),
                     channel: None,
                     role: None,
+                    semaphores: Vec::new(),
                 },
             })
             .await

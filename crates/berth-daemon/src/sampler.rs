@@ -52,11 +52,13 @@ pub async fn run(daemon: Arc<Daemon>) {
     let mut last_tokens: HashMap<AgentId, TokenUsage> = HashMap::new();
     let mut last_context: HashMap<AgentId, ContextFill> = HashMap::new();
     let mut tick: u32 = 0;
+    let mut host = crate::metrics::HostSampler::new();
     loop {
         tokio::select! {
             _ = daemon.shutdown.cancelled() => break,
             _ = interval.tick() => {}
         }
+        host.sample();
         // Nobody is looking, so this would be pure new work. A client that
         // attaches waits one tick for its first CPU reading, which it was
         // going to do anyway — the first sweep has nothing to subtract.

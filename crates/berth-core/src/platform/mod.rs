@@ -182,6 +182,10 @@ pub fn kill_process_tree(pid: u32) -> Result<(), String> {
     imp::kill_process_tree(pid)
 }
 
+pub fn lower_priority(pid: u32) -> Result<(), String> {
+    imp::lower_priority(pid)
+}
+
 pub fn lead_process_tree(command: &mut tokio::process::Command) -> &mut tokio::process::Command {
     imp::lead_process_tree(command)
 }
@@ -278,6 +282,49 @@ pub const LOGIN_SHELL_ARGS: [&str; 3] = ["-l", "-i", "-c"];
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    fn priority_of(pid: u32) -> u32 {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            GetPriorityClass, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            let class = GetPriorityClass(process);
+            CloseHandle(process);
+            class
+        }
+    }
+
+    #[cfg(windows)]
+    const LOWERED: u32 = windows_sys::Win32::System::Threading::BELOW_NORMAL_PRIORITY_CLASS;
+
+    #[cfg(unix)]
+    fn priority_of(pid: u32) -> i32 {
+        unsafe { libc::getpriority(libc::PRIO_PROCESS, pid as libc::id_t) }
+    }
+
+    #[cfg(unix)]
+    const LOWERED: i32 = 10;
+
+    #[test]
+    fn a_lowered_process_runs_below_normal() {
+        let mut child = if cfg!(windows) {
+            std::process::Command::new("ping")
+                .args(["-n", "30", "127.0.0.1"])
+                .stdout(std::process::Stdio::null())
+                .spawn()
+        } else {
+            std::process::Command::new("sleep").arg("30").spawn()
+        }
+        .unwrap();
+        lower_priority(child.id()).unwrap();
+        let class = priority_of(child.id());
+        child.kill().unwrap();
+        let _ = child.wait();
+        assert_eq!(class, LOWERED);
+    }
 
     #[test]
     fn this_machine_reports_plausible_memory() {

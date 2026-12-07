@@ -347,6 +347,10 @@ _Avoid_: draft map, suggestion
 One daemon, with its data dir, on one host, registered on a hub (`machines` in `hub.db`, `POST /machines/register`, `berth machines list`). Its id `mc-…` is made once and kept in the daemon's store, and the hub binds it to the member that registered it. It carries labels (`os:`, `arch:`, `isolation:`, `harness:` and the owner's `machine_labels`) that placement matches. It is its owner's alone until two keys turn it into a team Machine: its daemon offers it (`machine_accept` holds `team`) and a holder of `machines.manage` approves it (`berth machines team`).
 _Avoid_: runner, worker, node, host (alone)
 
+**Semaphore**
+A name a Machine limits with a number of permits (`machine_semaphores`, such as `cargo: 2`), reported in its registration. A rule's `run_agent` step that names it (`semaphores`) is placed only where a permit is free and holds it from placement until the Machine reports the work done (`permits_held` in `crates/berth-hub/src/machine_work.rs`). A name the Machine does not list is not limited.
+_Avoid_: lock, slot, token
+
 **Isolation**
 How an Agent on a Machine is kept from the others (`berth_core::machines::Isolation`): `host` runs it as the daemon's user, `container` runs it in a container of its own with only its checkout and its home mounted (`container.rs`). `sandbox` runs it in a Sandbox the hub creates for it. An unattended Agent of a workspace rule runs in `container` unless its publisher holds `machines.host_unattended`.
 _Avoid_: sandbox (for a container), mode

@@ -314,6 +314,7 @@ pub(crate) enum Refusal {
     Invalid(String),
     NotFound(String),
     Conflict(String),
+    Busy(String),
     Internal(anyhow::Error),
 }
 
@@ -350,6 +351,7 @@ impl From<Refusal> for (StatusCode, String) {
             Refusal::Invalid(m) => (StatusCode::BAD_REQUEST, m),
             Refusal::NotFound(m) => (StatusCode::NOT_FOUND, m),
             Refusal::Conflict(m) => (StatusCode::CONFLICT, m),
+            Refusal::Busy(m) => (StatusCode::SERVICE_UNAVAILABLE, m),
             Refusal::Internal(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
         }
     }

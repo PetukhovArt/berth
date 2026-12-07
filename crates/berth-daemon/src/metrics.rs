@@ -3,9 +3,41 @@
 //! shells, MCP servers — the user cares about the whole tree, not just the
 //! root).
 
+use berth_core::machines::Load;
 use berth_core::{MetricsSnapshot, PrewarmInfo, SessionMetrics, SessionRef};
 use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+static HOST_LOAD: Mutex<Option<Load>> = Mutex::new(None);
+
+pub(crate) fn host_load() -> Option<Load> {
+    *HOST_LOAD.lock().unwrap()
+}
+
+pub(crate) struct HostSampler {
+    system: sysinfo::System,
+}
+
+impl HostSampler {
+    pub(crate) fn new() -> HostSampler {
+        HostSampler {
+            system: sysinfo::System::new(),
+        }
+    }
+
+    pub(crate) fn sample(&mut self) {
+        self.system.refresh_memory();
+        self.system.refresh_cpu_usage();
+        const MB: u64 = 1024 * 1024;
+        let load = Load {
+            memory_free_mb: self.system.available_memory() / MB,
+            memory_total_mb: self.system.total_memory() / MB,
+            cpu_percent: self.system.global_cpu_usage().clamp(0.0, 100.0).round() as u8,
+        };
+        *HOST_LOAD.lock().unwrap() = Some(load);
+    }
+}
 
 /// Cumulative CPU time per pid as of one sweep. Opaque on purpose: the only
 /// thing a caller does with one is hand it back to the next sweep.
