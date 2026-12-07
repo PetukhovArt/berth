@@ -250,10 +250,11 @@ function onClose() {
   border-radius: var(--vr-radius-full);
 }
 
-.close {
+.tab .close {
   flex: none;
   width: 18px;
   height: 18px;
+  min-height: var(--vr-row-min);
   visibility: hidden;
 }
 
