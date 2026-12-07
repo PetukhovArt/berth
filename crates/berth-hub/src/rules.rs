@@ -21,6 +21,7 @@ pub(crate) mod approval;
 pub(crate) mod canvas;
 pub(crate) mod card;
 mod cause;
+mod deliver;
 pub(crate) mod frame;
 pub(crate) mod mirror;
 pub(crate) mod place;

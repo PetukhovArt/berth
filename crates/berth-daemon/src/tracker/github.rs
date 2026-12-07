@@ -263,6 +263,77 @@ impl Github {
         self.get(path).await
     }
 
+    pub(crate) async fn open_pull(
+        &self,
+        project: &str,
+        branch: &str,
+        base: &str,
+    ) -> Result<Option<(u64, String)>> {
+        let owner = project.split('/').next().unwrap_or_default();
+        let request = self
+            .request(Method::GET, &format!("/repos/{project}/pulls"))
+            .query(&[
+                ("head", format!("{owner}:{branch}")),
+                ("base", base.to_owned()),
+                ("state", "open".to_owned()),
+            ]);
+        let found = self.send(request).await?;
+        Ok(found.as_array().and_then(|all| all.first()).and_then(|pr| {
+            Some((
+                pr["number"].as_u64()?,
+                pr["head"]["sha"].as_str()?.to_owned(),
+            ))
+        }))
+    }
+
+    pub(crate) async fn checks_not_green(
+        &self,
+        project: &str,
+        sha: &str,
+    ) -> Result<Option<String>> {
+        let runs = self
+            .get(&format!(
+                "/repos/{project}/commits/{sha}/check-runs?per_page={PAGE}"
+            ))
+            .await?;
+        let runs = runs["check_runs"].as_array().cloned().unwrap_or_default();
+        if runs.is_empty() {
+            return Ok(Some("no check ran on the head commit".to_owned()));
+        }
+        for run in runs {
+            let name = run["name"].as_str().unwrap_or_default();
+            if run["status"] != "completed" {
+                return Ok(Some(format!("the check `{name}` is still running")));
+            }
+            let conclusion = run["conclusion"].as_str().unwrap_or_default();
+            if !["success", "neutral", "skipped"].contains(&conclusion) {
+                return Ok(Some(format!("the check `{name}` ended {conclusion}")));
+            }
+        }
+        Ok(None)
+    }
+
+    pub(crate) async fn merge_pull(&self, project: &str, number: u64) -> Result<()> {
+        let path = format!("/repos/{project}/pulls/{number}/merge");
+        self.send(self.request(Method::PUT, &path).json(&json!({})))
+            .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn delete_branch(&self, project: &str, branch: &str) -> Result<()> {
+        let path = format!("/repos/{project}/git/refs/heads/{}", encode(branch));
+        let response = self
+            .request(Method::DELETE, &path)
+            .send()
+            .await
+            .context("GitHub did not answer")?;
+        let status = response.status();
+        if !status.is_success() && status != StatusCode::NOT_FOUND && status.as_u16() != 422 {
+            bail!("GitHub answered {status} deleting the branch `{branch}`");
+        }
+        Ok(())
+    }
+
     pub(crate) async fn labeler(
         &self,
         project: &str,

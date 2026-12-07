@@ -442,6 +442,24 @@ impl Validator {
                     self.report_at("to", "`to` is the same state as `from`");
                 }
             }
+            Step::Deliver(deliver) => {
+                if !self.ids.contains(&deliver.from) {
+                    self.report_at("from", format!("`{}` is no earlier step id", deliver.from));
+                }
+                if deliver.to.as_ref().is_some_and(|to| to.trim().is_empty()) {
+                    self.report_at("to", "the branch is empty");
+                }
+                for (index, condition) in deliver.require.iter().enumerate() {
+                    self.key("require", |v| {
+                        v.index(index, |v| {
+                            if condition.name.trim().is_empty() {
+                                v.report_at("name", "the condition has no name");
+                            }
+                            v.key("cond", |v| v.filter(&condition.cond, true));
+                        })
+                    });
+                }
+            }
             Step::Card(card) => {
                 if !self.work_item {
                     self.report("a `card` belongs to a Work Item: the Trigger needs `work_item`");

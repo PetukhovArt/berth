@@ -262,6 +262,16 @@ impl Store {
                 step: fed.step.clone(),
                 error: error.clone(),
             },
+            None if done
+                .report
+                .as_ref()
+                .is_some_and(|r| r.get("outcome").is_some()) =>
+            {
+                InputKind::StepDone {
+                    step: fed.step.clone(),
+                    output: done.report.clone().unwrap_or_default(),
+                }
+            }
             None => InputKind::StepDone {
                 step: fed.step.clone(),
                 output: json!({

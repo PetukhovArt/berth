@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added the `deliver` step to rules: on the Agent's Machine it rebases the Agent's branch on `main` and pushes it fast-forward through the pre-push checks, or merges its green pull request, only for a personal rule whose named conditions all hold, and reports `delivered`, `held`, `conflict` or `checks_failed` (#122)
 - Added the `card` step to rules: a planner's report becomes a plan card in the Inbox and the issue, the first answer (`approve` or `reject`, with `Q<n>:` answers and `D<n>:` overrides) makes a `work_item.answered` Event, and a later one is shown as late (#124)
 - Added the factory's progress on a bound issue with `berth tracker bind --mirror labels,comments`: the `factory-working` or `factory-waiting` label, a comment when the factory takes the issue and when it stops, and no `tracker.issue_commented` Event for the factory's own comments (#117)
 - Added Send via GitHub to Settings > Diagnostics, behind `diagnostics.send` (off by default): after you confirm, it opens a public issue on github.com/PetukhovArt/berth in your browser with the report filled in (#76)

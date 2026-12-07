@@ -202,6 +202,10 @@ pub(crate) async fn labels_in(binding: &TrackerBinding, hub: &Github) -> Vec<Str
     problems
 }
 
+pub(crate) async fn github_dotcom() -> Result<Github> {
+    Github::dotcom(credentials::github_token(GITHUB_HOST).await?)
+}
+
 pub(crate) async fn driver(binding: &TrackerBinding) -> Result<Github> {
     match binding.tracker.kind {
         TrackerKind::Github => Github::dotcom(credentials::github_token(GITHUB_HOST).await?),

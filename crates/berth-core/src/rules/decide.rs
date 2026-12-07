@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::ast::{Filter, OnError, OnRestart, Rule, RunOn, Step, Target};
+use super::ast::{Filter, OnError, OnRestart, Rule, RunOn, Step, Target, Via};
 use super::filter::{context, holds, resolve, RuleEvent};
 use super::template::render;
 use crate::machines::Isolation;
@@ -79,6 +79,15 @@ pub enum Command {
     Card {
         key: String,
         report: Value,
+    },
+    Deliver {
+        key: String,
+        agent: Option<String>,
+        machine: Option<String>,
+        branch: Option<String>,
+        to: String,
+        via: Via,
+        failed: Vec<String>,
     },
     Cancel {
         key: String,
@@ -598,6 +607,25 @@ impl Run<'_> {
                 self.commands.push(Command::Card {
                     key,
                     report: here["steps"][card.from.as_str()]["report"].clone(),
+                });
+                Awaiting::Result
+            }
+            Step::Deliver(deliver) => {
+                let from = &here["steps"][deliver.from.as_str()];
+                let text = |value: &Value| value.as_str().map(str::to_owned);
+                self.commands.push(Command::Deliver {
+                    key,
+                    agent: text(&from["agent"]),
+                    machine: text(&from["machine"]),
+                    branch: text(&from["report"]["branch"]),
+                    to: deliver.to.clone().unwrap_or_else(|| "main".to_owned()),
+                    via: deliver.via,
+                    failed: deliver
+                        .require
+                        .iter()
+                        .filter(|c| !holds(&c.cond, &here))
+                        .map(|c| c.name.clone())
+                        .collect(),
                 });
                 Awaiting::Result
             }

@@ -676,6 +676,41 @@ impl Store {
                     output: json!({ "channel": item, "seq": seq }),
                 }));
             }
+            Command::Deliver {
+                key,
+                agent,
+                machine,
+                branch,
+                to,
+                via,
+                failed,
+            } => {
+                let step = step_of(key).to_owned();
+                let delivery = super::deliver::Delivery {
+                    run: &run.id,
+                    step: &step,
+                    owner: &run.owner,
+                    personal: run.rule.scope == Scope::Personal,
+                    agent: agent.as_deref(),
+                    machine: machine.as_deref(),
+                    branch: branch.as_deref(),
+                    to,
+                    via: *via,
+                    failed,
+                };
+                match self.queue_delivery(delivery) {
+                    Ok(None) => {}
+                    Ok(Some(output)) => {
+                        return Ok(Effect::Next(InputKind::StepDone { step, output }));
+                    }
+                    Err(e) => {
+                        return Ok(Effect::Next(InputKind::StepFailed {
+                            step,
+                            error: format!("{e:#}"),
+                        }));
+                    }
+                }
+            }
             Command::Cancel { key } => self.cancel("key", key)?,
             Command::NotifyOwner { key, text } => {
                 let key = format!("{key}/error");

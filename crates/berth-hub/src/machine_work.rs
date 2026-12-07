@@ -76,6 +76,16 @@ pub enum MachineWork {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         role: Option<RoleRun>,
     },
+    Deliver {
+        agent: String,
+        #[serde(default)]
+        branch: Option<String>,
+        to: String,
+        #[serde(default)]
+        via: berth_core::rules::Via,
+        #[serde(default)]
+        requester: Requester,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -341,6 +351,11 @@ impl Store {
                 };
                 (project.id.clone(), *isolation)
             }
+            MachineWork::Deliver { .. } => {
+                return Err(Refusal::Invalid(
+                    "a delivery goes only to the Machine of the Agent that made the change".into(),
+                ))
+            }
             MachineWork::Unknown => {
                 return Err(Refusal::Invalid(
                     "this hub does not know that kind of Machine work".into(),
@@ -394,7 +409,7 @@ impl Store {
         if let Some(order) = &sandbox {
             let channel = match &work {
                 MachineWork::StartAgent { channel, .. } => channel.as_deref(),
-                MachineWork::Unknown => None,
+                MachineWork::Deliver { .. } | MachineWork::Unknown => None,
             };
             order.write(&tx, member, &id, channel)?;
         }

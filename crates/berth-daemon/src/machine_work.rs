@@ -17,6 +17,8 @@ use crate::rule_hubs::RuleHubs;
 use crate::store::Store;
 
 const PULL_EVERY: Duration = Duration::from_secs(5);
+static DELIVERING: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
 const PROJECTS_DIR: &str = "machine-projects";
 const LOST_BY_AN_EARLIER_DAEMON: &str =
     "unknown: berth stopped while it started this Agent, so it is not started again";
@@ -257,6 +259,43 @@ impl Daemon {
     }
 
     async fn take_machine_work(self: &Arc<Self>, hub_key: &str, hub: &HubClient, item: QueuedWork) {
+        if let MachineWork::Deliver {
+            agent,
+            branch,
+            to,
+            via,
+            ..
+        } = &item.work
+        {
+            if !DELIVERING.lock().unwrap().insert(item.id.clone()) {
+                return;
+            }
+            let daemon = self.clone();
+            let hub = hub.clone();
+            let (agent, branch, to, via) = (agent.clone(), branch.clone(), to.clone(), *via);
+            tokio::spawn(async move {
+                let delivered =
+                    crate::deliver::deliver(&daemon.store, &agent, branch.as_deref(), &to, via)
+                        .await;
+                let done = match delivered {
+                    Ok(report) => WorkDone {
+                        id: item.id.clone(),
+                        report: Some(report),
+                        ..WorkDone::default()
+                    },
+                    Err(e) => WorkDone {
+                        id: item.id.clone(),
+                        error: Some(format!("{e:#}")),
+                        ..WorkDone::default()
+                    },
+                };
+                if let Err(e) = hub.machine_work_done(&done).await {
+                    tracing::debug!(work = %item.id, error = %e, "reporting a delivery failed");
+                }
+                DELIVERING.lock().unwrap().remove(&item.id);
+            });
+            return;
+        }
         let outcome = match take_before_start(&self.store, hub_key, &item.id) {
             Ok(Some(outcome)) => outcome,
             Ok(None) => {

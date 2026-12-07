@@ -372,3 +372,133 @@ async fn a_plan_card_answered_in_the_issue_moves_the_work_item_and_a_later_inbox
         posts(&ann, key).await
     );
 }
+
+const DELIVER_RULE: &str = r#"v: 1
+name: ship
+trigger:
+  on: app.called
+  work_item: "{{payload.key}}"
+  filter: { eq: [work_item.state, new] }
+reaction:
+  steps:
+    - transition: { from: new, to: implement }
+    - run_agent:
+        id: build
+        project: PROJECT
+        prompt: "build {{work_item.key}}"
+        role: "jig:implementer"
+        stage: implement
+    - transition: { from: implement, to: verify }
+    - deliver:
+        id: ship
+        from: build
+        require:
+          - name: risk low
+            cond: { eq: [steps.build.report.risk.level, low] }
+    - if:
+        cond: { eq: [steps.ship.outcome, delivered] }
+        then:
+          - transition: { from: verify, to: done }
+        else:
+          - if:
+              cond: { eq: [steps.ship.outcome, held] }
+              then:
+                - ask:
+                    text: "Not delivered: {{steps.ship.failed}}"
+                    options: [deliver, back]
+              else:
+                - transition: { from: verify, to: implement }
+"#;
+
+fn built(level: &str) -> serde_json::Value {
+    json!({
+        "status": "done", "summary": "built", "evidence": [], "notChecked": [], "questions": [],
+        "decisions": [], "branch": "factory/K-1", "commits": [], "validation": [],
+        "risk": { "level": level }
+    })
+}
+
+async fn delivery_for(
+    ann: &HubClient,
+    key: &str,
+    level: &str,
+    seen: &mut Vec<String>,
+) -> Option<QueuedWork> {
+    ann.rule_inbound(&about(&format!("{key}-e"), key))
+        .await
+        .unwrap();
+    let build = next_work(ann, seen).await;
+    seen.push(build.id.clone());
+    done(ann, &build, Some(built(level))).await;
+    settles(ann, key, "verify").await;
+    for _ in 0..30 {
+        let work = ann.machine_work(MACHINE).await.unwrap();
+        if let Some(fresh) = work.into_iter().find(|w| !seen.contains(&w.id)) {
+            seen.push(fresh.id.clone());
+            return Some(fresh);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    None
+}
+
+#[tokio::test]
+async fn a_delivery_runs_on_the_agents_machine_only_when_every_condition_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ann, project) = setup(dir.path()).await;
+    let rule = DELIVER_RULE.replace("PROJECT", &project);
+    let ast = serde_json::to_value(parse_rule(&rule).unwrap()).unwrap();
+    ann.publish_rule(&ast).await.unwrap();
+    let mut seen = Vec::new();
+
+    let ship = delivery_for(&ann, "K-1", "low", &mut seen)
+        .await
+        .expect("a delivery");
+    let MachineWork::Deliver {
+        agent, branch, to, ..
+    } = &ship.work
+    else {
+        panic!("{:?}", ship.work)
+    };
+    assert_eq!(
+        (agent.as_str(), branch.as_deref(), to.as_str()),
+        ("agent-1", Some("factory/K-1"), "main")
+    );
+    done(
+        &ann,
+        &ship,
+        Some(json!({ "outcome": "delivered", "head": "abc" })),
+    )
+    .await;
+    settles(&ann, "K-1", "done").await;
+
+    let held = delivery_for(&ann, "K-2", "medium", &mut seen).await;
+    assert!(held.is_none(), "nothing is delivered: {held:?}");
+    for _ in 0..50 {
+        if ann.work_item("K-2").await.unwrap().item.waiting {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let item = ann.work_item("K-2").await.unwrap().item;
+    assert!(item.waiting, "the Work Item waits for the owner");
+    assert!(
+        posts(&ann, "rules")
+            .await
+            .iter()
+            .any(|p| p.contains("risk low")),
+        "the failed condition is named: {:?}",
+        posts(&ann, "rules").await
+    );
+
+    let ship = delivery_for(&ann, "K-3", "low", &mut seen)
+        .await
+        .expect("a delivery");
+    done(
+        &ann,
+        &ship,
+        Some(json!({ "outcome": "conflict", "error": "CONFLICT (content)" })),
+    )
+    .await;
+    settles(&ann, "K-3", "implement").await;
+}

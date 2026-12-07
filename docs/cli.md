@@ -152,6 +152,19 @@ answer settles the card: the Work Item's log gets an `answered` entry and one `d
 late and logged as `late_answer`; it changes nothing. A new card on the same Work Item replaces
 the open one.
 
+A run never merges on its own; the step `deliver` does, on the Machine of the Agent of its `from`
+step, and only for a personal rule whose every `require` condition holds. Each condition has a
+`name` and a `cond` over the steps before it, for example the implementer's
+`steps.build.report.risk.level` or the verifier's verdict. With `via: push` (the default, for
+repositories where work goes straight to `main`) the Agent's branch is rebased on `to` (`main` when
+left out) and pushed fast-forward, so the repository's own pre-push checks run; then the branch is
+deleted. With `via: merge_request` the open pull request of the branch is merged once every check
+on its head commit is green. The step's `outcome` is `delivered`, `held` with `failed` (the names of
+the conditions that do not hold, `a personal project` among them for a Workspace rule),
+`conflict` when the rebase conflicts, or `checks_failed` when the push is refused; only
+`delivered` changes the repository. Branch on the outcome with `if`: an `ask` makes the Work Item
+wait for the owner, a `transition` sends it back to implement.
+
 People and Agents write rules in YAML. The format is
 [`rules.schema.json`](rules.schema.json), generated from the Rust types. Put comments in `note`
 fields: berth keeps a rule as data and writes its YAML from that, so `#` comments are not kept.

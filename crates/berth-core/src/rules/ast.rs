@@ -327,6 +327,7 @@ pub enum Step {
     RunAgent(RunAgent),
     Transition(Transition),
     Card(Card),
+    Deliver(Deliver),
 }
 
 impl Step {
@@ -340,6 +341,7 @@ impl Step {
             Step::RunAgent(_) => "run_agent",
             Step::Transition(_) => "transition",
             Step::Card(_) => "card",
+            Step::Deliver(_) => "deliver",
         }
     }
 
@@ -353,6 +355,7 @@ impl Step {
             Step::RunAgent(s) => s.id.as_deref(),
             Step::Transition(s) => s.id.as_deref(),
             Step::Card(s) => s.id.as_deref(),
+            Step::Deliver(s) => s.id.as_deref(),
         }
     }
 }
@@ -503,6 +506,42 @@ pub struct Card {
     pub note: Option<String>,
     #[schemars(description = "The id of an earlier `run_agent` step with a `role`.")]
     pub from: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(
+    description = "Delivers the work of the Agent of step `from` to `to` (`main` when left out) on that Agent's Machine, only when the rule is personal and every `require` condition holds. `via: push` rebases the Agent's branch on `to` and pushes it fast-forward, so the repository's pre-push checks run, then deletes the branch; `via: merge_request` merges the open pull request of the branch once its checks are green. The outcome is `delivered`, `held` (with `failed`, the names of the conditions that do not hold), `conflict` (the rebase conflicts) or `checks_failed`; nothing is pushed unless it is `delivered`."
+)]
+pub struct Deliver {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[schemars(description = "The id of an earlier `run_agent` step whose Agent made the change.")]
+    pub from: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    #[serde(default)]
+    pub via: Via,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub require: Vec<Condition>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Via {
+    #[default]
+    Push,
+    MergeRequest,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(description = "A named condition: `failed` lists its `name` when `cond` does not hold.")]
+pub struct Condition {
+    pub name: String,
+    pub cond: Filter,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
