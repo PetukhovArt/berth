@@ -221,3 +221,30 @@ reaction:
         .iter()
         .any(|e| e.kind == "run_stopped" && e.run == live));
 }
+
+#[tokio::test]
+async fn a_work_item_whose_run_asks_the_owner_is_waiting() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    let ann = HubClient::new(&url, &member(&url).await).unwrap();
+    publish(
+        &ann,
+        r#"v: 1
+name: blocked
+trigger:
+  on: app.called
+  work_item: "{{payload.key}}"
+reaction:
+  steps:
+    - transition: { from: new, to: blocked }
+    - ask: { id: unblock, text: "unblock?", options: [retry, close] }
+"#,
+    )
+    .await;
+
+    assert_eq!(ann.rule_inbound(&about("e1", "K-9")).await.unwrap(), 1);
+
+    let items = ann.work_items().await.unwrap();
+    assert_eq!(items.len(), 1);
+    assert!(items[0].waiting, "{items:?}");
+}

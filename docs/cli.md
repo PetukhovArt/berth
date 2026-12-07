@@ -255,6 +255,16 @@ comments` and `label` (or `create --label`) needs `--mirror labels`; without the
 and says which right is off. Agents get the same calls as the `berth_tracker` MCP tool, without
 `bind`.
 
+With `--mirror`, the daemon also shows the factory's progress on each issue that has a Work Item.
+With `labels`, the issue gets `factory-working` while its Work Item is being worked on, and
+`factory-waiting` while a run of the Work Item waits for your answer to an `ask`. With
+`comments`, it gets a comment when the factory takes it, naming the Channel, and another when the
+label is removed and the factory stops. When the issue is closed, for example by a merged pull
+request that closes it, both labels go away and no comment is added. Every comment and label change
+the daemon makes with your token is logged, and each comment ends with a "Posted by the berth
+factory" line. `berth tracker comment` adds the same line. The factory's own comments never make a
+`tracker.issue_commented` Event.
+
 `bind` makes the label in the tracker and every forge where it is missing, and its `problems` list
 each repository where it could not. The daemon then polls the bound tracker every minute, while the
 desktop app is closed too, and turns what it sees into Events for rules:

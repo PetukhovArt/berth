@@ -1,6 +1,7 @@
 mod credentials;
 pub(crate) mod forge_watch;
 mod github;
+mod mirror;
 pub(crate) mod watcher;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -157,7 +158,8 @@ pub(crate) async fn run(
                 bail!("comments are off for this Workspace's tracker binding (mirror comments)");
             }
             let (project, number) = key_of(binding, key)?;
-            json!({ "url": hub.comment(&project.project, number, body).await? })
+            let body = mirror::signed(body);
+            json!({ "url": hub.comment(&project.project, number, &body).await? })
         }
         TrackerCall::Label { key, add, remove } => {
             if !binding.mirror.labels {
@@ -183,13 +185,18 @@ pub(crate) async fn run(
 }
 
 pub(crate) async fn labels_in(binding: &TrackerBinding, hub: &Github) -> Vec<String> {
-    let label = binding.intake_label();
     let mut problems = Vec::new();
     for project in std::iter::once(&binding.tracker).chain(&binding.forges) {
-        if let Err(e) = hub.ensure_label(&project.project, label).await {
-            problems.push(format!(
-                "the label `{label}` is missing in {project} and could not be made: {e:#}"
-            ));
+        let mut labels = vec![binding.intake_label()];
+        if binding.mirror.labels && *project == binding.tracker {
+            labels.extend([mirror::WORKING, mirror::WAITING]);
+        }
+        for label in labels {
+            if let Err(e) = hub.ensure_label(&project.project, label).await {
+                problems.push(format!(
+                    "the label `{label}` is missing in {project} and could not be made: {e:#}"
+                ));
+            }
         }
     }
     problems
@@ -227,10 +234,44 @@ pub(crate) async fn handle(
                     "Workspace `{workspace}` has no tracker: bind one with `berth tracker bind`"
                 )
             })?;
-            run(&bound, &call, &driver(&bound).await?).await?
+            let reply = run(&bound, &call, &driver(&bound).await?).await?;
+            log_own_write(store, &workspace, &bound, &call, &reply)?;
+            reply
         }
     };
     Ok(serde_json::to_string(&reply)?)
+}
+
+fn log_own_write(
+    store: &Store,
+    workspace: &str,
+    binding: &TrackerBinding,
+    call: &TrackerCall,
+    reply: &Value,
+) -> Result<()> {
+    match call {
+        TrackerCall::Comment { key, .. } => {
+            let (project, number) = key_of(binding, key)?;
+            let url = reply["url"].as_str().unwrap_or_default();
+            mirror::log_comment(
+                store,
+                workspace,
+                &format!("{}#{number}", project.project),
+                url,
+            )
+        }
+        TrackerCall::Label { key, add, remove } => {
+            let (project, number) = key_of(binding, key)?;
+            let change = format!("+{} -{}", add.join(","), remove.join(","));
+            mirror::log_label(
+                store,
+                workspace,
+                &format!("{}#{number}", project.project),
+                &change,
+            )
+        }
+        _ => Ok(()),
+    }
 }
 
 pub(crate) fn reply(req_id: u64, result: Result<String>) -> ServerEvent {
@@ -252,6 +293,8 @@ fn now_ms() -> i64 {
 
 #[cfg(test)]
 mod forge_watch_tests;
+#[cfg(test)]
+mod mirror_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

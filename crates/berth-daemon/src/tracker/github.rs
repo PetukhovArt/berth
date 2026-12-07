@@ -1,6 +1,6 @@
 use anyhow::{bail, Context, Result};
 use berth_core::tracker::{LinkKind, TrackerComment, TrackerIssue};
-use reqwest::{Method, RequestBuilder};
+use reqwest::{Method, RequestBuilder, StatusCode};
 use serde_json::{json, Value};
 
 const DOTCOM_API: &str = "https://api.github.com";
@@ -176,7 +176,15 @@ impl Github {
         }
         for label in remove {
             let path = format!("/repos/{project}/issues/{number}/labels/{}", encode(label));
-            self.send(self.request(Method::DELETE, &path)).await?;
+            let response = self
+                .request(Method::DELETE, &path)
+                .send()
+                .await
+                .context("GitHub did not answer")?;
+            let status = response.status();
+            if !status.is_success() && status != StatusCode::NOT_FOUND {
+                bail!("GitHub answered {status} removing the label `{label}`");
+            }
         }
         let now = self
             .get(&format!("/repos/{project}/issues/{number}/labels"))

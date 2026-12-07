@@ -248,7 +248,7 @@ How a `run_agent` step with a `role` ends: the Agent's last message starts with 
 _Avoid_: result, summary (a Channel post kind), verdict
 
 **Tracker Binding**
-What links a Workspace to its trackers, kept by the daemon (`workspace_trackers`, `crates/berth-daemon/src/tracker/`): the task tracker project, the forge projects, how a merge request names its task (`key_in_branch`, `key_in_title`, `closing_reference`), the mirror rights (`labels`, `comments`), the allowlist of people whose label counts, and the intake label (`factory-inbox` by default) that hands an issue over. A `berth tracker` call outside it is refused.
+What links a Workspace to its trackers, kept by the daemon (`workspace_trackers`, `crates/berth-daemon/src/tracker/`): the task tracker project, the forge projects, how a merge request names its task (`key_in_branch`, `key_in_title`, `closing_reference`), the mirror rights (`labels`, `comments`: what the daemon writes back about each Work Item, `tracker/mirror.rs`, logging every write so the factory's comments never count as the owner's), the allowlist of people whose label counts, and the intake label (`factory-inbox` by default) that hands an issue over. A `berth tracker` call outside it is refused.
 _Avoid_: tracker config, integration
 
 **Rule draft**

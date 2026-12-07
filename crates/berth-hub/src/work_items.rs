@@ -35,6 +35,8 @@ pub struct WorkItemView {
     pub updated_at: i64,
     #[serde(default)]
     pub live_run: Option<String>,
+    #[serde(default)]
+    pub waiting: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -339,7 +341,9 @@ pub(crate) fn transition(
 
 const SELECT_VIEW: &str = "SELECT w.key, w.created_at,
        (SELECT MAX(at) FROM work_item_log l WHERE l.key = w.key),
-       (SELECT id FROM rule_runs r WHERE r.work_item = w.key AND r.status = 'live' LIMIT 1)
+       (SELECT id FROM rule_runs r WHERE r.work_item = w.key AND r.status = 'live' LIMIT 1),
+       EXISTS(SELECT 1 FROM rule_waits q JOIN rule_runs r ON r.id = q.run
+              WHERE r.work_item = w.key AND r.status = 'live' AND q.options IS NOT NULL)
      FROM work_items w";
 
 fn view_rows(db: &Connection, sql: &str, p: impl rusqlite::Params) -> Result<Vec<WorkItemView>> {
@@ -351,17 +355,19 @@ fn view_rows(db: &Connection, sql: &str, p: impl rusqlite::Params) -> Result<Vec
                 r.get::<_, i64>(1)?,
                 r.get::<_, Option<i64>>(2)?,
                 r.get::<_, Option<String>>(3)?,
+                r.get::<_, bool>(4)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     rows.into_iter()
-        .map(|(key, created_at, updated_at, live_run)| {
+        .map(|(key, created_at, updated_at, live_run, waiting)| {
             Ok(WorkItemView {
                 state: state(db, &key)?.unwrap_or_else(|| WORK_ITEM_NEW.to_owned()),
                 key,
                 created_at,
                 updated_at: updated_at.unwrap_or(created_at),
                 live_run,
+                waiting,
             })
         })
         .collect()

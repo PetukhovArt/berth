@@ -31,10 +31,16 @@ impl Watcher for TrackerWatcher {
         Box::pin(async move {
             loop {
                 for (workspace, binding) in bindings(&self.daemon.store).unwrap_or_default() {
+                    let store = &self.daemon.store;
                     let polled = match super::driver(&binding).await {
-                        Ok(hub) => {
-                            poll(&self.daemon.store, &workspace, &binding, &hub, &emit).await
-                        }
+                        Ok(hub) => match poll(store, &workspace, &binding, &hub, &emit).await {
+                            Ok(()) => {
+                                let items = work_items(&binding).await;
+                                super::mirror::reconcile(store, &workspace, &binding, &hub, &items)
+                                    .await
+                            }
+                            Err(e) => Err(e),
+                        },
                         Err(e) => Err(e),
                     };
                     if let Err(e) = polled {
@@ -45,6 +51,21 @@ impl Watcher for TrackerWatcher {
             }
         })
     }
+}
+
+async fn work_items(binding: &TrackerBinding) -> Vec<berth_hub::WorkItemView> {
+    if !binding.mirror.labels && !binding.mirror.comments {
+        return Vec::new();
+    }
+    let hubs = crate::rule_hubs::RuleHubs::now();
+    let mut items = Vec::new();
+    for (hub_key, hub) in hubs.reachable() {
+        match hub.work_items().await {
+            Ok(found) => items.extend(found),
+            Err(e) => tracing::debug!(hub = hub_key, error = %e, "reading Work Items failed"),
+        }
+    }
+    items
 }
 
 pub(crate) fn bindings(store: &Store) -> Result<Vec<(String, TrackerBinding)>> {
@@ -75,13 +96,13 @@ fn fingerprint(text: &str) -> String {
     format!("{hash:016x}")
 }
 
-fn snapshot_of(seen: &Seen, label: &str, taken: bool) -> Snapshot {
+fn snapshot_of(seen: &Seen, label: &str, taken: bool, own_comments: u64) -> Snapshot {
     Snapshot {
         taken,
         state: seen.issue.state.clone(),
         labeled: seen.issue.labels.iter().any(|l| l == label),
         body: fingerprint(&seen.issue.body),
-        comments: seen.comments,
+        comments: seen.comments.saturating_sub(own_comments),
     }
 }
 
@@ -254,7 +275,8 @@ pub(crate) async fn poll(
                 Change::Offered
             });
         }
-        let now = snapshot_of(&seen, label, taken);
+        let own = super::mirror::own_comment_count(store, workspace, &seen.issue.key)?;
+        let now = snapshot_of(&seen, label, taken, own);
         match &before {
             Some(before) => events.extend(changes(before, &now)),
             None if !labeled_now => continue,

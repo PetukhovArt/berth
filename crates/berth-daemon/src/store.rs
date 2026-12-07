@@ -593,6 +593,22 @@ const MIGRATIONS: &[&str] = &[
       PRIMARY KEY (key, head)
     );
     ",
+    "
+    CREATE TABLE tracker_writes (
+      workspace_id TEXT NOT NULL,
+      key          TEXT NOT NULL,
+      kind         TEXT NOT NULL,
+      id           TEXT NOT NULL,
+      at           INTEGER NOT NULL
+    );
+    CREATE INDEX tracker_writes_key ON tracker_writes (workspace_id, key, kind);
+    CREATE TABLE tracker_mirror (
+      workspace_id TEXT NOT NULL,
+      key          TEXT NOT NULL,
+      shown        TEXT NOT NULL,
+      PRIMARY KEY (workspace_id, key)
+    );
+    ",
 ];
 
 pub struct Store {
