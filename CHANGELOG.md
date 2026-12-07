@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added reachability to placement: each Machine checks which Project hosts and `run_agent` `reaches` hosts it can connect to, a rule's run goes only to a Machine that reaches them all, and otherwise waits with the unreachable host on its Work Item (#132)
 - Added load-aware placement: Machines report free memory and CPU load, the hub skips a loaded one and prefers the most headroom, a rule's run waits with its reason on the Work Item when no Machine has room, `run_agent` takes named `semaphores` that `machine_semaphores` limits, and Agents started by rules run below normal priority (#114)
 - Added the project Channel: in a Channel named like a project, a question goes to a foreman Agent of the Workspace, a message naming a taken issue goes to its run, `/issue <text>` drafts an issue in the bound tracker behind a card, `/take <key>` hands an issue to the factory without its label, and `/new` and `/help` work (#121)
 - Added the `deliver` step to rules: on the Agent's Machine it rebases the Agent's branch on `main` and pushes it fast-forward through the pre-push checks, or merges its green pull request, only for a personal rule whose named conditions all hold, and reports `delivered`, `held`, `conflict` or `checks_failed` (#122)

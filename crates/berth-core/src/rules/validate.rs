@@ -408,6 +408,13 @@ impl Validator {
                 if run.semaphores.iter().any(|name| name.trim().is_empty()) {
                     self.report_at("semaphores", "a semaphore has no name");
                 }
+                if let Some(host) = run
+                    .reaches
+                    .iter()
+                    .find(|host| crate::machines::endpoint(host).is_none())
+                {
+                    self.report_at("reaches", format!("`{host}` names no host"));
+                }
                 if let Some(stage) = &run.stage {
                     if run.role.is_none() {
                         self.report_at(

@@ -349,6 +349,10 @@ _Avoid_: runner, worker, node, host (alone)
 
 **Semaphore**
 A name a Machine limits with a number of permits (`machine_semaphores`, such as `cargo: 2`), reported in its registration. A rule's `run_agent` step that names it (`semaphores`) is placed only where a permit is free and holds it from placement until the Machine reports the work done (`permits_held` in `crates/berth-hub/src/machine_work.rs`). A name the Machine does not list is not limited.
+
+**Reach**
+Whether a Machine could open a TCP connection to a host at its last registration (`reaches` in its facts, `crates/berth-daemon/src/reach.rs`). The hub names the hosts to check (the host of every Project's remote on 443, and the `reaches` of waiting runs); placement skips a Machine that failed one a run needs and the run waits naming the host. A host never checked does not hold a run back.
+_Avoid_: connectivity, online, VPN status
 _Avoid_: lock, slot, token
 
 **Isolation**

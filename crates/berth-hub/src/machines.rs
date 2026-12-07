@@ -73,6 +73,8 @@ pub struct MachineView {
     pub live: bool,
     #[serde(default)]
     pub detail: Option<MachineDetail>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub probe: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,11 +132,14 @@ pub(crate) async fn register(
         store.register_machine(&member, &b)?;
         let mut seen = s.machines_seen.lock().unwrap();
         seen.touch(&b.id);
+        let probe =
+            crate::machine_work::endpoints_to_probe(&store.db).map_err(Refusal::Internal)?;
         store
             .machine_views(&member, &seen)
             .map_err(Refusal::Internal)?
             .into_iter()
             .find(|m| m.id == b.id)
+            .map(|view| MachineView { probe, ..view })
     };
     Ok(Json(json!(view)))
 }
@@ -532,6 +537,7 @@ impl Store {
                 owner,
                 owner_name,
                 detail,
+                probe: Vec::new(),
             });
         }
         Ok(views)

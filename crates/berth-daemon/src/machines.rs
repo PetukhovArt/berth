@@ -136,6 +136,7 @@ pub(crate) async fn registration(
             "capacity": { "max": config.machine_max_agents, "running": running_agents(store)? },
             "load": crate::metrics::host_load(),
             "semaphores": config.machine_semaphores,
+            "reaches": crate::reach::reported(),
             "projects": hub_project_ids(store, hub_key)?,
             "berth": env!("CARGO_PKG_VERSION"),
             "container": container_fact(config),
@@ -151,7 +152,9 @@ async fn register_on(
     hub: &HubClient,
 ) -> Result<MachineView> {
     let registration = registration(daemon, config, hub_key).await?;
-    hub.register_machine(&registration).await
+    let view = hub.register_machine(&registration).await?;
+    crate::reach::probe_later(view.probe.clone());
+    Ok(view)
 }
 
 #[derive(Serialize)]

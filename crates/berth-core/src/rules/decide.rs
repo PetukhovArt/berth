@@ -72,6 +72,8 @@ pub enum Command {
         stage: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         semaphores: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        reaches: Vec<String>,
     },
     Transition {
         key: String,
@@ -595,6 +597,7 @@ impl Run<'_> {
                     role: run.role.clone(),
                     stage: run.stage.clone(),
                     semaphores: run.semaphores.clone(),
+                    reaches: run.reaches.clone(),
                 });
                 Awaiting::Result
             }

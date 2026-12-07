@@ -743,6 +743,7 @@ mod tests {
                     channel: None,
                     role: None,
                     semaphores: Vec::new(),
+                    reaches: Vec::new(),
                 },
             })
             .await

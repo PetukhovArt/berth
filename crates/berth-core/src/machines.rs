@@ -53,6 +53,38 @@ pub struct Candidate {
     pub holds_project: bool,
     pub load: Option<Load>,
     pub permits: Vec<Permits>,
+    pub reaches: Vec<(String, bool)>,
+}
+
+pub struct Demand<'a> {
+    pub labels: &'a [String],
+    pub semaphores: &'a [String],
+    pub endpoints: &'a [String],
+}
+
+pub fn endpoint(text: &str) -> Option<String> {
+    let text = text.trim();
+    let (rest, port) = if let Some(rest) = text.strip_prefix("ssh://") {
+        (rest, 22)
+    } else if let Some(rest) = text.strip_prefix("https://") {
+        (rest, 443)
+    } else if let Some(rest) = text.strip_prefix("http://") {
+        (rest, 80)
+    } else if let Some((user_host, _)) = text.split_once(':').filter(|(h, _)| h.contains('@')) {
+        let host = user_host.rsplit('@').next()?;
+        return (!host.is_empty()).then(|| format!("{host}:22"));
+    } else {
+        (text, 443)
+    };
+    let authority = rest.split('/').next()?;
+    let host_port = authority.rsplit('@').next()?;
+    if host_port.is_empty() {
+        return None;
+    }
+    Some(match host_port.rsplit_once(':') {
+        Some((host, p)) if !host.is_empty() && p.parse::<u16>().is_ok() => host_port.to_owned(),
+        _ => format!("{host_port}:{port}"),
+    })
 }
 
 pub const MIN_FREE_MEMORY_MB: u64 = 1024;
@@ -92,13 +124,14 @@ pub enum Unfit {
     Full { max: u32 },
     Loaded(String),
     NoPermit { name: String, max: u32 },
+    Unreachable(String),
 }
 
 impl Unfit {
     pub fn waits(&self) -> bool {
         matches!(
             self,
-            Unfit::Full { .. } | Unfit::Loaded(_) | Unfit::NoPermit { .. }
+            Unfit::Full { .. } | Unfit::Loaded(_) | Unfit::NoPermit { .. } | Unfit::Unreachable(_)
         )
     }
 }
@@ -113,15 +146,17 @@ impl std::fmt::Display for Unfit {
             Unfit::NoPermit { name, max } => {
                 write!(f, "has its {max} `{name}` permits taken")
             }
+            Unfit::Unreachable(endpoint) => write!(f, "does not reach {endpoint}"),
         }
     }
 }
 
 pub fn pick<'a>(
-    needs: &[String],
-    wants: &[String],
+    demand: &Demand,
     candidates: &'a [Candidate],
 ) -> Result<&'a Candidate, Vec<(String, Unfit)>> {
+    let needs = demand.labels;
+    let wants = demand.semaphores;
     let mut refused = Vec::new();
     let mut fit: Vec<&Candidate> = Vec::new();
     for c in candidates {
@@ -138,6 +173,12 @@ pub fn pick<'a>(
             Some(Unfit::Full { max: c.max })
         } else if let Some(why) = c.load.as_ref().and_then(Load::short) {
             Some(Unfit::Loaded(why))
+        } else if let Some(endpoint) = demand
+            .endpoints
+            .iter()
+            .find(|e| c.reaches.iter().any(|(r, ok)| r == *e && !ok))
+        {
+            Some(Unfit::Unreachable(endpoint.clone()))
         } else {
             wants.iter().find_map(|want| {
                 c.permits
@@ -192,6 +233,15 @@ mod tests {
                     held: *held,
                 })
                 .collect(),
+            reaches: Vec::new(),
+        }
+    }
+
+    fn demand<'a>(labels: &'a [String], semaphores: &'a [String]) -> Demand<'a> {
+        Demand {
+            labels,
+            semaphores,
+            endpoints: &[],
         }
     }
 
@@ -203,12 +253,12 @@ mod tests {
             machine("small", Some((2_000, 10)), &[]),
             machine("big", Some((16_000, 30)), &[]),
         ];
-        assert_eq!(pick(&needs, &[], &all).unwrap().name, "big");
+        assert_eq!(pick(&demand(&needs, &[]), &all).unwrap().name, "big");
         let loaded = [
             machine("busy", Some((500, 10)), &[]),
             machine("hot", Some((9_000, 99)), &[]),
         ];
-        let refused = pick(&needs, &[], &loaded).unwrap_err();
+        let refused = pick(&demand(&needs, &[]), &loaded).unwrap_err();
         assert!(refused.iter().all(|(_, why)| why.waits()), "{refused:?}");
         assert_eq!(refused[0].1.to_string(), "has 500 MB of memory free");
     }
@@ -218,15 +268,56 @@ mod tests {
         let needs = vec!["isolation:host".to_owned()];
         let wants = vec!["cargo".to_owned()];
         let held = [machine("a", None, &[("cargo", 2, 2)])];
-        let refused = pick(&needs, &wants, &held).unwrap_err();
+        let refused = pick(&demand(&needs, &wants), &held).unwrap_err();
         assert!(refused[0].1.waits());
         assert_eq!(refused[0].1.to_string(), "has its 2 `cargo` permits taken");
         let free = [machine("a", None, &[("cargo", 2, 1)])];
-        assert!(pick(&needs, &wants, &free).is_ok());
+        assert!(pick(&demand(&needs, &wants), &free).is_ok());
         let undeclared = [machine("a", None, &[("stand", 1, 1)])];
         assert!(
-            pick(&needs, &wants, &undeclared).is_ok(),
+            pick(&demand(&needs, &wants), &undeclared).is_ok(),
             "an undeclared name is not limited"
         );
+    }
+
+    #[test]
+    fn endpoints_come_from_remotes_and_bare_hosts() {
+        assert_eq!(
+            endpoint("git@gitlab.corp:team/app.git").as_deref(),
+            Some("gitlab.corp:22")
+        );
+        assert_eq!(
+            endpoint("ssh://git@host:2222/a/b").as_deref(),
+            Some("host:2222")
+        );
+        assert_eq!(
+            endpoint("https://github.com/org/app.git").as_deref(),
+            Some("github.com:443")
+        );
+        assert_eq!(
+            endpoint("stand1.corp:22").as_deref(),
+            Some("stand1.corp:22")
+        );
+        assert_eq!(endpoint("jira.corp").as_deref(), Some("jira.corp:443"));
+        assert_eq!(endpoint(""), None);
+    }
+
+    #[test]
+    fn a_machine_that_does_not_reach_an_endpoint_waits_and_names_it() {
+        let needs = vec!["isolation:host".to_owned()];
+        let endpoints = vec!["gitlab.corp:22".to_owned()];
+        let mut off = machine("home", None, &[]);
+        off.reaches = vec![("gitlab.corp:22".into(), false)];
+        let mut on = machine("office", None, &[]);
+        on.reaches = vec![("gitlab.corp:22".into(), true)];
+        let demand = Demand {
+            labels: &needs,
+            semaphores: &[],
+            endpoints: &endpoints,
+        };
+        assert_eq!(pick(&demand, &[off.clone(), on]).unwrap().name, "office");
+        let refused = pick(&demand, &[off]).unwrap_err();
+        assert!(refused[0].1.waits());
+        assert_eq!(refused[0].1.to_string(), "does not reach gitlab.corp:22");
     }
 }

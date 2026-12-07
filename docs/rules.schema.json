@@ -569,6 +569,13 @@
         "prompt": {
           "$ref": "#/$defs/Template"
         },
+        "reaches": {
+          "description": "Hosts the run must reach, such as a tracker behind a VPN or an SSH stand host: `host`, `host:port` (443 when left out) or a git remote. The host of the Project's remote is always added. The run goes only to a Machine that reached them all at its last check, and waits with the unreachable host named otherwise.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "role": {
           "description": "The role the Agent plays, such as `jig:triage`: the harness starts as that agent, and the step waits for the role report (a `STATUS:` line and one JSON block ending the last message). A failed run is retried twice.",
           "type": [

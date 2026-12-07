@@ -54,6 +54,7 @@ pub mod prewarm;
 pub mod project_pins;
 pub mod pty;
 pub mod questions_on_prompt;
+mod reach;
 pub mod registry;
 pub mod restore;
 pub mod resume_check;

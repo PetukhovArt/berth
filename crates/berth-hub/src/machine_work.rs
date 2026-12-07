@@ -8,7 +8,7 @@ use anyhow::Result;
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::Json;
-use berth_core::machines::{pick, Candidate, Isolation, Load, Permits};
+use berth_core::machines::{endpoint, pick, Candidate, Demand, Isolation, Load, Permits};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -77,6 +77,8 @@ pub enum MachineWork {
         role: Option<RoleRun>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         semaphores: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        reaches: Vec<String>,
     },
     Deliver {
         agent: String,
@@ -310,6 +312,14 @@ fn candidate(db: &Connection, m: &Listed, project: &str, seen: &MachinesSeen) ->
             });
         }
     }
+    let reaches = m.facts["reaches"]
+        .as_object()
+        .map(|all| {
+            all.iter()
+                .filter_map(|(host, ok)| Some((host.clone(), ok.as_bool()?)))
+                .collect()
+        })
+        .unwrap_or_default();
     Ok(Candidate {
         id: m.id.clone(),
         name: m.name.clone(),
@@ -320,7 +330,23 @@ fn candidate(db: &Connection, m: &Listed, project: &str, seen: &MachinesSeen) ->
         holds_project,
         load,
         permits,
+        reaches,
     })
+}
+
+pub(crate) fn endpoints_to_probe(db: &Connection) -> Result<Vec<String>> {
+    let mut st = db.prepare(
+        "SELECT remote FROM projects WHERE remote <> ''
+         UNION SELECT e.value FROM machine_work w, json_tree(w.payload) t, json_each(t.value) e
+         WHERE w.status = 'unplaced' AND t.key = 'reaches' AND t.type = 'array'",
+    )?;
+    let texts = st
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut found: Vec<String> = texts.iter().filter_map(|t| endpoint(t)).collect();
+    found.sort();
+    found.dedup();
+    Ok(found)
 }
 
 fn permits_held(db: &Connection, machine: &str, name: &str) -> Result<u32> {
@@ -356,7 +382,7 @@ impl Store {
             needs,
             mut work,
         } = placement;
-        let (project, isolation, wants) = match &mut work {
+        let (project, isolation, wants, endpoints) = match &mut work {
             MachineWork::StartAgent {
                 project,
                 isolation,
@@ -364,6 +390,7 @@ impl Store {
                 prompt,
                 harness,
                 semaphores,
+                reaches,
                 ..
             } => {
                 if project.id.trim().is_empty() || harness.trim().is_empty() {
@@ -378,7 +405,18 @@ impl Store {
                     member: member.id.clone(),
                     name: member.name.clone(),
                 };
-                (project.id.clone(), *isolation, semaphores.clone())
+                let mut endpoints: Vec<String> = std::iter::once(project.remote.as_str())
+                    .chain(reaches.iter().map(String::as_str))
+                    .filter_map(endpoint)
+                    .collect();
+                endpoints.sort();
+                endpoints.dedup();
+                (
+                    project.id.clone(),
+                    *isolation,
+                    semaphores.clone(),
+                    endpoints,
+                )
             }
             MachineWork::Deliver { .. } => {
                 return Err(Refusal::Invalid(
@@ -412,7 +450,14 @@ impl Store {
         };
         let (machine, machine_name) = match &sandbox {
             Some(order) => (order.machine().to_owned(), order.name().to_owned()),
-            None => self.pick_machine(member, &on, &needs, &wants, &project, seen, own_only)?,
+            None => {
+                let demand = Demand {
+                    labels: &needs,
+                    semaphores: &wants,
+                    endpoints: &endpoints,
+                };
+                self.pick_machine(member, &on, &demand, &project, seen, own_only)?
+            }
         };
 
         let id = match queued {
@@ -467,16 +512,11 @@ impl Store {
         })
     }
 
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "each argument is one placement input; a struct for one private caller adds nothing"
-    )]
     fn pick_machine(
         &self,
         member: &Member,
         on: &PlaceTarget,
-        needs: &[String],
-        wants: &[String],
+        demand: &Demand,
         project: &str,
         seen: &MachinesSeen,
         own_only: bool,
@@ -514,7 +554,7 @@ impl Store {
             .iter()
             .map(|m| candidate(&self.db, m, project, seen))
             .collect::<Result<Vec<_>>>()?;
-        let chosen = pick(needs, wants, &candidates).map_err(|refused| {
+        let chosen = pick(demand, &candidates).map_err(|refused| {
             let reasons: Vec<String> = refused
                 .iter()
                 .map(|(name, why)| format!("`{name}` {why}"))

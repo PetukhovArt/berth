@@ -34,6 +34,7 @@ pub(crate) struct Ask<'a> {
     pub(crate) own_only: bool,
     pub(crate) role: Option<RoleRun>,
     pub(crate) semaphores: &'a [String],
+    pub(crate) reaches: &'a [String],
 }
 
 #[derive(Serialize, Deserialize)]
@@ -145,6 +146,7 @@ impl Store {
                     channel: None,
                     role: ask.role.clone(),
                     semaphores: ask.semaphores.to_vec(),
+                    reaches: ask.reaches.to_vec(),
                 },
             },
             own_only: ask.own_only,

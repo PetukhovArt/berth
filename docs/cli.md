@@ -477,7 +477,13 @@ one whose permits of a semaphore the work needs are all taken (`machine_semaphor
 is skipped only for such a reason (full, loaded or out of permits), a rule's run waits instead of
 failing: its Work Item reads as waiting, with the reason, and the run starts on the first Machine
 that frees up. A permit is held from placement until the Machine reports the work done. Agents that
-rules start run below normal priority, and so does everything they start. That Machine
+rules start run below normal priority, and so does everything they start. Each Machine also checks
+which hosts it reaches, so a tracker or forge behind a VPN is not handed to a Machine off it: the
+host of every Project's remote (on port 443) and each host a waiting run names in its `run_agent`
+step's `reaches` (`host`, `host:port` or a git remote, such as an SSH stand host). The check
+is a TCP connect, through `https_proxy` for ports 443 and 80 unless `no_proxy` names the host, and
+it repeats each time the Machine registers. A run goes only to a Machine that reached all of them at
+its last check; when none did, it waits and its Work Item names the host. That Machine
 takes the work within 5 seconds, clones the Project from its origin into `machine_projects_dir` when it
 has no copy, starts the Agent on the host and adds you to the session's Channel, where it says it
 started. A Machine that cannot take it says why, one line per Machine. Container isolation is not

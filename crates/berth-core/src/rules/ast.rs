@@ -483,6 +483,11 @@ pub struct RunAgent {
         description = "Named semaphores the run takes one permit of each, such as `cargo` or `stand`, on the Machine that runs it. A Machine grants as many permits of a name as its `machine_semaphores` setting says and any number of a name it does not list; the run waits for a Machine with a free permit and gives it back when its work is done."
     )]
     pub semaphores: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(
+        description = "Hosts the run must reach, such as a tracker behind a VPN or an SSH stand host: `host`, `host:port` (443 when left out) or a git remote. The host of the Project's remote is always added. The run goes only to a Machine that reached them all at its last check, and waits with the unreachable host named otherwise."
+    )]
+    pub reaches: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

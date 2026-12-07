@@ -133,6 +133,7 @@ pub(crate) async fn place_in(daemon: &Daemon, hubs: &RuleHubs, ask: PlaceAsk) ->
             channel,
             role: None,
             semaphores: Vec::new(),
+            reaches: Vec::new(),
         },
     };
     let placed = hub.place(&placement).await?;

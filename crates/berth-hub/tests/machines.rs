@@ -172,6 +172,7 @@ fn start(isolation: Isolation) -> MachineWork {
         channel: None,
         role: None,
         semaphores: Vec::new(),
+        reaches: Vec::new(),
     }
 }
 

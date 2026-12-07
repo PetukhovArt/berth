@@ -161,3 +161,53 @@ async fn placement_skips_a_loaded_machine_and_a_run_waits_for_a_permit() {
         .expect("every Machine is loaded: K-3 waits");
     assert!(why.contains("is 99% busy"), "{why}");
 }
+
+async fn register_reaching(ann: &HubClient, id: &str, reaches: Value) -> Vec<String> {
+    ann.register_machine(&MachineRegistration {
+        id: id.into(),
+        name: format!("box-{id}"),
+        labels: vec!["os:linux".into(), "isolation:host".into()],
+        facts: json!({
+            "capacity": { "max": 4, "running": 0 },
+            "load": load(16000, 10),
+            "reaches": reaches,
+        }),
+        accepts: vec!["own".into()],
+    })
+    .await
+    .unwrap()
+    .probe
+}
+
+#[tokio::test]
+async fn a_run_goes_only_to_a_machine_that_reaches_the_project_host() {
+    let dir = tempfile::tempdir().unwrap();
+    let ann = setup(dir.path()).await;
+    let off_vpn = json!({ "example.com:443": false });
+
+    let probe = register_reaching(&ann, LOADED, off_vpn.clone()).await;
+    assert_eq!(
+        probe,
+        vec!["example.com:443".to_owned()],
+        "the hub asks for the Project's host"
+    );
+    register_reaching(&ann, ROOMY, off_vpn).await;
+
+    ann.rule_inbound(&about("K-1")).await.unwrap();
+    let why = waiting_for(&ann, "K-1")
+        .await
+        .expect("no Machine reaches the host: K-1 waits");
+    assert!(why.contains("does not reach example.com:443"), "{why}");
+
+    register_reaching(&ann, ROOMY, json!({ "example.com:443": true })).await;
+    let mut placed = Vec::new();
+    for _ in 0..60 {
+        placed = work_on(&ann, ROOMY).await;
+        if !placed.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(placed.len(), 1, "K-1 runs on the Machine on the VPN");
+    assert!(work_on(&ann, LOADED).await.is_empty());
+}
