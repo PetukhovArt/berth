@@ -59,6 +59,7 @@ pub struct ProviderConfig {
     pub scopes: Vec<String>,
     pub groups_claim: Option<String>,
     pub ca: Option<PathBuf>,
+    pub insecure_http: bool,
     pub allow: Allow,
     pub default_role: Option<String>,
     pub roles: Vec<RoleRule>,
@@ -222,6 +223,8 @@ struct ProviderSection {
     groups_claim: Option<String>,
     ca: Option<PathBuf>,
     #[serde(default)]
+    insecure_http: bool,
+    #[serde(default)]
     allow: Allow,
     default_role: Option<String>,
     #[serde(default)]
@@ -283,8 +286,8 @@ fn provider(section: ProviderSection, base: &Path) -> Result<ProviderConfig> {
         .with_context(|| format!("provider `{id}`: the issuer is not a URL"))?;
     match issuer.scheme() {
         "https" => {}
-        "http" if is_loopback_host(&issuer) => {}
-        _ => bail!("provider `{id}`: the issuer must be https (plain http only on loopback)"),
+        "http" if is_loopback_host(&issuer) || section.insecure_http => {}
+        _ => bail!("provider `{id}`: the issuer must be https (plain http only on loopback or with insecure_http = true)"),
     }
     for rule in &section.roles {
         if rule.group.is_some() == rule.claim.is_some() {
@@ -304,6 +307,7 @@ fn provider(section: ProviderSection, base: &Path) -> Result<ProviderConfig> {
         scopes: section.scopes,
         groups_claim: section.groups_claim,
         ca: section.ca.map(|ca| base.join(ca)),
+        insecure_http: section.insecure_http,
         allow: section.allow,
         default_role: section.default_role,
         roles: section.roles,

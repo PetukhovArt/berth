@@ -31,6 +31,8 @@ const MAX_LABEL_LEN: usize = 100;
 pub struct ProviderView {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub insecure_http: bool,
 }
 
 struct Flow {
@@ -158,7 +160,15 @@ impl Auth {
         let providers = config
             .providers
             .into_iter()
-            .map(|p| Provider::new(p).map(Arc::new))
+            .map(|p| {
+                if p.insecure_http {
+                    tracing::warn!(
+                        "sign-in through `{}` uses plain HTTP (insecure_http = true): the client secret and the tokens travel unencrypted",
+                        p.id
+                    );
+                }
+                Provider::new(p).map(Arc::new)
+            })
             .collect::<Result<_>>()?;
         Ok(Self {
             lifetimes: config.lifetimes,
@@ -208,6 +218,7 @@ pub(crate) async fn providers(State(s): State<Shared>) -> Json<Vec<ProviderView>
             .map(|p| ProviderView {
                 id: p.config.id.clone(),
                 name: p.config.name.clone(),
+                insecure_http: p.config.insecure_http,
             })
             .collect(),
     )

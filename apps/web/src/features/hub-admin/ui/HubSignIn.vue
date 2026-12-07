@@ -16,6 +16,7 @@ const offered = computed(() => {
   if (state.value === 'loading' || state.value === 'pending') return [];
   return providers.value.filter((provider) => provider.name !== signedInWith.value);
 });
+const offeredInsecure = computed(() => offered.value.filter((provider) => provider.insecure_http));
 
 onMounted(() => void load());
 watch(state, (next, previous) => {
@@ -48,6 +49,7 @@ watch(state, (next, previous) => {
             @click="signIn(provider, joined)"
           />
         </div>
+        <p v-for="provider in offeredInsecure" :key="`insecure-${provider.id}`" class="muted" :data-testid="`hub-sign-in-insecure-${provider.id}`">{{ t('hub.signIn.insecure', { provider: provider.name }) }}</p>
         <div v-if="waiting" class="waiting" role="status" data-testid="hub-sign-in-waiting">
           <p class="muted">{{ t('hub.signIn.waiting', { provider: waiting.name }) }}</p>
           <VButton :label="t('hub.signIn.cancel')" size="small" severity="secondary" text data-testid="hub-sign-in-cancel" @click="cancel" />

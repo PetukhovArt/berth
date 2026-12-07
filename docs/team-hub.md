@@ -98,7 +98,8 @@ berth hub serve --bind 0.0.0.0:7843 --cert hub.pem --key hub-key.pem --config hu
 ```
 
 Paths in `hub.toml` are relative to the file. The hub refuses to start when two providers share an
-`id` or an `issuer`, when a secret is missing, when an issuer is plain `http` on another machine, or
+`id` or an `issuer`, when a secret is missing, when an issuer is plain `http` on another machine
+without `insecure_http` (see below), or
 when it serves plain HTTP and `public_url` is not a loopback address. An HTTPS proxy in front of the
 hub works too: set `public_url` to the proxy's `https` address.
 
@@ -128,6 +129,25 @@ page shows who you are, your role and the provider, with a Sign out button, and 
 other provider. A device paired with a token gets Link buttons too, which add the provider to the
 person that device belongs to. The phone web client cannot catch a browser sign-in: sign in on the
 desktop.
+
+### An internal GitLab on plain HTTP
+
+Some internal GitLab servers answer only on port 80. To sign in through one, opt in on its provider:
+
+```toml
+[[provider]]
+id = "gitlab"
+issuer = "http://gitlab.internal"
+insecure_http = true
+client_id = "..."
+client_secret_env = "BERTH_HUB_GITLAB_SECRET"
+```
+
+Anyone on the network path can read the client secret and every token, so use it only on a network
+you trust, such as a VPN. The hub logs a warning at start for each such provider, and Settings > Team
+says so under its button. GitLab often names its sign-in, token, userinfo and keys endpoints with
+`https` even when it serves only `http`; with `insecure_http`, the hub switches each endpoint on the
+issuer's own host to `http`. The hub's own `public_url` rule does not change.
 
 ## Pick roles
 

@@ -23,7 +23,7 @@ export type HubView =
   | ({ state: 'incompatible' } & HubIncompatible)
   | { state: 'pending'; member: string }
   | { state: 'joined'; me: HubMe; admin: HubAdmin | null };
-export type HubProvider = { id: string; name: string };
+export type HubProvider = { id: string; name: string; insecure_http?: boolean };
 export type HubSignIn = { url: string; code: string; code_verifier: string; redirect_uri: string; link: boolean };
 
 export type HubChange =

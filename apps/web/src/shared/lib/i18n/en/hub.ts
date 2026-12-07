@@ -129,6 +129,7 @@ export const hub = {
     desktopOnly: 'Sign in to the hub in the Berth desktop app. This page has no way to finish a browser sign-in.',
     listFailed: 'Cannot list the hub sign-in providers: {error}',
     failed: 'Sign-in failed: {error}',
+    insecure: '{provider} signs in over plain HTTP: the hub sends its secret and your tokens unencrypted.',
   },
   me: {
     who: 'You are {name}',

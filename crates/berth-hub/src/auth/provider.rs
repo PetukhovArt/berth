@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use url::Url;
 
 const PROVIDER_TIMEOUT: Duration = Duration::from_secs(10);
 const DISCOVERY_FOR: Duration = Duration::from_secs(60 * 60);
@@ -46,6 +47,16 @@ fn unix_now() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
+}
+
+fn take_issuer_scheme(issuer: &Url, endpoint: &mut String) {
+    let Ok(mut url) = Url::parse(endpoint) else {
+        return;
+    };
+    let same_port = issuer.port().is_none_or(|port| url.port() == Some(port));
+    if url.host_str() == issuer.host_str() && same_port && url.set_scheme(issuer.scheme()).is_ok() {
+        *endpoint = url.to_string();
+    }
 }
 
 fn strings(v: &Value) -> Vec<String> {
@@ -96,7 +107,7 @@ impl Provider {
             }
         }
         let base = self.config.issuer.trim_end_matches('/');
-        let d: Discovery = self
+        let mut d: Discovery = self
             .get_json(&format!("{base}/.well-known/openid-configuration"))
             .await
             .with_context(|| format!("provider `{}`: discovery failed", self.config.id))?;
@@ -107,6 +118,19 @@ impl Provider {
                 d.issuer,
                 self.config.issuer
             );
+        }
+        if self.config.insecure_http {
+            let issuer = Url::parse(&self.config.issuer)?;
+            for endpoint in [
+                &mut d.authorization_endpoint,
+                &mut d.token_endpoint,
+                &mut d.jwks_uri,
+            ]
+            .into_iter()
+            .chain(d.userinfo_endpoint.as_mut())
+            {
+                take_issuer_scheme(&issuer, endpoint);
+            }
         }
         *self.discovery.lock().unwrap() = Some((d.clone(), Instant::now()));
         Ok(d)
