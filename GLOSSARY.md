@@ -288,6 +288,14 @@ _Avoid_: snapshot, backup
 A named stream of messages that people and Agents post to and read, with an unread count per member that leaves out the member's own posts and those of the member's own Agents. It lives on the team hub (`hub_url`), or on the daemon's own embedded hub when no team hub is set. The Inbox lists Channels with unread messages and opens them as a view beside the Sessions. Its key is the issue key of the task when the branch has one, else `<project>/<branch>`. Not the Transport.
 _Avoid_: chat room, topic
 
+**Project Channel**
+A Channel keyed by a Project's name, the front door to the factory for that Project (`crates/berth-daemon/src/front_door/`). The owner's daemon reads the owner's messages there: a question goes to the Foreman, a message naming an issue with a live Work Item goes to that issue's run, and `/issue`, `/take`, `/new` and `/help` are commands. The router answers with notes.
+_Avoid_: lobby, front desk
+
+**Foreman**
+The Agent that answers the owner in a Project Channel, one per Workspace, started by the daemon in the Project's main Worktree with the first message and kept until `/new` or an hour without messages. It answers and drafts issues; it does not change files.
+_Avoid_: assistant, concierge
+
 **Shared Channel**
 A Channel every approved person on the hub is in, including people approved after it was made, such as `general` or `bugs`. Only a role with `admin.manage` makes one; joining starts with its history read. The Channels section of the sidebar lists it first, with any other Channel you are in.
 

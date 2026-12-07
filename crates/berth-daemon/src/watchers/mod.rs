@@ -44,6 +44,7 @@ pub(crate) async fn start(
         Box::new(MentionWatcher::new(daemon.clone(), hub_push)),
         Box::new(TelegramWatcher),
         Box::new(crate::tracker::watcher::TrackerWatcher::new(daemon.clone())),
+        Box::new(crate::front_door::FrontDoor::new(daemon.clone())),
         Box::new(crate::tracker::forge_watch::ForgeWatcher::new(
             daemon.clone(),
         )),

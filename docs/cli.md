@@ -614,6 +614,27 @@ channel, also when the daemon restarted in between. A request whose branch names
 posted once that channel is opened. Answers arrive over the daemon's open connection to the hub;
 while that connection is down the daemon checks for them every 15 seconds.
 
+### The project Channel
+
+A Channel whose key is a project's name as Berth shows it (`berth channel open <project>`) is the
+front door of that project: you talk to the factory there, not to Sessions. Your daemon reads the
+messages you write in it, except those that mention an Agent, and answers with notes:
+
+- a question goes to the foreman, an Agent the daemon starts in the project's main Worktree for the
+  Workspace. The last message of each of its turns is posted in the Channel as its answer. The same
+  foreman takes the next message; after an hour without one it starts afresh. It also posts the
+  `/issue` cards.
+- a message that names an issue with a live Work Item (`#12`, `owner/repo#12`, or an issue or pull
+  request link) goes to that issue's run: it is posted in the issue's Channel and typed into the
+  run's working Agent. A named issue without a run goes to the foreman, with a note that says so.
+- `/issue <text>` drafts an issue in the Workspace's bound tracker. A card with the project, the
+  title and why that project comes first; answer `create` or `cancel`. When the project is unclear
+  (several tracker projects, none named like the Channel's project) the card asks where and lists
+  them. The first line of the text is the title.
+- `/take <key>` hands an existing issue to the factory, the same as its intake label, so it works in
+  a tracker without labels. You asked, so no one asks you again.
+- `/new` starts the foreman afresh, and `/help` lists the commands.
+
 ### Posting from an Agent
 
 `berth post` is how an Agent talks to the people on its task. The kinds:

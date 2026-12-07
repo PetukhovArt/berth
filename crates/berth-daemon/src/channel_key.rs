@@ -27,6 +27,9 @@ impl Daemon {
             .store
             .get_agent(agent)?
             .ok_or_else(|| anyhow!("unknown agent"))?;
+        if let Some(channel) = crate::front_door::foreman_channel(&self.store, &agent.id)? {
+            return Ok(channel);
+        }
         let worktree = self
             .store
             .get_worktree(&agent.worktree_id)?

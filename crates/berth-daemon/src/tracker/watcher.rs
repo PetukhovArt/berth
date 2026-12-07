@@ -241,6 +241,42 @@ async fn counts(
     Ok(owner.as_deref() == Some(login))
 }
 
+pub(crate) async fn take(
+    store: &Store,
+    workspace: &str,
+    binding: &TrackerBinding,
+    hub: &Github,
+    emit: &Emitter,
+    key: &str,
+) -> Result<(bool, String)> {
+    let (project, number) = super::key_of(binding, key)?;
+    if project != binding.tracker {
+        anyhow::bail!(
+            "`{key}` is not in {}, the tracker the factory reads",
+            binding.tracker
+        );
+    }
+    let seen = hub.seen_issue(&project.project, number).await?;
+    let key = seen.issue.key.clone();
+    if stored(store, workspace, &key)?.is_some_and(|s| s.taken) {
+        return Ok((false, key));
+    }
+    let own = super::mirror::own_comment_count(store, workspace, &key)?;
+    let now = snapshot_of(&seen, binding.intake_label(), true, own);
+    let actor = Some(hub.login().await?);
+    let said = Said {
+        actor,
+        comment: None,
+        allowed: true,
+    };
+    emit_change(emit, workspace, &seen, Change::Taken, said).await;
+    keep(store, workspace, &key, &now, &seen.updated_at)?;
+    if since(store, workspace)?.is_none() {
+        set_since(store, workspace, &seen.updated_at)?;
+    }
+    Ok((true, key))
+}
+
 pub(crate) async fn poll(
     store: &Store,
     workspace: &str,

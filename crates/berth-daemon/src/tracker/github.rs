@@ -1,4 +1,4 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use berth_core::tracker::{LinkKind, TrackerComment, TrackerIssue};
 use reqwest::{Method, RequestBuilder, StatusCode};
 use serde_json::{json, Value};
@@ -211,6 +211,13 @@ fn seen(project: &str, raw: &Value) -> Option<Seen> {
 }
 
 impl Github {
+    pub(crate) async fn seen_issue(&self, project: &str, number: u64) -> Result<Seen> {
+        let raw = self
+            .get(&format!("/repos/{project}/issues/{number}"))
+            .await?;
+        seen(project, &raw).ok_or_else(|| anyhow!("{project}#{number} is a pull request"))
+    }
+
     pub(crate) async fn login(&self) -> Result<String> {
         let me = self.get("/user").await?;
         Ok(me["login"].as_str().unwrap_or_default().to_owned())

@@ -21,6 +21,7 @@ pub mod embedded_hub;
 pub mod enter_project;
 pub mod external_archive;
 pub mod feedback;
+mod front_door;
 pub mod git;
 pub mod git_exclude;
 pub mod hooks;

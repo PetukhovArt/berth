@@ -609,6 +609,31 @@ const MIGRATIONS: &[&str] = &[
       PRIMARY KEY (workspace_id, key)
     );
     ",
+    "
+    CREATE TABLE front_door_cursors (
+      hub_key TEXT NOT NULL,
+      channel TEXT NOT NULL,
+      seq     INTEGER NOT NULL,
+      PRIMARY KEY (hub_key, channel)
+    );
+    CREATE TABLE front_door_cards (
+      hub_key      TEXT NOT NULL,
+      channel      TEXT NOT NULL,
+      seq          INTEGER NOT NULL,
+      workspace_id TEXT NOT NULL,
+      text         TEXT NOT NULL,
+      project      TEXT,
+      poster       TEXT NOT NULL,
+      options      TEXT NOT NULL,
+      PRIMARY KEY (hub_key, channel, seq)
+    );
+    CREATE TABLE foremen (
+      workspace_id TEXT PRIMARY KEY,
+      agent_id     TEXT NOT NULL,
+      channel      TEXT NOT NULL,
+      last_at      INTEGER NOT NULL
+    );
+    ",
 ];
 
 pub struct Store {

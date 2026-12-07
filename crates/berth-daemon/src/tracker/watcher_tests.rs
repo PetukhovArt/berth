@@ -9,7 +9,7 @@ use berth_core::tracker::{Mirror, TaskLink, TrackerBinding, TrackerProject};
 use berth_core::watcher::{BoxFuture, Dispatch, Emitter, Event, Source};
 use serde_json::{json, Value};
 
-use super::watcher::poll;
+use super::watcher::{poll, take};
 use super::{labels_in, Github};
 use crate::store::Store;
 
@@ -68,10 +68,7 @@ async fn mock() -> (String, Shared) {
         .route("/user", get(|| async { Json(json!({ "login": "ann" })) }))
         .route("/repos/{owner}/{repo}/issues", get(issues))
         .route("/repos/{owner}/{repo}/issues/{n}/events", get(events))
-        .route(
-            "/repos/{owner}/{repo}/issues/{n}",
-            get(|| async { Json(json!({ "number": 1, "state": "open" })) }),
-        )
+        .route("/repos/{owner}/{repo}/issues/{n}", get(one_issue))
         .route(
             "/repos/{owner}/{repo}/issues/{n}/comments",
             get(|| async { Json(json!([])) }),
@@ -86,6 +83,15 @@ async fn mock() -> (String, Shared) {
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
     (url, forge)
+}
+
+async fn one_issue(
+    State(forge): State<Shared>,
+    Path((_, _, n)): Path<(String, String, u64)>,
+) -> Json<Value> {
+    let forge = forge.lock().unwrap();
+    let found = forge.issues.iter().find(|i| i["number"] == n).cloned();
+    Json(found.unwrap_or_else(|| json!({ "number": n, "state": "open" })))
 }
 
 fn issue(n: u64, state: &str, labels: &[&str], body: &str, comments: u64, updated: &str) -> Value {
@@ -218,4 +224,40 @@ async fn binding_makes_the_intake_label_and_reports_a_repository_where_it_cannot
     let problems = labels_in(&binding(), &hub).await;
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].contains("org/lib"), "{}", problems[0]);
+}
+
+#[tokio::test]
+async fn take_hands_over_an_issue_without_its_label_once_and_follows_it() {
+    let (url, forge) = mock().await;
+    let hub = Github::new(&url, "token".into()).unwrap();
+    let binding = binding();
+    let caught = Arc::new(Caught::default());
+    let emit = Emitter::new(Source::new("tracker", "channel"), caught.clone());
+    let store = Store::open_in_memory().unwrap();
+    forge.lock().unwrap().issues = vec![issue(4, "open", &[], "text", 0, "2026-12-01T00:00:00Z")];
+
+    let (fresh, key) = take(&store, "w", &binding, &hub, &emit, "#4")
+        .await
+        .unwrap();
+    assert!(fresh);
+    assert_eq!(key, "org/app#4");
+    assert_eq!(caught.take()[0].0, "tracker.issue_taken");
+    let (again, _) = take(&store, "w", &binding, &hub, &emit, "org/app#4")
+        .await
+        .unwrap();
+    assert!(!again, "a taken issue is not taken twice");
+    assert!(caught.take().is_empty());
+    assert!(
+        take(&store, "w", &binding, &hub, &emit, "org/lib#1")
+            .await
+            .is_err(),
+        "only the tracker the factory reads"
+    );
+
+    poll(&store, "w", &binding, &hub, &emit).await.unwrap();
+    assert!(caught.take().is_empty(), "no label is no release");
+    forge.lock().unwrap().issues[0] = issue(4, "closed", &[], "text", 0, "2026-12-02T00:00:00Z");
+    poll(&store, "w", &binding, &hub, &emit).await.unwrap();
+    let kinds: Vec<_> = caught.take().into_iter().map(|(k, _)| k).collect();
+    assert_eq!(kinds, ["tracker.issue_closed"]);
 }

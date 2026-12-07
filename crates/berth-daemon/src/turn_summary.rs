@@ -72,7 +72,11 @@ pub(crate) fn has_branch(branch: &str) -> bool {
 impl Daemon {
     async fn post_turn_summary(self: Arc<Self>, agent: AgentId, start: i64) {
         tokio::time::sleep(ANSWER_SETTLE).await;
-        if !Config::load().turn_summary || posted_since(&agent, start) {
+        let foreman = crate::front_door::foreman_channel(&self.store, &agent)
+            .ok()
+            .flatten()
+            .is_some();
+        if !(Config::load().turn_summary || foreman) || posted_since(&agent, start) {
             return;
         }
         let Some(row) = self.store.get_agent(&agent).ok().flatten() else {

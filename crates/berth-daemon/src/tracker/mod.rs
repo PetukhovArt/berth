@@ -72,7 +72,7 @@ fn bind(store: &Store, workspace: &str, binding: &TrackerBinding) -> Result<()> 
     Ok(())
 }
 
-fn key_of(binding: &TrackerBinding, key: &str) -> Result<(TrackerProject, u64)> {
+pub(crate) fn key_of(binding: &TrackerBinding, key: &str) -> Result<(TrackerProject, u64)> {
     let (project, number) = match key.rsplit_once('#') {
         Some(("", number)) => (binding.tracker.clone(), number),
         Some((project, number)) => (
