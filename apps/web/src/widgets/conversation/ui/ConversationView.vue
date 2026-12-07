@@ -102,7 +102,11 @@ const root = computed(() => {
 });
 const agentLabel = computed(() => {
   const own = agent.value;
-  if (own) return isChat(own) && own.acp_provider ? own.acp_provider : AGENT_KIND_LABEL[own.kind];
+  if (own) {
+    const provider = isChat(own) ? own.acp_provider : null;
+    if (!provider) return AGENT_KIND_LABEL[own.kind];
+    return Object.entries(AGENT_KIND_LABEL).find(([kind]) => kind === provider)?.[1] ?? provider;
+  }
   return harness.value ? t(`workbench.external.harness.${harness.value}`) : AGENT_KIND_LABEL.acp;
 });
 const blocks = computed(() => chatBlocks(messages.value));
