@@ -1,0 +1,342 @@
+mod check;
+mod compile;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use serde_saphyr::Spanned;
+
+use crate::rules::parse::{locate, yaml_diagnostic, Node};
+use crate::rules::validate::{Problem, Seg};
+use crate::rules::{Diagnostic, Rule};
+
+pub use compile::Runner;
+
+pub const SUPPORTED_VERSION: u64 = 1;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Blueprint {
+    #[serde(rename = "$schema", default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<String>,
+    pub blueprint: u64,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub states: Vec<State>,
+    pub stages: Vec<Stage>,
+    pub gates: Vec<Gate>,
+    pub events: Vec<Event>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct State {
+    pub id: String,
+    pub kind: StateKind,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StateKind {
+    Work,
+    Human,
+    End,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stage {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    pub role: String,
+    pub report: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub inputs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readers: Option<Vec<String>>,
+    pub exits: Vec<Exit>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Exit {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<When>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stay: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rounds: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct When {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
+    pub field: String,
+    #[serde(rename = "in")]
+    pub values: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gate {
+    pub state: String,
+    pub shows: Vec<String>,
+    pub approve: String,
+    pub reject: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip: Option<When>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Event {
+    pub on: EventOn,
+    #[serde(rename = "in", default, skip_serializing_if = "Option::is_none")]
+    pub states: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EventOn {
+    #[serde(rename = "ticket.taken")]
+    TicketTaken,
+    #[serde(rename = "ticket.edited")]
+    TicketEdited,
+    #[serde(rename = "ticket.closed")]
+    TicketClosed,
+    #[serde(rename = "mr.returned")]
+    MrReturned,
+    #[serde(rename = "mr.review_requested")]
+    MrReviewRequested,
+    #[serde(rename = "mr.merged")]
+    MrMerged,
+}
+
+impl EventOn {
+    pub fn name(self) -> &'static str {
+        match self {
+            EventOn::TicketTaken => "ticket.taken",
+            EventOn::TicketEdited => "ticket.edited",
+            EventOn::TicketClosed => "ticket.closed",
+            EventOn::MrReturned => "mr.returned",
+            EventOn::MrReviewRequested => "mr.review_requested",
+            EventOn::MrMerged => "mr.merged",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    Blueprint,
+    Override,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Located {
+    pub origin: Origin,
+    pub diagnostic: Diagnostic,
+}
+
+struct EntryOrigin {
+    list: String,
+    merged_index: usize,
+    origin: Origin,
+    file_index: usize,
+}
+
+pub struct Source {
+    pub blueprint: Blueprint,
+    base_tree: Option<Spanned<Node>>,
+    override_tree: Option<Spanned<Node>>,
+    entries: Vec<EntryOrigin>,
+}
+
+const KEYED_LISTS: [(&str, &str); 3] = [("states", "id"), ("stages", "id"), ("gates", "state")];
+
+fn shape_error(origin: Origin, error: &serde_saphyr::Error) -> Vec<Located> {
+    vec![Located {
+        origin,
+        diagnostic: yaml_diagnostic(error),
+    }]
+}
+
+pub fn read(text: &str, override_text: Option<&str>) -> Result<Source, Vec<Located>> {
+    let base: Value =
+        serde_saphyr::from_str(text).map_err(|e| shape_error(Origin::Blueprint, &e))?;
+    let mut entries = Vec::new();
+    for list in ["states", "stages", "gates", "events"] {
+        for i in 0..base[list].as_array().map_or(0, Vec::len) {
+            entries.push(EntryOrigin {
+                list: list.to_owned(),
+                merged_index: i,
+                origin: Origin::Blueprint,
+                file_index: i,
+            });
+        }
+    }
+    let Some(override_text) = override_text else {
+        let blueprint =
+            serde_saphyr::from_str(text).map_err(|e| shape_error(Origin::Blueprint, &e))?;
+        return Ok(Source {
+            blueprint,
+            base_tree: serde_saphyr::from_str(text).ok(),
+            override_tree: None,
+            entries,
+        });
+    };
+    let over: Value =
+        serde_saphyr::from_str(override_text).map_err(|e| shape_error(Origin::Override, &e))?;
+    let mut merged = base;
+    apply_override(&mut merged, &over, &mut entries);
+    let blueprint = serde_json::from_value(merged).map_err(|e| {
+        vec![Located {
+            origin: Origin::Override,
+            diagnostic: Diagnostic {
+                line: 0,
+                column: 0,
+                path: String::new(),
+                message: format!("the blueprint with this override is not a blueprint: {e}"),
+            },
+        }]
+    })?;
+    Ok(Source {
+        blueprint,
+        base_tree: serde_saphyr::from_str(text).ok(),
+        override_tree: serde_saphyr::from_str(override_text).ok(),
+        entries,
+    })
+}
+
+fn apply_override(merged: &mut Value, over: &Value, entries: &mut Vec<EntryOrigin>) {
+    let Some(fields) = over.as_object() else {
+        return;
+    };
+    for (field, value) in fields {
+        let keyed = KEYED_LISTS.iter().find(|(list, _)| list == field);
+        match (keyed, field.as_str()) {
+            (Some((list, key)), _) => {
+                for (file_index, entry) in value.as_array().into_iter().flatten().enumerate() {
+                    let Some(items) = merged[*list].as_array_mut() else {
+                        continue;
+                    };
+                    let merged_index = match items.iter().position(|i| i[*key] == entry[*key]) {
+                        Some(at) => {
+                            items[at] = entry.clone();
+                            at
+                        }
+                        None => {
+                            items.push(entry.clone());
+                            items.len() - 1
+                        }
+                    };
+                    entries.retain(|e| !(e.list == *list && e.merged_index == merged_index));
+                    entries.push(EntryOrigin {
+                        list: list.to_string(),
+                        merged_index,
+                        origin: Origin::Override,
+                        file_index,
+                    });
+                }
+            }
+            (None, "events") => {
+                let replaced: Vec<&Value> = value
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|e| &e["on"])
+                    .collect();
+                let kept = merged["events"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                    .filter(|(_, e)| !replaced.contains(&&e["on"]))
+                    .map(|(i, e)| (e.clone(), Origin::Blueprint, i));
+                let added = value
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                    .map(|(i, e)| (e.clone(), Origin::Override, i));
+                let events: Vec<_> = kept.chain(added).collect();
+                entries.retain(|e| e.list != "events");
+                for (merged_index, (_, origin, file_index)) in events.iter().enumerate() {
+                    entries.push(EntryOrigin {
+                        list: "events".into(),
+                        merged_index,
+                        origin: *origin,
+                        file_index: *file_index,
+                    });
+                }
+                merged["events"] = Value::Array(events.into_iter().map(|(e, ..)| e).collect());
+            }
+            _ => merged[field] = value.clone(),
+        }
+    }
+}
+
+impl Source {
+    fn locate(&self, problem: Problem) -> Located {
+        let entry = match problem.path.as_slice() {
+            [Seg::Key(list), Seg::Index(i), ..] => self
+                .entries
+                .iter()
+                .find(|e| e.list == *list && e.merged_index == *i),
+            _ => None,
+        };
+        let (origin, file_path) = match entry {
+            Some(entry) => {
+                let mut path = problem.path.clone();
+                path[1] = Seg::Index(entry.file_index);
+                (entry.origin, path)
+            }
+            None => (Origin::Blueprint, problem.path.clone()),
+        };
+        let tree = match origin {
+            Origin::Blueprint => self.base_tree.as_ref(),
+            Origin::Override => self.override_tree.as_ref(),
+        };
+        let path_text = problem.path_text();
+        let mut diagnostic = locate(
+            tree,
+            Problem {
+                path: file_path,
+                message: problem.message,
+            },
+        );
+        diagnostic.path = path_text;
+        Located { origin, diagnostic }
+    }
+
+    pub fn check(&self, repository: Option<&std::path::Path>) -> Vec<Located> {
+        check::check(&self.blueprint, repository)
+            .into_iter()
+            .map(|problem| self.locate(problem))
+            .collect()
+    }
+
+    pub fn compile(&self, runner: &Runner) -> Result<Vec<Rule>, Vec<Located>> {
+        compile::compile(&self.blueprint, runner)
+            .map_err(|problems| problems.into_iter().map(|p| self.locate(p)).collect())
+    }
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;

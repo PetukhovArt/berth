@@ -251,6 +251,10 @@ _Avoid_: result, summary (a Channel post kind), verdict
 A planner's Role report shown to the owner for a Work Item by the `card` step (`crates/berth-hub/src/rules/card.rs`): goal, done criterion, numbered decisions the owner may override and questions with a recommendation, posted as an Inbox question in the Work Item's Channel and, with mirror comments, in the issue. The first answer from either place settles it and makes a `work_item.answered` Event; a later one is logged as late. A run never waits on it.
 _Avoid_: plan approval, review (a merge request review)
 
+**Blueprint**
+A factory written once in the format a harness publishes (`blueprint: 1`): states (`work`, `human`, `end`), the stage that runs a role in each work state with exits on its report fields, the gates where the owner answers a card, and the events that move a ticket. `berth blueprint` checks one, with a project's override, and compiles it into ordinary personal rules (`crates/berth-core/src/blueprint/`): a rule per event and state, a rule per stage on `work_item.entered` in its state, and rules for each gate and for the answers to a stage's cards. Berth knows the format, never the harness's roles.
+_Avoid_: pipeline, workflow (an App or a GitHub workflow), template
+
 **Tracker Binding**
 What links a Workspace to its trackers, kept by the daemon (`workspace_trackers`, `crates/berth-daemon/src/tracker/`): the task tracker project, the forge projects, how a merge request names its task (`key_in_branch`, `key_in_title`, `closing_reference`), the mirror rights (`labels`, `comments`: what the daemon writes back about each Work Item, `tracker/mirror.rs`, logging every write so the factory's comments never count as the owner's), the allowlist of people whose label counts, and the intake label (`factory-inbox` by default) that hands an issue over. A `berth tracker` call outside it is refused.
 _Avoid_: tracker config, integration

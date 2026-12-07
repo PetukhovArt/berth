@@ -510,15 +510,31 @@ pub struct Transition {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(
-    description = "Posts the plan card of the role report of step `from` (goal, done criterion, decisions, questions, validation) to the Work Item's Channel and the Inbox, and goes on without waiting. The first answer, from the Inbox or a comment in the issue that starts a line with `approve` or `reject`, settles the card and makes a `work_item.answered` Event; a later answer is logged as late."
+    description = "Posts a card of the role report of step `from` (a plan card: goal, done criterion, decisions, questions, validation; or the report's summary, verdict, risk and what was not checked) to the Work Item's Channel and the Inbox, and goes on without waiting. The first answer, from the Inbox or a comment in the issue that starts a line with `approve` or `reject`, settles the card and makes a `work_item.answered` Event with the card's `stage`; a later answer is logged as late."
 )]
 pub struct Card {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(description = "The id of an earlier `run_agent` step with a `role`.")]
-    pub from: String,
+    pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(
+        description = "Paths of more reports, such as `payload.reports.implement.report`, whose fields fill in what the shown report lacks."
+    )]
+    pub also: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        description = "Instead of `from`: the path of a report to show again, such as `payload.plan`."
+    )]
+    pub report: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        description = "The stage the answer's `work_item.answered` Event names; the stage of step `from` when left out."
+    )]
+    pub stage: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

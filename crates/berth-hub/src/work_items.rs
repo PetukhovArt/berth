@@ -19,7 +19,7 @@ const TABLES: &str = "
       from_state TEXT, to_state TEXT, run TEXT, detail TEXT, PRIMARY KEY (key, n));";
 
 const CREATED: &str = "created";
-const MOVED: &str = "moved";
+pub(crate) const MOVED: &str = "moved";
 const REFUSED: &str = "refused";
 const RUN_STARTED: &str = "run_started";
 const RUN_REFUSED: &str = "run_refused";

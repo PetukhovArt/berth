@@ -2,6 +2,7 @@ pub mod acp;
 pub mod agent;
 pub mod apps;
 pub mod attention;
+pub mod blueprint;
 pub mod branch_name;
 pub mod claude_store;
 pub mod codec;

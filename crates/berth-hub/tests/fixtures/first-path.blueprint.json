@@ -1,0 +1,44 @@
+{
+  "blueprint": 1,
+  "name": "first path",
+  "description": "Triage and plan as factory/rules/triage.yaml and replan.yaml run them.",
+  "states": [
+    { "id": "triage", "kind": "work", "description": "Triage decides where the ticket goes" },
+    { "id": "spec", "kind": "work", "description": "The planner writes the plan card" },
+    { "id": "plan", "kind": "human", "description": "The owner answers the plan card" },
+    { "id": "examine", "kind": "end", "description": "The rest of the factory, not in this path" },
+    { "id": "answer", "kind": "end", "description": "The ticket was a question" },
+    { "id": "close", "kind": "end", "description": "Nothing to do" },
+    { "id": "split", "kind": "end", "description": "Too big for one change" },
+    { "id": "closed", "kind": "end", "description": "Closed by the owner" }
+  ],
+  "stages": [
+    {
+      "id": "triage",
+      "state": "triage",
+      "role": "jig:triage",
+      "report": "schema/reports/triage.schema.json",
+      "inputs": ["ticket", "answers"],
+      "exits": [
+        { "when": { "field": "status", "in": ["blocked"] }, "ask": true },
+        { "when": { "field": "exit", "in": ["implement", "spec"] }, "to": "spec" },
+        { "when": { "field": "exit", "in": ["answer"] }, "to": "answer" },
+        { "when": { "field": "exit", "in": ["close"] }, "to": "close" },
+        { "when": { "field": "exit", "in": ["split"] }, "to": "split" }
+      ]
+    },
+    {
+      "id": "plan",
+      "state": "spec",
+      "role": "jig:planner",
+      "report": "schema/reports/planner.schema.json",
+      "inputs": ["ticket", "triage", "answers"],
+      "exits": [
+        { "when": { "field": "status", "in": ["blocked"] }, "ask": true },
+        { "to": "plan" }
+      ]
+    }
+  ],
+  "gates": [{ "state": "plan", "shows": ["plan"], "approve": "examine", "reject": "spec" }],
+  "events": [{ "on": "ticket.taken", "to": "triage" }]
+}

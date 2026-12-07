@@ -90,6 +90,8 @@ pub enum EventKind {
     TrackerIssueCommented(TrackerChange),
     #[serde(rename = "work_item.answered")]
     WorkItemAnswered(WorkItemAnswered),
+    #[serde(rename = "work_item.entered")]
+    WorkItemEntered(WorkItemEntered),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -245,6 +247,23 @@ pub struct WorkItemAnswered {
     pub overrides: Vec<CardOverride>,
     #[serde(default)]
     pub plan: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub reports: serde_json::Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkItemEntered {
+    pub work_item: String,
+    pub from: String,
+    pub to: String,
+    #[serde(default)]
+    pub reports: serde_json::Value,
+    #[serde(default)]
+    pub answer: serde_json::Value,
+    #[serde(default)]
+    pub moves: serde_json::Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -262,7 +281,7 @@ pub struct CardOverride {
     pub to: String,
 }
 
-pub const EVENT_KINDS: [&str; 20] = [
+pub const EVENT_KINDS: [&str; 21] = [
     "schedule.due",
     "webhook.called",
     "messenger.message",
@@ -283,6 +302,7 @@ pub const EVENT_KINDS: [&str; 20] = [
     "tracker.issue_edited",
     "tracker.issue_commented",
     "work_item.answered",
+    "work_item.entered",
 ];
 
 impl EventKind {
@@ -308,6 +328,7 @@ impl EventKind {
             EventKind::TrackerIssueEdited(_) => "tracker.issue_edited",
             EventKind::TrackerIssueCommented(_) => "tracker.issue_commented",
             EventKind::WorkItemAnswered(_) => "work_item.answered",
+            EventKind::WorkItemEntered(_) => "work_item.entered",
         }
     }
 }

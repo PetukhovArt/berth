@@ -1,3 +1,4 @@
+use berth_core::blueprint;
 use berth_core::rules::filter::RuleEvent;
 use berth_core::rules::parse_rule;
 use berth_core::rules::Via;
@@ -35,6 +36,24 @@ async fn start(db: &Path) -> Hub {
 
 impl Factory {
     async fn new(dir: &Path) -> Self {
+        let rules = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../factory/rules");
+        let hand_written = [
+            "triage.yaml",
+            "closed.yaml",
+            "answered.yaml",
+            "replan.yaml",
+            "split.yaml",
+        ]
+        .iter()
+        .map(|file| {
+            let text = std::fs::read_to_string(rules.join(file)).unwrap();
+            serde_json::to_value(parse_rule(&text).unwrap()).unwrap()
+        })
+        .collect();
+        Self::with_rules(dir, hand_written).await
+    }
+
+    async fn with_rules(dir: &Path, rules: Vec<Value>) -> Self {
         let db = dir.join("hub.db");
         let hub = start(&db).await;
         let url = format!("http://{}", hub.addr);
@@ -60,17 +79,8 @@ impl Factory {
         })
         .await
         .unwrap();
-        let rules = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../factory/rules");
-        for file in [
-            "triage.yaml",
-            "closed.yaml",
-            "answered.yaml",
-            "replan.yaml",
-            "split.yaml",
-        ] {
-            let text = std::fs::read_to_string(rules.join(file)).unwrap();
-            let ast = serde_json::to_value(parse_rule(&text).unwrap()).unwrap();
-            ann.publish_rule(&ast).await.unwrap();
+        for ast in &rules {
+            ann.publish_rule(ast).await.unwrap();
         }
         Self {
             db,
@@ -490,4 +500,81 @@ async fn an_approved_split_card_with_a_changed_mark_creates_the_child_issues() {
             .any(|s| s.contains("S1 -> org/berth#5 (factory)")),
         "{said:?}"
     );
+}
+
+fn compiled_first_path() -> Vec<Value> {
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/first-path.blueprint.json");
+    let source = blueprint::read(&std::fs::read_to_string(fixture).unwrap(), None).unwrap();
+    assert_eq!(source.check(None), vec![]);
+    source
+        .compile(&blueprint::Runner::new("berth"))
+        .unwrap()
+        .iter()
+        .map(|rule| serde_json::to_value(rule).unwrap())
+        .collect()
+}
+
+async fn comment(f: &Factory, at: i64, body: &str) {
+    let comment = json!({
+        "workspace": "default", "issue": { "key": KEY, "title": "a bug" },
+        "actor": "ann", "allowed": true,
+        "comment": { "author": "ann", "body": body, "at": "2026-12-07T00:00:00Z" }
+    });
+    f.ann
+        .rule_inbound(&event("tracker.issue_commented", at, comment))
+        .await
+        .unwrap();
+}
+
+async fn walk_first_path(mut f: Factory, exit: &str) -> Vec<String> {
+    let mut seen = Vec::new();
+    let taken = json!({ "workspace": "default", "issue": { "key": KEY, "title": "a bug" } });
+    f.ann
+        .rule_inbound(&event("tracker.issue_taken", 1, taken))
+        .await
+        .unwrap();
+    let (triage, prompt, _) = f.role("jig:triage").await;
+    assert!(prompt.contains(KEY), "{prompt}");
+    seen.push("jig:triage".to_owned());
+    let triaged = report(json!({
+        "exit": exit, "goal": "login works", "doneWhen": "the login test passes",
+        "repositories": ["org/berth"], "found": [], "designDepth": "none"
+    }));
+    f.done(&triage, triaged).await;
+    if exit != "implement" {
+        f.settles(exit).await;
+        seen.push(f.ann.work_item(KEY).await.unwrap().item.state);
+        return seen;
+    }
+    let card = report(json!({
+        "card": "ready", "goal": "login works", "doneWhen": "the login test passes",
+        "validation": [{ "kind": "HP", "id": "HP-1", "scenario": "a user logs in" }]
+    }));
+    for (round, answer) in [(2, "reject, split the login form first"), (3, "approve")] {
+        let (plan, _, _) = f.role("jig:planner").await;
+        seen.push("jig:planner".to_owned());
+        f.done(&plan, card.clone()).await;
+        f.settles("plan").await;
+        let item = f.ann.work_item(KEY).await.unwrap().item;
+        seen.push(format!("{} card {}", item.state, item.card.is_some()));
+        if answer == "approve" {
+            return seen;
+        }
+        comment(&f, round, answer).await;
+    }
+    seen
+}
+
+#[tokio::test]
+async fn a_compiled_first_path_blueprint_runs_like_the_hand_written_rules() {
+    for exit in ["implement", "close", "answer"] {
+        let hand = tempfile::tempdir().unwrap();
+        let by_hand = walk_first_path(Factory::new(hand.path()).await, exit).await;
+        let compiled = tempfile::tempdir().unwrap();
+        let rules = compiled_first_path();
+        let by_blueprint =
+            walk_first_path(Factory::with_rules(compiled.path(), rules).await, exit).await;
+        assert_eq!(by_blueprint, by_hand, "triage exit {exit}");
+    }
 }

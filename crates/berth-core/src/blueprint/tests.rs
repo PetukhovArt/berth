@@ -1,0 +1,151 @@
+use super::{read, Origin, Runner};
+use crate::rules::Step;
+
+const SHIPPED: &str = include_str!("../../tests/fixtures/jig-factory.blueprint.json");
+
+fn runner() -> Runner {
+    Runner::new("berth")
+}
+
+#[test]
+fn the_blueprint_the_harness_ships_compiles_without_problems() {
+    let source = read(SHIPPED, None).unwrap();
+    assert_eq!(source.check(None), vec![]);
+    let rules = source.compile(&runner()).unwrap();
+    let names: Vec<&str> = rules.iter().map(|r| r.name.as_str()).collect();
+    assert!(
+        names.contains(&"jig factory: ticket.taken in new"),
+        "{names:?}"
+    );
+    assert!(
+        names.contains(&"jig factory: gate plan-review"),
+        "{names:?}"
+    );
+    assert!(
+        names.contains(&"jig factory: answer to triage in triage"),
+        "{names:?}"
+    );
+    assert!(
+        names.contains(&"jig factory: mr.review_requested"),
+        "{names:?}"
+    );
+}
+
+fn line_of(text: &str, needle: &str) -> u64 {
+    text.lines().position(|l| l.contains(needle)).unwrap() as u64 + 1
+}
+
+#[test]
+fn an_exit_to_an_unknown_state_is_reported_at_its_line() {
+    let text = SHIPPED.replace(
+        r#"{ "when": { "field": "exit", "in": ["spec"] }, "to": "spec" }"#,
+        r#"{ "when": { "field": "exit", "in": ["spec"] }, "to": "specc" }"#,
+    );
+    let problems = read(&text, None).unwrap().check(None);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    let problem = &problems[0].diagnostic;
+    assert_eq!(problem.line, line_of(&text, r#""to": "specc""#));
+    assert_eq!(problem.path, "stages[0].exits[2].to");
+    assert!(
+        problem.message.contains("`specc` is no state"),
+        "{problem:?}"
+    );
+}
+
+#[test]
+fn a_role_without_its_report_schema_in_the_repository_is_reported() {
+    let repository = tempfile::tempdir().unwrap();
+    let reports = repository.path().join("schema/reports");
+    std::fs::create_dir_all(&reports).unwrap();
+    let source = read(SHIPPED, None).unwrap();
+    for stage in &source.blueprint.stages {
+        if stage.role != "jig:splitter" {
+            std::fs::write(repository.path().join(&stage.report), "{}").unwrap();
+        }
+    }
+    let problems = source.check(Some(repository.path()));
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].diagnostic.path, "stages[1].role");
+    assert_eq!(
+        problems[0].diagnostic.line,
+        line_of(SHIPPED, r#""role": "jig:splitter""#)
+    );
+}
+
+#[test]
+fn a_blueprint_of_another_version_is_refused() {
+    let text = SHIPPED.replace(r#""blueprint": 1"#, r#""blueprint": 2"#);
+    let problems = read(&text, None).unwrap().check(None);
+    assert!(
+        problems[0].diagnostic.message.contains("version 2"),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn a_project_override_of_one_stage_changes_only_that_stage() {
+    let base = read(SHIPPED, None).unwrap().compile(&runner()).unwrap();
+    let overlay = r#"{
+  "stages": [
+    {
+      "id": "verify", "state": "verify", "role": "jig:verifier",
+      "report": "schema/reports/verifier.schema.json",
+      "description": "Run the stand checks too.",
+      "inputs": ["ticket", "plan", "examine", "implement", "worktree"],
+      "exits": [
+        { "when": { "field": "status", "in": ["issues", "blocked", "question"] }, "ask": true },
+        { "when": { "field": "verdict", "in": ["FAIL"] }, "to": "implement", "rounds": 3 },
+        { "when": { "field": "verdict", "in": ["PASS", "PASS+NOTES"] }, "to": "review" }
+      ]
+    }
+  ]
+}"#;
+    let source = read(SHIPPED, Some(overlay)).unwrap();
+    assert_eq!(source.check(None), vec![]);
+    let changed = source.compile(&runner()).unwrap();
+    assert_eq!(base.len(), changed.len());
+    let differing: Vec<&str> = base
+        .iter()
+        .zip(&changed)
+        .filter(|(before, after)| before != after)
+        .map(|(before, _)| before.name.as_str())
+        .collect();
+    assert_eq!(
+        differing,
+        [
+            "jig factory: verify",
+            "jig factory: answer to verify in verify"
+        ]
+    );
+}
+
+#[test]
+fn a_problem_in_an_override_is_reported_in_the_override() {
+    let overlay = "stages:\n  - id: plan\n    state: spec\n    role: jig:planner\n    report: schema/reports/planner.schema.json\n    inputs: [ticket]\n    exits:\n      - to: nowhere\n";
+    let problems = read(SHIPPED, Some(overlay)).unwrap().check(None);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].origin, Origin::Override);
+    assert_eq!(problems[0].diagnostic.line, 8);
+}
+
+#[test]
+fn a_failed_verification_goes_back_to_implementation_until_its_rounds_are_spent() {
+    let rules = read(SHIPPED, None).unwrap().compile(&runner()).unwrap();
+    let verify = rules
+        .iter()
+        .find(|r| r.name == "jig factory: verify")
+        .unwrap();
+    let Step::If(asked) = &verify.reaction.steps[1] else {
+        panic!("{:?}", verify.reaction.steps)
+    };
+    let Step::If(failed) = &asked.otherwise[0] else {
+        panic!("{asked:?}")
+    };
+    let rounds = serde_json::to_value(&failed.then[0]).unwrap();
+    assert_eq!(
+        rounds["if"]["cond"]["any"][1],
+        serde_json::json!({ "lt": ["payload.moves.verify.implement", 3.0] })
+    );
+    assert_eq!(rounds["if"]["then"][0]["transition"]["to"], "implement");
+    assert!(rounds["if"]["else"][0]["card"].is_object());
+}

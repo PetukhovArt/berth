@@ -1,5 +1,6 @@
 mod access;
 mod apps;
+mod blueprint;
 mod channel;
 mod client;
 mod definitions;
@@ -279,6 +280,13 @@ enum Command {
     Triggers {
         #[arg(long, value_name = "ID")]
         remove: Option<String>,
+    },
+    #[command(
+        about = "Check and compile a factory blueprint (the stages, roles and gates a harness publishes) into rules, and publish them"
+    )]
+    Blueprint {
+        #[command(subcommand)]
+        command: BlueprintCommand,
     },
     #[command(
         about = "Check, dry-run and publish rules written in YAML: a Trigger that picks Events and a Reaction of steps"
@@ -747,6 +755,84 @@ enum AccountCommand {
     Rm { name: String },
 }
 
+#[derive(clap::Args)]
+struct BlueprintFiles {
+    #[arg(help = "The blueprint file, JSON or YAML, version 1")]
+    file: std::path::PathBuf,
+    #[arg(
+        long = "override",
+        value_name = "FILE",
+        help = "A project's override: states, stages and gates replace the blueprint's of the same id, events those of the same `on`"
+    )]
+    overlay: Option<std::path::PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct BlueprintRunner {
+    #[arg(long, help = "The Project the roles run in")]
+    project: String,
+    #[arg(
+        long = "semaphore",
+        value_name = "NAME",
+        help = "A semaphore every stage with a worktree takes, such as `cargo`; repeat for more"
+    )]
+    semaphores: Vec<String>,
+    #[arg(
+        long,
+        help = "Never approve a gate on the owner's behalf, even where its `skip` holds"
+    )]
+    no_skip: bool,
+}
+
+#[derive(Subcommand)]
+enum BlueprintCommand {
+    #[command(
+        about = "Check a blueprint and compile it; prints each problem with its file and line"
+    )]
+    Check {
+        #[command(flatten)]
+        files: BlueprintFiles,
+    },
+    #[command(about = "Print the rules a blueprint compiles to, as YAML documents")]
+    Compile {
+        #[command(flatten)]
+        files: BlueprintFiles,
+        #[command(flatten)]
+        runner: BlueprintRunner,
+    },
+    #[command(
+        about = "Compile a blueprint and publish its rules as your personal rules on this machine's hub, each a new version of the rule with its name"
+    )]
+    Apply {
+        #[command(flatten)]
+        files: BlueprintFiles,
+        #[command(flatten)]
+        runner: BlueprintRunner,
+    },
+}
+
+fn blueprint_args(
+    files: BlueprintFiles,
+    runner: Option<BlueprintRunner>,
+) -> (blueprint::Files, blueprint::Options) {
+    let runner = runner.unwrap_or(BlueprintRunner {
+        project: String::new(),
+        semaphores: Vec::new(),
+        no_skip: false,
+    });
+    (
+        blueprint::Files {
+            blueprint: files.file,
+            overlay: files.overlay,
+        },
+        blueprint::Options {
+            project: runner.project,
+            semaphores: runner.semaphores,
+            no_skip: runner.no_skip,
+        },
+    )
+}
+
 #[derive(Subcommand)]
 enum RulesCommand {
     #[command(
@@ -1070,6 +1156,19 @@ fn main() -> Result<()> {
             target,
         }) => triggers::run_webhook(prompt.join(" "), name, target.into()),
         Some(Command::Triggers { remove }) => triggers::run_triggers(remove),
+        Some(Command::Blueprint { command }) => match command {
+            BlueprintCommand::Check { files } => {
+                blueprint::run_check(&blueprint_args(files, None).0)
+            }
+            BlueprintCommand::Compile { files, runner } => {
+                let (files, options) = blueprint_args(files, Some(runner));
+                blueprint::run_compile(&files, &options)
+            }
+            BlueprintCommand::Apply { files, runner } => {
+                let (files, options) = blueprint_args(files, Some(runner));
+                blueprint::run_apply(&files, &options)
+            }
+        },
         Some(Command::Rules { command }) => match command {
             RulesCommand::Check { file } => rules::run_check(&file),
             RulesCommand::Test {

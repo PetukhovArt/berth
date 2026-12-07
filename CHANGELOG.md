@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `berth blueprint check`, `compile` and `apply`: a factory blueprint in the harness's format compiles into ordinary rules, with a project override, and a finished run that moved its Work Item makes a `work_item.entered` Event (#125)
 - Added the split card and the `create_issues` rule step: an approved split becomes linked child issues, the slices for the factory labelled, and the tracker Watcher takes an issue only once its blockers are closed (#129)
 - Added `via: discard` to the `deliver` rule step, and a Worktree a rule's run made is removed with its branch once its work is delivered by push or discarded (#128)
 - Added `text` to a role run's step output, `plan` to the `work_item.answered` Event, and `{{steps.<id>.machine}}` in `run_agent`'s `on.machine` (#128)

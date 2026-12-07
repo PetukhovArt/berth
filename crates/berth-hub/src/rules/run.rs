@@ -676,7 +676,7 @@ impl Store {
                     Err(error) => InputKind::StepFailed { step, error },
                 }));
             }
-            Command::Card { key, report } => {
+            Command::Card { key, report, stage } => {
                 let step = step_of(key).to_owned();
                 let failed = |error: &str| {
                     Ok(Effect::Next(InputKind::StepFailed {
@@ -711,7 +711,15 @@ impl Store {
                     mentions: false,
                 };
                 let seq = self.rule_post(run, key, message, out)?;
-                self.open_card(&item, seq, &run.owner, &run.id, report, &text)?;
+                let reports = super::entered::reports(&run.state);
+                self.open_card(
+                    &item,
+                    seq,
+                    (&run.owner, &run.id),
+                    (stage.as_deref(), &reports),
+                    report,
+                    &text,
+                )?;
                 return Ok(Effect::Next(InputKind::StepDone {
                     step,
                     output: json!({ "channel": item, "seq": seq }),
@@ -768,11 +776,13 @@ impl Store {
             }
             Command::Finish { outcome, reason } => {
                 let status = serde_json::to_value(outcome)?;
-                self.end(
-                    &run.id,
-                    status.as_str().unwrap_or("done"),
-                    reason.as_deref(),
-                )?;
+                let status = status.as_str().unwrap_or("done");
+                self.end(&run.id, status, reason.as_deref())?;
+                if status == "done" {
+                    if let Some(event) = super::entered::entered(&self.db, &run.id, &run.state)? {
+                        self.inbound(&run.owner, event, None, out)?;
+                    }
+                }
             }
         }
         Ok(Effect::Nothing)

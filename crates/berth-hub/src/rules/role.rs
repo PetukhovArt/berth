@@ -113,6 +113,7 @@ pub(crate) fn settle(
             "machine": fed.machine_name,
             "channel": done.channel,
             "status": report["status"],
+            "stage": role.stage,
             "text": super::report_text::render(&role.role, &report),
             "report": report,
         }),

@@ -1,0 +1,268 @@
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use super::{Blueprint, StateKind, When, SUPPORTED_VERSION};
+use crate::rules::validate::{Problem, Seg};
+
+pub(super) const RUNNER_INPUTS: [&str; 6] =
+    ["ticket", "decisions", "answers", "worktree", "rules", "mr"];
+pub(super) const CLOSED: &str = "closed";
+
+struct Checker<'a> {
+    blueprint: &'a Blueprint,
+    problems: Vec<Problem>,
+}
+
+fn path(segs: &[(&str, Option<usize>)]) -> Vec<Seg> {
+    let mut out = Vec::new();
+    for (key, index) in segs {
+        out.push(Seg::Key((*key).to_owned()));
+        if let Some(index) = index {
+            out.push(Seg::Index(*index));
+        }
+    }
+    out
+}
+
+impl Checker<'_> {
+    fn report(&mut self, at: Vec<Seg>, message: String) {
+        self.problems.push(Problem { path: at, message });
+    }
+
+    fn state_kind(&self, id: &str) -> Option<StateKind> {
+        self.blueprint
+            .states
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.kind)
+    }
+
+    fn has_stage(&self, id: &str) -> bool {
+        self.blueprint.stages.iter().any(|s| s.id == id)
+    }
+
+    fn state(&mut self, at: Vec<Seg>, id: &str) {
+        if self.state_kind(id).is_none() {
+            self.report(at, format!("`{id}` is no state of this blueprint"));
+        }
+    }
+
+    fn stage(&mut self, at: Vec<Seg>, id: &str) {
+        if !self.has_stage(id) {
+            self.report(at, format!("`{id}` is no stage of this blueprint"));
+        }
+    }
+
+    fn when(&mut self, at: Vec<Seg>, when: &When) {
+        if let Some(stage) = &when.stage {
+            let mut at = at.clone();
+            at.push(Seg::Key("stage".into()));
+            self.stage(at, stage);
+        }
+    }
+
+    fn unique<'b>(&mut self, list: &str, ids: impl Iterator<Item = &'b str>) {
+        let mut seen = BTreeSet::new();
+        for (i, id) in ids.enumerate() {
+            if !seen.insert(id) {
+                self.report(path(&[(list, Some(i))]), format!("`{id}` is named twice"));
+            }
+        }
+    }
+}
+
+fn report_schema(repository: &Path, report: &str) -> bool {
+    repository.join(report).is_file()
+}
+
+pub(super) fn check(blueprint: &Blueprint, repository: Option<&Path>) -> Vec<Problem> {
+    let mut c = Checker {
+        blueprint,
+        problems: Vec::new(),
+    };
+    if blueprint.blueprint != SUPPORTED_VERSION {
+        c.report(
+            path(&[("blueprint", None)]),
+            format!(
+                "blueprint version {} is not one this Berth compiles: it reads version {SUPPORTED_VERSION}",
+                blueprint.blueprint
+            ),
+        );
+    }
+    c.unique("states", blueprint.states.iter().map(|s| s.id.as_str()));
+    c.unique("stages", blueprint.stages.iter().map(|s| s.id.as_str()));
+    c.unique("gates", blueprint.gates.iter().map(|g| g.state.as_str()));
+    let mut asks = false;
+    for (si, stage) in blueprint.stages.iter().enumerate() {
+        let at = |field: &str, index: Option<usize>| path(&[("stages", Some(si)), (field, index)]);
+        if let Some(state) = &stage.state {
+            match c.state_kind(state) {
+                None => c.report(
+                    at("state", None),
+                    format!("`{state}` is no state of this blueprint"),
+                ),
+                Some(StateKind::Work) => {}
+                Some(_) => c.report(
+                    at("state", None),
+                    format!("`{state}` is not a work state, so no stage runs in it"),
+                ),
+            }
+            let first = blueprint
+                .stages
+                .iter()
+                .position(|s| s.state.as_deref() == Some(state));
+            if first != Some(si) {
+                c.report(
+                    at("state", None),
+                    format!("another stage already runs in `{state}`"),
+                );
+            }
+        }
+        let well_formed = stage
+            .role
+            .split_once(':')
+            .is_some_and(|(ns, name)| !ns.is_empty() && !name.is_empty());
+        if !well_formed {
+            c.report(
+                at("role", None),
+                format!("`{}` is no role: a role is `<harness>:<name>`", stage.role),
+            );
+        } else if let Some(repository) = repository {
+            if !report_schema(repository, &stage.report) {
+                c.report(
+                    at("role", None),
+                    format!(
+                        "role `{}` is unknown: its report schema `{}` is not in the blueprint's repository",
+                        stage.role, stage.report
+                    ),
+                );
+            }
+        }
+        for (ii, input) in stage.inputs.iter().enumerate() {
+            if RUNNER_INPUTS.contains(&input.as_str()) {
+                continue;
+            }
+            match blueprint.stages.iter().find(|s| s.id == *input) {
+                None => c.report(
+                    at("inputs", Some(ii)),
+                    format!(
+                        "`{input}` is neither a stage nor one of {}",
+                        RUNNER_INPUTS.join(", ")
+                    ),
+                ),
+                Some(source) => {
+                    let hidden = source
+                        .readers
+                        .as_ref()
+                        .is_some_and(|readers| !readers.contains(&stage.id));
+                    if hidden {
+                        c.report(
+                            at("inputs", Some(ii)),
+                            format!("the report of `{input}` reaches only its `readers`"),
+                        );
+                    }
+                }
+            }
+        }
+        for (ri, reader) in stage.readers.iter().flatten().enumerate() {
+            c.stage(at("readers", Some(ri)), reader);
+        }
+        if stage.exits.is_empty() {
+            c.report(at("exits", None), "a stage needs at least one exit".into());
+        }
+        for (ei, exit) in stage.exits.iter().enumerate() {
+            let exit_at = at("exits", Some(ei));
+            let moves = [
+                exit.to.is_some(),
+                exit.ask == Some(true),
+                exit.stay == Some(true),
+            ];
+            if moves.iter().filter(|m| **m).count() != 1 {
+                c.report(
+                    exit_at.clone(),
+                    "an exit moves the ticket `to` a state, `ask`s the owner or lets it `stay`: one of them".into(),
+                );
+            }
+            if let Some(to) = &exit.to {
+                let mut to_at = exit_at.clone();
+                to_at.push(Seg::Key("to".into()));
+                c.state(to_at, to);
+            }
+            if let Some(when) = &exit.when {
+                let mut when_at = exit_at.clone();
+                when_at.push(Seg::Key("when".into()));
+                c.when(when_at, when);
+            }
+            if exit.rounds == Some(0) {
+                let mut rounds_at = exit_at.clone();
+                rounds_at.push(Seg::Key("rounds".into()));
+                c.report(rounds_at, "`rounds` is at least 1".into());
+            }
+            asks |= exit.ask == Some(true) || exit.rounds.is_some();
+        }
+    }
+    for (gi, gate) in blueprint.gates.iter().enumerate() {
+        let at = |field: &str, index: Option<usize>| path(&[("gates", Some(gi)), (field, index)]);
+        match c.state_kind(&gate.state) {
+            None => c.report(
+                at("state", None),
+                format!("`{}` is no state of this blueprint", gate.state),
+            ),
+            Some(StateKind::Human) => {}
+            Some(_) => c.report(
+                at("state", None),
+                format!(
+                    "`{}` is not a human state, so no gate waits in it",
+                    gate.state
+                ),
+            ),
+        }
+        for (i, shown) in gate.shows.iter().enumerate() {
+            c.stage(at("shows", Some(i)), shown);
+        }
+        c.state(at("approve", None), &gate.approve);
+        c.state(at("reject", None), &gate.reject);
+        if let Some(skip) = &gate.skip {
+            c.when(at("skip", None), skip);
+        }
+    }
+    for (si, state) in blueprint.states.iter().enumerate() {
+        if state.kind == StateKind::Human && !blueprint.gates.iter().any(|g| g.state == state.id) {
+            c.report(
+                path(&[("states", Some(si))]),
+                format!("the human state `{}` has no gate", state.id),
+            );
+        }
+    }
+    for (ei, event) in blueprint.events.iter().enumerate() {
+        let at = |field: &str, index: Option<usize>| path(&[("events", Some(ei)), (field, index)]);
+        for (i, state) in event.states.iter().flatten().enumerate() {
+            c.state(at("in", Some(i)), state);
+        }
+        let acts = [
+            event.to.is_some(),
+            event.stage.is_some(),
+            event.ask.is_some(),
+        ];
+        if acts.iter().filter(|a| **a).count() != 1 {
+            c.report(
+                path(&[("events", Some(ei))]),
+                "an event moves the ticket `to` a state, starts a `stage` or puts an `ask`: one of them"
+                    .into(),
+            );
+        }
+        if let Some(to) = &event.to {
+            c.state(at("to", None), to);
+        }
+        if let Some(stage) = &event.stage {
+            c.stage(at("stage", None), stage);
+        }
+    }
+    if asks && c.state_kind(CLOSED) != Some(StateKind::End) {
+        c.report(
+            path(&[("states", None)]),
+            format!("an exit asks the owner, whose `close` ends the ticket in an end state `{CLOSED}` that is missing"),
+        );
+    }
+    c.problems
+}

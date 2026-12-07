@@ -168,6 +168,56 @@ with the intake label when it is for the factory. Where the tracker has no block
 `Blocked by: <keys>` in each body holds the order instead and the step's `text` says so. Its
 outcome is `created` with `issues` (`n`, `key`, `for`), `order_in_body` and `text`.
 
+A card can also show a report a run did not make: `card: { report: payload.reports.verify.report,
+also: [payload.reports.implement.report], stage: verify }` shows the report at `report`, with the
+fields it lacks filled in from each `also`. A report with neither a goal nor slices shows as its
+status, summary, verdict, risk, what was not checked and its questions. The `work_item.answered`
+Event names the card's `stage` (the stage of step `from` when the card does not set it) and carries
+`reports`, the role reports the run that posted the card had at hand.
+
+A run that ends `done` after it moved its Work Item makes a `work_item.entered` Event: `work_item`,
+`from`, `to`, `reports` (the latest role report of each stage on the way, as `text`, `report`,
+`machine` and `agent`, carried from Event to Event), `answer` (the owner's last card answer on the
+way) and `moves` (how many times the Work Item moved from each state to each other, so
+`payload.moves.verify.implement` counts the returns from verification). A rule on it with a filter on
+`work_item.state` runs the work of the state the Work Item entered.
+
+### Factory blueprints
+
+```
+berth blueprint check <file> [--override <file>]
+berth blueprint compile <file> [--override <file>] --project <name> [--semaphore <name>]... [--no-skip]
+berth blueprint apply <file> [--override <file>] --project <name> [--semaphore <name>]... [--no-skip]
+```
+
+A blueprint is a factory written once, in the format a harness publishes as a JSON Schema
+(`blueprint: 1`, such as jig's `blueprints/factory.json`): its states (`work`, `human`, `end`), the
+stage that runs a role in each work state with the report fields its exits switch on, the gates
+that wait for the owner, and the events that move a ticket. Berth reads only that format, as JSON or
+YAML. `check` prints each problem with its file and line: a state, stage or input the blueprint does
+not define, a role whose report schema is missing from the blueprint's repository, a human state
+without a gate, a version other than 1. `compile` prints the rules it makes, and `apply` publishes
+them as your personal rules, each a new version of the rule with its name (`<blueprint>: <part>`),
+so the hub keeps every version. `--override` reads a project's changes: a state, stage or gate with
+the id of one in the blueprint replaces it, one with a new id is added, and its events replace the
+blueprint's events of the same `on`; only the rules of what it changes change.
+
+The rules are ordinary ones. An event becomes a rule on its tracker or forge Event per state in its
+`in` (`ticket.taken` from `new`), with a `transition` to its `to`, its `stage` or its `ask`. Each
+stage with a state becomes a rule on `work_item.entered` in that state: a `run_agent` with the
+role, the stage and a prompt built from its `inputs` (another stage's report from
+`payload.reports`, the owner's answer, the ticket, the worktree on the branch
+`factory/<key>` and on the Machine of the stage before it), then its exits in order, as `if` steps
+on the report fields: `to` moves the Work Item, `ask` posts a card of the report, `post` posts a
+field to the ticket's Channel, and `rounds` lets the exit fire that many times by
+`payload.moves`, then asks instead. A gate becomes a rule that posts a card of the reports it shows,
+or moves on by itself when its `skip` holds (never with `--no-skip`), and a rule on the answer
+that moves to `approve` or `reject`. The answer to an `ask` card runs the stage again with it on
+`approve`, or moves the Work Item to `closed` on `reject`. State and stage ids become a-z, 0-9 and
+`_`, so `plan-review` is the state `plan_review`. A blueprint names no runner, so what a runner does
+beyond the roles (opening or merging a merge request, creating split tickets) stays in hand-written
+rules; `mr.returned` and `mr.merged` reach a Work Item once forge Events name it.
+
 A run never merges on its own; the step `deliver` does, on the Machine of the Agent of its `from`
 step, and only for a personal rule whose every `require` condition holds. Each condition has a
 `name` and a `cond` over the steps before it, for example the implementer's

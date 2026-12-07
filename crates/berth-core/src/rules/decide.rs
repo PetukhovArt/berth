@@ -88,6 +88,8 @@ pub enum Command {
     Card {
         key: String,
         report: Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stage: Option<String>,
     },
     Deliver {
         key: String,
@@ -598,7 +600,10 @@ impl Run<'_> {
                     model: run.model.clone(),
                     effort: run.effort.clone(),
                     on: match &run.on {
-                        Some(RunOn::Machine(name)) => RunOn::Machine(render(name, &here, false)),
+                        Some(RunOn::Machine(name)) => match render(name, &here, false) {
+                            pinned if pinned.trim().is_empty() => RunOn::Label(Vec::new()),
+                            pinned => RunOn::Machine(pinned),
+                        },
                         Some(on) => on.clone(),
                         None => RunOn::Label(Vec::new()),
                     },
@@ -619,10 +624,34 @@ impl Run<'_> {
                 Awaiting::Result
             }
             Step::Card(card) => {
-                self.commands.push(Command::Card {
-                    key,
-                    report: here["steps"][card.from.as_str()]["report"].clone(),
-                });
+                let (mut report, mut stage) = match (&card.from, &card.report) {
+                    (Some(from), _) => (
+                        here["steps"][from.as_str()]["report"].clone(),
+                        here["steps"][from.as_str()]["stage"]
+                            .as_str()
+                            .map(str::to_owned),
+                    ),
+                    (None, Some(path)) => (
+                        super::filter::lookup(&here, &super::ast::Path(path.clone()))
+                            .cloned()
+                            .unwrap_or(Value::Null),
+                        None,
+                    ),
+                    (None, None) => (Value::Null, None),
+                };
+                for also in &card.also {
+                    let more = super::filter::lookup(&here, &super::ast::Path(also.clone()));
+                    if let (Value::Object(report), Some(Value::Object(more))) = (&mut report, more)
+                    {
+                        for (field, value) in more {
+                            report.entry(field.clone()).or_insert_with(|| value.clone());
+                        }
+                    }
+                }
+                if card.stage.is_some() {
+                    stage = card.stage.clone();
+                }
+                self.commands.push(Command::Card { key, report, stage });
                 Awaiting::Result
             }
             Step::Deliver(deliver) => {

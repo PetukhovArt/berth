@@ -14,8 +14,30 @@ pub(crate) const TABLE: &str = "
     CREATE TABLE IF NOT EXISTS work_item_cards (
       work_item TEXT NOT NULL, seq INTEGER NOT NULL, channel TEXT NOT NULL, owner TEXT NOT NULL,
       run TEXT NOT NULL, report TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL,
-      source TEXT, handled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+      source TEXT, handled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, stage TEXT,
+      reports TEXT,
       PRIMARY KEY (work_item, seq));";
+
+pub(crate) fn prepare(db: &rusqlite::Connection) -> Result<()> {
+    db.execute_batch(TABLE)?;
+    let has_stage: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('work_item_cards') WHERE name = 'stage')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !has_stage {
+        db.execute_batch("ALTER TABLE work_item_cards ADD COLUMN stage TEXT;")?;
+    }
+    let has_reports: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('work_item_cards') WHERE name = 'reports')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !has_reports {
+        db.execute_batch("ALTER TABLE work_item_cards ADD COLUMN reports TEXT;")?;
+    }
+    Ok(())
+}
 
 pub(crate) const OPEN: &str = "open";
 const ANSWERED: &str = "answered";
@@ -41,11 +63,54 @@ fn is_split(report: &Value) -> bool {
     report["slices"].is_array()
 }
 
+fn is_plan(report: &Value) -> bool {
+    report["goal"].is_string() || report["card"].is_string()
+}
+
 pub(super) fn title(work_item: &str, report: &Value) -> String {
     if is_split(report) {
         return format!("Split of {work_item}: approve or reject");
     }
+    if !is_plan(report) {
+        return format!("{work_item} waits for you: approve or reject");
+    }
     format!("Plan for {work_item}: approve or reject")
+}
+
+fn render_report(work_item: &str, report: &Value) -> String {
+    let text = |value: &Value| match value {
+        Value::String(text) => text.clone(),
+        Value::Null => String::new(),
+        value => value.to_string(),
+    };
+    let mut card = format!("{work_item} waits for you\n\n");
+    for (label, value) in [
+        ("Status", &report["status"]),
+        ("Summary", &report["summary"]),
+        ("Verdict", &report["verdict"]),
+        ("Risk", &report["risk"]["level"]),
+        ("Why", &report["risk"]["why"]),
+    ] {
+        if !text(value).is_empty() {
+            card.push_str(&format!("{label}: {}\n", text(value)));
+        }
+    }
+    let not_checked = strings(report, "notChecked", "item");
+    if !not_checked.is_empty() {
+        card.push_str("\nNot checked:\n");
+        for item in not_checked {
+            card.push_str(&format!("- {item}\n"));
+        }
+    }
+    let questions = report["questions"].as_array().cloned().unwrap_or_default();
+    if !questions.is_empty() {
+        card.push_str("\nQuestions (answer with a line `Q<n>: <answer>`):\n");
+        for (i, q) in questions.iter().enumerate() {
+            card.push_str(&format!("Q{}. {}\n", i + 1, text(&q["question"])));
+        }
+    }
+    card.push_str("\nReply with a line `approve` or `reject`, and any Q lines.");
+    card
 }
 
 fn render_split(work_item: &str, report: &Value) -> String {
@@ -92,6 +157,9 @@ Reply with a line `approve` or `reject`.",
 pub(super) fn render(work_item: &str, report: &Value) -> String {
     if is_split(report) {
         return render_split(work_item, report);
+    }
+    if !is_plan(report) {
+        return render_report(work_item, report);
     }
     let text = |key: &str| report[key].as_str().unwrap_or_default().to_owned();
     let mut card = format!(
@@ -220,6 +288,8 @@ struct Card {
     status: String,
     source: Option<String>,
     handled: i64,
+    stage: Option<String>,
+    reports: Value,
 }
 
 fn card_row(r: &rusqlite::Row) -> rusqlite::Result<Card> {
@@ -232,11 +302,16 @@ fn card_row(r: &rusqlite::Row) -> rusqlite::Result<Card> {
         status: r.get(5)?,
         source: r.get(6)?,
         handled: r.get(7)?,
+        stage: r.get(8)?,
+        reports: r
+            .get::<_, Option<String>>(9)?
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or(Value::Null),
     })
 }
 
 const CARD_COLUMNS: &str =
-    "SELECT work_item, seq, channel, owner, report, status, source, handled FROM work_item_cards";
+    "SELECT work_item, seq, channel, owner, report, status, source, handled, stage, reports FROM work_item_cards";
 
 fn answered(card: &Card, parsed: &Parsed, source: &str, text: &str) -> WorkItemAnswered {
     let questions = card.report["questions"]
@@ -282,6 +357,8 @@ fn answered(card: &Card, parsed: &Parsed, source: &str, text: &str) -> WorkItemA
         answers,
         overrides,
         plan: marked(&card.report, &parsed.marks),
+        stage: card.stage.clone(),
+        reports: card.reports.clone(),
     }
 }
 
@@ -303,8 +380,8 @@ impl Store {
         &self,
         work_item: &str,
         seq: i64,
-        owner: &str,
-        run: &str,
+        (owner, run): (&str, &str),
+        (stage, reports): (Option<&str>, &Value),
         report: &Value,
         text: &str,
     ) -> Result<()> {
@@ -314,8 +391,8 @@ impl Store {
         )?;
         self.db.execute(
             "INSERT OR IGNORE INTO work_item_cards
-             (work_item, seq, channel, owner, run, report, text, status, created_at)
-             VALUES (?1, ?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8)",
+             (work_item, seq, channel, owner, run, report, text, status, created_at, stage, reports)
+             VALUES (?1, ?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 work_item,
                 seq,
@@ -324,7 +401,9 @@ impl Store {
                 report.to_string(),
                 text,
                 OPEN,
-                now_ms()
+                now_ms(),
+                stage,
+                reports.to_string()
             ],
         )?;
         work_items::note(

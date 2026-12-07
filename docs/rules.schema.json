@@ -82,12 +82,22 @@
       ]
     },
     "Card": {
-      "description": "Posts the plan card of the role report of step `from` (goal, done criterion, decisions, questions, validation) to the Work Item's Channel and the Inbox, and goes on without waiting. The first answer, from the Inbox or a comment in the issue that starts a line with `approve` or `reject`, settles the card and makes a `work_item.answered` Event; a later answer is logged as late.",
+      "description": "Posts a card of the role report of step `from` (a plan card: goal, done criterion, decisions, questions, validation; or the report's summary, verdict, risk and what was not checked) to the Work Item's Channel and the Inbox, and goes on without waiting. The first answer, from the Inbox or a comment in the issue that starts a line with `approve` or `reject`, settles the card and makes a `work_item.answered` Event with the card's `stage`; a later answer is logged as late.",
       "type": "object",
       "properties": {
+        "also": {
+          "description": "Paths of more reports, such as `payload.reports.implement.report`, whose fields fill in what the shown report lacks.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "from": {
           "description": "The id of an earlier `run_agent` step with a `role`.",
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "id": {
           "type": [
@@ -100,12 +110,23 @@
             "string",
             "null"
           ]
+        },
+        "report": {
+          "description": "Instead of `from`: the path of a report to show again, such as `payload.plan`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stage": {
+          "description": "The stage the answer's `work_item.answered` Event names; the stage of step `from` when left out.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
-      "additionalProperties": false,
-      "required": [
-        "from"
-      ]
+      "additionalProperties": false
     },
     "Concurrency": {
       "description": "`single` skips an Event while a run of the rule is live; `queue` starts it after.",

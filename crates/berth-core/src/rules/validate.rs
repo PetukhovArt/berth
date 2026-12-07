@@ -485,8 +485,31 @@ impl Validator {
                 if !self.work_item {
                     self.report("a `card` belongs to a Work Item: the Trigger needs `work_item`");
                 }
-                if !self.ids.contains(&card.from) {
-                    self.report_at("from", format!("`{}` is no earlier step id", card.from));
+                match (&card.from, &card.report) {
+                    (Some(_), Some(_)) | (None, None) => {
+                        self.report("a `card` takes either `from` or `report`")
+                    }
+                    (None, Some(path)) if path.trim().is_empty() || path.contains("{{") => self
+                        .report_at(
+                            "report",
+                            "name a path such as `payload.plan`, not a template",
+                        ),
+                    _ => {}
+                }
+                if let Some(id) = &card.from {
+                    if !self.ids.contains(id) {
+                        self.report_at("from", format!("`{id}` is no earlier step id"));
+                    }
+                }
+                if card
+                    .also
+                    .iter()
+                    .any(|path| path.trim().is_empty() || path.contains("{{"))
+                {
+                    self.report_at(
+                        "also",
+                        "name paths such as `payload.reports.implement.report`",
+                    );
                 }
             }
         }

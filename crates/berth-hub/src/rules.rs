@@ -22,6 +22,7 @@ pub(crate) mod canvas;
 pub(crate) mod card;
 mod cause;
 mod deliver;
+pub(crate) mod entered;
 pub(crate) mod frame;
 pub(crate) mod mirror;
 pub(crate) mod place;
@@ -91,7 +92,7 @@ pub struct Approval {
 pub(crate) fn prepare_rules(db: &Connection) -> Result<()> {
     db.execute_batch(RULE_TABLES)?;
     db.execute_batch(run::RUN_TABLES)?;
-    db.execute_batch(card::TABLE)?;
+    card::prepare(db)?;
     db.execute_batch(skip::SKIP_TABLE)?;
     team::prepare(db)?;
     status::prepare(db)?;
