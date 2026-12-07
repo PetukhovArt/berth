@@ -142,12 +142,17 @@ impl Daemon {
         let outcome = match take_before_typing(&self.store, hub_key, &row.key) {
             Ok(Some(outcome)) => outcome,
             Ok(None) => {
-                let sent = match &row.access {
-                    Some(_) => {
+                let sent = match (&row.step, &row.access) {
+                    (DispatchStep::CreateIssues { parent, slices }, _) => {
+                        crate::tracker::create_children(&self.store, parent, slices)
+                            .await
+                            .map(|made| Some(made.to_string()))
+                    }
+                    (_, Some(_)) => {
                         let start = self.send_rule_prompt(&row.step);
                         crate::model_access::leased_by_dispatch(hub_key, hub, &row.key, start).await
                     }
-                    None => self.send_rule_prompt(&row.step).await,
+                    (_, None) => self.send_rule_prompt(&row.step).await,
                 };
                 let outcome = sent.map_err(|e| format!("{e:#}"));
                 if let Err(e) = settle(&self.store, hub_key, &row.key, &outcome) {
@@ -160,11 +165,24 @@ impl Daemon {
                 return;
             }
         };
-        let reported = outcome
-            .as_ref()
-            .map(Option::as_deref)
-            .map_err(String::as_str);
-        match hub.rule_dispatch_done(&row.key, reported).await {
+        let reported = match &row.step {
+            DispatchStep::CreateIssues { .. } => {
+                let output = outcome.as_ref().map_err(String::as_str).map(|made| {
+                    made.as_deref()
+                        .and_then(|text| serde_json::from_str(text).ok())
+                        .unwrap_or_default()
+                });
+                hub.rule_dispatch_output(&row.key, output).await
+            }
+            _ => {
+                let agent = outcome
+                    .as_ref()
+                    .map(Option::as_deref)
+                    .map_err(String::as_str);
+                hub.rule_dispatch_done(&row.key, agent).await
+            }
+        };
+        match reported {
             Ok(()) => {
                 if let Err(e) = forget(&self.store, hub_key, &row.key) {
                     tracing::warn!(key = %row.key, error = %e, "forgetting a rule prompt failed");
@@ -200,6 +218,9 @@ impl Daemon {
     }
 
     fn holds_recipient(&self, step: &DispatchStep) -> bool {
+        if let DispatchStep::CreateIssues { parent, .. } = step {
+            return crate::tracker::binding_for(&self.store, parent).is_some();
+        }
         let DispatchStep::SendPrompt { to, .. } = step else {
             return true;
         };

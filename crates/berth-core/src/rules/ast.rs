@@ -328,6 +328,7 @@ pub enum Step {
     Transition(Transition),
     Card(Card),
     Deliver(Deliver),
+    CreateIssues(CreateIssues),
 }
 
 impl Step {
@@ -342,6 +343,7 @@ impl Step {
             Step::Transition(_) => "transition",
             Step::Card(_) => "card",
             Step::Deliver(_) => "deliver",
+            Step::CreateIssues(_) => "create_issues",
         }
     }
 
@@ -356,6 +358,7 @@ impl Step {
             Step::Transition(s) => s.id.as_deref(),
             Step::Card(s) => s.id.as_deref(),
             Step::Deliver(s) => s.id.as_deref(),
+            Step::CreateIssues(s) => s.id.as_deref(),
         }
     }
 }
@@ -536,6 +539,24 @@ pub struct Deliver {
     pub via: Via,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub require: Vec<Condition>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(
+    description = "Creates the slices of a split as child issues of `parent` on the owner's daemon that binds its tracker: in their order, each linked to the parent, blocked by the issues of its `blockedBy` slices with the tracker's own link (or, where the tracker has none, a `Blocked by:` line in its body), and a slice `for: factory` labelled with the intake label, so the tracker Watcher takes it once its blockers are closed. The outcome is `created` with `issues` (`n`, `key`, `for`), `order_in_body` and `text`."
+)]
+pub struct CreateIssues {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[schemars(description = "The issue the slices belong to, such as `{{work_item.key}}`.")]
+    pub parent: Template,
+    #[schemars(
+        description = "The path of the slices, such as `payload.plan.slices`: each with `n`, `title`, `body`, `blockedBy` and `for`."
+    )]
+    pub slices: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]

@@ -470,6 +470,17 @@ impl Validator {
                     });
                 }
             }
+            Step::CreateIssues(create) => {
+                if create.parent.0.trim().is_empty() {
+                    self.report_at("parent", "the parent is empty");
+                }
+                if create.slices.trim().is_empty() || create.slices.contains("{{") {
+                    self.report_at(
+                        "slices",
+                        "name a path such as `payload.plan.slices`, not a template",
+                    );
+                }
+            }
             Step::Card(card) => {
                 if !self.work_item {
                     self.report("a `card` belongs to a Work Item: the Trigger needs `work_item`");

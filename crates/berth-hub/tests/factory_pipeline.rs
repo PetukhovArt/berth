@@ -2,7 +2,7 @@ use berth_core::rules::filter::RuleEvent;
 use berth_core::rules::parse_rule;
 use berth_core::rules::Via;
 use berth_core::watcher::Source;
-use berth_hub::client::HubClient;
+use berth_hub::client::{DispatchStep, HubClient};
 use berth_hub::{
     serve, AdminChange, Hub, MachineRegistration, MachineWork, QueuedWork, WorkDone, EVENT_TAG,
     KIND_ANSWER, KIND_REQUEST,
@@ -61,7 +61,13 @@ impl Factory {
         .await
         .unwrap();
         let rules = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../factory/rules");
-        for file in ["triage.yaml", "closed.yaml", "answered.yaml", "replan.yaml"] {
+        for file in [
+            "triage.yaml",
+            "closed.yaml",
+            "answered.yaml",
+            "replan.yaml",
+            "split.yaml",
+        ] {
             let text = std::fs::read_to_string(rules.join(file)).unwrap();
             let ast = serde_json::to_value(parse_rule(&text).unwrap()).unwrap();
             ann.publish_rule(&ast).await.unwrap();
@@ -385,4 +391,103 @@ async fn a_refused_push_goes_back_to_the_implementer_and_two_refusals_drop_the_b
     ));
     f.done(&drop, json!({ "outcome": "discarded" })).await;
     f.settles("blocked").await;
+}
+
+#[tokio::test]
+async fn an_approved_split_card_with_a_changed_mark_creates_the_child_issues() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = Factory::new(dir.path()).await;
+    let taken = json!({ "workspace": "default", "issue": { "key": KEY, "title": "an epic" } });
+    f.ann
+        .rule_inbound(&event("tracker.issue_taken", 1, taken))
+        .await
+        .unwrap();
+    let (triage, _, _) = f.role("jig:triage").await;
+    let exit = report(json!({
+        "exit": "split", "goal": "a wizard", "doneWhen": "it ships", "repositories": ["org/berth"],
+        "found": [], "designDepth": "none", "parts": [{ "title": "a", "goal": "b" }]
+    }));
+    f.done(&triage, exit).await;
+    let (split, _, _) = f.role("jig:splitter").await;
+    let slices = json!([
+        { "n": 1, "title": "the model", "body": "b1", "acceptance": [], "blockedBy": [],
+          "for": "factory", "why": "" },
+        { "n": 2, "title": "the screens", "body": "b2", "acceptance": [], "blockedBy": [1],
+          "for": "factory", "why": "" },
+        { "n": 3, "title": "the copy", "body": "b3", "acceptance": [], "blockedBy": [2],
+          "for": "person", "why": "needs the brand voice" }
+    ]);
+    f.done(&split, report(json!({ "slices": slices }))).await;
+    f.settles("split_review").await;
+    let card = f
+        .ann
+        .work_item(KEY)
+        .await
+        .unwrap()
+        .item
+        .card
+        .expect("a split card");
+    assert!(
+        card.text.contains("S2. the screens [factory, after S1]"),
+        "{}",
+        card.text
+    );
+    assert!(
+        card.text.contains("S3. the copy [person, after S2]"),
+        "{}",
+        card.text
+    );
+
+    let comment = json!({
+        "workspace": "default", "issue": { "key": KEY, "title": "an epic" },
+        "actor": "ann", "allowed": true,
+        "comment": { "author": "ann", "body": "approve\nS2: person", "at": "2026-12-07T00:00:00Z" }
+    });
+    f.ann
+        .rule_inbound(&event("tracker.issue_commented", 2, comment))
+        .await
+        .unwrap();
+    let mut asked = None;
+    for _ in 0..100 {
+        asked = f
+            .ann
+            .rule_dispatch()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|d| matches!(d.step, DispatchStep::CreateIssues { .. }));
+        if asked.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let asked = asked.expect("the split goes to the tracker");
+    let DispatchStep::CreateIssues { parent, slices } = &asked.step else {
+        unreachable!()
+    };
+    assert_eq!(parent, KEY);
+    let marks: Vec<&str> = slices
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["for"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        marks,
+        ["factory", "person", "person"],
+        "the owner's mark wins"
+    );
+
+    let made = json!({ "outcome": "created", "text": "S1 -> org/berth#5 (factory)" });
+    f.ann
+        .rule_dispatch_output(&asked.key, Ok(made))
+        .await
+        .unwrap();
+    f.settles("split_done").await;
+    let said = f.said(KEY).await;
+    assert!(
+        said.iter()
+            .any(|s| s.contains("S1 -> org/berth#5 (factory)")),
+        "{said:?}"
+    );
 }

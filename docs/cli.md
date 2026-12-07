@@ -158,6 +158,16 @@ answer settles the card: the Work Item's log gets an `answered` entry and one `d
 late and logged as `late_answer`; it changes nothing. A new card on the same Work Item replaces
 the open one.
 
+A card from a split report (`slices`) is a split card: each slice as `S<n>. <title> [factory|person,
+after S<m>]`. A line `S<n>: factory` or `S<n>: person` in the answer changes that slice's mark, and
+the Event's `plan` holds the slices as the owner left them. The step `create_issues: { parent:
+"{{work_item.key}}", slices: payload.plan.slices }` then creates them, on the owner's daemon that
+binds the parent's tracker, as child issues of the parent in their order: each linked to the
+parent, blocked by the issues of its `blockedBy` slices with the tracker's own link, and labelled
+with the intake label when it is for the factory. Where the tracker has no blocking link, a line
+`Blocked by: <keys>` in each body holds the order instead and the step's `text` says so. Its
+outcome is `created` with `issues` (`n`, `key`, `for`), `order_in_body` and `text`.
+
 A run never merges on its own; the step `deliver` does, on the Machine of the Agent of its `from`
 step, and only for a personal rule whose every `require` condition holds. Each condition has a
 `name` and a `cond` over the steps before it, for example the implementer's
@@ -307,7 +317,7 @@ desktop app is closed too, and turns what it sees into Events for rules:
 
 | Event | When |
 | --- | --- |
-| `tracker.issue_taken` | someone on the allowlist (the token's owner when the allowlist is empty) set the label |
+| `tracker.issue_taken` | someone on the allowlist (the token's owner when the allowlist is empty) set the label; an issue blocked by an open issue waits until its blockers are closed |
 | `tracker.issue_offered` | someone else set the label; a rule can `ask` whether to take it |
 | `tracker.issue_closed` | a labelled issue was closed |
 | `tracker.issue_released` | the label was removed |

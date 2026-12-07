@@ -43,7 +43,9 @@ issue's Channel. An issue to build gets a plan card from `jig:planner`; once the
 `factory/<issue>` in its own Worktree, and `jig:verifier` checks the visible and the hidden
 scenarios, with two rounds before the owner is asked. The Channel then shows the evidence, what was
 not checked and the risk; a low risk is pushed to `main` fast-forward by policy, any other waits for
-the owner, and a push the pre-push checks refuse goes back to the implementer once. Publish them with `berth rules apply factory/rules/<file>.yaml` on a daemon whose
+the owner, and a push the pre-push checks refuse goes back to the implementer once. An issue
+triage splits gets a split card from `jig:splitter`; once the owner approves it, its slices become
+child issues, and the ones for the factory come back through the intake label in their order. Publish them with `berth rules apply factory/rules/<file>.yaml` on a daemon whose
 Workspace is bound to this repository (`berth tracker bind`) and has a project named `berth`.
 
 `vendor/vt100` is a patched copy of the terminal parser, wired in through `[patch.crates-io]`; the

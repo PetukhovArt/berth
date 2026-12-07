@@ -60,6 +60,10 @@ pub enum DispatchStep {
         to: Recipient,
         text: String,
     },
+    CreateIssues {
+        parent: String,
+        slices: Value,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -86,6 +90,8 @@ pub struct DispatchDone {
     pub agent: Option<String>,
     #[serde(default)]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<Value>,
 }
 
 struct Loaded {
@@ -510,6 +516,37 @@ impl Store {
                     ],
                 )?;
             }
+            Command::CreateIssues {
+                key,
+                parent,
+                slices,
+            } => {
+                let payload = RuleDispatch {
+                    key: key.clone(),
+                    step: DispatchStep::CreateIssues {
+                        parent: parent.clone(),
+                        slices: slices.clone(),
+                    },
+                    access: None,
+                };
+                let queued = self.db.execute(
+                    "INSERT OR IGNORE INTO rule_dispatch
+                     (key, run, step, owner, payload, status, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+                    params![
+                        key,
+                        run.id,
+                        step_of(key),
+                        run.owner,
+                        serde_json::to_string(&payload)?,
+                        PENDING,
+                        at
+                    ],
+                )?;
+                if queued > 0 {
+                    out.dispatch(&run.owner);
+                }
+            }
             Command::Dispatch { key, to, text } => {
                 let elsewhere =
                     team::work_refused(&self.db, &run.rule.scope, run.workspace.as_deref())?;
@@ -657,7 +694,7 @@ impl Store {
                 let mut tags = vec![
                     vec!["request".to_owned(), "question".to_owned()],
                     vec!["post".to_owned(), "question".to_owned()],
-                    vec!["title".to_owned(), card::title(&item)],
+                    vec!["title".to_owned(), card::title(&item, report)],
                     vec!["detail".to_owned(), text.clone()],
                     vec!["card".to_owned(), item.clone()],
                 ];
@@ -1198,7 +1235,10 @@ impl Store {
             },
             None => InputKind::StepDone {
                 step,
-                output: json!({ "agent": done.agent }),
+                output: done
+                    .output
+                    .clone()
+                    .unwrap_or_else(|| json!({ "agent": done.agent })),
             },
         };
         self.feed(

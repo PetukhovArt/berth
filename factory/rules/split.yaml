@@ -1,0 +1,37 @@
+v: 1
+name: factory split
+note: >-
+  The owner's answer to a split card. An approved split becomes child issues of the issue, in
+  their order, linked to it and blocked by the slices before them; a slice marked for the factory
+  gets the intake label, so the tracker Watcher takes it once its blockers are closed. A rejected
+  split goes back to jig:splitter with the answer, and a new card follows.
+trigger:
+  on: work_item.answered
+  work_item: "{{payload.work_item}}"
+  filter: { eq: [work_item.state, split_review] }
+reaction:
+  steps:
+    - if:
+        cond: { eq: [payload.approved, true] }
+        then:
+          - create_issues:
+              id: children
+              parent: "{{work_item.key}}"
+              slices: payload.plan.slices
+          - transition: { from: split_review, to: split_done }
+          - post:
+              channel: "{{work_item.key}}"
+              text: "The split is created:\n{{steps.children.text}}"
+        else:
+          - transition: { from: split_review, to: split }
+          - run_agent:
+              id: split
+              project: berth
+              role: "jig:splitter"
+              stage: split
+              isolation: host
+              prompt: >-
+                The owner did not approve your split of {{work_item.key}}. Their answer:
+                {{payload.text}}. Split it again.
+          - card: { from: split }
+          - transition: { from: split, to: split_review }

@@ -132,6 +132,37 @@
         "cond"
       ]
     },
+    "CreateIssues": {
+      "description": "Creates the slices of a split as child issues of `parent` on the owner's daemon that binds its tracker: in their order, each linked to the parent, blocked by the issues of its `blockedBy` slices with the tracker's own link (or, where the tracker has none, a `Blocked by:` line in its body), and a slice `for: factory` labelled with the intake label, so the tracker Watcher takes it once its blockers are closed. The outcome is `created` with `issues` (`n`, `key`, `for`), `order_in_body` and `text`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parent": {
+          "description": "The issue the slices belong to, such as `{{work_item.key}}`.",
+          "$ref": "#/$defs/Template"
+        },
+        "slices": {
+          "description": "The path of the slices, such as `payload.plan.slices`: each with `n`, `title`, `body`, `blockedBy` and `for`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "parent",
+        "slices"
+      ]
+    },
     "Deliver": {
       "description": "Delivers the work of the Agent of step `from` to `to` (`main` when left out) on that Agent's Machine, only when the rule is personal and every `require` condition holds. `via: push` rebases the Agent's branch on `to` and pushes it fast-forward, so the repository's pre-push checks run, then deletes the branch; `via: merge_request` merges the open pull request of the branch once its checks are green; `via: discard` drops the work. A Worktree a rule's run made is removed with its branch once its work is delivered by push or discarded. The outcome is `delivered`, `held` (with `failed`, the names of the conditions that do not hold), `conflict` (the rebase conflicts) or `checks_failed`; nothing is pushed unless it is `delivered`.",
       "type": "object",
@@ -855,6 +886,18 @@
           "additionalProperties": false,
           "required": [
             "deliver"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "create_issues": {
+              "$ref": "#/$defs/CreateIssues"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "create_issues"
           ]
         }
       ]

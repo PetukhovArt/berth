@@ -150,6 +150,47 @@ impl Github {
         Ok(())
     }
 
+    pub(crate) async fn blocking_links(&self, project: &str, number: u64) -> Result<bool> {
+        let path = format!("/repos/{project}/issues/{number}/dependencies/blocked_by");
+        match self.get(&path).await {
+            Ok(_) => Ok(true),
+            Err(e) if not_found(&e) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub(crate) async fn open_blockers(
+        &self,
+        project: &str,
+        number: u64,
+        body: &str,
+    ) -> Result<Vec<String>> {
+        let path = format!("/repos/{project}/issues/{number}/dependencies/blocked_by");
+        match self.get(&path).await {
+            Ok(raw) => Ok(raw
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|issue| issue["state"] == "open")
+                .filter_map(|issue| key_of_url(issue["html_url"].as_str()?))
+                .collect()),
+            Err(e) if not_found(&e) => {
+                let mut open = Vec::new();
+                for key in super::split::blockers_in(body) {
+                    let Some((other, n)) = split_key(project, &key) else {
+                        continue;
+                    };
+                    let raw = self.get(&format!("/repos/{other}/issues/{n}")).await?;
+                    if raw["state"] == "open" {
+                        open.push(key);
+                    }
+                }
+                Ok(open)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     pub(crate) async fn comment(&self, project: &str, number: u64, body: &str) -> Result<String> {
         let raw = self
             .post(
@@ -382,6 +423,22 @@ fn names(labels: &Value) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+fn not_found(e: &anyhow::Error) -> bool {
+    e.to_string().contains("answered 404")
+}
+
+fn key_of_url(url: &str) -> Option<String> {
+    let path = url.split("github.com/").nth(1)?;
+    let (project, number) = path.split_once("/issues/")?;
+    Some(format!("{project}#{number}"))
+}
+
+fn split_key(project: &str, key: &str) -> Option<(String, u64)> {
+    let (other, number) = key.rsplit_once('#')?;
+    let other = if other.is_empty() { project } else { other };
+    Some((other.to_owned(), number.trim().parse().ok()?))
 }
 
 fn to_issue(project: &str, raw: &Value) -> TrackerIssue {

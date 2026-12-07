@@ -2,6 +2,7 @@ mod credentials;
 pub(crate) mod forge_watch;
 mod github;
 mod mirror;
+pub(crate) mod split;
 pub(crate) mod watcher;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -200,6 +201,20 @@ pub(crate) async fn labels_in(binding: &TrackerBinding, hub: &Github) -> Vec<Str
         }
     }
     problems
+}
+
+pub(crate) fn binding_for(store: &Store, key: &str) -> Option<TrackerBinding> {
+    watcher::bindings(store)
+        .ok()?
+        .into_iter()
+        .map(|(_, binding)| binding)
+        .find(|binding| key_of(binding, key).is_ok())
+}
+
+pub(crate) async fn create_children(store: &Store, parent: &str, slices: &Value) -> Result<Value> {
+    let binding = binding_for(store, parent)
+        .ok_or_else(|| anyhow!("no Workspace on this Machine binds the tracker of {parent}"))?;
+    split::create(&binding, &driver(&binding).await?, parent, slices).await
 }
 
 pub(crate) async fn github_dotcom() -> Result<Github> {

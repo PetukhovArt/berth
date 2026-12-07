@@ -766,6 +766,22 @@ impl HubClient {
             .collect())
     }
 
+    pub async fn rule_dispatch_output(
+        &self,
+        key: &str,
+        outcome: std::result::Result<Value, &str>,
+    ) -> Result<()> {
+        let done = DispatchDone {
+            key: key.to_owned(),
+            agent: None,
+            error: outcome.as_ref().err().map(|e| (*e).to_owned()),
+            output: outcome.ok(),
+        };
+        self.rules_call("POST", "/rules/dispatch/done", Some(json!(done)))
+            .await?;
+        Ok(())
+    }
+
     pub async fn rule_dispatch_done(
         &self,
         key: &str,
@@ -775,6 +791,7 @@ impl HubClient {
             key: key.to_owned(),
             agent: outcome.ok().flatten().map(str::to_owned),
             error: outcome.err().map(str::to_owned),
+            output: None,
         };
         self.rules_call("POST", "/rules/dispatch/done", Some(json!(done)))
             .await?;

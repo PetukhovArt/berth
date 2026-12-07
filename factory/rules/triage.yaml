@@ -77,3 +77,23 @@ reaction:
               cond: { eq: [steps.triage.report.exit, split] }
               then:
                 - transition: { from: triage, to: split }
+                - run_agent:
+                    id: split
+                    project: berth
+                    role: "jig:splitter"
+                    stage: split
+                    isolation: host
+                    prompt: >-
+                      Split the issue {{work_item.key}}: {{payload.issue.title}}.
+                      Triage found these parts: {{steps.triage.report.parts}}.
+                      Read it with its comments: berth tracker get {{work_item.key}}.
+                - if:
+                    cond: { eq: [steps.split.status, done] }
+                    then:
+                      - card: { from: split }
+                      - transition: { from: split, to: split_review }
+                    else:
+                      - transition: { from: split, to: blocked }
+                      - post:
+                          channel: "{{work_item.key}}"
+                          text: "The split needs the owner: {{steps.split.report.summary}}"

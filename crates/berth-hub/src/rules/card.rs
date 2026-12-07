@@ -37,11 +37,62 @@ fn strings(report: &Value, key: &str, field: &str) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn title(work_item: &str) -> String {
+fn is_split(report: &Value) -> bool {
+    report["slices"].is_array()
+}
+
+pub(super) fn title(work_item: &str, report: &Value) -> String {
+    if is_split(report) {
+        return format!("Split of {work_item}: approve or reject");
+    }
     format!("Plan for {work_item}: approve or reject")
 }
 
+fn render_split(work_item: &str, report: &Value) -> String {
+    let mut card = format!(
+        "Split of {work_item}
+
+"
+    );
+    for slice in report["slices"].as_array().into_iter().flatten() {
+        let after: Vec<String> = slice["blockedBy"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_u64)
+            .map(|n| format!("S{n}"))
+            .collect();
+        let after = match after.is_empty() {
+            true => String::new(),
+            false => format!(", after {}", after.join(", ")),
+        };
+        card.push_str(&format!(
+            "S{}. {} [{}{after}]
+",
+            slice["n"].as_u64().unwrap_or_default(),
+            slice["title"].as_str().unwrap_or_default(),
+            slice["for"].as_str().unwrap_or("factory"),
+        ));
+        if let Some(why) = slice["why"].as_str().filter(|w| !w.is_empty()) {
+            card.push_str(&format!(
+                "   {why}
+"
+            ));
+        }
+    }
+    card.push_str(
+        "
+factory: the factory takes the issue once the issues before it are closed; person: it is created for a person.
+Change a mark with a line `S<n>: factory` or `S<n>: person`.
+Reply with a line `approve` or `reject`.",
+    );
+    card
+}
+
 pub(super) fn render(work_item: &str, report: &Value) -> String {
+    if is_split(report) {
+        return render_split(work_item, report);
+    }
     let text = |key: &str| report[key].as_str().unwrap_or_default().to_owned();
     let mut card = format!(
         "Plan for {work_item}\n\nGoal: {}\nDone when: {}\n",
@@ -109,6 +160,7 @@ pub(crate) struct Parsed {
     pub(crate) approved: Option<bool>,
     pub(crate) answers: BTreeMap<usize, String>,
     pub(crate) overrides: BTreeMap<usize, String>,
+    pub(crate) marks: BTreeMap<u64, String>,
 }
 
 pub(crate) fn parse(text: &str) -> Parsed {
@@ -146,6 +198,13 @@ pub(crate) fn parse(text: &str) -> Parsed {
         match kind {
             "q" => parsed.answers.insert(n, rest.to_owned()),
             "d" => parsed.overrides.insert(n, rest.to_owned()),
+            "s" => {
+                let mark = rest.to_ascii_lowercase();
+                if mark == "factory" || mark == "person" {
+                    parsed.marks.insert(n as u64, mark);
+                }
+                None
+            }
             _ => None,
         };
     }
@@ -222,8 +281,21 @@ fn answered(card: &Card, parsed: &Parsed, source: &str, text: &str) -> WorkItemA
         text: text.to_owned(),
         answers,
         overrides,
-        plan: card.report.clone(),
+        plan: marked(&card.report, &parsed.marks),
     }
+}
+
+fn marked(report: &Value, marks: &BTreeMap<u64, String>) -> Value {
+    let mut report = report.clone();
+    if let Some(slices) = report["slices"].as_array_mut() {
+        for slice in slices {
+            let mark = slice["n"].as_u64().and_then(|n| marks.get(&n));
+            if let Some(mark) = mark {
+                slice["for"] = Value::String(mark.clone());
+            }
+        }
+    }
+    report
 }
 
 impl Store {

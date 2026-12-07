@@ -56,6 +56,11 @@ pub enum Command {
         to: Recipient,
         text: String,
     },
+    CreateIssues {
+        key: String,
+        parent: String,
+        slices: Value,
+    },
     Place {
         key: String,
         project: String,
@@ -636,6 +641,16 @@ impl Run<'_> {
                         .filter(|c| !holds(&c.cond, &here))
                         .map(|c| c.name.clone())
                         .collect(),
+                });
+                Awaiting::Result
+            }
+            Step::CreateIssues(create) => {
+                self.commands.push(Command::CreateIssues {
+                    key,
+                    parent: render(&create.parent.0, &here, false),
+                    slices: super::filter::lookup(&here, &super::ast::Path(create.slices.clone()))
+                        .cloned()
+                        .unwrap_or(Value::Null),
                 });
                 Awaiting::Result
             }

@@ -312,6 +312,15 @@ pub(crate) async fn poll(
             .rsplit_once('#')
             .and_then(|(_, n)| n.parse().ok());
         if newly_handed {
+            if let Some(number) = number {
+                if !hub
+                    .open_blockers(project, number, &seen.issue.body)
+                    .await?
+                    .is_empty()
+                {
+                    continue;
+                }
+            }
             actor = match number {
                 Some(number) => hub.labeler(project, number, label).await?,
                 None => None,
