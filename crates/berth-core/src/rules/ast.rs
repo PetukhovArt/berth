@@ -152,7 +152,7 @@ impl JsonSchema for Span {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
 #[schemars(
-    description = "A dotted path: `payload.<field>` of the Event, `event.<id|kind|at_ms|source>`, or `steps.<step id>.<field>` of an earlier step's output."
+    description = "A dotted path: `payload.<field>` of the Event, `event.<id|kind|at_ms|source>`, `work_item.<key|state>` when the Trigger names a `work_item`, or `steps.<step id>.<field>` of an earlier step's output."
 )]
 pub struct Path(pub String);
 
@@ -181,6 +181,11 @@ pub struct Trigger {
         description = "The least time between two starts: 60s when left out, 5s at the least."
     )]
     pub min_interval: Option<Span>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        description = "The key of the Work Item the Event is about, such as `{{payload.issue.key}}`. The hub makes the Work Item in state `new` the first time it sees the key, the filter can read `work_item.state`, and only one run per key is live, across all rules."
+    )]
+    pub work_item: Option<Template>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
@@ -320,6 +325,7 @@ pub enum Step {
     If(If),
     SendPrompt(SendPrompt),
     RunAgent(RunAgent),
+    Transition(Transition),
 }
 
 impl Step {
@@ -331,6 +337,7 @@ impl Step {
             Step::If(_) => "if",
             Step::SendPrompt(_) => "send_prompt",
             Step::RunAgent(_) => "run_agent",
+            Step::Transition(_) => "transition",
         }
     }
 
@@ -342,6 +349,7 @@ impl Step {
             Step::If(s) => s.id.as_deref(),
             Step::SendPrompt(s) => s.id.as_deref(),
             Step::RunAgent(s) => s.id.as_deref(),
+            Step::Transition(s) => s.id.as_deref(),
         }
     }
 }
@@ -454,6 +462,20 @@ pub struct RunAgent {
     pub on: Option<RunOn>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isolation: Option<Isolation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(
+    description = "Moves the run's Work Item from state `from` to state `to` only while it is still in `from`; the outcome is `done` with `from` and `to`. A Work Item in another state refuses it: the refusal goes to its log and the step fails."
+)]
+pub struct Transition {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub from: String,
+    pub to: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

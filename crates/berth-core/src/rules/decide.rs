@@ -67,6 +67,11 @@ pub enum Command {
         on: RunOn,
         isolation: Option<Isolation>,
     },
+    Transition {
+        key: String,
+        from: String,
+        to: String,
+    },
     Cancel {
         key: String,
     },
@@ -124,6 +129,8 @@ pub struct RunState {
     pub pending: Option<Pending>,
     pub outputs: BTreeMap<String, Value>,
     pub finished: Option<RunOutcome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_item: Option<String>,
 }
 
 impl RunState {
@@ -136,6 +143,7 @@ impl RunState {
             pending: None,
             outputs: BTreeMap::new(),
             finished: None,
+            work_item: None,
         }
     }
 }
@@ -342,10 +350,14 @@ impl Run<'_> {
                 steps.insert(id.to_owned(), output.clone());
             }
         }
-        let event = self.state.event.as_ref();
-        event
-            .map(|event| context(event, Value::Object(steps)))
-            .unwrap_or(Value::Null)
+        let Some(event) = self.state.event.as_ref() else {
+            return Value::Null;
+        };
+        let mut here = context(event, Value::Object(steps));
+        if let Some(key) = &self.state.work_item {
+            here["work_item"] = json!({ "key": key });
+        }
+        here
     }
 
     fn apply(&mut self, input: &Input) -> bool {
@@ -561,6 +573,14 @@ impl Run<'_> {
                     effort: run.effort.clone(),
                     on: run.on.clone().unwrap_or(RunOn::Label(Vec::new())),
                     isolation: run.isolation,
+                });
+                Awaiting::Result
+            }
+            Step::Transition(transition) => {
+                self.commands.push(Command::Transition {
+                    key,
+                    from: transition.from.clone(),
+                    to: transition.to.clone(),
                 });
                 Awaiting::Result
             }

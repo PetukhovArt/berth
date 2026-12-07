@@ -4,7 +4,9 @@ use anyhow::{bail, Context, Result};
 use berth_core::rules::decide::{
     advance, rule_version, run_id, Awaiting, Input, InputKind, RunState,
 };
-use berth_core::rules::filter::{trigger_matches, RuleEvent};
+use berth_core::rules::filter::{
+    filter_holds, source_matches, work_item_key, RuleEvent, WORK_ITEM_NEW,
+};
 use berth_core::rules::{self, Diagnostic, Rule, Step};
 use berth_core::{ClientRequest, ServerEvent};
 use serde_json::{json, Value};
@@ -51,7 +53,18 @@ const DRY_RUN_STEPS: usize = 200;
 pub fn run_test(file: &Path, event: &str, answer: Option<String>) -> Result<()> {
     let rule = read_rule(file)?;
     let event = read_event(event)?;
-    if let Err(reason) = trigger_matches(&rule.trigger, &event) {
+    let work_item = work_item_key(&rule.trigger, &event);
+    if rule.trigger.work_item.is_some() && work_item.is_none() {
+        bail!(
+            "the Event does not start rule `{}`: it names no Work Item",
+            rule.name
+        );
+    }
+    let matched = source_matches(&rule.trigger, &event).and_then(|()| {
+        let fresh = work_item.as_deref().map(|key| (key, WORK_ITEM_NEW));
+        filter_holds(&rule.trigger, &event, fresh)
+    });
+    if let Err(reason) = matched {
         bail!("the Event does not start rule `{}`: {reason}", rule.name);
     }
     let version = rule_version(&rule);
@@ -59,6 +72,7 @@ pub fn run_test(file: &Path, event: &str, answer: Option<String>) -> Result<()> 
         run_id(&file.display().to_string(), &version, &event.id),
         version,
     );
+    state.work_item = work_item;
     let mut next = Some(Input {
         at_ms: event.at_ms,
         kind: InputKind::Started { event },

@@ -134,6 +134,7 @@ pub fn validate(rule: &Rule) -> Vec<Problem> {
         at: Vec::new(),
         problems: Vec::new(),
         ids: BTreeSet::new(),
+        work_item: rule.trigger.work_item.is_some(),
     };
     v.rule(rule);
     v.problems
@@ -143,6 +144,7 @@ struct Validator {
     at: Vec<Seg>,
     problems: Vec<Problem>,
     ids: BTreeSet<String>,
+    work_item: bool,
 }
 
 impl Validator {
@@ -230,6 +232,9 @@ impl Validator {
         if let Some(filter) = &trigger.filter {
             self.key("filter", |v| v.filter(filter, false));
         }
+        if let Some(key) = &trigger.work_item {
+            self.key("work_item", |v| v.work_item(&trigger.source, key));
+        }
         if let Some(span) = trigger
             .min_interval
             .filter(|span| span.secs < MIN_INTERVAL_FLOOR_SECS)
@@ -238,6 +243,39 @@ impl Validator {
                 "min_interval",
                 format!("`min_interval` is {span}, below the floor of {MIN_INTERVAL_FLOOR_SECS}s"),
             );
+        }
+    }
+
+    fn work_item(&mut self, source: &SourceSpec, key: &Template) {
+        if matches!(source, SourceSpec::Schedule(_)) {
+            self.report("a schedule Event is about no Work Item");
+            return;
+        }
+        match placeholders(&key.0) {
+            Err(message) => self.report(message),
+            Ok(paths) if paths.is_empty() => self.report(
+                "the key reads no `{{path}}` of the Event, so every Event would share one Work Item",
+            ),
+            Ok(paths) => {
+                for path in paths {
+                    let of_event = matches!(path.segments().next(), Some("payload" | "event"));
+                    if !of_event {
+                        self.report(format!("`{}` is not a part of the Event", path.0));
+                    } else if let Err(message) = self.path_problem(&path, false) {
+                        self.report(message);
+                    }
+                }
+            }
+        }
+    }
+
+    fn state_name(&mut self, key: &str, state: &str) {
+        let well_formed = !state.is_empty()
+            && state
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        if !well_formed {
+            self.report_at(key, format!("state `{state}` may hold only a-z, 0-9 and _"));
         }
     }
 
@@ -374,6 +412,18 @@ impl Validator {
                     _ => {}
                 }
             }
+            Step::Transition(transition) => {
+                if !self.work_item {
+                    self.report(
+                        "a `transition` moves the run's Work Item: the Trigger needs `work_item`",
+                    );
+                }
+                self.state_name("from", &transition.from);
+                self.state_name("to", &transition.to);
+                if transition.from == transition.to {
+                    self.report_at("to", "`to` is the same state as `from`");
+                }
+            }
         }
         if let Some(id) = step.id() {
             self.step_id(id);
@@ -485,8 +535,22 @@ impl Validator {
             )),
             ["steps", id, ..] if self.ids.contains(*id) => Ok(()),
             ["steps", id, ..] => Err(format!("no step before this one has the id `{id}`")),
+            ["work_item", ..] if !self.work_item => Err(format!(
+                "`{}` reads the Work Item, but the Trigger names no `work_item`",
+                path.0
+            )),
+            ["work_item"] | ["work_item", "key"] => Ok(()),
+            ["work_item", "state"] if !steps_visible => Ok(()),
+            ["work_item", "state"] => Err(
+                "only the Trigger filter reads `work_item.state`; a step reads the outcome of its `transition`"
+                    .to_owned(),
+            ),
+            ["work_item", ..] => Err(format!(
+                "`{}` is not a field of the Work Item; it has key and state",
+                path.0
+            )),
             _ => Err(format!(
-                "`{}` starts with neither `payload`, `event` nor `steps`",
+                "`{}` starts with neither `payload`, `event`, `work_item` nor `steps`",
                 path.0
             )),
         }

@@ -1,0 +1,318 @@
+use anyhow::Result;
+use axum::extract::{Query, State};
+use axum::http::HeaderMap;
+use axum::Json;
+use berth_core::rules::filter::WORK_ITEM_NEW;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::rights::{authorize, Permission, Refusal};
+use crate::server::{Reply, Shared};
+use crate::store::now_ms;
+
+const TABLES: &str = "
+    CREATE TABLE IF NOT EXISTS work_items (key TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS work_item_log (
+      key TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL,
+      from_state TEXT, to_state TEXT, run TEXT, detail TEXT, PRIMARY KEY (key, n));";
+
+const CREATED: &str = "created";
+const MOVED: &str = "moved";
+const REFUSED: &str = "refused";
+const RUN_STARTED: &str = "run_started";
+const RUN_REFUSED: &str = "run_refused";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkItemView {
+    pub key: String,
+    pub state: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    #[serde(default)]
+    pub live_run: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkItemEntry {
+    pub n: i64,
+    pub at: i64,
+    pub kind: String,
+    #[serde(default)]
+    pub from: Option<String>,
+    #[serde(default)]
+    pub to: Option<String>,
+    #[serde(default)]
+    pub run: Option<String>,
+    #[serde(default)]
+    pub detail: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkItemDetail {
+    #[serde(flatten)]
+    pub item: WorkItemView,
+    pub log: Vec<WorkItemEntry>,
+}
+
+pub(crate) fn prepare(db: &Connection) -> Result<()> {
+    db.execute_batch(TABLES)?;
+    let has_column: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('rule_runs') WHERE name = 'work_item')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !has_column {
+        db.execute_batch(
+            "ALTER TABLE rule_runs ADD COLUMN work_item TEXT;
+             CREATE INDEX IF NOT EXISTS rule_runs_work_item ON rule_runs (work_item, status);",
+        )?;
+    }
+    Ok(())
+}
+
+struct Entry<'a> {
+    kind: &'a str,
+    from: Option<&'a str>,
+    to: Option<&'a str>,
+    run: Option<&'a str>,
+    detail: Value,
+}
+
+fn append(db: &Connection, key: &str, entry: Entry) -> Result<()> {
+    db.execute(
+        "INSERT INTO work_item_log (key, n, at, kind, from_state, to_state, run, detail)
+         VALUES (?1, (SELECT COALESCE(MAX(n), -1) + 1 FROM work_item_log WHERE key = ?1),
+                 ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            key,
+            now_ms(),
+            entry.kind,
+            entry.from,
+            entry.to,
+            entry.run,
+            entry.detail.to_string()
+        ],
+    )?;
+    Ok(())
+}
+
+fn fold<'a>(log: impl IntoIterator<Item = (&'a str, Option<&'a str>)>) -> Option<String> {
+    log.into_iter()
+        .fold(None, |state, (kind, to)| match (kind, to) {
+            (CREATED | MOVED, Some(to)) => Some(to.to_owned()),
+            _ => state,
+        })
+}
+
+pub(crate) fn state(db: &Connection, key: &str) -> Result<Option<String>> {
+    let mut st =
+        db.prepare("SELECT kind, to_state FROM work_item_log WHERE key = ?1 ORDER BY n")?;
+    let log = st
+        .query_map([key], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(fold(
+        log.iter().map(|(kind, to)| (kind.as_str(), to.as_deref())),
+    ))
+}
+
+pub(crate) fn ensure(db: &Connection, key: &str, event: &str) -> Result<String> {
+    let made = db.execute(
+        "INSERT OR IGNORE INTO work_items (key, created_at) VALUES (?1, ?2)",
+        params![key, now_ms()],
+    )?;
+    if made > 0 {
+        append(
+            db,
+            key,
+            Entry {
+                kind: CREATED,
+                from: None,
+                to: Some(WORK_ITEM_NEW),
+                run: None,
+                detail: json!({ "event": event }),
+            },
+        )?;
+    }
+    Ok(state(db, key)?.unwrap_or_else(|| WORK_ITEM_NEW.to_owned()))
+}
+
+pub(crate) fn live_run(db: &Connection, key: &str) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT id FROM rule_runs WHERE work_item = ?1 AND status = 'live' LIMIT 1",
+            [key],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+pub(crate) fn run_started(
+    db: &Connection,
+    key: &str,
+    run: &str,
+    rule: &str,
+    event: &str,
+) -> Result<()> {
+    append(
+        db,
+        key,
+        Entry {
+            kind: RUN_STARTED,
+            from: None,
+            to: None,
+            run: Some(run),
+            detail: json!({ "rule": rule, "event": event }),
+        },
+    )
+}
+
+pub(crate) fn run_refused(
+    db: &Connection,
+    key: &str,
+    live: &str,
+    rule: &str,
+    event: &str,
+) -> Result<()> {
+    append(
+        db,
+        key,
+        Entry {
+            kind: RUN_REFUSED,
+            from: None,
+            to: None,
+            run: Some(live),
+            detail: json!({ "rule": rule, "event": event }),
+        },
+    )
+}
+
+pub(crate) fn transition(
+    db: &Connection,
+    key: &str,
+    from: &str,
+    to: &str,
+    run: &str,
+) -> Result<std::result::Result<(), String>> {
+    let found = state(db, key)?;
+    if found.as_deref() == Some(from) {
+        append(
+            db,
+            key,
+            Entry {
+                kind: MOVED,
+                from: Some(from),
+                to: Some(to),
+                run: Some(run),
+                detail: Value::Null,
+            },
+        )?;
+        return Ok(Ok(()));
+    }
+    let found = found.unwrap_or_else(|| "missing".to_owned());
+    append(
+        db,
+        key,
+        Entry {
+            kind: REFUSED,
+            from: Some(from),
+            to: Some(to),
+            run: Some(run),
+            detail: json!({ "state": found }),
+        },
+    )?;
+    Ok(Err(format!(
+        "Work Item `{key}` is in state `{found}`, not `{from}`, so it did not move to `{to}`"
+    )))
+}
+
+const SELECT_VIEW: &str = "SELECT w.key, w.created_at,
+       (SELECT MAX(at) FROM work_item_log l WHERE l.key = w.key),
+       (SELECT id FROM rule_runs r WHERE r.work_item = w.key AND r.status = 'live' LIMIT 1)
+     FROM work_items w";
+
+fn view_rows(db: &Connection, sql: &str, p: impl rusqlite::Params) -> Result<Vec<WorkItemView>> {
+    let mut st = db.prepare(sql)?;
+    let rows = st
+        .query_map(p, |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, Option<i64>>(2)?,
+                r.get::<_, Option<String>>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    rows.into_iter()
+        .map(|(key, created_at, updated_at, live_run)| {
+            Ok(WorkItemView {
+                state: state(db, &key)?.unwrap_or_else(|| WORK_ITEM_NEW.to_owned()),
+                key,
+                created_at,
+                updated_at: updated_at.unwrap_or(created_at),
+                live_run,
+            })
+        })
+        .collect()
+}
+
+fn log_of(db: &Connection, key: &str) -> Result<Vec<WorkItemEntry>> {
+    let mut st = db.prepare(
+        "SELECT n, at, kind, from_state, to_state, run, detail FROM work_item_log
+         WHERE key = ?1 ORDER BY n",
+    )?;
+    let rows = st.query_map([key], |r| {
+        let detail: Option<String> = r.get(6)?;
+        Ok(WorkItemEntry {
+            n: r.get(0)?,
+            at: r.get(1)?,
+            kind: r.get(2)?,
+            from: r.get(3)?,
+            to: r.get(4)?,
+            run: r.get(5)?,
+            detail: detail
+                .and_then(|d| serde_json::from_str(&d).ok())
+                .unwrap_or(Value::Null),
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub(crate) async fn list(State(s): State<Shared>, headers: HeaderMap) -> Reply {
+    let store = s.store.lock().unwrap();
+    authorize(&store, &headers, Permission::RulesWrite)?;
+    let items = view_rows(
+        &store.db,
+        &format!("{SELECT_VIEW} ORDER BY w.created_at, w.key"),
+        [],
+    )
+    .map_err(Refusal::Internal)?;
+    Ok(Json(json!(items)))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct KeyQuery {
+    key: String,
+}
+
+pub(crate) async fn one(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Query(KeyQuery { key }): Query<KeyQuery>,
+) -> Reply {
+    let store = s.store.lock().unwrap();
+    authorize(&store, &headers, Permission::RulesWrite)?;
+    let found = view_rows(
+        &store.db,
+        &format!("{SELECT_VIEW} WHERE w.key = ?1"),
+        [&key],
+    )
+    .map_err(Refusal::Internal)?;
+    let Some(item) = found.into_iter().next() else {
+        return Err(Refusal::NotFound(format!("no Work Item `{key}`")).into());
+    };
+    let log = log_of(&store.db, &key).map_err(Refusal::Internal)?;
+    Ok(Json(json!(WorkItemDetail { item, log })))
+}

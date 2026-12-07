@@ -114,6 +114,17 @@ picks (`project`, `branch`, `prompt`, `harness`, `on: { machine: <name> }` or `o
 `isolation: sandbox` starts the Agent in a cloud sandbox of the team hub (see
 [cloud sandboxes](team-hub.md#cloud-sandboxes)); publishing it needs `machines.sandbox`, and the step
 fails when the provider runs its `max_live` sandboxes already.
+
+A Trigger with `work_item: "{{payload.issue.key}}"` ties each Event to a Work Item, the hub's record
+of one task across runs. The hub makes the Work Item in state `new` the first time it sees the key.
+The filter can read `work_item.state` as it was when the Event came, steps can read
+`work_item.key`, and the step `transition: { from: <state>, to: <state> }` moves the Work Item only
+while it is still in `from`; otherwise the step fails and the Work Item's log keeps the refusal. Only
+one run per Work Item is live, across all rules: an Event for a key with a live run starts nothing,
+and `min_interval` counts per key and only when the rule sets it. The state is read from the log, so
+it survives a restart. `GET /work-items` on the hub lists them, and `GET /work-items/log?key=<key>`
+returns one with its log; both need `rules.write`.
+
 People and Agents write rules in YAML. The format is
 [`rules.schema.json`](rules.schema.json), generated from the Rust types. Put comments in `note`
 fields: berth keeps a rule as data and writes its YAML from that, so `#` comments are not kept.

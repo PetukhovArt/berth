@@ -65,6 +65,7 @@ fn rule_of(trigger: &PromptTrigger) -> Rule {
             source,
             filter: None,
             min_interval,
+            work_item: None,
             note: None,
         },
         reaction: Reaction {

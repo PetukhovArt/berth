@@ -14,7 +14,8 @@ pub const CAPABILITY_RULE_STREAM: &str = "rule_stream";
 pub const CAPABILITY_MODEL_ACCESS: &str = "model_access";
 pub const CAPABILITY_MACHINES: &str = "machines";
 pub const CAPABILITY_APPS: &str = "apps";
-pub(crate) const CAPABILITIES: [&str; 9] = [
+pub const CAPABILITY_WORK_ITEMS: &str = "work_items";
+pub(crate) const CAPABILITIES: [&str; 10] = [
     CAPABILITY_ORG,
     CAPABILITY_RULES,
     CAPABILITY_RULE_CANVAS,
@@ -24,6 +25,7 @@ pub(crate) const CAPABILITIES: [&str; 9] = [
     CAPABILITY_MODEL_ACCESS,
     CAPABILITY_MACHINES,
     CAPABILITY_APPS,
+    CAPABILITY_WORK_ITEMS,
 ];
 pub(crate) const UNVERSIONED_BERTH: &str = "0.27 or older";
 const UNVERSIONED_HUB_PROTOCOL: u32 = 1;

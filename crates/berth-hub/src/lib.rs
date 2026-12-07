@@ -19,6 +19,7 @@ mod server;
 mod store;
 mod stream;
 mod tls;
+mod work_items;
 
 pub use admin::{
     AdminChange, AdminView, AuditAction, AuditEntry, MemberStatus, MemberView, RoleView,
@@ -35,7 +36,7 @@ pub use hub_store::{
     StoreChange, StoreCommitted, StoreEntry, StoreFile, StoreMirror, STORE_FILE_MAX,
 };
 pub use machine_work::{
-    MachineWork, PlaceTarget, PlacedWork, Placement, Requester, WorkDone, WorkItem, WorkProject,
+    MachineWork, PlaceTarget, PlacedWork, Placement, QueuedWork, Requester, WorkDone, WorkProject,
     WorkStatus,
 };
 pub use machines::{MachineChange, MachineDetail, MachineRegistration, MachineView, TeamStatus};
@@ -53,8 +54,8 @@ pub use presence::{Present, PRESENCE_TTL};
 pub use protocol::{
     HubVersion, Incompatible, Peer, Update, BERTH_VERSION, CAPABILITY_APPS, CAPABILITY_MACHINES,
     CAPABILITY_MODEL_ACCESS, CAPABILITY_ORG, CAPABILITY_RULES, CAPABILITY_RULE_CANVAS,
-    CAPABILITY_RULE_EDIT, CAPABILITY_RULE_STREAM, CAPABILITY_STORE, HUB_PROTOCOL, PROTOCOL_HEADER,
-    VERSION_HEADER,
+    CAPABILITY_RULE_EDIT, CAPABILITY_RULE_STREAM, CAPABILITY_STORE, CAPABILITY_WORK_ITEMS,
+    HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
 };
 pub use rights::{Me, Permission, RoleRef};
 pub use rules::canvas::{CanvasRule, RuleCanvas, RunEvent, RunView, WaitingVersion, CANVAS_RUNS};
@@ -68,3 +69,4 @@ pub use store::{
 };
 pub use stream::{Next, RuleNext, RuleSubscription, Subscription};
 pub use tls::TlsFiles;
+pub use work_items::{WorkItemDetail, WorkItemEntry, WorkItemView};

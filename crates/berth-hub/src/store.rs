@@ -125,6 +125,7 @@ impl Store {
         crate::auth::prepare_auth(&mut db)?;
         crate::org::prepare_org(&db)?;
         crate::rules::prepare_rules(&db)?;
+        crate::work_items::prepare(&db)?;
         crate::hub_store::prepare_proposals(&db)?;
         crate::models::prepare_models(&db)?;
         crate::machines::prepare_machines(&db)?;

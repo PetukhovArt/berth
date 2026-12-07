@@ -117,7 +117,7 @@ pub struct PlacedWork {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct WorkItem {
+pub struct QueuedWork {
     pub id: String,
     pub work: MachineWork,
 }

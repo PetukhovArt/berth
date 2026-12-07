@@ -6,7 +6,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use berth_core::machines::Isolation;
 use berth_core::{AgentId, AgentKind, EntityId, ProjectId, WorktreeId};
 use berth_hub::client::HubClient;
-use berth_hub::{MachineWork, Requester, WorkDone, WorkItem, WorkProject, KIND_MESSAGE};
+use berth_hub::{MachineWork, QueuedWork, Requester, WorkDone, WorkProject, KIND_MESSAGE};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -256,7 +256,7 @@ impl Daemon {
         }
     }
 
-    async fn take_machine_work(self: &Arc<Self>, hub_key: &str, hub: &HubClient, item: WorkItem) {
+    async fn take_machine_work(self: &Arc<Self>, hub_key: &str, hub: &HubClient, item: QueuedWork) {
         let outcome = match take_before_start(&self.store, hub_key, &item.id) {
             Ok(Some(outcome)) => outcome,
             Ok(None) => {

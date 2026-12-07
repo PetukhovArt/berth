@@ -353,7 +353,7 @@
       ]
     },
     "Path": {
-      "description": "A dotted path: `payload.<field>` of the Event, `event.<id|kind|at_ms|source>`, or `steps.<step id>.<field>` of an earlier step's output.",
+      "description": "A dotted path: `payload.<field>` of the Event, `event.<id|kind|at_ms|source>`, `work_item.<key|state>` when the Trigger names a `work_item`, or `steps.<step id>.<field>` of an earlier step's output.",
       "type": "string"
     },
     "Post": {
@@ -707,6 +707,18 @@
           "required": [
             "run_agent"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "transition": {
+              "$ref": "#/$defs/Transition"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "transition"
+          ]
         }
       ]
     },
@@ -757,6 +769,35 @@
       "description": "Text where each `{{path}}` is replaced by the value at that path.",
       "type": "string"
     },
+    "Transition": {
+      "description": "Moves the run's Work Item from state `from` to state `to` only while it is still in `from`; the outcome is `done` with `from` and `to`. A Work Item in another state refuses it: the refusal goes to its log and the step fails.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
     "Trigger": {
       "type": "object",
       "properties": {
@@ -794,6 +835,17 @@
         "source": {
           "$ref": "#/$defs/SourceSpec",
           "default": "any"
+        },
+        "work_item": {
+          "description": "The key of the Work Item the Event is about, such as `{{payload.issue.key}}`. The hub makes the Work Item in state `new` the first time it sees the key, the filter can read `work_item.state`, and only one run per key is live, across all rules.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Template"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,

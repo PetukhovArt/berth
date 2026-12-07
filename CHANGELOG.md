@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added Work Items to rules: a Trigger's `work_item` ties Events to one task's record on the hub, its filter can read `work_item.state`, the `transition` step moves the state only from the expected one, and one run per Work Item is live at a time (#112)
 - Added `channels` (`daemon.channels` in Settings) to turn Channels off: Agents are no longer told to `berth post`, `berth post` posts nothing and the Channels section is hidden
 - Added the cloud sandbox line to the Channel of a session you started in one, with a notice when the sandbox is gone, and `machines.sandbox` and the sandbox audit entries to Settings > Team (#109)
 - Added "A cloud sandbox" under Where in the New Session form, shown when your team hub role holds `machines.sandbox` (#109)

@@ -3,7 +3,7 @@ use crate::auth::flow::ProviderView;
 use crate::ceiling::{Ceiling, CeilingBody, CeilingReply};
 use crate::context::Touching;
 use crate::hub_store::{StoreChange, StoreCommitted, StoreFile};
-use crate::machine_work::{MachineWork, PlacedWork, Placement, WorkDone, WorkItem};
+use crate::machine_work::{MachineWork, PlacedWork, Placement, QueuedWork, WorkDone};
 use crate::machines::{MachineChange, MachineRegistration, MachineView};
 use crate::models::{Lease, LeaseAsk, ModelChange, ModelsView, UsageQuery, UsageReport, UsageView};
 use crate::org::{OrgChange, OrgProposal, OrgView, ResolvedRemote};
@@ -11,7 +11,7 @@ use crate::presence::Present;
 use crate::protocol::{
     HubVersion, Peer, BERTH_VERSION, CAPABILITY_APPS, CAPABILITY_MACHINES, CAPABILITY_MODEL_ACCESS,
     CAPABILITY_RULES, CAPABILITY_RULE_CANVAS, CAPABILITY_RULE_EDIT, CAPABILITY_RULE_STREAM,
-    CAPABILITY_STORE, HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
+    CAPABILITY_STORE, CAPABILITY_WORK_ITEMS, HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
 };
 use crate::rights::Me;
 use crate::rules::canvas::{RuleCanvas, CANVAS_RUNS};
@@ -20,6 +20,7 @@ use crate::rules::{Published, RuleView};
 use crate::store::{ChannelSummary, Event, Mention, KIND_MESSAGE};
 use crate::stream::{RuleSubscription, Subscription};
 use crate::tls::Endpoint;
+use crate::work_items::{WorkItemDetail, WorkItemView};
 use anyhow::{anyhow, bail, Result};
 use berth_core::rules::filter::RuleEvent;
 use serde::Deserialize;
@@ -494,6 +495,28 @@ impl HubClient {
         self.call(method, path, body).await
     }
 
+    async fn work_items_call(&self, path: &str) -> Result<Value> {
+        let hub = self.hub_version().await?;
+        if !hub.capabilities.iter().any(|c| c == CAPABILITY_WORK_ITEMS) {
+            bail!(
+                "the hub runs berth {}, which keeps no Work Items: update it to {BERTH_VERSION} or newer",
+                hub.version
+            );
+        }
+        self.call("GET", path, None).await
+    }
+
+    pub async fn work_items(&self) -> Result<Vec<WorkItemView>> {
+        Ok(serde_json::from_value(
+            self.work_items_call("/work-items").await?,
+        )?)
+    }
+
+    pub async fn work_item(&self, key: &str) -> Result<WorkItemDetail> {
+        let path = format!("/work-items/log?key={}", percent_encode(key));
+        Ok(serde_json::from_value(self.work_items_call(&path).await?)?)
+    }
+
     pub async fn register_machine(&self, machine: &MachineRegistration) -> Result<MachineView> {
         Ok(serde_json::from_value(
             self.machines_call("POST", "/machines/register", Some(json!(machine)))
@@ -527,7 +550,7 @@ impl HubClient {
         )?)
     }
 
-    pub async fn machine_work(&self, machine: &str) -> Result<Vec<WorkItem>> {
+    pub async fn machine_work(&self, machine: &str) -> Result<Vec<QueuedWork>> {
         let path = format!("/machines/work?machine={}", percent_encode(machine));
         let rows: Vec<Value> =
             serde_json::from_value(self.machines_call("GET", &path, None).await?)?;
@@ -535,7 +558,7 @@ impl HubClient {
             .into_iter()
             .filter_map(|row| {
                 let id = row["id"].as_str()?.to_owned();
-                Some(serde_json::from_value(row).unwrap_or(WorkItem {
+                Some(serde_json::from_value(row).unwrap_or(QueuedWork {
                     id,
                     work: MachineWork::Unknown,
                 }))

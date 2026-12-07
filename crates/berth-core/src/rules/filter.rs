@@ -64,6 +64,35 @@ pub fn lookup<'a>(context: &'a Value, path: &Path) -> Option<&'a Value> {
 }
 
 pub fn trigger_matches(trigger: &Trigger, event: &RuleEvent) -> Result<(), String> {
+    source_matches(trigger, event)?;
+    filter_holds(trigger, event, None)
+}
+
+pub const WORK_ITEM_NEW: &str = "new";
+
+pub fn work_item_key(trigger: &Trigger, event: &RuleEvent) -> Option<String> {
+    let template = trigger.work_item.as_ref()?;
+    let key = render(&template.0, &context(event, json!({})), false);
+    let key = key.trim();
+    (!key.is_empty()).then(|| key.to_owned())
+}
+
+pub fn filter_holds(
+    trigger: &Trigger,
+    event: &RuleEvent,
+    work_item: Option<(&str, &str)>,
+) -> Result<(), String> {
+    let mut context = context(event, json!({}));
+    if let Some((key, state)) = work_item {
+        context["work_item"] = json!({ "key": key, "state": state });
+    }
+    match &trigger.filter {
+        Some(filter) if !holds(filter, &context) => Err("the filter does not hold".to_owned()),
+        _ => Ok(()),
+    }
+}
+
+pub fn source_matches(trigger: &Trigger, event: &RuleEvent) -> Result<(), String> {
     if event.kind != trigger.on {
         return Err(format!(
             "the Event is `{}`, the Trigger is on `{}`",
@@ -90,11 +119,7 @@ pub fn trigger_matches(trigger: &Trigger, event: &RuleEvent) -> Result<(), Strin
             return Err(format!("the merge request is not in `{want}`"));
         }
     }
-    let context = context(event, json!({}));
-    match &trigger.filter {
-        Some(filter) if !holds(filter, &context) => Err("the filter does not hold".to_owned()),
-        _ => Ok(()),
-    }
+    Ok(())
 }
 
 pub fn holds(filter: &Filter, context: &Value) -> bool {

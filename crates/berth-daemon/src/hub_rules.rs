@@ -459,6 +459,7 @@ reaction:
                 min_interval: Some(Span {
                     secs: MIN_INTERVAL_FLOOR_SECS,
                 }),
+                work_item: None,
                 note: None,
             },
             reaction: Reaction {

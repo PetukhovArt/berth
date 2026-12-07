@@ -1,4 +1,4 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -9,7 +9,9 @@ use berth_core::machines::Isolation;
 use berth_core::rules::decide::{
     advance, restart, run_id, Command, Input, InputKind, Recipient, RunState,
 };
-use berth_core::rules::filter::{trigger_matches, RuleEvent};
+use berth_core::rules::filter::{
+    filter_holds, source_matches, trigger_matches, work_item_key, RuleEvent,
+};
 use berth_core::rules::{
     Concurrency, Rule, ScheduleSource, Scope, SourceSpec, DEFAULT_MIN_INTERVAL_SECS,
 };
@@ -23,6 +25,7 @@ use super::{cause, skip, team, LIVE};
 use crate::rights::{authorize, role_permissions, Need, Permission, Refusal};
 use crate::server::{Reply, Shared};
 use crate::store::{now_ms, Store, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST};
+use crate::work_items;
 
 pub(super) const RUN_TABLES: &str = "
     CREATE TABLE IF NOT EXISTS rule_runs (
@@ -99,6 +102,12 @@ struct Message<'a> {
     text: &'a str,
     tags: Vec<Vec<String>>,
     mentions: bool,
+}
+
+#[derive(Default)]
+struct About<'a> {
+    workspace: Option<&'a str>,
+    work_item: Option<&'a str>,
 }
 
 enum Feed {
@@ -588,6 +597,23 @@ impl Store {
                     }));
                 }
             }
+            Command::Transition { key, from, to } => {
+                let step = step_of(key).to_owned();
+                let Some(item) = run.state.work_item.as_deref() else {
+                    return Ok(Effect::Next(InputKind::StepFailed {
+                        step,
+                        error: "the run is about no Work Item".to_owned(),
+                    }));
+                };
+                let moved = work_items::transition(&self.db, item, from, to, &run.id)?;
+                return Ok(Effect::Next(match moved {
+                    Ok(()) => InputKind::StepDone {
+                        step,
+                        output: json!({ "from": from, "to": to }),
+                    },
+                    Err(error) => InputKind::StepFailed { step, error },
+                }));
+            }
             Command::Cancel { key } => self.cancel("key", key)?,
             Command::NotifyOwner { key, text } => {
                 let key = format!("{key}/error");
@@ -620,16 +646,20 @@ impl Store {
         version: &str,
         owner: &str,
         event: RuleEvent,
-        workspace: Option<&str>,
+        About {
+            workspace,
+            work_item,
+        }: About,
         out: &mut Out,
     ) -> Result<()> {
         let id = run_id(rule_id, version, &event.id);
         let now = now_ms();
-        let state = RunState::new(id.clone(), version.to_owned());
+        let mut state = RunState::new(id.clone(), version.to_owned());
+        state.work_item = work_item.map(str::to_owned);
         let started = self.db.execute(
             "INSERT OR IGNORE INTO rule_runs
-             (id, rule, version, owner, status, state, created_at, updated_at, workspace)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8)",
+             (id, rule, version, owner, status, state, created_at, updated_at, workspace, work_item)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9)",
             params![
                 id,
                 rule_id,
@@ -638,11 +668,15 @@ impl Store {
                 RUN_LIVE,
                 serde_json::to_string(&state)?,
                 now,
-                workspace
+                workspace,
+                work_item
             ],
         )?;
         if started == 0 {
             return Ok(());
+        }
+        if let Some(key) = work_item {
+            work_items::run_started(&self.db, key, &id, rule_id, &event.id)?;
         }
         let input = Input {
             at_ms: now,
@@ -701,7 +735,28 @@ impl Store {
             skip::record_last(&self.db, rule_id, &event.id, &reason)?;
             return out.changed(&self.db, rule_id);
         }
-        self.start_run(rule_id, &version, &owner, event, None, out)
+        self.start_run(rule_id, &version, &owner, event, About::default(), out)
+    }
+
+    fn held_for(&self, rule_id: &str, key: &str, rule: &Rule, now: i64) -> Result<Option<String>> {
+        if let Some(live) = work_items::live_run(&self.db, key)? {
+            return Ok(Some(format!(
+                "run {live} of Work Item `{key}` is still going"
+            )));
+        }
+        let last: Option<i64> = self.db.query_row(
+            "SELECT MAX(created_at) FROM rule_runs WHERE rule = ?1 AND work_item = ?2",
+            params![rule_id, key],
+            |r| r.get(0),
+        )?;
+        let gap = rule.trigger.min_interval.map_or(0, |span| span.millis());
+        Ok(last.filter(|last| now - last < gap).map(|last| {
+            format!(
+                "it came {} s after the last run for `{key}`, inside the rule's min_interval of {} s",
+                (now - last) / 1000,
+                gap / 1000
+            )
+        }))
     }
 
     fn held(&self, rule_id: &str, rule: &Rule, now: i64) -> Result<Option<String>> {
@@ -811,6 +866,7 @@ impl Store {
             )?);
         }
         let mut started = 0;
+        let mut arrived_in = HashMap::new();
         for (rule_id, version, ast, owner) in rules {
             if answered.contains(&rule_id) {
                 continue;
@@ -819,9 +875,26 @@ impl Store {
             let other_hook = matches!(rule.trigger.source, SourceSpec::Webhook(_))
                 && event.source.instance != rule_id;
             if other_hook
-                || trigger_matches(&rule.trigger, &event).is_err()
+                || source_matches(&rule.trigger, &event).is_err()
                 || self.ran_on(&rule_id, &version, &event)?
             {
+                continue;
+            }
+            let work_item = work_item_key(&rule.trigger, &event);
+            if rule.trigger.work_item.is_some() && work_item.is_none() {
+                continue;
+            }
+            let state = match &work_item {
+                Some(key) if !arrived_in.contains_key(key) => {
+                    let state = work_items::ensure(&self.db, key, &event.id)?;
+                    arrived_in.insert(key.clone(), state.clone());
+                    Some(state)
+                }
+                Some(key) => arrived_in.get(key).cloned(),
+                None => None,
+            };
+            let facts = work_item.as_deref().zip(state.as_deref());
+            if filter_holds(&rule.trigger, &event, facts).is_err() {
                 continue;
             }
             if let Some(reason) = caused_by.as_ref().and_then(|cause| cause.refusal(&rule_id)) {
@@ -829,7 +902,16 @@ impl Store {
                 out.changed(&self.db, &rule_id)?;
                 continue;
             }
-            if let Some(reason) = self.held(&rule_id, &rule, now_ms())? {
+            let held = match &work_item {
+                Some(key) => self.held_for(&rule_id, key, &rule, now_ms())?,
+                None => self.held(&rule_id, &rule, now_ms())?,
+            };
+            if let Some(reason) = held {
+                if let Some(key) = &work_item {
+                    if let Some(live) = work_items::live_run(&self.db, key)? {
+                        work_items::run_refused(&self.db, key, &live, &rule_id, &event.id)?;
+                    }
+                }
                 skip::record_last(&self.db, &rule_id, &event.id, &reason)?;
                 out.changed(&self.db, &rule_id)?;
                 continue;
@@ -837,14 +919,11 @@ impl Store {
             let from_workspace = workspace
                 .as_deref()
                 .filter(|_| rule.scope != Scope::Personal);
-            self.start_run(
-                &rule_id,
-                &version,
-                &owner,
-                event.clone(),
-                from_workspace,
-                out,
-            )?;
+            let about = About {
+                workspace: from_workspace,
+                work_item: work_item.as_deref(),
+            };
+            self.start_run(&rule_id, &version, &owner, event.clone(), about, out)?;
             started += 1;
         }
         Ok(started)
