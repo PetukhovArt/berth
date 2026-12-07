@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added the tracker Watcher: an issue labelled `factory-inbox` (`berth tracker bind --label`) and later changes to it (closed, label removed, description edited, a comment) become `tracker.*` Events for rules, and a closed issue ends its Work Item's live run (#116)
 - Added `role` and `stage` to a rule's `run_agent` step: the Agent starts as that role, the step waits for its role report and passes the report on, a failed run is retried twice, and a later run of the same stage resumes its session (#115)
 - Added `berth tracker` and the `berth_tracker` MCP tool: Agents read, create, comment on, label and link the GitHub issues of their Workspace with the tokens of your Connectors, also while the app is closed, inside the tracker binding `berth tracker bind` sets (#113)
 - Added Work Items to rules: a Trigger's `work_item` ties Events to one task's record on the hub, its filter can read `work_item.state`, the `transition` step moves the state only from the expected one, and one run per Work Item is live at a time (#112)
@@ -135,6 +136,9 @@
 - Fixed a Claude terminal session losing the model and effort you picked with `/model` or `/effort` when it was reopened or Berth restarted: it now comes back on its own choice, not the last one made in any session
 - Fixed an Agent question staying in the Inbox after you answered it by typing straight into the session: a prompt you give the Agent in its terminal or chat now closes the questions it asked before, in the Inbox and in the Channel
 - Fixed search showing older Sessions above a newer matching conversation under Other conversations: of two results that match the query equally, by name or only by content, the more recent one is now first, so `Enter` opens it
+- Fixed light theme text, icons and control borders that were hard to read: muted, status, link, terminal and syntax colors, avatar initials, the off switch track and the search field border now meet WCAG contrast (#13)
+- Fixed the buttons at the end of the sidebar footer being cut off in a narrow sidebar: the footer wraps, and the worktree cleanup note is an icon with a count
+- Fixed `Ctrl+Shift+R` doing nothing visible: it opens the Reviews tab of the sidebar
 - Removed the macOS and Linux downloads from releases, which now carry Windows builds only: on macOS and Linux `install.sh` and `berth upgrade` build `berth` from source with cargo, the desktop app builds from source too, and a macOS or Linux app installed from an older release no longer finds updates
 - Removed voice notes and spoken answers from the Telegram chat bridge: the bot takes text messages only and answers a voice note with `I take text messages only.`
 
