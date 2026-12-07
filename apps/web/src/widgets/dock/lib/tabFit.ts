@@ -57,6 +57,7 @@ function fit(tabs: HTMLElement, bar: HTMLElement, clip: boolean): boolean {
     shown = Math.max(1, Math.floor(usable / MIN_WIDTH));
     width = Math.max(FLOOR_WIDTH, Math.min(MAX_WIDTH, Math.floor(usable / shown)));
   }
+  tabs.toggleAttribute('data-fit-content', shown === count);
   const ratio = tabs.ownerDocument.defaultView?.devicePixelRatio ?? 1;
   if (clip) {
     const pitch = Math.floor(width * ratio + EXACT);

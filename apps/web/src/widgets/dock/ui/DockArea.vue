@@ -181,6 +181,11 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
+.dock[data-tabs='scroll'] :deep(.dv-tabs-container[data-fit-content] .dv-tab) {
+  width: auto;
+  max-width: var(--dock-tab-inner, var(--dock-tab-width));
+}
+
 .dock :deep(.dv-tab:hover .close),
 .dock :deep(.dv-tab:focus-within .close) {
   visibility: visible;
