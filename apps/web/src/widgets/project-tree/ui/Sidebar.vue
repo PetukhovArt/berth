@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vue';
-import { Activity, BookOpen, Layers, LayoutPanelLeft, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, Ticket, Workflow } from '../../../shared/ui/icons';
+import { Activity, BookOpen, BrushCleaning, Layers, LayoutPanelLeft, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, Ticket, Workflow } from '../../../shared/ui/icons';
 import { useConnectors } from '../../../shared/api/connectors/api';
 import { useForgeInbox } from '../../../entities/merge-request';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
@@ -274,7 +274,7 @@ onUnmounted(() => {
       <VButton
         v-if="!collapsed && berth && isDesktop && (cleanupCount || cleanupRemoving)"
         v-tooltip="cleanupRemoving ? t('cleanup.removing', { name: cleanupRemoving.name }) : t('cleanup.buttonCount', { count: cleanupCount })"
-        class="cleanup-note"
+        class="icon cleanup"
         text
         severity="secondary"
         size="small"
@@ -282,8 +282,11 @@ onUnmounted(() => {
         data-testid="open-cleanup"
         @click="openCleanup"
       >
-        <LoaderCircle v-if="cleanupRemoving" :size="12" class="spin" data-testid="cleanup-removing" />
-        <span class="cleanup-text" data-testid="cleanup-count">{{ cleanupRemoving ? t('cleanup.removing', { name: cleanupRemoving.name }) : t('cleanup.buttonCount', { count: cleanupCount }) }}</span>
+        <template #icon>
+          <LoaderCircle v-if="cleanupRemoving" :size="16" class="spin" data-testid="cleanup-removing" />
+          <BrushCleaning v-else :size="16" />
+          <VBadge v-if="cleanupCount && !cleanupRemoving" class="count" :value="cleanupCount" severity="secondary" size="xs" data-testid="cleanup-count" />
+        </template>
       </VButton>
     </footer>
 
@@ -427,27 +430,20 @@ onUnmounted(() => {
 
 footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--vr-space-1);
   padding: var(--vr-space-3) var(--vr-space-1);
 }
 
-.cleanup-note {
-  flex: 1;
-  justify-content: flex-start;
-  gap: var(--vr-space-1);
-  min-width: 0;
-  height: 28px;
-  padding: 0 var(--vr-space-1);
-  font-size: var(--vr-font-size-2xs);
-  text-align: left;
+.cleanup {
+  position: relative;
 }
 
-.cleanup-text {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.cleanup .count {
+  position: absolute;
+  top: 1px;
+  right: 0;
 }
 
 .spin {
