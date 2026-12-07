@@ -4,7 +4,8 @@ import { isDesktop } from '../bridge';
 import { openCleanup } from '../features/cleanup';
 import { navigate, openSettings } from '../shared/model/nav';
 import { toggleTheme } from '../shared/ui/appearance';
-import { requestSidebarSearch, toggleSidebar } from '../shared/model/sidebar';
+import { requestSidebarSearch, sidebarCollapsed, toggleSidebar } from '../shared/model/sidebar';
+import { treeTab } from '../features/work-tree';
 import { toggleInspector } from '../shared/model/inspector';
 import { openUpdate } from '../features/update';
 import { resetDockLayout, toggleMaximizedGroup, toggleQuickOpen } from '../shared/model/dock';
@@ -29,7 +30,11 @@ const APP = 'commands.category.app';
 defineAction({ id: 'palette.open', title: 'commands.action.paletteOpen', category: VIEW, run: () => (paletteOpen.value = !paletteOpen.value) });
 
 defineAction({ id: 'nav.agents', title: 'commands.action.navAgents', category: NAVIGATION, run: () => navigate({ kind: 'agents' }) });
-defineAction({ id: 'nav.reviews', title: 'commands.action.navReviews', category: NAVIGATION, run: () => navigate({ kind: 'reviews' }) });
+defineAction({ id: 'nav.reviews', title: 'commands.action.navReviews', category: NAVIGATION, run: () => {
+  treeTab.value = 'reviews';
+  sidebarCollapsed.value = false;
+  void navigate({ kind: 'agents' });
+} });
 defineAction({ id: 'nav.jira', title: 'commands.action.navJira', category: NAVIGATION, run: () => navigate({ kind: 'jira' }) });
 defineAction({ id: 'nav.rules', title: 'rules.action.open', category: NAVIGATION, run: openRules });
 defineAction({ id: 'nav.apps', title: 'apps.action.open', category: NAVIGATION, run: openApps });

@@ -212,7 +212,7 @@ sidebar, which filters the Inbox and the tree.
 | `Ctrl+=`, `Ctrl+-`, `Ctrl+0` | in a terminal, zoom in, zoom out, reset |
 | `Ctrl+K` | focus the sidebar filter, outside a terminal or an editor |
 | `Ctrl+B` | show or hide the sidebar, outside a terminal or an editor |
-| `Ctrl+Shift+R` | Reviews page, outside a terminal |
+| `Ctrl+Shift+R` | the Reviews tab of the sidebar, outside a terminal |
 | `Ctrl+Shift+J` | Jira page, outside a terminal |
 | `Ctrl+,` | settings |
 
@@ -226,7 +226,7 @@ Every key is listed and can be changed in Settings > Keys.
 ## Merge requests, Jira and Confluence
 
 Connect GitHub or GitLab in Settings > Connectors, through `gh` or `glab` or with a token. The app then shows
-merge and pull requests in the tree and on the Reviews page (`Ctrl+Shift+R`), with their changes,
+merge and pull requests in the tree and in the Reviews tab of the sidebar (`Ctrl+Shift+R`), with their changes,
 pipeline and discussions. You can reply to threads and resolve them, open a request in the browser, or
 use `Open in session` to check its branch out in a worktree and start an agent on it.
 
