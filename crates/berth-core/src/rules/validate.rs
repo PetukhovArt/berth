@@ -442,6 +442,14 @@ impl Validator {
                     self.report_at("to", "`to` is the same state as `from`");
                 }
             }
+            Step::Card(card) => {
+                if !self.work_item {
+                    self.report("a `card` belongs to a Work Item: the Trigger needs `work_item`");
+                }
+                if !self.ids.contains(&card.from) {
+                    self.report_at("from", format!("`{}` is no earlier step id", card.from));
+                }
+            }
         }
         if let Some(id) = step.id() {
             self.step_id(id);

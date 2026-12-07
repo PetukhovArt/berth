@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::frame::{announce, Out};
-use super::{cause, skip, team, LIVE};
+use super::{card, cause, skip, team, LIVE};
 use crate::rights::{authorize, role_permissions, Need, Permission, Refusal};
 use crate::server::{Reply, Shared};
 use crate::store::{now_ms, Store, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST};
@@ -429,7 +429,10 @@ impl Store {
     }
 
     fn carry_out(&self, run: &Loaded, command: &Command, at: i64, out: &mut Out) -> Result<Effect> {
-        let posts = matches!(command, Command::Post { .. } | Command::Ask { .. });
+        let posts = matches!(
+            command,
+            Command::Post { .. } | Command::Ask { .. } | Command::Card { .. }
+        );
         if let Some(reason) = posts
             .then(|| refused(&self.db, &run.owner, Permission::ChannelsPost))
             .transpose()?
@@ -632,6 +635,47 @@ impl Store {
                     Err(error) => InputKind::StepFailed { step, error },
                 }));
             }
+            Command::Card { key, report } => {
+                let step = step_of(key).to_owned();
+                let failed = |error: &str| {
+                    Ok(Effect::Next(InputKind::StepFailed {
+                        step: step.clone(),
+                        error: error.to_owned(),
+                    }))
+                };
+                let Some(item) = run.state.work_item.clone() else {
+                    return failed("the run is about no Work Item");
+                };
+                if !report.is_object() {
+                    return failed("the `from` step holds no role report");
+                }
+                let text = card::render(&item, report);
+                let mut tags = vec![
+                    vec!["request".to_owned(), "question".to_owned()],
+                    vec!["post".to_owned(), "question".to_owned()],
+                    vec!["title".to_owned(), card::title(&item)],
+                    vec!["detail".to_owned(), text.clone()],
+                    vec!["card".to_owned(), item.clone()],
+                ];
+                tags.extend(
+                    card::OPTIONS
+                        .iter()
+                        .map(|o| vec!["option".to_owned(), (*o).to_owned()]),
+                );
+                let message = Message {
+                    channel: &item,
+                    kind: KIND_REQUEST,
+                    text: &text,
+                    tags,
+                    mentions: false,
+                };
+                let seq = self.rule_post(run, key, message, out)?;
+                self.open_card(&item, seq, &run.owner, &run.id, report, &text)?;
+                return Ok(Effect::Next(InputKind::StepDone {
+                    step,
+                    output: json!({ "channel": item, "seq": seq }),
+                }));
+            }
             Command::Cancel { key } => self.cancel("key", key)?,
             Command::NotifyOwner { key, text } => {
                 let key = format!("{key}/error");
@@ -805,13 +849,16 @@ impl Store {
         )?)
     }
 
-    fn inbound(
+    pub(super) fn inbound(
         &self,
         from: &str,
         event: RuleEvent,
         project: Option<&str>,
         out: &mut Out,
     ) -> Result<usize> {
+        if event.kind == "tracker.issue_commented" {
+            self.answer_from_issue(from, &event, out)?;
+        }
         let workspace = match project {
             Some(project) => team::workspace_of(&self.db, project)?,
             None => None,
@@ -1080,6 +1127,7 @@ impl Store {
                 }),
             );
         }
+        report("plan cards", self.settle_cards(out));
         report("approvals", self.settle_approvals(out));
         report("Hub Store proposals", self.mark_answered_proposals());
         Ok(())

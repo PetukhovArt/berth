@@ -1,0 +1,31 @@
+v: 1
+name: factory answered
+note: >-
+  The owner's answer to a plan card, from the Inbox or the issue. An approved plan moves the Work Item
+  to implement; a rejected one goes back to jig:planner with the answer, and a new card follows.
+trigger:
+  on: work_item.answered
+  work_item: "{{payload.work_item}}"
+  filter: { eq: [work_item.state, plan] }
+reaction:
+  steps:
+    - if:
+        cond: { eq: [payload.approved, true] }
+        then:
+          - transition: { from: plan, to: implement }
+          - post:
+              channel: "{{work_item.key}}"
+              text: "The plan is approved: implementation starts."
+        else:
+          - transition: { from: plan, to: spec }
+          - run_agent:
+              id: plan
+              project: berth
+              role: "jig:planner"
+              stage: plan
+              isolation: host
+              prompt: >-
+                The owner did not approve your plan for {{work_item.key}}. Their answer:
+                {{payload.text}}. Revise the plan card.
+          - card: { from: plan }
+          - transition: { from: spec, to: plan }

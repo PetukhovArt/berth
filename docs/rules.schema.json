@@ -81,6 +81,32 @@
         "options"
       ]
     },
+    "Card": {
+      "description": "Posts the plan card of the role report of step `from` (goal, done criterion, decisions, questions, validation) to the Work Item's Channel and the Inbox, and goes on without waiting. The first answer, from the Inbox or a comment in the issue that starts a line with `approve` or `reject`, settles the card and makes a `work_item.answered` Event; a later answer is logged as late.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "The id of an earlier `run_agent` step with a `role`.",
+          "type": "string"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from"
+      ]
+    },
     "Concurrency": {
       "description": "`single` skips an Event while a run of the rule is live; `queue` starts it after.",
       "type": "string",
@@ -732,6 +758,18 @@
           "additionalProperties": false,
           "required": [
             "transition"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "card": {
+              "$ref": "#/$defs/Card"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "card"
           ]
         }
       ]

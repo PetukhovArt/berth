@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use anyhow::Result;
 use berth_core::tracker::TrackerBinding;
-use berth_hub::WorkItemView;
+use berth_hub::{CardView, WorkItemView};
 use rusqlite::{params, OptionalExtension};
 
 use super::github::Github;
@@ -13,6 +13,7 @@ pub(crate) const WAITING: &str = "factory-waiting";
 const SIGNATURE: &str = "\n\n<sub>Posted by the berth factory</sub>";
 const COMMENT: &str = "comment";
 const LABEL: &str = "label";
+const CARD: &str = "card";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Shown {
@@ -39,6 +40,10 @@ impl Shown {
 
 pub(crate) fn signed(body: &str) -> String {
     format!("{body}{SIGNATURE}")
+}
+
+pub(crate) fn is_signed(body: &str) -> bool {
+    body.trim_end().ends_with(SIGNATURE.trim())
 }
 
 fn log_write(store: &Store, workspace: &str, key: &str, kind: &str, id: &str) -> Result<()> {
@@ -123,6 +128,39 @@ fn issue(store: &Store, workspace: &str, key: &str) -> Result<Option<Issue>> {
         .optional()?)
 }
 
+async fn post_card(
+    store: &Store,
+    workspace: &str,
+    binding: &TrackerBinding,
+    hub: &Github,
+    key: &str,
+    card: &CardView,
+) -> Result<()> {
+    let Some((project, number)) = key.rsplit_once('#') else {
+        return Ok(());
+    };
+    let Ok(number) = number.parse::<u64>() else {
+        return Ok(());
+    };
+    let open = issue(store, workspace, key)?.is_some_and(|i| i.handed && i.open);
+    if project != binding.tracker.project || !open {
+        return Ok(());
+    }
+    let id = card.seq.to_string();
+    let posted: bool = store.conn().query_row(
+        "SELECT EXISTS(SELECT 1 FROM tracker_writes
+         WHERE workspace_id = ?1 AND key = ?2 AND kind = ?3 AND id = ?4)",
+        params![workspace, key, CARD, id],
+        |r| r.get(0),
+    )?;
+    if posted {
+        return Ok(());
+    }
+    let url = hub.comment(project, number, &signed(&card.text)).await?;
+    log_comment(store, workspace, key, &url)?;
+    log_write(store, workspace, key, CARD, &id)
+}
+
 pub(crate) async fn reconcile(
     store: &Store,
     workspace: &str,
@@ -146,6 +184,12 @@ pub(crate) async fn reconcile(
                 Shown::Working
             };
             wanted.insert(item.key.clone(), Some(now));
+        }
+    }
+    if binding.mirror.comments {
+        for item in items {
+            let Some(card) = &item.card else { continue };
+            post_card(store, workspace, binding, hub, &item.key, card).await?;
         }
     }
     for (key, want) in wanted {

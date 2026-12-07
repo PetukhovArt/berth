@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
-use berth_core::tracker::TrackerBinding;
+use berth_core::tracker::{TrackerBinding, TrackerComment};
 use berth_core::watcher::{BoxFuture, Emitter, EventKind, Source, TrackerChange, Watcher};
 use rusqlite::{params, OptionalExtension};
 
@@ -197,17 +197,19 @@ fn changes(before: &Snapshot, now: &Snapshot) -> Vec<Change> {
     found
 }
 
-async fn emit_change(
-    emit: &Emitter,
-    workspace: &str,
-    seen: &Seen,
-    change: Change,
+struct Said {
     actor: Option<String>,
-) {
+    comment: Option<TrackerComment>,
+    allowed: bool,
+}
+
+async fn emit_change(emit: &Emitter, workspace: &str, seen: &Seen, change: Change, said: Said) {
     let payload = TrackerChange {
         workspace: workspace.to_owned(),
         issue: seen.issue.clone(),
-        actor,
+        actor: said.actor,
+        comment: said.comment,
+        allowed: said.allowed,
     };
     let kind = match change {
         Change::Taken => EventKind::TrackerIssueTaken(payload),
@@ -219,6 +221,24 @@ async fn emit_change(
     };
     let id = format!("{}:{}@{}", seen.issue.key, kind.name(), seen.updated_at);
     emit.emit(id, crate::triggers::now_ms(), kind).await;
+}
+
+async fn counts(
+    binding: &TrackerBinding,
+    hub: &Github,
+    owner: &mut Option<String>,
+    login: Option<&str>,
+) -> Result<bool> {
+    let Some(login) = login else {
+        return Ok(false);
+    };
+    if !binding.allow.is_empty() {
+        return Ok(binding.allow.iter().any(|a| a == login));
+    }
+    if owner.is_none() {
+        *owner = Some(hub.login().await?);
+    }
+    Ok(owner.as_deref() == Some(login))
 }
 
 pub(crate) async fn poll(
@@ -250,24 +270,17 @@ pub(crate) async fn poll(
         let mut taken = before.as_ref().is_some_and(|b| b.taken);
         let mut events = Vec::new();
         let mut actor = None;
+        let number: Option<u64> = seen
+            .issue
+            .key
+            .rsplit_once('#')
+            .and_then(|(_, n)| n.parse().ok());
         if newly_handed {
-            let number = seen
-                .issue
-                .key
-                .rsplit_once('#')
-                .and_then(|(_, n)| n.parse().ok());
             actor = match number {
                 Some(number) => hub.labeler(project, number, label).await?,
                 None => None,
             };
-            let allowed = if binding.allow.is_empty() {
-                if owner.is_none() {
-                    owner = Some(hub.login().await?);
-                }
-                actor.is_some() && actor == owner
-            } else {
-                actor.as_ref().is_some_and(|a| binding.allow.contains(a))
-            };
+            let allowed = counts(binding, hub, &mut owner, actor.as_deref()).await?;
             taken = allowed;
             events.push(if allowed {
                 Change::Taken
@@ -283,7 +296,30 @@ pub(crate) async fn poll(
             None => {}
         }
         for change in events {
-            emit_change(emit, workspace, &seen, change, actor.clone()).await;
+            let said = match (&change, number) {
+                (Change::Commented, Some(number)) => {
+                    let comment = hub
+                        .issue(project, number)
+                        .await?
+                        .comments
+                        .into_iter()
+                        .rev()
+                        .find(|c| !super::mirror::is_signed(&c.body));
+                    let author = comment.as_ref().map(|c| c.author.clone());
+                    let allowed = counts(binding, hub, &mut owner, author.as_deref()).await?;
+                    Said {
+                        actor: author,
+                        comment,
+                        allowed,
+                    }
+                }
+                _ => Said {
+                    actor: actor.clone(),
+                    comment: None,
+                    allowed: taken,
+                },
+            };
+            emit_change(emit, workspace, &seen, change, said).await;
         }
         keep(store, workspace, &seen.issue.key, &now, &seen.updated_at)?;
     }

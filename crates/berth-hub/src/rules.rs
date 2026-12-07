@@ -19,6 +19,7 @@ use skip::RuleSkip;
 
 pub(crate) mod approval;
 pub(crate) mod canvas;
+pub(crate) mod card;
 mod cause;
 pub(crate) mod frame;
 pub(crate) mod mirror;
@@ -88,6 +89,7 @@ pub struct Approval {
 pub(crate) fn prepare_rules(db: &Connection) -> Result<()> {
     db.execute_batch(RULE_TABLES)?;
     db.execute_batch(run::RUN_TABLES)?;
+    db.execute_batch(card::TABLE)?;
     db.execute_batch(skip::SKIP_TABLE)?;
     team::prepare(db)?;
     status::prepare(db)?;

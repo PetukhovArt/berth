@@ -37,6 +37,14 @@ pub struct WorkItemView {
     pub live_run: Option<String>,
     #[serde(default)]
     pub waiting: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<CardView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CardView {
+    pub seq: i64,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -273,6 +281,26 @@ fn details_of(db: &Connection, key: &str, kind: &str) -> Result<Vec<Value>> {
         .collect())
 }
 
+pub(crate) fn note(
+    db: &Connection,
+    key: &str,
+    kind: &str,
+    run: Option<&str>,
+    detail: Value,
+) -> Result<()> {
+    append(
+        db,
+        key,
+        Entry {
+            kind,
+            from: None,
+            to: None,
+            run,
+            detail,
+        },
+    )
+}
+
 pub(crate) fn decisions(db: &Connection, key: &str) -> Result<Vec<String>> {
     Ok(details_of(db, key, DECISION)?
         .iter()
@@ -343,7 +371,11 @@ const SELECT_VIEW: &str = "SELECT w.key, w.created_at,
        (SELECT MAX(at) FROM work_item_log l WHERE l.key = w.key),
        (SELECT id FROM rule_runs r WHERE r.work_item = w.key AND r.status = 'live' LIMIT 1),
        EXISTS(SELECT 1 FROM rule_waits q JOIN rule_runs r ON r.id = q.run
-              WHERE r.work_item = w.key AND r.status = 'live' AND q.options IS NOT NULL)
+              WHERE r.work_item = w.key AND r.status = 'live' AND q.options IS NOT NULL),
+       (SELECT seq FROM work_item_cards c WHERE c.work_item = w.key AND c.status = 'open'
+        ORDER BY seq DESC LIMIT 1),
+       (SELECT text FROM work_item_cards c WHERE c.work_item = w.key AND c.status = 'open'
+        ORDER BY seq DESC LIMIT 1)
      FROM work_items w";
 
 fn view_rows(db: &Connection, sql: &str, p: impl rusqlite::Params) -> Result<Vec<WorkItemView>> {
@@ -356,20 +388,26 @@ fn view_rows(db: &Connection, sql: &str, p: impl rusqlite::Params) -> Result<Vec
                 r.get::<_, Option<i64>>(2)?,
                 r.get::<_, Option<String>>(3)?,
                 r.get::<_, bool>(4)?,
+                r.get::<_, Option<i64>>(5)?,
+                r.get::<_, Option<String>>(6)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     rows.into_iter()
-        .map(|(key, created_at, updated_at, live_run, waiting)| {
-            Ok(WorkItemView {
-                state: state(db, &key)?.unwrap_or_else(|| WORK_ITEM_NEW.to_owned()),
-                key,
-                created_at,
-                updated_at: updated_at.unwrap_or(created_at),
-                live_run,
-                waiting,
-            })
-        })
+        .map(
+            |(key, created_at, updated_at, live_run, waiting, seq, text)| {
+                let card = seq.zip(text).map(|(seq, text)| CardView { seq, text });
+                Ok(WorkItemView {
+                    state: state(db, &key)?.unwrap_or_else(|| WORK_ITEM_NEW.to_owned()),
+                    key,
+                    created_at,
+                    updated_at: updated_at.unwrap_or(created_at),
+                    live_run,
+                    waiting: waiting || card.is_some(),
+                    card,
+                })
+            },
+        )
         .collect()
 }
 

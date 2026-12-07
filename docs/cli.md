@@ -137,6 +137,21 @@ Item, the report and its `decisions` go to the Work Item's log, the next role pr
 decisions recorded so far, and a later run of the same stage resumes the same session on the same
 Machine. A role run starts on the host or in a sandbox, not in a container.
 
+The step `card: { from: <step id> }` turns the role report of that earlier `run_agent` step into a
+plan card: the goal, the done criterion, the agent's decisions (D1, D2, ...), its questions (Q1,
+Q2, ...) with their options and recommendation, open topics and the acceptance scenarios. The card
+goes to the Work Item's Channel as a question in the Inbox, with `approve` and `reject`, and the
+run goes on without waiting. The Work Item reads as waiting while its card is open. Answer in the
+Inbox with a line `approve` or `reject`, plus a line `Q<n>: <answer>` per question and
+`D<n>: <your choice>` per decision you override; a question left open takes its recommendation.
+With `--mirror comments` the card is also posted to the issue, and a comment there from someone on
+the allowlist that starts a line with `approve` or `reject` answers it the same way. The first
+answer settles the card: the Work Item's log gets an `answered` entry and one `decision` entry by
+`human` per override, and a `work_item.answered` Event (`work_item`, `approved`, `source`,
+`text`, `answers`, `overrides`) starts the next run. A later answer is posted to the Channel as
+late and logged as `late_answer`; it changes nothing. A new card on the same Work Item replaces
+the open one.
+
 People and Agents write rules in YAML. The format is
 [`rules.schema.json`](rules.schema.json), generated from the Rust types. Put comments in `note`
 fields: berth keeps a rule as data and writes its YAML from that, so `#` comments are not kept.
@@ -276,7 +291,7 @@ desktop app is closed too, and turns what it sees into Events for rules:
 | `tracker.issue_closed` | a labelled issue was closed |
 | `tracker.issue_released` | the label was removed |
 | `tracker.issue_edited` | the description changed |
-| `tracker.issue_commented` | a comment was added |
+| `tracker.issue_commented` | a comment was added; the payload also holds `comment` (`author`, `body`) and `allowed`, whether its author is on the allowlist |
 
 The payload holds `workspace`, `issue` (`key`, `title`, `state`, `body`, `labels`, `url`) and
 `actor`, the login that set the label. Name the Work Item with `work_item: "{{payload.issue.key}}"`.

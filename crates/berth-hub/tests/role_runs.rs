@@ -206,7 +206,7 @@ async fn factory_hub(dir: &std::path::Path) -> HubClient {
     .await
     .unwrap();
     let rules = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../factory/rules");
-    for file in ["triage.yaml", "closed.yaml"] {
+    for file in ["triage.yaml", "closed.yaml", "answered.yaml"] {
         let text = std::fs::read_to_string(rules.join(file)).unwrap();
         let ast = serde_json::to_value(parse_rule(&text).unwrap()).unwrap();
         ann.publish_rule(&ast).await.unwrap();
@@ -287,5 +287,88 @@ async fn the_factory_rules_move_a_handed_over_issue_by_its_triage_report() {
             .iter()
             .any(|a| a.contains("is blocked") && a.contains("the issue cannot be read")),
         "the Inbox shows why: {asked:?}"
+    );
+}
+
+fn commented(key: &str, body: &str) -> RuleEvent {
+    RuleEvent {
+        id: format!("{key}:tracker.issue_commented@2"),
+        source: Source::new("tracker", ""),
+        at_ms: 2,
+        kind: "tracker.issue_commented".into(),
+        payload: json!({
+            "workspace": "default", "issue": { "key": key, "title": "a bug" },
+            "actor": "ann", "allowed": true,
+            "comment": { "author": "ann", "body": body, "at": "2026-12-07T00:00:00Z" }
+        }),
+    }
+}
+
+#[tokio::test]
+async fn a_plan_card_answered_in_the_issue_moves_the_work_item_and_a_later_inbox_answer_is_late() {
+    let dir = tempfile::tempdir().unwrap();
+    let ann = factory_hub(dir.path()).await;
+    let key = "org/berth#3";
+    ann.rule_inbound(&taken(key)).await.unwrap();
+    let triage = next_work(&ann, &[]).await;
+    let report = json!({
+        "status": "done", "summary": "needs a spec", "evidence": [], "notChecked": [],
+        "questions": [], "decisions": [], "exit": "spec", "goal": "labels show progress",
+        "doneWhen": "the label test passes", "repositories": ["org/berth"], "found": [],
+        "designDepth": "module"
+    });
+    done(&ann, &triage, Some(report)).await;
+    let plan = next_work(&ann, std::slice::from_ref(&triage.id)).await;
+    assert_eq!(role_of(&plan).0.role, "jig:planner");
+    let card = json!({
+        "status": "question", "summary": "one choice is open", "evidence": [], "notChecked": [],
+        "decisions": [{ "decision": "keep the old label names", "why": "scripts read them",
+                        "reversible": true, "by": "agent" }],
+        "questions": [{ "question": "Which colour?", "options": ["green", "blue"],
+                        "recommendation": "green", "askBecause": "low-confidence" }],
+        "card": "questions", "goal": "labels show progress", "doneWhen": "the label test passes",
+        "validation": [{ "kind": "HP", "id": "HP-1", "scenario": "a label appears" }]
+    });
+    done(&ann, &plan, Some(card)).await;
+    settles(&ann, key, "plan").await;
+    let item = ann.work_item(key).await.unwrap().item;
+    assert!(item.waiting);
+    let shown = item.card.expect("an open card");
+    assert!(shown.text.contains("Q1. Which colour?"), "{}", shown.text);
+
+    ann.rule_inbound(&commented(key, "approve\nD1: rename the labels"))
+        .await
+        .unwrap();
+    settles(&ann, key, "implement").await;
+    let log = ann.work_item(key).await.unwrap().log;
+    assert!(
+        log.iter().any(|e| e.kind == "decision"
+            && e.detail["by"] == "human"
+            && e.detail["decision"] == "rename the labels"),
+        "the override is in the decision log: {log:?}"
+    );
+
+    ann.publish(
+        key,
+        berth_hub::KIND_ANSWER,
+        "approve",
+        &[vec!["e".into(), shown.seq.to_string()]],
+        None,
+    )
+    .await
+    .unwrap();
+    for _ in 0..50 {
+        if posts(&ann, key)
+            .await
+            .iter()
+            .any(|p| p.contains("later answer"))
+        {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!(
+        "the late Inbox answer is shown: {:?}",
+        posts(&ann, key).await
     );
 }

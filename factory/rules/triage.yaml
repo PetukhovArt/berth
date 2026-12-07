@@ -3,7 +3,8 @@ name: factory triage
 note: >-
   An issue handed over with the intake label becomes a Work Item. jig:triage reads it and decides
   where it goes; its exit moves the Work Item and the result goes to the issue's Channel. A blocked
-  triage parks the Work Item and asks the owner in the Inbox.
+  triage parks the Work Item and asks the owner in the Inbox. An issue that needs a spec gets a plan
+  from jig:planner, posted as a plan card for the owner to answer.
 trigger:
   on: tracker.issue_taken
   work_item: "{{payload.issue.key}}"
@@ -54,6 +55,19 @@ reaction:
               cond: { eq: [steps.triage.report.exit, spec] }
               then:
                 - transition: { from: triage, to: spec }
+                - run_agent:
+                    id: plan
+                    project: berth
+                    role: "jig:planner"
+                    stage: plan
+                    isolation: host
+                    prompt: >-
+                      Plan the issue {{work_item.key}}: {{payload.issue.title}}.
+                      Triage set the goal: {{steps.triage.report.goal}}.
+                      Done when: {{steps.triage.report.doneWhen}}.
+                      Read it with its comments: berth tracker get {{work_item.key}}.
+                - card: { from: plan }
+                - transition: { from: spec, to: plan }
           - if:
               cond: { eq: [steps.triage.report.exit, answer] }
               then:

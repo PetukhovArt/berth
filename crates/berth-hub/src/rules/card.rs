@@ -1,0 +1,412 @@
+use std::collections::BTreeMap;
+
+use anyhow::Result;
+use berth_core::rules::filter::RuleEvent;
+use berth_core::watcher::{CardAnswer, CardOverride, Source, WorkItemAnswered};
+use rusqlite::{params, OptionalExtension};
+use serde_json::{json, Value};
+
+use super::frame::Out;
+use crate::store::{now_ms, Store, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_SETTLED};
+use crate::work_items;
+
+pub(crate) const TABLE: &str = "
+    CREATE TABLE IF NOT EXISTS work_item_cards (
+      work_item TEXT NOT NULL, seq INTEGER NOT NULL, channel TEXT NOT NULL, owner TEXT NOT NULL,
+      run TEXT NOT NULL, report TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL,
+      source TEXT, handled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+      PRIMARY KEY (work_item, seq));";
+
+pub(crate) const OPEN: &str = "open";
+const ANSWERED: &str = "answered";
+const SUPERSEDED: &str = "superseded";
+const INBOX: &str = "Inbox";
+const ISSUE: &str = "issue";
+pub(super) const OPTIONS: [&str; 2] = ["approve", "reject"];
+const ANSWERED_KIND: &str = "work_item.answered";
+
+fn strings(report: &Value, key: &str, field: &str) -> Vec<String> {
+    report[key]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|item| match item {
+            Value::String(text) => text.clone(),
+            item => item[field].as_str().unwrap_or_default().to_owned(),
+        })
+        .collect()
+}
+
+pub(super) fn title(work_item: &str) -> String {
+    format!("Plan for {work_item}: approve or reject")
+}
+
+pub(super) fn render(work_item: &str, report: &Value) -> String {
+    let text = |key: &str| report[key].as_str().unwrap_or_default().to_owned();
+    let mut card = format!(
+        "Plan for {work_item}\n\nGoal: {}\nDone when: {}\n",
+        text("goal"),
+        text("doneWhen")
+    );
+    let decisions = report["decisions"].as_array().cloned().unwrap_or_default();
+    if !decisions.is_empty() {
+        card.push_str(
+            "\nDecisions the agent made (override one with a line `D<n>: <your choice>`):\n",
+        );
+        for (i, d) in decisions.iter().enumerate() {
+            let why = d["why"].as_str().unwrap_or_default();
+            card.push_str(&format!(
+                "D{}. {} ({why})\n",
+                i + 1,
+                d["decision"].as_str().unwrap_or_default()
+            ));
+        }
+    }
+    let questions = report["questions"].as_array().cloned().unwrap_or_default();
+    if !questions.is_empty() {
+        card.push_str(
+            "\nQuestions (answer with a line `Q<n>: <answer>`; one left open takes the recommendation):\n",
+        );
+        for (i, q) in questions.iter().enumerate() {
+            card.push_str(&format!(
+                "Q{}. {}\n",
+                i + 1,
+                q["question"].as_str().unwrap_or_default()
+            ));
+            let options = strings(q, "options", "");
+            if !options.is_empty() {
+                card.push_str(&format!("   Options: {}\n", options.join(" / ")));
+            }
+            if let Some(recommended) = q["recommendation"].as_str() {
+                card.push_str(&format!("   Recommended: {recommended}\n"));
+            }
+        }
+    }
+    let topics = strings(report, "openTopics", "");
+    if !topics.is_empty() {
+        card.push_str("\nOpen topics to discuss:\n");
+        for topic in topics {
+            card.push_str(&format!("- {topic}\n"));
+        }
+    }
+    let checks = report["validation"].as_array().cloned().unwrap_or_default();
+    if !checks.is_empty() {
+        card.push_str("\nAcceptance:\n");
+        for check in checks {
+            card.push_str(&format!(
+                "- {}: {}\n",
+                check["id"].as_str().unwrap_or_default(),
+                check["scenario"].as_str().unwrap_or_default()
+            ));
+        }
+    }
+    card.push_str("\nReply with a line `approve` or `reject`, and any Q and D lines.");
+    card
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Parsed {
+    pub(crate) approved: Option<bool>,
+    pub(crate) answers: BTreeMap<usize, String>,
+    pub(crate) overrides: BTreeMap<usize, String>,
+}
+
+pub(crate) fn parse(text: &str) -> Parsed {
+    let mut parsed = Parsed::default();
+    for line in text.lines() {
+        let line = line.trim().trim_start_matches('/');
+        let word = line
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        match word.as_str() {
+            "approve" | "approved" => {
+                parsed.approved.get_or_insert(true);
+                continue;
+            }
+            "reject" | "rejected" => {
+                parsed.approved.get_or_insert(false);
+                continue;
+            }
+            _ => {}
+        }
+        let Some((head, rest)) = line.split_once(':') else {
+            continue;
+        };
+        let head = head.trim().to_ascii_lowercase();
+        let rest = rest.trim();
+        let (kind, n) = head.split_at(head.len().min(1));
+        let Ok(n) = n.trim().parse::<usize>() else {
+            continue;
+        };
+        if rest.is_empty() || n == 0 {
+            continue;
+        }
+        match kind {
+            "q" => parsed.answers.insert(n, rest.to_owned()),
+            "d" => parsed.overrides.insert(n, rest.to_owned()),
+            _ => None,
+        };
+    }
+    parsed
+}
+
+struct Card {
+    work_item: String,
+    seq: i64,
+    channel: String,
+    owner: String,
+    report: Value,
+    status: String,
+    source: Option<String>,
+    handled: i64,
+}
+
+fn card_row(r: &rusqlite::Row) -> rusqlite::Result<Card> {
+    Ok(Card {
+        work_item: r.get(0)?,
+        seq: r.get(1)?,
+        channel: r.get(2)?,
+        owner: r.get(3)?,
+        report: serde_json::from_str(&r.get::<_, String>(4)?).unwrap_or(Value::Null),
+        status: r.get(5)?,
+        source: r.get(6)?,
+        handled: r.get(7)?,
+    })
+}
+
+const CARD_COLUMNS: &str =
+    "SELECT work_item, seq, channel, owner, report, status, source, handled FROM work_item_cards";
+
+fn answered(card: &Card, parsed: &Parsed, source: &str, text: &str) -> WorkItemAnswered {
+    let questions = card.report["questions"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let answers = questions
+        .iter()
+        .enumerate()
+        .map(|(i, q)| {
+            let given = parsed.answers.get(&(i + 1)).map(|answer| {
+                strings(q, "options", "")
+                    .into_iter()
+                    .find(|o| o.eq_ignore_ascii_case(answer))
+                    .unwrap_or_else(|| answer.clone())
+            });
+            CardAnswer {
+                n: i + 1,
+                question: q["question"].as_str().unwrap_or_default().to_owned(),
+                recommended: given.is_none(),
+                answer: given
+                    .unwrap_or_else(|| q["recommendation"].as_str().unwrap_or_default().to_owned()),
+            }
+        })
+        .collect();
+    let decisions = strings(&card.report, "decisions", "decision");
+    let overrides = parsed
+        .overrides
+        .iter()
+        .filter_map(|(n, to)| {
+            Some(CardOverride {
+                n: *n,
+                decision: decisions.get(n - 1)?.clone(),
+                to: to.clone(),
+            })
+        })
+        .collect();
+    WorkItemAnswered {
+        work_item: card.work_item.clone(),
+        approved: parsed.approved.unwrap_or(false),
+        source: source.to_owned(),
+        text: text.to_owned(),
+        answers,
+        overrides,
+    }
+}
+
+impl Store {
+    pub(super) fn open_card(
+        &self,
+        work_item: &str,
+        seq: i64,
+        owner: &str,
+        run: &str,
+        report: &Value,
+        text: &str,
+    ) -> Result<()> {
+        self.db.execute(
+            "UPDATE work_item_cards SET status = ?2 WHERE work_item = ?1 AND status = ?3",
+            params![work_item, SUPERSEDED, OPEN],
+        )?;
+        self.db.execute(
+            "INSERT OR IGNORE INTO work_item_cards
+             (work_item, seq, channel, owner, run, report, text, status, created_at)
+             VALUES (?1, ?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                work_item,
+                seq,
+                owner,
+                run,
+                report.to_string(),
+                text,
+                OPEN,
+                now_ms()
+            ],
+        )?;
+        work_items::note(
+            &self.db,
+            work_item,
+            "card",
+            Some(run),
+            json!({ "seq": seq, "card": report["card"] }),
+        )
+    }
+
+    fn inbox_answers(&self, card: &Card, after: i64) -> Result<Vec<(i64, String)>> {
+        let needle = serde_json::to_string(&[EVENT_TAG, &card.seq.to_string()])?;
+        self.rows(
+            "SELECT seq, content FROM events WHERE channel = ?1 AND seq > ?2 AND kind = ?3
+             AND author = ?4 AND instr(tags, ?5) > 0 ORDER BY seq",
+            params![card.channel, after, KIND_ANSWER, card.owner, needle],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
+
+    pub(super) fn settle_cards(&self, out: &mut Out) -> Result<()> {
+        let cards = self.rows(
+            &format!("{CARD_COLUMNS} WHERE status IN (?1, ?2)"),
+            params![OPEN, ANSWERED],
+            card_row,
+        )?;
+        for card in cards {
+            let after = card.handled.max(card.seq);
+            for (seq, text) in self.inbox_answers(&card, after)? {
+                self.atomic(out, |s, out| {
+                    s.take_answer(&card.work_item, card.seq, &text, INBOX, seq, out)
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+    fn take_answer(
+        &self,
+        work_item: &str,
+        seq: i64,
+        text: &str,
+        source: &str,
+        handled: i64,
+        out: &mut Out,
+    ) -> Result<()> {
+        let Some(card) = self
+            .db
+            .query_row(
+                &format!("{CARD_COLUMNS} WHERE work_item = ?1 AND seq = ?2"),
+                params![work_item, seq],
+                card_row,
+            )
+            .optional()?
+        else {
+            return Ok(());
+        };
+        self.db.execute(
+            "UPDATE work_item_cards SET handled = MAX(handled, ?3) WHERE work_item = ?1 AND seq = ?2",
+            params![work_item, seq, handled],
+        )?;
+        if card.status != OPEN {
+            let first = card.source.as_deref().unwrap_or(INBOX);
+            let note = format!(
+                "A later answer from the {source} came after the plan card was settled from the {first}: it is not used."
+            );
+            let event = self.post(&card.channel, &card.owner, KIND_MESSAGE, &note, &[])?;
+            out.push(event);
+            return work_items::note(
+                &self.db,
+                work_item,
+                "late_answer",
+                None,
+                json!({ "seq": seq, "source": source, "text": text }),
+            );
+        }
+        let mut parsed = parse(text);
+        if source == INBOX && parsed.approved.is_none() {
+            parsed.approved = Some(!parsed.answers.is_empty() || !parsed.overrides.is_empty());
+        }
+        let answer = answered(&card, &parsed, source, text);
+        self.db.execute(
+            "UPDATE work_item_cards SET status = ?3, source = ?4 WHERE work_item = ?1 AND seq = ?2",
+            params![work_item, seq, ANSWERED, source],
+        )?;
+        let verdict = if answer.approved {
+            OPTIONS[0]
+        } else {
+            OPTIONS[1]
+        };
+        let tags = vec![
+            vec![EVENT_TAG.to_owned(), seq.to_string()],
+            vec!["answer".to_owned(), verdict.to_owned()],
+            vec!["by".to_owned(), source.to_owned()],
+        ];
+        let settled = format!("The plan card was answered from the {source}: {verdict}.");
+        let event = self.post(&card.channel, &card.owner, KIND_SETTLED, &settled, &tags)?;
+        out.push(event);
+        work_items::note(&self.db, work_item, "answered", None, json!(answer))?;
+        for change in &answer.overrides {
+            work_items::note(
+                &self.db,
+                work_item,
+                "decision",
+                None,
+                json!({
+                    "decision": change.to,
+                    "why": format!("overrides D{}: {}", change.n, change.decision),
+                    "reversible": true,
+                    "by": "human",
+                }),
+            )?;
+        }
+        let event = RuleEvent {
+            id: format!("{work_item}:{ANSWERED_KIND}@{seq}"),
+            source: Source::new("hub", "card"),
+            at_ms: now_ms(),
+            kind: ANSWERED_KIND.to_owned(),
+            payload: json!(answer),
+        };
+        self.inbound(&card.owner, event, None, out)?;
+        Ok(())
+    }
+
+    pub(super) fn answer_from_issue(
+        &self,
+        from: &str,
+        event: &RuleEvent,
+        out: &mut Out,
+    ) -> Result<()> {
+        if event.payload["allowed"].as_bool() != Some(true) {
+            return Ok(());
+        }
+        let Some(text) = event.payload["comment"]["body"].as_str() else {
+            return Ok(());
+        };
+        let Some(work_item) = event.payload["issue"]["key"].as_str() else {
+            return Ok(());
+        };
+        if parse(text).approved.is_none() {
+            return Ok(());
+        }
+        let card: Option<i64> = self
+            .db
+            .query_row(
+                "SELECT seq FROM work_item_cards WHERE work_item = ?1 AND owner = ?2
+                 AND status IN (?3, ?4) ORDER BY seq DESC LIMIT 1",
+                params![work_item, from, OPEN, ANSWERED],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match card {
+            Some(seq) => self.take_answer(work_item, seq, text, ISSUE, 0, out),
+            None => Ok(()),
+        }
+    }
+}

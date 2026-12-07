@@ -69,4 +69,4 @@ pub use store::{
 };
 pub use stream::{Next, RuleNext, RuleSubscription, Subscription};
 pub use tls::TlsFiles;
-pub use work_items::{WorkItemDetail, WorkItemEntry, WorkItemView};
+pub use work_items::{CardView, WorkItemDetail, WorkItemEntry, WorkItemView};

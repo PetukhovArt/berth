@@ -88,6 +88,8 @@ pub enum EventKind {
     TrackerIssueEdited(TrackerChange),
     #[serde(rename = "tracker.issue_commented")]
     TrackerIssueCommented(TrackerChange),
+    #[serde(rename = "work_item.answered")]
+    WorkItemAnswered(WorkItemAnswered),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,9 +229,38 @@ pub struct TrackerChange {
     pub issue: crate::tracker::TrackerIssue,
     #[serde(default)]
     pub actor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<crate::tracker::TrackerComment>,
+    #[serde(default)]
+    pub allowed: bool,
 }
 
-pub const EVENT_KINDS: [&str; 19] = [
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkItemAnswered {
+    pub work_item: String,
+    pub approved: bool,
+    pub source: String,
+    pub text: String,
+    pub answers: Vec<CardAnswer>,
+    pub overrides: Vec<CardOverride>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardAnswer {
+    pub n: usize,
+    pub question: String,
+    pub answer: String,
+    pub recommended: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardOverride {
+    pub n: usize,
+    pub decision: String,
+    pub to: String,
+}
+
+pub const EVENT_KINDS: [&str; 20] = [
     "schedule.due",
     "webhook.called",
     "messenger.message",
@@ -249,6 +280,7 @@ pub const EVENT_KINDS: [&str; 19] = [
     "tracker.issue_released",
     "tracker.issue_edited",
     "tracker.issue_commented",
+    "work_item.answered",
 ];
 
 impl EventKind {
@@ -273,6 +305,7 @@ impl EventKind {
             EventKind::TrackerIssueReleased(_) => "tracker.issue_released",
             EventKind::TrackerIssueEdited(_) => "tracker.issue_edited",
             EventKind::TrackerIssueCommented(_) => "tracker.issue_commented",
+            EventKind::WorkItemAnswered(_) => "work_item.answered",
         }
     }
 }

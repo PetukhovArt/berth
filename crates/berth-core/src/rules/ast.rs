@@ -326,6 +326,7 @@ pub enum Step {
     SendPrompt(SendPrompt),
     RunAgent(RunAgent),
     Transition(Transition),
+    Card(Card),
 }
 
 impl Step {
@@ -338,6 +339,7 @@ impl Step {
             Step::SendPrompt(_) => "send_prompt",
             Step::RunAgent(_) => "run_agent",
             Step::Transition(_) => "transition",
+            Step::Card(_) => "card",
         }
     }
 
@@ -350,6 +352,7 @@ impl Step {
             Step::SendPrompt(s) => s.id.as_deref(),
             Step::RunAgent(s) => s.id.as_deref(),
             Step::Transition(s) => s.id.as_deref(),
+            Step::Card(s) => s.id.as_deref(),
         }
     }
 }
@@ -486,6 +489,20 @@ pub struct Transition {
     pub note: Option<String>,
     pub from: String,
     pub to: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(
+    description = "Posts the plan card of the role report of step `from` (goal, done criterion, decisions, questions, validation) to the Work Item's Channel and the Inbox, and goes on without waiting. The first answer, from the Inbox or a comment in the issue that starts a line with `approve` or `reject`, settles the card and makes a `work_item.answered` Event; a later answer is logged as late."
+)]
+pub struct Card {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[schemars(description = "The id of an earlier `run_agent` step with a `role`.")]
+    pub from: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

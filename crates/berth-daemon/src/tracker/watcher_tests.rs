@@ -68,6 +68,14 @@ async fn mock() -> (String, Shared) {
         .route("/user", get(|| async { Json(json!({ "login": "ann" })) }))
         .route("/repos/{owner}/{repo}/issues", get(issues))
         .route("/repos/{owner}/{repo}/issues/{n}/events", get(events))
+        .route(
+            "/repos/{owner}/{repo}/issues/{n}",
+            get(|| async { Json(json!({ "number": 1, "state": "open" })) }),
+        )
+        .route(
+            "/repos/{owner}/{repo}/issues/{n}/comments",
+            get(|| async { Json(json!([])) }),
+        )
         .route("/repos/{owner}/{repo}/labels/{name}", get(label))
         .route(
             "/repos/{owner}/{repo}/labels",

@@ -98,9 +98,19 @@ async fn mock() -> (String, Shared) {
         let n = issue.comments.len();
         Json(json!({ "html_url": format!("https://github.com/org/app/issues/7#issuecomment-{n}") }))
     };
+    let one = |State(s): State<Shared>| async move { Json(raw(&s.lock().unwrap())) };
+    let said = |State(s): State<Shared>| async move {
+        let issue = s.lock().unwrap();
+        Json(json!(issue
+            .comments
+            .iter()
+            .map(|c| json!({ "user": { "login": "ann" }, "body": c, "created_at": "2026-12-01T00:00:00Z" }))
+            .collect::<Vec<_>>()))
+    };
     let app = Router::new()
         .route("/user", get(|| async { Json(json!({ "login": "ann" })) }))
         .route("/repos/{owner}/{repo}/issues", get(issues))
+        .route("/repos/{owner}/{repo}/issues/{n}", get(one))
         .route("/repos/{owner}/{repo}/issues/{n}/events", get(events))
         .route(
             "/repos/{owner}/{repo}/issues/{n}/labels",
@@ -110,7 +120,10 @@ async fn mock() -> (String, Shared) {
             "/repos/{owner}/{repo}/issues/{n}/labels/{name}",
             delete(remove),
         )
-        .route("/repos/{owner}/{repo}/issues/{n}/comments", post(comment))
+        .route(
+            "/repos/{owner}/{repo}/issues/{n}/comments",
+            post(comment).get(said),
+        )
         .with_state(issue.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -156,6 +169,7 @@ fn item(waiting: bool) -> WorkItemView {
         updated_at: 1,
         live_run: Some("run-1".into()),
         waiting,
+        card: None,
     }
 }
 
@@ -265,6 +279,29 @@ async fn an_issue_handed_back_gets_a_stopped_comment() {
     let comments = bench.comments();
     assert!(
         comments[1].starts_with("The berth factory stopped"),
+        "{comments:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_open_plan_card_is_posted_to_the_issue_once() {
+    let bench = Bench::new(false).await;
+    let mut with_card = item(true);
+    with_card.card = Some(berth_hub::CardView {
+        seq: 4,
+        text: "Plan for org/app#7".into(),
+    });
+
+    bench.pass(std::slice::from_ref(&with_card)).await;
+    bench.pass(std::slice::from_ref(&with_card)).await;
+
+    let comments = bench.comments();
+    assert_eq!(
+        comments
+            .iter()
+            .filter(|c| c.starts_with("Plan for org/app#7"))
+            .count(),
+        1,
         "{comments:?}"
     );
 }

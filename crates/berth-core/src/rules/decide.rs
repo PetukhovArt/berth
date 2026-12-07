@@ -76,6 +76,10 @@ pub enum Command {
         from: String,
         to: String,
     },
+    Card {
+        key: String,
+        report: Value,
+    },
     Cancel {
         key: String,
     },
@@ -587,6 +591,13 @@ impl Run<'_> {
                     key,
                     from: transition.from.clone(),
                     to: transition.to.clone(),
+                });
+                Awaiting::Result
+            }
+            Step::Card(card) => {
+                self.commands.push(Command::Card {
+                    key,
+                    report: here["steps"][card.from.as_str()]["report"].clone(),
                 });
                 Awaiting::Result
             }
