@@ -19,10 +19,9 @@ const emit = defineEmits<{ jump: [] }>();
 <style scoped>
 .jump {
   position: absolute;
+  right: var(--vr-space-4);
   bottom: var(--vr-space-3);
-  left: 50%;
   z-index: 2;
-  transform: translateX(-50%);
 }
 
 .jump-button {
