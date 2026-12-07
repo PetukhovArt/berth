@@ -1091,6 +1091,7 @@ impl Daemon {
         if let Some(role) = &role {
             let remembered = crate::role_run::remember(&self.store, &agent.id, role);
             self.rollback_agent_on_spawn_error(&agent.id, remembered)?;
+            self.watch_role_start(agent.id.clone());
         }
         let recorded = access.record_for(&self.store, &agent.id);
         self.rollback_agent_on_spawn_error(&agent.id, recorded)?;

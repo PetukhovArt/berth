@@ -203,16 +203,25 @@ mod tests {
     use super::*;
     use crate::hooks::HookEnv;
     use crate::hub_rules::tests::{mention_rule, test_hub};
+    use crate::registry::tests::{seed_agent, seed_projects, seed_worktree};
     use crate::store::Store;
 
     fn daemon() -> Arc<Daemon> {
-        Daemon::new(
+        let daemon = Daemon::new(
             Arc::new(Store::open_in_memory().unwrap()),
             HookEnv {
                 port: 0,
                 token: String::new(),
             },
-        )
+        );
+        seed_projects(&daemon, &["p"]);
+        seed_worktree(&daemon, "p", "w", "/tmp/p", true);
+        seed_agent(&daemon, "a", "w", None);
+        daemon
+            .store
+            .set_agent_ended(&berth_core::AgentId("a".into()), true)
+            .unwrap();
+        daemon
     }
 
     fn mention(id: &str) -> RuleEvent {

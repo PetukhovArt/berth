@@ -12,6 +12,8 @@ use crate::registry::Daemon;
 use crate::store::Store;
 
 const SETTLE: Duration = Duration::from_secs(3);
+const START_WITHIN: Duration = Duration::from_secs(180);
+const NEVER_STARTED: &str = "the Agent did not start its turn within 3 minutes: open it to see what it waits on (Claude asks first whether to trust a folder it has not opened before)";
 const ROLE_VAR: &str = "JIG_ROLE";
 const TELEMETRY_VAR: &str = "OTEL_RESOURCE_ATTRIBUTES";
 const REPORT_FIELDS: [&str; 6] = [
@@ -209,6 +211,24 @@ impl Daemon {
         if let Err(e) = settle(&self.store, &agent, outcome) {
             tracing::warn!(agent = %agent.0, error = %e, "recording a role report failed");
         }
+    }
+
+    pub(crate) fn watch_role_start(self: &Arc<Self>, agent: AgentId) {
+        let daemon = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(START_WITHIN).await;
+            let fresh = daemon
+                .store
+                .get_agent(&agent)
+                .ok()
+                .flatten()
+                .is_some_and(|row| row.status == AgentStatus::Fresh);
+            if fresh && waiting(&daemon.store, &agent) {
+                if let Err(e) = settle(&daemon.store, &agent, Err(NEVER_STARTED.to_owned())) {
+                    tracing::warn!(agent = %agent.0, error = %e, "recording a role run that never started failed");
+                }
+            }
+        });
     }
 
     pub async fn run_role_reports(self: Arc<Self>) {
