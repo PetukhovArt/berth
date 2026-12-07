@@ -15,7 +15,7 @@ const NOT_CONFIGURED: &str = "not_configured";
 const CHECKS_FAILED: &str = "checks_failed";
 const REPLIED: &str = "replied";
 const CLI_TIMEOUT: Duration = Duration::from_secs(180);
-const HANDBACK_OFF: &str = "handback is not configured";
+const JIG_SCRIPT: &str = "jig.mjs";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Forge {
@@ -58,6 +58,7 @@ fn tail(text: &str) -> String {
 
 struct Ran {
     ok: bool,
+    stdout: String,
     out: String,
 }
 
@@ -77,10 +78,11 @@ async fn run(program: &Path, pre: &[String], args: &[&str], dir: Option<&Path>) 
         .await
         .map_err(|_| anyhow!("`{name}` did not finish within {}s", CLI_TIMEOUT.as_secs()))?
         .with_context(|| format!("running `{name}`"))?;
-    let mut out = String::from_utf8_lossy(&output.stdout).into_owned();
-    out.push_str(&String::from_utf8_lossy(&output.stderr));
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let out = format!("{stdout}{}", String::from_utf8_lossy(&output.stderr));
     Ok(Ran {
         ok: output.status.success(),
+        stdout,
         out,
     })
 }
@@ -90,13 +92,42 @@ fn program(name: &str) -> Result<PathBuf> {
         .ok_or_else(|| anyhow!("`{name}` is not on the PATH of the berth daemon"))
 }
 
-fn jig_or_its_script() -> Result<(PathBuf, Vec<String>)> {
-    if let Some(jig) = berth_core::platform::resolve_program("jig") {
-        return Ok((jig, Vec::new()));
+fn jig_script(root: Option<&str>) -> Result<PathBuf> {
+    match root.map(str::trim).filter(|r| !r.is_empty()) {
+        Some(root) => {
+            let script = Path::new(root).join("bin").join(JIG_SCRIPT);
+            if !script.is_file() {
+                bail!("`jig_root` is {root}, which has no bin/{JIG_SCRIPT}");
+            }
+            Ok(script)
+        }
+        None => berth_core::platform::resolve_program(JIG_SCRIPT).ok_or_else(|| {
+            anyhow!("set `jig_root` in the berth settings to the jig plugin directory or a jig checkout")
+        }),
     }
-    let script = berth_core::platform::resolve_program("jig.mjs")
-        .ok_or_else(|| anyhow!("neither `jig` nor `jig.mjs` is on the PATH of the berth daemon"))?;
-    Ok((program("node")?, vec![script.display().to_string()]))
+}
+
+fn handback_outcome(iid: u64, stdout: &str) -> Result<Value> {
+    let start = stdout.find('{').unwrap_or(0);
+    let said: Value = serde_json::from_str(stdout[start..].trim()).with_context(|| {
+        format!(
+            "jig mr handback {iid} --json printed no JSON: {}",
+            tail(stdout)
+        )
+    })?;
+    let outcome = match said["configured"].as_bool() {
+        Some(false) => NOT_CONFIGURED,
+        _ => HANDED_BACK,
+    };
+    Ok(json!({
+        "outcome": outcome,
+        "iid": iid,
+        "round": said["round"],
+        "max_rounds": said["maxRounds"],
+        "output": said["lines"].as_array().map(|lines| {
+            lines.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n")
+        }),
+    }))
 }
 
 async fn branch_or_current(dir: &Path, branch: Option<&str>) -> Result<String> {
@@ -244,16 +275,15 @@ pub(crate) async fn hand_back(dir: &Path, branch: Option<&str>, to: &str) -> Res
         ),
     }
     .ok_or_else(|| anyhow!("`{branch}` has no open merge request into `{to}`"))?;
-    let (jig, pre) = jig_or_its_script()?;
+    let script = jig_script(crate::config::Config::load().jig_root.as_deref())?;
+    let pre = vec![script.display().to_string()];
     let iid_text = iid.to_string();
-    let ran = run(&jig, &pre, &["mr", "handback", &iid_text], Some(dir)).await?;
-    if ran.out.contains(HANDBACK_OFF) {
-        return Ok(json!({ "outcome": NOT_CONFIGURED, "iid": iid, "output": tail(&ran.out) }));
-    }
+    let args = ["mr", "handback", iid_text.as_str(), "--json"];
+    let ran = run(&program("node")?, &pre, &args, Some(dir)).await?;
     if !ran.ok {
         bail!("jig mr handback {iid}: {}", tail(&ran.out));
     }
-    Ok(json!({ "outcome": HANDED_BACK, "iid": iid, "output": tail(&ran.out) }))
+    handback_outcome(iid, &ran.stdout)
 }
 
 async fn reply_on_gitlab(project: &str, iid: u64, thread: &str, reply: &str) -> Result<()> {
@@ -325,5 +355,15 @@ mod tests {
             gitlab_iid("https://git.example.org/g/r/-/merge_requests/42"),
             Some(42)
         );
+    }
+
+    #[test]
+    fn a_handback_the_team_process_lacks_is_not_configured() {
+        let off = r#"{"configured":false,"lines":["handback is not configured"],"round":0,"maxRounds":3}"#;
+        assert_eq!(handback_outcome(7, off).unwrap()["outcome"], NOT_CONFIGURED);
+        let done = r#"{"configured":true,"lines":["moved to review"],"round":1,"maxRounds":3}"#;
+        let done = handback_outcome(7, done).unwrap();
+        assert_eq!(done["outcome"], HANDED_BACK);
+        assert_eq!(done["round"], 1);
     }
 }

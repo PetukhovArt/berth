@@ -240,9 +240,9 @@ deleted. With `via: merge_request` the open pull request of the branch is merged
 on its head commit is green. With `via: open` the branch is pushed (the pre-push checks run) and its
 merge request into `to` opened with `title` and `body`, or the open one found, on GitHub or, with
 `glab`, on GitLab; the outcome is `opened` with `merge_request` (`forge`, `project`, `iid`,
-`url`), or `checks_failed`. With `via: hand_back` the daemon runs `jig mr handback <iid>` in the
-Worktree (`jig` or `jig.mjs` on its PATH): `handed_back`, or `not_configured` when the team
-process has no handback. `from` may name the path of a stage in `payload.reports`, such as
+`url`), or `checks_failed`. With `via: hand_back` the daemon runs `node <jig_root>/bin/jig.mjs mr handback <iid> --json`
+in the Worktree (`jig_root` in the settings, else `jig.mjs` on its PATH): `handed_back` with
+`round` and `max_rounds`, or `not_configured` when the team process has no handback. `from` may name the path of a stage in `payload.reports`, such as
 `payload.reports.implement`, to deliver the work of an Agent an earlier run started.
 
 The step `reply_threads: { report: steps.fix.report, drafts: false }` posts, on the owner's daemon,
