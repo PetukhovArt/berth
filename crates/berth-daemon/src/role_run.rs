@@ -12,6 +12,7 @@ use crate::registry::Daemon;
 use crate::store::Store;
 
 const SETTLE: Duration = Duration::from_secs(3);
+const REWRITE_WITHIN: Duration = Duration::from_secs(120);
 const START_WITHIN: Duration = Duration::from_secs(180);
 const NEVER_STARTED: &str = "the Agent did not start its turn within 3 minutes: open it to see what it waits on (Claude asks first whether to trust a folder it has not opened before)";
 const ROLE_VAR: &str = "JIG_ROLE";
@@ -195,18 +196,27 @@ fn settle(
 }
 
 impl Daemon {
-    async fn read_report(self: Arc<Self>, agent: AgentId) {
-        tokio::time::sleep(SETTLE).await;
-        let Some(row) = self.store.get_agent(&agent).ok().flatten() else {
-            return;
-        };
-        if row.status != AgentStatus::Finished || !waiting(&self.store, &agent) {
-            return;
+    fn report_of_finished(&self, agent: &AgentId) -> Option<std::result::Result<Value, String>> {
+        let row = self.store.get_agent(agent).ok().flatten()?;
+        if row.status != AgentStatus::Finished || !waiting(&self.store, agent) {
+            return None;
         }
-        let outcome = match self.last_answer(&row) {
+        Some(match self.last_answer(&row) {
             Some(text) => report_in(&text)
                 .map_err(|why| format!("the Agent stopped without a valid role report: {why}")),
             None => Err("the Agent stopped without a role report".to_owned()),
+        })
+    }
+
+    async fn read_report(self: Arc<Self>, agent: AgentId) {
+        tokio::time::sleep(SETTLE).await;
+        let mut outcome = self.report_of_finished(&agent);
+        if matches!(outcome, Some(Err(_))) {
+            tokio::time::sleep(REWRITE_WITHIN).await;
+            outcome = self.report_of_finished(&agent);
+        }
+        let Some(outcome) = outcome else {
+            return;
         };
         if let Err(e) = settle(&self.store, &agent, outcome) {
             tracing::warn!(agent = %agent.0, error = %e, "recording a role report failed");
