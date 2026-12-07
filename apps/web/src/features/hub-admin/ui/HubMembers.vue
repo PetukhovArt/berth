@@ -203,6 +203,11 @@ async function confirmRevoke() {
   color: var(--vr-color-text-muted);
 }
 
+.row[data-status='revoked'] .name {
+  font-weight: 400;
+  text-decoration: line-through;
+}
+
 .name {
   flex: 1 1 10rem;
   min-width: 0;
