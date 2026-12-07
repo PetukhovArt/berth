@@ -1,4 +1,5 @@
 mod credentials;
+pub(crate) mod forge_watch;
 mod github;
 pub(crate) mod watcher;
 
@@ -249,6 +250,8 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+#[cfg(test)]
+mod forge_watch_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

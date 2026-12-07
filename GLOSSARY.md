@@ -269,7 +269,7 @@ The mechanism that kills idle PTYs in Worktrees nobody is viewing. Working agent
 _Avoid_: auto suspend
 
 **Watcher**
-An adapter that turns one outside source into Events (`watchers/`, the trait in `berth_core::watcher`): the scheduled prompts, the webhook listener, the hub mentions of this device's Agents, the owner's Telegram messages, the tracker Watcher (`tracker/watcher.rs`) that polls each Workspace's bound tracker for handed-over issues and their changes, and in the desktop app the forge Watcher (`merge_watch.rs`) for merged and watched merge requests. It checks its source (a webhook's secret, dedupe and rate; that a Telegram message is the owner's) and hands each Event to its `Emitter`; it never types a prompt itself. A new source needs only a new Watcher.
+An adapter that turns one outside source into Events (`watchers/`, the trait in `berth_core::watcher`): the scheduled prompts, the webhook listener, the hub mentions of this device's Agents, the owner's Telegram messages, the tracker Watcher (`tracker/watcher.rs`) that polls each Workspace's bound tracker for handed-over issues and their changes, the daemon's forge Watcher (`tracker/forge_watch.rs`) for the owner's pull requests and review requests in the bound repositories, and in the desktop app the forge Watcher (`merge_watch.rs`) for merged and watched merge requests. It checks its source (a webhook's secret, dedupe and rate; that a Telegram message is the owner's) and hands each Event to its `Emitter`; it never types a prompt itself. A new source needs only a new Watcher.
 _Avoid_: listener, poller, source loop
 
 **Event**

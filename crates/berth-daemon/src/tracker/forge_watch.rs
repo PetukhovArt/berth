@@ -1,0 +1,375 @@
+use std::collections::{BTreeSet, HashSet};
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::Result;
+use berth_core::merge_watch::{
+    self, MergeRequestRef, MergeRequestState, Observation, PipelineRun, Seen, Thread, ThreadNote,
+};
+use berth_core::tracker::TrackerKind;
+use berth_core::watcher::{
+    BoxFuture, Emitter, EventKind, MergeRequestMerged, Returned, ReviewRequested, Source, Watcher,
+};
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::github::Github;
+use crate::registry::Daemon;
+use crate::store::Store;
+
+const POLL_EVERY: Duration = Duration::from_secs(60);
+pub(crate) const CONNECTOR: &str = "github";
+
+pub(crate) struct ForgeWatcher {
+    daemon: Arc<Daemon>,
+}
+
+impl ForgeWatcher {
+    pub(crate) fn new(daemon: Arc<Daemon>) -> Self {
+        Self { daemon }
+    }
+}
+
+impl Watcher for ForgeWatcher {
+    fn source(&self) -> Source {
+        Source::new("forge", "")
+    }
+
+    fn run(self: Box<Self>, emit: Emitter) -> BoxFuture<'static, ()> {
+        Box::pin(async move {
+            loop {
+                if let Err(e) = poll_bound(&self.daemon.store, &emit).await {
+                    tracing::debug!(error = %e, "watching merge requests failed");
+                }
+                tokio::time::sleep(POLL_EVERY).await;
+            }
+        })
+    }
+}
+
+fn bound_projects(store: &Store) -> Result<Vec<String>> {
+    let mut projects = BTreeSet::new();
+    for (_, binding) in super::watcher::bindings(store)? {
+        for project in std::iter::once(&binding.tracker).chain(&binding.forges) {
+            if project.kind == TrackerKind::Github {
+                projects.insert(project.project.clone());
+            }
+        }
+    }
+    Ok(projects.into_iter().collect())
+}
+
+async fn poll_bound(store: &Store, emit: &Emitter) -> Result<()> {
+    let projects = bound_projects(store)?;
+    if projects.is_empty() {
+        return Ok(());
+    }
+    let hub = Github::dotcom(super::credentials::github_token(super::GITHUB_HOST).await?)?;
+    poll(store, &projects, &hub, emit).await
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Memory {
+    #[serde(default)]
+    seen: Seen,
+    #[serde(default)]
+    reviews: BTreeSet<String>,
+}
+
+struct Open {
+    target: MergeRequestRef,
+    label: String,
+}
+
+fn target_of(item: &Value) -> Option<Open> {
+    let project = item["repository_url"]
+        .as_str()?
+        .split("/repos/")
+        .nth(1)?
+        .to_owned();
+    let number = item["number"].as_u64()?;
+    Some(Open {
+        label: format!("{project}#{number}"),
+        target: MergeRequestRef {
+            connector: CONNECTOR.to_owned(),
+            project,
+            number,
+        },
+    })
+}
+
+fn scope(projects: &[String]) -> String {
+    projects
+        .iter()
+        .map(|p| format!("repo:{p}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub(crate) async fn poll(
+    store: &Store,
+    projects: &[String],
+    hub: &Github,
+    emit: &Emitter,
+) -> Result<()> {
+    let login = hub.login().await?;
+    let repos = scope(projects);
+    let authored = hub
+        .search_pulls(&format!("is:pr is:open author:{login} {repos}"))
+        .await?;
+    let mut open_now = HashSet::new();
+    for item in &authored {
+        let Some(open) = target_of(item) else {
+            continue;
+        };
+        open_now.insert(open.target.key());
+        if let Err(e) = watch_one(store, hub, &login, &open, emit).await {
+            tracing::debug!(merge_request = %open.label, error = %e, "reading a merge request failed");
+        }
+    }
+    for (key, project, number) in watched(store)? {
+        if open_now.contains(&key) {
+            continue;
+        }
+        let pull = hub
+            .read(&format!("/repos/{project}/pulls/{number}"))
+            .await?;
+        if pull["merged"].as_bool() == Some(true) {
+            let kind = EventKind::ForgeMergeRequestMerged(MergeRequestMerged {
+                merge_request: MergeRequestRef {
+                    connector: CONNECTOR.to_owned(),
+                    project: project.clone(),
+                    number,
+                },
+                label: format!("{project}#{number}"),
+                source_branch: text(&pull["head"]["ref"]),
+                target_branch: text(&pull["base"]["ref"]),
+            });
+            emit.emit(
+                merge_watch::event_id(&kind),
+                crate::triggers::now_ms(),
+                kind,
+            )
+            .await;
+        }
+        forget(store, &key)?;
+    }
+    let asked = hub
+        .search_pulls(&format!("is:pr is:open review-requested:{login} {repos}"))
+        .await?;
+    for item in &asked {
+        let Some(open) = target_of(item) else {
+            continue;
+        };
+        let pull = hub
+            .read(&format!(
+                "/repos/{}/pulls/{}",
+                open.target.project, open.target.number
+            ))
+            .await?;
+        let head = text(&pull["head"]["sha"]);
+        if !first_ask(store, &open.target.key(), &head)? {
+            continue;
+        }
+        let kind = EventKind::ForgeReviewRequested(ReviewRequested {
+            label: open.label.clone(),
+            merge_request: open.target,
+            title: text(&item["title"]),
+            author: text(&item["user"]["login"]),
+            url: text(&item["html_url"]),
+            head,
+        });
+        emit.emit(
+            merge_watch::event_id(&kind),
+            crate::triggers::now_ms(),
+            kind,
+        )
+        .await;
+    }
+    Ok(())
+}
+
+fn text(value: &Value) -> String {
+    value.as_str().unwrap_or_default().to_owned()
+}
+
+async fn observe(hub: &Github, login: &str, open: &Open) -> Result<(Observation, Vec<Returned>)> {
+    let MergeRequestRef {
+        project, number, ..
+    } = &open.target;
+    let pull = hub
+        .read(&format!("/repos/{project}/pulls/{number}"))
+        .await?;
+    let head = text(&pull["head"]["sha"]);
+    let checks = hub
+        .read(&format!(
+            "/repos/{project}/commits/{head}/check-runs?per_page=100"
+        ))
+        .await?;
+    let failed_jobs: Vec<String> = checks["check_runs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|run| {
+            matches!(
+                run["conclusion"].as_str(),
+                Some("failure" | "timed_out" | "action_required")
+            )
+        })
+        .map(|run| text(&run["name"]))
+        .collect();
+    let comments = hub
+        .read(&format!(
+            "/repos/{project}/pulls/{number}/comments?per_page=100"
+        ))
+        .await?;
+    let threads = comments
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["in_reply_to_id"].is_null() && c["user"]["login"] != login)
+        .map(|c| Thread {
+            id: c["id"].to_string(),
+            resolved: false,
+            opener: Some(ThreadNote {
+                author: text(&c["user"]["login"]),
+                body: text(&c["body"]),
+            }),
+            path: c["path"].as_str().map(str::to_owned),
+            line: c["line"].as_u64().map(|l| l as u32),
+        })
+        .collect();
+    let reviews = hub
+        .read(&format!(
+            "/repos/{project}/pulls/{number}/reviews?per_page=100"
+        ))
+        .await?;
+    let returned = reviews
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|r| r["state"] == "CHANGES_REQUESTED")
+        .map(|r| Returned {
+            merge_request: open.target.clone(),
+            label: open.label.clone(),
+            review: r["id"].to_string(),
+            author: text(&r["user"]["login"]),
+            body: text(&r["body"]),
+        })
+        .collect();
+    let observation = Observation {
+        state: MergeRequestState::Open,
+        label: open.label.clone(),
+        source_branch: text(&pull["head"]["ref"]),
+        target_branch: text(&pull["base"]["ref"]),
+        conflicts: pull["mergeable"].as_bool() == Some(false),
+        pipeline: Some(PipelineRun {
+            failed: !failed_jobs.is_empty(),
+            id: head.chars().take(12).collect(),
+            failed_jobs,
+        }),
+        threads,
+    };
+    Ok((observation, returned))
+}
+
+async fn watch_one(
+    store: &Store,
+    hub: &Github,
+    login: &str,
+    open: &Open,
+    emit: &Emitter,
+) -> Result<()> {
+    let (observation, returned) = observe(hub, login, open).await?;
+    let key = open.target.key();
+    let before = remembered(store, &key)?.unwrap_or_default();
+    let mut events = merge_watch::observed_events(&open.target, &observation, &before.seen);
+    for review in returned {
+        if !before.reviews.contains(&review.review) {
+            events.push(EventKind::ForgeReturned(review));
+        }
+    }
+    let next = Memory {
+        seen: Seen {
+            failed_pipeline: observation
+                .pipeline
+                .as_ref()
+                .filter(|run| run.failed)
+                .map(|run| run.id.clone()),
+            threads: observation.threads.iter().map(|t| t.id.clone()).collect(),
+            conflicts: observation.conflicts,
+            last_wake: None,
+        },
+        reviews: before
+            .reviews
+            .iter()
+            .cloned()
+            .chain(events.iter().filter_map(|e| match e {
+                EventKind::ForgeReturned(r) => Some(r.review.clone()),
+                _ => None,
+            }))
+            .collect(),
+    };
+    for kind in events {
+        emit.emit(
+            merge_watch::event_id(&kind),
+            crate::triggers::now_ms(),
+            kind,
+        )
+        .await;
+    }
+    keep(store, &key, &open.target, &next)
+}
+
+fn remembered(store: &Store, key: &str) -> Result<Option<Memory>> {
+    let raw: Option<String> = store
+        .conn()
+        .query_row(
+            "SELECT memory FROM forge_merge_requests WHERE key = ?1",
+            [key],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(raw.and_then(|raw| serde_json::from_str(&raw).ok()))
+}
+
+fn keep(store: &Store, key: &str, target: &MergeRequestRef, memory: &Memory) -> Result<()> {
+    store.conn().execute(
+        "INSERT OR REPLACE INTO forge_merge_requests (key, project, number, memory)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![
+            key,
+            target.project,
+            target.number as i64,
+            serde_json::to_string(memory)?
+        ],
+    )?;
+    Ok(())
+}
+
+fn watched(store: &Store) -> Result<Vec<(String, String, u64)>> {
+    let conn = store.conn();
+    let mut st = conn.prepare("SELECT key, project, number FROM forge_merge_requests")?;
+    let rows = st
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? as u64))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+fn forget(store: &Store, key: &str) -> Result<()> {
+    store
+        .conn()
+        .execute("DELETE FROM forge_merge_requests WHERE key = ?1", [key])?;
+    Ok(())
+}
+
+fn first_ask(store: &Store, key: &str, head: &str) -> Result<bool> {
+    let added = store.conn().execute(
+        "INSERT OR IGNORE INTO forge_review_asks (key, head) VALUES (?1, ?2)",
+        params![key, head],
+    )?;
+    Ok(added > 0)
+}

@@ -47,7 +47,7 @@ impl Watcher for TrackerWatcher {
     }
 }
 
-fn bindings(store: &Store) -> Result<Vec<(String, TrackerBinding)>> {
+pub(crate) fn bindings(store: &Store) -> Result<Vec<(String, TrackerBinding)>> {
     let conn = store.conn();
     let mut st = conn.prepare("SELECT workspace_id, binding FROM workspace_trackers")?;
     let rows = st

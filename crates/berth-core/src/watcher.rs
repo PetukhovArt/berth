@@ -66,6 +66,12 @@ pub enum EventKind {
     ForgeConflicts(Conflicts),
     #[serde(rename = "forge.merged")]
     ForgeMerged(Merged),
+    #[serde(rename = "forge.returned")]
+    ForgeReturned(Returned),
+    #[serde(rename = "forge.review_requested")]
+    ForgeReviewRequested(ReviewRequested),
+    #[serde(rename = "forge.merge_request_merged")]
+    ForgeMergeRequestMerged(MergeRequestMerged),
     #[serde(rename = "notice.observed")]
     NoticeObserved(NoticeObserved),
     #[serde(rename = "app.called")]
@@ -176,6 +182,33 @@ pub struct Merged {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Returned {
+    pub merge_request: MergeRequestRef,
+    pub label: String,
+    pub review: String,
+    pub author: String,
+    pub body: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewRequested {
+    pub merge_request: MergeRequestRef,
+    pub label: String,
+    pub title: String,
+    pub author: String,
+    pub url: String,
+    pub head: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MergeRequestMerged {
+    pub merge_request: MergeRequestRef,
+    pub label: String,
+    pub source_branch: String,
+    pub target_branch: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NoticeObserved {
     pub observed: Vec<Observed>,
     pub subjects: Vec<Subject>,
@@ -196,7 +229,7 @@ pub struct TrackerChange {
     pub actor: Option<String>,
 }
 
-pub const EVENT_KINDS: [&str; 16] = [
+pub const EVENT_KINDS: [&str; 19] = [
     "schedule.due",
     "webhook.called",
     "messenger.message",
@@ -205,6 +238,9 @@ pub const EVENT_KINDS: [&str; 16] = [
     "forge.thread_opened",
     "forge.conflicts",
     "forge.merged",
+    "forge.returned",
+    "forge.review_requested",
+    "forge.merge_request_merged",
     "notice.observed",
     "app.called",
     "tracker.issue_taken",
@@ -226,6 +262,9 @@ impl EventKind {
             EventKind::ForgeThreadOpened(_) => "forge.thread_opened",
             EventKind::ForgeConflicts(_) => "forge.conflicts",
             EventKind::ForgeMerged(_) => "forge.merged",
+            EventKind::ForgeReturned(_) => "forge.returned",
+            EventKind::ForgeReviewRequested(_) => "forge.review_requested",
+            EventKind::ForgeMergeRequestMerged(_) => "forge.merge_request_merged",
             EventKind::NoticeObserved(_) => "notice.observed",
             EventKind::AppCalled(_) => "app.called",
             EventKind::TrackerIssueTaken(_) => "tracker.issue_taken",

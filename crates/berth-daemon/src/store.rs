@@ -580,6 +580,19 @@ const MIGRATIONS: &[&str] = &[
       since        TEXT NOT NULL
     );
     ",
+    "
+    CREATE TABLE forge_merge_requests (
+      key     TEXT PRIMARY KEY,
+      project TEXT NOT NULL,
+      number  INTEGER NOT NULL,
+      memory  TEXT NOT NULL
+    );
+    CREATE TABLE forge_review_asks (
+      key  TEXT NOT NULL,
+      head TEXT NOT NULL,
+      PRIMARY KEY (key, head)
+    );
+    ",
 ];
 
 pub struct Store {

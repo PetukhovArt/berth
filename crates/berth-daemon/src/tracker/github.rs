@@ -243,6 +243,18 @@ impl Github {
             .unwrap_or_default())
     }
 
+    pub(crate) async fn search_pulls(&self, query: &str) -> Result<Vec<Value>> {
+        let request = self
+            .request(Method::GET, "/search/issues")
+            .query(&[("q", query), ("per_page", "100")]);
+        let found = self.send(request).await?;
+        Ok(found["items"].as_array().cloned().unwrap_or_default())
+    }
+
+    pub(crate) async fn read(&self, path: &str) -> Result<Value> {
+        self.get(path).await
+    }
+
     pub(crate) async fn labeler(
         &self,
         project: &str,

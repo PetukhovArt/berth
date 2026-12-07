@@ -206,7 +206,7 @@ message you send the chat bridge bot) starts on those Events, a personal rule on
 when an App calls `event_emit` ([apps](apps.md)), and a `wait until` on one of these
 kinds goes on when a matching Event comes; that Event then starts no new run of the same rule. Your
 daemon keeps each such Event until the hub has taken it, so one that comes while the hub is down starts its rule later, once, and one a day old is
-dropped. The `tracker.*` Events of the [issue tracker](#issue-tracker) reach rules too; other Events do not reach rules yet. An Event that comes while a run of its rule is still
+dropped. The `tracker.*` and `forge.*` Events of the [issue tracker](#issue-tracker) reach rules too; other Events do not reach rules yet. An Event that comes while a run of its rule is still
 going, or within the rule's `min_interval` after the last run started (60 s when the rule sets none,
 no gap for a schedule), starts no run; the hub keeps the last such Event of each rule with the reason,
 and `berth rules list` prints it under the rule. The hub records each step before the next one,
@@ -273,6 +273,22 @@ The payload holds `workspace`, `issue` (`key`, `title`, `state`, `body`, `labels
 The Event id is built from the issue key and the time GitHub last changed the issue, so a change seen
 twice, or by two daemons, starts one run. A `tracker.issue_closed` or `tracker.issue_released` Event
 that reaches a Work Item ends its live run, and the Work Item's log records `run_stopped`.
+
+The daemon also watches the pull requests in the bound repositories every minute: those you opened,
+and those you are asked to review. It needs no desktop app.
+
+| Event | When |
+| --- | --- |
+| `forge.thread_opened` | someone else opened a review thread on your pull request |
+| `forge.returned` | a reviewer requested changes |
+| `forge.pipeline_failed` | a check run of the head commit failed |
+| `forge.conflicts` | the pull request no longer merges cleanly |
+| `forge.merge_request_merged` | your pull request was merged |
+| `forge.review_requested` | you are asked to review a pull request; again after a new push |
+
+Each payload holds `merge_request` (`connector` `github`, `project`, `number`) and `label`
+(`<owner>/<repo>#<n>`); a trigger with `source: { forge: { project: <owner>/<repo> } }` takes one
+repository only.
 
 ## Agent Definitions
 

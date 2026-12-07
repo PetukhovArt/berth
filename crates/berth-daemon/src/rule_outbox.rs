@@ -59,15 +59,46 @@ fn tracker_change(kind: &EventKind) -> Option<&TrackerChange> {
     }
 }
 
+fn forge_project(kind: &EventKind) -> Option<&str> {
+    let target = match kind {
+        EventKind::ForgePipelineFailed(e) => &e.merge_request,
+        EventKind::ForgeThreadOpened(e) => &e.merge_request,
+        EventKind::ForgeConflicts(e) => &e.merge_request,
+        EventKind::ForgeReturned(e) => &e.merge_request,
+        EventKind::ForgeReviewRequested(e) => &e.merge_request,
+        EventKind::ForgeMergeRequestMerged(e) => &e.merge_request,
+        _ => return None,
+    };
+    Some(&target.project)
+}
+
+fn workspace_of_forge(store: &Store, project: &str) -> Result<Option<String>> {
+    Ok(crate::tracker::watcher::bindings(store)?
+        .into_iter()
+        .find(|(_, b)| {
+            std::iter::once(&b.tracker)
+                .chain(&b.forges)
+                .any(|p| p.project == project)
+        })
+        .map(|(workspace, _)| workspace))
+}
+
 fn hub_project_of(store: &Store, hub_key: &str, event: &Event) -> Result<Option<String>> {
-    if let Some(change) = tracker_change(&event.kind) {
+    let workspace = match tracker_change(&event.kind) {
+        Some(change) => Some(change.workspace.clone()),
+        None => match forge_project(&event.kind) {
+            Some(project) => workspace_of_forge(store, project)?,
+            None => None,
+        },
+    };
+    if let Some(workspace) = workspace {
         return Ok(store
             .conn()
             .query_row(
                 "SELECT h.hub_project FROM projects p
                  JOIN hub_projects h ON h.project_id = p.id AND h.hub_key = ?2
                  WHERE COALESCE(p.workspace_id, 'default') = ?1 ORDER BY p.sort_order LIMIT 1",
-                params![change.workspace, hub_key],
+                params![workspace, hub_key],
                 |r| r.get(0),
             )
             .optional()?);
@@ -121,7 +152,8 @@ pub(crate) fn forward(store: &Arc<Store>, event: &Event) {
     let for_rules = matches!(
         event.kind,
         EventKind::HubMention(_) | EventKind::MessengerMessage(_)
-    ) || tracker_change(&event.kind).is_some();
+    ) || tracker_change(&event.kind).is_some()
+        || forge_project(&event.kind).is_some();
     if !for_rules {
         return;
     }

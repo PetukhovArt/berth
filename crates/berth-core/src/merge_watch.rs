@@ -209,6 +209,19 @@ pub fn event_id(kind: &EventKind) -> String {
             format!("forge:{}:conflicts", conflicts.merge_request.key())
         }
         EventKind::ForgeMerged(merged) => format!("forge:{}:merged", merged.worktree.as_str()),
+        EventKind::ForgeReturned(returned) => format!(
+            "forge:{}:returned:{}",
+            returned.merge_request.key(),
+            returned.review
+        ),
+        EventKind::ForgeReviewRequested(asked) => format!(
+            "forge:{}:review_requested:{}",
+            asked.merge_request.key(),
+            asked.head
+        ),
+        EventKind::ForgeMergeRequestMerged(merged) => {
+            format!("forge:{}:merge_request_merged", merged.merge_request.key())
+        }
         other => format!("forge:{}", other.name()),
     }
 }
