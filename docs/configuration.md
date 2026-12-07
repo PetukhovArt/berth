@@ -68,7 +68,7 @@ file or a missing key means the default.
 | `hub_ca` | none | path to a PEM file with the CA certificate (or the self-signed certificate itself) of an `https://` hub. berth trusts it in addition to the operating system's certificates, so a hub with a company-made certificate works without installing anything system-wide. `berth hub pair`, `devices`, `approve` and `revoke` read it too |
 | `hub_token` | none | this device's token on the hub, from `berth hub pair` once an admin ran `berth hub approve` |
 | `messenger_telegram_token`, `messenger_telegram_chat` | none | a Telegram bot token and the chat id to post to; both set turns the chat bridge on (see below) |
-| `messenger_telegram_owner` | none | your Telegram user id; set next to the token and chat, text and voice notes you send to the bot become prompts (see below). Nothing is taken while it is unset |
+| `messenger_telegram_owner` | none | your Telegram user id; set next to the token and chat, text messages you send to the bot become prompts (see below). Nothing is taken while it is unset |
 | `messenger_webhook_url` | none | an incoming-webhook URL to post `{"text": "..."}` to; set turns the chat bridge on |
 | `channel_chain_limit` | `4` | how many Agent-authored messages in a row a channel delivers to Sessions before it stops, so two Agents cannot loop |
 | `git_init_on_create` | `true` | `git init` a directory that `Add Project` creates because it did not exist |
@@ -251,8 +251,8 @@ session to the terminal on its own, once, and says so in the chat.
 ## Chat bridge
 
 The daemon can post a short message to a chat when an Agent starts waiting on you, when an Agent
-finishes a turn, and when you save a Task note. With Telegram it also works the other way: text and
-voice notes you send to the bot become prompts for your Agents, and the answer comes back to the
+finishes a turn, and when you save a Task note. With Telegram it also works the other way: text
+messages you send to the bot become prompts for your Agents, and the answer comes back to the
 chat. It is all off until you set the keys below in `config.json`. The desktop app writes the same
 keys: Settings > Chat bridge has a field for each, a `Save` button and a `Send test message` button
 that posts a test text through every route you filled in and shows the error if one fails.
@@ -304,19 +304,8 @@ The bot answers every message with where it went (`Sent to fix login (api).`). W
 finishes its turn the bot sends a summary of its last message, cut to about 700 characters, with
 code blocks replaced by `(code on screen)`; when it waits on you, the bot sends what it asks. A
 message older than 15 minutes, for example one sent while the computer was asleep, is not sent; the
-bot tells you to send it again.
-
-Voice notes need two things on the computer berth runs on: `ffmpeg` on `PATH` (Telegram sends voice
-notes as OGG/Opus) and the desktop app with its local speech engine (see [Voice](#voice)), which
-turns the note into text with the same whisper model as dictation. The bot echoes what it heard
-before the result. When the desktop app is closed, text messages still work and a voice note waits
-for the app to open, for up to an hour. A voice note longer than 3 minutes is refused.
-
-When a prompt came in as a voice note, the answer also comes back as speech, read by the system
-voice: Windows SAPI (a voice for the answer's language when one is installed) or macOS `say`. Code,
-paths in backticks and links are left out of the spoken text. With `ffmpeg` the answer arrives as a
-Telegram voice message; without it, macOS sends it as an audio file and Windows sends the text only.
-Linux sends the text only.
+bot tells you to send it again. The bot takes text only: it answers a voice note, a photo or a
+file with `I take text messages only.` and sends nothing.
 
 ## Mentions in team channels
 

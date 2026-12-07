@@ -136,6 +136,7 @@
 - Fixed an Agent question staying in the Inbox after you answered it by typing straight into the session: a prompt you give the Agent in its terminal or chat now closes the questions it asked before, in the Inbox and in the Channel
 - Fixed search showing older Sessions above a newer matching conversation under Other conversations: of two results that match the query equally, by name or only by content, the more recent one is now first, so `Enter` opens it
 - Removed the macOS and Linux downloads from releases, which now carry Windows builds only: on macOS and Linux `install.sh` and `berth upgrade` build `berth` from source with cargo, the desktop app builds from source too, and a macOS or Linux app installed from an older release no longer finds updates
+- Removed voice notes and spoken answers from the Telegram chat bridge: the bot takes text messages only and answers a voice note with `I take text messages only.`
 
 ## 0.27.0 (2026-11-30)
 

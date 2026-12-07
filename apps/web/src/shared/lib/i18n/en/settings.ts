@@ -35,7 +35,7 @@ export const settings = {
     telegramChat: 'Telegram chat id',
     telegramHint: 'Create a bot with @BotFather, send it a message, and use the chat id of that conversation or group. Both fields are needed.',
     telegramOwner: 'Your Telegram user id',
-    ownerHint: 'Text and voice notes you send in that chat become prompts for your Agents: a reply to a berth message goes to its Session, anything else to the Session that most recently started waiting. Messages from anyone else are ignored, and nothing is taken while this is empty. In a private chat with the bot your user id is the chat id.',
+    ownerHint: 'Text messages you send in that chat become prompts for your Agents: a reply to a berth message goes to its Session, anything else to the Session that most recently started waiting. Messages from anyone else are ignored, and nothing is taken while this is empty. In a private chat with the bot your user id is the chat id.',
     ownerInvalid: 'The user id is a number, for example 123456789.',
     webhookUrl: 'Webhook URL',
     webhookHint: 'An incoming webhook, for example from Slack or Mattermost. berth sends a POST with {"text": "..."} to it.',

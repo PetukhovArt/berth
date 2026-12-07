@@ -3,7 +3,7 @@
 
 use std::ffi::OsString;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::{Capabilities, Os};
 
@@ -28,13 +28,6 @@ pub fn open_path(path: &Path) -> io::Result<()> {
 
 pub fn open_url(url: &str) -> io::Result<()> {
     super::unix::open_path_with("xdg-open", Path::new(url))
-}
-
-pub fn speech_to_file(
-    _text_file: &Path,
-    _language: &str,
-) -> Option<(std::process::Command, PathBuf)> {
-    None
 }
 
 pub fn os_version() -> Option<String> {

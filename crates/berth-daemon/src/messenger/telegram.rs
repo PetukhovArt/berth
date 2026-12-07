@@ -1,5 +1,3 @@
-use std::path::{Path, PathBuf};
-
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 
@@ -8,7 +6,6 @@ use crate::config::Config;
 
 const API: &str = "https://api.telegram.org";
 const CALL_SECS: u64 = 20;
-const FILE_SECS: u64 = 90;
 const POLL_SLACK_SECS: u64 = 15;
 
 #[derive(Clone)]
@@ -20,11 +17,6 @@ pub(crate) struct Bot {
 pub(crate) struct Link {
     pub bot: Bot,
     pub chat: Value,
-}
-
-pub(crate) enum Upload {
-    Voice(PathBuf),
-    Audio(PathBuf),
 }
 
 impl Link {
@@ -39,13 +31,6 @@ impl Link {
         })
     }
 
-    fn chat_field(&self) -> String {
-        match &self.chat {
-            Value::String(text) => text.trim().to_owned(),
-            other => other.to_string(),
-        }
-    }
-
     pub async fn send_text(&self, text: &str, reply_to: Option<i64>) -> Result<i64> {
         let mut body = json!({ "chat_id": self.chat, "text": text });
         if let Some(message) = reply_to {
@@ -56,21 +41,6 @@ impl Link {
             + &curl_line("header", "Content-Type: application/json")
             + &curl_line("data", &body.to_string());
         message_id(&self.bot.call(&config, CALL_SECS).await?)
-    }
-
-    pub async fn send_upload(&self, upload: &Upload, reply_to: Option<i64>) -> Result<i64> {
-        let (method, field, path) = match upload {
-            Upload::Voice(path) => ("sendVoice", "voice", path),
-            Upload::Audio(path) => ("sendAudio", "audio", path),
-        };
-        let mut config = curl_line("url", &self.bot.method(method))
-            + &curl_line("form-string", &format!("chat_id={}", self.chat_field()))
-            + &curl_line("form", &format!("{field}=@{}", path.display()));
-        if let Some(message) = reply_to {
-            let reply = json!({ "message_id": message, "allow_sending_without_reply": true });
-            config += &curl_line("form-string", &format!("reply_parameters={reply}"));
-        }
-        message_id(&self.bot.call(&config, FILE_SECS).await?)
     }
 }
 
@@ -115,31 +85,5 @@ impl Bot {
             .call(&curl_line("url", &url), wait_secs + POLL_SLACK_SECS)
             .await?;
         Ok(result.as_array().cloned().unwrap_or_default())
-    }
-
-    pub async fn download(&self, file_id: &str, to: &Path) -> Result<()> {
-        ensure!(
-            !file_id.is_empty()
-                && file_id
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'),
-            "unexpected Telegram file id"
-        );
-        let file = self
-            .call(
-                &curl_line(
-                    "url",
-                    &format!("{}?file_id={file_id}", self.method("getFile")),
-                ),
-                CALL_SECS,
-            )
-            .await?;
-        let file_path = file["file_path"]
-            .as_str()
-            .context("Telegram gave no file path for the voice note")?;
-        let config = curl_line("url", &format!("{API}/file/bot{}/{file_path}", self.token))
-            + &curl_line("output", &to.to_string_lossy());
-        curl(&config, FILE_SECS).await?;
-        Ok(())
     }
 }

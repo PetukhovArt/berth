@@ -49,9 +49,7 @@ Client Protocol (`acp/`) and takes their status from that session.
 In the daemon (`crates/berth-daemon/src`): the
 prewarm pool, the idle reaper, restoring live sessions after a restart (`restore.rs`), the metrics
 sampler (`sampler.rs`) behind the desktop app's metrics panel, and the chat bridge (`messenger/`):
-notifications to Telegram or a webhook, and prompts the owner sends the Telegram bot, whose voice
-notes the daemon hands to the desktop app's whisper engine over the Daemon Socket
-(`OfferTranscription` / `TranscribeVoice`) so the daemon itself never links it. Also in the daemon:
+notifications to Telegram or a webhook, and text prompts the owner sends the Telegram bot. Also in the daemon:
 the LLM Router (`router/`), scheduled prompts and webhooks (`triggers.rs`), the Watchers
 (`watchers/`: each event source runs as a Watcher whose Events reach one reaction in `react.rs`), Checkpoints
 (`checkpoints.rs`), the team side (`team*.rs`, `channels.rs`, `channel_requests.rs`, `hub_stream.rs`,

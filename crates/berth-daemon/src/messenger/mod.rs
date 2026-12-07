@@ -1,10 +1,8 @@
 pub(crate) mod answer;
 mod inbound;
 pub(crate) mod route;
-mod speech;
 mod state;
 mod telegram;
-pub(crate) mod transcribers;
 
 use berth_core::host_text;
 use std::process::Stdio;
@@ -22,8 +20,6 @@ use tokio::sync::broadcast::error::RecvError;
 use crate::config::Config;
 use crate::registry::Daemon;
 pub(crate) use inbound::TelegramWatcher;
-use speech::Scratch;
-use state::Awaiting;
 pub(crate) use state::Bridge;
 use telegram::Link;
 
@@ -173,7 +169,6 @@ impl Daemon {
         bridge: Arc<Bridge>,
         agent: AgentId,
         status: AgentStatus,
-        awaiting: Awaiting,
     ) {
         tokio::time::sleep(ANSWER_SETTLE).await;
         let Some(link) = Link::from_config(&Config::load()) else {
@@ -200,30 +195,6 @@ impl Daemon {
         match link.send_text(&text, None).await {
             Ok(id) => bridge.remember(id, &agent),
             Err(e) => tracing::warn!(error = %e, "chat bridge could not send an answer"),
-        }
-        if let (true, Some(last)) = (awaiting.voice, &last) {
-            self.send_spoken(&link, &bridge, &agent, last).await;
-        }
-    }
-
-    async fn send_spoken(&self, link: &Link, bridge: &Bridge, agent: &AgentId, last: &str) {
-        let spoken = answer::spoken(last);
-        if spoken.is_empty() {
-            return;
-        }
-        let scratch = match Scratch::new(&format!("reply-{agent}")) {
-            Ok(scratch) => scratch,
-            Err(e) => {
-                tracing::warn!(error = %e, "chat bridge could not make a scratch dir");
-                return;
-            }
-        };
-        let Some(upload) = speech::speak(&spoken, &scratch).await else {
-            return;
-        };
-        match link.send_upload(&upload, None).await {
-            Ok(id) => bridge.remember(id, agent),
-            Err(e) => tracing::warn!(error = %e, "chat bridge could not send a voice answer"),
         }
     }
 
@@ -292,17 +263,17 @@ impl Daemon {
         let bridge = bridge.clone();
         let agent = agent.clone();
         tokio::spawn(async move {
-            if let Some(awaiting) = awaiting {
+            if awaiting {
                 daemon
                     .clone()
-                    .send_answer(bridge.clone(), agent.clone(), status, awaiting)
+                    .send_answer(bridge.clone(), agent.clone(), status)
                     .await;
             }
             if status == AgentStatus::Finished {
                 daemon.deliver_queued(&bridge, &agent).await;
             }
         });
-        awaiting.is_some()
+        awaiting
     }
 }
 

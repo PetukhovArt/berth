@@ -400,7 +400,7 @@ An Agent elsewhere that changes the same module (the first two path segments of 
 _Avoid_: conflict (an Overlap is not a git conflict)
 
 **Chat Bridge**
-The Daemon's link to a messenger (`messenger/`): Telegram or a webhook gets a message when an Agent waits on you or finishes, and the owner's messages to the Telegram bot, voice notes included, become prompts.
+The Daemon's link to a messenger (`messenger/`): Telegram or a webhook gets a message when an Agent waits on you or finishes, and the owner's text messages to the Telegram bot become prompts.
 _Avoid_: bot, notifier
 
 ## Desktop app

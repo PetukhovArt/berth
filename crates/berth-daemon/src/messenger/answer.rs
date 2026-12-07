@@ -10,7 +10,6 @@ use crate::registry::Daemon;
 
 const TAIL_BYTES: u64 = 512 * 1024;
 const SUMMARY_CHARS: usize = 700;
-const SPOKEN_CHARS: usize = 400;
 const CODE_NOTE: &str = "(code on screen)";
 
 impl Daemon {
@@ -189,37 +188,4 @@ pub(crate) fn summary(answer: &str) -> String {
         lines.push(line);
     }
     cut(lines.join("\n").trim(), SUMMARY_CHARS)
-}
-
-fn without_inline_code(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut inside = false;
-    for c in line.chars() {
-        if c == '`' {
-            inside = !inside;
-        } else if !inside {
-            out.push(c);
-        }
-    }
-    out
-}
-
-pub(crate) fn spoken(answer: &str) -> String {
-    let text = without_code_blocks(answer);
-    let words: Vec<String> = text
-        .lines()
-        .filter(|line| !line.trim_start().starts_with('|'))
-        .map(without_inline_code)
-        .flat_map(|line| {
-            line.split_whitespace()
-                .filter(|word| !word.contains("://"))
-                .map(|word| {
-                    word.trim_matches(|c: char| matches!(c, '#' | '*' | '_' | '>' | '[' | ']'))
-                        .to_owned()
-                })
-                .filter(|word| !word.is_empty())
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    cut(&words.join(" "), SPOKEN_CHARS)
 }

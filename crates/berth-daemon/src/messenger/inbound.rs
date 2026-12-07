@@ -11,10 +11,8 @@ use berth_core::{AgentId, SessionRef};
 use serde_json::Value;
 
 use super::route::{self, Body, Candidate, Inbound, Route};
-use super::speech::{self, Scratch};
-use super::state::{Bridge, Queued};
+use super::state::Bridge;
 use super::telegram::Link;
-use super::transcribers::{self, Failure};
 use crate::config::Config;
 use crate::registry::Daemon;
 use crate::triggers::PROMPT_MAX_BYTES;
@@ -23,19 +21,12 @@ const POLL_SECS: u64 = 25;
 const OFF_RECHECK: Duration = Duration::from_secs(15);
 const ERROR_BACKOFF: Duration = Duration::from_secs(30);
 const STALE_SECS: i64 = 15 * 60;
-const MAX_VOICE_SECS: u64 = 180;
-const VOICE_WAIT: Duration = Duration::from_secs(60 * 60);
-const VOICE_RECHECK: Duration = Duration::from_secs(30);
 
-const HELP: &str = "Send text or a voice note and it goes to your Agent as a prompt. \
+const HELP: &str = "Send text and it goes to your Agent as a prompt. \
 Reply to one of my messages to pick its session; otherwise it goes to the session that most \
 recently started waiting for input. Only messages from the owner id set in berth Settings > \
 Chat bridge are taken.";
-const NO_FFMPEG: &str = "Voice notes need ffmpeg on the PATH of the computer berth runs on. \
-Nothing was sent; type the message instead.";
-const APP_CLOSED: &str = "No berth desktop app with its speech engine is open, and it holds the \
-speech model. This voice note waits until one opens (up to an hour); text messages work now.";
-const NOT_SUPPORTED: &str = "I take text and voice notes only.";
+const NOT_SUPPORTED: &str = "I take text messages only.";
 
 fn now_secs() -> i64 {
     std::time::SystemTime::now()
@@ -205,95 +196,11 @@ impl Daemon {
                 reply(link, &message, HELP).await;
             }
             Body::Text(text) => {
-                self.route_prompt(bridge, link, &message, &text, None).await;
+                self.route_prompt(bridge, link, &message, &text).await;
             }
-            Body::Voice { seconds, .. } if seconds > MAX_VOICE_SECS => {
-                let note = format!(
-                    "Voice notes up to {} minutes are taken; this one was not sent.",
-                    MAX_VOICE_SECS / 60
-                );
-                reply(link, &message, &note).await;
-            }
-            Body::Voice { file_id, .. } => {
-                let daemon = self.clone();
-                let bridge = bridge.clone();
-                let link = link.clone();
-                tokio::spawn(async move {
-                    daemon.take_voice(&bridge, &link, &message, &file_id).await;
-                });
-            }
-            Body::Other => {
+            Body::Voice { .. } | Body::Other => {
                 reply(link, &message, NOT_SUPPORTED).await;
             }
-        }
-    }
-
-    async fn take_voice(
-        self: &Arc<Self>,
-        bridge: &Arc<Bridge>,
-        link: &Link,
-        message: &Inbound,
-        file_id: &str,
-    ) {
-        let heard = match self.hear(link, message, file_id).await {
-            Ok(Some(text)) => text,
-            Ok(None) => return,
-            Err(e) => {
-                tracing::warn!(error = %e, "chat bridge could not read a voice note");
-                reply(
-                    link,
-                    message,
-                    &format!("I could not read that voice note: {e:#}"),
-                )
-                .await;
-                return;
-            }
-        };
-        if heard.trim().is_empty() {
-            reply(
-                link,
-                message,
-                "I heard no words in that voice note; nothing was sent.",
-            )
-            .await;
-            return;
-        }
-        self.route_prompt(bridge, link, message, &heard, Some(&heard))
-            .await;
-    }
-
-    async fn hear(&self, link: &Link, message: &Inbound, file_id: &str) -> Result<Option<String>> {
-        let Some(ffmpeg) = speech::ffmpeg() else {
-            reply(link, message, NO_FFMPEG).await;
-            return Ok(None);
-        };
-        let scratch = Scratch::new(&message.message_id.to_string())?;
-        let note = scratch.path("note.oga");
-        let pcm = scratch.path("note.pcm");
-        link.bot.download(file_id, &note).await?;
-        speech::decode(&ffmpeg, &note, &pcm).await?;
-        let deadline = tokio::time::Instant::now() + VOICE_WAIT;
-        let mut told = false;
-        loop {
-            match transcribers::transcribe(&pcm).await {
-                Ok(text) => return Ok(Some(text)),
-                Err(Failure::Failed(error)) => anyhow::bail!("{error}"),
-                Err(Failure::NoApp) => {}
-            }
-            if !told {
-                reply(link, message, APP_CLOSED).await;
-                told = true;
-            }
-            if tokio::time::Instant::now() >= deadline || self.shutdown.is_cancelled() {
-                reply(
-                    link,
-                    message,
-                    "No berth desktop app opened within an hour, so this voice note was dropped.",
-                )
-                .await;
-                return Ok(None);
-            }
-            transcribers::offered(VOICE_RECHECK).await;
         }
     }
 
@@ -360,16 +267,11 @@ impl Daemon {
         link: &Link,
         message: &Inbound,
         text: &str,
-        heard: Option<&str>,
     ) {
         let text = prompt_text(text);
         if text.is_empty() {
             return;
         }
-        let voice = heard.is_some();
-        let heard = heard
-            .map(|heard| format!("Heard: \"{}\"\n", heard.trim()))
-            .unwrap_or_default();
         let candidates = self.candidates();
         let decision = route::route(
             &text,
@@ -382,9 +284,9 @@ impl Daemon {
                 agent,
                 queued: true,
             } => {
-                let place = bridge.queue(&agent, Queued { text, voice });
+                let place = bridge.queue(&agent, text);
                 let note = format!(
-                    "{heard}Queued for {}: it is busy, and this goes in when its turn ends \
+                    "Queued for {}: it is busy, and this goes in when its turn ends \
                      ({place} waiting).",
                     self.agent_label(&agent)
                 );
@@ -394,11 +296,11 @@ impl Daemon {
                 let label = self.agent_label(&agent);
                 let note = match self.deliver_prompt(&agent, &text).await {
                     Ok(()) => {
-                        bridge.expect_answer(&agent, voice);
-                        format!("{heard}Sent to {label}.")
+                        bridge.expect_answer(&agent);
+                        format!("Sent to {label}.")
                     }
                     Err(e) => format!(
-                        "{heard}Could not send to {label}: {}",
+                        "Could not send to {label}: {}",
                         host_text::plain(&format!("{e:#}"))
                     ),
                 };
@@ -408,11 +310,11 @@ impl Daemon {
                 let label = self.agent_label(&agent);
                 let note = match self.answer_option(&agent, option).await {
                     Ok(()) => {
-                        bridge.expect_answer(&agent, voice);
-                        format!("{heard}Answered option {} for {label}.", option + 1)
+                        bridge.expect_answer(&agent);
+                        format!("Answered option {} for {label}.", option + 1)
                     }
                     Err(e) => format!(
-                        "{heard}Could not answer {label}: {}",
+                        "Could not answer {label}: {}",
                         host_text::plain(&format!("{e:#}"))
                     ),
                 };
@@ -420,28 +322,26 @@ impl Daemon {
             }
             Route::NeedsAnswer { agent } => {
                 let note = format!(
-                    "{heard}{}\nNothing was sent: reply with an option number.",
+                    "{}\nNothing was sent: reply with an option number.",
                     self.feedback_note(&agent)
                 );
                 (note, Some(agent))
             }
             Route::Gone => (
-                format!("{heard}That session is ended, archived or gone; nothing was sent."),
+                "That session is ended, archived or gone; nothing was sent.".to_owned(),
                 None,
             ),
             Route::Forgotten => (
-                format!(
-                    "{heard}I no longer know which session that message was about (berth \
-                     restarted since). Nothing was sent: send it again without replying, or \
-                     reply to a newer message."
-                ),
+                "I no longer know which session that message was about (berth \
+                 restarted since). Nothing was sent: send it again without replying, or \
+                 reply to a newer message."
+                    .to_owned(),
                 None,
             ),
             Route::NoTarget => (
-                format!(
-                    "{heard}No session waits for input, so nothing was sent. Reply to one of \
-                     my messages to queue it for a busy session."
-                ),
+                "No session waits for input, so nothing was sent. Reply to one of \
+                 my messages to queue it for a busy session."
+                    .to_owned(),
                 None,
             ),
         };
@@ -472,8 +372,8 @@ impl Daemon {
         let Some(next) = bridge.next_queued(agent) else {
             return;
         };
-        match self.deliver_prompt(agent, &next.text).await {
-            Ok(()) => bridge.expect_answer(agent, next.voice),
+        match self.deliver_prompt(agent, &next).await {
+            Ok(()) => bridge.expect_answer(agent),
             Err(e) => {
                 tracing::warn!(agent = %agent, error = %e, "chat bridge could not deliver a queued prompt");
                 if let Some(link) = Link::from_config(&Config::load()) {

@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 /// Bump on any breaking change to these enums. The daemon refuses mismatched
 /// clients; the client then offers a kill-and-restart of the old daemon.
-pub const PROTOCOL_VERSION: u32 = 101;
+pub const PROTOCOL_VERSION: u32 = 102;
 
 /// Max IPC frame size (length prefix sanity bound).
 pub const MAX_FRAME_LEN: u32 = 4 * 1024 * 1024;
@@ -635,14 +635,6 @@ pub enum ClientRequest {
     },
 
     Shutdown,
-
-    OfferTranscription,
-
-    VoiceTranscribed {
-        request: u64,
-        text: Option<String>,
-        error: Option<String>,
-    },
 
     AcpSessionState {
         req_id: u64,
@@ -1330,11 +1322,6 @@ pub enum ServerEvent {
     ChannelAppended {
         channel: String,
         seq: i64,
-    },
-
-    TranscribeVoice {
-        request: u64,
-        pcm_path: String,
     },
 
     AcpSessionState {

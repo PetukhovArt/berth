@@ -3,7 +3,7 @@
 
 use std::ffi::OsString;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::{Capabilities, Os};
 
@@ -28,16 +28,6 @@ pub fn open_path(path: &Path) -> io::Result<()> {
 
 pub fn open_url(url: &str) -> io::Result<()> {
     super::unix::open_path_with("open", Path::new(url))
-}
-
-pub fn speech_to_file(
-    text_file: &Path,
-    _language: &str,
-) -> Option<(std::process::Command, PathBuf)> {
-    let out = text_file.with_extension("m4a");
-    let mut command = std::process::Command::new("say");
-    command.arg("-f").arg(text_file).arg("-o").arg(&out);
-    Some((command, out))
 }
 
 pub fn os_version() -> Option<String> {
