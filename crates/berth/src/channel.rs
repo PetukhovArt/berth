@@ -293,6 +293,10 @@ pub fn run_hub_serve(
     tls: Option<berth_hub::TlsFiles>,
     config: Option<PathBuf>,
 ) -> Result<()> {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(crate::log_filter())
+        .with_writer(std::io::stderr)
+        .try_init();
     let db = db.unwrap_or_else(|| berth_core::paths::data_dir().join("hub.db"));
     let scheme = if tls.is_some() { "https" } else { "http" };
     let auth = config
