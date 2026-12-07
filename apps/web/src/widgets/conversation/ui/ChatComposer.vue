@@ -404,7 +404,7 @@ function handsFree() {
             ref="input"
             v-model="draft"
             class="input"
-            rows="2"
+            rows="1"
             :placeholder="shownSuggestion ? '' : t(quotes.length ? 'agents.sessionView.chatPlaceholderQuoted' : stop ? 'agents.sessionView.chatPlaceholderRunning' : 'agents.sessionView.chatPlaceholder')"
             :aria-label="t('agents.sessionView.chatPlaceholder')"
             role="combobox"
@@ -613,7 +613,7 @@ function handsFree() {
   display: flex;
   align-items: flex-start;
   gap: var(--vr-space-2);
-  padding: var(--vr-space-3) 14px var(--vr-space-1);
+  padding: var(--vr-space-3) 14px;
   overflow: hidden;
   font-size: var(--vr-font-size-sm);
   line-height: 1.57;
@@ -647,8 +647,10 @@ function handsFree() {
   display: block;
   width: 100%;
   min-width: 0;
-  min-height: 52px;
-  padding: var(--vr-space-3) 14px var(--vr-space-1);
+  max-height: 40vh;
+  field-sizing: content;
+  overflow-y: auto;
+  padding: var(--vr-space-3) 14px;
   color: var(--vr-color-text);
   font: inherit;
   font-size: var(--vr-font-size-sm);
