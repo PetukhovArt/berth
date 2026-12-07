@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added the Work canvas: your open issues with their epics and pull requests on one canvas, coloured by whose move it is, refreshed every minute (#123)
 - Added a merge request card for projects with a team review: `berth blueprint apply --team-review` opens the factory's merge request, the owner hands it back for review or returns it with a note, and the fixer's draft replies wait for the owner to send or edit them (#130)
 - Added `berth blueprint check`, `compile` and `apply`: a factory blueprint in the harness's format compiles into ordinary rules, with a project override, and a finished run that moved its Work Item makes a `work_item.entered` Event (#125)
 - Added the split card and the `create_issues` rule step: an approved split becomes linked child issues, the slices for the factory labelled, and the tracker Watcher takes an issue only once its blockers are closed (#129)

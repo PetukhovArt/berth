@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
-import { FileText, GitPullRequest, Layers, Network, Search, Ticket, Workflow, X } from '../../../shared/ui/icons';
+import { FileText, GitPullRequest, Layers, Network, Search, Ticket, Waypoints, Workflow, X } from '../../../shared/ui/icons';
 import { isDirtyPath, settleDirty } from '../../../entities/document';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { METRICS_PANEL, archiveAgent, archiveExternal, deleteAgent, endAgent, useAction, useBerth, isExternalPanel, stopAgent, useExternalSessions, useSessionStates, StatusDot } from '../../../entities/session';
@@ -20,10 +20,11 @@ const berth = useBerth();
 const { values } = useSettings();
 const external = useExternalSessions();
 
-function kindOf({ id, component }: DockviewPanelApi): 'metrics' | 'search' | 'rules' | 'app' | 'file' | 'review' | 'architecture' | 'issue' | 'conversation' | 'session' {
+function kindOf({ id, component }: DockviewPanelApi): 'metrics' | 'search' | 'rules' | 'work' | 'app' | 'file' | 'review' | 'architecture' | 'issue' | 'conversation' | 'session' {
   if (id === METRICS_PANEL) return 'metrics';
   if (component === 'search') return 'search';
   if (component === 'rules') return 'rules';
+  if (component === 'work') return 'work';
   if (isAppPanel(id)) return 'app';
   if (id.startsWith('arch:')) return 'architecture';
   if (isExternalPanel(id)) return 'conversation';
@@ -143,6 +144,7 @@ function onClose() {
   <span ref="tab" class="tab status-host" tabindex="-1" :data-testid="`${kindOf(panel)}-tab`" :data-panel-id="panel.id" :data-session-id="session(panel.id)?.id" :data-active="active" :data-menu-open="menuOpen" @auxclick.middle="onClose" @contextmenu.prevent="showTabMenu">
     <Search v-if="kindOf(panel) === 'search'" :size="12" />
     <Workflow v-else-if="kindOf(panel) === 'rules'" :size="12" />
+    <Waypoints v-else-if="kindOf(panel) === 'work'" :size="12" />
     <Layers v-else-if="kindOf(panel) === 'app'" :size="12" />
     <FileText v-else-if="kindOf(panel) === 'file'" :size="12" />
     <GitPullRequest v-else-if="kindOf(panel) === 'review'" :size="12" />

@@ -75,6 +75,101 @@ struct Memory {
     seen: Seen,
     #[serde(default)]
     reviews: BTreeSet<String>,
+    #[serde(default)]
+    canvas: Option<CanvasMergeRequest>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Turn {
+    Owner,
+    Ci,
+    Reviewer,
+    Merge,
+    Factory,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct CanvasMergeRequest {
+    pub(crate) key: String,
+    pub(crate) project: String,
+    pub(crate) number: u64,
+    pub(crate) label: String,
+    pub(crate) title: String,
+    pub(crate) url: String,
+    pub(crate) branch: String,
+    pub(crate) issues: Vec<String>,
+    pub(crate) turn: Turn,
+}
+
+const CLOSING_WORDS: [&str; 9] = [
+    "close", "closes", "closed", "fix", "fixes", "fixed", "resolve", "resolves", "resolved",
+];
+const FACTORY_BRANCH: &str = "factory/";
+
+pub(crate) fn linked_issues(project: &str, body: &str, branch: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let words: Vec<&str> = body.split_whitespace().collect();
+    for pair in words.windows(2) {
+        let word = pair[0]
+            .trim_matches(|c: char| !c.is_ascii_alphabetic())
+            .to_ascii_lowercase();
+        if !CLOSING_WORDS.contains(&word.as_str()) && word != "refs" && word != "ref" {
+            continue;
+        }
+        let target = pair[1].trim_end_matches(|c: char| !c.is_ascii_digit());
+        let key = match target.split_once('#') {
+            Some(("", n)) if n.parse::<u64>().is_ok() => format!("{project}#{n}"),
+            Some((other, n)) if other.contains('/') && n.parse::<u64>().is_ok() => {
+                format!("{other}#{n}")
+            }
+            _ => continue,
+        };
+        if !found.contains(&key) {
+            found.push(key);
+        }
+    }
+    if let Some(key) = branch
+        .strip_prefix(FACTORY_BRANCH)
+        .filter(|k| k.contains('#'))
+    {
+        if !found.iter().any(|k| k == key) {
+            found.push(key.to_owned());
+        }
+    }
+    found
+}
+
+pub(crate) fn turn_of(reviews: &[Value], conflicts: bool, failed: bool, running: bool) -> Turn {
+    let mut latest: std::collections::BTreeMap<String, String> = Default::default();
+    for review in reviews {
+        let state = text(&review["state"]);
+        if state == "APPROVED" || state == "CHANGES_REQUESTED" || state == "DISMISSED" {
+            latest.insert(text(&review["user"]["login"]), state);
+        }
+    }
+    let returned = latest.values().any(|s| s == "CHANGES_REQUESTED");
+    if conflicts || failed || returned {
+        Turn::Owner
+    } else if running {
+        Turn::Ci
+    } else if latest.values().any(|s| s == "APPROVED") {
+        Turn::Merge
+    } else {
+        Turn::Reviewer
+    }
+}
+
+pub(crate) fn on_canvas(store: &Store) -> Result<Vec<CanvasMergeRequest>> {
+    let conn = store.conn();
+    let mut st = conn.prepare("SELECT memory FROM forge_merge_requests ORDER BY key")?;
+    let rows = st
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows
+        .iter()
+        .filter_map(|raw| serde_json::from_str::<Memory>(raw).ok()?.canvas)
+        .collect())
 }
 
 struct Open {
@@ -194,7 +289,11 @@ fn text(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_owned()
 }
 
-async fn observe(hub: &Github, login: &str, open: &Open) -> Result<(Observation, Vec<Returned>)> {
+async fn observe(
+    hub: &Github,
+    login: &str,
+    open: &Open,
+) -> Result<(Observation, Vec<Returned>, CanvasMergeRequest)> {
     let MergeRequestRef {
         project, number, ..
     } = &open.target;
@@ -219,6 +318,11 @@ async fn observe(hub: &Github, login: &str, open: &Open) -> Result<(Observation,
         })
         .map(|run| text(&run["name"]))
         .collect();
+    let running = checks["check_runs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|run| run["status"] != "completed");
     let comments = hub
         .read(&format!(
             "/repos/{project}/pulls/{number}/comments?per_page=100"
@@ -245,6 +349,22 @@ async fn observe(hub: &Github, login: &str, open: &Open) -> Result<(Observation,
             "/repos/{project}/pulls/{number}/reviews?per_page=100"
         ))
         .await?;
+    let canvas = CanvasMergeRequest {
+        key: open.target.key(),
+        project: open.target.project.clone(),
+        number: open.target.number,
+        label: open.label.clone(),
+        title: text(&pull["title"]),
+        url: text(&pull["html_url"]),
+        branch: text(&pull["head"]["ref"]),
+        issues: linked_issues(project, &text(&pull["body"]), &text(&pull["head"]["ref"])),
+        turn: turn_of(
+            reviews.as_array().map(Vec::as_slice).unwrap_or_default(),
+            pull["mergeable"].as_bool() == Some(false),
+            !failed_jobs.is_empty(),
+            running,
+        ),
+    };
     let returned = reviews
         .as_array()
         .into_iter()
@@ -271,7 +391,7 @@ async fn observe(hub: &Github, login: &str, open: &Open) -> Result<(Observation,
         }),
         threads,
     };
-    Ok((observation, returned))
+    Ok((observation, returned, canvas))
 }
 
 async fn watch_one(
@@ -281,7 +401,7 @@ async fn watch_one(
     open: &Open,
     emit: &Emitter,
 ) -> Result<()> {
-    let (observation, returned) = observe(hub, login, open).await?;
+    let (observation, returned, canvas) = observe(hub, login, open).await?;
     let key = open.target.key();
     let before = remembered(store, &key)?.unwrap_or_default();
     let mut events = merge_watch::observed_events(&open.target, &observation, &before.seen);
@@ -310,6 +430,7 @@ async fn watch_one(
                 _ => None,
             }))
             .collect(),
+        canvas: Some(canvas),
     };
     for kind in events {
         emit.emit(

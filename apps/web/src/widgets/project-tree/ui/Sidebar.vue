@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vue';
-import { Activity, BookOpen, BrushCleaning, Layers, LayoutPanelLeft, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, Ticket, Workflow } from '../../../shared/ui/icons';
+import { Activity, BookOpen, BrushCleaning, Layers, LayoutPanelLeft, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, Ticket, Waypoints, Workflow } from '../../../shared/ui/icons';
 import { useConnectors } from '../../../shared/api/connectors/api';
 import { useForgeInbox } from '../../../entities/merge-request';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
@@ -17,6 +17,7 @@ import { useBerth, useSessionDock } from '../../../entities/session';
 import { cleanupCount, openCleanup, removing as cleanupRemoving } from '../../../features/cleanup';
 import { isDesktop } from '../../../bridge';
 import { openRules } from '../../../entities/rule';
+import { openWork } from '../../../entities/work';
 import { openApps } from '../../../entities/app';
 
 defineProps<{ dark: boolean }>();
@@ -260,6 +261,9 @@ onUnmounted(() => {
       </VButton>
       <VButton v-if="berth" v-tooltip="t('rules.action.open')" class="icon" text severity="secondary" size="small" :aria-label="t('rules.title')" data-testid="open-rules" @click="openRules()">
         <template #icon><Workflow :size="16" /></template>
+      </VButton>
+      <VButton v-if="berth" v-tooltip="t('work.action.open')" class="icon" text severity="secondary" size="small" :aria-label="t('work.title')" data-testid="open-work" @click="openWork()">
+        <template #icon><Waypoints :size="16" /></template>
       </VButton>
       <VButton v-if="berth" v-tooltip="t('apps.action.open')" class="icon" text severity="secondary" size="small" :aria-label="t('apps.title')" data-testid="open-apps" @click="openApps()">
         <template #icon><Layers :size="16" /></template>

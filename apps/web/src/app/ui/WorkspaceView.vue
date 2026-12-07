@@ -21,6 +21,7 @@ import { openReview, reviveReview } from '../../entities/merge-request';
 import { useDock } from '../../shared/model/dock';
 import { SearchPopup, reviveSearch } from '../../widgets/search';
 import { reviveRules } from '../../entities/rule';
+import { reviveWork } from '../../entities/work';
 import { reviveApp } from '../../entities/app';
 import { reviveIssue } from '../../entities/jira-issue';
 import { VoiceIndicator } from '../../features/voice-input';
@@ -41,6 +42,7 @@ const viewKey = 'berth.view.v2';
 useDock().revivable(reviveReview);
 useDock().revivable(reviveSearch);
 useDock().revivable(reviveRules);
+useDock().revivable(reviveWork);
 useDock().revivable(reviveIssue);
 useDock().revivable(reviveApp);
 

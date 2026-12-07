@@ -4,6 +4,7 @@ mod github;
 mod mirror;
 pub(crate) mod split;
 pub(crate) mod watcher;
+mod work_map;
 
 use anyhow::{anyhow, bail, Context, Result};
 use berth_core::tracker::{TrackerBinding, TrackerCall, TrackerKind, TrackerProject};
@@ -181,7 +182,9 @@ pub(crate) async fn run(
             .await?;
             json!({ "ok": true })
         }
-        TrackerCall::Bind { .. } | TrackerCall::Binding => bail!("not a tracker call"),
+        TrackerCall::Bind { .. } | TrackerCall::Binding | TrackerCall::Map => {
+            bail!("not a tracker call")
+        }
     })
 }
 
@@ -253,7 +256,13 @@ pub(crate) async fn handle(
                     "Workspace `{workspace}` has no tracker: bind one with `berth tracker bind`"
                 )
             })?;
-            let reply = run(&bound, &call, &driver(&bound).await?).await?;
+            let hub = driver(&bound).await?;
+            if call == TrackerCall::Map {
+                return Ok(serde_json::to_string(
+                    &work_map::map(store, &bound, &hub).await?,
+                )?);
+            }
+            let reply = run(&bound, &call, &hub).await?;
             log_own_write(store, &workspace, &bound, &call, &reply)?;
             reply
         }

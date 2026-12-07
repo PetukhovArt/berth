@@ -23,6 +23,7 @@ const JiraIssueView = defineAsyncComponent(() => import('../../../widgets/jira-b
 const ConversationView = defineAsyncComponent(() => import('../../../widgets/conversation').then((m) => m.ConversationView));
 const SearchView = defineAsyncComponent(() => import('../../../widgets/search').then((m) => m.SearchView));
 const RulesView = defineAsyncComponent(() => import('../../../widgets/rule-canvas').then((m) => m.RulesView));
+const WorkView = defineAsyncComponent(() => import('../../../widgets/work-canvas').then((m) => m.WorkView));
 const MetricsPanel = defineAsyncComponent(() => import('../../../widgets/metrics').then((m) => m.MetricsPanel));
 const ChannelView = defineAsyncComponent(() => import('../../../widgets/channel').then((m) => m.ChannelView));
 const AppPanel = defineAsyncComponent(() => import('../../../widgets/app-panel').then((m) => m.AppPanel));
@@ -95,6 +96,9 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
       </template>
       <template #panel-rules="{ api }">
         <RulesView class="vr-fade-in" :panel="api" />
+      </template>
+      <template #panel-work="{ api }">
+        <WorkView class="vr-fade-in" :panel="api" />
       </template>
       <template #panel-apps>
         <AppList class="vr-fade-in" />

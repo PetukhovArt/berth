@@ -160,4 +160,5 @@ pub enum TrackerCall {
         binding: TrackerBinding,
     },
     Binding,
+    Map,
 }

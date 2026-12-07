@@ -420,6 +420,14 @@ Each payload holds `merge_request` (`connector` `github`, `project`, `number`) a
 (`<owner>/<repo>#<n>`); a trigger with `source: { forge: { project: <owner>/<repo> } }` takes one
 repository only.
 
+The Work canvas in the desktop app (the sidebar button, or `Open the Work canvas` in the command
+palette) draws the open issues of the bound tracker that involve you, an epic beside its sub-issues,
+and your pull requests beside the issues they close or whose key their branch holds. The colour of
+each node says whose move it is: yours, CI's, a reviewer's, ready to merge, or the factory's while
+its Work Item is in a run. It reads again every minute while it is in view. Clicking an issue the
+factory works on opens its Channel, any other issue opens in the browser, and a pull request opens
+its review.
+
 ## Agent Definitions
 
 An Agent Definition names a role an Agent plays: its harness, model, effort, the text put around the
