@@ -26,6 +26,7 @@ pub mod platform;
 pub mod protocol;
 pub mod remote_target;
 pub mod rules;
+pub mod tracker;
 pub mod transport;
 pub mod watcher;
 

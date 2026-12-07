@@ -81,6 +81,7 @@ mod team_members;
 pub mod team_overlaps;
 mod team_pending;
 pub mod terminal_resume;
+pub mod tracker;
 mod trigger_rules;
 pub mod triggers;
 pub mod turn_summary;

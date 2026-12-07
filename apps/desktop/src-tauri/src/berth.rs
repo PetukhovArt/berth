@@ -923,6 +923,7 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::GetHubProviders { req_id, .. }
         | ClientRequest::ListRules { req_id }
         | ClientRequest::ApplyRule { req_id, .. }
+        | ClientRequest::Tracker { req_id, .. }
         | ClientRequest::DeleteRule { req_id, .. }
         | ClientRequest::ListRuleCanvas { req_id, .. }
         | ClientRequest::ProposeOrg { req_id, .. }

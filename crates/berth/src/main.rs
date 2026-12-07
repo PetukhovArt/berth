@@ -14,6 +14,7 @@ mod sessions;
 mod shared_setup;
 mod start;
 mod store;
+mod tracker;
 mod triggers;
 mod upgrade;
 mod workspace_worktree;
@@ -285,6 +286,20 @@ enum Command {
     Rules {
         #[command(subcommand)]
         command: RulesCommand,
+    },
+    #[command(
+        about = "Read and write the issue tracker bound to a Workspace, with the tokens of your Connectors; prints JSON"
+    )]
+    Tracker {
+        #[arg(
+            long,
+            global = true,
+            value_name = "ID|NAME",
+            help = "The Workspace (default: the calling Agent's, else the open one)"
+        )]
+        workspace: Option<String>,
+        #[command(subcommand)]
+        command: tracker::TrackerCommand,
     },
     #[command(
         about = "Check, publish, list and delete Agent Definitions written in YAML: the role an Agent plays, with its harness, model, effort and Setup Bundle"
@@ -1066,6 +1081,7 @@ fn main() -> Result<()> {
             RulesCommand::List => rules::run_list(),
             RulesCommand::Rm { id } => rules::run_rm(id),
         },
+        Some(Command::Tracker { workspace, command }) => tracker::run(command, workspace),
         Some(Command::Definitions { command }) => match command {
             DefinitionsCommand::Check { file } => definitions::run_check(&file),
             DefinitionsCommand::Apply { file } => definitions::run_apply(&file),

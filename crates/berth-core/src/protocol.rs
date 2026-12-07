@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 /// Bump on any breaking change to these enums. The daemon refuses mismatched
 /// clients; the client then offers a kill-and-restart of the old daemon.
-pub const PROTOCOL_VERSION: u32 = 100;
+pub const PROTOCOL_VERSION: u32 = 101;
 
 /// Max IPC frame size (length prefix sanity bound).
 pub const MAX_FRAME_LEN: u32 = 4 * 1024 * 1024;
@@ -684,6 +684,13 @@ pub enum ClientRequest {
         req_id: u64,
         rule_json: String,
         agent: Option<AgentId>,
+    },
+
+    Tracker {
+        req_id: u64,
+        call_json: String,
+        agent: Option<AgentId>,
+        workspace: Option<String>,
     },
 
     DeleteRule {

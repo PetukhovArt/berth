@@ -4,6 +4,7 @@ use crate::resume;
 use crate::sessions;
 use crate::start::{self, parse_agent_kind, StartRequest};
 use anyhow::Result;
+use berth_core::tracker::TrackerCall;
 use berth_core::{AgentKind, EntryKind};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
@@ -24,6 +25,7 @@ pub trait Backend {
     fn start(&self, req: &StartRequest) -> Result<Value>;
     fn resume(&self, session: &str, prompt: Option<&str>) -> Result<Value>;
     fn overlaps(&self, session: Option<&str>) -> Result<Value>;
+    fn tracker(&self, call: &TrackerCall) -> Result<Value>;
 }
 
 struct Daemon {
@@ -68,6 +70,10 @@ impl Backend for Daemon {
 
     fn overlaps(&self, session: Option<&str>) -> Result<Value> {
         self.rt.block_on(sessions::overlaps(session))
+    }
+
+    fn tracker(&self, call: &TrackerCall) -> Result<Value> {
+        crate::tracker::send(call, None)
     }
 }
 
@@ -162,6 +168,28 @@ fn tool_list() -> Value {
             }
         },
         {
+            "name": "berth_tracker",
+            "description": "Read and write the issue tracker bound to this session's Workspace, with the user's Connector tokens. `op` is search (query, project?), get (key), create (title, body?, project?, parent?, labels?), comment (key, body), label (key, add?, remove?), link (key, to, kind: parent|blocked_by) or binding. A key is #12 or owner/repo#12; a project outside the binding is refused, and label and comment need the binding's mirror rights.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "op": { "type": "string", "enum": ["search", "get", "create", "comment", "label", "link", "binding"] },
+                    "key": { "type": "string" },
+                    "to": { "type": "string" },
+                    "kind": { "type": "string", "enum": ["parent", "blocked_by"] },
+                    "query": { "type": "string" },
+                    "project": { "type": "string", "description": "owner/repo" },
+                    "title": { "type": "string" },
+                    "body": { "type": "string" },
+                    "parent": { "type": "string" },
+                    "labels": { "type": "array", "items": { "type": "string" } },
+                    "add": { "type": "array", "items": { "type": "string" } },
+                    "remove": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["op"]
+            }
+        },
+        {
             "name": "berth_overlaps",
             "description": "List the modules (first two directories of a changed path) a session's worktree changed, and the other agents changing the same ones: sessions in other worktrees of the project, and team members' agents on the same task. Defaults to the calling session.",
             "inputSchema": {
@@ -241,6 +269,14 @@ fn call_tool(backend: &dyn Backend, name: &str, args: &Value) -> Result<Value, S
         "berth_resume" => {
             let session = args["session"].as_str().ok_or("`session` is required")?;
             backend.resume(session, args["prompt"].as_str())
+        }
+        "berth_tracker" => {
+            let call: TrackerCall = serde_json::from_value(args.clone())
+                .map_err(|e| format!("not a tracker call: {e}"))?;
+            if matches!(call, TrackerCall::Bind { .. }) {
+                return Err("binding a Workspace is for people: `berth tracker bind`".to_owned());
+            }
+            backend.tracker(&call)
         }
         _ => return Err(format!("unknown tool `{name}`")),
     };
@@ -363,6 +399,10 @@ mod tests {
                 .borrow_mut()
                 .push((session.into(), prompt.map(str::to_string)));
             Ok(json!({ "ok": true, "session": { "id": session }, "resumed": true }))
+        }
+
+        fn tracker(&self, call: &TrackerCall) -> Result<Value> {
+            Ok(json!(call))
         }
 
         fn overlaps(&self, session: Option<&str>) -> Result<Value> {

@@ -550,6 +550,21 @@ async fn handle_client(
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }
+                ClientRequest::Tracker {
+                    req_id,
+                    call_json,
+                    agent,
+                    workspace,
+                } => {
+                    let daemon = daemon.clone();
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let result =
+                            crate::tracker::handle(&daemon.store, &call_json, agent, workspace)
+                                .await;
+                        let _ = out_tx.send(crate::tracker::reply(req_id, result)).await;
+                    });
+                }
                 ClientRequest::ApplyRule {
                     req_id,
                     rule_json,

@@ -543,6 +543,13 @@ const MIGRATIONS: &[&str] = &[
     );
     ",
     "ALTER TABLE agent_placements ADD COLUMN unattended INTEGER NOT NULL DEFAULT 0",
+    "
+    CREATE TABLE workspace_trackers (
+      workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+      binding      TEXT NOT NULL,
+      updated_at   INTEGER NOT NULL
+    );
+    ",
 ];
 
 pub struct Store {

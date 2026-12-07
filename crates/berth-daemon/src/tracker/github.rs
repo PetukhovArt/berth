@@ -1,0 +1,229 @@
+use anyhow::{bail, Context, Result};
+use berth_core::tracker::{LinkKind, TrackerComment, TrackerIssue};
+use reqwest::{Method, RequestBuilder};
+use serde_json::{json, Value};
+
+const DOTCOM_API: &str = "https://api.github.com";
+const PAGE: usize = 100;
+
+pub(crate) struct Github {
+    http: reqwest::Client,
+    api: String,
+    token: String,
+}
+
+impl Github {
+    pub(crate) fn new(api: &str, token: String) -> Result<Github> {
+        let http = reqwest::Client::builder()
+            .user_agent(concat!("berth/", env!("CARGO_PKG_VERSION")))
+            .timeout(std::time::Duration::from_secs(30))
+            .build()?;
+        Ok(Github {
+            http,
+            api: api.trim_end_matches('/').to_owned(),
+            token,
+        })
+    }
+
+    pub(crate) fn dotcom(token: String) -> Result<Github> {
+        Github::new(DOTCOM_API, token)
+    }
+
+    fn request(&self, method: Method, path: &str) -> RequestBuilder {
+        self.http
+            .request(method, format!("{}{path}", self.api))
+            .bearer_auth(&self.token)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+    }
+
+    async fn send(&self, request: RequestBuilder) -> Result<Value> {
+        let response = request.send().await.context("GitHub did not answer")?;
+        let status = response.status();
+        let text = response.text().await.unwrap_or_default();
+        if !status.is_success() {
+            let message = serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|v| v["message"].as_str().map(str::to_owned))
+                .unwrap_or(text);
+            bail!("GitHub answered {status}: {message}");
+        }
+        Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    async fn get(&self, path: &str) -> Result<Value> {
+        self.send(self.request(Method::GET, path)).await
+    }
+
+    async fn post(&self, path: &str, body: Value) -> Result<Value> {
+        self.send(self.request(Method::POST, path).json(&body))
+            .await
+    }
+
+    pub(crate) async fn issue(&self, project: &str, number: u64) -> Result<TrackerIssue> {
+        let raw = self
+            .get(&format!("/repos/{project}/issues/{number}"))
+            .await?;
+        let comments = self
+            .get(&format!(
+                "/repos/{project}/issues/{number}/comments?per_page={PAGE}"
+            ))
+            .await?;
+        let mut issue = to_issue(project, &raw);
+        issue.comments = comments
+            .as_array()
+            .map(|all| all.iter().map(to_comment).collect())
+            .unwrap_or_default();
+        Ok(issue)
+    }
+
+    pub(crate) async fn search(&self, project: &str, query: &str) -> Result<Vec<TrackerIssue>> {
+        let q = format!("repo:{project} is:issue {query}");
+        let request = self
+            .request(Method::GET, "/search/issues")
+            .query(&[("q", q.as_str()), ("per_page", "50")]);
+        let found = self.send(request).await?;
+        Ok(found["items"]
+            .as_array()
+            .map(|items| items.iter().map(|raw| to_issue(project, raw)).collect())
+            .unwrap_or_default())
+    }
+
+    pub(crate) async fn create(
+        &self,
+        project: &str,
+        title: &str,
+        body: &str,
+        labels: &[String],
+    ) -> Result<(TrackerIssue, u64)> {
+        let raw = self
+            .post(
+                &format!("/repos/{project}/issues"),
+                json!({ "title": title, "body": body, "labels": labels }),
+            )
+            .await?;
+        let id = raw["id"].as_u64().context("GitHub returned no issue id")?;
+        Ok((to_issue(project, &raw), id))
+    }
+
+    async fn id_of(&self, project: &str, number: u64) -> Result<u64> {
+        let raw = self
+            .get(&format!("/repos/{project}/issues/{number}"))
+            .await?;
+        raw["id"].as_u64().context("GitHub returned no issue id")
+    }
+
+    pub(crate) async fn link(
+        &self,
+        project: &str,
+        number: u64,
+        other: (&str, u64),
+        kind: LinkKind,
+    ) -> Result<()> {
+        let other_id = self.id_of(other.0, other.1).await?;
+        self.link_id(project, number, other_id, kind).await
+    }
+
+    pub(crate) async fn link_id(
+        &self,
+        project: &str,
+        number: u64,
+        other_id: u64,
+        kind: LinkKind,
+    ) -> Result<()> {
+        match kind {
+            LinkKind::Parent => {
+                self.post(
+                    &format!("/repos/{project}/issues/{number}/sub_issues"),
+                    json!({ "sub_issue_id": other_id }),
+                )
+                .await?
+            }
+            LinkKind::BlockedBy => {
+                self.post(
+                    &format!("/repos/{project}/issues/{number}/dependencies/blocked_by"),
+                    json!({ "issue_id": other_id }),
+                )
+                .await?
+            }
+        };
+        Ok(())
+    }
+
+    pub(crate) async fn comment(&self, project: &str, number: u64, body: &str) -> Result<String> {
+        let raw = self
+            .post(
+                &format!("/repos/{project}/issues/{number}/comments"),
+                json!({ "body": body }),
+            )
+            .await?;
+        Ok(raw["html_url"].as_str().unwrap_or_default().to_owned())
+    }
+
+    pub(crate) async fn label(
+        &self,
+        project: &str,
+        number: u64,
+        add: &[String],
+        remove: &[String],
+    ) -> Result<Vec<String>> {
+        if !add.is_empty() {
+            self.post(
+                &format!("/repos/{project}/issues/{number}/labels"),
+                json!({ "labels": add }),
+            )
+            .await?;
+        }
+        for label in remove {
+            let path = format!("/repos/{project}/issues/{number}/labels/{}", encode(label));
+            self.send(self.request(Method::DELETE, &path)).await?;
+        }
+        let now = self
+            .get(&format!("/repos/{project}/issues/{number}/labels"))
+            .await?;
+        Ok(names(&now))
+    }
+}
+
+fn encode(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn names(labels: &Value) -> Vec<String> {
+    labels
+        .as_array()
+        .map(|all| {
+            all.iter()
+                .filter_map(|l| l["name"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn to_issue(project: &str, raw: &Value) -> TrackerIssue {
+    let text = |key: &str| raw[key].as_str().unwrap_or_default().to_owned();
+    TrackerIssue {
+        key: format!("{project}#{}", raw["number"].as_u64().unwrap_or_default()),
+        title: text("title"),
+        state: text("state"),
+        body: text("body"),
+        url: text("html_url"),
+        labels: names(&raw["labels"]),
+        comments: Vec::new(),
+    }
+}
+
+fn to_comment(raw: &Value) -> TrackerComment {
+    TrackerComment {
+        author: raw["user"]["login"].as_str().unwrap_or_default().to_owned(),
+        body: raw["body"].as_str().unwrap_or_default().to_owned(),
+        at: raw["created_at"].as_str().unwrap_or_default().to_owned(),
+    }
+}

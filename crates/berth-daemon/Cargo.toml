@@ -23,6 +23,8 @@ berth-hub = { workspace = true }
 vt100 = "0.16"
 toml = "0.9"
 base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
+keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.31", features = ["process", "fs", "signal", "term"] }

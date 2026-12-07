@@ -211,6 +211,34 @@ fourth starts no run, and `berth rules list` shows why. An `ask` posts the quest
 holds `rules.write`, or `channels.post` for a `post` or an `ask`, stops and turns its rule off until
 you publish it again.
 
+## Issue tracker
+
+`berth tracker` reads and writes the issue tracker bound to a Workspace. The daemon uses the tokens of
+your Connectors (Settings > Connectors: a saved token, or the `gh` sign-in), so it works while the
+desktop app is closed. A call from an Agent is scoped to the Agent's Workspace; from a shell, to
+`--workspace <id|name>` or the open Workspace. Every command prints JSON. GitHub is the tracker
+berth drives today.
+
+```sh
+berth tracker bind --tracker github:<owner>/<repo> [--forge github:<owner>/<repo>]...
+                   [--link branch|title|closes] [--mirror labels,comments] [--allow <login>]...
+                         # the Workspace's tracker, its forges, how a merge request names its task,
+                         # what the factory may write back, and whose label counts
+berth tracker binding    # show the binding
+berth tracker get <key>  # one issue with its comments; a key is #12 or <owner>/<repo>#12
+berth tracker search <query> [--project <owner>/<repo>]
+berth tracker create <title> [--body <text>] [--project <owner>/<repo>] [--parent <key>] [--label <name>]...
+                         # --parent links the new issue as a sub-issue of that one
+berth tracker comment <key> <text>
+berth tracker label <key> [--add <name>]... [--remove <name>]...
+berth tracker link <key> <to> --kind parent|blocked-by
+```
+
+A key or `--project` outside the bound tracker and forges is refused. `comment` needs `--mirror
+comments` and `label` (or `create --label`) needs `--mirror labels`; without them the call is refused
+and says which right is off. Agents get the same calls as the `berth_tracker` MCP tool, without
+`bind`.
+
 ## Agent Definitions
 
 An Agent Definition names a role an Agent plays: its harness, model, effort, the text put around the
@@ -523,6 +551,7 @@ Inside a session the Channel defaults to the key of the session's Worktree and i
 - `berth_start` with `project`, `prompt` and optional `worktree`, `base`, `kind`, `model`, `effort`, `chat` and `name`: the `start` document, for starting an agent on a task in another project or worktree.
 - `berth_resume` with `session` and optional `prompt`: the `resume` document, for continuing a session that has ended or been archived, or a conversation Search knows.
 - `berth_overlaps` with optional `session`: the `overlaps` document, by default the calling session's.
+- `berth_tracker` with `op` (`search`, `get`, `create`, `comment`, `label`, `link` or `binding`) and that call's fields: the [issue tracker](#issue-tracker) of the session's Workspace.
 
 Each tool returns the command's JSON as text. A failure sets `isError` and carries `{"ok": false, "error": "..."}`.
 
