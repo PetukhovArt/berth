@@ -23,7 +23,7 @@
       "$value": "#1f2328"
     },
     "text-muted": {
-      "$value": "#57606a"
+      "$value": "#565f69"
     },
     "accent": {
       "$value": "#1f2328"
@@ -41,10 +41,10 @@
       "$value": "rgba(36, 41, 46, 0.15)"
     },
     "danger": {
-      "$value": "#cf222e"
+      "$value": "#b71e29"
     },
     "success": {
-      "$value": "#1a7f37"
+      "$value": "#166c2f"
     },
     "conflict": {
       "$value": "{palette.orange.light}"
@@ -65,7 +65,7 @@
       "$value": "{palette.green.light}"
     },
     "agent-running": {
-      "$value": "#2f6feb"
+      "$value": "#165be1"
     },
     "pin-bg": {
       "$value": "rgba(154, 103, 0, 0.08)"
@@ -77,7 +77,7 @@
       "$value": "#1f2328"
     },
     "nav-muted": {
-      "$value": "{palette.black-a.40}"
+      "$value": "rgba(0, 0, 0, 0.43)"
     },
     "nav-hover": {
       "$value": "rgba(0, 0, 0, 0.04)"
@@ -107,7 +107,7 @@
       "$value": "#656d76"
     },
     "link": {
-      "$value": "#2f6feb"
+      "$value": "#2769ea"
     },
     "focus": {
       "$value": "#2f6feb"
@@ -121,19 +121,19 @@
   "status": {
     "$type": "color",
     "running": {
-      "$value": "#2f6feb"
+      "$value": "#185fe9"
     },
     "feedback": {
       "$value": "#805600"
     },
     "unseen": {
-      "$value": "#7a4fd6"
+      "$value": "#784cd5"
     },
     "finished": {
       "$value": "#57606a"
     },
     "limit": {
-      "$value": "#0e7a72"
+      "$value": "#0d756e"
     },
     "crashed": {
       "$value": "#b91e29"
@@ -175,7 +175,7 @@
   "btn": {
     "$type": "color",
     "danger": {
-      "$value": "#dc2626"
+      "$value": "#d32222"
     },
     "danger-text": {
       "$value": "#ffffff"
@@ -196,7 +196,7 @@
       "$value": "#24292f"
     },
     "dim": {
-      "$value": "#6e7781"
+      "$value": "#69727b"
     },
     "black": {
       "$value": "#24292f"
@@ -220,7 +220,7 @@
       "$value": "#0f6f80"
     },
     "white": {
-      "$value": "#747c86"
+      "$value": "#6d757e"
     },
     "bright-black": {
       "$value": "#656d76"
@@ -244,7 +244,7 @@
       "$value": "#0b5664"
     },
     "bright-white": {
-      "$value": "#868e98"
+      "$value": "#6d7580"
     },
     "selection": {
       "$value": "rgba(11, 92, 213, 0.2)"

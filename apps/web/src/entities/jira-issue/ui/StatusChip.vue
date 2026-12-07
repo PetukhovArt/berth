@@ -31,12 +31,12 @@ defineProps<{ status: string; category?: 'todo' | 'in_progress' | 'done' }>();
 }
 
 .chip[data-category='in_progress'] {
-  background: color-mix(in srgb, var(--vr-color-agent-running) 22%, transparent);
+  background: color-mix(in srgb, var(--vr-color-agent-running) 12%, transparent);
   color: var(--vr-color-agent-running);
 }
 
 .chip[data-category='done'] {
-  background: color-mix(in srgb, var(--vr-color-success) 22%, transparent);
+  background: color-mix(in srgb, var(--vr-color-success) 12%, transparent);
   color: var(--vr-color-success);
 }
 </style>

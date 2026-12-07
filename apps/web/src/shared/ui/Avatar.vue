@@ -48,10 +48,10 @@ const tone = computed(() => ([...props.id].reduce((sum, char) => sum + char.char
 }
 
 .avatar[data-tone='1'] { background: var(--vr-palette-avatar-1); }
-.avatar[data-tone='2'] { background: var(--vr-palette-avatar-2); }
+.avatar[data-tone='2'] { background: var(--vr-palette-avatar-2); color: var(--vr-palette-ink-900); }
 .avatar[data-tone='3'] { background: var(--vr-palette-avatar-3); color: var(--vr-palette-ink-900); }
 .avatar[data-tone='4'] { background: var(--vr-palette-avatar-4); }
 .avatar[data-tone='5'] { background: var(--vr-palette-avatar-5); color: var(--vr-palette-ink-900); }
 .avatar[data-tone='6'] { background: var(--vr-palette-avatar-6); }
-.avatar[data-tone='7'] { background: var(--vr-palette-avatar-7); }
+.avatar[data-tone='7'] { background: var(--vr-palette-avatar-7); color: var(--vr-palette-ink-900); }
 </style>

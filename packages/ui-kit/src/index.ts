@@ -111,7 +111,7 @@ const BerthPreset = definePreset(Aura, {
     colorScheme: { light: scheme, dark: scheme },
   },
   components: {
-    toggleswitch: { root: { slideDuration: v('motion-base') } },
+    toggleswitch: { root: { slideDuration: v('motion-base') }, colorScheme: { light: { root: { background: v('color-border-control'), hoverBackground: v('color-text-muted') } } } },
     tag: { root: { fontSize: v('font-size-xs'), fontWeight: '500', padding: '1px 8px' } },
     togglebutton: { root: { sm: { fontSize: v('font-size-label'), padding: '2px' } }, content: { sm: { padding: '2px 0.75rem' } } },
     tooltip: {

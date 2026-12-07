@@ -4,9 +4,9 @@
   --vr-hl-number: var(--vr-palette-green-light);
   --vr-hl-title: color-mix(in srgb, var(--vr-palette-avatar-6) 75%, var(--vr-palette-ink-950));
   --vr-hl-builtin: var(--vr-palette-orange-light);
-  --vr-hl-type: color-mix(in srgb, var(--vr-palette-avatar-5) 45%, var(--vr-palette-ink-900));
-  --vr-hl-comment: var(--vr-palette-ink-500);
-  --vr-hl-attr: color-mix(in srgb, var(--vr-palette-blue-500) 80%, var(--vr-palette-ink-950));
+  --vr-hl-type: color-mix(in srgb, var(--vr-palette-avatar-5) 43%, var(--vr-palette-ink-900));
+  --vr-hl-comment: color-mix(in srgb, var(--vr-palette-ink-500) 94%, var(--vr-palette-ink-900));
+  --vr-hl-attr: color-mix(in srgb, var(--vr-palette-blue-500) 74%, var(--vr-palette-ink-950));
   --vr-hl-add: var(--vr-palette-green-light);
   --vr-hl-del: var(--vr-palette-red-light);
 }

@@ -117,7 +117,7 @@ onMounted(() => input.value?.focus());
   box-sizing: border-box;
   padding: 0 var(--vr-space-3);
   background: var(--vr-color-surface-muted);
-  border: 1px solid var(--vr-color-border);
+  border: 1px solid var(--vr-color-border-control);
   border-radius: var(--vr-radius-md);
 }
 

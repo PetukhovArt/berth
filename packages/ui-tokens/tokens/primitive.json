@@ -3,7 +3,7 @@
     "$type": "color",
     "ink": {
       "0": { "$value": "#ffffff" }, "50": { "$value": "#f6f6f6" }, "100": { "$value": "#f0f0f0" }, "200": { "$value": "#e5e5e6" },
-      "300": { "$value": "#c8cacb" }, "400": { "$value": "#9c9fa1" }, "500": { "$value": "#6a737d" }, "600": { "$value": "#54585c" },
+      "300": { "$value": "#c8cacb" }, "400": { "$value": "#929598" }, "500": { "$value": "#656e77" }, "600": { "$value": "#54585c" },
       "700": { "$value": "#40454a" }, "800": { "$value": "#31363b" }, "900": { "$value": "#24292e" }, "950": { "$value": "#1a1a1a" }
     },
     "fog": { "100": { "$value": "#e1e4e8" }, "raised": { "$value": "#363b40" } },
@@ -11,13 +11,13 @@
       "light-top": { "$value": "#e6e6b6" }, "light-bottom": { "$value": "#c4d0da" },
       "dark-top": { "$value": "#4a4616" }, "dark-bottom": { "$value": "#0a1423" }
     },
-    "green": { "light": { "$value": "#1a7f37" }, "dark": { "$value": "#3fb950" } },
-    "red": { "light": { "$value": "#cf222e" }, "dark": { "$value": "#f85149" } },
-    "orange": { "light": { "$value": "#9a6700" }, "dark": { "$value": "#d29922" } },
+    "green": { "light": { "$value": "#187332" }, "dark": { "$value": "#3fb950" } },
+    "red": { "light": { "$value": "#bd1f2a" }, "dark": { "$value": "#f85149" } },
+    "orange": { "light": { "$value": "#7f5500" }, "dark": { "$value": "#d29922" } },
     "blue": { "500": { "$value": "#3b82f6" } },
     "avatar": {
-      "1": { "$value": "#3b82f6" }, "2": { "$value": "#10b981" }, "3": { "$value": "#fbbf24" }, "4": { "$value": "#f43f5e" },
-      "5": { "$value": "#22d3ee" }, "6": { "$value": "#8b5cf6" }, "7": { "$value": "#f97316" }
+      "1": { "$value": "#1e6ff5" }, "2": { "$value": "#10b981" }, "3": { "$value": "#fbbf24" }, "4": { "$value": "#eb0d33" },
+      "5": { "$value": "#22d3ee" }, "6": { "$value": "#8655f6" }, "7": { "$value": "#f97316" }
     },
     "black-a": { "4": { "$value": "rgba(0, 0, 0, 0.04)" }, "7": { "$value": "rgba(0, 0, 0, 0.07)" }, "40": { "$value": "rgba(0, 0, 0, 0.4)" }, "50": { "$value": "rgba(0, 0, 0, 0.5)" } },
     "white-a": { "4": { "$value": "rgba(255, 255, 255, 0.04)" }, "16": { "$value": "rgba(255, 255, 255, 0.16)" }, "40": { "$value": "rgba(255, 255, 255, 0.4)" }, "50": { "$value": "rgba(255, 255, 255, 0.5)" } }

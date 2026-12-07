@@ -201,7 +201,6 @@ async function confirmRevoke() {
 
 .row[data-status='revoked'] {
   color: var(--vr-color-text-muted);
-  opacity: 0.6;
 }
 
 .name {
