@@ -141,6 +141,7 @@
 - Fixed light theme text, icons and control borders that were hard to read: muted, status, link, terminal and syntax colors, avatar initials, the off switch track and the search field border now meet WCAG contrast (#13)
 - Fixed the buttons at the end of the sidebar footer being cut off in a narrow sidebar: the footer wraps, and the worktree cleanup note is an icon with a count
 - Fixed `Ctrl+Shift+R` doing nothing visible: it opens the Reviews tab of the sidebar
+- Fixed a chat session that you moved back from its terminal showing no model, effort and mode pickers and no context meter until the next prompt
 - Removed the macOS and Linux downloads from releases, which now carry Windows builds only: on macOS and Linux `install.sh` and `berth upgrade` build `berth` from source with cargo, the desktop app builds from source too, and a macOS or Linux app installed from an older release no longer finds updates
 - Removed voice notes and spoken answers from the Telegram chat bridge: the bot takes text messages only and answers a voice note with `I take text messages only.`
 
