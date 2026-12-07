@@ -439,6 +439,7 @@ mod tests {
                 "berth_post",
                 "berth_start",
                 "berth_resume",
+                "berth_tracker",
                 "berth_overlaps"
             ]
         );
