@@ -49,7 +49,13 @@ impl Daemon {
             }
         };
         self.apply_hook_event(id, HookEvent::SessionEnded { exit_code: Some(0) }, None);
-        self.set_backend(id, to, provider.as_deref())
+        self.set_backend(id, to, provider.as_deref())?;
+        if to == Backend::Chat {
+            if let Err(e) = self.restore_acp_agent(id) {
+                tracing::warn!(agent = %id, error = %e, "chat did not start after the switch");
+            }
+        }
+        Ok(())
     }
 
     pub(crate) async fn create_agent_by_default(
