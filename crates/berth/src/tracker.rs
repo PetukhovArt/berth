@@ -77,6 +77,12 @@ pub enum TrackerCommand {
         mirror: Vec<String>,
         #[arg(long = "allow", value_name = "LOGIN")]
         allow: Vec<String>,
+        #[arg(
+            long,
+            value_name = "LABEL",
+            help = "The label that hands an issue over (default: factory-inbox)"
+        )]
+        label: Option<String>,
     },
     #[command(about = "Show the Workspace's tracker binding")]
     Binding,
@@ -88,6 +94,7 @@ fn binding(
     link: TaskLinkArg,
     mirror: &[String],
     allow: Vec<String>,
+    label: Option<String>,
 ) -> Result<TrackerBinding> {
     let mut rights = Mirror::default();
     for right in mirror.iter().flat_map(|m| m.split(',')).map(str::trim) {
@@ -111,6 +118,7 @@ fn binding(
         },
         mirror: rights,
         allow,
+        label,
     })
 }
 
@@ -147,8 +155,9 @@ pub fn call_of(command: TrackerCommand) -> Result<TrackerCall> {
             link,
             mirror,
             allow,
+            label,
         } => TrackerCall::Bind {
-            binding: binding(&tracker, &forges, link, &mirror, allow)?,
+            binding: binding(&tracker, &forges, link, &mirror, allow, label)?,
         },
         TrackerCommand::Binding => TrackerCall::Binding,
     })

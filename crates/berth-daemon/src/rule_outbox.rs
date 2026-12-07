@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
 use berth_core::rules::filter::RuleEvent;
-use berth_core::watcher::{Event, EventKind};
+use berth_core::watcher::{Event, EventKind, TrackerChange};
 use berth_hub::client::HubClient;
 use rusqlite::{params, OptionalExtension};
 
@@ -47,7 +47,31 @@ pub(crate) fn queue(store: &Store, event: &RuleEvent) -> Result<()> {
     queue_on(store, embedded_hub::KEY, event, None)
 }
 
+fn tracker_change(kind: &EventKind) -> Option<&TrackerChange> {
+    match kind {
+        EventKind::TrackerIssueTaken(change)
+        | EventKind::TrackerIssueOffered(change)
+        | EventKind::TrackerIssueClosed(change)
+        | EventKind::TrackerIssueReleased(change)
+        | EventKind::TrackerIssueEdited(change)
+        | EventKind::TrackerIssueCommented(change) => Some(change),
+        _ => None,
+    }
+}
+
 fn hub_project_of(store: &Store, hub_key: &str, event: &Event) -> Result<Option<String>> {
+    if let Some(change) = tracker_change(&event.kind) {
+        return Ok(store
+            .conn()
+            .query_row(
+                "SELECT h.hub_project FROM projects p
+                 JOIN hub_projects h ON h.project_id = p.id AND h.hub_key = ?2
+                 WHERE COALESCE(p.workspace_id, 'default') = ?1 ORDER BY p.sort_order LIMIT 1",
+                params![change.workspace, hub_key],
+                |r| r.get(0),
+            )
+            .optional()?);
+    }
     let EventKind::HubMention(mention) = &event.kind else {
         return Ok(None);
     };
@@ -94,10 +118,11 @@ pub(crate) fn send_soon(store: Arc<Store>, hub_key: String, hub: Result<HubClien
 }
 
 pub(crate) fn forward(store: &Arc<Store>, event: &Event) {
-    if !matches!(
+    let for_rules = matches!(
         event.kind,
         EventKind::HubMention(_) | EventKind::MessengerMessage(_)
-    ) {
+    ) || tracker_change(&event.kind).is_some();
+    if !for_rules {
         return;
     }
     let hubs = RuleHubs::now();

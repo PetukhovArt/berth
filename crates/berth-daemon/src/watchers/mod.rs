@@ -43,6 +43,7 @@ pub(crate) async fn start(
         Box::new(ScheduleWatcher::new(daemon.clone())),
         Box::new(MentionWatcher::new(daemon.clone(), hub_push)),
         Box::new(TelegramWatcher),
+        Box::new(crate::tracker::watcher::TrackerWatcher::new(daemon.clone())),
     ];
     match WebhookWatcher::bind(daemon.clone(), config).await {
         Ok(Some(webhooks)) => watchers.push(Box::new(webhooks)),

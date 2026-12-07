@@ -185,6 +185,85 @@ impl Github {
     }
 }
 
+pub(crate) struct Seen {
+    pub(crate) issue: TrackerIssue,
+    pub(crate) comments: u64,
+    pub(crate) updated_at: String,
+}
+
+fn seen(project: &str, raw: &Value) -> Option<Seen> {
+    if raw.get("pull_request").is_some() {
+        return None;
+    }
+    Some(Seen {
+        issue: to_issue(project, raw),
+        comments: raw["comments"].as_u64().unwrap_or_default(),
+        updated_at: raw["updated_at"].as_str().unwrap_or_default().to_owned(),
+    })
+}
+
+impl Github {
+    pub(crate) async fn login(&self) -> Result<String> {
+        let me = self.get("/user").await?;
+        Ok(me["login"].as_str().unwrap_or_default().to_owned())
+    }
+
+    pub(crate) async fn ensure_label(&self, project: &str, label: &str) -> Result<()> {
+        let path = format!("/repos/{project}/labels/{}", encode(label));
+        if self.get(&path).await.is_ok() {
+            return Ok(());
+        }
+        self.post(
+            &format!("/repos/{project}/labels"),
+            json!({ "name": label, "color": "5319e7", "description": "Handed to the berth factory" }),
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn labeled(&self, project: &str, label: &str) -> Result<Vec<Seen>> {
+        let request = self
+            .request(Method::GET, &format!("/repos/{project}/issues"))
+            .query(&[("labels", label), ("state", "open"), ("per_page", "100")]);
+        let found = self.send(request).await?;
+        Ok(found
+            .as_array()
+            .map(|all| all.iter().filter_map(|raw| seen(project, raw)).collect())
+            .unwrap_or_default())
+    }
+
+    pub(crate) async fn changed_since(&self, project: &str, since: &str) -> Result<Vec<Seen>> {
+        let request = self
+            .request(Method::GET, &format!("/repos/{project}/issues"))
+            .query(&[("state", "all"), ("since", since), ("per_page", "100")]);
+        let found = self.send(request).await?;
+        Ok(found
+            .as_array()
+            .map(|all| all.iter().filter_map(|raw| seen(project, raw)).collect())
+            .unwrap_or_default())
+    }
+
+    pub(crate) async fn labeler(
+        &self,
+        project: &str,
+        number: u64,
+        label: &str,
+    ) -> Result<Option<String>> {
+        let events = self
+            .get(&format!(
+                "/repos/{project}/issues/{number}/events?per_page={PAGE}"
+            ))
+            .await?;
+        Ok(events
+            .as_array()
+            .into_iter()
+            .flatten()
+            .rev()
+            .find(|e| e["event"] == "labeled" && e["label"]["name"] == label)
+            .and_then(|e| e["actor"]["login"].as_str().map(str::to_owned)))
+    }
+}
+
 fn encode(text: &str) -> String {
     text.bytes()
         .map(|b| match b {

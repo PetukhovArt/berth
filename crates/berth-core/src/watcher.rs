@@ -70,6 +70,18 @@ pub enum EventKind {
     NoticeObserved(NoticeObserved),
     #[serde(rename = "app.called")]
     AppCalled(AppCalled),
+    #[serde(rename = "tracker.issue_taken")]
+    TrackerIssueTaken(TrackerChange),
+    #[serde(rename = "tracker.issue_offered")]
+    TrackerIssueOffered(TrackerChange),
+    #[serde(rename = "tracker.issue_closed")]
+    TrackerIssueClosed(TrackerChange),
+    #[serde(rename = "tracker.issue_released")]
+    TrackerIssueReleased(TrackerChange),
+    #[serde(rename = "tracker.issue_edited")]
+    TrackerIssueEdited(TrackerChange),
+    #[serde(rename = "tracker.issue_commented")]
+    TrackerIssueCommented(TrackerChange),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,7 +188,15 @@ pub struct AppCalled {
     pub data: serde_json::Value,
 }
 
-pub const EVENT_KINDS: [&str; 10] = [
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackerChange {
+    pub workspace: String,
+    pub issue: crate::tracker::TrackerIssue,
+    #[serde(default)]
+    pub actor: Option<String>,
+}
+
+pub const EVENT_KINDS: [&str; 16] = [
     "schedule.due",
     "webhook.called",
     "messenger.message",
@@ -187,6 +207,12 @@ pub const EVENT_KINDS: [&str; 10] = [
     "forge.merged",
     "notice.observed",
     "app.called",
+    "tracker.issue_taken",
+    "tracker.issue_offered",
+    "tracker.issue_closed",
+    "tracker.issue_released",
+    "tracker.issue_edited",
+    "tracker.issue_commented",
 ];
 
 impl EventKind {
@@ -202,6 +228,12 @@ impl EventKind {
             EventKind::ForgeMerged(_) => "forge.merged",
             EventKind::NoticeObserved(_) => "notice.observed",
             EventKind::AppCalled(_) => "app.called",
+            EventKind::TrackerIssueTaken(_) => "tracker.issue_taken",
+            EventKind::TrackerIssueOffered(_) => "tracker.issue_offered",
+            EventKind::TrackerIssueClosed(_) => "tracker.issue_closed",
+            EventKind::TrackerIssueReleased(_) => "tracker.issue_released",
+            EventKind::TrackerIssueEdited(_) => "tracker.issue_edited",
+            EventKind::TrackerIssueCommented(_) => "tracker.issue_commented",
         }
     }
 }

@@ -206,7 +206,7 @@ message you send the chat bridge bot) starts on those Events, a personal rule on
 when an App calls `event_emit` ([apps](apps.md)), and a `wait until` on one of these
 kinds goes on when a matching Event comes; that Event then starts no new run of the same rule. Your
 daemon keeps each such Event until the hub has taken it, so one that comes while the hub is down starts its rule later, once, and one a day old is
-dropped. Other Events do not reach rules yet. An Event that comes while a run of its rule is still
+dropped. The `tracker.*` Events of the [issue tracker](#issue-tracker) reach rules too; other Events do not reach rules yet. An Event that comes while a run of its rule is still
 going, or within the rule's `min_interval` after the last run started (60 s when the rule sets none,
 no gap for a schedule), starts no run; the hub keeps the last such Event of each rule with the reason,
 and `berth rules list` prints it under the rule. The hub records each step before the next one,
@@ -234,8 +234,10 @@ berth drives today.
 ```sh
 berth tracker bind --tracker github:<owner>/<repo> [--forge github:<owner>/<repo>]...
                    [--link branch|title|closes] [--mirror labels,comments] [--allow <login>]...
+                   [--label <name>]
                          # the Workspace's tracker, its forges, how a merge request names its task,
-                         # what the factory may write back, and whose label counts
+                         # what the factory may write back, whose label counts, and the label that
+                         # hands an issue over (factory-inbox by default)
 berth tracker binding    # show the binding
 berth tracker get <key>  # one issue with its comments; a key is #12 or <owner>/<repo>#12
 berth tracker search <query> [--project <owner>/<repo>]
@@ -250,6 +252,25 @@ A key or `--project` outside the bound tracker and forges is refused. `comment` 
 comments` and `label` (or `create --label`) needs `--mirror labels`; without them the call is refused
 and says which right is off. Agents get the same calls as the `berth_tracker` MCP tool, without
 `bind`.
+
+`bind` makes the label in the tracker and every forge where it is missing, and its `problems` list
+each repository where it could not. The daemon then polls the bound tracker every minute, while the
+desktop app is closed too, and turns what it sees into Events for rules:
+
+| Event | When |
+| --- | --- |
+| `tracker.issue_taken` | someone on the allowlist (the token's owner when the allowlist is empty) set the label |
+| `tracker.issue_offered` | someone else set the label; a rule can `ask` whether to take it |
+| `tracker.issue_closed` | a labelled issue was closed |
+| `tracker.issue_released` | the label was removed |
+| `tracker.issue_edited` | the description changed |
+| `tracker.issue_commented` | a comment was added |
+
+The payload holds `workspace`, `issue` (`key`, `title`, `state`, `body`, `labels`, `url`) and
+`actor`, the login that set the label. Name the Work Item with `work_item: "{{payload.issue.key}}"`.
+The Event id is built from the issue key and the time GitHub last changed the issue, so a change seen
+twice, or by two daemons, starts one run. A `tracker.issue_closed` or `tracker.issue_released` Event
+that reaches a Work Item ends its live run, and the Work Item's log records `run_stopped`.
 
 ## Agent Definitions
 

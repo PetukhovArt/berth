@@ -1,5 +1,6 @@
 mod credentials;
 mod github;
+pub(crate) mod watcher;
 
 use anyhow::{anyhow, bail, Context, Result};
 use berth_core::tracker::{TrackerBinding, TrackerCall, TrackerKind, TrackerProject};
@@ -180,7 +181,20 @@ pub(crate) async fn run(
     })
 }
 
-async fn driver(binding: &TrackerBinding) -> Result<Github> {
+pub(crate) async fn labels_in(binding: &TrackerBinding, hub: &Github) -> Vec<String> {
+    let label = binding.intake_label();
+    let mut problems = Vec::new();
+    for project in std::iter::once(&binding.tracker).chain(&binding.forges) {
+        if let Err(e) = hub.ensure_label(&project.project, label).await {
+            problems.push(format!(
+                "the label `{label}` is missing in {project} and could not be made: {e:#}"
+            ));
+        }
+    }
+    problems
+}
+
+pub(crate) async fn driver(binding: &TrackerBinding) -> Result<Github> {
     match binding.tracker.kind {
         TrackerKind::Github => Github::dotcom(credentials::github_token(GITHUB_HOST).await?),
     }
@@ -197,7 +211,11 @@ pub(crate) async fn handle(
     let reply = match call {
         TrackerCall::Bind { binding } => {
             bind(store, &workspace, &binding)?;
-            json!({ "workspace": workspace, "binding": binding })
+            let problems = match driver(&binding).await {
+                Ok(hub) => labels_in(&binding, &hub).await,
+                Err(e) => vec![format!("no intake label was checked: {e:#}")],
+            };
+            json!({ "workspace": workspace, "binding": binding, "problems": problems })
         }
         TrackerCall::Binding => {
             json!({ "workspace": workspace, "binding": binding(store, &workspace)? })
@@ -233,3 +251,5 @@ fn now_ms() -> i64 {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod watcher_tests;

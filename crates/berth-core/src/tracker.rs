@@ -74,9 +74,17 @@ pub struct TrackerBinding {
     pub mirror: Mirror,
     #[serde(default)]
     pub allow: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
+pub const INTAKE_LABEL: &str = "factory-inbox";
+
 impl TrackerBinding {
+    pub fn intake_label(&self) -> &str {
+        self.label.as_deref().unwrap_or(INTAKE_LABEL)
+    }
+
     pub fn covers(&self, project: &TrackerProject) -> bool {
         self.tracker == *project || self.forges.contains(project)
     }

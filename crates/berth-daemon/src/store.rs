@@ -563,6 +563,23 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX agent_roles_work ON agent_roles (hub_key, work);
     ",
+    "
+    CREATE TABLE tracker_issues (
+      workspace_id TEXT NOT NULL,
+      key          TEXT NOT NULL,
+      taken        INTEGER NOT NULL,
+      state        TEXT NOT NULL,
+      labeled      INTEGER NOT NULL,
+      body_hash    TEXT NOT NULL,
+      comments     INTEGER NOT NULL,
+      updated_at   TEXT NOT NULL,
+      PRIMARY KEY (workspace_id, key)
+    );
+    CREATE TABLE tracker_polls (
+      workspace_id TEXT PRIMARY KEY,
+      since        TEXT NOT NULL
+    );
+    ",
 ];
 
 pub struct Store {

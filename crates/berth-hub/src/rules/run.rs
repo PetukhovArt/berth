@@ -50,6 +50,7 @@ const TICK: Duration = Duration::from_secs(1);
 pub(super) const RULES_CHANNEL: &str = "rules";
 const RULE_TAG: &str = "rule";
 const RUN_LIVE: &str = "live";
+const STOPS_RUN: [&str; 2] = ["tracker.issue_closed", "tracker.issue_released"];
 const PENDING: &str = "pending";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -918,6 +919,17 @@ impl Store {
                 skip::record_last(&self.db, &rule_id, &event.id, &reason)?;
                 out.changed(&self.db, &rule_id)?;
                 continue;
+            }
+            if let Some(key) = work_item
+                .as_deref()
+                .filter(|_| STOPS_RUN.contains(&event.kind.as_str()))
+            {
+                if let Some(live) = work_items::live_run(&self.db, key)? {
+                    let reason = format!("{} came for Work Item `{key}`", event.kind);
+                    self.end(&live, "abandoned", Some(&reason))?;
+                    work_items::run_stopped(&self.db, key, &live, &event.id, &event.kind)?;
+                    out.run(self, &live)?;
+                }
             }
             let held = match &work_item {
                 Some(key) => self.held_for(&rule_id, key, &rule, now_ms())?,

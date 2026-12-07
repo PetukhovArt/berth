@@ -178,3 +178,46 @@ reaction:
     );
     assert_eq!(refused.detail["state"], "triage");
 }
+
+#[tokio::test]
+async fn a_closed_issue_stops_the_live_run_of_its_work_item() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    let ann = HubClient::new(&url, &member(&url).await).unwrap();
+    publish(&ann, &TRIAGE.replace("3s", "1h")).await;
+    publish(
+        &ann,
+        r#"v: 1
+name: closed
+trigger:
+  on: tracker.issue_closed
+  work_item: "{{payload.issue.key}}"
+reaction:
+  steps:
+    - transition: { from: triage, to: closed }
+"#,
+    )
+    .await;
+
+    assert_eq!(
+        ann.rule_inbound(&about("e1", "org/app#1")).await.unwrap(),
+        1
+    );
+    let live = ann.work_item("org/app#1").await.unwrap().item.live_run;
+    assert!(live.is_some());
+    let closed = RuleEvent {
+        id: "org/app#1:tracker.issue_closed@2026-12-03T00:00:00Z".into(),
+        source: Source::new("tracker", ""),
+        at_ms: 2,
+        kind: "tracker.issue_closed".into(),
+        payload: json!({ "workspace": "w", "issue": { "key": "org/app#1" } }),
+    };
+    assert_eq!(ann.rule_inbound(&closed).await.unwrap(), 1);
+    reaches(&ann, "org/app#1", "closed").await;
+    let item = ann.work_item("org/app#1").await.unwrap();
+    assert_ne!(item.item.live_run, live);
+    assert!(item
+        .log
+        .iter()
+        .any(|e| e.kind == "run_stopped" && e.run == live));
+}

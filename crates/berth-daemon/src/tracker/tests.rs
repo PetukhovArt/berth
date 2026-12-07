@@ -65,6 +65,7 @@ fn bound(mirror: Mirror) -> TrackerBinding {
         link: TaskLink::KeyInBranch,
         mirror,
         allow: vec!["ann".into()],
+        label: None,
     }
 }
 

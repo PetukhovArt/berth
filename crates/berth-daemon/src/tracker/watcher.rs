@@ -1,0 +1,272 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::Result;
+use berth_core::tracker::TrackerBinding;
+use berth_core::watcher::{BoxFuture, Emitter, EventKind, Source, TrackerChange, Watcher};
+use rusqlite::{params, OptionalExtension};
+
+use super::github::{Github, Seen};
+use crate::registry::Daemon;
+use crate::store::Store;
+
+const POLL_EVERY: Duration = Duration::from_secs(60);
+
+pub(crate) struct TrackerWatcher {
+    daemon: Arc<Daemon>,
+}
+
+impl TrackerWatcher {
+    pub(crate) fn new(daemon: Arc<Daemon>) -> Self {
+        Self { daemon }
+    }
+}
+
+impl Watcher for TrackerWatcher {
+    fn source(&self) -> Source {
+        Source::new("tracker", "")
+    }
+
+    fn run(self: Box<Self>, emit: Emitter) -> BoxFuture<'static, ()> {
+        Box::pin(async move {
+            loop {
+                for (workspace, binding) in bindings(&self.daemon.store).unwrap_or_default() {
+                    let polled = match super::driver(&binding).await {
+                        Ok(hub) => {
+                            poll(&self.daemon.store, &workspace, &binding, &hub, &emit).await
+                        }
+                        Err(e) => Err(e),
+                    };
+                    if let Err(e) = polled {
+                        tracing::debug!(workspace, error = %e, "polling the bound tracker failed");
+                    }
+                }
+                tokio::time::sleep(POLL_EVERY).await;
+            }
+        })
+    }
+}
+
+fn bindings(store: &Store) -> Result<Vec<(String, TrackerBinding)>> {
+    let conn = store.conn();
+    let mut st = conn.prepare("SELECT workspace_id, binding FROM workspace_trackers")?;
+    let rows = st
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(w, b)| Some((w, serde_json::from_str(&b).ok()?)))
+        .collect())
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Snapshot {
+    taken: bool,
+    state: String,
+    labeled: bool,
+    body: String,
+    comments: u64,
+}
+
+fn fingerprint(text: &str) -> String {
+    let hash = text.bytes().fold(0xcbf29ce484222325u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+    });
+    format!("{hash:016x}")
+}
+
+fn snapshot_of(seen: &Seen, label: &str, taken: bool) -> Snapshot {
+    Snapshot {
+        taken,
+        state: seen.issue.state.clone(),
+        labeled: seen.issue.labels.iter().any(|l| l == label),
+        body: fingerprint(&seen.issue.body),
+        comments: seen.comments,
+    }
+}
+
+fn stored(store: &Store, workspace: &str, key: &str) -> Result<Option<Snapshot>> {
+    Ok(store
+        .conn()
+        .query_row(
+            "SELECT taken, state, labeled, body_hash, comments FROM tracker_issues
+             WHERE workspace_id = ?1 AND key = ?2",
+            params![workspace, key],
+            |r| {
+                Ok(Snapshot {
+                    taken: r.get(0)?,
+                    state: r.get(1)?,
+                    labeled: r.get(2)?,
+                    body: r.get(3)?,
+                    comments: r.get::<_, i64>(4)? as u64,
+                })
+            },
+        )
+        .optional()?)
+}
+
+fn keep(
+    store: &Store,
+    workspace: &str,
+    key: &str,
+    snap: &Snapshot,
+    updated_at: &str,
+) -> Result<()> {
+    store.conn().execute(
+        "INSERT OR REPLACE INTO tracker_issues
+           (workspace_id, key, taken, state, labeled, body_hash, comments, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            workspace,
+            key,
+            snap.taken,
+            snap.state,
+            snap.labeled,
+            snap.body,
+            snap.comments as i64,
+            updated_at
+        ],
+    )?;
+    Ok(())
+}
+
+fn since(store: &Store, workspace: &str) -> Result<Option<String>> {
+    Ok(store
+        .conn()
+        .query_row(
+            "SELECT since FROM tracker_polls WHERE workspace_id = ?1",
+            [workspace],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+fn set_since(store: &Store, workspace: &str, at: &str) -> Result<()> {
+    store.conn().execute(
+        "INSERT INTO tracker_polls (workspace_id, since) VALUES (?1, ?2)
+         ON CONFLICT (workspace_id) DO UPDATE SET since = MAX(since, ?2)",
+        params![workspace, at],
+    )?;
+    Ok(())
+}
+
+enum Change {
+    Taken,
+    Offered,
+    Closed,
+    Released,
+    Edited,
+    Commented,
+}
+
+fn changes(before: &Snapshot, now: &Snapshot) -> Vec<Change> {
+    let mut found = Vec::new();
+    if before.state != "closed" && now.state == "closed" {
+        found.push(Change::Closed);
+    }
+    if before.labeled && !now.labeled {
+        found.push(Change::Released);
+    }
+    if before.body != now.body {
+        found.push(Change::Edited);
+    }
+    if now.comments > before.comments {
+        found.push(Change::Commented);
+    }
+    found
+}
+
+async fn emit_change(
+    emit: &Emitter,
+    workspace: &str,
+    seen: &Seen,
+    change: Change,
+    actor: Option<String>,
+) {
+    let payload = TrackerChange {
+        workspace: workspace.to_owned(),
+        issue: seen.issue.clone(),
+        actor,
+    };
+    let kind = match change {
+        Change::Taken => EventKind::TrackerIssueTaken(payload),
+        Change::Offered => EventKind::TrackerIssueOffered(payload),
+        Change::Closed => EventKind::TrackerIssueClosed(payload),
+        Change::Released => EventKind::TrackerIssueReleased(payload),
+        Change::Edited => EventKind::TrackerIssueEdited(payload),
+        Change::Commented => EventKind::TrackerIssueCommented(payload),
+    };
+    let id = format!("{}:{}@{}", seen.issue.key, kind.name(), seen.updated_at);
+    emit.emit(id, crate::triggers::now_ms(), kind).await;
+}
+
+pub(crate) async fn poll(
+    store: &Store,
+    workspace: &str,
+    binding: &TrackerBinding,
+    hub: &Github,
+    emit: &Emitter,
+) -> Result<()> {
+    let label = binding.intake_label();
+    let project = &binding.tracker.project;
+    let mut owner: Option<String> = None;
+    let mut newest: Option<String> = None;
+    let mut handed = hub.labeled(project, label).await?;
+    if let Some(since) = since(store, workspace)? {
+        handed.extend(hub.changed_since(project, &since).await?);
+    }
+    let mut done = std::collections::HashSet::new();
+    for seen in handed {
+        if !done.insert(seen.issue.key.clone()) {
+            continue;
+        }
+        if newest.as_deref() < Some(seen.updated_at.as_str()) {
+            newest = Some(seen.updated_at.clone());
+        }
+        let before = stored(store, workspace, &seen.issue.key)?;
+        let labeled_now = seen.issue.labels.iter().any(|l| l == label);
+        let newly_handed = labeled_now && before.as_ref().is_none_or(|b| !b.labeled);
+        let mut taken = before.as_ref().is_some_and(|b| b.taken);
+        let mut events = Vec::new();
+        let mut actor = None;
+        if newly_handed {
+            let number = seen
+                .issue
+                .key
+                .rsplit_once('#')
+                .and_then(|(_, n)| n.parse().ok());
+            actor = match number {
+                Some(number) => hub.labeler(project, number, label).await?,
+                None => None,
+            };
+            let allowed = if binding.allow.is_empty() {
+                if owner.is_none() {
+                    owner = Some(hub.login().await?);
+                }
+                actor.is_some() && actor == owner
+            } else {
+                actor.as_ref().is_some_and(|a| binding.allow.contains(a))
+            };
+            taken = allowed;
+            events.push(if allowed {
+                Change::Taken
+            } else {
+                Change::Offered
+            });
+        }
+        let now = snapshot_of(&seen, label, taken);
+        match &before {
+            Some(before) => events.extend(changes(before, &now)),
+            None if !labeled_now => continue,
+            None => {}
+        }
+        for change in events {
+            emit_change(emit, workspace, &seen, change, actor.clone()).await;
+        }
+        keep(store, workspace, &seen.issue.key, &now, &seen.updated_at)?;
+    }
+    if let Some(newest) = newest {
+        set_since(store, workspace, &newest)?;
+    }
+    Ok(())
+}

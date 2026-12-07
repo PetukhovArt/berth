@@ -248,7 +248,7 @@ How a `run_agent` step with a `role` ends: the Agent's last message starts with 
 _Avoid_: result, summary (a Channel post kind), verdict
 
 **Tracker Binding**
-What links a Workspace to its trackers, kept by the daemon (`workspace_trackers`, `crates/berth-daemon/src/tracker/`): the task tracker project, the forge projects, how a merge request names its task (`key_in_branch`, `key_in_title`, `closing_reference`), the mirror rights (`labels`, `comments`) and the allowlist of people whose label counts. A `berth tracker` call outside it is refused.
+What links a Workspace to its trackers, kept by the daemon (`workspace_trackers`, `crates/berth-daemon/src/tracker/`): the task tracker project, the forge projects, how a merge request names its task (`key_in_branch`, `key_in_title`, `closing_reference`), the mirror rights (`labels`, `comments`), the allowlist of people whose label counts, and the intake label (`factory-inbox` by default) that hands an issue over. A `berth tracker` call outside it is refused.
 _Avoid_: tracker config, integration
 
 **Rule draft**
@@ -269,7 +269,7 @@ The mechanism that kills idle PTYs in Worktrees nobody is viewing. Working agent
 _Avoid_: auto suspend
 
 **Watcher**
-An adapter that turns one outside source into Events (`watchers/`, the trait in `berth_core::watcher`): the scheduled prompts, the webhook listener, the hub mentions of this device's Agents, the owner's Telegram messages, and in the desktop app the forge Watcher (`merge_watch.rs`) for merged and watched merge requests. It checks its source (a webhook's secret, dedupe and rate; that a Telegram message is the owner's) and hands each Event to its `Emitter`; it never types a prompt itself. A new source needs only a new Watcher.
+An adapter that turns one outside source into Events (`watchers/`, the trait in `berth_core::watcher`): the scheduled prompts, the webhook listener, the hub mentions of this device's Agents, the owner's Telegram messages, the tracker Watcher (`tracker/watcher.rs`) that polls each Workspace's bound tracker for handed-over issues and their changes, and in the desktop app the forge Watcher (`merge_watch.rs`) for merged and watched merge requests. It checks its source (a webhook's secret, dedupe and rate; that a Telegram message is the owner's) and hands each Event to its `Emitter`; it never types a prompt itself. A new source needs only a new Watcher.
 _Avoid_: listener, poller, source loop
 
 **Event**
