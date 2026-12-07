@@ -251,6 +251,10 @@ _Avoid_: result, summary (a Channel post kind), verdict
 A planner's Role report shown to the owner for a Work Item by the `card` step (`crates/berth-hub/src/rules/card.rs`): goal, done criterion, numbered decisions the owner may override and questions with a recommendation, posted as an Inbox question in the Work Item's Channel and, with mirror comments, in the issue. The first answer from either place settles it and makes a `work_item.answered` Event; a later one is logged as late. A run never waits on it.
 _Avoid_: plan approval, review (a merge request review)
 
+**Merge Request Card**
+The card of a gate in a team-reviewed project (`berth blueprint --team-review`): it shows the factory's merge request, which the runner opened with `deliver` `via: open`, with its description, risk and what was not checked. `approve` runs `jig mr handback` (`via: hand_back`), `reject` returns the Work Item to the factory with the owner's note. Its sibling, the draft card, shows the replies a fixer marked `draft`; `reply_threads` posts them only after the owner sends them.
+_Avoid_: MR approval
+
 **Blueprint**
 A factory written once in the format a harness publishes (`blueprint: 1`): states (`work`, `human`, `end`), the stage that runs a role in each work state with exits on its report fields, the gates where the owner answers a card, and the events that move a ticket. `berth blueprint` checks one, with a project's override, and compiles it into ordinary personal rules (`crates/berth-core/src/blueprint/`): a rule per event and state, a rule per stage on `work_item.entered` in its state, and rules for each gate and for the answers to a stage's cards. Berth knows the format, never the harness's roles.
 _Avoid_: pipeline, workflow (an App or a GitHub workflow), template

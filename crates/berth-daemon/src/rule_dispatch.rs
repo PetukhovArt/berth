@@ -148,6 +148,19 @@ impl Daemon {
                             .await
                             .map(|made| Some(made.to_string()))
                     }
+                    (
+                        DispatchStep::ReplyThreads {
+                            merge_request,
+                            threads,
+                            waiting,
+                        },
+                        _,
+                    ) => crate::merge_request::reply_threads(merge_request, threads)
+                        .await
+                        .map(|mut made| {
+                            made["waiting"] = (*waiting).into();
+                            Some(made.to_string())
+                        }),
                     (_, Some(_)) => {
                         let start = self.send_rule_prompt(&row.step);
                         crate::model_access::leased_by_dispatch(hub_key, hub, &row.key, start).await
@@ -166,7 +179,7 @@ impl Daemon {
             }
         };
         let reported = match &row.step {
-            DispatchStep::CreateIssues { .. } => {
+            DispatchStep::CreateIssues { .. } | DispatchStep::ReplyThreads { .. } => {
                 let output = outcome.as_ref().map_err(String::as_str).map(|made| {
                     made.as_deref()
                         .and_then(|text| serde_json::from_str(text).ok())

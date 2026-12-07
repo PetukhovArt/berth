@@ -142,12 +142,14 @@ pub(crate) async fn deliver(
     agent: &str,
     branch: Option<&str>,
     to: &str,
-    via: Via,
+    (via, title, body): (Via, Option<&str>, Option<&str>),
 ) -> Result<Value> {
     let dir = worktree_of(store, agent)?;
     match via {
         Via::Push => push(&dir, branch, to).await,
         Via::MergeRequest => merge_request(&dir, branch, to).await,
+        Via::Open => crate::merge_request::open(&dir, branch, to, (title, body)).await,
+        Via::HandBack => crate::merge_request::hand_back(&dir, branch, to).await,
         Via::Discard => Ok(outcome(DISCARDED, json!({}))),
     }
 }
@@ -156,7 +158,7 @@ pub(crate) fn leaves_no_worktree(via: Via, report: &Value) -> bool {
     match via {
         Via::Discard => true,
         Via::Push => report["outcome"] == DELIVERED,
-        Via::MergeRequest => false,
+        Via::MergeRequest | Via::Open | Via::HandBack => false,
     }
 }
 

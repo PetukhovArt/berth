@@ -67,9 +67,54 @@ fn is_plan(report: &Value) -> bool {
     report["goal"].is_string() || report["card"].is_string()
 }
 
+fn drafts(report: &Value) -> Vec<&Value> {
+    report["threads"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["draft"].as_bool() == Some(true))
+        .collect()
+}
+
+fn merge_request_name(report: &Value) -> String {
+    let mr = &report["mr"];
+    let sign = if mr["forge"] == "github" { "#" } else { "!" };
+    format!(
+        "{}{sign}{}",
+        mr["project"].as_str().unwrap_or_default(),
+        mr["iid"]
+    )
+}
+
+fn render_drafts(work_item: &str, report: &Value) -> String {
+    let mut card = format!(
+        "Replies on {} for {work_item} wait for you\n\n",
+        merge_request_name(report)
+    );
+    for (i, thread) in drafts(report).iter().enumerate() {
+        card.push_str(&format!(
+            "T{}. {} ({})\n   Reply: {}\n",
+            i + 1,
+            thread["detail"].as_str().unwrap_or_default(),
+            thread["decision"].as_str().unwrap_or_default(),
+            thread["reply"].as_str().unwrap_or_default()
+        ));
+    }
+    card.push_str(
+        "\nReply with a line `approve` to send them, a line `T<n>: <text>` to send your text instead, or `reject` to let the factory fix them.",
+    );
+    card
+}
+
 pub(super) fn title(work_item: &str, report: &Value) -> String {
     if is_split(report) {
         return format!("Split of {work_item}: approve or reject");
+    }
+    if !drafts(report).is_empty() {
+        return format!("Replies on {work_item} wait for you: approve or reject");
+    }
+    if report["merge_request"].is_object() {
+        return format!("The merge request of {work_item}: hand back or return");
     }
     if !is_plan(report) {
         return format!("{work_item} waits for you: approve or reject");
@@ -84,6 +129,9 @@ fn render_report(work_item: &str, report: &Value) -> String {
         value => value.to_string(),
     };
     let mut card = format!("{work_item} waits for you\n\n");
+    if let Some(url) = report["merge_request"]["url"].as_str() {
+        card = format!("The merge request of {work_item}: {url}\n\n");
+    }
     for (label, value) in [
         ("Status", &report["status"]),
         ("Summary", &report["summary"]),
@@ -109,7 +157,11 @@ fn render_report(work_item: &str, report: &Value) -> String {
             card.push_str(&format!("Q{}. {}\n", i + 1, text(&q["question"])));
         }
     }
-    card.push_str("\nReply with a line `approve` or `reject`, and any Q lines.");
+    if report["merge_request"].is_object() {
+        card.push_str("\nReply with a line `approve` to hand it back for review, or `reject` with a note to return it to the factory.");
+    } else {
+        card.push_str("\nReply with a line `approve` or `reject`, and any Q lines.");
+    }
     card
 }
 
@@ -157,6 +209,9 @@ Reply with a line `approve` or `reject`.",
 pub(super) fn render(work_item: &str, report: &Value) -> String {
     if is_split(report) {
         return render_split(work_item, report);
+    }
+    if !drafts(report).is_empty() {
+        return render_drafts(work_item, report);
     }
     if !is_plan(report) {
         return render_report(work_item, report);
@@ -229,6 +284,7 @@ pub(crate) struct Parsed {
     pub(crate) answers: BTreeMap<usize, String>,
     pub(crate) overrides: BTreeMap<usize, String>,
     pub(crate) marks: BTreeMap<u64, String>,
+    pub(crate) edits: BTreeMap<usize, String>,
 }
 
 pub(crate) fn parse(text: &str) -> Parsed {
@@ -266,6 +322,7 @@ pub(crate) fn parse(text: &str) -> Parsed {
         match kind {
             "q" => parsed.answers.insert(n, rest.to_owned()),
             "d" => parsed.overrides.insert(n, rest.to_owned()),
+            "t" => parsed.edits.insert(n, rest.to_owned()),
             "s" => {
                 let mark = rest.to_ascii_lowercase();
                 if mark == "factory" || mark == "person" {
@@ -356,23 +413,47 @@ fn answered(card: &Card, parsed: &Parsed, source: &str, text: &str) -> WorkItemA
         text: text.to_owned(),
         answers,
         overrides,
-        plan: marked(&card.report, &parsed.marks),
+        plan: marked(&card.report, parsed),
         stage: card.stage.clone(),
         reports: card.reports.clone(),
     }
 }
 
-fn marked(report: &Value, marks: &BTreeMap<u64, String>) -> Value {
+fn marked(report: &Value, parsed: &Parsed) -> Value {
     let mut report = report.clone();
     if let Some(slices) = report["slices"].as_array_mut() {
         for slice in slices {
-            let mark = slice["n"].as_u64().and_then(|n| marks.get(&n));
+            let mark = slice["n"].as_u64().and_then(|n| parsed.marks.get(&n));
             if let Some(mark) = mark {
                 slice["for"] = Value::String(mark.clone());
             }
         }
     }
+    if let Some(threads) = report["threads"].as_array_mut() {
+        let held = threads
+            .iter_mut()
+            .filter(|t| t["draft"].as_bool() == Some(true));
+        for (i, thread) in held.enumerate() {
+            if let Some(text) = parsed.edits.get(&(i + 1)) {
+                thread["reply"] = Value::String(text.clone());
+            }
+        }
+    }
     report
+}
+
+pub(super) fn last_reports(db: &rusqlite::Connection, work_item: &str) -> Result<Option<Value>> {
+    let text: Option<Option<String>> = db
+        .query_row(
+            "SELECT reports FROM work_item_cards WHERE work_item = ?1 ORDER BY seq DESC LIMIT 1",
+            [work_item],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(text
+        .flatten()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .filter(Value::is_object))
 }
 
 impl Store {

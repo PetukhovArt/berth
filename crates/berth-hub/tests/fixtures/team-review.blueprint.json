@@ -1,0 +1,53 @@
+{
+  "blueprint": 1,
+  "name": "team review",
+  "description": "Build, verify and a merge request the team reviews.",
+  "states": [
+    { "id": "implement", "kind": "work", "description": "The implementer builds the plan" },
+    { "id": "verify", "kind": "work", "description": "The verifier checks it" },
+    { "id": "review", "kind": "human", "description": "The runner opens the merge request; the owner reviews it" },
+    { "id": "merge", "kind": "human", "description": "The team merges" },
+    { "id": "done", "kind": "end", "description": "Merged" },
+    { "id": "closed", "kind": "end", "description": "Closed by the owner" }
+  ],
+  "stages": [
+    {
+      "id": "implement",
+      "state": "implement",
+      "role": "jig:implementer",
+      "report": "schema/reports/implementer.schema.json",
+      "inputs": ["ticket", "answers", "worktree"],
+      "exits": [{ "to": "verify" }]
+    },
+    {
+      "id": "verify",
+      "state": "verify",
+      "role": "jig:verifier",
+      "report": "schema/reports/verifier.schema.json",
+      "inputs": ["implement", "worktree"],
+      "exits": [
+        { "when": { "field": "status", "in": ["blocked"] }, "ask": true },
+        { "to": "review" }
+      ]
+    },
+    {
+      "id": "mr-watching",
+      "role": "jig:fixer",
+      "report": "schema/reports/fixer.schema.json",
+      "inputs": ["mr", "implement", "worktree"],
+      "exits": [
+        { "when": { "field": "status", "in": ["blocked"] }, "ask": true },
+        { "stay": true }
+      ]
+    }
+  ],
+  "gates": [
+    { "state": "review", "shows": ["implement", "verify"], "approve": "merge", "reject": "implement" },
+    { "state": "merge", "shows": ["implement", "verify"], "approve": "done", "reject": "implement" }
+  ],
+  "events": [
+    { "on": "ticket.taken", "to": "implement" },
+    { "on": "mr.returned", "in": ["review", "merge"], "stage": "mr-watching" },
+    { "on": "mr.merged", "in": ["review", "merge"], "to": "done" }
+  ]
+}

@@ -19,6 +19,8 @@ pub(super) struct Delivery<'a> {
     pub(super) branch: Option<&'a str>,
     pub(super) to: &'a str,
     pub(super) via: Via,
+    pub(super) title: Option<&'a str>,
+    pub(super) body: Option<&'a str>,
     pub(super) failed: &'a [String],
 }
 
@@ -51,6 +53,8 @@ impl Store {
             branch: d.branch.map(str::to_owned),
             to: d.to.to_owned(),
             via: d.via,
+            title: d.title.map(str::to_owned),
+            body: d.body.map(str::to_owned),
             requester: Requester {
                 member: d.owner.to_owned(),
                 name: self.member_name(d.owner)?,

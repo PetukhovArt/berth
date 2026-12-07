@@ -264,6 +264,8 @@ impl Daemon {
             branch,
             to,
             via,
+            title,
+            body,
             ..
         } = &item.work
         {
@@ -273,9 +275,11 @@ impl Daemon {
             let daemon = self.clone();
             let hub = hub.clone();
             let (agent, branch, to, via) = (agent.clone(), branch.clone(), to.clone(), *via);
+            let (title, body) = (title.clone(), body.clone());
             tokio::spawn(async move {
+                let how = (via, title.as_deref(), body.as_deref());
                 let delivered =
-                    crate::deliver::deliver(&daemon.store, &agent, branch.as_deref(), &to, via)
+                    crate::deliver::deliver(&daemon.store, &agent, branch.as_deref(), &to, how)
                         .await;
                 if let Ok(report) = &delivered {
                     if crate::deliver::leaves_no_worktree(via, report) {

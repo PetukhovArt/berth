@@ -12,6 +12,7 @@ const KEY: &str = "{{work_item.key}}";
 const ENTERED: &str = "work_item.entered";
 const ANSWERED: &str = "work_item.answered";
 const OF_PAYLOAD: &str = "{{payload.work_item}}";
+const REPLIES: &str = "_replies";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Runner {
@@ -20,6 +21,7 @@ pub struct Runner {
     pub branch: String,
     pub semaphores: Vec<String>,
     pub skip_gates: bool,
+    pub team_review: bool,
 }
 
 impl Runner {
@@ -30,6 +32,7 @@ impl Runner {
             branch: format!("factory/{KEY}"),
             semaphores: Vec::new(),
             skip_gates: true,
+            team_review: false,
         }
     }
 }
@@ -44,6 +47,11 @@ pub(crate) fn berth_name(id: &str) -> String {
             }
         })
         .collect()
+}
+
+enum TeamGate {
+    HandBack { worktree: String },
+    TeamMerges,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -89,7 +97,59 @@ fn trigger_of(on: EventOn) -> (&'static str, &'static str) {
     }
 }
 
+fn mr_body(worktree: &str) -> String {
+    let report = format!("payload.reports.{}.report", berth_name(worktree));
+    format!(
+        "{{{{{report}.summary}}}}\n\nRisk: {{{{{report}.risk.level}}}}. {{{{{report}.risk.why}}}}\nVerification: {{{{payload.reports.verify.report.verdict}}}}\nNot checked: {{{{payload.reports.verify.report.notChecked}}}}\n\nCloses {KEY}"
+    )
+}
+
 impl Compiler<'_> {
+    fn mr_states(&self) -> BTreeSet<&str> {
+        self.blueprint
+            .events
+            .iter()
+            .filter(|e| matches!(e.on, EventOn::MrReturned | EventOn::MrMerged))
+            .flat_map(|e| e.states.iter().flatten().map(String::as_str))
+            .collect()
+    }
+
+    fn worktree_shown(&self, gate: &super::Gate) -> Option<String> {
+        gate.shows
+            .iter()
+            .filter_map(|s| self.stage(s))
+            .find(|s| Self::worktree(s))
+            .map(|s| s.id.clone())
+    }
+
+    fn team_gate(&self, gate: &super::Gate) -> Option<TeamGate> {
+        if !self.runner.team_review {
+            return None;
+        }
+        let states = self.mr_states();
+        let first = self
+            .blueprint
+            .gates
+            .iter()
+            .find(|g| states.contains(g.state.as_str()) && self.worktree_shown(g).is_some())?;
+        if !states.contains(gate.state.as_str()) {
+            return None;
+        }
+        if first.state != gate.state {
+            return Some(TeamGate::TeamMerges);
+        }
+        Some(TeamGate::HandBack {
+            worktree: self.worktree_shown(gate)?,
+        })
+    }
+
+    fn fixes_threads(&self, stage: &Stage) -> bool {
+        self.runner.team_review
+            && self.blueprint.events.iter().any(|e| {
+                e.on == EventOn::MrReturned && e.stage.as_deref() == Some(stage.id.as_str())
+            })
+    }
+
     fn stage_at(&self, id: &str) -> Vec<Seg> {
         let index = self
             .blueprint
@@ -174,9 +234,77 @@ impl Compiler<'_> {
     }
 
     fn work(&mut self, stage: &Stage, state: Option<&str>, started: Started) -> Vec<Value> {
-        let mut steps = vec![self.run_agent(stage, started)];
-        steps.extend(self.exits(stage, state, 0));
+        let run = self.run_agent(stage, started);
+        self.work_after(stage, state, run)
+    }
+
+    fn work_after(&mut self, stage: &Stage, state: Option<&str>, run: Value) -> Vec<Value> {
+        let mut steps = vec![run];
+        let exits = self.exits(stage, state, 0);
+        if !self.fixes_threads(stage) {
+            steps.extend(exits);
+            return steps;
+        }
+        steps.push(json!({ "reply_threads": {
+            "id": "replies", "report": "steps.run.report", "drafts": false,
+        } }));
+        let drafts = json!({ "card": {
+            "from": "run",
+            "stage": format!("{}{REPLIES}", berth_name(&stage.id)),
+        } });
+        let mut branch =
+            json!({ "cond": { "gt": ["steps.replies.waiting", 0] }, "then": [drafts] });
+        if !exits.is_empty() {
+            branch["else"] = json!(exits);
+        }
+        steps.push(json!({ "if": branch }));
         steps
+    }
+
+    fn reply_rules(&mut self, out: &mut Vec<Value>) {
+        for stage in self.blueprint.stages.clone() {
+            if !self.fixes_threads(&stage) {
+                continue;
+            }
+            for state in self.answer_states(&stage) {
+                let mut fix = self.run_agent(&stage, Started::Answered);
+                let prompt = fix["run_agent"]["prompt"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                fix["run_agent"]["prompt"] = json!(format!(
+                    "{prompt}\nThe merge request: {{{{payload.plan.mr.project}}}} !{{{{payload.plan.mr.iid}}}}.\nThe owner did not send your draft replies: fix those threads in the code instead. The owner's note: {{{{payload.text}}}}. The threads: {{{{payload.plan.threads}}}}"
+                ));
+                let fix = self.work_after(&stage, state.as_deref(), fix);
+                let send = vec![
+                    json!({ "reply_threads": { "id": "sent", "report": "payload.plan", "drafts": true } }),
+                    post("The owner's replies are posted on the merge request.".to_owned()),
+                ];
+                let steps = vec![json!({ "if": {
+                    "cond": { "eq": ["payload.approved", true] },
+                    "then": send,
+                    "else": fix,
+                } })];
+                let mut all = vec![eq(
+                    "payload.stage",
+                    &format!("{}{REPLIES}", berth_name(&stage.id)),
+                )];
+                let name = match &state {
+                    Some(state) => {
+                        all.push(eq("work_item.state", &berth_name(state)));
+                        format!("drafts of {} in {state}", stage.id)
+                    }
+                    None => format!("drafts of {}", stage.id),
+                };
+                out.push(self.rule(
+                    name,
+                    ANSWERED,
+                    OF_PAYLOAD,
+                    Some(json!({ "all": all })),
+                    steps,
+                ));
+            }
+        }
     }
 
     fn exits(&mut self, stage: &Stage, state: Option<&str>, index: usize) -> Vec<Value> {
@@ -259,6 +387,39 @@ impl Compiler<'_> {
                 .rev()
                 .map(|s| report_of(s))
                 .collect::<Vec<_>>());
+        }
+        let team = self.team_gate(gate);
+        if let Some(TeamGate::HandBack { worktree }) = &team {
+            card["also"] = json!(card["also"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .chain([json!("steps.open")])
+                .collect::<Vec<_>>());
+            let open = json!({ "deliver": {
+                "id": "open",
+                "from": format!("payload.reports.{}", berth_name(worktree)),
+                "via": "open",
+                "title": format!("{KEY}: {{{{payload.reports.{}.report.summary}}}}", berth_name(worktree)),
+                "body": mr_body(worktree),
+            } });
+            return vec![
+                open,
+                json!({ "if": {
+                    "cond": { "eq": ["steps.open.outcome", "opened"] },
+                    "then": [{ "card": card }],
+                    "else": [
+                        post("Opening the merge request failed ({{steps.open.outcome}}):\n{{steps.open.error}}".to_owned()),
+                        transition(&gate.state, &gate.reject),
+                    ],
+                } }),
+            ];
+        }
+        if let Some(TeamGate::TeamMerges) = team {
+            return vec![post(format!(
+                "{KEY} waits for the team to merge its merge request."
+            ))];
         }
         let card = json!({ "card": card });
         match gate.skip.as_ref().filter(|_| self.runner.skip_gates) {
@@ -370,9 +531,21 @@ impl Compiler<'_> {
                 Some(eq("work_item.state", &state)),
                 self.gate_entered(gate),
             ));
+            let mut approve = Vec::new();
+            if let Some(TeamGate::HandBack { worktree }) = self.team_gate(gate) {
+                approve.push(json!({ "deliver": {
+                    "id": "back",
+                    "from": format!("payload.reports.{}", berth_name(&worktree)),
+                    "via": "hand_back",
+                } }));
+                approve.push(post(
+                    "Handing the merge request back for review: {{steps.back.outcome}}. {{steps.back.output}}".to_owned(),
+                ));
+            }
+            approve.push(transition(&gate.state, &gate.approve));
             let steps = vec![json!({ "if": {
                 "cond": { "eq": ["payload.approved", true] },
-                "then": [transition(&gate.state, &gate.approve)],
+                "then": approve,
                 "else": [transition(&gate.state, &gate.reject)],
             } })];
             let filter = json!({ "all": [
@@ -460,6 +633,7 @@ pub(super) fn compile(blueprint: &Blueprint, runner: &Runner) -> Result<Vec<Rule
     compiler.stage_rules(&mut values);
     compiler.gate_rules(&mut values);
     compiler.answer_rules(&mut values);
+    compiler.reply_rules(&mut values);
     let mut problems = compiler.problems;
     let mut rules = Vec::new();
     for value in values {

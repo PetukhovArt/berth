@@ -186,8 +186,8 @@ way) and `moves` (how many times the Work Item moved from each state to each oth
 
 ```
 berth blueprint check <file> [--override <file>]
-berth blueprint compile <file> [--override <file>] --project <name> [--semaphore <name>]... [--no-skip]
-berth blueprint apply <file> [--override <file>] --project <name> [--semaphore <name>]... [--no-skip]
+berth blueprint compile <file> [--override <file>] --project <name> [--semaphore <name>]... [--no-skip] [--team-review]
+berth blueprint apply <file> [--override <file>] --project <name> [--semaphore <name>]... [--no-skip] [--team-review]
 ```
 
 A blueprint is a factory written once, in the format a harness publishes as a JSON Schema
@@ -215,8 +215,20 @@ or moves on by itself when its `skip` holds (never with `--no-skip`), and a rule
 that moves to `approve` or `reject`. The answer to an `ask` card runs the stage again with it on
 `approve`, or moves the Work Item to `closed` on `reject`. State and stage ids become a-z, 0-9 and
 `_`, so `plan-review` is the state `plan_review`. A blueprint names no runner, so what a runner does
-beyond the roles (opening or merging a merge request, creating split tickets) stays in hand-written
-rules; `mr.returned` and `mr.merged` reach a Work Item once forge Events name it.
+beyond the roles (merging a merge request, creating split tickets) stays in hand-written rules;
+`mr.returned` and `mr.merged` reach a Work Item once forge Events name it.
+
+`--team-review` is for a project whose team reviews merge requests. The first gate in a state of
+an `mr.returned` or `mr.merged` event that shows a stage with a worktree is the merge request
+card: entering it pushes the branch and opens the merge request (`deliver` with `via: open`),
+and the card shows its link with the description, risk and what was not checked. `approve` hands
+it back for review the team's way (`via: hand_back`) and moves on; `reject` with a note returns it
+to the factory, so the stage it goes back to gets the note. A later such gate posts no card: the
+team merges, and `mr.merged` ends the Work Item. The stage an `mr.returned` event runs posts the
+replies of its report that are not drafts (`reply_threads`) and shows the drafts on a card (stage
+`<stage>_replies`): `approve` sends them, a line `T<n>: <text>` sends that text in place of draft
+`n`, and `reject` runs the stage again to fix those threads instead. Nothing written for
+colleagues is posted before the owner sends it.
 
 A run never merges on its own; the step `deliver` does, on the Machine of the Agent of its `from`
 step, and only for a personal rule whose every `require` condition holds. Each condition has a
@@ -225,7 +237,19 @@ step, and only for a personal rule whose every `require` condition holds. Each c
 repositories where work goes straight to `main`) the Agent's branch is rebased on `to` (`main` when
 left out) and pushed fast-forward, so the repository's own pre-push checks run; then the branch is
 deleted. With `via: merge_request` the open pull request of the branch is merged once every check
-on its head commit is green. With `via: discard` nothing is delivered: the work is dropped, for any
+on its head commit is green. With `via: open` the branch is pushed (the pre-push checks run) and its
+merge request into `to` opened with `title` and `body`, or the open one found, on GitHub or, with
+`glab`, on GitLab; the outcome is `opened` with `merge_request` (`forge`, `project`, `iid`,
+`url`), or `checks_failed`. With `via: hand_back` the daemon runs `jig mr handback <iid>` in the
+Worktree (`jig` or `jig.mjs` on its PATH): `handed_back`, or `not_configured` when the team
+process has no handback. `from` may name the path of a stage in `payload.reports`, such as
+`payload.reports.implement`, to deliver the work of an Agent an earlier run started.
+
+The step `reply_threads: { report: steps.fix.report, drafts: false }` posts, on the owner's daemon,
+the replies of a review-thread report (`mr`: `forge`, `project`, `iid`; `threads`: `thread`,
+`reply`, `draft`) on the merge request's threads: with `drafts: false` those that are not drafts,
+with `drafts: true` the drafts, such as `payload.plan` after the owner approved a draft card. Its
+outcome is `replied` with `posted` and `waiting`, the drafts it held back. With `via: discard` nothing is delivered: the work is dropped, for any
 rule. A Worktree a rule's run made is removed with its branch, and the Agents in it stopped, once its
 work is delivered by push or discarded. The step's `outcome` is `delivered`, `held` with `failed` (the names of
 the conditions that do not hold, `a personal project` among them for a Workspace rule),

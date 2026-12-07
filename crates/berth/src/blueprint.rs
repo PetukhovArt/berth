@@ -13,6 +13,7 @@ pub struct Options {
     pub project: String,
     pub semaphores: Vec<String>,
     pub no_skip: bool,
+    pub team_review: bool,
 }
 
 fn read_text(file: &Path) -> Result<String> {
@@ -72,6 +73,7 @@ fn runner(options: &Options) -> Runner {
     Runner {
         semaphores: options.semaphores.clone(),
         skip_gates: !options.no_skip,
+        team_review: options.team_review,
         ..Runner::new(&options.project)
     }
 }

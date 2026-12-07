@@ -61,6 +61,12 @@ pub enum Command {
         parent: String,
         slices: Value,
     },
+    ReplyThreads {
+        key: String,
+        merge_request: Value,
+        threads: Vec<Value>,
+        waiting: usize,
+    },
     Place {
         key: String,
         project: String,
@@ -98,6 +104,10 @@ pub enum Command {
         branch: Option<String>,
         to: String,
         via: Via,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        body: Option<String>,
         failed: Vec<String>,
     },
     Cancel {
@@ -655,7 +665,14 @@ impl Run<'_> {
                 Awaiting::Result
             }
             Step::Deliver(deliver) => {
-                let from = &here["steps"][deliver.from.as_str()];
+                let from = match &here["steps"][deliver.from.as_str()] {
+                    Value::Null => {
+                        super::filter::lookup(&here, &super::ast::Path(deliver.from.clone()))
+                            .cloned()
+                            .unwrap_or(Value::Null)
+                    }
+                    step => step.clone(),
+                };
                 let text = |value: &Value| value.as_str().map(str::to_owned);
                 self.commands.push(Command::Deliver {
                     key,
@@ -664,12 +681,41 @@ impl Run<'_> {
                     branch: text(&from["report"]["branch"]),
                     to: deliver.to.clone().unwrap_or_else(|| "main".to_owned()),
                     via: deliver.via,
+                    title: deliver.title.as_ref().map(|t| render(&t.0, &here, false)),
+                    body: deliver.body.as_ref().map(|t| render(&t.0, &here, false)),
                     failed: deliver
                         .require
                         .iter()
                         .filter(|c| !holds(&c.cond, &here))
                         .map(|c| c.name.clone())
                         .collect(),
+                });
+                Awaiting::Result
+            }
+            Step::ReplyThreads(reply) => {
+                let report = super::filter::lookup(&here, &super::ast::Path(reply.report.clone()))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                let replied: Vec<&Value> = report["threads"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|t| t["reply"].as_str().is_some_and(|r| !r.trim().is_empty()))
+                    .collect();
+                let draft = |t: &&&Value| t["draft"].as_bool() == Some(true);
+                self.commands.push(Command::ReplyThreads {
+                    key,
+                    merge_request: report["mr"].clone(),
+                    threads: replied
+                        .iter()
+                        .filter(|t| draft(t) == reply.drafts)
+                        .map(|t| (*t).clone())
+                        .collect(),
+                    waiting: if reply.drafts {
+                        0
+                    } else {
+                        replied.iter().filter(draft).count()
+                    },
                 });
                 Awaiting::Result
             }

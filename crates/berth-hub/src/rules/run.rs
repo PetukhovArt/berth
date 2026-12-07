@@ -64,6 +64,11 @@ pub enum DispatchStep {
         parent: String,
         slices: Value,
     },
+    ReplyThreads {
+        merge_request: Value,
+        threads: Vec<Value>,
+        waiting: usize,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -516,17 +521,38 @@ impl Store {
                     ],
                 )?;
             }
-            Command::CreateIssues {
+            Command::ReplyThreads {
                 key,
-                parent,
-                slices,
-            } => {
-                let payload = RuleDispatch {
-                    key: key.clone(),
-                    step: DispatchStep::CreateIssues {
+                threads,
+                waiting,
+                ..
+            } if threads.is_empty() => {
+                return Ok(Effect::Next(InputKind::StepDone {
+                    step: step_of(key).to_owned(),
+                    output: json!({ "outcome": "replied", "posted": 0, "waiting": waiting }),
+                }));
+            }
+            Command::CreateIssues { key, .. } | Command::ReplyThreads { key, .. } => {
+                let step = match command {
+                    Command::CreateIssues { parent, slices, .. } => DispatchStep::CreateIssues {
                         parent: parent.clone(),
                         slices: slices.clone(),
                     },
+                    Command::ReplyThreads {
+                        merge_request,
+                        threads,
+                        waiting,
+                        ..
+                    } => DispatchStep::ReplyThreads {
+                        merge_request: merge_request.clone(),
+                        threads: threads.clone(),
+                        waiting: *waiting,
+                    },
+                    _ => DispatchStep::Unknown,
+                };
+                let payload = RuleDispatch {
+                    key: key.clone(),
+                    step,
                     access: None,
                 };
                 let queued = self.db.execute(
@@ -732,10 +758,14 @@ impl Store {
                 branch,
                 to,
                 via,
+                title,
+                body,
                 failed,
             } => {
                 let step = step_of(key).to_owned();
                 let delivery = super::deliver::Delivery {
+                    title: title.as_deref(),
+                    body: body.as_deref(),
                     run: &run.id,
                     step: &step,
                     owner: &run.owner,
@@ -823,8 +853,15 @@ impl Store {
         if started == 0 {
             return Ok(());
         }
+        let mut event = event;
         if let Some(key) = work_item {
             work_items::run_started(&self.db, key, &id, rule_id, &event.id)?;
+            let lacks_reports = event.payload.is_object() && event.payload["reports"].is_null();
+            if lacks_reports {
+                if let Some(reports) = super::card::last_reports(&self.db, key)? {
+                    event.payload["reports"] = reports;
+                }
+            }
         }
         let input = Input {
             at_ms: now,

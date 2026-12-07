@@ -453,8 +453,15 @@ impl Validator {
                 }
             }
             Step::Deliver(deliver) => {
-                if !self.ids.contains(&deliver.from) {
-                    self.report_at("from", format!("`{}` is no earlier step id", deliver.from));
+                let a_path = deliver.from.starts_with("payload.") && !deliver.from.contains("{{");
+                if !a_path && !self.ids.contains(&deliver.from) {
+                    self.report_at(
+                        "from",
+                        format!(
+                            "`{}` is neither an earlier step id nor a path such as `payload.reports.implement`",
+                            deliver.from
+                        ),
+                    );
                 }
                 if deliver.to.as_ref().is_some_and(|to| to.trim().is_empty()) {
                     self.report_at("to", "the branch is empty");
@@ -468,6 +475,14 @@ impl Validator {
                             v.key("cond", |v| v.filter(&condition.cond, true));
                         })
                     });
+                }
+            }
+            Step::ReplyThreads(reply) => {
+                if reply.report.trim().is_empty() || reply.report.contains("{{") {
+                    self.report_at(
+                        "report",
+                        "name a path such as `steps.fix.report`, not a template",
+                    );
                 }
             }
             Step::CreateIssues(create) => {

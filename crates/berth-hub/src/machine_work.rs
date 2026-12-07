@@ -87,6 +87,10 @@ pub enum MachineWork {
         to: String,
         #[serde(default)]
         via: berth_core::rules::Via,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        body: Option<String>,
         #[serde(default)]
         requester: Requester,
     },

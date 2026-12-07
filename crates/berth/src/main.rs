@@ -782,6 +782,11 @@ struct BlueprintRunner {
         help = "Never approve a gate on the owner's behalf, even where its `skip` holds"
     )]
     no_skip: bool,
+    #[arg(
+        long,
+        help = "The team reviews merge requests: the runner opens one at the first review gate, the owner hands it back for review or returns it, and a fixer's replies wait for the owner as drafts"
+    )]
+    team_review: bool,
 }
 
 #[derive(Subcommand)]
@@ -819,6 +824,7 @@ fn blueprint_args(
         project: String::new(),
         semaphores: Vec::new(),
         no_skip: false,
+        team_review: false,
     });
     (
         blueprint::Files {
@@ -829,6 +835,7 @@ fn blueprint_args(
             project: runner.project,
             semaphores: runner.semaphores,
             no_skip: runner.no_skip,
+            team_review: runner.team_review,
         },
     )
 }

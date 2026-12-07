@@ -40,6 +40,7 @@ pub mod launch;
 pub mod lifecycle;
 mod machine_work;
 mod machines;
+mod merge_request;
 pub mod messenger;
 pub mod metrics;
 mod model_access;

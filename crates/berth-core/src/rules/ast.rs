@@ -329,6 +329,7 @@ pub enum Step {
     Card(Card),
     Deliver(Deliver),
     CreateIssues(CreateIssues),
+    ReplyThreads(ReplyThreads),
 }
 
 impl Step {
@@ -344,6 +345,7 @@ impl Step {
             Step::Card(_) => "card",
             Step::Deliver(_) => "deliver",
             Step::CreateIssues(_) => "create_issues",
+            Step::ReplyThreads(_) => "reply_threads",
         }
     }
 
@@ -359,6 +361,7 @@ impl Step {
             Step::Card(s) => s.id.as_deref(),
             Step::Deliver(s) => s.id.as_deref(),
             Step::CreateIssues(s) => s.id.as_deref(),
+            Step::ReplyThreads(s) => s.id.as_deref(),
         }
     }
 }
@@ -540,19 +543,27 @@ pub struct Card {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(
-    description = "Delivers the work of the Agent of step `from` to `to` (`main` when left out) on that Agent's Machine, only when the rule is personal and every `require` condition holds. `via: push` rebases the Agent's branch on `to` and pushes it fast-forward, so the repository's pre-push checks run, then deletes the branch; `via: merge_request` merges the open pull request of the branch once its checks are green; `via: discard` drops the work. A Worktree a rule's run made is removed with its branch once its work is delivered by push or discarded. The outcome is `delivered`, `held` (with `failed`, the names of the conditions that do not hold), `conflict` (the rebase conflicts) or `checks_failed`; nothing is pushed unless it is `delivered`."
+    description = "Delivers the work of the Agent of step `from` to `to` (`main` when left out) on that Agent's Machine, only when the rule is personal and every `require` condition holds. `via: push` rebases the Agent's branch on `to` and pushes it fast-forward, so the repository's pre-push checks run, then deletes the branch; `via: merge_request` merges the open pull request of the branch once its checks are green; `via: open` pushes the branch and opens a merge request into `to` with `title` and `body` (outcome `opened` with `merge_request`: `forge`, `project`, `iid`, `url`); `via: hand_back` runs `jig mr handback` on the branch's open merge request, which sends it back for review the team's way (outcome `handed_back`, or `not_configured` when the team process has no handback); `via: discard` drops the work. A Worktree a rule's run made is removed with its branch once its work is delivered by push or discarded. The outcome is `delivered`, `held` (with `failed`, the names of the conditions that do not hold), `conflict` (the rebase conflicts) or `checks_failed`; nothing is pushed unless it is `delivered`."
 )]
 pub struct Deliver {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    #[schemars(description = "The id of an earlier `run_agent` step whose Agent made the change.")]
+    #[schemars(
+        description = "The id of an earlier `run_agent` step whose Agent made the change, or the path of a stage's entry in `payload.reports`, such as `payload.reports.implement`."
+    )]
     pub from: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
     #[serde(default)]
     pub via: Via,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "The merge request's title, for `via: open`.")]
+    pub title: Option<Template>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(description = "The merge request's description, for `via: open`.")]
+    pub body: Option<Template>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub require: Vec<Condition>,
 }
@@ -581,10 +592,30 @@ pub enum Via {
     #[default]
     Push,
     MergeRequest,
+    Open,
+    HandBack,
     #[schemars(
         description = "Delivers nothing: stops the Agents in the Worktree of step `from`, removes the Worktree and its branch; the outcome is `discarded`."
     )]
     Discard,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(
+    description = "Posts the replies of a review-thread report (`mr`: `forge`, `project`, `iid`; `threads`: `thread`, `decision`, `reply`, `draft`) on the merge request's threads, on the owner's daemon: with `drafts: false` the replies that do not wait for the owner, with `drafts: true` the drafts the owner approved. A thread with no reply is left alone. The outcome is `replied` with `posted` and `waiting`, the drafts still held."
+)]
+pub struct ReplyThreads {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[schemars(
+        description = "The path of the report, such as `steps.fix.report` or `payload.plan`."
+    )]
+    pub report: String,
+    #[serde(default)]
+    pub drafts: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

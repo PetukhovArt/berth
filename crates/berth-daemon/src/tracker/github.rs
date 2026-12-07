@@ -361,6 +361,37 @@ impl Github {
         Ok(None)
     }
 
+    pub(crate) async fn create_pull(
+        &self,
+        project: &str,
+        (head, base): (&str, &str),
+        (title, body): (&str, &str),
+    ) -> Result<u64> {
+        let made = self
+            .post(
+                &format!("/repos/{project}/pulls"),
+                json!({ "head": head, "base": base, "title": title, "body": body }),
+            )
+            .await?;
+        made["number"]
+            .as_u64()
+            .ok_or_else(|| anyhow!("GitHub opened a pull request with no number"))
+    }
+
+    pub(crate) async fn reply_to_thread(&self, thread: &str, body: &str) -> Result<()> {
+        let query = "mutation($id: ID!, $body: String!) { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $id, body: $body}) { comment { id } } }";
+        let answer = self
+            .post(
+                "/graphql",
+                json!({ "query": query, "variables": { "id": thread, "body": body } }),
+            )
+            .await?;
+        if let Some(errors) = answer["errors"].as_array().filter(|e| !e.is_empty()) {
+            bail!("GitHub refused the reply: {}", errors[0]["message"]);
+        }
+        Ok(())
+    }
+
     pub(crate) async fn merge_pull(&self, project: &str, number: u64) -> Result<()> {
         let path = format!("/repos/{project}/pulls/{number}/merge");
         self.send(self.request(Method::PUT, &path).json(&json!({})))

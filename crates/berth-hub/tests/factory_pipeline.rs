@@ -578,3 +578,183 @@ async fn a_compiled_first_path_blueprint_runs_like_the_hand_written_rules() {
         assert_eq!(by_blueprint, by_hand, "triage exit {exit}");
     }
 }
+
+fn compiled_team_review() -> Vec<Value> {
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team-review.blueprint.json");
+    let source = blueprint::read(&std::fs::read_to_string(fixture).unwrap(), None).unwrap();
+    assert_eq!(source.check(None), vec![]);
+    let runner = blueprint::Runner {
+        team_review: true,
+        ..blueprint::Runner::new("berth")
+    };
+    source
+        .compile(&runner)
+        .unwrap()
+        .iter()
+        .map(|rule| serde_json::to_value(rule).unwrap())
+        .collect()
+}
+
+const MR_URL: &str = "https://git.example.com/org/berth/-/merge_requests/7";
+
+async fn to_merge_request_card(f: &mut Factory) {
+    let taken = json!({ "workspace": "default", "issue": { "key": KEY, "title": "a bug" } });
+    f.ann
+        .rule_inbound(&event("tracker.issue_taken", 1, taken))
+        .await
+        .unwrap();
+    let (build, _, _) = f.role("jig:implementer").await;
+    f.done(&build, built("medium")).await;
+    let (check, _, _) = f.role("jig:verifier").await;
+    f.done(&check, checked("PASS")).await;
+    let open = f.next().await;
+    let MachineWork::Deliver {
+        via: Via::Open,
+        title,
+        ..
+    } = &open.work
+    else {
+        panic!("the merge request is opened first: {:?}", open.work)
+    };
+    assert!(
+        title.as_deref().unwrap_or_default().contains(KEY),
+        "{title:?}"
+    );
+    let opened = json!({ "outcome": "opened", "merge_request": {
+        "forge": "gitlab", "project": "org/berth", "iid": 7, "url": MR_URL } });
+    f.done(&open, opened).await;
+    f.settles("review").await;
+}
+
+async fn reply_dispatch(f: &Factory, seen: &[String]) -> (String, Vec<Value>, usize) {
+    for _ in 0..100 {
+        let found = f.ann.rule_dispatch().await.unwrap().into_iter().find(|d| {
+            matches!(d.step, DispatchStep::ReplyThreads { .. }) && !seen.contains(&d.key)
+        });
+        if let Some(found) = found {
+            let DispatchStep::ReplyThreads {
+                threads, waiting, ..
+            } = found.step
+            else {
+                unreachable!()
+            };
+            return (found.key, threads, waiting);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("no replies went to the owner's daemon");
+}
+
+#[tokio::test]
+async fn a_team_merge_request_is_handed_back_and_a_draft_waits_for_the_owner() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = Factory::with_rules(dir.path(), compiled_team_review()).await;
+    to_merge_request_card(&mut f).await;
+    let card = f
+        .ann
+        .work_item(KEY)
+        .await
+        .unwrap()
+        .item
+        .card
+        .expect("a merge request card");
+    assert!(card.text.contains(MR_URL), "{}", card.text);
+    assert!(
+        card.text.contains("hand it back for review"),
+        "{}",
+        card.text
+    );
+
+    comment(&f, 2, "approve").await;
+    let back = f.next().await;
+    assert!(
+        matches!(
+            back.work,
+            MachineWork::Deliver {
+                via: Via::HandBack,
+                ..
+            }
+        ),
+        "{:?}",
+        back.work
+    );
+    let handed = json!({ "outcome": "handed_back", "iid": 7, "output": "handed back, round 1" });
+    f.done(&back, handed).await;
+    f.settles("merge").await;
+
+    let returned = json!({ "work_item": KEY,
+        "merge_request": { "project": "org/berth", "number": 7 } });
+    f.ann
+        .rule_inbound(&event("forge.returned", 3, returned))
+        .await
+        .unwrap();
+    let (fix, prompt, branch) = f.role("jig:fixer").await;
+    assert_eq!(branch.as_deref(), Some("factory/org/berth#4"), "{prompt}");
+    let threads = json!([
+        { "thread": "d-1", "decision": "fix", "detail": "a typo", "reply": "Fixed.", "draft": false },
+        { "thread": "d-2", "decision": "decline", "detail": "rename the module",
+          "reply": "The name follows the glossary.", "draft": true }
+    ]);
+    let mr = json!({ "forge": "gitlab", "project": "org/berth", "iid": 7 });
+    f.done(&fix, report(json!({ "mr": mr, "threads": threads })))
+        .await;
+
+    let (key, posted, waiting) = reply_dispatch(&f, &[]).await;
+    let ids: Vec<&str> = posted
+        .iter()
+        .map(|t| t["thread"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        ["d-1"],
+        "a draft is not posted before the owner sends it"
+    );
+    assert_eq!(waiting, 1);
+    f.ann
+        .rule_dispatch_output(
+            &key,
+            Ok(json!({ "outcome": "replied", "posted": 1, "waiting": 1 })),
+        )
+        .await
+        .unwrap();
+    let mut card = None;
+    for _ in 0..100 {
+        card = f.ann.work_item(KEY).await.unwrap().item.card;
+        if card.as_ref().is_some_and(|c| c.text.contains("T1.")) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let card = card.expect("a draft card");
+    assert!(
+        card.text.contains("The name follows the glossary."),
+        "{}",
+        card.text
+    );
+
+    comment(
+        &f,
+        4,
+        "approve\nT1: The name follows the glossary, see its entry.",
+    )
+    .await;
+    let (_, sent, _) = reply_dispatch(&f, &[key]).await;
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0]["thread"], "d-2");
+    assert_eq!(
+        sent[0]["reply"],
+        "The name follows the glossary, see its entry."
+    );
+}
+
+#[tokio::test]
+async fn a_merge_request_the_owner_returns_goes_back_to_implement_with_the_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = Factory::with_rules(dir.path(), compiled_team_review()).await;
+    to_merge_request_card(&mut f).await;
+    comment(&f, 2, "reject, the button label is wrong").await;
+    let (_, prompt, _) = f.role("jig:implementer").await;
+    assert!(prompt.contains("the button label is wrong"), "{prompt}");
+    assert_eq!(f.ann.work_item(KEY).await.unwrap().item.state, "implement");
+}

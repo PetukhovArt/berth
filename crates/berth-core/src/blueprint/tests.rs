@@ -31,6 +31,27 @@ fn the_blueprint_the_harness_ships_compiles_without_problems() {
     );
 }
 
+#[test]
+fn with_team_review_the_shipped_blueprint_opens_and_hands_back_at_its_review_gate() {
+    let source = read(SHIPPED, None).unwrap();
+    let team = Runner {
+        team_review: true,
+        ..runner()
+    };
+    let rules = source.compile(&team).unwrap();
+    let text = |name: &str| {
+        let rule = rules.iter().find(|r| r.name == name).unwrap();
+        serde_json::to_string(rule).unwrap()
+    };
+    assert!(text("jig factory: gate review").contains(r#""via":"open""#));
+    assert!(text("jig factory: answer at gate review").contains(r#""via":"hand_back""#));
+    assert!(!text("jig factory: gate merge").contains(r#""card""#));
+    assert!(text("jig factory: mr.returned in review").contains(r#""reply_threads""#));
+    assert!(rules
+        .iter()
+        .any(|r| r.name == "jig factory: drafts of mr-watching in review"));
+}
+
 fn line_of(text: &str, needle: &str) -> u64 {
     text.lines().position(|l| l.contains(needle)).unwrap() as u64 + 1
 }
