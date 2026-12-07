@@ -36,6 +36,11 @@ The desktop app's local speech engine is the `voice` cargo feature, off by defau
 `tauri dev` to build it in; what it needs is in [windows.md](windows.md#speech-engine) and
 [macos.md](macos.md#desktop-working-copy), and what it does in [configuration](configuration.md#voice).
 
+`factory/rules/` holds the rules that run this repository's own issues through the factory: an issue
+labelled `factory-inbox` gets a `jig:triage` run, and its exit moves the Work Item and goes to the
+issue's Channel. Publish them with `berth rules apply factory/rules/<file>.yaml` on a daemon whose
+Workspace is bound to this repository (`berth tracker bind`) and has a project named `berth`.
+
 `vendor/vt100` is a patched copy of the terminal parser, wired in through `[patch.crates-io]`; the
 daemon's ConPTY unicode probe test rebuilds captured output with it. Don't bump or replace it.
 

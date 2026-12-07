@@ -137,6 +137,7 @@
 - Fixed a Claude terminal session losing the model and effort you picked with `/model` or `/effort` when it was reopened or Berth restarted: it now comes back on its own choice, not the last one made in any session
 - Fixed an Agent question staying in the Inbox after you answered it by typing straight into the session: a prompt you give the Agent in its terminal or chat now closes the questions it asked before, in the Inbox and in the Channel
 - Fixed search showing older Sessions above a newer matching conversation under Other conversations: of two results that match the query equally, by name or only by content, the more recent one is now first, so `Enter` opens it
+- Fixed a rule's `send_prompt` to a running Agent failing when another of your daemons on the same hub took it first: only the daemon that holds the Agent takes it (#120)
 - Fixed light theme text, icons and control borders that were hard to read: muted, status, link, terminal and syntax colors, avatar initials, the off switch track and the search field border now meet WCAG contrast (#13)
 - Fixed the buttons at the end of the sidebar footer being cut off in a narrow sidebar: the footer wraps, and the worktree cleanup note is an icon with a count
 - Fixed `Ctrl+Shift+R` doing nothing visible: it opens the Reviews tab of the sidebar

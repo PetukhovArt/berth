@@ -1,0 +1,68 @@
+v: 1
+name: factory triage
+note: >-
+  An issue handed over with the intake label becomes a Work Item. jig:triage reads it and decides
+  where it goes; its exit moves the Work Item and the result goes to the issue's Channel. A blocked
+  triage parks the Work Item and asks the owner in the Inbox.
+trigger:
+  on: tracker.issue_taken
+  work_item: "{{payload.issue.key}}"
+  filter: { eq: [work_item.state, new] }
+reaction:
+  steps:
+    - transition: { from: new, to: triage }
+    - run_agent:
+        id: triage
+        project: berth
+        role: "jig:triage"
+        stage: triage
+        isolation: host
+        prompt: >-
+          Triage the issue {{work_item.key}}: {{payload.issue.title}}.
+          Read it with its comments: berth tracker get {{work_item.key}}.
+          Search earlier issues with berth tracker search, and merged work with git log.
+    - if:
+        cond: { eq: [steps.triage.status, blocked] }
+        then:
+          - transition: { from: triage, to: blocked }
+          - post:
+              channel: "{{work_item.key}}"
+              text: "Triage is blocked: {{steps.triage.report.summary}}"
+          - ask:
+              id: unblock
+              text: "Triage of {{work_item.key}} is blocked: {{steps.triage.report.summary}}"
+              options: [retry, close]
+          - if:
+              cond: { eq: [steps.unblock.outcome, retry] }
+              then:
+                - transition: { from: blocked, to: new }
+              else:
+                - transition: { from: blocked, to: closed }
+        else:
+          - post:
+              channel: "{{work_item.key}}"
+              text: >-
+                Triage: {{steps.triage.report.exit}}.
+                Goal: {{steps.triage.report.goal}}.
+                Done when: {{steps.triage.report.doneWhen}}.
+                Why: {{steps.triage.report.summary}}
+          - if:
+              cond: { eq: [steps.triage.report.exit, implement] }
+              then:
+                - transition: { from: triage, to: implement }
+          - if:
+              cond: { eq: [steps.triage.report.exit, spec] }
+              then:
+                - transition: { from: triage, to: spec }
+          - if:
+              cond: { eq: [steps.triage.report.exit, answer] }
+              then:
+                - transition: { from: triage, to: answer }
+          - if:
+              cond: { eq: [steps.triage.report.exit, close] }
+              then:
+                - transition: { from: triage, to: close }
+          - if:
+              cond: { eq: [steps.triage.report.exit, split] }
+              then:
+                - transition: { from: triage, to: split }

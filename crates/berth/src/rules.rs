@@ -250,3 +250,16 @@ pub fn run_check(file: &Path) -> Result<()> {
     );
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_factory_rules_of_this_repository_are_valid() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../factory/rules");
+        let files = std::fs::read_dir(&dir).unwrap().collect::<Vec<_>>();
+        assert!(!files.is_empty());
+        for file in files {
+            super::read_rule(&file.unwrap().path()).unwrap();
+        }
+    }
+}

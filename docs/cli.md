@@ -217,7 +217,9 @@ would. A mention that a rule's post makes never starts that same rule again, and
 each other through their posts, the third in a chain is the last: the Event that would start a
 fourth starts no run, and `berth rules list` shows why. An `ask` posts the question to the Channel
 `rules` and waits for your answer there, as the option's number or its text. Your daemon picks up a `send_prompt` within
-5 seconds and types it into the Agent at most once: if berth stops while it types, the step ends as
+5 seconds and types it into the Agent at most once. With several daemons of yours on one hub, only the
+daemon that holds the Agent (or a live Agent on the branch) takes the prompt, and when none takes it
+within a minute the step fails: if berth stops while it types, the step ends as
 `unknown` and the prompt is not typed again. When a step fails, the run stops, and with
 `on_error: notify_owner` the reason goes to the Channel `rules`. A run whose publisher no longer
 holds `rules.write`, or `channels.post` for a `post` or an `ask`, stops and turns its rule off until

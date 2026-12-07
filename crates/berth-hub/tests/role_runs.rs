@@ -171,3 +171,121 @@ async fn a_role_run_waits_for_its_report_retries_twice_and_resumes_its_stage() {
         "{prompt}"
     );
 }
+
+async fn factory_hub(dir: &std::path::Path) -> HubClient {
+    let hub = serve(
+        &dir.join("hub.db"),
+        "127.0.0.1:0".parse().unwrap(),
+        Some("admin-secret".into()),
+        None,
+    )
+    .await
+    .unwrap();
+    let url = format!("http://{}", hub.addr);
+    std::mem::forget(hub);
+    let (id, token) = HubClient::pair(&url, "ann").await.unwrap();
+    HubClient::new(&url, "admin-secret")
+        .unwrap()
+        .admin_change(&AdminChange::SetRole {
+            member: id,
+            role: "admin".into(),
+        })
+        .await
+        .unwrap();
+    let ann = HubClient::new(&url, &token).unwrap();
+    ann.resolve_projects(&["git@example.com:org/berth.git".into()])
+        .await
+        .unwrap();
+    ann.register_machine(&MachineRegistration {
+        id: MACHINE.into(),
+        name: "ann-box".into(),
+        labels: vec!["os:linux".into(), "isolation:host".into()],
+        facts: json!({ "capacity": { "max": 4, "running": 0 } }),
+        accepts: vec!["own".into()],
+    })
+    .await
+    .unwrap();
+    let rules = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../factory/rules");
+    for file in ["triage.yaml", "closed.yaml"] {
+        let text = std::fs::read_to_string(rules.join(file)).unwrap();
+        let ast = serde_json::to_value(parse_rule(&text).unwrap()).unwrap();
+        ann.publish_rule(&ast).await.unwrap();
+    }
+    ann
+}
+
+fn taken(key: &str) -> RuleEvent {
+    RuleEvent {
+        id: format!("{key}:tracker.issue_taken@1"),
+        source: Source::new("tracker", ""),
+        at_ms: 1,
+        kind: "tracker.issue_taken".into(),
+        payload: json!({ "workspace": "default", "issue": { "key": key, "title": "a bug" } }),
+    }
+}
+
+async fn settles(ann: &HubClient, key: &str, want: &str) {
+    for _ in 0..100 {
+        if ann.work_item(key).await.unwrap().item.state == want {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("{key} never reached {want}");
+}
+
+async fn posts(ann: &HubClient, channel: &str) -> Vec<String> {
+    ann.read(channel, 0, None)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.content)
+        .collect()
+}
+
+#[tokio::test]
+async fn the_factory_rules_move_a_handed_over_issue_by_its_triage_report() {
+    let dir = tempfile::tempdir().unwrap();
+    let ann = factory_hub(dir.path()).await;
+
+    ann.rule_inbound(&taken("org/berth#1")).await.unwrap();
+    let work = next_work(&ann, &[]).await;
+    let (role, _) = role_of(&work);
+    assert_eq!(role.role, "jig:triage");
+    let report = json!({
+        "status": "done", "summary": "one merge request", "evidence": [], "notChecked": [],
+        "questions": [], "decisions": [], "exit": "implement", "goal": "login works",
+        "doneWhen": "the login test passes", "repositories": ["org/berth"], "found": [],
+        "designDepth": "none"
+    });
+    done(&ann, &work, Some(report)).await;
+    settles(&ann, "org/berth#1", "implement").await;
+    let said = posts(&ann, "org/berth#1").await;
+    assert!(
+        said[0].starts_with("Triage: implement. Goal: login works."),
+        "{said:?}"
+    );
+
+    ann.rule_inbound(&taken("org/berth#2")).await.unwrap();
+    let work = next_work(&ann, &[work.id]).await;
+    let report = json!({
+        "status": "blocked", "summary": "the issue cannot be read", "evidence": [],
+        "notChecked": [], "questions": [], "decisions": []
+    });
+    done(&ann, &work, Some(report)).await;
+    settles(&ann, "org/berth#2", "blocked").await;
+    let mut asked = Vec::new();
+    for _ in 0..50 {
+        asked = posts(&ann, "rules").await;
+        if !asked.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        asked
+            .iter()
+            .any(|a| a.contains("is blocked") && a.contains("the issue cannot be read")),
+        "the Inbox shows why: {asked:?}"
+    );
+}

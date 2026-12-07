@@ -1,0 +1,13 @@
+v: 1
+name: factory closed
+note: >-
+  A handed-over issue that is closed, or loses the intake label, ends its Work Item's live run (the
+  hub does that on its own) and tells the issue's Channel.
+trigger:
+  on: tracker.issue_closed
+  work_item: "{{payload.issue.key}}"
+reaction:
+  steps:
+    - post:
+        channel: "{{work_item.key}}"
+        text: "The issue was closed: the factory stopped work on it."

@@ -15,6 +15,7 @@ use crate::store::Store;
 
 const PULL_EVERY: Duration = Duration::from_secs(5);
 const LIVE_PULL_EVERY: Duration = Duration::from_secs(60);
+const UNHELD_FOR: Duration = Duration::from_secs(60);
 const LOST_BY_AN_EARLIER_DAEMON: &str =
     "unknown: berth stopped while it delivered this prompt, so it is not delivered again";
 
@@ -25,6 +26,21 @@ fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+static UNHELD: std::sync::Mutex<Option<HashMap<String, Instant>>> = std::sync::Mutex::new(None);
+
+/// Every daemon of the owner pulls the same prompts, so one for an Agent on another Machine is left
+/// to that Machine's daemon; after `UNHELD_FOR` with nobody taking it, it is taken here and fails.
+fn left_for_another(hub_key: &str, key: &str, held_here: bool) -> bool {
+    let mut unheld = UNHELD.lock().unwrap();
+    let unheld = unheld.get_or_insert_with(HashMap::new);
+    let id = format!("{hub_key}/{key}");
+    if held_here {
+        unheld.remove(&id);
+        return false;
+    }
+    unheld.entry(id).or_insert_with(Instant::now).elapsed() < UNHELD_FOR
 }
 
 fn take_before_typing(store: &Store, hub_key: &str, key: &str) -> Result<Option<Outcome>> {
@@ -120,6 +136,9 @@ impl Daemon {
         hub: &HubClient,
         row: RuleDispatch,
     ) {
+        if left_for_another(hub_key, &row.key, self.holds_recipient(&row.step)) {
+            return;
+        }
         let outcome = match take_before_typing(&self.store, hub_key, &row.key) {
             Ok(Some(outcome)) => outcome,
             Ok(None) => {
@@ -180,6 +199,20 @@ impl Daemon {
         Ok(agent)
     }
 
+    fn holds_recipient(&self, step: &DispatchStep) -> bool {
+        let DispatchStep::SendPrompt { to, .. } = step else {
+            return true;
+        };
+        match to {
+            Recipient::Agent(id) => self
+                .store
+                .load_tree()
+                .is_ok_and(|(_, _, agents, _)| agents.iter().any(|a| a.id.0 == *id)),
+            Recipient::AgentOnBranch(branch) => self.agent_on_branch(branch).is_ok(),
+            Recipient::NewAgent { .. } => true,
+        }
+    }
+
     fn agent_on_branch(&self, branch: &str) -> Result<AgentId> {
         let (_, worktrees, agents, _) = self.store.load_tree()?;
         worktrees
@@ -209,7 +242,7 @@ mod tests {
     use crate::hooks::HookEnv;
     use crate::hub_rules::tests::{mention_rule, test_hub, workspace, TEAM};
     use crate::model_access::{gate, leased_by_dispatch, leased_env, Access};
-    use crate::registry::tests::{seed_projects, seed_worktree, test_daemon};
+    use crate::registry::tests::{seed_agent, seed_projects, seed_worktree, test_daemon};
 
     fn taken(store: &Store, hub_key: &str) -> i64 {
         store
@@ -246,6 +279,9 @@ mod tests {
                 token: String::new(),
             },
         );
+        seed_projects(&daemon, &["p"]);
+        seed_worktree(&daemon, "p", "w", "/tmp/p", true);
+        seed_agent(&daemon, "a", "w", None);
         daemon
             .store
             .conn()
@@ -271,6 +307,36 @@ mod tests {
         assert!(
             result.contains(LOST_BY_AN_EARLIER_DAEMON),
             "a prompt taken before a crash was typed again: {result}"
+        );
+    }
+
+    #[tokio::test]
+    async fn of_two_daemons_of_one_owner_only_the_agents_own_takes_its_prompt() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_team_hub, team) = test_hub(dir.path(), "team").await;
+        let rule = mention_rule("mine", "personal");
+        team.publish_rule(&serde_json::from_str(&rule).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(team.rule_inbound(&mentioned()).await.unwrap(), 1);
+        let other = test_daemon();
+        let own = test_daemon();
+        seed_projects(&own, &["p"]);
+        seed_worktree(&own, "p", "w", "/tmp/p", true);
+        seed_agent(&own, "a", "w", None);
+
+        other.pull_rule_dispatch(TEAM, &team).await;
+        assert_eq!(
+            team.rule_dispatch().await.unwrap().len(),
+            1,
+            "the other daemon left it"
+        );
+        assert_eq!(taken(&other.store, TEAM), 0);
+
+        own.pull_rule_dispatch(TEAM, &team).await;
+        assert!(
+            team.rule_dispatch().await.unwrap().is_empty(),
+            "the Agent's daemon took it"
         );
     }
 
