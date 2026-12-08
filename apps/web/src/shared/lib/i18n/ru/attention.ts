@@ -56,6 +56,10 @@ export const attention = {
     resumeTitle: 'Запустить Агента снова и продолжить его разговор',
     open: 'Открыть',
     crashedDetail: 'Завершилась неожиданно',
+    question: 'вопрос',
+    approval: 'согласование',
+    planCard: 'план ждёт решения',
+    planQuestions: { one: '{count} вопрос', few: '{count} вопроса', many: '{count} вопросов', other: '{count} вопроса' },
   },
   channels: {
     title: 'Каналы',
@@ -114,8 +118,6 @@ export const attention = {
       answerPlaceholder: 'Напишите ответ',
       answerSend: 'Ответить',
       replyOwnWords: 'Ответить своими словами: вопрос или замечание вернёт план планировщику',
-      detailExpand: 'Показать карточку целиком',
-      detailCollapse: 'Свернуть текст карточки',
       form: {
         question: 'Вопрос',
         decisions: 'Решения',

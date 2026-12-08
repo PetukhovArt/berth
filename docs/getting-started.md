@@ -145,9 +145,10 @@ the sidebar lists every session that needs you:
 - stopped at a usage limit, with the time it resets when the agent reports one. Berth continues it
   once the limit resets; with `daemon.continueAfterLimit` off the entry has `Continue now` instead.
 
-The Inbox also lists the questions and approval requests your agents posted to their Channel, answered
-on the entry with the same buttons or text field as in the Channel, and the Channels with unread
-messages. `Alt+J` opens the next session that needs you. An entry's menu snoozes it for an hour or
+The Inbox also lists the questions and approval requests your agents posted to their Channel, the open
+plan cards of your Work Items, and the Channels with unread messages. Each is one row with who asks and
+what they need; clicking it opens the Channel, where you answer. A Channel with an open question is
+listed once, by its question. `Alt+J` opens the next session that needs you. An entry's menu snoozes it for an hour or
 until tomorrow, or settles it: a settled entry stays hidden until the session changes state again.
 
 Outside the Inbox, each agent's row in the tree shows its status (the statuses are defined in the

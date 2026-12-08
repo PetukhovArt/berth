@@ -148,7 +148,7 @@ plan card: the goal, the done criterion, the agent's decisions (D1, D2, ...), it
 Q2, ...) with their options and recommendation, open topics and the acceptance scenarios. The card
 goes to the Work Item's Channel as a question in the Inbox, with `approve` and `reject`, and the
 run goes on without waiting. The Work Item reads as waiting while its card is open. Answer in the
-Inbox with a line `approve` or `reject`, plus a line `Q<n>: <answer>` per question and
+Channel with a line `approve` or `reject`, plus a line `Q<n>: <answer>` per question and
 `D<n>: <your choice>` per decision you override; a question left open takes its recommendation.
 With `--mirror comments` the card is also posted to the issue, and a comment there from someone on
 the allowlist that starts a line with `approve` or `reject` answers it the same way. The first

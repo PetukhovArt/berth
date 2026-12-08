@@ -2,7 +2,7 @@
 import { computed, shallowRef, useTemplateRef } from 'vue';
 import { ChevronRight, Ellipsis, MessageSquare } from '../../../shared/ui/icons';
 import { useIsPhone, VBadge, VButton, VContextMenu, VMessage, VRowButton, vTooltip } from '../../../shared/ui/kit';
-import { agentName, allowRequest, continueAfterLimit, alwaysAllowRequest, ChannelRequestCard, chooseOption, denyRequest, isYesNoPermission, offersAlways, openChannel, openQuestionChannel, restartAgent, StatusIcon, useAction, useHollow, useBerth, useChannelUnread, useOpenQuestions, useSessionDock, type OpenQuestion, type SessionRef } from '../../../entities/session';
+import { agentName, allowRequest, continueAfterLimit, alwaysAllowRequest, chooseOption, denyRequest, isYesNoPermission, offersAlways, openChannel, openQuestionChannel, restartAgent, StatusIcon, useAction, useHollow, useBerth, useChannelUnread, useOpenQuestions, useSessionDock, type OpenQuestion, type SessionRef } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { shortAge } from '../../../shared/lib/shortAge';
@@ -35,10 +35,24 @@ const reason = (entry: InboxEntry) => {
 };
 const limitReset = (entry: InboxEntry) => entry.kind === 'limit' && entry.state.limitUntil !== undefined && entry.state.limitUntil <= now.value;
 const shown = computed(() => items.value.filter((entry) => matchesWords(props.query, [entry.state.name, entry.place, reason(entry)].join(' '))));
-const shownChannels = computed(() => channels.value.filter((channel) => matchesWords(props.query, channel.key)));
 const questions = useOpenQuestions();
-const asker = (question: OpenQuestion) => (question.message.authorAgent ? agentName(question.message.authorAgent) : question.message.authorName);
-const questionKind = (question: OpenQuestion) => t(question.request.kind === 'approval' ? 'attention.channel.postKind.approval' : 'attention.channel.postKind.question');
+const asking = computed(() => new Set(questions.value.map((question) => question.channel)));
+const shownChannels = computed(() => channels.value.filter((channel) => !asking.value.has(channel.key) && matchesWords(props.query, channel.key)));
+const asker = (question: OpenQuestion) => {
+  if (question.request.card) return question.channel.slice(question.channel.lastIndexOf('/') + 1);
+  return question.message.authorAgent ? agentName(question.message.authorAgent) : question.message.authorName;
+};
+const questionKind = (question: OpenQuestion) => {
+  if (question.request.card) return t('attention.inbox.planCard');
+  return t(question.request.kind === 'approval' ? 'attention.inbox.approval' : 'attention.inbox.question');
+};
+const CARD_HEADLINE = /^(?:Goal|Summary): (.+)$/m;
+const questionSummary = (question: OpenQuestion) => {
+  if (!question.request.card) return question.request.title;
+  const count = question.request.form?.questions.length ?? 0;
+  const headline = question.request.detail?.match(CARD_HEADLINE)?.[1] ?? question.request.title;
+  return [count ? t('attention.inbox.planQuestions', { count }) : '', headline].filter(Boolean).join(' · ');
+};
 const shownQuestions = computed(() => questions.value.filter((question) => matchesWords(props.query, [asker(question), question.channel, question.request.title].join(' '))));
 const total = computed(() => shown.value.length + shownQuestions.value.length + shownChannels.value.length);
 const hasProjects = computed(() => berth?.tree.value.some((workspace) => workspace.projects.length > 0) ?? false);
@@ -175,12 +189,9 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
               <span class="name">{{ asker(question) }}</span>
               <span class="age">{{ age(question.message.createdAt) }}</span>
             </span>
-            <span class="reason"><span class="kind">{{ questionKind(question) }}</span> · # {{ question.channel }}</span>
+            <span class="reason"><span class="kind">{{ questionKind(question) }}</span> · {{ questionSummary(question) }}</span>
           </span>
         </VRowButton>
-        <div class="card" data-testid="inbox-question-card">
-          <ChannelRequestCard :channel="question.channel" :message="question.message" :request="question.request" :settled="null" :own="true" clamp />
-        </div>
       </div>
       <div v-for="channel in shownChannels":key="channel.key" class="item" data-testid="inbox-channel" data-kind="channel">
         <VRowButton v-tooltip="channel.key" class="row" align="start" @click="openChannel(channel.key)">
@@ -414,10 +425,6 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
 :root[data-vr-viewport='phone'] .item[data-kind='needs_feedback'],
 :root[data-vr-viewport='phone'] .item[data-kind='question'] {
   border-color: var(--vr-status-feedback);
-}
-
-:root[data-vr-viewport='phone'] .item[data-kind='question'] > .card {
-  grid-column: 1 / -1;
 }
 
 :root[data-vr-viewport='phone'] .item {

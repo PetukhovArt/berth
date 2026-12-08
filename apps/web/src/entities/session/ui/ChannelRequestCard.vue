@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue';
-import { VButton, VMessage, VTextarea, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VMessage, VTextarea } from '../../../shared/ui/kit';
 import CardQuestions from './CardQuestions.vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { describeError } from '../model/berth';
 import { answerInChannel, requestOptionLabels, settleOpenQuestion, type ChannelMessage, type ChannelRequest, type ChannelSettlement } from '../model/channels';
 import { useMay } from '../model/hub';
 
-const props = defineProps<{ channel: string; message: ChannelMessage; request: ChannelRequest; settled: ChannelSettlement | null; own: boolean; clamp?: boolean; readonly?: boolean }>();
+const props = defineProps<{ channel: string; message: ChannelMessage; request: ChannelRequest; settled: ChannelSettlement | null; own: boolean; readonly?: boolean }>();
 const emit = defineEmits<{ answered: [messages: ChannelMessage[]] }>();
 
 const posting = useMay('channels.post');
@@ -15,7 +15,6 @@ const busy = shallowRef(false);
 const sent = shallowRef(false);
 const error = shallowRef<string | null>(null);
 const freeText = shallowRef('');
-const detailOpen = shallowRef(false);
 const blocked = computed(() => busy.value || !posting.value.ok);
 const text = computed(() => (props.request.kind === 'permission' ? t('feedback.permission', { tool: props.request.title }) : props.request.title));
 
@@ -60,12 +59,9 @@ function onFreeTextKeydown(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="request" data-testid="channel-request" :data-settled="settled ? 'true' : 'false'" :data-kind="request.kind" :data-clamp="clamp ? 'true' : 'false'">
-    <p v-tooltip="clamp ? text : undefined" class="content" data-testid="channel-request-content">{{ text }}</p>
-    <template v-if="request.detail">
-      <pre class="detail" :data-open="!clamp || detailOpen ? 'true' : 'false'" data-testid="channel-request-detail">{{ request.detail }}</pre>
-      <VButton v-if="clamp" size="small" text severity="secondary" :label="detailOpen ? t('attention.channel.request.detailCollapse') : t('attention.channel.request.detailExpand')" :aria-expanded="detailOpen" data-testid="channel-request-detail-toggle" @click="detailOpen = !detailOpen" />
-    </template>
+  <div class="request" data-testid="channel-request" :data-settled="settled ? 'true' : 'false'" :data-kind="request.kind">
+    <p class="content" data-testid="channel-request-content">{{ text }}</p>
+    <pre v-if="request.detail" class="detail" data-testid="channel-request-detail">{{ request.detail }}</pre>
     <p v-if="settled" class="request-state" data-testid="channel-request-settled">{{ settledText }}</p>
     <p v-else-if="!own && !readonly" class="request-state" data-testid="channel-request-owner-only">{{ t('attention.channel.request.ownerOnly') }}</p>
     <p v-else-if="sent" class="request-state" data-testid="channel-request-sent">{{ t('attention.channel.request.sent') }}</p>
@@ -112,13 +108,6 @@ function onFreeTextKeydown(event: KeyboardEvent) {
   font-weight: 600;
 }
 
-.request[data-clamp='true'] .content {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-}
-
 .detail {
   box-sizing: border-box;
   width: 100%;
@@ -131,12 +120,6 @@ function onFreeTextKeydown(event: KeyboardEvent) {
   white-space: pre-wrap;
   background: var(--vr-color-surface-muted);
   border-radius: var(--vr-radius-sm);
-}
-
-.detail[data-open='false'] {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
 }
 
 .request-state {

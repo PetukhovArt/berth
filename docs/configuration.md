@@ -324,7 +324,7 @@ Items that it has not sent yet: the issue key, the card text (cut at 3500 charac
 buttons, `Approve` and `Reject`. When the chat is a forum group, each Project gets its own topic,
 made the first time a card for it goes out; in an ordinary chat the cards go to the chat itself. A
 card goes to the Project named like the tracker's repository, or else to the first listed Project of
-that Workspace. A button press counts like the same answer in the Inbox, and the card's buttons are
+that Workspace. A button press counts like the same answer in the Channel, and the card's buttons are
 then removed. Only presses by `messenger_telegram_owner` are taken, so set it too. To reject with a
 reason or to edit a card, answer it in berth.
 
