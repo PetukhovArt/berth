@@ -11,6 +11,7 @@ const POLL_SLACK_SECS: u64 = 15;
 #[derive(Clone)]
 pub(crate) struct Bot {
     token: String,
+    api: String,
 }
 
 #[derive(Clone)]
@@ -26,9 +27,21 @@ impl Link {
         (!token.is_empty()).then(|| Self {
             bot: Bot {
                 token: token.to_owned(),
+                api: API.to_owned(),
             },
             chat,
         })
+    }
+
+    #[cfg(test)]
+    pub fn at(api: &str, token: &str, chat: Value) -> Self {
+        Self {
+            bot: Bot {
+                token: token.to_owned(),
+                api: api.to_owned(),
+            },
+            chat,
+        }
     }
 
     pub async fn send_text(&self, text: &str, reply_to: Option<i64>) -> Result<i64> {
@@ -41,6 +54,67 @@ impl Link {
             + &curl_line("header", "Content-Type: application/json")
             + &curl_line("data", &body.to_string());
         message_id(&self.bot.call(&config, CALL_SECS).await?)
+    }
+
+    async fn post(&self, method: &str, body: &Value) -> Result<Value> {
+        let config = curl_line("url", &self.bot.method(method))
+            + &curl_line("header", "Content-Type: application/json")
+            + &curl_line("data", &body.to_string());
+        self.bot.call(&config, CALL_SECS).await
+    }
+
+    pub async fn create_topic(&self, name: &str) -> Result<i64> {
+        let topic = self
+            .post(
+                "createForumTopic",
+                &json!({ "chat_id": self.chat, "name": name }),
+            )
+            .await?;
+        topic["message_thread_id"]
+            .as_i64()
+            .context("Telegram did not return a topic id")
+    }
+
+    pub async fn send_buttons(
+        &self,
+        text: &str,
+        topic: Option<i64>,
+        buttons: &[(&str, String)],
+    ) -> Result<i64> {
+        let row: Vec<Value> = buttons
+            .iter()
+            .map(|(label, data)| json!({ "text": label, "callback_data": data }))
+            .collect();
+        let mut body = json!({
+            "chat_id": self.chat,
+            "text": text,
+            "reply_markup": { "inline_keyboard": [row] },
+        });
+        if let Some(topic) = topic {
+            body["message_thread_id"] = json!(topic);
+        }
+        message_id(&self.post("sendMessage", &body).await?)
+    }
+
+    pub async fn settle_buttons(&self, message: i64, note: &str) -> Result<()> {
+        self.post(
+            "editMessageReplyMarkup",
+            &json!({ "chat_id": self.chat, "message_id": message, "reply_markup": { "inline_keyboard": [] } }),
+        )
+        .await?;
+        let mut body = json!({ "chat_id": self.chat, "text": note });
+        body["reply_parameters"] =
+            json!({ "message_id": message, "allow_sending_without_reply": true });
+        self.post("sendMessage", &body).await.map(|_| ())
+    }
+
+    pub async fn answer_button(&self, callback: &str, note: &str) -> Result<()> {
+        self.post(
+            "answerCallbackQuery",
+            &json!({ "callback_query_id": callback, "text": note }),
+        )
+        .await
+        .map(|_| ())
     }
 }
 
@@ -60,7 +134,7 @@ impl Bot {
     }
 
     fn method(&self, name: &str) -> String {
-        format!("{API}/bot{}/{name}", self.token)
+        format!("{}/bot{}/{name}", self.api, self.token)
     }
 
     async fn call(&self, config: &str, max_secs: u64) -> Result<Value> {
@@ -78,7 +152,7 @@ impl Bot {
 
     pub async fn updates(&self, offset: i64, wait_secs: u64) -> Result<Vec<Value>> {
         let url = format!(
-            "{}?offset={offset}&timeout={wait_secs}&allowed_updates=%5B%22message%22%5D",
+            "{}?offset={offset}&timeout={wait_secs}&allowed_updates=%5B%22message%22%2C%22callback_query%22%5D",
             self.method("getUpdates")
         );
         let result = self

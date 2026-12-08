@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added factory cards in Telegram: `messenger_projects` sends the plan cards of a Project to its own topic in the chat, with `Approve` and `Reject` buttons that answer them like the Inbox does (#126)
 - Added the Factory panel: Work Items waiting on you first, the rest by state, each role's median time and tokens, and the runs far from it; the hub also writes a read-only `<db>.factory.db` copy for outside dashboards (#119)
 - Added the Work canvas: your open issues with their epics and pull requests on one canvas, coloured by whose move it is, refreshed every minute (#123)
 - Added a merge request card for projects with a team review: `berth blueprint apply --team-review` opens the factory's merge request, the owner hands it back for review or returns it with a note, and the fixer's draft replies wait for the owner to send or edit them (#130)

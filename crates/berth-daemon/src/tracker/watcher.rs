@@ -46,6 +46,11 @@ impl Watcher for TrackerWatcher {
                     if let Err(e) = polled {
                         tracing::debug!(workspace, error = %e, "polling the bound tracker failed");
                     }
+                    if let Err(e) =
+                        crate::messenger::cards::notify(&self.daemon, &workspace, &binding).await
+                    {
+                        tracing::debug!(workspace, error = %e, "sending cards to the messenger failed");
+                    }
                 }
                 tokio::time::sleep(POLL_EVERY).await;
             }

@@ -99,10 +99,22 @@ fn from_event(message: MessengerMessage) -> Inbound {
     }
 }
 
-pub(crate) struct TelegramWatcher;
+pub(crate) struct TelegramWatcher {
+    daemon: Arc<Daemon>,
+}
 
 impl TelegramWatcher {
-    async fn emit_updates(emit: &Emitter, inbox: &Inbox, updates: Vec<Value>, offset: &mut i64) {
+    pub(crate) fn new(daemon: Arc<Daemon>) -> Self {
+        Self { daemon }
+    }
+
+    async fn emit_updates(
+        emit: &Emitter,
+        inbox: &Inbox,
+        updates: Vec<Value>,
+        offset: &mut i64,
+    ) -> Vec<Value> {
+        let mut buttons = Vec::new();
         let bot = inbox
             .link
             .bot
@@ -112,6 +124,10 @@ impl TelegramWatcher {
             let update_id = update["update_id"].as_i64();
             if let Some(id) = update_id {
                 *offset = (*offset).max(id + 1);
+            }
+            if update["callback_query"].is_object() {
+                buttons.push(update["callback_query"].clone());
+                continue;
             }
             let Some(message) = Inbound::parse(&update, inbox.link.bot.id()) else {
                 continue;
@@ -132,6 +148,7 @@ impl TelegramWatcher {
             let kind = EventKind::MessengerMessage(to_event(message));
             emit.emit(id, at_ms, kind).await;
         }
+        buttons
     }
 }
 
@@ -161,7 +178,11 @@ impl Watcher for TelegramWatcher {
                         continue;
                     }
                 };
-                Self::emit_updates(&emit, &inbox, updates, &mut offset).await;
+                let buttons = Self::emit_updates(&emit, &inbox, updates, &mut offset).await;
+                for button in buttons {
+                    super::cards::take_button(&self.daemon, &inbox.link, &inbox.owner, &button)
+                        .await;
+                }
             }
         })
     }

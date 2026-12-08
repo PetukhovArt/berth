@@ -634,6 +634,21 @@ const MIGRATIONS: &[&str] = &[
       last_at      INTEGER NOT NULL
     );
     ",
+    "
+    CREATE TABLE messenger_topics (
+      project TEXT PRIMARY KEY,
+      thread  INTEGER
+    );
+    CREATE TABLE messenger_cards (
+      id         INTEGER PRIMARY KEY,
+      channel    TEXT NOT NULL,
+      seq        INTEGER NOT NULL,
+      project    TEXT NOT NULL,
+      message_id INTEGER,
+      answered   TEXT,
+      UNIQUE (channel, seq)
+    );
+    ",
 ];
 
 pub struct Store {

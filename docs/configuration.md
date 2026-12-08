@@ -69,6 +69,7 @@ file or a missing key means the default.
 | `hub_token` | none | this device's token on the hub, from `berth hub pair` once an admin ran `berth hub approve` |
 | `messenger_telegram_token`, `messenger_telegram_chat` | none | a Telegram bot token and the chat id to post to; both set turns the chat bridge on (see below) |
 | `messenger_telegram_owner` | none | your Telegram user id; set next to the token and chat, text messages you send to the bot become prompts (see below). Nothing is taken while it is unset |
+| `messenger_projects` | `[]` | names of the Projects whose factory cards go to the Telegram chat, each in its own topic, with buttons to answer them (see below) |
 | `messenger_webhook_url` | none | an incoming-webhook URL to post `{"text": "..."}` to; set turns the chat bridge on |
 | `channel_chain_limit` | `4` | how many Agent-authored messages in a row a channel delivers to Sessions before it stops, so two Agents cannot loop |
 | `git_init_on_create` | `true` | `git init` a directory that `Add Project` creates because it did not exist |
@@ -308,6 +309,24 @@ code blocks replaced by `(code on screen)`; when it waits on you, the bot sends 
 message older than 15 minutes, for example one sent while the computer was asleep, is not sent; the
 bot tells you to send it again. The bot takes text only: it answers a voice note, a photo or a
 file with `I take text messages only.` and sends nothing.
+
+### Factory cards in Telegram
+
+The chat only tells you about a card and offers a quick answer: the card itself, the questions and
+new issues stay in berth. List a Project in `messenger_projects` to turn this on for it:
+
+```json
+{ "messenger_projects": ["api"] }
+```
+
+After each poll of a Workspace's bound tracker, the daemon sends every card of that tracker's Work
+Items that it has not sent yet: the issue key, the card text (cut at 3500 characters) and two
+buttons, `Approve` and `Reject`. When the chat is a forum group, each Project gets its own topic,
+made the first time a card for it goes out; in an ordinary chat the cards go to the chat itself. A
+card goes to the Project named like the tracker's repository, or else to the first listed Project of
+that Workspace. A button press counts like the same answer in the Inbox, and the card's buttons are
+then removed. Only presses by `messenger_telegram_owner` are taken, so set it too. To reject with a
+reason or to edit a card, answer it in berth.
 
 ## Mentions in team channels
 
