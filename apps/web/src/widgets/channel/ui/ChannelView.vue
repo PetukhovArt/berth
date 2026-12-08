@@ -43,6 +43,25 @@ const ownAgents = computed(() => ownAgentsFor(props.channel, messages.value));
 const promoted = shallowRef<ReadonlySet<number>>(new Set());
 const list = useTemplateRef<HTMLElement>('list');
 const latest = useJumpToLatest(list, PIN_PX);
+let atEnd = true;
+const trackEnd = () => {
+  const el = list.value;
+  if (el?.clientHeight) atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < PIN_PX;
+};
+const keepEnd = new ResizeObserver(() => {
+  if (atEnd && list.value) list.value.scrollTop = list.value.scrollHeight;
+});
+watch(
+  list,
+  (el, old) => {
+    old?.removeEventListener('scroll', trackEnd);
+    keepEnd.disconnect();
+    if (!el) return;
+    el.addEventListener('scroll', trackEnd, { passive: true });
+    keepEnd.observe(el);
+  },
+  { immediate: true, flush: 'post' },
+);
 let timer: ReturnType<typeof setTimeout> | undefined;
 let stopped = false;
 
@@ -206,6 +225,8 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   stopped = true;
   clearTimeout(timer);
+  keepEnd.disconnect();
+  list.value?.removeEventListener('scroll', trackEnd);
   stopPush();
   shownChange?.dispose();
   document.removeEventListener('visibilitychange', catchUp);

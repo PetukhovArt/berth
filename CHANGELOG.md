@@ -142,7 +142,7 @@
 - Fixed dock tabs taking an equal wide slot each with empty space after a short name: while all tabs fit, a tab is as wide as its name needs
 - Fixed an Agent in a detached HEAD checkout opening a new `<project>/detached @ <sha>` Channel per commit: it posts to the `<project>` Channel
 - Fixed a Channel staying unread after its question was closed or answered
-- Fixed a Channel tab opening at its first message instead of its latest one when you switched back to it from another dock tab
+- Fixed a Channel tab not showing its latest message: it jumped to the first message when you switched back to it from another dock tab, and its last message was cut off when it opened
 - Fixed a terminal in a background dock tab redrawing every frame while its Agent prints, which cost CPU and could grow the app's memory by gigabytes over hours
 - Fixed a Channel open in a background dock tab or a minimized window marking new messages read, so neither its unread count nor a notice appeared; it reads them when you look at it (#70)
 - Fixed the app freezing when a session header with a long name had to fold its buttons, for example on the way back from Settings
