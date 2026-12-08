@@ -213,6 +213,7 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         .route("/rules/inbound", post(crate::rules::run::inbound))
         .route("/work-items", get(crate::work_items::list))
         .route("/work-items/log", get(crate::work_items::one))
+        .route("/work-items/retry", post(crate::rules::retry::retry))
         .route("/factory", get(crate::factory::view))
         .route(
             "/rules/dispatch/done",

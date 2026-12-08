@@ -236,6 +236,18 @@ pub fn run_rm(id: String) -> Result<()> {
     Ok(())
 }
 
+pub fn run_retry(key: String) -> Result<()> {
+    let reply = hub_reply(ClientRequest::RetryWorkItem {
+        req_id: ONE_SHOT_REQ_ID,
+        key: key.clone(),
+    })?;
+    println!(
+        "{key}: run {} failed, its stage runs again",
+        reply["retried"].as_str().unwrap_or_default()
+    );
+    Ok(())
+}
+
 pub fn run_check(file: &Path) -> Result<()> {
     let rule = read_rule(file)?;
     println!(

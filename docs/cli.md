@@ -275,6 +275,8 @@ berth rules apply <file>
 berth rules list         # your published rules: id, status, version, scope and name, and the last
                          # Event that started no run since the last run, with the reason
 berth rules rm <id>      # delete one of your rules with all its versions
+berth rules retry <key>  # run the failed stage of a Work Item again: its last run is yours, failed
+                         # (an offline Machine, a VPN down), and the Work Item has not moved since
 ```
 
 `berth rules test` starts the rule with the Event, if the Trigger takes it, and plays every step

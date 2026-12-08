@@ -881,6 +881,13 @@ enum RulesCommand {
     List,
     #[command(about = "Delete one of your published rules with all its versions")]
     Rm { id: String },
+    #[command(
+        about = "Run the failed stage of a Work Item again: its last run failed (an offline Machine, a VPN down) and nothing moved it since"
+    )]
+    Retry {
+        #[arg(help = "The Work Item's key, such as owner/repo#12")]
+        key: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1195,6 +1202,7 @@ fn main() -> Result<()> {
             RulesCommand::Apply { file } => rules::run_apply(&file),
             RulesCommand::List => rules::run_list(),
             RulesCommand::Rm { id } => rules::run_rm(id),
+            RulesCommand::Retry { key } => rules::run_retry(key),
         },
         Some(Command::Tracker { workspace, command }) => tracker::run(command, workspace),
         Some(Command::Definitions { command }) => match command {

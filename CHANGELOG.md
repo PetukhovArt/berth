@@ -4,6 +4,7 @@
 
 - Added Jira as a tracker: `berth tracker bind --tracker jira:<host>/<KEY>` drives Jira Server, Data Center and Cloud issues with keys like `KEY-12`, and turns `--mirror labels` off when the project hides labels (#131)
 - Added GitLab as a tracker: `berth tracker bind --tracker gitlab:<host>/<group>/<project>` reads, searches, creates, links, comments on and labels its issues, and the factory takes issues from it like from GitHub (#131)
+- Added `berth rules retry <key>` to run the failed stage of a Work Item again, after an offline Machine or a dropped VPN failed it (#136)
 - Added GitLab merge requests to the factory: your merge requests in a bound GitLab project raise the same `forge.*` Events as on GitHub, and the `review_process` setting names the command that tells which ones the team sent back and hands one back for review (#136)
 - Added factory cards in Telegram: `messenger_projects` sends the plan cards of a Project to its own topic in the chat, with `Approve` and `Reject` buttons that answer them like the Inbox does (#126)
 - Added the Factory panel: Work Items waiting on you first, the rest by state, each role's median time and tokens, and the runs far from it; the hub also writes a read-only `<db>.factory.db` copy for outside dashboards (#119)

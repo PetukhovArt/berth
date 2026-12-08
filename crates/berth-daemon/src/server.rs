@@ -646,6 +646,13 @@ async fn handle_client(
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }
+                ClientRequest::RetryWorkItem { req_id, key } => {
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let result = crate::hub_rules::retry_work_item(&key).await;
+                        let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
+                    });
+                }
                 ClientRequest::CheckRule { req_id, rule_json } => {
                     let result = crate::hub_rules::check(&rule_json);
                     let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;

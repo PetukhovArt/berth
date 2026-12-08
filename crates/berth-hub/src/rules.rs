@@ -27,6 +27,7 @@ pub(crate) mod frame;
 pub(crate) mod mirror;
 pub(crate) mod place;
 mod report_text;
+pub(crate) mod retry;
 pub(crate) mod role;
 pub(crate) mod run;
 pub(crate) mod skip;

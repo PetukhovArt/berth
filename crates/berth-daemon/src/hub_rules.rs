@@ -79,6 +79,20 @@ async fn apply_in(
     Ok(serde_json::to_string(&published)?)
 }
 
+pub(crate) async fn retry_work_item(key: &str) -> Result<String> {
+    let hubs = RuleHubs::now();
+    let personal = match hubs.embedded() {
+        Ok(hub) => hub.retry_work_item(key).await,
+        Err(e) => Err(e),
+    };
+    let reply = match (personal, hubs.team()) {
+        (Ok(reply), _) => reply,
+        (Err(e), None) => return Err(e),
+        (Err(_), Some(team)) => team?.1.retry_work_item(key).await?,
+    };
+    Ok(reply.to_string())
+}
+
 pub(crate) async fn delete(store: &Store, id: &str) -> Result<String> {
     delete_in(store, &RuleHubs::now(), id).await
 }
