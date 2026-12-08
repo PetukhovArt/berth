@@ -5,7 +5,7 @@ use berth_core::tracker::{LinkKind, TrackerBinding};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{key_of, Github};
+use super::{key_of, Driver};
 
 pub(crate) const BLOCKED_BY: &str = "Blocked by:";
 const FACTORY: &str = "factory";
@@ -33,7 +33,7 @@ pub(crate) fn blockers_in(body: &str) -> Vec<String> {
 
 pub(crate) async fn create(
     binding: &TrackerBinding,
-    hub: &Github,
+    hub: &Driver,
     parent: &str,
     slices: &Value,
 ) -> Result<Value> {
@@ -72,14 +72,18 @@ pub(crate) async fn create(
             false => Vec::new(),
         };
         let (issue, id) = hub.create(project, &slice.title, &body, &labels).await?;
-        hub.link_id(&parent_project.project, parent_number, id, LinkKind::Parent)
-            .await
-            .map_err(|e| {
-                anyhow!(
-                    "{} was made, but not linked to its parent: {e:#}",
-                    issue.key
-                )
-            })?;
+        hub.link_made(
+            (&parent_project.project, parent_number),
+            (project, id),
+            LinkKind::Parent,
+        )
+        .await
+        .map_err(|e| {
+            anyhow!(
+                "{} was made, but not linked to its parent: {e:#}",
+                issue.key
+            )
+        })?;
         if native {
             let (_, number) = key_of(binding, &issue.key)?;
             for blocker in &blockers {

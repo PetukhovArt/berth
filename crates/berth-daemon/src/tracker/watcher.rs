@@ -6,7 +6,8 @@ use berth_core::tracker::{TrackerBinding, TrackerComment};
 use berth_core::watcher::{BoxFuture, Emitter, EventKind, Source, TrackerChange, Watcher};
 use rusqlite::{params, OptionalExtension};
 
-use super::github::{Github, Seen};
+use super::github::Seen;
+use super::Driver;
 use crate::registry::Daemon;
 use crate::store::Store;
 
@@ -230,7 +231,7 @@ async fn emit_change(emit: &Emitter, workspace: &str, seen: &Seen, change: Chang
 
 async fn counts(
     binding: &TrackerBinding,
-    hub: &Github,
+    hub: &Driver,
     owner: &mut Option<String>,
     login: Option<&str>,
 ) -> Result<bool> {
@@ -250,7 +251,7 @@ pub(crate) async fn take(
     store: &Store,
     workspace: &str,
     binding: &TrackerBinding,
-    hub: &Github,
+    hub: &Driver,
     emit: &Emitter,
     key: &str,
 ) -> Result<(bool, String)> {
@@ -286,7 +287,7 @@ pub(crate) async fn poll(
     store: &Store,
     workspace: &str,
     binding: &TrackerBinding,
-    hub: &Github,
+    hub: &Driver,
     emit: &Emitter,
 ) -> Result<()> {
     let label = binding.intake_label();

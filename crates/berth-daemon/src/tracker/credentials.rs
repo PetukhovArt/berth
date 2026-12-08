@@ -76,6 +76,27 @@ async fn cli_token(program: &str, args: &[&str]) -> Result<String> {
     Ok(token)
 }
 
+pub(crate) async fn gitlab_token(host: &str) -> Result<String> {
+    let record = records()
+        .into_iter()
+        .find(|r| r.kind == "gitlab" && host_of(&r.base_url).as_deref() == Some(host));
+    if let Some(record) = &record {
+        if record.auth == "token" {
+            return saved_secret(&record.id).ok_or_else(|| {
+                anyhow!(
+                    "the GitLab connector `{}` has no saved token: sign in again in Settings > Connectors",
+                    record.id
+                )
+            });
+        }
+    }
+    cli_token("glab", &["config", "get", "token", "--host", host])
+        .await
+        .with_context(|| {
+            format!("no GitLab connector for {host} with a token, and `glab config get token` gave none")
+        })
+}
+
 pub(crate) async fn github_token(host: &str) -> Result<String> {
     let record = records()
         .into_iter()

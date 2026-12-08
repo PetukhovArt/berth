@@ -116,7 +116,7 @@ fn calls(shared: &Shared, what: &str) -> Vec<Value> {
 #[tokio::test]
 async fn a_split_becomes_linked_child_issues_and_only_factory_slices_get_the_label() {
     let (url, shared) = mock(true).await;
-    let hub = Github::new(&url, "token".into()).unwrap();
+    let hub = super::Driver::from(Github::new(&url, "token".into()).unwrap());
 
     let made = create(&bound(), &hub, "org/app#5", &slices())
         .await
@@ -161,7 +161,7 @@ async fn a_split_becomes_linked_child_issues_and_only_factory_slices_get_the_lab
 #[tokio::test]
 async fn a_tracker_without_blocking_links_gets_the_order_in_each_body() {
     let (url, shared) = mock(false).await;
-    let hub = Github::new(&url, "token".into()).unwrap();
+    let hub = super::Driver::from(Github::new(&url, "token".into()).unwrap());
 
     let made = create(&bound(), &hub, "org/app#5", &slices())
         .await

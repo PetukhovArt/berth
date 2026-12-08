@@ -4,44 +4,83 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum TrackerKind {
     Github,
+    Gitlab,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrackerProject {
     pub kind: TrackerKind,
     pub project: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
 }
+
+const PLAIN_HTTP: &str = "http://";
 
 impl TrackerProject {
     pub fn parse(text: &str) -> Result<TrackerProject, String> {
         let (kind, project) = text.split_once(':').ok_or_else(|| {
             format!("`{text}` is not <tracker>:<project>, such as github:owner/repo")
         })?;
-        let kind = match kind {
-            "github" => TrackerKind::Github,
-            other => {
-                return Err(format!(
-                    "`{other}` is not a tracker berth drives; it drives github"
-                ))
-            }
+        let project = project.trim();
+        let (scheme, project) = match project.strip_prefix(PLAIN_HTTP) {
+            Some(rest) if kind == "gitlab" => (PLAIN_HTTP, rest),
+            _ => ("", project.strip_prefix("https://").unwrap_or(project)),
         };
-        let project = project.trim().trim_matches('/');
-        let well_formed =
-            project.split('/').count() == 2 && project.split('/').all(|p| !p.is_empty());
-        if !well_formed {
-            return Err(format!("`{project}` is not owner/repo"));
+        let project = project.trim_matches('/');
+        let parts: Vec<&str> = project.split('/').collect();
+        if parts.iter().any(|p| p.is_empty()) {
+            return Err(format!("`{project}` has an empty path segment"));
         }
-        Ok(TrackerProject {
-            kind,
-            project: project.to_owned(),
+        match kind {
+            "github" if parts.len() == 2 => Ok(TrackerProject {
+                kind: TrackerKind::Github,
+                project: project.to_owned(),
+                host: None,
+            }),
+            "github" => Err(format!("`{project}` is not owner/repo")),
+            "gitlab" if parts.len() >= 3 => Ok(TrackerProject {
+                kind: TrackerKind::Gitlab,
+                project: parts[1..].join("/"),
+                host: Some(format!("{scheme}{}", parts[0].to_ascii_lowercase())),
+            }),
+            "gitlab" => Err(format!(
+                "`{project}` is not host/group/project, such as gitlab.com/group/app"
+            )),
+            other => Err(format!(
+                "`{other}` is not a tracker berth drives; it drives github and gitlab"
+            )),
+        }
+    }
+
+    pub fn api_base(&self) -> Option<String> {
+        let host = self.host.as_deref()?;
+        Some(match host.starts_with(PLAIN_HTTP) {
+            true => format!("{host}/api/v4"),
+            false => format!("https://{host}/api/v4"),
         })
+    }
+
+    pub fn bare_host(&self) -> Option<&str> {
+        let host = self.host.as_deref()?;
+        Some(host.strip_prefix(PLAIN_HTTP).unwrap_or(host))
+    }
+
+    pub fn in_project(&self, project: &str) -> TrackerProject {
+        TrackerProject {
+            kind: self.kind.clone(),
+            project: project.to_owned(),
+            host: self.host.clone(),
+        }
     }
 }
 
 impl std::fmt::Display for TrackerProject {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.kind {
-            TrackerKind::Github => write!(f, "github:{}", self.project),
+        match (&self.kind, &self.host) {
+            (TrackerKind::Github, _) => write!(f, "github:{}", self.project),
+            (TrackerKind::Gitlab, Some(host)) => write!(f, "gitlab:{host}/{}", self.project),
+            (TrackerKind::Gitlab, None) => write!(f, "gitlab:{}", self.project),
         }
     }
 }

@@ -348,20 +348,21 @@ you publish it again.
 ## Issue tracker
 
 `berth tracker` reads and writes the issue tracker bound to a Workspace. The daemon uses the tokens of
-your Connectors (Settings > Connectors: a saved token, or the `gh` sign-in), so it works while the
-desktop app is closed. A call from an Agent is scoped to the Agent's Workspace; from a shell, to
-`--workspace <id|name>` or the open Workspace. Every command prints JSON. GitHub is the tracker
-berth drives today.
+your Connectors (Settings > Connectors: a saved token, or the `gh` or `glab` sign-in), so it works
+while the desktop app is closed. A call from an Agent is scoped to the Agent's Workspace; from a
+shell, to `--workspace <id|name>` or the open Workspace. Every command prints JSON. berth drives
+GitHub and GitLab issues, self-hosted GitLab included.
 
 ```sh
-berth tracker bind --tracker github:<owner>/<repo> [--forge github:<owner>/<repo>]...
+berth tracker bind --tracker github:<owner>/<repo>|gitlab:<host>/<group>/<project>
+                   [--forge github:<owner>/<repo>|gitlab:<host>/<group>/<project>]...
                    [--link branch|title|closes] [--mirror labels,comments] [--allow <login>]...
                    [--label <name>]
                          # the Workspace's tracker, its forges, how a merge request names its task,
                          # what the factory may write back, whose label counts, and the label that
                          # hands an issue over (factory-inbox by default)
 berth tracker binding    # show the binding
-berth tracker get <key>  # one issue with its comments; a key is #12 or <owner>/<repo>#12
+berth tracker get <key>  # one issue with its comments; a key is #12, <owner>/<repo>#12 or <group>/<project>#12
 berth tracker search <query> [--project <owner>/<repo>]
 berth tracker create <title> [--body <text>] [--project <owner>/<repo>] [--parent <key>] [--label <name>]...
                          # --parent links the new issue as a sub-issue of that one
@@ -369,6 +370,13 @@ berth tracker comment <key> <text>
 berth tracker label <key> [--add <name>]... [--remove <name>]...
 berth tracker link <key> <to> --kind parent|blocked-by
 ```
+
+A GitLab binding names the host and the project's full path, subgroups included:
+`gitlab:gitlab.example.com/team/web/app`. A GitLab that serves plain HTTP only is written
+`gitlab:http://gitlab.example.com/team/web/app`. On GitLab, `--parent` and `link --kind parent`
+make a "relates to" link, since GitLab Free has no parent issues, and `search` reads `label:<name>`,
+`is:open` and `is:closed` and searches the rest of the query as text. The merge request Events
+below and the Work canvas read GitHub only for now.
 
 A key or `--project` outside the bound tracker and forges is refused. `comment` needs `--mirror
 comments` and `label` (or `create --label`) needs `--mirror labels`; without them the call is refused

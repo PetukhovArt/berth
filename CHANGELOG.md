@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added GitLab as a tracker: `berth tracker bind --tracker gitlab:<host>/<group>/<project>` reads, searches, creates, links, comments on and labels its issues, and the factory takes issues from it like from GitHub (#131)
 - Added factory cards in Telegram: `messenger_projects` sends the plan cards of a Project to its own topic in the chat, with `Approve` and `Reject` buttons that answer them like the Inbox does (#126)
 - Added the Factory panel: Work Items waiting on you first, the rest by state, each role's median time and tokens, and the runs far from it; the hub also writes a read-only `<db>.factory.db` copy for outside dashboards (#119)
 - Added the Work canvas: your open issues with their epics and pull requests on one canvas, coloured by whose move it is, refreshed every minute (#123)

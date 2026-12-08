@@ -5,7 +5,7 @@ use berth_core::tracker::TrackerBinding;
 use berth_hub::{CardView, WorkItemView};
 use rusqlite::{params, OptionalExtension};
 
-use super::github::Github;
+use super::Driver;
 use crate::store::Store;
 
 pub(crate) const WORKING: &str = "factory-working";
@@ -132,7 +132,7 @@ async fn post_card(
     store: &Store,
     workspace: &str,
     binding: &TrackerBinding,
-    hub: &Github,
+    hub: &Driver,
     key: &str,
     card: &CardView,
 ) -> Result<()> {
@@ -165,7 +165,7 @@ pub(crate) async fn reconcile(
     store: &Store,
     workspace: &str,
     binding: &TrackerBinding,
-    hub: &Github,
+    hub: &Driver,
     items: &[WorkItemView],
 ) -> Result<()> {
     if !binding.mirror.labels && !binding.mirror.comments {

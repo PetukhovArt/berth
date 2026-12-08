@@ -72,7 +72,7 @@ fn bound(mirror: Mirror) -> TrackerBinding {
 #[tokio::test]
 async fn a_tracker_call_reads_and_links_issues_only_inside_the_workspace_binding() {
     let (url, seen) = mock().await;
-    let hub = Github::new(&url, "token".into()).unwrap();
+    let hub = super::Driver::from(Github::new(&url, "token".into()).unwrap());
     let binding = bound(Mirror::default());
 
     let got = run(&binding, &TrackerCall::Get { key: "#12".into() }, &hub)

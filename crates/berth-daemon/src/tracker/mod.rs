@@ -1,6 +1,8 @@
 mod credentials;
+mod driver;
 pub(crate) mod forge_watch;
 mod github;
+mod gitlab;
 mod mirror;
 pub(crate) mod split;
 pub(crate) mod watcher;
@@ -13,7 +15,9 @@ use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 
 use crate::store::Store;
+pub(crate) use driver::Driver;
 pub(crate) use github::Github;
+pub(crate) use gitlab::Gitlab;
 
 const GITHUB_HOST: &str = "github.com";
 
@@ -77,13 +81,7 @@ fn bind(store: &Store, workspace: &str, binding: &TrackerBinding) -> Result<()> 
 pub(crate) fn key_of(binding: &TrackerBinding, key: &str) -> Result<(TrackerProject, u64)> {
     let (project, number) = match key.rsplit_once('#') {
         Some(("", number)) => (binding.tracker.clone(), number),
-        Some((project, number)) => (
-            TrackerProject {
-                kind: binding.tracker.kind.clone(),
-                project: project.to_owned(),
-            },
-            number,
-        ),
+        Some((project, number)) => (binding.tracker.in_project(project), number),
         None => (binding.tracker.clone(), key),
     };
     let number = number
@@ -106,10 +104,7 @@ fn within(binding: &TrackerBinding, project: &TrackerProject) -> Result<()> {
 
 fn project_of(binding: &TrackerBinding, project: Option<&str>) -> Result<TrackerProject> {
     let project = match project {
-        Some(name) => TrackerProject {
-            kind: binding.tracker.kind.clone(),
-            project: name.to_owned(),
-        },
+        Some(name) => binding.tracker.in_project(name),
         None => binding.tracker.clone(),
     };
     within(binding, &project)?;
@@ -119,7 +114,7 @@ fn project_of(binding: &TrackerBinding, project: Option<&str>) -> Result<Tracker
 pub(crate) async fn run(
     binding: &TrackerBinding,
     call: &TrackerCall,
-    hub: &Github,
+    hub: &Driver,
 ) -> Result<Value> {
     Ok(match call {
         TrackerCall::Get { key } => {
@@ -144,10 +139,9 @@ pub(crate) async fn run(
             }
             let (issue, id) = hub.create(&project.project, title, body, labels).await?;
             if let Some((parent, number)) = parent {
-                hub.link_id(
-                    &parent.project,
-                    number,
-                    id,
+                hub.link_made(
+                    (&parent.project, number),
+                    (&project.project, id),
                     berth_core::tracker::LinkKind::Parent,
                 )
                 .await
@@ -188,7 +182,7 @@ pub(crate) async fn run(
     })
 }
 
-pub(crate) async fn labels_in(binding: &TrackerBinding, hub: &Github) -> Vec<String> {
+pub(crate) async fn labels_in(binding: &TrackerBinding, hub: &Driver) -> Vec<String> {
     let mut problems = Vec::new();
     for project in std::iter::once(&binding.tracker).chain(&binding.forges) {
         let mut labels = vec![binding.intake_label()];
@@ -224,10 +218,21 @@ pub(crate) async fn github_dotcom() -> Result<Github> {
     Github::dotcom(credentials::github_token(GITHUB_HOST).await?)
 }
 
-pub(crate) async fn driver(binding: &TrackerBinding) -> Result<Github> {
-    match binding.tracker.kind {
-        TrackerKind::Github => Github::dotcom(credentials::github_token(GITHUB_HOST).await?),
-    }
+async fn gitlab_of(tracker: &TrackerProject) -> Result<Gitlab> {
+    let (Some(api), Some(host)) = (tracker.api_base(), tracker.bare_host()) else {
+        bail!("the GitLab binding {tracker} names no host");
+    };
+    Gitlab::new(&api, credentials::gitlab_token(host).await?)
+}
+
+pub(crate) async fn driver(binding: &TrackerBinding) -> Result<Driver> {
+    let tracker = &binding.tracker;
+    Ok(match tracker.kind {
+        TrackerKind::Github => {
+            Github::dotcom(credentials::github_token(GITHUB_HOST).await?)?.into()
+        }
+        TrackerKind::Gitlab => gitlab_of(tracker).await?.into(),
+    })
 }
 
 pub(crate) async fn handle(
@@ -258,8 +263,11 @@ pub(crate) async fn handle(
             })?;
             let hub = driver(&bound).await?;
             if call == TrackerCall::Map {
+                let github = hub
+                    .github()
+                    .ok_or_else(|| anyhow!("the Work canvas reads a GitHub tracker only"))?;
                 return Ok(serde_json::to_string(
-                    &work_map::map(store, &bound, &hub).await?,
+                    &work_map::map(store, &bound, github).await?,
                 )?);
             }
             let reply = run(&bound, &call, &hub).await?;
@@ -321,6 +329,8 @@ fn now_ms() -> i64 {
 
 #[cfg(test)]
 mod forge_watch_tests;
+#[cfg(test)]
+mod gitlab_tests;
 #[cfg(test)]
 mod mirror_tests;
 #[cfg(test)]

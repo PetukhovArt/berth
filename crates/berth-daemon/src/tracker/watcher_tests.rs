@@ -138,7 +138,7 @@ fn binding() -> TrackerBinding {
 #[tokio::test]
 async fn the_watcher_takes_labelled_issues_once_and_reports_their_changes() {
     let (url, forge) = mock().await;
-    let hub = Github::new(&url, "token".into()).unwrap();
+    let hub = super::Driver::from(Github::new(&url, "token".into()).unwrap());
     let binding = binding();
     let caught = Arc::new(Caught::default());
     let emit = Emitter::new(Source::new("tracker", ""), caught.clone());
@@ -220,7 +220,7 @@ async fn the_watcher_takes_labelled_issues_once_and_reports_their_changes() {
 #[tokio::test]
 async fn binding_makes_the_intake_label_and_reports_a_repository_where_it_cannot() {
     let (url, _) = mock().await;
-    let hub = Github::new(&url, "token".into()).unwrap();
+    let hub = super::Driver::from(Github::new(&url, "token".into()).unwrap());
     let problems = labels_in(&binding(), &hub).await;
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].contains("org/lib"), "{}", problems[0]);
@@ -229,7 +229,7 @@ async fn binding_makes_the_intake_label_and_reports_a_repository_where_it_cannot
 #[tokio::test]
 async fn take_hands_over_an_issue_without_its_label_once_and_follows_it() {
     let (url, forge) = mock().await;
-    let hub = Github::new(&url, "token".into()).unwrap();
+    let hub = super::Driver::from(Github::new(&url, "token".into()).unwrap());
     let binding = binding();
     let caught = Arc::new(Caught::default());
     let emit = Emitter::new(Source::new("tracker", "channel"), caught.clone());

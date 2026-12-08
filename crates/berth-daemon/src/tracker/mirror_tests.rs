@@ -176,7 +176,7 @@ fn item(waiting: bool) -> WorkItemView {
 
 struct Bench {
     store: Store,
-    hub: Github,
+    hub: super::Driver,
     issue: Shared,
     caught: Arc<Caught>,
     emit: Emitter,
@@ -189,7 +189,7 @@ impl Bench {
         let caught = Arc::new(Caught::default());
         Bench {
             store: Store::open_in_memory().unwrap(),
-            hub: Github::new(&url, "token".into()).unwrap(),
+            hub: super::Driver::from(Github::new(&url, "token".into()).unwrap()),
             issue,
             emit: Emitter::new(Source::new("tracker", ""), caught.clone()),
             caught,
