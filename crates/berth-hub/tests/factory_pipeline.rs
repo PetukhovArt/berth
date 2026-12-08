@@ -758,3 +758,29 @@ async fn a_merge_request_the_owner_returns_goes_back_to_implement_with_the_note(
     assert!(prompt.contains("the button label is wrong"), "{prompt}");
     assert_eq!(f.ann.work_item(KEY).await.unwrap().item.state, "implement");
 }
+
+async fn answer_card(f: &Factory, option: &str) {
+    let card = f
+        .ann
+        .read(KEY, 0, None)
+        .await
+        .unwrap()
+        .into_iter()
+        .rfind(|e| e.kind == KIND_REQUEST)
+        .expect("the plan card in the Work Item's Channel");
+    let tags = [vec![EVENT_TAG.to_string(), card.seq.to_string()]];
+    f.ann
+        .publish(KEY, KIND_ANSWER, option, &tags, None)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn the_first_option_of_a_plan_card_approves_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = Factory::new(dir.path()).await;
+    to_plan_card(&mut f).await;
+    answer_card(&f, "1").await;
+    let (examine, _, _) = f.role("jig:examiner").await;
+    assert!(!examine.id.is_empty());
+}

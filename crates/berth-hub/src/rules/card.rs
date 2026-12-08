@@ -296,7 +296,11 @@ pub(crate) fn parse(text: &str) -> Parsed {
             .next()
             .unwrap_or_default()
             .to_ascii_lowercase();
-        match word.as_str() {
+        let option = line
+            .parse::<usize>()
+            .ok()
+            .and_then(|n| OPTIONS.get(n.wrapping_sub(1)));
+        match option.copied().unwrap_or(word.as_str()) {
             "approve" | "approved" => {
                 parsed.approved.get_or_insert(true);
                 continue;

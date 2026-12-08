@@ -131,6 +131,7 @@
 - Changed the session header to give the session name the free width of one row: status is a dot and a word, the context meter a small bar with its percent, the view switch drops its key letters (each tab's tooltip names its key), and Run in terminal or chat mode, Switch model or agent, Checkpoints, Agent log, Share and Task note move into the `⋯` menu with their names
 - Changed the Channels section of the sidebar to list only the Channels you use: shared ones, those of running Agents, those with unread messages or an open question, and the open one; a "N more" row shows the rest, and the sidebar filter still searches them all
 - Changed the Channels section of the sidebar to also keep listed every Channel a person wrote in themselves; posts of Agents, rules and turn summaries do not count
+- Fixed a plan card answered with its approve button in the Inbox counting as a rejection (#124)
 - Fixed a role run in a new Worktree stopping at Claude's trust prompt (#128)
 - Fixed dock tabs taking an equal wide slot each with empty space after a short name: while all tabs fit, a tab is as wide as its name needs
 - Fixed an Agent in a detached HEAD checkout opening a new `<project>/detached @ <sha>` Channel per commit: it posts to the `<project>` Channel
