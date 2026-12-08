@@ -9,7 +9,7 @@ export const agentName = (agent: string) => useBerth()?.entities.value.agents.ge
 export { onChannelAppended };
 
 export type ChannelSummary = { key: string; head: number; unread: number; shared: boolean; mine: boolean; people_wrote: boolean };
-export type ChannelMessage = { seq: number; kind: number; author: string; authorName: string; authorKind: string; tags: string[][]; content: string; createdAt: number; authorAgent: string | null; mentionedAgents: string[]; promotable: boolean; grantable: boolean };
+export type ChannelMessage = { seq: number; kind: number; author: string; authorName: string; authorKind: string; tags: string[][]; content: string; createdAt: number; authorAgent: string | null; mentionedAgents: string[]; fromMe: boolean; promotable: boolean; grantable: boolean };
 export type ChannelGrant = { channel: string; agent: string; member: string; member_name: string };
 
 const KIND_MESSAGE = 1;
@@ -18,7 +18,10 @@ const KIND_ANSWER = 3;
 const KIND_SETTLED = 4;
 const NOTE_KIND = 5;
 
-export type ChannelRequest = { kind: 'permission' | 'question' | 'approval'; title: string; detail: string | null; options: string[]; posted: boolean };
+export type CardQuestion = { question: string; options: string[]; recommendation: string; why: string };
+type CardDecision = { decision: string; why: string };
+export type CardForm = { questions: CardQuestion[]; decisions: CardDecision[] };
+export type ChannelRequest = { kind: 'permission' | 'question' | 'approval'; title: string; detail: string | null; options: string[]; posted: boolean; card: boolean; form: CardForm | null };
 export type PostKind = 'summary' | 'result' | 'question' | 'approval';
 export type ChannelSettlement = { answer: string; by: string | null };
 
@@ -30,7 +33,24 @@ export function channelRequestOf(message: ChannelMessage): ChannelRequest | null
   if (message.kind !== KIND_REQUEST) return null;
   const kind = tagValues(message, 'request')[0];
   if (kind !== 'permission' && kind !== 'question' && kind !== 'approval') return null;
-  return { kind, title: tagValues(message, 'title')[0] ?? '', detail: tagValues(message, 'detail')[0] ?? null, options: tagValues(message, 'option'), posted: tagValues(message, 'post').length > 0 };
+  return { kind, title: tagValues(message, 'title')[0] ?? '', detail: tagValues(message, 'detail')[0] ?? null, options: tagValues(message, 'option'), posted: tagValues(message, 'post').length > 0, card: tagValues(message, 'card').length > 0, form: cardFormOf(tagValues(message, 'form')[0]) };
+}
+
+const textOf = (value: unknown) => (typeof value === 'string' ? value : '');
+const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const fieldOf = (value: unknown, key: string) => (value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined);
+
+function cardFormOf(raw: string | undefined): CardForm | null {
+  if (!raw) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const questions = listOf(fieldOf(parsed, 'questions')).map((q) => ({ question: textOf(fieldOf(q, 'question')), options: listOf(fieldOf(q, 'options')).map(textOf), recommendation: textOf(fieldOf(q, 'recommendation')), why: textOf(fieldOf(q, 'why')) }));
+  const decisions = listOf(fieldOf(parsed, 'decisions')).map((d) => ({ decision: textOf(fieldOf(d, 'decision')), why: textOf(fieldOf(d, 'why')) }));
+  return questions.length || decisions.length ? { questions, decisions } : null;
 }
 
 const DEFAULT_APPROVAL_OPTIONS = ['Approve', 'Reject'];
@@ -52,7 +72,7 @@ export function settlementOf(messages: readonly ChannelMessage[], request: Chann
   return { answer: tagValues(settled, 'answer')[0] ?? '', by: tagValues(settled, 'by')[0] ?? null };
 }
 
-export const isOwnAgentRequest = (message: ChannelMessage) => message.authorAgent !== null;
+export const isOwnAgentRequest = (message: ChannelMessage) => message.authorAgent !== null || (message.fromMe && tagValues(message, 'card').length > 0);
 
 const SUMMARY_POLL_MS = 30_000;
 
@@ -83,6 +103,7 @@ export function channelMessages(reply: Awaited<ReturnType<typeof call>>): Channe
     createdAt: event.created_at,
     authorAgent: event.author_agent,
     mentionedAgents: event.mentioned_agents,
+    fromMe: event.from_me,
     promotable: event.kind === KIND_MESSAGE && !event.from_me && event.mentioned_agents.length > 0,
     grantable: event.kind === KIND_MESSAGE && !event.from_me && event.author_kind === 'person',
   }));
