@@ -724,6 +724,9 @@ impl Store {
                     vec!["detail".to_owned(), text.clone()],
                     vec!["card".to_owned(), item.clone()],
                 ];
+                if let Some(form) = card::form(report) {
+                    tags.push(vec!["form".to_owned(), form]);
+                }
                 tags.extend(
                     card::OPTIONS
                         .iter()

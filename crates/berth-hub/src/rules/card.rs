@@ -43,6 +43,7 @@ pub(crate) const OPEN: &str = "open";
 const ANSWERED: &str = "answered";
 const SUPERSEDED: &str = "superseded";
 const INBOX: &str = "Inbox";
+const CHANNEL: &str = "Channel";
 const ISSUE: &str = "issue";
 pub(super) const OPTIONS: [&str; 2] = ["approve", "reject"];
 const ANSWERED_KIND: &str = "work_item.answered";
@@ -65,6 +66,36 @@ fn is_split(report: &Value) -> bool {
 
 fn is_plan(report: &Value) -> bool {
     report["goal"].is_string() || report["card"].is_string()
+}
+
+pub(super) fn form(report: &Value) -> Option<String> {
+    if !is_plan(report) {
+        return None;
+    }
+    let field = |v: &Value, key: &str| v[key].as_str().unwrap_or_default().to_owned();
+    let questions: Vec<Value> = report["questions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|q| {
+            json!({
+                "question": field(q, "question"),
+                "options": strings(q, "options", ""),
+                "recommendation": field(q, "recommendation"),
+                "why": field(q, "why"),
+            })
+        })
+        .collect();
+    let decisions: Vec<Value> = report["decisions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|d| json!({ "decision": field(d, "decision"), "why": field(d, "why") }))
+        .collect();
+    if questions.is_empty() && decisions.is_empty() {
+        return None;
+    }
+    Some(json!({ "questions": questions, "decisions": decisions }).to_string())
 }
 
 fn drafts(report: &Value) -> Vec<&Value> {
@@ -287,6 +318,25 @@ pub(crate) struct Parsed {
     pub(crate) edits: BTreeMap<usize, String>,
 }
 
+fn marked_line(line: &str) -> Option<(&str, &str)> {
+    let mut chars = line.char_indices();
+    let (_, first) = chars.next()?;
+    if !matches!(first.to_ascii_lowercase(), 'q' | 'd' | 't' | 's') {
+        return None;
+    }
+    let end = chars
+        .find(|(_, c)| !c.is_ascii_digit())
+        .map_or(line.len(), |(i, _)| i);
+    if end < 2 {
+        return None;
+    }
+    let rest = line[end..]
+        .trim_start_matches(|c: char| c.is_whitespace() || c == '-' || c == '.' || c == ')');
+    (end < line.len()
+        && line[end..].starts_with(|c: char| c.is_whitespace() || c == '-' || c == '.' || c == ')'))
+    .then_some((&line[..end], rest))
+}
+
 pub(crate) fn parse(text: &str) -> Parsed {
     let mut parsed = Parsed::default();
     for line in text.lines() {
@@ -311,7 +361,7 @@ pub(crate) fn parse(text: &str) -> Parsed {
             }
             _ => {}
         }
-        let Some((head, rest)) = line.split_once(':') else {
+        let Some((head, rest)) = line.split_once(':').or_else(|| marked_line(line)) else {
             continue;
         };
         let head = head.trim().to_ascii_lowercase();
@@ -500,13 +550,32 @@ impl Store {
         )
     }
 
-    fn inbox_answers(&self, card: &Card, after: i64) -> Result<Vec<(i64, String)>> {
+    fn inbox_answers(&self, card: &Card, after: i64) -> Result<Vec<(i64, String, &'static str)>> {
         let needle = serde_json::to_string(&[EVENT_TAG, &card.seq.to_string()])?;
+        let open = i64::from(card.status == OPEN);
         self.rows(
-            "SELECT seq, content FROM events WHERE channel = ?1 AND seq > ?2 AND kind = ?3
-             AND author = ?4 AND instr(tags, ?5) > 0 ORDER BY seq",
-            params![card.channel, after, KIND_ANSWER, card.owner, needle],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            "SELECT seq, content, kind FROM events WHERE channel = ?1 AND seq > ?2 AND author = ?4
+             AND ((kind = ?3 AND instr(tags, ?5) > 0)
+                  OR (?7 = 1 AND kind = ?6 AND (tags IS NULL OR tags IN ('', '[]'))))
+             ORDER BY seq",
+            params![
+                card.channel,
+                after,
+                KIND_ANSWER,
+                card.owner,
+                needle,
+                KIND_MESSAGE,
+                open
+            ],
+            |r| {
+                let kind: i64 = r.get(2)?;
+                let source = if kind == i64::from(KIND_MESSAGE) {
+                    CHANNEL
+                } else {
+                    INBOX
+                };
+                Ok((r.get(0)?, r.get(1)?, source))
+            },
         )
     }
 
@@ -518,9 +587,9 @@ impl Store {
         )?;
         for card in cards {
             let after = card.handled.max(card.seq);
-            for (seq, text) in self.inbox_answers(&card, after)? {
+            for (seq, text, source) in self.inbox_answers(&card, after)? {
                 self.atomic(out, |s, out| {
-                    s.take_answer(&card.work_item, card.seq, &text, INBOX, seq, out)
+                    s.take_answer(&card.work_item, card.seq, &text, source, seq, out)
                 })?;
             }
         }
@@ -585,7 +654,11 @@ impl Store {
             vec!["answer".to_owned(), verdict.to_owned()],
             vec!["by".to_owned(), source.to_owned()],
         ];
-        let settled = format!("The plan card was answered from the {source}: {verdict}.");
+        let settled = if source == CHANNEL && !answer.approved {
+            "Your reply goes back to the agent: it answers and sends a new card.".to_owned()
+        } else {
+            format!("The plan card was answered from the {source}: {verdict}.")
+        };
         let event = self.post(&card.channel, &card.owner, KIND_SETTLED, &settled, &tags)?;
         out.push(event);
         work_items::note(&self.db, work_item, "answered", None, json!(answer))?;

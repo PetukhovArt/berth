@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added replies to a factory plan card in plain words: a message you write in the Work Item's Channel answers its open card, `approve` moves on, anything else goes back to the planner with your words, and `Q1 B` works without the colon (#124)
 - Added Jira as a tracker: `berth tracker bind --tracker jira:<host>/<KEY>` drives Jira Server, Data Center and Cloud issues with keys like `KEY-12`, and turns `--mirror labels` off when the project hides labels (#131)
 - Added GitLab as a tracker: `berth tracker bind --tracker gitlab:<host>/<group>/<project>` reads, searches, creates, links, comments on and labels its issues, and the factory takes issues from it like from GitHub (#131)
 - Added `berth rules retry <key>` to run the failed stage of a Work Item again, after an offline Machine or a dropped VPN failed it (#136)

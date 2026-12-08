@@ -342,6 +342,22 @@ async fn a_plan_card_answered_in_the_issue_moves_the_work_item_and_a_later_inbox
     assert!(item.waiting);
     let shown = item.card.expect("an open card");
     assert!(shown.text.contains("Q1. Which colour?"), "{}", shown.text);
+    let message = ann
+        .read(key, 0, None)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|e| e.seq == shown.seq)
+        .expect("the card message");
+    let form = message
+        .tags
+        .iter()
+        .find(|t| t.len() == 2 && t[0] == "form")
+        .expect("a form tag");
+    let form: serde_json::Value = serde_json::from_str(&form[1]).unwrap();
+    assert_eq!(form["questions"][0]["options"], json!(["green", "blue"]));
+    assert_eq!(form["questions"][0]["recommendation"], "green");
+    assert_eq!(form["decisions"][0]["decision"], "keep the old label names");
 
     ann.rule_inbound(&commented(key, "approve\nD1: rename the labels"))
         .await
@@ -378,6 +394,59 @@ async fn a_plan_card_answered_in_the_issue_moves_the_work_item_and_a_later_inbox
         "the late Inbox answer is shown: {:?}",
         posts(&ann, key).await
     );
+}
+
+#[tokio::test]
+async fn a_plain_reply_in_the_work_item_channel_sends_the_plan_back_to_the_planner() {
+    let dir = tempfile::tempdir().unwrap();
+    let ann = factory_hub(dir.path()).await;
+    let key = "org/berth#4";
+    ann.rule_inbound(&taken(key)).await.unwrap();
+    let triage = next_work(&ann, &[]).await;
+    let report = json!({
+        "status": "done", "summary": "needs a spec", "evidence": [], "notChecked": [],
+        "questions": [], "decisions": [], "exit": "spec", "goal": "labels show progress",
+        "doneWhen": "the label test passes", "repositories": ["org/berth"], "found": [],
+        "designDepth": "module"
+    });
+    done(&ann, &triage, Some(report)).await;
+    let plan = next_work(&ann, std::slice::from_ref(&triage.id)).await;
+    let card = json!({
+        "status": "question", "summary": "two choices are open", "evidence": [], "notChecked": [],
+        "decisions": [],
+        "questions": [
+            { "question": "Which colour?", "options": ["green", "blue"],
+              "recommendation": "green", "askBecause": "low-confidence" },
+            { "question": "How many?", "options": ["one", "two"],
+              "recommendation": "one", "askBecause": "low-confidence" }
+        ],
+        "card": "questions", "goal": "labels show progress", "doneWhen": "the label test passes",
+        "validation": [{ "kind": "HP", "id": "HP-1", "scenario": "a label appears" }]
+    });
+    done(&ann, &plan, Some(card)).await;
+    settles(&ann, key, "plan").await;
+
+    ann.publish(
+        key,
+        berth_hub::KIND_MESSAGE,
+        "q1 blue\nq2 why is one enough?",
+        &[],
+        None,
+    )
+    .await
+    .unwrap();
+    let replan = next_work(&ann, &[triage.id.clone(), plan.id.clone()]).await;
+    let (role, prompt) = role_of(&replan);
+    assert_eq!(role.role, "jig:planner");
+    assert!(prompt.contains("why is one enough?"), "{prompt}");
+    let log = ann.work_item(key).await.unwrap().log;
+    let answered = log
+        .iter()
+        .find(|e| e.kind == "answered")
+        .expect("the reply answered the card");
+    assert_eq!(answered.detail["approved"], false);
+    assert_eq!(answered.detail["source"], "Channel");
+    assert_eq!(answered.detail["answers"][0]["answer"], "blue");
 }
 
 const DELIVER_RULE: &str = r#"v: 1
