@@ -186,8 +186,8 @@ way) and `moves` (how many times the Work Item moved from each state to each oth
 
 ```
 berth blueprint check <file> [--override <file>]
-berth blueprint compile <file> [--override <file>] --project <name> [--semaphore <name>]... [--no-skip] [--team-review]
-berth blueprint apply <file> [--override <file>] --project <name> [--semaphore <name>]... [--no-skip] [--team-review]
+berth blueprint compile <file> [--override <file>] --project <name> [--semaphore <name>]... [--no-skip] [--team-review [--to <branch>]]
+berth blueprint apply <file> [--override <file>] --project <name> [--semaphore <name>]... [--no-skip] [--team-review [--to <branch>]]
 ```
 
 A blueprint is a factory written once, in the format a harness publishes as a JSON Schema
@@ -220,7 +220,8 @@ beyond the roles (merging a merge request, creating split tickets) stays in hand
 
 `--team-review` is for a project whose team reviews merge requests. The first gate in a state of
 an `mr.returned` or `mr.merged` event that shows a stage with a worktree is the merge request
-card: entering it pushes the branch and opens the merge request (`deliver` with `via: open`),
+card: entering it pushes the branch and opens the merge request (`deliver` with `via: open`)
+into `--to` (`main` when left out),
 and the card shows its link with the description, risk and what was not checked. `approve` hands
 it back for review the team's way (`via: hand_back`) and moves on; `reject` with a note returns it
 to the factory, so the stage it goes back to gets the note. A later such gate posts no card: the

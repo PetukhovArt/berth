@@ -22,6 +22,7 @@ pub struct Runner {
     pub semaphores: Vec<String>,
     pub skip_gates: bool,
     pub team_review: bool,
+    pub to: Option<String>,
 }
 
 impl Runner {
@@ -33,6 +34,7 @@ impl Runner {
             semaphores: Vec::new(),
             skip_gates: true,
             team_review: false,
+            to: None,
         }
     }
 }
@@ -397,13 +399,16 @@ impl Compiler<'_> {
                 .into_iter()
                 .chain([json!("steps.open")])
                 .collect::<Vec<_>>());
-            let open = json!({ "deliver": {
+            let mut open = json!({ "deliver": {
                 "id": "open",
                 "from": format!("payload.reports.{}", berth_name(worktree)),
                 "via": "open",
                 "title": format!("{KEY}: {{{{payload.reports.{}.report.summary}}}}", berth_name(worktree)),
                 "body": mr_body(worktree),
             } });
+            if let Some(to) = &self.runner.to {
+                open["deliver"]["to"] = json!(to);
+            }
             return vec![
                 open,
                 json!({ "if": {

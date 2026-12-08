@@ -32,6 +32,23 @@ fn the_blueprint_the_harness_ships_compiles_without_problems() {
 }
 
 #[test]
+fn with_to_the_factory_merge_request_targets_that_branch() {
+    let source = read(SHIPPED, None).unwrap();
+    let team = Runner {
+        team_review: true,
+        to: Some("develop".into()),
+        ..runner()
+    };
+    let rules = source.compile(&team).unwrap();
+    let gate = rules
+        .iter()
+        .find(|r| r.name == "jig factory: gate review")
+        .unwrap();
+    let text = serde_json::to_string(gate).unwrap();
+    assert!(text.contains(r#""to":"develop""#), "{text}");
+}
+
+#[test]
 fn with_team_review_the_shipped_blueprint_opens_and_hands_back_at_its_review_gate() {
     let source = read(SHIPPED, None).unwrap();
     let team = Runner {

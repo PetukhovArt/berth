@@ -787,6 +787,13 @@ struct BlueprintRunner {
         help = "The team reviews merge requests: the runner opens one at the first review gate, the owner hands it back for review or returns it, and a fixer's replies wait for the owner as drafts"
     )]
     team_review: bool,
+    #[arg(
+        long,
+        value_name = "BRANCH",
+        requires = "team_review",
+        help = "The branch the factory's merge request targets, such as `develop` (`main` when left out)"
+    )]
+    to: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -825,6 +832,7 @@ fn blueprint_args(
         semaphores: Vec::new(),
         no_skip: false,
         team_review: false,
+        to: None,
     });
     (
         blueprint::Files {
@@ -836,6 +844,7 @@ fn blueprint_args(
             semaphores: runner.semaphores,
             no_skip: runner.no_skip,
             team_review: runner.team_review,
+            to: runner.to,
         },
     )
 }
