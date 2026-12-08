@@ -124,6 +124,14 @@ async fn a_role_run_waits_for_its_report_retries_twice_and_resumes_its_stage() {
         let (role, _) = role_of(&work);
         assert_eq!(role.role, "jig:triage");
         assert_eq!(role.task.as_deref(), Some("K-1"));
+        let MachineWork::StartAgent { channel, .. } = &work.work else {
+            unreachable!()
+        };
+        assert_eq!(
+            channel.as_deref(),
+            Some("K-1"),
+            "a stage posts in its Work Item's Channel"
+        );
         if attempt > 1 {
             assert_eq!(role.resume, None, "a retry starts a new session");
         }

@@ -1,7 +1,9 @@
 use crate::channels::issue_key_in;
 use crate::registry::Daemon;
+use crate::store::Store;
 use anyhow::{anyhow, Result};
 use berth_core::AgentId;
+use rusqlite::OptionalExtension;
 
 pub fn channel_key(project: &str, branch: &str, texts: &[&str]) -> String {
     issue_key_in(branch)
@@ -21,6 +23,19 @@ pub fn names_agent(key: &str, agent_key: &str, branch_and_note: &str) -> bool {
     }
 }
 
+fn role_task(store: &Store, agent: &AgentId) -> Result<Option<String>> {
+    Ok(store
+        .conn()
+        .query_row(
+            "SELECT task FROM agent_roles WHERE agent_id = ?1",
+            [agent.as_str()],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten()
+        .filter(|task| !task.trim().is_empty()))
+}
+
 impl Daemon {
     pub fn agent_channel_key(&self, agent: &AgentId) -> Result<String> {
         let agent = self
@@ -29,6 +44,9 @@ impl Daemon {
             .ok_or_else(|| anyhow!("unknown agent"))?;
         if let Some(channel) = crate::front_door::foreman_channel(&self.store, &agent.id)? {
             return Ok(channel);
+        }
+        if let Some(task) = role_task(&self.store, &agent.id)? {
+            return Ok(task);
         }
         let worktree = self
             .store
@@ -79,5 +97,46 @@ mod tests {
             "main\nfinish proj-7 first"
         ));
         assert!(!names_agent("PROJ-8", "PROJ-7", "feature/PROJ-7"));
+    }
+
+    #[test]
+    fn a_role_run_with_a_task_posts_in_its_work_item_channel() {
+        use crate::registry::tests::{seed_agent, seed_projects, seed_worktree, test_daemon};
+        use crate::role_run::{remember, RoleLaunch};
+        use berth_hub::RoleRun;
+
+        let daemon = test_daemon();
+        seed_projects(&daemon, &["frontend"]);
+        seed_worktree(&daemon, "frontend", "planning", "/tmp/frontend-813", false);
+        seed_agent(&daemon, "agent-plan", "planning", None);
+        seed_agent(&daemon, "agent-hand", "planning", None);
+        let launch = |task: Option<&str>| RoleLaunch {
+            hub_key: "team".into(),
+            work: "mw-1".into(),
+            run: RoleRun {
+                role: "jig:planner".into(),
+                stage: Some("plan".into()),
+                task: task.map(str::to_owned),
+                resume: None,
+            },
+        };
+        let plan = AgentId("agent-plan".into());
+        remember(
+            &daemon.store,
+            &plan,
+            &launch(Some("TIK/scada2_group/frontend#813")),
+        )
+        .unwrap();
+        let hand = AgentId("agent-hand".into());
+        remember(&daemon.store, &hand, &launch(None)).unwrap();
+
+        assert_eq!(
+            daemon.agent_channel_key(&plan).unwrap(),
+            "TIK/scada2_group/frontend#813"
+        );
+        assert_eq!(
+            daemon.agent_channel_key(&hand).unwrap(),
+            "frontend/planning"
+        );
     }
 }

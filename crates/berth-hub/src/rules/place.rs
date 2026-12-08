@@ -143,7 +143,11 @@ impl Store {
                         member: owner.to_owned(),
                         name: owner_name,
                     },
-                    channel: None,
+                    channel: ask
+                        .role
+                        .as_ref()
+                        .and_then(|run| run.task.clone())
+                        .filter(|task| !task.trim().is_empty()),
                     role: ask.role.clone(),
                     semaphores: ask.semaphores.to_vec(),
                     reaches: ask.reaches.to_vec(),

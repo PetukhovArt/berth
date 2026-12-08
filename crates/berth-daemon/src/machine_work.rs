@@ -31,6 +31,21 @@ struct Started {
 
 type Outcome = std::result::Result<Started, String>;
 
+fn stage_name(run: &berth_hub::RoleRun) -> Option<String> {
+    let task = run
+        .task
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())?;
+    let stage = run
+        .stage
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?;
+    let short = task.rsplit('/').next().unwrap_or(task);
+    Some(format!("{short} · {stage}"))
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -476,14 +491,16 @@ impl Daemon {
             .filter(|a| a.worktree_id == worktree)
             .map(|a| a.name.clone())
             .collect::<Vec<_>>();
-        let name = crate::sibling::sibling_name(&taken);
+        let staged = role.as_ref().and_then(|launch| stage_name(&launch.run));
+        let auto_title = staged.is_none();
+        let name = staged.unwrap_or_else(|| crate::sibling::sibling_name(&taken));
         let start = self.create_agent_by_default(CreateAgentSpec {
             worktree: worktree.clone(),
             name: name.clone(),
             kind,
             model: model.clone(),
             effort: effort.clone(),
-            auto_title: true,
+            auto_title,
             starting_prompt: Some(prompt.clone()),
             definition: None,
             access: None,
@@ -664,6 +681,26 @@ mod tests {
     use crate::registry::tests::test_daemon;
     use berth_hub::{MachineRegistration, PlaceTarget, Placement, WorkStatus};
     use serde_json::json;
+
+    #[test]
+    fn a_stage_session_is_named_by_its_work_item_and_stage() {
+        let run = |task: Option<&str>, stage: Option<&str>| berth_hub::RoleRun {
+            role: "jig:planner".into(),
+            stage: stage.map(str::to_owned),
+            task: task.map(str::to_owned),
+            resume: None,
+        };
+        assert_eq!(
+            stage_name(&run(Some("TIK/scada2_group/frontend#813"), Some("plan"))).as_deref(),
+            Some("frontend#813 · plan")
+        );
+        assert_eq!(
+            stage_name(&run(Some("ABC-12"), Some("triage"))).as_deref(),
+            Some("ABC-12 · triage")
+        );
+        assert_eq!(stage_name(&run(None, Some("plan"))), None);
+        assert_eq!(stage_name(&run(Some("ABC-12"), None)), None);
+    }
 
     fn bare_repo_with_a_commit(root: &Path) -> PathBuf {
         let seed = root.join("seed");

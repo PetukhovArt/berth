@@ -141,7 +141,9 @@ Item, the report and its `decisions` go to the Work Item's log, the next role pr
 decisions recorded so far, and a later run of the same stage resumes the same session on the same
 Machine. A role run starts on the host or in a sandbox, not in a container. Before a Claude role run starts,
 its folder is marked trusted in Claude's config, so an unattended run does not stop at Claude's trust
-prompt in a new Worktree.
+prompt in a new Worktree. A role run with `stage` and a Work Item is named `<issue> · <stage>`, such as
+`frontend#813 · plan` for `group/frontend#813`, keeps that name instead of titling itself, and posts
+in the Work Item's Channel.
 
 The step `card: { from: <step id> }` turns the role report of that earlier `run_agent` step into a
 plan card: the goal, the done criterion, the agent's decisions (D1, D2, ...), its questions (Q1,
@@ -723,7 +725,7 @@ berth channel delete <key>  # delete a channel with its messages for everyone: o
 ```
 
 It needs `channels.create` in your role on the hub. When the channel already exists without you, `open` adds your device to it and you read its whole history. The key is a Jira issue key such as `PROJ-12`, or `<project>/<branch>` when the
-task has no issue, with the project name as Berth shows it, so `main` in two projects is two Channels. Inside a session, with no key, it uses the issue key in the session's branch name,
+task has no issue, with the project name as Berth shows it, so `main` in two projects is two Channels. Inside a session, with no key, it uses the Work Item key of a factory role run, else the issue key in the session's branch name,
 else `<project>/<branch>`. A merge request takes the issue key from its branch or title, else its project and source branch. Channels already keyed by a bare branch name keep that key and are not matched to Sessions any more. It prints `{"ok": true, "channel": "<key>"}`. The desktop app does the same from
 the Worktree row in the tree, the merge request menu and view, and the Jira issue view, and then
 opens the Channel.
@@ -782,7 +784,7 @@ berth post --kind question --option "Half up" --option "Half even" Which roundin
 berth post --kind result Orders export is done, tests pass
 ```
 
-Inside a session the Channel defaults to the key of the session's Worktree and is created or joined when missing; outside one, `--channel` is required, and only `summary` and `result` work. A question does not block the Agent. When its owner answers, the daemon types `Answer to "<question>": <answer>` into the session as its next prompt (it starts the session again if it ended meanwhile), and marks the request answered. Only the owner's answer counts. The owner answers in the Channel view, or with `berth channel answer <channel> <seq> <N or text>`: an option number when the request has options, free text when it has none. The daemon keeps pending questions, so a restart in between loses none.
+Inside a session the Channel defaults to the Work Item's key in a factory role run, else to the key of the session's Worktree, and is created or joined when missing; outside one, `--channel` is required, and only `summary` and `result` work. A question does not block the Agent. When its owner answers, the daemon types `Answer to "<question>": <answer>` into the session as its next prompt (it starts the session again if it ended meanwhile), and marks the request answered. Only the owner's answer counts. The owner answers in the Channel view, or with `berth channel answer <channel> <seq> <N or text>`: an option number when the request has options, free text when it has none. The daemon keeps pending questions, so a restart in between loses none.
 
 ## MCP server for agents
 
