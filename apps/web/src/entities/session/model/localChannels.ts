@@ -9,7 +9,7 @@ const DISMISSED_KEY = 'berth.channels.localNoticeDismissed';
 
 const localChannelPanelId = (key: string) => `${LOCAL_PREFIX}${key}`;
 
-const localChannelPanel = (key: string): PanelSpec => ({ id: localChannelPanelId(key), component: 'channel', title: `# ${key} · ${t('attention.channels.local.tag')}`, params: { key, local: true } });
+const localChannelPanel = (key: string): PanelSpec => ({ id: localChannelPanelId(key), component: 'channel', title: `# ${key} · ${t('attention.channels.local.tag')}`, params: { key, local: true }, renderer: 'always' });
 
 export const reviveLocalChannel = (id: string): PanelSpec | undefined => (id.startsWith(LOCAL_PREFIX) && id.length > LOCAL_PREFIX.length ? localChannelPanel(id.slice(LOCAL_PREFIX.length)) : undefined);
 

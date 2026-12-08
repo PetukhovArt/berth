@@ -166,7 +166,7 @@ export function ownAgentsFor(channel: string, thread: readonly ChannelMessage[])
   return (here.length ? here : live).map((agent) => ({ id: agent.id, name: agent.name }));
 }
 
-const channelPanel = (key: string): PanelSpec => ({ id: channelPanelId(key), component: 'channel', title: `# ${key}`, params: { key } });
+const channelPanel = (key: string): PanelSpec => ({ id: channelPanelId(key), component: 'channel', title: `# ${key}`, params: { key }, renderer: 'always' });
 
 export const reviveChannel = (id: string): PanelSpec | undefined => (id.startsWith(CHANNEL_PREFIX) && id.length > CHANNEL_PREFIX.length ? channelPanel(id.slice(CHANNEL_PREFIX.length)) : undefined);
 
