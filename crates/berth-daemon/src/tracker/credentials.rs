@@ -11,6 +11,7 @@ const KEYRING_SERVICE: &str = "berth";
 const BERTH_HOME_VAR: &str = "BERTH_HOME";
 const BERTH_HOME_DIR: &str = ".berth";
 const CLI_TIMEOUT: Duration = Duration::from_secs(15);
+const JIRA_TOKEN_VAR: &str = "JIRA_API_TOKEN";
 
 #[derive(Debug, Deserialize)]
 struct Record {
@@ -18,6 +19,8 @@ struct Record {
     kind: String,
     base_url: String,
     auth: String,
+    #[serde(default)]
+    email: Option<String>,
 }
 
 fn berth_home() -> Option<PathBuf> {
@@ -95,6 +98,28 @@ pub(crate) async fn gitlab_token(host: &str) -> Result<String> {
         .with_context(|| {
             format!("no GitLab connector for {host} with a token, and `glab config get token` gave none")
         })
+}
+
+pub(crate) async fn jira_auth(host: &str) -> Result<super::jira::JiraAuth> {
+    use super::jira::JiraAuth;
+    let record = records()
+        .into_iter()
+        .find(|r| r.kind == "jira" && host_of(&r.base_url).as_deref() == Some(host));
+    if let Some(record) = record {
+        let token = saved_secret(&record.id).ok_or_else(|| {
+            anyhow!(
+                "the Jira connector `{}` has no saved token: sign in again in Settings > Connectors",
+                record.id
+            )
+        })?;
+        return Ok(match record.email {
+            Some(email) => JiraAuth::Basic { email, token },
+            None => JiraAuth::Token(token),
+        });
+    }
+    berth_core::env::non_empty(JIRA_TOKEN_VAR)
+        .map(JiraAuth::Token)
+        .ok_or_else(|| anyhow!("no Jira connector for {host}, and {JIRA_TOKEN_VAR} is not set"))
 }
 
 pub(crate) async fn github_token(host: &str) -> Result<String> {

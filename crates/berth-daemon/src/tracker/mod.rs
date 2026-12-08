@@ -3,6 +3,7 @@ mod driver;
 pub(crate) mod forge_watch;
 mod github;
 mod gitlab;
+mod jira;
 mod mirror;
 pub(crate) mod split;
 pub(crate) mod watcher;
@@ -18,6 +19,7 @@ use crate::store::Store;
 pub(crate) use driver::Driver;
 pub(crate) use github::Github;
 pub(crate) use gitlab::Gitlab;
+pub(crate) use jira::Jira;
 
 const GITHUB_HOST: &str = "github.com";
 
@@ -79,15 +81,15 @@ fn bind(store: &Store, workspace: &str, binding: &TrackerBinding) -> Result<()> 
 }
 
 pub(crate) fn key_of(binding: &TrackerBinding, key: &str) -> Result<(TrackerProject, u64)> {
-    let (project, number) = match key.rsplit_once('#') {
+    let bad = || anyhow!("`{key}` is not an issue key such as #12, owner/repo#12 or KEY-12");
+    let (project, number) = match berth_core::tracker::split_issue_key(key) {
         Some(("", number)) => (binding.tracker.clone(), number),
         Some((project, number)) => (binding.tracker.in_project(project), number),
-        None => (binding.tracker.clone(), key),
+        None => (
+            binding.tracker.clone(),
+            key.trim().parse().map_err(|_| bad())?,
+        ),
     };
-    let number = number
-        .trim()
-        .parse()
-        .map_err(|_| anyhow!("`{key}` is not an issue key such as #12 or owner/repo#12"))?;
     within(binding, &project)?;
     Ok((project, number))
 }
@@ -225,6 +227,13 @@ async fn gitlab_of(tracker: &TrackerProject) -> Result<Gitlab> {
     Gitlab::new(&api, credentials::gitlab_token(host).await?)
 }
 
+async fn jira_of(tracker: &TrackerProject) -> Result<Jira> {
+    let (Some(api), Some(host)) = (tracker.api_base(), tracker.bare_host()) else {
+        bail!("the Jira binding {tracker} names no host");
+    };
+    Jira::new(&api, credentials::jira_auth(host).await?)
+}
+
 pub(crate) async fn driver(binding: &TrackerBinding) -> Result<Driver> {
     let tracker = &binding.tracker;
     Ok(match tracker.kind {
@@ -232,6 +241,7 @@ pub(crate) async fn driver(binding: &TrackerBinding) -> Result<Driver> {
             Github::dotcom(credentials::github_token(GITHUB_HOST).await?)?.into()
         }
         TrackerKind::Gitlab => gitlab_of(tracker).await?.into(),
+        TrackerKind::Jira => jira_of(tracker).await?.into(),
     })
 }
 
@@ -270,12 +280,31 @@ pub(crate) async fn handle(
                     &work_map::map(store, &bound, github).await?,
                 )?);
             }
-            let reply = run(&bound, &call, &hub).await?;
+            let reply = match run(&bound, &call, &hub).await {
+                Ok(reply) => reply,
+                Err(e) => return Err(labels_off_when_hidden(store, &workspace, bound, e)),
+            };
             log_own_write(store, &workspace, &bound, &call, &reply)?;
             reply
         }
     };
     Ok(serde_json::to_string(&reply)?)
+}
+
+fn labels_off_when_hidden(
+    store: &Store,
+    workspace: &str,
+    mut binding: TrackerBinding,
+    e: anyhow::Error,
+) -> anyhow::Error {
+    if !format!("{e:#}").contains(jira::LABELS_HIDDEN) {
+        return e;
+    }
+    binding.mirror.labels = false;
+    if let Err(stored) = bind(store, workspace, &binding) {
+        return e.context(format!("turning labels off failed: {stored:#}"));
+    }
+    e.context("labels are now off for this Workspace's tracker binding (mirror labels)")
 }
 
 fn log_own_write(
@@ -289,22 +318,12 @@ fn log_own_write(
         TrackerCall::Comment { key, .. } => {
             let (project, number) = key_of(binding, key)?;
             let url = reply["url"].as_str().unwrap_or_default();
-            mirror::log_comment(
-                store,
-                workspace,
-                &format!("{}#{number}", project.project),
-                url,
-            )
+            mirror::log_comment(store, workspace, &project.issue_key(number), url)
         }
         TrackerCall::Label { key, add, remove } => {
             let (project, number) = key_of(binding, key)?;
             let change = format!("+{} -{}", add.join(","), remove.join(","));
-            mirror::log_label(
-                store,
-                workspace,
-                &format!("{}#{number}", project.project),
-                &change,
-            )
+            mirror::log_label(store, workspace, &project.issue_key(number), &change)
         }
         _ => Ok(()),
     }
@@ -331,6 +350,8 @@ fn now_ms() -> i64 {
 mod forge_watch_tests;
 #[cfg(test)]
 mod gitlab_tests;
+#[cfg(test)]
+mod jira_tests;
 #[cfg(test)]
 mod mirror_tests;
 #[cfg(test)]

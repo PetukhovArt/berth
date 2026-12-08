@@ -351,10 +351,10 @@ you publish it again.
 your Connectors (Settings > Connectors: a saved token, or the `gh` or `glab` sign-in), so it works
 while the desktop app is closed. A call from an Agent is scoped to the Agent's Workspace; from a
 shell, to `--workspace <id|name>` or the open Workspace. Every command prints JSON. berth drives
-GitHub and GitLab issues, self-hosted GitLab included.
+GitHub, GitLab and Jira issues, self-hosted GitLab and Jira Server or Data Center included.
 
 ```sh
-berth tracker bind --tracker github:<owner>/<repo>|gitlab:<host>/<group>/<project>
+berth tracker bind --tracker github:<owner>/<repo>|gitlab:<host>/<group>/<project>|jira:<host>/<KEY>
                    [--forge github:<owner>/<repo>|gitlab:<host>/<group>/<project>]...
                    [--link branch|title|closes] [--mirror labels,comments] [--allow <login>]...
                    [--label <name>]
@@ -362,7 +362,7 @@ berth tracker bind --tracker github:<owner>/<repo>|gitlab:<host>/<group>/<projec
                          # what the factory may write back, whose label counts, and the label that
                          # hands an issue over (factory-inbox by default)
 berth tracker binding    # show the binding
-berth tracker get <key>  # one issue with its comments; a key is #12, <owner>/<repo>#12 or <group>/<project>#12
+berth tracker get <key>  # one issue with its comments; a key is #12, <owner>/<repo>#12, <group>/<project>#12 or KEY-12
 berth tracker search <query> [--project <owner>/<repo>]
 berth tracker create <title> [--body <text>] [--project <owner>/<repo>] [--parent <key>] [--label <name>]...
                          # --parent links the new issue as a sub-issue of that one
@@ -377,6 +377,15 @@ A GitLab binding names the host and the project's full path, subgroups included:
 make a "relates to" link, since GitLab Free has no parent issues, and `search` reads `label:<name>`,
 `is:open` and `is:closed` and searches the rest of the query as text. The merge request Events
 below and the Work canvas read GitHub only for now.
+
+A Jira binding names the host and the project key: `jira:jira.example.com/APP`, or
+`jira:http://jira.example.com/APP` for plain HTTP. The daemon signs in with a Jira Connector's
+token (with its email, as basic auth on Jira Cloud), or else with `JIRA_API_TOKEN` as a personal
+access token. A new issue gets the type `Task`, or the project's first type that is not a sub-task.
+`--parent` makes a `Parent-Child` link where the Jira has that link type and a `Relates` link
+where it does not; `blocked-by` makes a `Blocks` link. `search` turns `label:<name>`, `is:open`
+and `is:closed` into JQL and searches the rest as text. When a project's screens hide the labels
+field, `label` is refused with that reason and the binding's `--mirror labels` is turned off.
 
 A key or `--project` outside the bound tracker and forges is refused. `comment` needs `--mirror
 comments` and `label` (or `create --label`) needs `--mirror labels`; without them the call is refused

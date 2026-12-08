@@ -312,11 +312,8 @@ pub(crate) async fn poll(
         let mut taken = before.as_ref().is_some_and(|b| b.taken);
         let mut events = Vec::new();
         let mut actor = None;
-        let number: Option<u64> = seen
-            .issue
-            .key
-            .rsplit_once('#')
-            .and_then(|(_, n)| n.parse().ok());
+        let number: Option<u64> =
+            berth_core::tracker::split_issue_key(&seen.issue.key).map(|(_, n)| n);
         if newly_handed {
             if let Some(number) = number {
                 if !hub

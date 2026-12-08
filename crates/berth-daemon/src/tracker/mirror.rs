@@ -136,10 +136,7 @@ async fn post_card(
     key: &str,
     card: &CardView,
 ) -> Result<()> {
-    let Some((project, number)) = key.rsplit_once('#') else {
-        return Ok(());
-    };
-    let Ok(number) = number.parse::<u64>() else {
+    let Some((project, number)) = berth_core::tracker::split_issue_key(key) else {
         return Ok(());
     };
     let open = issue(store, workspace, key)?.is_some_and(|i| i.handed && i.open);
@@ -177,7 +174,8 @@ pub(crate) async fn reconcile(
         .map(|key| (key, None))
         .collect();
     for item in items {
-        if item.key.rsplit_once('#').map(|(p, _)| p) == Some(project.as_str()) {
+        if berth_core::tracker::split_issue_key(&item.key).map(|(p, _)| p) == Some(project.as_str())
+        {
             let now = if item.waiting {
                 Shown::Waiting
             } else {
@@ -193,10 +191,7 @@ pub(crate) async fn reconcile(
         }
     }
     for (key, want) in wanted {
-        let Some(number) = key
-            .rsplit_once('#')
-            .and_then(|(_, n)| n.parse::<u64>().ok())
-        else {
+        let Some(number) = berth_core::tracker::split_issue_key(&key).map(|(_, n)| n) else {
             continue;
         };
         let found = issue(store, workspace, &key)?;

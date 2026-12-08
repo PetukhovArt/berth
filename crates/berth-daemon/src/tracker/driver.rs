@@ -3,10 +3,18 @@ use berth_core::tracker::{LinkKind, TrackerIssue};
 
 use super::github::{Github, Seen};
 use super::gitlab::Gitlab;
+use super::jira::Jira;
 
 pub(crate) enum Driver {
     Github(Github),
     Gitlab(Gitlab),
+    Jira(Jira),
+}
+
+impl From<Jira> for Driver {
+    fn from(jira: Jira) -> Self {
+        Driver::Jira(jira)
+    }
 }
 
 impl From<Github> for Driver {
@@ -26,6 +34,7 @@ macro_rules! each {
         match $self {
             Driver::Github($d) => $call,
             Driver::Gitlab($d) => $call,
+            Driver::Jira($d) => $call,
         }
     };
 }
@@ -34,7 +43,7 @@ impl Driver {
     pub(crate) fn github(&self) -> Option<&Github> {
         match self {
             Driver::Github(hub) => Some(hub),
-            Driver::Gitlab(_) => None,
+            Driver::Gitlab(_) | Driver::Jira(_) => None,
         }
     }
 
@@ -75,6 +84,7 @@ impl Driver {
         match self {
             Driver::Github(hub) => hub.link_id(project, number, made, kind).await,
             Driver::Gitlab(lab) => lab.link(project, number, (made_in, made), kind).await,
+            Driver::Jira(jira) => jira.link(project, number, (made_in, made), kind).await,
         }
     }
 
@@ -82,6 +92,7 @@ impl Driver {
         match self {
             Driver::Github(hub) => hub.blocking_links(project, number).await,
             Driver::Gitlab(_) => Ok(false),
+            Driver::Jira(jira) => jira.blocking_links().await,
         }
     }
 
@@ -117,7 +128,11 @@ impl Driver {
     }
 
     pub(crate) async fn ensure_label(&self, project: &str, label: &str) -> Result<()> {
-        each!(self, d => d.ensure_label(project, label).await)
+        match self {
+            Driver::Github(hub) => hub.ensure_label(project, label).await,
+            Driver::Gitlab(lab) => lab.ensure_label(project, label).await,
+            Driver::Jira(_) => Ok(()),
+        }
     }
 
     pub(crate) async fn labeled(&self, project: &str, label: &str) -> Result<Vec<Seen>> {

@@ -67,7 +67,10 @@ pub enum TrackerCommand {
         about = "Bind the Workspace to its tracker, forges, task link rule, mirror rights and allowlist"
     )]
     Bind {
-        #[arg(long, value_name = "github:OWNER/REPO|gitlab:HOST/GROUP/PROJECT")]
+        #[arg(
+            long,
+            value_name = "github:OWNER/REPO|gitlab:HOST/GROUP/PROJECT|jira:HOST/KEY"
+        )]
         tracker: String,
         #[arg(
             long = "forge",

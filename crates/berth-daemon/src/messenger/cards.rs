@@ -29,7 +29,7 @@ fn flagged_projects(store: &Store, workspace: &str, flagged: &[String]) -> Resul
 }
 
 pub(crate) fn project_of(key: &str, tracker: &str, projects: &[String]) -> Option<String> {
-    let (project, _) = key.rsplit_once('#')?;
+    let (project, _) = berth_core::tracker::split_issue_key(key)?;
     if project != tracker {
         return None;
     }

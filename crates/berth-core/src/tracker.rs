@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 pub enum TrackerKind {
     Github,
     Gitlab,
+    Jira,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,7 +25,7 @@ impl TrackerProject {
         })?;
         let project = project.trim();
         let (scheme, project) = match project.strip_prefix(PLAIN_HTTP) {
-            Some(rest) if kind == "gitlab" => (PLAIN_HTTP, rest),
+            Some(rest) if kind != "github" => (PLAIN_HTTP, rest),
             _ => ("", project.strip_prefix("https://").unwrap_or(project)),
         };
         let project = project.trim_matches('/');
@@ -32,6 +33,7 @@ impl TrackerProject {
         if parts.iter().any(|p| p.is_empty()) {
             return Err(format!("`{project}` has an empty path segment"));
         }
+        let host = || Some(format!("{scheme}{}", parts[0].to_ascii_lowercase()));
         match kind {
             "github" if parts.len() == 2 => Ok(TrackerProject {
                 kind: TrackerKind::Github,
@@ -42,22 +44,34 @@ impl TrackerProject {
             "gitlab" if parts.len() >= 3 => Ok(TrackerProject {
                 kind: TrackerKind::Gitlab,
                 project: parts[1..].join("/"),
-                host: Some(format!("{scheme}{}", parts[0].to_ascii_lowercase())),
+                host: host(),
             }),
             "gitlab" => Err(format!(
                 "`{project}` is not host/group/project, such as gitlab.com/group/app"
             )),
+            "jira" if parts.len() == 2 && is_jira_project(parts[1]) => Ok(TrackerProject {
+                kind: TrackerKind::Jira,
+                project: parts[1].to_owned(),
+                host: host(),
+            }),
+            "jira" => Err(format!(
+                "`{project}` is not host/KEY, such as jira.example.com/APP"
+            )),
             other => Err(format!(
-                "`{other}` is not a tracker berth drives; it drives github and gitlab"
+                "`{other}` is not a tracker berth drives; it drives github, gitlab and jira"
             )),
         }
     }
 
     pub fn api_base(&self) -> Option<String> {
         let host = self.host.as_deref()?;
+        let path = match self.kind {
+            TrackerKind::Jira => "/rest/api/2",
+            _ => "/api/v4",
+        };
         Some(match host.starts_with(PLAIN_HTTP) {
-            true => format!("{host}/api/v4"),
-            false => format!("https://{host}/api/v4"),
+            true => format!("{host}{path}"),
+            false => format!("https://{host}{path}"),
         })
     }
 
@@ -73,14 +87,50 @@ impl TrackerProject {
             host: self.host.clone(),
         }
     }
+
+    pub fn issue_key(&self, number: u64) -> String {
+        issue_key(&self.kind, &self.project, number)
+    }
+}
+
+fn is_jira_project(key: &str) -> bool {
+    key.starts_with(|c: char| c.is_ascii_uppercase())
+        && key
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
+pub fn issue_key(kind: &TrackerKind, project: &str, number: u64) -> String {
+    match kind {
+        TrackerKind::Jira => format!("{project}-{number}"),
+        _ => format!("{project}#{number}"),
+    }
+}
+
+pub fn split_issue_key(key: &str) -> Option<(&str, u64)> {
+    let key = key.trim();
+    if let Some((project, number)) = key.rsplit_once('#') {
+        return Some((project, number.trim().parse().ok()?));
+    }
+    let (project, number) = key.rsplit_once('-')?;
+    if !is_jira_project(project) {
+        return None;
+    }
+    Some((project, number.parse().ok()?))
 }
 
 impl std::fmt::Display for TrackerProject {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match (&self.kind, &self.host) {
-            (TrackerKind::Github, _) => write!(f, "github:{}", self.project),
-            (TrackerKind::Gitlab, Some(host)) => write!(f, "gitlab:{host}/{}", self.project),
-            (TrackerKind::Gitlab, None) => write!(f, "gitlab:{}", self.project),
+        let kind = match self.kind {
+            TrackerKind::Github => "github",
+            TrackerKind::Gitlab => "gitlab",
+            TrackerKind::Jira => "jira",
+        };
+        match &self.host {
+            Some(host) if self.kind != TrackerKind::Github => {
+                write!(f, "{kind}:{host}/{}", self.project)
+            }
+            _ => write!(f, "{kind}:{}", self.project),
         }
     }
 }
