@@ -39,11 +39,24 @@ async fn probe_all(mut endpoints: Vec<String>) -> BTreeMap<String, bool> {
     let mut checks = tokio::task::JoinSet::new();
     for endpoint in endpoints {
         checks.spawn(async move {
-            let ok = connects(&through_proxy(&endpoint)).await;
+            let mut ok = false;
+            for tried in web_ports(&endpoint) {
+                if connects(&through_proxy(&tried)).await {
+                    ok = true;
+                    break;
+                }
+            }
             (endpoint, ok)
         });
     }
     checks.join_all().await.into_iter().collect()
+}
+
+fn web_ports(endpoint: &str) -> Vec<String> {
+    match endpoint.strip_suffix(":443") {
+        Some(host) => vec![endpoint.to_owned(), format!("{host}:80")],
+        None => vec![endpoint.to_owned()],
+    }
 }
 
 async fn connects(endpoint: &str) -> bool {
@@ -107,6 +120,15 @@ mod tests {
         );
         assert_eq!(proxied("gitlab.corp:22", proxy, None), "gitlab.corp:22");
         assert_eq!(proxied("github.com:443", None, None), "github.com:443");
+    }
+
+    #[test]
+    fn a_web_host_is_reached_over_plain_http_too() {
+        assert_eq!(
+            web_ports("gitlab.corp:443"),
+            ["gitlab.corp:443", "gitlab.corp:80"]
+        );
+        assert_eq!(web_ports("gitlab.corp:22"), ["gitlab.corp:22"]);
     }
 
     #[tokio::test]
