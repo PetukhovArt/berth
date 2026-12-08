@@ -136,10 +136,12 @@ or posts `{{steps.<id>.text}}`: a verifier's evidence, failures and what was not
 implementer's risk and commits, an examiner's hidden scenarios. `on: { machine:
 "{{steps.<id>.machine}}" }` runs a later step on the same Machine, and the same `branch` there
 reuses the Worktree. A run that ends without a valid report, or whose Agent crashes, is
-retried twice from a new session; the third failure fails the step. With `stage: <name>` and a Work
-Item, the report and its `decisions` go to the Work Item's log, the next role prompt starts with the
-decisions recorded so far, and a later run of the same stage resumes the same session on the same
-Machine. A role run starts on the host or in a sandbox, not in a container. Before a Claude role run starts,
+retried twice from a new session; the third failure fails the step. Once the daemon has read the
+report, or given up on an invalid one, it ends the Agent's session as `berth end-session` does.
+With `stage: <name>` and a Work Item, the report and its `decisions` go to the Work Item's log, the
+next role prompt starts with the decisions recorded so far, and a later run of the same stage
+resumes the same session on the same Machine, taking it out of Ended or the Archive first. A role
+run starts on the host or in a sandbox, not in a container. Before a Claude role run starts,
 its folder is marked trusted in Claude's config, so an unattended run does not stop at Claude's trust
 prompt in a new Worktree. A role run with `stage` and a Work Item is named `<issue> · <stage>`, such as
 `frontend#813 · plan` for `group/frontend#813`, keeps that name instead of titling itself, and posts

@@ -252,7 +252,7 @@ The desktop app's dock panel (`apps/web/src/widgets/work-canvas`) that draws the
 _Avoid_: board, dashboard
 
 **Role report**
-How a `run_agent` step with a `role` ends: the Agent's last message starts with `STATUS: done|issues|blocked|question` and ends with one fenced `json` block in the schema the harness publishes for that role. The daemon reads it when the turn ends (`crates/berth-daemon/src/role_run.rs`), and the hub stores it as the step output and, for a Work Item, as a `reported` log entry with one `decision` entry per decision.
+How a `run_agent` step with a `role` ends: the Agent's last message starts with `STATUS: done|issues|blocked|question` and ends with one fenced `json` block in the schema the harness publishes for that role. The daemon reads it when the turn ends (`crates/berth-daemon/src/role_run.rs`) and then ends the Agent's session, which a later run of the same stage resumes, and the hub stores it as the step output and, for a Work Item, as a `reported` log entry with one `decision` entry per decision.
 _Avoid_: result, summary (a Channel post kind), verdict
 
 **Plan Card**

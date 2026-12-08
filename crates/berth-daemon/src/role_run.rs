@@ -182,17 +182,17 @@ fn settle(
     store: &Store,
     agent: &AgentId,
     outcome: std::result::Result<Value, String>,
-) -> Result<()> {
+) -> Result<bool> {
     let (report, error) = match outcome {
         Ok(report) => (Some(report.to_string()), None),
         Err(error) => (None, Some(error)),
     };
-    store.conn().execute(
+    let changed = store.conn().execute(
         "UPDATE agent_roles SET report = ?2, error = ?3
          WHERE agent_id = ?1 AND report IS NULL AND error IS NULL",
         params![agent.as_str(), report, error],
     )?;
-    Ok(())
+    Ok(changed > 0)
 }
 
 impl Daemon {
@@ -215,12 +215,37 @@ impl Daemon {
             tokio::time::sleep(REWRITE_WITHIN).await;
             outcome = self.report_of_finished(&agent);
         }
-        let Some(outcome) = outcome else {
-            return;
-        };
-        if let Err(e) = settle(&self.store, &agent, outcome) {
-            tracing::warn!(agent = %agent.0, error = %e, "recording a role report failed");
+        if let Some(outcome) = outcome {
+            self.accept_report(&agent, outcome);
         }
+    }
+
+    fn accept_report(
+        self: &Arc<Self>,
+        agent: &AgentId,
+        outcome: std::result::Result<Value, String>,
+    ) {
+        match settle(&self.store, agent, outcome) {
+            Ok(true) => {
+                if let Err(e) = self.end_agent(agent) {
+                    tracing::warn!(agent = %agent.0, error = %e, "ending a reported role run failed");
+                }
+            }
+            Ok(false) => {}
+            Err(e) => {
+                tracing::warn!(agent = %agent.0, error = %e, "recording a role report failed")
+            }
+        }
+    }
+
+    fn reopen_for_role(self: &Arc<Self>, agent: &AgentId) -> Result<bool> {
+        let Some(row) = self.store.get_agent(agent)? else {
+            return Ok(false);
+        };
+        if row.archived || row.ended_at > 0 {
+            self.unarchive_agent(agent)?;
+        }
+        Ok(true)
     }
 
     pub(crate) fn watch_role_start(self: &Arc<Self>, agent: AgentId) {
@@ -277,7 +302,7 @@ impl Daemon {
         launch: &RoleLaunch,
         prompt: &str,
     ) -> Result<bool> {
-        if self.store.get_agent(agent)?.is_none() {
+        if !self.reopen_for_role(agent)? {
             return Ok(false);
         }
         remember(&self.store, agent, launch)?;
@@ -289,7 +314,86 @@ impl Daemon {
 
 #[cfg(test)]
 mod tests {
-    use super::report_in;
+    use super::*;
+    use crate::registry::tests::{seed_agent, seed_projects, seed_worktree, test_daemon};
+
+    const REPORT: &str = r#"{"status":"done","summary":"s","evidence":[],"notChecked":[],"decisions":[],"questions":[]}"#;
+
+    fn stage_agent(daemon: &Arc<Daemon>) -> AgentId {
+        seed_projects(daemon, &["p"]);
+        seed_worktree(daemon, "p", "root", "/berth-test/p", true);
+        seed_agent(daemon, "a1", "root", None);
+        let id = AgentId("a1".into());
+        let launch = RoleLaunch {
+            hub_key: "hub".into(),
+            work: "w1".into(),
+            run: RoleRun {
+                role: "planner".into(),
+                stage: Some("plan".into()),
+                task: Some("T-1".into()),
+                resume: None,
+            },
+        };
+        remember(&daemon.store, &id, &launch).unwrap();
+        id
+    }
+
+    fn ended(daemon: &Daemon, id: &AgentId) -> bool {
+        daemon.store.get_agent(id).unwrap().unwrap().is_ended()
+    }
+
+    #[test]
+    fn a_settled_role_report_ends_the_stage_session_and_stays_readable() {
+        let daemon = test_daemon();
+        let id = stage_agent(&daemon);
+
+        daemon.accept_report(&id, Ok(serde_json::from_str(REPORT).unwrap()));
+        assert!(ended(&daemon, &id));
+        assert!(matches!(
+            reported(&daemon.store, "hub", "w1").unwrap(),
+            Some(Reported::Report(report)) if report["status"] == "done"
+        ));
+
+        daemon.leave_ended(&id);
+        daemon.accept_report(&id, Err(CRASHED.to_owned()));
+        assert!(!ended(&daemon, &id), "a run settles once");
+        assert!(matches!(
+            reported(&daemon.store, "hub", "w1").unwrap(),
+            Some(Reported::Report(_))
+        ));
+    }
+
+    #[test]
+    fn a_failed_role_report_ends_the_stage_session_too() {
+        let daemon = test_daemon();
+        let id = stage_agent(&daemon);
+
+        daemon.accept_report(&id, Err("no block".into()));
+        assert!(ended(&daemon, &id));
+        assert!(matches!(
+            reported(&daemon.store, "hub", "w1").unwrap(),
+            Some(Reported::Failed(why)) if why == "no block"
+        ));
+    }
+
+    #[test]
+    fn a_role_resume_takes_an_ended_or_archived_stage_session_back() {
+        let daemon = test_daemon();
+        let id = stage_agent(&daemon);
+
+        daemon.end_agent(&id).unwrap();
+        assert!(daemon.ensure_not_ended(&id).is_err());
+        assert!(daemon.reopen_for_role(&id).unwrap());
+        assert!(daemon.ensure_not_ended(&id).is_ok());
+
+        daemon.end_agent(&id).unwrap();
+        daemon.archive_agent(&id).unwrap();
+        assert!(daemon.reopen_for_role(&id).unwrap());
+        let row = daemon.store.get_agent(&id).unwrap().unwrap();
+        assert!(!row.archived && row.ended_at == 0);
+
+        assert!(!daemon.reopen_for_role(&AgentId("gone".into())).unwrap());
+    }
 
     #[test]
     fn a_role_report_is_the_last_json_block_and_matches_its_status_line() {
