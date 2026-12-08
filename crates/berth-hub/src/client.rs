@@ -2,6 +2,7 @@ use crate::admin::{AdminChange, AdminView, MemberStatus};
 use crate::auth::flow::ProviderView;
 use crate::ceiling::{Ceiling, CeilingBody, CeilingReply};
 use crate::context::Touching;
+use crate::factory::FactoryView;
 use crate::hub_store::{StoreChange, StoreCommitted, StoreFile};
 use crate::machine_work::{MachineWork, PlacedWork, Placement, QueuedWork, WorkDone};
 use crate::machines::{MachineChange, MachineRegistration, MachineView};
@@ -509,6 +510,12 @@ impl HubClient {
     pub async fn work_items(&self) -> Result<Vec<WorkItemView>> {
         Ok(serde_json::from_value(
             self.work_items_call("/work-items").await?,
+        )?)
+    }
+
+    pub async fn factory(&self) -> Result<FactoryView> {
+        Ok(serde_json::from_value(
+            self.work_items_call("/factory").await?,
         )?)
     }
 

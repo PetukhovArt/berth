@@ -344,7 +344,12 @@ impl Daemon {
             match crate::role_run::reported(&self.store, hub_key, &item.id) {
                 Ok(None) => {}
                 Ok(Some(crate::role_run::Reported::Waiting)) => return,
-                Ok(Some(crate::role_run::Reported::Report(report))) => done.report = Some(report),
+                Ok(Some(crate::role_run::Reported::Report(report))) => {
+                    done.report = Some(report);
+                    if let Some(agent) = done.agent.clone() {
+                        done.spent = crate::role_spent::spent(self, &AgentId(agent)).await;
+                    }
+                }
                 Ok(Some(crate::role_run::Reported::Failed(error))) => done.error = Some(error),
                 Err(e) => {
                     tracing::warn!(work = %item.id, error = %e, "reading a role report failed");

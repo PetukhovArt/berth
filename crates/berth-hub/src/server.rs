@@ -178,8 +178,9 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
     let executor = {
         let rules = crate::rules::run::execute(state.clone());
         let sandboxes = crate::sandbox::keep(state.clone());
+        let factory = crate::factory::export(state.clone(), db.to_path_buf());
         async move {
-            tokio::join!(rules, sandboxes);
+            tokio::join!(rules, sandboxes, factory);
         }
     };
     let app = Router::new()
@@ -212,6 +213,7 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         .route("/rules/inbound", post(crate::rules::run::inbound))
         .route("/work-items", get(crate::work_items::list))
         .route("/work-items/log", get(crate::work_items::one))
+        .route("/factory", get(crate::factory::view))
         .route(
             "/rules/dispatch/done",
             post(crate::rules::run::dispatch_done),

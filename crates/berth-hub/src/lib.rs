@@ -3,6 +3,7 @@ mod auth;
 mod ceiling;
 pub mod client;
 mod context;
+mod factory;
 pub mod hub_store;
 pub mod login;
 mod machine_work;
@@ -32,12 +33,13 @@ pub use auth::mock;
 pub use auth::sessions::SessionView;
 pub use ceiling::Ceiling;
 pub use context::{Touching, NOTE_MAX_BYTES};
+pub use factory::{FactoryItem, FactoryView, Outlier, RoleBaseline};
 pub use hub_store::{
     StoreChange, StoreCommitted, StoreEntry, StoreFile, StoreMirror, STORE_FILE_MAX,
 };
 pub use machine_work::{
-    MachineWork, PlaceTarget, PlacedWork, Placement, QueuedWork, Requester, RoleRun, WorkDone,
-    WorkProject, WorkStatus,
+    MachineWork, PlaceTarget, PlacedWork, Placement, QueuedWork, Requester, RoleRun, Spent,
+    WorkDone, WorkProject, WorkStatus,
 };
 pub use machines::{MachineChange, MachineDetail, MachineRegistration, MachineView, TeamStatus};
 pub use mention::{mention_key, mentions_in};

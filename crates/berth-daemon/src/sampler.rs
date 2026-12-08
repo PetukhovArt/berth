@@ -256,26 +256,28 @@ fn transcript_inputs(
             SessionRef::Agent(id) => Some(id),
             SessionRef::Terminal(_) => None,
         })
-        .filter_map(|id| {
-            let agent = daemon.store.get_agent(id).ok().flatten()?;
-            if !agent::transcripts(agent.kind) {
-                return None;
-            }
-            let cwd = daemon
-                .store
-                .get_worktree(&agent.worktree_id)
-                .ok()
-                .flatten()
-                .map(|w| crate::workspace_worktree::launch_dir(&daemon.store, &w))?;
-            Some(AgentTranscript {
-                agent: id.clone(),
-                kind: agent.kind,
-                cwd,
-                session_id: agent.session_id.clone(),
-                hinted: daemon.transcript_path(id),
-            })
-        })
+        .filter_map(|id| transcript_of(daemon, id))
         .collect();
     inputs.extend(chat_inputs(daemon));
     inputs
+}
+
+pub(crate) fn transcript_of(daemon: &Daemon, id: &AgentId) -> Option<AgentTranscript> {
+    let agent = daemon.store.get_agent(id).ok().flatten()?;
+    if !agent::transcripts(agent.kind) {
+        return None;
+    }
+    let cwd = daemon
+        .store
+        .get_worktree(&agent.worktree_id)
+        .ok()
+        .flatten()
+        .map(|w| crate::workspace_worktree::launch_dir(&daemon.store, &w))?;
+    Some(AgentTranscript {
+        agent: id.clone(),
+        kind: agent.kind,
+        cwd,
+        session_id: agent.session_id.clone(),
+        hinted: daemon.transcript_path(id),
+    })
 }

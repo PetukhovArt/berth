@@ -267,6 +267,7 @@ async fn work_lands_on_the_machine_that_meets_its_labels_and_a_colleagues_laptop
         channel: Some("berth/fix-login".into()),
         error: None,
         report: None,
+        spent: None,
     })
     .await
     .unwrap();

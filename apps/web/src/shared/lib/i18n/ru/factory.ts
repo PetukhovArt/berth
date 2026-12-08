@@ -1,0 +1,18 @@
+export const factory = {
+  title: 'Фабрика',
+  action: { open: 'Открыть панель фабрики' },
+  updated: 'обновлено {time}',
+  refresh: 'Обновить',
+  failed: 'Панель фабрики не загрузилась: {message}',
+  empty: 'Work Item пока нет. Они появятся, когда правило назовёт его через work_item.',
+  waiting: 'Ждут вас',
+  live: 'идёт',
+  answers: { one: '{count} ответ', few: '{count} ответа', many: '{count} ответов', other: '{count} ответа' },
+  answersTitle: 'Сколько ваших ответов потребовал этот Work Item',
+  roles: 'Роли: медиана времени и токенов',
+  logScale: 'Полосы показывают медиану времени в логарифмической шкале.',
+  tokens: '{amount} токенов',
+  runs: { one: '{count} запуск', few: '{count} запуска', many: '{count} запусков', other: '{count} запуска' },
+  outliers: 'Запуски, далёкие от нормы роли',
+  openRun: 'Запуск {run}: открыть Channel его Work Item',
+};

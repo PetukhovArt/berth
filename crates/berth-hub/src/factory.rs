@@ -1,0 +1,473 @@
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::Result;
+use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::Json;
+use berth_core::TokenUsage;
+use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::rights::{authorize, Permission, Refusal};
+use crate::server::{Reply, Shared};
+use crate::store::now_ms;
+use crate::work_items::{view_rows, WorkItemView, SELECT_VIEW};
+
+const EXPORT_EVERY: Duration = Duration::from_secs(60);
+const DASHBOARD_CONTRACT_VERSION: i64 = 1;
+const MIN_SAMPLES_FOR_OUTLIERS: usize = 3;
+const OUTLIER_FACTOR: f64 = 3.0;
+const OUTLIERS_MAX: usize = 50;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FactoryItem {
+    #[serde(flatten)]
+    pub item: WorkItemView,
+    pub owner_answers: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RoleBaseline {
+    pub role: String,
+    pub runs: usize,
+    #[serde(default)]
+    pub median_ms: Option<i64>,
+    #[serde(default)]
+    pub median_tokens: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Outlier {
+    pub key: String,
+    pub run: String,
+    pub role: String,
+    #[serde(default)]
+    pub stage: Option<String>,
+    pub at: i64,
+    #[serde(default)]
+    pub duration_ms: Option<i64>,
+    #[serde(default)]
+    pub tokens: Option<u64>,
+    #[serde(default)]
+    pub time_over_median: Option<f64>,
+    #[serde(default)]
+    pub tokens_over_median: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FactoryView {
+    pub items: Vec<FactoryItem>,
+    pub roles: Vec<RoleBaseline>,
+    pub outliers: Vec<Outlier>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct RoleSample {
+    key: String,
+    run: String,
+    at: i64,
+    role: String,
+    stage: Option<String>,
+    status: Option<String>,
+    agent: Option<String>,
+    machine: Option<String>,
+    duration_ms: Option<i64>,
+    tokens: Option<u64>,
+}
+
+pub(crate) fn total_tokens(usage: &TokenUsage) -> u64 {
+    usage
+        .by_model
+        .iter()
+        .map(|m| m.input + m.output + m.cache_read + m.cache_write_5m + m.cache_write_1h)
+        .sum()
+}
+
+fn samples(db: &Connection) -> Result<Vec<RoleSample>> {
+    let mut st = db.prepare(
+        "SELECT key, run, at, detail FROM work_item_log WHERE kind = 'reported' ORDER BY at, key, n",
+    )?;
+    let rows = st
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, Option<String>>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let text = |d: &Value, k: &str| d[k].as_str().map(str::to_owned);
+    Ok(rows
+        .into_iter()
+        .filter_map(|(key, run, at, detail)| {
+            let d: Value = serde_json::from_str(&detail?).ok()?;
+            Some(RoleSample {
+                key,
+                run: run.unwrap_or_default(),
+                at,
+                role: text(&d, "role")?,
+                stage: text(&d, "stage"),
+                status: text(&d, "status"),
+                agent: text(&d, "agent").filter(|a| !a.is_empty()),
+                machine: text(&d, "machine"),
+                duration_ms: d["duration_ms"].as_i64(),
+                tokens: d["tokens"].as_u64(),
+            })
+        })
+        .collect())
+}
+
+fn median<T: Copy + Ord>(mut values: Vec<T>) -> Option<T> {
+    values.sort_unstable();
+    values.get(values.len() / 2).copied()
+}
+
+fn far_from(value: Option<f64>, median: Option<f64>) -> Option<f64> {
+    let factor = value? / median.filter(|m| *m > 0.0)?;
+    (factor >= OUTLIER_FACTOR || factor <= 1.0 / OUTLIER_FACTOR).then_some(factor)
+}
+
+fn baselines(samples: &[RoleSample]) -> (Vec<RoleBaseline>, Vec<Outlier>) {
+    let mut by_role: BTreeMap<&str, Vec<&RoleSample>> = BTreeMap::new();
+    for s in samples {
+        by_role.entry(&s.role).or_default().push(s);
+    }
+    let mut roles = Vec::new();
+    let mut outliers = Vec::new();
+    for (role, runs) in by_role {
+        let times: Vec<i64> = runs.iter().filter_map(|s| s.duration_ms).collect();
+        let tokens: Vec<u64> = runs.iter().filter_map(|s| s.tokens).collect();
+        let (time_n, tokens_n) = (times.len(), tokens.len());
+        let baseline = RoleBaseline {
+            role: role.to_owned(),
+            runs: runs.len(),
+            median_ms: median(times),
+            median_tokens: median(tokens),
+        };
+        let time_median = baseline
+            .median_ms
+            .filter(|_| time_n >= MIN_SAMPLES_FOR_OUTLIERS);
+        let tokens_median = baseline
+            .median_tokens
+            .filter(|_| tokens_n >= MIN_SAMPLES_FOR_OUTLIERS);
+        for s in runs {
+            let time_over_median = far_from(
+                s.duration_ms.map(|v| v as f64),
+                time_median.map(|m| m as f64),
+            );
+            let tokens_over_median =
+                far_from(s.tokens.map(|v| v as f64), tokens_median.map(|m| m as f64));
+            if time_over_median.is_some() || tokens_over_median.is_some() {
+                outliers.push(Outlier {
+                    key: s.key.clone(),
+                    run: s.run.clone(),
+                    role: s.role.clone(),
+                    stage: s.stage.clone(),
+                    at: s.at,
+                    duration_ms: s.duration_ms,
+                    tokens: s.tokens,
+                    time_over_median,
+                    tokens_over_median,
+                });
+            }
+        }
+        roles.push(baseline);
+    }
+    outliers.sort_by_key(|o| std::cmp::Reverse(o.at));
+    outliers.truncate(OUTLIERS_MAX);
+    (roles, outliers)
+}
+
+fn owner_answers(db: &Connection) -> Result<BTreeMap<String, i64>> {
+    let mut st =
+        db.prepare("SELECT key, COUNT(*) FROM work_item_log WHERE kind = 'answered' GROUP BY key")?;
+    let rows = st
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+        .collect::<rusqlite::Result<BTreeMap<_, _>>>()?;
+    Ok(rows)
+}
+
+fn items(db: &Connection) -> Result<Vec<FactoryItem>> {
+    let answers = owner_answers(db)?;
+    let mut items: Vec<FactoryItem> = view_rows(db, SELECT_VIEW, [])?
+        .into_iter()
+        .map(|item| FactoryItem {
+            owner_answers: answers.get(&item.key).copied().unwrap_or(0),
+            item,
+        })
+        .collect();
+    items.sort_by(|a, b| {
+        b.item
+            .waiting
+            .cmp(&a.item.waiting)
+            .then(b.item.updated_at.cmp(&a.item.updated_at))
+    });
+    Ok(items)
+}
+
+pub(crate) fn factory_view(db: &Connection) -> Result<FactoryView> {
+    let (roles, outliers) = baselines(&samples(db)?);
+    Ok(FactoryView {
+        items: items(db)?,
+        roles,
+        outliers,
+    })
+}
+
+pub(crate) async fn view(State(s): State<Shared>, headers: HeaderMap) -> Reply {
+    let store = s.store.lock().unwrap();
+    authorize(&store, &headers, Permission::RulesWrite)?;
+    let view = factory_view(&store.db).map_err(Refusal::Internal)?;
+    Ok(Json(json!(view)))
+}
+
+type LogRow = (
+    String,
+    i64,
+    i64,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+type RunRow = (
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    i64,
+    i64,
+);
+
+struct DashboardCopy {
+    items: Vec<FactoryItem>,
+    log: Vec<LogRow>,
+    samples: Vec<RoleSample>,
+    runs: Vec<RunRow>,
+}
+
+fn changes_since_last_export(db: &Connection) -> Result<(i64, i64, i64)> {
+    Ok(db.query_row(
+        "SELECT (SELECT COUNT(*) FROM work_item_log), (SELECT COALESCE(MAX(at), 0) FROM work_item_log),
+                (SELECT COALESCE(MAX(updated_at), 0) FROM rule_runs)",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?)
+}
+
+fn read_copy(db: &Connection) -> Result<DashboardCopy> {
+    let mut st = db.prepare(
+        "SELECT key, n, at, kind, from_state, to_state, run, detail FROM work_item_log ORDER BY key, n",
+    )?;
+    let log = st
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+                r.get(7)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<LogRow>>>()?;
+    let mut st = db.prepare(
+        "SELECT id, rule, status, state, reason, work_item, created_at, updated_at FROM rule_runs
+         WHERE work_item IS NOT NULL ORDER BY created_at",
+    )?;
+    let runs = st
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+                r.get(7)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<RunRow>>>()?;
+    Ok(DashboardCopy {
+        items: items(db)?,
+        log,
+        samples: samples(db)?,
+        runs,
+    })
+}
+
+const COPY_TABLES: &str = "
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE work_items (
+      key TEXT PRIMARY KEY, state TEXT NOT NULL, created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL, waiting INTEGER NOT NULL, waiting_for TEXT, live_run TEXT,
+      owner_answers INTEGER NOT NULL);
+    CREATE TABLE work_item_log (
+      key TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL,
+      from_state TEXT, to_state TEXT, run TEXT, detail TEXT, PRIMARY KEY (key, n));
+    CREATE TABLE role_runs (
+      key TEXT NOT NULL, run TEXT NOT NULL, at INTEGER NOT NULL, role TEXT NOT NULL, stage TEXT,
+      status TEXT, agent TEXT, machine TEXT, duration_ms INTEGER, tokens INTEGER);
+    CREATE TABLE rule_runs (
+      id TEXT PRIMARY KEY, rule TEXT NOT NULL, status TEXT NOT NULL, state TEXT NOT NULL,
+      reason TEXT, work_item TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);";
+
+fn write_copy(path: &Path, copy: &DashboardCopy) -> Result<()> {
+    let _ = std::fs::remove_file(path);
+    let mut db = Connection::open(path)?;
+    db.execute_batch(COPY_TABLES)?;
+    let tx = db.transaction()?;
+    tx.execute(
+        "INSERT INTO meta (key, value) VALUES ('contract', ?1), ('exported_at', ?2)",
+        params![DASHBOARD_CONTRACT_VERSION.to_string(), now_ms().to_string()],
+    )?;
+    for f in &copy.items {
+        let i = &f.item;
+        tx.execute(
+            "INSERT INTO work_items VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                i.key,
+                i.state,
+                i.created_at,
+                i.updated_at,
+                i.waiting,
+                i.waiting_for,
+                i.live_run,
+                f.owner_answers
+            ],
+        )?;
+    }
+    for r in &copy.log {
+        tx.execute(
+            "INSERT INTO work_item_log VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![r.0, r.1, r.2, r.3, r.4, r.5, r.6, r.7],
+        )?;
+    }
+    for s in &copy.samples {
+        tx.execute(
+            "INSERT INTO role_runs VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                s.key,
+                s.run,
+                s.at,
+                s.role,
+                s.stage,
+                s.status,
+                s.agent,
+                s.machine,
+                s.duration_ms,
+                s.tokens.map(|t| t as i64)
+            ],
+        )?;
+    }
+    for r in &copy.runs {
+        tx.execute(
+            "INSERT INTO rule_runs VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![r.0, r.1, r.2, r.3, r.4, r.5, r.6, r.7],
+        )?;
+    }
+    tx.commit()?;
+    db.close().map_err(|(_, e)| e)?;
+    Ok(())
+}
+
+pub(crate) fn copy_path(db: &Path) -> PathBuf {
+    let stem = db
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "hub".to_owned());
+    db.with_file_name(format!("{stem}.factory.db"))
+}
+
+fn set_readonly(path: &Path, readonly: bool) -> std::io::Result<()> {
+    let mut perms = std::fs::metadata(path)?.permissions();
+    #[allow(
+        clippy::permissions_set_readonly_false,
+        reason = "the hub replaces its own read-only dashboard copy"
+    )]
+    perms.set_readonly(readonly);
+    std::fs::set_permissions(path, perms)
+}
+
+pub(crate) fn export_read_only_copy(db: &Connection, to: &Path) -> Result<()> {
+    let copy = read_copy(db)?;
+    let fresh = to.with_extension("db.new");
+    write_copy(&fresh, &copy)?;
+    if to.exists() {
+        set_readonly(to, false)?;
+    }
+    std::fs::rename(&fresh, to)?;
+    set_readonly(to, true)?;
+    Ok(())
+}
+
+pub(crate) async fn export(state: Shared, db: PathBuf) {
+    let to = copy_path(&db);
+    let mut exported = None;
+    loop {
+        let done = {
+            let store = state.store.lock().unwrap();
+            match changes_since_last_export(&store.db) {
+                Ok(now) if exported == Some(now) && to.exists() => Ok(None),
+                Ok(now) => export_read_only_copy(&store.db, &to).map(|()| Some(now)),
+                Err(e) => Err(e),
+            }
+        };
+        match done {
+            Ok(Some(now)) => exported = Some(now),
+            Ok(None) => {}
+            Err(e) => {
+                tracing::debug!(error = %e, path = %to.display(), "exporting the factory copy failed")
+            }
+        }
+        tokio::time::sleep(EXPORT_EVERY).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(role: &str, duration_ms: i64, tokens: u64) -> RoleSample {
+        RoleSample {
+            key: format!("k{duration_ms}"),
+            run: format!("r{duration_ms}"),
+            at: duration_ms,
+            role: role.to_owned(),
+            stage: None,
+            status: Some("done".to_owned()),
+            agent: None,
+            machine: None,
+            duration_ms: Some(duration_ms),
+            tokens: Some(tokens),
+        }
+    }
+
+    #[test]
+    fn a_run_three_times_off_its_roles_median_is_an_outlier() {
+        let runs = vec![
+            sample("triage", 1_000, 100),
+            sample("triage", 1_100, 110),
+            sample("triage", 900, 90),
+            sample("triage", 9_000, 105),
+            sample("planner", 50_000, 10),
+        ];
+        let (roles, outliers) = baselines(&runs);
+        assert_eq!(roles.len(), 2);
+        let triage = roles.iter().find(|r| r.role == "triage").unwrap();
+        assert_eq!(triage.median_ms, Some(1_100));
+        assert_eq!(outliers.len(), 1, "{outliers:?}");
+        assert_eq!(outliers[0].run, "r9000");
+        assert!(outliers[0].tokens_over_median.is_none());
+    }
+}

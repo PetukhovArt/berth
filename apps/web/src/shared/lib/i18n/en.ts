@@ -34,7 +34,8 @@ import { hub } from './en/hub';
 import { diagnostics } from './en/diagnostics';
 import { rules } from './en/rules';
 import { work } from './en/work';
+import { factory } from './en/factory';
 import { access } from './en/access';
 import { apps } from './en/apps';
 
-export const en = { common, shell, settings, commands, agents, connectors, atlassian, jira, confluence, reviews, forge, content, files, remote, push, mobile, workbench, hot, update, cleanup, attention, feedback, gitStep, taskNote, checkpoints, router, voice, inspector, titleBar, chat, host, hub, search, diagnostics, rules, work, access, apps } as const;
+export const en = { common, shell, settings, commands, agents, connectors, atlassian, jira, confluence, reviews, forge, content, files, remote, push, mobile, workbench, hot, update, cleanup, attention, feedback, gitStep, taskNote, checkpoints, router, voice, inspector, titleBar, chat, host, hub, search, diagnostics, rules, work, factory, access, apps } as const;

@@ -36,7 +36,8 @@ import { hub } from './ru/hub';
 import { diagnostics } from './ru/diagnostics';
 import { rules } from './ru/rules';
 import { work } from './ru/work';
+import { factory } from './ru/factory';
 import { access } from './ru/access';
 import { apps } from './ru/apps';
 
-export const ru: Translation<typeof en> = { common, shell, settings, commands, agents, connectors, atlassian, jira, confluence, reviews, forge, content, files, remote, push, mobile, workbench, hot, update, cleanup, attention, feedback, gitStep, taskNote, checkpoints, router, voice, inspector, titleBar, chat, host, hub, search, diagnostics, rules, work, access, apps };
+export const ru: Translation<typeof en> = { common, shell, settings, commands, agents, connectors, atlassian, jira, confluence, reviews, forge, content, files, remote, push, mobile, workbench, hot, update, cleanup, attention, feedback, gitStep, taskNote, checkpoints, router, voice, inspector, titleBar, chat, host, hub, search, diagnostics, rules, work, factory, access, apps };

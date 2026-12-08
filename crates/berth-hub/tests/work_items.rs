@@ -248,3 +248,47 @@ reaction:
     assert_eq!(items.len(), 1);
     assert!(items[0].waiting, "{items:?}");
 }
+
+#[tokio::test]
+async fn the_factory_view_lists_the_waiting_work_item_and_the_dashboard_copy_refuses_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, url) = start(&dir.path().join("hub.db")).await;
+    let ann = HubClient::new(&url, &member(&url).await).unwrap();
+    publish(
+        &ann,
+        r#"v: 1
+name: blocked
+trigger:
+  on: app.called
+  work_item: "{{payload.key}}"
+reaction:
+  steps:
+    - transition: { from: new, to: blocked }
+    - ask: { id: unblock, text: "unblock?", options: [retry, close] }
+"#,
+    )
+    .await;
+    assert_eq!(ann.rule_inbound(&about("e1", "K-9")).await.unwrap(), 1);
+
+    let view = ann.factory().await.unwrap();
+    assert_eq!(view.items.len(), 1);
+    assert!(view.items[0].item.waiting, "{view:?}");
+    assert_eq!(view.items[0].item.state, "blocked");
+
+    let copy = dir.path().join("hub.factory.db");
+    for _ in 0..50 {
+        if copy.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let db = rusqlite::Connection::open(&copy).unwrap();
+    let contract: String = db
+        .query_row("SELECT value FROM meta WHERE key = 'contract'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(contract, "1");
+    let wrote = db.execute("DELETE FROM meta", []);
+    assert!(wrote.is_err(), "the dashboard copy took a write");
+}

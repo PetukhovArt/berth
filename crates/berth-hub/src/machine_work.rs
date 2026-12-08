@@ -164,6 +164,15 @@ pub struct WorkDone {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spent: Option<Spent>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Spent {
+    pub duration_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<berth_core::TokenUsage>,
 }
 
 pub(crate) fn prepare_machine_work(db: &Connection) -> Result<()> {

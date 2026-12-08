@@ -104,7 +104,15 @@ pub(crate) fn settle(
     let report = done.report.clone().unwrap_or(Value::Null);
     if let Some(key) = &role.task {
         let agent = done.agent.as_deref().unwrap_or_default();
-        work_items::reported(db, key, &fed.run, role, (agent, &fed.machine_name), &report)?;
+        work_items::reported(
+            db,
+            key,
+            &fed.run,
+            role,
+            (agent, &fed.machine_name),
+            &report,
+            done.spent.as_ref(),
+        )?;
     }
     Ok(Settled::Feed(InputKind::StepDone {
         step,

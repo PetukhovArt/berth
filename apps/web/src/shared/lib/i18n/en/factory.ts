@@ -1,0 +1,18 @@
+export const factory = {
+  title: 'Factory',
+  action: { open: 'Open the Factory panel' },
+  updated: 'updated {time}',
+  refresh: 'Refresh',
+  failed: 'The Factory panel did not load: {message}',
+  empty: 'No Work Items yet. They appear once a rule names one with work_item.',
+  waiting: 'Waiting on you',
+  live: 'running',
+  answers: { one: '{count} answer', other: '{count} answers' },
+  answersTitle: 'Your answers this Work Item took',
+  roles: 'Roles: median time and tokens',
+  logScale: 'Bars use a log scale of the median time.',
+  tokens: '{amount} tokens',
+  runs: { one: '{count} run', other: '{count} runs' },
+  outliers: 'Runs far from their role',
+  openRun: 'Run {run}: open the Channel of its Work Item',
+};

@@ -437,6 +437,35 @@ it go on. For a person with `admin.manage`, `GET /store` shows `mirror`: the URL
 pushed with its time (`pushed`, `pushed_at_ms`), and the last error (`error`, `error_at_ms`). The hub
 a daemon runs for you alone mirrors nothing.
 
+## Factory data
+
+The Factory panel in the desktop app (the sidebar button, or `Open the Factory panel` in the command
+palette) reads every hub you reach. It lists the Work Items that wait on you first, with the question
+they wait on, then the rest grouped by state with the number of your answers each one took. Below
+them each role's median time and tokens, the time on a log scale, and the runs at least three times
+slower or faster, or heavier or lighter, than their role's median once the role has three runs.
+Clicking a row opens the Work Item's Channel, where its runs post. Time counts from the start of the
+role's Agent to its report; tokens are read from the Agent's transcript, so a harness the daemon
+cannot read reports time only.
+
+For a dashboard of your own (Grafana, Metabase, a notebook), the hub writes a copy of the factory's
+data every minute, when something changed, to `<db>.factory.db` beside its database: `hub.db`
+gives `hub.factory.db`. The file is a SQLite database marked read-only, made beside it and renamed
+over it, so a reader never sees half of it and never reaches the hub's own database. Open it
+read-only (`file:hub.factory.db?mode=ro`); a write is refused, and the next copy replaces the file
+anyway. Its tables are the contract, at the version in `meta`:
+
+| Table | Columns |
+| --- | --- |
+| `meta` | `key`, `value`: `contract` (now `1`) and `exported_at` (ms since the epoch) |
+| `work_items` | `key`, `state`, `created_at`, `updated_at`, `waiting` (0 or 1), `waiting_for`, `live_run`, `owner_answers` |
+| `work_item_log` | `key`, `n`, `at`, `kind`, `from_state`, `to_state`, `run`, `detail` (JSON) |
+| `role_runs` | `key`, `run`, `at`, `role`, `stage`, `status`, `agent`, `machine`, `duration_ms`, `tokens` |
+| `rule_runs` | `id`, `rule`, `status`, `state`, `reason`, `work_item`, `created_at`, `updated_at` (runs of a Work Item only) |
+
+Times are milliseconds since the epoch. A new column may be added within a contract version; a
+renamed or removed one raises it.
+
 ## Machines
 
 Every daemon that reaches a hub registers itself as a Machine: a name (`machine_name`, the host name

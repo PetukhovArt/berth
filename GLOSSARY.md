@@ -243,6 +243,10 @@ _Avoid_: cron job, automation, scheduled prompt (that is a rule with a schedule 
 The hub's record of one task handed to rules, kept across runs (`crates/berth-hub/src/work_items.rs`): a key (the tracker issue key, the same as its Channel's, or a key the factory makes for a note with no issue), a state and a log. A Trigger names the key with `work_item`; the first Event with a new key makes the Work Item in state `new`. The state is the fold of the log (`created`, `moved`; a `refused` transition or a `run_refused` changes nothing), and the `transition` step appends a move only while the state is still the expected `from`. At most one run per key is live, across all rules.
 _Avoid_: task (an Agent's job in a Worktree), ticket, job; `QueuedWork` is work placed on a Machine
 
+**Factory copy**
+The read-only SQLite file `<db>.factory.db` the hub writes beside its database every minute (`crates/berth-hub/src/factory.rs`) for outside dashboards: Work Items, their log, role runs with time and tokens, and their rule runs. Its tables are a contract with a version in `meta`, listed in `docs/team-hub.md`. The Factory panel reads the same numbers live through `GET /factory`.
+_Avoid_: export, analytics database
+
 **Work canvas**
 The desktop app's dock panel (`apps/web/src/widgets/work-canvas`) that draws the owner's open issues of the bound tracker, epics beside their sub-issues, and the owner's pull requests beside the issues they link, each coloured by whose move it is (`Turn`: owner, CI, reviewer, merge, factory). The daemon assembles it on the tracker call `map` (`crates/berth-daemon/src/tracker/work_map.rs`) from the tracker, the forge watcher's pull requests and the hub's Work Items.
 _Avoid_: board, dashboard

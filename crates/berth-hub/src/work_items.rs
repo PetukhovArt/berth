@@ -232,7 +232,9 @@ pub(crate) fn reported(
     role: &RoleRun,
     (agent, machine): (&str, &str),
     report: &Value,
+    spent: Option<&crate::machine_work::Spent>,
 ) -> Result<()> {
+    let tokens = spent.and_then(|s| s.tokens.as_ref());
     append(
         db,
         key,
@@ -248,6 +250,9 @@ pub(crate) fn reported(
                 "machine": machine,
                 "status": report["status"],
                 "summary": report["summary"],
+                "duration_ms": spent.map(|s| s.duration_ms),
+                "tokens": tokens.map(crate::factory::total_tokens),
+                "by_model": tokens.map(|t| &t.by_model),
             }),
         },
     )?;
@@ -369,7 +374,7 @@ pub(crate) fn transition(
     )))
 }
 
-const SELECT_VIEW: &str = "SELECT w.key, w.created_at,
+pub(crate) const SELECT_VIEW: &str = "SELECT w.key, w.created_at,
        (SELECT MAX(at) FROM work_item_log l WHERE l.key = w.key),
        (SELECT id FROM rule_runs r WHERE r.work_item = w.key AND r.status = 'live' LIMIT 1),
        EXISTS(SELECT 1 FROM rule_waits q JOIN rule_runs r ON r.id = q.run
@@ -385,7 +390,11 @@ const SELECT_VIEW: &str = "SELECT w.key, w.created_at,
         ORDER BY m.created_at LIMIT 1)
      FROM work_items w";
 
-fn view_rows(db: &Connection, sql: &str, p: impl rusqlite::Params) -> Result<Vec<WorkItemView>> {
+pub(crate) fn view_rows(
+    db: &Connection,
+    sql: &str,
+    p: impl rusqlite::Params,
+) -> Result<Vec<WorkItemView>> {
     let mut st = db.prepare(sql)?;
     let rows = st
         .query_map(p, |r| {

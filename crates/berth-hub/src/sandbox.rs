@@ -349,6 +349,7 @@ impl Store {
                 channel: None,
                 error: Some(error.to_owned()),
                 report: None,
+                spent: None,
             };
             self.feed_placed(&fed, &done, out)?;
         }
