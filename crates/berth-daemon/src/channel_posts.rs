@@ -200,6 +200,25 @@ async fn waiting_reply(hub: &HubClient, owner: &str, p: &Pending) -> Option<Repl
     owner_reply(&events, p.seq, owner, &p.options)
 }
 
+async fn open_cards(hub: &HubClient, owner: &str) -> Vec<Pending> {
+    let Ok(items) = hub.work_items().await else {
+        return Vec::new();
+    };
+    items
+        .into_iter()
+        .filter_map(|item| item.card)
+        .filter(|card| !card.channel.is_empty())
+        .map(|card| Pending {
+            channel: card.channel,
+            seq: card.seq,
+            agent: AgentId(String::new()),
+            member: owner.to_owned(),
+            title: String::new(),
+            options: Vec::new(),
+        })
+        .collect()
+}
+
 fn asker_alive(store: &Store, agent: &AgentId) -> bool {
     store
         .get_agent(agent)
@@ -250,13 +269,10 @@ pub async fn open_questions(store: &Store) -> Result<Vec<ChannelEvent>> {
 pub(crate) async fn open_questions_in(store: &Store, hubs: &RuleHubs) -> Result<Vec<ChannelEvent>> {
     let mut out = Vec::new();
     for (key, hub) in asking_hubs_team_first(hubs) {
-        let pending: Vec<Pending> = load_pending(store, key)?
+        let mut pending: Vec<Pending> = load_pending(store, key)?
             .into_iter()
             .filter(|p| asker_alive(store, &p.agent))
             .collect();
-        if pending.is_empty() {
-            continue;
-        }
         let owner = match hub.me().await {
             Ok(me) => me.id,
             Err(e) => {
@@ -268,10 +284,12 @@ pub(crate) async fn open_questions_in(store: &Store, hubs: &RuleHubs) -> Result<
             .iter()
             .map(|p| (p.member.clone(), p.agent.clone()))
             .collect();
+        pending.extend(open_cards(hub, &owner).await);
         let own = Own::new(owner.clone(), askers);
         let marked = hub_mark(hubs, key);
         for p in &pending {
-            let Ok(events) = hub.read(&p.channel, p.seq - 1, Some(&p.member)).await else {
+            let as_agent = (!p.agent.as_str().is_empty()).then_some(p.member.as_str());
+            let Ok(events) = hub.read(&p.channel, p.seq - 1, as_agent).await else {
                 continue;
             };
             if let Some(event) = open_request(&events, p, &owner) {
@@ -325,6 +343,19 @@ pub(crate) async fn answer_posted_in(
         if let Some(pending) = find_pending(store, key, channel, request)? {
             held = Some((hub, pending));
             break;
+        }
+    }
+    if held.is_none() {
+        for (_, hub) in asking_hubs_team_first(hubs) {
+            let Ok(me) = hub.me().await else { continue };
+            let card = open_cards(hub, &me.id)
+                .await
+                .into_iter()
+                .find(|card| card.channel == channel && card.seq == request);
+            if let Some(card) = card {
+                held = Some((hub, card));
+                break;
+            }
         }
     }
     let Some((hub, pending)) = held else {

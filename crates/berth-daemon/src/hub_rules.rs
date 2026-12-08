@@ -460,6 +460,55 @@ reaction:
         assert!(team.rules().await.unwrap().is_empty());
     }
 
+    #[tokio::test]
+    async fn an_open_card_of_a_work_item_is_in_the_inbox_and_takes_a_free_text_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_hub, embedded) = test_hub(dir.path(), "embedded").await;
+        let hubs = RuleHubs {
+            embedded: Ok(embedded.clone()),
+            team: None,
+        };
+        let store = Store::open_in_memory().unwrap();
+        let key = "org/app#7";
+        embedded.create_channel(key).await.unwrap();
+        let owner = embedded.me().await.unwrap().id;
+        let db = rusqlite::Connection::open(dir.path().join("embedded.db")).unwrap();
+        let tags = json!([["request", "question"]]).to_string();
+        db.execute(
+            "INSERT INTO events (kind, author, channel, tags, content, created_at)
+             VALUES (?1, ?2, ?3, ?4, 'Plan for org/app#7', 0)",
+            rusqlite::params![berth_hub::KIND_REQUEST, owner, key, tags],
+        )
+        .unwrap();
+        let seq = db.last_insert_rowid();
+        db.execute(
+            "INSERT INTO work_items (key, created_at) VALUES (?1, 0)",
+            [key],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO work_item_cards
+             (work_item, seq, channel, owner, run, report, text, status, created_at)
+             VALUES (?1, ?2, ?1, ?3, 'r', '{}', 'Plan', 'open', 0)",
+            rusqlite::params![key, seq, owner],
+        )
+        .unwrap();
+
+        let open = open_questions_in(&store, &hubs).await.unwrap();
+        let listed: Vec<(&str, i64)> = open.iter().map(|e| (e.channel.as_str(), e.seq)).collect();
+        assert_eq!(listed, [(key, seq)]);
+
+        let answered = answer_posted_in(&store, &hubs, key, seq, "approve\nQ1: B")
+            .await
+            .unwrap()
+            .expect("the answer did not find the open card");
+        assert_eq!(answered.content, "approve\nQ1: B");
+        assert!(
+            open_questions_in(&store, &hubs).await.unwrap().is_empty(),
+            "an answered card stayed in the Inbox"
+        );
+    }
+
     fn webhook_rule(name: &str) -> String {
         let rule = Rule {
             v: RULE_VERSION,

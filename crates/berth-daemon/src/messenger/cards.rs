@@ -336,6 +336,7 @@ mod tests {
             card: Some(berth_hub::CardView {
                 seq,
                 text: "Plan card".to_owned(),
+                channel: String::new(),
             }),
         }
     }

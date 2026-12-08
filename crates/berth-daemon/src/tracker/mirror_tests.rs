@@ -291,6 +291,7 @@ async fn an_open_plan_card_is_posted_to_the_issue_once() {
     with_card.card = Some(berth_hub::CardView {
         seq: 4,
         text: "Plan for org/app#7".into(),
+        channel: String::new(),
     });
 
     bench.pass(std::slice::from_ref(&with_card)).await;

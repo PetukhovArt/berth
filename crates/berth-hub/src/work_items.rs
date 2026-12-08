@@ -47,6 +47,8 @@ pub struct WorkItemView {
 pub struct CardView {
     pub seq: i64,
     pub text: String,
+    #[serde(default)]
+    pub channel: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -383,6 +385,8 @@ pub(crate) const SELECT_VIEW: &str = "SELECT w.key, w.created_at,
         ORDER BY seq DESC LIMIT 1),
        (SELECT text FROM work_item_cards c WHERE c.work_item = w.key AND c.status = 'open'
         ORDER BY seq DESC LIMIT 1),
+       (SELECT channel FROM work_item_cards c WHERE c.work_item = w.key AND c.status = 'open'
+        ORDER BY seq DESC LIMIT 1),
        (SELECT json_extract(m.result, '$.waiting') FROM machine_work m
           JOIN rule_runs r ON r.id = m.run
         WHERE r.work_item = w.key AND r.status = 'live' AND m.status = 'unplaced'
@@ -407,13 +411,18 @@ pub(crate) fn view_rows(
                 r.get::<_, Option<i64>>(5)?,
                 r.get::<_, Option<String>>(6)?,
                 r.get::<_, Option<String>>(7)?,
+                r.get::<_, Option<String>>(8)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     rows.into_iter()
         .map(
-            |(key, created_at, updated_at, live_run, waiting, seq, text, waiting_for)| {
-                let card = seq.zip(text).map(|(seq, text)| CardView { seq, text });
+            |(key, created_at, updated_at, live_run, waiting, seq, text, channel, waiting_for)| {
+                let card = seq.zip(text).map(|(seq, text)| CardView {
+                    seq,
+                    text,
+                    channel: channel.unwrap_or_default(),
+                });
                 Ok(WorkItemView {
                     state: state(db, &key)?.unwrap_or_else(|| WORK_ITEM_NEW.to_owned()),
                     key,
