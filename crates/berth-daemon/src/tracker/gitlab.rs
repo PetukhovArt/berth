@@ -57,6 +57,10 @@ impl Gitlab {
         Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
     }
 
+    pub(crate) async fn read(&self, path: &str) -> Result<Value> {
+        self.get(path).await
+    }
+
     async fn get(&self, path: &str) -> Result<Value> {
         self.send(self.request(Method::GET, path)).await
     }
@@ -327,7 +331,7 @@ impl Gitlab {
     }
 }
 
-fn encode(text: &str) -> String {
+pub(crate) fn encode(text: &str) -> String {
     text.bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {

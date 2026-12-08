@@ -61,7 +61,7 @@ pub struct Config {
     pub container_env: Vec<String>,
     pub container_memory: Option<String>,
     pub model_rates: berth_core::model_access::ModelRates,
-    pub jig_root: Option<String>,
+    pub review_process: Vec<String>,
 }
 
 impl Default for Config {
@@ -107,7 +107,7 @@ impl Default for Config {
             container_env: Vec::new(),
             container_memory: None,
             model_rates: Default::default(),
-            jig_root: None,
+            review_process: Vec::new(),
         }
     }
 }

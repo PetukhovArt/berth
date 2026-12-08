@@ -84,7 +84,7 @@ file or a missing key means the default.
 | `container_network` | `open` | `open` puts container Agents on the `berth-agents` bridge network, with traffic between containers off; they reach the internet and the LAN but not this machine's loopback. `none` gives them no network |
 | `container_env` | `[]` | names of variables copied from the daemon's environment into each container Agent, such as `["ANTHROPIC_API_KEY", "GH_TOKEN"]`; nothing else from this machine enters: no `~/.ssh`, no `~/.claude`, no subscription login |
 | `container_memory` | none | a memory cap for each container Agent, in the runtime's form, such as `4g` |
-| `jig_root` | none | the jig plugin directory or a jig checkout; the factory's `deliver` step with `via: hand_back` runs `node <jig_root>/bin/jig.mjs mr handback`. Unset, the daemon looks for `jig.mjs` on its PATH, which only a Claude Code session has |
+| `review_process` | `[]` | the command that knows the team's review process, as a list: the program and its first arguments, such as `["node", "/path/to/jig/bin/jig.mjs", "mr"]`. The daemon appends `status --json` to learn which of your merge requests the team sent back, and `handback <iid> --json` for a `deliver` step with `via: hand_back` (see below). Empty, GitLab merge requests raise no `forge.returned` and a hand back is `not_configured` |
 | `model_rates` | `{}` | rates per million tokens by model id prefix, used to show a cost for sessions on your own sign-in, like `{"claude-sonnet": {"input": 3, "output": 15}}`; `cache_read`, `cache_write_5m` and `cache_write_1h` are optional. The longest matching prefix wins; berth has no prices of its own, and empty shows tokens only |
 | `shared_setup` | none | a directory, or a git URL, holding the skills, MCP servers, hooks, Claude plugins and instructions berth installs into every project (see below) |
 | `providers` | `{}` | which agents berth may start. `providers.acp.<id>` turns a chat (ACP) provider on or off with `enabled`, or defines one with `name`, `command`, `args` and `driver`; `providers.<kind>.enabled` set to `false` turns off a terminal agent such as `cursor`. Settings > Providers writes it (see [Chat or terminal](#chat-or-terminal)) |
@@ -327,6 +327,24 @@ card goes to the Project named like the tracker's repository, or else to the fir
 that Workspace. A button press counts like the same answer in the Inbox, and the card's buttons are
 then removed. Only presses by `messenger_telegram_owner` are taken, so set it too. To reject with a
 reason or to edit a card, answer it in berth.
+
+### Team review process
+
+Each team sends a merge request back to its author its own way: a tracker status, a label, a
+reviewer. berth does not guess it. `review_process` names a command that knows it, and the daemon
+runs that command in a checkout of the project with one of two requests:
+
+- `status --json` prints a JSON list with one object per open merge request of yours: `iid`,
+  `returned` (`true` when the team sent it back to you), `rounds` (how many times it was handed
+  back so far) and `refs` (a short text, such as the tracker issue).
+- `handback <iid> --json` sends that merge request back for review and prints `configured`
+  (`false` when the process has no hand back), `lines`, `round` and `maxRounds`. A nonzero exit
+  is a failure.
+
+On GitLab the daemon reads your open merge requests of each bound project every minute. A failed
+pipeline, a new review thread, a conflict and a merge become Events like on GitHub. A request the
+`status` command reports `returned` becomes one `forge.returned` Event per round. An Event of a
+merge request whose branch is `factory/<issue key>` carries that key as `work_item`.
 
 ## Mentions in team channels
 

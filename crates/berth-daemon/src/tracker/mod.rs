@@ -1,8 +1,9 @@
 mod credentials;
 mod driver;
 pub(crate) mod forge_watch;
+mod forge_watch_gitlab;
 mod github;
-mod gitlab;
+pub(crate) mod gitlab;
 mod jira;
 mod mirror;
 pub(crate) mod split;
@@ -220,7 +221,7 @@ pub(crate) async fn github_dotcom() -> Result<Github> {
     Github::dotcom(credentials::github_token(GITHUB_HOST).await?)
 }
 
-async fn gitlab_of(tracker: &TrackerProject) -> Result<Gitlab> {
+pub(crate) async fn gitlab_of(tracker: &TrackerProject) -> Result<Gitlab> {
     let (Some(api), Some(host)) = (tracker.api_base(), tracker.bare_host()) else {
         bail!("the GitLab binding {tracker} names no host");
     };
@@ -346,6 +347,8 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+#[cfg(test)]
+mod forge_watch_gitlab_tests;
 #[cfg(test)]
 mod forge_watch_tests;
 #[cfg(test)]

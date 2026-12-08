@@ -15,7 +15,6 @@ const NOT_CONFIGURED: &str = "not_configured";
 const CHECKS_FAILED: &str = "checks_failed";
 const REPLIED: &str = "replied";
 const CLI_TIMEOUT: Duration = Duration::from_secs(180);
-const JIG_SCRIPT: &str = "jig.mjs";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Forge {
@@ -92,26 +91,39 @@ fn program(name: &str) -> Result<PathBuf> {
         .ok_or_else(|| anyhow!("`{name}` is not on the PATH of the berth daemon"))
 }
 
-fn jig_script(root: Option<&str>) -> Result<PathBuf> {
-    match root.map(str::trim).filter(|r| !r.is_empty()) {
-        Some(root) => {
-            let script = Path::new(root).join("bin").join(JIG_SCRIPT);
-            if !script.is_file() {
-                bail!("`jig_root` is {root}, which has no bin/{JIG_SCRIPT}");
-            }
-            Ok(script)
-        }
-        None => berth_core::platform::resolve_program(JIG_SCRIPT).ok_or_else(|| {
-            anyhow!("set `jig_root` in the berth settings to the jig plugin directory or a jig checkout")
-        }),
+struct Process {
+    program: PathBuf,
+    args: Vec<String>,
+}
+
+fn review_process() -> Result<Option<Process>> {
+    let command = crate::config::Config::load().review_process;
+    let Some((first, rest)) = command.split_first() else {
+        return Ok(None);
+    };
+    let program = match Path::new(first).is_absolute() {
+        true => PathBuf::from(first),
+        false => program(first)?,
+    };
+    Ok(Some(Process {
+        program,
+        args: rest.to_vec(),
+    }))
+}
+
+async fn run_process(process: &Process, args: &[&str], dir: &Path) -> Result<Ran> {
+    let ran = run(&process.program, &process.args, args, Some(dir)).await?;
+    if !ran.ok {
+        bail!("review_process {}: {}", args.join(" "), tail(&ran.out));
     }
+    Ok(ran)
 }
 
 fn handback_outcome(iid: u64, stdout: &str) -> Result<Value> {
     let start = stdout.find('{').unwrap_or(0);
     let said: Value = serde_json::from_str(stdout[start..].trim()).with_context(|| {
         format!(
-            "jig mr handback {iid} --json printed no JSON: {}",
+            "review_process handback {iid} --json printed no JSON: {}",
             tail(stdout)
         )
     })?;
@@ -259,6 +271,21 @@ pub(crate) async fn open(
     Ok(json!({ "outcome": OPENED, "merge_request": merge_request, "branch": branch, "to": to }))
 }
 
+pub(crate) async fn process_status(dir: &Path) -> Result<Option<Value>> {
+    let Some(process) = review_process()? else {
+        return Ok(None);
+    };
+    let ran = run_process(&process, &["status", "--json"], dir).await?;
+    let start = ran.stdout.find('[').unwrap_or(0);
+    let statuses = serde_json::from_str(ran.stdout[start..].trim()).with_context(|| {
+        format!(
+            "review_process status --json printed no JSON list: {}",
+            tail(&ran.stdout)
+        )
+    })?;
+    Ok(Some(statuses))
+}
+
 pub(crate) async fn hand_back(dir: &Path, branch: Option<&str>, to: &str) -> Result<Value> {
     let branch = branch_or_current(dir, branch).await?;
     let remote = git(dir, &["remote", "get-url", ORIGIN]).await?;
@@ -275,14 +302,15 @@ pub(crate) async fn hand_back(dir: &Path, branch: Option<&str>, to: &str) -> Res
         ),
     }
     .ok_or_else(|| anyhow!("`{branch}` has no open merge request into `{to}`"))?;
-    let script = jig_script(crate::config::Config::load().jig_root.as_deref())?;
-    let pre = vec![script.display().to_string()];
+    let Some(process) = review_process()? else {
+        return Ok(json!({
+            "outcome": NOT_CONFIGURED,
+            "iid": iid,
+            "output": "no review_process is set, so the team is not told; say so in the reply",
+        }));
+    };
     let iid_text = iid.to_string();
-    let args = ["mr", "handback", iid_text.as_str(), "--json"];
-    let ran = run(&program("node")?, &pre, &args, Some(dir)).await?;
-    if !ran.ok {
-        bail!("jig mr handback {iid}: {}", tail(&ran.out));
-    }
+    let ran = run_process(&process, &["handback", iid_text.as_str(), "--json"], dir).await?;
     handback_outcome(iid, &ran.stdout)
 }
 

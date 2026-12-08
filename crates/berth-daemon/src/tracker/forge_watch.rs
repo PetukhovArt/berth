@@ -61,6 +61,9 @@ fn bound_projects(store: &Store) -> Result<Vec<String>> {
 }
 
 async fn poll_bound(store: &Store, emit: &Emitter) -> Result<()> {
+    if let Err(e) = super::forge_watch_gitlab::poll_bound(store, emit).await {
+        tracing::debug!(error = %e, "watching GitLab merge requests failed");
+    }
     let projects = bound_projects(store)?;
     if projects.is_empty() {
         return Ok(());
@@ -70,13 +73,13 @@ async fn poll_bound(store: &Store, emit: &Emitter) -> Result<()> {
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
-struct Memory {
+pub(super) struct Memory {
     #[serde(default)]
-    seen: Seen,
+    pub(super) seen: Seen,
     #[serde(default)]
-    reviews: BTreeSet<String>,
+    pub(super) reviews: BTreeSet<String>,
     #[serde(default)]
-    canvas: Option<CanvasMergeRequest>,
+    pub(super) canvas: Option<CanvasMergeRequest>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,6 +141,13 @@ pub(crate) fn linked_issues(project: &str, body: &str, branch: &str) -> Vec<Stri
         }
     }
     found
+}
+
+pub(crate) fn work_item_of(branch: &str) -> Option<String> {
+    branch
+        .strip_prefix(FACTORY_BRANCH)
+        .filter(|key| berth_core::tracker::split_issue_key(key).is_some())
+        .map(str::to_owned)
 }
 
 pub(crate) fn turn_of(reviews: &[Value], conflicts: bool, failed: bool, running: bool) -> Turn {
@@ -223,7 +233,7 @@ pub(crate) async fn poll(
             tracing::debug!(merge_request = %open.label, error = %e, "reading a merge request failed");
         }
     }
-    for (key, project, number) in watched(store)? {
+    for (key, project, number) in watched(store, CONNECTOR)? {
         if open_now.contains(&key) {
             continue;
         }
@@ -240,6 +250,7 @@ pub(crate) async fn poll(
                 label: format!("{project}#{number}"),
                 source_branch: text(&pull["head"]["ref"]),
                 target_branch: text(&pull["base"]["ref"]),
+                work_item: work_item_of(&text(&pull["head"]["ref"])),
             });
             emit.emit(
                 merge_watch::event_id(&kind),
@@ -285,7 +296,7 @@ pub(crate) async fn poll(
     Ok(())
 }
 
-fn text(value: &Value) -> String {
+pub(super) fn text(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_owned()
 }
 
@@ -376,6 +387,7 @@ async fn observe(
             review: r["id"].to_string(),
             author: text(&r["user"]["login"]),
             body: text(&r["body"]),
+            work_item: work_item_of(&text(&pull["head"]["ref"])),
         })
         .collect();
     let observation = Observation {
@@ -443,7 +455,7 @@ async fn watch_one(
     keep(store, &key, &open.target, &next)
 }
 
-fn remembered(store: &Store, key: &str) -> Result<Option<Memory>> {
+pub(super) fn remembered(store: &Store, key: &str) -> Result<Option<Memory>> {
     let raw: Option<String> = store
         .conn()
         .query_row(
@@ -455,7 +467,12 @@ fn remembered(store: &Store, key: &str) -> Result<Option<Memory>> {
     Ok(raw.and_then(|raw| serde_json::from_str(&raw).ok()))
 }
 
-fn keep(store: &Store, key: &str, target: &MergeRequestRef, memory: &Memory) -> Result<()> {
+pub(super) fn keep(
+    store: &Store,
+    key: &str,
+    target: &MergeRequestRef,
+    memory: &Memory,
+) -> Result<()> {
     store.conn().execute(
         "INSERT OR REPLACE INTO forge_merge_requests (key, project, number, memory)
          VALUES (?1, ?2, ?3, ?4)",
@@ -469,18 +486,20 @@ fn keep(store: &Store, key: &str, target: &MergeRequestRef, memory: &Memory) -> 
     Ok(())
 }
 
-fn watched(store: &Store) -> Result<Vec<(String, String, u64)>> {
+pub(super) fn watched(store: &Store, connector: &str) -> Result<Vec<(String, String, u64)>> {
     let conn = store.conn();
-    let mut st = conn.prepare("SELECT key, project, number FROM forge_merge_requests")?;
+    let mut st = conn.prepare(
+        "SELECT key, project, number FROM forge_merge_requests WHERE key LIKE ?1 || '/%'",
+    )?;
     let rows = st
-        .query_map([], |r| {
+        .query_map([connector], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? as u64))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
 
-fn forget(store: &Store, key: &str) -> Result<()> {
+pub(super) fn forget(store: &Store, key: &str) -> Result<()> {
     store
         .conn()
         .execute("DELETE FROM forge_merge_requests WHERE key = ?1", [key])?;
