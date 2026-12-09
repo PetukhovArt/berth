@@ -1886,7 +1886,9 @@ const WORKTREE_COLUMNS: &str = "id, project_id, path, branch, is_main, sort_orde
 const AGENT_COLUMNS: &str = "id, worktree_id, name, status, archived, kind, \
                              claude_session_id, sort_order, status_changed_at, model, effort, \
                              archived_at, unseen, acp_provider, ended_at, backend, \
-                             definition";
+                             definition, \
+                             (SELECT task FROM agent_roles WHERE agent_id = agents.id), \
+                             (SELECT stage FROM agent_roles WHERE agent_id = agents.id)";
 const TERMINAL_COLUMNS: &str = "id, worktree_id, name, sort_order, session_id";
 const ORPHAN_COLUMNS: &str =
     "session_id, project_id, kind, name, branch, worktree_path,      created_at, orphaned_at";
@@ -1948,6 +1950,8 @@ fn row_to_agent(r: &rusqlite::Row) -> rusqlite::Result<Agent> {
         routed_from: None,
         route_suggestion: None,
         resume_failure: None,
+        work_item: r.get(17)?,
+        stage: r.get(18)?,
         definition: r.get(16)?,
         acp_provider,
     })
@@ -2029,6 +2033,8 @@ mod tests {
             routed_from: None,
             route_suggestion: None,
             resume_failure: None,
+            work_item: None,
+            stage: None,
             definition: None,
             acp_provider: None,
             backend: Backend::Terminal,
@@ -2063,6 +2069,8 @@ mod tests {
             routed_from: None,
             route_suggestion: None,
             resume_failure: None,
+            work_item: None,
+            stage: None,
             definition: None,
             acp_provider: None,
             backend: Backend::Terminal,
@@ -2089,6 +2097,8 @@ mod tests {
             routed_from: None,
             route_suggestion: None,
             resume_failure: None,
+            work_item: None,
+            stage: None,
             definition: None,
             acp_provider: None,
             backend: Backend::Terminal,
@@ -2609,6 +2619,8 @@ mod tests {
             routed_from: None,
             route_suggestion: None,
             resume_failure: None,
+            work_item: None,
+            stage: None,
             definition: None,
             acp_provider: None,
             backend: Backend::Terminal,
@@ -2764,6 +2776,8 @@ mod tests {
                     routed_from: None,
                     route_suggestion: None,
                     resume_failure: None,
+                    work_item: None,
+                    stage: None,
                     definition: None,
                     acp_provider: None,
                     backend: Backend::Terminal,
@@ -2839,6 +2853,8 @@ mod tests {
                 routed_from: None,
                 route_suggestion: None,
                 resume_failure: None,
+                work_item: None,
+                stage: None,
                 definition: None,
                 acp_provider: None,
                 backend: Backend::Terminal,
@@ -2959,6 +2975,8 @@ mod tests {
             routed_from: None,
             route_suggestion: None,
             resume_failure: None,
+            work_item: None,
+            stage: None,
             definition: None,
             acp_provider: None,
             backend: Backend::Terminal,

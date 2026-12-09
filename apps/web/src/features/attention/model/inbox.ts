@@ -73,6 +73,7 @@ function createInbox() {
       const kind = attentionOf(state);
       if (!kind) continue;
       const node = berth?.sessions.value.get(state.key);
+      if (node && 'Agent' in node.ref && berth?.entities.value.agents.get(node.ref.Agent)?.work_item) continue;
       const path = paths.value.get(state.key);
       const conversation = node ? undefined : external?.anyByKey.value.get(state.key);
       const target = conversation ? externalTarget(conversation, berth?.entities.value) : null;

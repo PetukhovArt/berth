@@ -45,6 +45,8 @@ type Agent = {
   resume_failure?: ResumeFailure | null;
   acp_provider?: string | null;
   definition?: string | null;
+  work_item?: string | null;
+  stage?: string | null;
 };
 type ResumeFailure = 'no_session_id' | 'no_transcript' | 'cli_exited';
 type ProviderErrorKind = 'overloaded' | 'server' | 'network' | 'usage_limit' | 'auth' | 'model' | 'other';

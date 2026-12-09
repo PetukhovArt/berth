@@ -161,6 +161,13 @@ pub struct Agent {
     pub resume_failure: Option<ResumeFailure>,
     #[serde(default)]
     pub definition: Option<String>,
+    /// The Work Item key of the factory role run this Agent works (the
+    /// `agent_roles` task); None for an ordinary session.
+    #[serde(default)]
+    pub work_item: Option<String>,
+    /// The role run's stage (plan, build, review, ...).
+    #[serde(default)]
+    pub stage: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

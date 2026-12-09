@@ -67,6 +67,8 @@ fn agent_in(store: &Store, worktree: &WorktreeId, id: &str) -> AgentId {
             routed_from: None,
             route_suggestion: None,
             resume_failure: None,
+            work_item: None,
+            stage: None,
             definition: None,
             acp_provider: None,
             backend: Backend::Terminal,
