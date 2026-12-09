@@ -21,7 +21,7 @@ const NOTE_KIND = 5;
 export type CardQuestion = { question: string; options: string[]; recommendation: string; why: string };
 type CardDecision = { decision: string; why: string };
 export type CardForm = { questions: CardQuestion[]; decisions: CardDecision[] };
-export type ChannelRequest = { kind: 'permission' | 'question' | 'approval'; title: string; detail: string | null; options: string[]; posted: boolean; card: boolean; form: CardForm | null };
+export type ChannelRequest = { kind: 'permission' | 'question' | 'approval'; title: string; detail: string | null; options: string[]; posted: boolean; card: boolean; issue: string | null; form: CardForm | null };
 export type PostKind = 'summary' | 'result' | 'question' | 'approval';
 export type ChannelSettlement = { answer: string; by: string | null };
 
@@ -33,7 +33,7 @@ export function channelRequestOf(message: ChannelMessage): ChannelRequest | null
   if (message.kind !== KIND_REQUEST) return null;
   const kind = tagValues(message, 'request')[0];
   if (kind !== 'permission' && kind !== 'question' && kind !== 'approval') return null;
-  return { kind, title: tagValues(message, 'title')[0] ?? '', detail: tagValues(message, 'detail')[0] ?? null, options: tagValues(message, 'option'), posted: tagValues(message, 'post').length > 0, card: tagValues(message, 'card').length > 0, form: cardFormOf(tagValues(message, 'form')[0]) };
+  return { kind, title: tagValues(message, 'title')[0] ?? '', detail: tagValues(message, 'detail')[0] ?? null, options: tagValues(message, 'option'), posted: tagValues(message, 'post').length > 0, card: tagValues(message, 'card').length > 0, issue: tagValues(message, 'issue')[0] ?? null, form: cardFormOf(tagValues(message, 'form')[0]) };
 }
 
 const textOf = (value: unknown) => (typeof value === 'string' ? value : '');

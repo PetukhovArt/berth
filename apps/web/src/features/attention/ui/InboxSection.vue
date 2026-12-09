@@ -50,7 +50,7 @@ const CARD_HEADLINE = /^(?:Goal|Summary): (.+)$/m;
 const questionSummary = (question: OpenQuestion) => {
   if (!question.request.card) return question.request.title;
   const count = question.request.form?.questions.length ?? 0;
-  const headline = question.request.detail?.match(CARD_HEADLINE)?.[1] ?? question.request.title;
+  const headline = question.request.issue ?? question.request.detail?.match(CARD_HEADLINE)?.[1] ?? question.request.title;
   return [count ? t('attention.inbox.planQuestions', { count }) : '', headline].filter(Boolean).join(' · ');
 };
 const shownQuestions = computed(() => questions.value.filter((question) => matchesWords(props.query, [asker(question), question.channel, question.request.title].join(' '))));

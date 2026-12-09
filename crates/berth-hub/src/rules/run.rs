@@ -727,6 +727,9 @@ impl Store {
                 if let Some(form) = card::form(report) {
                     tags.push(vec!["form".to_owned(), form]);
                 }
+                if let Some(title) = card::issue_title(&self.db, &item)? {
+                    tags.push(vec!["issue".to_owned(), title]);
+                }
                 tags.extend(
                     card::OPTIONS
                         .iter()

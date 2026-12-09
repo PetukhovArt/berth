@@ -510,6 +510,17 @@ pub(super) fn last_reports(db: &rusqlite::Connection, work_item: &str) -> Result
         .filter(Value::is_object))
 }
 
+pub(super) fn issue_title(db: &rusqlite::Connection, work_item: &str) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT json_extract(state, '$.event.payload.issue.title') AS title FROM rule_runs
+             WHERE work_item = ?1 AND title <> '' ORDER BY created_at DESC LIMIT 1",
+            [work_item],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 impl Store {
     pub(super) fn open_card(
         &self,
