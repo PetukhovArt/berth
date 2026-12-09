@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
-import { Ellipsis, MessageSquare } from '../../../shared/ui/icons';
+import { Ellipsis, MessageSquare, UserRound } from '../../../shared/ui/icons';
 import { VButton, VContextMenu, VInputText, VMessage, VMiddleTruncate, VRowButton, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { primaryPressed } from '../../../shared/lib/platform';
@@ -12,7 +12,7 @@ import { numberLabel } from '../../../entities/merge-request';
 import { toggleWorkItemPin, workItemPins } from '../../../features/work-tree';
 import type { InboxItem } from '../../../shared/api/connectors/api';
 import SessionDeleteConfirm from './SessionDeleteConfirm.vue';
-const props = defineProps<{ session: SessionNode; active: boolean; linked?: ExternalSession; shown?: string; mr?: InboxItem; workItem?: string }>();
+const props = defineProps<{ session: SessionNode; active: boolean; linked?: ExternalSession; shown?: string; mr?: InboxItem; workItem?: string; coordinator?: boolean }>();
 const emit = defineEmits<{ open: [split: boolean]; 'open-conversation': [] }>();
 
 const state = computed(() => sessionStateOf(props.session.key));
@@ -157,7 +157,7 @@ async function confirmDelete() {
       >
         <template #leading><StatusDot :status="status" :unseen="unseen" :alive="alive" /></template>
         <VMiddleTruncate class="name" :text="shown ?? session.name" />
-        <template #trailing><span v-if="mr" class="mr" data-testid="session-row-mr">{{ numberLabel(mr) }}</span><span class="label" data-testid="session-row-label">{{ label }}</span></template>
+        <template #trailing><UserRound v-if="coordinator" :size="12" class="role" data-testid="session-row-coordinator" /><span v-if="mr" class="mr" data-testid="session-row-mr">{{ numberLabel(mr) }}</span><span class="label" data-testid="session-row-label">{{ label }}</span></template>
       </VRowButton>
       <VButton v-if="linked" v-tooltip="t('workbench.external.open')" class="more conversation" text severity="secondary" size="small" :aria-label="t('workbench.external.open')" data-testid="session-open-conversation" @click="emit('open-conversation')">
         <template #icon><MessageSquare :size="14" /></template>
@@ -211,6 +211,12 @@ async function confirmDelete() {
 .mr {
   margin-right: var(--vr-space-1);
   font-variant-numeric: tabular-nums;
+}
+
+.role {
+  flex: none;
+  margin-right: var(--vr-space-1);
+  color: var(--vr-color-text-subtle);
 }
 
 .session:hover .label,

@@ -228,12 +228,13 @@ const moreItems = computed(() => {
             :shown="node.data.shown"
             :mr="node.data.mr"
             :work-item="node.data.workItem"
+            :coordinator="node.data.coordinator"
             :active="node.id === selected"
             @open="(split) => node.data?.session && sessions.openSession(node.data.session, undefined, false, split)"
             @open-conversation="node.data.linked && sessions.openLinkedConversation(node.data.session, node.data.linked)"
           />
           <ExternalSessionRow v-else-if="node.kind === 'external' && node.data?.external" :session="node.data.external" :when="node.data.when" :active="node.id === dock.activeKey.value" @open="(split) => node.data?.external && sessions.openExternal(node.data.external, split)" />
-          <EndedRow v-else-if="node.kind === 'ended-session' && node.data?.session" :session="node.data.session" :where="node.data.where" :shown="node.data.shown" />
+          <EndedRow v-else-if="node.kind === 'ended-session' && node.data?.session" :session="node.data.session" :where="node.data.where" :shown="node.data.shown" :when="node.data.when" />
           <ArchivedRow v-else-if="node.kind === 'archived' && node.data?.session" :session="node.data.session" :where="node.data.where" />
           <ArchivedExternalRow v-else-if="node.kind === 'archived-external' && node.data?.external" :session="node.data.external" @open="(split) => node.data?.external && sessions.openExternal(node.data.external, split)" />
           <div v-else-if="node.kind === 'review-state' && node.data?.reviewState" v-tooltip="node.data.reviewState.error ?? undefined" class="review-state" :data-error="!!node.data.reviewState.error" role="status" data-testid="review-state">
@@ -245,6 +246,7 @@ const moreItems = computed(() => {
           </ul>
         </template>
         <template #badges="{ node }">
+          <WorkItemActions v-if="node.kind === 'work-item' && node.data?.group" :group="node.data.group" badge />
           <CleanupBadge v-if="node.kind === 'worktree' && node.data?.worktree && !node.data.worktree.main" :worktree-id="node.data.worktree.id" />
           <WorkspaceWorktreeMark v-if="node.kind === 'worktree' && node.data?.worktree && !node.data.worktree.main" :worktree-id="node.data.worktree.id" />
           <WorktreeBadge v-if="node.kind === 'worktree' && node.data?.worktree" :path="node.data.worktree.path" :branch="node.data.worktree.branch" :summary="node.data.worktreeMr" @open="(ref) => openReview(ref)">

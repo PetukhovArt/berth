@@ -36,9 +36,10 @@ type NodeData = {
   mr?: InboxItem;
   workItem?: string;
   group?: WorkItemGroup;
+  coordinator?: boolean;
 };
 
-export type WorkItemGroup = { key: string; pinned: boolean; failedStage: string | null; agents: string[] };
+export type WorkItemGroup = { key: string; pinned: boolean; failedStage: string | null; agents: string[]; count: number };
 
 export type WorkNode = TreeNode<NodeData>;
 
@@ -297,7 +298,8 @@ function workItemGroups(prefix: string, project: ProjectNode, links: Links, plac
       const mr = !coordinator(member) && !withMr.has(worktree) ? links.worktreeMr.get(worktree) : undefined;
       if (!coordinator(member)) withMr.add(worktree);
       const leaf = ended ? endedLeaf(session, '') : sessionLeaf(placed.linked)(session);
-      return { ...leaf, label: strip(session.name), data: { ...leaf.data, shown: strip(session.name), mr, workItem: key } };
+      const label = coordinator(member) ? t('factory.group.coordinator') : strip(session.name);
+      return { ...leaf, label, data: { ...leaf.data, shown: label, mr, workItem: key, coordinator: coordinator(member), when: ended ? t('factory.group.ended') : undefined } };
     });
     const stage = sorted.find((member) => agentOf(member.session)?.stage);
     const failed = stage?.session.status === 'terminated' ? (agentOf(stage.session)?.stage ?? null) : null;
@@ -311,12 +313,9 @@ function workItemGroups(prefix: string, project: ProjectNode, links: Links, plac
       kind: 'work-item',
       label: short,
       title: key,
-      icon: pinned ? Pin : Rows2,
+      icon: Rows2,
       children: [...rows, ...outside.map(externalLeaf)],
-      count,
-      countTitle: t('factory.group.count', { count }),
-      countAlways: true,
-      data: { rollup, group: { key, pinned, failedStage: failed, agents: ids } },
+      data: { rollup, group: { key, pinned, failedStage: failed, agents: ids, count } },
     };
     return { node, pinned, fresh: freshest(list), empty: !rows.length && !outside.length };
   });

@@ -23,5 +23,7 @@ export const factory = {
     unpin: 'Unpin group',
     retry: 'Retry stage {stage}',
     archive: 'Archive group',
+    coordinator: 'coordinator',
+    ended: 'ended',
   },
 };

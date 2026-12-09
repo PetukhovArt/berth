@@ -23,5 +23,7 @@ export const factory = {
     unpin: 'Открепить группу',
     retry: 'Повторить этап {stage}',
     archive: 'Архивировать группу',
+    coordinator: 'координатор',
+    ended: 'завершена',
   },
 };
