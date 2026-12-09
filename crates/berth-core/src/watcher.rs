@@ -245,6 +245,8 @@ pub struct TrackerChange {
 pub struct WorkItemAnswered {
     pub work_item: String,
     pub approved: bool,
+    #[serde(default)]
+    pub rejected: bool,
     pub source: String,
     pub text: String,
     pub answers: Vec<CardAnswer>,

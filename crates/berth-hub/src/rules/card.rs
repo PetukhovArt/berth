@@ -471,6 +471,7 @@ fn answered(card: &Card, parsed: &Parsed, source: &str, text: &str) -> WorkItemA
     WorkItemAnswered {
         work_item: card.work_item.clone(),
         approved: parsed.approved.unwrap_or(false),
+        rejected: false,
         source: source.to_owned(),
         text: text.to_owned(),
         answers,
@@ -644,10 +645,14 @@ impl Store {
             );
         }
         let mut parsed = parse(text);
+        let rejected = parsed.approved == Some(false);
         if source != ISSUE && parsed.approved.is_none() {
             parsed.approved = Some(!parsed.answers.is_empty() || !parsed.overrides.is_empty());
         }
-        let answer = answered(&card, &parsed, source, text);
+        let answer = WorkItemAnswered {
+            rejected,
+            ..answered(&card, &parsed, source, text)
+        };
         self.db.execute(
             "UPDATE work_item_cards SET status = ?3, source = ?4 WHERE work_item = ?1 AND seq = ?2",
             params![work_item, seq, ANSWERED, source],

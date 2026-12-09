@@ -610,9 +610,9 @@ impl Compiler<'_> {
                     None => vec![post(format!("The owner closed {KEY}."))],
                 };
                 let steps = vec![json!({ "if": {
-                    "cond": { "eq": ["payload.approved", true] },
-                    "then": rerun,
-                    "else": close,
+                    "cond": { "eq": ["payload.rejected", true] },
+                    "then": close,
+                    "else": rerun,
                 } })];
                 let mut all = vec![eq("payload.stage", &berth_name(&stage.id))];
                 let name = match &state {
