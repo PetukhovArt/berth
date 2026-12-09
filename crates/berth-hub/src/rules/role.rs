@@ -34,7 +34,7 @@ pub(crate) fn plan(
         (None, None) => None,
     };
     let decisions = match task {
-        Some(key) => work_items::decisions(db, key)?,
+        Some(key) => work_items::decisions(db, key, stage)?,
         None => Vec::new(),
     };
     let prompt = if decisions.is_empty() {

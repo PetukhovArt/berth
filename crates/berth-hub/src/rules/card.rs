@@ -462,12 +462,10 @@ fn answered(card: &Card, parsed: &Parsed, source: &str, text: &str) -> WorkItemA
     let overrides = parsed
         .overrides
         .iter()
-        .filter_map(|(n, to)| {
-            Some(CardOverride {
-                n: *n,
-                decision: decisions.get(n - 1)?.clone(),
-                to: to.clone(),
-            })
+        .map(|(n, to)| CardOverride {
+            n: *n,
+            decision: decisions.get(n - 1).cloned().unwrap_or_default(),
+            to: to.clone(),
         })
         .collect();
     WorkItemAnswered {
@@ -676,7 +674,11 @@ impl Store {
                 None,
                 json!({
                     "decision": change.to,
-                    "why": format!("overrides D{}: {}", change.n, change.decision),
+                    "why": if change.decision.is_empty() {
+                        format!("the owner added D{}", change.n)
+                    } else {
+                        format!("overrides D{}: {}", change.n, change.decision)
+                    },
                     "reversible": true,
                     "by": "human",
                 }),

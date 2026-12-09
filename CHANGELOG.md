@@ -150,6 +150,9 @@
 - Changed the session header to give the session name the free width of one row: status is a dot and a word, the context meter a small bar with its percent, the view switch drops its key letters (each tab's tooltip names its key), and Run in terminal or chat mode, Switch model or agent, Checkpoints, Agent log, Share and Task note move into the `⋯` menu with their names
 - Changed the Channels section of the sidebar to list only the Channels you use: shared ones, those of running Agents, those with unread messages or an open question, and the open one; a "N more" row shows the rest, and the sidebar filter still searches them all
 - Changed the Channels section of the sidebar to also keep listed every Channel a person wrote in themselves; posts of Agents, rules and turn summaries do not count
+- Fixed the examiner's decisions reaching the prompts of factory stages other than verify, which made a hook refuse the implementer's prompt for naming hidden scenarios
+- Fixed a `D<n>` line in a plan card answer past the card's decisions being dropped without a word: it is now logged as your decision and reaches the next stages
+- Fixed `berth rules retry` refusing a factory run that failed after it had moved its Work Item, such as a failed delivery: it now goes on from the failed step
 - Fixed a factory delivery that failed after its push had landed when the stage's report named the branch in its own words, which left the Work Item stuck in `deliver` and its branch behind
 - Fixed a `deliver` step without `to` pushing to `main` in a repository whose worktrees start from `develop`: it now delivers to the branch the Project's worktrees start from
 - Fixed the factory coordinator's answers missing from its Work Item's Channel once the delivery had detached the shared worktree

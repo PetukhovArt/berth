@@ -30,6 +30,7 @@ const DECISION: &str = "decision";
 const PARENT: &str = "parent";
 const CHILDREN: &str = "children";
 const CLOSED: &str = "closed";
+const STAGE_READERS: [(&str, &[&str]); 1] = [("examine", &["verify"])];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkItemView {
@@ -385,9 +386,25 @@ fn last_detail(db: &Connection, key: &str, kind: &str) -> Result<Value> {
     Ok(details_of(db, key, kind)?.pop().unwrap_or(Value::Null))
 }
 
-pub(crate) fn decisions(db: &Connection, key: &str) -> Result<Vec<String>> {
+pub(crate) fn decisions(db: &Connection, key: &str, stage: Option<&str>) -> Result<Vec<String>> {
+    let reported = details_of(db, key, REPORTED)?;
+    let unread: Vec<&str> = reported
+        .iter()
+        .filter(|d| {
+            STAGE_READERS.iter().any(|(hidden, readers)| {
+                d["stage"].as_str() == Some(*hidden)
+                    && !stage.is_some_and(|s| s == *hidden || readers.contains(&s))
+            })
+        })
+        .filter_map(|d| d["role"].as_str())
+        .collect();
     Ok(details_of(db, key, DECISION)?
         .iter()
+        .filter(|d| {
+            !d["role"]
+                .as_str()
+                .is_some_and(|role| unread.contains(&role))
+        })
         .filter_map(|d| {
             let decision = d["decision"].as_str()?;
             let why = d["why"].as_str().unwrap_or_default();

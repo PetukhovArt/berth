@@ -157,7 +157,7 @@ Q2, ...) with their options and recommendation, open topics and the acceptance s
 goes to the Work Item's Channel as a question in the Inbox, with `approve` and `reject`, and the
 run goes on without waiting. The Work Item reads as waiting while its card is open. Answer with the
 card's buttons, or in its field with a line `approve` or `reject`, plus a line `Q<n>: <answer>` per question and
-`D<n>: <your choice>` per decision you override; a question left open takes its recommendation.
+`D<n>: <your choice>` per decision you override (a number past the card's decisions adds a new one); a question left open takes its recommendation.
 With `--mirror comments` the card is also posted to the issue, and a comment there from someone on
 the allowlist that starts a line with `approve` or `reject` answers it the same way. The first
 answer settles the card: the Work Item's log gets an `answered` entry and one `decision` entry by
@@ -288,6 +288,7 @@ berth rules list         # your published rules: id, status, version, scope and 
 berth rules rm <id>      # delete one of your rules with all its versions
 berth rules retry <key>  # run the failed stage of a Work Item again: its last run is yours, failed
                          # (an offline Machine, a VPN down), and the Work Item has not moved since;
+                         # a run that moved its Work Item before it failed goes on from its failed step
                          # a failed stage logs `run_failed` and posts its reason and this command
                          # in the Work Item's Channel
 berth rules decide <key> <text>

@@ -2,12 +2,13 @@ use anyhow::{anyhow, bail, Result};
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::Json;
-use berth_core::rules::decide::RunState;
+use berth_core::rules::decide::{Awaiting, Input, InputKind, Pending, RunState};
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::json;
 
 use super::frame::{announce, Out};
+use super::run::Feed;
 use super::LIVE;
 use crate::rights::{authorize, Permission, Refusal};
 use crate::server::{Reply, Shared};
@@ -54,13 +55,32 @@ impl Store {
             bail!("the last run of `{key}` ended {status}, not failed");
         }
         let state: RunState = serde_json::from_str(&state)?;
+        let now = work_items::state(&self.db, key)?;
+        let moved_to: Option<String> = self
+            .db
+            .query_row(
+                "SELECT to_state FROM work_item_log WHERE key = ?1 AND kind = ?2 AND run = ?3
+                 ORDER BY n DESC LIMIT 1",
+                params![key, work_items::MOVED, run],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(to) = moved_to {
+            if now.as_deref() != Some(to.as_str()) {
+                bail!(
+                    "`{key}` moved on to {} since run {run} failed",
+                    now.unwrap_or_default()
+                );
+            }
+            self.resume(&run, state, out)?;
+            return Ok(run);
+        }
         let mut event = state
             .event
             .filter(|e| STAGE_EVENTS.contains(&e.kind.as_str()))
             .ok_or_else(|| {
                 anyhow!("the failed run of `{key}` is not a stage; send its Event again")
             })?;
-        let now = work_items::state(&self.db, key)?;
         if event.kind == STAGE_EVENTS[0] && now.as_deref() != event.payload["to"].as_str() {
             bail!(
                 "`{key}` moved on to {} since run {run} failed",
@@ -74,6 +94,36 @@ impl Store {
             bail!("no rule took the retried Event of `{key}`");
         }
         Ok(run)
+    }
+
+    fn resume(&self, run: &str, mut state: RunState, out: &mut Out) -> Result<()> {
+        let last: String = self.db.query_row(
+            "SELECT input FROM rule_steps WHERE run = ?1 ORDER BY n DESC LIMIT 1",
+            [run],
+            |r| r.get(0),
+        )?;
+        let Some(InputKind::StepFailed { step, .. }) = serde_json::from_str::<Input>(&last)
+            .ok()
+            .map(|input| input.kind)
+        else {
+            bail!("run {run} did not end on a failed step; send its Event again");
+        };
+        self.db.execute(
+            "DELETE FROM machine_work WHERE run = ?1 AND step = ?2",
+            params![run, step],
+        )?;
+        state.finished = None;
+        state.pending = Some(Pending {
+            step,
+            awaiting: Awaiting::Result,
+            due_at_ms: None,
+        });
+        self.db.execute(
+            "UPDATE rule_runs SET status = ?2, reason = NULL, state = ?3, updated_at = ?4
+             WHERE id = ?1",
+            params![run, LIVE, serde_json::to_string(&state)?, now_ms()],
+        )?;
+        self.feed(run, Feed::Restart(now_ms()), out)
     }
 }
 

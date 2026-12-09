@@ -122,7 +122,7 @@ struct About<'a> {
     work_item: Option<&'a str>,
 }
 
-enum Feed {
+pub(super) enum Feed {
     Input(Input),
     Restart(i64),
 }
@@ -276,7 +276,7 @@ impl Store {
         }))
     }
 
-    fn feed(&self, run: &str, first: Feed, out: &mut Out) -> Result<()> {
+    pub(super) fn feed(&self, run: &str, first: Feed, out: &mut Out) -> Result<()> {
         self.feed_taken(run, first, out).map(|_| ())
     }
 
