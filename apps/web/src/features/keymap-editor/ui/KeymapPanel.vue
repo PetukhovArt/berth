@@ -59,6 +59,7 @@ const titleOf = (id: string) => {
 const hintOf = (context: string | null) => {
   if (context === null) return '';
   if (context === 'terminalFocus') return t('settings.keymap.contextTerminal');
+  if (context === 'chatFocus') return t('settings.keymap.contextChat');
   if (context === '!terminalFocus') return t('settings.keymap.contextOutsideTerminal');
   if (context === '!terminalFocus && !editorFocus') return t('settings.keymap.contextOutsideEditor');
   if (context === '!nativeMenu') return '';

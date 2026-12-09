@@ -13,7 +13,7 @@ scheme.addEventListener('change', (event) => {
 
 export const isDark = computed(() => (values.value.theme === 'system' ? systemDark.value : values.value.theme === 'dark'));
 
-const fontScale = computed(() => values.value['ui.font_size'] / SETTINGS['ui.font_size'].default);
+export const fontScale = computed(() => values.value['ui.font_size'] / SETTINGS['ui.font_size'].default);
 
 export function toggleTheme(): void {
   set('theme', isDark.value ? 'light' : 'dark');

@@ -84,6 +84,10 @@ export const settings: Translation<typeof en> = {
       label: 'Размер шрифта интерфейса',
       description: 'Базовый размер текста интерфейса в пикселях. Терминал настраивается отдельно.',
     },
+    chatZoom: {
+      label: 'Размер текста чата',
+      description: 'Размер текста чата в процентах от шрифта интерфейса. Также меняется через {key:ctrl}+колесо и {key:mod-=}, {key:mod--}, {key:mod-0} в чате.',
+    },
     animations: {
       label: 'Анимации',
       description: 'Плавные переходы между экранами и анимация списков. Отключите, чтобы убрать движение.',
@@ -350,6 +354,7 @@ export const settings: Translation<typeof en> = {
     force: 'Всё равно назначить',
     empty: 'Ничего не найдено',
     contextTerminal: 'в терминале',
+    contextChat: 'в чате',
     contextOutsideTerminal: 'вне терминала',
     contextOutsideEditor: 'вне терминала и редактора',
   },

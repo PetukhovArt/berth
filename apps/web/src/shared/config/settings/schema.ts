@@ -67,6 +67,16 @@ export const SETTINGS = {
     max: 20,
     step: 1,
   },
+  'chat.zoom': {
+    type: 'number',
+    default: 100,
+    label: 'settings.def.chatZoom.label',
+    description: 'settings.def.chatZoom.description',
+    category: 'appearance',
+    min: 50,
+    max: 200,
+    step: 10,
+  },
   'ui.animations': {
     type: 'boolean',
     default: true,

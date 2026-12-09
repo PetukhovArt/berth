@@ -7,15 +7,16 @@ const themes = [
 ] as const;
 
 const FONT_SCALED = new Set(['size', 'leading']);
+const isFontScaled = (token: { path: string[] }) => token.path[0] === 'font' && FONT_SCALED.has(token.path[1] ?? '');
 
 StyleDictionary.registerTransform({
   name: 'vr/font-scale',
   type: 'value',
-  filter: (token) => token.path[0] === 'font' && FONT_SCALED.has(token.path[1] ?? ''),
+  filter: isFontScaled,
   transform: (token) => `calc(${String(token.$value ?? token.value)} * var(--vr-font-scale))`,
 });
 
-const config = (source: string[], destination: string, selector: string) => ({
+const config = (source: string[], destination: string, selector: string, filter?: typeof isFontScaled) => ({
   source,
   log: { verbosity: 'silent' as const },
   platforms: {
@@ -23,7 +24,7 @@ const config = (source: string[], destination: string, selector: string) => ({
       transforms: [...StyleDictionary.hooks.transformGroups.css, 'vr/font-scale'],
       prefix: 'vr',
       buildPath: 'generated/',
-      files: [{ destination, format: 'css/variables', options: { selector, outputReferences: false } }],
+      files: [{ destination, format: 'css/variables', filter, options: { selector, outputReferences: false } }],
     },
   },
 });
@@ -32,6 +33,8 @@ for (const theme of themes) {
   const sd = new StyleDictionary(config(['tokens/primitive.json', `tokens/semantic.${theme.name}.json`], `${theme.name}.css`, theme.selector));
   await sd.buildAllPlatforms();
 }
+
+await new StyleDictionary(config(['tokens/primitive.json'], 'font-scope.css', '.vr-font-scope', isFontScaled)).buildAllPlatforms();
 
 const render = async (source: string[], selector: string) => {
   const sd = new StyleDictionary(config(source, 'motion.css', selector));

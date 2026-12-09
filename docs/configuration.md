@@ -491,6 +491,7 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `theme` | `dark` | Appearance | color scheme: `dark`, `light`, or `system` to follow the OS |
 | `ui.language` | `en` | Appearance | interface language: `en` or `ru` |
 | `ui.font_size` | `14` | Appearance | base size of interface text in pixels, 12 to 20; the terminal has its own |
+| `chat.zoom` | `100` | Appearance | chat text size in percent of the interface font, 50 to 200; in the chat, `Ctrl` with the wheel, `mod-=`, `mod--` and `mod-0` change it too |
 | `ui.animations` | `true` | Appearance | smooth transitions between views and animated lists |
 | `ui.statusAnimation` | `ripple` | Appearance | how a session shows its status in the tree and on its tab: `ripple`, `blink` or `row`; needs `ui.animations` |
 | `workbench.tabs` | `scroll` | Appearance | `scroll` keeps one line of tabs per panel that scrolls sideways, `wrap` uses several lines, `projects` one compact line per project |

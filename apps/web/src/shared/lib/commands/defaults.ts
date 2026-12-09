@@ -39,6 +39,14 @@ export const DEFAULT_KEYMAP: readonly KeymapEntry[] = [
     },
   },
   {
+    context: 'chatFocus',
+    bindings: {
+      'mod-=': 'chat.zoomIn',
+      'mod--': 'chat.zoomOut',
+      'mod-0': 'chat.zoomReset',
+    },
+  },
+  {
     context: '!terminalFocus && !editorFocus',
     bindings: {
       'mod-b': 'sidebar.toggle',

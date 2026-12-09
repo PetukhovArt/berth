@@ -9,6 +9,7 @@ import './fonts.css';
 import '@ui/tokens/light.css';
 import '@ui/tokens/dark.css';
 import '@ui/tokens/motion.css';
+import '@ui/tokens/font-scope.css';
 import './overlays.css';
 import './responsive.css';
 import './button.css';

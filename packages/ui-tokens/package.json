@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./light.css": "./generated/light.css",
     "./dark.css": "./generated/dark.css",
-    "./motion.css": "./generated/motion.css"
+    "./motion.css": "./generated/motion.css",
+    "./font-scope.css": "./generated/font-scope.css"
   },
   "scripts": {
     "build": "tsx scripts/build.ts",

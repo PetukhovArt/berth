@@ -81,6 +81,10 @@ export const settings = {
       label: 'Interface font size',
       description: 'Base size of interface text in pixels. The terminal is configured separately.',
     },
+    chatZoom: {
+      label: 'Chat text size',
+      description: 'Size of chat text in percent of the interface font. Also changed with {key:ctrl}+wheel and {key:mod-=}, {key:mod--}, {key:mod-0} in the chat.',
+    },
     animations: {
       label: 'Animations',
       description: 'Smooth transitions between views and animated lists. Turn off to reduce motion.',
@@ -347,6 +351,7 @@ export const settings = {
     force: 'Assign anyway',
     empty: 'Nothing found',
     contextTerminal: 'in terminal',
+    contextChat: 'in chat',
     contextOutsideTerminal: 'outside terminal',
     contextOutsideEditor: 'outside terminal and editor',
   },

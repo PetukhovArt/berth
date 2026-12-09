@@ -12,6 +12,7 @@ import { chatBlocks } from '../model/chatBlocks';
 import { forwardSlashes } from '../../../shared/lib/homePath';
 import { COLUMN_EDGES, COLUMN_GUTTER, useChatColumn, type ColumnEdge } from '../model/chatColumn';
 import { useClock } from '../model/clock';
+import { chatFontScale, zoomChat } from '../model/chatZoom';
 import type { FeedNote } from '../model/feedNotes';
 import { useChatFind } from '../model/useChatFind';
 import ChatFeed from './ChatFeed.vue';
@@ -44,6 +45,12 @@ function edgeX(edge: ColumnEdge): number {
   const box = column.box.value;
   if (!box) return 0;
   return edge === 'left' ? box.left : box.left + box.width;
+}
+
+function onWheel(event: WheelEvent) {
+  if (!event.ctrlKey || event.deltaY === 0) return;
+  event.preventDefault();
+  zoomChat(event.deltaY < 0 ? 1 : -1);
 }
 const acp = props.harness === 'acp' ? useChat(props.sessionId) : null;
 const harness = computed<Harness | null>(() => (props.harness === 'acp' ? null : props.harness));
@@ -437,7 +444,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section ref="section" class="conversation" tabindex="-1" data-testid="conversation-view" :data-session-id="sessionId" :data-harness="harness" @keydown="onKeydown">
+  <section ref="section" class="conversation chat-view vr-font-scope" :style="{ '--vr-font-scale': chatFontScale }" tabindex="-1" data-testid="conversation-view" :data-session-id="sessionId" :data-harness="harness" @keydown="onKeydown" @wheel="onWheel">
     <header v-if="!terminal" class="head">
       <div class="title-line">
         <HarnessIcon v-if="harness" :harness="harness" :size="14" />
@@ -527,6 +534,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  font-size: var(--vr-font-size-sm);
   background: var(--vr-color-surface);
 }
 
