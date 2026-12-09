@@ -66,26 +66,36 @@ async fn bench_tuned(corp: &str, lab: &str, tuning: Tuning) -> Bench {
     std::fs::write(dir.path().join("secret"), SECRET).unwrap();
     let a = MockIssuer::start(CLIENT, SECRET).await.unwrap();
     let b = MockIssuer::start(CLIENT, SECRET).await.unwrap();
-    let port = free_port();
-    let text = format!(
-        "[auth]\npublic_url = \"http://127.0.0.1:{port}\"\n\n{}{}",
-        provider_block("corp", &a.url, corp),
-        provider_block("lab", &b.url, lab)
-    );
-    let mut auth = AuthConfig::parse(&text, dir.path()).unwrap();
-    auth.lifetimes = tuning.lifetimes;
-    let hub = serve_with(
-        &dir.path().join("hub.db"),
-        SocketAddr::from(([127, 0, 0, 1], port)),
-        Options {
-            admin_token: Some(ADMIN.into()),
-            auth: Some(auth),
-            ping_every: tuning.ping_every,
-            ..Options::default()
-        },
-    )
-    .await
-    .unwrap();
+    let mut attempt = 0;
+    let hub = loop {
+        attempt += 1;
+        let port = free_port();
+        let text = format!(
+            "[auth]\npublic_url = \"http://127.0.0.1:{port}\"\n\n{}{}",
+            provider_block("corp", &a.url, corp),
+            provider_block("lab", &b.url, lab)
+        );
+        let mut auth = AuthConfig::parse(&text, dir.path()).unwrap();
+        auth.lifetimes = tuning.lifetimes;
+        let served = serve_with(
+            &dir.path().join("hub.db"),
+            SocketAddr::from(([127, 0, 0, 1], port)),
+            Options {
+                admin_token: Some(ADMIN.into()),
+                auth: Some(auth),
+                ping_every: tuning.ping_every,
+                ..Options::default()
+            },
+        )
+        .await;
+        match served {
+            Ok(hub) => break hub,
+            Err(e) if attempt < 5 => {
+                eprintln!("port {port} taken by a parallel test, retrying: {e}")
+            }
+            Err(e) => panic!("hub did not bind: {e}"),
+        }
+    };
     let url = format!("http://{}", hub.addr);
     let http = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
