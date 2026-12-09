@@ -419,6 +419,13 @@ impl Daemon {
         if let Some(launch) = &role {
             if let Some(earlier) = launch.run.resume.clone().map(AgentId) {
                 if self.resume_role(&earlier, launch, prompt).await? {
+                    let key = launch.run.task.as_deref().filter(|k| !k.trim().is_empty());
+                    let worktree = self.store.get_agent(&earlier)?.map(|a| a.worktree_id);
+                    if let (Some(key), Some(worktree)) = (key, worktree) {
+                        if let Err(e) = self.start_coordinator(hub_key, hub, key, worktree).await {
+                            tracing::warn!(work_item = %key, error = %e, "starting the coordinator failed");
+                        }
+                    }
                     return Ok(Started {
                         agent: earlier.0,
                         channel: channel.clone(),

@@ -309,10 +309,16 @@ pub(crate) fn reported(
 }
 
 fn details_of(db: &Connection, key: &str, kind: &str) -> Result<Vec<Value>> {
-    let mut st =
-        db.prepare("SELECT detail FROM work_item_log WHERE key = ?1 AND kind = ?2 ORDER BY n")?;
+    let mut st = db.prepare(
+        "SELECT detail FROM work_item_log WHERE key = ?1 AND kind = ?2
+           AND n > COALESCE((SELECT MAX(n) FROM work_item_log
+                             WHERE key = ?1 AND kind = ?3 AND from_state = ?4), 0)
+         ORDER BY n",
+    )?;
     let rows = st
-        .query_map(params![key, kind], |r| r.get::<_, Option<String>>(0))?
+        .query_map(params![key, kind, MOVED, CLOSED], |r| {
+            r.get::<_, Option<String>>(0)
+        })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows
         .into_iter()
