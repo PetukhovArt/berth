@@ -58,6 +58,14 @@ pub(crate) fn remember(store: &Store, agent: &AgentId, launch: &RoleLaunch) -> R
     Ok(())
 }
 
+pub(crate) fn same_stage_sessions(store: &Store, launch: &RoleLaunch) -> Result<i64> {
+    Ok(store.conn().query_row(
+        "SELECT COUNT(*) FROM agent_roles WHERE hub_key = ?1 AND task = ?2 AND stage = ?3",
+        params![launch.hub_key, launch.run.task, launch.run.stage],
+        |r| r.get(0),
+    )?)
+}
+
 pub(crate) fn reported(store: &Store, hub_key: &str, work: &str) -> Result<Option<Reported>> {
     let row: Option<(Option<String>, Option<String>)> = store
         .conn()

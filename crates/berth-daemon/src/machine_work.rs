@@ -491,7 +491,13 @@ impl Daemon {
             .filter(|a| a.worktree_id == worktree)
             .map(|a| a.name.clone())
             .collect::<Vec<_>>();
-        let staged = role.as_ref().and_then(|launch| stage_name(&launch.run));
+        let staged = role.as_ref().and_then(|launch| {
+            let name = stage_name(&launch.run)?;
+            match crate::role_run::same_stage_sessions(&self.store, launch).unwrap_or(0) {
+                0 => Some(name),
+                earlier => Some(format!("{name} · {}", earlier + 1)),
+            }
+        });
         let auto_title = staged.is_none();
         let name = staged.unwrap_or_else(|| crate::sibling::sibling_name(&taken));
         let start = self.create_agent_by_default(CreateAgentSpec {

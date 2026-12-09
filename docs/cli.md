@@ -145,7 +145,8 @@ run starts on the host or in a sandbox, not in a container. Before a Claude role
 its folder is marked trusted in Claude's config, so an unattended run does not stop at Claude's trust
 prompt in a new Worktree. A role run with `stage` and a Work Item is named `<issue> · <stage>`, such as
 `frontend#813 · plan` for `group/frontend#813`, keeps that name instead of titling itself, and posts
-in the Work Item's Channel.
+in the Work Item's Channel. A new session for a stage the Work Item already ran gets a number, such
+as `frontend#813 · verify · 2`.
 
 The step `card: { from: <step id> }` turns the role report of that earlier `run_agent` step into a
 plan card: the goal, the done criterion, the agent's decisions (D1, D2, ...), its questions (Q1,
