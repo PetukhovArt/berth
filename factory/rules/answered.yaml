@@ -6,7 +6,7 @@ note: >-
   builds the plan on a temporary branch in its own worktree, and jig:verifier checks the visible and
   the hidden scenarios. A failed verification goes back to the same implementer session; after two
   failed rounds the owner drops the branch or keeps it to finish by hand. A passing branch is shown in the issue's Channel with its
-  evidence, what was not checked and its risk; a low risk is delivered to main by policy, any other
+  evidence, what was not checked and its risk; a low risk is delivered by policy, any other
   waits for the owner. Delivery rebases and pushes fast-forward, so the pre-push checks run; a
   failed push goes back to the implementer once. The worktree and branch are removed at the end.
 trigger:
@@ -124,7 +124,7 @@ reaction:
         then:
           - post:
               channel: "{{work_item.key}}"
-              text: "Ready to deliver {{work_item.key}}; a low risk goes to main by policy, any other waits for the owner.\n{{steps.build.text}}\n{{steps.check.text}}\n{{steps.check2.text}}"
+              text: "Ready to deliver {{work_item.key}}; a low risk is delivered by policy, any other waits for the owner.\n{{steps.build.text}}\n{{steps.check.text}}\n{{steps.check2.text}}"
           - if:
               cond: { not: { eq: [steps.build.report.risk.level, low] } }
               then:
@@ -133,7 +133,7 @@ reaction:
                     text: >-
                       {{work_item.key}} passed verification with risk
                       {{steps.build.report.risk.level}}: {{steps.build.report.risk.why}}.
-                      Deliver it to main, or drop the branch?
+                      Deliver it, or drop the branch?
                     options: [deliver, drop]
           - if:
               cond:
@@ -149,7 +149,7 @@ reaction:
                       - transition: { from: deliver, to: done }
                       - post:
                           channel: "{{work_item.key}}"
-                          text: "Delivered to main at {{steps.ship.head}}."
+                          text: "Delivered to {{steps.ship.to}} at {{steps.ship.head}}."
                     else:
                       - transition: { from: deliver, to: implement }
                       - post:
@@ -165,7 +165,7 @@ reaction:
                           isolation: host
                           semaphores: [cargo]
                           prompt: >-
-                            Delivering your branch for {{work_item.key}} to main failed
+                            Delivering your branch for {{work_item.key}} failed
                             ({{steps.ship.outcome}}). Fix it on the same branch and commit:
                             {{steps.ship.error}}
                       - transition: { from: implement, to: verify }
@@ -192,7 +192,7 @@ reaction:
                                   - transition: { from: deliver, to: done }
                                   - post:
                                       channel: "{{work_item.key}}"
-                                      text: "Delivered to main at {{steps.ship2.head}}."
+                                      text: "Delivered to {{steps.ship2.to}} at {{steps.ship2.head}}."
                                 else:
                                   - deliver: { id: drop_ship, from: build, via: discard }
                                   - transition: { from: deliver, to: blocked }

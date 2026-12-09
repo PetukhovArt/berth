@@ -280,7 +280,6 @@ impl Daemon {
     async fn take_machine_work(self: &Arc<Self>, hub_key: &str, hub: &HubClient, item: QueuedWork) {
         if let MachineWork::Deliver {
             agent,
-            branch,
             to,
             via,
             title,
@@ -293,18 +292,19 @@ impl Daemon {
             }
             let daemon = self.clone();
             let hub = hub.clone();
-            let (agent, branch, to, via) = (agent.clone(), branch.clone(), to.clone(), *via);
+            let (agent, to, via) = (agent.clone(), to.clone(), *via);
             let (title, body) = (title.clone(), body.clone());
             tokio::spawn(async move {
                 let how = (via, title.as_deref(), body.as_deref());
                 let delivered =
-                    crate::deliver::deliver(&daemon.store, &agent, branch.as_deref(), &to, how)
-                        .await;
+                    crate::deliver::deliver(&daemon.store, &agent, to.as_deref(), how).await;
                 if let Ok(report) = &delivered {
                     if crate::deliver::leaves_no_worktree(via, report) {
+                        let branch = report["branch"]
+                            .as_str()
+                            .filter(|b| *b != "HEAD" && report["to"] != *b);
                         if let Err(e) =
-                            crate::deliver::remove_worktree(&daemon, &agent, branch.as_deref())
-                                .await
+                            crate::deliver::remove_worktree(&daemon, &agent, branch).await
                         {
                             tracing::warn!(agent = %agent, error = %e, "removing a delivered Worktree failed");
                         }

@@ -784,7 +784,6 @@ impl Store {
                 key,
                 agent,
                 machine,
-                branch,
                 to,
                 via,
                 title,
@@ -801,8 +800,7 @@ impl Store {
                     personal: run.rule.scope == Scope::Personal,
                     agent: agent.as_deref(),
                     machine: machine.as_deref(),
-                    branch: branch.as_deref(),
-                    to,
+                    to: to.as_deref(),
                     via: *via,
                     failed,
                 };

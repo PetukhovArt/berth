@@ -2,7 +2,7 @@ use std::path::Path;
 
 use anyhow::{anyhow, Result};
 use berth_core::rules::Via;
-use berth_core::{AgentId, WorktreeId};
+use berth_core::{AgentId, Worktree, WorktreeId};
 use serde_json::{json, Value};
 
 use crate::git::git;
@@ -15,6 +15,7 @@ const CHECKS_FAILED: &str = "checks_failed";
 const HELD: &str = "held";
 const CI_GREEN: &str = "CI green";
 const ORIGIN: &str = "origin";
+const MAIN: &str = "main";
 const TAIL: usize = 2000;
 
 fn tail(text: &str) -> String {
@@ -39,14 +40,27 @@ fn rejected_as_behind(error: &str) -> bool {
         .any(|sign| error.contains(sign))
 }
 
-pub(crate) fn worktree_of(store: &Store, agent: &str) -> Result<std::path::PathBuf> {
+fn worktree_row(store: &Store, agent: &str) -> Result<Worktree> {
     let row = store
         .get_agent(&AgentId(agent.to_owned()))?
         .ok_or_else(|| anyhow!("no Agent `{agent}` on this Machine"))?;
-    let worktree = store
+    store
         .get_worktree(&WorktreeId(row.worktree_id.0.clone()))?
-        .ok_or_else(|| anyhow!("the Agent `{agent}` has no Worktree"))?;
-    Ok(worktree.path)
+        .ok_or_else(|| anyhow!("the Agent `{agent}` has no Worktree"))
+}
+
+async fn base_of(store: &Store, worktree: &Worktree) -> Result<String> {
+    let project = store
+        .get_project(&worktree.project_id)?
+        .ok_or_else(|| anyhow!("the Worktree `{}` has no Project", worktree.branch))?;
+    let local = crate::git::list_branches(&project.repo_path)
+        .await
+        .unwrap_or_default();
+    let configured = crate::config::Config::load().worktree_base;
+    Ok(
+        crate::worktree_base::base_branch(&project, &configured, &local)
+            .unwrap_or_else(|| MAIN.to_owned()),
+    )
 }
 
 async fn current_branch(dir: &Path) -> Result<String> {
@@ -84,8 +98,8 @@ pub(crate) async fn push(dir: &Path, branch: Option<&str>, to: &str) -> Result<V
     }
     let head = git(dir, &["rev-parse", "HEAD"]).await?.trim().to_owned();
     if branch != to && branch != "HEAD" {
-        git(dir, &["checkout", "--detach"]).await?;
-        git(dir, &["branch", "-D", &branch]).await?;
+        let _ = git(dir, &["checkout", "--detach"]).await;
+        let _ = git(dir, &["branch", "-D", &branch]).await;
         let remote_ref = format!("refs/remotes/{ORIGIN}/{branch}");
         if git(dir, &["rev-parse", "--verify", "--quiet", &remote_ref])
             .await
@@ -140,11 +154,15 @@ pub(crate) async fn merge_request(dir: &Path, branch: Option<&str>, to: &str) ->
 pub(crate) async fn deliver(
     store: &Store,
     agent: &str,
-    branch: Option<&str>,
-    to: &str,
+    to: Option<&str>,
     (via, title, body): (Via, Option<&str>, Option<&str>),
 ) -> Result<Value> {
-    let dir = worktree_of(store, agent)?;
+    let worktree = worktree_row(store, agent)?;
+    let to = match to {
+        Some(to) => to.to_owned(),
+        None => base_of(store, &worktree).await?,
+    };
+    let (dir, branch, to) = (worktree.path, None, to.as_str());
     match via {
         Via::Push => push(&dir, branch, to).await,
         Via::MergeRequest => merge_request(&dir, branch, to).await,

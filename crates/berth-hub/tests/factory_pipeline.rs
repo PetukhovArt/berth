@@ -332,8 +332,11 @@ async fn an_approved_plan_is_built_verified_twice_and_delivered_over_hub_restart
     };
     assert_eq!((agent.as_str(), *via), ("agent-1", Via::Push));
     f.restart().await;
-    f.done(&ship, json!({ "outcome": "delivered", "head": "abc123" }))
-        .await;
+    f.done(
+        &ship,
+        json!({ "outcome": "delivered", "head": "abc123", "to": "main" }),
+    )
+    .await;
     f.settles("done").await;
 
     let said = f.said(KEY).await;

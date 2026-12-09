@@ -72,11 +72,12 @@ pub(crate) fn has_branch(branch: &str) -> bool {
 impl Daemon {
     async fn post_turn_summary(self: Arc<Self>, agent: AgentId, start: i64) {
         tokio::time::sleep(ANSWER_SETTLE).await;
-        let foreman = crate::front_door::foreman_channel(&self.store, &agent)
-            .ok()
-            .flatten()
-            .is_some()
-            || crate::coordinator::work_item(&self.store, &agent).is_some();
+        let coordinator = crate::coordinator::work_item(&self.store, &agent).is_some();
+        let foreman = coordinator
+            || crate::front_door::foreman_channel(&self.store, &agent)
+                .ok()
+                .flatten()
+                .is_some();
         if !(Config::load().turn_summary || foreman) || posted_since(&agent, start) {
             return;
         }
@@ -89,7 +90,7 @@ impl Daemon {
             .ok()
             .flatten()
             .map(|w| w.branch);
-        if !branch.as_deref().is_some_and(has_branch) {
+        if !coordinator && !branch.as_deref().is_some_and(has_branch) {
             return;
         }
         let Some(last) = self.turn_answer(&row).await else {

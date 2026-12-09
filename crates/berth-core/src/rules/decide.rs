@@ -104,8 +104,8 @@ pub enum Command {
         key: String,
         agent: Option<String>,
         machine: Option<String>,
-        branch: Option<String>,
-        to: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<String>,
         via: Via,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
@@ -682,11 +682,7 @@ impl Run<'_> {
                     key,
                     agent: text(&from["agent"]),
                     machine: text(&from["machine"]),
-                    branch: text(&from["report"]["branch"]),
-                    to: deliver
-                        .to
-                        .clone()
-                        .unwrap_or_else(|| DEFAULT_DELIVERY.to_owned()),
+                    to: deliver.to.clone(),
                     via: deliver.via,
                     title: deliver.title.as_ref().map(|t| render(&t.0, &here, false)),
                     body: deliver.body.as_ref().map(|t| render(&t.0, &here, false)),

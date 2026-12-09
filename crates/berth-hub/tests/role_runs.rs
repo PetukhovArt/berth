@@ -485,16 +485,10 @@ async fn a_delivery_runs_on_the_agents_machine_only_when_every_condition_holds()
     let ship = delivery_for(&ann, "K-1", "low", &mut seen)
         .await
         .expect("a delivery");
-    let MachineWork::Deliver {
-        agent, branch, to, ..
-    } = &ship.work
-    else {
+    let MachineWork::Deliver { agent, to, .. } = &ship.work else {
         panic!("{:?}", ship.work)
     };
-    assert_eq!(
-        (agent.as_str(), branch.as_deref(), to.as_str()),
-        ("agent-1", Some("factory/K-1"), "main")
-    );
+    assert_eq!((agent.as_str(), to.as_deref()), ("agent-1", None));
     done(
         &ann,
         &ship,

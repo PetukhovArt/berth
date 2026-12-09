@@ -16,8 +16,7 @@ pub(super) struct Delivery<'a> {
     pub(super) personal: bool,
     pub(super) agent: Option<&'a str>,
     pub(super) machine: Option<&'a str>,
-    pub(super) branch: Option<&'a str>,
-    pub(super) to: &'a str,
+    pub(super) to: Option<&'a str>,
     pub(super) via: Via,
     pub(super) title: Option<&'a str>,
     pub(super) body: Option<&'a str>,
@@ -50,8 +49,7 @@ impl Store {
             .ok_or_else(|| anyhow!("the Machine `{machine}` is not one of the publisher's"))?;
         let work = MachineWork::Deliver {
             agent: agent.to_owned(),
-            branch: d.branch.map(str::to_owned),
-            to: d.to.to_owned(),
+            to: d.to.map(str::to_owned),
             via: d.via,
             title: d.title.map(str::to_owned),
             body: d.body.map(str::to_owned),

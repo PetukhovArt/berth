@@ -244,9 +244,11 @@ A run never merges on its own; the step `deliver` does, on the Machine of the Ag
 step, and only for a personal rule whose every `require` condition holds. Each condition has a
 `name` and a `cond` over the steps before it, for example the implementer's
 `steps.build.report.risk.level` or the verifier's verdict. With `via: push` (the default, for
-repositories where work goes straight to `main`) the Agent's branch is rebased on `to` (`main` when
-left out) and pushed fast-forward, so the repository's own pre-push checks run; then the branch is
-deleted. With `via: merge_request` the open pull request of the branch is merged once every check
+repositories where work goes straight to `main`) the branch checked out in the Agent's Worktree is
+rebased on `to` and pushed fast-forward, so the repository's own pre-push checks run; then the
+branch is deleted. Left out, `to` is the branch new Worktrees of the Project start from: its
+`worktree_base` setting, or the first of `develop`, `main` and `master` it has. The step's `to`
+holds the branch it delivered to, such as `{{steps.ship.to}}`. With `via: merge_request` the open pull request of the branch is merged once every check
 on its head commit is green. With `via: open` the branch is pushed (the pre-push checks run) and its
 merge request into `to` opened with `title` and `body`, or the open one found, on GitHub or, with
 `glab`, on GitLab; the outcome is `opened` with `merge_request` (`forge`, `project`, `iid`,

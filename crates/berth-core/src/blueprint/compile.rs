@@ -210,6 +210,10 @@ impl Compiler<'_> {
         lines.join("\n")
     }
 
+    fn delivery_target(&self) -> &str {
+        self.runner.to.as_deref().unwrap_or(DEFAULT_DELIVERY)
+    }
+
     fn run_agent(&self, stage: &Stage, started: Started) -> Value {
         let mut step = json!({
             "id": "run",
@@ -221,7 +225,7 @@ impl Compiler<'_> {
             "prompt": self.brief(stage, started),
         });
         if self.runner.team_review {
-            step["base"] = json!(self.runner.to.as_deref().unwrap_or(DEFAULT_DELIVERY));
+            step["base"] = json!(self.delivery_target());
         }
         if Self::worktree(stage) {
             if !self.runner.semaphores.is_empty() {
@@ -403,16 +407,14 @@ impl Compiler<'_> {
                 .into_iter()
                 .chain([json!("steps.open")])
                 .collect::<Vec<_>>());
-            let mut open = json!({ "deliver": {
+            let open = json!({ "deliver": {
                 "id": "open",
                 "from": format!("payload.reports.{}", berth_name(worktree)),
+                "to": self.delivery_target(),
                 "via": "open",
                 "title": format!("{KEY}: {{{{payload.reports.{}.report.summary}}}}", berth_name(worktree)),
                 "body": mr_body(worktree),
             } });
-            if let Some(to) = &self.runner.to {
-                open["deliver"]["to"] = json!(to);
-            }
             return vec![
                 open,
                 json!({ "if": {
@@ -545,6 +547,7 @@ impl Compiler<'_> {
                 approve.push(json!({ "deliver": {
                     "id": "back",
                     "from": format!("payload.reports.{}", berth_name(&worktree)),
+                    "to": self.delivery_target(),
                     "via": "hand_back",
                 } }));
                 approve.push(post(

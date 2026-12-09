@@ -82,9 +82,8 @@ pub enum MachineWork {
     },
     Deliver {
         agent: String,
-        #[serde(default)]
-        branch: Option<String>,
-        to: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<String>,
         #[serde(default)]
         via: berth_core::rules::Via,
         #[serde(default, skip_serializing_if = "Option::is_none")]
