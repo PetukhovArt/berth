@@ -306,6 +306,11 @@ async function create() {
   color: var(--vr-color-text-muted);
 }
 
+.local-toggle .chevron {
+  display: block;
+  margin-right: var(--vr-space-1);
+}
+
 .local-toggle[aria-disabled='true'] {
   cursor: default;
 }
