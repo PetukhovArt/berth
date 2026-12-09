@@ -101,6 +101,7 @@ function watchAgents(): () => void {
         if (!kind) continue;
         const node = berth?.sessions.value.get(state.key);
         const agent = node && 'Agent' in node.ref ? node.ref.Agent : null;
+        if (agent && berth?.entities.value.agents.get(agent)?.work_item) continue;
         deliver({ key: state.key, panel: state.key, agent, kind, text: t(`attention.${kind}`, { name: state.name }), open: () => useSessionDock().openKey(state.key) });
       }
     },
