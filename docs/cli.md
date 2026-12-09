@@ -154,8 +154,8 @@ The step `card: { from: <step id> }` turns the role report of that earlier `run_
 plan card: the goal, the done criterion, the agent's decisions (D1, D2, ...), its questions (Q1,
 Q2, ...) with their options and recommendation, open topics and the acceptance scenarios. The card
 goes to the Work Item's Channel as a question in the Inbox, with `approve` and `reject`, and the
-run goes on without waiting. The Work Item reads as waiting while its card is open. Answer in the
-Channel with a line `approve` or `reject`, plus a line `Q<n>: <answer>` per question and
+run goes on without waiting. The Work Item reads as waiting while its card is open. Answer with the
+card's buttons, or in its field with a line `approve` or `reject`, plus a line `Q<n>: <answer>` per question and
 `D<n>: <your choice>` per decision you override; a question left open takes its recommendation.
 With `--mirror comments` the card is also posted to the issue, and a comment there from someone on
 the allowlist that starts a line with `approve` or `reject` answers it the same way. The first
@@ -784,7 +784,9 @@ coordinator: a Claude session named after the issue (`frontend#813`) in the same
 first in the Work Item's group. It starts with the Work Item's log from the hub, leaving out the
 hidden scenarios of the examine stage, and the last message of each of its turns is posted in the
 Work Item's Channel. It explains the stage reports and the plan's questions in plain words and
-answers yours; it starts no stage, changes no files and answers no card. It is never reaped for
+answers yours: a message you write in the Work Item's Channel, or one in the project Channel that
+names the Work Item, goes to it while it runs, and a message starting with `/` or naming someone
+does not. It starts no stage, changes no files and answers no card. It is never reaped for
 being idle, and when its process dies it starts again with a new conversation from the current
 log. It ends when the issue is closed or released, or when the Work Item is done, closed, answered
 or split into slices.

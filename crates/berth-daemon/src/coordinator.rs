@@ -60,6 +60,13 @@ fn live(
     Ok(rows)
 }
 
+pub(crate) fn live_agent(store: &Store, key: &str) -> Result<Option<AgentId>> {
+    Ok(live(store, Some(key), None)?
+        .into_iter()
+        .next()
+        .map(|(agent, _, _)| agent))
+}
+
 fn clip(text: &str) -> String {
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
     match flat.char_indices().nth(LINE_BUDGET) {

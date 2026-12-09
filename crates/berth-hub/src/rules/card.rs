@@ -43,7 +43,6 @@ pub(crate) const OPEN: &str = "open";
 const ANSWERED: &str = "answered";
 const SUPERSEDED: &str = "superseded";
 const INBOX: &str = "Inbox";
-const CHANNEL: &str = "Channel";
 const ISSUE: &str = "issue";
 pub(super) const OPTIONS: [&str; 2] = ["approve", "reject"];
 const ANSWERED_KIND: &str = "work_item.answered";
@@ -132,7 +131,7 @@ fn render_drafts(work_item: &str, report: &Value) -> String {
         ));
     }
     card.push_str(
-        "\nReply with a line `approve` to send them, a line `T<n>: <text>` to send your text instead, or `reject` to let the factory fix them.",
+        "\nAnswer with the card's buttons, or in its field with a line `approve` to send them, a line `T<n>: <text>` to send your text instead, or `reject` to let the factory fix them. To ask about them, talk to the coordinator in the Channel.",
     );
     card
 }
@@ -189,9 +188,9 @@ fn render_report(work_item: &str, report: &Value) -> String {
         }
     }
     if report["merge_request"].is_object() {
-        card.push_str("\nReply with a line `approve` to hand it back for review, or `reject` with a note to return it to the factory.");
+        card.push_str("\nAnswer with the card's buttons, or in its field with a line `approve` to hand it back for review, or `reject` with a note to return it to the factory. To ask about it, talk to the coordinator in the Channel.");
     } else {
-        card.push_str("\nReply with a line `approve` or `reject`, and any Q lines.");
+        card.push_str("\nAnswer with the card's buttons, or in its field with a line `approve` or `reject` and any Q lines. To ask about it, talk to the coordinator in the Channel.");
     }
     card
 }
@@ -232,7 +231,7 @@ fn render_split(work_item: &str, report: &Value) -> String {
         "
 factory: the factory takes the issue once the issues before it are closed; person: it is created for a person.
 Change a mark with a line `S<n>: factory` or `S<n>: person`.
-Reply with a line `approve` or `reject`.",
+Answer with the card's buttons, or in its field with a line `approve` or `reject`. To ask about it, talk to the coordinator in the Channel.",
     );
     card
 }
@@ -305,7 +304,7 @@ pub(super) fn render(work_item: &str, report: &Value) -> String {
             ));
         }
     }
-    card.push_str("\nReply with a line `approve` or `reject`, and any Q and D lines.");
+    card.push_str("\nAnswer with the card's buttons, or in its field with a line `approve` or `reject` and any Q and D lines. To ask about it, talk to the coordinator in the Channel.");
     card
 }
 
@@ -561,32 +560,14 @@ impl Store {
         )
     }
 
-    fn inbox_answers(&self, card: &Card, after: i64) -> Result<Vec<(i64, String, &'static str)>> {
+    fn inbox_answers(&self, card: &Card, after: i64) -> Result<Vec<(i64, String)>> {
         let needle = serde_json::to_string(&[EVENT_TAG, &card.seq.to_string()])?;
-        let open = i64::from(card.status == OPEN);
         self.rows(
-            "SELECT seq, content, kind FROM events WHERE channel = ?1 AND seq > ?2 AND author = ?4
-             AND ((kind = ?3 AND instr(tags, ?5) > 0)
-                  OR (?7 = 1 AND kind = ?6 AND (tags IS NULL OR tags IN ('', '[]'))))
+            "SELECT seq, content FROM events WHERE channel = ?1 AND seq > ?2 AND author = ?4
+             AND kind = ?3 AND instr(tags, ?5) > 0
              ORDER BY seq",
-            params![
-                card.channel,
-                after,
-                KIND_ANSWER,
-                card.owner,
-                needle,
-                KIND_MESSAGE,
-                open
-            ],
-            |r| {
-                let kind: i64 = r.get(2)?;
-                let source = if kind == i64::from(KIND_MESSAGE) {
-                    CHANNEL
-                } else {
-                    INBOX
-                };
-                Ok((r.get(0)?, r.get(1)?, source))
-            },
+            params![card.channel, after, KIND_ANSWER, card.owner, needle],
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
     }
 
@@ -598,9 +579,9 @@ impl Store {
         )?;
         for card in cards {
             let after = card.handled.max(card.seq);
-            for (seq, text, source) in self.inbox_answers(&card, after)? {
+            for (seq, text) in self.inbox_answers(&card, after)? {
                 self.atomic(out, |s, out| {
-                    s.take_answer(&card.work_item, card.seq, &text, source, seq, out)
+                    s.take_answer(&card.work_item, card.seq, &text, INBOX, seq, out)
                 })?;
             }
         }
@@ -665,11 +646,7 @@ impl Store {
             vec!["answer".to_owned(), verdict.to_owned()],
             vec!["by".to_owned(), source.to_owned()],
         ];
-        let settled = if source == CHANNEL && !answer.approved {
-            "Your reply goes back to the agent: it answers and sends a new card.".to_owned()
-        } else {
-            format!("The plan card was answered from the {source}: {verdict}.")
-        };
+        let settled = format!("The plan card was answered from the {source}: {verdict}.");
         let event = self.post(&card.channel, &card.owner, KIND_SETTLED, &settled, &tags)?;
         out.push(event);
         work_items::note(&self.db, work_item, "answered", None, json!(answer))?;

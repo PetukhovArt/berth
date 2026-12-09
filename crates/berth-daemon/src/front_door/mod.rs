@@ -66,29 +66,51 @@ impl FrontDoor {
         let me = hub.me().await?.id;
         let (projects, _, _, _) = self.daemon.store.load_tree()?;
         for summary in hub.channels().await? {
-            let Some(project) = projects.iter().find(|p| p.name == summary.key) else {
-                continue;
-            };
             let store = &self.daemon.store;
-            let Some(after) = cursor(store, &hub_key, &summary.key)? else {
+            let project = projects.iter().find(|p| p.name == summary.key);
+            let coordinator = match project {
+                Some(_) => None,
+                None => crate::coordinator::live_agent(store, &summary.key)?,
+            };
+            let after = cursor(store, &hub_key, &summary.key)?;
+            if project.is_none() && coordinator.is_none() {
+                if after.is_some_and(|after| summary.head > after) {
+                    set_cursor(store, &hub_key, &summary.key, summary.head)?;
+                }
+                continue;
+            }
+            let Some(after) = after else {
                 set_cursor(store, &hub_key, &summary.key, summary.head)?;
                 continue;
             };
             if summary.head <= after {
                 continue;
             }
-            let door = Door {
-                daemon: &self.daemon,
-                hub: crate::channels::hub()?,
-                hub_key: hub_key.clone(),
-                emit,
-                project: project.clone(),
-                channel: summary.key.clone(),
+            let door = match project {
+                Some(project) => Some(Door {
+                    daemon: &self.daemon,
+                    hub: crate::channels::hub()?,
+                    hub_key: hub_key.clone(),
+                    emit,
+                    project: project.clone(),
+                    channel: summary.key.clone(),
+                }),
+                None => None,
             };
             for event in hub.read(&summary.key, after, None).await? {
                 if event.author == me {
-                    if let Err(e) = door.handle(&event).await {
-                        let _ = door.note(&format!("That did not work: {e:#}")).await;
+                    let done = match (&door, &coordinator) {
+                        (Some(door), _) => door.handle(&event).await,
+                        (None, Some(agent)) if is_plain(&event) => {
+                            let text =
+                                format!("The owner wrote in {}: {}", summary.key, event.content);
+                            self.daemon.deliver_prompt(agent, &text).await
+                        }
+                        _ => Ok(()),
+                    };
+                    if let Err(e) = done {
+                        let text = format!("That did not work: {e:#}");
+                        let _ = hub.post_note(&summary.key, &text, None).await;
                     }
                 }
                 set_cursor(store, &hub_key, &summary.key, event.seq)?;
@@ -116,6 +138,17 @@ fn set_cursor(store: &Store, hub_key: &str, channel: &str, seq: i64) -> Result<(
         params![hub_key, channel, seq],
     )?;
     Ok(())
+}
+
+fn mentions(event: &Event) -> bool {
+    event
+        .tags
+        .iter()
+        .any(|t| t.first().is_some_and(|k| k == MENTION_TAG))
+}
+
+fn is_plain(event: &Event) -> bool {
+    event.kind == KIND_MESSAGE && !mentions(event) && !event.content.trim_start().starts_with('/')
 }
 
 fn answered_seq(event: &Event) -> Option<i64> {
@@ -147,14 +180,7 @@ impl Door<'_> {
     async fn handle(&self, event: &Event) -> Result<()> {
         match event.kind {
             KIND_ANSWER => self.answered(event).await,
-            KIND_MESSAGE
-                if !event
-                    .tags
-                    .iter()
-                    .any(|t| t.first().is_some_and(|k| k == MENTION_TAG)) =>
-            {
-                self.message(&event.content).await
-            }
+            KIND_MESSAGE if !mentions(event) => self.message(&event.content).await,
             _ => Ok(()),
         }
     }
@@ -196,7 +222,8 @@ impl Door<'_> {
     async fn to_run(&self, key: &str, text: &str) -> Result<()> {
         let quoted = format!("The owner wrote in the Channel {}: {text}", self.channel);
         self.hub.post_note(key, &quoted, None).await?;
-        match run_agent(self.store(), key)? {
+        let coordinator = crate::coordinator::live_agent(self.store(), key)?;
+        match coordinator.map_or_else(|| run_agent(self.store(), key), |a| Ok(Some(a)))? {
             Some(agent) => {
                 self.daemon.deliver_prompt(&agent, &quoted).await?;
                 self.note(&format!("Sent to the run of {key}.")).await

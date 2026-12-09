@@ -313,7 +313,7 @@ The Agent that answers the owner in a Project Channel, one per Workspace, starte
 _Avoid_: assistant, concierge
 
 **Coordinator**
-The Agent that talks with the owner about one factory Work Item in its Channel (`crates/berth-daemon/src/coordinator.rs`), started by the daemon with the first stage it runs for that Work Item, in the same Worktree, and kept until the issue is closed or released or the Work Item ends. It explains reports and answers questions; it starts no stage, changes no files and answers no card. A restart is a new conversation built from the Work Item's log.
+The Agent that talks with the owner about one factory Work Item in its Channel (`crates/berth-daemon/src/coordinator.rs`), started by the daemon with the first stage it runs for that Work Item, in the same Worktree, and kept until the issue is closed or released or the Work Item ends. The owner's plain messages in that Channel go to it (`front_door`). It explains reports and answers questions; it starts no stage, changes no files and answers no card. A restart is a new conversation built from the Work Item's log.
 _Avoid_: orchestrator, supervisor
 
 **Shared Channel**
