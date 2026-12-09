@@ -9,6 +9,7 @@ import { fetchMissing, fetchedRows, parseMrUrl, pollReviews, reviewEntries, sync
 import { createScope, type Scope } from '../../../shared/lib/scope';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { workItemPins } from './workItemPins';
+import { loadWorkItemParents, workItemParents } from './workItemLinks';
 import { buildTree, tabCounts, type ReviewMeta, type ReviewNoteView, type ReviewSource, type ReviewState, type Sources, type TreeTab } from './tree';
 
 const DAY_CHECK_MS = 60_000;
@@ -206,7 +207,14 @@ function createWorkTree(scope: Scope) {
     jiraProjects: values.value['tree.jiraProjects'],
     review: review.value,
     workItemPins: workItemPins.value,
+    workItemParents: workItemParents.value,
   }));
+
+  watch(
+    () => [...new Set([...(berth?.entities.value.agents.values() ?? [])].flatMap((agent) => agent.work_item ?? []))].sort().join('\n'),
+    (keys) => keys && void loadWorkItemParents(),
+    { immediate: true },
+  );
 
   const counts = computed(() => tabCounts(sources.value));
   const tabs = computed<TabInfo[]>(() => {

@@ -39,7 +39,7 @@ type NodeData = {
   coordinator?: boolean;
 };
 
-export type WorkItemGroup = { key: string; pinned: boolean; failedStage: string | null; agents: string[]; count: number };
+export type WorkItemGroup = { key: string; workspace: string; pinned: boolean; failedStage: string | null; agents: string[]; count: number; epic: boolean; epicOf: string | null };
 
 export type WorkNode = TreeNode<NodeData>;
 
@@ -70,6 +70,7 @@ export type Sources = {
   jiraProjects: Readonly<Record<string, string>>;
   review: ReviewSource;
   workItemPins: readonly string[];
+  workItemParents: ReadonlyMap<string, string>;
 };
 
 type ProjectNode = WorkspaceNode['projects'][number];
@@ -260,7 +261,7 @@ type Grouping = { nodes: WorkNode[]; worktrees: Set<string>; sessions: Set<strin
 
 const FACTORY_BRANCH = 'factory/';
 
-function workItemGroups(prefix: string, project: ProjectNode, links: Links, placed: Placed, match: (text: string) => boolean, pruned: boolean, pins: readonly string[]): Grouping {
+function workItemGroups(prefix: string, project: ProjectNode, links: Links, placed: Placed, match: (text: string) => boolean, pruned: boolean, scope: { workspace: string; pins: readonly string[]; parents: ReadonlyMap<string, string> }): Grouping {
   const agents = placed.entities?.agents;
   const agentOf = (session: SessionNode) => ('Agent' in session.ref ? agents?.get(session.ref.Agent) : undefined);
   type Member = { session: SessionNode; ended: boolean; worktree: string };
@@ -305,24 +306,29 @@ function workItemGroups(prefix: string, project: ProjectNode, links: Links, plac
     const failed = stage?.session.status === 'terminated' ? (agentOf(stage.session)?.stage ?? null) : null;
     const live = list.filter((member) => !member.ended).map((member) => member.session);
     const rollup = liveRollup(live, external.get(key) ?? [], placed.states);
-    const pinned = pins.includes(key);
+    const pinned = scope.pins.includes(key);
     const ids = list.flatMap((member) => ('Agent' in member.session.ref ? [member.session.ref.Agent] : []));
     const count = list.length + (external.get(key)?.length ?? 0);
-    const node: WorkNode = {
-      id: `${prefix}wi:${key}`,
-      kind: 'work-item',
-      label: short,
-      title: key,
-      icon: Rows2,
-      children: [...rows, ...outside.map(externalLeaf)],
-      data: { rollup, group: { key, pinned, failedStage: failed, agents: ids, count } },
-    };
-    return { node, pinned, fresh: freshest(list), empty: !rows.length && !outside.length };
+    const meta: WorkItemGroup = { key, workspace: scope.workspace, pinned, failedStage: failed, agents: ids, count, epic: false, epicOf: null };
+    const children = [...rows, ...outside.map(externalLeaf)];
+    const node: WorkNode = { id: `${prefix}wi:${key}`, kind: 'work-item', label: short, title: key, icon: Rows2, children, data: { rollup, group: meta } };
+    return { key, node, meta, children, pinned, fresh: freshest(list), empty: !rows.length && !outside.length, nested: false };
   });
-  grouping.nodes = built
-    .filter((group) => !(pruned && group.empty))
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.fresh - a.fresh)
-    .map((group) => group.node);
+  const kept = built.filter((group) => !(pruned && group.empty)).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.fresh - a.fresh);
+  const byKey = new Map(kept.map((group) => [group.key, group]));
+  for (const slice of kept) {
+    const parentKey = scope.parents.get(slice.key);
+    if (!parentKey) continue;
+    const parent = byKey.get(parentKey);
+    if (!parent || parent === slice) {
+      slice.meta.epicOf = parentKey.includes('#') ? parentKey.slice(parentKey.lastIndexOf('#')) : shortWorkItem(parentKey);
+      continue;
+    }
+    parent.children.push(slice.node);
+    parent.meta.epic = true;
+    slice.nested = true;
+  }
+  grouping.nodes = kept.filter((group) => !group.nested).map((group) => group.node);
   return grouping;
 }
 
@@ -488,7 +494,7 @@ export function buildTree(given: Sources, tab: TreeTab, query: string, liveOnly 
     if (!sources.berth && !sources.external.length && !sources.archivedExternal.length) return [];
     const workspaceNodes = sources.workspaces.flatMap((workspace): WorkNode[] => {
       const children = pinnedFirst(workspace.projects, sources.entities?.projects).flatMap((project): WorkNode[] => {
-        const grouping = workItemGroups('s|', project, links, placed, match, pruned, sources.workItemPins);
+        const grouping = workItemGroups('s|', project, links, placed, match, pruned, { workspace: workspace.id, pins: sources.workItemPins, parents: sources.workItemParents });
         const pinnedGroups = grouping.nodes.filter((node) => node.data?.group?.pinned);
         const otherGroups = grouping.nodes.filter((node) => !node.data?.group?.pinned);
         const worktrees = [...pinnedGroups, ...worktreeNodes('s|', project, links, placed, match, pruned, now, grouping), ...otherGroups, ...projectEnded('s|', project, match, grouping), ...otherFolders('s|', project, placed, match), ...projectArchive('s|', project, placed, match)];
