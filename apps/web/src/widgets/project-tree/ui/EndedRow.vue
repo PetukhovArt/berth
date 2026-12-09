@@ -25,7 +25,7 @@ async function confirmDelete() {
 </script>
 
 <template>
-  <div class="ended" data-testid="ended-row" :data-session-id="session.id" :data-busy="action.busy.value">
+  <div class="ended" :class="{ timed: when }" data-testid="ended-row" :data-session-id="session.id" :data-busy="action.busy.value">
     <div class="line">
       <VRowButton v-tooltip="where ? `${session.name} · ${where}` : session.name" class="open" :disabled="action.busy.value" data-testid="ended-open" @click="open">
         <template #leading><StatusIcon tone="ended" /></template>
@@ -95,6 +95,11 @@ async function confirmDelete() {
 .ended:hover .icon,
 .icon:focus-visible {
   opacity: 1;
+}
+
+.timed:not(:hover, :focus-within) .icon,
+.timed:is(:hover, :focus-within) .when {
+  display: none;
 }
 
 .icon.danger:not(:disabled):hover {
