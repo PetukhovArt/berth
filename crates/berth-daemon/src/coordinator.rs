@@ -46,7 +46,7 @@ pub(crate) fn work_item(store: &Store, agent: &AgentId) -> Option<String> {
         .flatten()
 }
 
-fn lives(item: &WorkItemView) -> bool {
+pub(crate) fn lives(item: &WorkItemView) -> bool {
     let open = |state: &str| !END_STATES.contains(&state);
     open(&item.state)
         || item.state == SPLIT_DONE

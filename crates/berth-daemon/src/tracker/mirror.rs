@@ -173,7 +173,7 @@ pub(crate) async fn reconcile(
         .into_iter()
         .map(|key| (key, None))
         .collect();
-    for item in items {
+    for item in items.iter().filter(|i| crate::coordinator::lives(i)) {
         if berth_core::tracker::split_issue_key(&item.key).map(|(p, _)| p) == Some(project.as_str())
         {
             let now = if item.waiting {
