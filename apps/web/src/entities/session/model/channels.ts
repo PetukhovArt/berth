@@ -212,7 +212,7 @@ async function listOpenQuestions(): Promise<OpenQuestion[]> {
   const keys = 'ChannelEvents' in reply ? reply.ChannelEvents.events.map((event) => event.channel) : [];
   return list.flatMap((message, index) => {
     const request = channelRequestOf(message);
-    return request ? [{ channel: keys[index] ?? '', message, request, personal: tagValues(message, 'hub')[0] === 'personal' }] : [];
+    return request && tagValues(message, 'answers').length === 0 ? [{ channel: keys[index] ?? '', message, request, personal: tagValues(message, 'hub')[0] === 'personal' }] : [];
   });
 }
 

@@ -384,6 +384,20 @@ pub(crate) async fn answer_posted_in(
     Ok(Some(mark(event, &Own::new(me, HashMap::new()))?))
 }
 
+pub(crate) async fn publish_settled(hub: &HubClient, p: &Pending, reply: &Reply, content: &str) {
+    let tags = vec![
+        vec![EVENT_TAG.to_string(), p.seq.to_string()],
+        vec!["answer".to_string(), reply.token.clone()],
+        vec!["by".to_string(), reply.by.clone()],
+    ];
+    if let Err(e) = hub
+        .publish(&p.channel, KIND_SETTLED, content, &tags, Some(&p.member))
+        .await
+    {
+        tracing::warn!(channel = %p.channel, error = %e, "settling a posted question failed");
+    }
+}
+
 impl Daemon {
     pub async fn post_entry(
         &self,
@@ -456,6 +470,14 @@ impl Daemon {
         let Some(reply) = waiting_reply(hub, owner, &p).await else {
             return;
         };
+        match self.settle_proposal(hub, key, &p, &reply).await {
+            Ok(true) => return,
+            Ok(false) => {}
+            Err(e) => {
+                tracing::warn!(channel = %p.channel, error = %e, "settling a proposed card answer failed");
+                return;
+            }
+        }
         if let Err(e) = self
             .deliver_prompt(&p.agent, &answer_prompt(&p.title, &reply.text))
             .await
@@ -464,18 +486,8 @@ impl Daemon {
             return;
         }
         forget_pending(&self.store, key, &p.channel, p.seq);
-        let tags = vec![
-            vec![EVENT_TAG.to_string(), p.seq.to_string()],
-            vec!["answer".to_string(), reply.token],
-            vec!["by".to_string(), reply.by.clone()],
-        ];
         let content = format!("{} answered from the Channel", reply.by);
-        if let Err(e) = hub
-            .publish(&p.channel, KIND_SETTLED, &content, &tags, Some(&p.member))
-            .await
-        {
-            tracing::warn!(channel = %p.channel, error = %e, "settling a posted question failed");
-        }
+        publish_settled(hub, &p, &reply, &content).await;
     }
 
     async fn posts_pass(self: &Arc<Self>) {

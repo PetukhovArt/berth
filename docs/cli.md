@@ -291,9 +291,12 @@ berth rules tell <key> <text>
                          # send text to the live stage session of the Work Item and post it in its
                          # Channel; refused when there is none, and for the implement stage when
                          # the text names hidden scenarios
+berth rules propose <key> <answer>
+                         # post a ready answer to the Work Item's open plan card in its Channel;
+                         # your click on the confirm button sends it to the card as your answer
 ```
 
-A Work Item's coordinator runs `berth rules retry`, `decide`, `tell` and `berth channel read`
+A Work Item's coordinator runs `berth rules retry`, `decide`, `tell`, `propose` and `berth channel read`
 without a permission prompt; other Agents get the prompt as before.
 
 `berth rules test` starts the rule with the Event, if the Trigger takes it, and plays every step

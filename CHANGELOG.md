@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `berth rules propose` for the factory coordinator: when you and it agree on an answer to the plan card, it posts the ready answer in the Work Item's Channel and your one click sends it to the card as your answer, without an extra Inbox row (#111)
 - Added Work Item groups to the sidebar: the factory sessions of one Work Item sit in one group with the coordinator first and its stages newest first, which you can pin, open its Channel from, retry a failed stage or archive whole
 - Added a coordinator session for each factory Work Item: it starts with the first stage on your Machine, explains the stage reports and plan questions in the Work Item's Channel, is never reaped for being idle and ends when the issue is closed or the Work Item finishes
 - Added `berth rules decide` and `berth rules tell` for the factory coordinator, which runs them, `berth rules retry` and `berth channel read` without a permission prompt to record the owner's decisions in the Work Item's log and pass the owner's words to the running stage (#111)

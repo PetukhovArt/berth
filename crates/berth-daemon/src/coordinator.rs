@@ -3,20 +3,22 @@ use std::sync::Arc;
 use anyhow::{bail, Result};
 use berth_core::{AgentId, AgentKind, EntityId, WorktreeId};
 use berth_hub::client::HubClient;
-use berth_hub::{WorkItemDetail, WorkItemEntry};
+use berth_hub::{WorkItemDetail, WorkItemEntry, WorkItemView};
 use rusqlite::{params, OptionalExtension};
 
 use crate::registry::{CreateAgentSpec, Daemon};
 use crate::store::Store;
 
 const END_STATES: [&str; 4] = ["done", "closed", "answered", "split_done"];
+const SPLIT_DONE: &str = "split_done";
 const STAGES_WITH_OTHER_READERS: [&str; 1] = ["examine"];
 const LOG_BUDGET: usize = 10 * 1024;
 const LINE_BUDGET: usize = 1500;
-pub(crate) const COMMANDS: [&str; 4] = [
+pub(crate) const COMMANDS: [&str; 5] = [
     "berth rules retry",
     "berth rules decide",
     "berth rules tell",
+    "berth rules propose",
     "berth channel read",
 ];
 const IMPLEMENT_STAGE: &str = "implement";
@@ -42,6 +44,17 @@ pub(crate) fn work_item(store: &Store, agent: &AgentId) -> Option<String> {
         .optional()
         .ok()
         .flatten()
+}
+
+fn lives(item: &WorkItemView) -> bool {
+    let open = |state: &str| !END_STATES.contains(&state);
+    open(&item.state)
+        || item.state == SPLIT_DONE
+            && item.children.len() >= 2
+            && item
+                .children
+                .iter()
+                .any(|c| c.state.as_deref().is_some_and(open))
 }
 
 pub(crate) fn restart_prompt(store: &Store, agent: &AgentId) -> Option<String> {
@@ -153,6 +166,10 @@ fn render(detail: &WorkItemDetail) -> String {
         cut += 1;
     }
     let mut text = format!("State: {}\n", detail.item.state);
+    for child in &detail.item.children {
+        let state = child.state.as_deref().unwrap_or("not a Work Item");
+        text.push_str(&format!("Slice {}: {state}\n", child.key));
+    }
     if cut > 0 {
         text.push_str("(older entries left out)\n");
     }
@@ -161,7 +178,7 @@ fn render(detail: &WorkItemDetail) -> String {
 
 fn prompt(key: &str, detail: &WorkItemDetail) -> String {
     format!(
-        "You are the coordinator of the factory Work Item `{key}`. The owner talks to you in the berth Channel `{key}`, and the last message of each of your turns is posted there as your answer, so end every turn with a short answer to the owner. Each stage of the Work Item (triage, plan, examine, implement, verify) runs as its own session; you do not start or stop them. Explain the stage reports and the plan's questions in plain words and answer the owner's counter-questions. Never close a gate yourself: the owner answers the cards. Do not edit files or code, run nothing that writes except the commands below, and do not run `berth post`.\n\nYour commands:\n- `berth channel read {key}` reads the Channel.\n- `berth rules retry {key}` runs a failed stage again. Use it only after a stage failed and after you told the owner you will retry it.\n- `berth rules decide {key} \"<decision>\"` records a decision in the Work Item's log, and the following stages get it in their prompt. Use it only to record what the owner decided, in the owner's words.\n- `berth rules tell {key} \"<text>\"` sends text to the stage session that runs now. Use it to pass the owner's instruction to the running stage.\n\nThe Work Item so far:\n{}\n\nAnswer with one or two sentences on where the Work Item stands now, then wait for the owner.",
+        "You are the coordinator of the factory Work Item `{key}`. The owner talks to you in the berth Channel `{key}`, and the last message of each of your turns is posted there as your answer, so end every turn with a short answer to the owner. Each stage of the Work Item (triage, plan, examine, implement, verify) runs as its own session; you do not start or stop them. Explain the stage reports and the plan's questions in plain words and answer the owner's counter-questions. Never close a gate yourself: the owner answers the cards. Do not edit files or code, run nothing that writes except the commands below, and do not run `berth post`.\n\nYour commands:\n- `berth channel read {key}` reads the Channel.\n- `berth rules retry {key}` runs a failed stage again. Use it only after a stage failed and after you told the owner you will retry it.\n- `berth rules decide {key} \"<decision>\"` records a decision in the Work Item's log, and the following stages get it in their prompt. Use it only to record what the owner decided, in the owner's words.\n- `berth rules tell {key} \"<text>\"` sends text to the stage session that runs now. Use it to pass the owner's instruction to the running stage.\n- `berth rules propose {key} \"<answer lines>\"` shows the owner your answer to the open plan card with a button to send it. When you and the owner agree on the answer, run it with the exact lines, one per line: `approve` or `reject`, then `Q<n>: <answer>` and `D<n>: <decision>`. Only the owner's click sends the answer; until berth tells you the owner confirmed, never say the card is answered.\n\nThe Work Item so far:\n{}\n\nAnswer with one or two sentences on where the Work Item stands now, then wait for the owner.",
         render(detail)
     )
 }
@@ -245,14 +262,20 @@ impl Daemon {
         };
         for (agent, key, seen) in coordinators {
             match items.iter().find(|i| i.key == key) {
-                Some(item) if !END_STATES.contains(&item.state.as_str()) => {
-                    if item.updated_at <= seen {
+                Some(item) if lives(item) => {
+                    let stamp = item
+                        .children
+                        .iter()
+                        .filter_map(|c| items.iter().find(|i| i.key == c.key))
+                        .map(|i| i.updated_at)
+                        .fold(item.updated_at, i64::max);
+                    if stamp <= seen {
                         continue;
                     }
                     if let Ok(detail) = hub.work_item(&key).await {
                         if let Err(e) = self.store.conn().execute(
                             "UPDATE coordinators SET prompt = ?2, updated_at = ?3 WHERE agent_id = ?1",
-                            params![agent.0, prompt(&key, &detail), detail.item.updated_at],
+                            params![agent.0, prompt(&key, &detail), stamp],
                         ) {
                             tracing::warn!(agent = %agent.0, error = %e, "refreshing a coordinator's prompt failed");
                         }

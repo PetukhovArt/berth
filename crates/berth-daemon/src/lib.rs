@@ -6,6 +6,7 @@ mod app_forks;
 pub mod auto_archive;
 pub mod backend_switch;
 pub mod branches;
+mod card_proposal;
 pub mod channel_key;
 pub mod channel_posts;
 pub mod channel_requests;

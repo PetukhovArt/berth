@@ -904,6 +904,15 @@ enum RulesCommand {
         key: String,
         text: String,
     },
+    #[command(
+        about = "Propose an answer to a Work Item's open plan card: the owner sends it with one click in the Work Item's Channel"
+    )]
+    Propose {
+        #[arg(help = "The Work Item's key, such as owner/repo#12")]
+        key: String,
+        #[arg(help = "The answer lines, such as approve, Q2: B, D3: <decision>")]
+        answer: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1221,6 +1230,7 @@ fn main() -> Result<()> {
             RulesCommand::Retry { key } => rules::run_retry(key),
             RulesCommand::Decide { key, text } => rules::run_decide(key, text),
             RulesCommand::Tell { key, text } => rules::run_tell(key, text),
+            RulesCommand::Propose { key, answer } => rules::run_propose(key, answer),
         },
         Some(Command::Tracker { workspace, command }) => tracker::run(command, workspace),
         Some(Command::Definitions { command }) => match command {

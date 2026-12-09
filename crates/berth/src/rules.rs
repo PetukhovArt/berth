@@ -268,6 +268,23 @@ pub fn run_tell(key: String, text: String) -> Result<()> {
     Ok(())
 }
 
+pub fn run_propose(key: String, answer: String) -> Result<()> {
+    let agent = crate::channel::own_agent().with_context(|| {
+        format!(
+            "{} is not set: `berth rules propose` works from inside the coordinator's session",
+            berth_core::env::AGENT_ID
+        )
+    })?;
+    hub_reply(ClientRequest::ProposeCardAnswer {
+        req_id: ONE_SHOT_REQ_ID,
+        key: key.clone(),
+        answer,
+        agent,
+    })?;
+    println!("{key}: the answer waits for the owner's confirmation in its Channel");
+    Ok(())
+}
+
 pub fn run_check(file: &Path) -> Result<()> {
     let rule = read_rule(file)?;
     println!(
