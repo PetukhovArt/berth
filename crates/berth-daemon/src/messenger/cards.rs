@@ -338,6 +338,8 @@ mod tests {
                 text: "Plan card".to_owned(),
                 channel: String::new(),
             }),
+            parent: None,
+            children: Vec::new(),
         }
     }
 

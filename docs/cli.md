@@ -124,7 +124,8 @@ while it is still in `from`; otherwise the step fails and the Work Item's log ke
 one run per Work Item is live, across all rules: an Event for a key with a live run starts nothing,
 and `min_interval` counts per key and only when the rule sets it. The state is read from the log, so
 it survives a restart. `GET /work-items` on the hub lists them, and `GET /work-items/log?key=<key>`
-returns one with its log; both need `rules.write`.
+returns one with its log; both need `rules.write`. After a split, the epic's Work Item lists its
+slices in `children` with their states, and each slice names the epic in `parent`.
 
 A `run_agent` step with `role: <agent>` runs a role, such as `jig:triage`. Claude Code starts with
 `--agent <role>`; every harness gets `JIG_ROLE=<role>` and `OTEL_RESOURCE_ATTRIBUTES` with

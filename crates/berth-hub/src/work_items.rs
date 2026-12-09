@@ -26,6 +26,8 @@ const RUN_REFUSED: &str = "run_refused";
 const RUN_STOPPED: &str = "run_stopped";
 const REPORTED: &str = "reported";
 const DECISION: &str = "decision";
+const PARENT: &str = "parent";
+const CHILDREN: &str = "children";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkItemView {
@@ -41,6 +43,17 @@ pub struct WorkItemView {
     pub waiting_for: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<CardView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<WorkItemChild>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkItemChild {
+    pub key: String,
+    #[serde(default)]
+    pub state: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -310,6 +323,23 @@ pub(crate) fn note(
     )
 }
 
+pub(crate) fn split(db: &Connection, parent: &str, run: &str, issues: &[Value]) -> Result<()> {
+    let keys: Vec<&str> = issues.iter().filter_map(|i| i["key"].as_str()).collect();
+    note(db, parent, CHILDREN, Some(run), json!({ "keys": keys }))?;
+    for issue in issues.iter().filter(|i| i["for"] == "factory") {
+        let Some(key) = issue["key"].as_str() else {
+            continue;
+        };
+        ensure(db, key, run)?;
+        note(db, key, PARENT, Some(run), json!({ "key": parent }))?;
+    }
+    Ok(())
+}
+
+fn last_detail(db: &Connection, key: &str, kind: &str) -> Result<Value> {
+    Ok(details_of(db, key, kind)?.pop().unwrap_or(Value::Null))
+}
+
 pub(crate) fn decisions(db: &Connection, key: &str) -> Result<Vec<String>> {
     Ok(details_of(db, key, DECISION)?
         .iter()
@@ -432,6 +462,21 @@ pub(crate) fn view_rows(
                     text,
                     channel: channel.unwrap_or_default(),
                 });
+                let parent = last_detail(db, &key, PARENT)?["key"]
+                    .as_str()
+                    .map(str::to_owned);
+                let children = last_detail(db, &key, CHILDREN)?["keys"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(|child| {
+                        Ok(WorkItemChild {
+                            state: state(db, child)?,
+                            key: child.to_owned(),
+                        })
+                    })
+                    .collect::<Result<Vec<_>>>()?;
                 Ok(WorkItemView {
                     state: state(db, &key)?.unwrap_or_else(|| WORK_ITEM_NEW.to_owned()),
                     key,
@@ -441,6 +486,8 @@ pub(crate) fn view_rows(
                     waiting: waiting || card.is_some() || waiting_for.is_some(),
                     waiting_for,
                     card,
+                    parent,
+                    children,
                 })
             },
         )

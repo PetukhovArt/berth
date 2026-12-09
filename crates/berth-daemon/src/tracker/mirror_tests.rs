@@ -171,6 +171,8 @@ fn item(waiting: bool) -> WorkItemView {
         waiting,
         waiting_for: None,
         card: None,
+        parent: None,
+        children: Vec::new(),
     }
 }
 

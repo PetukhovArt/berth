@@ -1265,15 +1265,15 @@ impl Store {
     }
 
     fn dispatch_done(&self, owner: &str, done: &DispatchDone, out: &mut Out) -> Result<bool> {
-        let row: Option<(String, String, String)> = self
+        let row: Option<(String, String, String, String)> = self
             .db
             .query_row(
-                "SELECT run, step, status FROM rule_dispatch WHERE key = ?1 AND owner = ?2",
+                "SELECT run, step, status, payload FROM rule_dispatch WHERE key = ?1 AND owner = ?2",
                 params![done.key, owner],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
-        let Some((run, step, status)) = row else {
+        let Some((run, step, status, payload)) = row else {
             return Ok(false);
         };
         if status != PENDING {
@@ -1283,6 +1283,13 @@ impl Store {
             "UPDATE rule_dispatch SET status = 'done', result = ?2, updated_at = ?3 WHERE key = ?1",
             params![done.key, serde_json::to_string(done)?, now_ms()],
         )?;
+        let split = serde_json::from_str::<RuleDispatch>(&payload).map(|p| p.step);
+        let issues = done.output.as_ref().and_then(|o| o["issues"].as_array());
+        if let (Ok(DispatchStep::CreateIssues { parent, .. }), Some(issues), None) =
+            (split, issues, &done.error)
+        {
+            work_items::split(&self.db, &parent, &run, issues)?;
+        }
         let kind = match &done.error {
             Some(error) => InputKind::StepFailed {
                 step,
