@@ -927,6 +927,9 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::Factory { req_id }
         | ClientRequest::DeleteRule { req_id, .. }
         | ClientRequest::RetryWorkItem { req_id, .. }
+        | ClientRequest::DecideWorkItem { req_id, .. }
+        | ClientRequest::TellWorkItemStage { req_id, .. }
+        | ClientRequest::ProposeCardAnswer { req_id, .. }
         | ClientRequest::ListRuleCanvas { req_id, .. }
         | ClientRequest::ProposeOrg { req_id, .. }
         | ClientRequest::ApplyOrgProposal { req_id, .. }
