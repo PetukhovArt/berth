@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `coordinator_harness` in `config.json`: the harness the factory coordinator of a Project runs in, Claude when the Project is not listed
 - Added epic nesting to the sidebar's Work Item groups: a slice's group sits inside its epic's group after the epic's coordinator, or carries an `epic` note when the epic has no sessions here, and the group menu opens the issue in the Workspace's tracker
 - Added a second take of a closed factory Work Item: handing its issue over again moves it back to `new` and the factory runs it from the first stage
 - Added `berth rules propose` for the factory coordinator: when you and it agree on an answer to the plan card, it posts the ready answer in the Work Item's Channel and your one click sends it to the card as your answer, without an extra Inbox row (#111)

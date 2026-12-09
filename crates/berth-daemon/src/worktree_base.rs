@@ -87,17 +87,7 @@ pub(crate) fn base_branch(
     configured: &BTreeMap<String, String>,
     local: &[String],
 ) -> Option<String> {
-    let folder = project
-        .repo_path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let named = configured
-        .get(&project.name)
-        .or_else(|| configured.get(&folder))
-        .map(|name| name.trim())
-        .filter(|name| !name.is_empty());
-    if let Some(name) = named {
+    if let Some(name) = crate::config::value_for_project(configured, project) {
         return Some(name.to_owned());
     }
     daemon_defaults()

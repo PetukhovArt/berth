@@ -47,6 +47,7 @@ pub struct Config {
     pub messenger_webhook_url: Option<String>,
     pub messenger_projects: Vec<String>,
     pub worktree_base: std::collections::BTreeMap<String, String>,
+    pub coordinator_harness: std::collections::BTreeMap<String, String>,
     pub providers: crate::acp::providers::ProvidersConfig,
     pub shared_setup: Option<String>,
     pub machine_name: Option<String>,
@@ -88,6 +89,7 @@ impl Default for Config {
             continue_after_limit: shared.continue_after_limit,
             suggested_prompts: shared.suggested_prompts,
             worktree_base: shared.worktree_base.clone(),
+            coordinator_harness: std::collections::BTreeMap::new(),
             messenger_telegram_token: None,
             messenger_telegram_chat: None,
             messenger_telegram_owner: None,
@@ -144,6 +146,22 @@ impl Config {
             parse_timeout(&daemon_defaults().session_archive_after).expect("default parses")
         })
     }
+}
+
+pub(crate) fn value_for_project<'a>(
+    by_project_name_or_folder: &'a std::collections::BTreeMap<String, String>,
+    project: &berth_core::entities::Project,
+) -> Option<&'a str> {
+    let folder = project
+        .repo_path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    by_project_name_or_folder
+        .get(&project.name)
+        .or_else(|| by_project_name_or_folder.get(&folder))
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
 }
 
 const RENAMED_KEYS: [(&str, &str); 1] = [("prewarm_agents", "prewarm")];

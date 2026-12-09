@@ -795,8 +795,9 @@ messages you write in it, except those that mention an Agent, and answers with n
 ### The coordinator of a Work Item
 
 When your Machine starts the first stage of a factory Work Item, the daemon also starts its
-coordinator: a Claude session named after the issue (`frontend#813`) in the same Worktree, shown
-first in the Work Item's group. It starts with the Work Item's log from the hub, leaving out the
+coordinator: a session of the harness the Project's `coordinator_harness` names, Claude when it
+names none (see [configuration.md](configuration.md)), named after the issue (`frontend#813`) in the
+same Worktree, shown first in the Work Item's group. It starts with the Work Item's log from the hub, leaving out the
 hidden scenarios of the examine stage, and the last message of each of its turns is posted in the
 Work Item's Channel. It explains the stage reports and the plan's questions in plain words and
 answers yours: a message you write in the Work Item's Channel, or one in the project Channel that

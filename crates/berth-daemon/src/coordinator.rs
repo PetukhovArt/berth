@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use berth_core::{AgentId, AgentKind, EntityId, WorktreeId};
 use berth_hub::client::HubClient;
 use berth_hub::{WorkItemDetail, WorkItemEntry, WorkItemView};
@@ -220,12 +220,13 @@ impl Daemon {
         }
         let detail = hub.work_item(key).await?;
         let prompt = prompt(key, &detail);
+        let kind = self.trusted_coordinator_kind(&worktree)?;
         let made = self
             .create_agent_allowing(
                 CreateAgentSpec {
                     worktree,
                     name: crate::machine_work::short_key(key).to_owned(),
-                    kind: AgentKind::default(),
+                    kind,
                     model: None,
                     effort: None,
                     auto_title: false,
@@ -246,6 +247,32 @@ impl Daemon {
             params![agent.0, hub_key, key, prompt, detail.item.updated_at],
         )?;
         self.broadcast_agent(&agent)
+    }
+
+    fn trusted_coordinator_kind(&self, worktree: &WorktreeId) -> Result<AgentKind> {
+        let worktree = self
+            .store
+            .get_worktree(worktree)?
+            .with_context(crate::not_found::worktree)?;
+        let project = self
+            .store
+            .get_project(&worktree.project_id)?
+            .with_context(crate::not_found::project)?;
+        let config = crate::config::Config::load();
+        let kind = match crate::config::value_for_project(&config.coordinator_harness, &project) {
+            None => AgentKind::default(),
+            Some(harness) => AgentKind::parse(harness)
+                .filter(|kind| AgentKind::NATIVE.contains(kind))
+                .ok_or_else(|| {
+                    anyhow!("no harness `{harness}` in berth for coordinator_harness")
+                })?,
+        };
+        if let Some(terminal) = crate::agent::terminal(kind) {
+            if let Err(e) = (terminal.trust_dir)(&worktree.path) {
+                tracing::warn!(error = %e, "trusting the coordinator's folder failed");
+            }
+        }
+        Ok(kind)
     }
 
     pub(crate) async fn check_coordinators(self: &Arc<Self>, hub_key: &str, hub: &HubClient) {
