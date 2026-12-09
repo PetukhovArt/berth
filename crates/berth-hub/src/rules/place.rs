@@ -25,6 +25,7 @@ const RUN_ENDED: &str = "the rule run ended before a Machine started the Agent";
 pub(crate) struct Ask<'a> {
     pub(crate) project: &'a str,
     pub(crate) branch: Option<&'a str>,
+    pub(crate) base: Option<&'a str>,
     pub(crate) prompt: &'a str,
     pub(crate) harness: &'a str,
     pub(crate) model: Option<&'a str>,
@@ -131,7 +132,7 @@ impl Store {
                         .branch
                         .map(str::to_owned)
                         .filter(|b| !b.trim().is_empty()),
-                    base: None,
+                    base: ask.base.map(str::to_owned).filter(|b| !b.trim().is_empty()),
                     definition: None,
                     harness: ask.harness.to_owned(),
                     model: ask.model.map(str::to_owned),

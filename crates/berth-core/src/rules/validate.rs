@@ -393,6 +393,9 @@ impl Validator {
                 if let Some(branch) = &run.branch {
                     self.template("branch", branch);
                 }
+                if let Some(base) = &run.base {
+                    self.template("base", base);
+                }
                 self.template("prompt", &run.prompt);
                 if let Some(harness) = run.harness.as_ref().filter(|harness| {
                     serde_json::from_value::<crate::AgentKind>(serde_json::Value::String(

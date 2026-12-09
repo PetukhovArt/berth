@@ -620,6 +620,7 @@ impl Store {
                 key,
                 project,
                 branch,
+                base,
                 prompt,
                 harness,
                 model,
@@ -667,6 +668,7 @@ impl Store {
                 let ask = super::place::Ask {
                     project,
                     branch: branch.as_deref(),
+                    base: base.as_deref(),
                     prompt,
                     harness,
                     model: model.as_deref(),

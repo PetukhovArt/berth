@@ -114,11 +114,35 @@ impl Daemon {
         branch: &str,
         base: Option<&str>,
     ) -> Result<(Worktree, Option<String>)> {
+        self.create_worktree_chosen(project_id, branch, base, None)
+            .await
+    }
+
+    pub(crate) async fn create_worktree_toward(
+        self: &Arc<Self>,
+        project_id: &ProjectId,
+        branch: &str,
+        delivery_target: &str,
+    ) -> Result<(Worktree, Option<String>)> {
+        self.create_worktree_chosen(project_id, branch, None, Some(delivery_target))
+            .await
+    }
+
+    async fn create_worktree_chosen(
+        self: &Arc<Self>,
+        project_id: &ProjectId,
+        branch: &str,
+        base: Option<&str>,
+        delivery_target: Option<&str>,
+    ) -> Result<(Worktree, Option<String>)> {
         let project = self
             .store
             .get_project(project_id)?
             .with_context(not_found::project)?;
-        let configured = crate::config::Config::load().worktree_base;
+        let mut configured = crate::config::Config::load().worktree_base;
+        if let Some(target) = delivery_target {
+            configured.insert(project.name.clone(), target.to_owned());
+        }
         let chosen = choose(base, &project, branch, &configured).await;
         let created = self
             .create_worktree(project_id, branch, chosen.base.as_deref())

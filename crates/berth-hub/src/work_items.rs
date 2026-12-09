@@ -337,6 +337,15 @@ pub(crate) fn session_of(
         }))
 }
 
+pub(crate) fn first_machine(db: &Connection, key: &str) -> Result<Option<String>> {
+    Ok(details_of(db, key, REPORTED)?.iter().find_map(|d| {
+        d["machine"]
+            .as_str()
+            .filter(|m| !m.is_empty())
+            .map(str::to_owned)
+    }))
+}
+
 pub(crate) fn transition(
     db: &Connection,
     key: &str,

@@ -462,6 +462,11 @@ pub struct RunAgent {
     pub project: Template,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<Template>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        description = "The branch a new `branch` starts from, the one its work is delivered to, such as `develop`: the Machine fetches it from origin first. The Project's configured base when left out."
+    )]
+    pub base: Option<Template>,
     pub prompt: Template,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(description = "The Agent Kind, `claude` when left out.")]

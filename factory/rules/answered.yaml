@@ -22,6 +22,7 @@ reaction:
     - run_agent:
         id: examine
         project: berth
+        branch: "factory/{{work_item.key}}"
         role: "jig:examiner"
         stage: examine
         isolation: host

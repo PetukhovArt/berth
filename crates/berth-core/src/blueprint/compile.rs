@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 
 use super::check::CLOSED;
 use super::{Blueprint, EventOn, Exit, Stage, StateKind};
+use crate::rules::decide::DEFAULT_DELIVERY;
 use crate::rules::validate::{validate, Problem, Seg};
 use crate::rules::Rule;
 
@@ -216,10 +217,13 @@ impl Compiler<'_> {
             "role": stage.role,
             "stage": berth_name(&stage.id),
             "isolation": self.runner.isolation,
+            "branch": self.runner.branch,
             "prompt": self.brief(stage, started),
         });
+        if self.runner.team_review {
+            step["base"] = json!(self.runner.to.as_deref().unwrap_or(DEFAULT_DELIVERY));
+        }
         if Self::worktree(stage) {
-            step["branch"] = json!(self.runner.branch);
             if !self.runner.semaphores.is_empty() {
                 step["semaphores"] = json!(self.runner.semaphores);
             }

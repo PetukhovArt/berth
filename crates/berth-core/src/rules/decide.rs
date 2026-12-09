@@ -10,6 +10,7 @@ use super::template::render;
 use crate::machines::Isolation;
 
 const DEFAULT_HARNESS: &str = "claude";
+pub(crate) const DEFAULT_DELIVERY: &str = "main";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Input {
@@ -71,6 +72,8 @@ pub enum Command {
         key: String,
         project: String,
         branch: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<String>,
         prompt: String,
         harness: String,
         model: Option<String>,
@@ -602,6 +605,7 @@ impl Run<'_> {
                         .branch
                         .as_ref()
                         .map(|branch| render(&branch.0, &here, false)),
+                    base: run.base.as_ref().map(|base| render(&base.0, &here, false)),
                     prompt: render(&run.prompt.0, &here, true),
                     harness: run
                         .harness
@@ -679,7 +683,10 @@ impl Run<'_> {
                     agent: text(&from["agent"]),
                     machine: text(&from["machine"]),
                     branch: text(&from["report"]["branch"]),
-                    to: deliver.to.clone().unwrap_or_else(|| "main".to_owned()),
+                    to: deliver
+                        .to
+                        .clone()
+                        .unwrap_or_else(|| DEFAULT_DELIVERY.to_owned()),
                     via: deliver.via,
                     title: deliver.title.as_ref().map(|t| render(&t.0, &here, false)),
                     body: deliver.body.as_ref().map(|t| render(&t.0, &here, false)),

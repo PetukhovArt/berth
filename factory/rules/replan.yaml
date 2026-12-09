@@ -16,6 +16,7 @@ reaction:
     - run_agent:
         id: plan
         project: berth
+        branch: "factory/{{work_item.key}}"
         role: "jig:planner"
         stage: plan
         isolation: host

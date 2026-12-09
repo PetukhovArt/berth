@@ -108,8 +108,9 @@ ignored: a hook only ever sends the prompt you saved, and never runs a command.
 A rule is a Trigger, which picks the Events it cares about, and a Reaction, a chain of steps from a
 closed set: `post` to a Channel, `ask` in the Inbox, `wait` for a span or an Event, `if` on a
 condition, `send_prompt` to an Agent, and `run_agent` to start an Agent on a Machine the hub
-picks (`project`, `branch`, `prompt`, `harness`, `on: { machine: <name> }` or `on: { label: [..] }`,
-`isolation`). A workspace rule's `run_agent` runs in a container; `isolation: host` there needs
+picks (`project`, `branch`, `base`, `prompt`, `harness`, `on: { machine: <name> }` or
+`on: { label: [..] }`, `isolation`). A new `branch` starts from `base`, fetched from origin first,
+or from the Project's configured base when `base` is left out. A workspace rule's `run_agent` runs in a container; `isolation: host` there needs
 `machines.host_unattended`, and a personal rule's Agent on the host goes only to your own Machines.
 `isolation: sandbox` starts the Agent in a cloud sandbox of the team hub (see
 [cloud sandboxes](team-hub.md#cloud-sandboxes)); publishing it needs `machines.sandbox`, and the step
@@ -140,7 +141,8 @@ retried twice from a new session; the third failure fails the step. Once the dae
 report, or given up on an invalid one, it ends the Agent's session as `berth end-session` does.
 With `stage: <name>` and a Work Item, the report and its `decisions` go to the Work Item's log, the
 next role prompt starts with the decisions recorded so far, and a later run of the same stage
-resumes the same session on the same Machine, taking it out of Ended or the Archive first. A role
+resumes the same session on the same Machine, taking it out of Ended or the Archive first; any
+other role run of the Work Item goes to the Machine of its first report. A role
 run starts on the host or in a sandbox, not in a container. Before a Claude role run starts,
 its folder is marked trusted in Claude's config, so an unattended run does not stop at Claude's trust
 prompt in a new Worktree. A role run with `stage` and a Work Item is named `<issue> · <stage>`, such as
@@ -211,11 +213,11 @@ The rules are ordinary ones. An event becomes a rule on its tracker or forge Eve
 `in` (`ticket.taken` from `new`), with a `transition` to its `to`, its `stage` or its `ask`. Each
 stage with a state becomes a rule on `work_item.entered` in that state: a `run_agent` with the
 role, the stage and a prompt built from its `inputs` (another stage's report from
-`payload.reports`, the owner's answer, the ticket, the worktree on the branch
-`factory/<key>` and on the Machine of the stage before it), then its exits in order, as `if` steps
+`payload.reports`, the owner's answer, the ticket, the worktree), then its exits in order, as `if` steps
 on the report fields: `to` moves the Work Item, `ask` posts a card of the report, `post` posts a
 field to the ticket's Channel, and `rounds` lets the exit fire that many times by
-`payload.moves`, then asks instead. A gate becomes a rule that posts a card of the reports it shows,
+`payload.moves`, then asks instead. Every stage of a Work Item runs in one worktree on the branch
+`factory/<key>`, which its first stage creates, on the Machine of that first stage. A gate becomes a rule that posts a card of the reports it shows,
 or moves on by itself when its `skip` holds (never with `--no-skip`), and a rule on the answer
 that moves to `approve` or `reject`. The answer to an `ask` card runs the stage again with it on
 `approve`, or moves the Work Item to `closed` on `reject`. State and stage ids become a-z, 0-9 and
@@ -226,7 +228,7 @@ beyond the roles (merging a merge request, creating split tickets) stays in hand
 `--team-review` is for a project whose team reviews merge requests. The first gate in a state of
 an `mr.returned` or `mr.merged` event that shows a stage with a worktree is the merge request
 card: entering it pushes the branch and opens the merge request (`deliver` with `via: open`)
-into `--to` (`main` when left out),
+into `--to` (`main` when left out), the branch the Work Item's worktree starts from,
 and the card shows its link with the description, risk and what was not checked. `approve` hands
 it back for review the team's way (`via: hand_back`) and moves on; `reject` with a note returns it
 to the factory, so the stage it goes back to gets the note. A later such gate posts no card: the

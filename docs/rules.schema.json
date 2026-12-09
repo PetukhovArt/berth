@@ -606,6 +606,17 @@
       "description": "Starts an Agent on a Machine the hub picks; the outcome is `done` once it started, with `agent`, `machine` and `channel`; with `role` it is `done` once the Agent ends that role with its report, which the output holds as `report`. A workspace rule runs it in a container unless `isolation` says `host`; `project` names the hub Project by id or name.",
       "type": "object",
       "properties": {
+        "base": {
+          "description": "The branch a new `branch` starts from, the one its work is delivered to, such as `develop`: the Machine fetches it from origin first. The Project's configured base when left out.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Template"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "branch": {
           "anyOf": [
             {

@@ -645,9 +645,13 @@ impl Daemon {
         if let Some(w) = of_project.iter().find(|w| w.branch == branch) {
             return Ok(w.id.clone());
         }
-        let (worktree, warning) = self
-            .create_worktree_from_base(project, branch, base)
-            .await?;
+        let (worktree, warning) = match base.map(str::trim).filter(|b| !b.is_empty()) {
+            Some(target) => self.create_worktree_toward(project, branch, target).await?,
+            None => {
+                self.create_worktree_from_base(project, branch, None)
+                    .await?
+            }
+        };
         if let Some(warning) = warning {
             tracing::info!(branch = %branch, warning = %warning, "placed work: the worktree was made with a warning");
         }

@@ -28,6 +28,11 @@ pub(crate) fn plan(
         (Some(key), Some(stage)) => work_items::session_of(db, key, stage)?,
         _ => None,
     };
+    let machine = match (&earlier, task) {
+        (Some((_, machine)), _) => Some(machine.clone()),
+        (None, Some(key)) => work_items::first_machine(db, key)?,
+        (None, None) => None,
+    };
     let decisions = match task {
         Some(key) => work_items::decisions(db, key)?,
         None => Vec::new(),
@@ -47,10 +52,10 @@ pub(crate) fn plan(
             role: role.to_owned(),
             stage: stage.map(str::to_owned),
             task: task.map(str::to_owned),
-            resume: earlier.as_ref().map(|(agent, _)| agent.clone()),
+            resume: earlier.map(|(agent, _)| agent),
         },
         prompt,
-        on: earlier.map(|(_, machine)| RunOn::Machine(machine)),
+        on: machine.map(RunOn::Machine),
     })
 }
 

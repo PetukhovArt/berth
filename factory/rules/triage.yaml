@@ -16,6 +16,7 @@ reaction:
     - run_agent:
         id: triage
         project: berth
+        branch: "factory/{{work_item.key}}"
         role: "jig:triage"
         stage: triage
         isolation: host
@@ -55,6 +56,7 @@ reaction:
                 - run_agent:
                     id: plan
                     project: berth
+                    branch: "factory/{{work_item.key}}"
                     role: "jig:planner"
                     stage: plan
                     isolation: host
@@ -80,6 +82,7 @@ reaction:
                 - run_agent:
                     id: split
                     project: berth
+                    branch: "factory/{{work_item.key}}"
                     role: "jig:splitter"
                     stage: split
                     isolation: host
