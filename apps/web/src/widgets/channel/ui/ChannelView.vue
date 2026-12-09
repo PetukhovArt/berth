@@ -7,7 +7,7 @@ import { openUrl } from '../../../bridge';
 import JumpToLatest from '../../../shared/ui/jump-to-latest/JumpToLatest.vue';
 import { useJumpToLatest } from '../../../shared/ui/jump-to-latest/useJumpToLatest';
 import { t, useI18n } from '../../../shared/lib/i18n/i18n';
-import { agentName, ChannelRequestCard, channelRequestOf, describeError, grantChannelAccess, isAgentMessage, isChannelReply, isNoteMessage, isOwnAgentRequest, onChannelAppended, ownAgentsFor, postKindOf, postNote, postToChannel, joinChannel, listOtherMachines, placedChannels, promoteChannelMessage, readChannel, readLocalChannel, readChannelGrants, readPresence, refreshChannels, revokeChannelGrant, settlementOf, useMay, type ChannelGrant, type ChannelMessage, type ChannelPresent, type Machine } from '../../../entities/session';
+import { agentName, ChannelRequestCard, channelRequestOf, describeError, grantChannelAccess, isAgentMessage, isChannelReply, isNoteMessage, isOwnAgentRequest, onChannelAppended, ownAgentsFor, postKindOf, postNote, postToChannel, joinChannel, listOtherMachines, placedChannels, promoteChannelMessage, readChannel, readLocalChannel, readChannelGrants, readPresence, refreshChannels, revokeChannelGrant, settlementOf, useMay, useOpenQuestions, type ChannelGrant, type ChannelMessage, type ChannelPresent, type Machine } from '../../../entities/session';
 
 const POLL_MS = 4000;
 const PIN_PX = 48;
@@ -23,12 +23,15 @@ const present = shallowRef<ChannelPresent[]>([]);
 const busy = shallowRef(false);
 const posting = useMay('channels.post');
 const noting = useMay('context.write');
+const openQuestions = useOpenQuestions();
+const waitsHere = (seq: number) => props.local === true && openQuestions.value.some((question) => question.personal && question.channel === props.channel && question.message.seq === seq);
 const rows = computed(() =>
   messages.value
     .filter((message) => !isChannelReply(message))
     .map((message) => {
       const request = channelRequestOf(message);
-      return { message, request, kind: postKindOf(message), settled: request ? settlementOf(messages.value, message) : null, own: request ? isOwnAgentRequest(message) : false };
+      const answerable = request ? waitsHere(message.seq) : false;
+      return { message, request, kind: postKindOf(message), settled: request ? settlementOf(messages.value, message) : null, own: request ? answerable || isOwnAgentRequest(message) : false, readonly: props.local === true && !answerable };
     }),
 );
 
@@ -281,7 +284,7 @@ onBeforeUnmount(() => {
               <VButton v-else-if="row.message.promotable && !local" v-tooltip="t('attention.channel.promoteHint')" link size="small" :label="t('attention.channel.promote')" data-testid="channel-promote" @click="promote(row.message)" />
               <VButton v-if="row.message.grantable && !local && grantChoices(row.message).length" v-tooltip="t('attention.channel.grantOfferHint', { name: row.message.authorName })" link size="small" :label="t('attention.channel.grantOffer', { name: row.message.authorName })" :aria-expanded="granting === row.message.seq" data-testid="channel-grant-open" @click="toggleGrant(row.message)" />
             </div>
-            <ChannelRequestCard v-if="row.request" :channel="channel" :message="row.message" :request="row.request" :settled="row.settled" :own="row.own" :readonly="local" @answered="answered" />
+            <ChannelRequestCard v-if="row.request" :channel="channel" :message="row.message" :request="row.request" :settled="row.settled" :own="row.own" :readonly="row.readonly" @answered="answered" />
             <p v-else class="content">{{ isNoteMessage(row.message) && !row.message.content ? t('attention.channel.noteCleared') : row.message.content }}</p>
             <div v-if="granting === row.message.seq" class="actions" data-testid="channel-grant-choice">
               <VButton v-for="agent in grantChoices(row.message)" :key="agent.id" size="small" severity="secondary" :label="agent.name" :aria-label="t('attention.channel.grantAgentLabel', { member: row.message.authorName, agent: agent.name })" data-testid="channel-grant-agent" @click="grantTo(row.message, agent.id)" />

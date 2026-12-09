@@ -80,7 +80,7 @@ export const attention = {
       title: 'On this machine',
       hint: 'Channels made before you joined the team hub. Read only.',
       tag: 'on this machine',
-      banner: 'Read only. This Channel stays on this machine and is not copied to the team hub.',
+      banner: 'This Channel stays on this machine and is not copied to the team hub. You can answer the requests waiting for you here, nothing else.',
       notice: 'You joined {hub}. Channels made before stay on this machine, read only: {count}.',
       show: 'Show them',
       dismiss: 'Dismiss',

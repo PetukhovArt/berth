@@ -346,7 +346,8 @@ delete. Publishing needs `rules.write`. Only `scope: personal` is taken for now.
 
 When an Agent runs `berth rules apply` from its session, the version does not go live yet: the hub
 posts an approval request to the Channel `rules` with the YAML diff against the live version, or the
-whole rule if it is new, which shows in your Inbox while no team hub is set. Approve makes that version live and logs
+whole rule if it is new, which shows in your Inbox. With a team hub set, a personal rule's request
+opens its Channel `rules` on this machine, where you answer it. Approve makes that version live and logs
 `rule.approved`; Reject leaves the live version as it was. A role with `rules.autopublish` skips the
 wait. When you publish a version of the rule yourself while an Agent's version waits, the request
 closes and a later Approve changes nothing.
