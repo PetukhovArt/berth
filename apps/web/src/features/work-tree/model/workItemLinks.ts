@@ -33,7 +33,7 @@ export function trackerBinding(workspace: string, refresh = false): ShallowRef<B
 export function issueUrl(binding: Binding | null, key: string): string | null {
   if (!binding) return null;
   const { kind, project, host } = binding.tracker;
-  const base = host ? (host.startsWith('http://') ? host : `https://${host}`) : null;
+  const base = host ? (/^https?:\/\//.test(host) ? host : `https://${host}`) : null;
   if (kind === 'jira') return base && /^[A-Z][A-Z0-9_]*-\d+$/.test(key) ? `${base}/browse/${key}` : null;
   const match = /^(.*)#(\d+)$/.exec(key);
   if (!match) return null;
