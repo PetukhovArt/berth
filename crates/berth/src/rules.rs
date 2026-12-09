@@ -263,6 +263,7 @@ pub fn run_tell(key: String, text: String) -> Result<()> {
         req_id: ONE_SHOT_REQ_ID,
         key: key.clone(),
         text,
+        agent: crate::channel::own_agent(),
     })?;
     println!("{key}: sent to its live stage");
     Ok(())

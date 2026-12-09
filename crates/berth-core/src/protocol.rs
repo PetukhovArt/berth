@@ -709,6 +709,8 @@ pub enum ClientRequest {
         req_id: u64,
         key: String,
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<AgentId>,
     },
 
     ProposeCardAnswer {

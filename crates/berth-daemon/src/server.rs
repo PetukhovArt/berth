@@ -660,11 +660,16 @@ async fn handle_client(
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }
-                ClientRequest::TellWorkItemStage { req_id, key, text } => {
+                ClientRequest::TellWorkItemStage {
+                    req_id,
+                    key,
+                    text,
+                    agent,
+                } => {
                     let daemon = daemon.clone();
                     let out_tx = out_tx.clone();
                     tokio::spawn(async move {
-                        let result = daemon.tell_stage(&key, &text).await;
+                        let result = daemon.tell_stage(&key, &text, agent.as_ref()).await;
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }

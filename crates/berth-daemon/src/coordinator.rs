@@ -189,7 +189,12 @@ fn prompt(key: &str, detail: &WorkItemDetail) -> String {
 }
 
 impl Daemon {
-    pub(crate) async fn tell_stage(self: &Arc<Self>, key: &str, text: &str) -> Result<String> {
+    pub(crate) async fn tell_stage(
+        self: &Arc<Self>,
+        key: &str,
+        text: &str,
+        sender: Option<&AgentId>,
+    ) -> Result<String> {
         let Some(agent) = crate::front_door::run_agent(&self.store, key)? else {
             bail!("no stage of `{key}` is running now");
         };
@@ -201,7 +206,12 @@ impl Daemon {
         if stage.as_deref() == Some(IMPLEMENT_STAGE) && names_hidden_scenarios(text) {
             bail!("the implement stage must not see the hidden scenarios: leave out HID-<n> and jig:hidden-scenarios");
         }
-        let quoted = format!("The coordinator writes: {text}");
+        let writer = match sender {
+            None => "The owner".to_owned(),
+            Some(id) if work_item(&self.store, id).is_some() => "The coordinator".to_owned(),
+            Some(id) => format!("Agent `{}`", id.as_str()),
+        };
+        let quoted = format!("{writer} writes: {text}");
         self.deliver_prompt(&agent, &quoted).await?;
         let note = quoted.as_str();
         crate::hub_rules::personal_then_team_hub(|hub| async move {
