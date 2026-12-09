@@ -151,6 +151,7 @@
 - Changed the session header to give the session name the free width of one row: status is a dot and a word, the context meter a small bar with its percent, the view switch drops its key letters (each tab's tooltip names its key), and Run in terminal or chat mode, Switch model or agent, Checkpoints, Agent log, Share and Task note move into the `⋯` menu with their names
 - Changed the Channels section of the sidebar to list only the Channels you use: shared ones, those of running Agents, those with unread messages or an open question, and the open one; a "N more" row shows the rest, and the sidebar filter still searches them all
 - Changed the Channels section of the sidebar to also keep listed every Channel a person wrote in themselves; posts of Agents, rules and turn summaries do not count
+- Fixed factory stage sessions posting their own turn summaries in the Work Item Channel next to the reports the factory posts, which showed half-finished messages and the examiner's hidden scenarios
 - Fixed a factory Work Item stopping silently in verify when the verifier ends with a question and no verdict: the owner now gets the same drop or keep card as after two failed rounds
 - Fixed a failed verification leaving the factory's implement stage idle with no report: the verifier's findings on hidden scenarios are cut out of the implementer's prompt, which a hook refused before
 - Fixed the examiner's decisions reaching the prompts of factory stages other than verify, which made a hook refuse the implementer's prompt for naming hidden scenarios

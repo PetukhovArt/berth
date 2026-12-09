@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use berth_core::{AgentId, AgentStatus, EntryKind, ServerEvent};
+use rusqlite::OptionalExtension;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::config::Config;
@@ -70,6 +71,20 @@ pub(crate) fn has_branch(branch: &str) -> bool {
 }
 
 impl Daemon {
+    fn reports_through_its_rule(&self, agent: &AgentId) -> bool {
+        self.store
+            .conn()
+            .query_row(
+                "SELECT 1 FROM agent_roles WHERE agent_id = ?1",
+                [agent.as_str()],
+                |_| Ok(()),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .is_some()
+    }
+
     async fn post_turn_summary(self: Arc<Self>, agent: AgentId, start: i64) {
         tokio::time::sleep(ANSWER_SETTLE).await;
         let coordinator = crate::coordinator::work_item(&self.store, &agent).is_some();
@@ -78,7 +93,10 @@ impl Daemon {
                 .ok()
                 .flatten()
                 .is_some();
-        if !(Config::load().turn_summary || foreman) || posted_since(&agent, start) {
+        if !(Config::load().turn_summary || foreman)
+            || posted_since(&agent, start)
+            || self.reports_through_its_rule(&agent)
+        {
             return;
         }
         let Some(row) = self.store.get_agent(&agent).ok().flatten() else {
