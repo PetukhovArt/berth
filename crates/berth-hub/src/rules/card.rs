@@ -434,6 +434,14 @@ fn card_row(r: &rusqlite::Row) -> rusqlite::Result<Card> {
 const CARD_COLUMNS: &str =
     "SELECT work_item, seq, channel, owner, report, status, source, handled, stage, reports FROM work_item_cards";
 
+fn names_option(option: &str, answer: &str) -> bool {
+    let answer = answer.trim();
+    option.eq_ignore_ascii_case(answer)
+        || option
+            .split_once([':', ')', '.'])
+            .is_some_and(|(label, _)| label.trim().eq_ignore_ascii_case(answer))
+}
+
 fn answered(card: &Card, parsed: &Parsed, source: &str, text: &str) -> WorkItemAnswered {
     let questions = card.report["questions"]
         .as_array()
@@ -444,9 +452,13 @@ fn answered(card: &Card, parsed: &Parsed, source: &str, text: &str) -> WorkItemA
         .enumerate()
         .map(|(i, q)| {
             let given = parsed.answers.get(&(i + 1)).map(|answer| {
-                strings(q, "options", "")
-                    .into_iter()
-                    .find(|o| o.eq_ignore_ascii_case(answer))
+                let options = strings(q, "options", "");
+                let by_number = answer
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|n| options.get(n.wrapping_sub(1)).cloned());
+                by_number
+                    .or_else(|| options.into_iter().find(|o| names_option(o, answer)))
                     .unwrap_or_else(|| answer.clone())
             });
             CardAnswer {

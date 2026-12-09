@@ -154,6 +154,7 @@
 - Changed the Channels section of the sidebar to also keep listed every Channel a person wrote in themselves; posts of Agents, rules and turn summaries do not count
 - Fixed the chat width handle touching the text: it now sits in the gap beside the chat column
 - Fixed the `factory-working` label staying on an open issue after the factory closed its Work Item
+- Fixed a plan card answer like `Q1: A` or `Q1: 2` reaching the factory as the bare letter or number instead of the option it picks
 - Fixed an answer to a factory stage's question closing the Work Item when it said neither `approve` nor `reject`: only `reject` closes it now, and any other answer runs the stage again with it
 - Fixed factory stage sessions posting their own turn summaries in the Work Item Channel next to the reports the factory posts, which showed half-finished messages and the examiner's hidden scenarios
 - Fixed a factory Work Item stopping silently in verify when the verifier ends with a question and no verdict: the owner now gets the same drop or keep card as after two failed rounds
