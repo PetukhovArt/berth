@@ -1,4 +1,5 @@
-import { Archive, Eye, EyeOff, Folder, FolderGit2, FolderOpen, FolderSearch, GitBranch, History, House, Inbox, Layers, Pin, UserRound } from '../../../shared/ui/icons';
+import { Archive, Eye, EyeOff, Folder, FolderGit2, FolderOpen, FolderSearch, GitBranch, History, House, Inbox, Layers, Pin, Rows2, UserRound } from '../../../shared/ui/icons';
+import { shortWorkItem } from './workItemPins';
 import { AGENT_KIND_LABEL, pinnedFirst, externalKey, placeExternal, type ExternalSession, worktreesOfProject, type Entities, type SessionNode, type WorktreeNode, rollupOf, type Rollup, type SessionState, type WorkspaceNode } from '../../../entities/session';
 import type { ConnectorView, InboxItem, JiraIssueSummary, PipelineStatus } from '../../../shared/api/connectors/api';
 import { numberLabel, itemId, pipelineRollup } from '../../../entities/merge-request';
@@ -31,7 +32,13 @@ type NodeData = {
   reviewState?: ReviewState;
   where?: string;
   when?: string;
+  shown?: string;
+  mr?: InboxItem;
+  workItem?: string;
+  group?: WorkItemGroup;
 };
+
+export type WorkItemGroup = { key: string; pinned: boolean; failedStage: string | null; agents: string[] };
 
 export type WorkNode = TreeNode<NodeData>;
 
@@ -61,6 +68,7 @@ export type Sources = {
   issues: readonly JiraIssueSummary[];
   jiraProjects: Readonly<Record<string, string>>;
   review: ReviewSource;
+  workItemPins: readonly string[];
 };
 
 type ProjectNode = WorkspaceNode['projects'][number];
@@ -247,19 +255,93 @@ function looseFolders(prefix: string, placed: Placed, match: (text: string) => b
   });
 }
 
-function worktreeNodes(prefix: string, project: ProjectNode, links: Links, placed: Placed, match: (text: string) => boolean, filtering: boolean, now: Date): WorkNode[] {
+type Grouping = { nodes: WorkNode[]; worktrees: Set<string>; sessions: Set<string> };
+
+const FACTORY_BRANCH = 'factory/';
+
+function workItemGroups(prefix: string, project: ProjectNode, links: Links, placed: Placed, match: (text: string) => boolean, pruned: boolean, pins: readonly string[]): Grouping {
+  const agents = placed.entities?.agents;
+  const agentOf = (session: SessionNode) => ('Agent' in session.ref ? agents?.get(session.ref.Agent) : undefined);
+  type Member = { session: SessionNode; ended: boolean; worktree: string };
+  const members = new Map<string, Member[]>();
+  const worktrees = projectWorktrees(project, placed);
+  for (const worktree of worktrees)
+    for (const [list, ended] of [[worktree.sessions, false], [worktree.ended, true]] as const)
+      for (const session of list) {
+        const key = agentOf(session)?.work_item;
+        if (key) push(members, key, { session, ended, worktree: worktree.id });
+      }
+  const grouping: Grouping = { nodes: [], worktrees: new Set(), sessions: new Set() };
+  const external = new Map<string, ExternalSession[]>();
+  for (const worktree of worktrees) {
+    const key = worktree.branch.startsWith(FACTORY_BRANCH) ? worktree.branch.slice(FACTORY_BRANCH.length) : '';
+    const list = members.get(key);
+    if (!list) continue;
+    grouping.worktrees.add(worktree.id);
+    for (const [sessions, ended] of [[worktree.sessions, false], [worktree.ended, true]] as const)
+      for (const session of sessions) if (!agentOf(session)?.work_item) list.push({ session, ended, worktree: worktree.id });
+    external.set(key, [...(external.get(key) ?? []), ...(placed.byWorktree.get(worktree.id) ?? [])]);
+  }
+  const coordinator = (member: Member) => !!agentOf(member.session)?.work_item && !agentOf(member.session)?.stage;
+  const freshest = (list: readonly Member[]) => Math.max(0, ...list.map((member) => member.session.changedAt ?? 0));
+  const built = [...members].map(([key, list]) => {
+    for (const member of list) grouping.sessions.add(member.session.key);
+    const short = shortWorkItem(key);
+    const strip = (name: string) => (name.startsWith(`${short} · `) ? name.slice(short.length + 3) : name);
+    const sorted = [...list].sort((a, b) => Number(coordinator(b)) - Number(coordinator(a)) || (b.session.changedAt ?? 0) - (a.session.changedAt ?? 0));
+    const shown = sorted.filter((member) => match(`${member.session.name} ${key} ${project.name}`));
+    const outside = (external.get(key) ?? []).filter((session) => match(`${externalText(session)} ${key} ${project.name}`));
+    const withMr = new Set<string>();
+    const rows = shown.map((member): WorkNode => {
+      const { session, ended, worktree } = member;
+      const mr = !coordinator(member) && !withMr.has(worktree) ? links.worktreeMr.get(worktree) : undefined;
+      if (!coordinator(member)) withMr.add(worktree);
+      const leaf = ended ? endedLeaf(session, '') : sessionLeaf(placed.linked)(session);
+      return { ...leaf, label: strip(session.name), data: { ...leaf.data, shown: strip(session.name), mr, workItem: key } };
+    });
+    const stage = sorted.find((member) => agentOf(member.session)?.stage);
+    const failed = stage?.session.status === 'terminated' ? (agentOf(stage.session)?.stage ?? null) : null;
+    const live = list.filter((member) => !member.ended).map((member) => member.session);
+    const rollup = liveRollup(live, external.get(key) ?? [], placed.states);
+    const pinned = pins.includes(key);
+    const ids = list.flatMap((member) => ('Agent' in member.session.ref ? [member.session.ref.Agent] : []));
+    const count = list.length + (external.get(key)?.length ?? 0);
+    const node: WorkNode = {
+      id: `${prefix}wi:${key}`,
+      kind: 'work-item',
+      label: short,
+      title: key,
+      icon: pinned ? Pin : Rows2,
+      children: [...rows, ...outside.map(externalLeaf)],
+      count,
+      countTitle: t('factory.group.count', { count }),
+      countAlways: true,
+      data: { rollup, group: { key, pinned, failedStage: failed, agents: ids } },
+    };
+    return { node, pinned, fresh: freshest(list), empty: !rows.length && !outside.length };
+  });
+  grouping.nodes = built
+    .filter((group) => !(pruned && group.empty))
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.fresh - a.fresh)
+    .map((group) => group.node);
+  return grouping;
+}
+
+function worktreeNodes(prefix: string, project: ProjectNode, links: Links, placed: Placed, match: (text: string) => boolean, filtering: boolean, now: Date, grouping: Grouping): WorkNode[] {
   return projectWorktrees(project, placed).flatMap((worktree) => {
+    if (grouping.worktrees.has(worktree.id)) return [];
     const linkedText = (session: SessionNode) => {
       const link = placed.linked.get(session.key);
       return link ? externalText(link) : '';
     };
-    const sessions = worktree.sessions.filter((session) => match(`${session.name} ${linkedText(session)} ${worktree.branch} ${project.name}`));
+    const own = worktree.sessions.filter((session) => !grouping.sessions.has(session.key));
+    const sessions = own.filter((session) => match(`${session.name} ${linkedText(session)} ${worktree.branch} ${project.name}`));
     const placedHere = placed.byWorktree.get(worktree.id) ?? [];
     const external = placedHere.filter((session) => match(`${externalText(session)} ${worktree.branch} ${project.name}`));
-    if (!worktree.main && !worktree.sessions.length && !placedHere.length) return [];
+    if (!worktree.main && !own.length && !placedHere.length) return [];
     if (filtering && !sessions.length && !external.length) return [];
     const children = dateRows(`${prefix}wt:${worktree.id}`, sessions, external, placed.linked, now);
-    const rollup = liveRollup(worktree.sessions, placedHere, placed.states);
+    const rollup = liveRollup(own, placedHere, placed.states);
     return [
       {
         id: `${prefix}wt:${worktree.id}`,
@@ -281,8 +363,8 @@ function projectArchive(prefix: string, project: ProjectNode, placed: Placed, ma
   return archiveGroup(`${prefix}ar:${project.id}`, [...berth, ...external.map(archivedExternalLeaf)]);
 }
 
-function projectEnded(prefix: string, project: ProjectNode, match: (text: string) => boolean): WorkNode[] {
-  const berth = project.worktrees.flatMap((worktree) => worktree.ended.filter((session) => match(`${session.name} ${worktree.branch} ${project.name}`)).map((session) => endedLeaf(session, worktree.branch)));
+function projectEnded(prefix: string, project: ProjectNode, match: (text: string) => boolean, grouping: Grouping): WorkNode[] {
+  const berth = project.worktrees.flatMap((worktree) => worktree.ended.filter((session) => !grouping.sessions.has(session.key) && match(`${session.name} ${worktree.branch} ${project.name}`)).map((session) => endedLeaf(session, worktree.branch)));
   return endedGroup(`${prefix}en:${project.id}`, berth);
 }
 
@@ -407,7 +489,10 @@ export function buildTree(given: Sources, tab: TreeTab, query: string, liveOnly 
     if (!sources.berth && !sources.external.length && !sources.archivedExternal.length) return [];
     const workspaceNodes = sources.workspaces.flatMap((workspace): WorkNode[] => {
       const children = pinnedFirst(workspace.projects, sources.entities?.projects).flatMap((project): WorkNode[] => {
-        const worktrees = [...worktreeNodes('s|', project, links, placed, match, pruned, now), ...projectEnded('s|', project, match), ...otherFolders('s|', project, placed, match), ...projectArchive('s|', project, placed, match)];
+        const grouping = workItemGroups('s|', project, links, placed, match, pruned, sources.workItemPins);
+        const pinnedGroups = grouping.nodes.filter((node) => node.data?.group?.pinned);
+        const otherGroups = grouping.nodes.filter((node) => !node.data?.group?.pinned);
+        const worktrees = [...pinnedGroups, ...worktreeNodes('s|', project, links, placed, match, pruned, now, grouping), ...otherGroups, ...projectEnded('s|', project, match, grouping), ...otherFolders('s|', project, placed, match), ...projectArchive('s|', project, placed, match)];
         if (pruned && !worktrees.length) return [];
         const rollup = projectRollup(project);
         const pin = (sources.entities?.projects.get(project.id)?.pin_order ?? null) !== null;
@@ -485,7 +570,7 @@ export function buildTree(given: Sources, tab: TreeTab, query: string, liveOnly 
 
 export type QuickItem = { key: string; node: WorkNode; crumbs: string[]; search: string; agent: string | null; at: number | null };
 
-const CRUMB_KINDS = new Set(['workspace', 'project', 'worktree', 'orphans', 'repo', 'folder', 'folders']);
+const CRUMB_KINDS = new Set(['workspace', 'project', 'worktree', 'work-item', 'orphans', 'repo', 'folder', 'folders']);
 const QUICK_KINDS = new Set(['session', 'external', 'mr', 'issue']);
 const ARCHIVED_KINDS = new Set(['archived', 'archived-external']);
 const QUICK_RANK: Readonly<Record<string, number>> = { session: 0, external: 1, mr: 2, issue: 3 };

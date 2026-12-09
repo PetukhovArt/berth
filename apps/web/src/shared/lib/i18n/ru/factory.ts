@@ -15,4 +15,13 @@ export const factory = {
   runs: { one: '{count} запуск', few: '{count} запуска', many: '{count} запусков', other: '{count} запуска' },
   outliers: 'Запуски, далёкие от нормы роли',
   openRun: 'Запуск {run}: открыть Channel его Work Item',
+  group: {
+    count: 'Сессий этого Work Item: {count}',
+    actions: 'Действия с Work Item',
+    openChannel: 'Открыть канал задачи',
+    pin: 'Закрепить группу',
+    unpin: 'Открепить группу',
+    retry: 'Повторить этап {stage}',
+    archive: 'Архивировать группу',
+  },
 };

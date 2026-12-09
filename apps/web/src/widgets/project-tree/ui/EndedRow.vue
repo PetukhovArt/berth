@@ -5,7 +5,7 @@ import { VButton, VMessage, VMiddleTruncate, VRowButton, vTooltip } from '../../
 import { t } from '../../../shared/lib/i18n/i18n';
 import { archiveAgent, deleteAgent, unarchiveAgent, type SessionNode, StatusIcon, useAction, useSessionDock } from '../../../entities/session';
 import SessionDeleteConfirm from './SessionDeleteConfirm.vue';
-const props = defineProps<{ session: SessionNode; where?: string | undefined }>();
+const props = defineProps<{ session: SessionNode; where?: string | undefined; shown?: string }>();
 
 const dock = useSessionDock();
 const confirming = shallowRef(false);
@@ -29,7 +29,7 @@ async function confirmDelete() {
     <div class="line">
       <VRowButton v-tooltip="where ? `${session.name} · ${where}` : session.name" class="open" :disabled="action.busy.value" data-testid="ended-open" @click="open">
         <template #leading><StatusIcon tone="ended" /></template>
-        <span class="title"><VMiddleTruncate :text="session.name" /><span v-if="where" class="where"> · {{ where }}</span></span>
+        <span class="title"><VMiddleTruncate :text="shown ?? session.name" /><span v-if="where" class="where"> · {{ where }}</span></span>
       </VRowButton>
       <template v-if="!confirming">
         <VButton v-tooltip="t('agents.session.archive')" class="icon vr-reveal" text severity="secondary" size="small" :aria-label="t('agents.session.archive')" :disabled="action.busy.value" data-testid="ended-archive" @click="archive">

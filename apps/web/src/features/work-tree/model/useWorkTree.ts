@@ -8,6 +8,7 @@ import { lookupRemotes, remotes } from '../../../entities/repo';
 import { fetchMissing, fetchedRows, parseMrUrl, pollReviews, reviewEntries, syncReviewRepos } from './reviewQueue';
 import { createScope, type Scope } from '../../../shared/lib/scope';
 import { t } from '../../../shared/lib/i18n/i18n';
+import { workItemPins } from './workItemPins';
 import { buildTree, tabCounts, type ReviewMeta, type ReviewNoteView, type ReviewSource, type ReviewState, type Sources, type TreeTab } from './tree';
 
 const DAY_CHECK_MS = 60_000;
@@ -204,6 +205,7 @@ function createWorkTree(scope: Scope) {
     issues: jira.issues.value,
     jiraProjects: values.value['tree.jiraProjects'],
     review: review.value,
+    workItemPins: workItemPins.value,
   }));
 
   const counts = computed(() => tabCounts(sources.value));

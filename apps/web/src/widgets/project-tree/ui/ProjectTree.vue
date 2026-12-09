@@ -13,6 +13,7 @@ import ExternalSessionRow from './ExternalSessionRow.vue';
 import MarkdownPicker from './MarkdownPicker.vue';
 import SessionRow from './SessionRow.vue';
 import WorkspaceWorktreeMark from './WorkspaceWorktreeMark.vue';
+import WorkItemActions from './WorkItemActions.vue';
 import { useExternalSessions, NavNotices, openChannelFor, StatusIcon, useOpenWorkspace, useSessionDock } from '../../../entities/session';
 import { ProjectActions, WorkspaceActions, RepoActions } from '../../../features/manage-workspace';
 import { channelKeyOf, TypeIcon } from '../../../entities/jira-issue';
@@ -224,12 +225,15 @@ const moreItems = computed(() => {
             v-if="node.kind === 'session' && node.data?.session"
             :session="node.data.session"
             :linked="node.data.linked"
+            :shown="node.data.shown"
+            :mr="node.data.mr"
+            :work-item="node.data.workItem"
             :active="node.id === selected"
             @open="(split) => node.data?.session && sessions.openSession(node.data.session, undefined, false, split)"
             @open-conversation="node.data.linked && sessions.openLinkedConversation(node.data.session, node.data.linked)"
           />
           <ExternalSessionRow v-else-if="node.kind === 'external' && node.data?.external" :session="node.data.external" :when="node.data.when" :active="node.id === dock.activeKey.value" @open="(split) => node.data?.external && sessions.openExternal(node.data.external, split)" />
-          <EndedRow v-else-if="node.kind === 'ended-session' && node.data?.session" :session="node.data.session" :where="node.data.where" />
+          <EndedRow v-else-if="node.kind === 'ended-session' && node.data?.session" :session="node.data.session" :where="node.data.where" :shown="node.data.shown" />
           <ArchivedRow v-else-if="node.kind === 'archived' && node.data?.session" :session="node.data.session" :where="node.data.where" />
           <ArchivedExternalRow v-else-if="node.kind === 'archived-external' && node.data?.external" :session="node.data.external" @open="(split) => node.data?.external && sessions.openExternal(node.data.external, split)" />
           <div v-else-if="node.kind === 'review-state' && node.data?.reviewState" v-tooltip="node.data.reviewState.error ?? undefined" class="review-state" :data-error="!!node.data.reviewState.error" role="status" data-testid="review-state">
@@ -255,6 +259,7 @@ const moreItems = computed(() => {
               <template #icon><Plus :size="14" /></template>
             </VButton>
           </template>
+          <WorkItemActions v-else-if="node.kind === 'work-item' && node.data?.group" :group="node.data.group" />
           <WorkspaceActions v-else-if="node.kind === 'workspace' && node.data?.workspaceId" :workspace-id="node.data.workspaceId" />
           <RepoActions v-else-if="node.kind === 'repo' && node.data?.repo" :repo="node.data.repo" />
           <template v-else-if="node.data?.item">

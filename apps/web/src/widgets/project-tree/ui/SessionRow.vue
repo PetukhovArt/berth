@@ -8,8 +8,11 @@ import { canContinueAsAgent, continueTerminalInDock, sessionStateOf, type Extern
 import { useProviders } from '../../../shared/api/providers';
 import { MoveAgentDialog } from '../../../features/move-agent';
 import { routeRuleLabel } from '../../../features/edit-router';
+import { numberLabel } from '../../../entities/merge-request';
+import { toggleWorkItemPin, workItemPins } from '../../../features/work-tree';
+import type { InboxItem } from '../../../shared/api/connectors/api';
 import SessionDeleteConfirm from './SessionDeleteConfirm.vue';
-const props = defineProps<{ session: SessionNode; active: boolean; linked?: ExternalSession }>();
+const props = defineProps<{ session: SessionNode; active: boolean; linked?: ExternalSession; shown?: string; mr?: InboxItem; workItem?: string }>();
 const emit = defineEmits<{ open: [split: boolean]; 'open-conversation': [] }>();
 
 const state = computed(() => sessionStateOf(props.session.key));
@@ -54,16 +57,23 @@ const otherSide = computed(() => {
   return agent ? otherBackend(agent, providers.value) : null;
 });
 
+const pinItems = computed<MenuAction[]>(() => {
+  const key = props.workItem;
+  return key ? [{ key: 'pin-group', label: t(workItemPins.value.includes(key) ? 'factory.group.unpin' : 'factory.group.pin'), command: () => toggleWorkItemPin(key) }] : [];
+});
+
 const menuItems = computed<MenuAction[]>(() => {
   const session = props.session.ref;
   if ('Terminal' in session)
     return [
+      ...pinItems.value,
       ...(props.linked ? [{ key: 'conversation', label: t('workbench.external.open'), command: () => emit('open-conversation') }] : []),
       ...(canContinueAsAgent(props.linked) ? [{ key: 'continue-as-agent', label: t('workbench.external.continueAsAgent'), command: continueAsAgent, testid: 'session-continue-as-agent' }] : []),
       { key: 'rename', label: t('common.rename'), command: startRename },
       { key: 'close', label: t('common.close'), command: () => void action.run(() => closeTerminal(session.Terminal)) },
     ];
   return [
+    ...pinItems.value,
     { key: 'archive', label: t('agents.session.archive'), command: () => void action.run(() => archiveAgent(session.Agent)) },
     { key: 'rename', label: t('common.rename'), command: startRename },
     { key: 'restart', label: t('agents.session.restart'), command: () => void action.run(() => restartAgent(session.Agent)) },
@@ -146,8 +156,8 @@ async function confirmDelete() {
         @contextmenu.prevent="showMenu"
       >
         <template #leading><StatusDot :status="status" :unseen="unseen" :alive="alive" /></template>
-        <VMiddleTruncate class="name" :text="session.name" />
-        <template #trailing><span class="label" data-testid="session-row-label">{{ label }}</span></template>
+        <VMiddleTruncate class="name" :text="shown ?? session.name" />
+        <template #trailing><span v-if="mr" class="mr" data-testid="session-row-mr">{{ numberLabel(mr) }}</span><span class="label" data-testid="session-row-label">{{ label }}</span></template>
       </VRowButton>
       <VButton v-if="linked" v-tooltip="t('workbench.external.open')" class="more conversation" text severity="secondary" size="small" :aria-label="t('workbench.external.open')" data-testid="session-open-conversation" @click="emit('open-conversation')">
         <template #icon><MessageSquare :size="14" /></template>
@@ -192,9 +202,15 @@ async function confirmDelete() {
   color: var(--vr-color-text);
 }
 
-.label {
+.label,
+.mr {
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
+}
+
+.mr {
+  margin-right: var(--vr-space-1);
+  font-variant-numeric: tabular-nums;
 }
 
 .session:hover .label,

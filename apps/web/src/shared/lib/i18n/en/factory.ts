@@ -15,4 +15,13 @@ export const factory = {
   runs: { one: '{count} run', other: '{count} runs' },
   outliers: 'Runs far from their role',
   openRun: 'Run {run}: open the Channel of its Work Item',
+  group: {
+    count: 'Sessions of this Work Item: {count}',
+    actions: 'Work Item actions',
+    openChannel: 'Open the Work Item Channel',
+    pin: 'Pin group',
+    unpin: 'Unpin group',
+    retry: 'Retry stage {stage}',
+    archive: 'Archive group',
+  },
 };
