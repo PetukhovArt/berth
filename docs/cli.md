@@ -803,8 +803,8 @@ Work Item's Channel. It explains the stage reports and the plan's questions in p
 answers yours: a message you write in the Work Item's Channel, or one in the project Channel that
 names the Work Item, goes to it while it runs, and a message starting with `/` or naming someone
 does not. It starts no stage, changes no files and answers no card. It is never reaped for
-being idle, and when its process dies it starts again with a new conversation from the current
-log. It ends when the issue is closed or released, or when the Work Item is done, closed, answered
+being idle. When its process dies it stays down until your next message to it, then
+starts again with a new conversation from the current log. It ends when the issue is closed or released, or when the Work Item is done, closed, answered
 or split into slices.
 
 ### Posting from an Agent
