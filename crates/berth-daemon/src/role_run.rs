@@ -404,6 +404,27 @@ mod tests {
     }
 
     #[test]
+    fn a_claude_stage_session_starts_out_of_remote_control_and_a_plain_session_does_not() {
+        let daemon = test_daemon();
+        let id = stage_agent(&daemon);
+        seed_agent(&daemon, "plain", "root", None);
+        let args_of = |id: &str| {
+            let agent = daemon
+                .store
+                .get_agent(&AgentId(id.into()))
+                .unwrap()
+                .unwrap();
+            launch(&daemon.store, &agent).0
+        };
+
+        let stage = args_of(id.as_str());
+        let at = stage.iter().position(|a| a == "--settings").unwrap();
+        let settings: Value = serde_json::from_str(&stage[at + 1]).unwrap();
+        assert_eq!(settings["remoteControlAtStartup"], false);
+        assert!(args_of("plain").is_empty());
+    }
+
+    #[test]
     fn a_role_report_is_the_last_json_block_and_matches_its_status_line() {
         let report = r#"{"status":"done","summary":"s","evidence":[],"notChecked":[],"decisions":[],"questions":[]}"#;
         let good = format!("STATUS: done\n\nwork\n\n```json\n{report}\n```");

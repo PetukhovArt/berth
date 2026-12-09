@@ -19,7 +19,7 @@ pub static PROFILE: Profile = Profile {
         program: "claude",
         args,
         leading_args,
-        role_args: as_agent,
+        role_args: as_agent_out_of_remote_control,
         allow_args: allow_without_prompt,
         hooks: HOOKS,
         env: no_env,
@@ -111,8 +111,13 @@ fn install_hooks(worktree: &Path) -> Result<()> {
     }
 }
 
-fn as_agent(role: &str) -> Vec<String> {
-    vec!["--agent".to_owned(), role.to_owned()]
+fn as_agent_out_of_remote_control(role: &str) -> Vec<String> {
+    vec![
+        "--agent".to_owned(),
+        role.to_owned(),
+        "--settings".to_owned(),
+        r#"{"remoteControlAtStartup":false}"#.to_owned(),
+    ]
 }
 
 fn allow_without_prompt(commands: &[&str]) -> Vec<String> {
