@@ -7,7 +7,9 @@ use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 
 use super::frame::Out;
-use crate::store::{now_ms, Store, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_SETTLED};
+use crate::store::{
+    now_ms, Store, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_SETTLED, VIA_COORDINATOR,
+};
 use crate::work_items;
 
 pub(crate) const TABLE: &str = "
@@ -44,8 +46,17 @@ const ANSWERED: &str = "answered";
 const SUPERSEDED: &str = "superseded";
 const INBOX: &str = "Inbox";
 const ISSUE: &str = "issue";
+const COORDINATOR: &str = VIA_COORDINATOR[1];
 pub(super) const OPTIONS: [&str; 2] = ["approve", "reject"];
 const ANSWERED_KIND: &str = "work_item.answered";
+
+fn origin(source: &str) -> String {
+    if source == COORDINATOR {
+        "with the coordinator's proposal".to_owned()
+    } else {
+        format!("from the {source}")
+    }
+}
 
 fn strings(report: &Value, key: &str, field: &str) -> Vec<String> {
     report[key]
@@ -560,14 +571,19 @@ impl Store {
         )
     }
 
-    fn inbox_answers(&self, card: &Card, after: i64) -> Result<Vec<(i64, String)>> {
+    fn inbox_answers(&self, card: &Card, after: i64) -> Result<Vec<(i64, String, &'static str)>> {
         let needle = serde_json::to_string(&[EVENT_TAG, &card.seq.to_string()])?;
+        let via = serde_json::to_string(&VIA_COORDINATOR)?;
         self.rows(
-            "SELECT seq, content FROM events WHERE channel = ?1 AND seq > ?2 AND author = ?4
+            "SELECT seq, content, instr(tags, ?6) > 0 FROM events
+             WHERE channel = ?1 AND seq > ?2 AND author = ?4
              AND kind = ?3 AND instr(tags, ?5) > 0
              ORDER BY seq",
-            params![card.channel, after, KIND_ANSWER, card.owner, needle],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            params![card.channel, after, KIND_ANSWER, card.owner, needle, via],
+            |r| {
+                let source = if r.get(2)? { COORDINATOR } else { INBOX };
+                Ok((r.get(0)?, r.get(1)?, source))
+            },
         )
     }
 
@@ -579,9 +595,9 @@ impl Store {
         )?;
         for card in cards {
             let after = card.handled.max(card.seq);
-            for (seq, text) in self.inbox_answers(&card, after)? {
+            for (seq, text, source) in self.inbox_answers(&card, after)? {
                 self.atomic(out, |s, out| {
-                    s.take_answer(&card.work_item, card.seq, &text, INBOX, seq, out)
+                    s.take_answer(&card.work_item, card.seq, &text, source, seq, out)
                 })?;
             }
         }
@@ -615,7 +631,9 @@ impl Store {
         if card.status != OPEN {
             let first = card.source.as_deref().unwrap_or(INBOX);
             let note = format!(
-                "A later answer from the {source} came after the plan card was settled from the {first}: it is not used."
+                "A later answer {} came after the plan card was settled {}: it is not used.",
+                origin(source),
+                origin(first)
             );
             let event = self.post(&card.channel, &card.owner, KIND_MESSAGE, &note, &[])?;
             out.push(event);
@@ -628,7 +646,7 @@ impl Store {
             );
         }
         let mut parsed = parse(text);
-        if source == INBOX && parsed.approved.is_none() {
+        if source != ISSUE && parsed.approved.is_none() {
             parsed.approved = Some(!parsed.answers.is_empty() || !parsed.overrides.is_empty());
         }
         let answer = answered(&card, &parsed, source, text);
@@ -646,7 +664,7 @@ impl Store {
             vec!["answer".to_owned(), verdict.to_owned()],
             vec!["by".to_owned(), source.to_owned()],
         ];
-        let settled = format!("The plan card was answered from the {source}: {verdict}.");
+        let settled = format!("The plan card was answered {}: {verdict}.", origin(source));
         let event = self.post(&card.channel, &card.owner, KIND_SETTLED, &settled, &tags)?;
         out.push(event);
         work_items::note(&self.db, work_item, "answered", None, json!(answer))?;

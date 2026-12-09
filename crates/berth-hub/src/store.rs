@@ -16,6 +16,7 @@ pub const KIND_ANSWER: u32 = 3;
 pub const KIND_SETTLED: u32 = 4;
 pub const KIND_NOTE: u32 = 5;
 pub const EVENT_TAG: &str = "e";
+pub const VIA_COORDINATOR: [&str; 2] = ["via", "coordinator"];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Event {

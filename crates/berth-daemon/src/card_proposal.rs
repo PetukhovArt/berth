@@ -3,7 +3,7 @@ use std::sync::Arc;
 use anyhow::{bail, Result};
 use berth_core::{AgentId, EntryKind};
 use berth_hub::client::HubClient;
-use berth_hub::{EVENT_TAG, KIND_ANSWER, KIND_REQUEST};
+use berth_hub::{EVENT_TAG, KIND_ANSWER, KIND_REQUEST, VIA_COORDINATOR};
 
 use crate::channel_posts::{
     asking_hubs_team_first, entry_tags, forget_pending, publish_settled, save_pending, Pending,
@@ -120,7 +120,10 @@ impl Daemon {
                 &p.channel,
                 KIND_ANSWER,
                 &answer,
-                &[vec![EVENT_TAG.to_owned(), card.to_string()]],
+                &[
+                    vec![EVENT_TAG.to_owned(), card.to_string()],
+                    VIA_COORDINATOR.map(str::to_owned).to_vec(),
+                ],
                 None,
             )
             .await?;

@@ -67,7 +67,7 @@ pub use rules::{Approval, Published, RuleView};
 pub use server::{serve, serve_with, serve_with_ttl, Hub, Options};
 pub use store::{
     ChannelSummary, Event, Mention, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_NOTE, KIND_REQUEST,
-    KIND_SETTLED, MENTION_TAG,
+    KIND_SETTLED, MENTION_TAG, VIA_COORDINATOR,
 };
 pub use stream::{Next, RuleNext, RuleSubscription, Subscription};
 pub use tls::TlsFiles;
