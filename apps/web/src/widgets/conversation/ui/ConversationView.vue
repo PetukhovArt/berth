@@ -47,6 +47,10 @@ function edgeX(edge: ColumnEdge): number {
   return edge === 'left' ? box.left : box.left + box.width;
 }
 
+function handleX(edge: ColumnEdge): number {
+  return COLUMN_GUTTER + edgeX(edge) + (edge === 'left' ? -COLUMN_GUTTER : COLUMN_GUTTER) / 2;
+}
+
 function onWheel(event: WheelEvent) {
   if (!event.ctrlKey || event.deltaY === 0) return;
   event.preventDefault();
@@ -517,7 +521,7 @@ onBeforeUnmount(() => {
           aria-valuemin="0"
           :aria-valuemax="column.track.value ?? 0"
           :data-testid="`chat-column-${edge}-handle`"
-          :style="{ left: `${COLUMN_GUTTER + edgeX(edge)}px` }"
+          :style="{ left: `${handleX(edge)}px` }"
           @pointerdown="column.startDrag(edge, $event)"
           @dblclick="column.reset"
           @keydown="column.nudge(edge, $event)"
