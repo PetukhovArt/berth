@@ -93,6 +93,7 @@ struct Snapshot {
     labeled: bool,
     body: String,
     comments: u64,
+    updated_at: String,
 }
 
 fn fingerprint(text: &str) -> String {
@@ -109,6 +110,7 @@ fn snapshot_of(seen: &Seen, label: &str, taken: bool, own_comments: u64) -> Snap
         labeled: seen.issue.labels.iter().any(|l| l == label),
         body: fingerprint(&seen.issue.body),
         comments: seen.comments.saturating_sub(own_comments),
+        updated_at: seen.updated_at.clone(),
     }
 }
 
@@ -116,7 +118,7 @@ fn stored(store: &Store, workspace: &str, key: &str) -> Result<Option<Snapshot>>
     Ok(store
         .conn()
         .query_row(
-            "SELECT taken, state, labeled, body_hash, comments FROM tracker_issues
+            "SELECT taken, state, labeled, body_hash, comments, updated_at FROM tracker_issues
              WHERE workspace_id = ?1 AND key = ?2",
             params![workspace, key],
             |r| {
@@ -126,6 +128,7 @@ fn stored(store: &Store, workspace: &str, key: &str) -> Result<Option<Snapshot>>
                     labeled: r.get(2)?,
                     body: r.get(3)?,
                     comments: r.get::<_, i64>(4)? as u64,
+                    updated_at: r.get(5)?,
                 })
             },
         )
@@ -314,7 +317,22 @@ pub(crate) async fn poll(
         let mut actor = None;
         let number: Option<u64> =
             berth_core::tracker::split_issue_key(&seen.issue.key).map(|(_, n)| n);
-        if newly_handed {
+        let changed_while_labeled = labeled_now
+            && before
+                .as_ref()
+                .is_some_and(|b| b.labeled && b.updated_at < seen.updated_at);
+        let labeling = match number {
+            Some(number) if newly_handed || changed_while_labeled => {
+                hub.labeler(project, number, label).await?
+            }
+            _ => None,
+        };
+        let handed_again = changed_while_labeled
+            && labeling
+                .as_ref()
+                .zip(before.as_ref())
+                .is_some_and(|(l, b)| b.updated_at < l.at);
+        if newly_handed || handed_again {
             if let Some(number) = number {
                 if !hub
                     .open_blockers(project, number, &seen.issue.body)
@@ -324,10 +342,7 @@ pub(crate) async fn poll(
                     continue;
                 }
             }
-            actor = match number {
-                Some(number) => hub.labeler(project, number, label).await?,
-                None => None,
-            };
+            actor = labeling.and_then(|l| l.actor);
             let allowed = counts(binding, hub, &mut owner, actor.as_deref()).await?;
             taken = allowed;
             events.push(if allowed {

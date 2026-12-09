@@ -284,7 +284,7 @@ impl Gitlab {
         project: &str,
         number: u64,
         label: &str,
-    ) -> Result<Option<String>> {
+    ) -> Result<Option<super::driver::Labeling>> {
         let events = self
             .get(&format!(
                 "{}/resource_label_events?per_page={PAGE}",
@@ -297,7 +297,7 @@ impl Gitlab {
             .flatten()
             .rev()
             .find(|e| e["action"] == "add" && e["label"]["name"] == label)
-            .and_then(|e| e["user"]["username"].as_str().map(str::to_owned)))
+            .map(|e| super::driver::Labeling::of(&e["user"]["username"], &e["created_at"])))
     }
 
     #[cfg(test)]

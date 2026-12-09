@@ -366,7 +366,7 @@ impl Jira {
         project: &str,
         number: u64,
         label: &str,
-    ) -> Result<Option<String>> {
+    ) -> Result<Option<super::driver::Labeling>> {
         let raw = self
             .get(&format!(
                 "/issue/{}?fields=labels&expand=changelog",
@@ -388,7 +388,7 @@ impl Jira {
             .flatten()
             .rev()
             .find(|h| h["items"].as_array().into_iter().flatten().any(added))
-            .and_then(|h| h["author"]["name"].as_str().map(str::to_owned)))
+            .map(|h| super::driver::Labeling::of(&h["author"]["name"], &h["created"])))
     }
 
     #[cfg(test)]

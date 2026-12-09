@@ -418,7 +418,7 @@ impl Github {
         project: &str,
         number: u64,
         label: &str,
-    ) -> Result<Option<String>> {
+    ) -> Result<Option<super::driver::Labeling>> {
         let events = self
             .get(&format!(
                 "/repos/{project}/issues/{number}/events?per_page={PAGE}"
@@ -430,7 +430,7 @@ impl Github {
             .flatten()
             .rev()
             .find(|e| e["event"] == "labeled" && e["label"]["name"] == label)
-            .and_then(|e| e["actor"]["login"].as_str().map(str::to_owned)))
+            .map(|e| super::driver::Labeling::of(&e["actor"]["login"], &e["created_at"])))
     }
 }
 

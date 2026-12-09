@@ -5,6 +5,20 @@ use super::github::{Github, Seen};
 use super::gitlab::Gitlab;
 use super::jira::Jira;
 
+pub(crate) struct Labeling {
+    pub(crate) actor: Option<String>,
+    pub(crate) at: String,
+}
+
+impl Labeling {
+    pub(crate) fn of(actor: &serde_json::Value, at: &serde_json::Value) -> Self {
+        Labeling {
+            actor: actor.as_str().map(str::to_owned),
+            at: at.as_str().unwrap_or_default().to_owned(),
+        }
+    }
+}
+
 pub(crate) enum Driver {
     Github(Github),
     Gitlab(Gitlab),
@@ -148,7 +162,7 @@ impl Driver {
         project: &str,
         number: u64,
         label: &str,
-    ) -> Result<Option<String>> {
+    ) -> Result<Option<Labeling>> {
         each!(self, d => d.labeler(project, number, label).await)
     }
 }

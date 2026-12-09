@@ -155,6 +155,7 @@
 - Fixed rule changes an Agent publishes as personal rules having no Approve or Reject once a team hub is set: their request in the Channel `rules` on this machine can be answered again
 - Fixed the chat width handle touching the text: it now sits in the gap beside the chat column
 - Fixed the `factory-working` label staying on an open issue after the factory closed its Work Item
+- Fixed handing an issue over again going unnoticed when its intake label was removed and added back within the same minute
 - Fixed a plan card answer like `Q1: A` or `Q1: 2` reaching the factory as the bare letter or number instead of the option it picks
 - Fixed an answer to a factory stage's question closing the Work Item when it said neither `approve` nor `reject`: only `reject` closes it now, and any other answer runs the stage again with it
 - Fixed factory stage sessions posting their own turn summaries in the Work Item Channel next to the reports the factory posts, which showed half-finished messages and the examiner's hidden scenarios
