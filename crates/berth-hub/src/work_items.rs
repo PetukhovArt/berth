@@ -28,6 +28,7 @@ const REPORTED: &str = "reported";
 const DECISION: &str = "decision";
 const PARENT: &str = "parent";
 const CHILDREN: &str = "children";
+const CLOSED: &str = "closed";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkItemView {
@@ -168,6 +169,23 @@ pub(crate) fn ensure(db: &Connection, key: &str, event: &str) -> Result<String> 
         )?;
     }
     Ok(state(db, key)?.unwrap_or_else(|| WORK_ITEM_NEW.to_owned()))
+}
+
+pub(crate) fn reopen_closed(db: &Connection, key: &str, event: &str) -> Result<()> {
+    if state(db, key)?.as_deref() == Some(CLOSED) {
+        append(
+            db,
+            key,
+            Entry {
+                kind: MOVED,
+                from: Some(CLOSED),
+                to: Some(WORK_ITEM_NEW),
+                run: None,
+                detail: json!({ "event": event, "reason": "the issue was handed over again" }),
+            },
+        )?;
+    }
+    Ok(())
 }
 
 pub(crate) fn live_run(db: &Connection, key: &str) -> Result<Option<String>> {

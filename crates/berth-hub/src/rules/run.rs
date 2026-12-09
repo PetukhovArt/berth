@@ -1082,6 +1082,9 @@ impl Store {
             }
             let state = match &work_item {
                 Some(key) if !arrived_in.contains_key(key) => {
+                    if event.kind == "tracker.issue_taken" {
+                        work_items::reopen_closed(&self.db, key, &event.id)?;
+                    }
                     let state = work_items::ensure(&self.db, key, &event.id)?;
                     arrived_in.insert(key.clone(), state.clone());
                     Some(state)

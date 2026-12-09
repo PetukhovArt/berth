@@ -221,7 +221,8 @@ field to the ticket's Channel, and `rounds` lets the exit fire that many times b
 `factory/<key>`, which its first stage creates, on the Machine of that first stage. A gate becomes a rule that posts a card of the reports it shows,
 or moves on by itself when its `skip` holds (never with `--no-skip`), and a rule on the answer
 that moves to `approve` or `reject`. The answer to an `ask` card runs the stage again with it on
-`approve`, or moves the Work Item to `closed` on `reject`. State and stage ids become a-z, 0-9 and
+`approve`, or moves the Work Item to `closed` on `reject`. Handing the issue over again moves a
+`closed` Work Item back to `new`, so the factory takes it from the first stage. State and stage ids become a-z, 0-9 and
 `_`, so `plan-review` is the state `plan_review`. A blueprint names no runner, so what a runner does
 beyond the roles (merging a merge request, creating split tickets) stays in hand-written rules;
 `mr.returned` and `mr.merged` reach a Work Item once forge Events name it.
