@@ -248,6 +248,26 @@ pub fn run_retry(key: String) -> Result<()> {
     Ok(())
 }
 
+pub fn run_decide(key: String, text: String) -> Result<()> {
+    hub_reply(ClientRequest::DecideWorkItem {
+        req_id: ONE_SHOT_REQ_ID,
+        key: key.clone(),
+        text,
+    })?;
+    println!("{key}: the decision is in its log");
+    Ok(())
+}
+
+pub fn run_tell(key: String, text: String) -> Result<()> {
+    hub_reply(ClientRequest::TellWorkItemStage {
+        req_id: ONE_SHOT_REQ_ID,
+        key: key.clone(),
+        text,
+    })?;
+    println!("{key}: sent to its live stage");
+    Ok(())
+}
+
 pub fn run_check(file: &Path) -> Result<()> {
     let rule = read_rule(file)?;
     println!(

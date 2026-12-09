@@ -524,6 +524,15 @@ impl HubClient {
             .await
     }
 
+    pub async fn decide_work_item(&self, key: &str, text: &str) -> Result<Value> {
+        self.rules_call(
+            "POST",
+            "/work-items/decision",
+            Some(json!({ "key": key, "text": text })),
+        )
+        .await
+    }
+
     pub async fn work_item(&self, key: &str) -> Result<WorkItemDetail> {
         let path = format!("/work-items/log?key={}", percent_encode(key));
         Ok(serde_json::from_value(self.work_items_call(&path).await?)?)

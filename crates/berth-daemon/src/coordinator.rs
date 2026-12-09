@@ -13,6 +13,23 @@ const END_STATES: [&str; 4] = ["done", "closed", "answered", "split_done"];
 const STAGES_WITH_OTHER_READERS: [&str; 1] = ["examine"];
 const LOG_BUDGET: usize = 10 * 1024;
 const LINE_BUDGET: usize = 1500;
+pub(crate) const COMMANDS: [&str; 4] = [
+    "berth rules retry",
+    "berth rules decide",
+    "berth rules tell",
+    "berth channel read",
+];
+const IMPLEMENT_STAGE: &str = "implement";
+
+fn names_hidden_scenarios(text: &str) -> bool {
+    text.contains("jig:hidden-scenarios")
+        || text.match_indices("HID-").any(|(at, _)| {
+            text[at + 4..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_digit())
+        })
+}
 
 pub(crate) fn work_item(store: &Store, agent: &AgentId) -> Option<String> {
     store
@@ -144,12 +161,36 @@ fn render(detail: &WorkItemDetail) -> String {
 
 fn prompt(key: &str, detail: &WorkItemDetail) -> String {
     format!(
-        "You are the coordinator of the factory Work Item `{key}`. The owner talks to you in the berth Channel `{key}`, and the last message of each of your turns is posted there as your answer, so end every turn with a short answer to the owner. Each stage of the Work Item (triage, plan, examine, implement, verify) runs as its own session; you do not start or stop them. Explain the stage reports and the plan's questions in plain words and answer the owner's counter-questions. Never close a gate yourself: the owner answers the cards. Do not edit files or code, run nothing that writes, and do not run `berth post`.\n\nThe Work Item so far:\n{}\n\nAnswer with one or two sentences on where the Work Item stands now, then wait for the owner.",
+        "You are the coordinator of the factory Work Item `{key}`. The owner talks to you in the berth Channel `{key}`, and the last message of each of your turns is posted there as your answer, so end every turn with a short answer to the owner. Each stage of the Work Item (triage, plan, examine, implement, verify) runs as its own session; you do not start or stop them. Explain the stage reports and the plan's questions in plain words and answer the owner's counter-questions. Never close a gate yourself: the owner answers the cards. Do not edit files or code, run nothing that writes except the commands below, and do not run `berth post`.\n\nYour commands:\n- `berth channel read {key}` reads the Channel.\n- `berth rules retry {key}` runs a failed stage again. Use it only after a stage failed and after you told the owner you will retry it.\n- `berth rules decide {key} \"<decision>\"` records a decision in the Work Item's log, and the following stages get it in their prompt. Use it only to record what the owner decided, in the owner's words.\n- `berth rules tell {key} \"<text>\"` sends text to the stage session that runs now. Use it to pass the owner's instruction to the running stage.\n\nThe Work Item so far:\n{}\n\nAnswer with one or two sentences on where the Work Item stands now, then wait for the owner.",
         render(detail)
     )
 }
 
 impl Daemon {
+    pub(crate) async fn tell_stage(self: &Arc<Self>, key: &str, text: &str) -> Result<String> {
+        let Some(agent) = crate::front_door::run_agent(&self.store, key)? else {
+            bail!("no stage of `{key}` is running now");
+        };
+        let stage: Option<String> = self.store.conn().query_row(
+            "SELECT stage FROM agent_roles WHERE agent_id = ?1",
+            [agent.as_str()],
+            |r| r.get(0),
+        )?;
+        if stage.as_deref() == Some(IMPLEMENT_STAGE) && names_hidden_scenarios(text) {
+            bail!("the implement stage must not see the hidden scenarios: leave out HID-<n> and jig:hidden-scenarios");
+        }
+        let quoted = format!("The coordinator writes: {text}");
+        self.deliver_prompt(&agent, &quoted).await?;
+        let note = quoted.as_str();
+        crate::hub_rules::personal_then_team_hub(|hub| async move {
+            hub.work_item(key).await?;
+            hub.post_note(key, note, None).await?;
+            Ok(serde_json::Value::Null)
+        })
+        .await?;
+        Ok(serde_json::json!({ "agent": agent.as_str() }).to_string())
+    }
+
     pub(crate) async fn start_coordinator(
         self: &Arc<Self>,
         hub_key: &str,
@@ -163,18 +204,21 @@ impl Daemon {
         let detail = hub.work_item(key).await?;
         let prompt = prompt(key, &detail);
         let made = self
-            .create_agent(CreateAgentSpec {
-                worktree,
-                name: crate::machine_work::short_key(key).to_owned(),
-                kind: AgentKind::default(),
-                model: None,
-                effort: None,
-                auto_title: false,
-                starting_prompt: Some(prompt.clone()),
-                definition: None,
-                access: None,
-                role: None,
-            })
+            .create_agent_allowing(
+                CreateAgentSpec {
+                    worktree,
+                    name: crate::machine_work::short_key(key).to_owned(),
+                    kind: AgentKind::default(),
+                    model: None,
+                    effort: None,
+                    auto_title: false,
+                    starting_prompt: Some(prompt.clone()),
+                    definition: None,
+                    access: None,
+                    role: None,
+                },
+                &COMMANDS,
+            )
             .await?;
         let EntityId::Agent(agent) = made else {
             bail!("the coordinator did not start as an Agent");

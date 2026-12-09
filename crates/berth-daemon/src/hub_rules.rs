@@ -80,15 +80,27 @@ async fn apply_in(
 }
 
 pub(crate) async fn retry_work_item(key: &str) -> Result<String> {
+    personal_then_team_hub(|hub| async move { hub.retry_work_item(key).await }).await
+}
+
+pub(crate) async fn decide_work_item(key: &str, text: &str) -> Result<String> {
+    personal_then_team_hub(|hub| async move { hub.decide_work_item(key, text).await }).await
+}
+
+pub(crate) async fn personal_then_team_hub<F, Fut>(call: F) -> Result<String>
+where
+    F: Fn(HubClient) -> Fut,
+    Fut: std::future::Future<Output = Result<Value>>,
+{
     let hubs = RuleHubs::now();
     let personal = match hubs.embedded() {
-        Ok(hub) => hub.retry_work_item(key).await,
+        Ok(hub) => call(hub.clone()).await,
         Err(e) => Err(e),
     };
     let reply = match (personal, hubs.team()) {
         (Ok(reply), _) => reply,
         (Err(e), None) => return Err(e),
-        (Err(_), Some(team)) => team?.1.retry_work_item(key).await?,
+        (Err(_), Some(team)) => call(team?.1.clone()).await?,
     };
     Ok(reply.to_string())
 }

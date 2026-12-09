@@ -52,6 +52,7 @@ pub struct Terminal {
     pub args: fn(&Launch) -> Vec<String>,
     pub leading_args: fn() -> Vec<String>,
     pub role_args: fn(&str) -> Vec<String>,
+    pub allow_args: fn(&[&str]) -> Vec<String>,
     pub hooks: Hooks,
     pub env: fn() -> Vec<(String, String)>,
     pub screen_errors: &'static [&'static str],
@@ -133,6 +134,10 @@ pub fn transcripts(kind: AgentKind) -> bool {
 }
 
 fn no_role(_: &str) -> Vec<String> {
+    Vec::new()
+}
+
+fn no_allow(_: &[&str]) -> Vec<String> {
     Vec::new()
 }
 

@@ -505,3 +505,29 @@ pub(crate) async fn one(
     let log = log_of(&store.db, &key).map_err(Refusal::Internal)?;
     Ok(Json(json!(WorkItemDetail { item, log })))
 }
+
+#[derive(Deserialize)]
+pub(crate) struct Decision {
+    key: String,
+    text: String,
+}
+
+pub(crate) async fn decide(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Json(Decision { key, text }): Json<Decision>,
+) -> Reply {
+    let store = s.store.lock().unwrap();
+    authorize(&store, &headers, Permission::RulesWrite)?;
+    if state(&store.db, &key).map_err(Refusal::Internal)?.is_none() {
+        return Err(Refusal::NotFound(format!("no Work Item `{key}`")).into());
+    }
+    let detail = json!({
+        "decision": text,
+        "why": "the owner decided it with the coordinator",
+        "reversible": true,
+        "by": "coordinator",
+    });
+    note(&store.db, &key, DECISION, None, detail).map_err(Refusal::Internal)?;
+    Ok(Json(json!({ "key": key })))
+}

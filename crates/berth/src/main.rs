@@ -888,6 +888,22 @@ enum RulesCommand {
         #[arg(help = "The Work Item's key, such as owner/repo#12")]
         key: String,
     },
+    #[command(
+        about = "Record a decision in a Work Item's log: the stages that run after it get it in their prompt"
+    )]
+    Decide {
+        #[arg(help = "The Work Item's key, such as owner/repo#12")]
+        key: String,
+        text: String,
+    },
+    #[command(
+        about = "Send a message to the live stage session of a Work Item and post it in the Work Item's Channel"
+    )]
+    Tell {
+        #[arg(help = "The Work Item's key, such as owner/repo#12")]
+        key: String,
+        text: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1203,6 +1219,8 @@ fn main() -> Result<()> {
             RulesCommand::List => rules::run_list(),
             RulesCommand::Rm { id } => rules::run_rm(id),
             RulesCommand::Retry { key } => rules::run_retry(key),
+            RulesCommand::Decide { key, text } => rules::run_decide(key, text),
+            RulesCommand::Tell { key, text } => rules::run_tell(key, text),
         },
         Some(Command::Tracker { workspace, command }) => tracker::run(command, workspace),
         Some(Command::Definitions { command }) => match command {

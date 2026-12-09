@@ -523,7 +523,7 @@ fn main_worktree(store: &Store, project: &Project) -> Result<berth_core::Worktre
         .ok_or_else(|| anyhow!("the project {} has no Worktree", project.name))
 }
 
-fn run_agent(store: &Store, key: &str) -> Result<Option<AgentId>> {
+pub(crate) fn run_agent(store: &Store, key: &str) -> Result<Option<AgentId>> {
     Ok(store
         .conn()
         .query_row(

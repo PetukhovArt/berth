@@ -15,6 +15,7 @@ pub static PROFILE: Profile = Profile {
         args,
         leading_args,
         role_args: super::no_role,
+        allow_args: super::no_allow,
         hooks: HOOKS,
         env: no_env,
         screen_errors: &[

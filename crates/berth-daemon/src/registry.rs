@@ -992,7 +992,11 @@ impl Daemon {
 
     // ---- agents ----
 
-    pub(crate) async fn create_agent(self: &Arc<Self>, spec: CreateAgentSpec) -> Result<EntityId> {
+    pub(crate) async fn create_agent_allowing(
+        self: &Arc<Self>,
+        spec: CreateAgentSpec,
+        allow: &[&str],
+    ) -> Result<EntityId> {
         let CreateAgentSpec {
             worktree: worktree_id,
             name,
@@ -1031,7 +1035,12 @@ impl Daemon {
         // its pre-generated id — the CLI booted while the user typed the
         // name, so the create feels instant.
         let adopted = match &starting_prompt {
-            _ if matches!(access, crate::model_access::Access::Leased(_)) || role.is_some() => None,
+            _ if matches!(access, crate::model_access::Access::Leased(_))
+                || role.is_some()
+                || !allow.is_empty() =>
+            {
+                None
+            }
             None => self.take_prewarmed(&worktree_id, kind, model.as_deref(), effort.as_deref()),
             Some(prompt) => {
                 self.take_prewarmed_for_prompt(
@@ -1106,12 +1115,12 @@ impl Daemon {
         self.rollback_agent_on_spawn_error(&agent.id, recorded)?;
         if adopted.is_none() {
             // Cold path: boot the CLI right away.
-            let spawned = self.spawn_agent_session_with(
+            let spawned = self.spawn_agent_session_allowing(
                 &agent,
                 &worktree,
-                DEFAULT_COLS,
-                DEFAULT_ROWS,
+                (DEFAULT_COLS, DEFAULT_ROWS),
                 starting_prompt.as_deref(),
+                allow,
             );
             self.rollback_agent_on_spawn_error(&agent.id, spawned)?;
         }
@@ -1797,13 +1806,13 @@ impl Daemon {
     /// `initial_prompt` a first turn the CLI submits on its own
     /// (the relocation notice a `berth worktree` respawn opens with, or the
     /// prefix + task + postfix an AGENT PRESET launch composes).
-    pub(crate) fn spawn_agent_session_with(
+    pub(crate) fn spawn_agent_session_allowing(
         self: &Arc<Self>,
         agent: &Agent,
         worktree: &Worktree,
-        cols: u16,
-        rows: u16,
+        (cols, rows): (u16, u16),
         initial_prompt: Option<&str>,
+        allow: &[&str],
     ) -> Result<Arc<PtySession>> {
         if agent.backend == Backend::Chat {
             bail!(host_text!(
@@ -1863,10 +1872,21 @@ impl Daemon {
         };
         let (program, args, resumed) = terminal.command(&launch_args, cmd_override.as_deref());
         let (role_args, role_env) = crate::role_run::launch(&self.store, agent);
+        let allow = if coordinator_restart.is_some() {
+            &crate::coordinator::COMMANDS[..]
+        } else {
+            allow
+        };
         let args = if cmd_override.is_some() {
             args
         } else {
-            [(terminal.leading_args)(), role_args, args].concat()
+            [
+                (terminal.leading_args)(),
+                role_args,
+                (terminal.allow_args)(allow),
+                args,
+            ]
+            .concat()
         };
         // Put the agent in the environment the user's own terminal would
         // give it (see `crate::launch`). Overrides (tests) stay verbatim.

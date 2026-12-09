@@ -20,6 +20,7 @@ pub static PROFILE: Profile = Profile {
         args,
         leading_args,
         role_args: as_agent,
+        allow_args: allow_without_prompt,
         hooks: HOOKS,
         env: no_env,
         screen_errors: &["please run /login", "credit balance is too low"],
@@ -112,6 +113,15 @@ fn install_hooks(worktree: &Path) -> Result<()> {
 
 fn as_agent(role: &str) -> Vec<String> {
     vec!["--agent".to_owned(), role.to_owned()]
+}
+
+fn allow_without_prompt(commands: &[&str]) -> Vec<String> {
+    if commands.is_empty() {
+        return Vec::new();
+    }
+    std::iter::once("--allowedTools".to_owned())
+        .chain(commands.iter().map(|c| format!("Bash({c}:*)")))
+        .collect()
 }
 
 fn leading_args() -> Vec<String> {

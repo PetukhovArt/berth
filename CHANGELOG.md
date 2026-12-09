@@ -4,6 +4,7 @@
 
 - Added Work Item groups to the sidebar: the factory sessions of one Work Item sit in one group with the coordinator first and its stages newest first, which you can pin, open its Channel from, retry a failed stage or archive whole
 - Added a coordinator session for each factory Work Item: it starts with the first stage on your Machine, explains the stage reports and plan questions in the Work Item's Channel, is never reaped for being idle and ends when the issue is closed or the Work Item finishes
+- Added `berth rules decide` and `berth rules tell` for the factory coordinator, which runs them, `berth rules retry` and `berth channel read` without a permission prompt to record the owner's decisions in the Work Item's log and pass the owner's words to the running stage (#111)
 - Added a question panel to the factory plan card in a Channel: one question at a time with the recommended option chosen, digit keys to pick, your own answer, the decisions to override and `Approve` or `Reject`, which sends only what you changed; the card shows its whole text and keeps a field to reply in your own words (#124)
 - Added Jira as a tracker: `berth tracker bind --tracker jira:<host>/<KEY>` drives Jira Server, Data Center and Cloud issues with keys like `KEY-12`, and turns `--mirror labels` off when the project hides labels (#131)
 - Added GitLab as a tracker: `berth tracker bind --tracker gitlab:<host>/<group>/<project>` reads, searches, creates, links, comments on and labels its issues, and the factory takes issues from it like from GitHub (#131)

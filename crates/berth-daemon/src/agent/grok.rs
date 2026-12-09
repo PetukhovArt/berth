@@ -15,6 +15,7 @@ pub static PROFILE: Profile = Profile {
         args,
         leading_args: no_args,
         role_args: no_role,
+        allow_args: super::no_allow,
         hooks: HOOKS,
         env: launch::grok_hook_shell_env,
         screen_errors: &[

@@ -284,7 +284,17 @@ berth rules list         # your published rules: id, status, version, scope and 
 berth rules rm <id>      # delete one of your rules with all its versions
 berth rules retry <key>  # run the failed stage of a Work Item again: its last run is yours, failed
                          # (an offline Machine, a VPN down), and the Work Item has not moved since
+berth rules decide <key> <text>
+                         # record a decision in the Work Item's log; the stages that run after it
+                         # get it in their prompt
+berth rules tell <key> <text>
+                         # send text to the live stage session of the Work Item and post it in its
+                         # Channel; refused when there is none, and for the implement stage when
+                         # the text names hidden scenarios
 ```
+
+A Work Item's coordinator runs `berth rules retry`, `decide`, `tell` and `berth channel read`
+without a permission prompt; other Agents get the prompt as before.
 
 `berth rules test` starts the rule with the Event, if the Trigger takes it, and plays every step
 without doing it: a `post` or `send_prompt` counts as delivered, an `ask` gets `--answer` or its
