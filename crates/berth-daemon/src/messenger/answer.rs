@@ -1,5 +1,6 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use berth_core::acp::AcpItem;
 use berth_core::{Agent, Backend};
@@ -11,6 +12,8 @@ use crate::registry::Daemon;
 const TAIL_BYTES: u64 = 512 * 1024;
 const SUMMARY_CHARS: usize = 700;
 const CODE_NOTE: &str = "(code on screen)";
+const ANSWER_POLL: Duration = Duration::from_millis(300);
+const ANSWER_WAIT: Duration = Duration::from_secs(10);
 
 impl Daemon {
     pub(crate) fn last_answer(&self, agent: &Agent) -> Option<String> {
@@ -29,6 +32,19 @@ impl Daemon {
         }?;
         let text = text.trim();
         (!text.is_empty()).then(|| text.to_owned())
+    }
+
+    /// The answer of the turn that just ended: Claude appends it to the transcript after its Stop
+    /// hook, so the transcript is re-read until it lands rather than taking the previous one.
+    pub(crate) async fn turn_answer(&self, agent: &Agent) -> Option<String> {
+        let deadline = Instant::now() + ANSWER_WAIT;
+        loop {
+            let answer = self.last_answer(agent);
+            if answer.is_some() || Instant::now() >= deadline {
+                return answer;
+            }
+            tokio::time::sleep(ANSWER_POLL).await;
+        }
     }
 
     fn claude_transcript(&self, agent: &Agent) -> Option<PathBuf> {
@@ -77,15 +93,25 @@ pub(crate) fn joined_text(blocks: &Value) -> String {
     }
 }
 
+fn claude_prompt(line: &Value) -> bool {
+    line["type"].as_str() == Some("user")
+        && line["isMeta"].as_bool() != Some(true)
+        && match &line["message"]["content"] {
+            Value::String(_) => true,
+            Value::Array(blocks) => blocks.iter().any(|b| b["type"].as_str() == Some("text")),
+            _ => false,
+        }
+}
+
+/// The last assistant text after the latest prompt; none while the turn has not written one yet.
 fn claude_answer(lines: &str) -> Option<String> {
     lines
         .lines()
         .rev()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .filter(|line| {
-            line["type"].as_str() == Some("assistant")
-                && line["isSidechain"].as_bool() != Some(true)
-        })
+        .filter(|line| line["isSidechain"].as_bool() != Some(true))
+        .take_while(|line| !claude_prompt(line))
+        .filter(|line| line["type"].as_str() == Some("assistant"))
         .map(|line| joined_text(&line["message"]["content"]))
         .find(|text| !text.trim().is_empty())
 }
@@ -188,4 +214,26 @@ pub(crate) fn summary(answer: &str) -> String {
         lines.push(line);
     }
     cut(lines.join("\n").trim(), SUMMARY_CHARS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::claude_answer;
+
+    #[test]
+    fn a_claude_turn_with_no_answer_yet_does_not_give_the_previous_one() {
+        let old = [
+            r#"{"type":"user","message":{"content":"first"}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Old answer."}]}}"#,
+            r#"{"type":"user","message":{"content":"second"}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash"}]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"ok"}]}}"#,
+        ]
+        .join("\n");
+        assert_eq!(claude_answer(&old), None);
+        let new = old
+            + "\n"
+            + r#"{"type":"assistant","message":{"content":[{"type":"text","text":"New answer."}]}}"#;
+        assert_eq!(claude_answer(&new).as_deref(), Some("New answer."));
+    }
 }

@@ -92,7 +92,7 @@ impl Daemon {
         if !branch.as_deref().is_some_and(has_branch) {
             return;
         }
-        let Some(last) = self.last_answer(&row) else {
+        let Some(last) = self.turn_answer(&row).await else {
             return;
         };
         let text = unmentioned(&answer::summary(&last));

@@ -175,13 +175,8 @@ impl Daemon {
         let Some(link) = Link::from_config(&Config::load()) else {
             return;
         };
-        let last = match status {
-            AgentStatus::Finished => self
-                .store
-                .get_agent(&agent)
-                .ok()
-                .flatten()
-                .and_then(|row| self.last_answer(&row)),
+        let last = match (status, self.store.get_agent(&agent).ok().flatten()) {
+            (AgentStatus::Finished, Some(row)) => self.turn_answer(&row).await,
             _ => None,
         };
         let label = self.agent_label(&agent);
