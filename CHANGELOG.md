@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added Work Item groups to the sidebar: the factory sessions of one Work Item sit in one group with the coordinator first and its stages newest first, which you can pin, open its Channel from, retry a failed stage or archive whole
+- Added a coordinator session for each factory Work Item: it starts with the first stage on your Machine, explains the stage reports and plan questions in the Work Item's Channel, is never reaped for being idle and ends when the issue is closed or the Work Item finishes
 - Added replies to a factory plan card in plain words: a message you write in the Work Item's Channel answers its open card, `approve` moves on, anything else goes back to the planner with your words, and `Q1 B` works without the colon (#124)
 - Added a question panel to the factory plan card in a Channel: one question at a time with the recommended option chosen, digit keys to pick, your own answer, the decisions to override and `Approve` or `Reject`, which sends only what you changed; the card shows its whole text and keeps a field to reply in your own words (#124)
 - Added Jira as a tracker: `berth tracker bind --tracker jira:<host>/<KEY>` drives Jira Server, Data Center and Cloud issues with keys like `KEY-12`, and turns `--mirror labels` off when the project hides labels (#131)

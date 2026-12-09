@@ -42,8 +42,11 @@ fn stage_name(run: &berth_hub::RoleRun) -> Option<String> {
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())?;
-    let short = task.rsplit('/').next().unwrap_or(task);
-    Some(format!("{short} · {stage}"))
+    Some(format!("{} · {stage}", short_key(task)))
+}
+
+pub(crate) fn short_key(key: &str) -> &str {
+    key.rsplit('/').next().unwrap_or(key)
 }
 
 fn now_ms() -> i64 {
@@ -244,6 +247,7 @@ impl Daemon {
                     let hubs = RuleHubs::now();
                     for (hub_key, hub) in hubs.reachable() {
                         self.pull_machine_work(&machine, hub_key, hub).await;
+                        self.check_coordinators(hub_key, hub).await;
                     }
                 }
                 Err(e) => tracing::warn!(error = %e, "reading this Machine's id failed"),
@@ -499,6 +503,7 @@ impl Daemon {
             }
         });
         let auto_title = staged.is_none();
+        let work_item = role.as_ref().and_then(|launch| launch.run.task.clone());
         let name = staged.unwrap_or_else(|| crate::sibling::sibling_name(&taken));
         let start = self.create_agent_by_default(CreateAgentSpec {
             worktree: worktree.clone(),
@@ -526,6 +531,14 @@ impl Daemon {
             tracing::warn!(agent = %agent, error = %e, "recording who placed the Agent failed");
         }
         crate::factory_priority::lower_live(self, &agent);
+        if let Some(key) = work_item.filter(|k| !k.trim().is_empty()) {
+            if let Err(e) = self
+                .start_coordinator(hub_key, hub, &key, worktree.clone())
+                .await
+            {
+                tracing::warn!(work_item = %key, error = %e, "starting the coordinator failed");
+            }
+        }
         let started = self
             .tell_requester(
                 hub,

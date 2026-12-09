@@ -75,7 +75,8 @@ impl Daemon {
         let foreman = crate::front_door::foreman_channel(&self.store, &agent)
             .ok()
             .flatten()
-            .is_some();
+            .is_some()
+            || crate::coordinator::work_item(&self.store, &agent).is_some();
         if !(Config::load().turn_summary || foreman) || posted_since(&agent, start) {
             return;
         }

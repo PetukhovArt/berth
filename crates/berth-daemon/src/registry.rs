@@ -441,10 +441,12 @@ impl Daemon {
             }
             let spared = match &sref {
                 SessionRef::Agent(id) => match self.store.get_agent(id).ok().flatten() {
-                    Some(agent) => matches!(
-                        agent.status,
-                        AgentStatus::Running | AgentStatus::NeedsFeedback
-                    ),
+                    Some(agent) => {
+                        matches!(
+                            agent.status,
+                            AgentStatus::Running | AgentStatus::NeedsFeedback
+                        ) || crate::coordinator::work_item(&self.store, id).is_some()
+                    }
                     // Row vanished mid-sweep: its delete kills the PTY anyway.
                     None => true,
                 },
@@ -1836,12 +1838,14 @@ impl Daemon {
             .as_deref()
             .map(agent::claude::pr_system_prompt);
         resume_check::record(&agent.id, None);
+        let coordinator_restart = crate::coordinator::restart_prompt(&self.store, &agent.id);
+        let initial_prompt = initial_prompt.or(coordinator_restart.as_deref());
         let unsaved_conversation = crate::orphans::claude_projects_dir().is_some_and(|root| {
             resume_check::claude_transcript_missing(agent.kind, agent.session_id.as_deref(), &root)
         });
         let fresh_agent;
-        let agent = if unsaved_conversation {
-            tracing::info!(agent = %agent.id, "no transcript for the stored session id, starting fresh");
+        let agent = if unsaved_conversation || coordinator_restart.is_some() {
+            tracing::info!(agent = %agent.id, "starting a fresh conversation");
             let _ = self.store.set_agent_session_id(&agent.id, None);
             let mut fresh = agent.clone();
             fresh.session_id = None;

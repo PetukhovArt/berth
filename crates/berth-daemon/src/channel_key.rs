@@ -27,7 +27,8 @@ fn role_task(store: &Store, agent: &AgentId) -> Result<Option<String>> {
     Ok(store
         .conn()
         .query_row(
-            "SELECT task FROM agent_roles WHERE agent_id = ?1",
+            "SELECT task FROM agent_roles WHERE agent_id = ?1
+             UNION ALL SELECT work_item FROM coordinators WHERE agent_id = ?1",
             [agent.as_str()],
             |r| r.get::<_, Option<String>>(0),
         )

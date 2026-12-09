@@ -649,6 +649,16 @@ const MIGRATIONS: &[&str] = &[
       UNIQUE (channel, seq)
     );
     ",
+    "
+    CREATE TABLE coordinators (
+      agent_id   TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+      hub_key    TEXT NOT NULL,
+      work_item  TEXT NOT NULL,
+      prompt     TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX coordinators_work_item ON coordinators (work_item);
+    ",
 ];
 
 pub struct Store {
@@ -1887,7 +1897,8 @@ const AGENT_COLUMNS: &str = "id, worktree_id, name, status, archived, kind, \
                              claude_session_id, sort_order, status_changed_at, model, effort, \
                              archived_at, unseen, acp_provider, ended_at, backend, \
                              definition, \
-                             (SELECT task FROM agent_roles WHERE agent_id = agents.id), \
+                             COALESCE((SELECT task FROM agent_roles WHERE agent_id = agents.id), \
+                                      (SELECT work_item FROM coordinators WHERE agent_id = agents.id)), \
                              (SELECT stage FROM agent_roles WHERE agent_id = agents.id)";
 const TERMINAL_COLUMNS: &str = "id, worktree_id, name, sort_order, session_id";
 const ORPHAN_COLUMNS: &str =

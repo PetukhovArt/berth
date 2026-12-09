@@ -312,6 +312,10 @@ _Avoid_: lobby, front desk
 The Agent that answers the owner in a Project Channel, one per Workspace, started by the daemon in the Project's main Worktree with the first message and kept until `/new` or an hour without messages. It answers and drafts issues; it does not change files.
 _Avoid_: assistant, concierge
 
+**Coordinator**
+The Agent that talks with the owner about one factory Work Item in its Channel (`crates/berth-daemon/src/coordinator.rs`), started by the daemon with the first stage it runs for that Work Item, in the same Worktree, and kept until the issue is closed or released or the Work Item ends. It explains reports and answers questions; it starts no stage, changes no files and answers no card. A restart is a new conversation built from the Work Item's log.
+_Avoid_: orchestrator, supervisor
+
 **Shared Channel**
 A Channel every approved person on the hub is in, including people approved after it was made, such as `general` or `bugs`. Only a role with `admin.manage` makes one; joining starts with its history read. The Channels section of the sidebar lists it first, with any other Channel you are in.
 

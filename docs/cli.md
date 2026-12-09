@@ -777,6 +777,18 @@ messages you write in it, except those that mention an Agent, and answers with n
   a tracker without labels. You asked, so no one asks you again.
 - `/new` starts the foreman afresh, and `/help` lists the commands.
 
+### The coordinator of a Work Item
+
+When your Machine starts the first stage of a factory Work Item, the daemon also starts its
+coordinator: a Claude session named after the issue (`frontend#813`) in the same Worktree, shown
+first in the Work Item's group. It starts with the Work Item's log from the hub, leaving out the
+hidden scenarios of the examine stage, and the last message of each of its turns is posted in the
+Work Item's Channel. It explains the stage reports and the plan's questions in plain words and
+answers yours; it starts no stage, changes no files and answers no card. It is never reaped for
+being idle, and when its process dies it starts again with a new conversation from the current
+log. It ends when the issue is closed or released, or when the Work Item is done, closed, answered
+or split into slices.
+
 ### Posting from an Agent
 
 `berth post` is how an Agent talks to the people on its task. The kinds:

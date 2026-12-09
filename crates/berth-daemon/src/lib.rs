@@ -15,6 +15,7 @@ pub mod codex_server;
 pub mod config;
 mod container;
 mod context_fill;
+mod coordinator;
 mod definition_start;
 mod deliver;
 pub mod embedded_hub;
