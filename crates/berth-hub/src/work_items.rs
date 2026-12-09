@@ -429,7 +429,7 @@ pub(crate) fn redact_hidden(prompt: &str, stage: Option<&str>) -> String {
     }
     out.push_str(rest);
     format!(
-        "{out}\n\n{dropped} findings naming hidden scenarios were left out; the verifier checks them again after your fix."
+        "{out}\n\n{dropped} mentions of hidden scenarios were left out; the verifier checks those scenarios again after your fix."
     )
 }
 

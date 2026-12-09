@@ -96,18 +96,20 @@ reaction:
                 {{steps.build2.text}}
     - if:
         cond:
-          all:
-            - { eq: [steps.check.report.verdict, FAIL] }
-            - { eq: [steps.check2.report.verdict, FAIL] }
+          any:
+            - all:
+                - { eq: [steps.check.report.verdict, FAIL] }
+                - { not: { in: [steps.check2.report.verdict, [PASS, PASS+NOTES]] } }
+            - { not: { in: [steps.check.report.verdict, [PASS, PASS+NOTES, FAIL]] } }
         then:
           - post:
               channel: "{{work_item.key}}"
-              text: "Verification failed twice:\n{{steps.check2.text}}"
+              text: "Verification gave no pass:\n{{steps.check.text}}\n{{steps.check2.text}}"
           - ask:
               id: rounds
               text: >-
-                Verification of {{work_item.key}} failed twice. Last findings:
-                {{steps.check2.text}}
+                Verification of {{work_item.key}} failed twice or stopped with a question.
+                Last findings: {{steps.check.text}} {{steps.check2.text}}
                 Drop the branch, or keep it for you to finish by hand?
               options: [drop, keep]
           - if:
@@ -207,13 +209,10 @@ reaction:
                 - deliver: { id: drop_gate, from: build, via: discard }
                 - transition: { from: verify, to: closed }
     - if:
-        cond:
-          all:
-            - { eq: [steps.check2.report.verdict, FAIL] }
-            - { eq: [steps.rounds.outcome, drop] }
+        cond: { eq: [steps.rounds.outcome, drop] }
         then:
           - deliver: { id: drop, from: build, via: discard }
           - transition: { from: verify, to: closed }
           - post:
               channel: "{{work_item.key}}"
-              text: "The owner dropped the branch after two failed rounds."
+              text: "The owner dropped the branch with no passing verification."

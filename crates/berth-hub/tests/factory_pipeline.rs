@@ -320,7 +320,7 @@ async fn an_approved_plan_is_built_verified_twice_and_delivered_over_hub_restart
         "the findings go back without the hidden ones: {prompt}"
     );
     assert!(
-        prompt.contains("2 findings naming hidden scenarios were left out"),
+        prompt.contains("2 mentions of hidden scenarios were left out"),
         "{prompt}"
     );
     f.done(&fix, built("medium")).await;
