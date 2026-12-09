@@ -159,7 +159,7 @@ impl Daemon {
             .create_agent(CreateAgentSpec {
                 worktree,
                 name: crate::machine_work::short_key(key).to_owned(),
-                kind: AgentKind::Claude,
+                kind: AgentKind::default(),
                 model: None,
                 effort: None,
                 auto_title: false,
