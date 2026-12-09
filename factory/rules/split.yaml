@@ -3,7 +3,8 @@ name: factory split
 note: >-
   The owner's answer to a split card. An approved split becomes child issues of the issue, in
   their order, linked to it and blocked by the slices before them; a slice marked for the factory
-  gets the intake label, so the tracker Watcher takes it once its blockers are closed. A rejected
+  gets the intake label, so the tracker Watcher takes it once its blockers are closed, and the
+  issue's own worktree and branch are removed, since each slice gets its own. A rejected
   split goes back to jig:splitter with the answer, and a new card follows.
 trigger:
   on: work_item.answered
@@ -22,11 +23,13 @@ reaction:
           - post:
               channel: "{{work_item.key}}"
               text: "The split is created:\n{{steps.children.text}}"
+          - deliver: { id: drop, from: payload.reports.split, via: discard }
         else:
           - transition: { from: split_review, to: split }
           - run_agent:
               id: split
               project: berth
+              branch: "factory/{{work_item.key}}"
               role: "jig:splitter"
               stage: split
               isolation: host
