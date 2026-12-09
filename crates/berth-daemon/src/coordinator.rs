@@ -139,6 +139,11 @@ fn line(entry: &WorkItemEntry, unread_roles: &[&str]) -> Option<String> {
             s("text")
         ),
         "card" => format!("plan card: {}", s("card")),
+        "run_failed" => format!(
+            "rule {} failed: {}; `berth rules retry` runs it again",
+            s("rule"),
+            s("reason")
+        ),
         _ => return None,
     };
     Some(format!("- {}", clip(&text)))

@@ -24,6 +24,7 @@ const REFUSED: &str = "refused";
 const RUN_STARTED: &str = "run_started";
 const RUN_REFUSED: &str = "run_refused";
 const RUN_STOPPED: &str = "run_stopped";
+const RUN_FAILED: &str = "run_failed";
 const REPORTED: &str = "reported";
 const DECISION: &str = "decision";
 const PARENT: &str = "parent";
@@ -254,6 +255,26 @@ pub(crate) fn run_stopped(
             to: None,
             run: Some(live),
             detail: json!({ "event": event, "kind": kind }),
+        },
+    )
+}
+
+pub(crate) fn run_failed(
+    db: &Connection,
+    key: &str,
+    run: &str,
+    rule: &str,
+    reason: &str,
+) -> Result<()> {
+    append(
+        db,
+        key,
+        Entry {
+            kind: RUN_FAILED,
+            from: None,
+            to: None,
+            run: Some(run),
+            detail: json!({ "rule": rule, "reason": reason }),
         },
     )
 }

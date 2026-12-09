@@ -285,7 +285,9 @@ berth rules list         # your published rules: id, status, version, scope and 
                          # Event that started no run since the last run, with the reason
 berth rules rm <id>      # delete one of your rules with all its versions
 berth rules retry <key>  # run the failed stage of a Work Item again: its last run is yours, failed
-                         # (an offline Machine, a VPN down), and the Work Item has not moved since
+                         # (an offline Machine, a VPN down), and the Work Item has not moved since;
+                         # a failed stage logs `run_failed` and posts its reason and this command
+                         # in the Work Item's Channel
 berth rules decide <key> <text>
                          # record a decision in the Work Item's log; the stages that run after it
                          # get it in their prompt

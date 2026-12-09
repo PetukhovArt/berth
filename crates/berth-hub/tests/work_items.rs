@@ -170,7 +170,10 @@ reaction:
     let item = ann.work_item("K-2").await.unwrap();
     assert_eq!(item.item.state, "triage");
     assert_eq!(item.item.live_run, None);
-    let refused = item.log.last().unwrap();
+    let [.., refused, failed] = item.log.as_slice() else {
+        panic!("the log holds too few entries: {:?}", item.log);
+    };
+    assert_eq!(failed.kind, "run_failed");
     assert_eq!(refused.kind, "refused");
     assert_eq!(
         (refused.from.as_deref(), refused.to.as_deref()),

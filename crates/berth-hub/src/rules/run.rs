@@ -370,6 +370,27 @@ impl Store {
         out.run(self, &run.id)
     }
 
+    fn tell_work_item_run_failed(&self, run: &Loaded, reason: &str, out: &mut Out) -> Result<()> {
+        let Some(item) = run.state.work_item.as_deref() else {
+            return Ok(());
+        };
+        let rule = run.rule.name.as_str();
+        work_items::run_failed(&self.db, item, &run.id, rule, reason)?;
+        let text =
+            format!("Rule `{rule}` failed: {reason}. Retry with `berth rules retry {item}`.");
+        let message = Message {
+            channel: item,
+            kind: KIND_MESSAGE,
+            text: &text,
+            tags: vec![],
+            mentions: false,
+        };
+        if let Err(e) = self.rule_post(run, &format!("{}/failed", run.id), message, out) {
+            tracing::warn!(run = %run.id, error = %e, "telling the Work Item's Channel a run failed did not work");
+        }
+        Ok(())
+    }
+
     fn end(&self, run: &str, status: &str, reason: Option<&str>) -> Result<()> {
         self.cancel("run", run)?;
         super::place::fail_unstarted_work_of_runs(&self.db, "SELECT ?1", run)?;
@@ -816,6 +837,10 @@ impl Store {
                 let status = serde_json::to_value(outcome)?;
                 let status = status.as_str().unwrap_or("done");
                 self.end(&run.id, status, reason.as_deref())?;
+                if status == "failed" {
+                    let reason = reason.as_deref().unwrap_or("no reason given");
+                    self.tell_work_item_run_failed(run, reason, out)?;
+                }
                 if status == "done" {
                     if let Some(event) = super::entered::entered(&self.db, &run.id, &run.state)? {
                         self.inbound(&run.owner, event, None, out)?;
