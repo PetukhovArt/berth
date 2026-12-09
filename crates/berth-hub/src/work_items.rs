@@ -386,6 +386,53 @@ fn last_detail(db: &Connection, key: &str, kind: &str) -> Result<Value> {
     Ok(details_of(db, key, kind)?.pop().unwrap_or(Value::Null))
 }
 
+fn reads_hidden(stage: Option<&str>) -> bool {
+    STAGE_READERS
+        .iter()
+        .any(|(hidden, readers)| stage.is_some_and(|s| s == *hidden || readers.contains(&s)))
+}
+
+fn hidden_mark(text: &str) -> Option<usize> {
+    let id = text
+        .match_indices("HID-")
+        .find(|(at, _)| text[at + 4..].starts_with(|c: char| c.is_ascii_digit()))
+        .map(|(at, _)| at);
+    let tag = text.find("jig:hidden-scenarios");
+    id.into_iter().chain(tag).min()
+}
+
+pub(crate) fn redact_hidden(prompt: &str, stage: Option<&str>) -> String {
+    if reads_hidden(stage) {
+        return prompt.to_owned();
+    }
+    let mut out = String::with_capacity(prompt.len());
+    let mut rest = prompt;
+    let mut dropped = 0;
+    while let Some(at) = hidden_mark(rest) {
+        let kept = &rest[..at];
+        out.push_str(
+            kept.strip_suffix("- ")
+                .unwrap_or(kept)
+                .trim_end_matches(' '),
+        );
+        let after = &rest[at + 4..];
+        let end = ["  ", " - ", "»", "\n"]
+            .iter()
+            .filter_map(|b| after.find(b))
+            .min()
+            .unwrap_or(after.len());
+        rest = &after[end..];
+        dropped += 1;
+    }
+    if dropped == 0 {
+        return prompt.to_owned();
+    }
+    out.push_str(rest);
+    format!(
+        "{out}\n\n{dropped} findings naming hidden scenarios were left out; the verifier checks them again after your fix."
+    )
+}
+
 pub(crate) fn decisions(db: &Connection, key: &str, stage: Option<&str>) -> Result<Vec<String>> {
     let reported = details_of(db, key, REPORTED)?;
     let unread: Vec<&str> = reported

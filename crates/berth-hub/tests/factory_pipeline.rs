@@ -316,8 +316,12 @@ async fn an_approved_plan_is_built_verified_twice_and_delivered_over_hub_restart
 
     let (fix, prompt, _) = f.role("jig:implementer").await;
     assert!(
-        prompt.contains("an empty password"),
-        "the findings go back: {prompt}"
+        prompt.contains("Verification: FAIL") && !prompt.contains("HID-"),
+        "the findings go back without the hidden ones: {prompt}"
+    );
+    assert!(
+        prompt.contains("2 findings naming hidden scenarios were left out"),
+        "{prompt}"
     );
     f.done(&fix, built("medium")).await;
     let (recheck, _, _) = f.role("jig:verifier").await;

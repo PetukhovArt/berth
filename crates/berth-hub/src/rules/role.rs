@@ -54,7 +54,7 @@ pub(crate) fn plan(
             task: task.map(str::to_owned),
             resume: earlier.map(|(agent, _)| agent),
         },
-        prompt,
+        prompt: work_items::redact_hidden(&prompt, stage),
         on: machine.map(RunOn::Machine),
     })
 }

@@ -78,7 +78,8 @@ reaction:
               semaphores: [cargo]
               prompt: >-
                 The verifier failed your branch for {{work_item.key}}. Fix these findings on
-                the same branch and commit: {{steps.check.text}}
+                the same branch and commit (findings on hidden scenarios are cut out):
+                {{steps.check.text}}
           - transition: { from: implement, to: verify }
           - run_agent:
               id: check2

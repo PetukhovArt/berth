@@ -141,7 +141,8 @@ reuses the Worktree. A run that ends without a valid report, or whose Agent cras
 retried twice from a new session; the third failure fails the step. Once the daemon has read the
 report, or given up on an invalid one, it ends the Agent's session as `berth end-session` does.
 With `stage: <name>` and a Work Item, the report and its `decisions` go to the Work Item's log, the
-next role prompt starts with the decisions recorded so far, and a later run of the same stage
+next role prompt starts with the decisions recorded so far (a stage other than examine and verify
+gets its prompt with every finding that names a hidden scenario cut out), and a later run of the same stage
 resumes the same session on the same Machine, taking it out of Ended or the Archive first; any
 other role run of the Work Item goes to the Machine of its first report. A role
 run starts on the host or in a sandbox, not in a container. Before a Claude role run starts,
