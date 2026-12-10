@@ -246,7 +246,13 @@ impl Daemon {
         }
     }
 
-    fn reopen_for_role(self: &Arc<Self>, agent: &AgentId) -> Result<bool> {
+    pub(crate) fn settle_acp_role_report(self: &Arc<Self>, agent: &AgentId) {
+        if let Some(outcome) = self.report_of_finished(agent) {
+            self.accept_report(agent, outcome);
+        }
+    }
+
+    pub(crate) fn reopen_for_role(self: &Arc<Self>, agent: &AgentId) -> Result<bool> {
         let Some(row) = self.store.get_agent(agent)? else {
             return Ok(false);
         };
@@ -288,7 +294,9 @@ impl Daemon {
                     }
                     match status {
                         AgentStatus::Finished => {
-                            tokio::spawn(self.clone().read_report(agent));
+                            if !self.is_acp_agent(&agent) {
+                                tokio::spawn(self.clone().read_report(agent));
+                            }
                         }
                         AgentStatus::Terminated => {
                             if let Err(e) = settle(&self.store, &agent, Err(CRASHED.to_owned())) {

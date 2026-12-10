@@ -11,6 +11,7 @@ pub struct ChatLaunch {
     pub prompt: Option<String>,
     pub definition: Option<String>,
     pub access: Option<String>,
+    pub(crate) role: Option<crate::role_run::RoleLaunch>,
 }
 
 impl Daemon {

@@ -93,24 +93,27 @@ pub fn lookup(
     kind: Option<AgentKind>,
     transcript: Option<&str>,
     session_id: Option<&str>,
-) -> Option<String> {
+) -> Option<(String, agent::TitleKind)> {
     if let Some(kind) = kind {
-        let read = agent::history(kind)?.title?;
-        return read(
+        let source = agent::history(kind)?.title.as_ref()?;
+        let title = (source.read)(
             transcript.map(Path::new),
             session_id.unwrap_or_default(),
             &mut CodexIndex::default(),
-        );
+        )?;
+        return Some((title, source.kind));
     }
     transcript
         .and_then(|t| claude_title(Path::new(t)))
         .or_else(|| session_id.and_then(|sid| CodexIndex::default().title(sid)))
+        .map(|title| (title, agent::TitleKind::User))
 }
 
 /// One live agent, as much as finding its CLI name needs.
 pub struct Probe {
     agent: AgentId,
     title: agent::TitleFn,
+    kind: agent::TitleKind,
     session_id: String,
     transcript: Option<PathBuf>,
 }
@@ -125,10 +128,11 @@ pub fn probes(daemon: &Daemon, live: &[SessionRef]) -> Vec<Probe> {
         })
         .filter_map(|id| {
             let agent = daemon.store.get_agent(id).ok().flatten()?;
-            let title = agent::history(agent.kind)?.title?;
+            let source = agent::history(agent.kind)?.title.as_ref()?;
             Some(Probe {
                 agent: id.clone(),
-                title,
+                title: source.read,
+                kind: source.kind,
                 session_id: agent.session_id?,
                 transcript: daemon.transcript_path(id),
             })
@@ -137,12 +141,15 @@ pub fn probes(daemon: &Daemon, live: &[SessionRef]) -> Vec<Probe> {
 }
 
 /// Blocking: reads the CLIs' files.
-pub fn titles(probes: &[Probe], codex: &mut CodexIndex) -> Vec<(AgentId, String)> {
+pub fn titles(
+    probes: &[Probe],
+    codex: &mut CodexIndex,
+) -> Vec<(AgentId, String, agent::TitleKind)> {
     probes
         .iter()
         .filter_map(|p| {
             let title = (p.title)(p.transcript.as_deref(), &p.session_id, codex)?;
-            Some((p.agent.clone(), title))
+            Some((p.agent.clone(), title, p.kind))
         })
         .collect()
 }
@@ -291,6 +298,28 @@ impl Daemon {
         self.broadcast_agent(id)?;
         Ok(true)
     }
+
+    pub fn adopt_auto_title(self: &Arc<Self>, id: &AgentId, raw: &str) -> Result<bool> {
+        let title = sanitize_title(raw);
+        if title.is_empty() || !self.store.rename_agent_if_auto_pending(id, &title)? {
+            return Ok(false);
+        }
+        tracing::info!(agent = %id, title = %title, "adopted the CLI's auto-title");
+        self.broadcast_agent(id)?;
+        Ok(true)
+    }
+
+    pub fn apply_cli_title(
+        self: &Arc<Self>,
+        id: &AgentId,
+        raw: &str,
+        kind: agent::TitleKind,
+    ) -> Result<bool> {
+        match kind {
+            agent::TitleKind::User => self.adopt_cli_title(id, raw),
+            agent::TitleKind::Auto => self.adopt_auto_title(id, raw),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -378,5 +407,117 @@ mod tests {
         assert_eq!(claude_title(&transcript).as_deref(), Some("review-angles"));
         std::fs::write(dir.join("custom-title.json"), r#"{"customTitle":"  "}"#).unwrap();
         assert_eq!(claude_title(&transcript), None);
+    }
+
+    #[test]
+    fn auto_title_respects_auto_title_pending_while_user_rename_always_applies() {
+        use berth_core::{Agent, AgentStatus, Backend, Project, ProjectId, Worktree, WorktreeId};
+
+        assert_eq!(
+            agent::history(AgentKind::Antigravity)
+                .and_then(|h| h.title.as_ref())
+                .map(|t| t.kind),
+            Some(agent::TitleKind::Auto)
+        );
+        for kind in [AgentKind::Claude, AgentKind::Codex] {
+            assert_eq!(
+                agent::history(kind)
+                    .and_then(|h| h.title.as_ref())
+                    .map(|t| t.kind),
+                Some(agent::TitleKind::User)
+            );
+        }
+
+        let daemon = crate::registry::tests::test_daemon();
+        daemon
+            .store
+            .insert_project(&Project {
+                workspace_id: Default::default(),
+                id: ProjectId("p1".into()),
+                name: "proj".into(),
+                repo_path: PathBuf::from("/tmp/proj"),
+                sort_order: 0,
+                pin_order: None,
+            })
+            .unwrap();
+        daemon
+            .store
+            .insert_worktree(&Worktree {
+                id: WorktreeId("w1".into()),
+                project_id: ProjectId("p1".into()),
+                path: PathBuf::from("/tmp/proj"),
+                branch: "main".into(),
+                is_main: true,
+                sort_order: 0,
+            })
+            .unwrap();
+        let make_agent = |id: &str, name: &str| Agent {
+            id: AgentId(id.into()),
+            worktree_id: WorktreeId("w1".into()),
+            name: name.into(),
+            status: AgentStatus::Fresh,
+            archived: false,
+            archived_at: 0,
+            ended_at: 0,
+            unseen: false,
+            kind: AgentKind::Antigravity,
+            model: None,
+            effort: None,
+            session_id: None,
+            sort_order: 0,
+            status_changed_at: 0,
+            alive: false,
+            suggested_prompt: None,
+            provider_error: None,
+            routed_from: None,
+            route_suggestion: None,
+            resume_failure: None,
+            work_item: None,
+            stage: None,
+            definition: None,
+            acp_provider: None,
+            backend: Backend::Terminal,
+        };
+
+        let fixed = AgentId("fixed".into());
+        daemon
+            .store
+            .insert_agent_with_auto_title(&make_agent("fixed", "factory-stage"), false)
+            .unwrap();
+        assert!(!daemon
+            .apply_cli_title(&fixed, "Generated Summary", agent::TitleKind::Auto)
+            .unwrap());
+        assert_eq!(
+            daemon.store.get_agent(&fixed).unwrap().unwrap().name,
+            "factory-stage"
+        );
+        assert!(daemon
+            .apply_cli_title(&fixed, "User Rename", agent::TitleKind::User)
+            .unwrap());
+        assert_eq!(
+            daemon.store.get_agent(&fixed).unwrap().unwrap().name,
+            "User Rename"
+        );
+
+        let pending = AgentId("pending".into());
+        daemon
+            .store
+            .insert_agent_with_auto_title(&make_agent("pending", "agy 1"), true)
+            .unwrap();
+        assert!(daemon
+            .apply_cli_title(&pending, "First Summary", agent::TitleKind::Auto)
+            .unwrap());
+        assert_eq!(
+            daemon.store.get_agent(&pending).unwrap().unwrap().name,
+            "First Summary"
+        );
+        assert!(!daemon.store.agent_auto_title_pending(&pending).unwrap());
+        assert!(!daemon
+            .apply_cli_title(&pending, "Second Summary", agent::TitleKind::Auto)
+            .unwrap());
+        assert_eq!(
+            daemon.store.get_agent(&pending).unwrap().unwrap().name,
+            "First Summary"
+        );
     }
 }

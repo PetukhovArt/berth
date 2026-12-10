@@ -63,7 +63,7 @@ impl Daemon {
         spec: CreateAgentSpec,
     ) -> Result<EntityId> {
         let providers = crate::config::Config::load().providers;
-        let chat = providers::default_chat(&providers, spec.kind).filter(|_| spec.role.is_none());
+        let chat = providers::default_chat(&providers, spec.kind);
         let Some(provider) = chat else {
             return self.create_agent(spec).await;
         };
@@ -73,6 +73,7 @@ impl Daemon {
             prompt: spec.starting_prompt,
             definition: spec.definition,
             access: spec.access,
+            role: spec.role,
         };
         self.create_acp_agent(
             spec.worktree,

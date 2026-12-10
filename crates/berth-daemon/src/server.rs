@@ -1078,6 +1078,7 @@ async fn handle_client(
                         prompt: starting_prompt,
                         definition: None,
                         access,
+                        role: None,
                     };
                     let result = daemon
                         .create_acp_agent(worktree, name, &provider, auto_title, launch)

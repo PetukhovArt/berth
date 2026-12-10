@@ -1,5 +1,7 @@
 use super::setup::{Setup, AGENTS_SKILLS};
-use super::{no_args, no_env, History, HookContext, Hooks, Launch, Profile, Terminal};
+use super::{
+    no_args, no_env, CliTitle, History, HookContext, Hooks, Launch, Profile, Terminal, TitleKind,
+};
 use crate::cli_title::CodexIndex;
 use crate::hooks::installer;
 use anyhow::Result;
@@ -27,7 +29,10 @@ pub static PROFILE: Profile = Profile {
     }),
     history: Some(History {
         transcripts: false,
-        title: Some(title),
+        title: Some(CliTitle {
+            read: title,
+            kind: TitleKind::Auto,
+        }),
         last_answer: Some(session::last_answer),
         context: Some(&crate::context_fill::ANTIGRAVITY_FORMAT),
         session_choice: None,
@@ -64,7 +69,11 @@ fn install_hooks(_worktree: &Path) -> Result<()> {
 }
 
 fn role_args(role: &str) -> Vec<String> {
-    vec!["--agent".to_owned(), role.to_owned()]
+    vec![
+        "--agent".to_owned(),
+        role.to_owned(),
+        "--dangerously-skip-permissions".to_owned(),
+    ]
 }
 
 fn args(launch: &Launch) -> Vec<String> {

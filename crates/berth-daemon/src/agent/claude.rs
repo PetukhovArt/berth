@@ -1,5 +1,7 @@
 use super::setup::{HookFormat, Mcp, McpFormat, Rule, RuleFormat, Setup};
-use super::{no_env, History, HookContext, Hooks, Launch, Limits, Profile, Terminal};
+use super::{
+    no_env, CliTitle, History, HookContext, Hooks, Launch, Limits, Profile, Terminal, TitleKind,
+};
 use crate::cli_title::{self, CodexIndex};
 use crate::hooks::{claude_mod, installer};
 use crate::messenger::answer;
@@ -33,7 +35,10 @@ pub static PROFILE: Profile = Profile {
     }),
     history: Some(History {
         transcripts: true,
-        title: Some(title),
+        title: Some(CliTitle {
+            read: title,
+            kind: TitleKind::User,
+        }),
         last_answer: Some(answer::claude),
         context: Some(&crate::context_fill::CLAUDE_FORMAT),
         session_choice: Some(choice::read),

@@ -1,5 +1,7 @@
 use super::setup::{HookFormat, Mcp, McpFormat, Setup, AGENTS_SKILLS};
-use super::{no_env, History, HookContext, Hooks, Launch, Limits, Profile, Terminal};
+use super::{
+    no_env, CliTitle, History, HookContext, Hooks, Launch, Limits, Profile, Terminal, TitleKind,
+};
 use crate::cli_title::CodexIndex;
 use crate::hooks::installer;
 use crate::messenger::answer;
@@ -33,7 +35,10 @@ pub static PROFILE: Profile = Profile {
     }),
     history: Some(History {
         transcripts: false,
-        title: Some(title),
+        title: Some(CliTitle {
+            read: title,
+            kind: TitleKind::User,
+        }),
         last_answer: Some(answer::codex),
         context: Some(&crate::context_fill::CODEX_FORMAT),
         session_choice: None,

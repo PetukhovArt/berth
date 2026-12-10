@@ -43,7 +43,33 @@ pub struct LaunchSpec {
     pub program: String,
     pub args: Vec<String>,
     pub cwd: PathBuf,
-    pub env: Vec<(&'static str, &'static str)>,
+    pub env: Vec<(String, String)>,
+}
+
+pub(crate) struct WithEnvHost {
+    inner: Arc<dyn Host>,
+    env: Vec<(String, String)>,
+}
+
+impl WithEnvHost {
+    pub(crate) fn new(inner: Arc<dyn Host>, env: Vec<(String, String)>) -> Self {
+        Self { inner, env }
+    }
+}
+
+impl Host for WithEnvHost {
+    fn spawn(&self, mut spec: LaunchSpec) -> Result<Wire> {
+        spec.env.extend(self.env.iter().cloned());
+        self.inner.spawn(spec)
+    }
+
+    fn claude_config_dir(&self) -> Option<PathBuf> {
+        self.inner.claude_config_dir()
+    }
+
+    fn permission_mode(&self) -> Option<&'static str> {
+        self.inner.permission_mode()
+    }
 }
 
 pub trait Host: Send + Sync {
@@ -119,7 +145,7 @@ impl Host for DaemonHost {
                 command.env_remove(name);
             }
         }
-        command.envs(spec.env.iter().copied());
+        command.envs(spec.env);
         command.envs(leased);
         command.env(berth_core::env::AGENT_ID, &self.agent.0);
         pipe(command, &self.agent, &program, None)

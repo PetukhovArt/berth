@@ -229,10 +229,10 @@ async fn serve() -> Result<()> {
                         .ok()
                         .flatten()
                         .map(|a| a.kind);
-                    if let Some(title) =
+                    if let Some((title, title_kind)) =
                         cli_title::lookup(kind, transcript_path.as_deref(), session_id.as_deref())
                     {
-                        let _ = daemon.adopt_cli_title(&agent_id, &title);
+                        let _ = daemon.apply_cli_title(&agent_id, &title, title_kind);
                     }
                 }
                 if let Some(cwd) = &cwd {

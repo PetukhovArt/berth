@@ -319,6 +319,7 @@ impl Daemon {
                     prompt,
                     definition: Some(resolved.id.clone()),
                     access,
+                    role: None,
                 };
                 self.create_acp_agent(
                     request.worktree,

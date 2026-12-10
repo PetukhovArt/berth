@@ -270,7 +270,7 @@ impl ClaudeTranslator {
             program: self.command.clone(),
             args,
             cwd: self.cwd.clone(),
-            env: vec![("CLAUDE_CODE_ENABLE_TODO_TOOLS", "true")],
+            env: vec![("CLAUDE_CODE_ENABLE_TODO_TOOLS".into(), "true".into())],
         }
     }
 

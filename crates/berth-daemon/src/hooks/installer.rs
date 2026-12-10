@@ -428,7 +428,7 @@ pub fn install_antigravity_hooks(config_dir: &Path) -> Result<()> {
             "PreInvocation": [antigravity_handler("UserPromptSubmit")],
             "Stop": [antigravity_handler("Stop")],
             "PreToolUse": [{
-                "matcher": "ask_question",
+                "matcher": "*",
                 "hooks": [antigravity_handler("PreToolUse")],
             }],
             "PostToolUse": [{
@@ -834,7 +834,7 @@ mod tests {
         );
         let stop = decode(berth["Stop"][0]["command"].as_str().unwrap());
         assert!(stop.contains("hookEvent=Stop"), "{stop}");
-        assert_eq!(berth["PreToolUse"][0]["matcher"], json!("ask_question"));
+        assert_eq!(berth["PreToolUse"][0]["matcher"], json!("*"));
         assert_eq!(berth["PostToolUse"][0]["matcher"], json!("ask_question"));
     }
 

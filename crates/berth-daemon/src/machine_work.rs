@@ -496,6 +496,7 @@ impl Daemon {
                 prompt: Some(prompt.clone()),
                 definition: None,
                 access: None,
+                role: None,
             };
             if let Err(e) = self
                 .start_contained(agent.clone(), from, name.clone(), kind, launch)

@@ -62,6 +62,7 @@ async fn a_turn_finishes_only_after_the_answer_sent_before_its_reply() {
             provider,
             false,
             None,
+            None,
             host,
         )
         .unwrap();
@@ -159,6 +160,7 @@ async fn a_shared_hook_runs_when_a_chat_agents_tool_call_completes_and_its_turn_
             provider,
             false,
             None,
+            None,
             host,
         )
         .unwrap();
@@ -243,6 +245,7 @@ async fn an_agent_moves_to_its_terminal_and_back_to_its_chat() {
             provider,
             false,
             None,
+            None,
             host,
         )
         .unwrap();
@@ -303,6 +306,7 @@ async fn a_reload_reopens_the_chat_on_the_same_conversation() {
             "claude".into(),
             provider,
             false,
+            None,
             None,
             host,
         )
@@ -373,6 +377,7 @@ async fn a_chosen_claude_effort_and_mode_survive_a_reopen() {
             provider.clone(),
             false,
             None,
+            None,
             host(),
         )
         .unwrap();
@@ -398,5 +403,443 @@ async fn a_chosen_claude_effort_and_mode_survive_a_reopen() {
     settled(&daemon, &agent).await;
     assert_eq!(current(&daemon, &agent, "effort"), "high");
     assert_eq!(current(&daemon, &agent, "mode"), "plan");
+    daemon.acp.kill(&agent);
+}
+
+#[tokio::test]
+async fn session_info_update_only_renames_when_auto_title_pending() {
+    use super::conn::Conn;
+    use super::transcript::Transcript;
+    use super::wire::{Process, Wire};
+    use super::AcpLive;
+    use berth_core::{Agent, AgentKind, Project, ProjectId, Worktree, WorktreeId};
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, AtomicU64};
+    use std::sync::Mutex;
+    use std::time::Instant;
+    use tokio::sync::watch;
+
+    struct DummyProcess;
+
+    impl Process for DummyProcess {
+        fn kill(&self) {}
+        fn stderr_tail(&self) -> Vec<String> {
+            Vec::new()
+        }
+    }
+
+    let daemon = crate::registry::tests::test_daemon();
+    daemon
+        .store
+        .insert_project(&Project {
+            workspace_id: Default::default(),
+            id: ProjectId("p1".into()),
+            name: "proj".into(),
+            repo_path: PathBuf::from("/tmp/proj"),
+            sort_order: 0,
+            pin_order: None,
+        })
+        .unwrap();
+    daemon
+        .store
+        .insert_worktree(&Worktree {
+            id: WorktreeId("w1".into()),
+            project_id: ProjectId("p1".into()),
+            path: PathBuf::from("/tmp/proj"),
+            branch: "main".into(),
+            is_main: true,
+            sort_order: 0,
+        })
+        .unwrap();
+    let make_agent = |id: &str, name: &str| Agent {
+        id: AgentId(id.into()),
+        worktree_id: WorktreeId("w1".into()),
+        name: name.into(),
+        status: AgentStatus::Fresh,
+        archived: false,
+        archived_at: 0,
+        ended_at: 0,
+        unseen: false,
+        kind: AgentKind::Acp,
+        model: None,
+        effort: None,
+        session_id: None,
+        sort_order: 0,
+        status_changed_at: 0,
+        alive: false,
+        suggested_prompt: None,
+        provider_error: None,
+        routed_from: None,
+        route_suggestion: None,
+        resume_failure: None,
+        work_item: None,
+        stage: None,
+        definition: None,
+        acp_provider: Some("test".into()),
+        backend: Backend::Chat,
+    };
+
+    let (_tx_in, rx_in) = tokio::sync::mpsc::unbounded_channel();
+    let (tx_out, _rx_out) = tokio::sync::mpsc::unbounded_channel();
+    let (conn, _inbound) = Conn::over(Wire {
+        inbound: rx_in,
+        outbound: tx_out,
+        process: Arc::new(DummyProcess),
+    });
+    let live = AcpLive {
+        conn,
+        provider_name: "test".into(),
+        ready: watch::channel(None).0,
+        turn_open: AtomicBool::new(false),
+        permission: Mutex::new(None),
+        transcript: Mutex::new(Transcript::after(0)),
+        capabilities: Default::default(),
+        notifications_handled: AtomicU64::new(0),
+        replay_until: AtomicU64::new(0),
+        last_active: Mutex::new(Instant::now()),
+        state: Default::default(),
+        next_queue_id: AtomicU64::new(1),
+        prompt_item: Mutex::new(None),
+        shared_hooks: Mutex::new(None),
+    };
+
+    let title_update = |title: &str| {
+        json!({
+            "update": {
+                "sessionUpdate": "session_info_update",
+                "title": title,
+            }
+        })
+    };
+
+    let fixed = AgentId("acp-fixed".into());
+    daemon
+        .store
+        .insert_agent_with_auto_title(&make_agent("acp-fixed", "factory-stage"), false)
+        .unwrap();
+    daemon.acp_update(&fixed, &live, &title_update("Auto Title"), Instant::now());
+    assert_eq!(
+        daemon.store.get_agent(&fixed).unwrap().unwrap().name,
+        "factory-stage"
+    );
+
+    let pending = AgentId("acp-pending".into());
+    daemon
+        .store
+        .insert_agent_with_auto_title(&make_agent("acp-pending", "chat 1"), true)
+        .unwrap();
+    daemon.acp_update(
+        &pending,
+        &live,
+        &title_update("First Title"),
+        Instant::now(),
+    );
+    assert_eq!(
+        daemon.store.get_agent(&pending).unwrap().unwrap().name,
+        "First Title"
+    );
+    assert!(!daemon.store.agent_auto_title_pending(&pending).unwrap());
+
+    daemon.acp_update(
+        &pending,
+        &live,
+        &title_update("Second Title"),
+        Instant::now(),
+    );
+    assert_eq!(
+        daemon.store.get_agent(&pending).unwrap().unwrap().name,
+        "First Title"
+    );
+}
+
+struct RecordingHost {
+    specs: std::sync::Mutex<Vec<super::wire::LaunchSpec>>,
+    reply: std::sync::Mutex<String>,
+}
+
+impl RecordingHost {
+    fn new(reply: impl Into<String>) -> Arc<Self> {
+        Arc::new(Self {
+            specs: Default::default(),
+            reply: std::sync::Mutex::new(reply.into()),
+        })
+    }
+
+    fn take_specs(&self) -> Vec<super::wire::LaunchSpec> {
+        std::mem::take(&mut *self.specs.lock().unwrap())
+    }
+}
+
+struct ChannelProcess {
+    to_berth: tokio::sync::mpsc::UnboundedSender<super::wire::WireIn>,
+}
+
+impl super::wire::Process for ChannelProcess {
+    fn kill(&self) {
+        let _ = self.to_berth.send(super::wire::WireIn::Exited(None));
+    }
+
+    fn stderr_tail(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+impl super::wire::Host for RecordingHost {
+    fn spawn(&self, spec: super::wire::LaunchSpec) -> anyhow::Result<super::wire::Wire> {
+        self.specs.lock().unwrap().push(spec);
+        let reply = self.reply.lock().unwrap().clone();
+        let (to_berth, inbound) = tokio::sync::mpsc::unbounded_channel();
+        let (outbound, mut from_berth) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let tx = to_berth.clone();
+        tokio::spawn(async move {
+            while let Some(raw) = from_berth.recv().await {
+                let Ok(msg) = serde_json::from_str::<serde_json::Value>(&raw) else {
+                    continue;
+                };
+                let Some(method) = msg.get("method").and_then(serde_json::Value::as_str) else {
+                    continue;
+                };
+                let id = msg.get("id").cloned().unwrap_or(serde_json::Value::Null);
+                let send = |value: serde_json::Value| {
+                    let _ = tx.send(super::wire::WireIn::line(value.to_string()));
+                };
+                match method {
+                    "initialize" => send(json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {"protocolVersion": 1, "agentCapabilities": {}, "authMethods": []}
+                    })),
+                    "session/new" | "session/load" => send(json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {"sessionId": "mock-role-1"}
+                    })),
+                    "session/prompt" => {
+                        send(update(
+                            "agent_message_chunk",
+                            json!({"content": {"type": "text", "text": reply}}),
+                        ));
+                        send(json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": {"stopReason": "end_turn"}
+                        }));
+                    }
+                    _ => {}
+                }
+            }
+        });
+        Ok(super::wire::Wire {
+            inbound,
+            outbound,
+            process: Arc::new(ChannelProcess { to_berth }),
+        })
+    }
+}
+
+fn antigravity_provider() -> AcpProvider {
+    AcpProvider {
+        id: "antigravity".into(),
+        name: "Antigravity".into(),
+        command: "agy".into(),
+        args: vec!["acp".into()],
+        driver: berth_core::acp::ACP_DRIVER.into(),
+        enabled: true,
+    }
+}
+
+fn role_launch(work: &str) -> crate::role_run::RoleLaunch {
+    crate::role_run::RoleLaunch {
+        hub_key: "hub".into(),
+        work: work.into(),
+        run: berth_hub::RoleRun {
+            role: "reviewer".into(),
+            stage: Some("review".into()),
+            task: Some("T-42".into()),
+            resume: None,
+        },
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_antigravity_acp_role_run_passes_args_and_env_and_settles_on_turn_end() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (daemon, worktree, _) = daemon_in(tmp.path()).await.unwrap();
+    let mut events = daemon.events.subscribe();
+    let report = r#"{"status":"done","summary":"ok","evidence":[],"notChecked":[],"decisions":[],"questions":[]}"#;
+    let host = RecordingHost::new(format!("STATUS: done\n\n```json\n{report}\n```"));
+    let agent = AgentId::generate();
+    let role = role_launch("w-acp-1");
+
+    daemon
+        .create_acp_agent_with(
+            agent.clone(),
+            worktree,
+            "reviewer".into(),
+            antigravity_provider(),
+            false,
+            None,
+            Some(&role),
+            host.clone(),
+        )
+        .unwrap();
+
+    let row = daemon.store.get_agent(&agent).unwrap().unwrap();
+    assert_eq!(row.work_item.as_deref(), Some("T-42"));
+    assert_eq!(row.stage.as_deref(), Some("review"));
+
+    let specs = host.take_specs();
+    assert_eq!(specs.len(), 1);
+    assert_eq!(
+        specs[0].args,
+        vec![
+            "acp",
+            "--agent",
+            "reviewer",
+            "--dangerously-skip-permissions"
+        ]
+    );
+    assert!(specs[0]
+        .env
+        .iter()
+        .any(|(k, v)| k == "JIG_ROLE" && v == "reviewer"));
+    assert!(specs[0]
+        .env
+        .iter()
+        .any(|(k, v)| k == "OTEL_RESOURCE_ATTRIBUTES" && v.contains("berth.role=reviewer")));
+
+    daemon.acp_prompt(&agent, "review this").await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let ServerEvent::StatusChanged {
+                agent: id,
+                status: AgentStatus::Finished,
+                ..
+            } = events.recv().await.unwrap()
+            {
+                if id == agent {
+                    break;
+                }
+            }
+        }
+    })
+    .await
+    .expect("the turn did not finish");
+
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(crate::role_run::Reported::Report(value)) =
+                crate::role_run::reported(&daemon.store, "hub", "w-acp-1").unwrap()
+            {
+                assert_eq!(value["status"], "done");
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the ACP role report did not settle immediately");
+    assert!(daemon.store.get_agent(&agent).unwrap().unwrap().is_ended());
+    daemon.acp.kill(&agent);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_acp_role_run_without_a_json_block_settles_as_failed_and_ends() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (daemon, worktree, _) = daemon_in(tmp.path()).await.unwrap();
+    let host = RecordingHost::new("STATUS: done\n\nforgot the fenced json block");
+    let agent = AgentId::generate();
+    let role = role_launch("w-acp-bad");
+
+    daemon
+        .create_acp_agent_with(
+            agent.clone(),
+            worktree,
+            "reviewer".into(),
+            antigravity_provider(),
+            false,
+            None,
+            Some(&role),
+            host,
+        )
+        .unwrap();
+
+    daemon.acp_prompt(&agent, "review this").await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(crate::role_run::Reported::Failed(why)) =
+                crate::role_run::reported(&daemon.store, "hub", "w-acp-bad").unwrap()
+            {
+                assert!(why.contains("no ```json block"), "{why}");
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the invalid ACP role report did not fail immediately");
+    assert!(daemon.store.get_agent(&agent).unwrap().unwrap().is_ended());
+    daemon.acp.kill(&agent);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reopened_acp_role_run_respawns_with_its_stored_role_args_and_env() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (daemon, worktree, path) = daemon_in(tmp.path()).await.unwrap();
+    let host = RecordingHost::new("STATUS: done\n\nno json");
+    let agent = AgentId::generate();
+    let role = role_launch("w-acp-reopen");
+
+    daemon
+        .create_acp_agent_with(
+            agent.clone(),
+            worktree,
+            "reviewer".into(),
+            antigravity_provider(),
+            false,
+            None,
+            Some(&role),
+            host.clone(),
+        )
+        .unwrap();
+    settled(&daemon, &agent).await;
+    let _ = host.take_specs();
+
+    daemon.end_agent(&agent).unwrap();
+    assert!(daemon.store.get_agent(&agent).unwrap().unwrap().is_ended());
+    assert!(!daemon.acp.is_live(&agent));
+
+    assert!(daemon.reopen_for_role(&agent).unwrap());
+    let next_role = role_launch("w-acp-reopen-2");
+    crate::role_run::remember(&daemon.store, &agent, &next_role).unwrap();
+    daemon
+        .acp_start(
+            &agent,
+            std::path::Path::new(&path),
+            &antigravity_provider(),
+            Some("mock-role-1".into()),
+            host.clone(),
+        )
+        .unwrap();
+
+    let specs = host.take_specs();
+    assert_eq!(specs.len(), 1);
+    assert_eq!(
+        specs[0].args,
+        vec![
+            "acp",
+            "--agent",
+            "reviewer",
+            "--dangerously-skip-permissions"
+        ]
+    );
+    assert!(specs[0]
+        .env
+        .iter()
+        .any(|(k, v)| k == "JIG_ROLE" && v == "reviewer"));
+    assert!(specs[0]
+        .env
+        .iter()
+        .any(|(k, v)| k == "OTEL_RESOURCE_ATTRIBUTES" && v.contains("berth.role=reviewer")));
     daemon.acp.kill(&agent);
 }

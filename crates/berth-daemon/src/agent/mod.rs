@@ -82,9 +82,20 @@ pub struct Terminal {
 pub type TitleFn = fn(Option<&Path>, &str, &mut CodexIndex) -> Option<String>;
 pub type AnswerFn = fn(&Daemon, &Agent) -> Option<String>;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleKind {
+    User,
+    Auto,
+}
+
+pub struct CliTitle {
+    pub read: TitleFn,
+    pub kind: TitleKind,
+}
+
 pub struct History {
     pub transcripts: bool,
-    pub title: Option<TitleFn>,
+    pub title: Option<CliTitle>,
     pub last_answer: Option<AnswerFn>,
     pub context: Option<&'static crate::context_fill::ContextFormat>,
     pub session_choice: Option<SessionChoiceFn>,
@@ -419,7 +430,7 @@ mod tests {
         );
         assert_eq!(
             (terminal(AgentKind::Antigravity).unwrap().role_args)("reviewer"),
-            strings(&["--agent", "reviewer"])
+            strings(&["--agent", "reviewer", "--dangerously-skip-permissions"])
         );
     }
 

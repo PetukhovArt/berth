@@ -573,7 +573,7 @@ mod tests {
             program: "/usr/local/bin/claude".into(),
             args: vec!["-p".into()],
             cwd: checkout.clone(),
-            env: vec![("CLAUDE_CODE_ENABLE_TODO_TOOLS", "true")],
+            env: vec![("CLAUDE_CODE_ENABLE_TODO_TOOLS".into(), "true".into())],
         };
 
         let args = run_args(&line_for(&agent, &offer, &checkout, &home, &passed), &spec);

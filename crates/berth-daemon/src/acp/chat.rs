@@ -225,6 +225,7 @@ impl Daemon {
         live.fire_shared_hooks(Fired::stop(&sid));
         self.complete_pending_move(agent_id, &HookEvent::Stop);
         self.complete_pending_end(agent_id, &HookEvent::Stop);
+        self.settle_acp_role_report(agent_id);
         self.acp_start_queued(agent_id, live, sid).await;
     }
 

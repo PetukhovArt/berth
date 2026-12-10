@@ -248,6 +248,7 @@ impl Daemon {
                 provider,
                 auto_title,
                 launch.definition.as_deref(),
+                launch.role.as_ref(),
                 host,
             )
             .inspect_err(|_| crate::model_access::release(&id))?;
@@ -269,6 +270,7 @@ impl Daemon {
         provider: AcpProvider,
         auto_title: bool,
         definition: Option<&str>,
+        role: Option<&crate::role_run::RoleLaunch>,
         host: Arc<dyn Host>,
     ) -> Result<EntityId> {
         let worktree = self
@@ -287,10 +289,26 @@ impl Daemon {
             auto_title,
             definition,
         )?;
+        if let Some(role) = role {
+            if let Some(terminal) =
+                crate::agent::terminal(berth_core::AgentKind::of_provider(&provider.id))
+            {
+                if let Err(e) = (terminal.trust_dir)(&worktree.path) {
+                    tracing::warn!(agent = %id.0, error = %e, "trusting a role run's folder failed");
+                }
+            }
+            if let Err(remember_error) = crate::role_run::remember(&self.store, &id, role) {
+                let _ = self.store.delete_agent(&id);
+                return Err(remember_error);
+            }
+        }
         let dir = crate::workspace_worktree::launch_dir(&self.store, &worktree);
         if let Err(spawn_error) = self.acp_start(&id, &dir, &provider, None, host) {
             let _ = self.store.delete_agent(&id);
             return Err(spawn_error);
+        }
+        if role.is_some() {
+            self.watch_role_start(id.clone());
         }
         self.broadcast_agent(&id)?;
         Ok(EntityId::Agent(id))
@@ -352,7 +370,22 @@ impl Daemon {
         if let Some(live) = map.get(agent_id) {
             return Ok(live.clone());
         }
-        let wire = driver::open(provider, cwd, host).with_context(|| provider.name.clone())?;
+        let (role_args, role_env) = self
+            .store
+            .get_agent(agent_id)
+            .ok()
+            .flatten()
+            .map(|agent| crate::role_run::launch(&self.store, &agent))
+            .unwrap_or_default();
+        let mut provider = provider.clone();
+        let mut host = host;
+        if !role_args.is_empty() || !role_env.is_empty() {
+            provider.args.extend(role_args);
+            if !role_env.is_empty() {
+                host = Arc::new(wire::WithEnvHost::new(host, role_env));
+            }
+        }
+        let wire = driver::open(&provider, cwd, host).with_context(|| provider.name.clone())?;
         let (conn, inbound) = Conn::over(wire);
         let live = Arc::new(AcpLive {
             conn,
@@ -492,7 +525,7 @@ impl Daemon {
     ) {
         let update = map::session_update(params);
         if let map::Update::Title(title) = &update {
-            let _ = self.adopt_cli_title(agent_id, title);
+            let _ = self.adopt_auto_title(agent_id, title);
             return;
         }
         let tool_id = match &update {

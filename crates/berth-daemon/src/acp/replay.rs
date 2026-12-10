@@ -298,6 +298,7 @@ impl Run {
                     provider,
                     false,
                     None,
+                    None,
                     self.host.clone(),
                 )?;
                 self.agent = Some(id.clone());
@@ -310,6 +311,7 @@ impl Run {
                         prompt: None,
                         definition: None,
                         access: None,
+                        role: None,
                     },
                 );
             }

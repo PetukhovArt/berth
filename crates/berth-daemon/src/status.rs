@@ -500,6 +500,7 @@ impl AgentStatusMachine {
                     asked: None,
                 })
             }
+            (Finished { .. }, E::PreToolUse { .. }) => Some(self.start_turn()),
             (_, E::PreToolUse { .. }) => None,
             (_, E::PostToolUse { tool_name, .. }) if asks_the_user(tool_name) => {
                 Some(Running(kept_gate))
@@ -1932,5 +1933,36 @@ mod tests {
         assert_eq!(fx, vec![Effect::SaveSessionId("s2".into())]);
         assert_eq!(m.status(), AgentStatus::Running);
         assert_eq!(m.held_subagents(), None);
+    }
+
+    #[test]
+    fn pre_tool_use_resumes_finished_turn_after_blocked_stop() {
+        let now = t0();
+        let tool = |name: &str| HookEvent::PreToolUse {
+            tool_name: Some(name.into()),
+            subagent_id: None,
+        };
+
+        let mut m = AgentStatusMachine::new(AgentStatus::Fresh, None);
+        m.handle(HookEvent::UserPromptSubmit, Some("s1"), now);
+        m.handle(HookEvent::Stop, Some("s1"), now);
+        assert_eq!(m.status(), AgentStatus::Finished);
+
+        let fx = m.handle(tool("Bash"), Some("s1"), now);
+        assert_eq!(status_of(&fx), Some(AgentStatus::Running));
+        assert_eq!(m.status(), AgentStatus::Running);
+
+        m.handle(HookEvent::Stop, Some("s1"), now);
+        assert_eq!(m.status(), AgentStatus::Finished);
+        let fx = m.handle(tool("ask_question"), Some("s1"), now);
+        assert_eq!(status_of(&fx), Some(AgentStatus::NeedsFeedback));
+        assert_eq!(m.status(), AgentStatus::NeedsFeedback);
+
+        for initial in [AgentStatus::Fresh, AgentStatus::Terminated] {
+            let mut m = AgentStatusMachine::new(initial, Some("s1".into()));
+            let fx = m.handle(tool("read_file"), Some("s1"), now);
+            assert_eq!(status_of(&fx), None, "{initial:?} should not transition");
+            assert_eq!(m.status(), initial);
+        }
     }
 }

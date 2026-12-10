@@ -149,9 +149,14 @@ pub async fn run(daemon: Arc<Daemon>) {
             .map(|s| s.titles.as_slice())
             .unwrap_or_default()
             .iter()
-            .filter(|(id, _)| !names.iter().any(|(named, _)| named == id));
-        for (id, title) in names.iter().chain(transcript_names) {
-            if let Err(e) = daemon.adopt_cli_title(id, title) {
+            .filter(|(id, _)| !names.iter().any(|(named, _, _)| named == id))
+            .map(|(id, title)| (id, title.as_str(), crate::agent::TitleKind::User));
+        for (id, title, kind) in names
+            .iter()
+            .map(|(id, title, kind)| (id, title.as_str(), *kind))
+            .chain(transcript_names)
+        {
+            if let Err(e) = daemon.apply_cli_title(id, title, kind) {
                 tracing::warn!(agent = %id, error = %e, "adopting /rename title failed");
             }
         }
