@@ -728,18 +728,20 @@ async fn an_antigravity_acp_role_run_passes_args_and_env_and_settles_on_turn_end
 
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {
-            if let Some(crate::role_run::Reported::Report(value)) =
-                crate::role_run::reported(&daemon.store, "hub", "w-acp-1").unwrap()
-            {
-                assert_eq!(value["status"], "done");
-                break;
+            let ended = daemon.store.get_agent(&agent).unwrap().unwrap().is_ended();
+            if ended {
+                if let Some(crate::role_run::Reported::Report(value)) =
+                    crate::role_run::reported(&daemon.store, "hub", "w-acp-1").unwrap()
+                {
+                    assert_eq!(value["status"], "done");
+                    break;
+                }
             }
             tokio::task::yield_now().await;
         }
     })
     .await
-    .expect("the ACP role report did not settle immediately");
-    assert!(daemon.store.get_agent(&agent).unwrap().unwrap().is_ended());
+    .expect("the ACP role report did not settle and end immediately");
     daemon.acp.kill(&agent);
 }
 
@@ -767,18 +769,20 @@ async fn an_acp_role_run_without_a_json_block_settles_as_failed_and_ends() {
     daemon.acp_prompt(&agent, "review this").await.unwrap();
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {
-            if let Some(crate::role_run::Reported::Failed(why)) =
-                crate::role_run::reported(&daemon.store, "hub", "w-acp-bad").unwrap()
-            {
-                assert!(why.contains("no ```json block"), "{why}");
-                break;
+            let ended = daemon.store.get_agent(&agent).unwrap().unwrap().is_ended();
+            if ended {
+                if let Some(crate::role_run::Reported::Failed(why)) =
+                    crate::role_run::reported(&daemon.store, "hub", "w-acp-bad").unwrap()
+                {
+                    assert!(why.contains("no ```json block"), "{why}");
+                    break;
+                }
             }
             tokio::task::yield_now().await;
         }
     })
     .await
-    .expect("the invalid ACP role report did not fail immediately");
-    assert!(daemon.store.get_agent(&agent).unwrap().unwrap().is_ended());
+    .expect("the invalid ACP role report did not fail and end immediately");
     daemon.acp.kill(&agent);
 }
 
