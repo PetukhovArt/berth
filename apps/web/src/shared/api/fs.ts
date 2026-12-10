@@ -32,5 +32,5 @@ export async function fsWatch(path: string, onChange: (doc: FileDoc) => void): P
   };
 }
 
-export type HistoryProject = { path: string; name: string; conversations: number; last_active: number; harnesses: ('claude' | 'codex' | 'grok')[] };
+export type HistoryProject = { path: string; name: string; conversations: number; last_active: number; harnesses: ('claude' | 'codex' | 'grok' | 'antigravity')[] };
 export const historyProjects = () => invoke<HistoryProject[]>('history_projects');

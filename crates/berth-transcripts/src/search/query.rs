@@ -16,6 +16,7 @@ enum HitHarness {
     Claude,
     Codex,
     Grok,
+    Antigravity,
     Acp,
 }
 
@@ -98,6 +99,7 @@ fn harness_of(name: &str) -> Option<HitHarness> {
         "claude" => Some(HitHarness::Claude),
         "codex" => Some(HitHarness::Codex),
         "grok" => Some(HitHarness::Grok),
+        "antigravity" => Some(HitHarness::Antigravity),
         "acp" => Some(HitHarness::Acp),
         _ => None,
     }
@@ -108,6 +110,7 @@ fn harness_name(harness: HitHarness) -> &'static str {
         HitHarness::Claude => "claude",
         HitHarness::Codex => "codex",
         HitHarness::Grok => "grok",
+        HitHarness::Antigravity => "antigravity",
         HitHarness::Acp => "acp",
     }
 }

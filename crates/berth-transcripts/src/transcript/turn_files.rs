@@ -138,6 +138,7 @@ pub fn line_model(harness: Harness, line: &Value) -> Option<String> {
             &line["payload"]["model"]
         }
         Harness::Grok if line["type"].as_str() == Some("assistant") => &line["model_id"],
+        Harness::Antigravity if line["type"].as_str() == Some("PLANNER_RESPONSE") => &line["model"],
         _ => return None,
     };
     model

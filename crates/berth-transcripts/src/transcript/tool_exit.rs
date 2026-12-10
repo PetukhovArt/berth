@@ -99,6 +99,7 @@ pub fn call_ids(harness: Harness, line: &Value, in_subagent: bool) -> Vec<String
                 .map(|call| call["id"].as_str().unwrap_or_default().to_owned())
                 .collect()
         }
+        Harness::Antigravity => Vec::new(),
     }
 }
 
@@ -147,5 +148,6 @@ pub fn results(harness: Harness, line: &Value) -> Vec<(String, i32)> {
                 .map(|(id, code)| vec![(id.to_owned(), code)])
                 .unwrap_or_default()
         }
+        Harness::Antigravity => Vec::new(),
     }
 }

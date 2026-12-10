@@ -4,7 +4,8 @@ use serde_json::Value;
 
 use super::subagents::{self, Subagent};
 use super::text::{
-    clip, content_text, grok_user_text, owned, shown_user_text, single_line, TEXT_CHARS,
+    antigravity_user_text, clip, content_text, grok_user_text, owned, shown_user_text, single_line,
+    TEXT_CHARS,
 };
 use super::turn_files::{file_edits, FileEdit};
 
@@ -31,16 +32,23 @@ pub enum Harness {
     Claude,
     Codex,
     Grok,
+    Antigravity,
 }
 
 impl Harness {
-    const ALL: [Harness; 3] = [Harness::Claude, Harness::Codex, Harness::Grok];
+    const ALL: [Harness; 4] = [
+        Harness::Claude,
+        Harness::Codex,
+        Harness::Grok,
+        Harness::Antigravity,
+    ];
 
     pub fn program(self) -> &'static str {
         match self {
             Harness::Claude => "claude",
             Harness::Codex => "codex",
             Harness::Grok => "grok",
+            Harness::Antigravity => "agy",
         }
     }
 
@@ -334,6 +342,46 @@ pub fn grok_messages(line: &Value, record: u64, out: &mut Vec<TranscriptMessage>
     }
 }
 
+pub fn antigravity_messages(line: &Value, record: u64, out: &mut Vec<TranscriptMessage>) {
+    let at = owned(&line["created_at"]);
+    let plain = |part: usize, role: Role, text: String| TranscriptMessage {
+        key: message_key(record, part),
+        role,
+        text,
+        tool: None,
+        at: at.clone(),
+        input: None,
+        model: None,
+        edits: Vec::new(),
+        exit: None,
+        subagent: None,
+    };
+    match line["type"].as_str() {
+        Some("USER_INPUT") => {
+            if let Some(text) = antigravity_user_text(line) {
+                out.push(plain(0, Role::User, text));
+            }
+        }
+        Some("PLANNER_RESPONSE") => {
+            let text = content_text(&line["content"]).unwrap_or_default();
+            let text = clip(text.trim(), TEXT_CHARS);
+            if !text.is_empty() {
+                out.push(plain(0, Role::Assistant, text));
+            }
+            let calls = line["tool_calls"].as_array().into_iter().flatten();
+            for (index, call) in calls.enumerate() {
+                let args = &call["args"];
+                out.push(TranscriptMessage {
+                    tool: owned(&call["name"]).or_else(|| Some("tool".to_owned())),
+                    edits: file_edits(call["name"].as_str(), args),
+                    ..plain(index + 1, Role::Assistant, tool_summary(args))
+                });
+            }
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -362,5 +410,24 @@ mod tests {
         assert_eq!(out[2].tool.as_deref(), Some("search_replace"));
         assert_eq!(out[2].key, format!("{}:1", offsets[3]));
         assert_eq!(out[2].edits[0].additions, 2);
+    }
+
+    #[test]
+    fn antigravity_transcript_gives_prompts_replies_and_tools() {
+        let lines = [
+            r#"{"type":"USER_INPUT","created_at":"2026-12-10T13:10:59Z","content":"<USER_REQUEST>\nfix it\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nnow\n</ADDITIONAL_METADATA>"}"#,
+            r#"{"type":"PLANNER_RESPONSE","created_at":"2026-12-10T13:11:00Z","model":"gemini-4-neon-high","content":"on it","tool_calls":[{"name":"read_file","args":{"Path":"D:\\repo\\a.rs"}}]}"#,
+            r#"{"type":"GENERIC","created_at":"2026-12-10T13:11:01Z","content":"file body"}"#,
+        ];
+        let mut out = Vec::new();
+        let mut at = 0u64;
+        for line in lines {
+            antigravity_messages(&serde_json::from_str(line).unwrap(), at, &mut out);
+            at += line.len() as u64 + 1;
+        }
+        assert_eq!(out.len(), 3);
+        assert_eq!((out[0].role, out[0].text.as_str()), (Role::User, "fix it"));
+        assert_eq!(out[1].text, "on it");
+        assert_eq!(out[2].tool.as_deref(), Some("read_file"));
     }
 }

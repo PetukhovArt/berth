@@ -11,7 +11,8 @@ pub use facts::{
     Last, SessionFacts, Tail,
 };
 pub use message::{
-    claude_messages, codex_messages, grok_messages, Harness, Role, TranscriptMessage,
+    antigravity_messages, claude_messages, codex_messages, grok_messages, Harness, Role,
+    TranscriptMessage,
 };
 pub use reader::{read_subagent_transcript_file, read_transcript_file, ReadFailed};
 pub use text::{owned, valid_id};

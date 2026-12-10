@@ -100,3 +100,18 @@ pub(super) fn grok_user_text(line: &Value) -> Option<String> {
     let text = content_text(&line["content"])?;
     shown_user_text(tag_value(&text, "user_query").unwrap_or(&text))
 }
+
+pub(super) fn antigravity_user_text(line: &Value) -> Option<String> {
+    let text = content_text(&line["content"])?;
+    let trimmed = text.trim();
+    if trimmed.starts_with("<SYSTEM_MESSAGE>") {
+        return None;
+    }
+    let body = tag_value(trimmed, "USER_REQUEST").unwrap_or(trimmed);
+    let body = if body.contains("<talker_agent_context>") {
+        tag_value(body, "talker_agent_context").unwrap_or(body)
+    } else {
+        body
+    };
+    shown_user_text(body)
+}

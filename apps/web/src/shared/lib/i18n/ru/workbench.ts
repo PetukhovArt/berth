@@ -119,6 +119,7 @@ export const workbench: Translation<typeof en> = {
       claude: 'Claude Code',
       codex: 'Codex',
       grok: 'Grok',
+      antigravity: 'Antigravity',
     },
     startedIn: 'Запущена вне Berth ({host})',
     startedOutside: 'Запущена вне Berth',

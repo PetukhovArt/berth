@@ -29,6 +29,20 @@ const START_SLACK_MS: u64 = 5_000;
 const LIVE_ID_SLACK_MS: u64 = 120_000;
 const HOST_DEPTH: usize = 8;
 const GROK_TRANSCRIPT: &str = "chat_history.jsonl";
+const ANTIGRAVITY_LOGS: [&str; 2] = [".system_generated", "logs"];
+const ANTIGRAVITY_TRANSCRIPTS: [&str; 2] = ["transcript_full.jsonl", "transcript.jsonl"];
+const ANTIGRAVITY_BATCH: [&str; 10] = [
+    "-p",
+    "--prompt",
+    "acp",
+    "login",
+    "logout",
+    "models",
+    "-V",
+    "--version",
+    "-h",
+    "--help",
+];
 const CLAUDE_BATCH: [&str; 13] = [
     "-p",
     "--print",
@@ -210,6 +224,37 @@ fn grok_root() -> Option<PathBuf> {
     grok_home().map(|dir| dir.join("sessions"))
 }
 
+fn antigravity_root() -> Option<PathBuf> {
+    berth_core::env::home_dir().map(|dir| dir.join(".gemini").join("antigravity-cli").join("brain"))
+}
+
+fn antigravity_transcript(dir: &Path) -> Option<PathBuf> {
+    let logs = dir.join(ANTIGRAVITY_LOGS[0]).join(ANTIGRAVITY_LOGS[1]);
+    ANTIGRAVITY_TRANSCRIPTS
+        .into_iter()
+        .map(|name| logs.join(name))
+        .find(|path| path.is_file())
+}
+
+fn antigravity_files(root: &Path, since: u64, out: &mut Vec<Found>) {
+    for (_, session) in subdirs(root) {
+        let Some(path) = antigravity_transcript(&session) else {
+            continue;
+        };
+        let Ok(meta) = fs::metadata(&path) else {
+            continue;
+        };
+        let signature = signature_of(&meta);
+        if meta.is_file() && signature.modified >= since {
+            out.push(Found {
+                harness: Harness::Antigravity,
+                path,
+                signature,
+            });
+        }
+    }
+}
+
 fn grok_files(root: &Path, since: u64, out: &mut Vec<Found>) {
     for (_, folder) in subdirs(root) {
         for (_, session) in subdirs(&folder) {
@@ -317,6 +362,9 @@ fn scan(since: u64) -> Vec<Found> {
     if let Some(root) = grok_root() {
         grok_files(&root, since, &mut found);
     }
+    if let Some(root) = antigravity_root() {
+        antigravity_files(&root, since, &mut found);
+    }
     found
 }
 
@@ -352,9 +400,10 @@ fn stem_of(name: &OsStr) -> String {
     name.strip_suffix(".exe").map(str::to_owned).unwrap_or(name)
 }
 
-const LIVE: [(Harness, &str); 2] = [
+const LIVE: [(Harness, &str); 3] = [
     (Harness::Claude, "@anthropic-ai/claude-code"),
     (Harness::Codex, "@openai/codex"),
+    (Harness::Antigravity, "antigravity-cli"),
 ];
 
 fn arg_harness(arg: &str) -> Option<Harness> {
@@ -399,6 +448,9 @@ fn interactive(harness: Harness, args: &[String]) -> bool {
             .find(|arg| !arg.starts_with('-') || CODEX_BATCH.contains(&arg.as_str()))
             .is_none_or(|first| !CODEX_BATCH.contains(&first.as_str())),
         Harness::Grok => false,
+        Harness::Antigravity => !args
+            .iter()
+            .any(|arg| ANTIGRAVITY_BATCH.contains(&arg.as_str()) || arg.starts_with("--prompt=")),
     }
 }
 
@@ -423,6 +475,7 @@ fn resume_id(harness: Harness, args: &[String]) -> Option<String> {
         Harness::Claude => value_after(&["--resume", "-r", "--session-id"]),
         Harness::Codex => value_after(&["resume"]),
         Harness::Grok => None,
+        Harness::Antigravity => value_after(&["--resume", "-r"]),
     };
     id.filter(|id| valid_id(id))
 }
@@ -544,7 +597,7 @@ fn processes() -> Vec<Proc> {
             let started = process.start_time().saturating_mul(1000);
             let live = match harness {
                 Harness::Claude => claude_live_id(*pid, started),
-                Harness::Codex | Harness::Grok => None,
+                Harness::Codex | Harness::Grok | Harness::Antigravity => None,
             };
             Some(Proc {
                 harness: *harness,
@@ -727,6 +780,10 @@ fn locate(harness: Harness, id: &str) -> Result<PathBuf, String> {
                 .map(|(_, dir)| dir.join(id).join(GROK_TRANSCRIPT))
                 .find(|path| path.is_file())
                 .ok_or_else(missing)
+        }
+        Harness::Antigravity => {
+            let root = antigravity_root().ok_or_else(missing)?;
+            antigravity_transcript(&root.join(id)).ok_or_else(missing)
         }
     }
 }

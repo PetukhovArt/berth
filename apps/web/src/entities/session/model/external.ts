@@ -7,7 +7,7 @@ import { resumeConversation } from './orphans';
 import { withShellBlocks, type ShellMessage } from './shellTags';
 import { archiveExternalSession, describeError, externalArchiveKey, sessionKey, unarchiveExternalSession, useBerth, worktreesOfProject, type Entities, type SessionRef, type SessionStatus } from './berth';
 
-const RESUME_COMMAND = { claude: 'claude --resume', codex: 'codex resume', grok: 'grok --resume' } as const;
+const RESUME_COMMAND = { claude: 'claude --resume', codex: 'codex resume', grok: 'grok --resume', antigravity: 'agy --resume' } as const;
 export type Harness = keyof typeof RESUME_COMMAND;
 type ExternalStatus = Extract<SessionStatus, 'running' | 'finished' | 'closed'>;
 export type ExternalSession = {

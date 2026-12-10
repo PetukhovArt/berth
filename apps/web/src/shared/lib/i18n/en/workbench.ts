@@ -116,6 +116,7 @@ export const workbench = {
       claude: 'Claude Code',
       codex: 'Codex',
       grok: 'Grok',
+      antigravity: 'Antigravity',
     },
     startedIn: 'Started outside Berth ({host})',
     startedOutside: 'Started outside Berth',

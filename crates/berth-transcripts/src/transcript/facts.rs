@@ -1,13 +1,16 @@
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
+use std::time::Duration;
 
+use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 
 use super::message::Harness;
 use super::reader::{read_tail, records};
 use super::text::{
-    content_text, grok_user_text, owned, prompt_of, shown_user_text, single_line, valid_id,
+    antigravity_user_text, content_text, grok_user_text, owned, prompt_of, shown_user_text,
+    single_line, valid_id,
 };
 
 const HEAD_LINES: usize = 50;
@@ -245,6 +248,103 @@ fn grok_tail(tail: &mut Tail, line: &Value) {
     }
 }
 
+fn antigravity_id(path: &Path) -> String {
+    path.ancestors()
+        .nth(3)
+        .and_then(Path::file_name)
+        .map(|dir| dir.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn file_uri_to_path(uri: &str) -> Option<String> {
+    let raw = uri.strip_prefix("file:///")?;
+    let mut bytes = Vec::with_capacity(raw.len());
+    let mut rest = raw.as_bytes();
+    while let Some((&first, tail)) = rest.split_first() {
+        if first == b'%' && tail.len() >= 2 {
+            if let Ok(hex) = std::str::from_utf8(&tail[..2]) {
+                if let Ok(byte) = u8::from_str_radix(hex, 16) {
+                    bytes.push(byte);
+                    rest = &tail[2..];
+                    continue;
+                }
+            }
+        }
+        bytes.push(first);
+        rest = tail;
+    }
+    let decoded = String::from_utf8(bytes).ok()?;
+    let b = decoded.as_bytes();
+    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        Some(decoded)
+    } else {
+        Some(format!("/{decoded}"))
+    }
+}
+
+struct AntigravitySummary {
+    cwd: Option<String>,
+    title: Option<String>,
+    subagent: bool,
+}
+
+fn antigravity_summary(path: &Path) -> Option<AntigravitySummary> {
+    let id = antigravity_id(path);
+    if id.is_empty() {
+        return None;
+    }
+    let db = path.ancestors().nth(5)?.join("conversation_summaries.db");
+    let conn = Connection::open_with_flags(
+        db,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .ok()?;
+    let _ = conn.busy_timeout(Duration::from_millis(50));
+    let (title, uris, parent): (String, String, String) = conn
+        .query_row(
+            "SELECT title, workspace_uris, parent_conversation_id \
+             FROM conversation_summaries WHERE conversation_id = ?1",
+            [&id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .ok()?;
+    let cwd = serde_json::from_str::<Vec<String>>(&uris)
+        .ok()
+        .and_then(|list| list.into_iter().find_map(|uri| file_uri_to_path(&uri)));
+    let title = (!title.trim().is_empty()).then(|| title.trim().to_owned());
+    Some(AntigravitySummary {
+        cwd,
+        title,
+        subagent: !parent.trim().is_empty(),
+    })
+}
+
+fn antigravity_head(head: &mut Head, line: &Value) {
+    if line["type"].as_str() == Some("USER_INPUT") && head.prompt.is_none() {
+        head.prompt = antigravity_user_text(line);
+    }
+}
+
+fn antigravity_tail(tail: &mut Tail, line: &Value) {
+    match line["type"].as_str().unwrap_or_default() {
+        "PLANNER_RESPONSE" => {
+            tail.counted += 1;
+            let calls = line["tool_calls"].as_array().is_some_and(|c| !c.is_empty());
+            if calls {
+                tail.last = Last::Running;
+            } else if content_text(&line["content"]).is_some_and(|text| !text.trim().is_empty()) {
+                tail.last = Last::Finished;
+            }
+        }
+        "USER_INPUT" => {
+            tail.counted += 1;
+            tail.last = Last::Running;
+        }
+        "GENERIC" => tail.last = Last::Running,
+        _ => {}
+    }
+}
+
 fn read_head(path: &Path, harness: Harness) -> Head {
     let mut head = Head::default();
     let Ok(file) = File::open(path) else {
@@ -265,6 +365,7 @@ fn read_head(path: &Path, harness: Harness) -> Head {
             Harness::Claude => claude_head(&mut head, &value),
             Harness::Codex => codex_head(&mut head, &value),
             Harness::Grok => grok_head(&mut head, &value),
+            Harness::Antigravity => antigravity_head(&mut head, &value),
         }
     }
     if harness == Harness::Grok {
@@ -273,6 +374,12 @@ fn read_head(path: &Path, harness: Harness) -> Head {
         head.branch = owned(&summary["head_branch"]);
         head.ai = grok_title(&summary);
         head.automated = summary["session_kind"].as_str() == Some("headless");
+    } else if harness == Harness::Antigravity {
+        if let Some(summary) = antigravity_summary(path) {
+            head.cwd = summary.cwd;
+            head.ai = summary.title;
+            head.automated = summary.subagent;
+        }
     }
     head
 }
@@ -287,12 +394,17 @@ pub fn read_tail_facts(path: &Path, harness: Harness) -> Tail {
             Harness::Claude => claude_tail(&mut tail, &line),
             Harness::Codex => codex_tail(&mut tail, &line),
             Harness::Grok => grok_tail(&mut tail, &line),
+            Harness::Antigravity => antigravity_tail(&mut tail, &line),
         }
     }
     if harness == Harness::Grok {
         let summary = grok_summary(path);
         tail.branch = owned(&summary["head_branch"]);
         tail.ai = grok_title(&summary);
+    } else if harness == Harness::Antigravity {
+        if let Some(summary) = antigravity_summary(path) {
+            tail.ai = summary.title;
+        }
     }
     tail
 }
@@ -317,6 +429,7 @@ pub fn id_of(harness: Harness, path: &Path, head: &Head) -> String {
             .and_then(Path::file_name)
             .map(|dir| dir.to_string_lossy().into_owned())
             .unwrap_or_default(),
+        Harness::Antigravity => antigravity_id(path),
     }
 }
 

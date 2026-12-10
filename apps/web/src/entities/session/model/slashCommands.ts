@@ -10,6 +10,7 @@ const BUILT_INS = {
   claude: ['add-dir', 'agents', 'clear', 'compact', 'config', 'context', 'cost', 'doctor', 'export', 'help', 'hooks', 'init', 'mcp', 'memory', 'model', 'permissions', 'plugin', 'reload-plugins', 'reload-skills', 'resume', 'review', 'rewind', 'security-review', 'status', 'usage'],
   codex: ['approvals', 'compact', 'diff', 'init', 'mcp', 'mention', 'model', 'new', 'review', 'status'],
   grok: [],
+  antigravity: [],
 } as const satisfies Record<Harness, readonly string[]>;
 
 type BuiltIn = (typeof BUILT_INS)[Harness][number];
