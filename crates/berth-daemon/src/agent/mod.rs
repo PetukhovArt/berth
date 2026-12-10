@@ -5,6 +5,7 @@ use anyhow::Result;
 use berth_core::{Agent, AgentKind, UsageWindow};
 use std::path::Path;
 
+pub mod antigravity;
 pub mod chat;
 pub mod claude;
 pub mod codex;
@@ -28,10 +29,17 @@ impl Launch<'_> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookContext {
+    None,
+    AdditionalContext,
+    InjectSteps,
+}
+
 pub struct Hooks {
     pub endpoint: &'static str,
     pub install: fn(&Path) -> Result<()>,
-    pub context: bool,
+    pub context: HookContext,
     pub foreground: bool,
     pub windows: bool,
     pub powershell_on_windows: bool,
@@ -39,6 +47,10 @@ pub struct Hooks {
 }
 
 impl Hooks {
+    pub fn injects_context(&self) -> bool {
+        self.context != HookContext::None
+    }
+
     pub fn cli_event<'a>(&self, berth_event: &'a str) -> &'a str {
         self.cli_events
             .iter()
@@ -99,13 +111,14 @@ pub struct Profile {
     pub setup: &'static Setup,
 }
 
-pub const ALL: [AgentKind; 7] = [
+pub const ALL: [AgentKind; 8] = [
     AgentKind::Claude,
     AgentKind::Codex,
     AgentKind::Cursor,
     AgentKind::OpenCode,
     AgentKind::Grok,
     AgentKind::Gemini,
+    AgentKind::Antigravity,
     AgentKind::Acp,
 ];
 
@@ -115,6 +128,7 @@ pub fn of(kind: AgentKind) -> &'static Profile {
         AgentKind::Codex => &codex::PROFILE,
         AgentKind::Grok => &grok::PROFILE,
         AgentKind::Gemini => &gemini::PROFILE,
+        AgentKind::Antigravity => &antigravity::PROFILE,
         AgentKind::Cursor => &chat::CURSOR,
         AgentKind::OpenCode => &chat::OPENCODE,
         AgentKind::Acp => &chat::ACP,
@@ -404,6 +418,48 @@ mod tests {
                 strings(&["--resume", "sid-7", "--approval-mode", "yolo"]),
                 true
             )
+        );
+    }
+
+    #[test]
+    fn spawn_command_antigravity_shapes() {
+        let strings = |args: &[&str]| args.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            spawn(
+                AgentKind::Antigravity,
+                Launch {
+                    model: Some("gemini-4-neon-high"),
+                    effort: Some("high"),
+                    prompt: Some("fix it"),
+                    ..plain()
+                },
+                None
+            ),
+            (
+                "agy".into(),
+                strings(&[
+                    "--dangerously-skip-permissions",
+                    "--model",
+                    "gemini-4-neon-high",
+                    "--effort",
+                    "high",
+                    "--prompt-interactive",
+                    "fix it"
+                ]),
+                false
+            )
+        );
+        assert_eq!(
+            spawn_command(AgentKind::Antigravity, Some("sid-9"), None, None, None),
+            (
+                "agy".into(),
+                strings(&["--resume", "sid-9", "--dangerously-skip-permissions"]),
+                true
+            )
+        );
+        assert_eq!(
+            (terminal(AgentKind::Antigravity).unwrap().role_args)("reviewer"),
+            strings(&["--agent", "reviewer"])
         );
     }
 

@@ -771,7 +771,10 @@ fn notified(notification_type: &Option<String>, kind: &str) -> bool {
 }
 
 fn asks_the_user(tool_name: &Option<String>) -> bool {
-    tool_name.as_deref() == Some("AskUserQuestion")
+    matches!(
+        tool_name.as_deref(),
+        Some("AskUserQuestion" | "ask_question")
+    )
 }
 
 pub fn after_daemon_boot(status: AgentStatus) -> Option<AgentStatus> {

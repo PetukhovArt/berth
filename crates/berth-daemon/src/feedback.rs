@@ -91,7 +91,7 @@ pub fn from_hook(
 ) -> Option<FeedbackRequest> {
     match (hook_event, tool_name) {
         ("PermissionRequest", Some("AskUserQuestion"))
-        | ("PreToolUse", Some("AskUserQuestion")) => question(tool_input?),
+        | ("PreToolUse", Some("AskUserQuestion" | "ask_question")) => question(tool_input?),
         ("PermissionRequest", Some(tool)) => Some(FeedbackRequest {
             kind: FeedbackKind::Permission,
             title: tool.to_string(),
@@ -124,7 +124,10 @@ fn question(input: &Value) -> Option<FeedbackRequest> {
         .map(|options| {
             options
                 .iter()
-                .filter_map(|o| o.get("label").and_then(Value::as_str))
+                .filter_map(|o| {
+                    o.as_str()
+                        .or_else(|| o.get("label").and_then(Value::as_str))
+                })
                 .take(MAX_OPTIONS)
                 .map(str::to_string)
                 .collect()

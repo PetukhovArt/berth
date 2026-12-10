@@ -47,6 +47,19 @@ pub fn auto_title_injection() -> String {
     .to_string()
 }
 
+/// Antigravity's strict protojson injection envelope for `SessionStart` and
+/// `PreInvocation` hooks: injects a system message into the conversation.
+pub fn inject_steps_envelope(text: &str) -> String {
+    serde_json::json!({
+        "injectSteps": [{
+            "systemMessage": {
+                "systemMessage": text,
+            }
+        }]
+    })
+    .to_string()
+}
+
 /// Diagnostic bodies for the route whose responses a hook discards. Never
 /// sent where a body would reach the model's context (see `HookDialect`).
 pub const HOOK_OK: &str = r#"{"ok": true}"#;
@@ -55,13 +68,22 @@ pub const HOOK_NOT_OK: &str = r#"{"ok": false}"#;
 /// What a CLI's hook command does with this server's response body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HookDialect {
-    /// Claude and Codex: the UserPromptSubmit hook pipes the body to the
-    /// CLI's stdout, where it lands in the model's context — so on that
-    /// event the body must be empty or the instruction, never diagnostics.
+    /// Claude, Codex and Gemini: the UserPromptSubmit/SessionStart hook pipes
+    /// the body to the CLI's stdout as `hookSpecificOutput.additionalContext`,
+    /// so on those events the body must be empty or the instruction.
     Injectable,
+    /// Antigravity (`agy`): strict protojson `injectSteps` envelope on
+    /// `SessionStart` and `PreInvocation`; empty stdout otherwise.
+    InjectSteps,
     /// Grok discards the body of every hook, so the `{"ok": …}`
     /// diagnostics can stay.
     Plain,
+}
+
+impl HookDialect {
+    fn injects_context(self) -> bool {
+        matches!(self, Self::Injectable | Self::InjectSteps)
+    }
 }
 
 #[derive(Clone)]
@@ -97,34 +119,80 @@ pub struct HookDelivery {
     pub prompt: Option<String>,
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct HookToolCall {
+    pub name: Option<String>,
+    pub args: Option<serde_json::Value>,
+}
+
 /// Permissive payload: every field optional, unknown fields ignored. Hook
-/// payload shapes are Claude-version-dependent; drift must degrade to
+/// payload shapes are CLI-version-dependent; drift must degrade to
 /// "status stops updating", never to an error.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct HookPayload {
     pub hook_event_name: Option<String>,
     pub session_id: Option<String>,
+    #[serde(rename = "conversationId")]
+    pub conversation_id: Option<String>,
+    #[serde(rename = "rootConversationId")]
+    pub root_conversation_id: Option<String>,
     #[serde(alias = "notificationType")]
     pub notification_type: Option<String>,
     pub tool_name: Option<String>,
+    #[serde(rename = "toolCall")]
+    pub tool_call: Option<HookToolCall>,
     pub agent_id: Option<String>,
     pub subagent_id: Option<String>,
     pub source: Option<String>,
     pub exit_code: Option<i32>,
     pub cwd: Option<String>,
     pub transcript_path: Option<String>,
+    #[serde(rename = "transcriptPath")]
+    pub transcript_path_camel: Option<String>,
     pub tool_input: Option<serde_json::Value>,
     pub permission_suggestions: Option<serde_json::Value>,
     pub error: Option<serde_json::Value>,
     #[serde(alias = "errorDetails")]
     pub error_details: Option<serde_json::Value>,
     pub prompt: Option<String>,
+    #[serde(rename = "lastUserInput")]
+    pub last_user_input: Option<String>,
+    #[serde(rename = "invocationNum")]
+    pub invocation_num: Option<u64>,
 }
 
 impl HookPayload {
+    fn raw_session_id(&self) -> Option<&str> {
+        self.session_id
+            .as_deref()
+            .or(self.conversation_id.as_deref())
+    }
+
+    fn nested_conversation(&self) -> bool {
+        matches!(
+            (self.root_conversation_id.as_deref(), self.raw_session_id()),
+            (Some(root), Some(sid)) if !root.is_empty() && root != sid
+        )
+    }
+
     fn session_id(&self) -> Option<String> {
-        self.session_id.clone()
+        if self.nested_conversation() {
+            self.root_conversation_id.clone()
+        } else {
+            self.raw_session_id().map(str::to_owned)
+        }
+    }
+
+    fn transcript_path(&self) -> Option<&str> {
+        self.transcript_path
+            .as_deref()
+            .or(self.transcript_path_camel.as_deref())
+    }
+
+    fn prompt(&self) -> Option<String> {
+        self.prompt.clone().or_else(|| self.last_user_input.clone())
     }
 
     fn cwd(&self) -> Option<String> {
@@ -132,7 +200,26 @@ impl HookPayload {
     }
 
     fn subagent_id(&self) -> Option<String> {
-        self.agent_id.clone().or_else(|| self.subagent_id.clone())
+        self.agent_id
+            .clone()
+            .or_else(|| self.subagent_id.clone())
+            .or_else(|| {
+                self.nested_conversation()
+                    .then(|| self.raw_session_id().map(str::to_owned))
+                    .flatten()
+            })
+    }
+
+    fn tool_name(&self) -> Option<&str> {
+        self.tool_name
+            .as_deref()
+            .or_else(|| self.tool_call.as_ref().and_then(|c| c.name.as_deref()))
+    }
+
+    fn tool_input(&self) -> Option<&serde_json::Value> {
+        self.tool_input
+            .as_ref()
+            .or_else(|| self.tool_call.as_ref().and_then(|c| c.args.as_ref()))
     }
 }
 
@@ -145,19 +232,40 @@ pub struct HookQuery {
 }
 
 pub fn parse_event(hook_event: &str, payload: &HookPayload) -> Option<HookEvent> {
+    let nested = payload.nested_conversation();
+    let tool_name = payload.tool_name().map(str::to_owned);
+    let detail = payload.tool_input().and_then(crate::feedback::detail);
     Some(match hook_event {
-        "UserPromptSubmit" => HookEvent::UserPromptSubmit,
-        "Stop" | "StopCancelled" | "StopFailure" => HookEvent::Stop,
-        "SessionStart" => HookEvent::SessionStart {
-            source: payload.source.clone(),
-        },
+        "UserPromptSubmit" => {
+            if nested || payload.invocation_num.is_some_and(|n| n > 0) {
+                return None;
+            }
+            HookEvent::UserPromptSubmit
+        }
+        "Stop" | "StopCancelled" | "StopFailure" => {
+            if nested {
+                HookEvent::SubagentStop {
+                    subagent_id: payload.subagent_id(),
+                }
+            } else {
+                HookEvent::Stop
+            }
+        }
+        "SessionStart" => {
+            if nested {
+                HookEvent::SubagentStart {
+                    subagent_id: payload.subagent_id(),
+                }
+            } else {
+                HookEvent::SessionStart {
+                    source: payload.source.clone(),
+                }
+            }
+        }
         "PermissionRequest" => HookEvent::PermissionRequest {
-            tool_name: payload.tool_name.clone(),
+            tool_name,
             subagent_id: payload.subagent_id(),
-            detail: payload
-                .tool_input
-                .as_ref()
-                .and_then(crate::feedback::detail),
+            detail,
         },
         "Notification" => HookEvent::Notification {
             notification_type: payload.notification_type.as_deref().map(|kind| {
@@ -169,16 +277,13 @@ pub fn parse_event(hook_event: &str, payload: &HookPayload) -> Option<HookEvent>
             }),
         },
         "PreToolUse" => HookEvent::PreToolUse {
-            tool_name: payload.tool_name.clone(),
+            tool_name,
             subagent_id: payload.subagent_id(),
         },
         "PostToolUse" => HookEvent::PostToolUse {
-            tool_name: payload.tool_name.clone(),
+            tool_name,
             subagent_id: payload.subagent_id(),
-            detail: payload
-                .tool_input
-                .as_ref()
-                .and_then(crate::feedback::detail),
+            detail,
         },
         "SubagentStart" => HookEvent::SubagentStart {
             subagent_id: payload.subagent_id(),
@@ -214,10 +319,10 @@ pub async fn start_hook_server(
         .filter_map(agent::terminal)
         .fold(Router::new(), |app, terminal| {
             let hooks = &terminal.hooks;
-            let receive = if hooks.context {
-                post(receive_injectable_hook)
-            } else {
-                post(receive_plain_hook)
+            let receive = match hooks.context {
+                agent::HookContext::AdditionalContext => post(receive_injectable_hook),
+                agent::HookContext::InjectSteps => post(receive_inject_steps_hook),
+                agent::HookContext::None => post(receive_plain_hook),
             };
             app.route(&format!("/api/hooks/{}", hooks.endpoint), receive)
         })
@@ -239,8 +344,8 @@ fn generate_token() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Claude/Codex route: the UserPromptSubmit hook command pipes this
-/// response's body to stdout, so it must be empty or the injected
+/// Claude/Codex/Gemini route: the UserPromptSubmit/SessionStart hook command
+/// pipes this response's body to stdout, so it must be empty or the injected
 /// instruction — never diagnostic JSON.
 async fn receive_injectable_hook(
     State(state): State<Arc<HookServerState>>,
@@ -249,6 +354,17 @@ async fn receive_injectable_hook(
     body: String,
 ) -> (StatusCode, String) {
     receive_hook(HookDialect::Injectable, state, query, headers, body).await
+}
+
+/// Antigravity route: strict protojson `injectSteps` on `SessionStart` and
+/// `PreInvocation` (`UserPromptSubmit`), empty stdout otherwise.
+async fn receive_inject_steps_hook(
+    State(state): State<Arc<HookServerState>>,
+    Query(query): Query<HookQuery>,
+    headers: HeaderMap,
+    body: String,
+) -> (StatusCode, String) {
+    receive_hook(HookDialect::InjectSteps, state, query, headers, body).await
 }
 
 /// Grok route: its hooks discard this body, so the `{"ok": ...}`
@@ -271,13 +387,13 @@ async fn receive_hook(
 ) -> (StatusCode, String) {
     // On this path the response body reaches the model's context, so every
     // outcome (auth failure included) must answer with empty-or-instruction.
-    let injectable = dialect == HookDialect::Injectable
+    let injectable = dialect.injects_context()
         && matches!(
             query.hook_event.as_str(),
             "UserPromptSubmit" | "SessionStart"
         );
     let quiet_or = |status: StatusCode, diag: &str| {
-        let body = if injectable {
+        let body = if injectable || dialect == HookDialect::InjectSteps {
             String::new()
         } else {
             diag.to_string()
@@ -310,18 +426,18 @@ async fn receive_hook(
     let cwd = payload.cwd().filter(|_| foreground);
     // Same rule as `cwd`, and for the same reason: a subagent's payload
     // names the subagent's own transcript, not the session's.
-    let transcript_path = payload.transcript_path.clone().filter(|_| foreground);
-    let request = crate::feedback::from_hook(
-        &query.hook_event,
-        payload.tool_name.as_deref(),
-        payload.tool_input.as_ref(),
-    )
-    .map(|request| {
-        crate::feedback::with_permission_suggestions(
-            request,
-            payload.permission_suggestions.as_ref(),
-        )
-    });
+    let transcript_path = payload
+        .transcript_path()
+        .filter(|_| foreground)
+        .map(str::to_owned);
+    let request =
+        crate::feedback::from_hook(&query.hook_event, payload.tool_name(), payload.tool_input())
+            .map(|request| {
+                crate::feedback::with_permission_suggestions(
+                    request,
+                    payload.permission_suggestions.as_ref(),
+                )
+            });
     let provider_error = (query.hook_event == "StopFailure")
         .then(|| crate::router::detect::from_stop_failure(&payload))
         .filter(|_| foreground);
@@ -335,11 +451,11 @@ async fn receive_hook(
             cwd,
             transcript_path,
             provider_error,
-            prompt: payload.prompt.clone().filter(|_| foreground),
+            prompt: payload.prompt().filter(|_| foreground),
         })
         .await;
 
-    if injectable && query.hook_event == "SessionStart" {
+    if injectable && foreground && query.hook_event == "SessionStart" {
         let note = state
             .store
             .task_note_for_agent(&agent_id)
@@ -355,10 +471,15 @@ async fn receive_hook(
         let guidance = wants_guidance
             .then(crate::channel_posts::post_guidance)
             .flatten();
-        let body = crate::shared_notes::session_start_injection(guidance, &note, &shared);
+        let body = crate::shared_notes::session_start_text(guidance, &note, &shared)
+            .map(|text| match dialect {
+                HookDialect::InjectSteps => inject_steps_envelope(&text),
+                _ => crate::task_notes::session_start_context(&text),
+            })
+            .unwrap_or_default();
         return (StatusCode::OK, body);
     }
-    if injectable {
+    if injectable && foreground && query.hook_event == "UserPromptSubmit" {
         // Prompt submitted on a still-untitled session: hand the CLI the
         // titling instruction. Unknown ids (prewarm, stale env) and store
         // errors degrade to no injection. A name the user already gave it
@@ -368,17 +489,20 @@ async fn receive_hook(
             .store
             .agent_auto_title_pending(&agent_id)
             .unwrap_or(false)
-            && crate::cli_title::lookup(
-                payload.transcript_path.as_deref(),
-                payload.session_id().as_deref(),
-            )
-            .is_none();
+            && crate::cli_title::lookup(payload.transcript_path(), payload.session_id().as_deref())
+                .is_none();
         let body = if inject {
-            auto_title_injection()
+            match dialect {
+                HookDialect::InjectSteps => inject_steps_envelope(AUTO_TITLE_INSTRUCTION),
+                _ => auto_title_injection(),
+            }
         } else {
             String::new()
         };
         return (StatusCode::OK, body);
+    }
+    if injectable || dialect == HookDialect::InjectSteps {
+        return (StatusCode::OK, String::new());
     }
     (StatusCode::OK, HOOK_OK.to_string())
 }
@@ -739,5 +863,128 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(parse_event("Stop", &after), Some(HookEvent::Stop)));
+    }
+
+    #[tokio::test]
+    async fn antigravity_hooks_use_inject_steps_and_separate_subagents() {
+        let store = seeded_store();
+        store
+            .set_task_note(&WorktreeId("w1".into()), "keep the v2 API")
+            .unwrap();
+        let (env, mut rx) = start_hook_server(store).await.unwrap();
+
+        let start = r#"{"conversationId":"c1","rootConversationId":"c1",
+            "transcriptPath":"/home/me/.gemini/antigravity-cli/brain/c1/.system_generated/logs/transcript_full.jsonl",
+            "cwd":"/w/feat","hookEventName":"SessionStart"}"#;
+        let (status, body) = http_post(
+            env.port,
+            "/api/hooks/antigravity?agentId=pending&hookEvent=SessionStart",
+            &env.token,
+            start,
+        )
+        .await;
+        assert_eq!(status, 200);
+        let parsed: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let msg = parsed["injectSteps"][0]["systemMessage"]["systemMessage"]
+            .as_str()
+            .unwrap();
+        assert!(msg.contains("[berth] Task note: keep the v2 API"), "{body}");
+        let delivery = rx.recv().await.unwrap();
+        assert_eq!(delivery.session_id.as_deref(), Some("c1"));
+        assert!(delivery
+            .transcript_path
+            .as_deref()
+            .is_some_and(|p| p.ends_with("transcript_full.jsonl")));
+
+        // First PreInvocation (invocationNum == 0) injects the auto-title instruction.
+        let pre0 = r#"{"conversationId":"c1","rootConversationId":"c1","invocationNum":0,
+            "lastUserInput":"fix auth","hookEventName":"PreInvocation"}"#;
+        let (_, body) = http_post(
+            env.port,
+            "/api/hooks/antigravity?agentId=pending&hookEvent=UserPromptSubmit",
+            &env.token,
+            pre0,
+        )
+        .await;
+        assert_eq!(body, inject_steps_envelope(AUTO_TITLE_INSTRUCTION));
+        let delivery = rx.recv().await.unwrap();
+        assert_eq!(delivery.event, HookEvent::UserPromptSubmit);
+        assert_eq!(delivery.prompt.as_deref(), Some("fix auth"));
+
+        // Follow-up PreInvocation in the same turn is ignored (no duplicate prompt or injection).
+        let pre1 = r#"{"conversationId":"c1","rootConversationId":"c1","invocationNum":1,
+            "hookEventName":"PreInvocation"}"#;
+        let (status, body) = http_post(
+            env.port,
+            "/api/hooks/antigravity?agentId=pending&hookEvent=UserPromptSubmit",
+            &env.token,
+            pre1,
+        )
+        .await;
+        assert_eq!((status, body.as_str()), (200, ""));
+
+        // Subagent SessionStart and Stop map to SubagentStart/SubagentStop under the root id.
+        let sub_start = r#"{"conversationId":"sub-1","rootConversationId":"c1",
+            "cwd":"/w/other","hookEventName":"SessionStart"}"#;
+        let (status, body) = http_post(
+            env.port,
+            "/api/hooks/antigravity?agentId=pending&hookEvent=SessionStart",
+            &env.token,
+            sub_start,
+        )
+        .await;
+        assert_eq!((status, body.as_str()), (200, ""));
+        let delivery = rx.recv().await.unwrap();
+        assert_eq!(delivery.session_id.as_deref(), Some("c1"));
+        assert!(delivery.cwd.is_none());
+        assert_eq!(
+            delivery.event,
+            HookEvent::SubagentStart {
+                subagent_id: Some("sub-1".into())
+            }
+        );
+
+        let sub_stop =
+            r#"{"conversationId":"sub-1","rootConversationId":"c1","hookEventName":"Stop"}"#;
+        let (status, body) = http_post(
+            env.port,
+            "/api/hooks/antigravity?agentId=pending&hookEvent=Stop",
+            &env.token,
+            sub_stop,
+        )
+        .await;
+        assert_eq!((status, body.as_str()), (200, ""));
+        let delivery = rx.recv().await.unwrap();
+        assert_eq!(delivery.session_id.as_deref(), Some("c1"));
+        assert_eq!(
+            delivery.event,
+            HookEvent::SubagentStop {
+                subagent_id: Some("sub-1".into())
+            }
+        );
+
+        // ask_question PreToolUse carries a Question card via camelCase toolCall.
+        let ask = r#"{"conversationId":"c1","rootConversationId":"c1","hookEventName":"PreToolUse",
+            "toolCall":{"id":"t1","name":"ask_question","args":{"questions":[
+                {"question":"Which port?","options":["8080","9090"]}]}}}"#;
+        let (status, body) = http_post(
+            env.port,
+            "/api/hooks/antigravity?agentId=titled&hookEvent=PreToolUse",
+            &env.token,
+            ask,
+        )
+        .await;
+        assert_eq!((status, body.as_str()), (200, ""));
+        let delivery = rx.recv().await.unwrap();
+        assert_eq!(
+            delivery.event,
+            HookEvent::PreToolUse {
+                tool_name: Some("ask_question".into()),
+                subagent_id: None
+            }
+        );
+        let request = delivery.request.expect("a question card");
+        assert_eq!(request.title, "Which port?");
+        assert_eq!(request.options, vec!["8080", "9090"]);
     }
 }

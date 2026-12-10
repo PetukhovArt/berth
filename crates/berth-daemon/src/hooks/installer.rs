@@ -35,7 +35,7 @@ use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
 use super::windows_command;
-use crate::agent::{claude, codex, gemini, grok, Hooks};
+use crate::agent::{antigravity, claude, codex, gemini, grok, Hooks};
 use crate::git_exclude::{add_to_block, remove_from_block, CREATED_HOOK_FILES_BLOCK};
 
 /// The hooks file's name under codex's home. Claude keeps its hooks in its
@@ -55,6 +55,8 @@ const GROK_DIR: &str = ".grok";
 const GROK_HOOKS_FILE: &str = "berth.json";
 const GEMINI_DIR: &str = ".gemini";
 const GEMINI_SETTINGS_FILE: &str = "settings.json";
+const ANTIGRAVITY_CONFIG_SUBDIR: &str = "config";
+const ANTIGRAVITY_DATA_SUBDIR: &str = "antigravity-cli";
 const CURSOR_TITLE_RULE_FILE: &str = "berth-title.mdc";
 const CLAUDE_SETTINGS_IN_CHECKOUT: &str = ".claude/settings.local.json";
 const CURSOR_HOOKS_IN_CHECKOUT: &str = ".cursor/hooks.json";
@@ -149,7 +151,7 @@ fn hook_command(hooks: &Hooks, event: &str) -> String {
     // reaches the agent. The daemon keeps that body empty except when an
     // instruction is due. Every other event stays fully silent.
     // Grok discards a UserPromptSubmit hook's stdout instead, so it stays silent.
-    let tail = if matches!(event, "UserPromptSubmit" | "SessionStart") && hooks.context {
+    let tail = if matches!(event, "UserPromptSubmit" | "SessionStart") && hooks.injects_context() {
         "2>/dev/null || true"
     } else if EVENTS_THE_DAEMON_MUST_SEE_IN_ORDER.contains(&event) || hooks.foreground {
         ">/dev/null 2>&1 || true"
@@ -411,6 +413,57 @@ pub fn install_gemini_hooks(gemini_home: &Path) -> Result<()> {
         GEMINI_EVENTS,
         &[],
     )
+}
+
+pub fn antigravity_config_dir() -> PathBuf {
+    berth_core::env::home_dir()
+        .unwrap_or_default()
+        .join(GEMINI_DIR)
+        .join(ANTIGRAVITY_CONFIG_SUBDIR)
+}
+
+pub fn antigravity_data_dir() -> PathBuf {
+    berth_core::env::home_dir()
+        .unwrap_or_default()
+        .join(GEMINI_DIR)
+        .join(ANTIGRAVITY_DATA_SUBDIR)
+}
+
+fn antigravity_handler(event: &str) -> Value {
+    let passthrough = matches!(event, "UserPromptSubmit" | "SessionStart");
+    let command = if antigravity::HOOKS.powershell_on_windows && cfg!(windows) {
+        windows_command::command(antigravity::HOOKS.endpoint, event, passthrough)
+    } else {
+        hook_command(&antigravity::HOOKS, event)
+    };
+    json!({ "type": "command", "command": command })
+}
+
+/// Merge berth's managed hooks for Antigravity (`agy`) into
+/// `<config_dir>/hooks.json` under the top-level `_berthManaged` hook name.
+/// Flat events (`SessionStart`, `PreInvocation`, `Stop`) take handler lists
+/// directly; tool events (`PreToolUse`, `PostToolUse`) use matcher groups.
+pub fn install_antigravity_hooks(config_dir: &Path) -> Result<()> {
+    let path = config_dir.join(HOOKS_FILE);
+    let mut root = load_hooks_root(&path)?;
+    let root_obj = root_object_mut(&mut root, &path)?;
+    root_obj.insert(
+        HOOK_TAG.into(),
+        json!({
+            "SessionStart": [antigravity_handler("SessionStart")],
+            "PreInvocation": [antigravity_handler("UserPromptSubmit")],
+            "Stop": [antigravity_handler("Stop")],
+            "PreToolUse": [{
+                "matcher": "ask_question",
+                "hooks": [antigravity_handler("PreToolUse")],
+            }],
+            "PostToolUse": [{
+                "matcher": "ask_question",
+                "hooks": [antigravity_handler("PostToolUse")],
+            }],
+        }),
+    );
+    write_hooks_root(config_dir, HOOKS_FILE, &root)
 }
 
 /// Drop the per-worktree `.codex/hooks.json` groups an older berth wrote:
@@ -825,6 +878,42 @@ mod tests {
         assert!(hooks["BeforeAgent"][0]["hooks"][0]
             .get("commandWindows")
             .is_none());
+    }
+
+    #[test]
+    fn antigravity_hooks_merge_as_named_hook_and_keep_user_hooks() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            tmp.path().join("hooks.json"),
+            r#"{"my-lint":{"Stop":[{"type":"command","command":"./lint.sh"}]}}"#,
+        )
+        .unwrap();
+        install_antigravity_hooks(tmp.path()).unwrap();
+        install_antigravity_hooks(tmp.path()).unwrap();
+        let hooks = read_json(tmp.path(), "hooks.json");
+        assert_eq!(hooks["my-lint"]["Stop"][0]["command"], json!("./lint.sh"));
+        let berth = &hooks["_berthManaged"];
+        let decode = |cmd: &str| {
+            if cfg!(windows) {
+                assert!(cmd.starts_with("powershell -NoProfile"), "{cmd}");
+                decode_utf16_base64(cmd.rsplit(' ').next().unwrap())
+            } else {
+                cmd.to_string()
+            }
+        };
+        let start = decode(berth["SessionStart"][0]["command"].as_str().unwrap());
+        assert!(start.contains("/api/hooks/antigravity?"), "{start}");
+        assert!(start.contains("hookEvent=SessionStart"), "{start}");
+        let pre = decode(berth["PreInvocation"][0]["command"].as_str().unwrap());
+        assert!(pre.contains("hookEvent=UserPromptSubmit"), "{pre}");
+        assert!(
+            !pre.contains(">/dev/null"),
+            "context must pass through: {pre}"
+        );
+        let stop = decode(berth["Stop"][0]["command"].as_str().unwrap());
+        assert!(stop.contains("hookEvent=Stop"), "{stop}");
+        assert_eq!(berth["PreToolUse"][0]["matcher"], json!("ask_question"));
+        assert_eq!(berth["PostToolUse"][0]["matcher"], json!("ask_question"));
     }
 
     #[test]

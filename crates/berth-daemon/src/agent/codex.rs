@@ -1,5 +1,5 @@
 use super::setup::{HookFormat, Mcp, McpFormat, Setup, AGENTS_SKILLS};
-use super::{no_env, History, Hooks, Launch, Limits, Profile, Terminal};
+use super::{no_env, History, HookContext, Hooks, Launch, Limits, Profile, Terminal};
 use crate::cli_title::CodexIndex;
 use crate::hooks::installer;
 use crate::messenger::answer;
@@ -65,7 +65,7 @@ fn title(_transcript: Option<&Path>, session_id: &str, codex: &mut CodexIndex) -
 pub const HOOKS: Hooks = Hooks {
     endpoint: "codex",
     install: install_hooks,
-    context: true,
+    context: HookContext::AdditionalContext,
     foreground: false,
     windows: true,
     powershell_on_windows: false,

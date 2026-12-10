@@ -1,5 +1,5 @@
 use super::setup::{HookFormat, Mcp, McpFormat, Rule, RuleFormat, Setup};
-use super::{no_env, History, Hooks, Launch, Limits, Profile, Terminal};
+use super::{no_env, History, HookContext, Hooks, Launch, Limits, Profile, Terminal};
 use crate::cli_title::{self, CodexIndex};
 use crate::hooks::{claude_mod, installer};
 use crate::messenger::answer;
@@ -69,7 +69,7 @@ fn title(transcript: Option<&Path>, _session_id: &str, _codex: &mut CodexIndex) 
 pub const HOOKS: Hooks = Hooks {
     endpoint: "claude",
     install: install_hooks,
-    context: true,
+    context: HookContext::AdditionalContext,
     foreground: false,
     windows: false,
     powershell_on_windows: false,

@@ -188,6 +188,7 @@ const SETTINGS_WITHOUT_FREE_TEXT: &[(&str, SettingValue)] = &[
             "codex",
             "grok",
             "gemini",
+            "antigravity",
             "terminal",
         ]),
     ),

@@ -14,14 +14,16 @@ pub enum AgentKind {
     Grok,
     Acp,
     Gemini,
+    Antigravity,
 }
 
 impl AgentKind {
-    pub const NATIVE: [AgentKind; 4] = [
+    pub const NATIVE: [AgentKind; 5] = [
         AgentKind::Claude,
         AgentKind::Codex,
         AgentKind::Grok,
         AgentKind::Gemini,
+        AgentKind::Antigravity,
     ];
 
     pub fn as_str(&self) -> &'static str {
@@ -32,6 +34,7 @@ impl AgentKind {
             AgentKind::OpenCode => "opencode",
             AgentKind::Grok => "grok",
             AgentKind::Gemini => "gemini",
+            AgentKind::Antigravity => "antigravity",
             AgentKind::Acp => "acp",
         }
     }
@@ -44,6 +47,7 @@ impl AgentKind {
             "opencode" => AgentKind::OpenCode,
             "grok" => AgentKind::Grok,
             "gemini" => AgentKind::Gemini,
+            "antigravity" => AgentKind::Antigravity,
             "acp" => AgentKind::Acp,
             _ => return None,
         })
@@ -57,6 +61,7 @@ impl AgentKind {
             AgentKind::OpenCode => "OpenCode",
             AgentKind::Grok => "Grok",
             AgentKind::Gemini => "Gemini",
+            AgentKind::Antigravity => "Antigravity",
             AgentKind::Acp => "ACP",
         }
     }
@@ -81,6 +86,7 @@ impl AgentKind {
             AgentKind::Codex => Some("codex"),
             AgentKind::Grok => Some("grok"),
             AgentKind::Gemini => Some("gemini"),
+            AgentKind::Antigravity => Some("agy"),
             AgentKind::Cursor | AgentKind::OpenCode | AgentKind::Acp => None,
         }
     }
@@ -93,6 +99,7 @@ impl AgentKind {
             | AgentKind::OpenCode
             | AgentKind::Grok
             | AgentKind::Gemini
+            | AgentKind::Antigravity
             | AgentKind::Acp => &[],
         }
     }

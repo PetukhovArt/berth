@@ -1,3 +1,4 @@
+use crate::agent::antigravity::session as antigravity;
 use crate::agent::claude::window as claude;
 use crate::agent::gemini::session as gemini;
 use crate::registry::Daemon;
@@ -33,6 +34,12 @@ pub(crate) const GEMINI_FORMAT: ContextFormat = ContextFormat {
     parse: gemini::reading,
     locate: gemini::locate,
     window: gemini::window,
+};
+
+pub(crate) const ANTIGRAVITY_FORMAT: ContextFormat = ContextFormat {
+    parse: antigravity::reading,
+    locate: antigravity::locate,
+    window: antigravity::window,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

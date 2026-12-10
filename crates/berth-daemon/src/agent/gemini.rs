@@ -1,5 +1,5 @@
 use super::setup::{Setup, AGENTS_SKILLS};
-use super::{no_args, no_env, no_role, History, Hooks, Launch, Profile, Terminal};
+use super::{no_args, no_env, no_role, History, HookContext, Hooks, Launch, Profile, Terminal};
 use crate::hooks::installer;
 use anyhow::Result;
 use std::path::Path;
@@ -46,7 +46,7 @@ pub static PROFILE: Profile = Profile {
 pub const HOOKS: Hooks = Hooks {
     endpoint: "gemini",
     install: install_hooks,
-    context: true,
+    context: HookContext::AdditionalContext,
     foreground: true,
     windows: false,
     powershell_on_windows: true,

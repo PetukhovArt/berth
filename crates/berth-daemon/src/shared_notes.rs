@@ -58,20 +58,27 @@ pub fn notes_on_task(
         .collect()
 }
 
-pub fn session_start_injection(
+pub fn session_start_text(
     guidance: Option<&str>,
     local: &str,
     shared: &[SharedNote],
-) -> String {
+) -> Option<String> {
     let mut parts: Vec<String> = guidance.map(String::from).into_iter().collect();
     if !local.is_empty() {
         parts.push(task_note_line(local));
     }
     parts.extend(shared.iter().map(shared_note_lines));
-    if parts.is_empty() {
-        return String::new();
-    }
-    session_start_context(&parts.join("\n"))
+    (!parts.is_empty()).then(|| parts.join("\n"))
+}
+
+pub fn session_start_injection(
+    guidance: Option<&str>,
+    local: &str,
+    shared: &[SharedNote],
+) -> String {
+    session_start_text(guidance, local, shared)
+        .map(|text| session_start_context(&text))
+        .unwrap_or_default()
 }
 
 pub async fn for_agent(store: &Store, agent: &AgentId) -> Vec<SharedNote> {

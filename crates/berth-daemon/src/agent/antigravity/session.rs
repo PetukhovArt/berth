@@ -1,0 +1,168 @@
+use crate::context_fill::{Reading, Source, Windows};
+use crate::hooks::installer::antigravity_data_dir;
+use crate::messenger::answer::tail;
+use crate::registry::Daemon;
+use berth_core::Agent;
+use serde::Deserialize;
+use std::path::{Path, PathBuf};
+
+const GEMINI_WINDOW: u64 = 1_048_576;
+const CLAUDE_WINDOW: u64 = 1_000_000;
+const GEMMA_WINDOW: u64 = 256_000;
+
+#[derive(Deserialize)]
+struct StepLine {
+    #[serde(default)]
+    r#type: String,
+    model: Option<String>,
+    #[serde(default)]
+    input_tokens: u64,
+    #[serde(default)]
+    cache_read_tokens: u64,
+    content: Option<String>,
+}
+
+pub(crate) fn reading(line: &[u8]) -> Option<Reading> {
+    let entry: StepLine = serde_json::from_slice(line).ok()?;
+    if entry.r#type != "PLANNER_RESPONSE" {
+        return None;
+    }
+    let used = entry.input_tokens + entry.cache_read_tokens;
+    (used > 0).then_some(Reading {
+        used,
+        window_from_transcript: None,
+        model: entry.model,
+    })
+}
+
+pub(crate) fn model_window(model: Option<&str>) -> u64 {
+    let Some(name) = model.map(str::to_ascii_lowercase) else {
+        return GEMINI_WINDOW;
+    };
+    if name.starts_with("gemma") {
+        GEMMA_WINDOW
+    } else if name.starts_with("claude") {
+        CLAUDE_WINDOW
+    } else {
+        GEMINI_WINDOW
+    }
+}
+
+pub(crate) fn window(reading: &Reading, _: &Source) -> Option<Windows> {
+    Some(Windows {
+        size: model_window(reading.model.as_deref()),
+        model: None,
+        compact_at: None,
+    })
+}
+
+pub(crate) fn locate(source: &Source) -> Option<PathBuf> {
+    transcript(source.hinted.as_deref(), &source.session_id)
+}
+
+fn valid_session_id(session_id: &str) -> bool {
+    !session_id.is_empty() && !session_id.contains(['/', '\\', ':', '.'])
+}
+
+pub(crate) fn transcript(hinted: Option<&Path>, session_id: &str) -> Option<PathBuf> {
+    if let Some(path) = hinted.filter(|p| p.is_file()) {
+        return Some(path.to_path_buf());
+    }
+    find_in(&antigravity_data_dir(), session_id)
+}
+
+pub(crate) fn find_in(data_dir: &Path, session_id: &str) -> Option<PathBuf> {
+    if !valid_session_id(session_id) {
+        return None;
+    }
+    let logs = data_dir
+        .join("brain")
+        .join(session_id)
+        .join(".system_generated")
+        .join("logs");
+    ["transcript_full.jsonl", "transcript.jsonl"]
+        .into_iter()
+        .map(|name| logs.join(name))
+        .find(|path| path.is_file())
+}
+
+pub(crate) fn answer(lines: &str) -> Option<String> {
+    lines
+        .lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<StepLine>(line).ok())
+        .filter(|entry| entry.r#type == "PLANNER_RESPONSE")
+        .filter_map(|entry| entry.content)
+        .find(|text| !text.trim().is_empty())
+}
+
+pub(crate) fn last_answer(daemon: &Daemon, agent: &Agent) -> Option<String> {
+    let hinted = daemon.transcript_path(&agent.id);
+    let path = transcript(hinted.as_deref(), agent.session_id.as_deref()?)?;
+    answer(&tail(&path)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SID: &str = "eef4720e-1333-4798-96e3-fd7e1e21028f";
+
+    fn fixture() -> String {
+        [
+            r#"{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>\nfix auth\n</USER_REQUEST>"}"#,
+            r#"{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-neon-high","input_tokens":13053,"cache_read_tokens":0,"output_tokens":244,"tool_calls":[{"name":"read_file"}]}"#,
+            r#"{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","content":"file body"}"#,
+            r#"{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","model":"claude-sonnet-5-5-high","input_tokens":2894,"cache_read_tokens":21013,"output_tokens":312,"content":"Fixed the redirect."}"#,
+        ]
+        .join("\n")
+            + "\n"
+    }
+
+    #[test]
+    fn fill_sums_input_and_cache_read_tokens_from_planner_responses() {
+        let readings = fixture()
+            .lines()
+            .filter_map(|line| reading(line.as_bytes()))
+            .collect::<Vec<_>>();
+        assert_eq!(readings.len(), 2);
+        assert_eq!(readings[0].used, 13053);
+        assert_eq!(readings[0].model.as_deref(), Some("gemini-4-neon-high"));
+        let last = readings.last().unwrap();
+        assert_eq!(last.used, 2894 + 21013);
+        assert_eq!(last.model.as_deref(), Some("claude-sonnet-5-5-high"));
+        assert_eq!(model_window(last.model.as_deref()), CLAUDE_WINDOW);
+        assert_eq!(model_window(Some("gemini-4-neon-high")), GEMINI_WINDOW);
+        assert_eq!(model_window(Some("gemma-4")), GEMMA_WINDOW);
+        assert_eq!(model_window(None), GEMINI_WINDOW);
+    }
+
+    #[test]
+    fn the_answer_is_the_last_planner_response_with_content() {
+        assert_eq!(answer(&fixture()).as_deref(), Some("Fixed the redirect."));
+    }
+
+    #[test]
+    fn locates_transcript_full_first_and_rejects_traversal() {
+        let data = tempfile::tempdir().unwrap();
+        let logs = data
+            .path()
+            .join("brain")
+            .join(SID)
+            .join(".system_generated/logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        assert_eq!(find_in(data.path(), SID), None);
+
+        let compact = logs.join("transcript.jsonl");
+        std::fs::write(&compact, fixture()).unwrap();
+        assert_eq!(find_in(data.path(), SID), Some(compact.clone()));
+
+        let full = logs.join("transcript_full.jsonl");
+        std::fs::write(&full, fixture()).unwrap();
+        assert_eq!(find_in(data.path(), SID), Some(full.clone()));
+
+        assert_eq!(find_in(data.path(), "../etc"), None);
+        assert_eq!(find_in(data.path(), ""), None);
+        assert_eq!(transcript(Some(&compact), "other-id"), Some(compact));
+    }
+}

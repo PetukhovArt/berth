@@ -1,5 +1,5 @@
 use super::setup::{HookFormat, Mcp, McpFormat, Setup, AGENTS_SKILLS};
-use super::{no_args, no_role, Hooks, Launch, Limits, Profile, Terminal};
+use super::{no_args, no_role, HookContext, Hooks, Launch, Limits, Profile, Terminal};
 use crate::channel_posts::post_guidance;
 use crate::hooks::{installer, AUTO_TITLE_INSTRUCTION};
 use crate::launch;
@@ -56,7 +56,7 @@ pub static PROFILE: Profile = Profile {
 pub const HOOKS: Hooks = Hooks {
     endpoint: "grok",
     install: install_hooks,
-    context: false,
+    context: HookContext::None,
     foreground: true,
     windows: false,
     powershell_on_windows: false,
