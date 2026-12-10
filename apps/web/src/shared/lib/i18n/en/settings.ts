@@ -15,7 +15,7 @@ export const settings = {
   resetLabel: 'Reset',
   connectorKeywords: 'connectors connector github gitlab jira confluence token tokens connection account',
   routerKeywords: 'llm router routing route rule rules fallback chain limit error switch model provider',
-  providerKeywords: 'providers provider agents agent acp claude codex gemini cursor command enable disable',
+  providerKeywords: 'providers provider agents agent acp claude codex gemini antigravity agy cursor command enable disable',
   chatKeywords: 'chat bridge messenger telegram bot token webhook slack mattermost notification notify test message',
   category: {
     chat: 'Chat bridge',
@@ -199,6 +199,7 @@ export const settings = {
       codex: 'Codex',
       grok: 'Grok',
       gemini: 'Gemini',
+      antigravity: 'Antigravity',
       terminal: 'Terminal without an agent',
     },
     sessionsDefaultModel: {

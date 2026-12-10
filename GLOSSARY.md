@@ -54,11 +54,11 @@ One row in the sessions list: an Agent or a Terminal Session, bound to a Worktre
 _Avoid_: tab
 
 **Agent**
-A Session running an agent CLI: `claude`, `codex`, `grok` or `gemini`, in a terminal or in chat (its Backend), or another CLI as an ACP Agent.
+A Session running an agent CLI: `claude`, `codex`, `grok`, `gemini` or `antigravity`, in a terminal or in chat (its Backend), or another CLI as an ACP Agent.
 _Avoid_: the claude
 
 **Agent Kind**
-Which CLI an Agent runs: `claude`, `codex`, `grok` or `gemini`, or `acp` for an ACP Agent. A chat over the built-in ACP provider of a native CLI (`grok`, `gemini`) counts as that CLI. Rows with `cursor` or `opencode` ran in a terminal before that mode was removed: they stay readable and cannot be resumed.
+Which CLI an Agent runs: `claude`, `codex`, `grok`, `gemini` or `antigravity`, or `acp` for an ACP Agent. A chat over the built-in ACP provider of a native CLI (`grok`, `gemini`, `antigravity`) counts as that CLI. Rows with `cursor` or `opencode` ran in a terminal before that mode was removed: they stay readable and cannot be resumed.
 _Avoid_: harness, agent type
 
 **Backend**

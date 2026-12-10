@@ -14,6 +14,7 @@ const ICONS: Record<AiKind, Component> = {
   claude: Sparkles,
   codex: Bot,
   gemini: Gem,
+  antigravity: Sparkles,
   opencode: SquareTerminal,
   grok_build: Zap,
   anthropic_api: Brain,
@@ -29,7 +30,7 @@ const KEY_PAGES: Partial<Record<AiKind, string>> = {
   grok: 'https://console.x.ai',
 };
 
-const BINARIES: Partial<Record<AiKind, string>> = { claude: 'claude', codex: 'codex', gemini: 'gemini', opencode: 'opencode', grok_build: 'grok' };
+const BINARIES: Partial<Record<AiKind, string>> = { claude: 'claude', codex: 'codex', gemini: 'gemini', antigravity: 'agy', opencode: 'opencode', grok_build: 'grok' };
 
 function statusText(a: AiView): string {
   const key = a.method === 'key';

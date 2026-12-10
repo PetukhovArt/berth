@@ -286,6 +286,7 @@ export const SETTINGS = {
       { value: 'codex', label: 'settings.def.sessionsDefaultKind.codex' },
       { value: 'grok', label: 'settings.def.sessionsDefaultKind.grok' },
       { value: 'gemini', label: 'settings.def.sessionsDefaultKind.gemini' },
+      { value: 'antigravity', label: 'settings.def.sessionsDefaultKind.antigravity' },
       { value: 'terminal', label: 'settings.def.sessionsDefaultKind.terminal' },
     ],
   },

@@ -13,6 +13,7 @@ const KINDS: { label: string; value: AgentKind }[] = [
   { label: 'Codex', value: 'codex' },
   { label: 'Grok', value: 'grok' },
   { label: 'Gemini', value: 'gemini' },
+  { label: 'Antigravity', value: 'antigravity' },
 ];
 
 const dock = useSessionDock();

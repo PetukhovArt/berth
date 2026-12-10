@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added Antigravity CLI (`agy`) as an Agent: New Session, `berth start --kind antigravity` and `berth spawn --kind antigravity` open `agy` in a terminal with status, turn summary, context meter, question cards, role runs and resume after a restart, through hooks berth adds to `~/.gemini/config/hooks.json`
 - Added `coordinator_harness` in `config.json`: the harness the factory coordinator of a Project runs in, Claude when the Project is not listed
 - Added epic nesting to the sidebar's Work Item groups: a slice's group sits inside its epic's group after the epic's coordinator, or carries an `epic` note when the epic has no sessions here, and the group menu opens the issue in the Workspace's tracker
 - Added a second take of a closed factory Work Item: handing its issue over again moves it back to `new` and the factory runs it from the first stage

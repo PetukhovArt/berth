@@ -4,7 +4,7 @@ export type GroupOp = 'all' | 'any';
 
 export const ERROR_KINDS = ['usage_limit', 'overloaded', 'server', 'network', 'auth', 'model', 'other'] as const;
 export const STATUSES = ['fresh', 'running', 'finished', 'needs_feedback', 'terminated', 'disconnected'] as const;
-export const ROUTE_KINDS = ['claude', 'codex', 'grok', 'gemini'] as const;
+export const ROUTE_KINDS = ['claude', 'codex', 'grok', 'gemini', 'antigravity'] as const;
 const ALL_KINDS: readonly string[] = [...ROUTE_KINDS, 'acp'];
 
 export type Condition =

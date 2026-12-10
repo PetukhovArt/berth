@@ -243,6 +243,13 @@ and hooks in that file stay as they are. berth starts `gemini` with `--approval-
 it with `--resume` after a restart, and reads the context meter from its session file. Gemini's chat
 (`gemini --acp`) is an ACP provider that stays off until you turn it on.
 
+An Antigravity session reports its turns through hooks berth adds under `_berthManaged` in
+`~/.gemini/config/hooks.json`; your own named hooks in that file stay as they are. berth starts
+`agy` with `--dangerously-skip-permissions`, passes `--model`, `--effort` and `--prompt-interactive`,
+resumes it with `--resume` after a restart, and reads the context meter and turn summary from its
+transcript file. Antigravity's chat (`agy acp`) is an ACP provider that stays off until you turn it
+on.
+
 Settings > Providers turns the chat off per agent. By hand it is `config.json`:
 
 ```json
@@ -504,7 +511,7 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `terminal.evictHiddenAfter` | `10` | Terminal | minutes a hidden session tab keeps its terminal; after that it frees it and reconnects with history when shown again. `0` keeps terminals |
 | `terminal.cursor_blink` | `true` | Terminal | blinking cursor |
 | `terminal.option_as_meta` | `true` on macOS, `false` elsewhere | Terminal | on macOS, Option+key sends Esc+key, so Option+B, Option+F and Option+Backspace work by word; off, Option types accented characters |
-| `sessions.default_kind` | `claude:terminal` | Sessions | the type New Session selects: `claude:terminal` (Claude in the terminal), `claude` (the Claude chat, or the terminal when that chat is off), `codex`, `grok`, `gemini`, or `terminal` for a shell without an agent |
+| `sessions.default_kind` | `claude:terminal` | Sessions | the type New Session selects: `claude:terminal` (Claude in the terminal), `claude` (the Claude chat, or the terminal when that chat is off), `codex`, `grok`, `gemini`, `antigravity`, or `terminal` for a shell without an agent |
 | `sessions.default_model` | empty | Sessions | model New Session fills in; empty lets the agent pick |
 | `sessions.default_effort` | empty | Sessions | effort New Session fills in; empty lets the agent pick |
 | `sessions.first_view` | `terminal` | Sessions | what an Agent session shows when you open it: its `terminal` (a chat agent has none and opens on its chat), its `chat`, or its `channel` when channels are available; the old value `agent` reads as `terminal` |

@@ -21,6 +21,7 @@ pub fn home_cli_dirs() -> Vec<PathBuf> {
         ".npm-global/bin",
         ".volta/bin",
         ".grok/bin",
+        ".gemini/antigravity-cli/bin",
     ]
     .into_iter()
     .map(|relative| home.join(relative))

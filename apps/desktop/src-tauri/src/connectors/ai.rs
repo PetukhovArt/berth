@@ -19,6 +19,7 @@ pub enum AiKind {
     Claude,
     Codex,
     Gemini,
+    Antigravity,
     Opencode,
     GrokBuild,
     Openrouter,
@@ -27,10 +28,11 @@ pub enum AiKind {
     Grok,
 }
 
-const ALL: [AiKind; 9] = [
+const ALL: [AiKind; 10] = [
     AiKind::Claude,
     AiKind::Codex,
     AiKind::Gemini,
+    AiKind::Antigravity,
     AiKind::Opencode,
     AiKind::GrokBuild,
     AiKind::AnthropicApi,
@@ -56,6 +58,7 @@ impl AiKind {
             AiKind::Claude => "Claude Code",
             AiKind::Codex => "Codex",
             AiKind::Gemini => "Gemini CLI",
+            AiKind::Antigravity => "Antigravity",
             AiKind::Opencode => "OpenCode",
             AiKind::GrokBuild => "Grok Build",
             AiKind::Openrouter => "OpenRouter",
@@ -70,6 +73,7 @@ impl AiKind {
             AiKind::Claude => "claude",
             AiKind::Codex => "codex",
             AiKind::Gemini => "gemini",
+            AiKind::Antigravity => "antigravity",
             AiKind::Opencode => "opencode",
             AiKind::GrokBuild => "grok_build",
             AiKind::Openrouter => "openrouter",
@@ -95,6 +99,11 @@ impl AiKind {
                 binary: "gemini",
                 login: &["gemini"],
                 logout: None,
+            }),
+            AiKind::Antigravity => Some(CliSpec {
+                binary: "agy",
+                login: &["agy", "login"],
+                logout: Some(&["agy", "logout"]),
             }),
             AiKind::Opencode => Some(CliSpec {
                 binary: "opencode",
@@ -451,6 +460,36 @@ fn probe_gemini() -> Probe {
     Probe::new(AiStatus::SignedOut)
 }
 
+async fn probe_antigravity(program: &str) -> Probe {
+    let output = match capture(program, &["login", "--status"]).await {
+        Ok(output) => output,
+        Err(message) => return Probe::error(message),
+    };
+    let text = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    if !output.status.success() {
+        return Probe::new(AiStatus::SignedOut);
+    }
+    let account = text
+        .split_whitespace()
+        .find(|word| word.contains('@'))
+        .map(|word| {
+            word.trim_matches(|c: char| {
+                !c.is_alphanumeric() && !matches!(c, '@' | '.' | '-' | '_' | '+')
+            })
+            .to_owned()
+        });
+    let plan = text.contains("Google").then(|| "Google".to_owned());
+    Probe {
+        account,
+        plan,
+        ..Probe::new(AiStatus::SignedIn)
+    }
+}
+
 fn opencode_auth_file() -> Option<PathBuf> {
     let data = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
@@ -578,6 +617,7 @@ async fn check_cli(kind: AiKind) -> AiView {
         AiKind::Claude => tokio::join!(version_of(&program), probe_claude(&program)),
         AiKind::Codex => tokio::join!(version_of(&program), probe_codex(&program)),
         AiKind::Opencode => tokio::join!(version_of(&program), probe_opencode(&program)),
+        AiKind::Antigravity => tokio::join!(version_of(&program), probe_antigravity(&program)),
         AiKind::GrokBuild => (version_of(&program).await, probe_grok()),
         _ => (version_of(&program).await, probe_gemini()),
     };

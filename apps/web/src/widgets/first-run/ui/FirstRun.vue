@@ -30,11 +30,12 @@ const INSTALL_PAGES: Partial<Record<AiKind, string>> = {
   claude: 'https://docs.claude.com/en/docs/claude-code/setup',
   codex: 'https://github.com/openai/codex',
   gemini: 'https://github.com/google-gemini/gemini-cli',
+  antigravity: 'https://antigravity.google/docs/getting-started',
   opencode: 'https://opencode.ai/docs',
   grok_build: 'https://docs.x.ai/build',
 };
 
-const ICONS: Partial<Record<AiKind, typeof Gem>> = { gemini: Gem, opencode: SquareTerminal, grok_build: Zap };
+const ICONS: Partial<Record<AiKind, typeof Gem>> = { gemini: Gem, antigravity: Gem, opencode: SquareTerminal, grok_build: Zap };
 const PREVIEW = 3;
 const RANK: Record<AiStatus, number> = { signed_in: 0, signed_out: 1, rejected: 1, error: 1, unreachable: 1, unchecked: 1, not_installed: 2 };
 

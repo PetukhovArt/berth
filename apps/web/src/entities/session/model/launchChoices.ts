@@ -14,7 +14,7 @@ const STORE_KEY = 'berth.launchChoices';
 const STATIC_MODELS: Readonly<Record<string, LaunchModel[]>> = {
   claude: ['opus', 'sonnet', 'haiku', 'fable', 'opus[1m]', 'sonnet[1m]'].map((value) => ({ value, label: value, efforts: CLAUDE_EFFORTS })),
 };
-const STATIC_EFFORTS: Readonly<Record<string, string[]>> = { claude: CLAUDE_EFFORTS };
+const STATIC_EFFORTS: Readonly<Record<string, string[]>> = { claude: CLAUDE_EFFORTS, antigravity: CLAUDE_EFFORTS };
 const STATIC_DEFAULT_EFFORT: Readonly<Record<string, string>> = { claude: 'medium' };
 const EFFORT_SAME_FOR_EVERY_MODEL = new Set(['claude']);
 
