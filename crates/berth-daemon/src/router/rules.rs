@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use berth_core::{
     AgentKind, AgentStatus, ProviderError, ProviderErrorKind, RouteAction, RouteSuggestion,
     UsageWindow,
@@ -66,6 +68,29 @@ pub struct ExprValue(pub Expr);
 #[serde(from = "Value", into = "Value")]
 pub struct ActionValue(pub Action);
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RouteTarget {
+    pub kind: AgentKind,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FactoryRouting {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub stages: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub roles: BTreeMap<String, Vec<String>>,
+    #[serde(flatten)]
+    pub extra: Table,
+}
+
+impl FactoryRouting {
+    pub fn is_empty(&self) -> bool {
+        self.stages.is_empty() && self.roles.is_empty() && self.extra.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RouterFile {
     pub schema_version: u32,
@@ -73,6 +98,8 @@ pub struct RouterFile {
     pub mode: String,
     #[serde(default)]
     pub fallback: Vec<String>,
+    #[serde(default, skip_serializing_if = "FactoryRouting::is_empty")]
+    pub factory: FactoryRouting,
     #[serde(default, rename = "rule")]
     pub rules: Vec<Rule>,
     #[serde(flatten)]
@@ -93,6 +120,7 @@ impl Default for RouterFile {
             schema_version: SCHEMA_VERSION,
             mode: suggest_mode(),
             fallback: vec!["claude".into(), "codex".into(), "grok".into()],
+            factory: FactoryRouting::default(),
             rules: vec![Rule {
                 id: "fallback".into(),
                 name: "Next agent in the fallback chain".into(),
@@ -349,6 +377,30 @@ pub fn render(file: &RouterFile) -> Result<String, String> {
         Value::Array(file.fallback.iter().cloned().map(Value::String).collect()),
     );
     extra_lines(&mut out, &file.extra);
+    if !file.factory.extra.is_empty() {
+        out.push_str("\n[factory]\n");
+        extra_lines(&mut out, &file.factory.extra);
+    }
+    if !file.factory.stages.is_empty() {
+        out.push_str("\n[factory.stages]\n");
+        for (stage, chain) in &file.factory.stages {
+            line(
+                &mut out,
+                stage,
+                Value::Array(chain.iter().cloned().map(Value::String).collect()),
+            );
+        }
+    }
+    if !file.factory.roles.is_empty() {
+        out.push_str("\n[factory.roles]\n");
+        for (role, chain) in &file.factory.roles {
+            line(
+                &mut out,
+                role,
+                Value::Array(chain.iter().cloned().map(Value::String).collect()),
+            );
+        }
+    }
     for rule in &file.rules {
         out.push_str("\n[[rule]]\n");
         line(&mut out, "id", Value::String(rule.id.clone()));
@@ -413,13 +465,89 @@ fn eval(expr: &Expr, f: &Facts) -> bool {
     }
 }
 
+pub fn parse_target(entry: &str) -> Option<RouteTarget> {
+    let mut parts = entry.splitn(3, ':');
+    let kind_raw = parts.next()?.trim();
+    let kind = AgentKind::parse(kind_raw).filter(|kind| kind.program().is_some())?;
+    let model = parts
+        .next()
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .map(str::to_owned);
+    let effort = parts
+        .next()
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+        .map(str::to_owned);
+    Some(RouteTarget {
+        kind,
+        model,
+        effort,
+    })
+}
+
 fn target(entry: &str) -> Option<(AgentKind, Option<&str>)> {
-    let (kind, model) = match entry.split_once(':') {
-        Some((k, m)) => (k, Some(m.trim()).filter(|m| !m.is_empty())),
-        None => (entry, None),
-    };
-    let kind = AgentKind::parse(kind.trim()).filter(|kind| kind.program().is_some())?;
+    let mut parts = entry.splitn(3, ':');
+    let kind = AgentKind::parse(parts.next()?.trim()).filter(|kind| kind.program().is_some())?;
+    let model = parts.next().map(str::trim).filter(|m| !m.is_empty());
     Some((kind, model))
+}
+
+fn pick_from_chain(
+    chain: &[String],
+    windows: &[UsageWindow],
+    installed: &impl Fn(AgentKind) -> bool,
+) -> (Option<RouteTarget>, Option<RouteTarget>) {
+    let candidates: Vec<RouteTarget> = chain
+        .iter()
+        .filter_map(|entry| parse_target(entry))
+        .filter(|t| AgentKind::NATIVE.contains(&t.kind) && installed(t.kind))
+        .collect();
+    let free = candidates
+        .iter()
+        .find(|t| used(windows, t.kind, None) < FULL_PERCENT)
+        .cloned();
+    let first = candidates.into_iter().next();
+    (free, first)
+}
+
+pub fn pick_start_for(
+    file: &RouterFile,
+    stage: Option<&str>,
+    role: Option<&str>,
+    windows: &[UsageWindow],
+    installed: impl Fn(AgentKind) -> bool,
+) -> RouteTarget {
+    let mut chains: Vec<&[String]> = Vec::new();
+    if let Some(chain) = stage.and_then(|s| file.factory.stages.get(s)) {
+        chains.push(chain.as_slice());
+    }
+    if let Some(chain) = role.and_then(|r| file.factory.roles.get(r)) {
+        chains.push(chain.as_slice());
+    }
+    chains.push(file.fallback.as_slice());
+    let mut first_installed = None;
+    for chain in chains {
+        let (free, first) = pick_from_chain(chain, windows, &installed);
+        if let Some(found) = free {
+            return found;
+        }
+        if first_installed.is_none() {
+            first_installed = first;
+        }
+    }
+    if let Some(found) = first_installed {
+        return found;
+    }
+    let fallback = AgentKind::NATIVE
+        .into_iter()
+        .find(|kind| installed(*kind))
+        .unwrap_or_default();
+    RouteTarget {
+        kind: fallback,
+        model: None,
+        effort: None,
+    }
 }
 
 pub fn pick_start(
@@ -427,27 +555,8 @@ pub fn pick_start(
     windows: &[UsageWindow],
     installed: impl Fn(AgentKind) -> bool,
 ) -> (AgentKind, Option<String>) {
-    let candidates: Vec<(AgentKind, Option<String>)> = file
-        .fallback
-        .iter()
-        .filter_map(|entry| target(entry))
-        .filter(|(kind, _)| AgentKind::NATIVE.contains(kind) && installed(*kind))
-        .map(|(kind, model)| (kind, model.map(str::to_owned)))
-        .collect();
-    if let Some(found) = candidates
-        .iter()
-        .find(|(kind, _)| used(windows, *kind, None) < FULL_PERCENT)
-    {
-        return found.clone();
-    }
-    if let Some(first) = candidates.into_iter().next() {
-        return first;
-    }
-    let fallback = AgentKind::NATIVE
-        .into_iter()
-        .find(|kind| installed(*kind))
-        .unwrap_or_default();
-    (fallback, None)
+    let picked = pick_start_for(file, None, None, windows, installed);
+    (picked.kind, picked.model)
 }
 
 fn next_in_chain(chain: &[String], f: &Facts) -> Option<RouteAction> {
@@ -748,6 +857,65 @@ then = [{ switch_model = { model = "sonnet", effort = "high" } }]
         assert_eq!(
             pick_start(&file, &all_limited, |_| true),
             (AgentKind::Antigravity, Some("pro".into()))
+        );
+    }
+
+    #[test]
+    fn factory_stage_and_role_routing_parses_effort_and_degrades_to_fallback() {
+        let text = r#"
+schema_version = 1
+mode = "auto"
+fallback = ["antigravity:Gemini 4 Neon:medium", "claude:opus:high"]
+
+[factory.stages]
+triage = ["antigravity:Gemini 4 Hydrogen:low"]
+verify = ["claude:sonnet:high", "antigravity::high"]
+
+[factory.roles]
+"jig:implementer" = ["antigravity:Gemini 4 Carbon:high"]
+"#;
+        let file = parse(text).unwrap();
+        let again = parse(&render(&file).unwrap()).unwrap();
+        assert_eq!(again, file);
+
+        assert_eq!(
+            pick_start_for(&file, Some("triage"), Some("jig:triage"), &[], |_| true),
+            RouteTarget {
+                kind: AgentKind::Antigravity,
+                model: Some("Gemini 4 Hydrogen".into()),
+                effort: Some("low".into()),
+            }
+        );
+        assert_eq!(
+            pick_start_for(&file, Some("verify"), Some("jig:verifier"), &[], |k| k
+                == AgentKind::Antigravity),
+            RouteTarget {
+                kind: AgentKind::Antigravity,
+                model: None,
+                effort: Some("high".into()),
+            }
+        );
+        assert_eq!(
+            pick_start_for(
+                &file,
+                Some("implement"),
+                Some("jig:implementer"),
+                &[],
+                |_| true
+            ),
+            RouteTarget {
+                kind: AgentKind::Antigravity,
+                model: Some("Gemini 4 Carbon".into()),
+                effort: Some("high".into()),
+            }
+        );
+        assert_eq!(
+            pick_start_for(&file, Some("plan"), None, &[], |_| true),
+            RouteTarget {
+                kind: AgentKind::Antigravity,
+                model: Some("Gemini 4 Neon".into()),
+                effort: Some("medium".into()),
+            }
         );
     }
 }

@@ -550,7 +550,11 @@ impl Daemon {
         Ok((config::to_json(&file)?, path.display().to_string()))
     }
 
-    pub(crate) async fn pick_routed_harness(&self) -> (AgentKind, Option<String>) {
+    pub(crate) async fn pick_routed_target(
+        &self,
+        stage: Option<&str>,
+        role: Option<&str>,
+    ) -> rules::RouteTarget {
         let file = self.provider_errors.router_file();
         let windows = crate::usage_limits::cached();
         let mut installed = Vec::with_capacity(AgentKind::NATIVE.len());
@@ -559,7 +563,9 @@ impl Daemon {
                 installed.push(kind);
             }
         }
-        rules::pick_start(&file, &windows, |kind| installed.contains(&kind))
+        rules::pick_start_for(&file, stage, role, &windows, |kind| {
+            installed.contains(&kind)
+        })
     }
 
     pub fn save_router_config(self: &Arc<Self>, json: &str) -> Result<(String, String)> {

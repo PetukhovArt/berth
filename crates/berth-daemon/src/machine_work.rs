@@ -453,16 +453,24 @@ impl Daemon {
         if !in_sandbox {
             accepts(hub, &config, requester).await?;
         }
-        let (kind, routed_model) = match harness.as_deref().filter(|h| !h.trim().is_empty()) {
-            Some(name) => (
-                AgentKind::parse(name)
-                    .filter(|kind| AgentKind::NATIVE.contains(kind))
-                    .ok_or_else(|| anyhow!("no harness `{name}` in berth"))?,
-                None,
-            ),
-            None => self.pick_routed_harness().await,
-        };
+        let (kind, routed_model, routed_effort) =
+            match harness.as_deref().filter(|h| !h.trim().is_empty()) {
+                Some(name) => (
+                    AgentKind::parse(name)
+                        .filter(|kind| AgentKind::NATIVE.contains(kind))
+                        .ok_or_else(|| anyhow!("no harness `{name}` in berth"))?,
+                    None,
+                    None,
+                ),
+                None => {
+                    let stage = role.as_ref().and_then(|launch| launch.run.stage.as_deref());
+                    let role_name = role.as_ref().map(|launch| launch.run.role.as_str());
+                    let picked = self.pick_routed_target(stage, role_name).await;
+                    (picked.kind, picked.model, picked.effort)
+                }
+            };
         let effective_model = model.clone().or(routed_model);
+        let effective_effort = effort.clone().or(routed_effort);
         let project_id = self.project_for(hub_key, project, &config).await?;
         if *isolation == Isolation::Container && role.is_some() {
             bail!(
@@ -484,7 +492,7 @@ impl Daemon {
             };
             let launch = ChatLaunch {
                 model: effective_model.clone(),
-                effort: effort.clone(),
+                effort: effective_effort.clone(),
                 prompt: Some(prompt.clone()),
                 definition: None,
                 access: None,
@@ -524,7 +532,7 @@ impl Daemon {
             name: name.clone(),
             kind,
             model: effective_model,
-            effort: effort.clone(),
+            effort: effective_effort,
             auto_title,
             starting_prompt: Some(prompt.clone()),
             definition: None,

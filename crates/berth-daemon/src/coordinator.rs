@@ -235,15 +235,15 @@ impl Daemon {
         }
         let detail = hub.work_item(key).await?;
         let prompt = prompt(key, &detail);
-        let kind = self.trusted_coordinator_kind(&worktree)?;
+        let target = self.trusted_coordinator_target(&worktree).await?;
         let made = self
             .create_agent_allowing(
                 CreateAgentSpec {
                     worktree,
                     name: crate::machine_work::short_key(key).to_owned(),
-                    kind,
-                    model: None,
-                    effort: None,
+                    kind: target.kind,
+                    model: target.model,
+                    effort: target.effort,
                     auto_title: false,
                     starting_prompt: Some(prompt.clone()),
                     definition: None,
@@ -264,7 +264,10 @@ impl Daemon {
         self.broadcast_agent(&agent)
     }
 
-    fn trusted_coordinator_kind(&self, worktree: &WorktreeId) -> Result<AgentKind> {
+    async fn trusted_coordinator_target(
+        &self,
+        worktree: &WorktreeId,
+    ) -> Result<crate::router::rules::RouteTarget> {
         let worktree = self
             .store
             .get_worktree(worktree)?
@@ -274,20 +277,24 @@ impl Daemon {
             .get_project(&worktree.project_id)?
             .with_context(crate::not_found::project)?;
         let config = crate::config::Config::load();
-        let kind = match crate::config::value_for_project(&config.coordinator_harness, &project) {
-            None => AgentKind::default(),
-            Some(harness) => AgentKind::parse(harness)
-                .filter(|kind| AgentKind::NATIVE.contains(kind))
-                .ok_or_else(|| {
-                    anyhow!("no harness `{harness}` in berth for coordinator_harness")
-                })?,
+        let target = match crate::config::value_for_project(&config.coordinator_harness, &project) {
+            None => self.pick_routed_target(Some("coordinator"), None).await,
+            Some(harness) => crate::router::rules::RouteTarget {
+                kind: AgentKind::parse(harness)
+                    .filter(|kind| AgentKind::NATIVE.contains(kind))
+                    .ok_or_else(|| {
+                        anyhow!("no harness `{harness}` in berth for coordinator_harness")
+                    })?,
+                model: None,
+                effort: None,
+            },
         };
-        if let Some(terminal) = crate::agent::terminal(kind) {
+        if let Some(terminal) = crate::agent::terminal(target.kind) {
             if let Err(e) = (terminal.trust_dir)(&worktree.path) {
                 tracing::warn!(error = %e, "trusting the coordinator's folder failed");
             }
         }
-        Ok(kind)
+        Ok(target)
     }
 
     pub(crate) async fn check_coordinators(self: &Arc<Self>, hub_key: &str, hub: &HubClient) {
