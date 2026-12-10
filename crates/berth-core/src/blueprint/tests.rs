@@ -198,7 +198,11 @@ fn session_mode_is_accepted_and_unknown_values_are_rejected() {
     assert_eq!(per_stage.blueprint.session, Some(SessionMode::PerStage));
     assert_eq!(per_stage.check(None), vec![]);
 
-    let omitted_text = SHIPPED.replace("  \"session\": \"single\",\n", "");
+    let omitted_text: String = SHIPPED
+        .lines()
+        .filter(|line| !line.contains(r#""session":"#))
+        .collect::<Vec<_>>()
+        .join("\n");
     let omitted = read(&omitted_text, None).unwrap();
     assert_eq!(omitted.blueprint.session, None);
     assert_eq!(omitted.check(None), vec![]);
