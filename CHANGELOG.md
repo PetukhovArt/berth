@@ -152,6 +152,7 @@
 - Changed the session header to give the session name the free width of one row: status is a dot and a word, the context meter a small bar with its percent, the view switch drops its key letters (each tab's tooltip names its key), and Run in terminal or chat mode, Switch model or agent, Checkpoints, Agent log, Share and Task note move into the `⋯` menu with their names
 - Changed the Channels section of the sidebar to list only the Channels you use: shared ones, those of running Agents, those with unread messages or an open question, and the open one; a "N more" row shows the rest, and the sidebar filter still searches them all
 - Changed the Channels section of the sidebar to also keep listed every Channel a person wrote in themselves; posts of Agents, rules and turn summaries do not count
+- Fixed `berth blueprint check`, `compile` and `apply` rejecting blueprints with the optional `session` field (`single` or `per-stage`)
 - Fixed `/rename` inside an Antigravity (`agy`) terminal session not updating the session's title in the sidebar and tabs
 - Fixed rule changes an Agent publishes as personal rules having no Approve or Reject once a team hub is set: their request in the Channel `rules` on this machine can be answered again
 - Fixed the chat width handle touching the text: it now sits in the gap beside the chat column

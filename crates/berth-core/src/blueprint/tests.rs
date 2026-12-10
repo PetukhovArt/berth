@@ -1,4 +1,4 @@
-use super::{read, Origin, Runner};
+use super::{read, Origin, Runner, SessionMode};
 use crate::rules::Step;
 
 const SHIPPED: &str = include_str!("../../tests/fixtures/jig-factory.blueprint.json");
@@ -186,4 +186,25 @@ fn a_failed_verification_goes_back_to_implementation_until_its_rounds_are_spent(
     );
     assert_eq!(rounds["if"]["then"][0]["transition"]["to"], "implement");
     assert!(rounds["if"]["else"][0]["card"].is_object());
+}
+
+#[test]
+fn session_mode_is_accepted_and_unknown_values_are_rejected() {
+    let single = read(SHIPPED, None).unwrap();
+    assert_eq!(single.blueprint.session, Some(SessionMode::Single));
+
+    let per_stage_text = SHIPPED.replace(r#""session": "single""#, r#""session": "per-stage""#);
+    let per_stage = read(&per_stage_text, None).unwrap();
+    assert_eq!(per_stage.blueprint.session, Some(SessionMode::PerStage));
+    assert_eq!(per_stage.check(None), vec![]);
+
+    let omitted_text = SHIPPED.replace("  \"session\": \"single\",\n", "");
+    let omitted = read(&omitted_text, None).unwrap();
+    assert_eq!(omitted.blueprint.session, None);
+    assert_eq!(omitted.check(None), vec![]);
+
+    let invalid_text = SHIPPED.replace(r#""session": "single""#, r#""session": "unknown""#);
+    let err = read(&invalid_text, None).err().unwrap();
+    assert_eq!(err.len(), 1, "{err:?}");
+    assert_eq!(err[0].origin, Origin::Blueprint);
 }

@@ -13,6 +13,14 @@ pub use compile::Runner;
 
 pub const SUPPORTED_VERSION: u64 = 1;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SessionMode {
+    #[default]
+    Single,
+    PerStage,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Blueprint {
@@ -20,6 +28,8 @@ pub struct Blueprint {
     pub schema: Option<String>,
     pub blueprint: u64,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<SessionMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     pub states: Vec<State>,
