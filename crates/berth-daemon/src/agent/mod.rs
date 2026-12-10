@@ -9,7 +9,6 @@ pub mod antigravity;
 pub mod chat;
 pub mod claude;
 pub mod codex;
-pub mod gemini;
 pub mod grok;
 pub mod setup;
 
@@ -111,13 +110,12 @@ pub struct Profile {
     pub setup: &'static Setup,
 }
 
-pub const ALL: [AgentKind; 8] = [
+pub const ALL: [AgentKind; 7] = [
     AgentKind::Claude,
     AgentKind::Codex,
     AgentKind::Cursor,
     AgentKind::OpenCode,
     AgentKind::Grok,
-    AgentKind::Gemini,
     AgentKind::Antigravity,
     AgentKind::Acp,
 ];
@@ -127,7 +125,6 @@ pub fn of(kind: AgentKind) -> &'static Profile {
         AgentKind::Claude => &claude::PROFILE,
         AgentKind::Codex => &codex::PROFILE,
         AgentKind::Grok => &grok::PROFILE,
-        AgentKind::Gemini => &gemini::PROFILE,
         AgentKind::Antigravity => &antigravity::PROFILE,
         AgentKind::Cursor => &chat::CURSOR,
         AgentKind::OpenCode => &chat::OPENCODE,
@@ -379,43 +376,6 @@ mod tests {
                     "--rules".to_string(),
                     crate::channel_posts::POST_GUIDANCE.to_string()
                 ],
-                true
-            )
-        );
-    }
-
-    #[test]
-    fn spawn_command_gemini_shapes() {
-        let strings = |args: &[&str]| args.iter().map(|a| a.to_string()).collect::<Vec<_>>();
-        assert_eq!(
-            spawn(
-                AgentKind::Gemini,
-                Launch {
-                    model: Some("gemini-2.5-pro"),
-                    effort: Some("high"),
-                    prompt: Some("fix it"),
-                    ..plain()
-                },
-                None
-            ),
-            (
-                "gemini".into(),
-                strings(&[
-                    "--approval-mode",
-                    "yolo",
-                    "--model",
-                    "gemini-2.5-pro",
-                    "--prompt-interactive",
-                    "fix it"
-                ]),
-                false
-            )
-        );
-        assert_eq!(
-            spawn_command(AgentKind::Gemini, Some("sid-7"), None, None, None),
-            (
-                "gemini".into(),
-                strings(&["--resume", "sid-7", "--approval-mode", "yolo"]),
                 true
             )
         );

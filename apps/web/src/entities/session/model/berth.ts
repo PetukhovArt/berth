@@ -5,9 +5,9 @@ import { watchUsageLimits } from './limits';
 import { holdRestored } from './restoredPrompts';
 import { rememberLaunchChoices } from './launchChoices';
 
-export type AgentKind = 'claude' | 'codex' | 'cursor' | 'opencode' | 'grok' | 'gemini' | 'antigravity' | 'acp';
+export type AgentKind = 'claude' | 'codex' | 'cursor' | 'opencode' | 'grok' | 'antigravity' | 'acp';
 export type Backend = 'chat' | 'terminal';
-export const AGENT_KIND_LABEL: Readonly<Record<AgentKind, string>> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', opencode: 'OpenCode', grok: 'Grok', gemini: 'Gemini', antigravity: 'Antigravity', acp: 'ACP' };
+export const AGENT_KIND_LABEL: Readonly<Record<AgentKind, string>> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', opencode: 'OpenCode', grok: 'Grok', antigravity: 'Antigravity', acp: 'ACP' };
 const LIMIT_KINDS: readonly AgentKind[] = ['claude', 'codex', 'grok'];
 const SECONDS_LIMIT = 1e11;
 const toMillis = (value: number) => (value < SECONDS_LIMIT ? value * 1000 : value);

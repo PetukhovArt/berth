@@ -138,7 +138,7 @@ enum Command {
         /// The task the new session starts on; multiple words need no quotes.
         #[arg(required = true, num_args = 1..)]
         task: Vec<String>,
-        /// Harness for the new session: claude, codex, grok, gemini or antigravity (default:
+        /// Harness for the new session: claude, codex, grok or antigravity (default:
         /// the same as this session's).
         #[arg(long, value_name = "KIND", value_parser = parse_agent_kind)]
         kind: Option<berth_core::AgentKind>,
@@ -177,7 +177,7 @@ enum Command {
             help = "Start point for a new --worktree branch (default: worktree_base in config.json, else develop, main or master)"
         )]
         base: Option<String>,
-        #[arg(long, value_name = "KIND", value_parser = parse_agent_kind, help = "Harness: claude, codex, grok, gemini or antigravity (default: the calling session's, else claude)")]
+        #[arg(long, value_name = "KIND", value_parser = parse_agent_kind, help = "Harness: claude, codex, grok or antigravity (default: the calling session's, else claude)")]
         kind: Option<berth_core::AgentKind>,
         #[arg(long, help = "Model the agent starts with (default: the agent's own)")]
         model: Option<String>,

@@ -41,7 +41,7 @@ project, in its main checkout or a new worktree.
 
 ## Key features
 
-- The Chat view, where the daemon keeps the conversation: Claude Code and Grok run in it or in a terminal, Codex, Gemini and Antigravity in a terminal, and Cursor, OpenCode and other ACP agents in the Chat view only.
+- The Chat view, where the daemon keeps the conversation: Claude Code and Grok run in it or in a terminal, Codex and Antigravity in a terminal, and Cursor, OpenCode and other ACP agents in the Chat view only.
 - The Inbox lists what waits on you: permission prompts and questions with Allow and Deny on the entry, finished turns you have not seen, and agents' questions posted to a Channel.
 - A Channel per task, keyed by its issue or its branch, where agents post summaries, results and questions, and people answer them.
 - A team hub you host on your network, with shared channels, `@agent` mentions, roles and an audit log.

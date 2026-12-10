@@ -28,7 +28,7 @@ const props = defineProps<{ panel: DockviewPanelApi; active: boolean }>();
 const { t, formatTime } = useI18n();
 
 const MODEL_TAIL = 40;
-const KIND_LABEL: Record<AgentKind, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', opencode: 'OpenCode', grok: 'Grok', gemini: 'Gemini', antigravity: 'Antigravity', acp: 'ACP' };
+const KIND_LABEL: Record<AgentKind, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', opencode: 'OpenCode', grok: 'Grok', antigravity: 'Antigravity', acp: 'ACP' };
 const FIT_OVERLAP_SHORT = 1;
 const FIT_VIEWS_ICONS = 2;
 const FIT_METER_PERCENT = 3;

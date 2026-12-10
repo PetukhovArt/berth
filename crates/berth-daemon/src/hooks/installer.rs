@@ -35,7 +35,7 @@ use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
 use super::windows_command;
-use crate::agent::{antigravity, claude, codex, gemini, grok, Hooks};
+use crate::agent::{antigravity, claude, codex, grok, Hooks};
 use crate::git_exclude::{add_to_block, remove_from_block, CREATED_HOOK_FILES_BLOCK};
 
 /// The hooks file's name under codex's home. Claude keeps its hooks in its
@@ -54,7 +54,6 @@ const CODEX_DIR: &str = ".codex";
 const GROK_DIR: &str = ".grok";
 const GROK_HOOKS_FILE: &str = "berth.json";
 const GEMINI_DIR: &str = ".gemini";
-const GEMINI_SETTINGS_FILE: &str = "settings.json";
 const ANTIGRAVITY_CONFIG_SUBDIR: &str = "config";
 const ANTIGRAVITY_DATA_SUBDIR: &str = "antigravity-cli";
 const CURSOR_TITLE_RULE_FILE: &str = "berth-title.mdc";
@@ -112,13 +111,6 @@ const GROK_EVENTS: &[(&str, Option<&str>)] = &[
     ("Stop", None),
     ("StopCancelled", None),
     ("StopFailure", None),
-    ("SessionStart", None),
-    ("Notification", None),
-];
-
-const GEMINI_EVENTS: &[(&str, Option<&str>)] = &[
-    ("UserPromptSubmit", None),
-    ("Stop", None),
     ("SessionStart", None),
     ("Notification", None),
 ];
@@ -393,24 +385,6 @@ pub fn install_grok_hooks(grok_home: &Path) -> Result<()> {
         GROK_HOOKS_FILE,
         &grok::HOOKS,
         GROK_EVENTS,
-        &[],
-    )
-}
-
-pub fn gemini_home() -> PathBuf {
-    berth_core::env::non_empty("GEMINI_CLI_HOME")
-        .map(PathBuf::from)
-        .or_else(berth_core::env::home_dir)
-        .unwrap_or_default()
-        .join(GEMINI_DIR)
-}
-
-pub fn install_gemini_hooks(gemini_home: &Path) -> Result<()> {
-    install_managed_hooks(
-        gemini_home,
-        GEMINI_SETTINGS_FILE,
-        &gemini::HOOKS,
-        GEMINI_EVENTS,
         &[],
     )
 }
@@ -826,58 +800,6 @@ mod tests {
         assert!(hooks["hooks"]["Notification"].is_array());
         assert!(hooks["hooks"]["StopCancelled"].is_array());
         assert!(hooks["hooks"].get("PermissionRequest").is_none());
-    }
-
-    #[test]
-    fn gemini_hooks_merge_into_its_settings_under_its_own_event_names() {
-        let tmp = tempfile::tempdir().unwrap();
-        std::fs::write(
-            tmp.path().join("settings.json"),
-            r#"{"model": {"name": "gemini-2.5-pro"}, "hooks": {"AfterAgent": [{"hooks": [{"type": "command", "command": "say done"}]}]}}"#,
-        )
-        .unwrap();
-        install_gemini_hooks(tmp.path()).unwrap();
-        install_gemini_hooks(tmp.path()).unwrap();
-        let settings = read_json(tmp.path(), "settings.json");
-        assert_eq!(settings["model"]["name"], json!("gemini-2.5-pro"));
-        let hooks = settings["hooks"].as_object().unwrap();
-        let mut keys = hooks.keys().map(String::as_str).collect::<Vec<_>>();
-        keys.sort_unstable();
-        assert_eq!(
-            keys,
-            ["AfterAgent", "BeforeAgent", "Notification", "SessionStart"]
-        );
-        let after = hooks["AfterAgent"].as_array().unwrap();
-        assert_eq!(after.len(), 2);
-        assert_eq!(after[0]["hooks"][0]["command"], json!("say done"));
-        assert_eq!(after[1]["_berthManaged"], json!(true));
-        let command = |event: &str| {
-            let managed = hooks[event]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|g| g["_berthManaged"] == json!(true))
-                .unwrap();
-            let cmd = managed["hooks"][0]["command"].as_str().unwrap();
-            if cfg!(windows) {
-                assert!(cmd.starts_with("powershell -NoProfile"), "{cmd}");
-                decode_utf16_base64(cmd.rsplit(' ').next().unwrap())
-            } else {
-                cmd.to_string()
-            }
-        };
-        let stop = command("AfterAgent");
-        assert!(stop.contains("/api/hooks/gemini?"), "{stop}");
-        assert!(stop.contains("hookEvent=Stop"), "{stop}");
-        let submit = command("BeforeAgent");
-        assert!(submit.contains("hookEvent=UserPromptSubmit"), "{submit}");
-        assert!(
-            !submit.contains(">/dev/null"),
-            "the body is context: {submit}"
-        );
-        assert!(hooks["BeforeAgent"][0]["hooks"][0]
-            .get("commandWindows")
-            .is_none());
     }
 
     #[test]

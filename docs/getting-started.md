@@ -25,7 +25,7 @@ starts the one on your `PATH`.
 ### Agent CLIs
 
 Berth runs the agent CLIs you already have. You need at least one on your `PATH`: `claude`, `codex`,
-`grok`, `gemini` or `agy`, or the CLI of an ACP agent such as `cursor-agent` or `opencode`.
+`grok` or `agy`, or the CLI of an ACP agent such as `cursor-agent` or `opencode`.
 
 ### Updates
 
@@ -102,7 +102,7 @@ agent the model, the effort and an optional first prompt. The form selects `Clau
 `sessions.default_kind` names another type:
 
 - `Claude` and `Grok` run in the Chat view. `Claude (terminal)` and `Grok (terminal)` run in a terminal.
-- Codex, Gemini and Antigravity open in a terminal.
+- Codex and Antigravity open in a terminal.
 - An ACP agent such as Cursor, OpenCode, Gemini, Antigravity or Kiro runs in the Chat view once you turn it on in
   Settings → Providers. It has no terminal.
 - A plain terminal runs a shell in the worktree.

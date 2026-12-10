@@ -68,7 +68,7 @@ pub const HOOK_NOT_OK: &str = r#"{"ok": false}"#;
 /// What a CLI's hook command does with this server's response body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HookDialect {
-    /// Claude, Codex and Gemini: the UserPromptSubmit/SessionStart hook pipes
+    /// Claude and Codex: the UserPromptSubmit/SessionStart hook pipes
     /// the body to the CLI's stdout as `hookSpecificOutput.additionalContext`,
     /// so on those events the body must be empty or the instruction.
     Injectable,
@@ -268,13 +268,7 @@ pub fn parse_event(hook_event: &str, payload: &HookPayload) -> Option<HookEvent>
             detail,
         },
         "Notification" => HookEvent::Notification {
-            notification_type: payload.notification_type.as_deref().map(|kind| {
-                match kind {
-                    "ToolPermission" => "permission_prompt",
-                    other => other,
-                }
-                .to_string()
-            }),
+            notification_type: payload.notification_type.clone(),
         },
         "PreToolUse" => HookEvent::PreToolUse {
             tool_name,
@@ -344,7 +338,7 @@ fn generate_token() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Claude/Codex/Gemini route: the UserPromptSubmit/SessionStart hook command
+/// Claude/Codex route: the UserPromptSubmit/SessionStart hook command
 /// pipes this response's body to stdout, so it must be empty or the injected
 /// instruction — never diagnostic JSON.
 async fn receive_injectable_hook(
@@ -820,49 +814,6 @@ mod tests {
             parse_event("StopCancelled", &payload),
             Some(HookEvent::Stop)
         ));
-    }
-
-    #[test]
-    fn gemini_payloads_carry_session_transcript_and_permission_wait() {
-        let start: HookPayload = serde_json::from_str(
-            r#"{"session_id":"3f2a9c1e-7b44-4d0a-9e51-0c6d2b8f1a77",
-                "transcript_path":"/home/me/.gemini/tmp/repo/chats/session-2026-12-02T10-00-3f2a9c1e.jsonl",
-                "cwd":"/w/feat","hook_event_name":"SessionStart",
-                "timestamp":"2026-12-02T10:00:00.000Z","source":"resume"}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            start.session_id().as_deref(),
-            Some("3f2a9c1e-7b44-4d0a-9e51-0c6d2b8f1a77")
-        );
-        assert!(start
-            .transcript_path
-            .as_deref()
-            .is_some_and(|path| path.ends_with("-3f2a9c1e.jsonl")));
-        match parse_event("SessionStart", &start) {
-            Some(HookEvent::SessionStart { source }) => {
-                assert_eq!(source.as_deref(), Some("resume"))
-            }
-            other => panic!("unexpected event: {other:?}"),
-        }
-        let wait: HookPayload = serde_json::from_str(
-            r#"{"session_id":"s","hook_event_name":"Notification",
-                "notification_type":"ToolPermission","message":"Allow shell?",
-                "details":{"tool":"run_shell_command"}}"#,
-        )
-        .unwrap();
-        match parse_event("Notification", &wait) {
-            Some(HookEvent::Notification { notification_type }) => {
-                assert_eq!(notification_type.as_deref(), Some("permission_prompt"));
-            }
-            other => panic!("unexpected event: {other:?}"),
-        }
-        let after: HookPayload = serde_json::from_str(
-            r#"{"session_id":"s","hook_event_name":"AfterAgent","prompt":"fix it",
-                "prompt_response":"Done.","stop_hook_active":false}"#,
-        )
-        .unwrap();
-        assert!(matches!(parse_event("Stop", &after), Some(HookEvent::Stop)));
     }
 
     #[tokio::test]

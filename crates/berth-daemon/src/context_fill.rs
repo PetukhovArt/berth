@@ -1,6 +1,5 @@
 use crate::agent::antigravity::session as antigravity;
 use crate::agent::claude::window as claude;
-use crate::agent::gemini::session as gemini;
 use crate::registry::Daemon;
 use berth_core::{env, AgentId, Backend, ContextFill, PrewarmInfo, SessionRef};
 use serde::Deserialize;
@@ -28,12 +27,6 @@ pub(crate) const CODEX_FORMAT: ContextFormat = ContextFormat {
     parse: codex_reading,
     locate: codex_transcript,
     window: transcript_window,
-};
-
-pub(crate) const GEMINI_FORMAT: ContextFormat = ContextFormat {
-    parse: gemini::reading,
-    locate: gemini::locate,
-    window: gemini::window,
 };
 
 pub(crate) const ANTIGRAVITY_FORMAT: ContextFormat = ContextFormat {

@@ -198,7 +198,6 @@ export const settings = {
       claude: 'Claude (chat)',
       codex: 'Codex',
       grok: 'Grok',
-      gemini: 'Gemini',
       antigravity: 'Antigravity',
       terminal: 'Terminal without an agent',
     },
