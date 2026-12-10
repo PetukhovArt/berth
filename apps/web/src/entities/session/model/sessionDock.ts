@@ -49,10 +49,13 @@ function createSessionDock() {
     (names) => {
       const api = dock.api.value;
       if (!api) return;
+      const linked = useExternalSessions()?.linked.value;
       for (const [key, name] of names) {
         const panel = api.getPanel(key);
-        if (!panel || panel.title === name) continue;
-        panel.api.setTitle(name);
+        if (panel && panel.title !== name) panel.api.setTitle(name);
+        const conversation = linked?.get(key);
+        const conversationPanel = conversation ? api.getPanel(externalKey(conversation)) : undefined;
+        if (conversationPanel && conversationPanel.title !== name) conversationPanel.api.setTitle(name);
       }
     },
   );

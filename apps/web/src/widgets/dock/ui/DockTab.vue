@@ -38,7 +38,10 @@ function kindOf({ id, component }: DockviewPanelApi): 'metrics' | 'search' | 'ru
 const states = useSessionStates();
 const conversationDot = (id: string) => states.value.get(id)?.status ?? external?.anyByKey.value.get(id)?.status ?? 'closed';
 const session = (id: string) => berth?.sessions.value.get(id);
-const tabName = () => session(props.panel.id)?.name ?? external?.anyByKey.value.get(props.panel.id)?.title ?? panelTitle(props.panel.title, props.panel.getParameters());
+const tabName = () => {
+  const host = external?.terminalOf.value.get(props.panel.id);
+  return session(props.panel.id)?.name ?? (host ? session(host)?.name : undefined) ?? external?.anyByKey.value.get(props.panel.id)?.title ?? panelTitle(props.panel.title, props.panel.getParameters());
+};
 
 async function close() {
   if (isFilePanel(props.panel.id) && !(await settleDirty([props.panel.id.slice(FILE_PANEL_PREFIX.length)]))) return;
