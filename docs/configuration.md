@@ -230,19 +230,18 @@ machine, so only a role with `store.team` (Admin by default) can save one.
 
 ## Chat or terminal
 
-A new Claude or Grok session opens in the chat view: berth drives the CLI over a protocol and keeps the
-transcript. Codex and Antigravity open in their terminal. In New Session the plain name is the chat (`Claude`) and the
+A new Claude, Grok or Antigravity session opens in the chat view: berth drives the CLI over a protocol and keeps the
+transcript. Codex opens in its terminal. In New Session the plain name is the chat (`Claude`) and the
 terminal sits beside it (`Claude (terminal)`). A session also switches either way from its row menu
 (`Run in terminal`, `Run in chat mode`) and resumes the same conversation; turns taken in the other view
 are not shown in the chat history. Sessions that already exist, and Resume or Continue of a
 conversation, keep the way they ran.
 
-An Antigravity session reports its turns through hooks berth adds under `_berthManaged` in
+Antigravity runs in the chat view over `agy acp` by default. Its terminal stays beside it. A terminal Antigravity session reports its turns through hooks berth adds under `_berthManaged` in
 `~/.gemini/config/hooks.json`; your own named hooks in that file stay as they are. berth starts
 `agy` with `--dangerously-skip-permissions`, passes `--model`, `--effort` and `--prompt-interactive`,
 resumes it with `--resume` after a restart, and reads the context meter and turn summary from its
-transcript file. Antigravity's chat (`agy acp`) is an ACP provider that stays off until you turn it
-on.
+transcript file.
 
 Settings > Providers turns the chat off per agent. By hand it is `config.json`:
 
@@ -505,7 +504,7 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `terminal.evictHiddenAfter` | `10` | Terminal | minutes a hidden session tab keeps its terminal; after that it frees it and reconnects with history when shown again. `0` keeps terminals |
 | `terminal.cursor_blink` | `true` | Terminal | blinking cursor |
 | `terminal.option_as_meta` | `true` on macOS, `false` elsewhere | Terminal | on macOS, Option+key sends Esc+key, so Option+B, Option+F and Option+Backspace work by word; off, Option types accented characters |
-| `sessions.default_kind` | `claude:terminal` | Sessions | the type New Session selects: `claude:terminal` (Claude in the terminal), `claude` (the Claude chat, or the terminal when that chat is off), `codex`, `grok`, `antigravity`, or `terminal` for a shell without an agent |
+| `sessions.default_kind` | `claude:terminal` | Sessions | the type New Session selects: `claude:terminal` (Claude in the terminal), `claude` (the Claude chat, or the terminal when that chat is off), `codex`, `grok`, `antigravity:terminal` (Antigravity in the terminal), `antigravity` (the Antigravity chat, or the terminal when that chat is off), or `terminal` for a shell without an agent |
 | `sessions.default_model` | empty | Sessions | model New Session fills in; empty lets the agent pick |
 | `sessions.default_effort` | empty | Sessions | effort New Session fills in; empty lets the agent pick |
 | `sessions.first_view` | `terminal` | Sessions | what an Agent session shows when you open it: its `terminal` (a chat agent has none and opens on its chat), its `chat`, or its `channel` when channels are available; the old value `agent` reads as `terminal` |

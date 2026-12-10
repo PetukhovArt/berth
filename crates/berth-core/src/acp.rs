@@ -282,7 +282,7 @@ pub const BUILT_IN_PROVIDERS: [BuiltInProvider; 9] = [
         command: "agy",
         args: &["acp"],
         driver: ACP_DRIVER,
-        on_by_default: false,
+        on_by_default: true,
     },
     BuiltInProvider {
         id: "gemini",

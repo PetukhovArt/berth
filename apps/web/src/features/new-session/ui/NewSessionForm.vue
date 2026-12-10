@@ -34,6 +34,7 @@ const ON_BEFORE_PROVIDERS_LOAD: { label: string; value: Kind }[] = [
   { label: 'Claude', value: 'claude' },
   { label: 'Codex', value: 'codex' },
   { label: 'Grok', value: 'grok' },
+  { label: 'Antigravity', value: 'antigravity' },
 ];
 const providers = useProviders();
 const kindStates = useKindStates();

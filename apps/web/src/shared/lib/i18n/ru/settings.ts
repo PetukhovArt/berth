@@ -201,7 +201,8 @@ export const settings: Translation<typeof en> = {
       claude: 'Claude (чат)',
       codex: 'Codex',
       grok: 'Grok',
-      antigravity: 'Antigravity',
+      antigravityTerminal: 'Antigravity (терминал)',
+      antigravity: 'Antigravity (чат)',
       terminal: 'Терминал без агента',
     },
     sessionsDefaultModel: {

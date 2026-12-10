@@ -198,7 +198,8 @@ export const settings = {
       claude: 'Claude (chat)',
       codex: 'Codex',
       grok: 'Grok',
-      antigravity: 'Antigravity',
+      antigravityTerminal: 'Antigravity (terminal)',
+      antigravity: 'Antigravity (chat)',
       terminal: 'Terminal without an agent',
     },
     sessionsDefaultModel: {

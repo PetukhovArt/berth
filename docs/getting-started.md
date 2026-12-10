@@ -101,9 +101,9 @@ main checkout, an existing worktree, or `New worktree…` with a new branch. Pic
 agent the model, the effort and an optional first prompt. The form selects `Claude (terminal)` unless
 `sessions.default_kind` names another type:
 
-- `Claude` and `Grok` run in the Chat view. `Claude (terminal)` and `Grok (terminal)` run in a terminal.
-- Codex and Antigravity open in a terminal.
-- An ACP agent such as Cursor, OpenCode, Gemini, Antigravity or Kiro runs in the Chat view once you turn it on in
+- `Claude`, `Grok` and `Antigravity` run in the Chat view. `Claude (terminal)`, `Grok (terminal)` and `Antigravity (terminal)` run in a terminal.
+- Codex opens in a terminal.
+- An ACP agent such as Cursor, OpenCode, Gemini or Kiro runs in the Chat view once you turn it on in
   Settings → Providers. It has no terminal.
 - A plain terminal runs a shell in the worktree.
 

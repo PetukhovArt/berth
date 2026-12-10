@@ -285,6 +285,7 @@ export const SETTINGS = {
       { value: 'claude', label: 'settings.def.sessionsDefaultKind.claude' },
       { value: 'codex', label: 'settings.def.sessionsDefaultKind.codex' },
       { value: 'grok', label: 'settings.def.sessionsDefaultKind.grok' },
+      { value: 'antigravity:terminal', label: 'settings.def.sessionsDefaultKind.antigravityTerminal' },
       { value: 'antigravity', label: 'settings.def.sessionsDefaultKind.antigravity' },
       { value: 'terminal', label: 'settings.def.sessionsDefaultKind.terminal' },
     ],
