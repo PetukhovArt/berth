@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use serde_json::{json, Value};
 
 use super::check::CLOSED;
-use super::{Blueprint, EventOn, Exit, Stage, StateKind};
+use super::{Blueprint, EventOn, Exit, SessionMode, Stage, StateKind};
 use crate::rules::decide::DEFAULT_DELIVERY;
 use crate::rules::validate::{validate, Problem, Seg};
 use crate::rules::Rule;
@@ -24,6 +24,7 @@ pub struct Runner {
     pub skip_gates: bool,
     pub team_review: bool,
     pub to: Option<String>,
+    pub session: Option<SessionMode>,
 }
 
 impl Runner {
@@ -36,6 +37,7 @@ impl Runner {
             skip_gates: true,
             team_review: false,
             to: None,
+            session: None,
         }
     }
 }
@@ -632,6 +634,130 @@ impl Compiler<'_> {
             }
         }
     }
+    fn session_mode(&self) -> SessionMode {
+        self.runner
+            .session
+            .or(self.blueprint.session)
+            .unwrap_or(SessionMode::PerStage)
+    }
+
+    fn coordinator_brief(&self) -> String {
+        let mut lines = vec![
+            format!(
+                "You are the single-session coordinator of the {} for {KEY}.",
+                self.blueprint.name
+            ),
+            "One session owns this ticket: delegate every work stage to its role subagent and never spawn extra top-level sessions.".to_owned(),
+            format!("The ticket: read it with its comments, berth tracker get {KEY}."),
+        ];
+        let stage_roles: Vec<String> = self
+            .blueprint
+            .stages
+            .iter()
+            .filter(|s| s.state.is_some())
+            .map(|s| format!("{} ({})", s.id, s.role))
+            .collect();
+        if !stage_roles.is_empty() {
+            lines.push(format!(
+                "Work stages and roles: {}.",
+                stage_roles.join(", ")
+            ));
+        }
+        let gates: Vec<&str> = self
+            .blueprint
+            .gates
+            .iter()
+            .map(|g| g.state.as_str())
+            .collect();
+        if !gates.is_empty() {
+            lines.push(format!(
+                "Human gates (ask the owner in this session and wait): {}.",
+                gates.join(", ")
+            ));
+        }
+        lines.push("Work in this worktree on its branch; keep the decision log and stage reports inside this session.".to_owned());
+        if self.runner.team_review {
+            lines.push(format!(
+                "When ready for review, open the merge request targeting {}.",
+                self.delivery_target()
+            ));
+        }
+        lines.join("\n")
+    }
+
+    fn single_session_rules(&mut self, out: &mut Vec<Value>) {
+        let non_end: Vec<String> = self
+            .blueprint
+            .states
+            .iter()
+            .filter(|s| s.kind != StateKind::End)
+            .map(|s| s.id.clone())
+            .collect();
+        for event in &self.blueprint.events {
+            let (on, work_item) = trigger_of(event.on);
+            match event.on {
+                EventOn::TicketTaken => {
+                    let mut run = json!({
+                        "id": "run",
+                        "project": self.runner.project,
+                        "isolation": self.runner.isolation,
+                        "branch": self.runner.branch,
+                        "prompt": self.coordinator_brief(),
+                    });
+                    if self.runner.team_review {
+                        run["base"] = json!(self.delivery_target());
+                    }
+                    if !self.runner.semaphores.is_empty() {
+                        run["semaphores"] = json!(self.runner.semaphores);
+                    }
+                    let mut steps = vec![json!({ "run_agent": run })];
+                    if let Some(to) = &event.to {
+                        steps.push(transition(NEW, to));
+                    }
+                    out.push(self.rule(
+                        format!("{} in {NEW}", event.on.name()),
+                        on,
+                        work_item,
+                        Some(eq("work_item.state", &berth_name(NEW))),
+                        steps,
+                    ));
+                }
+                EventOn::TicketClosed | EventOn::MrMerged => {
+                    let Some(to) = &event.to else {
+                        continue;
+                    };
+                    let states: Vec<String> =
+                        event.states.clone().unwrap_or_else(|| non_end.clone());
+                    for from in states {
+                        if &from == to {
+                            continue;
+                        }
+                        out.push(self.rule(
+                            format!("{} in {from}", event.on.name()),
+                            on,
+                            work_item,
+                            Some(eq("work_item.state", &berth_name(&from))),
+                            vec![transition(&from, to)],
+                        ));
+                    }
+                }
+                EventOn::MrReviewRequested => {
+                    if let Some(stage) = event.stage.as_deref().and_then(|s| self.stage(s)).cloned()
+                    {
+                        let steps = self.work(
+                            &stage,
+                            None,
+                            Started::Outside {
+                                merge_request: true,
+                            },
+                        );
+                        out.push(self.rule(event.on.name().to_owned(), on, work_item, None, steps));
+                    }
+                }
+                EventOn::TicketEdited | EventOn::MrReturned => {}
+            }
+        }
+    }
 }
 
 pub(super) fn compile(blueprint: &Blueprint, runner: &Runner) -> Result<Vec<Rule>, Vec<Problem>> {
@@ -641,11 +767,16 @@ pub(super) fn compile(blueprint: &Blueprint, runner: &Runner) -> Result<Vec<Rule
         problems: Vec::new(),
     };
     let mut values = Vec::new();
-    compiler.event_rules(&mut values);
-    compiler.stage_rules(&mut values);
-    compiler.gate_rules(&mut values);
-    compiler.answer_rules(&mut values);
-    compiler.reply_rules(&mut values);
+    match compiler.session_mode() {
+        SessionMode::Single => compiler.single_session_rules(&mut values),
+        SessionMode::PerStage => {
+            compiler.event_rules(&mut values);
+            compiler.stage_rules(&mut values);
+            compiler.gate_rules(&mut values);
+            compiler.answer_rules(&mut values);
+            compiler.reply_rules(&mut values);
+        }
+    }
     let mut problems = compiler.problems;
     let mut rules = Vec::new();
     for value in values {

@@ -4,7 +4,10 @@ use crate::rules::Step;
 const SHIPPED: &str = include_str!("../../tests/fixtures/jig-factory.blueprint.json");
 
 fn runner() -> Runner {
-    Runner::new("berth")
+    Runner {
+        session: Some(SessionMode::PerStage),
+        ..Runner::new("berth")
+    }
 }
 
 #[test]
@@ -211,4 +214,35 @@ fn session_mode_is_accepted_and_unknown_values_are_rejected() {
     let err = read(&invalid_text, None).err().unwrap();
     assert_eq!(err.len(), 1, "{err:?}");
     assert_eq!(err[0].origin, Origin::Blueprint);
+}
+
+#[test]
+fn single_session_blueprint_compiles_to_one_coordinator_session_rule() {
+    let source = read(SHIPPED, None).unwrap();
+    let rules = source.compile(&Runner::new("berth")).unwrap();
+    let names: Vec<&str> = rules.iter().map(|r| r.name.as_str()).collect();
+    assert!(
+        names.contains(&"jig factory: ticket.taken in new"),
+        "{names:?}"
+    );
+    assert!(
+        names.contains(&"jig factory: mr.review_requested"),
+        "{names:?}"
+    );
+    assert!(
+        !names.contains(&"jig factory: implement"),
+        "single-session mode should not generate per-stage implement rules: {names:?}"
+    );
+    assert!(
+        !names.contains(&"jig factory: gate plan-review"),
+        "single-session mode should not generate per-stage gate rules: {names:?}"
+    );
+    let taken = rules
+        .iter()
+        .find(|r| r.name == "jig factory: ticket.taken in new")
+        .unwrap();
+    let text = serde_json::to_string(taken).unwrap();
+    assert!(text.contains("single-session coordinator"), "{text}");
+    assert!(text.contains("role subagent"), "{text}");
+    assert!(!text.contains(r#""role":"#), "{text}");
 }
