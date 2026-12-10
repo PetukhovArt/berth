@@ -14,7 +14,7 @@
 use crate::agent;
 use crate::registry::{sanitize_title, Daemon};
 use anyhow::{Context, Result};
-use berth_core::{AgentId, Entity, ServerEvent, SessionRef, TerminalId};
+use berth_core::{AgentId, AgentKind, Entity, ServerEvent, SessionRef, TerminalId};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -89,7 +89,19 @@ impl CodexIndex {
 /// The name the CLI holds for one conversation, from whatever a hook
 /// reported about it. Used on the hook path, where it must answer before
 /// the auto-title instruction goes out.
-pub fn lookup(transcript: Option<&str>, session_id: Option<&str>) -> Option<String> {
+pub fn lookup(
+    kind: Option<AgentKind>,
+    transcript: Option<&str>,
+    session_id: Option<&str>,
+) -> Option<String> {
+    if let Some(kind) = kind {
+        let read = agent::history(kind)?.title?;
+        return read(
+            transcript.map(Path::new),
+            session_id.unwrap_or_default(),
+            &mut CodexIndex::default(),
+        );
+    }
     transcript
         .and_then(|t| claude_title(Path::new(t)))
         .or_else(|| session_id.and_then(|sid| CodexIndex::default().title(sid)))

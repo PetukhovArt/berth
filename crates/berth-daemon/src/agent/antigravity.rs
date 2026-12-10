@@ -1,5 +1,6 @@
 use super::setup::{Setup, AGENTS_SKILLS};
 use super::{no_args, no_env, History, HookContext, Hooks, Launch, Profile, Terminal};
+use crate::cli_title::CodexIndex;
 use crate::hooks::installer;
 use anyhow::Result;
 use std::path::Path;
@@ -26,7 +27,7 @@ pub static PROFILE: Profile = Profile {
     }),
     history: Some(History {
         transcripts: false,
-        title: None,
+        title: Some(title),
         last_answer: Some(session::last_answer),
         context: Some(&crate::context_fill::ANTIGRAVITY_FORMAT),
         session_choice: None,
@@ -43,6 +44,10 @@ pub static PROFILE: Profile = Profile {
         plugins: false,
     },
 };
+
+fn title(transcript: Option<&Path>, session_id: &str, _codex: &mut CodexIndex) -> Option<String> {
+    session::title(transcript, session_id)
+}
 
 pub const HOOKS: Hooks = Hooks {
     endpoint: "antigravity",

@@ -223,8 +223,14 @@ async fn serve() -> Result<()> {
                         | status::HookEvent::Stop
                         | status::HookEvent::SessionStart { .. }
                 ) {
+                    let kind = daemon
+                        .store
+                        .get_agent(&agent_id)
+                        .ok()
+                        .flatten()
+                        .map(|a| a.kind);
                     if let Some(title) =
-                        cli_title::lookup(transcript_path.as_deref(), session_id.as_deref())
+                        cli_title::lookup(kind, transcript_path.as_deref(), session_id.as_deref())
                     {
                         let _ = daemon.adopt_cli_title(&agent_id, &title);
                     }

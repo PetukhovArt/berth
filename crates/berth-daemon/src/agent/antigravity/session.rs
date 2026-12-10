@@ -3,8 +3,10 @@ use crate::hooks::installer::antigravity_data_dir;
 use crate::messenger::answer::tail;
 use crate::registry::Daemon;
 use berth_core::Agent;
+use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 const GEMINI_WINDOW: u64 = 1_048_576;
 const CLAUDE_WINDOW: u64 = 1_000_000;
@@ -102,6 +104,40 @@ pub(crate) fn last_answer(daemon: &Daemon, agent: &Agent) -> Option<String> {
     answer(&tail(&path)?)
 }
 
+pub(crate) fn title(hinted: Option<&Path>, session_id: &str) -> Option<String> {
+    if session_id.is_empty() {
+        return None;
+    }
+    let dir = hinted
+        .and_then(|p| p.ancestors().nth(5))
+        .filter(|d| d.join("conversation_summaries.db").is_file())
+        .map(Path::to_path_buf)
+        .unwrap_or_else(antigravity_data_dir);
+    title_in(&dir, session_id)
+}
+
+pub(crate) fn title_in(data_dir: &Path, session_id: &str) -> Option<String> {
+    if session_id.is_empty() {
+        return None;
+    }
+    let db = data_dir.join("conversation_summaries.db");
+    let conn = Connection::open_with_flags(
+        db,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .ok()?;
+    let _ = conn.busy_timeout(Duration::from_millis(50));
+    let raw: String = conn
+        .query_row(
+            "SELECT title FROM conversation_summaries WHERE conversation_id = ?1",
+            [session_id],
+            |row| row.get(0),
+        )
+        .ok()?;
+    let trimmed = raw.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,5 +200,43 @@ mod tests {
         assert_eq!(find_in(data.path(), "../etc"), None);
         assert_eq!(find_in(data.path(), ""), None);
         assert_eq!(transcript(Some(&compact), "other-id"), Some(compact));
+    }
+
+    #[test]
+    fn title_reads_conversation_summaries_and_tracks_renames() {
+        let data = tempfile::tempdir().unwrap();
+        assert_eq!(title_in(data.path(), SID), None);
+
+        let db = data.path().join("conversation_summaries.db");
+        let conn = Connection::open(&db).unwrap();
+        conn.execute(
+            "CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO conversation_summaries (conversation_id, title) VALUES (?1, '')",
+            [SID],
+        )
+        .unwrap();
+        assert_eq!(title_in(data.path(), SID), None);
+
+        conn.execute(
+            "UPDATE conversation_summaries SET title = '  WC-2635  ' WHERE conversation_id = ?1",
+            [SID],
+        )
+        .unwrap();
+        assert_eq!(title_in(data.path(), SID).as_deref(), Some("WC-2635"));
+
+        let transcript_path = data
+            .path()
+            .join("brain")
+            .join(SID)
+            .join(".system_generated/logs/transcript_full.jsonl");
+        assert_eq!(
+            title(Some(&transcript_path), SID).as_deref(),
+            Some("WC-2635")
+        );
+        assert_eq!(title(Some(&transcript_path), "unknown"), None);
     }
 }

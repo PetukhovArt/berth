@@ -483,8 +483,17 @@ async fn receive_hook(
             .store
             .agent_auto_title_pending(&agent_id)
             .unwrap_or(false)
-            && crate::cli_title::lookup(payload.transcript_path(), payload.session_id().as_deref())
-                .is_none();
+            && crate::cli_title::lookup(
+                state
+                    .store
+                    .get_agent(&agent_id)
+                    .ok()
+                    .flatten()
+                    .map(|a| a.kind),
+                payload.transcript_path(),
+                payload.session_id().as_deref(),
+            )
+            .is_none();
         let body = if inject {
             match dialect {
                 HookDialect::InjectSteps => inject_steps_envelope(AUTO_TITLE_INSTRUCTION),
