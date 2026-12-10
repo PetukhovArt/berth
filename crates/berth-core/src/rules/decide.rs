@@ -9,7 +9,6 @@ use super::filter::{context, holds, resolve, RuleEvent};
 use super::template::render;
 use crate::machines::Isolation;
 
-const DEFAULT_HARNESS: &str = "claude";
 pub(crate) const DEFAULT_DELIVERY: &str = "main";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -75,7 +74,8 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         base: Option<String>,
         prompt: String,
-        harness: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        harness: Option<String>,
         model: Option<String>,
         effort: Option<String>,
         on: RunOn,
@@ -607,10 +607,7 @@ impl Run<'_> {
                         .map(|branch| render(&branch.0, &here, false)),
                     base: run.base.as_ref().map(|base| render(&base.0, &here, false)),
                     prompt: render(&run.prompt.0, &here, true),
-                    harness: run
-                        .harness
-                        .clone()
-                        .unwrap_or_else(|| DEFAULT_HARNESS.to_owned()),
+                    harness: run.harness.clone(),
                     model: run.model.clone(),
                     effort: run.effort.clone(),
                     on: match &run.on {

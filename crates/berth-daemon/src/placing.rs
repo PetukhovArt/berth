@@ -123,7 +123,7 @@ pub(crate) async fn place_in(daemon: &Daemon, hubs: &RuleHubs, ask: PlaceAsk) ->
             branch,
             base: ask.base,
             definition: None,
-            harness: ask.harness,
+            harness: (!ask.harness.trim().is_empty()).then_some(ask.harness),
             model: ask.model,
             effort: ask.effort,
             prompt: prompt.to_owned(),

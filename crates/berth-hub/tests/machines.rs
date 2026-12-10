@@ -162,7 +162,7 @@ fn start(isolation: Isolation) -> MachineWork {
         branch: Some("fix-login".into()),
         base: None,
         definition: None,
-        harness: "claude".into(),
+        harness: Some("claude".into()),
         model: None,
         effort: None,
         prompt: "fix the login page".into(),

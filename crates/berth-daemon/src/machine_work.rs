@@ -453,9 +453,16 @@ impl Daemon {
         if !in_sandbox {
             accepts(hub, &config, requester).await?;
         }
-        let kind = AgentKind::parse(harness)
-            .filter(|kind| AgentKind::NATIVE.contains(kind))
-            .ok_or_else(|| anyhow!("no harness `{harness}` in berth"))?;
+        let (kind, routed_model) = match harness.as_deref().filter(|h| !h.trim().is_empty()) {
+            Some(name) => (
+                AgentKind::parse(name)
+                    .filter(|kind| AgentKind::NATIVE.contains(kind))
+                    .ok_or_else(|| anyhow!("no harness `{name}` in berth"))?,
+                None,
+            ),
+            None => self.pick_routed_harness().await,
+        };
+        let effective_model = model.clone().or(routed_model);
         let project_id = self.project_for(hub_key, project, &config).await?;
         if *isolation == Isolation::Container && role.is_some() {
             bail!(
@@ -476,7 +483,7 @@ impl Daemon {
                 base: base.as_deref(),
             };
             let launch = ChatLaunch {
-                model: model.clone(),
+                model: effective_model.clone(),
                 effort: effort.clone(),
                 prompt: Some(prompt.clone()),
                 definition: None,
@@ -516,7 +523,7 @@ impl Daemon {
             worktree: worktree.clone(),
             name: name.clone(),
             kind,
-            model: model.clone(),
+            model: effective_model,
             effort: effort.clone(),
             auto_title,
             starting_prompt: Some(prompt.clone()),
@@ -882,7 +889,7 @@ mod tests {
                     branch: Some("fix-login".into()),
                     base: None,
                     definition: None,
-                    harness: "claude".into(),
+                    harness: Some("claude".into()),
                     model: None,
                     effort: None,
                     prompt: "fix the login page".into(),

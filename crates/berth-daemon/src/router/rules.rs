@@ -422,6 +422,34 @@ fn target(entry: &str) -> Option<(AgentKind, Option<&str>)> {
     Some((kind, model))
 }
 
+pub fn pick_start(
+    file: &RouterFile,
+    windows: &[UsageWindow],
+    installed: impl Fn(AgentKind) -> bool,
+) -> (AgentKind, Option<String>) {
+    let candidates: Vec<(AgentKind, Option<String>)> = file
+        .fallback
+        .iter()
+        .filter_map(|entry| target(entry))
+        .filter(|(kind, _)| AgentKind::NATIVE.contains(kind) && installed(*kind))
+        .map(|(kind, model)| (kind, model.map(str::to_owned)))
+        .collect();
+    if let Some(found) = candidates
+        .iter()
+        .find(|(kind, _)| used(windows, *kind, None) < FULL_PERCENT)
+    {
+        return found.clone();
+    }
+    if let Some(first) = candidates.into_iter().next() {
+        return first;
+    }
+    let fallback = AgentKind::NATIVE
+        .into_iter()
+        .find(|kind| installed(*kind))
+        .unwrap_or_default();
+    (fallback, None)
+}
+
 fn next_in_chain(chain: &[String], f: &Facts) -> Option<RouteAction> {
     let targets = chain.iter().filter_map(|e| target(e)).collect::<Vec<_>>();
     let here = targets
@@ -667,5 +695,59 @@ then = [{ switch_model = { model = "sonnet", effort = "high" } }]
         let file = RouterFile::default();
         assert_eq!(parse(&render(&file).unwrap()).unwrap(), file);
         assert!(parse("schema_version = 2").is_err());
+    }
+
+    #[test]
+    fn pick_start_prefers_first_installed_and_available_from_fallback_chain() {
+        let file = RouterFile {
+            fallback: vec![
+                "antigravity:pro".into(),
+                "claude:opus".into(),
+                "codex".into(),
+            ],
+            ..RouterFile::default()
+        };
+        assert_eq!(
+            pick_start(&file, &[], |_| true),
+            (AgentKind::Antigravity, Some("pro".into()))
+        );
+        assert_eq!(
+            pick_start(&file, &[], |k| k != AgentKind::Antigravity),
+            (AgentKind::Claude, Some("opus".into()))
+        );
+        let limited = [UsageWindow {
+            kind: AgentKind::Antigravity,
+            window_minutes: 300,
+            used_percent: 100.0,
+            resets_at_ms: 0,
+        }];
+        assert_eq!(
+            pick_start(&file, &limited, |_| true),
+            (AgentKind::Claude, Some("opus".into()))
+        );
+        let all_limited = [
+            UsageWindow {
+                kind: AgentKind::Antigravity,
+                window_minutes: 300,
+                used_percent: 100.0,
+                resets_at_ms: 0,
+            },
+            UsageWindow {
+                kind: AgentKind::Claude,
+                window_minutes: 300,
+                used_percent: 100.0,
+                resets_at_ms: 0,
+            },
+            UsageWindow {
+                kind: AgentKind::Codex,
+                window_minutes: 300,
+                used_percent: 100.0,
+                resets_at_ms: 0,
+            },
+        ];
+        assert_eq!(
+            pick_start(&file, &all_limited, |_| true),
+            (AgentKind::Antigravity, Some("pro".into()))
+        );
     }
 }

@@ -550,6 +550,18 @@ impl Daemon {
         Ok((config::to_json(&file)?, path.display().to_string()))
     }
 
+    pub(crate) async fn pick_routed_harness(&self) -> (AgentKind, Option<String>) {
+        let file = self.provider_errors.router_file();
+        let windows = crate::usage_limits::cached();
+        let mut installed = Vec::with_capacity(AgentKind::NATIVE.len());
+        for kind in AgentKind::NATIVE {
+            if self.cli_available(kind).await {
+                installed.push(kind);
+            }
+        }
+        rules::pick_start(&file, &windows, |kind| installed.contains(&kind))
+    }
+
     pub fn save_router_config(self: &Arc<Self>, json: &str) -> Result<(String, String)> {
         let (file, text) = config::from_json(json)?;
         let path = router_path();

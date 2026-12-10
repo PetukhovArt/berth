@@ -60,7 +60,8 @@ pub enum MachineWork {
         base: Option<String>,
         #[serde(default)]
         definition: Option<String>,
-        harness: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        harness: Option<String>,
         #[serde(default)]
         model: Option<String>,
         #[serde(default)]
@@ -405,9 +406,11 @@ impl Store {
                 reaches,
                 ..
             } => {
-                if project.id.trim().is_empty() || harness.trim().is_empty() {
+                if project.id.trim().is_empty()
+                    || harness.as_deref().is_some_and(|h| h.trim().is_empty())
+                {
                     return Err(Refusal::Invalid(
-                        "placed work names its hub Project and its harness".into(),
+                        "placed work names its hub Project and a non-empty harness when set".into(),
                     ));
                 }
                 if prompt.trim().is_empty() {

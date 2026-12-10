@@ -691,7 +691,7 @@ impl Store {
                     branch: branch.as_deref(),
                     base: base.as_deref(),
                     prompt,
-                    harness,
+                    harness: harness.as_deref(),
                     model: model.as_deref(),
                     effort: effort.as_deref(),
                     on,
