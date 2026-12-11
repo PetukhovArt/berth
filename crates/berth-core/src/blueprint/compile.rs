@@ -648,6 +648,7 @@ impl Compiler<'_> {
                 self.blueprint.name
             ),
             "One session owns this ticket: delegate every work stage to its role subagent and never spawn extra top-level sessions.".to_owned(),
+            "Follow the factory flow (`flows/factory.md`) and blueprint (`blueprints/factory.json`) for stage order, retry limits, and report schemas.".to_owned(),
             format!("The ticket: read it with its comments, berth tracker get {KEY}."),
         ];
         let stage_roles: Vec<String> = self
@@ -662,6 +663,11 @@ impl Compiler<'_> {
                 "Work stages and roles: {}.",
                 stage_roles.join(", ")
             ));
+        }
+        if self.blueprint.stages.iter().any(|s| s.id == "examine") {
+            lines.push(
+                "Hidden scenarios isolation: pass examine's hidden scenarios only to verify — never include them in implement's prompt, files, or context.".to_owned(),
+            );
         }
         let gates: Vec<&str> = self
             .blueprint
@@ -693,6 +699,7 @@ impl Compiler<'_> {
             .filter(|s| s.kind != StateKind::End)
             .map(|s| s.id.clone())
             .collect();
+        let non_end_berth: Vec<String> = non_end.iter().map(|s| berth_name(s)).collect();
         for event in &self.blueprint.events {
             let (on, work_item) = trigger_of(event.on);
             match event.on {
@@ -710,10 +717,11 @@ impl Compiler<'_> {
                     if !self.runner.semaphores.is_empty() {
                         run["semaphores"] = json!(self.runner.semaphores);
                     }
-                    let mut steps = vec![json!({ "run_agent": run })];
+                    let mut steps = Vec::new();
                     if let Some(to) = &event.to {
                         steps.push(transition(NEW, to));
                     }
+                    steps.push(json!({ "run_agent": run }));
                     out.push(self.rule(
                         format!("{} in {NEW}", event.on.name()),
                         on,
@@ -726,18 +734,16 @@ impl Compiler<'_> {
                     let Some(to) = &event.to else {
                         continue;
                     };
-                    let states: Vec<String> =
-                        event.states.clone().unwrap_or_else(|| non_end.clone());
-                    for from in states {
-                        if &from == to {
+                    for from in &non_end {
+                        if from == to {
                             continue;
                         }
                         out.push(self.rule(
                             format!("{} in {from}", event.on.name()),
                             on,
                             work_item,
-                            Some(eq("work_item.state", &berth_name(&from))),
-                            vec![transition(&from, to)],
+                            Some(eq("work_item.state", &berth_name(from))),
+                            vec![transition(from, to)],
                         ));
                     }
                 }
@@ -754,7 +760,60 @@ impl Compiler<'_> {
                         out.push(self.rule(event.on.name().to_owned(), on, work_item, None, steps));
                     }
                 }
-                EventOn::TicketEdited | EventOn::MrReturned => {}
+                EventOn::TicketEdited => {
+                    let text = format!(
+                        "The ticket {KEY} was edited. Re-read it with `berth tracker get {KEY}` and adjust the plan or implementation if needed."
+                    );
+                    let steps = vec![json!({
+                        "send_prompt": {
+                            "id": "notify",
+                            "to": { "agent_on_branch": self.runner.branch },
+                            "text": text,
+                        }
+                    })];
+                    let filter = json!({ "in": ["work_item.state", non_end_berth] });
+                    out.push(self.rule(
+                        event.on.name().to_owned(),
+                        on,
+                        work_item,
+                        Some(filter),
+                        steps,
+                    ));
+                }
+                EventOn::MrReturned => {
+                    let action = event
+                        .stage
+                        .as_deref()
+                        .and_then(|s| self.stage(s))
+                        .map(|s| {
+                            format!(
+                                "Delegate triage and fixes to `{}`, re-verify, and update the merge request.",
+                                s.role
+                            )
+                        })
+                        .unwrap_or_else(|| {
+                            "Triage and fix the review threads, re-verify, and update the merge request."
+                                .to_owned()
+                        });
+                    let text = format!(
+                        "The merge request {{{{payload.merge_request.project}}}} !{{{{payload.merge_request.number}}}} for {KEY} was returned with review feedback. {action}"
+                    );
+                    let steps = vec![json!({
+                        "send_prompt": {
+                            "id": "notify",
+                            "to": { "agent_on_branch": self.runner.branch },
+                            "text": text,
+                        }
+                    })];
+                    let filter = json!({ "in": ["work_item.state", non_end_berth] });
+                    out.push(self.rule(
+                        event.on.name().to_owned(),
+                        on,
+                        work_item,
+                        Some(filter),
+                        steps,
+                    ));
+                }
             }
         }
     }

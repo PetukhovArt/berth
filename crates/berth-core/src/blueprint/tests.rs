@@ -246,8 +246,41 @@ fn single_session_blueprint_compiles_to_one_coordinator_session_rule() {
         .iter()
         .find(|r| r.name == "jig factory: ticket.taken in new")
         .unwrap();
+    assert!(
+        matches!(taken.reaction.steps.first(), Some(Step::Transition(_))),
+        "transition must happen before run_agent so ticket.closed fires while running: {:?}",
+        taken.reaction.steps
+    );
+    assert!(
+        matches!(taken.reaction.steps.get(1), Some(Step::RunAgent(_))),
+        "{:?}",
+        taken.reaction.steps
+    );
     let text = serde_json::to_string(taken).unwrap();
     assert!(text.contains("single-session coordinator"), "{text}");
     assert!(text.contains("role subagent"), "{text}");
+    assert!(text.contains("flows/factory.md"), "{text}");
+    assert!(text.contains("blueprints/factory.json"), "{text}");
+    assert!(text.contains("Hidden scenarios isolation"), "{text}");
     assert!(!text.contains(r#""role":"#), "{text}");
+
+    let edited = rules
+        .iter()
+        .find(|r| r.name == "jig factory: ticket.edited")
+        .expect("ticket.edited rule");
+    let edited_text = serde_json::to_string(edited).unwrap();
+    assert!(edited_text.contains("agent_on_branch"), "{edited_text}");
+
+    let returned = rules
+        .iter()
+        .find(|r| r.name == "jig factory: mr.returned")
+        .expect("mr.returned rule");
+    let returned_text = serde_json::to_string(returned).unwrap();
+    assert!(returned_text.contains("agent_on_branch"), "{returned_text}");
+    assert!(returned_text.contains("jig:fixer"), "{returned_text}");
+
+    assert!(
+        names.contains(&"jig factory: mr.merged in triage"),
+        "mr.merged must match while the single-session coordinator stays in triage: {names:?}"
+    );
 }
