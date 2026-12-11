@@ -365,6 +365,14 @@ fn kind_of(name: &str) -> Option<AgentKind> {
     }
 }
 
+fn effective_mtime_sql(alias: &str) -> String {
+    format!(
+        "CASE WHEN {alias}.harness = 'acp' \
+         THEN COALESCE(CAST(strftime('%s', (SELECT MAX(m.at) FROM messages m WHERE m.path = {alias}.path)) AS INTEGER) * 1000, 0) \
+         ELSE {alias}.mtime END"
+    )
+}
+
 fn append_meta_filters(
     filter: &SearchFilter<'_>,
     alias: &str,
@@ -393,7 +401,7 @@ fn append_meta_filters(
         values.push(Value::Text(session.to_owned()));
     }
     if let Some(since_ms) = filter.since_ms {
-        clauses.push(format!("{alias}.mtime >= ?"));
+        clauses.push(format!("({}) >= ?", effective_mtime_sql(alias)));
         values.push(Value::Integer(since_ms));
     }
 }
@@ -411,11 +419,12 @@ fn recent_conversations(
     } else {
         format!("WHERE {} ", clauses.join(" AND "))
     };
+    let mtime_expr = effective_mtime_sql("f");
     let sql = format!(
-        "SELECT f.harness, f.session, f.path, f.title, f.cwd, f.branch, MAX(f.mtime), COUNT(*) OVER () \
+        "SELECT f.harness, f.session, f.path, f.title, f.cwd, f.branch, MAX({mtime_expr}), COUNT(*) OVER () \
          FROM files f {where_sql}\
          GROUP BY f.harness, f.session \
-         ORDER BY MAX(f.mtime) DESC LIMIT ?"
+         ORDER BY MAX({mtime_expr}) DESC LIMIT ?"
     );
     values.push(Value::Integer(i64::from(limit)));
     let mut statement = conn.prepare(&sql)?;
@@ -453,13 +462,14 @@ fn fts_filtered_conversations(
     let mut values = terms.values();
     append_meta_filters(filter, "f", &mut clauses, &mut values);
     let where_sql = clauses.join(" AND ");
+    let mtime_expr = effective_mtime_sql("f");
     let sql = format!(
         "SELECT messages.harness, messages.session, f.path, f.title, f.cwd, f.branch, \
-         MAX(f.mtime), COUNT(*), MAX(messages.at), COUNT(*) OVER () \
+         MAX({mtime_expr}), COUNT(*), MAX(messages.at), COUNT(*) OVER () \
          FROM messages JOIN files f ON f.path = messages.path \
          WHERE {where_sql} \
          GROUP BY messages.harness, messages.session \
-         ORDER BY COALESCE(MAX(messages.at), '') DESC, MAX(f.mtime) DESC LIMIT ?"
+         ORDER BY COALESCE(MAX(messages.at), '') DESC, MAX({mtime_expr}) DESC LIMIT ?"
     );
     values.push(Value::Integer(i64::from(limit)));
     let mut statement = conn.prepare(&sql)?;
@@ -501,9 +511,9 @@ fn add_clean_fts_snippets(
          snippet(messages, 0, '', '', '…', 64) \
          FROM messages \
          WHERE messages.rowid IN (SELECT id FROM (SELECT rowid AS id, \
-         ROW_NUMBER() OVER (PARTITION BY harness, session ORDER BY at DESC) AS n \
+         ROW_NUMBER() OVER (PARTITION BY harness, session ORDER BY at DESC, rowid DESC) AS n \
          FROM messages WHERE {} AND (harness, session) IN (VALUES {wanted})) WHERE n <= ?) \
-         AND messages MATCH ? ORDER BY messages.at DESC",
+         AND messages MATCH ? ORDER BY messages.at DESC, messages.rowid DESC",
         terms.filter()
     );
     let mut values = terms.values();
@@ -586,13 +596,14 @@ fn like_filtered_conversations(
     let mut values: Vec<Value> = patterns.iter().cloned().map(Value::Text).collect();
     append_meta_filters(filter, "f", &mut clauses, &mut values);
     let where_sql = clauses.join(" AND ");
+    let mtime_expr = effective_mtime_sql("f");
     let sql = format!(
         "SELECT messages.harness, messages.session, f.path, f.title, f.cwd, f.branch, \
-         MAX(f.mtime), COUNT(*), MAX(messages.at), COUNT(*) OVER () \
+         MAX({mtime_expr}), COUNT(*), MAX(messages.at), COUNT(*) OVER () \
          FROM messages JOIN files f ON f.path = messages.path \
          WHERE {where_sql} \
          GROUP BY messages.harness, messages.session \
-         ORDER BY COALESCE(MAX(messages.at), '') DESC, MAX(f.mtime) DESC LIMIT ?"
+         ORDER BY COALESCE(MAX(messages.at), '') DESC, MAX({mtime_expr}) DESC LIMIT ?"
     );
     values.push(Value::Integer(i64::from(limit)));
     let mut statement = conn.prepare(&sql)?;
@@ -621,10 +632,10 @@ fn like_filtered_conversations(
         let wanted = vec!["(?, ?)"; hits.len()].join(", ");
         let snip_sql = format!(
             "SELECT harness, session, key, role, at, text FROM (\
-             SELECT harness, session, key, role, at, text, \
-             ROW_NUMBER() OVER (PARTITION BY harness, session ORDER BY at DESC) AS n \
+             SELECT harness, session, key, role, at, text, rowid, \
+             ROW_NUMBER() OVER (PARTITION BY harness, session ORDER BY at DESC, rowid DESC) AS n \
              FROM messages WHERE {like_clause} AND (harness, session) IN (VALUES {wanted})\
-             ) WHERE n <= ? ORDER BY at DESC"
+             ) WHERE n <= ? ORDER BY at DESC, rowid DESC"
         );
         let mut snip_values: Vec<Value> = patterns.iter().cloned().map(Value::Text).collect();
         for hit in hits.iter() {
@@ -721,7 +732,7 @@ mod tests {
                 "acp:agent-1",
                 "acp",
                 "agent-1",
-                3_000_000i64,
+                42i64,
                 Some("ACP chat"),
                 Some(r"D:\web-projects\berth"),
                 Some("main"),

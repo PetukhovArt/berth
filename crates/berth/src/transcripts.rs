@@ -1,12 +1,14 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context, Result};
 use berth_core::acp::{AcpItem, AcpItemAt};
 use berth_core::codec::{read_frame, write_frame};
+use berth_core::paths::canonical_or_raw;
 use berth_core::{AgentId, AgentKind, Backend, ClientRequest, ServerEvent};
 use berth_transcripts::search::{
-    find_conversations_by_session, search_filtered, store, IndexedConversation, SearchFilter,
+    find_conversations_by_session, indexed_file_offset, read_indexed_messages, search_filtered,
+    store, IndexedConversation, IndexedMessage, SearchFilter,
 };
 use berth_transcripts::transcript::{
     read_transcript_slice, SliceQuery, SLICE_DEFAULT_LIMIT, SLICE_DEFAULT_MAX_BYTES,
@@ -14,7 +16,7 @@ use berth_transcripts::transcript::{
 };
 use serde_json::{json, Value};
 
-use crate::client::{handshake, runtime, try_connect, Connection, ONE_SHOT_REQ_ID};
+use crate::client::{handshake, local_dir, runtime, try_connect, Connection, ONE_SHOT_REQ_ID};
 use crate::sessions::{find_any_session, finish, snapshot};
 use crate::triggers::parse_span;
 
@@ -68,8 +70,28 @@ fn since_ms(span: Option<&str>) -> Result<Option<i64>> {
     Ok(Some(now_ms.saturating_sub(delta_ms)))
 }
 
+fn resolve_cwd_filter(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if let Ok(dir) = local_dir(trimmed) {
+        return dir.to_string_lossy().into_owned();
+    }
+    let expanded = match (trimmed.strip_prefix("~/"), std::env::home_dir()) {
+        (Some(rest), Some(home)) => home.join(rest),
+        _ => PathBuf::from(trimmed),
+    };
+    canonical_or_raw(&expanded).to_string_lossy().into_owned()
+}
+
 pub fn search_in(db_path: &Path, req: &SearchRequest) -> Result<Value> {
     let since_ms = since_ms(req.since.as_deref())?;
+    let resolved_cwd = req
+        .cwd
+        .as_deref()
+        .map(resolve_cwd_filter)
+        .filter(|s| !s.is_empty());
     let Some(conn) = store::open_reader(db_path).map_err(anyhow::Error::msg)? else {
         return Ok(json!({
             "ok": true,
@@ -85,7 +107,7 @@ pub fn search_in(db_path: &Path, req: &SearchRequest) -> Result<Value> {
         &SearchFilter {
             query: req.query.as_deref(),
             kind: req.kind,
-            cwd: req.cwd.as_deref(),
+            cwd: resolved_cwd.as_deref(),
             branch: req.branch.as_deref(),
             session: req.session.as_deref(),
             since_ms,
@@ -170,13 +192,17 @@ fn read_indexed_file(conv: &IndexedConversation, req: &TranscriptRequest) -> Res
     }))
 }
 
-async fn fetch_acp_items(conn: &mut Connection, agent_id: &AgentId) -> Result<Vec<AcpItemAt>> {
+async fn fetch_acp_items(
+    conn: &mut Connection,
+    agent_id: &AgentId,
+    after: u64,
+) -> Result<Vec<AcpItemAt>> {
     write_frame(
         &mut conn.stream,
         &ClientRequest::AcpTranscript {
             req_id: ONE_SHOT_REQ_ID,
             agent: agent_id.clone(),
-            after: 0,
+            after,
         },
     )
     .await?;
@@ -192,6 +218,36 @@ async fn fetch_acp_items(conn: &mut Connection, agent_id: &AgentId) -> Result<Ve
             None => bail!("daemon closed the connection before replying"),
         }
     }
+}
+
+fn parse_acp_seq(key: &str) -> Option<u64> {
+    key.strip_prefix("acp:")?.parse::<u64>().ok()
+}
+
+fn indexed_msg_to_json(msg: IndexedMessage) -> Value {
+    json!({
+        "key": msg.key,
+        "role": msg.role,
+        "text": msg.text,
+        "tool": Value::Null,
+        "at": msg.at,
+    })
+}
+
+fn has_enough_acp_messages(msgs: &[Value], req: &TranscriptRequest, limit: usize) -> bool {
+    if let Some(before_key) = req.before.as_deref() {
+        return msgs
+            .iter()
+            .position(|m| m["key"].as_str() == Some(before_key))
+            .is_some_and(|idx| idx >= limit);
+    }
+    if let Some(reach_key) = req.reach.as_deref() {
+        return msgs
+            .iter()
+            .position(|m| m["key"].as_str() == Some(reach_key))
+            .is_some_and(|idx| idx >= limit / 2);
+    }
+    msgs.len() >= limit
 }
 
 fn acp_item_to_json(entry: AcpItemAt) -> Option<Value> {
@@ -251,8 +307,17 @@ fn clip_utf8_bytes(text: &str, max_bytes: usize) -> String {
     out
 }
 
+#[cfg(test)]
 fn slice_acp_messages(
     items: Vec<AcpItemAt>,
+    req: &TranscriptRequest,
+) -> Result<(Vec<Value>, bool, bool, bool)> {
+    let msgs: Vec<Value> = items.into_iter().filter_map(acp_item_to_json).collect();
+    slice_message_values(msgs, req)
+}
+
+fn slice_message_values(
+    mut msgs: Vec<Value>,
     req: &TranscriptRequest,
 ) -> Result<(Vec<Value>, bool, bool, bool)> {
     let limit = req
@@ -260,7 +325,6 @@ fn slice_acp_messages(
         .unwrap_or(SLICE_DEFAULT_LIMIT)
         .clamp(1, SLICE_MAX_LIMIT) as usize;
     let max_bytes = SLICE_DEFAULT_MAX_BYTES;
-    let mut msgs: Vec<Value> = items.into_iter().filter_map(acp_item_to_json).collect();
 
     let (mut has_earlier, mut has_later) = if let Some(before_key) = req.before.as_deref() {
         let idx = msgs
@@ -347,24 +411,75 @@ fn slice_acp_messages(
     Ok((msgs, truncated, has_earlier, has_later))
 }
 
-async fn read_acp_from_daemon(
+async fn fetch_acp_messages_bounded(
     conn: &mut Connection,
     agent_id: &AgentId,
+    last_seq: Option<u64>,
+    req: &TranscriptRequest,
+) -> Result<Vec<Value>> {
+    let limit = req
+        .limit
+        .unwrap_or(SLICE_DEFAULT_LIMIT)
+        .clamp(1, SLICE_MAX_LIMIT) as usize;
+    let anchor = req
+        .before
+        .as_deref()
+        .or(req.reach.as_deref())
+        .and_then(parse_acp_seq)
+        .or(last_seq);
+    let mut window = (limit as u64).saturating_mul(6).max(60);
+    loop {
+        let after = anchor.map_or(0, |seq| seq.saturating_sub(window));
+        let items = fetch_acp_items(conn, agent_id, after).await?;
+        let msgs: Vec<Value> = items.into_iter().filter_map(acp_item_to_json).collect();
+        if after == 0 || has_enough_acp_messages(&msgs, req, limit) {
+            return Ok(msgs);
+        }
+        window = window.saturating_mul(4);
+    }
+}
+
+struct AcpMeta {
     kind: AgentKind,
     title: Option<String>,
     cwd: Option<String>,
     branch: Option<String>,
+}
+
+async fn read_acp_from_daemon(
+    conn: &mut Connection,
+    agent_id: &AgentId,
+    meta: AcpMeta,
+    db_path: &Path,
     req: &TranscriptRequest,
 ) -> Result<Value> {
-    let items = fetch_acp_items(conn, agent_id).await?;
-    let (messages, truncated, has_earlier, has_later) = slice_acp_messages(items, req)?;
+    let acp_path = format!("acp:{}", agent_id.as_str());
+    let last_seq = store::open_reader(db_path)
+        .ok()
+        .flatten()
+        .and_then(|db| indexed_file_offset(&db, &acp_path).ok().flatten());
+    let msgs = match fetch_acp_messages_bounded(conn, agent_id, last_seq, req).await {
+        Ok(msgs) => msgs,
+        Err(err) => {
+            let fallback = store::open_reader(db_path)
+                .ok()
+                .flatten()
+                .and_then(|db| read_indexed_messages(&db, &acp_path).ok())
+                .filter(|rows| !rows.is_empty());
+            match fallback {
+                Some(rows) => rows.into_iter().map(indexed_msg_to_json).collect(),
+                None => return Err(err),
+            }
+        }
+    };
+    let (messages, truncated, has_earlier, has_later) = slice_message_values(msgs, req)?;
     Ok(json!({
         "ok": true,
-        "kind": kind.as_str(),
+        "kind": meta.kind.as_str(),
         "session": agent_id.as_str(),
-        "title": title,
-        "cwd": cwd,
-        "branch": branch,
+        "title": meta.title,
+        "cwd": meta.cwd,
+        "branch": meta.branch,
         "truncated": truncated,
         "has_earlier": has_earlier,
         "has_later": has_later,
@@ -373,42 +488,42 @@ async fn read_acp_from_daemon(
 }
 
 async fn read_live_session_fallback(
+    session: &str,
     req: &TranscriptRequest,
     db_path: &Path,
 ) -> Result<Option<Value>> {
     let Ok(stream) = try_connect().await else {
         return Ok(None);
     };
-    let Ok(mut daemon) = handshake(stream).await else {
+    let mut daemon = handshake(stream).await?;
+    let snap = snapshot(&mut daemon).await?;
+    let candidates: Vec<_> = match req.kind {
+        Some(want) => snap
+            .agents
+            .iter()
+            .filter(|a| a.kind == want || (a.backend == Backend::Chat && want.as_str() == "acp"))
+            .cloned()
+            .collect(),
+        None => snap.agents.clone(),
+    };
+    let Some(agent) = find_any_session(&candidates, session)? else {
         return Ok(None);
     };
-    let Ok(snap) = snapshot(&mut daemon).await else {
-        return Ok(None);
-    };
-    let Some(agent) = find_any_session(&snap.agents, &req.session)? else {
-        return Ok(None);
-    };
-    if let Some(want) = req.kind {
-        if agent.kind != want {
-            bail!(
-                "session `{}` is a {} session, not {}",
-                req.session,
-                agent.kind.as_str(),
-                want.as_str()
-            );
-        }
-    }
     let wt = snap.worktrees.iter().find(|w| w.id == agent.worktree_id);
     let cwd = wt.map(|w| w.path.display().to_string());
     let branch = wt.map(|w| w.branch.clone());
     if agent.backend == Backend::Chat {
+        let kind = AgentKind::parse("acp").unwrap_or(agent.kind);
         return read_acp_from_daemon(
             &mut daemon,
             &agent.id,
-            agent.kind,
-            Some(agent.name.clone()),
-            cwd,
-            branch,
+            AcpMeta {
+                kind,
+                title: Some(agent.name.clone()),
+                cwd,
+                branch,
+            },
+            db_path,
             req,
         )
         .await
@@ -430,13 +545,17 @@ async fn read_live_session_fallback(
 }
 
 pub async fn read(req: &TranscriptRequest) -> Result<Value> {
+    let session = req.session.trim();
+    if session.is_empty() {
+        bail!("session id or name cannot be empty");
+    }
     if req.reach.is_some() && req.before.is_some() {
         bail!("name either --reach or --before, not both");
     }
     let db_path = berth_core::paths::search_index_db();
     if let Some(conn) = store::open_reader(&db_path).map_err(anyhow::Error::msg)? {
-        let found = find_conversations_by_session(&conn, &req.session)?;
-        if let Some(conv) = pick_indexed(&req.session, found, req.kind)? {
+        let found = find_conversations_by_session(&conn, session)?;
+        if let Some(conv) = pick_indexed(session, found, req.kind)? {
             if let Some(agent_id) = conv.path.strip_prefix("acp:") {
                 let stream = try_connect()
                     .await
@@ -447,10 +566,13 @@ pub async fn read(req: &TranscriptRequest) -> Result<Value> {
                 return read_acp_from_daemon(
                     &mut daemon,
                     &AgentId(agent_id.to_owned()),
-                    kind,
-                    conv.title,
-                    conv.cwd,
-                    conv.branch,
+                    AcpMeta {
+                        kind,
+                        title: conv.title,
+                        cwd: conv.cwd,
+                        branch: conv.branch,
+                    },
+                    &db_path,
                     req,
                 )
                 .await;
@@ -459,11 +581,11 @@ pub async fn read(req: &TranscriptRequest) -> Result<Value> {
         }
     }
 
-    if let Some(doc) = read_live_session_fallback(req, &db_path).await? {
+    if let Some(doc) = read_live_session_fallback(session, req, &db_path).await? {
         return Ok(doc);
     }
 
-    bail!("no conversation or session matches `{}`", req.session)
+    bail!("no conversation or session matches `{}`", session)
 }
 
 pub fn run_transcript(req: TranscriptRequest) -> Result<()> {

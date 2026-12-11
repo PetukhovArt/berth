@@ -53,6 +53,37 @@ pub fn find_conversations_by_session(
     rows(conn, BY_PREFIX, params![query, chars])
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexedMessage {
+    pub key: String,
+    pub role: String,
+    pub text: String,
+    pub at: Option<String>,
+}
+
+pub fn indexed_file_offset(conn: &Connection, path: &str) -> rusqlite::Result<Option<u64>> {
+    let mut stmt = conn.prepare("SELECT MAX(offset) FROM files WHERE path = ?1")?;
+    let val: Option<i64> = stmt.query_row(params![path], |row| row.get(0))?;
+    Ok(val.and_then(|v| u64::try_from(v).ok()))
+}
+
+pub fn read_indexed_messages(
+    conn: &Connection,
+    path: &str,
+) -> rusqlite::Result<Vec<IndexedMessage>> {
+    let mut stmt = conn
+        .prepare("SELECT key, role, text, at FROM messages WHERE path = ?1 ORDER BY rowid ASC")?;
+    let rows = stmt.query_map(params![path], |row| {
+        Ok(IndexedMessage {
+            key: row.get(0)?,
+            role: row.get(1)?,
+            text: row.get(2)?,
+            at: row.get(3)?,
+        })
+    })?;
+    rows.collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

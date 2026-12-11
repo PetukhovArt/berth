@@ -380,7 +380,10 @@ pub fn read_transcript_slice(
         let mut budget = TRANSCRIPT_BYTES;
         loop {
             let (start, end) = match anchor {
-                Some(pos) => (pos.saturating_sub(budget), (pos + 64 * 1024).min(len)),
+                Some(pos) => (
+                    pos.saturating_sub(budget),
+                    pos.saturating_add(budget.max(64 * 1024)).min(len),
+                ),
                 None => (len.saturating_sub(budget), len),
             };
             let window = read_range(path, start, end).ok_or_else(|| {
@@ -423,9 +426,18 @@ pub fn read_transcript_slice(
             let mut msgs = parse_window(harness, &window, false);
             if let Some(idx) = msgs.iter().position(|m| m.key == reach_key) {
                 let half_limit = limit / 2;
-                let enough_before = idx >= half_limit || window.from_start;
-                let enough_after =
-                    (msgs.len() - 1 - idx) >= (limit - 1 - half_limit) || window.to_end;
+                let want_before = if window.to_end {
+                    limit.saturating_sub(msgs.len() - idx)
+                } else {
+                    half_limit
+                };
+                let want_after = if window.from_start {
+                    limit.saturating_sub(idx + 1)
+                } else {
+                    limit - 1 - half_limit
+                };
+                let enough_before = idx >= want_before || window.from_start;
+                let enough_after = (msgs.len() - 1 - idx) >= want_after || window.to_end;
                 if (enough_before && enough_after) || budget >= TRANSCRIPT_MAX_BYTES {
                     let mut win_start = idx.saturating_sub(half_limit);
                     let win_end = (win_start + limit).min(msgs.len());
@@ -588,6 +600,60 @@ mod tests {
         assert!(slice.has_earlier);
         assert!(slice.messages[0].text.ends_with('…'));
         assert!(serialized_len(&slice.messages[0]) <= 1024);
+    }
+
+    #[test]
+    fn slice_before_handles_oversized_anchor_line_and_reach_at_start_fills_limit() {
+        let file = write_claude_fixture(6, 70_000);
+        let tail = read_transcript_slice(
+            AgentKind::Claude,
+            file.path(),
+            SliceQuery {
+                limit: Some(6),
+                max_bytes: Some(SLICE_MAX_MAX_BYTES),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let last_key = tail.messages.last().unwrap().key.clone();
+        let before = read_transcript_slice(
+            AgentKind::Claude,
+            file.path(),
+            SliceQuery {
+                limit: Some(2),
+                before: Some(&last_key),
+                max_bytes: Some(SLICE_MAX_MAX_BYTES),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(before.messages.len(), 2);
+        assert!(before.messages[1].text.starts_with("msg-4"));
+
+        let small = write_claude_fixture(10, 10);
+        let first_all = read_transcript_slice(
+            AgentKind::Claude,
+            small.path(),
+            SliceQuery {
+                limit: Some(10),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let first_key = first_all.messages[0].key.clone();
+        let reached = read_transcript_slice(
+            AgentKind::Claude,
+            small.path(),
+            SliceQuery {
+                limit: Some(4),
+                reach: Some(&first_key),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(reached.messages.len(), 4);
+        assert!(!reached.has_earlier);
+        assert!(reached.has_later);
     }
 
     #[test]
