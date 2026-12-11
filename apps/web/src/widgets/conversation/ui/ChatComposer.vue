@@ -160,10 +160,14 @@ const DIRECT_ACTIONS: Readonly<Record<string, SlashAction>> = {
   mcp: 'mcp',
   settings: 'settings',
   config: 'settings',
+  reload: 'reload',
+  'reload-plugins': 'reload',
+  'reload-skills': 'reload',
+  'skills reload': 'reload',
 };
 
 function actionOf(name: string | undefined): SlashAction | undefined {
-  const key = name?.toLowerCase();
+  const key = name?.trim().replace(/\s+/g, ' ').toLowerCase();
   if (!key) return undefined;
   const fromList = visibleCommands.value.find((command) => command.name.toLowerCase() === key)?.action;
   if (fromList) return fromList;
@@ -203,7 +207,7 @@ async function reload() {
 
 async function sendDraft() {
   const text = draft.value.trim();
-  const action = actionOf(/^\/(\S+)$/.exec(text)?.[1]);
+  const action = actionOf(text.startsWith('/') ? text.slice(1) : undefined);
   if (action) {
     await runAction(action);
     return;

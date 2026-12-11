@@ -52,13 +52,6 @@ function builtIns(harness: Harness): SlashCommand[] {
   return BUILT_INS[harness].map((name) => ({ name, description: t(`chat.slash.builtIn.${BUILT_IN_KEY[name]}`) }));
 }
 
-function reloadCommands(): SlashCommand[] {
-  return [
-    { name: 'reload-plugins', description: t('chat.slash.reload.plugins'), action: 'reload' },
-    { name: 'reload-skills', description: t('chat.slash.reload.skills'), action: 'reload' },
-  ];
-}
-
 function dedupeCommands(commands: readonly SlashCommand[]): SlashCommand[] {
   const seen = new Set<string>();
   return commands.filter((command) => {
@@ -71,9 +64,8 @@ function dedupeCommands(commands: readonly SlashCommand[]): SlashCommand[] {
 
 async function acpCommands(source: { acpAgent: string; harness?: Harness | null; cwd?: string | null }): Promise<SlashCommand[]> {
   const state = await acpSessionState(source.acpAgent);
-  const canReload = state.caps.reload || source.harness === 'antigravity' || source.harness === 'codex' || source.harness === 'grok';
   const priority: SlashCommand[] = [
-    ...(canReload ? reloadCommands() : []),
+    { name: 'reload', description: t('chat.slash.reload.plugins'), action: 'reload' },
     { name: 'rename', description: t('chat.slash.builtIn.rename') },
     { name: 'clear', description: t('chat.slash.builtIn.clear') },
     { name: 'new', description: t('chat.slash.builtIn.new') },

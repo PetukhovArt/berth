@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Added unified chat-mode slash commands across ACP agents (`/rename`, `/clear`, `/new`, `/model`, `/mode`, `/effort`, `/context`, `/status`, `/stop`, `/diff`, `/mcp`, `/settings`, `/config`, `/reload-plugins`, `/reload-skills`) and Codex prompt autocomplete in chat mode
+- Added unified chat-mode slash commands across ACP agents (`/rename`, `/clear`, `/new`, `/model`, `/mode`, `/effort`, `/context`, `/status`, `/stop`, `/reload`, `/diff`, `/mcp`, `/settings`, `/config`) and Codex prompt autocomplete in chat mode
 - Added `berth search` and `berth transcript` CLI commands and `berth_search` and `berth_transcript` MCP tools to search and read bounded slices of indexed conversations across `claude`, `codex`, `grok`, `antigravity` and `acp`
 - Added single-session blueprint compilation (`"session": "single"`): compiles a factory blueprint into one coordinator `run_agent` session per ticket that delegates stages to role subagents instead of spawning separate per-stage sessions
 - Added `[factory.stages]` and `[factory.roles]` routing tables and `kind:model:effort` targets in `router.toml`, used by factory stages and coordinators with graceful fallback to the main `fallback` chain
