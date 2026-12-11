@@ -7,8 +7,8 @@ mod tool_exit;
 mod turn_files;
 
 pub use facts::{
-    head_of, id_of, read_tail_facts, renamed_title, session_facts, title_line, title_of, Head,
-    Last, SessionFacts, Tail,
+    berth_cwd_for_session, berth_cwd_in, head_of, id_of, read_tail_facts, renamed_title,
+    session_facts, title_line, title_of, Head, Last, SessionFacts, Tail,
 };
 pub use message::{
     antigravity_messages, claude_messages, codex_messages, grok_messages, Harness, Role,

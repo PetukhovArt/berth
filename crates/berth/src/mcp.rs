@@ -26,7 +26,13 @@ pub trait Backend {
         channel: Option<String>,
     ) -> Result<Value>;
     fn start(&self, req: &StartRequest) -> Result<Value>;
-    fn resume(&self, session: &str, prompt: Option<&str>) -> Result<Value>;
+    fn resume(
+        &self,
+        session: &str,
+        prompt: Option<&str>,
+        dir: Option<&str>,
+        project: Option<&str>,
+    ) -> Result<Value>;
     fn overlaps(&self, session: Option<&str>) -> Result<Value>;
     fn tracker(&self, call: &TrackerCall) -> Result<Value>;
     fn search(&self, req: &SearchRequest) -> Result<Value>;
@@ -69,8 +75,15 @@ impl Backend for Daemon {
         self.rt.block_on(start::start(req))
     }
 
-    fn resume(&self, session: &str, prompt: Option<&str>) -> Result<Value> {
-        self.rt.block_on(resume::resume(session, prompt))
+    fn resume(
+        &self,
+        session: &str,
+        prompt: Option<&str>,
+        dir: Option<&str>,
+        project: Option<&str>,
+    ) -> Result<Value> {
+        self.rt
+            .block_on(resume::resume(session, prompt, dir, project))
     }
 
     fn overlaps(&self, session: Option<&str>) -> Result<Value> {
@@ -176,7 +189,9 @@ fn tool_list() -> Value {
                 "type": "object",
                 "properties": {
                     "session": { "type": "string", "description": "Session id, unique id prefix or exact name (ended and archived included), or an agent conversation id" },
-                    "prompt": { "type": "string", "description": "The next prompt (default: none, the session only comes back)" }
+                    "prompt": { "type": "string", "description": "The next prompt (default: none, the session only comes back)" },
+                    "dir": { "type": "string", "description": "Worktree or repo directory to resume an indexed conversation in (overrides or supplies a missing folder)" },
+                    "project": { "type": "string", "description": "Project name, repo directory or worktree directory to resume an indexed conversation in" }
                 },
                 "required": ["session"]
             }
@@ -313,7 +328,12 @@ fn call_tool(backend: &dyn Backend, name: &str, args: &Value) -> Result<Value, S
         }
         "berth_resume" => {
             let session = args["session"].as_str().ok_or("`session` is required")?;
-            backend.resume(session, args["prompt"].as_str())
+            backend.resume(
+                session,
+                args["prompt"].as_str(),
+                args["dir"].as_str(),
+                args["project"].as_str(),
+            )
         }
         "berth_tracker" => {
             let call: TrackerCall = serde_json::from_value(args.clone())
@@ -476,7 +496,13 @@ mod tests {
             Ok(json!({ "ok": true, "session": { "id": "a9" }, "worktree_created": true }))
         }
 
-        fn resume(&self, session: &str, prompt: Option<&str>) -> Result<Value> {
+        fn resume(
+            &self,
+            session: &str,
+            prompt: Option<&str>,
+            _dir: Option<&str>,
+            _project: Option<&str>,
+        ) -> Result<Value> {
             self.resumed
                 .borrow_mut()
                 .push((session.into(), prompt.map(str::to_string)));

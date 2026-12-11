@@ -652,7 +652,7 @@ berth start <project> <prompt...> [--worktree <branch> [--base <ref>]] [--kind <
                          # start a new session in a project, opening on <prompt>; with --write or
                          # --read the session spans several Projects of one Workspace (see
                          # Workspace Worktrees)
-berth resume <session> [prompt...]
+berth resume <session> [prompt...] [--dir <dir> | --project <project>]
                          # bring back an ended or archived session and type the prompt into it
 berth overlaps [--session <session>]
                          # the modules a session's worktree changed and who else changes them
@@ -695,10 +695,12 @@ prefix or an exact name of any session, ended and archived ones included, or the
 the agent CLI. An ended or archived session comes back the way opening it in the app does: it is
 unarchived and restarted on its stored conversation. A conversation Berth did not start, but that
 Search has indexed, comes back as a new session in the worktree that holds the folder it ran in, as
-Continue in Berth does; with no such worktree the command fails and names the folder. A name or
-prefix that matches several sessions or conversations fails and lists them. A running session is
-not restarted. With a prompt, `resume` types it into the session as its next prompt, a few seconds
-after a restart so the agent is ready for it. It returns
+Continue in Berth does; when the index has no folder for it, `resume` looks up the session in
+Berth's database, then falls back to the calling session's worktree or the current directory, or
+uses `--dir <dir>` or `--project <project>` when given. With no matching worktree the command fails.
+A name or prefix that matches several sessions or conversations fails and lists them. A running
+session is not restarted. With a prompt, `resume` types it into the session as its next prompt, a
+few seconds after a restart so the agent is ready for it. It returns
 `{"ok": true, "session": {...}, "resumed": true, "sent": {"submitted", "bytes"}, "note": null}`, where
 `session` is the row `sessions` prints, `sent` is null without a prompt, and `note` says when the
 session was already running.
@@ -858,7 +860,7 @@ Inside a session the Channel defaults to the Work Item's key in a factory role r
 - `berth_notes` with optional `session`: the Task note of that session's worktree, by default the calling session's.
 - `berth_post` with `text` and optional `kind`, `options` and `channel`: the `berth post` document.
 - `berth_start` with `project`, `prompt` and optional `worktree`, `base`, `kind`, `model`, `effort`, `chat` and `name`: the `start` document, for starting an agent on a task in another project or worktree.
-- `berth_resume` with `session` and optional `prompt`: the `resume` document, for continuing a session that has ended or been archived, or a conversation Search knows.
+- `berth_resume` with `session` and optional `prompt`, `dir` and `project`: the `resume` document, for continuing a session that has ended or been archived, or a conversation Search knows.
 - `berth_overlaps` with optional `session`: the `overlaps` document, by default the calling session's.
 - `berth_search` with optional `query`, `kind`, `cwd`, `branch`, `session`, `since` and `limit`: the `search` document.
 - `berth_transcript` with `session` and optional `kind`, `limit`, `reach` and `before`: the `transcript` document.

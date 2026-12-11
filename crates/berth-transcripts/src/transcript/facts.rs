@@ -473,16 +473,61 @@ pub struct SessionFacts {
     pub branch: Option<String>,
 }
 
+pub fn berth_cwd_in(db: &Path, session_id: &str) -> Option<String> {
+    if session_id.trim().is_empty() {
+        return None;
+    }
+    let conn = Connection::open_with_flags(
+        db,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .ok()?;
+    let _ = conn.busy_timeout(Duration::from_millis(50));
+    let queries = [
+        "SELECT w.path FROM agents a \
+         JOIN worktrees w ON w.id = a.worktree_id \
+         WHERE a.claude_session_id = ?1 \
+         ORDER BY a.archived ASC, a.status_changed_at DESC \
+         LIMIT 1",
+        "SELECT w.path FROM terminals t \
+         JOIN worktrees w ON w.id = t.worktree_id \
+         WHERE t.session_id = ?1 \
+         LIMIT 1",
+        "SELECT COALESCE(\
+            (SELECT w.path FROM worktrees w WHERE w.project_id = o.project_id AND w.path = o.worktree_path LIMIT 1), \
+            (SELECT w.path FROM worktrees w WHERE w.project_id = o.project_id AND w.is_main = 1 LIMIT 1), \
+            o.worktree_path\
+         ) FROM orphaned_sessions o \
+         WHERE o.session_id = ?1 \
+         LIMIT 1",
+    ];
+    for sql in queries {
+        if let Ok(path) = conn.query_row(sql, [session_id], |row| row.get::<_, String>(0)) {
+            let trimmed = path.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_owned());
+            }
+        }
+    }
+    None
+}
+
+pub fn berth_cwd_for_session(session_id: &str) -> Option<String> {
+    berth_cwd_in(&berth_core::paths::db_path(), session_id)
+}
+
 pub fn session_facts(harness: Harness, path: &Path) -> SessionFacts {
     let head = head_of(harness, path);
+    let id = id_of(harness, path, &head);
     let title = [&head.custom, &head.ai, &head.summary, &head.prompt]
         .into_iter()
         .find_map(Option::as_deref)
         .map(|title| single_line(title, TITLE_CHARS));
+    let cwd = head.cwd.or_else(|| berth_cwd_for_session(&id));
     SessionFacts {
-        id: id_of(harness, path, &head),
+        id,
         title,
-        cwd: head.cwd,
+        cwd,
         branch: head.branch,
     }
 }

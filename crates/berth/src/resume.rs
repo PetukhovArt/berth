@@ -1,12 +1,15 @@
-use crate::client::{await_created, connect_or_spawn, Connection};
-use crate::sessions::{self, find_any_session, finish, session_json, snapshot};
+use crate::client::{await_created, connect_or_spawn, local_dir, Connection};
+use crate::sessions::{self, find_any_session, finish, session_json, snapshot, Snapshot};
+use crate::start::resolve_project;
 use anyhow::{bail, Context, Result};
 use berth_core::codec::write_frame;
 use berth_core::paths::{canonical_or_raw, contains};
 use berth_core::{
-    Agent, AgentId, AgentKind, Backend, ClientRequest, EntityId, Worktree, WorktreeId,
+    Agent, AgentId, AgentKind, Backend, ClientRequest, EntityId, Project, Workspace, Worktree,
+    WorktreeId,
 };
 use berth_transcripts::search::{find_conversations_by_session, store, IndexedConversation};
+use berth_transcripts::transcript::berth_cwd_for_session;
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -85,40 +88,138 @@ pub(crate) fn pick_conversation(
     }
 }
 
+#[derive(Default)]
+pub(crate) struct FallbackContext<'a> {
+    pub dir: Option<&'a Path>,
+    pub project: Option<(&'a str, Option<&'a Path>)>,
+    pub berth_cwd: Option<&'a str>,
+    pub caller_worktree: Option<&'a WorktreeId>,
+    pub current_dir: Option<&'a Path>,
+}
+
+fn calling_session_worktree(agents: &[Agent]) -> Option<WorktreeId> {
+    let caller = berth_core::env::non_empty(berth_core::env::AGENT_ID)
+        .or_else(|| berth_core::env::non_empty(berth_core::legacy::AGENT_ID))?;
+    agents
+        .iter()
+        .find(|a| a.id.as_str() == caller)
+        .map(|a| a.worktree_id.clone())
+}
+
 pub(crate) fn conversation_target(
     conversation: &IndexedConversation,
+    workspaces: &[Workspace],
+    projects: &[Project],
     worktrees: &[Worktree],
+    fallback: &FallbackContext<'_>,
 ) -> Result<(AgentKind, WorktreeId)> {
     let kind = AgentKind::parse(&conversation.harness)
         .filter(|kind| AgentKind::NATIVE.contains(kind))
         .with_context(|| {
+            let supported = AgentKind::NATIVE
+                .iter()
+                .map(AgentKind::as_str)
+                .collect::<Vec<_>>()
+                .join(", ");
             format!(
-                "conversation {} is a {} conversation; only a Claude, Codex or Grok one resumes as a session",
+                "conversation {} is a {} conversation; only {supported} conversations resume as a session",
                 conversation.session, conversation.harness
             )
         })?;
-    let cwd = conversation.cwd.as_deref().with_context(|| {
-        format!(
-            "the search index has no folder for conversation {}",
-            conversation.session
-        )
-    })?;
-    let worktree = worktree_for_dir(worktrees, Path::new(cwd)).with_context(|| {
-        format!(
-            "conversation {} ran in {cwd}, which is in no Berth worktree; add its repo with `berth add <dir>`",
-            conversation.session
-        )
-    })?;
-    Ok((kind, worktree.id.clone()))
+    if let Some(dir) = fallback.dir {
+        let worktree = worktree_for_dir(worktrees, dir).with_context(|| {
+            format!(
+                "{} is in no Berth worktree; add its repo with `berth add <dir>`",
+                dir.display()
+            )
+        })?;
+        return Ok((kind, worktree.id.clone()));
+    }
+    if let Some((query, as_dir)) = fallback.project {
+        if let Some(w) = as_dir.and_then(|d| worktree_for_dir(worktrees, d)) {
+            return Ok((kind, w.id.clone()));
+        }
+        let target = resolve_project(query, as_dir, workspaces, projects, worktrees)?;
+        let worktree = target
+            .worktree
+            .or_else(|| {
+                worktrees
+                    .iter()
+                    .find(|w| w.project_id == target.project && w.is_main)
+                    .or_else(|| worktrees.iter().find(|w| w.project_id == target.project))
+                    .map(|w| w.id.clone())
+            })
+            .with_context(|| format!("project `{query}` has no worktree"))?;
+        return Ok((kind, worktree));
+    }
+    if let Some(cwd) = conversation.cwd.as_deref() {
+        let worktree = worktree_for_dir(worktrees, Path::new(cwd)).with_context(|| {
+            format!(
+                "conversation {} ran in {cwd}, which is in no Berth worktree; add its repo with `berth add <dir>`",
+                conversation.session
+            )
+        })?;
+        return Ok((kind, worktree.id.clone()));
+    }
+    let worktree = fallback
+        .berth_cwd
+        .and_then(|cwd| worktree_for_dir(worktrees, Path::new(cwd)))
+        .map(|w| w.id.clone())
+        .or_else(|| {
+            fallback
+                .caller_worktree
+                .filter(|id| worktrees.iter().any(|w| &w.id == *id))
+                .cloned()
+        })
+        .or_else(|| {
+            fallback
+                .current_dir
+                .and_then(|dir| worktree_for_dir(worktrees, dir))
+                .map(|w| w.id.clone())
+        })
+        .with_context(|| {
+            format!(
+                "the search index has no folder for conversation {}, and neither the current session nor the current directory is in a Berth worktree; pass --dir <dir> or --project <project>",
+                conversation.session
+            )
+        })?;
+    Ok((kind, worktree))
 }
 
 async fn resume_conversation(
     conn: &mut Connection,
     query: &str,
-    worktrees: &[Worktree],
+    snapshot: &Snapshot,
+    dir: Option<&str>,
+    project: Option<&str>,
 ) -> Result<AgentId> {
+    if dir.is_some() && project.is_some() {
+        bail!("pass either `dir` or `project`, not both");
+    }
+    let dir_path = dir.map(local_dir).transpose()?;
+    let project_dir = project.and_then(|p| local_dir(p).ok());
     let conversation = pick_conversation(query, indexed_conversations(query)?)?;
-    let (kind, worktree) = conversation_target(&conversation, worktrees)?;
+    let berth_cwd = conversation
+        .cwd
+        .is_none()
+        .then(|| berth_cwd_for_session(&conversation.session))
+        .flatten();
+    let caller_worktree = calling_session_worktree(&snapshot.agents);
+    let current_dir = std::env::current_dir().ok();
+    let fallback = FallbackContext {
+        dir: dir_path.as_deref(),
+        project: project.map(|p| (p, project_dir.as_deref())),
+        berth_cwd: berth_cwd.as_deref(),
+        caller_worktree: caller_worktree.as_ref(),
+        current_dir: current_dir.as_deref(),
+    };
+    let (kind, worktree) = conversation_target(
+        &conversation,
+        &snapshot.workspaces,
+        &snapshot.projects,
+        &snapshot.worktrees,
+        &fallback,
+    )?;
     let created = ask(
         conn,
         CONVERSATION_REQ,
@@ -168,12 +269,19 @@ async fn deliver(
     Ok(json!({ "submitted": sent["submitted"], "bytes": sent["bytes"] }))
 }
 
-pub(crate) async fn resume(query: &str, prompt: Option<&str>) -> Result<Value> {
+pub(crate) async fn resume(
+    query: &str,
+    prompt: Option<&str>,
+    dir: Option<&str>,
+    project: Option<&str>,
+) -> Result<Value> {
     let query = query.trim();
     if query.is_empty() {
         bail!("name the session to resume: an id, an id prefix, a name or a conversation id");
     }
     let prompt = prompt.map(str::trim).filter(|p| !p.is_empty());
+    let dir = dir.map(str::trim).filter(|d| !d.is_empty());
+    let project = project.map(str::trim).filter(|p| !p.is_empty());
     let mut conn = connect_or_spawn().await?;
     let s = snapshot(&mut conn).await?;
     let (id, backend, booted) = match find_any_session(&s.agents, query)? {
@@ -207,7 +315,7 @@ pub(crate) async fn resume(query: &str, prompt: Option<&str>) -> Result<Value> {
             }
         }
         None => (
-            resume_conversation(&mut conn, query, &s.worktrees).await?,
+            resume_conversation(&mut conn, query, &s, dir, project).await?,
             Backend::Terminal,
             true,
         ),
@@ -235,8 +343,18 @@ pub(crate) async fn resume(query: &str, prompt: Option<&str>) -> Result<Value> {
     }))
 }
 
-pub fn run_resume(session: String, prompt: Option<String>) -> Result<()> {
-    finish(crate::client::runtime()?.block_on(resume(&session, prompt.as_deref())))
+pub fn run_resume(
+    session: String,
+    prompt: Option<String>,
+    dir: Option<String>,
+    project: Option<String>,
+) -> Result<()> {
+    finish(crate::client::runtime()?.block_on(resume(
+        &session,
+        prompt.as_deref(),
+        dir.as_deref(),
+        project.as_deref(),
+    )))
 }
 
 #[cfg(test)]
@@ -342,27 +460,68 @@ mod tests {
             worktree("root", "/no/such/repo"),
             worktree("fix", "/no/such/repo/.worktrees/fix"),
         ];
-        let target = |c: &IndexedConversation| conversation_target(c, &worktrees);
+        let empty = FallbackContext::default();
+        let target = |c: &IndexedConversation, fb: &FallbackContext<'_>| {
+            conversation_target(c, &[], &[], &worktrees, fb)
+        };
         assert_eq!(
-            target(&conversation(
-                "codex",
-                Some("/no/such/repo/.worktrees/fix/src")
-            ))
+            target(
+                &conversation("codex", Some("/no/such/repo/.worktrees/fix/src")),
+                &empty,
+            )
             .unwrap(),
             (AgentKind::Codex, WorktreeId("fix".into()))
         );
         assert_eq!(
-            target(&conversation("claude", Some("/no/such/repo")))
+            target(&conversation("claude", Some("/no/such/repo")), &empty)
                 .unwrap()
                 .1,
             WorktreeId("root".into())
         );
-        let err = target(&conversation("claude", Some("/elsewhere")))
+        let err = target(&conversation("claude", Some("/elsewhere")), &empty)
             .unwrap_err()
             .to_string();
         assert!(err.contains("no Berth worktree"), "{err}");
-        assert!(target(&conversation("claude", None)).is_err());
-        assert!(target(&conversation("acp", Some("/no/such/repo"))).is_err());
+        assert!(target(&conversation("claude", None), &empty).is_err());
+        let acp_err = target(&conversation("acp", Some("/no/such/repo")), &empty)
+            .unwrap_err()
+            .to_string();
+        assert!(acp_err.contains("antigravity"), "{acp_err}");
+        let caller = WorktreeId("fix".into());
+        assert_eq!(
+            target(
+                &conversation("antigravity", None),
+                &FallbackContext {
+                    caller_worktree: Some(&caller),
+                    current_dir: Some(Path::new("/no/such/repo")),
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+            (AgentKind::Antigravity, WorktreeId("fix".into()))
+        );
+        assert_eq!(
+            target(
+                &conversation("antigravity", None),
+                &FallbackContext {
+                    current_dir: Some(Path::new("/no/such/repo")),
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+            (AgentKind::Antigravity, WorktreeId("root".into()))
+        );
+        assert_eq!(
+            target(
+                &conversation("antigravity", Some("/elsewhere")),
+                &FallbackContext {
+                    dir: Some(Path::new("/no/such/repo/.worktrees/fix")),
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+            (AgentKind::Antigravity, WorktreeId("fix".into()))
+        );
     }
 
     #[test]

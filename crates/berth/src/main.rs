@@ -416,6 +416,20 @@ enum Command {
         session: String,
         #[arg(num_args = 0.., help = "The next prompt; multiple words need no quotes")]
         prompt: Vec<String>,
+        #[arg(
+            long,
+            value_name = "DIR",
+            conflicts_with = "project",
+            help = "Worktree or repo directory to resume an indexed conversation in"
+        )]
+        dir: Option<String>,
+        #[arg(
+            long,
+            value_name = "PROJECT",
+            conflicts_with = "dir",
+            help = "Project name, repo directory or worktree directory to resume an indexed conversation in"
+        )]
+        project: Option<String>,
     },
     #[command(
         about = "List as JSON the modules a session's worktree changed and the other agents changing the same ones"
@@ -1185,9 +1199,12 @@ fn main() -> Result<()> {
             text,
             no_enter,
         }) => sessions::run_send(session, text.join(" "), !no_enter),
-        Some(Command::Resume { session, prompt }) => {
-            resume::run_resume(session, Some(prompt.join(" ")))
-        }
+        Some(Command::Resume {
+            session,
+            prompt,
+            dir,
+            project,
+        }) => resume::run_resume(session, Some(prompt.join(" ")), dir, project),
         Some(Command::Overlaps { session }) => sessions::run_overlaps(session),
         Some(Command::Search {
             query,
