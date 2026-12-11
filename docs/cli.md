@@ -656,6 +656,11 @@ berth resume <session> [prompt...]
                          # bring back an ended or archived session and type the prompt into it
 berth overlaps [--session <session>]
                          # the modules a session's worktree changed and who else changes them
+berth search [query...] [--kind <claude|codex|grok|antigravity|acp>] [--cwd <dir>]
+             [--branch <branch>] [--session <id>] [--since <span>] [--limit <n>]
+                         # search indexed conversations across all Agent Kinds, or list recent ones
+berth transcript <session> [--kind <kind>] [--limit <n>] [--reach <key> | --before <key>]
+                         # read a bounded slice of messages from an indexed or live conversation
 ```
 
 Each prints one JSON object on stdout. On success it holds `"ok": true`. On failure it is
@@ -706,6 +711,21 @@ main branch, new files included. Each overlap is
 project (`session` and `branch` set, `member` null), or an Agent of another team member on the same task
 (`member` holds their name, `session` and `branch` are null), with the modules both change. The
 daemon works it out when asked. When the hub cannot answer, only the local overlaps are listed.
+
+`search` reads the local search index read-only without starting the daemon. Without a query it lists
+recent conversations ordered by modification time. `--cwd` matches any conversation under that
+directory, `--since` accepts spans like `24h` or `7d`, and `--limit` defaults to 20 (max 200). When
+the search index does not exist yet it returns `{"ok": true, "index_ready": false, "indexed": 0,
+"total_files": 0, "total": 0, "conversations": []}`. Otherwise each conversation carries `kind`,
+`session`, `title`, `cwd`, `branch`, `path`, `at`, `mtime`, `matches` and `snippets` (`key`, `role`,
+`at`, `snippet`).
+
+`transcript` reads a bounded slice of messages (default 50, max 200, capped at 48 KiB) from a
+conversation identified by conversation id, unique prefix or Berth session id/name. Use `--kind` to
+disambiguate when two Agent Kinds share a prefix, `--reach <key>` to center around a snippet key from
+`search`, or `--before <key>` to page older. It falls back to the daemon for live chat and ACP
+conversations. It returns `{"ok": true, "kind", "session", "title", "cwd", "branch", "truncated",
+"has_earlier", "has_later", "messages": [...]}`.
 
 ## Team channels
 
@@ -840,6 +860,8 @@ Inside a session the Channel defaults to the Work Item's key in a factory role r
 - `berth_start` with `project`, `prompt` and optional `worktree`, `base`, `kind`, `model`, `effort`, `chat` and `name`: the `start` document, for starting an agent on a task in another project or worktree.
 - `berth_resume` with `session` and optional `prompt`: the `resume` document, for continuing a session that has ended or been archived, or a conversation Search knows.
 - `berth_overlaps` with optional `session`: the `overlaps` document, by default the calling session's.
+- `berth_search` with optional `query`, `kind`, `cwd`, `branch`, `session`, `since` and `limit`: the `search` document.
+- `berth_transcript` with `session` and optional `kind`, `limit`, `reach` and `before`: the `transcript` document.
 - `berth_tracker` with `op` (`search`, `get`, `create`, `comment`, `label`, `link` or `binding`) and that call's fields: the [issue tracker](#issue-tracker) of the session's Workspace.
 
 Each tool returns the command's JSON as text. A failure sets `isError` and carries `{"ok": false, "error": "..."}`.

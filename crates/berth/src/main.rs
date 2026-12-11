@@ -16,6 +16,7 @@ mod shared_setup;
 mod start;
 mod store;
 mod tracker;
+mod transcripts;
 mod triggers;
 mod upgrade;
 mod workspace_worktree;
@@ -425,6 +426,40 @@ enum Command {
             help = "Session id, id prefix or exact name (default: the session running this command)"
         )]
         session: Option<String>,
+    },
+    #[command(
+        about = "Search indexed agent conversations across all harnesses or list recent ones; prints JSON"
+    )]
+    Search {
+        #[arg(num_args = 0.., help = "Text to search for; omit to list recent conversations")]
+        query: Vec<String>,
+        #[arg(long, value_name = "KIND", value_parser = transcripts::parse_searchable_kind, help = "Filter by agent kind: claude, codex, grok, antigravity or acp")]
+        kind: Option<berth_core::AgentKind>,
+        #[arg(long, value_name = "DIR", help = "Filter to conversations under this directory")]
+        cwd: Option<String>,
+        #[arg(long, value_name = "BRANCH", help = "Filter by git branch")]
+        branch: Option<String>,
+        #[arg(long, value_name = "ID", help = "Filter by session id or prefix")]
+        session: Option<String>,
+        #[arg(long, value_name = "SPAN", help = "Only conversations updated within this span, such as 24h or 7d")]
+        since: Option<String>,
+        #[arg(long, value_name = "N", help = "Maximum conversations to return (default 20, max 200)")]
+        limit: Option<u32>,
+    },
+    #[command(
+        about = "Read a bounded slice of messages from an indexed or live conversation transcript; prints JSON"
+    )]
+    Transcript {
+        #[arg(help = "Conversation id, unique id prefix, or Berth session id/name")]
+        session: String,
+        #[arg(long, value_name = "KIND", value_parser = transcripts::parse_searchable_kind, help = "Disambiguate by agent kind: claude, codex, grok, antigravity or acp")]
+        kind: Option<berth_core::AgentKind>,
+        #[arg(long, value_name = "N", help = "Maximum messages to return (default 50, max 200)")]
+        limit: Option<u32>,
+        #[arg(long, value_name = "KEY", conflicts_with = "before", help = "Center the slice around this message key")]
+        reach: Option<String>,
+        #[arg(long, value_name = "KEY", conflicts_with = "reach", help = "Read messages strictly before this message key")]
+        before: Option<String>,
     },
     #[command(
         about = "Serve MCP over stdio: tools to list sessions, see which need you, message one, start or resume one and list overlaps"
@@ -1128,6 +1163,40 @@ fn main() -> Result<()> {
             resume::run_resume(session, Some(prompt.join(" ")))
         }
         Some(Command::Overlaps { session }) => sessions::run_overlaps(session),
+        Some(Command::Search {
+            query,
+            kind,
+            cwd,
+            branch,
+            session,
+            since,
+            limit,
+        }) => {
+            let joined = query.join(" ");
+            let query = (!joined.trim().is_empty()).then_some(joined);
+            transcripts::run_search(transcripts::SearchRequest {
+                query,
+                kind,
+                cwd,
+                branch,
+                session,
+                since,
+                limit,
+            })
+        }
+        Some(Command::Transcript {
+            session,
+            kind,
+            limit,
+            reach,
+            before,
+        }) => transcripts::run_transcript(transcripts::TranscriptRequest {
+            session,
+            kind,
+            limit,
+            reach,
+            before,
+        }),
         Some(Command::Mcp) => mcp::run_mcp(),
         Some(Command::Kill) => client::run_kill(),
         Some(Command::Socket) => client::run_socket(),

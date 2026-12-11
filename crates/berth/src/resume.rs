@@ -328,8 +328,11 @@ mod tests {
         IndexedConversation {
             harness: harness.into(),
             session: "conv-1".into(),
+            path: "/conv-1.jsonl".into(),
             title: None,
             cwd: cwd.map(str::to_string),
+            branch: None,
+            mtime: 1,
         }
     }
 

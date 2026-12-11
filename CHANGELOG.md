@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `berth search` and `berth transcript` CLI commands and `berth_search` and `berth_transcript` MCP tools to search and read bounded slices of indexed conversations across `claude`, `codex`, `grok`, `antigravity` and `acp`
 - Added single-session blueprint compilation (`"session": "single"`): compiles a factory blueprint into one coordinator `run_agent` session per ticket that delegates stages to role subagents instead of spawning separate per-stage sessions
 - Added `[factory.stages]` and `[factory.roles]` routing tables and `kind:model:effort` targets in `router.toml`, used by factory stages and coordinators with graceful fallback to the main `fallback` chain
 - Added Antigravity CLI (`agy`) as an Agent: New Session opens it in the chat view over `agy acp` or in a terminal, `sessions.default_kind` takes `antigravity` and `antigravity:terminal`, a session switches between the two, and `berth start --kind antigravity` and `berth spawn --kind antigravity` open `agy` in a terminal with status, turn summary, context meter, question cards, role runs and resume after a restart, through hooks berth adds to `~/.gemini/config/hooks.json`

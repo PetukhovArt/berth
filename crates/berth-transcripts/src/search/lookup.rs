@@ -4,13 +4,16 @@ use rusqlite::{params, Connection, Params};
 pub struct IndexedConversation {
     pub harness: String,
     pub session: String,
+    pub path: String,
     pub title: Option<String>,
     pub cwd: Option<String>,
+    pub branch: Option<String>,
+    pub mtime: i64,
 }
 
-const BY_SESSION: &str = "SELECT harness, session, max(title), max(cwd) FROM files \
+const BY_SESSION: &str = "SELECT harness, session, path, title, cwd, branch, max(mtime) FROM files \
      WHERE session = ?1 GROUP BY harness, session ORDER BY max(mtime) DESC";
-const BY_PREFIX: &str = "SELECT harness, session, max(title), max(cwd) FROM files \
+const BY_PREFIX: &str = "SELECT harness, session, path, title, cwd, branch, max(mtime) FROM files \
      WHERE substr(session, 1, ?2) = ?1 GROUP BY harness, session ORDER BY max(mtime) DESC";
 
 fn rows(
@@ -23,8 +26,11 @@ fn rows(
         Ok(IndexedConversation {
             harness: row.get(0)?,
             session: row.get(1)?,
-            title: row.get(2)?,
-            cwd: row.get(3)?,
+            path: row.get(2)?,
+            title: row.get(3)?,
+            cwd: row.get(4)?,
+            branch: row.get(5)?,
+            mtime: row.get(6)?,
         })
     })?;
     found.collect()
@@ -78,8 +84,11 @@ mod tests {
             [IndexedConversation {
                 harness: "claude".into(),
                 session: "abc-1".into(),
+                path: "/a.jsonl".into(),
                 title: Some("fix".into()),
                 cwd: Some("/repo".into()),
+                branch: None,
+                mtime: 1,
             }]
         );
         let by_prefix = find_conversations_by_session(&conn, "abd").unwrap();

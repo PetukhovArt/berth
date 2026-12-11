@@ -3,6 +3,9 @@ use crate::client::runtime;
 use crate::resume;
 use crate::sessions;
 use crate::start::{self, parse_agent_kind, StartRequest};
+use crate::transcripts::{
+    self, parse_searchable_kind, SearchRequest, TranscriptRequest, SEARCHABLE_KINDS,
+};
 use anyhow::Result;
 use berth_core::tracker::TrackerCall;
 use berth_core::{AgentKind, EntryKind};
@@ -26,6 +29,8 @@ pub trait Backend {
     fn resume(&self, session: &str, prompt: Option<&str>) -> Result<Value>;
     fn overlaps(&self, session: Option<&str>) -> Result<Value>;
     fn tracker(&self, call: &TrackerCall) -> Result<Value>;
+    fn search(&self, req: &SearchRequest) -> Result<Value>;
+    fn transcript(&self, req: &TranscriptRequest) -> Result<Value>;
 }
 
 struct Daemon {
@@ -75,10 +80,19 @@ impl Backend for Daemon {
     fn tracker(&self, call: &TrackerCall) -> Result<Value> {
         crate::tracker::send(call, None)
     }
+
+    fn search(&self, req: &SearchRequest) -> Result<Value> {
+        transcripts::search(req)
+    }
+
+    fn transcript(&self, req: &TranscriptRequest) -> Result<Value> {
+        self.rt.block_on(transcripts::read(req))
+    }
 }
 
 fn tool_list() -> Value {
     let kinds: Vec<&str> = AgentKind::NATIVE.iter().map(|k| k.as_str()).collect();
+    let searchable_kinds: Vec<&str> = SEARCHABLE_KINDS.iter().map(|k| k.as_str()).collect();
     json!([
         {
             "name": "berth_sessions",
@@ -198,6 +212,37 @@ fn tool_list() -> Value {
                     "session": { "type": "string", "description": "Session id, unique id prefix or exact name (default: this session)" }
                 }
             }
+        },
+        {
+            "name": "berth_search",
+            "description": "Search indexed agent conversations across all Agent Kinds, or list recent conversations when query is omitted. Returns JSON with index_ready, indexed, total_files, total and conversations.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Text to search for; omit to list recent conversations" },
+                    "kind": { "type": "string", "enum": searchable_kinds, "description": "Filter by Agent Kind" },
+                    "cwd": { "type": "string", "description": "Filter to conversations under this directory" },
+                    "branch": { "type": "string", "description": "Filter by git branch" },
+                    "session": { "type": "string", "description": "Filter by session id or prefix" },
+                    "since": { "type": "string", "description": "Only conversations updated within this span, such as 24h or 7d" },
+                    "limit": { "type": "integer", "description": "Maximum conversations to return (default 20, max 200)" }
+                }
+            }
+        },
+        {
+            "name": "berth_transcript",
+            "description": "Read a bounded slice of messages from an indexed or live conversation transcript. Use reach to center around a snippet key or before to page older.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session": { "type": "string", "description": "Conversation id, unique id prefix, or Berth session id/name" },
+                    "kind": { "type": "string", "enum": searchable_kinds, "description": "Disambiguate by Agent Kind" },
+                    "limit": { "type": "integer", "description": "Maximum messages to return (default 50, max 200)" },
+                    "reach": { "type": "string", "description": "Center the slice around this message key" },
+                    "before": { "type": "string", "description": "Read messages strictly before this message key" }
+                },
+                "required": ["session"]
+            }
         }
     ])
 }
@@ -278,6 +323,41 @@ fn call_tool(backend: &dyn Backend, name: &str, args: &Value) -> Result<Value, S
             }
             backend.tracker(&call)
         }
+        "berth_search" => {
+            let text = |key: &str| args[key].as_str().map(str::to_string);
+            let kind = text("kind")
+                .map(|k| parse_searchable_kind(&k))
+                .transpose()?;
+            let limit = args["limit"]
+                .as_u64()
+                .map(|n| u32::try_from(n).unwrap_or(u32::MAX));
+            backend.search(&SearchRequest {
+                query: text("query"),
+                kind,
+                cwd: text("cwd"),
+                branch: text("branch"),
+                session: text("session"),
+                since: text("since"),
+                limit,
+            })
+        }
+        "berth_transcript" => {
+            let text = |key: &str| args[key].as_str().map(str::to_string);
+            let session = text("session").ok_or("`session` is required")?;
+            let kind = text("kind")
+                .map(|k| parse_searchable_kind(&k))
+                .transpose()?;
+            let limit = args["limit"]
+                .as_u64()
+                .map(|n| u32::try_from(n).unwrap_or(u32::MAX));
+            backend.transcript(&TranscriptRequest {
+                session,
+                kind,
+                limit,
+                reach: text("reach"),
+                before: text("before"),
+            })
+        }
         _ => return Err(format!("unknown tool `{name}`")),
     };
     Ok(match doc {
@@ -355,6 +435,8 @@ mod tests {
         started: RefCell<Vec<StartRequest>>,
         resumed: RefCell<Vec<(String, Option<String>)>>,
         overlaps_of: RefCell<Vec<Option<String>>>,
+        searched: RefCell<Vec<SearchRequest>>,
+        transcripts: RefCell<Vec<TranscriptRequest>>,
     }
 
     impl Backend for Stub {
@@ -411,6 +493,16 @@ mod tests {
                 .push(session.map(str::to_string));
             Ok(json!({ "ok": true, "touched": ["src/a"], "overlaps": [] }))
         }
+
+        fn search(&self, req: &SearchRequest) -> Result<Value> {
+            self.searched.borrow_mut().push(req.clone());
+            Ok(json!({ "ok": true, "index_ready": true, "indexed": 1, "total_files": 1, "total": 0, "conversations": [] }))
+        }
+
+        fn transcript(&self, req: &TranscriptRequest) -> Result<Value> {
+            self.transcripts.borrow_mut().push(req.clone());
+            Ok(json!({ "ok": true, "kind": "claude", "session": req.session, "truncated": false, "has_earlier": false, "has_later": false, "messages": [] }))
+        }
     }
 
     fn ask(stub: &Stub, req: Value) -> Value {
@@ -440,7 +532,9 @@ mod tests {
                 "berth_start",
                 "berth_resume",
                 "berth_tracker",
-                "berth_overlaps"
+                "berth_overlaps",
+                "berth_search",
+                "berth_transcript"
             ]
         );
         let start = &r["result"]["tools"][5]["inputSchema"];
@@ -448,6 +542,17 @@ mod tests {
         assert_eq!(
             start["properties"]["kind"]["enum"],
             json!(AgentKind::NATIVE.map(|k| k.as_str()))
+        );
+        let search_schema = &r["result"]["tools"][9]["inputSchema"];
+        assert_eq!(
+            search_schema["properties"]["kind"]["enum"],
+            json!(SEARCHABLE_KINDS.map(|k| k.as_str()))
+        );
+        let transcript_schema = &r["result"]["tools"][10]["inputSchema"];
+        assert_eq!(transcript_schema["required"], json!(["session"]));
+        assert_eq!(
+            transcript_schema["properties"]["kind"]["enum"],
+            json!(SEARCHABLE_KINDS.map(|k| k.as_str()))
         );
     }
 
@@ -617,5 +722,55 @@ mod tests {
             json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"berth_send","arguments":{}}}),
         );
         assert_eq!(r["error"]["code"], -32602);
+    }
+
+    #[test]
+    fn berth_search_and_transcript_pass_filters_and_validate_kind() {
+        let stub = Stub::default();
+        let r = ask(
+            &stub,
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"berth_search","arguments":{"query":"lantern","kind":"acp","cwd":"/repo","branch":"main","since":"24h","limit":5}}}),
+        );
+        assert_eq!(r["result"]["isError"], false);
+        assert_eq!(
+            *stub.searched.borrow(),
+            [SearchRequest {
+                query: Some("lantern".into()),
+                kind: Some(AgentKind::Acp),
+                cwd: Some("/repo".into()),
+                branch: Some("main".into()),
+                session: None,
+                since: Some("24h".into()),
+                limit: Some(5),
+            }]
+        );
+
+        let r = ask(
+            &stub,
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"berth_transcript","arguments":{"session":"s-1","kind":"codex","limit":20,"reach":"100:0"}}}),
+        );
+        assert_eq!(r["result"]["isError"], false);
+        assert_eq!(
+            *stub.transcripts.borrow(),
+            [TranscriptRequest {
+                session: "s-1".into(),
+                kind: Some(AgentKind::Codex),
+                limit: Some(20),
+                reach: Some("100:0".into()),
+                before: None,
+            }]
+        );
+
+        for (name, args) in [
+            ("berth_search", json!({"kind":"cursor"})),
+            ("berth_transcript", json!({})),
+            ("berth_transcript", json!({"session":"s-1","kind":"cursor"})),
+        ] {
+            let r = ask(
+                &stub,
+                json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":name,"arguments":args}}),
+            );
+            assert_eq!(r["error"]["code"], -32602, "{name} {args}");
+        }
     }
 }

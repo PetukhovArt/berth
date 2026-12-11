@@ -14,5 +14,9 @@ pub use message::{
     antigravity_messages, claude_messages, codex_messages, grok_messages, Harness, Role,
     TranscriptMessage,
 };
-pub use reader::{read_subagent_transcript_file, read_transcript_file, ReadFailed};
+pub use reader::{
+    read_subagent_transcript_file, read_transcript_file, read_transcript_slice, ReadFailed,
+    SliceError, SliceQuery, TranscriptSlice, SLICE_DEFAULT_LIMIT, SLICE_DEFAULT_MAX_BYTES,
+    SLICE_MAX_LIMIT, SLICE_MAX_MAX_BYTES, SLICE_MIN_MAX_BYTES,
+};
 pub use text::{owned, valid_id};
