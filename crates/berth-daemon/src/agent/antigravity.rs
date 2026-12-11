@@ -1,8 +1,6 @@
 use super::setup::{Setup, AGENTS_SKILLS};
-use super::{
-    no_args, no_env, CliTitle, History, HookContext, Hooks, Launch, Profile, Terminal, TitleKind,
-};
-use crate::cli_title::CodexIndex;
+use super::{no_args, no_env, History, HookContext, Hooks, Launch, Profile, Terminal, TitleKind};
+use crate::cli_title::TitleCache;
 use crate::hooks::installer;
 use anyhow::Result;
 use std::path::Path;
@@ -29,10 +27,7 @@ pub static PROFILE: Profile = Profile {
     }),
     history: Some(History {
         transcripts: false,
-        title: Some(CliTitle {
-            read: title,
-            kind: TitleKind::Auto,
-        }),
+        title: Some(title),
         last_answer: Some(session::last_answer),
         context: Some(&crate::context_fill::ANTIGRAVITY_FORMAT),
         session_choice: None,
@@ -50,8 +45,12 @@ pub static PROFILE: Profile = Profile {
     },
 };
 
-fn title(transcript: Option<&Path>, session_id: &str, _codex: &mut CodexIndex) -> Option<String> {
-    session::title(transcript, session_id)
+fn title(
+    transcript: Option<&Path>,
+    session_id: &str,
+    cache: &mut TitleCache,
+) -> Option<(String, TitleKind)> {
+    session::title(transcript, session_id, &mut cache.antigravity)
 }
 
 pub const HOOKS: Hooks = Hooks {

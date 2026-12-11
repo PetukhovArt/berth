@@ -79,7 +79,10 @@ fn read_range(path: &Path, start: u64, end: u64) -> Option<Window> {
     let mut end = end.min(len).max(start);
     file.seek(SeekFrom::Start(start)).ok()?;
     let mut buffer = Vec::new();
-    file.by_ref().take(end - start).read_to_end(&mut buffer).ok()?;
+    file.by_ref()
+        .take(end - start)
+        .read_to_end(&mut buffer)
+        .ok()?;
     if end < len && buffer.last() != Some(&b'\n') {
         let mut extra = Vec::new();
         let mut chunk = [0u8; 8192];
@@ -260,7 +263,11 @@ impl fmt::Display for SliceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SliceError::UnsupportedKind(kind) => {
-                write!(f, "transcript files are not supported for kind `{}`", kind.as_str())
+                write!(
+                    f,
+                    "transcript files are not supported for kind `{}`",
+                    kind.as_str()
+                )
             }
             SliceError::ReadFailed(err) => {
                 write!(f, "failed to read transcript `{}`", err.path.display())
@@ -417,7 +424,8 @@ pub fn read_transcript_slice(
             if let Some(idx) = msgs.iter().position(|m| m.key == reach_key) {
                 let half_limit = limit / 2;
                 let enough_before = idx >= half_limit || window.from_start;
-                let enough_after = (msgs.len() - 1 - idx) >= (limit - 1 - half_limit) || window.to_end;
+                let enough_after =
+                    (msgs.len() - 1 - idx) >= (limit - 1 - half_limit) || window.to_end;
                 if (enough_before && enough_after) || budget >= TRANSCRIPT_MAX_BYTES {
                     let mut win_start = idx.saturating_sub(half_limit);
                     let win_end = (win_start + limit).min(msgs.len());
@@ -586,6 +594,9 @@ mod tests {
     fn slice_rejects_unsupported_agent_kind() {
         let file = write_claude_fixture(1, 5);
         let err = read_transcript_slice(AgentKind::Acp, file.path(), SliceQuery::default());
-        assert!(matches!(err, Err(SliceError::UnsupportedKind(AgentKind::Acp))));
+        assert!(matches!(
+            err,
+            Err(SliceError::UnsupportedKind(AgentKind::Acp))
+        ));
     }
 }

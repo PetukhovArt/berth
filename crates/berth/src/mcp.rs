@@ -496,12 +496,16 @@ mod tests {
 
         fn search(&self, req: &SearchRequest) -> Result<Value> {
             self.searched.borrow_mut().push(req.clone());
-            Ok(json!({ "ok": true, "index_ready": true, "indexed": 1, "total_files": 1, "total": 0, "conversations": [] }))
+            Ok(
+                json!({ "ok": true, "index_ready": true, "indexed": 1, "total_files": 1, "total": 0, "conversations": [] }),
+            )
         }
 
         fn transcript(&self, req: &TranscriptRequest) -> Result<Value> {
             self.transcripts.borrow_mut().push(req.clone());
-            Ok(json!({ "ok": true, "kind": "claude", "session": req.session, "truncated": false, "has_earlier": false, "has_later": false, "messages": [] }))
+            Ok(
+                json!({ "ok": true, "kind": "claude", "session": req.session, "truncated": false, "has_earlier": false, "has_later": false, "messages": [] }),
+            )
         }
     }
 

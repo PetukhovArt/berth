@@ -1,3 +1,4 @@
+use crate::agent::TitleKind;
 use crate::context_fill::{Reading, Source, Windows};
 use crate::hooks::installer::antigravity_data_dir;
 use crate::messenger::answer::tail;
@@ -5,8 +6,9 @@ use crate::registry::Daemon;
 use berth_core::Agent;
 use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 const GEMINI_WINDOW: u64 = 1_048_576;
 const CLAUDE_WINDOW: u64 = 1_000_000;
@@ -104,16 +106,85 @@ pub(crate) fn last_answer(daemon: &Daemon, agent: &Agent) -> Option<String> {
     answer(&tail(&path)?)
 }
 
-pub(crate) fn title(hinted: Option<&Path>, session_id: &str) -> Option<String> {
+pub(crate) fn parse_history_renames(text: &str) -> HashMap<String, String> {
+    #[derive(Deserialize)]
+    struct Line {
+        display: Option<String>,
+        #[serde(rename = "conversationId")]
+        conversation_id: Option<String>,
+        r#type: Option<String>,
+    }
+    let mut names = HashMap::new();
+    for line in text.lines() {
+        let Ok(entry) = serde_json::from_str::<Line>(line) else {
+            continue;
+        };
+        if entry.r#type.as_deref() != Some("slash_command") {
+            continue;
+        }
+        let Some(cid) = entry.conversation_id.filter(|id| !id.is_empty()) else {
+            continue;
+        };
+        let Some(display) = entry.display else {
+            continue;
+        };
+        let Some(rest) = display.trim_start().strip_prefix("/rename") else {
+            continue;
+        };
+        if !rest.starts_with(char::is_whitespace) {
+            continue;
+        }
+        let name = rest.trim();
+        if !name.is_empty() {
+            names.insert(cid, name.to_owned());
+        }
+    }
+    names
+}
+
+#[derive(Default)]
+pub struct AntigravityRenames {
+    path: PathBuf,
+    stamp: Option<(SystemTime, u64)>,
+    names: HashMap<String, String>,
+}
+
+impl AntigravityRenames {
+    pub fn title_in(&mut self, data_dir: &Path, session_id: &str) -> Option<String> {
+        let path = data_dir.join("history.jsonl");
+        let stamp = std::fs::metadata(&path)
+            .ok()
+            .and_then(|m| Some((m.modified().ok()?, m.len())));
+        if path != self.path || stamp != self.stamp {
+            self.names = std::fs::read_to_string(&path)
+                .map(|text| parse_history_renames(&text))
+                .unwrap_or_default();
+            self.path = path;
+            self.stamp = stamp;
+        }
+        self.names.get(session_id).cloned()
+    }
+}
+
+pub(crate) fn title(
+    hinted: Option<&Path>,
+    session_id: &str,
+    renames: &mut AntigravityRenames,
+) -> Option<(String, TitleKind)> {
     if session_id.is_empty() {
         return None;
     }
     let dir = hinted
         .and_then(|p| p.ancestors().nth(5))
-        .filter(|d| d.join("conversation_summaries.db").is_file())
+        .filter(|d| {
+            d.join("conversation_summaries.db").is_file() || d.join("history.jsonl").is_file()
+        })
         .map(Path::to_path_buf)
         .unwrap_or_else(antigravity_data_dir);
-    title_in(&dir, session_id)
+    if let Some(name) = renames.title_in(&dir, session_id) {
+        return Some((name, TitleKind::User));
+    }
+    title_in(&dir, session_id).map(|name| (name, TitleKind::Auto))
 }
 
 pub(crate) fn title_in(data_dir: &Path, session_id: &str) -> Option<String> {
@@ -233,10 +304,26 @@ mod tests {
             .join("brain")
             .join(SID)
             .join(".system_generated/logs/transcript_full.jsonl");
+        let mut renames = AntigravityRenames::default();
         assert_eq!(
-            title(Some(&transcript_path), SID).as_deref(),
-            Some("WC-2635")
+            title(Some(&transcript_path), SID, &mut renames),
+            Some(("WC-2635".to_owned(), TitleKind::Auto))
         );
-        assert_eq!(title(Some(&transcript_path), "unknown"), None);
+        assert_eq!(title(Some(&transcript_path), "unknown", &mut renames), None);
+
+        std::fs::write(
+            data.path().join("history.jsonl"),
+            format!(
+                "{{\"display\":\"/rename   first-name  \",\"conversationId\":\"{SID}\",\"type\":\"slash_command\"}}\n\
+                 {{\"display\":\"/rename\",\"conversationId\":\"{SID}\",\"type\":\"slash_command\"}}\n\
+                 {{\"display\":\"/renamefoo bar\",\"conversationId\":\"{SID}\",\"type\":\"slash_command\"}}\n\
+                 {{\"display\":\"/rename second-name\",\"conversationId\":\"{SID}\",\"type\":\"slash_command\"}}\n"
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            title(Some(&transcript_path), SID, &mut renames),
+            Some(("second-name".to_owned(), TitleKind::User))
+        );
     }
 }

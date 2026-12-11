@@ -1,8 +1,6 @@
 use super::setup::{HookFormat, Mcp, McpFormat, Rule, RuleFormat, Setup};
-use super::{
-    no_env, CliTitle, History, HookContext, Hooks, Launch, Limits, Profile, Terminal, TitleKind,
-};
-use crate::cli_title::{self, CodexIndex};
+use super::{no_env, History, HookContext, Hooks, Launch, Limits, Profile, Terminal, TitleKind};
+use crate::cli_title::{self, TitleCache};
 use crate::hooks::{claude_mod, installer};
 use crate::messenger::answer;
 use anyhow::Result;
@@ -35,10 +33,7 @@ pub static PROFILE: Profile = Profile {
     }),
     history: Some(History {
         transcripts: true,
-        title: Some(CliTitle {
-            read: title,
-            kind: TitleKind::User,
-        }),
+        title: Some(title),
         last_answer: Some(answer::claude),
         context: Some(&crate::context_fill::CLAUDE_FORMAT),
         session_choice: Some(choice::read),
@@ -67,8 +62,14 @@ pub static PROFILE: Profile = Profile {
     },
 };
 
-fn title(transcript: Option<&Path>, _session_id: &str, _codex: &mut CodexIndex) -> Option<String> {
-    transcript.and_then(cli_title::claude_title)
+fn title(
+    transcript: Option<&Path>,
+    _session_id: &str,
+    _cache: &mut TitleCache,
+) -> Option<(String, TitleKind)> {
+    transcript
+        .and_then(cli_title::claude_title)
+        .map(|name| (name, TitleKind::User))
 }
 
 pub const HOOKS: Hooks = Hooks {

@@ -11,6 +11,14 @@ use crate::transcript::Role;
 const SNIPPETS_PER_CONVERSATION: u32 = 3;
 const TERM_CHARS: usize = 3;
 
+pub const SEARCHABLE_KINDS: [AgentKind; 5] = [
+    AgentKind::Claude,
+    AgentKind::Codex,
+    AgentKind::Grok,
+    AgentKind::Antigravity,
+    AgentKind::Acp,
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum HitHarness {

@@ -11,7 +11,8 @@ pub struct IndexedConversation {
     pub mtime: i64,
 }
 
-const BY_SESSION: &str = "SELECT harness, session, path, title, cwd, branch, max(mtime) FROM files \
+const BY_SESSION: &str =
+    "SELECT harness, session, path, title, cwd, branch, max(mtime) FROM files \
      WHERE session = ?1 GROUP BY harness, session ORDER BY max(mtime) DESC";
 const BY_PREFIX: &str = "SELECT harness, session, path, title, cwd, branch, max(mtime) FROM files \
      WHERE substr(session, 1, ?2) = ?1 GROUP BY harness, session ORDER BY max(mtime) DESC";

@@ -45,7 +45,7 @@ pub async fn run(daemon: Arc<Daemon>) {
     let mut cpu: Option<CpuTimes> = None;
     let mut tailer = UsageTailer::default();
     let mut context_reader = ContextReader::default();
-    let mut codex_index = cli_title::CodexIndex::default();
+    let mut title_cache = cli_title::TitleCache::default();
     // The token sweep runs on its own slower cadence, so the ticks between
     // two of them re-publish the last tally rather than dropping the
     // column to "not measured" and back.
@@ -99,21 +99,21 @@ pub async fn run(daemon: Arc<Daemon>) {
             .collect();
         let prev = cpu.take();
         let mut lent = std::mem::take(&mut tailer);
-        let mut lent_index = std::mem::take(&mut codex_index);
+        let mut lent_cache = std::mem::take(&mut title_cache);
         let mut lent_reader = std::mem::take(&mut context_reader);
         let handle = tokio::task::spawn_blocking(move || {
             let table = berth_core::platform::process_table();
             let (snapshot, next) = crate::metrics::collect(&table, pids, prev.as_ref());
             let tokens = transcripts.map(|t| lent.sweep(&t));
             let context = context_sources.map(|s| lent_reader.sweep(&s));
-            let names = cli_title::titles(&probes, &mut lent_index);
+            let names = cli_title::titles(&probes, &mut lent_cache);
             let claude_dir = cli_title::claude_sessions_dir();
             let terminal_names = cli_title::terminal_titles(&table, &terminals, &claude_dir);
             let terminal_sessions = cli_title::terminal_sessions(&table, &terminals, &claude_dir);
             (
                 snapshot,
                 next,
-                (lent, lent_index, lent_reader),
+                (lent, lent_cache, lent_reader),
                 (tokens, context),
                 (names, terminal_names, terminal_sessions),
             )
@@ -121,7 +121,7 @@ pub async fn run(daemon: Arc<Daemon>) {
         let (
             mut snapshot,
             next,
-            (returned, returned_index, returned_reader),
+            (returned, returned_cache, returned_reader),
             (swept, context),
             (names, terminal_names, terminal_sessions),
         ) = match handle.await {
@@ -137,7 +137,7 @@ pub async fn run(daemon: Arc<Daemon>) {
         };
         cpu = Some(next);
         tailer = returned;
-        codex_index = returned_index;
+        title_cache = returned_cache;
         context_reader = returned_reader;
         // A `/rename` typed in the CLI is a name a human chose, so it
         // replaces the row's name the way `r` in berth does — once per new

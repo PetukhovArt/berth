@@ -86,6 +86,12 @@ impl CodexIndex {
     }
 }
 
+#[derive(Default)]
+pub struct TitleCache {
+    pub codex: CodexIndex,
+    pub antigravity: agent::antigravity::session::AntigravityRenames,
+}
+
 /// The name the CLI holds for one conversation, from whatever a hook
 /// reported about it. Used on the hook path, where it must answer before
 /// the auto-title instruction goes out.
@@ -95,13 +101,12 @@ pub fn lookup(
     session_id: Option<&str>,
 ) -> Option<(String, agent::TitleKind)> {
     if let Some(kind) = kind {
-        let source = agent::history(kind)?.title.as_ref()?;
-        let title = (source.read)(
+        let read = agent::history(kind)?.title?;
+        return read(
             transcript.map(Path::new),
             session_id.unwrap_or_default(),
-            &mut CodexIndex::default(),
-        )?;
-        return Some((title, source.kind));
+            &mut TitleCache::default(),
+        );
     }
     transcript
         .and_then(|t| claude_title(Path::new(t)))
@@ -113,7 +118,6 @@ pub fn lookup(
 pub struct Probe {
     agent: AgentId,
     title: agent::TitleFn,
-    kind: agent::TitleKind,
     session_id: String,
     transcript: Option<PathBuf>,
 }
@@ -128,11 +132,10 @@ pub fn probes(daemon: &Daemon, live: &[SessionRef]) -> Vec<Probe> {
         })
         .filter_map(|id| {
             let agent = daemon.store.get_agent(id).ok().flatten()?;
-            let source = agent::history(agent.kind)?.title.as_ref()?;
+            let title = agent::history(agent.kind)?.title?;
             Some(Probe {
                 agent: id.clone(),
-                title: source.read,
-                kind: source.kind,
+                title,
                 session_id: agent.session_id?,
                 transcript: daemon.transcript_path(id),
             })
@@ -143,13 +146,13 @@ pub fn probes(daemon: &Daemon, live: &[SessionRef]) -> Vec<Probe> {
 /// Blocking: reads the CLIs' files.
 pub fn titles(
     probes: &[Probe],
-    codex: &mut CodexIndex,
+    cache: &mut TitleCache,
 ) -> Vec<(AgentId, String, agent::TitleKind)> {
     probes
         .iter()
         .filter_map(|p| {
-            let title = (p.title)(p.transcript.as_deref(), &p.session_id, codex)?;
-            Some((p.agent.clone(), title, p.kind))
+            let (title, kind) = (p.title)(p.transcript.as_deref(), &p.session_id, cache)?;
+            Some((p.agent.clone(), title, kind))
         })
         .collect()
 }
@@ -413,21 +416,6 @@ mod tests {
     fn auto_title_respects_auto_title_pending_while_user_rename_always_applies() {
         use berth_core::{Agent, AgentStatus, Backend, Project, ProjectId, Worktree, WorktreeId};
 
-        assert_eq!(
-            agent::history(AgentKind::Antigravity)
-                .and_then(|h| h.title.as_ref())
-                .map(|t| t.kind),
-            Some(agent::TitleKind::Auto)
-        );
-        for kind in [AgentKind::Claude, AgentKind::Codex] {
-            assert_eq!(
-                agent::history(kind)
-                    .and_then(|h| h.title.as_ref())
-                    .map(|t| t.kind),
-                Some(agent::TitleKind::User)
-            );
-        }
-
         let daemon = crate::registry::tests::test_daemon();
         daemon
             .store
@@ -518,6 +506,191 @@ mod tests {
         assert_eq!(
             daemon.store.get_agent(&pending).unwrap().unwrap().name,
             "First Summary"
+        );
+    }
+
+    #[test]
+    fn antigravity_rename_updates_after_auto_title_without_overwriting_factory_auto_summaries() {
+        use berth_core::{Agent, AgentStatus, Backend, Project, ProjectId, Worktree, WorktreeId};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let sid = "eef4720e-1333-4798-96e3-fd7e1e21028f";
+        let logs = tmp
+            .path()
+            .join("brain")
+            .join(sid)
+            .join(".system_generated/logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        let transcript = logs.join("transcript_full.jsonl");
+        std::fs::write(&transcript, "").unwrap();
+        let transcript_str = transcript.to_str().unwrap();
+
+        let db = tmp.path().join("conversation_summaries.db");
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute(
+            "CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO conversation_summaries (conversation_id, title) VALUES (?1, 'Generated Summary')",
+            [sid],
+        )
+        .unwrap();
+
+        let daemon = crate::registry::tests::test_daemon();
+        daemon
+            .store
+            .insert_project(&Project {
+                workspace_id: Default::default(),
+                id: ProjectId("p1".into()),
+                name: "proj".into(),
+                repo_path: PathBuf::from("/tmp/proj"),
+                sort_order: 0,
+                pin_order: None,
+            })
+            .unwrap();
+        daemon
+            .store
+            .insert_worktree(&Worktree {
+                id: WorktreeId("w1".into()),
+                project_id: ProjectId("p1".into()),
+                path: PathBuf::from("/tmp/proj"),
+                branch: "main".into(),
+                is_main: true,
+                sort_order: 0,
+            })
+            .unwrap();
+        let make_agent = |id: &str, name: &str| Agent {
+            id: AgentId(id.into()),
+            worktree_id: WorktreeId("w1".into()),
+            name: name.into(),
+            status: AgentStatus::Fresh,
+            archived: false,
+            archived_at: 0,
+            ended_at: 0,
+            unseen: false,
+            kind: AgentKind::Antigravity,
+            model: None,
+            effort: None,
+            session_id: Some(sid.into()),
+            sort_order: 0,
+            status_changed_at: 0,
+            alive: false,
+            suggested_prompt: None,
+            provider_error: None,
+            routed_from: None,
+            route_suggestion: None,
+            resume_failure: None,
+            work_item: None,
+            stage: None,
+            definition: None,
+            acp_provider: None,
+            backend: Backend::Terminal,
+        };
+
+        let factory = AgentId("factory".into());
+        daemon
+            .store
+            .insert_agent_with_auto_title(&make_agent("factory", "factory-stage"), false)
+            .unwrap();
+        let pending = AgentId("pending".into());
+        daemon
+            .store
+            .insert_agent_with_auto_title(&make_agent("pending", "agy 1"), true)
+            .unwrap();
+
+        let (title, kind) = lookup(
+            Some(AgentKind::Antigravity),
+            Some(transcript_str),
+            Some(sid),
+        )
+        .unwrap();
+        assert_eq!(title, "Generated Summary");
+        assert_eq!(kind, agent::TitleKind::Auto);
+        assert!(!daemon.apply_cli_title(&factory, &title, kind).unwrap());
+        assert_eq!(
+            daemon.store.get_agent(&factory).unwrap().unwrap().name,
+            "factory-stage"
+        );
+        assert!(daemon.apply_cli_title(&pending, &title, kind).unwrap());
+        assert_eq!(
+            daemon.store.get_agent(&pending).unwrap().unwrap().name,
+            "Generated Summary"
+        );
+        assert!(!daemon.store.agent_auto_title_pending(&pending).unwrap());
+
+        let history = tmp.path().join("history.jsonl");
+        std::fs::write(
+            &history,
+            format!(
+                "{{\"display\":\"/rename fake-prompt\",\"timestamp\":1,\"conversationId\":\"{sid}\"}}\n"
+            ),
+        )
+        .unwrap();
+        let (title, kind) = lookup(
+            Some(AgentKind::Antigravity),
+            Some(transcript_str),
+            Some(sid),
+        )
+        .unwrap();
+        assert_eq!(title, "Generated Summary");
+        assert_eq!(kind, agent::TitleKind::Auto);
+
+        std::fs::write(
+            &history,
+            format!(
+                "{{\"display\":\"/rename my-task\",\"timestamp\":2,\"conversationId\":\"{sid}\",\"type\":\"slash_command\"}}\n"
+            ),
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE conversation_summaries SET title = 'my-task' WHERE conversation_id = ?1",
+            [sid],
+        )
+        .unwrap();
+
+        let (title, kind) = lookup(
+            Some(AgentKind::Antigravity),
+            Some(transcript_str),
+            Some(sid),
+        )
+        .unwrap();
+        assert_eq!(title, "my-task");
+        assert_eq!(kind, agent::TitleKind::User);
+        assert!(daemon.apply_cli_title(&pending, &title, kind).unwrap());
+        assert_eq!(
+            daemon.store.get_agent(&pending).unwrap().unwrap().name,
+            "my-task"
+        );
+
+        daemon.store.rename_agent(&pending, "berth-manual").unwrap();
+        assert!(!daemon.apply_cli_title(&pending, &title, kind).unwrap());
+        assert_eq!(
+            daemon.store.get_agent(&pending).unwrap().unwrap().name,
+            "berth-manual"
+        );
+
+        std::fs::write(
+            &history,
+            format!(
+                "{{\"display\":\"/rename my-task\",\"timestamp\":2,\"conversationId\":\"{sid}\",\"type\":\"slash_command\"}}\n\
+                 {{\"display\":\"/rename my-task-2\",\"timestamp\":3,\"conversationId\":\"{sid}\",\"type\":\"slash_command\"}}\n"
+            ),
+        )
+        .unwrap();
+        let (title, kind) = lookup(
+            Some(AgentKind::Antigravity),
+            Some(transcript_str),
+            Some(sid),
+        )
+        .unwrap();
+        assert_eq!(title, "my-task-2");
+        assert_eq!(kind, agent::TitleKind::User);
+        assert!(daemon.apply_cli_title(&pending, &title, kind).unwrap());
+        assert_eq!(
+            daemon.store.get_agent(&pending).unwrap().unwrap().name,
+            "my-task-2"
         );
     }
 }

@@ -1,8 +1,6 @@
 use super::setup::{HookFormat, Mcp, McpFormat, Setup, AGENTS_SKILLS};
-use super::{
-    no_env, CliTitle, History, HookContext, Hooks, Launch, Limits, Profile, Terminal, TitleKind,
-};
-use crate::cli_title::CodexIndex;
+use super::{no_env, History, HookContext, Hooks, Launch, Limits, Profile, Terminal, TitleKind};
+use crate::cli_title::TitleCache;
 use crate::hooks::installer;
 use crate::messenger::answer;
 use anyhow::Result;
@@ -35,10 +33,7 @@ pub static PROFILE: Profile = Profile {
     }),
     history: Some(History {
         transcripts: false,
-        title: Some(CliTitle {
-            read: title,
-            kind: TitleKind::User,
-        }),
+        title: Some(title),
         last_answer: Some(answer::codex),
         context: Some(&crate::context_fill::CODEX_FORMAT),
         session_choice: None,
@@ -63,8 +58,15 @@ pub static PROFILE: Profile = Profile {
     },
 };
 
-fn title(_transcript: Option<&Path>, session_id: &str, codex: &mut CodexIndex) -> Option<String> {
-    codex.title(session_id)
+fn title(
+    _transcript: Option<&Path>,
+    session_id: &str,
+    cache: &mut TitleCache,
+) -> Option<(String, TitleKind)> {
+    cache
+        .codex
+        .title(session_id)
+        .map(|name| (name, TitleKind::User))
 }
 
 pub const HOOKS: Hooks = Hooks {

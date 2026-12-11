@@ -7,5 +7,5 @@ pub use indexer::{index_file, index_listed, load_known, Known, Listed};
 pub use lookup::{find_conversations_by_session, IndexedConversation};
 pub use query::{
     search, search_filtered, ConversationHit, MessageSnippet, SearchFilter, SearchReply,
-    TranscriptHit, TranscriptSearch, TranscriptSnippet,
+    TranscriptHit, TranscriptSearch, TranscriptSnippet, SEARCHABLE_KINDS,
 };

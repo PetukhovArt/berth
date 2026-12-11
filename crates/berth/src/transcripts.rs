@@ -18,13 +18,7 @@ use crate::client::{handshake, runtime, try_connect, Connection, ONE_SHOT_REQ_ID
 use crate::sessions::{find_any_session, finish, snapshot};
 use crate::triggers::parse_span;
 
-pub const SEARCHABLE_KINDS: [AgentKind; 5] = [
-    AgentKind::Claude,
-    AgentKind::Codex,
-    AgentKind::Grok,
-    AgentKind::Antigravity,
-    AgentKind::Acp,
-];
+pub use berth_transcripts::search::SEARCHABLE_KINDS;
 
 pub fn parse_searchable_kind(s: &str) -> Result<AgentKind, String> {
     AgentKind::parse(s)
@@ -448,10 +442,12 @@ pub async fn read(req: &TranscriptRequest) -> Result<Value> {
                     .await
                     .context("cannot connect to berth daemon to read ACP transcript")?;
                 let mut daemon = handshake(stream).await?;
+                let kind = AgentKind::parse(&conv.harness)
+                    .ok_or_else(|| anyhow::anyhow!("unknown indexed kind `{}`", conv.harness))?;
                 return read_acp_from_daemon(
                     &mut daemon,
                     &AgentId(agent_id.to_owned()),
-                    AgentKind::Acp,
+                    kind,
                     conv.title,
                     conv.cwd,
                     conv.branch,

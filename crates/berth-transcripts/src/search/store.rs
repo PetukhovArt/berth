@@ -216,13 +216,19 @@ mod tests {
         assert!(path_under("/repo/sub/file", "/repo"));
         assert!(path_under("/repo", "/repo/"));
         assert!(!path_under("/repo-two", "/repo"));
-        assert!(path_under(r"\\?\C:\Users\dev\repo\src", r"C:\Users\dev\repo"));
+        assert!(path_under(
+            r"\\?\C:\Users\dev\repo\src",
+            r"C:\Users\dev\repo"
+        ));
         assert!(path_under(r"C:\Users\dev\repo", "C:/Users/dev/repo/"));
         assert!(!path_under(r"C:\Users\dev\repo2", r"C:\Users\dev\repo"));
         assert!(path_under("/any/path", "/"));
         assert!(!path_under("/repo", ""));
         if berth_core::platform::CAPABILITIES.paths_case_insensitive {
-            assert!(path_under(r"d:\Web-Projects\Berth\crates", r"D:\web-projects\berth"));
+            assert!(path_under(
+                r"d:\Web-Projects\Berth\crates",
+                r"D:\web-projects\berth"
+            ));
         }
     }
 

@@ -1,4 +1,4 @@
-use crate::cli_title::CodexIndex;
+use crate::cli_title::TitleCache;
 use crate::config::Config;
 use crate::registry::Daemon;
 use anyhow::Result;
@@ -79,7 +79,7 @@ pub struct Terminal {
     pub trust_dir: fn(&Path) -> Result<()>,
 }
 
-pub type TitleFn = fn(Option<&Path>, &str, &mut CodexIndex) -> Option<String>;
+pub type TitleFn = fn(Option<&Path>, &str, &mut TitleCache) -> Option<(String, TitleKind)>;
 pub type AnswerFn = fn(&Daemon, &Agent) -> Option<String>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,14 +88,9 @@ pub enum TitleKind {
     Auto,
 }
 
-pub struct CliTitle {
-    pub read: TitleFn,
-    pub kind: TitleKind,
-}
-
 pub struct History {
     pub transcripts: bool,
-    pub title: Option<CliTitle>,
+    pub title: Option<TitleFn>,
     pub last_answer: Option<AnswerFn>,
     pub context: Option<&'static crate::context_fill::ContextFormat>,
     pub session_choice: Option<SessionChoiceFn>,
