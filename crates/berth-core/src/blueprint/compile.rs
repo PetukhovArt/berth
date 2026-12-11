@@ -414,7 +414,7 @@ impl Compiler<'_> {
                 "from": format!("payload.reports.{}", berth_name(worktree)),
                 "to": self.delivery_target(),
                 "via": "open",
-                "title": format!("{KEY}: {{{{payload.reports.{}.report.summary}}}}", berth_name(worktree)),
+                "title": format!("{KEY}: {{{{payload.reports.{}.report.commits.0.subject}}}}", berth_name(worktree)),
                 "body": mr_body(worktree),
             } });
             return vec![

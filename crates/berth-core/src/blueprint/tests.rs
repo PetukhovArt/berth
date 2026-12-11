@@ -63,7 +63,12 @@ fn with_team_review_the_shipped_blueprint_opens_and_hands_back_at_its_review_gat
         let rule = rules.iter().find(|r| r.name == name).unwrap();
         serde_json::to_string(rule).unwrap()
     };
-    assert!(text("jig factory: gate review").contains(r#""via":"open""#));
+    let gate_review = text("jig factory: gate review");
+    assert!(gate_review.contains(r#""via":"open""#));
+    assert!(
+        gate_review.contains("report.commits.0.subject"),
+        "MR title should use the commit subject, not the long summary: {gate_review}"
+    );
     assert!(text("jig factory: answer at gate review").contains(r#""via":"hand_back""#));
     assert!(!text("jig factory: gate merge").contains(r#""card""#));
     assert!(text("jig factory: mr.returned in review").contains(r#""reply_threads""#));

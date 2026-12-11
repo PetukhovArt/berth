@@ -224,6 +224,27 @@ async fn gitlab_create(
     Ok((iid, url.to_owned()))
 }
 
+const MAX_TITLE_CHARS: usize = 255;
+
+fn normalize_title(title: Option<&str>, fallback: &str) -> String {
+    let raw = title
+        .map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| fallback.to_owned());
+    if raw.chars().count() <= MAX_TITLE_CHARS {
+        return raw;
+    }
+    let limit = MAX_TITLE_CHARS - 1;
+    let prefix: String = raw.chars().take(limit).collect();
+    let trimmed = prefix
+        .rsplit_once(' ')
+        .filter(|(head, _)| head.chars().count() >= limit / 2)
+        .map(|(head, _)| head)
+        .unwrap_or(&prefix)
+        .trim_end();
+    format!("{trimmed}…")
+}
+
 pub(crate) async fn open(
     dir: &Path,
     branch: Option<&str>,
@@ -245,7 +266,7 @@ pub(crate) async fn open(
     if let Err(e) = git(dir, &["push", "--force-with-lease", ORIGIN, &refspec]).await {
         return Ok(json!({ "outcome": CHECKS_FAILED, "error": tail(&e.to_string()) }));
     }
-    let title = title.filter(|t| !t.trim().is_empty()).unwrap_or(&branch);
+    let title = normalize_title(title, &branch);
     let body = body.unwrap_or_default();
     let merge_request = match &forge {
         Forge::Github { project } => {
@@ -253,7 +274,7 @@ pub(crate) async fn open(
             let number = match hub.open_pull(project, &branch, to).await? {
                 Some((number, _)) => number,
                 None => {
-                    hub.create_pull(project, (&branch, to), (title, body))
+                    hub.create_pull(project, (&branch, to), (&title, body))
                         .await?
                 }
             };
@@ -263,7 +284,7 @@ pub(crate) async fn open(
         Forge::Gitlab { project, .. } => {
             let (iid, url) = match gitlab_open(dir, &branch, to).await? {
                 Some(found) => found,
-                None => gitlab_create(dir, (&branch, to), (title, body)).await?,
+                None => gitlab_create(dir, (&branch, to), (&title, body)).await?,
             };
             json!({ "forge": "gitlab", "project": project, "iid": iid, "url": url })
         }
@@ -393,5 +414,26 @@ mod tests {
         let done = handback_outcome(7, done).unwrap();
         assert_eq!(done["outcome"], HANDED_BACK);
         assert_eq!(done["round"], 1);
+    }
+
+    #[test]
+    fn merge_request_title_is_single_line_and_capped_at_255_chars() {
+        assert_eq!(normalize_title(None, "factory/1"), "factory/1");
+        assert_eq!(normalize_title(Some("  \n\t "), "factory/1"), "factory/1");
+        assert_eq!(
+            normalize_title(Some("TIK#813:\n  first line\n  second"), "b"),
+            "TIK#813: first line second"
+        );
+        let exact = "я".repeat(MAX_TITLE_CHARS);
+        assert_eq!(normalize_title(Some(&exact), "b"), exact);
+        let long = format!("TIK/scada2_group/frontend#813: {}", "слово ".repeat(60));
+        let capped = normalize_title(Some(&long), "b");
+        assert!(
+            capped.chars().count() <= MAX_TITLE_CHARS,
+            "len={}",
+            capped.chars().count()
+        );
+        assert!(capped.ends_with('…'));
+        assert!(!capped.ends_with(" …"));
     }
 }
