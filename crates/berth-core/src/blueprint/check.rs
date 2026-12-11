@@ -1,7 +1,10 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use serde_json::Value;
+
 use super::{Blueprint, StateKind, When, SUPPORTED_VERSION};
+use crate::machines::Isolation;
 use crate::rules::validate::{Problem, Seg};
 
 pub(super) const RUNNER_INPUTS: [&str; 6] =
@@ -53,7 +56,63 @@ impl Checker<'_> {
         }
     }
 
+    fn extensions(&mut self, at: &[Seg], ext: &BTreeMap<String, Value>) {
+        for key in ext.keys() {
+            if !key.starts_with("x-") {
+                let mut key_at = at.to_vec();
+                key_at.push(Seg::Key(key.clone()));
+                self.report(
+                    key_at,
+                    format!("unknown field `{key}`; extension keys must start with `x-`"),
+                );
+            }
+        }
+    }
+
+    fn stage_berth_hints(&mut self, at: &[Seg], value: &Value) {
+        let mut berth_at = at.to_vec();
+        berth_at.push(Seg::Key("x-berth".into()));
+        let Some(map) = value.as_object() else {
+            self.report(berth_at, "`x-berth` must be an object".into());
+            return;
+        };
+        if let Some(semaphores) = map.get("semaphores") {
+            let mut sem_at = berth_at.clone();
+            sem_at.push(Seg::Key("semaphores".into()));
+            match semaphores.as_array() {
+                None => self.report(
+                    sem_at,
+                    "`x-berth.semaphores` must be an array of strings".into(),
+                ),
+                Some(items) => {
+                    for (i, item) in items.iter().enumerate() {
+                        if !item.as_str().is_some_and(|s| !s.trim().is_empty()) {
+                            let mut item_at = sem_at.clone();
+                            item_at.push(Seg::Index(i));
+                            self.report(
+                                item_at,
+                                "`x-berth.semaphores` entries must be non-empty strings".into(),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(isolation) = map.get("isolation") {
+            let mut iso_at = berth_at.clone();
+            iso_at.push(Seg::Key("isolation".into()));
+            let valid = serde_json::from_value::<Isolation>(isolation.clone()).is_ok();
+            if !valid {
+                self.report(
+                    iso_at,
+                    "`x-berth.isolation` must be `host`, `container` or `sandbox`".into(),
+                );
+            }
+        }
+    }
+
     fn when(&mut self, at: Vec<Seg>, when: &When) {
+        self.extensions(&at, &when.extensions);
         if let Some(stage) = &when.stage {
             let mut at = at.clone();
             at.push(Seg::Key("stage".into()));
@@ -89,11 +148,17 @@ pub(super) fn check(blueprint: &Blueprint, repository: Option<&Path>) -> Vec<Pro
             ),
         );
     }
+    c.extensions(&[], &blueprint.extensions);
     c.unique("states", blueprint.states.iter().map(|s| s.id.as_str()));
     c.unique("stages", blueprint.stages.iter().map(|s| s.id.as_str()));
     c.unique("gates", blueprint.gates.iter().map(|g| g.state.as_str()));
     let mut asks = false;
     for (si, stage) in blueprint.stages.iter().enumerate() {
+        let stage_at = path(&[("stages", Some(si))]);
+        c.extensions(&stage_at, &stage.extensions);
+        if let Some(hints) = stage.extensions.get("x-berth") {
+            c.stage_berth_hints(&stage_at, hints);
+        }
         let at = |field: &str, index: Option<usize>| path(&[("stages", Some(si)), (field, index)]);
         if let Some(state) = &stage.state {
             match c.state_kind(state) {
@@ -172,6 +237,7 @@ pub(super) fn check(blueprint: &Blueprint, repository: Option<&Path>) -> Vec<Pro
         }
         for (ei, exit) in stage.exits.iter().enumerate() {
             let exit_at = at("exits", Some(ei));
+            c.extensions(&exit_at, &exit.extensions);
             let moves = [
                 exit.to.is_some(),
                 exit.ask == Some(true),
@@ -202,6 +268,8 @@ pub(super) fn check(blueprint: &Blueprint, repository: Option<&Path>) -> Vec<Pro
         }
     }
     for (gi, gate) in blueprint.gates.iter().enumerate() {
+        let gate_at = path(&[("gates", Some(gi))]);
+        c.extensions(&gate_at, &gate.extensions);
         let at = |field: &str, index: Option<usize>| path(&[("gates", Some(gi)), (field, index)]);
         match c.state_kind(&gate.state) {
             None => c.report(
@@ -222,19 +290,43 @@ pub(super) fn check(blueprint: &Blueprint, repository: Option<&Path>) -> Vec<Pro
         }
         c.state(at("approve", None), &gate.approve);
         c.state(at("reject", None), &gate.reject);
+        if gate.skip.is_some() && gate.when.is_some() {
+            c.report(
+                at("when", None),
+                "a gate cannot set both `skip` and `when`".into(),
+            );
+        }
         if let Some(skip) = &gate.skip {
             c.when(at("skip", None), skip);
         }
+        if let Some(when) = &gate.when {
+            if when.stage.as_deref().is_some_and(|s| !s.is_empty()) {
+                c.when(at("when", None), when);
+            } else {
+                let when_at = at("when", None);
+                c.extensions(&when_at, &when.extensions);
+                let mut stage_at = when_at;
+                stage_at.push(Seg::Key("stage".into()));
+                c.report(
+                    stage_at,
+                    "a gate `when` must name the `stage` whose report it checks".into(),
+                );
+            }
+        }
     }
     for (si, state) in blueprint.states.iter().enumerate() {
+        let state_at = path(&[("states", Some(si))]);
+        c.extensions(&state_at, &state.extensions);
         if state.kind == StateKind::Human && !blueprint.gates.iter().any(|g| g.state == state.id) {
             c.report(
-                path(&[("states", Some(si))]),
+                state_at,
                 format!("the human state `{}` has no gate", state.id),
             );
         }
     }
     for (ei, event) in blueprint.events.iter().enumerate() {
+        let event_at = path(&[("events", Some(ei))]);
+        c.extensions(&event_at, &event.extensions);
         let at = |field: &str, index: Option<usize>| path(&[("events", Some(ei)), (field, index)]);
         for (i, state) in event.states.iter().flatten().enumerate() {
             c.state(at("in", Some(i)), state);

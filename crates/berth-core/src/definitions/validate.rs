@@ -111,7 +111,85 @@ pub fn validate(definition: &Definition, file_stem: Option<&str>) -> Vec<Problem
             "`unattended: bypass` runs the Agent without permission prompts, so it needs `isolation: container` or `isolation: sandbox`".to_owned(),
         );
     }
+    if let Some(policy) = &definition.network_policy {
+        for (list_name, hosts) in [
+            ("allowed_hosts", &policy.allowed_hosts),
+            ("denied_hosts", &policy.denied_hosts),
+        ] {
+            for (i, host) in hosts.iter().enumerate() {
+                if !is_valid_host_entry(host) {
+                    problems.push(Problem {
+                        path: vec![
+                            Seg::Key("network_policy".to_owned()),
+                            Seg::Key(list_name.to_owned()),
+                            Seg::Index(i),
+                        ],
+                        message: format!(
+                            "the host entry `{host}` must be a non-empty hostname or IP without whitespace"
+                        ),
+                    });
+                }
+            }
+        }
+    }
+    for (i, repo) in definition.required_repos.iter().enumerate() {
+        if repo.owner.trim().is_empty() || repo.owner.chars().any(char::is_whitespace) {
+            problems.push(Problem {
+                path: vec![
+                    Seg::Key("required_repos".to_owned()),
+                    Seg::Index(i),
+                    Seg::Key("owner".to_owned()),
+                ],
+                message: "`owner` must be non-empty without whitespace".to_owned(),
+            });
+        }
+        if repo.name.trim().is_empty() || repo.name.chars().any(char::is_whitespace) {
+            problems.push(Problem {
+                path: vec![
+                    Seg::Key("required_repos".to_owned()),
+                    Seg::Index(i),
+                    Seg::Key("name".to_owned()),
+                ],
+                message: "`name` must be non-empty without whitespace".to_owned(),
+            });
+        }
+        if let Some(forge) = &repo.forge {
+            if forge.trim().is_empty() || forge.chars().any(char::is_whitespace) {
+                problems.push(Problem {
+                    path: vec![
+                        Seg::Key("required_repos".to_owned()),
+                        Seg::Index(i),
+                        Seg::Key("forge".to_owned()),
+                    ],
+                    message: "`forge` must be non-empty without whitespace".to_owned(),
+                });
+            }
+        }
+    }
+    for (i, secret) in definition.secrets.iter().enumerate() {
+        if secret.trim().is_empty() || secret.chars().any(char::is_whitespace) {
+            problems.push(Problem {
+                path: vec![Seg::Key("secrets".to_owned()), Seg::Index(i)],
+                message: format!(
+                    "the secret `{secret}` must be a non-empty name without whitespace"
+                ),
+            });
+        } else if secret.contains('=') {
+            problems.push(Problem {
+                path: vec![Seg::Key("secrets".to_owned()), Seg::Index(i)],
+                message: "`secrets` holds secret names only, not `key=value` assignments"
+                    .to_owned(),
+            });
+        }
+    }
     problems
+}
+
+fn is_valid_host_entry(host: &str) -> bool {
+    !host.is_empty()
+        && !host.chars().any(char::is_whitespace)
+        && !host.contains('/')
+        && !host.contains("://")
 }
 
 fn name_problem(name: &str) -> Option<String> {

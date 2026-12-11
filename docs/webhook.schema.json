@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Webhook",
+  "description": "A declarative webhook endpoint specification: how incoming deliveries are authenticated and deduplicated.",
+  "type": "object",
+  "properties": {
+    "auth_mode": {
+      "$ref": "#/$defs/AuthMode"
+    },
+    "delivery_id_header": {
+      "description": "HTTP header carrying the delivery id for deduplication; credential-bearing headers are refused.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "enabled": {
+      "description": "Whether deliveries are accepted; defaults to `true`.",
+      "type": "boolean",
+      "default": true
+    },
+    "name": {
+      "description": "Lowercase letters, digits and `-`; equals the file name without `.yaml`.",
+      "type": "string"
+    },
+    "note": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "secret_name": {
+      "description": "Name of the secret used to authenticate deliveries; name only, never the value.",
+      "type": "string"
+    },
+    "signature_scheme": {
+      "description": "Signature scheme to verify; required when `auth_mode` is `signature`, forbidden otherwise.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SignatureScheme"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "v": {
+      "description": "The Webhook format version, 1.",
+      "type": "integer",
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "name",
+    "auth_mode",
+    "secret_name"
+  ],
+  "$defs": {
+    "AuthMode": {
+      "description": "How an incoming webhook delivery proves authenticity.",
+      "type": "string",
+      "enum": [
+        "token",
+        "url_token",
+        "signature"
+      ]
+    },
+    "SignatureScheme": {
+      "description": "Signature verification scheme for `auth_mode: signature`.",
+      "type": "string",
+      "enum": [
+        "github",
+        "gitlab",
+        "sentry",
+        "hmac_sha256"
+      ]
+    }
+  }
+}

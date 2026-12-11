@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added `x-*` blueprint extensions (including per-stage `x-berth` `isolation` and `semaphores` hints) and conditional `gates[].when` compilation to `berth blueprint check`, `compile` and `apply`
+- Added declarative webhook definitions (`docs/webhook.schema.json`) with token, URL-token and HMAC/GitLab/GitHub/Sentry signature verification, credential-header guards on `delivery_id_header`, and `berth webhook check <file>`
+- Added explicit definition inheritance (`worker_defaults` and isolated `scorer_defaults`, 3-state `Inherit`/`Clear`/`Set` overrides), `role_kind`, `secrets`, `network_policy` and `required_repos` (with `deferred`) to Agent Definitions (`docs/definition.schema.json`)
 - Added unified chat-mode slash commands across ACP agents (`/rename`, `/clear`, `/new`, `/model`, `/mode`, `/effort`, `/context`, `/status`, `/stop`, `/reload`, `/diff`, `/mcp`, `/settings`, `/config`) and Codex prompt autocomplete in chat mode
 - Added `berth search` and `berth transcript` CLI commands and `berth_search` and `berth_transcript` MCP tools to search and read bounded slices of indexed conversations across `claude`, `codex`, `grok`, `antigravity` and `acp`
 - Added single-session blueprint compilation (`"session": "single"`): compiles a factory blueprint into one coordinator `run_agent` session per ticket that delegates stages to role subagents instead of spawning separate per-stage sessions

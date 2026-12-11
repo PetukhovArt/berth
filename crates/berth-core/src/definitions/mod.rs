@@ -1,4 +1,5 @@
 pub mod ast;
+pub mod cascade;
 pub mod validate;
 
 use serde_saphyr::Spanned;
@@ -6,6 +7,7 @@ use sha2::{Digest, Sha256};
 
 pub use crate::rules::Diagnostic;
 pub use ast::*;
+pub use cascade::{resolve, Defaults, Override, ResolvedDefinition, RoleDefaults, RuleOverride};
 pub use validate::{validate, ACP_PREFIX};
 
 use crate::rules::parse::{locate, yaml_diagnostic, Node};

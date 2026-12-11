@@ -217,22 +217,42 @@ impl Compiler<'_> {
     }
 
     fn run_agent(&self, stage: &Stage, started: Started) -> Value {
+        let hints = stage.extensions.get("x-berth").and_then(Value::as_object);
+        let isolation = hints
+            .and_then(|map| map.get("isolation"))
+            .and_then(Value::as_str)
+            .unwrap_or(&self.runner.isolation);
         let mut step = json!({
             "id": "run",
             "project": self.runner.project,
             "role": stage.role,
             "stage": berth_name(&stage.id),
-            "isolation": self.runner.isolation,
+            "isolation": isolation,
             "branch": self.runner.branch,
             "prompt": self.brief(stage, started),
         });
         if self.runner.team_review {
             step["base"] = json!(self.delivery_target());
         }
-        if Self::worktree(stage) {
-            if !self.runner.semaphores.is_empty() {
-                step["semaphores"] = json!(self.runner.semaphores);
+        let mut semaphores: Vec<String> = if Self::worktree(stage) {
+            self.runner.semaphores.clone()
+        } else {
+            Vec::new()
+        };
+        if let Some(extra) = hints
+            .and_then(|map| map.get("semaphores"))
+            .and_then(Value::as_array)
+        {
+            for name in extra.iter().filter_map(Value::as_str) {
+                if !semaphores.iter().any(|existing| existing == name) {
+                    semaphores.push(name.to_owned());
+                }
             }
+        }
+        if !semaphores.is_empty() {
+            step["semaphores"] = json!(semaphores);
+        }
+        if Self::worktree(stage) {
             let pinned = stage
                 .inputs
                 .iter()
@@ -401,7 +421,7 @@ impl Compiler<'_> {
                 .collect::<Vec<_>>());
         }
         let team = self.team_gate(gate);
-        if let Some(TeamGate::HandBack { worktree }) = &team {
+        let entered = if let Some(TeamGate::HandBack { worktree }) = &team {
             card["also"] = json!(card["also"]
                 .as_array()
                 .cloned()
@@ -417,7 +437,7 @@ impl Compiler<'_> {
                 "title": format!("{KEY}: {{{{payload.reports.{}.report.commits.0.subject}}}}", berth_name(worktree)),
                 "body": mr_body(worktree),
             } });
-            return vec![
+            vec![
                 open,
                 json!({ "if": {
                     "cond": { "eq": ["steps.open.outcome", "opened"] },
@@ -427,14 +447,26 @@ impl Compiler<'_> {
                         transition(&gate.state, &gate.reject),
                     ],
                 } }),
-            ];
-        }
-        if let Some(TeamGate::TeamMerges) = team {
-            return vec![post(format!(
+            ]
+        } else if let Some(TeamGate::TeamMerges) = team {
+            vec![post(format!(
                 "{KEY} waits for the team to merge its merge request."
-            ))];
+            ))]
+        } else {
+            vec![json!({ "card": card })]
+        };
+        if let Some(when) = &gate.when {
+            let stage = when.stage.as_deref().unwrap_or(last);
+            let field = format!("{}.{}", report_of(stage), when.field);
+            return vec![json!({ "if": {
+                "cond": { "in": [field, when.values] },
+                "then": entered,
+                "else": [transition(&gate.state, &gate.approve)],
+            } })];
         }
-        let card = json!({ "card": card });
+        if team.is_some() {
+            return entered;
+        }
         match gate.skip.as_ref().filter(|_| self.runner.skip_gates) {
             Some(skip) => {
                 let stage = skip.stage.as_deref().unwrap_or(last);
@@ -442,10 +474,10 @@ impl Compiler<'_> {
                 vec![json!({ "if": {
                     "cond": { "in": [field, skip.values] },
                     "then": [transition(&gate.state, &gate.approve)],
-                    "else": [card],
+                    "else": entered,
                 } })]
             }
-            None => vec![card],
+            None => entered,
         }
     }
 

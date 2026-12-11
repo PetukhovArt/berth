@@ -75,6 +75,8 @@ berth schedule <prompt> --in <span> [--every <span>] [--name <n>] [--agent <id> 
                          # spans are like 30m, 2h, 1d; --every is at least 60s
 berth webhook <prompt> [--name <n>] [--agent <id> | --worktree <id> [--kind <k>]]
                          # prints the hook's path and its secret, once
+berth webhook check <file>
+                         # check a declarative webhook YAML file (`webhook.schema.json`); needs no daemon
 berth triggers [--remove <id>]
                          # list them as JSON, or delete one
 ```

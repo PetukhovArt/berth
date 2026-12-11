@@ -1,6 +1,8 @@
 mod check;
 mod compile;
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_saphyr::Spanned;
@@ -22,7 +24,6 @@ pub enum SessionMode {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Blueprint {
     #[serde(rename = "$schema", default, skip_serializing_if = "Option::is_none")]
     pub schema: Option<String>,
@@ -36,14 +37,17 @@ pub struct Blueprint {
     pub stages: Vec<Stage>,
     pub gates: Vec<Gate>,
     pub events: Vec<Event>,
+    #[serde(flatten, default)]
+    pub extensions: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct State {
     pub id: String,
     pub kind: StateKind,
     pub description: String,
+    #[serde(flatten, default)]
+    pub extensions: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,7 +59,6 @@ pub enum StateKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Stage {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -68,10 +71,11 @@ pub struct Stage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub readers: Option<Vec<String>>,
     pub exits: Vec<Exit>,
+    #[serde(flatten, default)]
+    pub extensions: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Exit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when: Option<When>,
@@ -85,20 +89,22 @@ pub struct Exit {
     pub post: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rounds: Option<u32>,
+    #[serde(flatten, default)]
+    pub extensions: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct When {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<String>,
     pub field: String,
     #[serde(rename = "in")]
     pub values: Vec<String>,
+    #[serde(flatten, default)]
+    pub extensions: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Gate {
     pub state: String,
     pub shows: Vec<String>,
@@ -106,10 +112,13 @@ pub struct Gate {
     pub reject: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skip: Option<When>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<When>,
+    #[serde(flatten, default)]
+    pub extensions: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Event {
     pub on: EventOn,
     #[serde(rename = "in", default, skip_serializing_if = "Option::is_none")]
@@ -120,6 +129,8 @@ pub struct Event {
     pub stage: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask: Option<String>,
+    #[serde(flatten, default)]
+    pub extensions: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,6 +186,7 @@ pub struct Source {
     base_tree: Option<Spanned<Node>>,
     override_tree: Option<Spanned<Node>>,
     entries: Vec<EntryOrigin>,
+    root_overrides: BTreeSet<String>,
 }
 
 const KEYED_LISTS: [(&str, &str); 3] = [("states", "id"), ("stages", "id"), ("gates", "state")];
@@ -208,12 +220,14 @@ pub fn read(text: &str, override_text: Option<&str>) -> Result<Source, Vec<Locat
             base_tree: serde_saphyr::from_str(text).ok(),
             override_tree: None,
             entries,
+            root_overrides: BTreeSet::new(),
         });
     };
     let over: Value =
         serde_saphyr::from_str(override_text).map_err(|e| shape_error(Origin::Override, &e))?;
     let mut merged = base;
-    apply_override(&mut merged, &over, &mut entries);
+    let mut root_overrides = BTreeSet::new();
+    apply_override(&mut merged, &over, &mut entries, &mut root_overrides);
     let blueprint = serde_json::from_value(merged).map_err(|e| {
         vec![Located {
             origin: Origin::Override,
@@ -230,10 +244,28 @@ pub fn read(text: &str, override_text: Option<&str>) -> Result<Source, Vec<Locat
         base_tree: serde_saphyr::from_str(text).ok(),
         override_tree: serde_saphyr::from_str(override_text).ok(),
         entries,
+        root_overrides,
     })
 }
 
-fn apply_override(merged: &mut Value, over: &Value, entries: &mut Vec<EntryOrigin>) {
+fn merge_extensions(base: &Value, over: &Value) -> Value {
+    let mut out = over.clone();
+    if let (Some(base_map), Some(out_map)) = (base.as_object(), out.as_object_mut()) {
+        for (key, value) in base_map {
+            if key.starts_with("x-") && !out_map.contains_key(key) {
+                out_map.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    out
+}
+
+fn apply_override(
+    merged: &mut Value,
+    over: &Value,
+    entries: &mut Vec<EntryOrigin>,
+    root_overrides: &mut BTreeSet<String>,
+) {
     let Some(fields) = over.as_object() else {
         return;
     };
@@ -247,7 +279,7 @@ fn apply_override(merged: &mut Value, over: &Value, entries: &mut Vec<EntryOrigi
                     };
                     let merged_index = match items.iter().position(|i| i[*key] == entry[*key]) {
                         Some(at) => {
-                            items[at] = entry.clone();
+                            items[at] = merge_extensions(&items[at], entry);
                             at
                         }
                         None => {
@@ -296,7 +328,10 @@ fn apply_override(merged: &mut Value, over: &Value, entries: &mut Vec<EntryOrigi
                 }
                 merged["events"] = Value::Array(events.into_iter().map(|(e, ..)| e).collect());
             }
-            _ => merged[field] = value.clone(),
+            _ => {
+                merged[field] = value.clone();
+                root_overrides.insert(field.clone());
+            }
         }
     }
 }
@@ -316,7 +351,13 @@ impl Source {
                 path[1] = Seg::Index(entry.file_index);
                 (entry.origin, path)
             }
-            None => (Origin::Blueprint, problem.path.clone()),
+            None => {
+                let origin = match problem.path.first() {
+                    Some(Seg::Key(key)) if self.root_overrides.contains(key) => Origin::Override,
+                    _ => Origin::Blueprint,
+                };
+                (origin, problem.path.clone())
+            }
         };
         let tree = match origin {
             Origin::Blueprint => self.base_tree.as_ref(),

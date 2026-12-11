@@ -55,6 +55,58 @@ pub struct Definition {
     pub isolation: Option<Isolation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unattended: Option<Unattended>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network_policy: Option<NetworkPolicy>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required_repos: Vec<RepositoryRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(description = "Secret names exposed to the Agent; names only, never values.")]
+    pub secrets: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role_kind: Option<RoleKind>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(
+    description = "Whether the Agent plays a `worker` role or a `scorer` role. Defaults to `worker`. Scorers inherit only from `scorer_defaults`, never from `worker_defaults`."
+)]
+pub enum RoleKind {
+    #[default]
+    Worker,
+    Scorer,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(
+    description = "Outbound network hosts allowed or denied for the Agent. An empty object `{}` denies all non-platform egress."
+)]
+pub struct NetworkPolicy {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(description = "Hostnames or IP addresses the Agent may reach.")]
+    pub allowed_hosts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(description = "Hostnames or IP addresses the Agent may not reach.")]
+    pub denied_hosts: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(
+    description = "A repository reference required by the Agent. Set `deferred: true` to clone it on demand instead of up front."
+)]
+pub struct RepositoryRef {
+    pub owner: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forge: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub deferred: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

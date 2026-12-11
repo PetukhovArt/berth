@@ -30,6 +30,7 @@ pub mod rules;
 pub mod tracker;
 pub mod transport;
 pub mod watcher;
+pub mod webhooks;
 
 pub use agent::*;
 pub use attention::{Attention, AttentionState, StatusChange};

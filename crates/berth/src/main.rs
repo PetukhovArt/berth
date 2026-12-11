@@ -19,6 +19,7 @@ mod tracker;
 mod transcripts;
 mod triggers;
 mod upgrade;
+mod webhooks;
 mod workspace_worktree;
 
 use anyhow::Result;
@@ -267,10 +268,13 @@ enum Command {
         target: TargetArgs,
     },
     #[command(
-        about = "Create a webhook that types a prompt into a session, or starts a new one; prints its secret once. Needs \"webhooks\": true in the config"
+        args_conflicts_with_subcommands = true,
+        about = "Create a webhook that types a prompt into a session, or starts a new one; prints its secret once, or check a declarative webhook YAML file. Needs \"webhooks\": true in the config"
     )]
     Webhook {
-        #[arg(required = true, num_args = 1.., help = "The prompt; multiple words need no quotes")]
+        #[command(subcommand)]
+        command: Option<WebhookCommand>,
+        #[arg(num_args = 1.., help = "The prompt; multiple words need no quotes")]
         prompt: Vec<String>,
         #[arg(long)]
         name: Option<String>,
@@ -991,6 +995,14 @@ enum RulesCommand {
 }
 
 #[derive(Subcommand)]
+enum WebhookCommand {
+    #[command(
+        about = "Check a declarative webhook YAML file against the Webhook format; prints each problem with its line and column"
+    )]
+    Check { file: std::path::PathBuf },
+}
+
+#[derive(Subcommand)]
 enum DefinitionsCommand {
     #[command(
         about = "Check a Definition file against the Definition format; prints each problem with its line and column"
@@ -1311,10 +1323,21 @@ fn main() -> Result<()> {
             target,
         }) => triggers::run_schedule(prompt.join(" "), name, delay, every, target.into()),
         Some(Command::Webhook {
+            command,
             prompt,
             name,
             target,
-        }) => triggers::run_webhook(prompt.join(" "), name, target.into()),
+        }) => match command {
+            Some(WebhookCommand::Check { file }) => webhooks::run_check(&file),
+            None => {
+                if prompt.is_empty() {
+                    anyhow::bail!(
+                        "pass a prompt to create a webhook, or run `berth webhook check <file>`"
+                    );
+                }
+                triggers::run_webhook(prompt.join(" "), name, target.into())
+            }
+        },
         Some(Command::Triggers { remove }) => triggers::run_triggers(remove),
         Some(Command::Blueprint { command }) => match command {
             BlueprintCommand::Check { files } => {

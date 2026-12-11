@@ -67,14 +67,47 @@
       "description": "Lowercase letters, digits and `-`; equals the file name without `.yaml`.",
       "type": "string"
     },
+    "network_policy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NetworkPolicy"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "note": {
       "type": [
         "string",
         "null"
       ]
     },
+    "required_repos": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RepositoryRef"
+      }
+    },
+    "role_kind": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RoleKind"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "scope": {
       "$ref": "#/$defs/Scope"
+    },
+    "secrets": {
+      "description": "Secret names exposed to the Agent; names only, never values.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     },
     "setup": {
       "description": "A Setup Bundle name, looked up in the Workspace, then in the Organization.",
@@ -192,6 +225,61 @@
         }
       },
       "additionalProperties": false
+    },
+    "NetworkPolicy": {
+      "description": "Outbound network hosts allowed or denied for the Agent. An empty object `{}` denies all non-platform egress.",
+      "type": "object",
+      "properties": {
+        "allowed_hosts": {
+          "description": "Hostnames or IP addresses the Agent may reach.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "denied_hosts": {
+          "description": "Hostnames or IP addresses the Agent may not reach.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "RepositoryRef": {
+      "description": "A repository reference required by the Agent. Set `deferred: true` to clone it on demand instead of up front.",
+      "type": "object",
+      "properties": {
+        "deferred": {
+          "type": "boolean"
+        },
+        "forge": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "owner",
+        "name"
+      ]
+    },
+    "RoleKind": {
+      "description": "Whether the Agent plays a `worker` role or a `scorer` role. Defaults to `worker`. Scorers inherit only from `scorer_defaults`, never from `worker_defaults`.",
+      "type": "string",
+      "enum": [
+        "worker",
+        "scorer"
+      ]
     },
     "Scope": {
       "description": "`personal`, `workspace:<id>` or `org`; it must match the folder the file is in.",

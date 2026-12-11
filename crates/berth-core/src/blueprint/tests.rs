@@ -284,3 +284,275 @@ fn single_session_blueprint_compiles_to_one_coordinator_session_rule() {
         "mr.merged must match while the single-session coordinator stays in triage: {names:?}"
     );
 }
+
+#[test]
+fn x_extensions_are_accepted_everywhere_and_merged_via_overlay() {
+    let mut base: serde_json::Value = serde_json::from_str(SHIPPED).unwrap();
+    base["x-vendor"] = serde_json::json!({ "owner": "team-a" });
+    base["x-keep"] = serde_json::json!(true);
+    base["states"][0]["x-state-meta"] = serde_json::json!("alpha");
+    base["stages"][0]["x-keep-stage"] = serde_json::json!(1);
+    base["stages"][0]["x-override-stage"] = serde_json::json!("old");
+    base["stages"][0]["exits"][0]["x-exit-meta"] = serde_json::json!(true);
+    base["stages"][0]["exits"][0]["when"]["x-when-meta"] = serde_json::json!(42);
+    base["gates"][0]["x-keep-gate"] = serde_json::json!("base");
+    base["gates"][0]["x-override-gate"] = serde_json::json!("old");
+    base["events"][0]["x-event-meta"] = serde_json::json!("ev");
+
+    let base_text = serde_json::to_string_pretty(&base).unwrap();
+    let source = read(&base_text, None).unwrap();
+    assert_eq!(source.check(None), vec![]);
+    assert_eq!(
+        source.blueprint.extensions.get("x-vendor"),
+        Some(&serde_json::json!({ "owner": "team-a" }))
+    );
+
+    let overlay = serde_json::json!({
+        "x-vendor": { "owner": "team-b" },
+        "x-added": "yes",
+        "stages": [{
+            "id": "triage",
+            "state": "triage",
+            "role": "jig:triage",
+            "report": "schema/reports/triage.schema.json",
+            "inputs": ["ticket", "answers"],
+            "exits": [{ "to": "spec" }],
+            "x-override-stage": "new",
+            "x-new-stage": 2
+        }],
+        "gates": [{
+            "state": "split-review",
+            "shows": ["split"],
+            "approve": "split-done",
+            "reject": "split",
+            "x-override-gate": "new"
+        }]
+    })
+    .to_string();
+
+    let merged = read(&base_text, Some(&overlay)).unwrap();
+    assert_eq!(merged.check(None), vec![]);
+    assert_eq!(
+        merged.blueprint.extensions.get("x-vendor"),
+        Some(&serde_json::json!({ "owner": "team-b" }))
+    );
+    assert_eq!(
+        merged.blueprint.extensions.get("x-keep"),
+        Some(&serde_json::json!(true))
+    );
+    assert_eq!(
+        merged.blueprint.extensions.get("x-added"),
+        Some(&serde_json::json!("yes"))
+    );
+
+    let triage = merged
+        .blueprint
+        .stages
+        .iter()
+        .find(|s| s.id == "triage")
+        .unwrap();
+    assert_eq!(
+        triage.extensions.get("x-keep-stage"),
+        Some(&serde_json::json!(1))
+    );
+    assert_eq!(
+        triage.extensions.get("x-override-stage"),
+        Some(&serde_json::json!("new"))
+    );
+    assert_eq!(
+        triage.extensions.get("x-new-stage"),
+        Some(&serde_json::json!(2))
+    );
+
+    let split_gate = merged
+        .blueprint
+        .gates
+        .iter()
+        .find(|g| g.state == "split-review")
+        .unwrap();
+    assert_eq!(
+        split_gate.extensions.get("x-keep-gate"),
+        Some(&serde_json::json!("base"))
+    );
+    assert_eq!(
+        split_gate.extensions.get("x-override-gate"),
+        Some(&serde_json::json!("new"))
+    );
+}
+
+#[test]
+fn non_x_unknown_fields_are_rejected_with_diagnostics() {
+    let mut base: serde_json::Value = serde_json::from_str(SHIPPED).unwrap();
+    base["rogue"] = serde_json::json!(1);
+    base["stages"][0]["bogus"] = serde_json::json!(true);
+    base["gates"][0]["oops"] = serde_json::json!("bad");
+    let text = serde_json::to_string_pretty(&base).unwrap();
+
+    let problems = read(&text, None).unwrap().check(None);
+    assert_eq!(problems.len(), 3, "{problems:?}");
+    let paths: Vec<&str> = problems
+        .iter()
+        .map(|p| p.diagnostic.path.as_str())
+        .collect();
+    assert!(paths.contains(&"rogue"), "{problems:?}");
+    assert!(paths.contains(&"stages[0].bogus"), "{problems:?}");
+    assert!(paths.contains(&"gates[0].oops"), "{problems:?}");
+    for p in &problems {
+        assert!(p.diagnostic.message.contains("x-"), "{p:?}");
+        assert!(p.diagnostic.line > 0, "{p:?}");
+    }
+
+    let overlay = "rogue_root: 123\n";
+    let overlay_problems = read(SHIPPED, Some(overlay)).unwrap().check(None);
+    assert_eq!(overlay_problems.len(), 1, "{overlay_problems:?}");
+    assert_eq!(overlay_problems[0].origin, Origin::Override);
+    assert_eq!(overlay_problems[0].diagnostic.path, "rogue_root");
+    assert_eq!(overlay_problems[0].diagnostic.line, 1);
+}
+
+#[test]
+fn gate_when_validates_and_compiles_regardless_of_skip_gates() {
+    let mut missing_stage: serde_json::Value = serde_json::from_str(SHIPPED).unwrap();
+    missing_stage["gates"][0]["when"] = serde_json::json!({
+        "field": "risk.level",
+        "in": ["high"]
+    });
+    let problems = read(&serde_json::to_string_pretty(&missing_stage).unwrap(), None)
+        .unwrap()
+        .check(None);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].diagnostic.path, "gates[0].when.stage");
+
+    let mut unknown_stage: serde_json::Value = serde_json::from_str(SHIPPED).unwrap();
+    unknown_stage["gates"][0]["when"] = serde_json::json!({
+        "stage": "ghost",
+        "field": "risk.level",
+        "in": ["high"]
+    });
+    let problems = read(&serde_json::to_string_pretty(&unknown_stage).unwrap(), None)
+        .unwrap()
+        .check(None);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].diagnostic.path, "gates[0].when.stage");
+    assert!(problems[0].diagnostic.message.contains("ghost"));
+
+    let mut both: serde_json::Value = serde_json::from_str(SHIPPED).unwrap();
+    both["gates"][3]["when"] = serde_json::json!({
+        "stage": "implement",
+        "field": "risk.level",
+        "in": ["high"]
+    });
+    let problems = read(&serde_json::to_string_pretty(&both).unwrap(), None)
+        .unwrap()
+        .check(None);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].diagnostic.path, "gates[3].when");
+    assert!(problems[0].diagnostic.message.contains("skip"));
+
+    let mut valid: serde_json::Value = serde_json::from_str(SHIPPED).unwrap();
+    valid["gates"][3].as_object_mut().unwrap().remove("skip");
+    valid["gates"][3]["when"] = serde_json::json!({
+        "stage": "implement",
+        "field": "risk.level",
+        "in": ["medium", "high"]
+    });
+    let source = read(&serde_json::to_string_pretty(&valid).unwrap(), None).unwrap();
+    assert_eq!(source.check(None), vec![]);
+
+    let strict_runner = Runner {
+        skip_gates: false,
+        ..runner()
+    };
+    let rules = source.compile(&strict_runner).unwrap();
+    let merge_gate = rules
+        .iter()
+        .find(|r| r.name == "jig factory: gate merge")
+        .expect("merge gate rule");
+    let step = serde_json::to_value(&merge_gate.reaction.steps[0]).unwrap();
+    assert_eq!(
+        step["if"]["cond"],
+        serde_json::json!({ "in": ["payload.reports.implement.report.risk.level", ["medium", "high"]] })
+    );
+    assert!(step["if"]["then"][0]["card"].is_object(), "{step}");
+    assert_eq!(
+        step["if"]["else"][0]["transition"],
+        serde_json::json!({ "from": "merge", "to": "done" })
+    );
+}
+
+#[test]
+fn stage_x_berth_hints_override_isolation_and_extend_semaphores() {
+    let mut bp: serde_json::Value = serde_json::from_str(SHIPPED).unwrap();
+    let implement = bp["stages"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|s| s["id"] == "implement")
+        .unwrap();
+    implement["x-berth"] = serde_json::json!({
+        "isolation": "container",
+        "semaphores": ["gpu", "cargo"]
+    });
+    let plan = bp["stages"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|s| s["id"] == "plan")
+        .unwrap();
+    plan["x-berth"] = serde_json::json!({
+        "isolation": "sandbox",
+        "semaphores": ["planner-slot"]
+    });
+
+    let source = read(&serde_json::to_string_pretty(&bp).unwrap(), None).unwrap();
+    assert_eq!(source.check(None), vec![]);
+    let run_cfg = Runner {
+        semaphores: vec!["cargo".into()],
+        ..runner()
+    };
+    let rules = source.compile(&run_cfg).unwrap();
+
+    let impl_rule = rules
+        .iter()
+        .find(|r| r.name == "jig factory: implement")
+        .unwrap();
+    let impl_step = serde_json::to_value(&impl_rule.reaction.steps[0]).unwrap();
+    assert_eq!(impl_step["run_agent"]["isolation"], "container");
+    assert_eq!(
+        impl_step["run_agent"]["semaphores"],
+        serde_json::json!(["cargo", "gpu"])
+    );
+
+    let plan_rule = rules
+        .iter()
+        .find(|r| r.name == "jig factory: plan")
+        .unwrap();
+    let plan_step = serde_json::to_value(&plan_rule.reaction.steps[0]).unwrap();
+    assert_eq!(plan_step["run_agent"]["isolation"], "sandbox");
+    assert_eq!(
+        plan_step["run_agent"]["semaphores"],
+        serde_json::json!(["planner-slot"])
+    );
+
+    let mut bad: serde_json::Value = serde_json::from_str(SHIPPED).unwrap();
+    bad["stages"][0]["x-berth"] = serde_json::json!({
+        "isolation": "vm",
+        "semaphores": [""]
+    });
+    let problems = read(&serde_json::to_string_pretty(&bad).unwrap(), None)
+        .unwrap()
+        .check(None);
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    let paths: Vec<&str> = problems
+        .iter()
+        .map(|p| p.diagnostic.path.as_str())
+        .collect();
+    assert!(
+        paths.contains(&"stages[0].x-berth.isolation"),
+        "{problems:?}"
+    );
+    assert!(
+        paths.contains(&"stages[0].x-berth.semaphores[0]"),
+        "{problems:?}"
+    );
+}
