@@ -27,13 +27,42 @@ pub struct Engine {
     inner: Arc<Inner>,
 }
 
+type WhisperResult = Result<Arc<WhisperContext>, Failure>;
+
+enum WhisperSlot {
+    Empty,
+    Loading(watch::Receiver<Option<WhisperResult>>),
+    Loaded(Arc<WhisperContext>),
+}
+
+pub enum WhisperHandle {
+    Ready(Arc<WhisperContext>),
+    Pending(watch::Receiver<Option<WhisperResult>>),
+}
+
+impl WhisperHandle {
+    pub async fn wait(self) -> WhisperResult {
+        match self {
+            Self::Ready(context) => Ok(context),
+            Self::Pending(mut rx) => loop {
+                if let Some(result) = rx.borrow_and_update().clone() {
+                    return result;
+                }
+                if rx.changed().await.is_err() {
+                    return Err((Issue::Failed, "the speech model stopped loading".to_owned()));
+                }
+            },
+        }
+    }
+}
+
 struct Inner {
     app: AppHandle,
     models: Models,
     active: Mutex<HashMap<u32, watch::Sender<Signal>>>,
     next_run: AtomicU32,
     idle: AtomicU64,
-    whisper: Mutex<Option<Arc<WhisperContext>>>,
+    whisper: Mutex<WhisperSlot>,
     spotter: Mutex<Option<Arc<Spotter>>>,
 }
 
@@ -51,7 +80,7 @@ impl Engine {
                 active: Mutex::new(HashMap::new()),
                 next_run: AtomicU32::new(1),
                 idle: AtomicU64::new(0),
-                whisper: Mutex::new(None),
+                whisper: Mutex::new(WhisperSlot::Empty),
                 spotter: Mutex::new(None),
             }),
         }
@@ -155,10 +184,7 @@ impl Inner {
     }
 
     fn unload(&self) {
-        self.whisper
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
+        *self.whisper.lock().unwrap_or_else(|e| e.into_inner()) = WhisperSlot::Empty;
         self.spotter
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -172,23 +198,46 @@ impl Inner {
         outcome
     }
 
-    async fn whisper(&self) -> Result<Arc<WhisperContext>, Failure> {
-        if let Some(context) = self
-            .whisper
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-        {
-            return Ok(context);
+    fn cached_whisper(&self) -> Option<Arc<WhisperContext>> {
+        match &*self.whisper.lock().unwrap_or_else(|e| e.into_inner()) {
+            WhisperSlot::Loaded(context) => Some(context.clone()),
+            _ => None,
+        }
+    }
+
+    fn start_whisper(self: &Arc<Self>) -> Result<WhisperHandle, Failure> {
+        let mut slot = self.whisper.lock().unwrap_or_else(|e| e.into_inner());
+        match &*slot {
+            WhisperSlot::Loaded(context) => return Ok(WhisperHandle::Ready(context.clone())),
+            WhisperSlot::Loading(rx) => return Ok(WhisperHandle::Pending(rx.clone())),
+            WhisperSlot::Empty => {}
         }
         let path = self.models.dictation_path()?;
-        let context = tokio::task::spawn_blocking(move || transcribe::load(&path))
-            .await
-            .map_err(|error| (Issue::Failed, error.to_string()))?
-            .map_err(|message| (Issue::Failed, message))?;
-        let context = Arc::new(context);
-        *self.whisper.lock().unwrap_or_else(|e| e.into_inner()) = Some(context.clone());
-        Ok(context)
+        let (tx, rx) = watch::channel(None);
+        *slot = WhisperSlot::Loading(rx.clone());
+        drop(slot);
+        let inner = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let loaded = tokio::task::spawn_blocking(move || transcribe::load(&path))
+                .await
+                .map_err(|error| (Issue::Failed, error.to_string()))
+                .and_then(|result| {
+                    result
+                        .map(Arc::new)
+                        .map_err(|message| (Issue::Failed, message))
+                });
+            {
+                let mut slot = inner.whisper.lock().unwrap_or_else(|e| e.into_inner());
+                if matches!(*slot, WhisperSlot::Loading(_)) {
+                    *slot = match &loaded {
+                        Ok(context) => WhisperSlot::Loaded(context.clone()),
+                        Err(_) => WhisperSlot::Empty,
+                    };
+                }
+            }
+            let _ = tx.send(Some(loaded));
+        });
+        Ok(WhisperHandle::Pending(rx))
     }
 
     async fn spotter(&self, phrase: &str) -> Result<Arc<Spotter>, Failure> {

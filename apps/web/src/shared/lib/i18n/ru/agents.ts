@@ -307,7 +307,7 @@ export const agents: Translation<typeof en> = {
     chatAgentLog: 'Лог агента',
     chatAgentLogEmpty: 'Агент ничего не записал в лог.',
     chatTalk: 'Удерживайте, чтобы говорить',
-    chatTalkHint: 'Отпустите, чтобы отправить, отведите палец, чтобы отменить',
+    chatTalkHint: 'Отпустите, чтобы вставить, отведите в сторону, чтобы отменить',
     chatTalkListening: 'Слушаю…',
     chatTalkDenied: 'Доступ к микрофону для этой страницы закрыт',
     chatTalkShort: 'Говорите, пока держите кнопку',

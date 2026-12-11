@@ -72,6 +72,17 @@ async fn interrupted(signal: &mut watch::Receiver<Signal>) -> Signal {
     }
 }
 
+async fn cancelled(signal: &mut watch::Receiver<Signal>) {
+    loop {
+        if *signal.borrow_and_update() == Signal::Cancel {
+            return;
+        }
+        if signal.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
 async fn drive(
     inner: &Arc<Inner>,
     request: &Request,
@@ -91,10 +102,7 @@ async fn drive(
             now = interrupted(signal) => return halted(now),
         }
     }
-    let whisper = tokio::select! {
-        loaded = inner.whisper() => loaded?,
-        now = interrupted(signal) => return halted(now),
-    };
+    let whisper = inner.start_whisper()?;
     let spotter = match request.wake_phrase.as_deref() {
         Some(phrase) => Some(tokio::select! {
             loaded = inner.spotter(phrase) => loaded?,
@@ -153,7 +161,9 @@ async fn drive(
             }
             _ = ticker.tick() => {
                 if partial.is_none() && recorder.heard() && recorder.len() < samples(PARTIAL_LIMIT) {
-                    partial = Some(spawn_partial(&whisper, recorder.audio().to_vec(), partial_tx.clone()));
+                    if let Some(context) = inner.cached_whisper() {
+                        partial = Some(spawn_partial(&context, recorder.audio().to_vec(), partial_tx.clone()));
+                    }
                 }
             }
             now = interrupted(signal) => match now {
@@ -172,6 +182,10 @@ async fn drive(
     if !recorder.heard() {
         return Ok(Outcome::Heard(String::new()));
     }
+    let whisper = tokio::select! {
+        loaded = whisper.wait() => loaded?,
+        () = cancelled(signal) => return Ok(Outcome::Cancelled),
+    };
     let clip = recorder.into_clip();
     let finished =
         tokio::task::spawn_blocking(move || transcribe::transcribe(&whisper, &clip, None));
@@ -180,7 +194,7 @@ async fn drive(
             .map_err(|error| (Issue::Failed, error.to_string()))?
             .map(Outcome::Heard)
             .map_err(|message| (Issue::Failed, message)),
-        Signal::Cancel = interrupted(signal) => Ok(Outcome::Cancelled),
+        () = cancelled(signal) => Ok(Outcome::Cancelled),
     }
 }
 

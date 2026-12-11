@@ -25,6 +25,7 @@ const emit = defineEmits<{ jump: [] }>();
 }
 
 .jump-button {
+  --p-button-icon-only-width: var(--vr-size-row);
   width: var(--vr-size-row);
   height: var(--vr-size-row);
   background: var(--vr-color-surface-raised);
@@ -45,6 +46,7 @@ const emit = defineEmits<{ jump: [] }>();
 }
 
 :root[data-vr-viewport='phone'] .jump-button {
+  --p-button-icon-only-width: var(--vr-size-touch);
   width: var(--vr-size-touch);
   height: var(--vr-size-touch);
 }

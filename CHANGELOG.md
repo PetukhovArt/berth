@@ -135,6 +135,7 @@
 - Added a mirror of the Hub Store to your company forge: with `[store] mirror` in the team hub's `hub.toml`, the hub pushes `main` to that repository after each change and at start, with a token from `mirror_token_env` or `mirror_token_file` or the hub user's ssh key, never force-pushes, and shows the last pushed commit and the last error to an admin in `GET /store` (#100)
 - Added `insecure_http = true` on a `[[provider]]` of the team hub's `hub.toml` to sign in through an internal OpenID provider, such as GitLab, that serves only plain HTTP, with a warning in the hub log and in Settings > Team (#67)
 - Added chat text zoom: `Ctrl` with the wheel, `mod-=`, `mod--` and `mod-0` in a chat change its text size like in the terminal, kept in the `chat.zoom` setting
+- Changed hold-to-talk dictation in the chat composer to insert the recognised text into the input box instead of sending it right away
 - Changed `run_agent` steps with no explicit `harness` to pick the first installed, non-limited harness (and optional model) from `router.toml`'s `fallback` chain on the Machine instead of defaulting to `claude`
 - Changed factory stage sessions in Claude Code to start without Remote Control even when `remoteControlAtStartup` is on, so only the Work Item coordinator shows in the Claude app
 - Changed a message you write in a factory Work Item's Channel to go to its coordinator instead of answering the plan card, which takes its answer from the card's buttons or field, where `Q1 B` works without the colon (#124)
@@ -156,6 +157,8 @@
 - Changed the session header to give the session name the free width of one row: status is a dot and a word, the context meter a small bar with its percent, the view switch drops its key letters (each tab's tooltip names its key), and Run in terminal or chat mode, Switch model or agent, Checkpoints, Agent log, Share and Task note move into the `⋯` menu with their names
 - Changed the Channels section of the sidebar to list only the Channels you use: shared ones, those of running Agents, those with unread messages or an open question, and the open one; a "N more" row shows the rest, and the sidebar filter still searches them all
 - Changed the Channels section of the sidebar to also keep listed every Channel a person wrote in themselves; posts of Agents, rules and turn summaries do not count
+- Fixed the jump-to-latest button in chat stretching into an oval instead of staying circular
+- Fixed the first hold-to-talk press after launch or idle failing with a downloading notice while the speech model loaded from disk: the microphone now starts recording immediately while Whisper loads in the background and stays cached
 - Fixed `berth resume` failing on Antigravity and other indexed conversations with no folder in the search index: the indexer and `resume` now look up the folder in Berth's database, fall back to the calling session's worktree or current directory, and accept `--dir` or `--project`
 - Fixed merge request creation failing on long implementer summaries: blueprint compilation now titles the merge request from the first commit subject instead of the full report summary, and `merge_request::open` collapses whitespace and caps titles at 255 characters
 - Fixed `berth blueprint check`, `compile` and `apply` rejecting blueprints with the optional `session` field (`single` or `per-stage`)

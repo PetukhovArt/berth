@@ -304,7 +304,7 @@ export const agents = {
     chatAgentLog: 'Agent log',
     chatAgentLogEmpty: 'The agent has written nothing to its log.',
     chatTalk: 'Hold to talk',
-    chatTalkHint: 'Release to send, slide away to cancel',
+    chatTalkHint: 'Release to insert, slide away to cancel',
     chatTalkListening: 'Listening…',
     chatTalkDenied: 'Microphone access is blocked for this page',
     chatTalkShort: 'Hold the button while you talk',

@@ -83,6 +83,10 @@ const voice = useVoiceLoop({
 });
 const talk = useHoldToTalk({
   onSend: async (text) => {
+    if (!voice.active.value) {
+      insertDictated(text);
+      return;
+    }
     voice.sent();
     if (!(await props.send(text, true))) voice.unsent();
   },
@@ -186,6 +190,11 @@ async function sendDraft() {
 function fill(text: string) {
   draft.value = text;
   void nextTick(() => input.value?.$el.focus());
+}
+
+function insertDictated(text: string) {
+  if (phone.value) typing.value = true;
+  fill(draft.value.trim() ? `${draft.value.trimEnd()} ${text}` : text);
 }
 
 function restore(texts: string[]) {
