@@ -9,9 +9,12 @@ import type { AcpMcpAction, AcpMcpServer } from '../../../entities/session';
 const props = defineProps<{ servers: readonly AcpMcpServer[]; manage: boolean; refresh: () => Promise<void>; control: (server: string, action: AcpMcpAction) => Promise<void> }>();
 
 const { t } = useI18n();
+const trigger = useTemplateRef<{ $el: HTMLElement }>('trigger');
 const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
 const refreshing = shallowRef(false);
 const busy = shallowRef<string | null>(null);
+
+defineExpose({ open: () => trigger.value?.$el.click() });
 
 const ACTIONS: Record<string, readonly AcpMcpAction[]> = {
   connected: ['disable'],
@@ -73,7 +76,7 @@ function tone(status: string | null): string {
 </script>
 
 <template>
-  <VButton v-tooltip="t('chat.mcp.title')" class="picker" :label="String(servers.length)" text severity="secondary" size="small" aria-haspopup="dialog" data-testid="chat-mcp" @click="popover?.toggle($event)">
+  <VButton ref="trigger" v-tooltip="t('chat.mcp.title')" class="picker" :label="String(servers.length)" text severity="secondary" size="small" aria-haspopup="dialog" data-testid="chat-mcp" @click="popover?.toggle($event)">
     <template #icon><Plug :size="12" /></template>
   </VButton>
   <VPopover ref="popover">

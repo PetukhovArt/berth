@@ -6,8 +6,9 @@ import { VButton, VMenu, VSelectButton, VTextarea, useIsPhone, vTooltip } from '
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { PlainKey } from '../../../shared/lib/i18n/translate';
 import { speechLang, useHoldToTalk, type HoldToTalkIssue } from '../../../shared/lib/dictation';
-import { acpReload, AttachmentChip, ContextMeter, describeError, listSlashCommands, matchSlashCommands, uploadName, uploadSrc, type AcpAttachmentUpload, type AcpChatCaps, type AcpConfigOption, type AcpMcpAction, type AcpMcpServer, type ContextFill, type PromptQuote, type SlashCommand, type SlashSource, type TranscriptMessage, useAttachments } from '../../../entities/session';
+import { acpReload, AttachmentChip, ContextMeter, describeError, listSlashCommands, matchSlashCommands, uploadName, uploadSrc, type AcpAttachmentUpload, type AcpChatCaps, type AcpConfigOption, type AcpMcpAction, type AcpMcpServer, type ContextFill, type PromptQuote, type SlashAction, type SlashCommand, type SlashSource, type TranscriptMessage, useAttachments } from '../../../entities/session';
 import { useDock } from '../../../shared/model/dock';
+import { openSettings } from '../../../shared/model/nav';
 import { isAvailable, showViewInActivePanel } from '../../../features/session-view-switch';
 import { useMention } from '../model/useMention';
 import { useVoiceLoop } from '../model/useVoiceLoop';
@@ -29,6 +30,7 @@ const phone = useIsPhone();
 const draft = shallowRef('');
 const input = useTemplateRef<{ $el: HTMLTextAreaElement }>('input');
 const slashList = useTemplateRef<HTMLElement>('slashList');
+const mcpPicker = useTemplateRef<InstanceType<typeof McpPicker>>('mcpPicker');
 const listId = useId();
 const commands = shallowRef<SlashCommand[]>([]);
 const dismissed = shallowRef(false);
@@ -153,10 +155,35 @@ watch(
 onBeforeUnmount(() => clearTimeout(noticeTimer));
 
 const reloading = shallowRef(false);
+const DIRECT_ACTIONS: Readonly<Record<string, SlashAction>> = {
+  diff: 'diff',
+  mcp: 'mcp',
+  settings: 'settings',
+  config: 'settings',
+};
 
-function isReload(name: string | undefined): boolean {
+function actionOf(name: string | undefined): SlashAction | undefined {
   const key = name?.toLowerCase();
-  return !!key && commands.value.some((command) => command.reload && command.name.toLowerCase() === key);
+  if (!key) return undefined;
+  const fromList = visibleCommands.value.find((command) => command.name.toLowerCase() === key)?.action;
+  if (fromList) return fromList;
+  const source = props.slashSource;
+  if (!source || !('acpAgent' in source)) return undefined;
+  const fallback = DIRECT_ACTIONS[key];
+  if (fallback === 'diff' && !diffAvailable.value) return undefined;
+  if (fallback === 'mcp' && !props.mcp.length) return undefined;
+  return fallback;
+}
+
+async function runAction(action: SlashAction) {
+  if (action === 'reload') {
+    await reload();
+    return;
+  }
+  draft.value = '';
+  if (action === 'diff' && diffAvailable.value) showViewInActivePanel('diff');
+  else if (action === 'mcp') mcpPicker.value?.open();
+  else if (action === 'settings') openSettings();
 }
 
 async function reload() {
@@ -176,8 +203,9 @@ async function reload() {
 
 async function sendDraft() {
   const text = draft.value.trim();
-  if (isReload(/^\/(\S+)$/.exec(text)?.[1])) {
-    await reload();
+  const action = actionOf(/^\/(\S+)$/.exec(text)?.[1]);
+  if (action) {
+    await runAction(action);
     return;
   }
   const uploads = attachments.uploads.value;
@@ -233,7 +261,8 @@ function acceptSuggestion() {
 }
 
 const slashQuery = computed(() => SLASH_QUERY.exec(draft.value)?.[1] ?? null);
-const slashItems = computed<PopupItem[]>(() => (slashQuery.value === null ? [] : matchSlashCommands(commands.value, slashQuery.value).map((command) => ({ key: command.name, label: `/${command.name}`, description: command.description }))));
+const visibleCommands = computed(() => commands.value.filter((command) => command.action !== 'diff' || diffAvailable.value));
+const slashItems = computed<PopupItem[]>(() => (slashQuery.value === null ? [] : matchSlashCommands(visibleCommands.value, slashQuery.value).map((command) => ({ key: command.name, label: `/${command.name}`, description: command.description }))));
 const mentionItems = computed<PopupItem[]>(() => mention.files.value.map((path) => ({ key: path, label: path, description: '' })));
 const popupKind = computed(() => (dismissed.value ? null : slashItems.value.length ? 'slash' : mentionItems.value.length ? 'mention' : null));
 const popupItems = computed(() => (popupKind.value === 'slash' ? slashItems.value : popupKind.value === 'mention' ? mentionItems.value : []));
@@ -268,8 +297,11 @@ function pickItem(item: PopupItem) {
   if (popupKind.value === 'mention') {
     draft.value = mention.strip();
     attachments.addPath(item.key);
-  } else if (isReload(item.key)) void reload();
-  else draft.value = `/${item.key} `;
+  } else {
+    const action = actionOf(item.key);
+    if (action) void runAction(action);
+    else draft.value = `/${item.key} `;
+  }
   input.value?.$el.focus();
 }
 
@@ -440,7 +472,7 @@ function handsFree() {
           <span v-else-if="modelChip" v-tooltip="modelChip" class="model" data-testid="chat-model">{{ modelChip }}</span>
           <OptionPicker v-if="effortOption" :option="effortOption" kind="effort" @pick="(id, value) => emit('option', id, value)" />
           <OptionPicker v-if="modeOption" :option="modeOption" kind="mode" @pick="(id, value) => emit('option', id, value)" />
-          <McpPicker v-if="mcp.length" :servers="mcp" :manage="caps?.mcp === 'toggle'" :refresh="refreshMcp" :control="controlMcp" />
+          <McpPicker v-if="mcp.length" ref="mcpPicker" :servers="mcp" :manage="caps?.mcp === 'toggle'" :refresh="refreshMcp" :control="controlMcp" />
           <div class="tail">
             <ContextMeter v-if="context" :fill="context" />
             <span class="room">

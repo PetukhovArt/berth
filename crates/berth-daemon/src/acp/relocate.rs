@@ -39,8 +39,12 @@ impl Daemon {
     pub async fn acp_reload(self: &Arc<Self>, id: &AgentId) -> Result<()> {
         let live = self.acp_ensure(id)?;
         let conversation = live.session_id().await?;
+        let can_reload = live.state.lock().unwrap().caps.reload || {
+            let caps = live.capabilities.lock().unwrap();
+            caps.resume || caps.load
+        };
         ensure!(
-            live.state.lock().unwrap().caps.reload,
+            can_reload,
             host_text!(
                 "daemon.cannotReload",
                 "this agent cannot reload its plugins and skills"

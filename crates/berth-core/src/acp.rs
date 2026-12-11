@@ -257,6 +257,7 @@ pub struct BuiltInProvider {
     pub args: &'static [&'static str],
     pub driver: &'static str,
     pub on_by_default: bool,
+    pub hidden: bool,
 }
 
 pub const BUILT_IN_PROVIDERS: [BuiltInProvider; 9] = [
@@ -267,6 +268,7 @@ pub const BUILT_IN_PROVIDERS: [BuiltInProvider; 9] = [
         args: &["acp"],
         driver: ACP_DRIVER,
         on_by_default: false,
+        hidden: false,
     },
     BuiltInProvider {
         id: "opencode",
@@ -275,6 +277,7 @@ pub const BUILT_IN_PROVIDERS: [BuiltInProvider; 9] = [
         args: &["acp"],
         driver: ACP_DRIVER,
         on_by_default: false,
+        hidden: true,
     },
     BuiltInProvider {
         id: "antigravity",
@@ -283,6 +286,7 @@ pub const BUILT_IN_PROVIDERS: [BuiltInProvider; 9] = [
         args: &["acp"],
         driver: ACP_DRIVER,
         on_by_default: true,
+        hidden: false,
     },
     BuiltInProvider {
         id: "gemini",
@@ -291,6 +295,7 @@ pub const BUILT_IN_PROVIDERS: [BuiltInProvider; 9] = [
         args: &["--acp"],
         driver: ACP_DRIVER,
         on_by_default: false,
+        hidden: false,
     },
     BuiltInProvider {
         id: "kiro",
@@ -299,6 +304,7 @@ pub const BUILT_IN_PROVIDERS: [BuiltInProvider; 9] = [
         args: &["acp"],
         driver: ACP_DRIVER,
         on_by_default: false,
+        hidden: false,
     },
     BuiltInProvider {
         id: "pi",
@@ -307,6 +313,7 @@ pub const BUILT_IN_PROVIDERS: [BuiltInProvider; 9] = [
         args: &["-y", "pi-acp"],
         driver: ACP_DRIVER,
         on_by_default: false,
+        hidden: false,
     },
     BuiltInProvider {
         id: "claude",
@@ -315,6 +322,7 @@ pub const BUILT_IN_PROVIDERS: [BuiltInProvider; 9] = [
         args: &[],
         driver: "claude",
         on_by_default: true,
+        hidden: false,
     },
     BuiltInProvider {
         id: "codex",
@@ -323,6 +331,7 @@ pub const BUILT_IN_PROVIDERS: [BuiltInProvider; 9] = [
         args: &[],
         driver: "codex",
         on_by_default: false,
+        hidden: false,
     },
     BuiltInProvider {
         id: "grok",
@@ -331,5 +340,6 @@ pub const BUILT_IN_PROVIDERS: [BuiltInProvider; 9] = [
         args: &["agent", "stdio"],
         driver: ACP_DRIVER,
         on_by_default: true,
+        hidden: false,
     },
 ];

@@ -102,6 +102,7 @@ pub async fn providers_read() -> Result<Vec<ProviderRow>, String> {
         .cloned();
     let acp = BUILT_IN_PROVIDERS
         .iter()
+        .filter(|b| !b.hidden)
         .map(|b| b.id.to_string())
         .chain(custom)
         .filter_map(|id| acp_row(&id, acp_entries.get(&id)));

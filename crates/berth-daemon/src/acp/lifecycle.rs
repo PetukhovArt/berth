@@ -18,8 +18,8 @@ const STDERR_LINES_IN_NOTICE: usize = 8;
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct Capabilities {
-    resume: bool,
-    load: bool,
+    pub(super) resume: bool,
+    pub(super) load: bool,
     mcp_http: bool,
     pub(super) mcp_status: bool,
     auth_methods: Vec<(String, String)>,
@@ -69,7 +69,7 @@ impl Capabilities {
     }
 }
 
-enum Opened {
+pub(super) enum Opened {
     Session(String),
     NeedsSignIn,
 }
@@ -164,7 +164,7 @@ impl Daemon {
         }
     }
 
-    async fn acp_open_session(
+    pub(super) async fn acp_open_session(
         &self,
         agent_id: &AgentId,
         live: &AcpLive,

@@ -28,12 +28,11 @@ pub enum AiKind {
     Grok,
 }
 
-const ALL: [AiKind; 10] = [
+const ALL: [AiKind; 9] = [
     AiKind::Claude,
     AiKind::Codex,
     AiKind::Gemini,
     AiKind::Antigravity,
-    AiKind::Opencode,
     AiKind::GrokBuild,
     AiKind::AnthropicApi,
     AiKind::OpenaiApi,

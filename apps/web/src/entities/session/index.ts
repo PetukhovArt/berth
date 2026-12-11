@@ -15,7 +15,7 @@ export { derivePhases, derivePlan } from './model/plan';
 export { deriveSubagents, stripVisible, subagentCounts, subagentSeconds, subagentsSeconds } from './model/subagents';
 export type { Subagent, SubagentState } from './model/subagents';
 export { listSlashCommands, matchSlashCommands } from './model/slashCommands';
-export type { SlashCommand, SlashSource } from './model/slashCommands';
+export type { SlashAction, SlashCommand, SlashSource } from './model/slashCommands';
 export { acpMessages } from './model/acpChat';
 export { useChat } from './model/chat';
 export { useLaunchChoices } from './model/launchChoices';

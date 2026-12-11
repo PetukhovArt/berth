@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added unified chat-mode slash commands across ACP agents (`/rename`, `/clear`, `/new`, `/model`, `/mode`, `/effort`, `/context`, `/status`, `/stop`, `/diff`, `/mcp`, `/settings`, `/config`, `/reload-plugins`, `/reload-skills`) and Codex prompt autocomplete in chat mode
 - Added `berth search` and `berth transcript` CLI commands and `berth_search` and `berth_transcript` MCP tools to search and read bounded slices of indexed conversations across `claude`, `codex`, `grok`, `antigravity` and `acp`
 - Added single-session blueprint compilation (`"session": "single"`): compiles a factory blueprint into one coordinator `run_agent` session per ticket that delegates stages to role subagents instead of spawning separate per-stage sessions
 - Added `[factory.stages]` and `[factory.roles]` routing tables and `kind:model:effort` targets in `router.toml`, used by factory stages and coordinators with graceful fallback to the main `fallback` chain
@@ -135,6 +136,7 @@
 - Added a mirror of the Hub Store to your company forge: with `[store] mirror` in the team hub's `hub.toml`, the hub pushes `main` to that repository after each change and at start, with a token from `mirror_token_env` or `mirror_token_file` or the hub user's ssh key, never force-pushes, and shows the last pushed commit and the last error to an admin in `GET /store` (#100)
 - Added `insecure_http = true` on a `[[provider]]` of the team hub's `hub.toml` to sign in through an internal OpenID provider, such as GitLab, that serves only plain HTTP, with a warning in the hub log and in Settings > Team (#67)
 - Added chat text zoom: `Ctrl` with the wheel, `mod-=`, `mod--` and `mod-0` in a chat change its text size like in the terminal, kept in the `chat.zoom` setting
+- Changed OpenCode to be hidden from Berth's agent providers and AI connectors for now
 - Changed hold-to-talk dictation in the chat composer to insert the recognised text into the input box instead of sending it right away
 - Changed `run_agent` steps with no explicit `harness` to pick the first installed, non-limited harness (and optional model) from `router.toml`'s `fallback` chain on the Machine instead of defaulting to `claude`
 - Changed factory stage sessions in Claude Code to start without Remote Control even when `remoteControlAtStartup` is on, so only the Work Item coordinator shows in the Claude app

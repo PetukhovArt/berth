@@ -1,17 +1,94 @@
+use super::lifecycle::Opened;
 use super::AcpLive;
 use crate::registry::Daemon;
-use anyhow::Result;
-use berth_core::{AgentId, ServerEvent};
+use crate::status::HookEvent;
+use anyhow::{anyhow, bail, Result};
+use berth_core::acp::{Choice, ConfigOption, OptionCategory};
+use berth_core::{AgentId, ContextFill, ServerEvent};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-fn command_name(text: &str) -> Option<&str> {
-    let word = text.trim().strip_prefix('/')?.split_whitespace().next()?;
+fn parse_command(text: &str) -> Option<(&str, &str)> {
+    let rest = text.trim().strip_prefix('/')?;
+    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    let word = &rest[..end];
     let valid = word.starts_with(|c: char| c.is_ascii_alphabetic())
         && word
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '-' | '.'));
-    valid.then_some(word)
+    valid.then(|| (word, rest[end..].trim()))
+}
+
+fn format_tokens(count: u64) -> String {
+    if count >= 1_000_000 {
+        let m = count as f64 / 1_000_000.0;
+        if (m - m.round()).abs() < 0.05 {
+            format!("{}M", m.round() as u64)
+        } else {
+            format!("{m:.1}M")
+        }
+    } else if count >= 1_000 {
+        format!("{:.1}K", count as f64 / 1_000.0)
+    } else {
+        count.to_string()
+    }
+}
+
+fn format_context(fill: ContextFill) -> String {
+    let pct = ((fill.used as f64 / fill.size.max(1) as f64) * 100.0).round() as u64;
+    format!(
+        "{pct}% ({} / {})",
+        format_tokens(fill.used),
+        format_tokens(fill.size)
+    )
+}
+
+fn format_choices(choices: &[Choice]) -> String {
+    choices
+        .iter()
+        .map(|choice| {
+            if choice.name.eq_ignore_ascii_case(&choice.value) {
+                choice.value.clone()
+            } else {
+                format!("{} ({})", choice.name, choice.value)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn match_choice<'a>(choices: &'a [Choice], query: &str) -> Option<&'a Choice> {
+    let needle = query.to_ascii_lowercase();
+    if let Some(found) = choices
+        .iter()
+        .find(|c| c.value.eq_ignore_ascii_case(&needle))
+    {
+        return Some(found);
+    }
+    if let Some(found) = choices
+        .iter()
+        .find(|c| c.name.eq_ignore_ascii_case(&needle))
+    {
+        return Some(found);
+    }
+    let prefixes: Vec<&Choice> = choices
+        .iter()
+        .filter(|c| {
+            c.value.to_ascii_lowercase().starts_with(&needle)
+                || c.name.to_ascii_lowercase().starts_with(&needle)
+        })
+        .collect();
+    if prefixes.len() == 1 {
+        return Some(prefixes[0]);
+    }
+    let contains: Vec<&Choice> = choices
+        .iter()
+        .filter(|c| {
+            c.value.to_ascii_lowercase().contains(&needle)
+                || c.name.to_ascii_lowercase().contains(&needle)
+        })
+        .collect();
+    (contains.len() == 1).then(|| contains[0])
 }
 
 impl Daemon {
@@ -21,9 +98,10 @@ impl Daemon {
         live: &AcpLive,
         text: &str,
     ) -> Result<bool> {
-        let Some(name) = command_name(text) else {
+        let Some((name, args)) = parse_command(text) else {
             return Ok(false);
         };
+        let lower = name.to_ascii_lowercase();
         let (listed, unlisted, can_rewind) = {
             let state = live.state.lock().unwrap();
             let listed = state.commands.iter().any(|command| {
@@ -34,49 +112,245 @@ impl Daemon {
             });
             (listed, state.commands.is_empty(), state.caps.rewind)
         };
-        if name.eq_ignore_ascii_case("clear") && can_rewind {
-            if live.turn_open.load(Ordering::SeqCst) {
-                self.acp_notice(agent_id, "Wait for the turn to end before /clear.".into());
-            } else {
-                self.acp_clear(agent_id, live).await?;
+        match lower.as_str() {
+            "rename" => {
+                self.acp_slash_rename(agent_id, args);
+                return Ok(true);
             }
-            return Ok(true);
+            "clear" | "new" => {
+                if live.turn_open.load(Ordering::SeqCst) {
+                    self.acp_notice(
+                        agent_id,
+                        format!("Wait for the turn to end before /{lower}."),
+                    );
+                } else if can_rewind {
+                    self.acp_clear_rewind(agent_id, live).await?;
+                } else {
+                    self.acp_clear_new_session(agent_id, live).await?;
+                }
+                return Ok(true);
+            }
+            "model" | "mode" | "effort" if !listed => {
+                let category = match lower.as_str() {
+                    "model" => OptionCategory::Model,
+                    "mode" => OptionCategory::Mode,
+                    _ => OptionCategory::ThoughtLevel,
+                };
+                self.acp_slash_option(agent_id, live, &lower, category, args)
+                    .await;
+                return Ok(true);
+            }
+            "context" if !listed => {
+                let fill = live.state.lock().unwrap().context;
+                let notice = match fill {
+                    Some(fill) => format!("Context: {}", format_context(fill)),
+                    None => "No context usage reported yet.".into(),
+                };
+                self.acp_notice(agent_id, notice);
+                return Ok(true);
+            }
+            "status" if !listed => {
+                self.acp_slash_status(agent_id, live);
+                return Ok(true);
+            }
+            "stop" if !listed => {
+                if live.turn_open.load(Ordering::SeqCst) {
+                    self.acp_stop(agent_id).await;
+                    self.acp_notice(agent_id, "Stopped the current turn.".into());
+                } else {
+                    self.acp_notice(agent_id, "No turn is running.".into());
+                }
+                return Ok(true);
+            }
+            _ => {}
         }
         if !listed && !unlisted {
             self.acp_notice(
                 agent_id,
-                format!("/{name} is not a command this agent offers in the chat. It was not sent."),
+                format!(
+                    "/{name} is not a command this agent offers in the chat. Switch to terminal mode to run it."
+                ),
             );
             return Ok(true);
         }
         Ok(false)
     }
 
-    async fn acp_clear(&self, agent_id: &AgentId, live: &AcpLive) -> Result<()> {
+    fn acp_slash_rename(self: &Arc<Self>, agent_id: &AgentId, args: &str) {
+        if args.is_empty() {
+            self.acp_notice(agent_id, "Usage: /rename <name>".into());
+            return;
+        }
+        match self.rename_agent(agent_id, args) {
+            Ok(()) => self.acp_notice(agent_id, format!("Renamed session to \"{args}\".")),
+            Err(error) => self.acp_notice(agent_id, format!("Could not rename session: {error}")),
+        }
+    }
+
+    async fn acp_slash_option(
+        self: &Arc<Self>,
+        agent_id: &AgentId,
+        live: &AcpLive,
+        command: &str,
+        category: OptionCategory,
+        args: &str,
+    ) {
+        let option: Option<ConfigOption> = live
+            .state
+            .lock()
+            .unwrap()
+            .options
+            .iter()
+            .find(|option| option.category == category)
+            .cloned();
+        let Some(option) = option else {
+            self.acp_notice(
+                agent_id,
+                format!("This agent does not expose /{command} in the chat."),
+            );
+            return;
+        };
+        if args.is_empty() {
+            let current = option
+                .choices
+                .iter()
+                .find(|c| c.value == option.current)
+                .map(|c| {
+                    if c.name.eq_ignore_ascii_case(&c.value) {
+                        c.value.clone()
+                    } else {
+                        format!("{} ({})", c.name, c.value)
+                    }
+                })
+                .unwrap_or_else(|| option.current.clone());
+            let mut text = format!("Current {}: {current}", option.name);
+            if !option.choices.is_empty() {
+                text.push_str(&format!("\nAvailable: {}", format_choices(&option.choices)));
+            }
+            self.acp_notice(agent_id, text);
+            return;
+        }
+        let target = if let Some(choice) = match_choice(&option.choices, args) {
+            Some((choice.value.clone(), choice.name.clone()))
+        } else if category == OptionCategory::Model && option.choices.is_empty() {
+            Some((args.to_string(), args.to_string()))
+        } else {
+            None
+        };
+        let Some((value, label)) = target else {
+            self.acp_notice(
+                agent_id,
+                format!(
+                    "Unknown {} \"{args}\". Available: {}",
+                    option.name,
+                    format_choices(&option.choices)
+                ),
+            );
+            return;
+        };
+        match self.acp_set_option(agent_id, &option.id, &value).await {
+            Ok(()) => self.acp_notice(agent_id, format!("{} set to {label}.", option.name)),
+            Err(error) => {
+                self.acp_notice(agent_id, format!("Could not set {}: {error}", option.name))
+            }
+        }
+    }
+
+    fn acp_slash_status(&self, agent_id: &AgentId, live: &AcpLive) {
+        let mut lines = Vec::new();
+        if let Ok(Some(agent)) = self.store.get_agent(agent_id) {
+            lines.push(format!("Session: {} ({})", agent.name, live.provider_name));
+            if let Ok(Some(wt)) = self.store.get_worktree(&agent.worktree_id) {
+                let mut loc = wt.path.display().to_string();
+                if !wt.branch.is_empty() {
+                    loc.push_str(&format!(" ({})", wt.branch));
+                }
+                lines.push(format!("Folder: {loc}"));
+            }
+        }
+        let state = live.state.lock().unwrap().clone();
+        for option in &state.options {
+            if matches!(
+                option.category,
+                OptionCategory::Model | OptionCategory::ThoughtLevel | OptionCategory::Mode
+            ) {
+                let label = option
+                    .choices
+                    .iter()
+                    .find(|c| c.value == option.current)
+                    .map(|c| c.name.as_str())
+                    .unwrap_or(&option.current);
+                lines.push(format!("{}: {label}", option.name));
+            }
+        }
+        if let Some(fill) = state.context {
+            lines.push(format!("Context: {}", format_context(fill)));
+        }
+        self.acp_notice(agent_id, lines.join("\n"));
+    }
+
+    async fn acp_clear_rewind(&self, agent_id: &AgentId, live: &AcpLive) -> Result<()> {
         self.acp_rewind_session(agent_id, live, None).await?;
+        let had_context = live.state.lock().unwrap().context.take().is_some();
         self.acp.persist.flush(&self.store, agent_id);
         self.store.delete_acp_items_from(agent_id, 0)?;
         self.broadcast(ServerEvent::AcpTruncated {
             agent: agent_id.clone(),
             from_seq: 0,
         });
+        if had_context {
+            self.acp_push_state(agent_id, live);
+        }
+        Ok(())
+    }
+
+    async fn acp_clear_new_session(&self, agent_id: &AgentId, live: &AcpLive) -> Result<()> {
+        let cwd = self.checkpoint_dir(agent_id)?;
+        let opened = self
+            .acp_open_session(agent_id, live, &cwd, None)
+            .await
+            .map_err(|error| anyhow!("{error}"))?;
+        let Opened::Session(sid) = opened else {
+            bail!("sign-in is required before starting a new session");
+        };
+        live.ready.send_replace(Some(Ok(sid.clone())));
+        live.state.lock().unwrap().context = None;
+        self.apply_hook_event(
+            agent_id,
+            HookEvent::SessionStart {
+                source: Some("acp".into()),
+            },
+            Some(sid.clone()),
+        );
+        self.acp_apply_remembered(agent_id, live, &sid).await;
+        self.acp.persist.flush(&self.store, agent_id);
+        self.store.delete_acp_items_from(agent_id, 0)?;
+        self.broadcast(ServerEvent::AcpTruncated {
+            agent: agent_id.clone(),
+            from_seq: 0,
+        });
+        self.acp_push_state(agent_id, live);
         Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::command_name;
+    use super::parse_command;
 
     #[test]
     fn a_command_is_a_leading_slash_word_and_a_path_is_not() {
-        assert_eq!(command_name("/clear"), Some("clear"));
+        assert_eq!(parse_command("/clear"), Some(("clear", "")));
         assert_eq!(
-            command_name("  /jig:jig-review pr 4"),
-            Some("jig:jig-review")
+            parse_command("  /jig:jig-review pr 4"),
+            Some(("jig:jig-review", "pr 4"))
         );
-        assert_eq!(command_name("/etc/hosts what is it"), None);
-        assert_eq!(command_name("/ 5 / 2"), None);
-        assert_eq!(command_name("clear"), None);
+        assert_eq!(
+            parse_command("/rename My Task"),
+            Some(("rename", "My Task"))
+        );
+        assert_eq!(parse_command("/etc/hosts what is it"), None);
+        assert_eq!(parse_command("/ 5 / 2"), None);
+        assert_eq!(parse_command("clear"), None);
     }
 }

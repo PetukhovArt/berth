@@ -153,7 +153,7 @@ function drainRestored() {
 watch(heldCount, drainRestored, { flush: 'post' });
 const rewindOf = computed(() => (acp?.session.value?.caps.rewind && !turnRunning.value ? acp.rewinds.value : undefined));
 const slashSource = computed<SlashSource | null>(() => {
-  if (acp) return { acpAgent: props.sessionId };
+  if (acp) return { acpAgent: props.sessionId, harness: harness.value, cwd: root.value };
   return harness.value && root.value ? { harness: harness.value, cwd: root.value } : null;
 });
 const latestModel = computed(() => {
