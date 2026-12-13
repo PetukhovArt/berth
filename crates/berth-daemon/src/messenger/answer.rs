@@ -34,6 +34,12 @@ impl Daemon {
         (!text.is_empty()).then(|| text.to_owned())
     }
 
+    pub(crate) fn terminal_role_answer(&self, agent: &Agent, prompt: &str) -> Option<String> {
+        agent.session_id.as_deref()?;
+        let role_answer = agent::history(agent.kind)?.role_answer?;
+        role_answer(self, agent, prompt)
+    }
+
     /// The answer of the turn that just ended: Claude appends it to the transcript after its Stop
     /// hook, so the transcript is re-read until it lands rather than taking the previous one.
     pub(crate) async fn turn_answer(&self, agent: &Agent) -> Option<String> {
@@ -47,7 +53,7 @@ impl Daemon {
         }
     }
 
-    fn claude_transcript(&self, agent: &Agent) -> Option<PathBuf> {
+    pub(crate) fn claude_transcript(&self, agent: &Agent) -> Option<PathBuf> {
         if let Some(path) = self.transcript_path(&agent.id) {
             return Some(path);
         }
@@ -93,7 +99,7 @@ pub(crate) fn joined_text(blocks: &Value) -> String {
     }
 }
 
-fn claude_prompt(line: &Value) -> bool {
+pub(crate) fn claude_prompt(line: &Value) -> bool {
     line["type"].as_str() == Some("user")
         && line["isMeta"].as_bool() != Some(true)
         && match &line["message"]["content"] {
@@ -128,6 +134,35 @@ fn codex_answer(lines: &str) -> Option<String> {
         })
         .map(|line| joined_text(&line["payload"]["content"]))
         .find(|text| !text.trim().is_empty())
+}
+
+pub(crate) enum TerminalTurn {
+    Prompt(String),
+    Reply(String),
+}
+
+pub(crate) fn terminal_answer_after(
+    lines: &str,
+    classify: impl Fn(&Value) -> Option<TerminalTurn>,
+    prompt: &str,
+) -> Option<String> {
+    let mut latest = None;
+    for line in lines
+        .lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+    {
+        match classify(&line) {
+            Some(TerminalTurn::Prompt(text)) => {
+                return (text.trim() == prompt.trim()).then_some(latest).flatten();
+            }
+            Some(TerminalTurn::Reply(text)) if latest.is_none() && !text.trim().is_empty() => {
+                latest = Some(text);
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn newest_dirs(dir: &Path) -> Vec<PathBuf> {
@@ -218,7 +253,9 @@ pub(crate) fn summary(answer: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::claude_answer;
+    use super::{claude_answer, terminal_answer_after, TerminalTurn};
+    use crate::agent::{antigravity, claude, codex};
+    use serde_json::Value;
 
     #[test]
     fn a_claude_turn_with_no_answer_yet_does_not_give_the_previous_one() {
@@ -235,5 +272,44 @@ mod tests {
             + "\n"
             + r#"{"type":"assistant","message":{"content":[{"type":"text","text":"New answer."}]}}"#;
         assert_eq!(claude_answer(&new).as_deref(), Some("New answer."));
+    }
+
+    #[test]
+    fn terminal_report_uses_the_matching_attempt_not_an_adjacent_turn() {
+        type Classifier = fn(&Value) -> Option<TerminalTurn>;
+        let fixtures: [(Classifier, [&str; 3]); 3] = [
+            (
+                claude::role_turn,
+                [
+                    r#"{"type":"user","message":{"content":"attempt-1"}}"#,
+                    r#"{"type":"assistant","message":{"content":"result-1"}}"#,
+                    r#"{"type":"user","message":{"content":"attempt-2"}}"#,
+                ],
+            ),
+            (
+                codex::role_turn,
+                [
+                    r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"attempt-1"}]}}"#,
+                    r#"{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"result-1"}]}}"#,
+                    r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"attempt-2"}]}}"#,
+                ],
+            ),
+            (
+                antigravity::session::role_turn,
+                [
+                    r#"{"type":"USER_INPUT","content":"<USER_REQUEST>\nattempt-1\n</USER_REQUEST>"}"#,
+                    r#"{"type":"PLANNER_RESPONSE","status":"DONE","content":"result-1"}"#,
+                    r#"{"type":"USER_INPUT","content":"<USER_REQUEST>\nattempt-2\n</USER_REQUEST>"}"#,
+                ],
+            ),
+        ];
+        for (classify, lines) in fixtures {
+            assert_eq!(
+                terminal_answer_after(&lines[..2].join("\n"), classify, "attempt-1").as_deref(),
+                Some("result-1")
+            );
+            assert!(terminal_answer_after(&lines.join("\n"), classify, "attempt-1").is_none());
+            assert!(terminal_answer_after(&lines.join("\n"), classify, "attempt-2").is_none());
+        }
     }
 }

@@ -9,6 +9,7 @@ use std::time::Duration;
 use berth_core::protocol::SessionRef;
 
 use crate::registry::Daemon;
+use crate::store::Store;
 use crate::terminal_resume::LiveSession;
 
 /// Gap between two boots: a
@@ -17,6 +18,15 @@ const STAGGER: Duration = Duration::from_millis(1500);
 /// Grid a restored PTY starts with; the first attach resizes it.
 const COLS: u16 = 120;
 const ROWS: u16 = 32;
+
+fn restore_as_session(store: &Store, session: &SessionRef) -> bool {
+    match session {
+        // A factory role is restored by its durable Machine work. Reopening
+        // it from the UI snapshot would bypass the writer fence and receipt.
+        SessionRef::Agent(id) => matches!(crate::role_run::has_launch(store, id), Ok(false)),
+        SessionRef::Terminal(_) => true,
+    }
+}
 
 impl Daemon {
     /// Write the live sessions down. Called before the PTYs are killed.
@@ -27,6 +37,7 @@ impl Daemon {
             .filter(|(_, _, prewarm)| prewarm.is_none())
             .map(|(sref, _, _)| sref)
             .chain(self.live_acp_agents().into_iter().map(SessionRef::Agent))
+            .filter(|sref| restore_as_session(&self.store, sref))
             .collect();
         let running = self.terminals_running_claude();
         let entries = crate::terminal_resume::recorded(live, &running);
@@ -62,7 +73,7 @@ impl Daemon {
         }
         tracing::info!(count = live.len(), "restoring live sessions");
         for sref in live.into_iter().map(|entry| entry.session_ref()) {
-            if self.is_alive(&sref) {
+            if self.is_alive(&sref) || !restore_as_session(&self.store, &sref) {
                 continue;
             }
             let daemon = self.clone();
@@ -81,5 +92,41 @@ impl Daemon {
             }
             tokio::time::sleep(STAGGER).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::registry::tests::{seed_agent, seed_projects, seed_worktree, test_daemon};
+    use berth_core::AgentId;
+
+    #[test]
+    fn reboot_ui_restore_leaves_factory_roles_to_the_machine_receipt() {
+        let daemon = test_daemon();
+        seed_projects(&daemon, &["project"]);
+        seed_worktree(&daemon, "project", "worktree", "/berth-test/project", true);
+        seed_agent(&daemon, "role", "worktree", None);
+        seed_agent(&daemon, "plain", "worktree", None);
+        let role = AgentId("role".into());
+        crate::role_run::remember(
+            &daemon.store,
+            &role,
+            &crate::role_run::RoleLaunch {
+                hub_key: "hub".into(),
+                work: "work".into(),
+                brief: Some("review".into()),
+                run: berth_hub::RoleRun {
+                    role: "review".into(),
+                    ..Default::default()
+                },
+            },
+        )
+        .unwrap();
+        assert!(!restore_as_session(&daemon.store, &SessionRef::Agent(role)));
+        assert!(restore_as_session(
+            &daemon.store,
+            &SessionRef::Agent(AgentId("plain".into()))
+        ));
     }
 }

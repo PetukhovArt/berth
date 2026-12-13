@@ -402,6 +402,32 @@ of a usage limit, the session that took over offers to return to the original ag
 the limit has reset and its turn has ended. That offer is always a chip you click; berth never moves
 a task back on its own. The offer lives in the daemon's memory and is gone after a daemon restart.
 
+For a factory role placed on a Machine, the daemon checks a stage-specific chain, then the named
+role's chain, then the global `fallback`. An explicit harness/model on the work still takes
+precedence at launch. A chain item can be `kind`, `kind:model`, or `kind:model:effort`; use
+`kind::effort` for the provider's default model. Use model and effort values the harness accepts.
+
+```toml
+[factory.stages]
+verify = ["codex::high", "antigravity:gemini-4-neon-medium", "claude:sonnet:high"]
+
+[factory.roles]
+"jig:planner" = ["claude:opus:high", "codex::high"]
+```
+
+In auto mode an eligible provider failure can move a host role to a replacement on the same
+worktree. The replacement keeps the role's original brief and report destination. An unavailable
+replacement can be skipped before it owns the work. Once the daemon starts submitting the saved
+brief, it does not replay an uncertain submission: the role records a blocked result for inspection.
+This only runs where berth can confirm the replaced process group stopped. On Windows, only an
+ACP role confined to a Job before the child resumed can hand off to another such role.
+Native terminal roles are excluded because ConPTY attaches its Job after the child starts.
+If the operating system refuses the Job, the original role can still run without handoff.
+An interrupted dispatch is not resumed if the previous writer's process exit cannot be proved.
+This does not move a role to
+another Machine, switch from a leased account to a personal one, or change providers inside a
+single agent conversation.
+
 ## Model router
 
 `apps/model-router` is a small proxy for the Anthropic Messages API that runs on your machine. An agent

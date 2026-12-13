@@ -35,6 +35,7 @@ pub static PROFILE: Profile = Profile {
         transcripts: true,
         title: Some(title),
         last_answer: Some(answer::claude),
+        role_answer: Some(role_answer),
         context: Some(&crate::context_fill::CLAUDE_FORMAT),
         session_choice: Some(choice::read),
     }),
@@ -174,4 +175,27 @@ pub fn system_prompt(extra: Option<&str>) -> String {
     .chain(extra)
     .collect::<Vec<_>>()
     .join("\n\n")
+}
+
+fn role_answer(
+    daemon: &crate::registry::Daemon,
+    agent: &berth_core::Agent,
+    prompt: &str,
+) -> Option<String> {
+    let lines = answer::tail(&daemon.claude_transcript(agent)?)?;
+    answer::terminal_answer_after(&lines, role_turn, prompt)
+}
+
+pub(crate) fn role_turn(line: &serde_json::Value) -> Option<answer::TerminalTurn> {
+    if line["isSidechain"].as_bool() == Some(true) {
+        return None;
+    }
+    let text = || answer::joined_text(&line["message"]["content"]);
+    if answer::claude_prompt(line) {
+        Some(answer::TerminalTurn::Prompt(text()))
+    } else if line["type"] == "assistant" {
+        Some(answer::TerminalTurn::Reply(text()))
+    } else {
+        None
+    }
 }

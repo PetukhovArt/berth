@@ -20,6 +20,13 @@ use std::pin::Pin;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PromptMode {
+    User,
+    Notice,
+    RoleDispatch,
+}
+
 fn remembered_choice<'a>(
     category: OptionCategory,
     choices: &'a [Choice],
@@ -43,7 +50,8 @@ impl Daemon {
         text: &str,
         uploads: Vec<AttachmentUpload>,
     ) -> Result<()> {
-        self.acp_submit(agent_id, text, uploads, false).await
+        self.acp_submit(agent_id, text, uploads, PromptMode::User)
+            .await
     }
 
     pub(crate) async fn acp_instruct(
@@ -51,7 +59,17 @@ impl Daemon {
         agent_id: &AgentId,
         text: &str,
     ) -> Result<()> {
-        self.acp_submit(agent_id, text, Vec::new(), true).await
+        self.acp_submit(agent_id, text, Vec::new(), PromptMode::Notice)
+            .await
+    }
+
+    pub(crate) async fn acp_dispatch_role(
+        self: &Arc<Self>,
+        agent_id: &AgentId,
+        text: &str,
+    ) -> Result<()> {
+        self.acp_submit(agent_id, text, Vec::new(), PromptMode::RoleDispatch)
+            .await
     }
 
     async fn acp_submit(
@@ -59,12 +77,12 @@ impl Daemon {
         agent_id: &AgentId,
         text: &str,
         uploads: Vec<AttachmentUpload>,
-        notice: bool,
+        mode: PromptMode,
     ) -> Result<()> {
         let live = self.acp_ensure(agent_id)?;
         let sid = live.session_id().await?;
         live.touch();
-        if !notice && self.acp_slash(agent_id, &live, text).await? {
+        if mode == PromptMode::User && self.acp_slash(agent_id, &live, text).await? {
             return Ok(());
         }
         let worktree = self.checkpoint_dir(agent_id)?;
@@ -80,6 +98,10 @@ impl Daemon {
             let mut state = live.state.lock().unwrap();
             let running = live.turn_open.swap(true, Ordering::SeqCst);
             if running {
+                ensure!(
+                    mode != PromptMode::RoleDispatch,
+                    "the assigned Agent was already busy"
+                );
                 let id = QueueId(live.next_queue_id.fetch_add(1, Ordering::SeqCst));
                 state.queue.push(QueuedPrompt {
                     id,
@@ -92,7 +114,7 @@ impl Daemon {
             self.acp_push_state(agent_id, &live);
             return Ok(());
         }
-        self.acp_run_turn(agent_id, &live, sid, input, blocks, notice)
+        self.acp_run_turn(agent_id, &live, sid, input, blocks, mode)
             .await;
         Ok(())
     }
@@ -115,13 +137,14 @@ impl Daemon {
         sid: String,
         input: PromptInput,
         blocks: Vec<Value>,
-        notice: bool,
+        mode: PromptMode,
     ) -> Pin<Box<dyn Future<Output = ()> + Send>> {
         let daemon = self.clone();
         let agent_id = agent_id.clone();
         let live = live.clone();
         Box::pin(async move {
             let prompt = input.text.clone();
+            let notice = mode == PromptMode::Notice;
             let item = if notice {
                 AcpItem::Notice { text: input.text }
             } else {
@@ -139,6 +162,7 @@ impl Daemon {
             let pushed = daemon.acp_push(&agent_id, &live, item);
             *live.prompt_item.lock().unwrap() = pushed;
             daemon.apply_hook_event(&agent_id, HookEvent::UserPromptSubmit, Some(sid.clone()));
+            daemon.clear_chat_role_error(&agent_id);
             if !notice {
                 live.fire_shared_hooks(Fired::prompt(&sid, &prompt));
             }
@@ -146,7 +170,7 @@ impl Daemon {
             tokio::spawn(async move {
                 let outcome = live.conn.request("session/prompt", params).await;
                 daemon
-                    .acp_turn_ended(&agent_id, &live, sid, &prompt, outcome)
+                    .acp_turn_ended(&agent_id, &live, sid, &prompt, outcome, mode)
                     .await;
             });
         })
@@ -184,12 +208,16 @@ impl Daemon {
         sid: String,
         prompt: &str,
         outcome: Result<Value, RpcError>,
+        mode: PromptMode,
     ) {
         self.acp_flush_tail(agent_id, live);
         self.acp_mark_rewind_point(agent_id, live, &outcome);
         self.acp.persist.flush(&self.store, agent_id);
         live.touch();
         live.permission.lock().unwrap().take();
+        if mode == PromptMode::RoleDispatch && !matches!(&outcome, Err(RpcError::Closed)) {
+            self.ack_role_dispatch(agent_id, prompt);
+        }
         if let Err(RpcError::Remote {
             code: INCOMPATIBLE,
             message,
@@ -225,7 +253,13 @@ impl Daemon {
         live.fire_shared_hooks(Fired::stop(&sid));
         self.complete_pending_move(agent_id, &HookEvent::Stop);
         self.complete_pending_end(agent_id, &HookEvent::Stop);
-        self.settle_acp_role_report(agent_id);
+        let provider_failure = match &outcome {
+            Err(RpcError::Remote { code, message }) => {
+                self.note_chat_role_failure(agent_id, *code, message)
+            }
+            _ => false,
+        };
+        self.settle_acp_role_report(agent_id, provider_failure);
         self.acp_start_queued(agent_id, live, sid).await;
     }
 
@@ -247,7 +281,7 @@ impl Daemon {
             self.acp_push_state(agent_id, live);
             match self.acp_blocks(agent_id, live, &next.prompt).await {
                 Ok(blocks) => {
-                    self.acp_run_turn(agent_id, live, sid, next.prompt, blocks, false)
+                    self.acp_run_turn(agent_id, live, sid, next.prompt, blocks, PromptMode::User)
                         .await;
                     return;
                 }

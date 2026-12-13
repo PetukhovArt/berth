@@ -29,6 +29,7 @@ pub static PROFILE: Profile = Profile {
         transcripts: false,
         title: Some(title),
         last_answer: Some(session::last_answer),
+        role_answer: Some(session::role_answer),
         context: Some(&crate::context_fill::ANTIGRAVITY_FORMAT),
         session_choice: None,
     }),

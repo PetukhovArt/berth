@@ -555,6 +555,8 @@ async fn session_info_update_only_renames_when_auto_title_pending() {
 struct RecordingHost {
     specs: std::sync::Mutex<Vec<super::wire::LaunchSpec>>,
     reply: std::sync::Mutex<String>,
+    prompts: Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
+    response_gate: std::sync::Mutex<Option<Arc<tokio::sync::Notify>>>,
 }
 
 impl RecordingHost {
@@ -562,6 +564,8 @@ impl RecordingHost {
         Arc::new(Self {
             specs: Default::default(),
             reply: std::sync::Mutex::new(reply.into()),
+            prompts: Default::default(),
+            response_gate: Default::default(),
         })
     }
 
@@ -588,6 +592,8 @@ impl super::wire::Host for RecordingHost {
     fn spawn(&self, spec: super::wire::LaunchSpec) -> anyhow::Result<super::wire::Wire> {
         self.specs.lock().unwrap().push(spec);
         let reply = self.reply.lock().unwrap().clone();
+        let prompts = self.prompts.clone();
+        let response_gate = self.response_gate.lock().unwrap().clone();
         let (to_berth, inbound) = tokio::sync::mpsc::unbounded_channel();
         let (outbound, mut from_berth) = tokio::sync::mpsc::unbounded_channel::<String>();
         let tx = to_berth.clone();
@@ -615,6 +621,13 @@ impl super::wire::Host for RecordingHost {
                         "result": {"sessionId": "mock-role-1"}
                     })),
                     "session/prompt" => {
+                        prompts
+                            .lock()
+                            .unwrap()
+                            .push(msg["params"]["prompt"].clone());
+                        if let Some(gate) = &response_gate {
+                            gate.notified().await;
+                        }
                         send(update(
                             "agent_message_chunk",
                             json!({"content": {"type": "text", "text": reply}}),
@@ -648,10 +661,223 @@ fn antigravity_provider() -> AcpProvider {
     }
 }
 
+#[cfg(windows)]
+struct WindowsRoleFixtureHost {
+    marker: std::path::PathBuf,
+    source_pid: Option<u32>,
+}
+
+#[cfg(windows)]
+impl super::wire::Host for WindowsRoleFixtureHost {
+    fn spawn(&self, spec: super::wire::LaunchSpec) -> anyhow::Result<super::wire::Wire> {
+        let program = std::env::current_exe()?;
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let fixture = format!("{module}::run_unattended_role_fixture");
+        let mut command = tokio::process::Command::new(&program);
+        command.args(["--exact", &fixture, "--ignored", "--nocapture", "--quiet"]);
+        command
+            .current_dir(spec.cwd)
+            .env("BERTH_ROLE_FIXTURE_PROMPT", &self.marker);
+        if let Some(pid) = self.source_pid {
+            command.env("BERTH_ROLE_FIXTURE_SOURCE_PID", pid.to_string());
+        } else {
+            command.env_remove("BERTH_ROLE_FIXTURE_SOURCE_PID");
+        }
+        super::wire::pipe(command, &AgentId::generate(), &program, None, true)
+    }
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "subprocess fixture for the Windows ACP handoff test"]
+fn run_unattended_role_fixture() {
+    use std::io::{BufRead, Write};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::Storage::FileSystem::SYNCHRONIZE;
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
+    let Some(marker) = std::env::var_os("BERTH_ROLE_FIXTURE_PROMPT") else {
+        return;
+    };
+    let source = if let Ok(pid) = std::env::var("BERTH_ROLE_FIXTURE_SOURCE_PID") {
+        let pid = pid.parse().unwrap();
+        unsafe {
+            let handle = OpenProcess(SYNCHRONIZE, 0, pid);
+            assert!(!handle.is_null());
+            let handle = OwnedHandle::from_raw_handle(handle);
+            assert_eq!(WaitForSingleObject(handle.as_raw_handle(), 0), WAIT_TIMEOUT);
+            Some(handle)
+        }
+    } else {
+        std::fs::write(&marker, std::process::id().to_string()).unwrap();
+        None
+    };
+    let mut out = std::io::stdout().lock();
+    // libtest can print a test prefix before entering the fixture; keep it
+    // off the JSON-RPC response line.
+    writeln!(out).unwrap();
+    out.flush().unwrap();
+    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+        let Ok(request) = serde_json::from_str::<serde_json::Value>(&line) else {
+            continue;
+        };
+        let id = request["id"].clone();
+        let result = match request["method"].as_str() {
+            Some("initialize") => {
+                json!({"protocolVersion": 1, "agentCapabilities": {}, "authMethods": []})
+            }
+            Some("session/new" | "session/load") => json!({"sessionId": "fixture-role"}),
+            Some("session/prompt") => {
+                let prompt = request["params"]["prompt"][0]["text"].as_str().unwrap();
+                let source_stopped = source.as_ref().is_some_and(|handle| unsafe {
+                    WaitForSingleObject(handle.as_raw_handle(), 0) == WAIT_OBJECT_0
+                });
+                let mut log = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&marker)
+                    .unwrap();
+                writeln!(
+                    log,
+                    "{}",
+                    json!({"prompt": prompt, "source_stopped": source_stopped})
+                )
+                .unwrap();
+                let report = "STATUS: done\n\n```json\n{\"status\":\"done\",\"summary\":\"exact handoff\",\"evidence\":[],\"notChecked\":[],\"decisions\":[],\"questions\":[]}\n```";
+                writeln!(out, "{}", json!({
+                    "jsonrpc": "2.0", "method": "session/update",
+                    "params": {"sessionId": "fixture-role", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": report}}}
+                })).unwrap();
+                json!({"stopReason": "end_turn"})
+            }
+            _ => continue,
+        };
+        writeln!(
+            out,
+            "{}",
+            json!({"jsonrpc": "2.0", "id": id, "result": result})
+        )
+        .unwrap();
+        out.flush().unwrap();
+    }
+}
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn windows_acp_handoff_runs_only_after_the_original_job_is_empty() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (daemon, worktree, _) = daemon_in(tmp.path()).await.unwrap();
+    let old = AgentId::generate();
+    let new = AgentId::generate();
+    let role = role_launch("windows-handoff");
+    let mut staged = role.clone();
+    staged.work = "handoff/windows-fixture".into();
+    let provider = AcpProvider {
+        id: "windows-role-fixture".into(),
+        ..antigravity_provider()
+    };
+    let received = tmp.path().join("received");
+    let marker = tmp.path().join("old");
+    daemon
+        .create_acp_agent_with(
+            old.clone(),
+            worktree.clone(),
+            "old role".into(),
+            provider.clone(),
+            false,
+            None,
+            Some(&role),
+            Arc::new(WindowsRoleFixtureHost {
+                marker: marker.clone(),
+                source_pid: None,
+            }),
+        )
+        .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        daemon.prepare_acp_route(&old, None, None),
+    )
+    .await
+    .expect("old fixture did not become ready")
+    .unwrap();
+    let source = daemon.acp_role_process_group(&old).unwrap();
+    assert!(source.supports_fence());
+    let source_pid = std::fs::read_to_string(marker).unwrap().parse().unwrap();
+    daemon
+        .create_acp_agent_with(
+            new.clone(),
+            worktree,
+            "new role".into(),
+            provider,
+            false,
+            None,
+            Some(&staged),
+            Arc::new(WindowsRoleFixtureHost {
+                marker: received.clone(),
+                source_pid: Some(source_pid),
+            }),
+        )
+        .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        daemon.prepare_acp_route(&new, None, None),
+    )
+    .await
+    .expect("new fixture did not become ready")
+    .unwrap();
+    assert!(daemon
+        .acp_role_process_group(&new)
+        .is_some_and(|group| group.supports_fence()));
+    assert!(crate::role_run::finish_handoff(
+        &daemon.store,
+        &old,
+        &new,
+        &role,
+        &staged.work,
+        "original brief; do not redo verified work",
+    )
+    .unwrap());
+    daemon.recover_waiting_role(&new).await.unwrap();
+    assert!(matches!(
+        crate::role_dispatch::state(&daemon.store.conn(), &new).unwrap(),
+        Some(crate::role_dispatch::Dispatch::FencingHere { .. })
+    ));
+    assert!(!crate::role_dispatch::claim(&daemon.store.conn(), &new, None).unwrap());
+    assert!(source.leader_alive());
+    assert!(source.fence().await);
+    crate::role_dispatch::fence_confirmed(&daemon.store.conn(), &new).unwrap();
+    daemon.recover_waiting_role(&new).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            if let Some(crate::role_run::Reported::Report(report)) =
+                crate::role_run::reported(&daemon.store, &role.hub_key, &role.work).unwrap()
+            {
+                assert_eq!(report["summary"], "exact handoff");
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the fenced successor did not settle the original role");
+    daemon.recover_waiting_role(&new).await.unwrap();
+    let marker = std::fs::read_to_string(received).unwrap();
+    let receipts: Vec<_> = marker
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .collect();
+    assert_eq!(
+        receipts,
+        [json!({"prompt": "original brief; do not redo verified work", "source_stopped": true})]
+    );
+    assert!(!source.leader_alive());
+}
+
 fn role_launch(work: &str) -> crate::role_run::RoleLaunch {
     crate::role_run::RoleLaunch {
         hub_key: "hub".into(),
         work: work.into(),
+        brief: None,
         run: berth_hub::RoleRun {
             role: "reviewer".into(),
             stage: Some("review".into()),
@@ -743,6 +969,73 @@ async fn an_antigravity_acp_role_run_passes_args_and_env_and_settles_on_turn_end
     .await
     .expect("the ACP role report did not settle and end immediately");
     daemon.acp.kill(&agent);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_live_idle_acp_successor_dispatches_the_saved_role_brief_only_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (daemon, worktree, _) = daemon_in(tmp.path()).await.unwrap();
+    let report = r#"{"status":"done","summary":"ok","evidence":[],"notChecked":[],"decisions":[],"questions":[]}"#;
+    let host = RecordingHost::new(format!("STATUS: done\n\n```json\n{report}\n```"));
+    let gate = Arc::new(tokio::sync::Notify::new());
+    *host.response_gate.lock().unwrap() = Some(gate.clone());
+    let agent = AgentId::generate();
+    let role = role_launch("w-saved-dispatch");
+    daemon
+        .create_acp_agent_with(
+            agent.clone(),
+            worktree,
+            "reviewer".into(),
+            antigravity_provider(),
+            false,
+            None,
+            Some(&role),
+            host.clone(),
+        )
+        .unwrap();
+    daemon.prepare_acp_route(&agent, None, None).await.unwrap();
+    assert!(daemon.is_alive(&berth_core::protocol::SessionRef::Agent(agent.clone())));
+    assert!(host.prompts.lock().unwrap().is_empty());
+    crate::role_dispatch::enqueue(
+        &daemon.store.conn(),
+        &agent,
+        "inspect the existing change",
+        false,
+    )
+    .unwrap();
+
+    daemon.recover_waiting_role(&agent).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while host.prompts.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the request did not reach the provider");
+    assert!(
+        matches!(
+            crate::role_dispatch::state(&daemon.store.conn(), &agent).unwrap(),
+            Some(crate::role_dispatch::Dispatch::SendingHere { .. })
+        ),
+        "an in-memory request without a provider response is still uncertain on restart"
+    );
+    daemon.recover_waiting_role(&agent).await.unwrap();
+    assert_eq!(host.prompts.lock().unwrap().len(), 1);
+    gate.notify_one();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !matches!(
+            crate::role_run::reported(&daemon.store, "hub", &role.work).unwrap(),
+            Some(crate::role_run::Reported::Report(_))
+        ) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the saved dispatch did not reach the live successor");
+    daemon.recover_waiting_role(&agent).await.unwrap();
+    let prompts = host.prompts.lock().unwrap();
+    assert_eq!(prompts.len(), 1);
+    assert_eq!(prompts[0][0]["text"], "inspect the existing change");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
