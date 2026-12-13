@@ -66,9 +66,22 @@ const requestOf = (entry: InboxEntry) => {
   const ref = agentRef(entry);
   return ref ? berth?.feedback.value.get(ref.Agent) : undefined;
 };
-function act(entry: InboxEntry, run: (ref: SessionRef) => Promise<unknown>) {
+const answering = shallowRef<string | null>(null);
+const answerKeyOf = (entry: InboxEntry) => `${entry.key}:${requestOf(entry)?.request_id ?? ''}`;
+const isAnswering = (entry: InboxEntry) => answering.value === answerKeyOf(entry);
+
+function act(entry: InboxEntry, run: (ref: SessionRef, requestId?: string) => Promise<unknown>) {
   const ref = agentRef(entry);
-  if (ref) void run(ref);
+  const request = requestOf(entry);
+  if (!ref || !request) return;
+  const key = `${entry.key}:${request.request_id ?? ''}`;
+  if (answering.value === key) return;
+  answering.value = key;
+  void run(ref, request.request_id)
+    .catch(() => undefined)
+    .finally(() => {
+      if (answering.value === key) answering.value = null;
+    });
 }
 const yesNo = (entry: InboxEntry) => {
   const request = requestOf(entry);
@@ -156,11 +169,11 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
           <code v-if="requestOf(entry)?.detail" class="detail">{{ requestOf(entry)?.detail }}</code>
           <div class="actions">
             <template v-if="yesNo(entry)">
-              <VButton class="action" :label="t('feedback.allow')" data-testid="inbox-allow" @click="act(entry, allowRequest)" />
-              <VButton v-if="always(entry)" v-tooltip="t('feedback.alwaysTitle')" class="action" severity="secondary" :label="t('feedback.always')" data-testid="inbox-always" @click="act(entry, alwaysAllowRequest)" />
-              <VButton class="action" severity="secondary" :label="t('feedback.deny')" data-testid="inbox-deny" @click="act(entry, denyRequest)" />
+              <VButton class="action" :label="t('feedback.allow')" :disabled="isAnswering(entry)" data-testid="inbox-allow" @click="act(entry, allowRequest)" />
+              <VButton v-if="always(entry)" v-tooltip="t('feedback.alwaysTitle')" class="action" severity="secondary" :label="t('feedback.always')" :disabled="isAnswering(entry)" data-testid="inbox-always" @click="act(entry, alwaysAllowRequest)" />
+              <VButton class="action" severity="secondary" :label="t('feedback.deny')" :disabled="isAnswering(entry)" data-testid="inbox-deny" @click="act(entry, denyRequest)" />
             </template>
-            <VButton v-for="(option, index) in requestOf(entry)?.options" v-else :key="index" class="action" :severity="index === 0 ? undefined : 'secondary'" :label="option" data-testid="inbox-option" @click="act(entry, (ref) => chooseOption(ref, index))" />
+            <VButton v-for="(option, index) in requestOf(entry)?.options" v-else :key="index" class="action" :severity="index === 0 ? undefined : 'secondary'" :label="option" :disabled="isAnswering(entry)" data-testid="inbox-option" @click="act(entry, (ref, requestId) => chooseOption(ref, index, requestId))" />
           </div>
         </div>
         <div v-else-if="entry.kind === 'crashed' && agentRef(entry)" class="card vr-phone-only" data-testid="inbox-crashed">

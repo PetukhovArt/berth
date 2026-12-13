@@ -91,6 +91,7 @@ const target = computed(() => (session.value ? externalTarget(session.value, ber
 const running = computed(() => session.value?.running ?? false);
 const agentId = computed(() => (props.terminal && 'Agent' in props.terminal ? props.terminal.Agent : null));
 const agent = computed(() => (agentId.value ? berth?.entities.value.agents.get(agentId.value) : undefined));
+const retiredGemini = computed(() => Boolean(acp && agent.value?.acp_provider === 'gemini'));
 const states = useSessionStates();
 const sessionState = computed(() => (props.terminal ? states.value.get(sessionKey(props.terminal)) : undefined));
 const terminalContext = useContextFill(() => (!acp && props.terminal && 'Agent' in props.terminal ? sessionKey(props.terminal) : null));
@@ -153,7 +154,11 @@ function drainRestored() {
 watch(heldCount, drainRestored, { flush: 'post' });
 const rewindOf = computed(() => (acp?.session.value?.caps.rewind && !turnRunning.value ? acp.rewinds.value : undefined));
 const slashSource = computed<SlashSource | null>(() => {
-  if (acp) return { acpAgent: props.sessionId, harness: harness.value, cwd: root.value };
+  if (acp) {
+    const provider = agent.value?.acp_provider ?? agent.value?.kind ?? null;
+    const activeHarness: Harness | null = provider === 'claude' || provider === 'codex' || provider === 'grok' || provider === 'antigravity' ? provider : harness.value;
+    return { acpAgent: props.sessionId, harness: activeHarness, cwd: root.value };
+  }
   return harness.value && root.value ? { harness: harness.value, cwd: root.value } : null;
 });
 const latestModel = computed(() => {
@@ -326,6 +331,7 @@ async function continueHere() {
 }
 
 async function submit(text: string, viaVoice: boolean, uploads: AcpAttachmentUpload[] = []): Promise<boolean> {
+  if (retiredGemini.value) return false;
   if (!props.terminal || (!text && !uploads.length) || sending.value) return false;
   sending.value = true;
   const body = quotes.value.length ? `${quotes.value.map((quote) => quote.text.trimEnd()).join('\n\n')}\n\n${text}` : text;
@@ -370,7 +376,7 @@ function sendQueuedNow(id: number) {
 }
 
 async function controlMcp(server: string, action: AcpMcpAction) {
-  await acp?.controlMcp(server, action).catch(fail);
+  await acp?.controlMcp(server, action);
 }
 
 async function refreshMcp() {
@@ -504,7 +510,8 @@ onBeforeUnmount(() => {
       <FeedbackCard v-if="terminal && request" class="column" :session="terminal" :request="request" :agent-label="agentLabel" :place="place" :questions="acp?.session.value?.caps.questions" :panel-id="panelId" @resolved="noteResolved" />
       <SubagentStrip v-if="stripAgents.length" class="column" :agents="stripAgents" :now="now" @open="openSubagent" />
       <ChatFindBar v-if="find.open.value" ref="findBar" v-model="find.query.value" :index="find.index.value" :total="find.total.value" @step="find.step" @close="find.hide" />
-      <ChatComposer v-if="terminal" ref="composer" :messages="messages" :suggestion="suggestion" :model-chip="modelChip" :sending="sending" :slash-source="slashSource" :stop="turnRunning ? stop : null" :send="submit" :quotes="quotes" :caps="acp?.session.value?.caps ?? null" :options="acp?.session.value?.options ?? []" :mcp="acp?.session.value?.mcp ?? []" :refresh-mcp="refreshMcp" :control-mcp="controlMcp" :worktree-id="agent?.worktree_id ?? null" :context="context" @unquote="(label) => terminal && removePromptQuote(terminal, label)" @option="(id, value) => acp?.setOption(id, value).catch(fail)" />
+      <VMessage v-if="retiredGemini" class="column" severity="info" size="small" data-testid="retired-gemini-chat">{{ t('chat.retiredGemini') }}</VMessage>
+      <ChatComposer v-else-if="terminal" ref="composer" :messages="messages" :suggestion="suggestion" :model-chip="modelChip" :sending="sending" :slash-source="slashSource" :stop="turnRunning ? stop : null" :send="submit" :quotes="quotes" :caps="acp?.session.value?.caps ?? null" :options="acp?.session.value?.options ?? []" :mcp="acp?.session.value?.mcp ?? []" :refresh-mcp="refreshMcp" :control-mcp="controlMcp" :worktree-id="agent?.worktree_id ?? null" :context="context" @unquote="(label) => terminal && removePromptQuote(terminal, label)" @option="(id, value) => acp?.setOption(id, value).catch(fail)" />
       <template v-if="column.box.value && !column.phone.value">
         <div
           v-for="edge in COLUMN_EDGES"

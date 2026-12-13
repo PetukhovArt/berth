@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { shallowRef, useTemplateRef } from 'vue';
+import { computed, shallowRef, useTemplateRef } from 'vue';
 import { Plug, RefreshCw } from '../../../shared/ui/icons';
-import { VButton, VPopover, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VMessage, VPopover, vTooltip } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { openUrl } from '../../../bridge';
-import type { AcpMcpAction, AcpMcpServer } from '../../../entities/session';
+import { describeError, type AcpMcpAction, type AcpMcpServer } from '../../../entities/session';
 
 const props = defineProps<{ servers: readonly AcpMcpServer[]; manage: boolean; refresh: () => Promise<void>; control: (server: string, action: AcpMcpAction) => Promise<void> }>();
 
@@ -13,6 +13,10 @@ const trigger = useTemplateRef<{ $el: HTMLElement }>('trigger');
 const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
 const refreshing = shallowRef(false);
 const busy = shallowRef<string | null>(null);
+const actionError = shallowRef<string | null>(null);
+
+const activeServers = computed(() => props.servers.filter((server) => server.status !== null));
+const configuredServers = computed(() => props.servers.filter((server) => server.status === null));
 
 defineExpose({ open: () => trigger.value?.$el.click() });
 
@@ -30,10 +34,13 @@ function actionsOf(status: string | null): readonly AcpMcpAction[] {
 
 async function run(server: AcpMcpServer, action: AcpMcpAction) {
   busy.value = server.name;
+  actionError.value = null;
   try {
     await props.control(server.name, action);
     const url = action === 'authenticate' ? props.servers.find((s) => s.name === server.name)?.auth_url : null;
     if (url) await openUrl(url);
+  } catch (e) {
+    actionError.value = describeError(e);
   } finally {
     busy.value = null;
   }
@@ -81,12 +88,24 @@ function tone(status: string | null): string {
   </VButton>
   <VPopover ref="popover">
     <div class="list" role="dialog" :aria-label="t('chat.mcp.title')" data-testid="chat-mcp-list">
-      <div v-for="server in servers" :key="server.name" class="item" data-testid="chat-mcp-server" :data-status="server.status ?? 'configured'">
-        <span class="dot" :data-tone="tone(server.status)" />
-        <span class="name">{{ server.name }}</span>
-        <span v-tooltip="server.error ?? undefined" class="state">{{ label(server.status) }}</span>
-        <VButton v-for="action in actionsOf(server.status)" :key="action" class="act" :label="t(action === 'authenticate' ? 'chat.mcp.signIn' : `chat.mcp.${action}`)" severity="secondary" size="small" :disabled="busy === server.name" :data-testid="`chat-mcp-${action}`" @click="run(server, action)" />
-      </div>
+      <VMessage v-if="actionError" severity="error" :closable="false" data-testid="chat-mcp-error">{{ actionError }}</VMessage>
+      <template v-if="activeServers.length">
+        <div class="group-title" data-testid="chat-mcp-active-heading">{{ t('chat.mcp.activeGroup') }}</div>
+        <div v-for="server in activeServers" :key="server.name" class="item" data-testid="chat-mcp-server" :data-status="server.status ?? 'configured'">
+          <span class="dot" :data-tone="tone(server.status)" />
+          <span class="name">{{ server.name }}</span>
+          <span v-tooltip="server.error ?? undefined" class="state">{{ label(server.status) }}</span>
+          <VButton v-for="action in actionsOf(server.status)" :key="action" class="act" :label="t(action === 'authenticate' ? 'chat.mcp.signIn' : `chat.mcp.${action}`)" severity="secondary" size="small" :disabled="busy === server.name" :data-testid="`chat-mcp-${action}`" @click="run(server, action)" />
+        </div>
+      </template>
+      <template v-if="configuredServers.length">
+        <div class="group-title" data-testid="chat-mcp-configured-heading">{{ t('chat.mcp.configuredGroup') }}</div>
+        <div v-for="server in configuredServers" :key="server.name" class="item" data-testid="chat-mcp-server" data-status="configured">
+          <span class="dot" data-tone="idle" />
+          <span class="name">{{ server.name }}</span>
+          <span class="state">{{ label(null) }}</span>
+        </div>
+      </template>
       <VButton class="refresh" :label="t('chat.mcp.refresh')" text severity="secondary" size="small" :disabled="refreshing" :aria-busy="refreshing" data-testid="chat-mcp-refresh" @click="reload">
         <template #icon><RefreshCw :size="13" /></template>
       </VButton>
@@ -108,6 +127,14 @@ function tone(status: string | null): string {
   min-width: 220px;
   max-height: min(320px, 45vh);
   overflow-y: auto;
+}
+
+.group-title {
+  padding: var(--vr-space-1) var(--vr-space-2);
+  font-size: var(--vr-font-size-xs);
+  font-weight: 600;
+  color: var(--vr-color-text-muted);
+  text-transform: uppercase;
 }
 
 .item {

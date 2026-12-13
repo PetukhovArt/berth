@@ -103,7 +103,7 @@ agent the model, the effort and an optional first prompt. The form selects `Clau
 
 - `Claude`, `Grok` and `Antigravity` run in the Chat view. `Claude (terminal)`, `Grok (terminal)` and `Antigravity (terminal)` run in a terminal.
 - Codex opens in a terminal.
-- An ACP agent such as Cursor, OpenCode, Gemini or Kiro runs in the Chat view once you turn it on in
+- An ACP agent such as Cursor, OpenCode or Kiro runs in the Chat view once you turn it on in
   Settings → Providers. It has no terminal.
 - A plain terminal runs a shell in the worktree.
 

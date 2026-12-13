@@ -215,6 +215,7 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         .route("/work-items/log", get(crate::work_items::one))
         .route("/work-items/retry", post(crate::rules::retry::retry))
         .route("/work-items/decision", post(crate::work_items::decide))
+        .route("/work-items/role", post(crate::role_follow::signal))
         .route("/factory", get(crate::factory::view))
         .route(
             "/rules/dispatch/done",

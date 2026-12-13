@@ -114,6 +114,7 @@ mod tests {
         let launch = |task: Option<&str>| RoleLaunch {
             hub_key: "team".into(),
             work: "mw-1".into(),
+            brief: None,
             run: RoleRun {
                 role: "jig:planner".into(),
                 stage: Some("plan".into()),

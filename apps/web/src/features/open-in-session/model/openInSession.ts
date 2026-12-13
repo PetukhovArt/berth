@@ -1,11 +1,11 @@
 import { shallowRef } from 'vue';
-import { acknowledged, createAcpAgent, createAgent, describeError, entitySessionRef, isActive, unarchiveAgent, useBerth, worktreesOfProject, type AgentKind, type SessionRef, useSessionDock } from '../../../entities/session';
+import { acknowledged, createAcpAgent, createAgent, describeError, entitySessionRef, isActive, resolveLaunchChoice, unarchiveAgent, useBerth, worktreesOfProject, type AgentKind, type SessionRef, useSessionDock } from '../../../entities/session';
 import { invoke } from '../../../bridge';
 import type { AiView } from '../../../shared/api/connectors/ai';
 import { forgeChangeRequest, forgeSource, mrFetchSource, useConnectors, type ChangeRequestRef, type ChangeRequestSummary, type FetchedSource } from '../../../shared/api/connectors/api';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
-import { defaultChatAgent, enabledNativeAgent, legacyChatAgent, loadedProviders } from '../../../shared/api/providers';
+import { loadedProviders } from '../../../shared/api/providers';
 import { type RepoRef, connectorBase, inspectClone, remotes, type Remote, projectOfRepo, repoRefOf } from '../../../entities/repo';
 import { issueKeyOf } from '../../../entities/jira-issue';
 import { openReview, numberLabel, itemId } from '../../../entities/merge-request';
@@ -169,9 +169,10 @@ export function useOpenInSession() {
         session = { Agent: ended.id };
       } else {
         const rows = await loadedProviders();
-        const legacy = legacyChatAgent(values.value['sessions.default_kind'], rows);
-        const chat = defaultChatAgent(values.value['sessions.default_kind'], rows);
-        const kind = (enabledNativeAgent(values.value['sessions.default_kind'], rows) ?? 'claude') as AgentKind;
+        const resolved = resolveLaunchChoice(values.value['sessions.default_kind'], rows);
+        const chat = resolved.mode === 'chat' ? resolved.provider : null;
+        const legacy = resolved.mode === 'chat' && resolved.legacy;
+        const kind: AgentKind = resolved.mode === 'shell' ? 'claude' : resolved.nativeKind;
         const model = values.value['sessions.default_model'].trim() || null;
         const effort = values.value['sessions.default_effort'].trim() || null;
         update({ message: t('forge.openSession.step.agent', { kind: chat?.name ?? KIND_LABEL[kind] }) });
@@ -198,6 +199,7 @@ export function useOpenInSession() {
                 effort,
                 autoTitle: false,
                 startingPrompt: prompt,
+                backend: 'terminal',
               }),
         );
         if (!created) throw new Problem(t('forge.openSession.errors.failed', { detail: 'CreateAgent' }));

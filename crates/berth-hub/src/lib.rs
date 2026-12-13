@@ -14,6 +14,7 @@ mod org;
 mod presence;
 mod protocol;
 mod rights;
+mod role_follow;
 mod rules;
 mod sandbox;
 mod server;
@@ -21,6 +22,8 @@ mod store;
 mod stream;
 mod tls;
 mod work_items;
+
+pub use role_follow::{RolePhase, RoleSignal};
 
 pub use admin::{
     AdminChange, AdminView, AuditAction, AuditEntry, MemberStatus, MemberView, RoleView,

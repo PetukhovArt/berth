@@ -15,9 +15,28 @@ pub struct ChatLaunch {
 }
 
 impl Daemon {
+    pub(crate) async fn prepare_acp_route(
+        self: &Arc<Self>,
+        id: &AgentId,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> Result<String> {
+        let session = self.acp_ensure(id)?.session_id().await?;
+        if let Some(model) = model {
+            self.acp_set_category(id, OptionCategory::Model, model)
+                .await?;
+        }
+        if let Some(effort) = effort {
+            self.acp_set_category(id, OptionCategory::ThoughtLevel, effort)
+                .await?;
+        }
+        Ok(session)
+    }
+
     pub(crate) fn acp_launch(self: &Arc<Self>, id: AgentId, launch: ChatLaunch) {
         let daemon = self.clone();
         tokio::spawn(async move {
+            let strict = launch.role.is_some();
             let mut skipped = Vec::new();
             for (label, category, value) in [
                 ("model", OptionCategory::Model, launch.model),
@@ -35,6 +54,16 @@ impl Daemon {
             if !skipped.is_empty() {
                 let notice = format!("This agent did not take its {}.", skipped.join(" and "));
                 daemon.acp_notice(&id, notice);
+                if strict {
+                    // A factory run must not spend tokens and produce an eval
+                    // sample on a silently different model or effort.
+                    daemon.note_chat_role_failure(
+                        &id,
+                        -1,
+                        "couldn't set model or effort for the factory role",
+                    );
+                    return;
+                }
             }
             if let Some(prompt) = launch.prompt {
                 if let Err(error) = daemon.acp_prompt(&id, &prompt).await {

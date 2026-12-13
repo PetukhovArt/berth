@@ -418,6 +418,93 @@
         }
       ]
     },
+    "FollowRoles": {
+      "description": "Moves the run's Work Item by the role subagents the started Agent runs itself: when a role in `roles` starts, the Work Item goes to its `state`; when it ends with its role report, the first exit whose `when` matches moves it on. The Work Item moves only while it is in one of `states`.",
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FollowedRole"
+          }
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "states",
+        "roles"
+      ]
+    },
+    "FollowedExit": {
+      "description": "Taken when the report's `when.field` is one of `when.in`, or always without `when`; with no `to` the Work Item stays.",
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "when": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FollowedWhen"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "FollowedRole": {
+      "type": "object",
+      "properties": {
+        "exits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FollowedExit"
+          }
+        },
+        "role": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "state"
+      ]
+    },
+    "FollowedWhen": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "in": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "field",
+        "in"
+      ]
+    },
     "ForgeSource": {
       "type": "object",
       "properties": {
@@ -631,6 +718,16 @@
           "type": [
             "string",
             "null"
+          ]
+        },
+        "follow_roles": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FollowRoles"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "harness": {

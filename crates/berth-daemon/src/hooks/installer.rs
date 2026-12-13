@@ -87,6 +87,7 @@ const CLAUDE_EVENTS: &[(&str, Option<&str>)] = &[
     // regexes, so one group covers all three.
     // See registry::reparent_agent_by_cwd.
     ("PostToolUse", Some("Bash|EnterWorktree|ExitWorktree")),
+    ("PreToolUse", Some("SubagentHandback")),
     ("SubagentStart", None),
     ("SubagentStop", None),
 ];
@@ -103,9 +104,7 @@ const CODEX_EVENTS: &[(&str, Option<&str>)] = &[
 ];
 
 /// Grok reads Claude-dialect matcher groups. Its Stop fires for the main
-/// agent only (a subagent's turn end is SubagentStop, left out: the payload
-/// carries no subagent id to track), and permission waits arrive as
-/// Notification `permission_prompt`, so there is no PermissionRequest.
+/// agent only
 const GROK_EVENTS: &[(&str, Option<&str>)] = &[
     ("UserPromptSubmit", None),
     ("Stop", None),
@@ -113,6 +112,8 @@ const GROK_EVENTS: &[(&str, Option<&str>)] = &[
     ("StopFailure", None),
     ("SessionStart", None),
     ("Notification", None),
+    ("SubagentStart", None),
+    ("SubagentStop", None),
 ];
 
 /// The shell test every hook opens with. Outside berth (a bare `claude`
@@ -405,8 +406,8 @@ pub fn antigravity_data_dir() -> PathBuf {
 
 fn antigravity_handler(event: &str) -> Value {
     let passthrough = matches!(event, "UserPromptSubmit" | "SessionStart");
-    let command = if antigravity::HOOKS.powershell_on_windows && cfg!(windows) {
-        windows_command::command(antigravity::HOOKS.endpoint, event, passthrough)
+    let command = if cfg!(windows) {
+        windows_command::cmd_command(antigravity::HOOKS.endpoint, event, passthrough)
     } else {
         hook_command(&antigravity::HOOKS, event)
     };
@@ -815,24 +816,34 @@ mod tests {
         let hooks = read_json(tmp.path(), "hooks.json");
         assert_eq!(hooks["my-lint"]["Stop"][0]["command"], json!("./lint.sh"));
         let berth = &hooks["_berthManaged"];
-        let decode = |cmd: &str| {
+        let check = |cmd: &str, passthrough: bool| {
             if cfg!(windows) {
-                assert!(cmd.starts_with("powershell -NoProfile"), "{cmd}");
-                decode_utf16_base64(cmd.rsplit(' ').next().unwrap())
-            } else {
-                cmd.to_string()
+                assert!(cmd.starts_with("if defined BERTH_AGENT_ID"), "{cmd}");
+                assert!(cmd.contains("curl.exe"), "{cmd}");
+                assert!(!cmd.contains("powershell"), "{cmd}");
+                if passthrough {
+                    assert!(cmd.contains("2>nul"), "context must pass through: {cmd}");
+                    assert!(
+                        !cmd.contains(">nul 2>&1"),
+                        "context must pass through: {cmd}"
+                    );
+                } else {
+                    assert!(cmd.contains(">nul 2>&1"), "output must be silenced: {cmd}");
+                }
+            } else if passthrough {
+                assert!(
+                    !cmd.contains(">/dev/null"),
+                    "context must pass through: {cmd}"
+                );
             }
+            cmd.to_string()
         };
-        let start = decode(berth["SessionStart"][0]["command"].as_str().unwrap());
+        let start = check(berth["SessionStart"][0]["command"].as_str().unwrap(), true);
         assert!(start.contains("/api/hooks/antigravity?"), "{start}");
         assert!(start.contains("hookEvent=SessionStart"), "{start}");
-        let pre = decode(berth["PreInvocation"][0]["command"].as_str().unwrap());
+        let pre = check(berth["PreInvocation"][0]["command"].as_str().unwrap(), true);
         assert!(pre.contains("hookEvent=UserPromptSubmit"), "{pre}");
-        assert!(
-            !pre.contains(">/dev/null"),
-            "context must pass through: {pre}"
-        );
-        let stop = decode(berth["Stop"][0]["command"].as_str().unwrap());
+        let stop = check(berth["Stop"][0]["command"].as_str().unwrap(), false);
         assert!(stop.contains("hookEvent=Stop"), "{stop}");
         assert_eq!(berth["PreToolUse"][0]["matcher"], json!("*"));
         assert_eq!(berth["PostToolUse"][0]["matcher"], json!("ask_question"));
@@ -867,7 +878,10 @@ mod tests {
             .unwrap();
         assert!(!submit.contains(">/dev/null 2>&1"), "stdout: {submit}");
         let win = stop[0]["hooks"][0]["commandWindows"].as_str().unwrap();
-        assert!(win.starts_with("powershell -NoProfile"), "{win}");
+        assert!(
+            win.starts_with("powershell -NoProfile -NonInteractive -WindowStyle Hidden"),
+            "{win}"
+        );
         let script = decode_utf16_base64(win.rsplit(' ').next().unwrap());
         assert!(script.contains("/api/hooks/codex?agentId="), "{script}");
         assert!(script.contains("hookEvent=Stop"), "{script}");

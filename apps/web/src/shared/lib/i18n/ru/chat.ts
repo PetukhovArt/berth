@@ -2,6 +2,7 @@ import type { Translation } from '../types';
 import type { chat as en } from '../en/chat';
 
 export const chat: Translation<typeof en> = {
+  retiredGemini: 'Этот диалог Gemini CLI доступен только для чтения. История сохранена.',
   tools: {
     read: { one: 'прочитан {count} файл', few: 'прочитано {count} файла', many: 'прочитано {count} файлов', other: 'прочитано {count} файла' },
     edit: { one: 'изменён {count} файл', few: 'изменено {count} файла', many: 'изменено {count} файлов', other: 'изменено {count} файла' },
@@ -76,7 +77,29 @@ export const chat: Translation<typeof en> = {
   },
   option: { applyOnRestart: 'Применится при следующем запуске' },
   mode: { title: 'Режим разрешений', cycle: 'Shift+Tab переключает режим', default: 'Спрашивать', acceptEdits: 'Принимать правки', plan: 'План', bypassPermissions: 'Без проверок', auto: 'Авто' },
-  mcp: { title: 'MCP-серверы', refresh: 'Обновить', configured: 'настроен', connected: 'подключён', failed: 'ошибка', pending: 'подключается', needsAuth: 'нужен вход', disabled: 'выключен', reconnect: 'Переподключить', enable: 'Включить', disable: 'Выключить', signIn: 'Войти' },
+  mcp: { title: 'MCP-серверы', activeGroup: 'Активные', configuredGroup: 'Настроенные', refresh: 'Обновить', configured: 'настроен', connected: 'подключён', failed: 'ошибка', pending: 'подключается', needsAuth: 'нужен вход', disabled: 'выключен', reconnect: 'Переподключить', enable: 'Включить', disable: 'Выключить', signIn: 'Войти' },
+  extensions: {
+    skillsTitle: 'Навыки',
+    pluginsTitle: 'Плагины',
+    reload: 'Обновить',
+    enable: 'Включить',
+    disable: 'Выключить',
+    readOnly: 'Только чтение',
+    unavailable: 'Недоступен',
+    emptySkills: 'Навыки не найдены.',
+    emptyPlugins: 'Плагины не найдены.',
+    scope: { project: 'Проект', user: 'Пользователь', sharedSetup: 'Shared setup', plugin: 'Плагин' },
+  },
+  config: {
+    title: 'Конфигурация агента',
+    gapsHeading: 'Настраивается вне чата',
+    terminalNote: 'Внешний вид терминала, статусная строка и горячие клавиши остаются в настройках Berth (/settings).',
+  },
+  resume: {
+    title: 'Продолжить разговор',
+    empty: 'Для этого проекта нет разговоров для продолжения.',
+    pick: 'Продолжить',
+  },
   question: { placeholder: 'Введите другой ответ', submit: 'Отправить' },
   typeMode: 'Текст',
   typeGlyph: 'Аа',

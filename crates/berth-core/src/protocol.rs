@@ -1,6 +1,6 @@
 use crate::acp::{
-    AcpItem, AcpItemAt, AcpSessionState, AttachmentUpload, FeedbackAnswer, McpAction, QuestionForm,
-    QueueId,
+    AcpAgentConfig, AcpExtension, AcpExtensionKind, AcpItem, AcpItemAt, AcpSessionState,
+    AttachmentUpload, FeedbackAnswer, McpAction, QuestionForm, QueueId,
 };
 use crate::agent::{AgentKind, Backend};
 use crate::attention::Attention;
@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 /// Bump on any breaking change to these enums. The daemon refuses mismatched
 /// clients; the client then offers a kill-and-restart of the old daemon.
-pub const PROTOCOL_VERSION: u32 = 107;
+pub const PROTOCOL_VERSION: u32 = 108;
 
 /// Max IPC frame size (length prefix sanity bound).
 pub const MAX_FRAME_LEN: u32 = 4 * 1024 * 1024;
@@ -188,6 +188,8 @@ pub enum ClientRequest {
         starting_prompt: Option<String>,
         #[serde(default)]
         access: Option<String>,
+        #[serde(default)]
+        backend: Option<Backend>,
     },
     /// Fire-and-forget: pre-spawn an agent CLI for this (worktree, kind) so
     /// the next CreateAgent adopts an already-booted session.
@@ -624,6 +626,8 @@ pub enum ClientRequest {
         req_id: u64,
         agent: AgentId,
         answer: FeedbackAnswer,
+        #[serde(default)]
+        request_id: Option<String>,
     },
 
     AnswerInChannel {
@@ -637,6 +641,24 @@ pub enum ClientRequest {
     Shutdown,
 
     AcpSessionState {
+        req_id: u64,
+        agent: AgentId,
+    },
+
+    AcpGetExtensions {
+        req_id: u64,
+        agent: AgentId,
+    },
+
+    AcpSetExtension {
+        req_id: u64,
+        agent: AgentId,
+        id: String,
+        kind: AcpExtensionKind,
+        enabled: bool,
+    },
+
+    AcpGetConfig {
         req_id: u64,
         agent: AgentId,
     },
@@ -1119,6 +1141,10 @@ pub struct FeedbackRequest {
     pub always_allow: bool,
     #[serde(default)]
     pub form: Option<QuestionForm>,
+    #[serde(default)]
+    pub request_id: String,
+    #[serde(default)]
+    pub pending_count: u32,
 }
 
 /// One local branch of a project, as `ListBranches` reports it.
@@ -1325,6 +1351,16 @@ pub enum ServerEvent {
     ChannelTouched {
         req_id: u64,
         touched: Vec<ChannelTouching>,
+    },
+
+    AcpExtensions {
+        req_id: u64,
+        extensions: Vec<AcpExtension>,
+    },
+
+    AcpConfig {
+        req_id: u64,
+        config: AcpAgentConfig,
     },
 
     Overlaps {

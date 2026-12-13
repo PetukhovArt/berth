@@ -132,6 +132,8 @@ impl Default for RouterFile {
                             ProviderErrorKind::UsageLimit,
                             ProviderErrorKind::Overloaded,
                             ProviderErrorKind::Server,
+                            ProviderErrorKind::Network,
+                            ProviderErrorKind::Model,
                         ],
                         for_secs: 0,
                     },
@@ -486,13 +488,6 @@ pub fn parse_target(entry: &str) -> Option<RouteTarget> {
     })
 }
 
-fn target(entry: &str) -> Option<(AgentKind, Option<&str>)> {
-    let mut parts = entry.splitn(3, ':');
-    let kind = AgentKind::parse(parts.next()?.trim()).filter(|kind| kind.program().is_some())?;
-    let model = parts.next().map(str::trim).filter(|m| !m.is_empty());
-    Some((kind, model))
-}
-
 fn pick_from_chain(
     chain: &[String],
     windows: &[UsageWindow],
@@ -518,16 +513,8 @@ pub fn pick_start_for(
     windows: &[UsageWindow],
     installed: impl Fn(AgentKind) -> bool,
 ) -> RouteTarget {
-    let mut chains: Vec<&[String]> = Vec::new();
-    if let Some(chain) = stage.and_then(|s| file.factory.stages.get(s)) {
-        chains.push(chain.as_slice());
-    }
-    if let Some(chain) = role.and_then(|r| file.factory.roles.get(r)) {
-        chains.push(chain.as_slice());
-    }
-    chains.push(file.fallback.as_slice());
     let mut first_installed = None;
-    for chain in chains {
+    for chain in route_chains(file, stage, role) {
         let (free, first) = pick_from_chain(chain, windows, &installed);
         if let Some(found) = free {
             return found;
@@ -559,31 +546,61 @@ pub fn pick_start(
     (picked.kind, picked.model)
 }
 
-fn next_in_chain(chain: &[String], f: &Facts) -> Option<RouteAction> {
-    let targets = chain.iter().filter_map(|e| target(e)).collect::<Vec<_>>();
+fn route_chains<'a>(
+    file: &'a RouterFile,
+    stage: Option<&str>,
+    role: Option<&str>,
+) -> impl Iterator<Item = &'a [String]> {
+    [
+        stage.and_then(|s| file.factory.stages.get(s)),
+        role.and_then(|r| file.factory.roles.get(r)),
+        Some(&file.fallback),
+    ]
+    .into_iter()
+    .flatten()
+    .map(Vec::as_slice)
+}
+
+fn next_in_chain(
+    targets: &[RouteTarget],
+    f: &Facts,
+    available: &impl Fn(AgentKind, Option<&str>) -> bool,
+) -> Option<(RouteAction, Option<String>)> {
     let here = targets
         .iter()
-        .position(|(k, m)| *k == f.kind && (m.is_none() || *m == f.model));
+        .position(|target| target.kind == f.kind && target.model.as_deref() == f.model)
+        .or_else(|| {
+            targets
+                .iter()
+                .position(|target| target.kind == f.kind && target.model.is_none())
+        });
     let start = here.map_or(0, |i| i + 1);
     targets[start..]
         .iter()
-        .find(|(k, m)| {
-            !(*k == f.kind && (m.is_none() || *m == f.model))
-                && (*k == f.kind || used(f.windows, *k, None) < FULL_PERCENT)
+        .find(|target| {
+            available(target.kind, target.model.as_deref())
+                && !(target.kind == f.kind
+                    && (target.model.is_none() || target.model.as_deref() == f.model))
+                && used(f.windows, target.kind, None) < FULL_PERCENT
         })
-        .map(|(kind, model)| {
-            let model = model.map(str::to_string);
-            if *kind == f.kind {
+        .map(|target| {
+            let model = target.model.clone();
+            let route = if target.kind == f.kind {
                 RouteAction::SwitchModel { model }
             } else {
-                RouteAction::ContinueIn { kind: *kind, model }
-            }
+                RouteAction::ContinueIn {
+                    kind: target.kind,
+                    model,
+                }
+            };
+            (route, target.effort.clone())
         })
 }
 
 pub struct Picked<'a> {
     pub rule: &'a Rule,
     pub suggestion: RouteSuggestion,
+    pub effort: Option<String>,
 }
 
 impl Picked<'_> {
@@ -601,36 +618,82 @@ impl RouterFile {
         self.mode == AUTO_MODE
     }
 
-    pub fn hop_cap(&self) -> u32 {
-        u32::try_from(self.fallback.len())
-            .unwrap_or(u32::MAX)
-            .max(1)
+    pub fn hop_cap_for(&self, stage: Option<&str>, role: Option<&str>) -> u32 {
+        u32::try_from(
+            route_chains(self, stage, role)
+                .map(<[String]>::len)
+                .sum::<usize>(),
+        )
+        .unwrap_or(u32::MAX)
+        .max(1)
     }
 }
 
-pub fn suggest(file: &RouterFile, f: &Facts) -> Option<RouteSuggestion> {
+#[cfg(test)]
+fn suggest(file: &RouterFile, f: &Facts) -> Option<RouteSuggestion> {
     pick(file, f).map(|p| p.suggestion)
 }
 
-pub fn pick<'a>(file: &'a RouterFile, f: &Facts) -> Option<Picked<'a>> {
+#[cfg(test)]
+fn pick<'a>(file: &'a RouterFile, f: &Facts) -> Option<Picked<'a>> {
+    pick_for(file, f, None, None)
+}
+
+pub fn pick_for<'a>(
+    file: &'a RouterFile,
+    f: &Facts,
+    stage: Option<&str>,
+    role: Option<&str>,
+) -> Option<Picked<'a>> {
+    pick_for_available(file, f, stage, role, |_, _| true)
+}
+
+pub fn pick_for_available<'a>(
+    file: &'a RouterFile,
+    f: &Facts,
+    stage: Option<&str>,
+    role: Option<&str>,
+    available: impl Fn(AgentKind, Option<&str>) -> bool,
+) -> Option<Picked<'a>> {
+    let mut targets = Vec::new();
+    for target in route_chains(file, stage, role)
+        .flatten()
+        .filter_map(|entry| parse_target(entry))
+    {
+        if !targets.iter().any(|existing: &RouteTarget| {
+            existing.kind == target.kind && existing.model == target.model
+        }) {
+            targets.push(target);
+        }
+    }
     file.rules
         .iter()
-        .filter(|r| r.enabled && eval(&r.when.0, f))
+        .filter(|rule| rule.enabled && eval(&rule.when.0, f))
         .find_map(|rule| {
-            let action = rule.then.iter().find_map(|a| match &a.0 {
-                Action::NextInChain => next_in_chain(&file.fallback, f),
-                Action::SwitchModel { model } => {
-                    (f.model != Some(model.as_str())).then(|| RouteAction::SwitchModel {
-                        model: Some(model.clone()),
-                    })
+            let (action, effort) = rule.then.iter().find_map(|a| match &a.0 {
+                Action::NextInChain => next_in_chain(&targets, f, &available),
+                Action::SwitchModel { model } => (f.model != Some(model.as_str())
+                    && available(f.kind, Some(model.as_str())))
+                .then(|| {
+                    (
+                        RouteAction::SwitchModel {
+                            model: Some(model.clone()),
+                        },
+                        None,
+                    )
+                }),
+                Action::ContinueIn { kind, model }
+                    if *kind != f.kind && available(*kind, model.as_deref()) =>
+                {
+                    Some((
+                        RouteAction::ContinueIn {
+                            kind: *kind,
+                            model: model.clone(),
+                        },
+                        None,
+                    ))
                 }
-                Action::ContinueIn { kind, model } => {
-                    (*kind != f.kind).then(|| RouteAction::ContinueIn {
-                        kind: *kind,
-                        model: model.clone(),
-                    })
-                }
-                Action::Unknown(_) => None,
+                Action::ContinueIn { .. } | Action::Unknown(_) => None,
             })?;
             Some(Picked {
                 rule,
@@ -642,6 +705,7 @@ pub fn pick<'a>(file: &'a RouterFile, f: &Facts) -> Option<Picked<'a>> {
                     },
                     action,
                 },
+                effort,
             })
         })
 }
@@ -672,6 +736,54 @@ mod tests {
             windows,
             now_ms: 1_000,
         }
+    }
+
+    #[test]
+    fn fallback_uses_stage_then_role_then_global_and_keeps_effort() {
+        let mut file = RouterFile::default();
+        file.factory.stages.insert(
+            "verify".into(),
+            vec!["claude".into(), "antigravity:gemini:high".into()],
+        );
+        file.factory
+            .roles
+            .insert("jig:verifier".into(), vec!["codex:verify:medium".into()]);
+        let limited = [window(AgentKind::Claude, 100.0)];
+        let known_role = Some("jig:verifier");
+        let picked = pick_for(
+            &file,
+            &facts(AgentKind::Claude, None, &limited),
+            Some("verify"),
+            known_role,
+        )
+        .unwrap();
+        assert_eq!(
+            picked.suggestion.action,
+            RouteAction::ContinueIn {
+                kind: AgentKind::Antigravity,
+                model: Some("gemini".into())
+            }
+        );
+        assert_eq!(picked.effort.as_deref(), Some("high"));
+        let both_limited = [
+            window(AgentKind::Claude, 100.0),
+            window(AgentKind::Antigravity, 100.0),
+        ];
+        let picked = pick_for(
+            &file,
+            &facts(AgentKind::Claude, None, &both_limited),
+            Some("verify"),
+            known_role,
+        )
+        .unwrap();
+        assert_eq!(
+            picked.suggestion.action,
+            RouteAction::ContinueIn {
+                kind: AgentKind::Codex,
+                model: Some("verify".into())
+            }
+        );
+        assert_eq!(picked.effort.as_deref(), Some("medium"));
     }
 
     #[test]
@@ -915,6 +1027,74 @@ verify = ["claude:sonnet:high", "antigravity::high"]
                 kind: AgentKind::Antigravity,
                 model: Some("Gemini 4 Neon".into()),
                 effort: Some("medium".into()),
+            }
+        );
+    }
+
+    #[test]
+    fn rerouting_skips_missing_clis_and_provider_wide_limits_before_counting_a_hop() {
+        let file = RouterFile {
+            fallback: vec![
+                "claude:opus".into(),
+                "claude:sonnet".into(),
+                "antigravity:gemini-4-neon-medium".into(),
+                "codex:gpt-6:high".into(),
+            ],
+            ..RouterFile::default()
+        };
+        let limited = [window(AgentKind::Claude, 100.)];
+        let mut f = facts(AgentKind::Claude, None, &limited);
+        f.model = Some("opus");
+        let picked = pick_for_available(&file, &f, None, None, |kind, _| {
+            kind != AgentKind::Antigravity
+        })
+        .unwrap();
+        assert_eq!(
+            picked.suggestion.action,
+            RouteAction::ContinueIn {
+                kind: AgentKind::Codex,
+                model: Some("gpt-6".into()),
+            }
+        );
+        assert_eq!(picked.effort.as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn a_named_target_is_not_confused_with_the_earlier_default_model() {
+        let file = RouterFile {
+            fallback: vec![
+                "claude".into(),
+                "claude:opus".into(),
+                "claude:sonnet".into(),
+                "codex".into(),
+            ],
+            ..RouterFile::default()
+        };
+        let error = ProviderError {
+            kind: ProviderErrorKind::Model,
+            message: "model not found".into(),
+            since_ms: 0,
+            resets_at_ms: None,
+        };
+        let mut f = facts(AgentKind::Claude, Some(&error), &[]);
+        f.model = Some("sonnet");
+        assert_eq!(
+            pick_for(&file, &f, None, None).unwrap().suggestion.action,
+            RouteAction::ContinueIn {
+                kind: AgentKind::Codex,
+                model: None
+            }
+        );
+        f.model = Some("opus");
+        let next = pick_for_available(&file, &f, None, None, |kind, model| {
+            !(kind == AgentKind::Claude && model == Some("sonnet"))
+        })
+        .unwrap();
+        assert_eq!(
+            next.suggestion.action,
+            RouteAction::ContinueIn {
+                kind: AgentKind::Codex,
+                model: None
             }
         );
     }

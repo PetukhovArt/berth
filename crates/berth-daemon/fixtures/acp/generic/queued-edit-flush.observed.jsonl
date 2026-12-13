@@ -1,19 +1,19 @@
-{"session":{"caps":{"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":[],"options":[],"queue":[]}}
+{"session":{"caps":{"compact":false,"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":["reload","rename","clear","new","diff","resume","config","settings","skills","mcp","context","status","stop"],"options":[],"queue":[]}}
 {"item":{"item":{"User":{"attachments":[],"rewind":{"after":null,"checkpoint":1},"text":"first"}},"seq":1}}
 {"status":"running"}
-{"session":{"caps":{"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":[],"options":[],"queue":[{"id":1,"text":"second draft"}]}}
-{"session":{"caps":{"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":[],"options":[],"queue":[{"id":1,"text":"second draft"},{"id":2,"text":"dropped"}]}}
-{"session":{"caps":{"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":[],"options":[],"queue":[{"id":1,"text":"second draft"},{"id":2,"text":"dropped"},{"id":3,"text":"third"}]}}
-{"session":{"caps":{"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":[],"options":[],"queue":[{"id":1,"text":"second"},{"id":2,"text":"dropped"},{"id":3,"text":"third"}]}}
-{"session":{"caps":{"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":[],"options":[],"queue":[{"id":1,"text":"second"},{"id":3,"text":"third"}]}}
+{"session":{"caps":{"compact":false,"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":["reload","rename","clear","new","diff","resume","config","settings","skills","mcp","context","status","stop"],"options":[],"queue":[{"id":1,"text":"second draft"}]}}
+{"session":{"caps":{"compact":false,"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":["reload","rename","clear","new","diff","resume","config","settings","skills","mcp","context","status","stop"],"options":[],"queue":[{"id":1,"text":"second draft"},{"id":2,"text":"dropped"}]}}
+{"session":{"caps":{"compact":false,"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":["reload","rename","clear","new","diff","resume","config","settings","skills","mcp","context","status","stop"],"options":[],"queue":[{"id":1,"text":"second draft"},{"id":2,"text":"dropped"},{"id":3,"text":"third"}]}}
+{"session":{"caps":{"compact":false,"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":["reload","rename","clear","new","diff","resume","config","settings","skills","mcp","context","status","stop"],"options":[],"queue":[{"id":1,"text":"second"},{"id":2,"text":"dropped"},{"id":3,"text":"third"}]}}
+{"session":{"caps":{"compact":false,"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":["reload","rename","clear","new","diff","resume","config","settings","skills","mcp","context","status","stop"],"options":[],"queue":[{"id":1,"text":"second"},{"id":3,"text":"third"}]}}
 {"item":{"item":{"Assistant":{"text":"One."}},"seq":2}}
 {"status":"finished"}
-{"session":{"caps":{"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":[],"options":[],"queue":[{"id":3,"text":"third"}]}}
+{"session":{"caps":{"compact":false,"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":["reload","rename","clear","new","diff","resume","config","settings","skills","mcp","context","status","stop"],"options":[],"queue":[{"id":3,"text":"third"}]}}
 {"item":{"item":{"User":{"attachments":[],"rewind":{"after":null,"checkpoint":2},"text":"second"}},"seq":3}}
 {"status":"running"}
 {"item":{"item":{"Assistant":{"text":"Two."}},"seq":4}}
 {"status":"finished"}
-{"session":{"caps":{"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":[],"options":[],"queue":[]}}
+{"session":{"caps":{"compact":false,"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":["reload","rename","clear","new","diff","resume","config","settings","skills","mcp","context","status","stop"],"options":[],"queue":[]}}
 {"item":{"item":{"User":{"attachments":[],"rewind":{"after":null,"checkpoint":3},"text":"third"}},"seq":5}}
 {"status":"running"}
 {"item":{"item":{"Assistant":{"text":"Three."}},"seq":6}}

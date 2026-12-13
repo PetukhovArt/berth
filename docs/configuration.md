@@ -402,6 +402,32 @@ of a usage limit, the session that took over offers to return to the original ag
 the limit has reset and its turn has ended. That offer is always a chip you click; berth never moves
 a task back on its own. The offer lives in the daemon's memory and is gone after a daemon restart.
 
+For a factory role placed on a Machine, the daemon checks a stage-specific chain, then the named
+role's chain, then the global `fallback`. An explicit harness/model on the work still takes
+precedence at launch. A chain item can be `kind`, `kind:model`, or `kind:model:effort`; use
+`kind::effort` for the provider's default model. Use model and effort values the harness accepts.
+
+```toml
+[factory.stages]
+verify = ["codex::high", "antigravity:gemini-4-neon-medium", "claude:sonnet:high"]
+
+[factory.roles]
+"jig:planner" = ["claude:opus:high", "codex::high"]
+```
+
+In auto mode an eligible provider failure can move a host role to a replacement on the same
+worktree. The replacement keeps the role's original brief and report destination. An unavailable
+replacement can be skipped before it owns the work. Once the daemon starts submitting the saved
+brief, it does not replay an uncertain submission: the role records a blocked result for inspection.
+This only runs where berth can confirm the replaced process group stopped. On Windows, only an
+ACP role confined to a Job before the child resumed can hand off to another such role.
+Native terminal roles are excluded because ConPTY attaches its Job after the child starts.
+If the operating system refuses the Job, the original role can still run without handoff.
+An interrupted dispatch is not resumed if the previous writer's process exit cannot be proved.
+This does not move a role to
+another Machine, switch from a leased account to a personal one, or change providers inside a
+single agent conversation.
+
 ## Model router
 
 `apps/model-router` is a small proxy for the Anthropic Messages API that runs on your machine. An agent
@@ -504,10 +530,10 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `terminal.evictHiddenAfter` | `10` | Terminal | minutes a hidden session tab keeps its terminal; after that it frees it and reconnects with history when shown again. `0` keeps terminals |
 | `terminal.cursor_blink` | `true` | Terminal | blinking cursor |
 | `terminal.option_as_meta` | `true` on macOS, `false` elsewhere | Terminal | on macOS, Option+key sends Esc+key, so Option+B, Option+F and Option+Backspace work by word; off, Option types accented characters |
-| `sessions.default_kind` | `claude:terminal` | Sessions | the type New Session selects: `claude:terminal` (Claude in the terminal), `claude` (the Claude chat, or the terminal when that chat is off), `codex`, `grok`, `antigravity:terminal` (Antigravity in the terminal), `antigravity` (the Antigravity chat, or the terminal when that chat is off), or `terminal` for a shell without an agent |
+| `sessions.default_kind` | `claude` | Sessions | the type New Session selects: `claude`, `codex`, `grok`, `antigravity` (each opens in chat when its chat provider is enabled, or in the terminal when off), `claude:terminal`, `codex:terminal`, `grok:terminal`, `antigravity:terminal` (always in the terminal), or `terminal` for a shell without an agent |
 | `sessions.default_model` | empty | Sessions | model New Session fills in; empty lets the agent pick |
 | `sessions.default_effort` | empty | Sessions | effort New Session fills in; empty lets the agent pick |
-| `sessions.first_view` | `terminal` | Sessions | what an Agent session shows when you open it: its `terminal` (a chat agent has none and opens on its chat), its `chat`, or its `channel` when channels are available; the old value `agent` reads as `terminal` |
+| `sessions.first_view` | `chat` | Sessions | what an Agent session shows when you open it: its Backend default (`chat` for chat agents, `terminal` for terminal agents), or `channel` when channels are available; the old value `agent` reads as `terminal` |
 | `sessions.mrPrompt` | empty | Sessions | first prompt of a session opened from a merge request, with `{url}`, `{title}`, `{description}`, `{branch}`, `{target}`, `{issue}` and `{author}`; empty uses the built-in prompt in the interface language |
 | `sessions.mrEndedSession` | `ask` | Sessions | what Open in session does when the merge request's worktree has an ended session and no live one: `ask`, `continue` the ended one, or start a `new` one |
 | `sessions.worktreeBase` | `{}` | Sessions | writes `worktree_base` |
@@ -568,7 +594,7 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `remote.ssh` | empty | Remote access | `ssh` destination of another machine whose Daemon the desktop app shows; empty is this machine; applies at the next app start; `BERTH_REMOTE` wins over it (see [Berth on another machine](#berth-on-another-machine)) |
 | `app.autoUpdate` | `true` | Updates | every 10 minutes check for a newer version and get it ready in the background, then offer a restart |
 | `app.sourceRepo` | empty | Updates | the berth checkout a working copy builds `main` from; empty means the checkout this build came from |
-| `diagnostics.send` | `false` | Diagnostics | show a button that opens a public GitHub issue with the diagnostics report in your browser (see [Diagnostics](#diagnostics)); off, Berth sends the report nowhere |
+| `diagnostics.send` | `false` | Legacy (not shown) | Accepted for compatibility, but ignored; no reports are sent |
 
 Internal keys, read from neither file: `worktree_default_bases`.
 It is the built-in list of branches a new worktree falls back to (`develop`, `main`, `master`), kept
@@ -584,19 +610,10 @@ macOS it starts the working copy's `app/current` launcher, so an update does not
 
 ### Diagnostics
 
-Settings > Diagnostics builds a short report for a bug report, on this computer and without the
-network. It reads the app and OS versions, the daemon's state over its socket, `daemon.log` with the
-panics the daemon appended to it, `settings.json` and the log of the last working-copy update, and
-keeps only known facts: versions, counts of projects and Agents by kind and status, settings that
-take a switch, a number or a fixed choice, and counts of known log event types and error codes. A
-panic is reduced to its kind and the berth module it came from. Log lines, paths, names, branches,
-addresses, tokens, ids and conversation text never reach the report, and there is no raw-data mode.
-The section shows the whole text and which sources were not available, and you copy it or save it
-as `berth-diagnostics-<time>.txt` in your Downloads folder. Berth sends it nowhere unless you turn on
-`diagnostics.send`: then a Send via GitHub button asks you to confirm and opens a new public issue on
-github.com/PetukhovArt/berth in your browser with the report filled in, and you submit it there. A
-report too long for the link goes in cut short, with the full text copied to the clipboard to paste.
-On the phone the section says it works only in the desktop app.
+The Settings page no longer includes Diagnostics or an option to send reports to GitHub.
+Existing `diagnostics.send` values in `settings.json` remain readable for compatibility but
+no longer have any effect. The native local report APIs remain available and do not send
+the report anywhere.
 
 ### Voice
 

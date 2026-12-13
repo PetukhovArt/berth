@@ -499,6 +499,8 @@ pub struct RunAgent {
         description = "Hosts the run must reach, such as a tracker behind a VPN or an SSH stand host: `host`, `host:port` (443 when left out) or a git remote. The host of the Project's remote is always added. The run goes only to a Machine that reached them all at its last check, and waits with the unreachable host named otherwise."
     )]
     pub reaches: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_roles: Option<Box<super::follow::FollowRoles>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

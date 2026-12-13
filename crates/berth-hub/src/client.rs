@@ -593,6 +593,11 @@ impl HubClient {
         Ok(())
     }
 
+    pub async fn role_signal(&self, signal: &crate::RoleSignal) -> Result<Value> {
+        self.call("POST", "/work-items/role", Some(json!(signal)))
+            .await
+    }
+
     pub async fn sandbox_ended(&self, work: &str, outcome: &str) -> Result<()> {
         self.call(
             "POST",

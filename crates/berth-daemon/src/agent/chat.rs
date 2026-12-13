@@ -1,5 +1,5 @@
 use super::setup::{HookFormat, Mcp, McpFormat, Rule, RuleFormat, Setup, AGENTS_SKILLS};
-use super::Profile;
+use super::{Profile, DEFAULT_CATALOG};
 use berth_core::AgentKind;
 
 const fn chat_only(setup: &'static Setup) -> Profile {
@@ -8,6 +8,7 @@ const fn chat_only(setup: &'static Setup) -> Profile {
         history: None,
         limits: None,
         setup,
+        catalog: &DEFAULT_CATALOG,
     }
 }
 

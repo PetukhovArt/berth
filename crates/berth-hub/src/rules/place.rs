@@ -259,6 +259,16 @@ impl Store {
     }
 
     pub(crate) fn feed_placed(&self, fed: &RunStep, done: &WorkDone, out: &mut Out) -> Result<()> {
+        self.atomic(out, |store, out| store.feed_placed_in(fed, done, out))
+    }
+
+    /// Apply to the same transaction that writes the machine's receipt.
+    pub(crate) fn feed_placed_in(
+        &self,
+        fed: &RunStep,
+        done: &WorkDone,
+        out: &mut Out,
+    ) -> Result<()> {
         if let Some(role) = super::role::role_of(&self.db, &done.id)? {
             let kind = match super::role::settle(&self.db, fed, done, &role)? {
                 super::role::Settled::Retry(error) => {
@@ -273,7 +283,7 @@ impl Store {
                 }
                 super::role::Settled::Feed(kind) => kind,
             };
-            return self.atomic(out, |store, out| store.feed_input(&fed.run, kind, out));
+            return self.feed_input(&fed.run, kind, out);
         }
         let kind = match &done.error {
             Some(error) => InputKind::StepFailed {
@@ -299,6 +309,6 @@ impl Store {
                 }),
             },
         };
-        self.atomic(out, |store, out| store.feed_input(&fed.run, kind, out))
+        self.feed_input(&fed.run, kind, out)
     }
 }

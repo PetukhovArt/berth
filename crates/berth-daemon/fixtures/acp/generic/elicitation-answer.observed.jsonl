@@ -1,8 +1,8 @@
-{"session":{"caps":{"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":[],"options":[],"queue":[]}}
+{"session":{"caps":{"compact":false,"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":["reload","rename","clear","new","diff","resume","config","settings","skills","mcp","context","status","stop"],"options":[],"queue":[]}}
 {"item":{"item":{"User":{"attachments":[],"rewind":{"after":null,"checkpoint":1},"text":"set it up"}},"seq":1}}
 {"status":"running"}
 {"status":"needs_feedback"}
-{"feedback":{"always_allow":false,"detail":null,"form":{"questions":[{"choices":[{"description":null,"name":"Web","value":"web"},{"description":null,"name":"CLI","value":"cli"}],"free_text_allowed":false,"header":"Stack","id":"stack","multi_select":false,"text":"Stack"},{"choices":[{"description":null,"name":"Lint","value":"lint"},{"description":null,"name":"CI","value":"ci"}],"free_text_allowed":false,"header":"Extras","id":"extras","multi_select":true,"text":"Extras"},{"choices":[],"free_text_allowed":true,"header":"Note","id":"note","multi_select":false,"text":"Note"}]},"kind":"Question","options":[],"title":"Which stack?"}}
+{"feedback":{"always_allow":false,"detail":null,"form":{"questions":[{"choices":[{"description":null,"name":"Web","value":"web"},{"description":null,"name":"CLI","value":"cli"}],"free_text_allowed":false,"header":"Stack","id":"stack","multi_select":false,"text":"Stack"},{"choices":[{"description":null,"name":"Lint","value":"lint"},{"description":null,"name":"CI","value":"ci"}],"free_text_allowed":false,"header":"Extras","id":"extras","multi_select":true,"text":"Extras"},{"choices":[],"free_text_allowed":true,"header":"Note","id":"note","multi_select":false,"text":"Note"}]},"kind":"Question","options":[],"pending_count":1,"request_id":"fb-1","title":"Which stack?"}}
 {"feedback":null}
 {"status":"running"}
 {"item":{"item":{"Assistant":{"text":"Done."}},"seq":2}}

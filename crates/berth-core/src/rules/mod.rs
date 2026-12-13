@@ -1,12 +1,14 @@
 pub mod ast;
 pub mod decide;
 pub mod filter;
+pub mod follow;
 pub mod parse;
 pub mod template;
 pub mod validate;
 
 pub use ast::*;
 pub use decide::{progress, StepProgress, StepState};
+pub use follow::FollowRoles;
 pub use parse::{parse_rule, to_yaml, Diagnostic};
 pub use validate::{check, Checked, NodeProblem};
 

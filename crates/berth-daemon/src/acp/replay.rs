@@ -326,7 +326,9 @@ impl Run {
                     (None, Some(form)) => FeedbackAnswer::Form(form),
                     (None, None) => bail!("an answer needs an option or a form"),
                 };
-                self.daemon.answer_feedback(self.agent()?, answer).await?
+                self.daemon
+                    .answer_feedback(self.agent()?, answer, None)
+                    .await?
             }
             Call::SetOption { id, value } => {
                 let daemon = self.daemon.clone();

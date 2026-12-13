@@ -270,7 +270,7 @@ impl Daemon {
     async fn answer_option(self: &Arc<Self>, agent: &AgentId, option: u8) -> Result<()> {
         if self.is_acp_agent(agent) {
             return self
-                .answer_feedback(agent, FeedbackAnswer::Option(option))
+                .answer_feedback(agent, FeedbackAnswer::Option(option), None)
                 .await;
         }
         let session = self

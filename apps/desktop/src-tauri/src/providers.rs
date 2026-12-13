@@ -1,4 +1,4 @@
-use berth_core::acp::BUILT_IN_PROVIDERS;
+use berth_core::acp::{BUILT_IN_PROVIDERS, RETIRED_GEMINI_PROVIDER};
 use berth_core::AgentKind;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -50,6 +50,9 @@ fn strings(value: Option<&Value>) -> Option<Vec<String>> {
 }
 
 fn acp_row(id: &str, entry: Option<&Value>) -> Option<ProviderRow> {
+    if id == RETIRED_GEMINI_PROVIDER {
+        return None;
+    }
     let built_in = BUILT_IN_PROVIDERS.iter().find(|b| b.id == id);
     let text = |key: &str| entry.and_then(|e| e.get(key)).and_then(Value::as_str);
     let command = text("command")
@@ -111,7 +114,7 @@ pub async fn providers_read() -> Result<Vec<ProviderRow>, String> {
 
 pub async fn providers_write(id: String, acp: bool, enabled: bool) -> Result<(), String> {
     let known_native = AgentKind::NATIVE.iter().any(|kind| kind.as_str() == id);
-    if !acp && !known_native {
+    if id == RETIRED_GEMINI_PROVIDER || (!acp && !known_native) {
         return Err(crate::host_text!("unknownProvider", id = id));
     }
     let mut providers = providers_object()?;
@@ -160,6 +163,9 @@ pub async fn providers_save_acp(
     command: String,
     args: Vec<String>,
 ) -> Result<(), String> {
+    if id == RETIRED_GEMINI_PROVIDER {
+        return Err(crate::host_text!("unknownProvider", id = id));
+    }
     if !valid_acp_id(&id) {
         return Err(crate::host_text!("invalidProviderId", id = id));
     }
@@ -238,4 +244,16 @@ pub async fn acp_agent_log(agent: String) -> Result<String, String> {
     };
     let start = bytes.len().saturating_sub(LOG_BYTES_SHOWN as usize);
     Ok(String::from_utf8_lossy(&bytes[start..]).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_retired_gemini_override_is_not_listed_as_a_custom_provider() {
+        let config = serde_json::json!({"enabled": true, "command": "gemini"});
+        assert!(acp_row(RETIRED_GEMINI_PROVIDER, Some(&config)).is_none());
+        assert!(acp_row("antigravity", None).is_some());
+    }
 }

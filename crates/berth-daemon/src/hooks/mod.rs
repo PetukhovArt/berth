@@ -144,6 +144,7 @@ pub struct HookPayload {
     #[serde(rename = "toolCall")]
     pub tool_call: Option<HookToolCall>,
     pub agent_id: Option<String>,
+    #[serde(alias = "subagentId")]
     pub subagent_id: Option<String>,
     pub source: Option<String>,
     pub exit_code: Option<i32>,
@@ -405,12 +406,28 @@ async fn receive_hook(
         return quiet_or(StatusCode::UNAUTHORIZED, HOOK_NOT_OK);
     }
 
+    let agent_id = AgentId(query.agent_id.clone());
+    crate::factory_roles::observe_placed_agent_hook(
+        &state.store,
+        &agent_id,
+        &query.hook_event,
+        &body,
+    );
+    let chat = state
+        .store
+        .get_agent(&agent_id)
+        .ok()
+        .flatten()
+        .is_some_and(|agent| agent.backend == berth_core::Backend::Chat);
+    if chat {
+        return quiet_or(StatusCode::OK, HOOK_OK);
+    }
+
     // Parse failures still 200 — never fault a hook.
     let payload: HookPayload = serde_json::from_str(&body).unwrap_or_default();
     let Some(event) = parse_event(&query.hook_event, &payload) else {
         return quiet_or(StatusCode::OK, HOOK_NOT_OK);
     };
-    let agent_id = AgentId(query.agent_id.clone());
     tracing::debug!(agent = %agent_id, event = ?event, "hook received");
     // A subagent's tool traffic reports the payload's cwd too, but that is
     // the Task's position, not the session's — an isolated subagent working
@@ -441,7 +458,9 @@ async fn receive_hook(
             request,
             agent_id: agent_id.clone(),
             event,
-            session_id: payload.session_id(),
+            session_id: payload
+                .session_id()
+                .filter(|sid| payload.subagent_id().as_ref() != Some(sid)),
             cwd,
             transcript_path,
             provider_error,

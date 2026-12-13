@@ -1,7 +1,8 @@
 use berth_core::acp::{
-    AcpCommand, AcpItem, AcpItemAt, AcpSessionState, AcpTool, Applies, Attachment,
-    AttachmentUpload, ChatCaps, Choice, ConfigOption, FeedbackAnswer, McpAccess, McpServer,
-    OptionCategory, PromptInput, Question, QuestionForm, Questions, QueueId, QueuedPrompt, Rewind,
+    AcpAgentConfig, AcpCommand, AcpConfigGap, AcpExtension, AcpExtensionKind, AcpExtensionScope,
+    AcpItem, AcpItemAt, AcpSessionState, AcpTool, Applies, Attachment, AttachmentUpload, ChatCaps,
+    Choice, ConfigOption, FeedbackAnswer, McpAccess, McpServer, OptionCategory, PromptInput,
+    Question, QuestionForm, Questions, QueueId, QueuedPrompt, Rewind,
 };
 use berth_core::codec::{read_frame, write_frame};
 use berth_core::{
@@ -119,6 +120,7 @@ fn state(full: bool) -> AcpSessionState {
             steer: true,
             terminal_view: true,
             reload: true,
+            compact: true,
         },
         options: vec![ConfigOption {
             id: "model".into(),
@@ -131,6 +133,8 @@ fn state(full: bool) -> AcpSessionState {
         commands: vec![AcpCommand {
             name: "compact".into(),
             description: "d".into(),
+            action: None,
+            source: Some("shared".into()),
         }],
         queue: vec![QueuedPrompt {
             id: QueueId(7),
@@ -267,10 +271,16 @@ async fn feedback_request_round_trips_with_and_without_a_form() {
             let request = FeedbackRequest {
                 kind: FeedbackKind::Question,
                 title: "t".into(),
-                detail,
+                detail: detail.clone(),
                 options: vec!["yes".into()],
                 always_allow: true,
                 form: form.clone(),
+                request_id: if detail.is_some() {
+                    "fb-1".into()
+                } else {
+                    String::new()
+                },
+                pending_count: if detail.is_some() { 2 } else { 0 },
             };
             assert_round_trips(request.clone()).await;
             assert_round_trips_by_debug_form(ServerEvent::FeedbackRequestChanged {
@@ -470,10 +480,74 @@ async fn client_requests_for_chats_round_trip_full_and_minimal() {
         FeedbackAnswer::Option(1),
         FeedbackAnswer::Form(BTreeMap::new()),
     ] {
-        assert_round_trips_by_debug_form(ClientRequest::AnswerFeedback {
+        for request_id in [None, Some("fb-1".into())] {
+            assert_round_trips_by_debug_form(ClientRequest::AnswerFeedback {
+                req_id: 1,
+                agent: agent(),
+                answer: answer.clone(),
+                request_id,
+            })
+            .await;
+        }
+    }
+    assert_round_trips_by_debug_form(ClientRequest::AcpGetExtensions {
+        req_id: 1,
+        agent: agent(),
+    })
+    .await;
+    assert_round_trips_by_debug_form(ClientRequest::AcpSetExtension {
+        req_id: 2,
+        agent: agent(),
+        id: "review".into(),
+        kind: AcpExtensionKind::Skill,
+        enabled: true,
+    })
+    .await;
+    assert_round_trips_by_debug_form(ClientRequest::AcpGetConfig {
+        req_id: 3,
+        agent: agent(),
+    })
+    .await;
+    assert_round_trips_by_debug_form(ServerEvent::AcpExtensions {
+        req_id: 1,
+        extensions: vec![AcpExtension {
+            id: "review".into(),
+            name: "review".into(),
+            description: "Review code".into(),
+            kind: AcpExtensionKind::Skill,
+            scope: AcpExtensionScope::Project,
+            enabled: true,
+            writable: false,
+            path: Some("/repo/.claude/skills/review/SKILL.md".into()),
+            unavailable_reason: Some("Conflicts with command /review".into()),
+            conflict_command: Some("/review".into()),
+        }],
+    })
+    .await;
+    assert_round_trips_by_debug_form(ServerEvent::AcpConfig {
+        req_id: 3,
+        config: AcpAgentConfig {
+            provider: "claude".into(),
+            options: state(true).options,
+            gaps: vec![AcpConfigGap {
+                setting: "auto_memory".into(),
+                reason: "Managed in settings.json".into(),
+            }],
+        },
+    })
+    .await;
+    for backend in [None, Some(Backend::Chat), Some(Backend::Terminal)] {
+        assert_round_trips_by_debug_form(ClientRequest::CreateAgent {
             req_id: 1,
-            agent: agent(),
-            answer,
+            worktree: WorktreeId("wt-1".into()),
+            name: "a".into(),
+            kind: berth_core::AgentKind::Claude,
+            model: None,
+            effort: None,
+            auto_title: true,
+            starting_prompt: None,
+            access: None,
+            backend,
         })
         .await;
     }

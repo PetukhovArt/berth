@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, useTemplateRef } from 'vue';
+import { computed, shallowRef, useTemplateRef, watch } from 'vue';
 import { TriangleAlert } from '../../../shared/ui/icons';
-import { VButton, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VTag, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { allowRequest, alwaysAllowRequest, answerFeedbackForm, chooseOption, denyRequest, feedbackText, isYesNoPermission, offersAlways, type AcpAnswers, type FeedbackRequest, type SessionRef } from '../../../entities/session';
 import type { FeedNote } from '../model/feedNotes';
@@ -15,19 +15,33 @@ const emit = defineEmits<{ resolved: [note: Omit<FeedNote, 'id' | 'afterKey'>] }
 
 const code = computed(() => props.request.detail);
 const form = computed(() => (props.questions !== 'none' && 'Agent' in props.session ? props.request.form : undefined));
+const requestKey = computed(() => props.request.request_id || `${props.request.kind}:${props.request.title}:${props.request.detail ?? ''}`);
+const inFlight = shallowRef<string | null>(null);
+const locked = computed(() => inFlight.value === requestKey.value);
+const pendingCount = computed(() => props.request.pending_count ?? 1);
+
+watch(requestKey, () => {
+  inFlight.value = null;
+});
 
 async function submitForm(answers: AcpAnswers) {
-  if (!form.value || !('Agent' in props.session)) return;
-  const asked = form.value.questions.flatMap((question) => (answers[question.id] ?? []).map((value) => question.choices.find((choice) => choice.value === value)?.name ?? value));
-  emit('resolved', { text: t('feedback.answered', { answer: asked.join(', ') }), code: null });
-  await answerFeedbackForm(props.session.Agent, answers);
+  if (!form.value || !('Agent' in props.session) || locked.value) return;
+  const key = requestKey.value;
+  inFlight.value = key;
+  try {
+    const asked = form.value.questions.flatMap((question) => (answers[question.id] ?? []).map((value) => question.choices.find((choice) => choice.value === value)?.name ?? value));
+    await answerFeedbackForm(props.session.Agent, answers, props.request.request_id);
+    emit('resolved', { text: t('feedback.answered', { answer: asked.join(', ') }), code: null });
+  } finally {
+    if (inFlight.value === key) inFlight.value = null;
+  }
 }
 
 const choices = computed<Choice[]>(() => {
   const { request, session } = props;
   if (form.value) return [];
   if (!isYesNoPermission(request)) {
-    return request.options.map((option, index) => ({ label: option, primary: index === 0, testid: 'feedback-option', run: () => chooseOption(session, index), note: { text: t('feedback.answered', { answer: option }), code: null } }));
+    return request.options.map((option, index) => ({ label: option, primary: index === 0, testid: 'feedback-option', run: () => chooseOption(session, index, request.request_id), note: { text: t('feedback.answered', { answer: option }), code: null } }));
   }
   const list: Choice[] = [{ label: t('feedback.allow'), primary: true, testid: 'feedback-allow', run: () => allowRequest(session), note: { text: t('feedback.allowed'), code: code.value } }];
   if (offersAlways(request)) list.push({ label: t('feedback.always'), title: t('feedback.alwaysTitle'), primary: false, testid: 'feedback-always', run: () => alwaysAllowRequest(session), note: { text: t('feedback.allowed'), code: code.value } });
@@ -36,8 +50,15 @@ const choices = computed<Choice[]>(() => {
 });
 
 async function pick(choice: Choice) {
-  emit('resolved', choice.note);
-  await choice.run();
+  if (locked.value) return;
+  const key = requestKey.value;
+  inFlight.value = key;
+  try {
+    await choice.run();
+    emit('resolved', choice.note);
+  } finally {
+    if (inFlight.value === key) inFlight.value = null;
+  }
 }
 
 const card = useTemplateRef<HTMLElement>('card');
@@ -45,19 +66,23 @@ const card = useTemplateRef<HTMLElement>('card');
 useDigitKeys(card, () => props.panelId, (index) => {
   const choice = choices.value[index];
   if (!choice) return false;
-  void pick(choice);
+  void pick(choice).catch(() => undefined);
   return true;
 });
 </script>
 
 <template>
-  <section ref="card" class="card" data-testid="chat-feedback" :data-kind="request.kind" :aria-label="feedbackText(request)">
-    <h3 class="title"><TriangleAlert :size="15" class="icon" />{{ feedbackText(request) }}</h3>
+  <section ref="card" class="card" data-testid="chat-feedback" :data-kind="request.kind" :data-request-id="request.request_id || undefined" :aria-label="feedbackText(request)">
+    <h3 class="title">
+      <TriangleAlert :size="15" class="icon" />
+      <span>{{ feedbackText(request) }}</span>
+      <VTag v-if="pendingCount > 1" class="queue-count" :value="`1 / ${pendingCount}`" severity="secondary" data-testid="feedback-queue-count" />
+    </h3>
     <code v-if="code" class="code mono" data-testid="feedback-detail">{{ code }}</code>
     <p v-if="place || request.kind === 'Question'" class="sub">{{ [place ? t('feedback.place', { place }) : '', request.kind === 'Question' ? t('feedback.asks', { agent: agentLabel }) : ''].filter(Boolean).join(' · ') }}</p>
-    <QuestionForm v-if="form" :form="form" :typed="questions === 'typed'" :panel-id="panelId" @submit="submitForm" />
+    <QuestionForm v-if="form" :key="requestKey" :form="form" :typed="questions === 'typed'" :panel-id="panelId" @submit="submitForm" />
     <div v-else class="actions">
-      <VButton v-for="(choice, index) in choices" :key="index" v-tooltip="choice.title" class="action" size="small" :severity="choice.primary ? undefined : 'secondary'" :data-testid="choice.testid" @click="pick(choice)">
+      <VButton v-for="(choice, index) in choices" :key="index" v-tooltip="choice.title" class="action" size="small" :severity="choice.primary ? undefined : 'secondary'" :disabled="locked" :data-testid="choice.testid" @click="pick(choice)">
         {{ choice.label }}
         <kbd v-if="index < 9" class="key">{{ index + 1 }}</kbd>
       </VButton>
@@ -92,6 +117,11 @@ useDigitKeys(card, () => props.panelId, (index) => {
 .icon {
   flex: none;
   color: var(--vr-status-feedback);
+}
+
+.queue-count {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .code {

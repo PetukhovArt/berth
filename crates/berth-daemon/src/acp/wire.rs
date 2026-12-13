@@ -37,6 +37,9 @@ pub struct Wire {
 pub trait Process: Send + Sync {
     fn kill(&self);
     fn stderr_tail(&self) -> Vec<String>;
+    fn role_process_group(&self) -> Option<crate::pty::kill::ProcessGroup> {
+        None
+    }
 }
 
 pub struct LaunchSpec {
@@ -107,12 +110,17 @@ struct StdioProcess {
     pid: Option<u32>,
     stderr: StderrTail,
     stop: Option<Stop>,
+    role_group: Option<crate::pty::kill::ProcessGroup>,
 }
 
 impl Process for StdioProcess {
     fn kill(&self) {
         if let Some(stop) = &self.stop {
             stop();
+        }
+        if let Some(group) = &self.role_group {
+            group.kill_all();
+            return;
         }
         if let Some(pid) = self.pid {
             if let Err(error) = platform::kill_process_tree(pid) {
@@ -123,6 +131,10 @@ impl Process for StdioProcess {
 
     fn stderr_tail(&self) -> Vec<String> {
         self.stderr.lock().unwrap().iter().cloned().collect()
+    }
+
+    fn role_process_group(&self) -> Option<crate::pty::kill::ProcessGroup> {
+        self.role_group.clone()
     }
 }
 
@@ -145,10 +157,14 @@ impl Host for DaemonHost {
                 command.env_remove(name);
             }
         }
+        let is_role = spec
+            .env
+            .iter()
+            .any(|(key, _)| key == crate::role_run::ROLE_VAR);
         command.envs(spec.env);
         command.envs(leased);
         command.env(berth_core::env::AGENT_ID, &self.agent.0);
-        pipe(command, &self.agent, &program, None)
+        pipe(command, &self.agent, &program, None, is_role)
     }
 }
 
@@ -157,6 +173,7 @@ pub(crate) fn pipe(
     agent: &AgentId,
     program: &Path,
     stop: Option<Stop>,
+    is_role: bool,
 ) -> Result<Wire> {
     command
         .stdin(Stdio::piped())
@@ -165,7 +182,7 @@ pub(crate) fn pipe(
         .kill_on_drop(true)
         .no_window();
     platform::lead_process_tree(&mut command);
-    let mut child = command.spawn().map_err(|error| {
+    let (mut child, role_group) = spawn_stdio(&mut command, is_role).map_err(|error| {
         anyhow::Error::new(SpawnFailed(format!("start {}: {error}", program.display())))
     })?;
     let stdin = child.stdin.take().context("agent stdin")?;
@@ -175,6 +192,7 @@ pub(crate) fn pipe(
         pid: child.id(),
         stderr: Default::default(),
         stop,
+        role_group,
     });
     let (inbound_tx, inbound) = mpsc::unbounded_channel();
     let (outbound, outbound_rx) = mpsc::unbounded_channel();
@@ -187,6 +205,21 @@ pub(crate) fn pipe(
         outbound,
         process,
     })
+}
+
+fn spawn_stdio(
+    command: &mut Command,
+    is_role: bool,
+) -> std::io::Result<(Child, Option<crate::pty::kill::ProcessGroup>)> {
+    #[cfg(windows)]
+    if is_role {
+        return super::windows_role::spawn(command);
+    }
+    let child = command.spawn()?;
+    let group = is_role
+        .then(|| crate::pty::kill::ProcessGroup::claim(child.id()))
+        .filter(crate::pty::kill::ProcessGroup::supports_fence);
+    Ok((child, group))
 }
 
 fn open_log(path: &Path) -> Option<std::fs::File> {

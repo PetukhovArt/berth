@@ -305,6 +305,10 @@ impl PtySession {
             .expect("spawn pty kill watchdog");
     }
 
+    pub(crate) fn role_process_group(&self) -> kill::ProcessGroup {
+        self.group.clone()
+    }
+
     pub fn print_notice(&self, text: &str) {
         let data = text.as_bytes().to_vec();
         let seq = self.ring.lock().unwrap().append(&data);
