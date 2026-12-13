@@ -8,6 +8,7 @@ const { t } = useI18n();
 const { values, set } = useSettings();
 
 const confirming = shallowRef(false);
+const toggleKey = shallowRef(0);
 
 const enabled = computed(() => values.value['voice.cleanup.enabled']);
 const provider = computed({
@@ -42,6 +43,7 @@ const providerOptions = computed(() => [
 function toggleEnabled(next: boolean) {
   if (next && !enabled.value) {
     confirming.value = true;
+    toggleKey.value += 1;
     return;
   }
   confirming.value = false;
@@ -62,7 +64,7 @@ function confirmEnable() {
         <p class="hint">{{ t('voice.cleanup.enabled.description') }}</p>
       </div>
       <div class="control">
-        <VToggleSwitch :model-value="enabled" :aria-label="t('voice.cleanup.enabled.label')" data-testid="voice-cleanup-toggle" @update:model-value="toggleEnabled" />
+        <VToggleSwitch :key="`${enabled}-${toggleKey}`" :model-value="enabled" :aria-label="t('voice.cleanup.enabled.label')" data-testid="voice-cleanup-toggle" @update:model-value="toggleEnabled" />
       </div>
     </div>
 

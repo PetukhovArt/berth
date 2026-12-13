@@ -32,6 +32,14 @@ pub struct HardwareSnapshot {
 fn init_once() {
     INIT.call_once(|| {
         transcribe_cpp::disable_logging();
+        #[cfg(all(windows, feature = "voice-vulkan"))]
+        if !vulkan_runtime_ok() {
+            let _ = transcribe_cpp::init_backends_with(
+                None::<&Path>,
+                transcribe_cpp::BackendMask::for_backend(Backend::Cpu),
+            );
+            return;
+        }
         let _ = transcribe_cpp::init_backends_default();
     });
 }
@@ -221,8 +229,22 @@ pub fn build_run_options(
     let lang = language
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.eq_ignore_ascii_case("auto"));
-    if let Some(code) = lang {
-        options.language = Some(code.to_owned());
+    let caps = model.capabilities().ok();
+    match (lang, caps.as_ref()) {
+        (Some(code), Some(c)) if !c.languages.is_empty() => {
+            if let Some(matched) = c.languages.iter().find(|l| l.eq_ignore_ascii_case(code)) {
+                options.language = Some(matched.clone());
+            } else if !c.supports_language_detect {
+                options.language = c.languages.first().cloned();
+            }
+        }
+        (Some(code), _) => {
+            options.language = Some(code.to_owned());
+        }
+        (None, Some(c)) if !c.supports_language_detect && !c.languages.is_empty() => {
+            options.language = c.languages.first().cloned();
+        }
+        (None, _) => {}
     }
     if !vocabulary.is_empty() && model.supports(Feature::Vocabulary) {
         options.vocabulary = vocabulary.to_vec();

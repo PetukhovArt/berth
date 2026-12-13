@@ -215,56 +215,66 @@ fn is_word_char(c: char) -> bool {
 }
 
 fn apply_dictionary(text: &str, dictionary: &[DictionaryEntry]) -> String {
-    let mut replacements: Vec<(String, String)> = Vec::new();
+    let mut seen: std::collections::HashSet<Vec<char>> = std::collections::HashSet::new();
+    let mut rules: Vec<(Vec<char>, String)> = Vec::new();
     for entry in dictionary {
         let canonical = normalize_space(&entry.term);
         if canonical.is_empty() {
             continue;
         }
-        replacements.push((canonical.to_lowercase(), canonical.clone()));
+        let canonical_lower: Vec<char> = canonical
+            .chars()
+            .map(|c| c.to_lowercase().next().unwrap_or(c))
+            .collect();
+        if seen.insert(canonical_lower.clone()) {
+            rules.push((canonical_lower, canonical.clone()));
+        }
         for alias in &entry.aliases {
             let norm = normalize_space(alias);
             if !norm.is_empty() {
-                replacements.push((norm.to_lowercase(), canonical.clone()));
+                let alias_lower: Vec<char> = norm
+                    .chars()
+                    .map(|c| c.to_lowercase().next().unwrap_or(c))
+                    .collect();
+                if seen.insert(alias_lower.clone()) {
+                    rules.push((alias_lower, canonical.clone()));
+                }
             }
         }
     }
-    replacements.sort_by_key(|a| std::cmp::Reverse(a.0.chars().count()));
-    replacements.dedup_by(|a, b| a.0 == b.0);
-    let mut current = text.to_owned();
-    for (needle_lower, replacement) in replacements {
-        current = replace_word_boundary(&current, &needle_lower, &replacement);
+    if rules.is_empty() {
+        return text.to_owned();
     }
-    current
-}
-
-fn replace_word_boundary(haystack: &str, needle_lower: &str, replacement: &str) -> String {
-    let hay_chars: Vec<char> = haystack.chars().collect();
-    let needle_chars: Vec<char> = needle_lower.chars().collect();
-    if needle_chars.is_empty() || hay_chars.len() < needle_chars.len() {
-        return haystack.to_owned();
-    }
+    rules.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
+    let hay_chars: Vec<char> = text.chars().collect();
     let lower_chars: Vec<char> = hay_chars
         .iter()
         .map(|c| c.to_lowercase().next().unwrap_or(*c))
         .collect();
-    let mut out = String::with_capacity(haystack.len());
+    let mut out = String::with_capacity(text.len());
     let mut i = 0;
     while i < hay_chars.len() {
-        if i + needle_chars.len() <= hay_chars.len()
-            && lower_chars[i..i + needle_chars.len()] == needle_chars[..]
-        {
-            let before_ok = i == 0 || !is_word_char(hay_chars[i - 1]);
-            let after_idx = i + needle_chars.len();
-            let after_ok = after_idx == hay_chars.len() || !is_word_char(hay_chars[after_idx]);
-            if before_ok && after_ok {
-                out.push_str(replacement);
-                i = after_idx;
-                continue;
+        let before_ok = i == 0 || !is_word_char(hay_chars[i - 1]);
+        let mut matched: Option<(usize, &str)> = None;
+        if before_ok {
+            for (needle_chars, replacement) in &rules {
+                let after_idx = i + needle_chars.len();
+                if after_idx <= hay_chars.len()
+                    && lower_chars[i..after_idx] == needle_chars[..]
+                    && (after_idx == hay_chars.len() || !is_word_char(hay_chars[after_idx]))
+                {
+                    matched = Some((after_idx, replacement.as_str()));
+                    break;
+                }
             }
         }
-        out.push(hay_chars[i]);
-        i += 1;
+        if let Some((after_idx, replacement)) = matched {
+            out.push_str(replacement);
+            i = after_idx;
+        } else {
+            out.push(hay_chars[i]);
+            i += 1;
+        }
     }
     out
 }
@@ -323,7 +333,7 @@ pub async fn cleanup_transcript(
     let client = reqwest::Client::builder()
         .timeout(CLEANUP_TIMEOUT)
         .build()
-        .map_err(|error| crate::host_text!("voiceCleanupFailed", error = error))?;
+        .map_err(|_| crate::host_text!("voiceCleanupNetwork"))?;
 
     let provider = options.provider.trim();
     let cleaned = match provider {
@@ -457,17 +467,14 @@ async fn call_anthropic(
         }))
         .send()
         .await
-        .map_err(|error| crate::host_text!("voiceCleanupFailed", error = error))?;
+        .map_err(describe_cleanup_error)?;
     if !response.status().is_success() {
         return Err(crate::host_text!(
             "voiceCleanupHttpStatus",
             status = response.status().as_u16()
         ));
     }
-    let body: Value = response
-        .json()
-        .await
-        .map_err(|error| crate::host_text!("voiceCleanupFailed", error = error))?;
+    let body: Value = response.json().await.map_err(describe_cleanup_error)?;
     let text = body
         .get("content")
         .and_then(Value::as_array)
@@ -498,20 +505,14 @@ async fn call_openai_compat(
     if let Some(token) = key {
         request = request.bearer_auth(token);
     }
-    let response = request
-        .send()
-        .await
-        .map_err(|error| crate::host_text!("voiceCleanupFailed", error = error))?;
+    let response = request.send().await.map_err(describe_cleanup_error)?;
     if !response.status().is_success() {
         return Err(crate::host_text!(
             "voiceCleanupHttpStatus",
             status = response.status().as_u16()
         ));
     }
-    let body: Value = response
-        .json()
-        .await
-        .map_err(|error| crate::host_text!("voiceCleanupFailed", error = error))?;
+    let body: Value = response.json().await.map_err(describe_cleanup_error)?;
     let text = body
         .get("choices")
         .and_then(Value::as_array)
@@ -521,4 +522,16 @@ async fn call_openai_compat(
         .and_then(Value::as_str)
         .unwrap_or_default();
     Ok(text.to_owned())
+}
+
+fn describe_cleanup_error(error: reqwest::Error) -> String {
+    if error.is_timeout() {
+        crate::host_text!("voiceCleanupTimeout")
+    } else if error.is_connect() {
+        crate::host_text!("voiceCleanupConnectFailed")
+    } else if error.is_decode() {
+        crate::host_text!("voiceCleanupBadResponse")
+    } else {
+        crate::host_text!("voiceCleanupNetwork")
+    }
 }

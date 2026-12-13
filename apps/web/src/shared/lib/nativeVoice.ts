@@ -140,10 +140,6 @@ export const voiceDownload = computed(() => {
   return null;
 });
 
-export function megabytes(bytes: number): number {
-  return Math.max(1, Math.round(bytes / MEGABYTE));
-}
-
 function dictionaryEntriesFromMap(map: Readonly<Record<string, string>>): DictionaryEntry[] {
   return Object.entries(map)
     .map(([term, rawAliases]) => ({
@@ -239,11 +235,11 @@ function open(options: TakeOptions, events: TakeEvents): Take {
   let pending: 'voice_stop' | 'voice_cancel' | null = null;
   let woke = false;
   let ended = false;
-  const end = (text: string, issue: HoldToTalkIssue | null, cleanupNotice?: string) => {
+  const end = (text: string, issue: HoldToTalkIssue | null, cleanupNotice?: string, errorMessage?: string) => {
     if (ended) return;
     ended = true;
     closeChannel(channel);
-    events.end(text, issue, cleanupNotice);
+    events.end(text, issue, cleanupNotice, errorMessage);
   };
   const channel = createHostChannel<RunEvent>((event) => {
     if (event.kind === 'downloading') events.downloading?.(event.modelId, event.role);
@@ -255,7 +251,7 @@ function open(options: TakeOptions, events: TakeEvents): Take {
     } else if (event.kind === 'speech') events.speech();
     else if (event.kind === 'partial') events.interim(event.text);
     else if (event.kind === 'finished') end(woke ? `${options.wakePhrase} ${event.text}`.trim() : event.text, null, event.cleanupNotice ?? undefined);
-    else if (event.kind === 'failed') end('', event.issue);
+    else if (event.kind === 'failed') end('', event.issue, undefined, event.message || undefined);
   });
   const send = (command: 'voice_stop' | 'voice_cancel') => {
     if (run === null) pending = command;

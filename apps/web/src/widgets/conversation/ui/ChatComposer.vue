@@ -113,13 +113,21 @@ const talk = useHoldToTalk({
   repoDir: () => {
     const berth = useBerth();
     if (!berth) return undefined;
-    for (const ws of berth.tree.value) {
-      for (const proj of ws.projects) {
-        for (const wt of proj.worktrees) {
-          if (props.worktreeId && wt.id === props.worktreeId) return wt.path;
-          if (activeKey.value && (wt.sessions.some((s) => s.key === activeKey.value) || wt.ended.some((s) => s.key === activeKey.value))) {
-            return wt.path;
-          }
+    if (props.worktreeId) {
+      for (const ws of berth.tree.value) {
+        for (const proj of ws.projects) {
+          const wt = proj.worktrees.find((item) => item.id === props.worktreeId);
+          if (wt) return wt.path;
+        }
+      }
+    }
+    if (activeKey.value) {
+      for (const ws of berth.tree.value) {
+        for (const proj of ws.projects) {
+          const wt = proj.worktrees.find(
+            (item) => item.sessions.some((s) => s.key === activeKey.value) || item.ended.some((s) => s.key === activeKey.value),
+          );
+          if (wt) return wt.path;
         }
       }
     }
@@ -936,9 +944,11 @@ function handsFree() {
 }
 
 .talk-note {
+  min-width: 0;
   margin: 0;
   font-size: var(--vr-font-size-sm);
   color: var(--vr-color-text-muted);
+  overflow-wrap: anywhere;
 }
 
 .talk-note[data-cancelling] {

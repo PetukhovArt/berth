@@ -2,8 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -74,6 +73,8 @@ struct LinkedModel {
 struct LinksManifest {
     #[serde(default)]
     links: Vec<LinkedModel>,
+    #[serde(default)]
+    ignored_external: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -86,8 +87,9 @@ enum Progress {
 }
 
 struct ActiveTransfer {
+    tx: watch::Sender<Progress>,
     rx: watch::Receiver<Progress>,
-    cancel: Arc<AtomicBool>,
+    cancel: watch::Sender<bool>,
 }
 
 pub struct Store {
@@ -95,6 +97,7 @@ pub struct Store {
     transfers: Mutex<HashMap<String, ActiveTransfer>>,
     errors: Mutex<HashMap<String, String>>,
     links: Mutex<LinksManifest>,
+    external_cache: Mutex<HashMap<String, PathBuf>>,
 }
 
 impl Store {
@@ -103,12 +106,22 @@ impl Store {
             cleanup_legacy(root);
         }
         let manifest = dir.as_deref().map(load_links).unwrap_or_default();
+        let external = scan_external_caches();
         Self {
             dir,
             transfers: Mutex::new(HashMap::new()),
             errors: Mutex::new(HashMap::new()),
             links: Mutex::new(manifest),
+            external_cache: Mutex::new(external),
         }
+    }
+
+    pub fn refresh_external_cache(&self) {
+        let external = scan_external_caches();
+        *self
+            .external_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = external;
     }
 
     pub fn dir(&self) -> Option<&Path> {
@@ -134,26 +147,38 @@ impl Store {
     }
 
     pub fn resolve_model_path(&self, model_id: &str) -> Result<Option<(PathBuf, bool)>, Failure> {
-        if let Some(linked) = self.linked_path(model_id) {
-            return Ok(Some((linked, true)));
+        let links = self.links.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(entry) = links.links.iter().find(|item| item.id == model_id) {
+            let path = PathBuf::from(&entry.path);
+            if path.is_file() {
+                return Ok(Some((path, true)));
+            }
         }
         if let Some(spec) = catalog::find_model(model_id) {
             let managed = self.managed_model_path(spec)?;
             if is_verified_file(&managed, spec.size, &spec.sha256) {
                 return Ok(Some((managed, false)));
             }
-            if let Some(external) = discover_external_cache(spec) {
-                return Ok(Some((external, true)));
+            if !links.ignored_external.iter().any(|id| id == model_id) {
+                let cached = self
+                    .external_cache
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(model_id)
+                    .cloned();
+                if let Some(external) = cached.filter(|p| p.is_file()) {
+                    return Ok(Some((external, true)));
+                }
+                if let Some(external) = discover_external_cache(spec) {
+                    self.external_cache
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(model_id.to_owned(), external.clone());
+                    return Ok(Some((external, true)));
+                }
             }
         }
         Ok(None)
-    }
-
-    fn linked_path(&self, model_id: &str) -> Option<PathBuf> {
-        let links = self.links.lock().unwrap_or_else(|e| e.into_inner());
-        let entry = links.links.iter().find(|item| item.id == model_id)?;
-        let path = PathBuf::from(&entry.path);
-        path.is_file().then_some(path)
     }
 
     pub fn is_model_ready(&self, model_id: &str) -> bool {
@@ -205,18 +230,33 @@ impl Store {
     }
 
     pub fn catalog_entries(&self) -> Vec<VoiceCatalogEntry> {
-        let transfers = self.transfers.lock().unwrap_or_else(|e| e.into_inner());
-        let errors = self.errors.lock().unwrap_or_else(|e| e.into_inner());
-        let links = self.links.lock().unwrap_or_else(|e| e.into_inner());
+        let transfer_snapshot: HashMap<String, Progress> = {
+            let transfers = self.transfers.lock().unwrap_or_else(|e| e.into_inner());
+            transfers
+                .iter()
+                .map(|(id, t)| (id.clone(), t.rx.borrow().clone()))
+                .collect()
+        };
+        let errors = self
+            .errors
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let links = self.links.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let external = self
+            .external_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         let mut entries = Vec::new();
         for model in &catalog::catalog().models {
-            let resolved = self.resolve_model_path_locked(model, &links);
+            let resolved = self.resolve_model_path_snapshot(model, &links, &external);
             let (installed, linked, local_path) = match resolved {
                 Some((path, is_link)) => (true, is_link, Some(path.to_string_lossy().into_owned())),
                 None => (false, false, None),
             };
             let (downloading, verifying, received, total) =
-                transfer_state(transfers.get(&model.id), model.size);
+                progress_state(transfer_snapshot.get(&model.id), model.size);
             entries.push(VoiceCatalogEntry {
                 id: model.id.clone(),
                 name: model.name.clone(),
@@ -271,10 +311,11 @@ impl Store {
         entries
     }
 
-    fn resolve_model_path_locked(
+    fn resolve_model_path_snapshot(
         &self,
         model: &CatalogModel,
         links: &LinksManifest,
+        external: &HashMap<String, PathBuf>,
     ) -> Option<(PathBuf, bool)> {
         if let Some(entry) = links.links.iter().find(|item| item.id == model.id) {
             let path = PathBuf::from(&entry.path);
@@ -287,7 +328,14 @@ impl Store {
                 return Some((managed, false));
             }
         }
-        discover_external_cache(model).map(|p| (p, true))
+        if !links.ignored_external.iter().any(|id| id == &model.id) {
+            if let Some(ext) = external.get(&model.id) {
+                if ext.is_file() {
+                    return Some((ext.clone(), true));
+                }
+            }
+        }
+        None
     }
 
     pub fn wake_state(&self) -> AuxModelState {
@@ -461,12 +509,13 @@ impl Store {
         }
         let root = self.root()?.to_path_buf();
         let (tx, rx) = watch::channel(Progress::Downloading(0, expected_bytes));
-        let cancel = Arc::new(AtomicBool::new(false));
+        let (cancel_tx, cancel_rx) = watch::channel(false);
         transfers.insert(
             id.clone(),
             ActiveTransfer {
+                tx: tx.clone(),
                 rx: rx.clone(),
-                cancel: cancel.clone(),
+                cancel: cancel_tx,
             },
         );
         self.errors
@@ -483,25 +532,27 @@ impl Store {
                 &expected_sha256,
                 is_wake_archive,
                 &tx,
-                &cancel,
+                cancel_rx.clone(),
                 &on_progress,
             )
             .await;
-            let next = match outcome {
-                Ok(()) => Progress::Done,
-                Err(_) if cancel.load(Ordering::Relaxed) => Progress::Cancelled,
-                Err((issue, message)) => Progress::Failed(issue, message),
-            };
-            tx.send_replace(next);
+            if !*cancel_rx.borrow() {
+                let next = match outcome {
+                    Ok(()) => Progress::Done,
+                    Err((issue, message)) => Progress::Failed(issue, message),
+                };
+                tx.send_replace(next);
+            }
             on_progress();
         });
         Ok(rx)
     }
 
     pub fn cancel_download(&self, id: &str) {
-        let transfers = self.transfers.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(active) = transfers.get(id) {
-            active.cancel.store(true, Ordering::Relaxed);
+        let mut transfers = self.transfers.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(active) = transfers.remove(id) {
+            let _ = active.cancel.send(true);
+            active.tx.send_replace(Progress::Cancelled);
         }
     }
 
@@ -515,19 +566,47 @@ impl Store {
             .remove(model_id);
         {
             let mut links = self.links.lock().unwrap_or_else(|e| e.into_inner());
-            let before = links.links.len();
-            links.links.retain(|item| item.id != model_id);
-            if links.links.len() != before {
+            if links.links.iter().any(|item| item.id == model_id) {
+                let mut next = links.clone();
+                next.links.retain(|item| item.id != model_id);
                 if let Some(root) = self.dir.as_deref() {
-                    let _ = save_links(root, &links);
+                    save_links(root, &next)?;
                 }
+                *links = next;
+                return Ok(());
             }
         }
         if let Some(spec) = catalog::find_model(model_id) {
             if let Ok(path) = self.managed_model_path(spec) {
-                remove_file_if_exists(&path)?;
-                remove_file_if_exists(&sidecar_path(&path))?;
-                remove_file_if_exists(&part_path(&path))?;
+                let has_managed =
+                    path.exists() || sidecar_path(&path).exists() || part_path(&path).exists();
+                if has_managed {
+                    remove_file_if_exists(&path)?;
+                    remove_file_if_exists(&sidecar_path(&path))?;
+                    remove_file_if_exists(&part_path(&path))?;
+                    return Ok(());
+                }
+            }
+            let has_external = self
+                .external_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains_key(model_id)
+                || discover_external_cache(spec).is_some();
+            if has_external {
+                let mut links = self.links.lock().unwrap_or_else(|e| e.into_inner());
+                let mut next = links.clone();
+                if !next.ignored_external.iter().any(|id| id == model_id) {
+                    next.ignored_external.push(model_id.to_owned());
+                }
+                if let Some(root) = self.dir.as_deref() {
+                    save_links(root, &next)?;
+                }
+                *links = next;
+                self.external_cache
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(model_id);
             }
         }
         Ok(())
@@ -544,17 +623,23 @@ impl Store {
         let Some(root) = self.dir.as_deref() else {
             return Ok(());
         };
-        if let Ok(entries) = fs::read_dir(root) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.file_name().and_then(|n| n.to_str()) == Some(LINKS_FILE) {
-                    continue;
-                }
-                if path.is_dir() {
-                    let _ = fs::remove_dir_all(&path);
-                } else {
-                    let _ = fs::remove_file(&path);
-                }
+        let entries = match fs::read_dir(root) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(crate::host_text!("voiceModelRemoveFailed", error = error)),
+        };
+        for entry in entries {
+            let entry = entry
+                .map_err(|error| crate::host_text!("voiceModelRemoveFailed", error = error))?;
+            let path = entry.path();
+            if path.file_name().and_then(|n| n.to_str()) == Some(LINKS_FILE) {
+                continue;
+            }
+            if path.is_dir() {
+                fs::remove_dir_all(&path)
+                    .map_err(|error| crate::host_text!("voiceModelRemoveFailed", error = error))?;
+            } else {
+                remove_file_if_exists(&path)?;
             }
         }
         Ok(())
@@ -581,20 +666,43 @@ impl Store {
             .as_deref()
             .ok_or_else(|| crate::host_text!("voiceNoDataDir"))?;
         let mut added = 0usize;
+        let mut linked_ids = Vec::new();
         let mut links = self.links.lock().unwrap_or_else(|e| e.into_inner());
+        let mut next = links.clone();
         for candidate in candidates {
             let Some(linked) = classify_local_gguf(&candidate)? else {
                 continue;
             };
-            links.links.retain(|item| item.id != linked.id);
-            links.links.push(linked);
+            linked_ids.push(linked.id.clone());
+            next.ignored_external.retain(|id| id != &linked.id);
+            next.links.retain(|item| item.id != linked.id);
+            next.links.push(linked);
             added += 1;
         }
         if added == 0 {
             return Err(crate::host_text!("voiceLinkNoModels", path = trimmed));
         }
-        save_links(root, &links)?;
+        save_links(root, &next)?;
+        *links = next;
+        drop(links);
+        let mut errors = self.errors.lock().unwrap_or_else(|e| e.into_inner());
+        for id in linked_ids {
+            errors.remove(&id);
+        }
         Ok(added)
+    }
+}
+
+fn progress_state(
+    progress: Option<&Progress>,
+    default_total: u64,
+) -> (bool, bool, Option<u64>, u64) {
+    match progress {
+        Some(Progress::Downloading(received, total)) => {
+            (true, false, Some(*received), (*total).max(default_total))
+        }
+        Some(Progress::Verifying(total)) => (true, true, Some(*total), (*total).max(default_total)),
+        _ => (false, false, None, default_total),
     }
 }
 
@@ -602,13 +710,8 @@ fn transfer_state(
     active: Option<&ActiveTransfer>,
     default_total: u64,
 ) -> (bool, bool, Option<u64>, u64) {
-    match active.map(|t| t.rx.borrow().clone()) {
-        Some(Progress::Downloading(received, total)) => {
-            (true, false, Some(received), total.max(default_total))
-        }
-        Some(Progress::Verifying(total)) => (true, true, Some(total), total.max(default_total)),
-        _ => (false, false, None, default_total),
-    }
+    let progress = active.map(|t| t.rx.borrow().clone());
+    progress_state(progress.as_ref(), default_total)
 }
 
 async fn wait_transfer(mut rx: watch::Receiver<Progress>) -> Result<(), Failure> {
@@ -627,6 +730,21 @@ async fn wait_transfer(mut rx: watch::Receiver<Progress>) -> Result<(), Failure>
     }
 }
 
+async fn wait_cancel(cancel: &mut watch::Receiver<bool>) {
+    loop {
+        if *cancel.borrow_and_update() {
+            return;
+        }
+        if cancel.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+fn cancelled_error() -> Failure {
+    (Issue::Failed, crate::host_text!("voiceDownloadCancelled"))
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "download worker takes explicit file and progress handles"
@@ -639,127 +757,184 @@ async fn fetch_with_resume(
     expected_sha256: &str,
     is_wake_archive: bool,
     progress: &watch::Sender<Progress>,
-    cancel: &Arc<AtomicBool>,
+    mut cancel: watch::Receiver<bool>,
     on_progress: &(impl Fn() + Send + Sync),
 ) -> Result<(), Failure> {
-    tokio::fs::create_dir_all(root).await.map_err(failed)?;
+    tokio::fs::create_dir_all(root).await.map_err(io_failed)?;
     let client = reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(READ_TIMEOUT)
         .build()
-        .map_err(failed)?;
+        .map_err(transport)?;
     let part = root.join(format!("{target_name}.part"));
     let mut last_error: Option<Failure> = None;
 
     for attempt in 0..DOWNLOAD_ATTEMPTS {
-        if cancel.load(Ordering::Relaxed) {
-            return Err((Issue::Failed, crate::host_text!("voiceDownloadCancelled")));
+        if *cancel.borrow() {
+            return Err(cancelled_error());
         }
         let existing_len = tokio::fs::metadata(&part)
             .await
             .map(|m| m.len())
             .unwrap_or(0);
+        let mut already_verified = false;
         let resume_from = if existing_len > 0 && existing_len < expected_bytes {
             existing_len
+        } else if existing_len == expected_bytes && expected_bytes > 0 {
+            progress.send_replace(Progress::Verifying(expected_bytes));
+            on_progress();
+            let part_for_hash = part.clone();
+            let digest = tokio::select! {
+                res = tokio::task::spawn_blocking(move || sha256_file(&part_for_hash)) => {
+                    res.map_err(|_| (Issue::Failed, crate::host_text!("voiceDownloadStopped")))??
+                }
+                () = wait_cancel(&mut cancel) => return Err(cancelled_error()),
+            };
+            if *cancel.borrow() {
+                return Err(cancelled_error());
+            }
+            if digest == expected_sha256 {
+                already_verified = true;
+                expected_bytes
+            } else {
+                let _ = tokio::fs::remove_file(&part).await;
+                0
+            }
         } else {
-            if existing_len >= expected_bytes {
+            if existing_len > expected_bytes {
                 let _ = tokio::fs::remove_file(&part).await;
             }
             0
         };
-        let mut request = client.get(url);
-        if resume_from > 0 {
-            request = request.header(reqwest::header::RANGE, format!("bytes={resume_from}-"));
-        }
-        let response = match request.send().await {
-            Ok(resp) => resp,
-            Err(error) => {
-                last_error = Some(transport(error));
-                if attempt + 1 < DOWNLOAD_ATTEMPTS {
-                    tokio::time::sleep(Duration::from_secs((attempt + 1) as u64)).await;
-                }
-                continue;
-            }
-        };
-        let status = response.status();
-        let resuming = status == reqwest::StatusCode::PARTIAL_CONTENT && resume_from > 0;
-        if !status.is_success() && !resuming {
-            let err = failed(format!("{url} ({})", status.as_u16()));
-            last_error = Some(err);
-            if status.is_server_error() && attempt + 1 < DOWNLOAD_ATTEMPTS {
-                tokio::time::sleep(Duration::from_secs((attempt + 1) as u64)).await;
-                continue;
-            }
-            return Err(last_error.unwrap());
-        }
-        let mut file = if resuming {
-            tokio::fs::OpenOptions::new()
-                .append(true)
-                .open(&part)
-                .await
-                .map_err(failed)?
-        } else {
-            tokio::fs::File::create(&part).await.map_err(failed)?
-        };
-        let mut received = if resuming { resume_from } else { 0 };
-        let total = expected_bytes.max(received);
-        let mut shown = received * 100 / total.max(1);
-        progress.send_replace(Progress::Downloading(received, total));
-        on_progress();
 
-        let mut resp = response;
-        let mut chunk_failed = false;
-        while let Some(chunk_result) = match resp.chunk().await {
-            Ok(Some(chunk)) => Some(Ok(chunk)),
-            Ok(None) => None,
-            Err(error) => Some(Err(error)),
-        } {
-            if cancel.load(Ordering::Relaxed) {
-                return Err((Issue::Failed, crate::host_text!("voiceDownloadCancelled")));
+        if !already_verified {
+            let mut request = client.get(url);
+            if resume_from > 0 {
+                request = request.header(reqwest::header::RANGE, format!("bytes={resume_from}-"));
             }
-            match chunk_result {
-                Ok(chunk) => {
-                    file.write_all(&chunk).await.map_err(failed)?;
-                    received += chunk.len() as u64;
-                    progress.send_replace(Progress::Downloading(received, total));
-                    let pct = received * 100 / total.max(1);
-                    if pct > shown {
-                        shown = pct;
-                        on_progress();
+            let response = tokio::select! {
+                res = request.send() => match res {
+                    Ok(resp) => resp,
+                    Err(error) => {
+                        last_error = Some(transport(error));
+                        if attempt + 1 < DOWNLOAD_ATTEMPTS {
+                            tokio::select! {
+                                () = tokio::time::sleep(Duration::from_secs((attempt + 1) as u64)) => {}
+                                () = wait_cancel(&mut cancel) => return Err(cancelled_error()),
+                            }
+                        }
+                        continue;
+                    }
+                },
+                () = wait_cancel(&mut cancel) => return Err(cancelled_error()),
+            };
+            let status = response.status();
+            if status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE && resume_from > 0 {
+                let _ = tokio::fs::remove_file(&part).await;
+                last_error = Some((
+                    Issue::Failed,
+                    crate::host_text!("voiceDownloadHttpStatus", status = status.as_u16()),
+                ));
+                if attempt + 1 < DOWNLOAD_ATTEMPTS {
+                    continue;
+                }
+                return Err(last_error.unwrap());
+            }
+            let resuming = status == reqwest::StatusCode::PARTIAL_CONTENT && resume_from > 0;
+            if !status.is_success() && !resuming {
+                let err = (
+                    Issue::Failed,
+                    crate::host_text!("voiceDownloadHttpStatus", status = status.as_u16()),
+                );
+                last_error = Some(err);
+                if status.is_server_error() && attempt + 1 < DOWNLOAD_ATTEMPTS {
+                    tokio::select! {
+                        () = tokio::time::sleep(Duration::from_secs((attempt + 1) as u64)) => {}
+                        () = wait_cancel(&mut cancel) => return Err(cancelled_error()),
+                    }
+                    continue;
+                }
+                return Err(last_error.unwrap());
+            }
+            let mut file = if resuming {
+                tokio::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&part)
+                    .await
+                    .map_err(io_failed)?
+            } else {
+                tokio::fs::File::create(&part).await.map_err(io_failed)?
+            };
+            let mut received = if resuming { resume_from } else { 0 };
+            let total = expected_bytes.max(received);
+            let mut shown = received * 100 / total.max(1);
+            progress.send_replace(Progress::Downloading(received, total));
+            on_progress();
+
+            let mut resp = response;
+            let mut chunk_failed = false;
+            loop {
+                let next_chunk = tokio::select! {
+                    res = resp.chunk() => res,
+                    () = wait_cancel(&mut cancel) => return Err(cancelled_error()),
+                };
+                match next_chunk {
+                    Ok(Some(chunk)) => {
+                        file.write_all(&chunk).await.map_err(io_failed)?;
+                        received += chunk.len() as u64;
+                        progress.send_replace(Progress::Downloading(received, total));
+                        let pct = received * 100 / total.max(1);
+                        if pct > shown {
+                            shown = pct;
+                            on_progress();
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(error) => {
+                        last_error = Some(transport(error));
+                        chunk_failed = true;
+                        break;
                     }
                 }
-                Err(error) => {
-                    last_error = Some(transport(error));
-                    chunk_failed = true;
-                    break;
+            }
+            let _ = file.flush().await;
+            drop(file);
+            if chunk_failed {
+                if attempt + 1 < DOWNLOAD_ATTEMPTS {
+                    tokio::select! {
+                        () = tokio::time::sleep(Duration::from_secs((attempt + 1) as u64)) => {}
+                        () = wait_cancel(&mut cancel) => return Err(cancelled_error()),
+                    }
                 }
-            }
-        }
-        let _ = file.flush().await;
-        drop(file);
-        if chunk_failed {
-            if attempt + 1 < DOWNLOAD_ATTEMPTS {
-                tokio::time::sleep(Duration::from_secs((attempt + 1) as u64)).await;
-            }
-            continue;
-        }
-        progress.send_replace(Progress::Verifying(total));
-        on_progress();
-
-        let part_for_hash = part.clone();
-        let expected_sha = expected_sha256.to_owned();
-        let digest = tokio::task::spawn_blocking(move || sha256_file(&part_for_hash))
-            .await
-            .map_err(failed)??;
-        if digest != expected_sha {
-            let _ = tokio::fs::remove_file(&part).await;
-            last_error = Some((Issue::Failed, crate::host_text!("voiceChecksumMismatch")));
-            if attempt + 1 < DOWNLOAD_ATTEMPTS {
                 continue;
             }
-            return Err(last_error.unwrap());
+            progress.send_replace(Progress::Verifying(total));
+            on_progress();
+
+            let part_for_hash = part.clone();
+            let expected_sha = expected_sha256.to_owned();
+            let digest = tokio::select! {
+                res = tokio::task::spawn_blocking(move || sha256_file(&part_for_hash)) => {
+                    res.map_err(|_| (Issue::Failed, crate::host_text!("voiceDownloadStopped")))??
+                }
+                () = wait_cancel(&mut cancel) => return Err(cancelled_error()),
+            };
+            if *cancel.borrow() {
+                return Err(cancelled_error());
+            }
+            if digest != expected_sha {
+                let _ = tokio::fs::remove_file(&part).await;
+                last_error = Some((Issue::Failed, crate::host_text!("voiceChecksumMismatch")));
+                if attempt + 1 < DOWNLOAD_ATTEMPTS {
+                    continue;
+                }
+                return Err(last_error.unwrap());
+            }
         }
 
+        if *cancel.borrow() {
+            return Err(cancelled_error());
+        }
         let root_buf = root.to_path_buf();
         let target_owned = target_name.to_owned();
         let sha_owned = expected_sha256.to_owned();
@@ -772,7 +947,7 @@ async fn fetch_with_resume(
             }
         })
         .await
-        .map_err(failed)??;
+        .map_err(|_| (Issue::Failed, crate::host_text!("voiceDownloadStopped")))??;
         return Ok(());
     }
     Err(last_error.unwrap_or_else(|| (Issue::Offline, crate::host_text!("voiceDownloadStopped"))))
@@ -782,7 +957,7 @@ fn install_file(part: &Path, target: &Path, sha256: &str) -> Result<(), Failure>
     if target.exists() {
         let _ = fs::remove_file(target);
     }
-    fs::rename(part, target).map_err(failed)?;
+    fs::rename(part, target).map_err(io_failed)?;
     write_verified_sidecar(target, sha256);
     Ok(())
 }
@@ -790,13 +965,13 @@ fn install_file(part: &Path, target: &Path, sha256: &str) -> Result<(), Failure>
 fn install_wake(part: &Path, root: &Path) -> Result<(), Failure> {
     let staging = root.join(format!("{WAKE_DIR}.new"));
     let _ = fs::remove_dir_all(&staging);
-    fs::create_dir_all(&staging).map_err(failed)?;
+    fs::create_dir_all(&staging).map_err(io_failed)?;
     let unpacked = unpack_wake(part, &WakeFiles::in_dir(&staging));
     let _ = fs::remove_file(part);
     unpacked?;
     let target = root.join(WAKE_DIR);
     let _ = fs::remove_dir_all(&target);
-    fs::rename(&staging, &target).map_err(failed)
+    fs::rename(&staging, &target).map_err(io_failed)
 }
 
 fn wake_target<'a>(name: &str, files: &'a WakeFiles) -> Option<&'a PathBuf> {
@@ -815,11 +990,11 @@ fn wake_target<'a>(name: &str, files: &'a WakeFiles) -> Option<&'a PathBuf> {
 }
 
 fn unpack_wake(archive: &Path, files: &WakeFiles) -> Result<(), Failure> {
-    let reader = bzip2::read::BzDecoder::new(fs::File::open(archive).map_err(failed)?);
+    let reader = bzip2::read::BzDecoder::new(fs::File::open(archive).map_err(io_failed)?);
     let mut tar = tar::Archive::new(reader);
-    for entry in tar.entries().map_err(failed)? {
-        let mut entry = entry.map_err(failed)?;
-        let path = entry.path().map_err(failed)?.into_owned();
+    for entry in tar.entries().map_err(io_failed)? {
+        let mut entry = entry.map_err(io_failed)?;
+        let path = entry.path().map_err(io_failed)?.into_owned();
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             continue;
         };
@@ -827,8 +1002,8 @@ fn unpack_wake(archive: &Path, files: &WakeFiles) -> Result<(), Failure> {
             continue;
         };
         let mut bytes = Vec::new();
-        entry.read_to_end(&mut bytes).map_err(failed)?;
-        fs::write(target, bytes).map_err(failed)?;
+        entry.read_to_end(&mut bytes).map_err(io_failed)?;
+        fs::write(target, bytes).map_err(io_failed)?;
     }
     match files.all().iter().find(|path| !path.is_file()) {
         Some(_) => Err((Issue::Failed, crate::host_text!("voiceWakeFilesMissing"))),
@@ -898,17 +1073,27 @@ fn is_verified_file(path: &Path, expected_size: u64, expected_sha256: &str) -> b
 }
 
 fn sha256_file(path: &Path) -> Result<String, Failure> {
-    let mut file = fs::File::open(path).map_err(failed)?;
+    let mut file = fs::File::open(path).map_err(io_failed)?;
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 65536];
     loop {
-        let n = file.read(&mut buf).map_err(failed)?;
+        let n = file.read(&mut buf).map_err(io_failed)?;
         if n == 0 {
             break;
         }
         hasher.update(&buf[..n]);
     }
     Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn scan_external_caches() -> HashMap<String, PathBuf> {
+    let mut found = HashMap::new();
+    for spec in &catalog::catalog().models {
+        if let Some(path) = discover_external_cache(spec) {
+            found.insert(spec.id.clone(), path);
+        }
+    }
+    found
 }
 
 fn discover_external_cache(spec: &CatalogModel) -> Option<PathBuf> {
@@ -952,14 +1137,38 @@ fn discover_external_cache(spec: &CatalogModel) -> Option<PathBuf> {
         .find(|path| is_verified_file(path, spec.size, &spec.sha256))
 }
 
+const MAX_SCAN_DEPTH: usize = 3;
+const MAX_SCAN_FILES: usize = 256;
+
 fn collect_gguf_files(dir: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
+    collect_gguf_recursive(dir, 0, &mut found);
+    found
+}
+
+fn collect_gguf_recursive(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+    if depth > MAX_SCAN_DEPTH || found.len() >= MAX_SCAN_FILES {
+        return;
+    }
     let Ok(entries) = fs::read_dir(dir) else {
-        return found;
+        return;
     };
     for entry in entries.flatten() {
+        if found.len() >= MAX_SCAN_FILES {
+            return;
+        }
         let path = entry.path();
-        if path.is_file()
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            if depth < MAX_SCAN_DEPTH {
+                collect_gguf_recursive(&path, depth + 1, found);
+            }
+        } else if meta.is_file()
             && path
                 .extension()
                 .and_then(|e| e.to_str())
@@ -968,7 +1177,14 @@ fn collect_gguf_files(dir: &Path) -> Vec<PathBuf> {
             found.push(path);
         }
     }
-    found
+}
+
+fn short_path_hash(path: &str) -> String {
+    let digest = Sha256::digest(path.as_bytes());
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}",
+        digest[0], digest[1], digest[2], digest[3]
+    )
 }
 
 fn classify_local_gguf(path: &Path) -> Result<Option<LinkedModel>, String> {
@@ -1010,8 +1226,9 @@ fn classify_local_gguf(path: &Path) -> Result<Option<LinkedModel>, String> {
         .and_then(|s| s.to_str())
         .unwrap_or(&filename)
         .to_owned();
+    let id = format!("local/{stem}-{}", short_path_hash(&abs));
     Ok(Some(LinkedModel {
-        id: format!("local/{stem}"),
+        id,
         path: abs,
         name: stem,
         filename,
@@ -1055,9 +1272,21 @@ fn remove_file_if_exists(path: &Path) -> Result<(), String> {
 }
 
 fn transport(error: reqwest::Error) -> Failure {
-    (Issue::Offline, error.to_string())
+    let message = if error.is_timeout() {
+        crate::host_text!("voiceDownloadTimeout")
+    } else if error.is_connect() {
+        crate::host_text!("voiceDownloadConnectFailed")
+    } else {
+        crate::host_text!("voiceDownloadNetwork")
+    };
+    (Issue::Offline, message)
 }
 
-fn failed(error: impl std::fmt::Display) -> Failure {
-    (Issue::Failed, error.to_string())
+fn io_failed(error: std::io::Error) -> Failure {
+    let message = match error.kind() {
+        std::io::ErrorKind::PermissionDenied => crate::host_text!("voiceDownloadPermissionDenied"),
+        std::io::ErrorKind::NotFound => crate::host_text!("voiceDownloadFileMissing"),
+        _ => crate::host_text!("voiceDownloadWriteFailed"),
+    };
+    (Issue::Failed, message)
 }

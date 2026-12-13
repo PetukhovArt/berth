@@ -68,7 +68,12 @@ const showUpdates = computed(() => isDesktop && panelShown('app', `${t('update.c
 const showDiagnostics = computed(() => panelShown('diagnostics', `${t('diagnostics.category').toLowerCase()} ${t('diagnostics.keywords')}`));
 const showSshMachine = computed(() => isDesktop && panelShown('remote', `${t('remote.category').toLowerCase()} ${t('remote.def.ssh.label').toLowerCase()} ${t('remote.def.ssh.keywords')} remote.ssh`));
 const showDockLayout = computed(() => panelShown('appearance', `${t('settings.category.appearance').toLowerCase()} ${t('settings.layout.keywords')}`));
-const showVoice = computed(() => panelShown('voice', `${t('voice.category').toLowerCase()} ${t('voice.keywords')}`));
+const voiceSettingKeywords = computed(() =>
+  SETTING_KEYS.filter((key) => SETTINGS[key].category === 'voice')
+    .map((key) => `${key} ${t(SETTINGS[key].label).toLowerCase()} ${t(SETTINGS[key].description).toLowerCase()}`)
+    .join(' '),
+);
+const showVoice = computed(() => panelShown('voice', `${t('voice.category').toLowerCase()} ${t('voice.keywords')} ${voiceSettingKeywords.value}`));
 const showModelRates = computed(() => hasBackend && panelShown('sessions', `${t('access.rates.label').toLowerCase()} ${t('access.rates.keywords')} model_rates`));
 const groups = computed(() =>
   CATEGORIES.map((entry) => ({

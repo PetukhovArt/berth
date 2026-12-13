@@ -2,6 +2,7 @@
 import { computed, shallowRef, watch } from 'vue';
 import { Plus, Save, Trash2 } from '../../../shared/ui/icons';
 import { VButton, VInputText, VMessage } from '../../../shared/ui/kit';
+import { isDesktop } from '../../../bridge';
 import { describeError } from '../../../shared/api/connectors/api';
 import { useSettings } from '../../../shared/config/settings/store';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
@@ -33,7 +34,7 @@ watch(
   activeRepoDir,
   async (dir) => {
     sharedError.value = null;
-    if (!dir) {
+    if (!isDesktop || !dir) {
       sharedEntries.value = [];
       sharedPath.value = '';
       return;
@@ -82,7 +83,7 @@ function removeShared(term: string) {
 }
 
 async function saveShared() {
-  if (!activeRepoDir.value) return;
+  if (!isDesktop || !activeRepoDir.value) return;
   sharedSaving.value = true;
   sharedError.value = null;
   try {
@@ -111,7 +112,7 @@ async function saveShared() {
         <div v-for="row in personalRows" :key="row.term" class="entry">
           <span class="entry-term">{{ row.term }}</span>
           <span class="entry-aliases">{{ row.aliases }}</span>
-          <VButton size="small" severity="secondary" text :aria-label="t('voice.dictionary.remove')" @click="removePersonal(row.term)">
+          <VButton class="entry-remove" size="small" severity="secondary" text :aria-label="t('voice.dictionary.remove')" @click="removePersonal(row.term)">
             <template #icon><Trash2 :size="14" /></template>
           </VButton>
         </div>
@@ -119,7 +120,7 @@ async function saveShared() {
       <p v-else class="hint">{{ t('voice.dictionary.empty') }}</p>
     </div>
 
-    <div class="block" data-testid="voice-shared-dictionary">
+    <div v-if="isDesktop" class="block" data-testid="voice-shared-dictionary">
       <h3>{{ t('voice.dictionary.sharedTitle') }}</h3>
       <template v-if="activeRepoDir">
         <p class="hint">{{ t('voice.dictionary.sharedHint', { path: sharedPath }) }}</p>
@@ -135,7 +136,7 @@ async function saveShared() {
           <div v-for="entry in sharedEntries" :key="entry.term" class="entry">
             <span class="entry-term">{{ entry.term }}</span>
             <span class="entry-aliases">{{ entry.aliases.join(', ') }}</span>
-            <VButton size="small" severity="secondary" text :aria-label="t('voice.dictionary.remove')" @click="removeShared(entry.term)">
+            <VButton class="entry-remove" size="small" severity="secondary" text :aria-label="t('voice.dictionary.remove')" @click="removeShared(entry.term)">
               <template #icon><Trash2 :size="14" /></template>
             </VButton>
           </div>
@@ -208,13 +209,21 @@ async function saveShared() {
 }
 
 .entry-term {
+  min-width: 0;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .entry-aliases {
   flex: 1;
+  min-width: 0;
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.entry-remove {
+  flex: none;
 }
 
 .actions {

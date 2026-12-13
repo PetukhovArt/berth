@@ -125,9 +125,11 @@ jobs:
         shell: bash
     env:
       VERSION: ${{ needs.gate.outputs.version }}
-      # whisper.cpp tunes itself to the CPU it is built on by default; an installer built on
-      # the runner's CPU would crash with an illegal instruction on an older one.
-      GGML_NATIVE: "OFF"
+      # transcribe.cpp (via ggml) tunes itself to the CPU it is built on by default; an installer
+      # built on the runner's CPU would crash with an illegal instruction on an older one.
+      # transcribe-cpp-sys passes TRANSCRIBE_CMAKE_ARGS and CMAKE_ARGS through to CMake.
+      TRANSCRIBE_CMAKE_ARGS: "-DGGML_NATIVE=OFF"
+      CMAKE_ARGS: "-DGGML_NATIVE=OFF"
     steps:
       - uses: actions/checkout@v4
 

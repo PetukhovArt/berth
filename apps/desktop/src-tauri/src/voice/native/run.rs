@@ -12,7 +12,7 @@ use super::super::{CleanupOptions, DictionaryEntry, Issue, RunEvent};
 use super::capture::{self, Captured, SAMPLE_RATE};
 use super::inference;
 use super::store::Failure;
-use super::Inner;
+use super::{AsrHandle, AsrResult, Inner};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signal {
@@ -143,7 +143,9 @@ async fn drive(
             model_id: request.model_id.clone(),
         });
     }
-    let asr_handle = inner.start_asr(&request.model_id, &request.acceleration, model_path);
+    let mut asr_handle =
+        Some(inner.start_asr(&request.model_id, &request.acceleration, model_path));
+    let mut loaded_model: Option<Arc<Model>> = None;
 
     let spotter = match request.wake_phrase.as_deref() {
         Some(phrase) => Some(tokio::select! {
@@ -195,17 +197,24 @@ async fn drive(
     let mut stream_tx: Option<mpsc::UnboundedSender<Vec<f32>>> = None;
     let mut stream_partial_rx: Option<mpsc::UnboundedReceiver<String>> = None;
     let mut stream_done_rx: Option<tokio::sync::oneshot::Receiver<Result<String, String>>> = None;
+    let mut stream_cancel: Option<CancelToken> = None;
+    let mut stream_worker: Option<tokio::task::JoinHandle<()>> = None;
+    let mut pending_stream_pcm: Vec<Vec<f32>> = Vec::new();
 
     if request.streaming {
         if let Some(model) = inner.cached_asr(&request.model_id, &request.acceleration) {
+            asr_handle = None;
+            loaded_model = Some(model.clone());
             if inference::supports_streaming(&model) {
                 let (pcm_tx, pcm_rx) = mpsc::unbounded_channel();
                 let (part_tx, part_rx) = mpsc::unbounded_channel();
                 let (done_tx, done_rx) = tokio::sync::oneshot::channel();
-                spawn_stream_worker(
+                let cancel_token = CancelToken::new();
+                let handle = spawn_stream_worker(
                     model,
                     request.language.clone(),
                     vocab.clone(),
+                    cancel_token.clone(),
                     pcm_rx,
                     part_tx,
                     done_tx,
@@ -213,6 +222,8 @@ async fn drive(
                 stream_tx = Some(pcm_tx);
                 stream_partial_rx = Some(part_rx);
                 stream_done_rx = Some(done_rx);
+                stream_cancel = Some(cancel_token);
+                stream_worker = Some(handle);
             }
         }
     }
@@ -223,6 +234,8 @@ async fn drive(
                 Some(Captured::Samples(samples)) => {
                     if let Some(tx) = &stream_tx {
                         let _ = tx.send(samples.clone());
+                    } else if request.streaming && asr_handle.is_some() {
+                        pending_stream_pcm.push(samples.clone());
                     }
                     if recorder.push(&samples) {
                         let _ = sink.send(RunEvent::Speech);
@@ -234,6 +247,40 @@ async fn drive(
                 Some(Captured::Lost(message)) => break Some(Err((Issue::Failed, message))),
                 None => break Some(Err((Issue::Failed, crate::host_text!("voiceMicStopped")))),
             },
+            res = wait_asr_for_stream(&mut asr_handle, request.streaming) => {
+                asr_handle = None;
+                match res {
+                    Ok(model) => {
+                        loaded_model = Some(model.clone());
+                        if inference::supports_streaming(&model) {
+                            let (pcm_tx, pcm_rx) = mpsc::unbounded_channel();
+                            let (part_tx, part_rx) = mpsc::unbounded_channel();
+                            let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+                            let cancel_token = CancelToken::new();
+                            for buffered in pending_stream_pcm.drain(..) {
+                                let _ = pcm_tx.send(buffered);
+                            }
+                            let handle = spawn_stream_worker(
+                                model,
+                                request.language.clone(),
+                                vocab.clone(),
+                                cancel_token.clone(),
+                                pcm_rx,
+                                part_tx,
+                                done_tx,
+                            );
+                            stream_tx = Some(pcm_tx);
+                            stream_partial_rx = Some(part_rx);
+                            stream_done_rx = Some(done_rx);
+                            stream_cancel = Some(cancel_token);
+                            stream_worker = Some(handle);
+                        } else {
+                            pending_stream_pcm.clear();
+                        }
+                    }
+                    Err(err) => break Some(Err(err)),
+                }
+            }
             Some(text) = recv_optional(&mut stream_partial_rx) => {
                 let _ = sink.send(RunEvent::Partial { text });
             }
@@ -245,34 +292,57 @@ async fn drive(
     };
     drop(capture);
     drop(stream_tx);
+    pending_stream_pcm.clear();
 
     if let Some(outcome) = outcome {
+        abort_stream_worker(stream_cancel, stream_worker).await;
         return outcome;
     }
     if !recorder.heard() {
+        abort_stream_worker(stream_cancel, stream_worker).await;
         return Ok(empty_outcome());
     }
 
     let raw_recognized = if let Some(done_rx) = stream_done_rx {
         let streamed = tokio::select! {
-            res = done_rx => res.ok().and_then(Result::ok),
-            () = cancelled(signal) => return Ok(Outcome::Cancelled),
+            res = done_rx => {
+                if let Some(handle) = stream_worker.take() {
+                    let _ = handle.await;
+                }
+                res.ok().and_then(Result::ok)
+            }
+            () = cancelled(signal) => {
+                abort_stream_worker(stream_cancel, stream_worker).await;
+                return Ok(Outcome::Cancelled);
+            }
         };
         if let Some(text) = streamed.filter(|t| !t.trim().is_empty()) {
             text
         } else {
-            let model = tokio::select! {
-                loaded = asr_handle.wait() => loaded?,
-                () = cancelled(signal) => return Ok(Outcome::Cancelled),
+            let model = match loaded_model.take() {
+                Some(model) => model,
+                None => tokio::select! {
+                    loaded = wait_asr_handle(asr_handle.take()) => loaded?,
+                    () = cancelled(signal) => return Ok(Outcome::Cancelled),
+                },
             };
-            transcribe_batch(inner, request, model, recorder, &vocab, signal).await?
+            match transcribe_batch(inner, request, model, recorder, &vocab, signal).await? {
+                Some(text) => text,
+                None => return Ok(Outcome::Cancelled),
+            }
         }
     } else {
-        let model = tokio::select! {
-            loaded = asr_handle.wait() => loaded?,
-            () = cancelled(signal) => return Ok(Outcome::Cancelled),
+        let model = match loaded_model.take() {
+            Some(model) => model,
+            None => tokio::select! {
+                loaded = wait_asr_handle(asr_handle.take()) => loaded?,
+                () = cancelled(signal) => return Ok(Outcome::Cancelled),
+            },
         };
-        transcribe_batch(inner, request, model, recorder, &vocab, signal).await?
+        match transcribe_batch(inner, request, model, recorder, &vocab, signal).await? {
+            Some(text) => text,
+            None => return Ok(Outcome::Cancelled),
+        }
     };
 
     let cleaned = post::clean_transcript(&raw_recognized, request.remove_fillers, &merged_dict);
@@ -280,7 +350,11 @@ async fn drive(
         return Ok(empty_outcome());
     }
     if let Some(cleanup) = request.cleanup.as_ref().filter(|c| c.enabled) {
-        match post::cleanup_transcript(&cleaned, cleanup, &merged_dict).await {
+        let result = tokio::select! {
+            res = post::cleanup_transcript(&cleaned, cleanup, &merged_dict) => res,
+            () = cancelled(signal) => return Ok(Outcome::Cancelled),
+        };
+        match result {
             Ok(polished) => {
                 return Ok(Outcome::Heard {
                     text: polished,
@@ -304,6 +378,35 @@ async fn drive(
     })
 }
 
+async fn wait_asr_for_stream(handle: &mut Option<AsrHandle>, enabled: bool) -> AsrResult {
+    if !enabled {
+        return std::future::pending().await;
+    }
+    match handle {
+        Some(h) => h.ready().await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn wait_asr_handle(handle: Option<AsrHandle>) -> AsrResult {
+    match handle {
+        Some(h) => h.wait().await,
+        None => Err((Issue::Failed, crate::host_text!("voiceLoadStopped"))),
+    }
+}
+
+async fn abort_stream_worker(
+    cancel: Option<CancelToken>,
+    worker: Option<tokio::task::JoinHandle<()>>,
+) {
+    if let Some(token) = cancel {
+        token.cancel();
+    }
+    if let Some(handle) = worker {
+        let _ = handle.await;
+    }
+}
+
 async fn transcribe_batch(
     inner: &Arc<Inner>,
     request: &Request,
@@ -311,16 +414,22 @@ async fn transcribe_batch(
     recorder: Recorder,
     vocab: &[String],
     signal: &mut watch::Receiver<Signal>,
-) -> Result<String, Failure> {
+) -> Result<Option<String>, Failure> {
     let mut clip = recorder.into_clip();
     if request.filter_silence {
-        if let Ok(vad_model) = inner.ensure_vad_loaded().await {
+        let vad_loaded = tokio::select! {
+            res = inner.ensure_vad_loaded() => res.ok(),
+            () = cancelled(signal) => return Ok(None),
+        };
+        if let Some(vad_model) = vad_loaded {
             let clip_for_vad = clip.clone();
-            if let Ok(Ok(filtered)) = tokio::task::spawn_blocking(move || {
-                inference::filter_silence_vad(&vad_model, &clip_for_vad)
-            })
-            .await
-            {
+            let vad_filtered = tokio::select! {
+                res = tokio::task::spawn_blocking(move || {
+                    inference::filter_silence_vad(&vad_model, &clip_for_vad)
+                }) => res.ok().and_then(Result::ok),
+                () = cancelled(signal) => return Ok(None),
+            };
+            if let Some(filtered) = vad_filtered {
                 if !filtered.is_empty() {
                     clip = filtered;
                 }
@@ -343,10 +452,11 @@ async fn transcribe_batch(
     tokio::select! {
         text = finished => text
             .map_err(|error| (Issue::Failed, error.to_string()))?
-            .map_err(|message| (Issue::Failed, message)),
+            .map_err(|message| (Issue::Failed, message))
+            .map(Some),
         () = cancelled(signal) => {
             cancel_trigger.cancel();
-            Ok(String::new())
+            Ok(None)
         }
     }
 }
@@ -355,10 +465,11 @@ fn spawn_stream_worker(
     model: Arc<Model>,
     language: Option<String>,
     vocabulary: Vec<String>,
+    cancel: CancelToken,
     mut pcm_rx: mpsc::UnboundedReceiver<Vec<f32>>,
     partial_tx: mpsc::UnboundedSender<String>,
     done_tx: tokio::sync::oneshot::Sender<Result<String, String>>,
-) {
+) -> tokio::task::JoinHandle<()> {
     tokio::task::spawn_blocking(move || {
         let session_opts = SessionOptions {
             n_threads: inference::thread_count(),
@@ -371,6 +482,7 @@ fn spawn_stream_worker(
                 return;
             }
         };
+        session.set_cancel_token(&cancel);
         let run_opts = inference::build_run_options(&model, language.as_deref(), &vocabulary);
         let stream_opts = inference::default_stream_options();
         let mut stream = match session.stream(&run_opts, &stream_opts) {
@@ -382,6 +494,9 @@ fn spawn_stream_worker(
         };
         let mut last_sent = String::new();
         while let Some(chunk) = pcm_rx.blocking_recv() {
+            if cancel.is_cancelled() {
+                return;
+            }
             if let Ok(update) = stream.feed(&chunk) {
                 if update.result_changed {
                     let text = stream.text().full;
@@ -392,12 +507,15 @@ fn spawn_stream_worker(
                 }
             }
         }
+        if cancel.is_cancelled() {
+            return;
+        }
         let outcome = stream
             .finalize()
             .map(|_| stream.text().full)
             .map_err(|error| error.to_string());
         let _ = done_tx.send(outcome);
-    });
+    })
 }
 
 async fn recv_optional(rx: &mut Option<mpsc::UnboundedReceiver<String>>) -> Option<String> {

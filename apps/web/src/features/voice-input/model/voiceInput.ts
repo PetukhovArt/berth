@@ -170,6 +170,7 @@ export function holdToTalk() {
     }
     return;
   }
+  if (push.recognising.value) return;
   if (!push.supported) return notify(tr('voice.unsupported'));
   const key = sessionInView();
   if (!key) return notify(tr('voice.noSession'));

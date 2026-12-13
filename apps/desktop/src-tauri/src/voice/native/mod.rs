@@ -23,7 +23,6 @@ use store::{Failure, Store, WakeFiles};
 use wake::Spotter;
 
 const MODEL_DIR: &str = "voice";
-const DEFAULT_UNLOAD_SECS: u64 = 10 * 60;
 
 #[derive(Clone)]
 pub struct Engine {
@@ -55,10 +54,10 @@ pub enum AsrHandle {
 }
 
 impl AsrHandle {
-    pub async fn wait(self) -> AsrResult {
+    pub async fn ready(&mut self) -> AsrResult {
         match self {
-            Self::Ready(model) => Ok(model),
-            Self::Pending(mut rx) => loop {
+            Self::Ready(model) => Ok(model.clone()),
+            Self::Pending(rx) => loop {
                 if let Some(result) = rx.borrow_and_update().clone() {
                     return result;
                 }
@@ -67,6 +66,10 @@ impl AsrHandle {
                 }
             },
         }
+    }
+
+    pub async fn wait(mut self) -> AsrResult {
+        self.ready().await
     }
 }
 
@@ -103,6 +106,7 @@ impl Engine {
     }
 
     pub fn models(&self) -> VoiceModels {
+        self.inner.store.refresh_external_cache();
         self.inner.snapshot()
     }
 
@@ -287,11 +291,12 @@ impl Inner {
             .unwrap_or_else(|e| e.into_inner())
             .remove(&run);
         let ticket = self.idle.fetch_add(1, Ordering::Relaxed) + 1;
-        let delay_secs = match unload_after_secs {
-            Some(u64::MAX) => return,
-            Some(secs) => secs,
-            None => DEFAULT_UNLOAD_SECS,
+        let Some(delay_secs) = unload_after_secs else {
+            return;
         };
+        if delay_secs == u64::MAX {
+            return;
+        }
         if delay_secs == 0 {
             let quiet = self
                 .active

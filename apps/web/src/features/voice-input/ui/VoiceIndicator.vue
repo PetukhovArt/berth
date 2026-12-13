@@ -41,8 +41,10 @@ const status = computed(() => {
   left: 50%;
   z-index: 1100;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--vr-space-2);
+  width: max-content;
   max-width: min(640px, calc(100vw - 2 * var(--vr-space-4)));
   padding: var(--vr-space-2) var(--vr-space-3);
   font-size: var(--vr-font-size-sm);
@@ -60,14 +62,22 @@ const status = computed(() => {
 }
 
 .status {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 
 .transcript {
-  overflow: hidden;
+  flex: 1 1 160px;
+  min-width: 0;
   color: var(--vr-color-text-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+.notice {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .off {

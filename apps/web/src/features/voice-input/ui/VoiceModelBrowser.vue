@@ -5,12 +5,12 @@ import { VButton, VInputText, VMessage, VProgressBar, VSelect, VTag } from '../.
 import { describeError } from '../../../shared/api/connectors/api';
 import { useSettings } from '../../../shared/config/settings/store';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { cancelVoiceDownload, downloadVoiceModel, linkLocalVoiceModels, megabytes, openModelTest, removeVoiceModel, removeVoiceModels, voiceModels, type VoiceCatalogEntry } from '../../../shared/lib/nativeVoice';
-import type { Take } from '../../../shared/lib/speechEngine';
+import { cancelVoiceDownload, downloadVoiceModel, linkLocalVoiceModels, openModelTest, removeVoiceModel, removeVoiceModels, voiceModels, type VoiceCatalogEntry } from '../../../shared/lib/nativeVoice';
+import type { HoldToTalkIssue, Take } from '../../../shared/lib/speechEngine';
 
 type SortKey = 'recommended' | 'size' | 'accuracy' | 'speed';
 
-const { t } = useI18n();
+const { t, formatBytes, formatNumber } = useI18n();
 const { values, set } = useSettings();
 
 const search = shallowRef('');
@@ -22,7 +22,7 @@ const busyId = shallowRef<string | null>(null);
 const actionError = shallowRef<string | null>(null);
 
 const testingId = shallowRef<string | null>(null);
-const testState = shallowRef<'idle' | 'listening' | 'processing'>('idle');
+const testState = shallowRef<'idle' | 'loading' | 'listening' | 'processing'>('idle');
 const testTranscript = shallowRef<string | null>(null);
 const testError = shallowRef<string | null>(null);
 let activeTestTake: Take | null = null;
@@ -55,9 +55,7 @@ function accuracyScore(model: VoiceCatalogEntry): number {
   const acc = model.benchmark?.accuracy;
   if (!acc) return 999;
   const target = languageFilter.value !== 'all' ? languageFilter.value : values.value['voice.language'] !== 'auto' ? values.value['voice.language'] : 'en';
-  if (acc[target]) return acc[target].errorPercent;
-  const first = Object.values(acc)[0];
-  return first ? first.errorPercent : 999;
+  return acc[target] ? acc[target].errorPercent : 999;
 }
 
 function speedScore(model: VoiceCatalogEntry): number {
@@ -87,8 +85,20 @@ const filteredModels = computed(() => {
   });
 });
 
-const anyManagedInstalled = computed(() => (state.value?.catalog ?? []).some((m) => m.installed && !m.linked) || Boolean(state.value?.wake.ready));
-const anyDownloading = computed(() => (state.value?.catalog ?? []).some((m) => m.downloading || m.verifying) || state.value?.wake.received !== null);
+const anyManagedInstalled = computed(
+  () =>
+    (state.value?.catalog ?? []).some((m) => m.installed && !m.linked) ||
+    Boolean(state.value?.wake.ready) ||
+    Boolean(state.value?.vad.ready),
+);
+const anyDownloading = computed(
+  () =>
+    (state.value?.catalog ?? []).some((m) => m.downloading || m.verifying) ||
+    state.value?.wake.received !== null ||
+    Boolean(state.value?.wake.verifying) ||
+    state.value?.vad.received !== null ||
+    Boolean(state.value?.vad.verifying),
+);
 
 function benchmarkLangs(model: VoiceCatalogEntry): Array<{ lang: string; grade: string; percent: number }> {
   const acc = model.benchmark?.accuracy;
@@ -136,6 +146,23 @@ async function runAction(id: string, fn: () => Promise<void>) {
 
 function selectModel(modelId: string) {
   set('voice.model', modelId);
+  const model = state.value?.catalog.find((m) => m.id === modelId);
+  if (!model || !model.languages.length) return;
+  const current = values.value['voice.language'];
+  if (current === 'auto' && !model.supportsLanguageDetection) {
+    set('voice.language', model.languages[0]!);
+  } else if (current !== 'auto' && !model.languages.includes(current)) {
+    set('voice.language', model.supportsLanguageDetection ? 'auto' : model.languages[0]!);
+  }
+}
+
+async function removeModel(model: VoiceCatalogEntry) {
+  await runAction(model.id, async () => {
+    await removeVoiceModel(model.id);
+    if (model.custom && model.id === activeModelId.value) {
+      set('voice.model', '');
+    }
+  });
 }
 
 async function confirmLink() {
@@ -154,6 +181,15 @@ function stopTest() {
   }
 }
 
+function describeTestIssue(issue: HoldToTalkIssue, errorMessage?: string): string {
+  if (issue === 'denied') return t('agents.sessionView.chatTalkDenied');
+  if (issue === 'offline') return t('voice.issue.offline');
+  if (issue === 'downloading') return t('voice.issue.downloading');
+  if (issue === 'loading') return t('voice.issue.loading');
+  if (issue === 'phrase') return t('voice.issue.phrase');
+  return errorMessage || t('agents.sessionView.chatTalkFailed');
+}
+
 function toggleTest(model: VoiceCatalogEntry) {
   if (testingId.value === model.id) {
     stopTest();
@@ -164,21 +200,27 @@ function toggleTest(model: VoiceCatalogEntry) {
     activeTestTake = null;
   }
   testingId.value = model.id;
-  testState.value = 'listening';
+  testState.value = 'loading';
   testTranscript.value = null;
   testError.value = null;
   activeTestTake = openModelTest(model.id, {
+    loading: () => {
+      if (testingId.value === model.id) testState.value = 'loading';
+    },
+    listening: () => {
+      if (testingId.value === model.id) testState.value = 'listening';
+    },
     woke: () => undefined,
     speech: () => undefined,
     interim: (text) => {
       if (testingId.value === model.id) testTranscript.value = text;
     },
-    end: (text, issue) => {
+    end: (text, issue, _notice, errorMessage) => {
       activeTestTake = null;
       if (testingId.value !== model.id) return;
       testState.value = 'idle';
       if (issue) {
-        testError.value = t(issue === 'denied' ? 'agents.sessionView.chatTalkDenied' : issue === 'offline' ? 'voice.issue.offline' : 'agents.sessionView.chatTalkFailed');
+        testError.value = describeTestIssue(issue, errorMessage);
       } else {
         testTranscript.value = text || '';
       }
@@ -219,7 +261,7 @@ onBeforeUnmount(() => {
       <p class="hint">{{ t('voice.models.linkHint') }}</p>
     </div>
 
-    <VMessage v-if="actionError" severity="error" size="small" data-testid="voice-model-error">{{ actionError }}</VMessage>
+    <VMessage v-if="actionError" class="msg" severity="error" size="small" data-testid="voice-model-error">{{ actionError }}</VMessage>
 
     <div class="cards" data-testid="voice-model-list">
       <div v-for="model in filteredModels" :key="model.id" class="card" :data-active="model.id === activeModelId || undefined" :data-testid="`voice-model-card-${model.id}`">
@@ -253,13 +295,13 @@ onBeforeUnmount(() => {
               <VButton
                 size="small"
                 severity="secondary"
-                :label="testingId === model.id && testState === 'listening' ? t('voice.models.stopTest') : t('voice.models.test')"
+                :label="testingId === model.id && (testState === 'listening' || testState === 'loading') ? t('voice.models.stopTest') : t('voice.models.test')"
                 :disabled="testState === 'processing' && testingId === model.id"
                 :data-testid="`voice-model-test-${model.id}`"
                 @click="toggleTest(model)"
               >
                 <template #icon>
-                  <Square v-if="testingId === model.id && testState === 'listening'" :size="14" />
+                  <Square v-if="testingId === model.id && (testState === 'listening' || testState === 'loading')" :size="14" />
                   <Mic v-else :size="14" />
                 </template>
               </VButton>
@@ -270,12 +312,25 @@ onBeforeUnmount(() => {
                 :label="model.linked ? t('voice.models.unlink') : t('voice.models.remove')"
                 :disabled="busyId === model.id"
                 :data-testid="`voice-model-remove-${model.id}`"
-                @click="runAction(model.id, () => removeVoiceModel(model.id))"
+                @click="removeModel(model)"
               >
                 <template #icon>
                   <Unplug v-if="model.linked" :size="14" />
                   <Trash2 v-else :size="14" />
                 </template>
+              </VButton>
+            </template>
+            <template v-else-if="model.custom">
+              <VButton
+                size="small"
+                severity="secondary"
+                text
+                :label="t('voice.models.unlink')"
+                :disabled="busyId === model.id"
+                :data-testid="`voice-model-remove-${model.id}`"
+                @click="removeModel(model)"
+              >
+                <template #icon><Unplug :size="14" /></template>
               </VButton>
             </template>
             <template v-else>
@@ -299,13 +354,13 @@ onBeforeUnmount(() => {
         <p v-if="model.description" class="desc">{{ model.description }}</p>
 
         <div class="facts">
-          <span>{{ megabytes(model.size) }} MB</span>
-          <span>{{ model.languages.length > 1 ? t('voice.models.languagesCount', { count: model.languages.length }) : (model.languages[0] ?? '').toUpperCase() }}</span>
+          <span>{{ formatBytes(model.size) }}</span>
+          <span v-if="model.languages.length">{{ model.languages.length > 1 ? t('voice.models.languagesCount', { count: model.languages.length }) : (model.languages[0] ?? '').toUpperCase() }}</span>
           <span v-for="entry in benchmarkLangs(model)" :key="entry.lang">
-            {{ t('voice.models.errorRate', { lang: entry.lang, grade: entry.grade, percent: entry.percent }) }}
+            {{ t('voice.models.errorRate', { lang: entry.lang, grade: entry.grade, percent: formatNumber(entry.percent) }) }}
           </span>
           <span v-if="speedValue(model) !== null">
-            {{ t('voice.models.speedPer30s', { seconds: speedValue(model) ?? 0 }) }}
+            {{ t('voice.models.speedPer30s', { seconds: formatNumber(speedValue(model) ?? 0) }) }}
           </span>
         </div>
 
@@ -314,12 +369,13 @@ onBeforeUnmount(() => {
           <span class="hint">{{ model.verifying ? t('voice.models.verifying') : t('voice.models.downloading', { percent: percentOf(model) }) }}</span>
         </div>
 
-        <VMessage v-if="model.error" severity="warn" size="small">{{ t('voice.models.failed', { error: model.error }) }}</VMessage>
+        <VMessage v-if="model.error" class="msg" severity="warn" size="small">{{ t('voice.models.failed', { error: model.error }) }}</VMessage>
 
         <div v-if="testingId === model.id" class="test-output" data-testid="voice-model-test-output">
-          <p v-if="testState === 'listening'" class="hint">{{ t('voice.models.testing') }}</p>
+          <p v-if="testState === 'loading'" class="hint">{{ t('voice.models.testLoading') }}</p>
+          <p v-else-if="testState === 'listening'" class="hint">{{ t('voice.models.testing') }}</p>
           <p v-else-if="testState === 'processing'" class="hint">{{ t('voice.models.testProcessing') }}</p>
-          <VMessage v-if="testError" severity="error" size="small">{{ testError }}</VMessage>
+          <VMessage v-if="testError" class="msg" severity="error" size="small">{{ testError }}</VMessage>
           <p v-else-if="testTranscript !== null" class="test-text">
             {{ testTranscript ? t('voice.models.testResult', { text: testTranscript }) : t('voice.models.testEmpty') }}
           </p>
@@ -329,9 +385,12 @@ onBeforeUnmount(() => {
       <p v-if="!filteredModels.length" class="hint">{{ t('voice.models.none') }}</p>
     </div>
 
+    <VMessage v-if="state?.wake.error" class="msg" severity="warn" size="small">{{ t('voice.models.failed', { error: state.wake.error }) }}</VMessage>
+    <VMessage v-if="state?.vad.error" class="msg" severity="warn" size="small">{{ t('voice.models.failed', { error: state.vad.error }) }}</VMessage>
+
     <div class="footer">
       <span class="hint">
-        {{ t('voice.models.wakeStatus', { state: state?.wake.ready ? t('voice.models.wakeReady', { size: megabytes(state.wake.bytes) }) : t('voice.models.wakeNotDownloaded', { size: megabytes(state?.wake.bytes ?? 0) }) }) }}
+        {{ t('voice.models.wakeStatus', { state: state?.wake.ready ? t('voice.models.wakeReady', { size: formatBytes(state.wake.bytes) }) : t('voice.models.wakeNotDownloaded', { size: formatBytes(state?.wake.bytes ?? 0) }) }) }}
       </span>
       <VButton
         size="small"
@@ -385,12 +444,14 @@ onBeforeUnmount(() => {
 
 .link-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--vr-space-2);
 }
 
 .link-input {
-  flex: 1;
+  flex: 1 1 200px;
+  min-width: 0;
 }
 
 .cards {
@@ -429,10 +490,19 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--vr-space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .name {
+  min-width: 0;
   font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.msg {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .card-actions {

@@ -18,7 +18,7 @@ export type TakeEvents = {
   woke: () => void;
   speech: () => void;
   interim: (text: string) => void;
-  end: (text: string, issue: HoldToTalkIssue | null, cleanupNotice?: string) => void;
+  end: (text: string, issue: HoldToTalkIssue | null, cleanupNotice?: string, errorMessage?: string) => void;
 };
 
 export type Take = { stop: () => void; abort: () => void };

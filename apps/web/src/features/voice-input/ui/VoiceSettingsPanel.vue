@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, shallowRef } from 'vue';
+import { computed, onMounted, shallowRef, watch } from 'vue';
 import { ChevronDown, ChevronRight, Cpu } from '../../../shared/ui/icons';
 import { VButton, VInputText, VMessage, VSelect, VToggleSwitch } from '../../../shared/ui/kit';
 import { describeError } from '../../../shared/api/connectors/api';
@@ -74,13 +74,25 @@ const shortcutModeOptions = computed(() => [
 ]);
 
 const languageOptions = computed(() => {
-  const langs = activeModel.value?.languages ?? ['en', 'ru'];
+  const modelLangs = activeModel.value?.languages ?? [];
+  const langs = modelLangs.length ? modelLangs : ['en', 'ru'];
   const list = langs.map((code) => ({ value: code, label: code.toUpperCase() }));
-  if (activeModel.value?.supportsLanguageDetection !== false) {
+  if (!modelLangs.length || activeModel.value?.supportsLanguageDetection !== false) {
     return [{ value: 'auto', label: t('voice.settings.language.auto') }, ...list];
   }
   return list;
 });
+
+watch(
+  [activeModel, languageOptions],
+  ([model, options]) => {
+    if (!model || !model.languages.length || !options.length) return;
+    if (!options.some((opt) => opt.value === language.value)) {
+      set('voice.language', options[0]!.value);
+    }
+  },
+  { immediate: true },
+);
 
 const hardwareOptions = computed(() => [
   { value: 'auto', label: t('voice.settings.acceleration.auto') },
@@ -289,7 +301,7 @@ onMounted(() => {
 
 .section h2 {
   margin: 0;
-  font-size: var(--vr-font-size-md);
+  font-size: var(--vr-font-size-title);
   font-weight: 600;
 }
 
@@ -312,6 +324,7 @@ onMounted(() => {
   margin: 0;
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
+  overflow-wrap: anywhere;
 }
 
 .control {
