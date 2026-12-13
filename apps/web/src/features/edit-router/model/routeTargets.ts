@@ -1,6 +1,7 @@
 import { isObject, type Json, type JsonObject } from './conditionRows';
 
 export type ChainEntry = { kind: string; model: string; effort: string };
+export type PreReviewExecutor = 'cli' | 'dot';
 
 const PRE_REVIEW = 'pre_review';
 const object = (value: Json | undefined): JsonObject => isObject(value) ? value : {};
@@ -23,8 +24,19 @@ export function readPreReview(raw: JsonObject): ChainEntry[] {
   return readChain(object(object(raw.factory).stages)[PRE_REVIEW]);
 }
 
-export function setPreReview(config: JsonObject, chain: ChainEntry[]): JsonObject {
+export function readPreReviewExecutor(raw: JsonObject): PreReviewExecutor | undefined {
+  const executor = object(raw.factory).pre_review_executor;
+  return executor === 'cli' || executor === 'dot' ? executor : undefined;
+}
+
+export function hasDotReviewerKey(raw: JsonObject): boolean {
+  const key = object(raw.factory).dot_reviewer_public_key;
+  return typeof key === 'string' && key.trim().length > 0;
+}
+
+export function setPreReview(config: JsonObject, chain: ChainEntry[], executor?: PreReviewExecutor): JsonObject {
   const factory = { ...object(config.factory) };
+  if (executor !== undefined) factory.pre_review_executor = executor;
   const stages = { ...object(factory.stages) };
   const preReview = writeChain(chain);
   if (preReview.length) stages[PRE_REVIEW] = preReview;

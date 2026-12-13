@@ -2,10 +2,10 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import { BerthCallError, call } from '../../../entities/session';
 import { isDefaultName } from './builtInRules';
 import { fromConditionList, isObject, toConditionList, type ConditionList, type Json, type JsonObject } from './conditionRows';
-import { readChain, readPreReview, setPreReview, writeChain, type ChainEntry } from './routeTargets';
+import { hasDotReviewerKey, readChain, readPreReview, readPreReviewExecutor, setPreReview, writeChain, type ChainEntry, type PreReviewExecutor } from './routeTargets';
 
 export type RuleDraft = { raw: JsonObject; id: string; name: string; enabled: boolean; cooldownSecs: number | null; conditions: ConditionList; actions: Json[] };
-export type RouterDraft = { raw: JsonObject; mode: string; fallback: ChainEntry[]; preReview: ChainEntry[]; rules: RuleDraft[] };
+export type RouterDraft = { raw: JsonObject; mode: string; fallback: ChainEntry[]; preReview: ChainEntry[]; preReviewExecutor: PreReviewExecutor | undefined; dotReviewerKeyConfigured: boolean; rules: RuleDraft[] };
 export type Loaded = { draft: RouterDraft; path: string };
 
 const ACTIONS_KEY = `then`;
@@ -32,6 +32,8 @@ function toDraft(json: string): RouterDraft {
     mode: text(raw.mode, 'suggest'),
     fallback: readChain(raw.fallback),
     preReview: readPreReview(raw),
+    preReviewExecutor: readPreReviewExecutor(raw),
+    dotReviewerKeyConfigured: hasDotReviewerKey(raw),
     rules: (Array.isArray(raw.rule) ? raw.rule : []).map(toRule),
   };
 }
@@ -46,7 +48,7 @@ function ruleJson(rule: RuleDraft): JsonObject {
 
 export function draftJson(draft: RouterDraft): string {
   const out: JsonObject = { ...draft.raw, mode: draft.mode, fallback: writeChain(draft.fallback), rule: draft.rules.map(ruleJson) };
-  return JSON.stringify(setPreReview(out, draft.preReview));
+  return JSON.stringify(setPreReview(out, draft.preReview, draft.preReviewExecutor));
 }
 
 export function newRule(taken: string[]): RuleDraft {
