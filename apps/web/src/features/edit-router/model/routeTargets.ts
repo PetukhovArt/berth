@@ -1,7 +1,8 @@
 import { isObject, type Json, type JsonObject } from './conditionRows';
 
 export type ChainEntry = { kind: string; model: string; effort: string };
-export type PreReviewExecutor = 'cli' | 'dot';
+export type PreReviewExecutor = 'cli' | 'external';
+export type ExternalReviewer = { label: string | null; keyConfigured: boolean };
 
 const PRE_REVIEW = 'pre_review';
 const object = (value: Json | undefined): JsonObject => isObject(value) ? value : {};
@@ -26,17 +27,29 @@ export function readPreReview(raw: JsonObject): ChainEntry[] {
 
 export function readPreReviewExecutor(raw: JsonObject): PreReviewExecutor | undefined {
   const executor = object(raw.factory).pre_review_executor;
-  return executor === 'cli' || executor === 'dot' ? executor : undefined;
+  if (executor === 'dot') return 'external';
+  return executor === 'cli' || executor === 'external' ? executor : undefined;
 }
 
-export function hasDotReviewerKey(raw: JsonObject): boolean {
-  const key = object(raw.factory).dot_reviewer_public_key;
-  return typeof key === 'string' && key.trim().length > 0;
+const nonBlank = (value: Json | undefined): string | null =>
+  typeof value === 'string' && value.trim() ? value.trim() : null;
+
+export function readExternalReviewer(raw: JsonObject): ExternalReviewer {
+  const factory = object(raw.factory);
+  const id = nonBlank(factory.external_reviewer_id);
+  const legacy = factory.pre_review_executor === 'dot' && !id && factory.external_reviewer_public_key === undefined;
+  return {
+    label: id ? nonBlank(factory.external_reviewer_name) ?? id : legacy ? 'Dot' : null,
+    keyConfigured: nonBlank(legacy ? factory.dot_reviewer_public_key : factory.external_reviewer_public_key) !== null,
+  };
 }
 
 export function setPreReview(config: JsonObject, chain: ChainEntry[], executor?: PreReviewExecutor): JsonObject {
   const factory = { ...object(config.factory) };
-  if (executor !== undefined) factory.pre_review_executor = executor;
+  // Editing other settings must not rewrite a legacy selection on save.
+  if (executor !== undefined && !(executor === 'external' && factory.pre_review_executor === 'dot')) {
+    factory.pre_review_executor = executor;
+  }
   const stages = { ...object(factory.stages) };
   const preReview = writeChain(chain);
   if (preReview.length) stages[PRE_REVIEW] = preReview;

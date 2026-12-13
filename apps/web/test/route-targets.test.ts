@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hasDotReviewerKey, newTarget, readChain, readPreReview, readPreReviewExecutor, setPreReview, writeChain } from '../src/features/edit-router/model/routeTargets';
+import { readExternalReviewer, newTarget, readChain, readPreReview, readPreReviewExecutor, setPreReview, writeChain } from '../src/features/edit-router/model/routeTargets';
 
 test('pre-review saves its ordered provider, model and effort without changing Verify routes', () => {
   const config = {
@@ -27,29 +27,51 @@ test('removing the last pre-review target restores fallback inheritance', () => 
   });
 });
 
-test('Dot can be chosen without a key and does not change the stored CLI fallback', () => {
+test('An external reviewer can be chosen without a key and does not change the stored CLI fallback', () => {
   const config = {
     fallback: ['codex::high'],
     factory: { stages: { pre_review: ['claude:sonnet:high'] }, future_setting: { enabled: true } },
   };
   assert.equal(readPreReviewExecutor(config), undefined);
-  const external = setPreReview(config, readPreReview(config), 'dot');
-  assert.equal(readPreReviewExecutor(external), 'dot');
-  assert.equal(hasDotReviewerKey(external), false);
+  const external = setPreReview(config, readPreReview(config), 'external');
+  assert.equal(readPreReviewExecutor(external), 'external');
+  assert.deepEqual(readExternalReviewer(external), { label: null, keyConfigured: false });
   assert.deepEqual(external, {
     ...config,
-    factory: { ...config.factory, pre_review_executor: 'dot' },
+    factory: { ...config.factory, pre_review_executor: 'external' },
   });
   const cli = setPreReview(external, readPreReview(external), 'cli');
   assert.deepEqual(cli, { ...config, factory: { ...config.factory, pre_review_executor: 'cli' } });
 });
 
-test('settings preserve a future executor and only report whether the Dot key is configured', () => {
+test('the external reviewer label is tied to a trusted id; the key is not exposed', () => {
   const config = {
-    factory: { pre_review_executor: 'future', dot_reviewer_public_key: 'configured-key', future: 'keep' },
+    factory: {
+      pre_review_executor: 'external',
+      external_reviewer_id: 'team/reviewer',
+      external_reviewer_name: ' Team reviewer ',
+      external_reviewer_public_key: 'configured-key',
+    },
   };
+  assert.deepEqual(readExternalReviewer(config), { label: 'Team reviewer', keyConfigured: true });
+  assert.deepEqual(readExternalReviewer({ factory: { ...config.factory, external_reviewer_name: ' ' } }), {
+    label: 'team/reviewer', keyConfigured: true,
+  });
+  assert.deepEqual(readExternalReviewer({ factory: { external_reviewer_name: 'Untrusted name' } }), {
+    label: null, keyConfigured: false,
+  });
+  assert.deepEqual(readExternalReviewer({ factory: { ...config.factory, external_reviewer_public_key: ' ', dot_reviewer_public_key: 'legacy' } }), {
+    label: 'Team reviewer', keyConfigured: false,
+  });
+  assert.deepEqual(setPreReview(config, [], readPreReviewExecutor(config)), config);
+});
+
+test('legacy Dot is readable without rewriting the legacy fields; unknown executors also survive', () => {
+  const legacy = { factory: { pre_review_executor: 'dot', dot_reviewer_public_key: 'legacy-key' } };
+  assert.equal(readPreReviewExecutor(legacy), 'external');
+  assert.deepEqual(readExternalReviewer(legacy), { label: 'Dot', keyConfigured: true });
+  assert.deepEqual(setPreReview(legacy, [], readPreReviewExecutor(legacy)), legacy);
+  const config = { factory: { pre_review_executor: 'future', future: 'keep' } };
   assert.equal(readPreReviewExecutor(config), undefined);
-  assert.equal(hasDotReviewerKey(config), true);
-  assert.equal(hasDotReviewerKey({ factory: { dot_reviewer_public_key: '  ' } }), false);
   assert.deepEqual(setPreReview(config, [], readPreReviewExecutor(config)), config);
 });

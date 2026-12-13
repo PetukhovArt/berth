@@ -142,23 +142,22 @@ onMounted(() => void reload());
         <div class="executor" role="group" :aria-label="t('router.executor')">
           <button type="button" class="executor-choice" :aria-pressed="activeExecutor === 'cli'" data-testid="router-pre-review-cli" :disabled="busy" @click="chooseExecutor('cli')">
             <SquareTerminal :size="16" aria-hidden="true" />
-            <strong>CLI</strong>
-            <span>{{ t('router.cliChoice') }}</span>
+            <strong>{{ t('router.cliChoice') }}</strong>
           </button>
-          <button type="button" class="executor-choice" :aria-pressed="activeExecutor === 'dot'" data-testid="router-pre-review-dot" :disabled="busy" @click="chooseExecutor('dot')">
+          <button type="button" class="executor-choice" :aria-pressed="activeExecutor === 'external'" data-testid="router-pre-review-external" :disabled="busy" @click="chooseExecutor('external')">
             <Bot :size="16" aria-hidden="true" />
-            <strong>Dot</strong>
-            <span>{{ t('router.dotChoice') }}</span>
+            <strong>{{ t('router.externalChoice') }}</strong>
           </button>
         </div>
 
-        <div v-if="activeExecutor === 'dot'" class="route-summary" data-testid="router-dot-summary">
-          <div class="summary-label">{{ t('router.dotChoice') }}</div>
+        <div v-if="activeExecutor === 'external'" class="route-summary" data-testid="router-external-summary">
+          <div class="summary-label">{{ t('router.externalChoice') }}</div>
           <div class="summary-content">
-            <span class="tag" :class="{ 'tag-attention': !draft.dotReviewerKeyConfigured }" data-testid="router-dot-status">
-              {{ t(draft.dotReviewerKeyConfigured ? 'router.dotKeyConfigured' : 'router.dotPending') }}
+            <strong v-if="draft.externalReviewer.label" data-testid="router-external-identity">{{ draft.externalReviewer.label }}</strong>
+            <span class="tag" :class="{ 'tag-attention': !draft.externalReviewer.keyConfigured }" data-testid="router-external-status">
+              {{ t(draft.externalReviewer.keyConfigured ? 'router.externalKeyConfigured' : 'router.externalKeyMissing') }}
             </span>
-            <p>{{ t('router.dotReportHint') }}</p>
+            <p>{{ t('router.externalReportHint') }}</p>
           </div>
         </div>
 
@@ -389,7 +388,7 @@ h4 { font-size: var(--vr-font-size-sm); color: var(--vr-color-text-muted); }
   text-align: left;
   cursor: pointer;
 }
-.executor-choice > span { grid-column: 2; color: var(--vr-color-text-muted); overflow-wrap: anywhere; }
+.executor-choice > strong { min-width: 0; overflow-wrap: anywhere; }
 .executor-choice:disabled { cursor: default; }
 .executor-choice:hover:not(:disabled), .executor-choice[aria-pressed='true'] { border-color: var(--vr-color-accent); }
 .executor-choice[aria-pressed='true'] {
@@ -454,7 +453,6 @@ h4 { font-size: var(--vr-font-size-sm); color: var(--vr-color-text-muted); }
 
 @container (max-width: 26rem) {
   .executor-choice { padding-inline: var(--vr-space-2); }
-  .executor-choice > span { grid-column: 1 / -1; }
   .chain-row > :deep(.v-select), .action > :deep(.v-select) { max-width: 100%; }
 }
 </style>
