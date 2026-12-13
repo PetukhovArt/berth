@@ -174,4 +174,10 @@ export const chat = {
       usage: 'Show plan usage limits',
     },
   },
+  modelTier: {
+    deep: 'Deep',
+    flagship: 'Flagship',
+    balanced: 'Balanced',
+    fast: 'Fast',
+  },
 } as const;

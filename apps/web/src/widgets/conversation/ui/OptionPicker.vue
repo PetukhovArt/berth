@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from 'vue';
 import { ChevronDown } from '../../../shared/ui/icons';
-import { VButton, VListbox, VPopover, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VListbox, VPopover, VTag, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { PlainKey } from '../../../shared/lib/i18n/translate';
 import type { AcpConfigOption } from '../../../entities/session';
@@ -17,6 +17,23 @@ const MODE_NAMES: Readonly<Record<string, PlainKey>> = {
   auto: 'chat.mode.auto',
 };
 const MODE_SEVERITY: Readonly<Record<string, 'info' | 'danger'>> = { plan: 'info', bypassPermissions: 'danger' };
+
+type ModelTier = 'deep' | 'flagship' | 'balanced' | 'fast';
+const TIER_SEVERITY: Readonly<Record<ModelTier, 'warn' | 'info' | 'secondary' | 'success'>> = {
+  deep: 'warn',
+  flagship: 'info',
+  balanced: 'secondary',
+  fast: 'success',
+};
+
+function tierOf(value: string, label: string, description?: string | null): ModelTier | null {
+  const hay = (value === 'default' && description ? description : `${value} ${label}`).toLowerCase();
+  if (/\b(fable|orchestrator|terra|heavy)\b/.test(hay) || hay.includes('fable') || hay.includes('orchestrator') || hay.includes('terra')) return 'deep';
+  if (/\b(haiku|luna|hydrogen|flash|mini|lite|spark|fast)\b/.test(hay) || hay.includes('haiku') || hay.includes('luna') || hay.includes('hydrogen')) return 'fast';
+  if (/\b(opus|astra|neon|pro)\b/.test(hay) || hay.includes('opus') || hay.includes('astra') || hay.includes('neon') || /\bgrok-[34]\b/.test(hay)) return 'flagship';
+  if (/\b(sonnet|sol|carbon)\b/.test(hay) || hay.includes('sonnet') || hay.includes('carbon') || /-sol\b/.test(hay)) return 'balanced';
+  return null;
+}
 
 const trigger = useTemplateRef<{ $el: HTMLElement }>('trigger');
 const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
@@ -35,7 +52,19 @@ const title = computed(() => {
   return props.kind === 'mode' ? `${name} · ${t('chat.mode.cycle')}` : name;
 });
 
-const choices = computed(() => props.option.choices.map((choice) => ({ value: choice.value, label: nameOf(choice.value, choice.name), description: choice.description })));
+const choices = computed(() =>
+  props.option.choices.map((choice) => {
+    const label = nameOf(choice.value, choice.name);
+    const tier = props.kind === 'model' ? tierOf(choice.value, label, choice.description) : null;
+    return {
+      value: choice.value,
+      label,
+      description: choice.description,
+      tierLabel: tier ? t(`chat.modelTier.${tier}`) : null,
+      tierSeverity: tier ? TIER_SEVERITY[tier] : undefined,
+    };
+  }),
+);
 
 function pick(value: unknown) {
   popover.value?.hide();
@@ -51,9 +80,12 @@ function pick(value: unknown) {
     <div class="list">
       <VListbox flat :model-value="option.current" :options="choices" :label="kind === 'mode' ? t('chat.mode.title') : option.name" :test-id="`chat-${kind}-choice`" @update:model-value="pick">
         <template #option="{ option: choice }">
-          <span v-if="kind === 'model' && choice.description" class="choice-with-desc">
-            <span class="choice-label">{{ choice.label }}</span>
-            <span class="choice-desc">{{ choice.description }}</span>
+          <span v-if="kind === 'model' && (choice.description || choice.tierLabel)" class="choice-row">
+            <span class="choice-with-desc">
+              <span class="choice-label">{{ choice.label }}</span>
+              <span v-if="choice.description" v-tooltip="choice.description" class="choice-desc">{{ choice.description }}</span>
+            </span>
+            <VTag v-if="choice.tierLabel" class="choice-tier" :value="choice.tierLabel" :severity="choice.tierSeverity" />
           </span>
           <span v-else v-tooltip="choice.description ?? undefined">{{ choice.label }}</span>
         </template>
@@ -79,15 +111,30 @@ function pick(value: unknown) {
 
 .list {
   min-width: 180px;
-  max-width: 320px;
+  max-width: 360px;
+}
+
+.choice-row {
+  display: flex;
+  flex: 1;
+  gap: var(--vr-space-3);
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  padding: var(--vr-space-1) 0;
 }
 
 .choice-with-desc {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 1px;
   min-width: 0;
-  padding: var(--vr-space-1) 0;
+}
+
+.choice-tier {
+  flex: none;
+  font-size: var(--vr-font-size-xs);
 }
 
 .choice-label {

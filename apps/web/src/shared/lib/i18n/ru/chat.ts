@@ -177,4 +177,10 @@ export const chat: Translation<typeof en> = {
       usage: 'Показать лимиты подписки',
     },
   },
+  modelTier: {
+    deep: 'Глубокая',
+    flagship: 'Флагман',
+    balanced: 'Баланс',
+    fast: 'Быстрая',
+  },
 };

@@ -185,6 +185,8 @@
 
 :root .vr-listbox-option {
   display: inline-flex;
+  flex: 1;
+  min-width: 0;
   align-items: center;
   gap: var(--vr-space-2);
 }
