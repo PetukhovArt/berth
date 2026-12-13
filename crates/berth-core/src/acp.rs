@@ -60,6 +60,10 @@ pub struct AcpPlanEntry {
 pub struct AcpCommand {
     pub name: String,
     pub description: String,
+    #[serde(default)]
+    pub action: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,6 +164,54 @@ pub struct ChatCaps {
     pub terminal_view: bool,
     #[serde(default)]
     pub reload: bool,
+    #[serde(default)]
+    pub compact: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AcpExtensionKind {
+    Skill,
+    Plugin,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AcpExtensionScope {
+    Project,
+    User,
+    SharedSetup,
+    Plugin,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcpExtension {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub kind: AcpExtensionKind,
+    pub scope: AcpExtensionScope,
+    pub enabled: bool,
+    pub writable: bool,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub unavailable_reason: Option<String>,
+    #[serde(default)]
+    pub conflict_command: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcpConfigGap {
+    pub setting: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcpAgentConfig {
+    pub provider: String,
+    pub options: Vec<ConfigOption>,
+    pub gaps: Vec<AcpConfigGap>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -250,6 +302,9 @@ pub enum FeedbackAnswer {
 
 pub const ACP_DRIVER: &str = "acp";
 
+/// Reserved for saved transcripts and old config entries; do not offer or launch it.
+pub const RETIRED_GEMINI_PROVIDER: &str = "gemini";
+
 pub struct BuiltInProvider {
     pub id: &'static str,
     pub name: &'static str,
@@ -260,7 +315,7 @@ pub struct BuiltInProvider {
     pub hidden: bool,
 }
 
-pub const BUILT_IN_PROVIDERS: [BuiltInProvider; 9] = [
+pub const BUILT_IN_PROVIDERS: [BuiltInProvider; 8] = [
     BuiltInProvider {
         id: "cursor",
         name: "Cursor",
@@ -286,15 +341,6 @@ pub const BUILT_IN_PROVIDERS: [BuiltInProvider; 9] = [
         args: &["acp"],
         driver: ACP_DRIVER,
         on_by_default: true,
-        hidden: false,
-    },
-    BuiltInProvider {
-        id: "gemini",
-        name: "Gemini",
-        command: "gemini",
-        args: &["--acp"],
-        driver: ACP_DRIVER,
-        on_by_default: false,
         hidden: false,
     },
     BuiltInProvider {
@@ -326,11 +372,11 @@ pub const BUILT_IN_PROVIDERS: [BuiltInProvider; 9] = [
     },
     BuiltInProvider {
         id: "codex",
-        name: "Codex (protocol)",
+        name: "Codex",
         command: "codex",
         args: &[],
         driver: "codex",
-        on_by_default: false,
+        on_by_default: true,
         hidden: false,
     },
     BuiltInProvider {

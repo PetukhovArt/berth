@@ -51,7 +51,6 @@ export const connectors: Translation<typeof en> = {
     whereToGetKey: 'где взять ключ',
     checkAndSave: 'Проверить и сохранить',
     logoutConfirmLabel: 'Подтверждение выхода',
-    logoutGemini: 'Выйти из {name}? Файл входа будет удалён.',
     logoutCli: 'Выйти из {name}? В консоли выполнится «{command}».',
     signOut: 'Выйти',
     removeKeyConfirmLabel: 'Подтверждение удаления ключа',

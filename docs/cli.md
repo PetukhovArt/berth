@@ -226,7 +226,13 @@ or moves on by itself when its `skip` holds (never with `--no-skip`), and a rule
 that moves to `approve` or `reject`. An answer to an `ask` card moves the Work Item to `closed`
 only when it says `reject`; any other answer, a question back included, runs the stage again with it. Handing the issue over again moves a
 `closed` Work Item back to `new`, so the factory takes it from the first stage. State and stage ids become a-z, 0-9 and
-`_`, so `plan-review` is the state `plan_review`. A blueprint names no runner, so what a runner does
+`_`, so `plan-review` is the state `plan_review`. With `"session": "single"` one Agent runs every
+stage as a role subagent, and its `run_agent` carries `follow_roles`: when the Agent starts a
+stage's role, the Work Item moves to that stage's state, and when the role ends with its report, the
+stage's first matching exit with a `to` moves it on (an `ask` exit leaves it where it is, the owner
+answers in the session). Berth reads the role and its report from the hooks of Claude Code, Codex,
+Grok and Antigravity, in the terminal and in the chat view, so Factory and Work show the stage and
+the role that runs now. A blueprint names no runner, so what a runner does
 beyond the roles (merging a merge request, creating split tickets) stays in hand-written rules;
 `mr.returned` and `mr.merged` reach a Work Item once forge Events name it.
 
@@ -532,7 +538,7 @@ MCP tool takes the same `definition`. The daemon fetches the Hub Store first and
 harness, model and effort, its `before` and `after` text around the prompt, and its Setup Bundle laid
 into the worktree before the agent starts. The bundle is looked up in the Workspace, then in `org`.
 A harness that runs as a chat on this machine starts a chat session. `--kind`, `--model`, `--effort`
-and `--chat` do not go with `--definition`. A Definition that cannot be read, names a harness this
+and `--chat` / `--terminal` do not go with `--definition`. A Definition that cannot be read, names a harness this
 machine cannot run or a Setup Bundle the Hub Store does not hold starts nothing, and the error says
 why. The bundle stays laid in that worktree while a session started from the Definition is not archived.
 
@@ -649,7 +655,7 @@ berth attention          # only the sessions that need you
 berth send <session> <message...> [--no-enter]
                          # type a message into a running session and press Enter
 berth start <project> <prompt...> [--worktree <branch> [--base <ref>]] [--kind <claude|codex|grok|antigravity>]
-            [--model <m>] [--effort <e>] [--chat] [--name <title>] [--definition <scope>/<name>]
+            [--model <m>] [--effort <e>] [--chat | --terminal] [--name <title>] [--definition <scope>/<name>]
             [--access <account|personal>] [--write <project>]... [--read <project>]...
                          # start a new session in a project, opening on <prompt>; with --write or
                          # --read the session spans several Projects of one Workspace (see
@@ -685,7 +691,7 @@ that is not running, and it does not wait for the agent's answer.
 matter), its repo directory or one of its worktree directories; it never adds a project. The session
 runs in the project's Root Worktree, in the worktree of that directory, or with `--worktree` in that
 branch's worktree, which is created with the branch when there is none, from `--base` or else the
-`worktree_base` setting (develop, main or master). It is a terminal session unless `--chat` is given.
+`worktree_base` setting (develop, main or master). It starts in chat by default when the provider's chat backend is enabled; pass `--terminal` to start in a terminal or `--chat` to require chat.
 `--kind` defaults to the agent kind of the session that runs the command, else Claude. Without
 `--name` the session is called `agent-N` and titles itself on its first prompt. It returns
 `{"ok": true, "session": {...}, "worktree_created": true, "warning": null}`, where `session` is the row

@@ -5,8 +5,8 @@ use berth_core::codec::{read_frame, write_frame};
 use berth_core::host_text::plain;
 use berth_core::paths::{canonical_or_raw, contains};
 use berth_core::{
-    Agent, AgentKind, Branch, ClientRequest, EntityId, Project, ProjectId, ServerEvent, Workspace,
-    Worktree, WorktreeId,
+    Agent, AgentKind, Backend, Branch, ClientRequest, EntityId, Project, ProjectId, ServerEvent,
+    Workspace, Worktree, WorktreeId,
 };
 use serde_json::{json, Value};
 use std::path::Path;
@@ -39,7 +39,7 @@ pub struct StartRequest {
     pub kind: Option<AgentKind>,
     pub model: Option<String>,
     pub effort: Option<String>,
-    pub chat: bool,
+    pub backend: Option<Backend>,
     pub name: Option<String>,
     pub definition: Option<String>,
     pub access: Option<String>,
@@ -332,9 +332,10 @@ pub(crate) async fn start(req: &StartRequest) -> Result<Value> {
     if prompt.is_empty() {
         bail!("the prompt is empty: the new session needs a task to start on");
     }
-    let overrides = req.kind.is_some() || req.model.is_some() || req.effort.is_some() || req.chat;
+    let overrides =
+        req.kind.is_some() || req.model.is_some() || req.effort.is_some() || req.backend.is_some();
     if req.definition.is_some() && overrides {
-        bail!("a Definition sets the harness, model and effort: leave out kind, model, effort and chat");
+        bail!("a Definition sets the harness, model and effort: leave out kind, model, effort, chat and terminal");
     }
     if req.definition.is_some() && req.access.is_some() {
         bail!("a session started from a Definition takes the Workspace's default account: leave out access");
@@ -373,7 +374,7 @@ pub(crate) async fn start(req: &StartRequest) -> Result<Value> {
             prompt: starting_prompt,
             auto_title,
         }
-    } else if req.chat {
+    } else if req.backend == Some(Backend::Chat) {
         ClientRequest::CreateAcpAgent {
             req_id: AGENT_REQ,
             worktree: place.worktree.clone(),
@@ -396,6 +397,7 @@ pub(crate) async fn start(req: &StartRequest) -> Result<Value> {
             auto_title,
             starting_prompt,
             access: req.access.clone(),
+            backend: req.backend,
         }
     };
     write_frame(&mut conn.stream, &request).await?;

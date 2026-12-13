@@ -48,7 +48,6 @@ export const connectors = {
     whereToGetKey: 'Where to get a key',
     checkAndSave: 'Check and Save',
     logoutConfirmLabel: 'Confirm Sign-out',
-    logoutGemini: 'Sign out of {name}? The sign-in file will be deleted.',
     logoutCli: 'Sign out of {name}? The console will run "{command}".',
     signOut: 'Sign Out',
     removeKeyConfirmLabel: 'Confirm Key Removal',

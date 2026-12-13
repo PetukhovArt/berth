@@ -9,6 +9,37 @@ use crate::acp::{providers, ChatLaunch};
 use crate::agent;
 use crate::registry::{cli_missing_message, CreateAgentSpec, Daemon};
 use crate::status::HookEvent;
+use berth_core::AgentKind;
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum LaunchTarget {
+    Chat(providers::AcpProvider),
+    Terminal,
+}
+
+pub(crate) fn resolve_launch_backend(
+    config: &providers::ProvidersConfig,
+    kind: AgentKind,
+    requested: Option<Backend>,
+) -> Result<LaunchTarget> {
+    match requested {
+        Some(Backend::Terminal) => {
+            providers::ensure_native_enabled(config, kind)?;
+            Ok(LaunchTarget::Terminal)
+        }
+        Some(Backend::Chat) => Ok(LaunchTarget::Chat(providers::resolve_enabled(
+            config,
+            kind.as_str(),
+        )?)),
+        None => {
+            if let Some(provider) = providers::default_chat(config, kind) {
+                return Ok(LaunchTarget::Chat(provider));
+            }
+            providers::ensure_native_enabled(config, kind)?;
+            Ok(LaunchTarget::Terminal)
+        }
+    }
+}
 
 const BACK_IN_CHAT: &str =
     "Back in the chat. The turns taken in the terminal are not shown here, but the agent still has them.";
@@ -62,27 +93,36 @@ impl Daemon {
         self: &Arc<Self>,
         spec: CreateAgentSpec,
     ) -> Result<EntityId> {
+        self.create_agent_with_backend(spec, None).await
+    }
+
+    pub(crate) async fn create_agent_with_backend(
+        self: &Arc<Self>,
+        spec: CreateAgentSpec,
+        requested: Option<Backend>,
+    ) -> Result<EntityId> {
         let providers = crate::config::Config::load().providers;
-        let chat = providers::default_chat(&providers, spec.kind);
-        let Some(provider) = chat else {
-            return self.create_agent(spec).await;
-        };
-        let launch = ChatLaunch {
-            model: spec.model,
-            effort: spec.effort,
-            prompt: spec.starting_prompt,
-            definition: spec.definition,
-            access: spec.access,
-            role: spec.role,
-        };
-        self.create_acp_agent(
-            spec.worktree,
-            spec.name,
-            &provider.id,
-            spec.auto_title,
-            launch,
-        )
-        .await
+        match resolve_launch_backend(&providers, spec.kind, requested)? {
+            LaunchTarget::Terminal => self.create_agent(spec).await,
+            LaunchTarget::Chat(provider) => {
+                let launch = ChatLaunch {
+                    model: spec.model,
+                    effort: spec.effort,
+                    prompt: spec.starting_prompt,
+                    definition: spec.definition,
+                    access: spec.access,
+                    role: spec.role,
+                };
+                self.create_acp_agent(
+                    spec.worktree,
+                    spec.name,
+                    &provider.id,
+                    spec.auto_title,
+                    launch,
+                )
+                .await
+            }
+        }
     }
 
     pub(crate) fn set_backend(
@@ -104,5 +144,40 @@ impl Daemon {
         let broadcast = self.broadcast_agent(id);
         self.acp_announce_cleared(id, held);
         broadcast
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::acp::providers::ProvidersConfig;
+
+    #[test]
+    fn omitted_backend_defaults_to_chat_for_all_native_kinds() {
+        let config = ProvidersConfig::default();
+        for kind in AgentKind::NATIVE {
+            let target = resolve_launch_backend(&config, kind, None).unwrap();
+            match target {
+                LaunchTarget::Chat(provider) => assert_eq!(provider.id, kind.as_str()),
+                LaunchTarget::Terminal => panic!("expected chat for {}", kind.as_str()),
+            }
+        }
+    }
+
+    #[test]
+    fn disabled_chat_provider_falls_back_to_terminal() {
+        let config: ProvidersConfig =
+            serde_json::from_str(r#"{"acp": {"codex": {"enabled": false}}}"#).unwrap();
+        let target = resolve_launch_backend(&config, AgentKind::Codex, None).unwrap();
+        assert_eq!(target, LaunchTarget::Terminal);
+    }
+
+    #[test]
+    fn explicit_terminal_backend_overrides_chat_default() {
+        let config = ProvidersConfig::default();
+        for kind in AgentKind::NATIVE {
+            let target = resolve_launch_backend(&config, kind, Some(Backend::Terminal)).unwrap();
+            assert_eq!(target, LaunchTarget::Terminal);
+        }
     }
 }

@@ -113,6 +113,10 @@ impl Conn {
         self.process.kill();
     }
 
+    pub(crate) fn role_process_group(&self) -> Option<crate::pty::kill::ProcessGroup> {
+        self.process.role_process_group()
+    }
+
     pub fn notifications_seen(&self) -> u64 {
         self.notifications_seen.load(Ordering::SeqCst)
     }

@@ -172,7 +172,8 @@ fn tool_list() -> Value {
                     "kind": { "type": "string", "enum": kinds, "description": "Agent CLI (default: the calling session's, else the default one)" },
                     "model": { "type": "string", "description": "Model the agent starts with (default: the agent's own)" },
                     "effort": { "type": "string", "description": "Reasoning effort the agent starts with (default: the agent's own)" },
-                    "chat": { "type": "boolean", "description": "Start a chat session instead of a terminal one (default false)" },
+                    "chat": { "type": "boolean", "description": "Start a chat session (deprecated; use `backend`: \"chat\" or \"terminal\")" },
+                    "backend": { "type": "string", "enum": ["chat", "terminal"], "description": "Launch backend (default: daemon policy, chat for built-in providers)" },
                     "name": { "type": "string", "description": "Session title (default: agent-N, retitled by the agent on its first prompt)" },
                     "definition": { "type": "string", "description": "Start from an Agent Definition, such as personal/reviewer or org/fixer, which sets the harness, model and effort; not with kind, model, effort or chat" },
                     "access": { "type": "string", "description": "Who pays for the session: a Model Account's name or personal (default: the Workspace's default); not with definition" },
@@ -310,6 +311,22 @@ fn call_tool(backend: &dyn Backend, name: &str, args: &Value) -> Result<Value, S
             let project = text("project").ok_or("`project` is required")?;
             let prompt = text("prompt").ok_or("`prompt` is required")?;
             let kind = text("kind").map(|k| parse_agent_kind(&k)).transpose()?;
+            let backend_choice = match text("backend").as_deref() {
+                Some("chat") => Some(berth_core::Backend::Chat),
+                Some("terminal") => Some(berth_core::Backend::Terminal),
+                Some(other) => {
+                    return Err(format!(
+                        "unknown backend `{other}` — expected `chat` or `terminal`"
+                    ))
+                }
+                None => args["chat"].as_bool().map(|c| {
+                    if c {
+                        berth_core::Backend::Chat
+                    } else {
+                        berth_core::Backend::Terminal
+                    }
+                }),
+            };
             backend.start(&StartRequest {
                 project,
                 prompt,
@@ -318,7 +335,7 @@ fn call_tool(backend: &dyn Backend, name: &str, args: &Value) -> Result<Value, S
                 kind,
                 model: text("model"),
                 effort: text("effort"),
-                chat: args["chat"].as_bool().unwrap_or(false),
+                backend: backend_choice,
                 name: text("name"),
                 definition: text("definition"),
                 access: text("access"),
@@ -602,7 +619,7 @@ mod tests {
                 worktree: Some("try-83".into()),
                 kind: Some(AgentKind::Codex),
                 model: Some("gpt-5".into()),
-                chat: true,
+                backend: Some(berth_core::Backend::Chat),
                 ..Default::default()
             }]
         );

@@ -51,6 +51,7 @@ export const agents = {
   session: {
     restart: 'Restart',
     openInTerminal: 'Run in terminal',
+    newWorktreeTerminal: 'New terminal in worktree',
     backToChat: 'Run in chat mode',
     switchBackendHint: 'The Agent restarts and keeps its conversation',
     move: 'Move…',

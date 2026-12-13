@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef, type Component } from 'vue';
-import { Bot, Brain, Cpu, ExternalLink, Gem, KeyRound, Sparkles, SquareTerminal, Waypoints, Zap } from '../../../shared/ui/icons';
+import { Bot, Brain, Cpu, ExternalLink, KeyRound, Sparkles, SquareTerminal, Waypoints, Zap } from '../../../shared/ui/icons';
 import { VButton, VInputText, VMessage } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { isDesktop } from '../../../bridge';
@@ -13,7 +13,6 @@ const { accounts, pending, problems, refresh, recheck, login, logout, cancel, sa
 const ICONS: Record<AiKind, Component> = {
   claude: Sparkles,
   codex: Bot,
-  gemini: Gem,
   antigravity: Sparkles,
   opencode: SquareTerminal,
   grok_build: Zap,
@@ -30,7 +29,7 @@ const KEY_PAGES: Partial<Record<AiKind, string>> = {
   grok: 'https://console.x.ai',
 };
 
-const BINARIES: Partial<Record<AiKind, string>> = { claude: 'claude', codex: 'codex', gemini: 'gemini', antigravity: 'agy', opencode: 'opencode', grok_build: 'grok' };
+const BINARIES: Partial<Record<AiKind, string>> = { claude: 'claude', codex: 'codex', antigravity: 'agy', opencode: 'opencode', grok_build: 'grok' };
 
 function statusText(a: AiView): string {
   const key = a.method === 'key';
@@ -72,7 +71,6 @@ function expiry(a: AiView): string | null {
 const hasKey = (a: AiView) => a.method === 'key' && a.status !== 'signed_out';
 const canLogin = (a: AiView) => isDesktop && a.method === 'cli' && a.status !== 'not_installed' && a.status !== 'signed_in';
 const canLogout = (a: AiView) => isDesktop && a.method === 'cli' && a.status === 'signed_in';
-const gemini = (a: AiView) => a.kind === 'gemini';
 
 const confirmingLogout = shallowRef<AiKind | null>(null);
 const confirmingRemove = shallowRef<AiKind | null>(null);
@@ -161,8 +159,7 @@ onMounted(() => void refresh());
         </form>
 
         <div v-else-if="confirmingLogout === a.kind" class="confirm" role="group" :aria-label="t('connectors.ai.logoutConfirmLabel')" data-testid="ai-logout-confirm">
-          <span v-if="gemini(a)">{{ t('connectors.ai.logoutGemini', { name: a.label }) }}</span>
-          <span v-else>{{ t('connectors.ai.logoutCli', { name: a.label, command: a.command?.replace(/ login$/, ' logout') ?? '' }) }}</span>
+          <span>{{ t('connectors.ai.logoutCli', { name: a.label, command: a.command?.replace(/ login$/, ' logout') ?? '' }) }}</span>
           <VButton size="small" severity="danger" :label="t('connectors.ai.signOut')" data-testid="ai-logout-yes" @click="confirmLogout(a)" />
           <VButton size="small" severity="secondary" text :label="t('common.cancel')" @click="confirmingLogout = null" />
         </div>

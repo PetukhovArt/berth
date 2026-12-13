@@ -78,6 +78,40 @@ fn take_before_start(store: &Store, hub_key: &str, id: &str) -> Result<Option<Ou
     }
 }
 
+fn recover_placed_role(
+    store: &Store,
+    hub_key: &str,
+    id: &str,
+    work: &MachineWork,
+    outcome: Outcome,
+) -> Result<Outcome> {
+    let Err(error) = &outcome else {
+        return Ok(outcome);
+    };
+    if error != LOST_BY_AN_EARLIER_DAEMON {
+        return Ok(outcome);
+    }
+    let MachineWork::StartAgent {
+        channel,
+        role: Some(_),
+        ..
+    } = work
+    else {
+        return Ok(outcome);
+    };
+    let Some((agent, _)) = crate::role_run::reported_with_agent(store, hub_key, id)? else {
+        return Ok(outcome);
+    };
+    // A restart between creating the role and settling the work must not start
+    // a duplicate or discard a report already persisted by the role.
+    let recovered = Ok(Started {
+        agent: agent.0,
+        channel: channel.clone(),
+    });
+    settle(store, hub_key, id, &recovered)?;
+    Ok(recovered)
+}
+
 fn settle(store: &Store, hub_key: &str, id: &str, outcome: &Outcome) -> Result<()> {
     store.conn().execute(
         "UPDATE machine_work_taken SET outcome = ?3 WHERE hub_key = ?1 AND id = ?2",
@@ -330,7 +364,15 @@ impl Daemon {
             return;
         }
         let outcome = match take_before_start(&self.store, hub_key, &item.id) {
-            Ok(Some(outcome)) => outcome,
+            Ok(Some(outcome)) => {
+                match recover_placed_role(&self.store, hub_key, &item.id, &item.work, outcome) {
+                    Ok(recovered) => recovered,
+                    Err(error) => {
+                        tracing::warn!(work = %item.id, %error, "recovering placed role failed");
+                        return;
+                    }
+                }
+            }
             Ok(None) => {
                 let outcome = self
                     .start_placed(hub_key, hub, &item.id, &item.work)
@@ -360,16 +402,29 @@ impl Daemon {
             },
         };
         if done.error.is_none() {
-            match crate::role_run::reported(&self.store, hub_key, &item.id) {
+            match crate::role_run::reported_with_agent(&self.store, hub_key, &item.id) {
                 Ok(None) => {}
-                Ok(Some(crate::role_run::Reported::Waiting)) => return,
-                Ok(Some(crate::role_run::Reported::Report(report))) => {
-                    done.report = Some(report);
-                    if let Some(agent) = done.agent.clone() {
-                        done.spent = crate::role_spent::spent(self, &AgentId(agent)).await;
+                Ok(Some((agent, crate::role_run::Reported::Waiting))) => {
+                    if let MachineWork::StartAgent {
+                        isolation: Isolation::Host,
+                        ..
+                    } = &item.work
+                    {
+                        if let Err(error) = self.recover_waiting_role(&agent).await {
+                            tracing::warn!(work = %item.id, %error, "resuming an interrupted role failed");
+                        }
                     }
+                    return;
                 }
-                Ok(Some(crate::role_run::Reported::Failed(error))) => done.error = Some(error),
+                Ok(Some((agent, crate::role_run::Reported::Report(report)))) => {
+                    done.report = Some(report);
+                    done.spent = crate::role_spent::spent(self, &agent).await;
+                    done.agent = Some(agent.0);
+                }
+                Ok(Some((agent, crate::role_run::Reported::Failed(error)))) => {
+                    done.error = Some(error);
+                    done.agent = Some(agent.0);
+                }
                 Err(e) => {
                     tracing::warn!(work = %item.id, error = %e, "reading a role report failed");
                     return;
@@ -415,6 +470,7 @@ impl Daemon {
             hub_key: hub_key.to_owned(),
             work: work_id.to_owned(),
             run,
+            brief: Some(prompt.clone()),
         });
         if let Some(launch) = &role {
             if let Some(earlier) = launch.run.resume.clone().map(AgentId) {

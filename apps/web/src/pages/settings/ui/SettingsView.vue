@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, shallowRef, watch, type Component } from 'vue';
-import { Activity, ArrowLeft, Bell, Bot, ExternalLink, FileJson, FileText, History, Keyboard, MessageSquare, Mic, Palette, Plug, RefreshCw, Search, SlidersHorizontal, Smartphone, SquareTerminal, Users, Waypoints } from '../../../shared/ui/icons';
+import { ArrowLeft, Bell, Bot, ExternalLink, FileJson, FileText, History, Keyboard, MessageSquare, Mic, Palette, Plug, RefreshCw, Search, SlidersHorizontal, Smartphone, SquareTerminal, Users, Waypoints } from '../../../shared/ui/icons';
 import { VButton, VInputText, VListbox, VMessage, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { ConnectorsPanel } from '../../../features/manage-connectors';
 import { RouterPanel } from '../../../features/edit-router';
@@ -20,7 +20,6 @@ import { ProvidersPanel } from '../../../features/manage-providers';
 import { PushToggle } from '../../../features/web-push';
 import { VoiceSettingsPanel } from '../../../features/voice-input';
 import { UpdatesPanel } from '../../../features/update';
-import { DiagnosticsPanel } from '../../../features/diagnostics';
 import { DockLayoutRow } from '../../../features/dock-layout';
 import { hasBackend, isDesktop } from '../../../bridge';
 import SettingsJsonEditor from '../../../shared/ui/SettingsJsonEditor.vue';
@@ -37,7 +36,7 @@ const category = shallowRef<CategoryId>('appearance');
 const rawMode = shallowRef(false);
 const picked = shallowRef(false);
 
-const CATEGORY_ICONS: Record<CategoryId, Component> = { appearance: Palette, terminal: SquareTerminal, sessions: History, voice: Mic, providers: Bot, router: Waypoints, files: FileText, connectors: Plug, chat: MessageSquare, team: Users, remote: Smartphone, app: RefreshCw, keymap: Keyboard, notifications: Bell, diagnostics: Activity };
+const CATEGORY_ICONS: Record<CategoryId, Component> = { appearance: Palette, terminal: SquareTerminal, sessions: History, voice: Mic, providers: Bot, router: Waypoints, files: FileText, connectors: Plug, chat: MessageSquare, team: Users, remote: Smartphone, app: RefreshCw, keymap: Keyboard, notifications: Bell };
 
 const phone = useIsPhone();
 const categoryOptions = computed(() => CATEGORIES.map((entry) => ({ value: entry.id, label: t(entry.label) })));
@@ -65,7 +64,6 @@ const showConnectors = computed(() => panelShown('connectors', t('settings.conne
 const showChat = computed(() => panelShown('chat', `${t('settings.category.chat').toLowerCase()} ${t('settings.chatKeywords')}`));
 const showTeam = computed(() => panelShown('team', `${t('hub.category').toLowerCase()} ${t('hub.keywords')} ${t('access.settings.keywords')}`));
 const showUpdates = computed(() => isDesktop && panelShown('app', `${t('update.category').toLowerCase()} ${t('update.versions.keywords')}`));
-const showDiagnostics = computed(() => panelShown('diagnostics', `${t('diagnostics.category').toLowerCase()} ${t('diagnostics.keywords')}`));
 const showSshMachine = computed(() => isDesktop && panelShown('remote', `${t('remote.category').toLowerCase()} ${t('remote.def.ssh.label').toLowerCase()} ${t('remote.def.ssh.keywords')} remote.ssh`));
 const showDockLayout = computed(() => panelShown('appearance', `${t('settings.category.appearance').toLowerCase()} ${t('settings.layout.keywords')}`));
 const voiceSettingKeywords = computed(() =>
@@ -235,10 +233,6 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
             <h2 v-if="normalizedQuery">{{ t('update.category') }}</h2>
             <UpdatesPanel />
           </section>
-          <section v-if="showDiagnostics" class="group" data-testid="settings-diagnostics">
-            <h2 v-if="normalizedQuery">{{ t('diagnostics.category') }}</h2>
-            <DiagnosticsPanel />
-          </section>
           <section v-for="group in groups" :key="group.id" v-auto-animate class="group">
             <h2 v-if="normalizedQuery">{{ t(group.label) }}</h2>
             <SettingRow v-for="key in group.keys" :key="key" :setting-key="key" />
@@ -257,7 +251,7 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
           <section v-if="showModelRates" class="group" data-testid="settings-model-rates">
             <ModelRatesRow />
           </section>
-          <p v-if="!groups.length && !showConnectors && !showProviders && !showRouter && !showChat && !showTeam && !showVoice && !showModelRates && !showUpdates && !showDockLayout && !showDiagnostics && !showSshMachine" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
+          <p v-if="!groups.length && !showConnectors && !showProviders && !showRouter && !showChat && !showTeam && !showVoice && !showModelRates && !showUpdates && !showDockLayout && !showSshMachine" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
         </div>
       </div>
     </div>

@@ -10,6 +10,8 @@ pub const REWIND: &str = "_berth/rewind";
 pub const MCP_STATUS: &str = "_berth/mcp_status";
 pub const MCP_CONTROL: &str = "_berth/mcp_control";
 pub const STEER: &str = "_berth/steer";
+pub const COMPACT: &str = "_berth/compact";
+pub const SKILLS_CONFIG_WRITE: &str = "_berth/skills_config_write";
 
 const FAILURE_CODE: i64 = -32000;
 pub const INCOMPATIBLE: i64 = -32001;

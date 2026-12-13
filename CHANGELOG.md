@@ -2,8 +2,8 @@
 
 ## Unreleased
 
+- Added daemon-owned chat command catalog with command-vs-skill collision diagnostics, verified native `/compact` across Claude, Codex and ACP agents, HTML `/config`, `/skills`, `/plugins` and `/resume` controls, Codex permissions mode and native skill input, correlated FIFO permission/question queues, `--terminal` on `berth start`, and standalone worktree terminal launch from the session header (#141)
 - Added Settings > Voice with Parakeet Ultra (`handy-computer/parakeet-ultra-gguf`) as the default local speech model via `transcribe.cpp`, searchable model catalog with benchmarks, local `.gguf` linking, mic model testing, Silero VAD silence filtering, filler removal, personal and per-repo `.berth/voice-dictionary.json` dictionaries, hardware and idle unload controls, opt-in text-only transcript cleanup, and verified model caching that distinguishes local loading from downloading (#140)
-
 - Added `x-*` blueprint extensions (including per-stage `x-berth` `isolation` and `semaphores` hints) and conditional `gates[].when` compilation to `berth blueprint check`, `compile` and `apply`
 - Added declarative webhook definitions (`docs/webhook.schema.json`) with token, URL-token and HMAC/GitLab/GitHub/Sentry signature verification, credential-header guards on `delivery_id_header`, and `berth webhook check <file>`
 - Added explicit definition inheritance (`worker_defaults` and isolated `scorer_defaults`, 3-state `Inherit`/`Clear`/`Set` overrides), `role_kind`, `secrets`, `network_policy` and `required_repos` (with `deferred`) to Agent Definitions (`docs/definition.schema.json`)
@@ -141,6 +141,7 @@
 - Added a mirror of the Hub Store to your company forge: with `[store] mirror` in the team hub's `hub.toml`, the hub pushes `main` to that repository after each change and at start, with a token from `mirror_token_env` or `mirror_token_file` or the hub user's ssh key, never force-pushes, and shows the last pushed commit and the last error to an admin in `GET /store` (#100)
 - Added `insecure_http = true` on a `[[provider]]` of the team hub's `hub.toml` to sign in through an internal OpenID provider, such as GitLab, that serves only plain HTTP, with a warning in the hub log and in Settings > Team (#67)
 - Added chat text zoom: `Ctrl` with the wheel, `mod-=`, `mod--` and `mod-0` in a chat change its text size like in the terminal, kept in the `chat.zoom` setting
+- Changed new Claude, Codex, Grok and Antigravity sessions to start in Chat by default across desktop, daemon, CLI (`berth start`) and MCP (`berth_start`), with explicit `<kind>:terminal` and `--terminal` overrides (#141)
 - Changed OpenCode to be hidden from Berth's agent providers and AI connectors for now
 - Changed hold-to-talk dictation in the chat composer to insert the recognised text into the input box instead of sending it right away
 - Changed `run_agent` steps with no explicit `harness` to pick the first installed, non-limited harness (and optional model) from `router.toml`'s `fallback` chain on the Machine instead of defaulting to `claude`
@@ -164,6 +165,8 @@
 - Changed the session header to give the session name the free width of one row: status is a dot and a word, the context meter a small bar with its percent, the view switch drops its key letters (each tab's tooltip names its key), and Run in terminal or chat mode, Switch model or agent, Checkpoints, Agent log, Share and Task note move into the `⋯` menu with their names
 - Changed the Channels section of the sidebar to list only the Channels you use: shared ones, those of running Agents, those with unread messages or an open question, and the open one; a "N more" row shows the rest, and the sidebar filter still searches them all
 - Changed the Channels section of the sidebar to also keep listed every Channel a person wrote in themselves; posts of Agents, rules and turn summaries do not count
+- Windows: Fixed Antigravity hooks opening a visible PowerShell/Windows Terminal window on each hook event by invoking built-in `curl.exe` directly from `cmd` and passing `-WindowStyle Hidden` to PowerShell hook commands
+- Fixed Factory and Work showing every single-session factory ticket in `triage`: the Work Item now moves to the stage of the role subagent the Agent runs and on by its report, and shows `live` while a role works, for Claude Code, Codex, Grok and Antigravity
 - Fixed duplicate voice-model downloads, added wake model recovery without clearing dictation models, and kept old Whisper files during upgrades
 - Fixed the jump-to-latest button in chat stretching into an oval instead of staying circular
 - Fixed the first hold-to-talk press after launch or idle failing with a downloading notice while the speech model loaded from disk: the microphone now starts recording immediately while Whisper loads in the background and stays cached

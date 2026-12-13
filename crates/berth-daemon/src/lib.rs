@@ -24,6 +24,7 @@ pub mod embedded_hub;
 pub mod enter_project;
 pub mod external_archive;
 mod factory_priority;
+mod factory_roles;
 mod factory_view;
 pub mod feedback;
 mod front_door;
@@ -64,6 +65,7 @@ pub mod registry;
 pub mod restore;
 pub mod resume_check;
 pub mod resume_conversation;
+mod role_dispatch;
 mod role_run;
 mod role_spent;
 pub mod router;
@@ -206,6 +208,9 @@ async fn serve() -> Result<()> {
                     daemon.note_transcript_path(&agent_id, path);
                 }
                 if matches!(event, status::HookEvent::UserPromptSubmit) {
+                    if let Some(prompt) = &prompt {
+                        daemon.ack_role_dispatch(&agent_id, prompt);
+                    }
                     daemon.person_prompted(&agent_id, prompt.as_deref());
                     let daemon = daemon.clone();
                     let agent_id = agent_id.clone();

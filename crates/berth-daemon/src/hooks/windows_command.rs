@@ -1,6 +1,20 @@
 use berth_core::env::{AGENT_ID, API_TOKEN, API_URL};
 
-const TIMEOUT_MS: u32 = super::installer::HOOK_CURL_TIMEOUT_SECS * 1000;
+use super::installer::HOOK_CURL_TIMEOUT_SECS;
+
+const TIMEOUT_MS: u32 = HOOK_CURL_TIMEOUT_SECS * 1000;
+
+pub fn cmd_command(endpoint: &str, event: &str, passthrough: bool) -> String {
+    let redirect = if passthrough { "2>nul" } else { ">nul 2>&1" };
+    format!(
+        "if defined {AGENT_ID} if defined {API_URL} \
+         (curl.exe -sS -m {HOOK_CURL_TIMEOUT_SECS} --noproxy \"*\" -X POST \
+         -H \"Authorization: Bearer %{API_TOKEN}%\" \
+         -H \"Content-Type: application/json\" --data-binary @- \
+         \"%{API_URL}%/api/hooks/{endpoint}?agentId=%{AGENT_ID}%&hookEvent={event}\" \
+         {redirect} || exit /b 0)"
+    )
+}
 
 pub fn script(endpoint: &str, event: &str, passthrough: bool) -> String {
     let out = if passthrough {
@@ -33,7 +47,7 @@ pub fn command(endpoint: &str, event: &str, passthrough: bool) -> String {
         .flat_map(u16::to_le_bytes)
         .collect();
     format!(
-        "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {}",
+        "powershell -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand {}",
         base64(&utf16)
     )
 }
@@ -55,4 +69,102 @@ fn base64(bytes: &[u8]) -> String {
         }
     }
     out
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    fn run_cmd(cmd: &str, stdin: &str, env: &[(&str, &str)]) -> std::process::Output {
+        let mut child = Command::new("cmd")
+            .raw_arg(format!("/s /c \"{cmd}\""))
+            .env_remove(AGENT_ID)
+            .env_remove(API_URL)
+            .env_remove(API_TOKEN)
+            .envs(env.iter().copied())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .expect("spawn cmd");
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(stdin.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    }
+
+    #[test]
+    fn cmd_command_skips_when_env_unset() {
+        let cmd = cmd_command("antigravity", "Stop", false);
+        let out = run_cmd(&cmd, r#"{"ok":true}"#, &[]);
+        assert!(out.status.success());
+        assert!(out.stdout.is_empty());
+    }
+
+    #[test]
+    fn cmd_command_posts_body_and_honours_passthrough() {
+        for passthrough in [true, false] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let resp = "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}";
+                stream.write_all(resp.as_bytes()).unwrap();
+                req
+            });
+
+            let event = if passthrough { "SessionStart" } else { "Stop" };
+            let cmd = cmd_command("antigravity", event, passthrough);
+            let url = format!("http://{addr}");
+            let out = run_cmd(
+                &cmd,
+                r#"{"msg":"hi"}"#,
+                &[
+                    (AGENT_ID, "agent-42"),
+                    (API_URL, &url),
+                    (API_TOKEN, "secret-tok"),
+                ],
+            );
+            let req = server.join().unwrap();
+            assert!(
+                out.status.success(),
+                "stderr: {:?}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert!(
+                req.contains(&format!(
+                    "POST /api/hooks/antigravity?agentId=agent-42&hookEvent={event}"
+                )),
+                "{req}"
+            );
+            assert!(
+                req.to_ascii_lowercase()
+                    .contains("authorization: bearer secret-tok"),
+                "{req}"
+            );
+            assert!(req.ends_with(r#"{"msg":"hi"}"#), "{req}");
+            if passthrough {
+                assert_eq!(String::from_utf8_lossy(&out.stdout), r#"{"ok":true}"#);
+            } else {
+                assert!(
+                    out.stdout.is_empty(),
+                    "stdout: {:?}",
+                    String::from_utf8_lossy(&out.stdout)
+                );
+            }
+        }
+    }
 }

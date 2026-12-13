@@ -659,6 +659,19 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX coordinators_work_item ON coordinators (work_item);
     ",
+    "ALTER TABLE agent_roles ADD COLUMN brief TEXT",
+    "
+    CREATE TABLE agent_role_dispatch (
+      agent_id   TEXT PRIMARY KEY REFERENCES agent_roles(agent_id) ON DELETE CASCADE,
+      prompt     TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      epoch      TEXT,
+      claimed_at INTEGER,
+      fence_epoch TEXT,
+      before_seq INTEGER,
+      submitted  INTEGER NOT NULL DEFAULT 0
+    );
+    ",
 ];
 
 pub struct Store {

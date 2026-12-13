@@ -1,14 +1,31 @@
+use super::driver::COMPACT;
 use super::lifecycle::Opened;
 use super::AcpLive;
 use crate::registry::Daemon;
 use crate::status::HookEvent;
 use anyhow::{anyhow, bail, Result};
-use berth_core::acp::{Choice, ConfigOption, OptionCategory};
+use berth_core::acp::{AcpItem, Choice, ConfigOption, OptionCategory};
+use berth_core::host_text;
 use berth_core::{AgentId, ContextFill, ServerEvent};
-use std::sync::atomic::Ordering;
+use serde_json::json;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-fn parse_command(text: &str) -> Option<(&str, &str)> {
+struct ResetBool<'a>(&'a AtomicBool);
+
+impl Drop for ResetBool<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+fn has_conversation_items(items: &[berth_core::acp::AcpItemAt]) -> bool {
+    items
+        .iter()
+        .any(|at| !matches!(at.item, AcpItem::Notice { .. }))
+}
+
+pub(super) fn parse_command(text: &str) -> Option<(&str, &str)> {
     let rest = text.trim().strip_prefix('/')?;
     let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
     let word = &rest[..end];
@@ -102,7 +119,7 @@ impl Daemon {
             return Ok(false);
         };
         let lower = name.to_ascii_lowercase();
-        let (listed, unlisted, can_rewind) = {
+        let (listed, unlisted, can_rewind, can_compact) = {
             let state = live.state.lock().unwrap();
             let listed = state.commands.iter().any(|command| {
                 command
@@ -110,7 +127,12 @@ impl Daemon {
                     .trim_start_matches('/')
                     .eq_ignore_ascii_case(name)
             });
-            (listed, state.commands.is_empty(), state.caps.rewind)
+            (
+                listed,
+                state.commands.is_empty(),
+                state.caps.rewind,
+                state.caps.compact,
+            )
         };
         match lower.as_str() {
             "rename" => {
@@ -118,7 +140,7 @@ impl Daemon {
                 return Ok(true);
             }
             "clear" | "new" => {
-                if live.turn_open.load(Ordering::SeqCst) {
+                if live.turn_open.load(Ordering::SeqCst) || live.compacting.load(Ordering::SeqCst) {
                     self.acp_notice(
                         agent_id,
                         format!("Wait for the turn to end before /{lower}."),
@@ -130,17 +152,49 @@ impl Daemon {
                 }
                 return Ok(true);
             }
-            "model" | "mode" | "effort" if !listed => {
+            "compact" => {
+                self.acp_slash_compact(agent_id, live, args, can_compact)
+                    .await;
+                return Ok(true);
+            }
+            "reload" | "reload-plugins" | "reload-skills" => {
+                match self.acp_reload(agent_id).await {
+                    Ok(()) => self.acp_notice(
+                        agent_id,
+                        "Plugins and skills reloaded, conversation kept.".into(),
+                    ),
+                    Err(err) => self.acp_notice(agent_id, format!("Reload failed: {err}")),
+                }
+                return Ok(true);
+            }
+            "config" | "settings" | "skills" | "plugins" | "mcp" | "resume" | "diff" => {
+                if !listed {
+                    self.acp_notice(
+                        agent_id,
+                        host_text!(
+                            "daemon.slashUnsupported",
+                            "Command /{name} is not supported.",
+                            name = name
+                        ),
+                    );
+                } else if lower == "mcp" && live.state.lock().unwrap().mcp.is_empty() {
+                    self.acp_notice(agent_id, "No MCP servers configured.".into());
+                } else {
+                    self.acp_notice(agent_id, format!("/{lower} opens in the Berth UI."));
+                }
+                return Ok(true);
+            }
+            "model" | "mode" | "permissions" | "effort" => {
                 let category = match lower.as_str() {
                     "model" => OptionCategory::Model,
-                    "mode" => OptionCategory::Mode,
+                    "mode" | "permissions" => OptionCategory::Mode,
                     _ => OptionCategory::ThoughtLevel,
                 };
                 self.acp_slash_option(agent_id, live, &lower, category, args)
                     .await;
                 return Ok(true);
             }
-            "context" if !listed => {
+            "context" => {
                 let fill = live.state.lock().unwrap().context;
                 let notice = match fill {
                     Some(fill) => format!("Context: {}", format_context(fill)),
@@ -149,12 +203,12 @@ impl Daemon {
                 self.acp_notice(agent_id, notice);
                 return Ok(true);
             }
-            "status" if !listed => {
+            "status" => {
                 self.acp_slash_status(agent_id, live);
                 return Ok(true);
             }
-            "stop" if !listed => {
-                if live.turn_open.load(Ordering::SeqCst) {
+            "stop" => {
+                if live.turn_open.load(Ordering::SeqCst) || live.compacting.load(Ordering::SeqCst) {
                     self.acp_stop(agent_id).await;
                     self.acp_notice(agent_id, "Stopped the current turn.".into());
                 } else {
@@ -167,13 +221,90 @@ impl Daemon {
         if !listed && !unlisted {
             self.acp_notice(
                 agent_id,
-                format!(
-                    "/{name} is not a command this agent offers in the chat. Switch to terminal mode to run it."
+                host_text!(
+                    "daemon.slashUnsupported",
+                    "Command /{name} is not supported.",
+                    name = name
                 ),
             );
             return Ok(true);
         }
         Ok(false)
+    }
+
+    async fn acp_slash_compact(
+        self: &Arc<Self>,
+        agent_id: &AgentId,
+        live: &AcpLive,
+        args: &str,
+        can_compact: bool,
+    ) {
+        if !can_compact {
+            self.acp_notice(
+                agent_id,
+                host_text!(
+                    "daemon.slashUnsupported",
+                    "Command /{name} is not supported.",
+                    name = "compact"
+                ),
+            );
+            return;
+        }
+        if live.turn_open.load(Ordering::SeqCst) {
+            self.acp_notice(agent_id, "Wait for the turn to end before /compact.".into());
+            return;
+        }
+        if live.compacting.swap(true, Ordering::SeqCst) {
+            self.acp_notice(agent_id, "Compaction is already running.".into());
+            return;
+        }
+        let _reset = ResetBool(&live.compacting);
+        let has_history = self
+            .acp_transcript(agent_id, 0)
+            .map(|items| has_conversation_items(&items))
+            .unwrap_or(false);
+        if !has_history {
+            self.acp_notice(
+                agent_id,
+                "Compaction failed: no conversation history yet.".into(),
+            );
+            return;
+        }
+        let Ok(sid) = live.session_id().await else {
+            self.acp_notice(agent_id, "Compaction failed: session is not ready.".into());
+            return;
+        };
+        self.acp_notice(agent_id, "Compacting conversation...".into());
+        let reply = live
+            .conn
+            .request(COMPACT, json!({"sessionId": sid, "args": args}))
+            .await;
+        let outcome = match reply {
+            Ok(v) => Ok(v),
+            Err(super::conn::RpcError::Remote { code: -32601, .. }) => {
+                live.conn
+                    .request("session/compact", json!({"sessionId": sid, "args": args}))
+                    .await
+            }
+            Err(err) => Err(err),
+        };
+        match outcome {
+            Ok(val)
+                if val.get("compacted").and_then(|v| v.as_bool()) == Some(true)
+                    || val.get("evidence").and_then(|v| v.as_str()).is_some() =>
+            {
+                self.acp_notice(agent_id, "Conversation compacted.".into());
+            }
+            Ok(_) => {
+                self.acp_notice(
+                    agent_id,
+                    "Compaction failed: agent did not report native compaction evidence.".into(),
+                );
+            }
+            Err(err) => {
+                self.acp_notice(agent_id, format!("Compaction failed: {err}"));
+            }
+        }
     }
 
     fn acp_slash_rename(self: &Arc<Self>, agent_id: &AgentId, args: &str) {
@@ -206,7 +337,11 @@ impl Daemon {
         let Some(option) = option else {
             self.acp_notice(
                 agent_id,
-                format!("This agent does not expose /{command} in the chat."),
+                host_text!(
+                    "daemon.slashUnsupported",
+                    "Command /{name} is not supported.",
+                    name = command
+                ),
             );
             return;
         };
@@ -240,10 +375,12 @@ impl Daemon {
         let Some((value, label)) = target else {
             self.acp_notice(
                 agent_id,
-                format!(
-                    "Unknown {} \"{args}\". Available: {}",
-                    option.name,
-                    format_choices(&option.choices)
+                host_text!(
+                    "daemon.slashInvalidArg",
+                    "Invalid value \"{arg}\" for /{command}. Valid options: {choices}",
+                    arg = args,
+                    command = command,
+                    choices = format_choices(&option.choices)
                 ),
             );
             return;
@@ -336,7 +473,8 @@ impl Daemon {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_command;
+    use super::{has_conversation_items, parse_command};
+    use berth_core::acp::{AcpItem, AcpItemAt};
 
     #[test]
     fn a_command_is_a_leading_slash_word_and_a_path_is_not() {
@@ -352,5 +490,37 @@ mod tests {
         assert_eq!(parse_command("/etc/hosts what is it"), None);
         assert_eq!(parse_command("/ 5 / 2"), None);
         assert_eq!(parse_command("clear"), None);
+    }
+
+    #[test]
+    fn notice_only_items_do_not_count_as_conversation_history() {
+        let notices_only = vec![
+            AcpItemAt {
+                seq: 1,
+                item: AcpItem::Notice {
+                    text: "Session status".into(),
+                },
+            },
+            AcpItemAt {
+                seq: 2,
+                item: AcpItem::Notice {
+                    text: "No context usage reported yet.".into(),
+                },
+            },
+        ];
+        assert!(!has_conversation_items(&notices_only));
+
+        let with_user = vec![
+            notices_only[0].clone(),
+            AcpItemAt {
+                seq: 3,
+                item: AcpItem::User {
+                    text: "hello".into(),
+                    attachments: Vec::new(),
+                    rewind: None,
+                },
+            },
+        ];
+        assert!(has_conversation_items(&with_user));
     }
 }

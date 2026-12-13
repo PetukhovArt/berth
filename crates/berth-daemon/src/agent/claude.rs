@@ -1,5 +1,8 @@
 use super::setup::{HookFormat, Mcp, McpFormat, Rule, RuleFormat, Setup};
-use super::{no_env, History, HookContext, Hooks, Launch, Limits, Profile, Terminal, TitleKind};
+use super::{
+    no_env, CatalogProfile, History, HookContext, Hooks, Launch, Limits, Profile, Terminal,
+    TitleKind,
+};
 use crate::cli_title::{self, TitleCache};
 use crate::hooks::{claude_mod, installer};
 use crate::messenger::answer;
@@ -35,6 +38,7 @@ pub static PROFILE: Profile = Profile {
         transcripts: true,
         title: Some(title),
         last_answer: Some(answer::claude),
+        role_answer: Some(role_answer),
         context: Some(&crate::context_fill::CLAUDE_FORMAT),
         session_choice: Some(choice::read),
     }),
@@ -60,7 +64,31 @@ pub static PROFILE: Profile = Profile {
         imports_hooks_of: &[],
         plugins: true,
     },
+    catalog: &CatalogProfile {
+        project_commands_dir: Some(".claude/commands"),
+        user_dir,
+        user_skills_subpath: Some("skills"),
+        user_commands_subpath: Some("commands"),
+        user_prompts_subpath: None,
+        native_skill_input: false,
+        writable_skills_rpc: false,
+        writable_plugins_settings: true,
+        config_gaps: &[
+            ("auto_memory", "Managed in Claude settings.json"),
+            ("custom_hooks", "Configured in .claude/settings.local.json"),
+        ],
+    },
 };
+
+fn user_dir() -> Option<std::path::PathBuf> {
+    if let Ok(dir) = std::env::var("CLAUDE_CONFIG_DIR") {
+        let trimmed = dir.trim();
+        if !trimmed.is_empty() {
+            return Some(std::path::PathBuf::from(trimmed));
+        }
+    }
+    berth_core::env::home_dir().map(|home| home.join(".claude"))
+}
 
 fn title(
     transcript: Option<&Path>,
@@ -174,4 +202,27 @@ pub fn system_prompt(extra: Option<&str>) -> String {
     .chain(extra)
     .collect::<Vec<_>>()
     .join("\n\n")
+}
+
+fn role_answer(
+    daemon: &crate::registry::Daemon,
+    agent: &berth_core::Agent,
+    prompt: &str,
+) -> Option<String> {
+    let lines = answer::tail(&daemon.claude_transcript(agent)?)?;
+    answer::terminal_answer_after(&lines, role_turn, prompt)
+}
+
+pub(crate) fn role_turn(line: &serde_json::Value) -> Option<answer::TerminalTurn> {
+    if line["isSidechain"].as_bool() == Some(true) {
+        return None;
+    }
+    let text = || answer::joined_text(&line["message"]["content"]);
+    if answer::claude_prompt(line) {
+        Some(answer::TerminalTurn::Prompt(text()))
+    } else if line["type"] == "assistant" {
+        Some(answer::TerminalTurn::Reply(text()))
+    } else {
+        None
+    }
 }

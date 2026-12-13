@@ -262,7 +262,12 @@ fn single_session_blueprint_compiles_to_one_coordinator_session_rule() {
     assert!(text.contains("flows/factory.md"), "{text}");
     assert!(text.contains("blueprints/factory.json"), "{text}");
     assert!(text.contains("Hidden scenarios isolation"), "{text}");
-    assert!(!text.contains(r#""role":"#), "{text}");
+    let Some(Step::RunAgent(run)) = taken.reaction.steps.get(1) else {
+        unreachable!()
+    };
+    assert!(run.role.is_none(), "{text}");
+    let follow = run.follow_roles.as_ref().expect("follow_roles");
+    assert_eq!(follow.started("jig:planner", "triage"), Some("spec"));
 
     let edited = rules
         .iter()

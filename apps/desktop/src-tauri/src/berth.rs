@@ -824,6 +824,8 @@ fn reply_req_id(event: &ServerEvent) -> Option<u64> {
         | ServerEvent::ChannelGrants { req_id, .. }
         | ServerEvent::AcpTranscript { req_id, .. }
         | ServerEvent::AcpSessionState { req_id, .. }
+        | ServerEvent::AcpExtensions { req_id, .. }
+        | ServerEvent::AcpConfig { req_id, .. }
         | ServerEvent::AcpAttachment { req_id, .. }
         | ServerEvent::WorktreeFiles { req_id, .. }
         | ServerEvent::Hub { req_id, .. }
@@ -903,6 +905,9 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::AcpPrompt { req_id, .. }
         | ClientRequest::AcpTranscript { req_id, .. }
         | ClientRequest::AcpSessionState { req_id, .. }
+        | ClientRequest::AcpGetExtensions { req_id, .. }
+        | ClientRequest::AcpSetExtension { req_id, .. }
+        | ClientRequest::AcpGetConfig { req_id, .. }
         | ClientRequest::AcpEditQueued { req_id, .. }
         | ClientRequest::AcpRemoveQueued { req_id, .. }
         | ClientRequest::AcpSendQueuedNow { req_id, .. }

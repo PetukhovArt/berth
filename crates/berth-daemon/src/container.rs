@@ -235,7 +235,7 @@ impl Host for ContainerHost {
         command.args(&args).current_dir(&checkout).envs(passed);
         let runtime = self.offer.runtime.clone();
         let stop: wire::Stop = Box::new(move || remove_container(&runtime, &name));
-        wire::pipe(command, &self.agent, &self.offer.runtime, Some(stop))
+        wire::pipe(command, &self.agent, &self.offer.runtime, Some(stop), false)
     }
 
     fn claude_config_dir(&self) -> Option<PathBuf> {

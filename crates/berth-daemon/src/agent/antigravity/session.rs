@@ -106,6 +106,33 @@ pub(crate) fn last_answer(daemon: &Daemon, agent: &Agent) -> Option<String> {
     answer(&tail(&path)?)
 }
 
+pub(crate) fn role_answer(daemon: &Daemon, agent: &Agent, prompt: &str) -> Option<String> {
+    let hinted = daemon.transcript_path(&agent.id);
+    let path = transcript(hinted.as_deref(), agent.session_id.as_deref()?)?;
+    crate::messenger::answer::terminal_answer_after(&tail(&path)?, role_turn, prompt)
+}
+
+pub(crate) fn role_turn(
+    line: &serde_json::Value,
+) -> Option<crate::messenger::answer::TerminalTurn> {
+    use crate::messenger::answer::TerminalTurn;
+    let text = line["content"].as_str().unwrap_or_default();
+    match line["type"].as_str() {
+        Some("USER_INPUT") => {
+            let text = text
+                .trim()
+                .strip_prefix("<USER_REQUEST>")
+                .and_then(|inner| inner.strip_suffix("</USER_REQUEST>"))
+                .unwrap_or(text);
+            Some(TerminalTurn::Prompt(text.to_owned()))
+        }
+        Some("PLANNER_RESPONSE") if line["status"] == "DONE" => {
+            Some(TerminalTurn::Reply(text.to_owned()))
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn parse_history_renames(text: &str) -> HashMap<String, String> {
     #[derive(Deserialize)]
     struct Line {
