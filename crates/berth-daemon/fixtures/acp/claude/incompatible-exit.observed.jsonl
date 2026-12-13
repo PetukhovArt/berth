@@ -2,4 +2,3 @@
 {"item":{"item":{"User":{"attachments":[],"rewind":{"after":null,"checkpoint":1},"text":"Say hi."}},"seq":1}}
 {"status":"running"}
 {"item":{"item":{"Notice":{"text":"claude exited with code 1 before the handshake\nThis agent cannot run as a chat here and now runs in its terminal."}},"seq":2}}
-{"status":"terminated"}
