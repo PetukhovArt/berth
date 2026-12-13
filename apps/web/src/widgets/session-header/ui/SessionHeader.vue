@@ -2,7 +2,7 @@
 import { computed, shallowRef, useTemplateRef, watch, type ComponentPublicInstance } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { ContextMeter, createTerminal, entitySessionRef, isChat, latestModel, modelLabel, sessionKey, sessionStateOf, StatusDot, StatusIcon, useAgentMessages, useBerth, useContextFill, useExternalSessions, useSessionDock, type AgentKind, type SessionStatus } from '../../../entities/session';
+import { ContextMeter, createTerminal, HarnessIcon, entitySessionRef, isChat, latestModel, modelLabel, sessionKey, sessionStateOf, StatusDot, StatusIcon, useAgentMessages, useBerth, useContextFill, useExternalSessions, useSessionDock, type AgentKind, type SessionStatus } from '../../../entities/session';
 import { knownMr, lookupMr, numberLabel } from '../../../entities/merge-request';
 import { SessionViewSwitch } from '../../../features/session-view-switch';
 import { GitStepButton } from '../../../features/git-step';
@@ -32,9 +32,7 @@ const KIND_LABEL: Record<AgentKind, string> = { claude: 'Claude Code', codex: 'C
 const FIT_OVERLAP_SHORT = 1;
 const FIT_VIEWS_ICONS = 2;
 const FIT_METER_PERCENT = 3;
-const FIT_GIT_SHORT = 4;
-const FIT_GIT_GLYPH = 5;
-const FIT_LAST = 6;
+const FIT_LAST = 4;
 
 const berth = useBerth();
 
@@ -101,7 +99,7 @@ const modelName = computed(() => {
   return id ? modelLabel(id) : undefined;
 });
 const meta = computed(() =>
-  [agent.value ? KIND_LABEL[agent.value.kind] : undefined, modelName.value, place.value, mr.value ? numberLabel(mr.value) : undefined, routedFrom.value].filter(Boolean).join(' · '),
+  [modelName.value, place.value, mr.value ? numberLabel(mr.value) : undefined, routedFrom.value].filter(Boolean).join(' · '),
 );
 
 const definition = useDefinitionMark(() => agent.value?.definition);
@@ -145,7 +143,6 @@ const header = useTemplateRef<HTMLElement>('header');
 const titleEl = useTemplateRef<HTMLElement>('titleEl');
 const fit = useHeaderFit(header, computed(() => !phone.value), titleEl, FIT_VIEWS_ICONS);
 const moreAnchor = computed(() => ((phone.value ? phoneMore.value : more.value)?.$el as HTMLElement | undefined) ?? null);
-const git = computed(() => (fit.value >= FIT_GIT_GLYPH ? 'glyph' : fit.value >= FIT_GIT_SHORT ? 'short' : undefined));
 const last = computed(() => phone.value || fit.value >= FIT_LAST);
 let menuAnchor: HTMLElement | null = null;
 
@@ -160,7 +157,7 @@ const menuGroups = computed<MenuAction[][]>(() => {
     present([last.value && continueAs.value?.item, backend.value?.item, route.value?.item]),
     present([checkpoints.value?.item, agentLog.value?.item]),
     present([share.value?.item, taskNote.value?.item]),
-    present([phone.value && gitStep.value?.item, phone.value && worktree.value && { label: t('agents.session.newWorktreeTerminal'), icon: SquareTerminal, testid: 'session-header-new-terminal', disabled: openingTerminal.value, run: () => void openWorktreeTerminal() }]),
+    present([gitStep.value?.item, phone.value && worktree.value && { label: t('agents.session.newWorktreeTerminal'), icon: SquareTerminal, testid: 'session-header-new-terminal', disabled: openingTerminal.value, run: () => void openWorktreeTerminal() }]),
   ].filter((group) => group.length);
 });
 const menuModel = computed(() =>
@@ -185,7 +182,7 @@ watch(
 </script>
 
 <template>
-  <header v-if="node" ref="header" class="session-header" :data-fit="fit" :data-git="git" data-testid="session-header">
+  <header v-if="node" ref="header" class="session-header" :data-fit="fit" data-testid="session-header">
     <div v-if="phone" class="phone-bar" data-testid="session-header-bar">
       <VButton class="bar-button" text severity="secondary" :aria-label="t('mobile.back')" data-testid="mobile-back" @click="detail = false">
         <template #icon><ChevronLeft :size="22" /></template>
@@ -211,7 +208,10 @@ watch(
         <OverlapChip v-if="agent && !inspectorShown" v-show="!last" ref="overlap" :agent-id="agent.id" :compact="fit >= FIT_OVERLAP_SHORT" />
         <DefinitionChip v-if="definition.shown.value" v-show="!last" :mark="definition.shown.value" :compact="fit >= FIT_VIEWS_ICONS" />
       </div>
-      <div v-if="meta" class="meta" data-testid="session-header-meta">{{ meta }}</div>
+      <div v-if="agent || meta" class="meta" data-testid="session-header-meta">
+        <span v-if="agent" v-tooltip="KIND_LABEL[agent.kind]" class="kind" data-testid="session-header-harness"><HarnessIcon :harness="agent.kind" /></span>
+        <span v-if="meta" class="meta-text">{{ meta }}</span>
+      </div>
     </div>
     <SessionViewSwitch :panel="panel" :active="active" :compact="fit >= FIT_VIEWS_ICONS" />
     <ContinueAsAgentButton v-if="terminalId && lapsed" v-show="!last" ref="continueAs" :terminal="terminalId" :terminal-key="panel.id" :conversation="lapsed" />
@@ -244,20 +244,16 @@ watch(
   border-bottom: 1px solid var(--vr-color-border);
 }
 
-.session-header[data-git] :deep(.git-step .full) {
+.session-header :deep(.git-step) {
+  display: contents;
+}
+
+.session-header :deep(.git-step > .run) {
   display: none;
 }
 
-.session-header[data-git='short'] :deep(.git-step .short) {
-  display: inline;
-}
-
-.session-header[data-git='glyph'] :deep(.git-step .glyph) {
-  display: block;
-}
-
-.session-header[data-git='glyph'] :deep(.git-step > .run) {
-  padding: 0 8px;
+:root:not([data-vr-viewport='phone']) .session-header :deep(.git-step > .form) {
+  top: 100%;
 }
 
 :root[data-vr-viewport='phone'] .session-header {
@@ -265,14 +261,6 @@ watch(
   gap: var(--vr-space-1);
   min-height: 0;
   padding: 0 var(--vr-space-3) var(--vr-space-2);
-}
-
-:root[data-vr-viewport='phone'] .session-header :deep(.git-step) {
-  display: contents;
-}
-
-:root[data-vr-viewport='phone'] .session-header :deep(.git-step > .run) {
-  display: none;
 }
 
 :root[data-vr-viewport='phone'] .session-header :deep(.git-step > .error) {
@@ -286,7 +274,6 @@ watch(
   display: none;
 }
 
-.session-header :deep(.git-step),
 .session-header :deep(.continue),
 .session-header .more {
   flex: none;
@@ -333,7 +320,7 @@ watch(
   min-width: 12rem;
 }
 
-.session-header[data-fit='6'] .identity {
+.session-header[data-fit='4'] .identity {
   min-width: 7rem;
 }
 
@@ -445,9 +432,22 @@ watch(
 }
 
 .meta {
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   color: var(--vr-color-text-muted);
   font-size: var(--vr-font-size-xs);
+}
+
+.kind {
+  display: inline-flex;
+  flex: none;
+}
+
+.meta-text {
+  min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
