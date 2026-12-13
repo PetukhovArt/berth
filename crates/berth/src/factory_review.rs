@@ -8,16 +8,22 @@ use std::path::Path;
 fn route(file: &RouterFile, profile: &str) -> Value {
     let stage = "pre_review";
     match file.factory.pre_review_executor {
-        PreReviewExecutor::External => json!({
-            "stage": stage,
-            "executor": "external",
-            "profile": profile,
-            "reviewerId": file.factory.external_reviewer_id,
-            "reviewerName": file.factory.external_reviewer_name,
-            "publicKey": file.factory.external_reviewer_public_key,
-            "configured": file.factory.external_reviewer_id.is_some()
-                && file.factory.external_reviewer_public_key.is_some(),
-        }),
+        PreReviewExecutor::External => {
+            let key = file
+                .factory
+                .external_reviewer_id
+                .as_ref()
+                .and(file.factory.external_reviewer_public_key.as_ref());
+            json!({
+                "stage": stage,
+                "executor": "external",
+                "profile": profile,
+                "reviewerId": file.factory.external_reviewer_id,
+                "reviewerName": file.factory.external_reviewer_name,
+                "publicKey": key,
+                "configured": key.is_some(),
+            })
+        }
         PreReviewExecutor::Cli => json!({ "stage": stage, "executor": "cli", "profile": profile }),
     }
 }
@@ -178,6 +184,18 @@ mod tests {
             route(&RouterFile::default(), "lite"),
             json!({"stage":"pre_review","executor":"cli","profile":"lite"})
         );
+    }
+
+    #[test]
+    fn a_key_without_a_reviewer_id_is_not_an_active_connection() {
+        let mut file = RouterFile::default();
+        file.factory.pre_review_executor = PreReviewExecutor::External;
+        file.factory.external_reviewer_public_key = Some("key".into());
+        assert_eq!(route(&file, "full")["configured"], false);
+        assert!(route(&file, "full")["publicKey"].is_null());
+        file.factory.external_reviewer_id = Some("review-bot".into());
+        assert_eq!(route(&file, "full")["configured"], true);
+        assert_eq!(route(&file, "lite")["reviewerId"], "review-bot");
     }
 
     #[test]

@@ -37,16 +37,14 @@ const nonBlank = (value: Json | undefined): string | null =>
 export function readExternalReviewer(raw: JsonObject): ExternalReviewer {
   const factory = object(raw.factory);
   const id = nonBlank(factory.external_reviewer_id);
-  const legacy = factory.pre_review_executor === 'dot' && !id && factory.external_reviewer_public_key === undefined;
   return {
-    label: id ? nonBlank(factory.external_reviewer_name) ?? id : legacy ? 'Dot' : null,
-    keyConfigured: nonBlank(legacy ? factory.dot_reviewer_public_key : factory.external_reviewer_public_key) !== null,
+    label: id ? nonBlank(factory.external_reviewer_name) ?? id : null,
+    keyConfigured: id !== null && nonBlank(factory.external_reviewer_public_key) !== null,
   };
 }
 
 export function setPreReview(config: JsonObject, chain: ChainEntry[], executor?: PreReviewExecutor): JsonObject {
   const factory = { ...object(config.factory) };
-  // Editing other settings must not rewrite a legacy selection on save.
   if (executor !== undefined && !(executor === 'external' && factory.pre_review_executor === 'dot')) {
     factory.pre_review_executor = executor;
   }

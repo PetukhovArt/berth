@@ -48,16 +48,16 @@ test('the external reviewer label is tied to a trusted id; the key is not expose
   const config = {
     factory: {
       pre_review_executor: 'external',
-      external_reviewer_id: 'team/reviewer',
+      external_reviewer_id: 'team-reviewer',
       external_reviewer_name: ' Team reviewer ',
       external_reviewer_public_key: 'configured-key',
     },
   };
   assert.deepEqual(readExternalReviewer(config), { label: 'Team reviewer', keyConfigured: true });
   assert.deepEqual(readExternalReviewer({ factory: { ...config.factory, external_reviewer_name: ' ' } }), {
-    label: 'team/reviewer', keyConfigured: true,
+    label: 'team-reviewer', keyConfigured: true,
   });
-  assert.deepEqual(readExternalReviewer({ factory: { external_reviewer_name: 'Untrusted name' } }), {
+  assert.deepEqual(readExternalReviewer({ factory: { external_reviewer_name: 'Untrusted name', external_reviewer_public_key: 'key' } }), {
     label: null, keyConfigured: false,
   });
   assert.deepEqual(readExternalReviewer({ factory: { ...config.factory, external_reviewer_public_key: ' ', dot_reviewer_public_key: 'legacy' } }), {
@@ -69,7 +69,7 @@ test('the external reviewer label is tied to a trusted id; the key is not expose
 test('legacy Dot is readable without rewriting the legacy fields; unknown executors also survive', () => {
   const legacy = { factory: { pre_review_executor: 'dot', dot_reviewer_public_key: 'legacy-key' } };
   assert.equal(readPreReviewExecutor(legacy), 'external');
-  assert.deepEqual(readExternalReviewer(legacy), { label: 'Dot', keyConfigured: true });
+  assert.deepEqual(readExternalReviewer(legacy), { label: null, keyConfigured: false });
   assert.deepEqual(setPreReview(legacy, [], readPreReviewExecutor(legacy)), legacy);
   const config = { factory: { pre_review_executor: 'future', future: 'keep' } };
   assert.equal(readPreReviewExecutor(config), undefined);
