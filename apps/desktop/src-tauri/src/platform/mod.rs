@@ -124,6 +124,11 @@ pub fn speech_engine_loads() -> bool {
     imp::speech_engine_loads()
 }
 
+#[cfg(all(windows, feature = "voice-vulkan"))]
+pub fn vulkan_loads() -> bool {
+    imp::vulkan_loads()
+}
+
 pub async fn open_login_console(command: &[&str]) -> Result<(), String> {
     imp::open_login_console(command).await
 }

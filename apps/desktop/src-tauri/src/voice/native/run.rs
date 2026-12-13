@@ -1,16 +1,18 @@
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use tauri::ipc::Channel;
 use tokio::sync::{mpsc, watch};
-use whisper_rs::WhisperContext;
+use transcribe_cpp::{CancelToken, Model, SessionOptions};
 
-use super::super::{Issue, ModelId, RunEvent};
+use super::super::post;
+use super::super::{CleanupOptions, DictionaryEntry, Issue, RunEvent};
 use super::capture::{self, Captured, SAMPLE_RATE};
-use super::models::Failure;
-use super::{transcribe, Inner};
+use super::inference;
+use super::store::Failure;
+use super::Inner;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signal {
@@ -20,8 +22,18 @@ pub enum Signal {
 }
 
 pub struct Request {
+    pub model_id: String,
+    pub language: Option<String>,
     pub wake_phrase: Option<String>,
     pub hands_free: bool,
+    pub streaming: bool,
+    pub filter_silence: bool,
+    pub remove_fillers: bool,
+    pub acceleration: String,
+    pub microphone: Option<String>,
+    pub dictionary: Vec<DictionaryEntry>,
+    pub repo_dir: Option<String>,
+    pub cleanup: Option<CleanupOptions>,
 }
 
 const FRAME: usize = SAMPLE_RATE as usize * 30 / 1000;
@@ -30,8 +42,6 @@ const NO_SPEECH: Duration = Duration::from_secs(10);
 const HANDS_FREE_LIMIT: Duration = Duration::from_secs(60);
 const HOLD_LIMIT: Duration = Duration::from_secs(120);
 const PRE_ROLL: Duration = Duration::from_millis(500);
-const PARTIAL_EVERY: Duration = Duration::from_millis(1500);
-const PARTIAL_LIMIT: Duration = Duration::from_secs(20);
 const MIN_LEVEL: f32 = 0.006;
 const LEVEL_OVER_NOISE: f32 = 3.0;
 const NOISE_WINDOW: usize = 100;
@@ -41,7 +51,11 @@ fn samples(duration: Duration) -> usize {
 }
 
 enum Outcome {
-    Heard(String),
+    Heard {
+        text: String,
+        raw_text: Option<String>,
+        cleanup_notice: Option<String>,
+    },
     Cancelled,
 }
 
@@ -52,7 +66,15 @@ pub async fn run(
     mut signal: watch::Receiver<Signal>,
 ) {
     let event = match drive(inner, &request, sink, &mut signal).await {
-        Ok(Outcome::Heard(text)) => RunEvent::Finished { text },
+        Ok(Outcome::Heard {
+            text,
+            raw_text,
+            cleanup_notice,
+        }) => RunEvent::Finished {
+            text,
+            raw_text,
+            cleanup_notice,
+        },
         Ok(Outcome::Cancelled) => return,
         Err(_) if *signal.borrow() == Signal::Cancel => return,
         Err((issue, message)) => RunEvent::Failed { issue, message },
@@ -89,31 +111,54 @@ async fn drive(
     sink: &Channel<RunEvent>,
     signal: &mut watch::Receiver<Signal>,
 ) -> Result<Outcome, Failure> {
-    let mut needed = vec![ModelId::Dictation];
+    if !inner.store.is_model_ready(&request.model_id) {
+        let _ = sink.send(RunEvent::Downloading {
+            model_id: request.model_id.clone(),
+            role: "dictation".to_owned(),
+        });
+    }
+    let model_path = tokio::select! {
+        ready = inner.ensure_model(&request.model_id) => ready?,
+        now = interrupted(signal) => return halted_downloading(now),
+    };
+
     if request.wake_phrase.is_some() {
-        needed.push(ModelId::Wake);
-    }
-    if needed.iter().any(|id| !inner.models.ready(*id)) {
-        let _ = sink.send(RunEvent::Preparing);
-    }
-    for id in needed {
-        tokio::select! {
-            ready = inner.ensure(id) => ready?,
-            now = interrupted(signal) => return halted(now),
+        if !inner.store.is_wake_ready() {
+            let _ = sink.send(RunEvent::Downloading {
+                model_id: super::super::catalog::WAKE_MODEL_ID.to_owned(),
+                role: "wake".to_owned(),
+            });
         }
+        tokio::select! {
+            ready = inner.ensure_wake() => { ready?; }
+            now = interrupted(signal) => return halted_downloading(now),
+        };
     }
-    let whisper = inner.start_whisper()?;
+
+    let needs_load = inner
+        .cached_asr(&request.model_id, &request.acceleration)
+        .is_none();
+    if needs_load {
+        let _ = sink.send(RunEvent::Loading {
+            model_id: request.model_id.clone(),
+        });
+    }
+    let asr_handle = inner.start_asr(&request.model_id, &request.acceleration, model_path);
+
     let spotter = match request.wake_phrase.as_deref() {
         Some(phrase) => Some(tokio::select! {
             loaded = inner.spotter(phrase) => loaded?,
-            now = interrupted(signal) => return halted(now),
+            now = interrupted(signal) => return halted_loading(now),
         }),
         None => None,
     };
-    let (capture, mut audio) = tokio::task::spawn_blocking(capture::open)
+
+    let mic = request.microphone.clone();
+    let (capture, mut audio) = tokio::task::spawn_blocking(move || capture::open(mic))
         .await
         .map_err(|error| (Issue::Failed, error.to_string()))??;
     let _ = sink.send(RunEvent::Listening);
+
     if let Some(spotter) = spotter.as_deref() {
         let listener = spotter.listener();
         loop {
@@ -125,26 +170,60 @@ async fn drive(
                         }
                     }
                     Some(Captured::Lost(message)) => return Err((Issue::Failed, message)),
-                    None => return Err((Issue::Failed, "the microphone stopped".to_owned())),
+                    None => return Err((Issue::Failed, crate::host_text!("voiceMicStopped"))),
                 },
                 now = interrupted(signal) => return match now {
-                    Signal::Stop => Ok(Outcome::Heard(String::new())),
+                    Signal::Stop => Ok(empty_outcome()),
                     _ => Ok(Outcome::Cancelled),
                 },
             }
         }
         let _ = sink.send(RunEvent::Woke);
     }
+
+    let shared_entries = request
+        .repo_dir
+        .as_deref()
+        .map(|dir| post::read_shared_dictionary(Path::new(dir)).entries)
+        .unwrap_or_default();
+    let merged_dict = post::merge_dictionaries(&request.dictionary, &shared_entries);
+    let vocab = post::vocabulary_terms(&merged_dict);
+
     let hands_free = request.hands_free || spotter.is_some();
     let mut recorder = Recorder::new(hands_free);
-    let (partial_tx, mut partial_rx) = mpsc::unbounded_channel::<String>();
-    let mut partial: Option<Arc<AtomicBool>> = None;
-    let mut ticker = tokio::time::interval(PARTIAL_EVERY);
-    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+    let mut stream_tx: Option<mpsc::UnboundedSender<Vec<f32>>> = None;
+    let mut stream_partial_rx: Option<mpsc::UnboundedReceiver<String>> = None;
+    let mut stream_done_rx: Option<tokio::sync::oneshot::Receiver<Result<String, String>>> = None;
+
+    if request.streaming {
+        if let Some(model) = inner.cached_asr(&request.model_id, &request.acceleration) {
+            if inference::supports_streaming(&model) {
+                let (pcm_tx, pcm_rx) = mpsc::unbounded_channel();
+                let (part_tx, part_rx) = mpsc::unbounded_channel();
+                let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+                spawn_stream_worker(
+                    model,
+                    request.language.clone(),
+                    vocab.clone(),
+                    pcm_rx,
+                    part_tx,
+                    done_tx,
+                );
+                stream_tx = Some(pcm_tx);
+                stream_partial_rx = Some(part_rx);
+                stream_done_rx = Some(done_rx);
+            }
+        }
+    }
+
     let outcome = loop {
         tokio::select! {
             chunk = audio.recv() => match chunk {
                 Some(Captured::Samples(samples)) => {
+                    if let Some(tx) = &stream_tx {
+                        let _ = tx.send(samples.clone());
+                    }
                     if recorder.push(&samples) {
                         let _ = sink.send(RunEvent::Speech);
                     }
@@ -153,18 +232,10 @@ async fn drive(
                     }
                 }
                 Some(Captured::Lost(message)) => break Some(Err((Issue::Failed, message))),
-                None => break Some(Err((Issue::Failed, "the microphone stopped".to_owned()))),
+                None => break Some(Err((Issue::Failed, crate::host_text!("voiceMicStopped")))),
             },
-            Some(text) = partial_rx.recv() => {
-                partial = None;
+            Some(text) = recv_optional(&mut stream_partial_rx) => {
                 let _ = sink.send(RunEvent::Partial { text });
-            }
-            _ = ticker.tick() => {
-                if partial.is_none() && recorder.heard() && recorder.len() < samples(PARTIAL_LIMIT) {
-                    if let Some(context) = inner.cached_whisper() {
-                        partial = Some(spawn_partial(&context, recorder.audio().to_vec(), partial_tx.clone()));
-                    }
-                }
             }
             now = interrupted(signal) => match now {
                 Signal::Stop => break None,
@@ -173,57 +244,192 @@ async fn drive(
         }
     };
     drop(capture);
-    if let Some(flag) = partial {
-        flag.store(true, Ordering::Relaxed);
-    }
+    drop(stream_tx);
+
     if let Some(outcome) = outcome {
         return outcome;
     }
     if !recorder.heard() {
-        return Ok(Outcome::Heard(String::new()));
+        return Ok(empty_outcome());
     }
-    let whisper = tokio::select! {
-        loaded = whisper.wait() => loaded?,
-        () = cancelled(signal) => return Ok(Outcome::Cancelled),
+
+    let raw_recognized = if let Some(done_rx) = stream_done_rx {
+        let streamed = tokio::select! {
+            res = done_rx => res.ok().and_then(Result::ok),
+            () = cancelled(signal) => return Ok(Outcome::Cancelled),
+        };
+        if let Some(text) = streamed.filter(|t| !t.trim().is_empty()) {
+            text
+        } else {
+            let model = tokio::select! {
+                loaded = asr_handle.wait() => loaded?,
+                () = cancelled(signal) => return Ok(Outcome::Cancelled),
+            };
+            transcribe_batch(inner, request, model, recorder, &vocab, signal).await?
+        }
+    } else {
+        let model = tokio::select! {
+            loaded = asr_handle.wait() => loaded?,
+            () = cancelled(signal) => return Ok(Outcome::Cancelled),
+        };
+        transcribe_batch(inner, request, model, recorder, &vocab, signal).await?
     };
-    let clip = recorder.into_clip();
-    let finished =
-        tokio::task::spawn_blocking(move || transcribe::transcribe(&whisper, &clip, None));
+
+    let cleaned = post::clean_transcript(&raw_recognized, request.remove_fillers, &merged_dict);
+    if cleaned.is_empty() {
+        return Ok(empty_outcome());
+    }
+    if let Some(cleanup) = request.cleanup.as_ref().filter(|c| c.enabled) {
+        match post::cleanup_transcript(&cleaned, cleanup, &merged_dict).await {
+            Ok(polished) => {
+                return Ok(Outcome::Heard {
+                    text: polished,
+                    raw_text: Some(cleaned),
+                    cleanup_notice: None,
+                });
+            }
+            Err(notice) => {
+                return Ok(Outcome::Heard {
+                    text: cleaned.clone(),
+                    raw_text: Some(cleaned),
+                    cleanup_notice: Some(notice),
+                });
+            }
+        }
+    }
+    Ok(Outcome::Heard {
+        text: cleaned,
+        raw_text: None,
+        cleanup_notice: None,
+    })
+}
+
+async fn transcribe_batch(
+    inner: &Arc<Inner>,
+    request: &Request,
+    model: Arc<Model>,
+    recorder: Recorder,
+    vocab: &[String],
+    signal: &mut watch::Receiver<Signal>,
+) -> Result<String, Failure> {
+    let mut clip = recorder.into_clip();
+    if request.filter_silence {
+        if let Ok(vad_model) = inner.ensure_vad_loaded().await {
+            let clip_for_vad = clip.clone();
+            if let Ok(Ok(filtered)) = tokio::task::spawn_blocking(move || {
+                inference::filter_silence_vad(&vad_model, &clip_for_vad)
+            })
+            .await
+            {
+                if !filtered.is_empty() {
+                    clip = filtered;
+                }
+            }
+        }
+    }
+    let cancel_token = CancelToken::new();
+    let cancel_trigger = cancel_token.clone();
+    let lang = request.language.clone();
+    let vocab_owned = vocab.to_vec();
+    let finished = tokio::task::spawn_blocking(move || {
+        inference::transcribe_clip(
+            &model,
+            &clip,
+            lang.as_deref(),
+            &vocab_owned,
+            Some(&cancel_token),
+        )
+    });
     tokio::select! {
         text = finished => text
             .map_err(|error| (Issue::Failed, error.to_string()))?
-            .map(Outcome::Heard)
             .map_err(|message| (Issue::Failed, message)),
-        () = cancelled(signal) => Ok(Outcome::Cancelled),
+        () = cancelled(signal) => {
+            cancel_trigger.cancel();
+            Ok(String::new())
+        }
     }
 }
 
-fn halted(now: Signal) -> Result<Outcome, Failure> {
+fn spawn_stream_worker(
+    model: Arc<Model>,
+    language: Option<String>,
+    vocabulary: Vec<String>,
+    mut pcm_rx: mpsc::UnboundedReceiver<Vec<f32>>,
+    partial_tx: mpsc::UnboundedSender<String>,
+    done_tx: tokio::sync::oneshot::Sender<Result<String, String>>,
+) {
+    tokio::task::spawn_blocking(move || {
+        let session_opts = SessionOptions {
+            n_threads: inference::thread_count(),
+            ..Default::default()
+        };
+        let mut session = match model.session_with(&session_opts) {
+            Ok(s) => s,
+            Err(error) => {
+                let _ = done_tx.send(Err(error.to_string()));
+                return;
+            }
+        };
+        let run_opts = inference::build_run_options(&model, language.as_deref(), &vocabulary);
+        let stream_opts = inference::default_stream_options();
+        let mut stream = match session.stream(&run_opts, &stream_opts) {
+            Ok(s) => s,
+            Err(error) => {
+                let _ = done_tx.send(Err(error.to_string()));
+                return;
+            }
+        };
+        let mut last_sent = String::new();
+        while let Some(chunk) = pcm_rx.blocking_recv() {
+            if let Ok(update) = stream.feed(&chunk) {
+                if update.result_changed {
+                    let text = stream.text().full;
+                    if text != last_sent {
+                        last_sent = text.clone();
+                        let _ = partial_tx.send(text);
+                    }
+                }
+            }
+        }
+        let outcome = stream
+            .finalize()
+            .map(|_| stream.text().full)
+            .map_err(|error| error.to_string());
+        let _ = done_tx.send(outcome);
+    });
+}
+
+async fn recv_optional(rx: &mut Option<mpsc::UnboundedReceiver<String>>) -> Option<String> {
+    match rx {
+        Some(receiver) => receiver.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+fn empty_outcome() -> Outcome {
+    Outcome::Heard {
+        text: String::new(),
+        raw_text: None,
+        cleanup_notice: None,
+    }
+}
+
+fn halted_downloading(now: Signal) -> Result<Outcome, Failure> {
     match now {
         Signal::Stop => Err((
-            Issue::Loading,
-            "the speech model is still loading".to_owned(),
+            Issue::Downloading,
+            crate::host_text!("voiceStillDownloading"),
         )),
         _ => Ok(Outcome::Cancelled),
     }
 }
 
-fn spawn_partial(
-    whisper: &Arc<WhisperContext>,
-    audio: Vec<f32>,
-    out: mpsc::UnboundedSender<String>,
-) -> Arc<AtomicBool> {
-    let abort = Arc::new(AtomicBool::new(false));
-    let flag = abort.clone();
-    let whisper = whisper.clone();
-    tokio::task::spawn_blocking(move || {
-        if let Ok(text) = transcribe::transcribe(&whisper, &audio, Some(flag.clone())) {
-            if !flag.load(Ordering::Relaxed) {
-                let _ = out.send(text);
-            }
-        }
-    });
-    abort
+fn halted_loading(now: Signal) -> Result<Outcome, Failure> {
+    match now {
+        Signal::Stop => Err((Issue::Loading, crate::host_text!("voiceStillLoading"))),
+        _ => Ok(Outcome::Cancelled),
+    }
 }
 
 struct Recorder {
@@ -251,7 +457,7 @@ impl Recorder {
         let was_quiet = self.first_voice.is_none();
         self.pending.extend_from_slice(samples);
         let frames = self.pending.len() / FRAME;
-        for frame in self.pending.chunks_exact(FRAME).take(frames) {
+        for frame in self.pending.as_chunks::<FRAME>().0 {
             let level = (frame.iter().map(|s| s * s).sum::<f32>() / FRAME as f32).sqrt();
             if self.levels.len() == NOISE_WINDOW {
                 self.levels.pop_front();
@@ -271,14 +477,6 @@ impl Recorder {
 
     fn heard(&self) -> bool {
         self.first_voice.is_some()
-    }
-
-    fn len(&self) -> usize {
-        self.audio.len()
-    }
-
-    fn audio(&self) -> &[f32] {
-        &self.audio
     }
 
     fn done(&self) -> bool {

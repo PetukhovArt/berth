@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, shallowRef, watch, type Component } from 'vue';
-import { Activity, ArrowLeft, Bell, Bot, ExternalLink, FileJson, FileText, History, Keyboard, MessageSquare, Palette, Plug, RefreshCw, Search, SlidersHorizontal, Smartphone, SquareTerminal, Users, Waypoints } from '../../../shared/ui/icons';
+import { Activity, ArrowLeft, Bell, Bot, ExternalLink, FileJson, FileText, History, Keyboard, MessageSquare, Mic, Palette, Plug, RefreshCw, Search, SlidersHorizontal, Smartphone, SquareTerminal, Users, Waypoints } from '../../../shared/ui/icons';
 import { VButton, VInputText, VListbox, VMessage, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { ConnectorsPanel } from '../../../features/manage-connectors';
 import { RouterPanel } from '../../../features/edit-router';
@@ -18,11 +18,10 @@ import { KeymapPanel } from '../../../features/keymap-editor';
 import { RemotePanel, SshMachineRow } from '../../../features/remote-access';
 import { ProvidersPanel } from '../../../features/manage-providers';
 import { PushToggle } from '../../../features/web-push';
-import { VoiceModelsRow } from '../../../features/voice-input';
+import { VoiceSettingsPanel } from '../../../features/voice-input';
 import { UpdatesPanel } from '../../../features/update';
 import { DiagnosticsPanel } from '../../../features/diagnostics';
 import { DockLayoutRow } from '../../../features/dock-layout';
-import { voiceModels } from '../../../shared/lib/nativeVoice';
 import { hasBackend, isDesktop } from '../../../bridge';
 import SettingsJsonEditor from '../../../shared/ui/SettingsJsonEditor.vue';
 import { CATEGORIES, SETTINGS, SETTING_KEYS } from '../../../shared/config/settings/schema';
@@ -38,7 +37,7 @@ const category = shallowRef<CategoryId>('appearance');
 const rawMode = shallowRef(false);
 const picked = shallowRef(false);
 
-const CATEGORY_ICONS: Record<CategoryId, Component> = { appearance: Palette, terminal: SquareTerminal, sessions: History, providers: Bot, router: Waypoints, files: FileText, connectors: Plug, chat: MessageSquare, team: Users, remote: Smartphone, app: RefreshCw, keymap: Keyboard, notifications: Bell, diagnostics: Activity };
+const CATEGORY_ICONS: Record<CategoryId, Component> = { appearance: Palette, terminal: SquareTerminal, sessions: History, voice: Mic, providers: Bot, router: Waypoints, files: FileText, connectors: Plug, chat: MessageSquare, team: Users, remote: Smartphone, app: RefreshCw, keymap: Keyboard, notifications: Bell, diagnostics: Activity };
 
 const phone = useIsPhone();
 const categoryOptions = computed(() => CATEGORIES.map((entry) => ({ value: entry.id, label: t(entry.label) })));
@@ -68,15 +67,15 @@ const showTeam = computed(() => panelShown('team', `${t('hub.category').toLowerC
 const showUpdates = computed(() => isDesktop && panelShown('app', `${t('update.category').toLowerCase()} ${t('update.versions.keywords')}`));
 const showDiagnostics = computed(() => panelShown('diagnostics', `${t('diagnostics.category').toLowerCase()} ${t('diagnostics.keywords')}`));
 const showSshMachine = computed(() => isDesktop && panelShown('remote', `${t('remote.category').toLowerCase()} ${t('remote.def.ssh.label').toLowerCase()} ${t('remote.def.ssh.keywords')} remote.ssh`));
-const showDockLayout =computed(() => panelShown('appearance', `${t('settings.category.appearance').toLowerCase()} ${t('settings.layout.keywords')}`));
-const showVoiceModels =computed(() => Boolean(voiceModels.value?.supported) && panelShown('sessions', t('voice.models.keywords')));
+const showDockLayout = computed(() => panelShown('appearance', `${t('settings.category.appearance').toLowerCase()} ${t('settings.layout.keywords')}`));
+const showVoice = computed(() => panelShown('voice', `${t('voice.category').toLowerCase()} ${t('voice.keywords')}`));
 const showModelRates = computed(() => hasBackend && panelShown('sessions', `${t('access.rates.label').toLowerCase()} ${t('access.rates.keywords')} model_rates`));
 const groups = computed(() =>
   CATEGORIES.map((entry) => ({
     ...entry,
     keys: SETTING_KEYS.filter((key) => {
       const def = SETTINGS[key];
-      if (def.category !== entry.id || key === 'remote.ssh') return false;
+      if (def.category !== entry.id || key === 'remote.ssh' || def.category === 'voice') return false;
       if (!normalizedQuery.value) return entry.id === category.value;
       return [t(def.label), key, t(def.description)].some((field) => field.toLowerCase().includes(normalizedQuery.value));
     }),
@@ -246,13 +245,14 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
           <section v-if="showDockLayout" class="group" data-testid="settings-dock-layout">
             <DockLayoutRow />
           </section>
-          <section v-if="showVoiceModels" class="group" data-testid="settings-voice-models">
-            <VoiceModelsRow />
+          <section v-if="showVoice" class="group" data-testid="settings-voice">
+            <h2 v-if="normalizedQuery">{{ t('voice.category') }}</h2>
+            <VoiceSettingsPanel />
           </section>
           <section v-if="showModelRates" class="group" data-testid="settings-model-rates">
             <ModelRatesRow />
           </section>
-          <p v-if="!groups.length && !showConnectors && !showProviders && !showRouter && !showChat && !showTeam && !showVoiceModels && !showModelRates && !showUpdates && !showDockLayout && !showDiagnostics && !showSshMachine" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
+          <p v-if="!groups.length && !showConnectors && !showProviders && !showRouter && !showChat && !showTeam && !showVoice && !showModelRates && !showUpdates && !showDockLayout && !showDiagnostics && !showSshMachine" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
         </div>
       </div>
     </div>

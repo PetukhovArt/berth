@@ -4,12 +4,17 @@ import { Mic } from '../../../shared/ui/icons';
 import { VButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { voiceDownload } from '../../../shared/lib/nativeVoice';
-import { pushHolding, pushRecognising, stopWakeWord, voiceNotice, voiceTranscript, wakeArmed, wakePhrase, wakeSession } from '../model/voiceInput';
+import { pushHolding, pushLoading, pushRecognising, pushToggled, stopWakeWord, voiceNotice, voiceTranscript, wakeArmed, wakePhrase, wakeSession } from '../model/voiceInput';
 
 const status = computed(() => {
   const download = voiceDownload.value;
-  if (download) return t('voice.downloading', { percent: download.percent, total: download.totalMb });
-  if (pushHolding.value) return t('voice.holding');
+  if (download) {
+    return download.verifying
+      ? t('voice.verifying', { name: download.name })
+      : t('voice.downloading', { name: download.name, percent: download.percent, total: download.totalMb });
+  }
+  if (pushLoading.value) return t('voice.loadingModel');
+  if (pushHolding.value) return pushToggled.value ? t('voice.toggled') : t('voice.holding');
   if (pushRecognising.value) return t('voice.recognising');
   const session = wakeSession.value;
   if (!session) return '';
@@ -18,7 +23,7 @@ const status = computed(() => {
 </script>
 
 <template>
-  <div v-if="status || voiceNotice" class="voice" role="status" data-testid="voice-indicator" :data-mode="voiceDownload ? 'download' : pushHolding ? 'push' : wakeSession ? 'wake' : undefined">
+  <div v-if="status || voiceNotice" class="voice" role="status" data-testid="voice-indicator" :data-mode="voiceDownload ? 'download' : pushLoading ? 'loading' : pushHolding ? 'push' : wakeSession ? 'wake' : undefined">
     <template v-if="status">
       <Mic class="mic" :size="14" />
       <span class="status" data-testid="voice-status">{{ status }}</span>

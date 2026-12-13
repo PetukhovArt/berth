@@ -1,10 +1,12 @@
 mod capture;
-mod models;
+#[path = "engine.rs"]
+mod inference;
 mod run;
-mod transcribe;
+mod store;
 mod wake;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -12,44 +14,56 @@ use std::time::Duration;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::watch;
-use whisper_rs::WhisperContext;
+use transcribe_cpp::Model;
 
-use super::{Issue, ModelId, RunEvent, VoiceModels, MODELS_EVENT};
-use models::{Failure, Models};
+use super::catalog;
+use super::{Issue, ListenOptions, RunEvent, VoiceModels, MODELS_EVENT};
 use run::Signal;
+use store::{Failure, Store, WakeFiles};
 use wake::Spotter;
 
 const MODEL_DIR: &str = "voice";
-const UNLOAD_AFTER: Duration = Duration::from_secs(10 * 60);
+const DEFAULT_UNLOAD_SECS: u64 = 10 * 60;
 
 #[derive(Clone)]
 pub struct Engine {
     inner: Arc<Inner>,
 }
 
-type WhisperResult = Result<Arc<WhisperContext>, Failure>;
+type AsrResult = Result<Arc<Model>, Failure>;
 
-enum WhisperSlot {
+struct LoadedAsr {
+    model_id: String,
+    acceleration: String,
+    backend: String,
+    model: Arc<Model>,
+}
+
+enum AsrSlot {
     Empty,
-    Loading(watch::Receiver<Option<WhisperResult>>),
-    Loaded(Arc<WhisperContext>),
+    Loading {
+        model_id: String,
+        acceleration: String,
+        rx: watch::Receiver<Option<AsrResult>>,
+    },
+    Loaded(LoadedAsr),
 }
 
-pub enum WhisperHandle {
-    Ready(Arc<WhisperContext>),
-    Pending(watch::Receiver<Option<WhisperResult>>),
+pub enum AsrHandle {
+    Ready(Arc<Model>),
+    Pending(watch::Receiver<Option<AsrResult>>),
 }
 
-impl WhisperHandle {
-    pub async fn wait(self) -> WhisperResult {
+impl AsrHandle {
+    pub async fn wait(self) -> AsrResult {
         match self {
-            Self::Ready(context) => Ok(context),
+            Self::Ready(model) => Ok(model),
             Self::Pending(mut rx) => loop {
                 if let Some(result) = rx.borrow_and_update().clone() {
                     return result;
                 }
                 if rx.changed().await.is_err() {
-                    return Err((Issue::Failed, "the speech model stopped loading".to_owned()));
+                    return Err((Issue::Failed, crate::host_text!("voiceLoadStopped")));
                 }
             },
         }
@@ -58,11 +72,12 @@ impl WhisperHandle {
 
 struct Inner {
     app: AppHandle,
-    models: Models,
+    store: Store,
     active: Mutex<HashMap<u32, watch::Sender<Signal>>>,
     next_run: AtomicU32,
     idle: AtomicU64,
-    whisper: Mutex<WhisperSlot>,
+    asr: Mutex<AsrSlot>,
+    vad: Mutex<Option<Arc<Model>>>,
     spotter: Mutex<Option<Arc<Spotter>>>,
 }
 
@@ -76,11 +91,12 @@ impl Engine {
         Self {
             inner: Arc::new(Inner {
                 app,
-                models: Models::new(dir),
+                store: Store::new(dir),
                 active: Mutex::new(HashMap::new()),
                 next_run: AtomicU32::new(1),
                 idle: AtomicU64::new(0),
-                whisper: Mutex::new(WhisperSlot::Empty),
+                asr: Mutex::new(AsrSlot::Empty),
+                vad: Mutex::new(None),
                 spotter: Mutex::new(None),
             }),
         }
@@ -90,12 +106,7 @@ impl Engine {
         self.inner.snapshot()
     }
 
-    pub fn listen(
-        &self,
-        wake_phrase: Option<String>,
-        hands_free: bool,
-        sink: Channel<RunEvent>,
-    ) -> Result<u32, String> {
+    pub fn listen(&self, options: ListenOptions, sink: Channel<RunEvent>) -> Result<u32, String> {
         let id = self.inner.next_run.fetch_add(1, Ordering::Relaxed);
         let (signal, rx) = watch::channel(Signal::Go);
         self.inner
@@ -104,16 +115,42 @@ impl Engine {
             .unwrap_or_else(|e| e.into_inner())
             .insert(id, signal);
         self.inner.idle.fetch_add(1, Ordering::Relaxed);
+        let model_id = options
+            .model_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(catalog::DEFAULT_MODEL_ID)
+            .to_owned();
+        let acceleration = options
+            .acceleration
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("auto")
+            .to_owned();
+        let unload_after = options.unload_after_secs;
         let request = run::Request {
-            wake_phrase: wake_phrase
+            model_id,
+            language: options.language,
+            wake_phrase: options
+                .wake_phrase
                 .map(|phrase| phrase.trim().to_owned())
                 .filter(|phrase| !phrase.is_empty()),
-            hands_free,
+            hands_free: options.hands_free,
+            streaming: options.streaming,
+            filter_silence: options.filter_silence,
+            remove_fillers: options.remove_fillers,
+            acceleration,
+            microphone: options.microphone,
+            dictionary: options.dictionary,
+            repo_dir: options.repo_dir,
+            cleanup: options.cleanup,
         };
         let inner = self.inner.clone();
         tauri::async_runtime::spawn(async move {
             run::run(&inner, request, &sink, rx).await;
-            inner.finish(id);
+            inner.finish(id, unload_after);
         });
         Ok(id)
     }
@@ -126,13 +163,69 @@ impl Engine {
         self.inner.signal(run, Signal::Cancel);
     }
 
+    pub fn download_model(&self, model_id: String) -> Result<VoiceModels, String> {
+        let inner = self.inner.clone();
+        self.inner
+            .store
+            .start_model_download(&model_id, move || inner.publish())
+            .map_err(|(_, msg)| msg)?;
+        self.inner.publish();
+        Ok(self.inner.snapshot())
+    }
+
+    pub fn cancel_download(&self, model_id: String) -> Result<VoiceModels, String> {
+        self.inner.store.cancel_download(&model_id);
+        self.inner.publish();
+        Ok(self.inner.snapshot())
+    }
+
+    pub fn remove_model(&self, model_id: String) -> Result<VoiceModels, String> {
+        let active = self.inner.active.lock().unwrap_or_else(|e| e.into_inner());
+        if !active.is_empty() {
+            return Err(crate::host_text!("voiceListening"));
+        }
+        drop(active);
+        {
+            let mut slot = self.inner.asr.lock().unwrap_or_else(|e| e.into_inner());
+            let matches = match &*slot {
+                AsrSlot::Loaded(loaded) => loaded.model_id == model_id,
+                AsrSlot::Loading { model_id: id, .. } => id == &model_id,
+                AsrSlot::Empty => false,
+            };
+            if matches {
+                *slot = AsrSlot::Empty;
+            }
+        }
+        self.inner.store.remove_model(&model_id)?;
+        self.inner.publish();
+        Ok(self.inner.snapshot())
+    }
+
     pub fn remove_models(&self) -> Result<VoiceModels, String> {
         let active = self.inner.active.lock().unwrap_or_else(|e| e.into_inner());
         if !active.is_empty() {
             return Err(crate::host_text!("voiceListening"));
         }
+        drop(active);
         self.inner.unload();
-        self.inner.models.remove()?;
+        self.inner.store.remove_all()?;
+        self.inner.publish();
+        Ok(self.inner.snapshot())
+    }
+
+    pub fn link_local(&self, path: String) -> Result<VoiceModels, String> {
+        self.inner.store.link_local(&path)?;
+        self.inner.publish();
+        Ok(self.inner.snapshot())
+    }
+
+    pub fn unload_now(&self) -> Result<VoiceModels, String> {
+        let active = self.inner.active.lock().unwrap_or_else(|e| e.into_inner());
+        if !active.is_empty() {
+            return Err(crate::host_text!("voiceListening"));
+        }
+        drop(active);
+        self.inner.unload();
         self.inner.publish();
         Ok(self.inner.snapshot())
     }
@@ -140,14 +233,40 @@ impl Engine {
 
 impl Inner {
     fn snapshot(&self) -> VoiceModels {
-        self.models.settle();
+        self.store.settle();
+        let cat = catalog::catalog();
+        let hw = inference::discover_hardware();
+        let (loaded_model_id, loaded_backend) =
+            match &*self.asr.lock().unwrap_or_else(|e| e.into_inner()) {
+                AsrSlot::Loaded(loaded) => {
+                    (Some(loaded.model_id.clone()), Some(loaded.backend.clone()))
+                }
+                _ => (None, None),
+            };
+        let benchmark_tier = if hw.gpu_available {
+            "accelerated"
+        } else {
+            "cpu"
+        };
         VoiceModels {
             supported: true,
             dir: self
-                .models
+                .store
                 .dir()
                 .map(|dir| dir.to_string_lossy().into_owned()),
-            models: self.models.states(),
+            default_model_id: catalog::DEFAULT_MODEL_ID.to_owned(),
+            benchmark_source: format!("{} {}", cat.source, cat.source_version),
+            benchmark_tier: benchmark_tier.to_owned(),
+            loaded_model_id,
+            loaded_backend,
+            gpu_compiled: hw.gpu_compiled,
+            gpu_available: hw.gpu_available,
+            gpu_unavailable_reason: hw.gpu_unavailable_reason,
+            devices: hw.devices,
+            microphones: capture::list_devices(),
+            catalog: self.store.catalog_entries(),
+            wake: self.store.wake_state(),
+            vad: self.store.vad_state(),
         }
     }
 
@@ -162,15 +281,32 @@ impl Inner {
         }
     }
 
-    fn finish(self: &Arc<Self>, run: u32) {
+    fn finish(self: &Arc<Self>, run: u32, unload_after_secs: Option<u64>) {
         self.active
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&run);
         let ticket = self.idle.fetch_add(1, Ordering::Relaxed) + 1;
+        let delay_secs = match unload_after_secs {
+            Some(u64::MAX) => return,
+            Some(secs) => secs,
+            None => DEFAULT_UNLOAD_SECS,
+        };
+        if delay_secs == 0 {
+            let quiet = self
+                .active
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_empty();
+            if quiet {
+                self.unload();
+                self.publish();
+            }
+            return;
+        }
         let inner = self.clone();
         tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(UNLOAD_AFTER).await;
+            tokio::time::sleep(Duration::from_secs(delay_secs)).await;
             let idle = inner.idle.load(Ordering::Relaxed) == ticket;
             let quiet = inner
                 .active
@@ -179,65 +315,139 @@ impl Inner {
                 .is_empty();
             if idle && quiet {
                 inner.unload();
+                inner.publish();
             }
         });
     }
 
     fn unload(&self) {
-        *self.whisper.lock().unwrap_or_else(|e| e.into_inner()) = WhisperSlot::Empty;
+        *self.asr.lock().unwrap_or_else(|e| e.into_inner()) = AsrSlot::Empty;
+        self.vad.lock().unwrap_or_else(|e| e.into_inner()).take();
         self.spotter
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .take();
     }
 
-    async fn ensure(self: &Arc<Self>, id: ModelId) -> Result<(), Failure> {
+    async fn ensure_model(self: &Arc<Self>, model_id: &str) -> Result<PathBuf, Failure> {
         let inner = self.clone();
-        let outcome = self.models.ensure(id, move || inner.publish()).await;
+        let outcome = self
+            .store
+            .ensure_model(model_id, move || inner.publish())
+            .await;
         self.publish();
         outcome
     }
 
-    fn cached_whisper(&self) -> Option<Arc<WhisperContext>> {
-        match &*self.whisper.lock().unwrap_or_else(|e| e.into_inner()) {
-            WhisperSlot::Loaded(context) => Some(context.clone()),
+    async fn ensure_wake(self: &Arc<Self>) -> Result<WakeFiles, Failure> {
+        let inner = self.clone();
+        let outcome = self.store.ensure_wake(move || inner.publish()).await;
+        self.publish();
+        outcome
+    }
+
+    async fn ensure_vad_loaded(self: &Arc<Self>) -> Result<Arc<Model>, Failure> {
+        if let Some(model) = self.vad.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            return Ok(model);
+        }
+        let inner = self.clone();
+        let path = self.store.ensure_vad(move || inner.publish()).await?;
+        let model = tokio::task::spawn_blocking(move || inference::load_vad(&path))
+            .await
+            .map_err(|error| (Issue::Failed, error.to_string()))?
+            .map_err(|message| (Issue::Failed, message))?;
+        let arc = Arc::new(model);
+        *self.vad.lock().unwrap_or_else(|e| e.into_inner()) = Some(arc.clone());
+        Ok(arc)
+    }
+
+    fn cached_asr(&self, model_id: &str, acceleration: &str) -> Option<Arc<Model>> {
+        match &*self.asr.lock().unwrap_or_else(|e| e.into_inner()) {
+            AsrSlot::Loaded(loaded)
+                if loaded.model_id == model_id && loaded.acceleration == acceleration =>
+            {
+                Some(loaded.model.clone())
+            }
             _ => None,
         }
     }
 
-    fn start_whisper(self: &Arc<Self>) -> Result<WhisperHandle, Failure> {
-        let mut slot = self.whisper.lock().unwrap_or_else(|e| e.into_inner());
+    fn start_asr(self: &Arc<Self>, model_id: &str, acceleration: &str, path: PathBuf) -> AsrHandle {
+        let mut slot = self.asr.lock().unwrap_or_else(|e| e.into_inner());
         match &*slot {
-            WhisperSlot::Loaded(context) => return Ok(WhisperHandle::Ready(context.clone())),
-            WhisperSlot::Loading(rx) => return Ok(WhisperHandle::Pending(rx.clone())),
-            WhisperSlot::Empty => {}
+            AsrSlot::Loaded(loaded)
+                if loaded.model_id == model_id && loaded.acceleration == acceleration =>
+            {
+                return AsrHandle::Ready(loaded.model.clone());
+            }
+            AsrSlot::Loading {
+                model_id: id,
+                acceleration: acc,
+                rx,
+            } if id == model_id && acc == acceleration => {
+                return AsrHandle::Pending(rx.clone());
+            }
+            _ => {}
         }
-        let path = self.models.dictation_path()?;
         let (tx, rx) = watch::channel(None);
-        *slot = WhisperSlot::Loading(rx.clone());
+        *slot = AsrSlot::Loading {
+            model_id: model_id.to_owned(),
+            acceleration: acceleration.to_owned(),
+            rx: rx.clone(),
+        };
         drop(slot);
         let inner = self.clone();
+        let id_owned = model_id.to_owned();
+        let acc_owned = acceleration.to_owned();
         tauri::async_runtime::spawn(async move {
-            let loaded = tokio::task::spawn_blocking(move || transcribe::load(&path))
-                .await
-                .map_err(|error| (Issue::Failed, error.to_string()))
-                .and_then(|result| {
-                    result
-                        .map(Arc::new)
-                        .map_err(|message| (Issue::Failed, message))
-                });
-            {
-                let mut slot = inner.whisper.lock().unwrap_or_else(|e| e.into_inner());
-                if matches!(*slot, WhisperSlot::Loading(_)) {
-                    *slot = match &loaded {
-                        Ok(context) => WhisperSlot::Loaded(context.clone()),
-                        Err(_) => WhisperSlot::Empty,
-                    };
+            let acc_for_load = acc_owned.clone();
+            let loaded =
+                tokio::task::spawn_blocking(move || inference::load_asr(&path, &acc_for_load))
+                    .await
+                    .map_err(|error| (Issue::Failed, error.to_string()))
+                    .and_then(|result| result.map_err(|message| (Issue::Failed, message)));
+            let handle_result: AsrResult = match loaded {
+                Ok((model, backend)) => {
+                    let arc = Arc::new(model);
+                    {
+                        let mut slot = inner.asr.lock().unwrap_or_else(|e| e.into_inner());
+                        if matches!(
+                            &*slot,
+                            AsrSlot::Loading {
+                                model_id,
+                                acceleration,
+                                ..
+                            } if model_id == &id_owned && acceleration == &acc_owned
+                        ) {
+                            *slot = AsrSlot::Loaded(LoadedAsr {
+                                model_id: id_owned.clone(),
+                                acceleration: acc_owned.clone(),
+                                backend,
+                                model: arc.clone(),
+                            });
+                        }
+                    }
+                    inner.publish();
+                    Ok(arc)
                 }
-            }
-            let _ = tx.send(Some(loaded));
+                Err(err) => {
+                    let mut slot = inner.asr.lock().unwrap_or_else(|e| e.into_inner());
+                    if matches!(
+                        &*slot,
+                        AsrSlot::Loading {
+                            model_id,
+                            acceleration,
+                            ..
+                        } if model_id == &id_owned && acceleration == &acc_owned
+                    ) {
+                        *slot = AsrSlot::Empty;
+                    }
+                    Err(err)
+                }
+            };
+            let _ = tx.send(Some(handle_result));
         });
-        Ok(WhisperHandle::Pending(rx))
+        AsrHandle::Pending(rx)
     }
 
     async fn spotter(&self, phrase: &str) -> Result<Arc<Spotter>, Failure> {
@@ -250,7 +460,7 @@ impl Inner {
         {
             return Ok(spotter);
         }
-        let files = self.models.wake_files()?;
+        let files = self.store.wake_files()?;
         let phrase = phrase.to_owned();
         let spotter = tokio::task::spawn_blocking(move || Spotter::load(&files, &phrase))
             .await

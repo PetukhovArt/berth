@@ -128,8 +128,9 @@ function Get-VoiceSetup {
             Sort-Object { [version]$_.Name } | Select-Object -Last 1
         if ($msvc) { $buildEnv.VCToolsInstallDir = "$($msvc.FullName)\" }
     }
+    $vulkan = [bool]($env:VULKAN_SDK -and (Test-Path -LiteralPath (Join-Path $env:VULKAN_SDK 'Include\vulkan\vulkan.h')))
     $fallback = if ($missing.Count) { "voice input: building without the local speech engine, so the app uses the browser's speech recognition; install $($missing -join ' and ') to get it" }
-    [pscustomobject]@{ Fallback = $fallback; Env = $buildEnv }
+    [pscustomobject]@{ Fallback = $fallback; Env = $buildEnv; Vulkan = $vulkan }
 }
 
 function Format-BuildEnv($buildEnv) {
@@ -280,7 +281,8 @@ try {
             Add-Log $voiceFallback
             Write-Host $voiceFallback
         } else {
-            $appBuild += @('--features', 'voice')
+            $voiceFeatures = if ($voiceSetup.Vulkan) { 'voice,voice-vulkan' } else { 'voice' }
+            $appBuild += @('--features', $voiceFeatures)
             foreach ($name in $voiceSetup.Env.Keys) { Set-Item -Path "Env:$name" -Value $voiceSetup.Env[$name] }
             if ($voiceSetup.Env.Count) { Add-Log "voice build environment: $(Format-BuildEnv $voiceSetup.Env)" }
         }

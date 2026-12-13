@@ -3,7 +3,7 @@ import type { MessageKey } from '../../lib/i18n/i18n';
 import { isMac } from '../../lib/platform';
 import { tr } from '../../lib/i18n/translate';
 
-type Category = 'appearance' | 'terminal' | 'sessions' | 'providers' | 'router' | 'files' | 'connectors' | 'chat' | 'team' | 'remote' | 'app' | 'keymap' | 'notifications' | 'diagnostics';
+type Category = 'appearance' | 'terminal' | 'sessions' | 'voice' | 'providers' | 'router' | 'files' | 'connectors' | 'chat' | 'team' | 'remote' | 'app' | 'keymap' | 'notifications' | 'diagnostics';
 type Option = { readonly value: string; readonly label: MessageKey };
 type Base = { readonly label: MessageKey; readonly description: MessageKey; readonly category: Category };
 type BooleanDef = Base & { readonly type: 'boolean'; readonly default: boolean };
@@ -17,6 +17,7 @@ export const CATEGORIES = [
   { id: 'appearance', label: 'settings.category.appearance' },
   { id: 'terminal', label: 'settings.category.terminal' },
   { id: 'sessions', label: 'settings.category.sessions' },
+  { id: 'voice', label: 'voice.category' },
   { id: 'notifications', label: 'settings.category.notifications' },
   { id: 'providers', label: 'settings.category.providers' },
   { id: 'router', label: 'settings.category.router' },
@@ -491,12 +492,145 @@ export const SETTINGS = {
       { value: 'off', label: 'hot.mode.off' },
     ],
   },
+  'voice.model': {
+    type: 'string',
+    default: 'handy-computer/parakeet-ultra-gguf',
+    label: 'voice.settings.model.label',
+    description: 'voice.settings.model.description',
+    category: 'voice',
+  },
+  'voice.language': {
+    type: 'string',
+    default: 'auto',
+    label: 'voice.settings.language.label',
+    description: 'voice.settings.language.description',
+    category: 'voice',
+  },
+  'voice.microphone': {
+    type: 'string',
+    default: '',
+    label: 'voice.settings.microphone.label',
+    description: 'voice.settings.microphone.description',
+    category: 'voice',
+  },
+  'voice.shortcutMode': {
+    type: 'enum',
+    default: 'auto',
+    label: 'voice.settings.shortcutMode.label',
+    description: 'voice.settings.shortcutMode.description',
+    category: 'voice',
+    options: [
+      { value: 'auto', label: 'voice.settings.shortcutMode.auto' },
+      { value: 'hold', label: 'voice.settings.shortcutMode.hold' },
+      { value: 'toggle', label: 'voice.settings.shortcutMode.toggle' },
+    ],
+  },
   'voice.wakePhrase': {
     type: 'string',
     default: 'hey berth',
     label: 'voice.setting.label',
     description: 'voice.setting.description',
-    category: 'sessions',
+    category: 'voice',
+  },
+  'voice.filterSilence': {
+    type: 'boolean',
+    default: true,
+    label: 'voice.settings.filterSilence.label',
+    description: 'voice.settings.filterSilence.description',
+    category: 'voice',
+  },
+  'voice.removeFillers': {
+    type: 'boolean',
+    default: false,
+    label: 'voice.settings.removeFillers.label',
+    description: 'voice.settings.removeFillers.description',
+    category: 'voice',
+  },
+  'voice.streaming': {
+    type: 'boolean',
+    default: true,
+    label: 'voice.settings.streaming.label',
+    description: 'voice.settings.streaming.description',
+    category: 'voice',
+  },
+  'voice.acceleration': {
+    type: 'string',
+    default: 'auto',
+    label: 'voice.settings.acceleration.label',
+    description: 'voice.settings.acceleration.description',
+    category: 'voice',
+  },
+  'voice.unloadAfter': {
+    type: 'enum',
+    default: '10m',
+    label: 'voice.settings.unloadAfter.label',
+    description: 'voice.settings.unloadAfter.description',
+    category: 'voice',
+    options: [
+      { value: 'never', label: 'voice.settings.unloadAfter.never' },
+      { value: 'immediately', label: 'voice.settings.unloadAfter.immediately' },
+      { value: '2m', label: 'voice.settings.unloadAfter.2m' },
+      { value: '5m', label: 'voice.settings.unloadAfter.5m' },
+      { value: '10m', label: 'voice.settings.unloadAfter.10m' },
+      { value: '15m', label: 'voice.settings.unloadAfter.15m' },
+      { value: '1h', label: 'voice.settings.unloadAfter.1h' },
+    ],
+  },
+  'voice.dictionary': {
+    type: 'map',
+    default: {},
+    label: 'voice.settings.dictionary.label',
+    description: 'voice.settings.dictionary.description',
+    category: 'voice',
+  },
+  'voice.cleanup.enabled': {
+    type: 'boolean',
+    default: false,
+    label: 'voice.cleanup.enabled.label',
+    description: 'voice.cleanup.enabled.description',
+    category: 'voice',
+  },
+  'voice.cleanup.provider': {
+    type: 'enum',
+    default: 'anthropic_api',
+    label: 'voice.cleanup.provider.label',
+    description: 'voice.cleanup.provider.description',
+    category: 'voice',
+    options: [
+      { value: 'anthropic_api', label: 'voice.cleanup.provider.anthropic' },
+      { value: 'openai_api', label: 'voice.cleanup.provider.openai' },
+      { value: 'openrouter', label: 'voice.cleanup.provider.openrouter' },
+      { value: 'grok', label: 'voice.cleanup.provider.grok' },
+      { value: 'custom', label: 'voice.cleanup.provider.custom' },
+    ],
+  },
+  'voice.cleanup.model': {
+    type: 'string',
+    default: '',
+    label: 'voice.cleanup.model.label',
+    description: 'voice.cleanup.model.description',
+    category: 'voice',
+  },
+  'voice.cleanup.customUrl': {
+    type: 'string',
+    default: '',
+    label: 'voice.cleanup.customUrl.label',
+    description: 'voice.cleanup.customUrl.description',
+    category: 'voice',
+  },
+  'voice.cleanup.sendDraftContext': {
+    type: 'boolean',
+    default: false,
+    label: 'voice.cleanup.sendDraftContext.label',
+    description: 'voice.cleanup.sendDraftContext.description',
+    category: 'voice',
+  },
+  'voice.cleanup.prompt': {
+    type: 'string',
+    default: '',
+    label: 'voice.cleanup.prompt.label',
+    description: 'voice.cleanup.prompt.description',
+    category: 'voice',
   },
   'files.autoSave': {
     type: 'enum',

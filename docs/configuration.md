@@ -528,7 +528,23 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `sessions.unloadIdleAfter` | `5m` | Sessions | writes `session_idle_timeout`: `off`, `1m`, `5m`, `15m`, `30m` or `1h` |
 | `sessions.archiveEndedAfter` | `7d` | Sessions | writes `session_archive_after`: `off`, `1d`, `3d`, `7d`, `14d` or `30d` |
 | `workbench.hot` | `titlebar` | Sessions | session keys: `Alt+1` to `Alt+9` focus the Nth live session and `Ctrl+Tab` switches between recent ones; `off` turns them off |
-| `voice.wakePhrase` | `hey berth` | Sessions | the words that start a spoken prompt while the wake word is on (see [Voice](#voice)) |
+| `voice.model` | `handy-computer/parakeet-ultra-gguf` | Voice | local dictation model id (see [Voice](#voice)) |
+| `voice.language` | `auto` | Voice | recognition language: `auto` where supported or an ISO language code |
+| `voice.microphone` | `""` | Voice | preferred input device name; empty uses the system default |
+| `voice.shortcutMode` | `auto` | Voice | push-to-talk shortcut mode: `auto` (tap to toggle, hold to talk), `hold` or `toggle` |
+| `voice.wakePhrase` | `hey berth` | Voice | the words that start a spoken prompt while the wake word is on (see [Voice](#voice)) |
+| `voice.filterSilence` | `true` | Voice | trim silent stretches with Silero VAD before transcription |
+| `voice.removeFillers` | `false` | Voice | strip spoken hesitation filler words from transcripts |
+| `voice.streaming` | `true` | Voice | stream partial transcripts while speaking on models that support streaming |
+| `voice.acceleration` | `auto` | Voice | compute hardware for local speech inference: `auto`, `cpu` or `gpu:<device>` |
+| `voice.unloadAfter` | `10m` | Voice | idle unload timer for loaded speech weights: `never`, `immediately`, `2m`, `5m`, `10m`, `15m` or `1h` |
+| `voice.dictionary` | `{}` | Voice | personal preferred spellings mapping canonical term to comma-separated spoken variants |
+| `voice.cleanup.enabled` | `false` | Voice | opt-in LLM transcript cleanup pass after local transcription; audio is never sent |
+| `voice.cleanup.provider` | `anthropic_api` | Voice | cleanup provider: `anthropic_api`, `openai_api`, `openrouter`, `grok` or `custom` |
+| `voice.cleanup.model` | `""` | Voice | optional model override for transcript cleanup (required for `custom`) |
+| `voice.cleanup.customUrl` | `""` | Voice | OpenAI-compatible base URL when `voice.cleanup.provider` is `custom` |
+| `voice.cleanup.sendDraftContext` | `false` | Voice | include up to 400 characters around the chat cursor when running transcript cleanup |
+| `voice.cleanup.prompt` | `""` | Voice | optional custom system prompt override for transcript cleanup |
 | `notifications.needsFeedback` | `true` | Notifications | notify when an Agent waits for an answer: a toast while the window is focused and the session is not open, a system notification while it is not focused, and a push to the phone when push is on |
 | `notifications.finished` | `true` | Notifications | the same for an Agent that finished a turn nobody has seen |
 | `notifications.crashed` | `true` | Notifications | the same for an Agent that exited with an error |
@@ -587,16 +603,18 @@ On the phone the section says it works only in the desktop app.
 The desktop app on Windows and macOS, when it was built with the local speech engine (the installers from
 the GitHub releases have it; the install script builds it in when it finds LLVM and CMake, see [windows.md](windows.md#speech-engine) and
 [macos.md](macos.md)), recognises speech on your computer: dictation runs
-[whisper.cpp](https://github.com/ggml-org/whisper.cpp) with the multilingual `base` model and detects
-the language on its own, and the wake word runs a
+[transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) defaulting to Parakeet Ultra
+(`handy-computer/parakeet-ultra-gguf`, 25 languages including English and Russian) with Silero VAD
+silence filtering, and the wake word runs a
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) keyword spotter. Nothing you say leaves the
-machine. The models are not part of the app: the first time you dictate, the app downloads the
-dictation model (about 148 MB) into `%LOCALAPPDATA%\dev.berth.desktop\voice` on Windows or
-`~/Library/Application Support/dev.berth.desktop/voice` on macOS, and the first time you turn the wake word on
-it also downloads the keyword model (about 18 MB). The bar at the bottom of the window shows the
-download progress, and without a connection you get an error instead. Settings, `Sessions`, `Speech
-models` shows what is downloaded and where, and `Remove` deletes it; the next dictation downloads it
-again. The macOS app asks for microphone access the first time.
+machine unless you explicitly enable optional text-only transcript cleanup. Models cache in
+`%LOCALAPPDATA%\dev.berth.desktop\voice` on Windows or
+`~/Library/Application Support/dev.berth.desktop/voice` on macOS, are verified by size and SHA-256,
+and are reused across recordings, memory unloads and restarts without re-downloading. Settings > `Voice`
+lets you search, filter, sort, download, select, remove, link local `.gguf` files or folders, test any
+installed model with the microphone, configure personal and per-repo `.berth/voice-dictionary.json`
+dictionaries, and manage hardware, idle unload and optional transcript cleanup. The macOS app asks for
+microphone access the first time.
 
 The phone client in a browser, the Linux desktop app, and a desktop app built without the engine use the speech recognition built into the
 browser engine instead, so voice input works there only where that engine offers it (Chrome, Edge and

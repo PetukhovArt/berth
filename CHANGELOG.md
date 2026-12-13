@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Settings > Voice with Parakeet Ultra (`handy-computer/parakeet-ultra-gguf`) as the default local speech model via `transcribe.cpp`, searchable model catalog with benchmarks, local `.gguf` linking, mic model testing, Silero VAD silence filtering, filler removal, personal and per-repo `.berth/voice-dictionary.json` dictionaries, hardware and idle unload controls, opt-in text-only transcript cleanup, and verified model caching that distinguishes local loading from downloading (#140)
+
 - Added `x-*` blueprint extensions (including per-stage `x-berth` `isolation` and `semaphores` hints) and conditional `gates[].when` compilation to `berth blueprint check`, `compile` and `apply`
 - Added declarative webhook definitions (`docs/webhook.schema.json`) with token, URL-token and HMAC/GitLab/GitHub/Sentry signature verification, credential-header guards on `delivery_id_header`, and `berth webhook check <file>`
 - Added explicit definition inheritance (`worker_defaults` and isolated `scorer_defaults`, 3-state `Inherit`/`Clear`/`Set` overrides), `role_kind`, `secrets`, `network_policy` and `required_repos` (with `deferred`) to Agent Definitions (`docs/definition.schema.json`)

@@ -6,7 +6,7 @@ import { VButton, VMenu, VSelectButton, VTextarea, useIsPhone, vTooltip } from '
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { PlainKey } from '../../../shared/lib/i18n/translate';
 import { speechLang, useHoldToTalk, type HoldToTalkIssue } from '../../../shared/lib/dictation';
-import { acpReload, AttachmentChip, ContextMeter, describeError, listSlashCommands, matchSlashCommands, uploadName, uploadSrc, type AcpAttachmentUpload, type AcpChatCaps, type AcpConfigOption, type AcpMcpAction, type AcpMcpServer, type ContextFill, type PromptQuote, type SlashAction, type SlashCommand, type SlashSource, type TranscriptMessage, useAttachments } from '../../../entities/session';
+import { acpReload, AttachmentChip, ContextMeter, describeError, listSlashCommands, matchSlashCommands, uploadName, uploadSrc, useBerth, type AcpAttachmentUpload, type AcpChatCaps, type AcpConfigOption, type AcpMcpAction, type AcpMcpServer, type ContextFill, type PromptQuote, type SlashAction, type SlashCommand, type SlashSource, type TranscriptMessage, useAttachments } from '../../../entities/session';
 import { useDock } from '../../../shared/model/dock';
 import { openSettings } from '../../../shared/model/nav';
 import { isAvailable, showViewInActivePanel } from '../../../features/session-view-switch';
@@ -72,9 +72,25 @@ const ISSUES: Record<HoldToTalkIssue, PlainKey> = {
   empty: 'agents.sessionView.chatTalkEmpty',
   failed: 'agents.sessionView.chatTalkFailed',
   offline: 'voice.issue.offline',
+  downloading: 'voice.issue.downloading',
   loading: 'voice.issue.loading',
   phrase: 'voice.issue.phrase',
 };
+
+const { activeKey } = useDock();
+
+function draftContextForVoice() {
+  const text = draft.value;
+  if (!text) return undefined;
+  const el = input.value?.$el;
+  const start = el?.selectionStart ?? text.length;
+  const end = el?.selectionEnd ?? text.length;
+  return {
+    before: text.slice(Math.max(0, start - 400), start),
+    selected: end > start ? text.slice(start, Math.min(end, start + 400)) : undefined,
+    after: text.slice(end, end + 400),
+  };
+}
 
 const voice = useVoiceLoop({
   messages: () => props.messages,
@@ -94,11 +110,26 @@ const talk = useHoldToTalk({
   },
   onSpeech: () => voice.onSpeech(),
   onSettled: () => voice.onSettled(),
+  repoDir: () => {
+    const berth = useBerth();
+    if (!berth) return undefined;
+    for (const ws of berth.tree.value) {
+      for (const proj of ws.projects) {
+        for (const wt of proj.worktrees) {
+          if (props.worktreeId && wt.id === props.worktreeId) return wt.path;
+          if (activeKey.value && (wt.sessions.some((s) => s.key === activeKey.value) || wt.ended.some((s) => s.key === activeKey.value))) {
+            return wt.path;
+          }
+        }
+      }
+    }
+    return undefined;
+  },
+  draftContext: draftContextForVoice,
+  onCleanupNotice: (reason) => say(t('voice.cleanupSkipped', { reason }), NOTICE_MS),
   onIssue: (issue) => {
     if (voice.active.value && issue !== 'short' && issue !== 'empty') voice.end();
-    notice.value = t(ISSUES[issue]);
-    clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => (notice.value = ''), NOTICE_MS);
+    say(t(ISSUES[issue]), NOTICE_MS);
   },
 });
 
@@ -107,7 +138,6 @@ const showTalk = computed(() => talk.supported && secure);
 const talkBlocked = computed(() => !isDesktop && !showTalk.value);
 const showVoice = computed(() => phone.value && showTalk.value && voice.supported);
 const talkPanel = computed(() => phone.value && showTalk.value && !typing.value);
-const { activeKey } = useDock();
 const diffAvailable = computed(() => !!activeKey.value && isAvailable(activeKey.value, 'diff'));
 const quickSending = shallowRef(false);
 const quickMenu = useTemplateRef<InstanceType<typeof VMenu>>('quickMenu');
