@@ -84,7 +84,15 @@ pub struct FactoryRouting {
     #[serde(default, skip_serializing_if = "PreReviewExecutor::is_cli")]
     pub pre_review_executor: PreReviewExecutor,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dot_reviewer_public_key: Option<String>,
+    pub external_reviewer_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_reviewer_name: Option<String>,
+    #[serde(
+        default,
+        alias = "dot_reviewer_public_key",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub external_reviewer_public_key: Option<String>,
     #[serde(flatten)]
     pub extra: Table,
 }
@@ -94,7 +102,9 @@ impl FactoryRouting {
         self.stages.is_empty()
             && self.roles.is_empty()
             && self.pre_review_executor.is_cli()
-            && self.dot_reviewer_public_key.is_none()
+            && self.external_reviewer_id.is_none()
+            && self.external_reviewer_name.is_none()
+            && self.external_reviewer_public_key.is_none()
             && self.extra.is_empty()
     }
 }
@@ -104,7 +114,8 @@ impl FactoryRouting {
 pub enum PreReviewExecutor {
     #[default]
     Cli,
-    Dot,
+    #[serde(alias = "dot")]
+    External,
 }
 
 impl PreReviewExecutor {
@@ -363,7 +374,24 @@ pub fn parse(text: &str) -> Result<RouterFile, String> {
             file.schema_version
         ));
     }
-    if let Some(key) = &file.factory.dot_reviewer_public_key {
+    if let Some(id) = &file.factory.external_reviewer_id {
+        let valid = !id.is_empty()
+            && id.len() <= 64
+            && id.as_bytes()[0].is_ascii_alphanumeric()
+            && id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'));
+        if !valid {
+            return Err("factory.external_reviewer_id must be 1–64 letters, digits, hyphens or underscores and start with a letter or digit".into());
+        }
+    }
+    if let Some(name) = &file.factory.external_reviewer_name {
+        if name.trim().is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control)
+        {
+            return Err("factory.external_reviewer_name must be 1–80 printable characters".into());
+        }
+    }
+    if let Some(key) = &file.factory.external_reviewer_public_key {
         use base64::{engine::general_purpose::STANDARD, Engine as _};
         let valid = STANDARD.decode(key).is_ok_and(|der| {
             der.len() == 44
@@ -372,7 +400,7 @@ pub fn parse(text: &str) -> Result<RouterFile, String> {
                 ])
         });
         if !valid {
-            return Err("factory.dot_reviewer_public_key must be a base64-encoded Ed25519 public key (DER SPKI)".into());
+            return Err("factory.external_reviewer_public_key must be a base64-encoded Ed25519 public key (DER SPKI)".into());
         }
     }
     Ok(file)
@@ -414,19 +442,33 @@ pub fn render(file: &RouterFile) -> Result<String, String> {
     );
     extra_lines(&mut out, &file.extra);
     if !file.factory.pre_review_executor.is_cli()
-        || file.factory.dot_reviewer_public_key.is_some()
+        || file.factory.external_reviewer_id.is_some()
+        || file.factory.external_reviewer_name.is_some()
+        || file.factory.external_reviewer_public_key.is_some()
         || !file.factory.extra.is_empty()
     {
         out.push_str("\n[factory]\n");
-        if file.factory.pre_review_executor == PreReviewExecutor::Dot {
-            line(&mut out, "pre_review_executor", Value::String("dot".into()));
-        }
-        if let Some(key) = &file.factory.dot_reviewer_public_key {
+        if file.factory.pre_review_executor == PreReviewExecutor::External {
             line(
                 &mut out,
-                "dot_reviewer_public_key",
-                Value::String(key.clone()),
+                "pre_review_executor",
+                Value::String("external".into()),
             );
+        }
+        for (field, value) in [
+            ("external_reviewer_id", &file.factory.external_reviewer_id),
+            (
+                "external_reviewer_name",
+                &file.factory.external_reviewer_name,
+            ),
+            (
+                "external_reviewer_public_key",
+                &file.factory.external_reviewer_public_key,
+            ),
+        ] {
+            if let Some(value) = value {
+                line(&mut out, field, Value::String(value.clone()));
+            }
         }
         extra_lines(&mut out, &file.factory.extra);
     }

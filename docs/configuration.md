@@ -430,21 +430,23 @@ single agent conversation.
 
 ### Factory pre-review
 
-In Settings → LLM Router → Factory routing, choose who reviews the
+In the LLM Router, choose who reviews the
 candidate before verification in a single coordinator session. CLI is the
 default. The Pre-review CLI chain controls a separate role launched by
 Berth; a local reviewer invoked inside a single session still uses that
 session's harness.
 
-Dot is a separate executor, not a provider in the fallback chain.
-Selecting it without a trusted reviewer key leaves it waiting for
-connection. Set `factory.dot_reviewer_public_key` to the connected
-reviewer's Ed25519 public key (base64-encoded DER SubjectPublicKeyInfo);
-never put a private key in Router settings. A key alone does not start
-a reviewer: the worker also needs access to the authorized worktree and
-must be listening for a handoff. Jig checks the signed report against
-the candidate commit before advancing. Verification remains a separate
-step, and no CLI reviewer is substituted when Dot is unavailable.
+An external reviewer is a separate executor, not a provider in the
+fallback chain. Selecting it without a reviewer connection leaves it
+waiting. Set `factory.external_reviewer_id` to a stable identifier and
+`factory.external_reviewer_public_key` to that reviewer's Ed25519 public
+key (base64-encoded DER SubjectPublicKeyInfo). A display name is optional
+in `factory.external_reviewer_name`. Never put a private key in Router
+settings. A key alone does not start a reviewer: the worker also needs
+access to the authorized worktree and must poll or receive handoff
+notifications. Jig checks the reviewer identity, report signature and
+candidate commit before advancing. Verification remains a separate step,
+and no local reviewer is substituted if the external worker is offline.
 
 The factory coordinator pins the selection for its session. New
 settings apply to new sessions, not to an already selected reviewer.

@@ -8,12 +8,15 @@ use std::path::Path;
 fn route(file: &RouterFile, profile: &str) -> Value {
     let stage = "pre_review";
     match file.factory.pre_review_executor {
-        PreReviewExecutor::Dot => json!({
+        PreReviewExecutor::External => json!({
             "stage": stage,
-            "executor": "dot",
+            "executor": "external",
             "profile": profile,
-            "publicKey": file.factory.dot_reviewer_public_key,
-            "configured": file.factory.dot_reviewer_public_key.is_some(),
+            "reviewerId": file.factory.external_reviewer_id,
+            "reviewerName": file.factory.external_reviewer_name,
+            "publicKey": file.factory.external_reviewer_public_key,
+            "configured": file.factory.external_reviewer_id.is_some()
+                && file.factory.external_reviewer_public_key.is_some(),
         }),
         PreReviewExecutor::Cli => json!({ "stage": stage, "executor": "cli", "profile": profile }),
     }
@@ -83,20 +86,33 @@ fn connect_pinned_reviewer(
     folder: &Path,
     id: &str,
     mut selected: Value,
-    available: Option<&str>,
+    available: Option<&Value>,
 ) -> Result<Value> {
-    if selected["executor"] == "dot" && selected["publicKey"].is_null() {
+    if selected["executor"] == "external" && selected["configured"] != true {
         let keys = folder.join("reviewer-keys");
         let path = keys.join(format!("{id}.json"));
-        let public = match saved_route(&path)? {
-            Some(key) => Some(key),
+        let matches_reviewer = |value: &Value| {
+            value["reviewerId"].is_string()
+                && value["publicKey"].is_string()
+                && (selected["reviewerId"].is_null()
+                    || value["reviewerId"] == selected["reviewerId"])
+        };
+        let connection = match saved_route(&path)? {
+            Some(connection) => Some(connection),
             None => available
-                .map(|key| pin_route(&keys, id, &json!(key)))
+                .filter(|value| value["executor"] == "external" && value["configured"] == true)
+                .filter(|value| matches_reviewer(value))
+                .map(|value| pin_route(&keys, id, value))
                 .transpose()?,
         };
-        if let Some(key) = public {
-            ensure!(key.is_string(), "invalid pinned reviewer key");
-            selected["publicKey"] = key;
+        if let Some(connection) = connection {
+            ensure!(
+                matches_reviewer(&connection),
+                "invalid pinned reviewer connection"
+            );
+            selected["reviewerId"] = connection["reviewerId"].clone();
+            selected["reviewerName"] = connection["reviewerName"].clone();
+            selected["publicKey"] = connection["publicKey"].clone();
             selected["configured"] = json!(true);
         }
     }
@@ -123,11 +139,11 @@ pub fn run(project: Option<&str>, coordinator: Option<&str>) -> Result<()> {
     if let Some(id) = &session {
         validate_coordinator_id(id)?;
         if let Some(saved) = saved_route(&folder.join(format!("{id}.json")))? {
-            if saved["executor"] == "dot" && saved["publicKey"].is_null() {
-                let key = read_router()?.factory.dot_reviewer_public_key;
+            if saved["executor"] == "external" && saved["configured"] != true {
+                let available = route(&read_router()?, "full");
                 println!(
                     "{}",
-                    connect_pinned_reviewer(&folder, id, saved, key.as_deref())?
+                    connect_pinned_reviewer(&folder, id, saved, Some(&available))?
                 );
             } else {
                 println!("{saved}");
@@ -151,12 +167,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dot_choice_does_not_fall_back_to_cli_without_a_key() {
-        let file =
-            rules::parse("schema_version = 1\n[factory]\npre_review_executor = 'dot'").unwrap();
+    fn external_choice_does_not_fall_back_to_cli_without_a_key() {
+        let file = rules::parse("schema_version = 1\n[factory]\npre_review_executor = 'external'")
+            .unwrap();
         assert_eq!(
             route(&file, "full"),
-            json!({"stage":"pre_review","executor":"dot","profile":"full","publicKey":null,"configured":false})
+            json!({"stage":"pre_review","executor":"external","profile":"full","reviewerId":null,"reviewerName":null,"publicKey":null,"configured":false})
         );
         assert_eq!(
             route(&RouterFile::default(), "lite"),
@@ -176,7 +192,7 @@ mod tests {
     #[test]
     fn a_coordinator_keeps_its_reviewer_when_router_settings_change() {
         let directory = tempfile::tempdir().unwrap();
-        let first = json!({"executor":"dot","profile":"full","publicKey":"first"});
+        let first = json!({"executor":"external","profile":"full","reviewerId":"first","publicKey":"first","configured":true});
         let changed = json!({"executor":"cli","profile":"lite"});
         assert_eq!(pin_route(directory.path(), "run-a", &first).unwrap(), first);
         assert_eq!(
@@ -191,19 +207,22 @@ mod tests {
     }
 
     #[test]
-    fn a_waiting_dot_route_accepts_a_connection_once_without_changing_executor() {
+    fn a_waiting_external_route_accepts_only_the_same_reviewer_once() {
         let directory = tempfile::tempdir().unwrap();
-        let pending = json!({"executor":"dot","publicKey":null,"configured":false});
-        let connected =
-            connect_pinned_reviewer(directory.path(), "run-a", pending.clone(), Some("first"))
-                .unwrap();
+        let pending = json!({"executor":"external","reviewerId":"first-worker","publicKey":null,"configured":false});
+        let first = json!({"executor":"external","reviewerId":"first-worker","reviewerName":"First","publicKey":"first","configured":true});
+        let other = json!({"executor":"external","reviewerId":"different","publicKey":"second","configured":true});
         assert_eq!(
-            connected,
-            json!({"executor":"dot","publicKey":"first","configured":true})
-        );
-        assert_eq!(
-            connect_pinned_reviewer(directory.path(), "run-a", pending, Some("new-default"))
+            connect_pinned_reviewer(directory.path(), "run-a", pending.clone(), Some(&other))
                 .unwrap(),
+            pending
+        );
+        let connected =
+            connect_pinned_reviewer(directory.path(), "run-a", pending.clone(), Some(&first))
+                .unwrap();
+        assert_eq!(connected, first);
+        assert_eq!(
+            connect_pinned_reviewer(directory.path(), "run-a", pending, Some(&other)).unwrap(),
             connected
         );
     }
@@ -214,12 +233,13 @@ mod tests {
         let folder = directory.path();
         assert!(reviewer_route("../run-a", folder).is_err());
         assert!(reviewer_route("missing", folder).is_err());
-        let pending = json!({"executor":"dot","publicKey":null,"configured":false});
+        let pending = json!({"executor":"external","publicKey":null,"configured":false});
         pin_route(folder, "run-a", &pending).unwrap();
         pin_route(folder, "run-b", &json!({"executor":"cli"})).unwrap();
         assert_eq!(reviewer_route("run-a", folder).unwrap(), pending);
         assert!(!folder.join("reviewer-keys").exists());
-        let connected = connect_pinned_reviewer(folder, "run-a", pending, Some("first")).unwrap();
+        let selected = json!({"executor":"external","reviewerId":"first-worker","reviewerName":"First","publicKey":"first","configured":true});
+        let connected = connect_pinned_reviewer(folder, "run-a", pending, Some(&selected)).unwrap();
         assert_eq!(reviewer_route("run-a", folder).unwrap(), connected);
         assert_eq!(reviewer_route("run-b", folder).unwrap()["executor"], "cli");
     }
