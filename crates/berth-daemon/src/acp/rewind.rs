@@ -4,7 +4,7 @@ use super::AcpLive;
 use crate::registry::Daemon;
 use crate::status::HookEvent;
 use anyhow::{anyhow, bail, ensure, Context, Result};
-use berth_core::acp::{AcpItem, Rewind};
+use berth_core::acp::{AcpItem, OptionCategory, Rewind};
 use berth_core::host_text;
 use berth_core::{AgentId, ServerEvent};
 use serde_json::{json, Value};
@@ -78,7 +78,7 @@ impl Daemon {
     }
 
     pub(super) async fn acp_rewind_session(
-        &self,
+        self: &Arc<Self>,
         agent_id: &AgentId,
         live: &AcpLive,
         to: Option<String>,
@@ -102,6 +102,18 @@ impl Daemon {
             },
             Some(forked),
         );
+        let needs_warm = {
+            let state = live.state.lock().unwrap();
+            state.mcp.is_empty()
+                && state
+                    .options
+                    .iter()
+                    .find(|option| option.category == OptionCategory::Model)
+                    .is_some_and(|option| option.choices.iter().all(|c| c.description.is_none()))
+        };
+        if needs_warm {
+            self.acp_refresh_mcp_later(agent_id, live);
+        }
         Ok(())
     }
 

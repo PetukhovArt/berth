@@ -431,7 +431,7 @@ impl Daemon {
         self.acp_notice(agent_id, lines.join("\n"));
     }
 
-    async fn acp_clear_rewind(&self, agent_id: &AgentId, live: &AcpLive) -> Result<()> {
+    async fn acp_clear_rewind(self: &Arc<Self>, agent_id: &AgentId, live: &AcpLive) -> Result<()> {
         self.acp_rewind_session(agent_id, live, None).await?;
         let had_context = live.state.lock().unwrap().context.take().is_some();
         self.acp.persist.flush(&self.store, agent_id);
@@ -446,7 +446,11 @@ impl Daemon {
         Ok(())
     }
 
-    async fn acp_clear_new_session(&self, agent_id: &AgentId, live: &AcpLive) -> Result<()> {
+    async fn acp_clear_new_session(
+        self: &Arc<Self>,
+        agent_id: &AgentId,
+        live: &AcpLive,
+    ) -> Result<()> {
         let cwd = self.checkpoint_dir(agent_id)?;
         let opened = self
             .acp_open_session(agent_id, live, &cwd, None)
@@ -472,6 +476,7 @@ impl Daemon {
             from_seq: 0,
         });
         self.acp_push_state(agent_id, live);
+        self.acp_refresh_mcp_later(agent_id, live);
         Ok(())
     }
 }
