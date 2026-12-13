@@ -178,8 +178,8 @@ export const chat: Translation<typeof en> = {
     },
   },
   modelTier: {
-    deep: 'Глубокая',
-    flagship: 'Флагман',
+    deep: 'Max',
+    flagship: 'Pro',
     balanced: 'Баланс',
     fast: 'Быстрая',
   },

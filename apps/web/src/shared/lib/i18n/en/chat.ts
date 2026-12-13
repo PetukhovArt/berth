@@ -175,8 +175,8 @@ export const chat = {
     },
   },
   modelTier: {
-    deep: 'Deep',
-    flagship: 'Flagship',
+    deep: 'Max',
+    flagship: 'Pro',
     balanced: 'Balanced',
     fast: 'Fast',
   },
