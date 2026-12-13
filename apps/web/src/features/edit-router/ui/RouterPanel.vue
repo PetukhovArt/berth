@@ -140,14 +140,14 @@ onMounted(() => void reload());
         </div>
 
         <div class="executor" role="group" :aria-label="t('router.executor')">
-          <button type="button" class="executor-choice" :aria-pressed="activeExecutor === 'cli'" data-testid="router-pre-review-cli" :disabled="busy" @click="chooseExecutor('cli')">
+          <VButton type="button" unstyled class="executor-choice" :aria-pressed="activeExecutor === 'cli'" data-testid="router-pre-review-cli" :disabled="busy" @click="chooseExecutor('cli')">
             <SquareTerminal :size="16" aria-hidden="true" />
             <strong>{{ t('router.cliChoice') }}</strong>
-          </button>
-          <button type="button" class="executor-choice" :aria-pressed="activeExecutor === 'external'" data-testid="router-pre-review-external" :disabled="busy" @click="chooseExecutor('external')">
+          </VButton>
+          <VButton type="button" unstyled class="executor-choice" :aria-pressed="activeExecutor === 'external'" data-testid="router-pre-review-external" :disabled="busy" @click="chooseExecutor('external')">
             <Bot :size="16" aria-hidden="true" />
             <strong>{{ t('router.externalChoice') }}</strong>
-          </button>
+          </VButton>
         </div>
 
         <div v-if="activeExecutor === 'external'" class="route-summary" data-testid="router-external-summary">
