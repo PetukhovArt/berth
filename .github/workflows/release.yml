@@ -125,9 +125,11 @@ jobs:
         shell: bash
     env:
       VERSION: ${{ needs.gate.outputs.version }}
-      # whisper.cpp tunes itself to the CPU it is built on by default; an installer built on
-      # the runner's CPU would crash with an illegal instruction on an older one.
-      GGML_NATIVE: "OFF"
+      # transcribe.cpp (via ggml) tunes itself to the CPU it is built on by default; an installer
+      # built on the runner's CPU would crash with an illegal instruction on an older one.
+      # transcribe-cpp-sys passes TRANSCRIBE_CMAKE_ARGS and CMAKE_ARGS through to CMake.
+      TRANSCRIBE_CMAKE_ARGS: "-DGGML_NATIVE=OFF"
+      CMAKE_ARGS: "-DGGML_NATIVE=OFF"
     steps:
       - uses: actions/checkout@v4
 
@@ -223,10 +225,14 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          features="updater,voice"
+          if [ -n "${VULKAN_SDK:-}" ] && [ -f "$VULKAN_SDK/Include/vulkan/vulkan.h" ]; then
+            features="updater,voice,voice-vulkan"
+          fi
           pnpm exec tauri build \
             --target ${{ matrix.target }} \
             --bundles ${{ matrix.bundles }} \
-            --features updater,voice \
+            --features "$features" \
             --config src-tauri/tauri.release.conf.json \
             --config src-tauri/tauri.version.conf.json \
             --config src-tauri/tauri.release.voice-windows.conf.json

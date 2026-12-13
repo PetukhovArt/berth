@@ -7,8 +7,8 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, StreamConfig};
 use tokio::sync::mpsc;
 
-use super::super::Issue;
-use super::models::Failure;
+use super::super::{AudioInputDevice, Issue};
+use super::store::Failure;
 
 pub const SAMPLE_RATE: u32 = 16_000;
 const PARK: Duration = Duration::from_millis(100);
@@ -33,14 +33,41 @@ impl Drop for Capture {
     }
 }
 
-pub fn open() -> Result<(Capture, mpsc::UnboundedReceiver<Captured>), Failure> {
+pub fn list_devices() -> Vec<AudioInputDevice> {
+    let host = cpal::default_host();
+    let default_name = host
+        .default_input_device()
+        .and_then(|d| d.description().ok())
+        .map(|d| d.name().to_owned());
+    let Ok(devices) = host.input_devices() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for device in devices {
+        let Ok(desc) = device.description() else {
+            continue;
+        };
+        let name = desc.name().to_owned();
+        let is_default = default_name.as_deref() == Some(name.as_str());
+        out.push(AudioInputDevice {
+            id: name.clone(),
+            name,
+            is_default,
+        });
+    }
+    out
+}
+
+pub fn open(
+    preferred: Option<String>,
+) -> Result<(Capture, mpsc::UnboundedReceiver<Captured>), Failure> {
     let (tx, rx) = mpsc::unbounded_channel();
     let (opened_tx, opened_rx) = std_mpsc::channel::<Result<(), Failure>>();
     let stop = Arc::new(AtomicBool::new(false));
     let stop_flag = stop.clone();
     let thread = std::thread::Builder::new()
         .name("berth-voice-capture".to_owned())
-        .spawn(move || match start(tx) {
+        .spawn(move || match start(preferred.as_deref(), tx) {
             Ok(stream) => {
                 let _ = opened_tx.send(Ok(()));
                 while !stop_flag.load(Ordering::Relaxed) {
@@ -60,7 +87,7 @@ pub fn open() -> Result<(Capture, mpsc::UnboundedReceiver<Captured>), Failure> {
     match opened_rx.recv() {
         Ok(Ok(())) => Ok((capture, rx)),
         Ok(Err(failure)) => Err(failure),
-        Err(_) => Err((Issue::Failed, "the microphone thread stopped".to_owned())),
+        Err(_) => Err((Issue::Failed, crate::host_text!("voiceMicStopped"))),
     }
 }
 
@@ -72,10 +99,29 @@ fn classify(error: cpal::Error) -> Failure {
     (issue, error.to_string())
 }
 
-fn start(tx: mpsc::UnboundedSender<Captured>) -> Result<cpal::Stream, Failure> {
+fn pick_device(host: &cpal::Host, preferred: Option<&str>) -> Option<cpal::Device> {
+    if let Some(wanted) = preferred.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Ok(devices) = host.input_devices() {
+            for device in devices {
+                if device
+                    .description()
+                    .ok()
+                    .is_some_and(|d| d.name() == wanted)
+                {
+                    return Some(device);
+                }
+            }
+        }
+    }
+    host.default_input_device()
+}
+
+fn start(
+    preferred: Option<&str>,
+    tx: mpsc::UnboundedSender<Captured>,
+) -> Result<cpal::Stream, Failure> {
     let host = cpal::default_host();
-    let device = host
-        .default_input_device()
+    let device = pick_device(&host, preferred)
         .ok_or_else(|| (Issue::Failed, crate::host_text!("noMicrophone")))?;
     let supported = device.default_input_config().map_err(classify)?;
     let format = supported.sample_format();
@@ -88,10 +134,10 @@ fn start(tx: mpsc::UnboundedSender<Captured>) -> Result<cpal::Stream, Failure> {
         SampleFormat::I8 => build::<i8>(&device, config, tx),
         SampleFormat::U8 => build::<u8>(&device, config, tx),
         SampleFormat::F64 => build::<f64>(&device, config, tx),
-        other => {
+        _ => {
             return Err((
                 Issue::Failed,
-                format!("the microphone delivers {other:?} samples"),
+                crate::host_text!("voiceMicUnsupportedFormat"),
             ))
         }
     }?;

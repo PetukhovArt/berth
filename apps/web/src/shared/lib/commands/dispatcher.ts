@@ -52,6 +52,13 @@ function onKeyDown(event: KeyboardEvent): void {
   if (event.isComposing) return;
   const chord = chordFromEvent(event);
   if (!chord) return;
+  if (event.repeat) {
+    if (!capture) {
+      const context = readContext(event.target);
+      if (exactAction([chord], context)) swallow(event);
+    }
+    return;
+  }
   if (capture) {
     swallow(event);
     capture(chord);

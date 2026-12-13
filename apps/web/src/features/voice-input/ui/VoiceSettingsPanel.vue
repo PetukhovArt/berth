@@ -1,0 +1,351 @@
+<script setup lang="ts">
+import { computed, onMounted, shallowRef, watch } from 'vue';
+import { ChevronDown, ChevronRight, Cpu } from '../../../shared/ui/icons';
+import { VButton, VInputText, VMessage, VSelect, VToggleSwitch } from '../../../shared/ui/kit';
+import { describeError } from '../../../shared/api/connectors/api';
+import { useSettings } from '../../../shared/config/settings/store';
+import { useI18n } from '../../../shared/lib/i18n/i18n';
+import { refreshVoiceModels, unloadVoiceModel, voiceModels } from '../../../shared/lib/nativeVoice';
+import VoiceCleanupSection from './VoiceCleanupSection.vue';
+import VoiceDictionarySection from './VoiceDictionarySection.vue';
+import VoiceModelBrowser from './VoiceModelBrowser.vue';
+
+const { t } = useI18n();
+const { values, set } = useSettings();
+
+const advancedOpen = shallowRef(false);
+const unloading = shallowRef(false);
+const unloadError = shallowRef<string | null>(null);
+
+const state = computed(() => voiceModels.value);
+const supported = computed(() => state.value?.supported === true);
+
+const activeModel = computed(() => {
+  const id = values.value['voice.model'] || state.value?.defaultModelId || 'handy-computer/parakeet-ultra-gguf';
+  return state.value?.catalog.find((m) => m.id === id) ?? null;
+});
+
+const microphone = computed({
+  get: () => values.value['voice.microphone'],
+  set: (v: string) => set('voice.microphone', v),
+});
+const shortcutMode = computed({
+  get: () => values.value['voice.shortcutMode'],
+  set: (v: 'auto' | 'hold' | 'toggle') => set('voice.shortcutMode', v),
+});
+const wakePhrase = computed({
+  get: () => values.value['voice.wakePhrase'],
+  set: (v: string) => set('voice.wakePhrase', v),
+});
+const language = computed({
+  get: () => values.value['voice.language'],
+  set: (v: string) => set('voice.language', v),
+});
+const filterSilence = computed({
+  get: () => values.value['voice.filterSilence'],
+  set: (v: boolean) => set('voice.filterSilence', v),
+});
+const removeFillers = computed({
+  get: () => values.value['voice.removeFillers'],
+  set: (v: boolean) => set('voice.removeFillers', v),
+});
+const streaming = computed({
+  get: () => values.value['voice.streaming'],
+  set: (v: boolean) => set('voice.streaming', v),
+});
+const acceleration = computed({
+  get: () => values.value['voice.acceleration'],
+  set: (v: string) => set('voice.acceleration', v),
+});
+const unloadAfter = computed({
+  get: () => values.value['voice.unloadAfter'],
+  set: (v: 'never' | 'immediately' | '2m' | '5m' | '10m' | '15m' | '1h') => set('voice.unloadAfter', v),
+});
+
+const microphoneOptions = computed(() => [
+  { value: '', label: t('voice.settings.microphone.systemDefault') },
+  ...(state.value?.microphones ?? []).map((mic) => ({ value: mic.id, label: mic.name })),
+]);
+
+const shortcutModeOptions = computed(() => [
+  { value: 'auto', label: t('voice.settings.shortcutMode.auto') },
+  { value: 'hold', label: t('voice.settings.shortcutMode.hold') },
+  { value: 'toggle', label: t('voice.settings.shortcutMode.toggle') },
+]);
+
+const languageOptions = computed(() => {
+  const modelLangs = activeModel.value?.languages ?? [];
+  const langs = modelLangs.length ? modelLangs : ['en', 'ru'];
+  const list = langs.map((code) => ({ value: code, label: code.toUpperCase() }));
+  if (!modelLangs.length || activeModel.value?.supportsLanguageDetection !== false) {
+    return [{ value: 'auto', label: t('voice.settings.language.auto') }, ...list];
+  }
+  return list;
+});
+
+watch(
+  [activeModel, languageOptions],
+  ([model, options]) => {
+    if (!model || !model.languages.length || !options.length) return;
+    if (!options.some((opt) => opt.value === language.value)) {
+      set('voice.language', options[0]!.value);
+    }
+  },
+  { immediate: true },
+);
+
+const hardwareOptions = computed(() => [
+  { value: 'auto', label: t('voice.settings.acceleration.auto') },
+  { value: 'cpu', label: t('voice.settings.acceleration.cpu') },
+  ...(state.value?.devices ?? []).map((dev) => ({ value: `gpu:${dev.id}`, label: `${dev.description || dev.name} (${dev.kind})` })),
+]);
+
+const unloadOptions = computed(() => [
+  { value: 'never', label: t('voice.settings.unloadAfter.never') },
+  { value: 'immediately', label: t('voice.settings.unloadAfter.immediately') },
+  { value: '2m', label: t('voice.settings.unloadAfter.2m') },
+  { value: '5m', label: t('voice.settings.unloadAfter.5m') },
+  { value: '10m', label: t('voice.settings.unloadAfter.10m') },
+  { value: '15m', label: t('voice.settings.unloadAfter.15m') },
+  { value: '1h', label: t('voice.settings.unloadAfter.1h') },
+]);
+
+const loadedName = computed(() => {
+  const id = state.value?.loadedModelId;
+  if (!id) return null;
+  return state.value?.catalog.find((m) => m.id === id)?.name ?? id;
+});
+
+async function unloadNow() {
+  unloading.value = true;
+  unloadError.value = null;
+  try {
+    await unloadVoiceModel();
+  } catch (e) {
+    unloadError.value = describeError(e);
+  } finally {
+    unloading.value = false;
+  }
+}
+
+onMounted(() => {
+  void refreshVoiceModels().catch(() => undefined);
+});
+</script>
+
+<template>
+  <div class="voice-panel" data-testid="voice-settings-panel">
+    <VMessage v-if="!supported" severity="info" size="small" data-testid="voice-unsupported-banner">
+      {{ t('voice.settings.unsupportedBanner') }}
+    </VMessage>
+
+    <section class="section" data-testid="voice-section-audio">
+      <h2>{{ t('voice.settings.sectionAudio') }}</h2>
+
+      <div v-if="supported" class="row vr-field">
+        <div class="meta">
+          <span class="label">{{ t('voice.settings.microphone.label') }}</span>
+          <p class="hint">{{ t('voice.settings.microphone.description') }}</p>
+        </div>
+        <div class="control">
+          <VSelect v-model="microphone" :options="microphoneOptions" option-label="label" option-value="value" data-testid="voice-microphone" />
+        </div>
+      </div>
+
+      <div class="row vr-field">
+        <div class="meta">
+          <span class="label">{{ t('voice.settings.shortcutMode.label') }}</span>
+          <p class="hint">{{ t('voice.settings.shortcutMode.description') }}</p>
+        </div>
+        <div class="control">
+          <VSelect v-model="shortcutMode" :options="shortcutModeOptions" option-label="label" option-value="value" data-testid="voice-shortcut-mode" />
+        </div>
+      </div>
+
+      <div class="row vr-field">
+        <div class="meta">
+          <span class="label">{{ t('voice.setting.label') }}</span>
+          <p class="hint">{{ t('voice.setting.description') }}</p>
+        </div>
+        <div class="control">
+          <VInputText v-model="wakePhrase" data-testid="voice-wake-phrase" />
+        </div>
+      </div>
+
+      <div v-if="supported" class="row vr-field">
+        <div class="meta">
+          <span class="label">{{ t('voice.settings.language.label') }}</span>
+          <p class="hint">{{ t('voice.settings.language.description') }}</p>
+          <p v-if="activeModel && activeModel.languages.length === 1" class="hint">
+            {{ t('voice.settings.language.fixedHint', { lang: (activeModel.languages[0] ?? '').toUpperCase() }) }}
+          </p>
+          <p v-else-if="activeModel && !activeModel.supportsLanguageDetection" class="hint">
+            {{ t('voice.settings.language.manualOnlyHint') }}
+          </p>
+        </div>
+        <div class="control">
+          <VSelect v-model="language" :options="languageOptions" option-label="label" option-value="value" data-testid="voice-language" />
+        </div>
+      </div>
+
+      <div v-if="supported" class="row vr-field">
+        <div class="meta">
+          <span class="label">{{ t('voice.settings.filterSilence.label') }}</span>
+          <p class="hint">{{ t('voice.settings.filterSilence.description') }}</p>
+        </div>
+        <div class="control">
+          <VToggleSwitch v-model="filterSilence" :aria-label="t('voice.settings.filterSilence.label')" data-testid="voice-filter-silence" />
+        </div>
+      </div>
+
+      <div v-if="supported" class="row vr-field">
+        <div class="meta">
+          <span class="label">{{ t('voice.settings.removeFillers.label') }}</span>
+          <p class="hint">{{ t('voice.settings.removeFillers.description') }}</p>
+        </div>
+        <div class="control">
+          <VToggleSwitch v-model="removeFillers" :aria-label="t('voice.settings.removeFillers.label')" data-testid="voice-remove-fillers" />
+        </div>
+      </div>
+    </section>
+
+    <section v-if="supported" class="section" data-testid="voice-section-models">
+      <h2>{{ t('voice.settings.sectionModels') }}</h2>
+      <VoiceModelBrowser />
+    </section>
+
+    <section v-if="supported" class="section" data-testid="voice-section-advanced">
+      <VButton class="fold-trigger" text severity="secondary" size="small" :label="t('voice.settings.sectionAdvanced')" data-testid="voice-advanced-toggle" @click="advancedOpen = !advancedOpen">
+        <template #icon>
+          <ChevronDown v-if="advancedOpen" :size="14" />
+          <ChevronRight v-else :size="14" />
+        </template>
+      </VButton>
+
+      <div v-if="advancedOpen" class="advanced-body" data-testid="voice-advanced-body">
+        <div class="row vr-field">
+          <div class="meta">
+            <span class="label">{{ t('voice.settings.streaming.label') }}</span>
+            <p class="hint">{{ t('voice.settings.streaming.description') }}</p>
+            <p v-if="filterSilence" class="hint">{{ t('voice.settings.streaming.silenceConflict') }}</p>
+            <p v-else-if="activeModel && !activeModel.supportsStreaming" class="hint" data-testid="voice-streaming-unsupported">
+              {{ t('voice.settings.streaming.unsupported', { name: activeModel.name }) }}
+            </p>
+          </div>
+          <div class="control">
+            <VToggleSwitch v-model="streaming" :disabled="filterSilence || Boolean(activeModel && !activeModel.supportsStreaming)" :aria-label="t('voice.settings.streaming.label')" data-testid="voice-streaming" />
+          </div>
+        </div>
+
+        <div class="row vr-field">
+          <div class="meta">
+            <span class="label">{{ t('voice.settings.acceleration.label') }}</span>
+            <p class="hint">{{ t('voice.settings.acceleration.description') }}</p>
+            <p v-if="state?.gpuUnavailableReason" class="hint" data-testid="voice-gpu-reason">
+              {{ state.gpuUnavailableReason }}
+            </p>
+          </div>
+          <div class="control">
+            <VSelect v-model="acceleration" :options="hardwareOptions" option-label="label" option-value="value" data-testid="voice-acceleration" />
+          </div>
+        </div>
+
+        <div class="row vr-field">
+          <div class="meta">
+            <span class="label">{{ t('voice.settings.unloadAfter.label') }}</span>
+            <p class="hint">{{ t('voice.settings.unloadAfter.description') }}</p>
+            <p class="hint" data-testid="voice-loaded-state">
+              {{ loadedName ? t('voice.settings.loadedState', { model: loadedName, backend: state?.loadedBackend ?? 'cpu' }) : t('voice.settings.notLoadedState') }}
+            </p>
+          </div>
+          <div class="control unload-controls">
+            <VSelect v-model="unloadAfter" :options="unloadOptions" option-label="label" option-value="value" data-testid="voice-unload-after" />
+            <VButton size="small" severity="secondary" :label="t('voice.settings.unloadNow')" :disabled="unloading || !loadedName" data-testid="voice-unload-now" @click="unloadNow">
+              <template #icon><Cpu :size="14" /></template>
+            </VButton>
+          </div>
+        </div>
+        <VMessage v-if="unloadError" severity="error" size="small">{{ unloadError }}</VMessage>
+      </div>
+    </section>
+
+    <section class="section" data-testid="voice-section-dictionaries">
+      <h2>{{ t('voice.settings.sectionDictionaries') }}</h2>
+      <VoiceDictionarySection />
+    </section>
+
+    <section class="section" data-testid="voice-section-cleanup">
+      <h2>{{ t('voice.settings.sectionCleanup') }}</h2>
+      <VoiceCleanupSection />
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.voice-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vr-space-5);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vr-space-3);
+  padding-bottom: var(--vr-space-4);
+  border-bottom: 1px solid var(--vr-color-border);
+}
+
+.section:last-child {
+  border-bottom: none;
+}
+
+.section h2 {
+  margin: 0;
+  font-size: var(--vr-font-size-title);
+  font-weight: 600;
+}
+
+.row {
+  padding: var(--vr-space-2) 0;
+}
+
+.meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vr-space-1);
+  min-width: 0;
+}
+
+.label {
+  font-weight: 600;
+}
+
+.hint {
+  margin: 0;
+  font-size: var(--vr-font-size-xs);
+  color: var(--vr-color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.control {
+  display: flex;
+  align-items: center;
+  gap: var(--vr-space-2);
+}
+
+.unload-controls {
+  flex-wrap: wrap;
+}
+
+.fold-trigger {
+  align-self: flex-start;
+}
+
+.advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vr-space-2);
+  padding-left: var(--vr-space-2);
+}
+</style>

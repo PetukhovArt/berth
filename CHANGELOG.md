@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added Settings > Voice with Parakeet Ultra (`handy-computer/parakeet-ultra-gguf`) as the default local speech model via `transcribe.cpp`, searchable model catalog with benchmarks, local `.gguf` linking, mic model testing, Silero VAD silence filtering, filler removal, personal and per-repo `.berth/voice-dictionary.json` dictionaries, hardware and idle unload controls, opt-in text-only transcript cleanup, and verified model caching that distinguishes local loading from downloading (#140)
 - Added daemon-owned chat command catalog with command-vs-skill collision diagnostics, verified native `/compact` across Claude, Codex and ACP agents, HTML `/config`, `/skills`, `/plugins` and `/resume` controls, Codex permissions mode and native skill input, correlated FIFO permission/question queues, `--terminal` on `berth start`, and standalone worktree terminal launch from the session header (#141)
 - Added `x-*` blueprint extensions (including per-stage `x-berth` `isolation` and `semaphores` hints) and conditional `gates[].when` compilation to `berth blueprint check`, `compile` and `apply`
 - Added declarative webhook definitions (`docs/webhook.schema.json`) with token, URL-token and HMAC/GitLab/GitHub/Sentry signature verification, credential-header guards on `delivery_id_header`, and `berth webhook check <file>`
@@ -166,6 +167,7 @@
 - Changed the Channels section of the sidebar to also keep listed every Channel a person wrote in themselves; posts of Agents, rules and turn summaries do not count
 - Windows: Fixed Antigravity hooks opening a visible PowerShell/Windows Terminal window on each hook event by invoking built-in `curl.exe` directly from `cmd` and passing `-WindowStyle Hidden` to PowerShell hook commands
 - Fixed Factory and Work showing every single-session factory ticket in `triage`: the Work Item now moves to the stage of the role subagent the Agent runs and on by its report, and shows `live` while a role works, for Claude Code, Codex, Grok and Antigravity
+- Fixed duplicate voice-model downloads, added wake model recovery without clearing dictation models, and kept old Whisper files during upgrades
 - Fixed the jump-to-latest button in chat stretching into an oval instead of staying circular
 - Fixed the first hold-to-talk press after launch or idle failing with a downloading notice while the speech model loaded from disk: the microphone now starts recording immediately while Whisper loads in the background and stays cached
 - Fixed `berth resume` failing on Antigravity and other indexed conversations with no folder in the search index: the indexer and `resume` now look up the folder in Berth's database, fall back to the calling session's worktree or current directory, and accept `--dir` or `--project`

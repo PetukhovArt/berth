@@ -79,19 +79,6 @@ function Start-Berth {
     Start-Process -FilePath (Join-Path $current $exeName) -WorkingDirectory $current
 }
 
-function Find-Libclang {
-    $names = 'libclang.dll', 'clang.dll'
-    if ($env:LIBCLANG_PATH) {
-        if (Test-Path -LiteralPath $env:LIBCLANG_PATH -PathType Leaf) { return Split-Path -Parent $env:LIBCLANG_PATH }
-        if ($names | Where-Object { Test-Path -LiteralPath (Join-Path $env:LIBCLANG_PATH $_) }) { return $env:LIBCLANG_PATH }
-        return $null
-    }
-    $dirs = @('C:\Program Files\LLVM\bin', 'C:\Program Files (x86)\LLVM\bin', 'C:\LLVM\bin', (Join-Path $HOME 'scoop\apps\llvm\current\bin'))
-    $dirs += @(Get-ChildItem -Path 'C:\Program Files*\Microsoft Visual Studio\*\*\VC\Tools\Llvm' -Directory -ErrorAction SilentlyContinue |
-        ForEach-Object { (Join-Path $_.FullName 'bin'), (Join-Path $_.FullName 'x64\bin') })
-    $dirs | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'libclang.dll') } | Select-Object -First 1
-}
-
 function Find-CppVisualStudio {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (-not (Test-Path -LiteralPath $vswhere)) { return $null }
@@ -106,12 +93,6 @@ function Find-CppVisualStudio {
 function Get-VoiceSetup {
     $missing = @()
     $buildEnv = [ordered]@{}
-    $libclang = Find-Libclang
-    if (-not $libclang) {
-        $missing += 'LLVM (winget install LLVM.LLVM)'
-    } elseif (-not $env:CLANG_PATH -and -not (Get-Command clang -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath (Join-Path $libclang 'clang.exe'))) {
-        $buildEnv.CLANG_PATH = Join-Path $libclang 'clang.exe'
-    }
     $cmake = Get-Command cmake -ErrorAction SilentlyContinue
     if (-not $cmake) { $missing += 'CMake (winget install Kitware.CMake)' }
     $vs = Find-CppVisualStudio
@@ -128,8 +109,9 @@ function Get-VoiceSetup {
             Sort-Object { [version]$_.Name } | Select-Object -Last 1
         if ($msvc) { $buildEnv.VCToolsInstallDir = "$($msvc.FullName)\" }
     }
+    $vulkan = [bool]($env:VULKAN_SDK -and (Test-Path -LiteralPath (Join-Path $env:VULKAN_SDK 'Include\vulkan\vulkan.h')))
     $fallback = if ($missing.Count) { "voice input: building without the local speech engine, so the app uses the browser's speech recognition; install $($missing -join ' and ') to get it" }
-    [pscustomobject]@{ Fallback = $fallback; Env = $buildEnv }
+    [pscustomobject]@{ Fallback = $fallback; Env = $buildEnv; Vulkan = $vulkan }
 }
 
 function Format-BuildEnv($buildEnv) {
@@ -139,7 +121,7 @@ function Format-BuildEnv($buildEnv) {
 if ($CheckVoice) {
     $setup = Get-VoiceSetup
     if ($setup.Fallback) { Write-Host $setup.Fallback }
-    else { Write-Host "voice input: libclang, CMake and MSVC found, building with the local speech engine$(if ($setup.Env.Count) { " ($(Format-BuildEnv $setup.Env))" })" }
+    else { Write-Host "voice input: CMake and MSVC found, building with the local speech engine$(if ($setup.Env.Count) { " ($(Format-BuildEnv $setup.Env))" })" }
     exit 0
 }
 
@@ -280,7 +262,8 @@ try {
             Add-Log $voiceFallback
             Write-Host $voiceFallback
         } else {
-            $appBuild += @('--features', 'voice')
+            $voiceFeatures = if ($voiceSetup.Vulkan) { 'voice,voice-vulkan' } else { 'voice' }
+            $appBuild += @('--features', $voiceFeatures)
             foreach ($name in $voiceSetup.Env.Keys) { Set-Item -Path "Env:$name" -Value $voiceSetup.Env[$name] }
             if ($voiceSetup.Env.Count) { Add-Log "voice build environment: $(Format-BuildEnv $voiceSetup.Env)" }
         }

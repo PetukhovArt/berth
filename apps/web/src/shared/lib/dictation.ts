@@ -2,7 +2,7 @@ import { onBeforeUnmount, shallowRef } from 'vue';
 import { isDesktop } from '../../bridge';
 import { nativeEngine } from './nativeVoice';
 import { hostPlatform } from './platform';
-import type { DictationEngine, HoldToTalkIssue, Take } from './speechEngine';
+import type { DictationEngine, DraftContext, HoldToTalkIssue, Take } from './speechEngine';
 
 interface RecognitionResult {
   readonly isFinal: boolean;
@@ -38,11 +38,14 @@ export type { HoldToTalkIssue };
 
 type DictationOptions = {
   onSend: (text: string) => void | Promise<void>;
-  onIssue: (issue: HoldToTalkIssue) => void;
+  onIssue: (issue: HoldToTalkIssue, errorMessage?: string) => void;
+  onCleanupNotice?: (notice: string) => void;
   onSpeech?: () => void;
   onWoke?: () => void;
   onSettled?: () => void;
   wakePhrase?: () => string;
+  repoDir?: () => string | undefined;
+  draftContext?: () => DraftContext | undefined;
 };
 
 export function speechLang(): string {
@@ -126,6 +129,7 @@ export function useHoldToTalk(options: DictationOptions) {
 export function createDictation(options: DictationOptions) {
   const isSupported = () => nativeEngine?.supported === true || browserEngine.supported;
   const holding = shallowRef(false);
+  const loadingModel = shallowRef(false);
   const recognising = shallowRef(false);
   const cancelling = shallowRef(false);
   const transcript = shallowRef('');
@@ -139,19 +143,23 @@ export function createDictation(options: DictationOptions) {
     owner = null;
     take = null;
     holding.value = false;
+    loadingModel.value = false;
     recognising.value = false;
     cancelling.value = false;
     transcript.value = '';
   }
 
-  function finish(text: string, issue: HoldToTalkIssue | null) {
+  function finish(text: string, issue: HoldToTalkIssue | null, cleanupNotice?: string, errorMessage?: string) {
     const heldFor = Date.now() - startedAt;
     const free = handsFree;
     reset();
-    if (issue) options.onIssue(issue);
+    if (issue) options.onIssue(issue, errorMessage);
     else if (!text) {
       if (!free) options.onIssue(heldFor < MIN_HOLD_MS ? 'short' : 'empty');
-    } else void options.onSend(text);
+    } else {
+      if (cleanupNotice) options.onCleanupNotice?.(cleanupNotice);
+      void options.onSend(text);
+    }
     options.onSettled?.();
   }
 
@@ -161,11 +169,23 @@ export function createDictation(options: DictationOptions) {
     startedAt = Date.now();
     transcript.value = '';
     holding.value = true;
+    loadingModel.value = false;
     const token = {};
     owner = token;
     const opened = engine().open(
-      { handsFree: free, wakePhrase: free ? (options.wakePhrase?.() ?? '') : '' },
       {
+        handsFree: free,
+        wakePhrase: free ? (options.wakePhrase?.() ?? '') : '',
+        repoDir: options.repoDir?.(),
+        draftContext: options.draftContext?.(),
+      },
+      {
+        loading: () => {
+          if (owner === token) loadingModel.value = true;
+        },
+        listening: () => {
+          if (owner === token) loadingModel.value = false;
+        },
         woke: () => {
           if (owner === token) options.onWoke?.();
         },
@@ -175,8 +195,8 @@ export function createDictation(options: DictationOptions) {
         interim: (text) => {
           if (owner === token) transcript.value = text;
         },
-        end: (text, issue) => {
-          if (owner === token) finish(text, issue);
+        end: (text, issue, cleanupNotice, errorMessage) => {
+          if (owner === token) finish(text, issue, cleanupNotice, errorMessage);
         },
       },
     );
@@ -192,6 +212,7 @@ export function createDictation(options: DictationOptions) {
   function settle() {
     if (!holding.value || !take) return;
     holding.value = false;
+    loadingModel.value = false;
     recognising.value = true;
     take.stop();
   }
@@ -232,5 +253,21 @@ export function createDictation(options: DictationOptions) {
     settle();
   }
 
-  return { get supported() { return isSupported(); }, holding, recognising, cancelling, transcript, start, move, release, hold, letGo, listen, stopListening };
+  return {
+    get supported() {
+      return isSupported();
+    },
+    holding,
+    loadingModel,
+    recognising,
+    cancelling,
+    transcript,
+    start,
+    move,
+    release,
+    hold,
+    letGo,
+    listen,
+    stopListening,
+  };
 }

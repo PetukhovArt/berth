@@ -263,6 +263,17 @@ fn stored_key(kind: AiKind) -> Option<String> {
     secrets::load(&kind.secret_id()).ok()
 }
 
+#[cfg_attr(
+    not(all(feature = "voice", any(windows, target_os = "macos"))),
+    allow(
+        dead_code,
+        reason = "used by voice transcript cleanup when voice feature is enabled"
+    )
+)]
+pub(crate) fn api_key(kind: AiKind) -> Option<String> {
+    stored_key(kind)
+}
+
 fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }

@@ -32,11 +32,21 @@ const SPEECH_ENGINE_DLL: &str = "sherpa-onnx-c-api.dll";
 
 #[cfg(feature = "voice")]
 pub fn speech_engine_loads() -> bool {
+    load_dll(SPEECH_ENGINE_DLL)
+}
+
+#[cfg(feature = "voice-vulkan")]
+const VULKAN_DLL: &str = "vulkan-1.dll";
+
+#[cfg(feature = "voice-vulkan")]
+pub fn vulkan_loads() -> bool {
+    load_dll(VULKAN_DLL)
+}
+
+#[cfg(feature = "voice")]
+fn load_dll(dll: &str) -> bool {
     use windows_sys::Win32::System::LibraryLoader::LoadLibraryW;
-    let name: Vec<u16> = SPEECH_ENGINE_DLL
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
+    let name: Vec<u16> = dll.encode_utf16().chain(std::iter::once(0)).collect();
     !unsafe { LoadLibraryW(name.as_ptr()) }.is_null()
 }
 

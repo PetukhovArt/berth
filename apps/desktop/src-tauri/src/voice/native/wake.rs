@@ -5,7 +5,7 @@ use sherpa_onnx::{KeywordSpotter, KeywordSpotterConfig, OnlineStream};
 
 use super::super::Issue;
 use super::capture::SAMPLE_RATE;
-use super::models::{Failure, WakeFiles};
+use super::store::{Failure, WakeFiles};
 
 const WORD_START: char = '\u{2581}';
 const SCORE: f32 = 1.5;
@@ -24,19 +24,13 @@ pub struct Listener<'a> {
 impl Spotter {
     pub fn load(files: &WakeFiles, phrase: &str) -> Result<Self, Failure> {
         if !crate::platform::speech_engine_loads() {
-            return Err((
-                Issue::Failed,
-                "the wake word engine library is missing next to the app".to_owned(),
-            ));
+            return Err((Issue::Failed, crate::host_text!("voiceWakeLibraryMissing")));
         }
         let tokens = fs::read_to_string(&files.tokens)
             .map_err(|error| (Issue::Failed, error.to_string()))?;
-        let keywords = Vocabulary::parse(&tokens).keywords(phrase).ok_or_else(|| {
-            (
-                Issue::Phrase,
-                format!("\"{phrase}\" cannot be spotted: use English words"),
-            )
-        })?;
+        let keywords = Vocabulary::parse(&tokens)
+            .keywords(phrase)
+            .ok_or_else(|| (Issue::Phrase, crate::host_text!("voiceWakePhraseInvalid")))?;
         let mut config = KeywordSpotterConfig::default();
         config.model_config.transducer.encoder = Some(path(&files.encoder));
         config.model_config.transducer.decoder = Some(path(&files.decoder));
@@ -46,12 +40,8 @@ impl Spotter {
         config.keywords_score = SCORE;
         config.keywords_threshold = THRESHOLD;
         config.keywords_buf = Some(format!("{keywords}\n"));
-        let kws = KeywordSpotter::create(&config).ok_or_else(|| {
-            (
-                Issue::Failed,
-                "could not load the wake word model".to_owned(),
-            )
-        })?;
+        let kws = KeywordSpotter::create(&config)
+            .ok_or_else(|| (Issue::Failed, crate::host_text!("voiceWakeLoadFailed")))?;
         Ok(Self {
             phrase: phrase.to_owned(),
             kws,

@@ -6,7 +6,8 @@ import { VButton, VMenu, VSelectButton, VTextarea, useIsPhone, vTooltip } from '
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { PlainKey } from '../../../shared/lib/i18n/translate';
 import { speechLang, useHoldToTalk, type HoldToTalkIssue } from '../../../shared/lib/dictation';
-import { acpReload, AttachmentChip, ContextMeter, describeError, listSlashCommands, matchSlashCommands, uploadName, uploadSrc, type AcpAttachmentUpload, type AcpChatCaps, type AcpConfigOption, type AcpMcpAction, type AcpMcpServer, type ContextFill, type PromptQuote, type SlashAction, type SlashCommand, type SlashSource, type TranscriptMessage, useAttachments } from '../../../entities/session';
+import { voiceDownload } from '../../../shared/lib/nativeVoice';
+import { acpReload, AttachmentChip, ContextMeter, describeError, listSlashCommands, matchSlashCommands, uploadName, uploadSrc, useBerth, type AcpAttachmentUpload, type AcpChatCaps, type AcpConfigOption, type AcpMcpAction, type AcpMcpServer, type ContextFill, type PromptQuote, type SlashAction, type SlashCommand, type SlashSource, type TranscriptMessage, useAttachments } from '../../../entities/session';
 import { useDock } from '../../../shared/model/dock';
 import { openSettings } from '../../../shared/model/nav';
 import { isAvailable, showViewInActivePanel } from '../../../features/session-view-switch';
@@ -79,9 +80,25 @@ const ISSUES: Record<HoldToTalkIssue, PlainKey> = {
   empty: 'agents.sessionView.chatTalkEmpty',
   failed: 'agents.sessionView.chatTalkFailed',
   offline: 'voice.issue.offline',
+  downloading: 'voice.issue.downloading',
   loading: 'voice.issue.loading',
   phrase: 'voice.issue.phrase',
 };
+
+const { activeKey } = useDock();
+
+function draftContextForVoice() {
+  const text = draft.value;
+  if (!text) return undefined;
+  const el = input.value?.$el;
+  const start = el?.selectionStart ?? text.length;
+  const end = el?.selectionEnd ?? text.length;
+  return {
+    before: text.slice(Math.max(0, start - 400), start),
+    selected: end > start ? text.slice(start, Math.min(end, start + 400)) : undefined,
+    after: text.slice(end, end + 400),
+  };
+}
 
 const voice = useVoiceLoop({
   messages: () => props.messages,
@@ -101,11 +118,34 @@ const talk = useHoldToTalk({
   },
   onSpeech: () => voice.onSpeech(),
   onSettled: () => voice.onSettled(),
-  onIssue: (issue) => {
+  repoDir: () => {
+    const berth = useBerth();
+    if (!berth) return undefined;
+    if (props.worktreeId) {
+      for (const ws of berth.tree.value) {
+        for (const proj of ws.projects) {
+          const wt = proj.worktrees.find((item) => item.id === props.worktreeId);
+          if (wt) return wt.path;
+        }
+      }
+    }
+    if (activeKey.value) {
+      for (const ws of berth.tree.value) {
+        for (const proj of ws.projects) {
+          const wt = proj.worktrees.find(
+            (item) => item.sessions.some((s) => s.key === activeKey.value) || item.ended.some((s) => s.key === activeKey.value),
+          );
+          if (wt) return wt.path;
+        }
+      }
+    }
+    return undefined;
+  },
+  draftContext: draftContextForVoice,
+  onCleanupNotice: (reason) => say(t('voice.cleanupSkipped', { reason }), NOTICE_MS),
+  onIssue: (issue, errorMessage) => {
     if (voice.active.value && issue !== 'short' && issue !== 'empty') voice.end();
-    notice.value = t(ISSUES[issue]);
-    clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => (notice.value = ''), NOTICE_MS);
+    say(issue === 'failed' && errorMessage ? errorMessage : t(ISSUES[issue]), NOTICE_MS);
   },
 });
 
@@ -114,7 +154,6 @@ const showTalk = computed(() => talk.supported && secure);
 const talkBlocked = computed(() => !isDesktop && !showTalk.value);
 const showVoice = computed(() => phone.value && showTalk.value && voice.supported);
 const talkPanel = computed(() => phone.value && showTalk.value && !typing.value);
-const { activeKey } = useDock();
 const diffAvailable = computed(() => !!activeKey.value && isAvailable(activeKey.value, 'diff'));
 const quickSending = shallowRef(false);
 const quickMenu = useTemplateRef<InstanceType<typeof VMenu>>('quickMenu');
@@ -142,6 +181,11 @@ const voiceStatus = computed(() => {
   return talk.transcript.value ? t('chat.heard', { text: talk.transcript.value }) : t('agents.sessionView.chatVoiceListening');
 });
 const talkNote = computed(() => {
+  if (talk.holding.value && voiceDownload.value) {
+    const dl = voiceDownload.value;
+    return dl.verifying ? t('voice.verifying', { name: dl.name }) : t('voice.downloading', { name: dl.name, percent: dl.percent, total: dl.totalMb });
+  }
+  if (talk.loadingModel.value) return t('voice.loadingModel');
   if (talk.holding.value) return `${talk.transcript.value || t('agents.sessionView.chatTalkListening')} ${t('agents.sessionView.chatTalkHint')}`;
   if (talk.recognising.value) return t('voice.recognising');
   return notice.value;
@@ -925,9 +969,11 @@ function handsFree() {
 }
 
 .talk-note {
+  min-width: 0;
   margin: 0;
   font-size: var(--vr-font-size-sm);
   color: var(--vr-color-text-muted);
+  overflow-wrap: anywhere;
 }
 
 .talk-note[data-cancelling] {
