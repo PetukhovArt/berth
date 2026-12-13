@@ -199,7 +199,13 @@ way) and `moves` (how many times the Work Item moved from each state to each oth
 berth blueprint check <file> [--override <file>]
 berth blueprint compile <file> [--override <file>] --project <name> [--semaphore <name>]... [--no-skip] [--team-review [--to <branch>]]
 berth blueprint apply <file> [--override <file>] --project <name> [--semaphore <name>]... [--no-skip] [--team-review [--to <branch>]]
+berth factory-review-route [--project <name> | --coordinator <id>]
 ```
+
+`berth factory-review-route` prints the pre-review executor as JSON. In a
+factory coordinator, `--project` selects the project profile and pins the
+route for the session. A reviewer uses `--coordinator` to read that
+existing selection without changing it.
 
 A blueprint is a factory written once, in the format a harness publishes as a JSON Schema
 (`blueprint: 1`, such as jig's `blueprints/factory.json`): its states (`work`, `human`, `end`), the
