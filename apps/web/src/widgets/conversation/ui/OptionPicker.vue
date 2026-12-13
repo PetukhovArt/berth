@@ -18,7 +18,9 @@ const MODE_NAMES: Readonly<Record<string, PlainKey>> = {
 };
 const MODE_SEVERITY: Readonly<Record<string, 'info' | 'danger'>> = { plan: 'info', bypassPermissions: 'danger' };
 
+const trigger = useTemplateRef<{ $el: HTMLElement }>('trigger');
 const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
+defineExpose({ open: () => trigger.value?.$el.click() });
 const nameOf = (value: string, name: string) => {
   const key = props.kind === 'mode' ? MODE_NAMES[value] : undefined;
   return key ? t(key) : name;
@@ -42,7 +44,7 @@ function pick(value: unknown) {
 </script>
 
 <template>
-  <VButton v-tooltip="title" class="picker" :class="[`picker-${kind}`, { loud: severity !== 'secondary' }]" :label="current" icon-pos="right" text :severity="severity" size="small" aria-haspopup="listbox" :data-testid="`chat-${kind}`" :data-value="kind === 'mode' ? option.current : undefined" @click="popover?.toggle($event)">
+  <VButton ref="trigger" v-tooltip="title" class="picker" :class="[`picker-${kind}`, { loud: severity !== 'secondary' }]" :label="current" icon-pos="right" text :severity="severity" size="small" aria-haspopup="listbox" :data-testid="`chat-${kind}`" :data-value="kind === 'mode' ? option.current : undefined" @click="popover?.toggle($event)">
     <template #icon><ChevronDown :size="12" /></template>
   </VButton>
   <VPopover ref="popover">

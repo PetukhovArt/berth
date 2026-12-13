@@ -53,9 +53,15 @@ pub static PROFILE: Profile = Profile {
         user_skills_subpath: Some("skills"),
         user_commands_subpath: None,
         user_prompts_subpath: None,
+        shared_user_agents_skills: true,
         native_skill_input: false,
         writable_skills_rpc: false,
         writable_plugins_settings: false,
+        mcp_config_home_paths: &[
+            ".gemini/config/mcp_config.json",
+            ".gemini/antigravity/mcp_config.json",
+            ".gemini/antigravity-cli/settings.json",
+        ],
         config_gaps: &[(
             "trusted_workspaces",
             "Configured in ~/.gemini/antigravity-cli/settings.json",

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { shallowRef } from 'vue';
-import { VButton, VDialog, VMessage, vTooltip } from '../../../shared/ui/kit';
+import { computed, shallowRef } from 'vue';
+import { VButton, VDialog, VInputText, VMessage, vTooltip } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { describeError, listProjectConversations, resumeConversation, useBerth, useSessionDock, type OrphanedSession } from '../../../entities/session';
 
@@ -14,11 +14,18 @@ const loading = shallowRef(false);
 const busyId = shallowRef<string | null>(null);
 const error = shallowRef<string | null>(null);
 const items = shallowRef<OrphanedSession[]>([]);
+const query = shallowRef('');
+const filtered = computed(() => {
+  const q = query.value.trim().toLowerCase();
+  if (!q) return items.value;
+  return items.value.filter((item) => item.name.toLowerCase().includes(q) || item.kind.toLowerCase().includes(q));
+});
 
 async function open() {
   visible.value = true;
   error.value = null;
   items.value = [];
+  query.value = '';
   if (!props.worktreeId || !berth) return;
   const worktree = berth.entities.value.worktrees.get(props.worktreeId);
   if (!worktree) return;
@@ -54,14 +61,15 @@ defineExpose({ open });
   <VDialog v-model:visible="visible" modal :header="t('chat.resume.title')" :style="{ width: 'min(520px, 92vw)' }" data-testid="chat-resume-dialog">
     <div class="panel">
       <VMessage v-if="error" severity="error" :closable="false">{{ error }}</VMessage>
+      <VInputText v-if="items.length >= 8" v-model="query" size="small" :placeholder="t('common.kit.filterPlaceholder')" data-testid="chat-resume-filter" />
       <div v-if="loading && !items.length" class="empty" data-testid="chat-resume-loading">
         {{ t('common.loading') }}
       </div>
-      <div v-else-if="!loading && !error && !items.length" class="empty" data-testid="chat-resume-empty">
-        {{ t('chat.resume.empty') }}
+      <div v-else-if="!loading && !error && !filtered.length" class="empty" data-testid="chat-resume-empty">
+        {{ items.length ? t('common.noResults') : t('chat.resume.empty') }}
       </div>
-      <div v-else-if="items.length" class="list" data-testid="chat-resume-list">
-        <div v-for="item in items" :key="item.session_id" class="row" data-testid="chat-resume-item">
+      <div v-else-if="filtered.length" class="list" data-testid="chat-resume-list">
+        <div v-for="item in filtered" :key="item.session_id" class="row" data-testid="chat-resume-item">
           <div class="info">
             <span v-tooltip="item.name" class="name">{{ item.name }}</span>
             <span class="meta">{{ item.kind }} · {{ formatRelative(item.orphaned_at ?? item.created_at) }}</span>

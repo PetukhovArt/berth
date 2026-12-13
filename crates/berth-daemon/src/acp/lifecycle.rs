@@ -180,7 +180,17 @@ impl Daemon {
             SharedHooks::start(agent_id.clone(), cwd.to_path_buf(), setup.hooks);
         let servers = setup.servers;
         if !caps.mcp_status {
-            live.state.lock().unwrap().mcp = mcp::configured(&servers);
+            let mut list = mcp::configured(&servers);
+            if !self.acp.skip_terminal_spawn.load(Ordering::SeqCst) {
+                let kind = berth_core::AgentKind::of_provider(&live.provider_id);
+                let paths = crate::agent::of(kind).catalog.mcp_config_home_paths;
+                for server in mcp::configured_from_home(paths) {
+                    if !list.iter().any(|existing| existing.name == server.name) {
+                        list.push(server);
+                    }
+                }
+            }
+            live.state.lock().unwrap().mcp = list;
         }
         let params = |sid: &str| json!({"sessionId": sid, "cwd": cwd, "mcpServers": servers});
         if let Some(old) = previous_session {

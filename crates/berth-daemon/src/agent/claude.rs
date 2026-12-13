@@ -70,9 +70,11 @@ pub static PROFILE: Profile = Profile {
         user_skills_subpath: Some("skills"),
         user_commands_subpath: Some("commands"),
         user_prompts_subpath: None,
+        shared_user_agents_skills: false,
         native_skill_input: false,
         writable_skills_rpc: false,
         writable_plugins_settings: true,
+        mcp_config_home_paths: &[],
         config_gaps: &[
             ("auto_memory", "Managed in Claude settings.json"),
             ("custom_hooks", "Configured in .claude/settings.local.json"),

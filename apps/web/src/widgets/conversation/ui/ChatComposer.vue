@@ -34,6 +34,9 @@ const phone = useIsPhone();
 const draft = shallowRef('');
 const input = useTemplateRef<{ $el: HTMLTextAreaElement }>('input');
 const slashList = useTemplateRef<HTMLElement>('slashList');
+const modelPicker = useTemplateRef<InstanceType<typeof OptionPicker>>('modelPicker');
+const effortPicker = useTemplateRef<InstanceType<typeof OptionPicker>>('effortPicker');
+const modePicker = useTemplateRef<InstanceType<typeof OptionPicker>>('modePicker');
 const mcpPicker = useTemplateRef<InstanceType<typeof McpPicker>>('mcpPicker');
 const extensionsPanel = useTemplateRef<InstanceType<typeof ExtensionsPanel>>('extensionsPanel');
 const agentConfigPanel = useTemplateRef<InstanceType<typeof AgentConfigPanel>>('agentConfigPanel');
@@ -213,6 +216,10 @@ const DIRECT_ACTIONS: Readonly<Record<string, SlashAction>> = {
   config: 'config',
   skills: 'skills',
   resume: 'resume',
+  model: 'model',
+  effort: 'effort',
+  mode: 'mode',
+  permissions: 'mode',
   reload: 'reload',
   'reload-plugins': 'reload',
   'reload-skills': 'reload',
@@ -232,6 +239,9 @@ function actionOf(name: string | undefined): SlashAction | undefined {
   const fallback = DIRECT_ACTIONS[key];
   if (fallback === 'diff' && !diffAvailable.value) return undefined;
   if (fallback === 'mcp' && !props.mcp.length) return undefined;
+  if (fallback === 'model' && !modelOption.value) return undefined;
+  if (fallback === 'effort' && !effortOption.value) return undefined;
+  if (fallback === 'mode' && !modeOption.value) return undefined;
   return fallback;
 }
 
@@ -243,6 +253,9 @@ async function runAction(action: SlashAction) {
   draft.value = '';
   if (action === 'diff' && diffAvailable.value) showViewInActivePanel('diff');
   else if (action === 'mcp') mcpPicker.value?.open();
+  else if (action === 'model') modelPicker.value?.open();
+  else if (action === 'effort') effortPicker.value?.open();
+  else if (action === 'mode') modePicker.value?.open();
   else if (action === 'settings') openSettings();
   else if (action === 'config') void agentConfigPanel.value?.open();
   else if (action === 'skills') void extensionsPanel.value?.open('skill');
@@ -361,11 +374,15 @@ function pickItem(item: PopupItem) {
   if (popupKind.value === 'mention') {
     draft.value = mention.strip();
     attachments.addPath(item.key);
-  } else {
-    const action = actionOf(item.key);
-    if (action) void runAction(action);
-    else draft.value = `/${item.key} `;
+    input.value?.$el.focus();
+    return;
   }
+  const action = actionOf(item.key);
+  if (action) {
+    void runAction(action);
+    return;
+  }
+  draft.value = `/${item.key} `;
   input.value?.$el.focus();
 }
 
@@ -490,7 +507,7 @@ function handsFree() {
         <ul v-if="slashOpen" :id="listId" ref="slashList" class="slash" role="listbox" :aria-label="t(popupKind === 'mention' ? 'chat.mention.list' : 'chat.slash.list')" :data-testid="popupKind === 'mention' ? 'chat-mention-list' : 'chat-slash-list'">
           <li v-for="(item, index) in popupItems" :id="`${listId}-${index}`" :key="item.key" class="slash-item" role="option" :aria-selected="index === active" :data-name="item.key" :data-testid="popupKind === 'mention' ? 'chat-mention-item' : 'chat-slash-item'" @pointerdown.prevent @click="pickItem(item)">
             <span class="slash-name">{{ item.label }}</span>
-            <span v-if="item.description" class="slash-description">{{ item.description }}</span>
+            <span v-if="item.description" v-tooltip="item.description" class="slash-description">{{ item.description }}</span>
           </li>
         </ul>
         <div v-if="attachments.pending.value.length" class="quotes" data-testid="chat-pending-attachments">
@@ -532,10 +549,10 @@ function handsFree() {
               <template #icon><Paperclip :size="14" /></template>
             </VButton>
           </template>
-          <OptionPicker v-if="modelOption" :option="modelOption" kind="model" @pick="(id, value) => emit('option', id, value)" />
+          <OptionPicker v-if="modelOption" ref="modelPicker" :option="modelOption" kind="model" @pick="(id, value) => emit('option', id, value)" />
           <span v-else-if="modelChip" v-tooltip="modelChip" class="model" data-testid="chat-model">{{ modelChip }}</span>
-          <OptionPicker v-if="effortOption" :option="effortOption" kind="effort" @pick="(id, value) => emit('option', id, value)" />
-          <OptionPicker v-if="modeOption" :option="modeOption" kind="mode" @pick="(id, value) => emit('option', id, value)" />
+          <OptionPicker v-if="effortOption" ref="effortPicker" :option="effortOption" kind="effort" @pick="(id, value) => emit('option', id, value)" />
+          <OptionPicker v-if="modeOption" ref="modePicker" :option="modeOption" kind="mode" @pick="(id, value) => emit('option', id, value)" />
           <McpPicker v-if="mcp.length" ref="mcpPicker" :servers="mcp" :manage="caps?.mcp === 'toggle'" :refresh="refreshMcp" :control="controlMcp" />
           <ExtensionsPanel v-if="acpAgentId" ref="extensionsPanel" :agent-id="acpAgentId" />
           <AgentConfigPanel v-if="acpAgentId" ref="agentConfigPanel" :agent-id="acpAgentId" />

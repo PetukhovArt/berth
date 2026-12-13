@@ -1238,6 +1238,7 @@ async fn handle_client(
                 }
                 ClientRequest::AcpSessionState { req_id, agent } => {
                     let state = Box::new(daemon.acp_session(&agent));
+                    daemon.acp_warm_if_needed(&agent);
                     let _ = out_tx
                         .send(ServerEvent::AcpSessionState {
                             req_id,

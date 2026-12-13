@@ -51,14 +51,23 @@ pub(crate) fn build_with_user_dir(
     let mut commands = Vec::new();
     let mut command_names = HashSet::new();
     let mut non_skill_command_names = HashSet::new();
+    let mut runtime_descriptions: HashMap<String, String> = HashMap::new();
+    let mut hard_command_names = HashSet::new();
 
-    let mut push_command = |cmd: AcpCommand, is_skill: bool| {
+    let mut push_command = |cmd: AcpCommand, is_skill: bool, is_runtime: bool| {
         let key = cmd.name.trim_start_matches('/').to_ascii_lowercase();
         if key.is_empty() {
             return;
         }
         if !is_skill {
             non_skill_command_names.insert(key.clone());
+            if is_runtime {
+                runtime_descriptions
+                    .entry(key.clone())
+                    .or_insert_with(|| cmd.description.clone());
+            } else {
+                hard_command_names.insert(key.clone());
+            }
         }
         if !command_names.insert(key) {
             return;
@@ -72,7 +81,7 @@ pub(crate) fn build_with_user_dir(
     };
 
     for cmd in shared_commands(profile, caps, options, mcp) {
-        push_command(cmd, false);
+        push_command(cmd, false, false);
     }
 
     for cmd in runtime_commands {
@@ -88,22 +97,23 @@ pub(crate) fn build_with_user_dir(
                 source: cmd.source.clone().or_else(|| Some("runtime".into())),
             },
             cmd.source.as_deref() == Some("runtime-skill"),
+            true,
         );
     }
 
     if let Some(rel) = profile.catalog.project_commands_dir {
         for cmd in scan_commands(&cwd.join(rel), None, "project") {
-            push_command(cmd, false);
+            push_command(cmd, false, false);
         }
     }
     if let (Some(user), Some(sub)) = (user_dir, profile.catalog.user_commands_subpath) {
         for cmd in scan_commands(&user.join(sub), None, "user") {
-            push_command(cmd, false);
+            push_command(cmd, false, false);
         }
     }
     if let (Some(user), Some(sub)) = (user_dir, profile.catalog.user_prompts_subpath) {
         for cmd in scan_prompts(&user.join(sub)) {
-            push_command(cmd, false);
+            push_command(cmd, false, false);
         }
     }
 
@@ -122,7 +132,7 @@ pub(crate) fn build_with_user_dir(
                 Some(&plugin.short_name),
                 "plugin",
             ) {
-                push_command(cmd, false);
+                push_command(cmd, false, false);
             }
         }
     }
@@ -146,7 +156,12 @@ pub(crate) fn build_with_user_dir(
         if let Some(enabled) = skill_enabled_override(&skill_overrides, &skill.path) {
             skill.enabled = enabled;
         }
-        let conflict = non_skill_command_names.contains(&key);
+        let mirrored_by_runtime = !hard_command_names.contains(&key)
+            && runtime_descriptions
+                .get(&key)
+                .is_some_and(|desc| runtime_mirrors_skill(desc, &skill.description));
+        let conflict =
+            skill.user_invocable && non_skill_command_names.contains(&key) && !mirrored_by_runtime;
         let (unavailable_reason, conflict_command) = if conflict {
             (
                 Some(format!(
@@ -158,7 +173,7 @@ pub(crate) fn build_with_user_dir(
         } else {
             (None, None)
         };
-        if !conflict && skill.enabled {
+        if skill.user_invocable && !conflict && skill.enabled {
             let source = match skill.scope {
                 AcpExtensionScope::Project => "project",
                 AcpExtensionScope::User => "user",
@@ -182,7 +197,7 @@ pub(crate) fn build_with_user_dir(
                 }
             }
             skill_paths.insert(key, skill.path.clone());
-        } else if !conflict && !skill.enabled {
+        } else if !skill.user_invocable || (!conflict && !skill.enabled) {
             commands.retain(|c| !c.name.eq_ignore_ascii_case(&skill.name));
         }
         extensions.push(AcpExtension {
@@ -223,6 +238,17 @@ pub(crate) fn build_with_user_dir(
         for skill in scan_skills(&user.join(sub), None, AcpExtensionScope::User) {
             add_skill(skill, profile.catalog.writable_skills_rpc);
         }
+        if profile.catalog.shared_user_agents_skills {
+            if let Some(home) = home_from_user_dir(user) {
+                for skill in scan_skills(
+                    &home.join(crate::agent::setup::AGENTS_SKILLS),
+                    None,
+                    AcpExtensionScope::User,
+                ) {
+                    add_skill(skill, profile.catalog.writable_skills_rpc);
+                }
+            }
+        }
     }
     for plugin in &plugins {
         if plugin.enabled {
@@ -235,8 +261,36 @@ pub(crate) fn build_with_user_dir(
             }
         }
     }
+    drop(add_skill);
+
+    for cmd in runtime_commands {
+        let name = cmd.name.trim_start_matches('/');
+        let Some((prefix, _)) = name.split_once(':') else {
+            continue;
+        };
+        if prefix.eq_ignore_ascii_case("prompts") {
+            continue;
+        }
+        let is_mcp = mcp.iter().any(|m| m.name.eq_ignore_ascii_case(prefix));
+        let key = name.to_ascii_lowercase();
+        if is_mcp && seen_skills.insert(key) {
+            extensions.push(AcpExtension {
+                id: name.to_string(),
+                name: name.to_string(),
+                description: cmd.description.clone(),
+                kind: AcpExtensionKind::Skill,
+                scope: AcpExtensionScope::Plugin,
+                enabled: true,
+                writable: false,
+                path: None,
+                unavailable_reason: None,
+                conflict_command: None,
+            });
+        }
+    }
 
     for plugin in plugins {
+        let local_only = plugin.key.ends_with("@local");
         extensions.push(AcpExtension {
             id: plugin.key,
             name: plugin.short_name,
@@ -244,7 +298,7 @@ pub(crate) fn build_with_user_dir(
             kind: AcpExtensionKind::Plugin,
             scope: AcpExtensionScope::Plugin,
             enabled: plugin.enabled,
-            writable: profile.catalog.writable_plugins_settings,
+            writable: profile.catalog.writable_plugins_settings && !local_only,
             path: Some(plugin.install_path.display().to_string()),
             unavailable_reason: None,
             conflict_command: None,
@@ -326,7 +380,19 @@ struct DiscoveredSkill {
     description: String,
     scope: AcpExtensionScope,
     enabled: bool,
+    user_invocable: bool,
     path: PathBuf,
+}
+
+fn home_from_user_dir(user_dir: &Path) -> Option<&Path> {
+    let parent = user_dir.parent()?;
+    if parent
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(".gemini"))
+    {
+        return parent.parent();
+    }
+    Some(parent)
 }
 
 struct DiscoveredPlugin {
@@ -344,20 +410,46 @@ fn qualified(plugin: Option<&str>, name: &str) -> String {
     }
 }
 
-fn scan_skills(dir: &Path, plugin: Option<&str>, scope: AcpExtensionScope) -> Vec<DiscoveredSkill> {
+fn skill_files(dir: &Path, depth: usize) -> Vec<PathBuf> {
+    if depth == 0 {
+        return Vec::new();
+    }
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
-    let mut found: Vec<DiscoveredSkill> = entries
-        .flatten()
-        .filter_map(|entry| {
-            let skill_file = entry.path().join("SKILL.md");
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name == "node_modules" || name == ".git" {
+            continue;
+        }
+        let skill_file = path.join("SKILL.md");
+        if skill_file.is_file() {
+            out.push(skill_file);
+        } else {
+            out.extend(skill_files(&path, depth - 1));
+        }
+    }
+    out
+}
+
+fn scan_skills(dir: &Path, plugin: Option<&str>, scope: AcpExtensionScope) -> Vec<DiscoveredSkill> {
+    let mut found: Vec<DiscoveredSkill> = skill_files(dir, COMMAND_DEPTH)
+        .into_iter()
+        .filter_map(|skill_file| {
             let text = fs::read_to_string(&skill_file).ok()?;
             let meta = frontmatter(&text);
-            if meta.get("user-invocable").is_some_and(|v| v == "false") {
-                return None;
-            }
-            let dir_name = entry.file_name().to_string_lossy().into_owned();
+            let user_invocable = !meta.get("user-invocable").is_some_and(|v| v == "false");
+            let dir_name = skill_file
+                .parent()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
             let raw_name = meta.get("name").cloned().unwrap_or(dir_name);
             let name = qualified(plugin, &raw_name);
             Some(DiscoveredSkill {
@@ -366,6 +458,7 @@ fn scan_skills(dir: &Path, plugin: Option<&str>, scope: AcpExtensionScope) -> Ve
                 description: describe(&meta, &text),
                 scope,
                 enabled: true,
+                user_invocable,
                 path: skill_file,
             })
         })
@@ -412,8 +505,42 @@ fn scan_prompts(dir: &Path) -> Vec<AcpCommand> {
     found
 }
 
+fn plugin_manifest(install_path: &Path) -> (Option<String>, String) {
+    let manifest = read_json(&install_path.join(".claude-plugin").join("plugin.json"));
+    let name = manifest
+        .as_ref()
+        .and_then(|v| v.get("name"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let description = manifest
+        .as_ref()
+        .and_then(|v| v.get("description"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
+    (name, description)
+}
+
+fn expand_plugin_dir(raw: &str, user_dir: &Path) -> Option<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(rest) = trimmed
+        .strip_prefix("~/")
+        .or_else(|| trimmed.strip_prefix("~\\"))
+    {
+        return user_dir.parent().map(|home| home.join(rest));
+    }
+    Some(PathBuf::from(trimmed))
+}
+
 fn discover_plugins(user_dir: &Path, cwd: &Path) -> Vec<DiscoveredPlugin> {
     let mut enabled: BTreeMap<String, bool> = BTreeMap::new();
+    let mut local_dirs: Vec<PathBuf> = Vec::new();
     let project_claude = cwd.join(".claude");
     for settings in [
         user_dir.join("settings.json"),
@@ -430,29 +557,85 @@ fn discover_plugins(user_dir: &Path, cwd: &Path) -> Vec<DiscoveredPlugin> {
                 }
             }
         }
+        if let Some(raw_dirs) = value
+            .get("env")
+            .and_then(|e| e.get("CLAUDE_CODE_PLUGIN_DIRS"))
+            .and_then(Value::as_str)
+        {
+            for dir in std::env::split_paths(raw_dirs) {
+                if let Some(expanded) = expand_plugin_dir(&dir.to_string_lossy(), user_dir) {
+                    local_dirs.push(expanded);
+                }
+            }
+        }
     }
-    let Some(installed) = read_json(&user_dir.join("plugins").join("installed_plugins.json"))
-    else {
-        return Vec::new();
-    };
-    let Some(plugins) = installed.get("plugins").and_then(Value::as_object) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for (key, installs) in plugins {
-        let Some(path) = plugin_install_path(installs, cwd) else {
+    if let Ok(raw_dirs) = std::env::var("CLAUDE_CODE_PLUGIN_DIRS") {
+        for dir in std::env::split_paths(&raw_dirs) {
+            if let Some(expanded) = expand_plugin_dir(&dir.to_string_lossy(), user_dir) {
+                local_dirs.push(expanded);
+            }
+        }
+    }
+
+    let mut out: Vec<DiscoveredPlugin> = Vec::new();
+    if let Some(installed) = read_json(&user_dir.join("plugins").join("installed_plugins.json")) {
+        if let Some(plugins) = installed.get("plugins").and_then(Value::as_object) {
+            for (key, installs) in plugins {
+                let Some(path) = plugin_install_path(installs, cwd) else {
+                    continue;
+                };
+                let short_name = key.split('@').next().unwrap_or(key).to_string();
+                let is_enabled = enabled.get(key).copied().unwrap_or(false);
+                let (_, description) = plugin_manifest(&path);
+                out.push(DiscoveredPlugin {
+                    key: key.clone(),
+                    short_name,
+                    description,
+                    enabled: is_enabled,
+                    install_path: path,
+                });
+            }
+        }
+    }
+
+    let mut seen_local = HashSet::new();
+    for dir in local_dirs {
+        if !dir.is_dir() {
             continue;
-        };
-        let short_name = key.split('@').next().unwrap_or(key).to_string();
-        let is_enabled = enabled.get(key).copied().unwrap_or(false);
-        out.push(DiscoveredPlugin {
-            key: key.clone(),
-            short_name,
-            description: String::new(),
-            enabled: is_enabled,
-            install_path: path,
+        }
+        let norm = normalize_path_key(&dir);
+        if !seen_local.insert(norm) {
+            continue;
+        }
+        let (manifest_name, description) = plugin_manifest(&dir);
+        let short_name = manifest_name.unwrap_or_else(|| {
+            dir.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
         });
+        if short_name.is_empty() {
+            continue;
+        }
+        if let Some(existing) = out
+            .iter_mut()
+            .find(|p| p.short_name.eq_ignore_ascii_case(&short_name))
+        {
+            existing.enabled = true;
+            existing.install_path = dir;
+            if existing.description.is_empty() {
+                existing.description = description;
+            }
+        } else {
+            out.push(DiscoveredPlugin {
+                key: format!("{short_name}@local"),
+                short_name,
+                description,
+                enabled: true,
+                install_path: dir,
+            });
+        }
     }
+
     out.sort_by(|a, b| a.short_name.cmp(&b.short_name));
     out
 }
@@ -602,26 +785,68 @@ fn read_json(path: &Path) -> Option<Value> {
 
 fn frontmatter(text: &str) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
-    let mut lines = text.lines();
+    let mut lines = text.lines().peekable();
     if lines.next().map(str::trim) != Some("---") {
         return map;
     }
-    for line in lines {
+    while let Some(line) = lines.next() {
         if line.trim() == "---" {
             break;
         }
         if let Some((key, value)) = line.split_once(':') {
             let key = key.trim().to_ascii_lowercase();
-            let value = value
-                .trim()
-                .trim_matches(|c| c == '"' || c == '\'')
-                .to_string();
-            if !key.is_empty() && !value.is_empty() {
+            let raw = value.trim();
+            if key.is_empty() {
+                continue;
+            }
+            if matches!(raw, ">" | ">-" | ">+" | "|" | "|-" | "|+") {
+                let mut block = Vec::new();
+                while let Some(&next) = lines.peek() {
+                    if next.trim() == "---" {
+                        break;
+                    }
+                    if !next.is_empty() && !next.starts_with([' ', '\t']) {
+                        break;
+                    }
+                    lines.next();
+                    let trimmed = next.trim();
+                    if !trimmed.is_empty() {
+                        block.push(trimmed);
+                    }
+                }
+                let joined = block.join(" ");
+                if !joined.is_empty() {
+                    map.insert(key, joined);
+                }
+                continue;
+            }
+            let value = raw.trim_matches(|c| c == '"' || c == '\'').to_string();
+            if !value.is_empty() {
                 map.insert(key, value);
             }
         }
     }
     map
+}
+
+fn normalize_desc(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim_end_matches(['.', '…'])
+        .to_ascii_lowercase()
+}
+
+fn runtime_mirrors_skill(runtime_desc: &str, skill_desc: &str) -> bool {
+    let r = normalize_desc(runtime_desc);
+    let s = normalize_desc(skill_desc);
+    if r.is_empty() && s.is_empty() {
+        return true;
+    }
+    if r.is_empty() || s.is_empty() {
+        return false;
+    }
+    r == s || (r.len() >= 12 && s.starts_with(&r)) || (s.len() >= 12 && r.starts_with(&s))
 }
 
 fn describe(meta: &BTreeMap<String, String>, text: &str) -> String {

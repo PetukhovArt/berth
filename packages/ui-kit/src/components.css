@@ -142,6 +142,16 @@
   background: transparent;
 }
 
+:root .vr-listbox-flat .p-listbox-header {
+  padding: 0 0 var(--vr-space-2);
+}
+
+:root .vr-listbox-flat .p-listbox-filter {
+  height: var(--vr-size-control);
+  padding-block: 0;
+  font-size: var(--vr-font-size-control);
+}
+
 :root .vr-listbox-flat .p-listbox-list {
   padding: 0;
   gap: var(--vr-space-1);

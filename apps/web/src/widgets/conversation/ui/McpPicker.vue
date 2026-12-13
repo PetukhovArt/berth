@@ -47,12 +47,17 @@ async function run(server: AcpMcpServer, action: AcpMcpAction) {
 }
 
 async function reload() {
+  if (refreshing.value) return;
   refreshing.value = true;
   try {
     await props.refresh();
   } finally {
     refreshing.value = false;
   }
+}
+
+function onOpen() {
+  void reload();
 }
 
 function label(status: string | null): string {
@@ -86,7 +91,7 @@ function tone(status: string | null): string {
   <VButton ref="trigger" v-tooltip="t('chat.mcp.title')" class="picker" :label="String(servers.length)" text severity="secondary" size="small" aria-haspopup="dialog" data-testid="chat-mcp" @click="popover?.toggle($event)">
     <template #icon><Plug :size="12" /></template>
   </VButton>
-  <VPopover ref="popover">
+  <VPopover ref="popover" @show="onOpen">
     <div class="list" role="dialog" :aria-label="t('chat.mcp.title')" data-testid="chat-mcp-list">
       <VMessage v-if="actionError" severity="error" :closable="false" data-testid="chat-mcp-error">{{ actionError }}</VMessage>
       <template v-if="activeServers.length">
@@ -160,7 +165,7 @@ function tone(status: string | null): string {
 }
 
 .dot[data-tone='ok'] {
-  background: var(--vr-status-finished);
+  background: var(--vr-status-live);
 }
 
 .dot[data-tone='bad'] {

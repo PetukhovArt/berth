@@ -6,6 +6,14 @@ use berth_core::acp::{McpAccess, McpAction, McpServer};
 use berth_core::AgentId;
 use serde_json::{json, Value};
 use std::sync::Arc;
+use std::time::Duration;
+
+const PENDING_RETRY_DELAYS: &[Duration] = &[
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+    Duration::from_secs(8),
+];
 
 pub(super) fn configured(servers: &[Value]) -> Vec<McpServer> {
     servers
@@ -20,6 +28,36 @@ pub(super) fn configured(servers: &[Value]) -> Vec<McpServer> {
         .collect()
 }
 
+pub(super) fn configured_from_home(relative_paths: &[&str]) -> Vec<McpServer> {
+    let Some(home) = berth_core::env::home_dir() else {
+        return Vec::new();
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for rel in relative_paths {
+        let Ok(raw) = std::fs::read_to_string(home.join(rel)) else {
+            continue;
+        };
+        let Ok(doc) = serde_json::from_str::<Value>(&raw) else {
+            continue;
+        };
+        let Some(map) = doc.get("mcpServers").and_then(Value::as_object) else {
+            continue;
+        };
+        for name in map.keys() {
+            if seen.insert(name.clone()) {
+                out.push(McpServer {
+                    name: name.clone(),
+                    status: None,
+                    error: None,
+                    auth_url: None,
+                });
+            }
+        }
+    }
+    out
+}
+
 impl Daemon {
     pub(super) fn acp_refresh_mcp_later(self: &Arc<Self>, agent_id: &AgentId, live: &AcpLive) {
         if !live.capabilities.lock().unwrap().mcp_status {
@@ -28,8 +66,26 @@ impl Daemon {
         let daemon = self.clone();
         let agent_id = agent_id.clone();
         tokio::spawn(async move {
-            if let Err(error) = daemon.acp_refresh_mcp(&agent_id).await {
-                tracing::debug!(agent = %agent_id, error = %error, "MCP status not refreshed");
+            for delay in std::iter::once(Duration::ZERO).chain(PENDING_RETRY_DELAYS.iter().copied())
+            {
+                if !delay.is_zero() {
+                    tokio::time::sleep(delay).await;
+                }
+                if let Err(error) = daemon.acp_refresh_mcp(&agent_id).await {
+                    tracing::debug!(agent = %agent_id, error = %error, "MCP status not refreshed");
+                    return;
+                }
+                let has_pending = daemon.acp.get(&agent_id).is_some_and(|live| {
+                    live.state
+                        .lock()
+                        .unwrap()
+                        .mcp
+                        .iter()
+                        .any(|s| s.status.as_deref() == Some("pending"))
+                });
+                if !has_pending {
+                    return;
+                }
             }
         });
     }
@@ -93,8 +149,23 @@ impl Daemon {
             .request(MCP_STATUS, json!({"sessionId": sid}))
             .await
             .map_err(|error| anyhow!("{error}"))?;
-        live.state.lock().unwrap().mcp = serde_json::from_value(reply["servers"].clone())?;
-        self.acp_push_state(agent_id, &live);
+        let servers: Vec<McpServer> = serde_json::from_value(reply["servers"].clone())?;
+        let names_changed = {
+            let mut state = live.state.lock().unwrap();
+            let changed = state.mcp.len() != servers.len()
+                || state
+                    .mcp
+                    .iter()
+                    .zip(&servers)
+                    .any(|(a, b)| a.name != b.name);
+            state.mcp = servers;
+            changed
+        };
+        if names_changed {
+            self.acp_refresh_catalog(agent_id, &live);
+        } else {
+            self.acp_push_state(agent_id, &live);
+        }
         Ok(())
     }
 }

@@ -562,10 +562,61 @@ impl Daemon {
     }
 
     pub fn acp_session(&self, agent_id: &AgentId) -> AcpSessionState {
-        self.acp
-            .get(agent_id)
-            .map(|live| live.state.lock().unwrap().clone())
-            .unwrap_or_default()
+        if let Some(live) = self.acp.get(agent_id) {
+            return live.state.lock().unwrap().clone();
+        }
+        let mut state = AcpSessionState::default();
+        let Ok(Some(agent)) = self.store.get_agent(agent_id) else {
+            return state;
+        };
+        if agent.backend != berth_core::Backend::Chat {
+            return state;
+        }
+        let Ok(Some(worktree)) = self.store.get_worktree(&agent.worktree_id) else {
+            return state;
+        };
+        let cwd = crate::workspace_worktree::launch_dir(&self.store, &worktree);
+        let built = if self.acp.skip_terminal_spawn.load(Ordering::SeqCst) {
+            super::catalog::build_with_user_dir(
+                crate::agent::of(agent.kind),
+                &cwd,
+                None,
+                &state.caps,
+                &[],
+                &[],
+                &[],
+            )
+        } else {
+            super::catalog::build(agent.kind, &cwd, &state.caps, &[], &[], &[])
+        };
+        state.commands = built.commands;
+        state
+    }
+
+    pub(crate) fn acp_warm_if_needed(self: &Arc<Self>, agent_id: &AgentId) {
+        if self.acp.skip_terminal_spawn.load(Ordering::SeqCst) || self.acp.get(agent_id).is_some() {
+            return;
+        }
+        let Ok(Some(agent)) = self.store.get_agent(agent_id) else {
+            return;
+        };
+        if agent.backend != berth_core::Backend::Chat
+            || agent.archived
+            || agent.is_ended()
+            || matches!(
+                agent.status,
+                berth_core::AgentStatus::Terminated | berth_core::AgentStatus::Disconnected
+            )
+        {
+            return;
+        }
+        let daemon = self.clone();
+        let id = agent_id.clone();
+        tokio::spawn(async move {
+            if let Err(error) = daemon.acp_ensure(&id) {
+                tracing::debug!(agent = %id, error = %error, "ACP background warm skipped");
+            }
+        });
     }
 
     pub async fn acp_attachment(&self, blob: &str) -> Result<String> {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue';
-import { RefreshCw } from '../../../shared/ui/icons';
+import { computed, onUnmounted, shallowRef } from 'vue';
+import { Check, RefreshCw } from '../../../shared/ui/icons';
 import { VButton, VDialog, VMessage, VTag } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { acpGetExtensions, acpReload, acpSetExtension, describeError, type AcpExtension, type AcpExtensionKind } from '../../../entities/session';
@@ -12,9 +12,22 @@ const { t } = useI18n();
 const visible = shallowRef(false);
 const filterKind = shallowRef<AcpExtensionKind>('skill');
 const loading = shallowRef(false);
+const reloading = shallowRef(false);
+const reloaded = shallowRef(false);
 const busyId = shallowRef<string | null>(null);
 const error = shallowRef<string | null>(null);
 const items = shallowRef<AcpExtension[]>([]);
+let reloadedTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearReloaded() {
+  if (reloadedTimer) {
+    clearTimeout(reloadedTimer);
+    reloadedTimer = null;
+  }
+  reloaded.value = false;
+}
+
+onUnmounted(clearReloaded);
 
 const shown = computed(() => items.value.filter((item) => item.kind === filterKind.value));
 
@@ -34,6 +47,7 @@ async function open(kind: AcpExtensionKind) {
   filterKind.value = kind;
   items.value = [];
   error.value = null;
+  clearReloaded();
   visible.value = true;
   await load();
 }
@@ -54,17 +68,25 @@ async function toggle(item: AcpExtension) {
 }
 
 async function reload() {
-  if (loading.value || busyId.value) return;
-  loading.value = true;
+  if (loading.value || reloading.value || busyId.value) return;
+  reloading.value = true;
+  clearReloaded();
   error.value = null;
   try {
     await acpReload(props.agentId);
     await load();
     emit('refreshed');
+    if (!error.value) {
+      reloaded.value = true;
+      reloadedTimer = setTimeout(() => {
+        reloaded.value = false;
+        reloadedTimer = null;
+      }, 2500);
+    }
   } catch (e) {
     error.value = describeError(e);
   } finally {
-    loading.value = false;
+    reloading.value = false;
   }
 }
 
@@ -85,13 +107,31 @@ defineExpose({ open });
 </script>
 
 <template>
-  <VDialog v-model:visible="visible" modal :header="t(filterKind === 'plugin' ? 'chat.extensions.pluginsTitle' : 'chat.extensions.skillsTitle')" :style="{ width: 'min(560px, 92vw)' }" data-testid="chat-extensions-dialog">
-    <div class="panel">
-      <div class="bar">
-        <VButton :label="t('chat.extensions.reload')" severity="secondary" size="small" :disabled="loading || !!busyId" data-testid="chat-extensions-reload" @click="reload">
-          <template #icon><RefreshCw :size="13" /></template>
+  <VDialog v-model:visible="visible" modal :style="{ width: 'min(560px, 92vw)' }" data-testid="chat-extensions-dialog">
+    <template #header>
+      <div class="dialog-head">
+        <span class="dialog-title">
+          {{ t(filterKind === 'plugin' ? 'chat.extensions.pluginsTitle' : 'chat.extensions.skillsTitle') }}
+        </span>
+        <VTag v-if="shown.length" :value="String(shown.length)" severity="secondary" />
+        <VButton
+          :label="t(reloaded ? 'chat.extensions.reloaded' : 'chat.extensions.reload')"
+          :severity="reloaded ? 'success' : 'secondary'"
+          size="small"
+          :loading="reloading"
+          :disabled="loading || reloading || !!busyId"
+          class="reload-btn"
+          data-testid="chat-extensions-reload"
+          @click="reload"
+        >
+          <template #icon>
+            <Check v-if="reloaded" :size="13" />
+            <RefreshCw v-else :size="13" />
+          </template>
         </VButton>
       </div>
+    </template>
+    <div class="panel">
       <VMessage v-if="error" severity="error" :closable="false">{{ error }}</VMessage>
       <div v-if="loading && !shown.length" class="empty" data-testid="chat-extensions-loading">
         {{ t('common.loading') }}
@@ -129,15 +169,29 @@ defineExpose({ open });
 </template>
 
 <style scoped>
+.dialog-head {
+  display: flex;
+  flex: 1;
+  gap: var(--vr-space-2);
+  align-items: center;
+  min-width: 0;
+  padding-right: var(--vr-space-2);
+}
+
+.dialog-title {
+  font-size: var(--vr-font-size-md);
+  font-weight: 600;
+  color: var(--vr-color-text);
+}
+
+.reload-btn {
+  margin-left: auto;
+}
+
 .panel {
   display: flex;
   flex-direction: column;
   gap: var(--vr-space-3);
-}
-
-.bar {
-  display: flex;
-  justify-content: flex-end;
 }
 
 .list {

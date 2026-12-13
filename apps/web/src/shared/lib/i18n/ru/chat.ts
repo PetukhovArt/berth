@@ -82,6 +82,7 @@ export const chat: Translation<typeof en> = {
     skillsTitle: 'Навыки',
     pluginsTitle: 'Плагины',
     reload: 'Обновить',
+    reloaded: 'Обновлено',
     enable: 'Включить',
     disable: 'Выключить',
     readOnly: 'Только чтение',

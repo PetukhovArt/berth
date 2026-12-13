@@ -59,9 +59,11 @@ pub static PROFILE: Profile = Profile {
         user_skills_subpath: Some("skills"),
         user_commands_subpath: None,
         user_prompts_subpath: None,
+        shared_user_agents_skills: true,
         native_skill_input: false,
         writable_skills_rpc: false,
         writable_plugins_settings: false,
+        mcp_config_home_paths: &[],
         config_gaps: &[(
             "trusted_folders",
             "Configured in ~/.grok/trusted_folders.toml",

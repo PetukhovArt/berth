@@ -2,7 +2,16 @@
 import { shallowRef, useId } from 'vue';
 import { VDialog, VMessage, VSelect } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { acpGetConfig, describeError, setConfigOption, type AcpAgentConfig } from '../../../entities/session';
+import type { PlainKey } from '../../../shared/lib/i18n/translate';
+import { acpGetConfig, describeError, setConfigOption, type AcpAgentConfig, type AcpConfigOption } from '../../../entities/session';
+
+const MODE_NAMES: Readonly<Record<string, PlainKey>> = {
+  default: 'chat.mode.default',
+  acceptEdits: 'chat.mode.acceptEdits',
+  plan: 'chat.mode.plan',
+  bypassPermissions: 'chat.mode.bypassPermissions',
+  auto: 'chat.mode.auto',
+};
 
 const props = defineProps<{ agentId: string }>();
 
@@ -52,12 +61,31 @@ async function choose(id: string, value: string) {
   }
 }
 
+function formatGapSetting(setting: string): string {
+  const spaced = setting.replace(/_/g, ' ').trim();
+  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : setting;
+}
+
+function choicesFor(opt: AcpConfigOption) {
+  if (opt.category !== 'Mode') return opt.choices;
+  return opt.choices.map((c) => {
+    const key = MODE_NAMES[c.value];
+    return key ? { ...c, name: t(key) } : c;
+  });
+}
+
+function onPanelEscape(event: KeyboardEvent) {
+  if (document.querySelector('.p-select-overlay')) return;
+  event.stopPropagation();
+  visible.value = false;
+}
+
 defineExpose({ open });
 </script>
 
 <template>
   <VDialog v-model:visible="visible" modal :header="t('chat.config.title')" :style="{ width: 'min(520px, 92vw)' }" data-testid="chat-config-dialog">
-    <div class="panel">
+    <div class="panel" @keydown.escape="onPanelEscape">
       <VMessage v-if="error" severity="error" :closable="false">{{ error }}</VMessage>
       <div v-if="loading && !config" class="empty" data-testid="chat-config-loading">{{ t('common.loading') }}</div>
       <template v-else-if="config">
@@ -67,7 +95,7 @@ defineExpose({ open });
             <VSelect
               :input-id="`${baseId}-${opt.id}`"
               :model-value="opt.current"
-              :options="opt.choices"
+              :options="choicesFor(opt)"
               :disabled="savingId === opt.id"
               option-label="name"
               option-value="value"
@@ -79,7 +107,7 @@ defineExpose({ open });
         <div v-if="config.gaps.length" class="section" data-testid="chat-config-gaps">
           <h4 class="heading">{{ t('chat.config.gapsHeading') }}</h4>
           <div v-for="gap in config.gaps" :key="gap.setting" class="gap">
-            <span class="gap-name">{{ gap.setting }}</span>
+            <span class="gap-name">{{ formatGapSetting(gap.setting) }}</span>
             <span class="gap-reason">{{ gap.reason }}</span>
           </div>
         </div>

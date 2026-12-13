@@ -1,5 +1,6 @@
 use crate::registry::{relocation_prompt, Daemon};
 use anyhow::{ensure, Result};
+use berth_core::acp::AcpItem;
 use berth_core::host_text;
 use berth_core::{Agent, AgentId, ServerEvent, Worktree};
 use std::sync::atomic::Ordering;
@@ -55,6 +56,17 @@ impl Daemon {
             host_text!("daemon.waitForTurnEnd", "wait for the turn to end")
         );
         crate::model_access::renew_if_needed(&self.store, id).await?;
+        let had_conversation = self
+            .store
+            .acp_items_after(id, 0)
+            .map(|items| {
+                items.iter().any(|(_, raw)| {
+                    serde_json::from_str::<AcpItem>(raw).is_ok_and(|item| {
+                        matches!(item, AcpItem::User { .. } | AcpItem::Assistant { .. })
+                    })
+                })
+            })
+            .unwrap_or(false);
         let queue = std::mem::take(&mut live.state.lock().unwrap().queue);
         let next_id = live.next_queue_id.load(Ordering::SeqCst);
         self.acp.kill(id);
@@ -64,7 +76,7 @@ impl Daemon {
         self.broadcast_agent(id)?;
         let reopened = live.session_id().await?;
         ensure!(
-            reopened == conversation,
+            !had_conversation || reopened == conversation,
             host_text!(
                 "daemon.reloadNewConversation",
                 "the conversation could not be resumed; this is a new session"

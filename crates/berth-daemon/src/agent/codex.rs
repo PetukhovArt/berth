@@ -66,9 +66,11 @@ pub static PROFILE: Profile = Profile {
         user_skills_subpath: Some("skills"),
         user_commands_subpath: None,
         user_prompts_subpath: Some("prompts"),
+        shared_user_agents_skills: true,
         native_skill_input: true,
         writable_skills_rpc: true,
         writable_plugins_settings: false,
+        mcp_config_home_paths: &[],
         config_gaps: &[
             ("network_access", "Configured in ~/.codex/config.toml"),
             ("web_search", "Configured in ~/.codex/config.toml"),

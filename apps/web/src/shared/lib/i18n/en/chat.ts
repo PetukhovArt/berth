@@ -79,6 +79,7 @@ export const chat = {
     skillsTitle: 'Skills',
     pluginsTitle: 'Plugins',
     reload: 'Reload',
+    reloaded: 'Reloaded',
     enable: 'Enable',
     disable: 'Disable',
     readOnly: 'Read-only',

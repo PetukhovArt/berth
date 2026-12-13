@@ -117,9 +117,11 @@ pub struct CatalogProfile {
     pub user_skills_subpath: Option<&'static str>,
     pub user_commands_subpath: Option<&'static str>,
     pub user_prompts_subpath: Option<&'static str>,
+    pub shared_user_agents_skills: bool,
     pub native_skill_input: bool,
     pub writable_skills_rpc: bool,
     pub writable_plugins_settings: bool,
+    pub mcp_config_home_paths: &'static [&'static str],
     pub config_gaps: &'static [(&'static str, &'static str)],
 }
 
@@ -133,9 +135,11 @@ pub static DEFAULT_CATALOG: CatalogProfile = CatalogProfile {
     user_skills_subpath: None,
     user_commands_subpath: None,
     user_prompts_subpath: None,
+    shared_user_agents_skills: false,
     native_skill_input: false,
     writable_skills_rpc: false,
     writable_plugins_settings: false,
+    mcp_config_home_paths: &[],
     config_gaps: &[],
 };
 
