@@ -25,6 +25,7 @@ toml = "0.9"
 base64 = "0.22"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
 keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native"] }
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.31", features = ["process", "fs", "signal", "term"] }
@@ -34,8 +35,6 @@ nix = { version = "0.31", features = ["process", "fs", "signal", "term"] }
 # crate is already in the tree under tokio.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
-# The machine-wide process table `metrics` sums over; `ps` on Unix.
-sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 
 [dev-dependencies]
 berth-hub = { workspace = true, features = ["mock-issuer"] }
