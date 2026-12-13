@@ -173,7 +173,7 @@ onMounted(() => void reload());
             </div>
             <p v-else class="summary-content">{{ t('router.preReviewDefault') }}</p>
           </div>
-          <p v-if="draft.preReview.length" class="muted">{{ t('router.preReviewHint') }}</p>
+          <p class="muted">{{ t('router.preReviewHint') }}</p>
           <ol v-if="draft.preReview.length" class="chain">
             <li v-for="(entry, index) in draft.preReview" :key="index" class="chain-row" :data-testid="`router-pre-review-${index}`">
               <span class="muted">{{ index + 1 }}</span>

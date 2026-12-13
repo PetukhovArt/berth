@@ -431,9 +431,10 @@ single agent conversation.
 ### Factory pre-review
 
 In Settings → LLM Router → Factory routing, choose who reviews the
-candidate before verification. CLI is the default. The Pre-review CLI
-chain controls a separate role launched by Berth; a reviewer invoked
-inside a single coordinator session still uses that session's harness.
+candidate before verification in a single coordinator session. CLI is the
+default. The Pre-review CLI chain controls a separate role launched by
+Berth; a local reviewer invoked inside a single session still uses that
+session's harness.
 
 Dot is a separate executor, not a provider in the fallback chain.
 Selecting it without a trusted reviewer key leaves it waiting for
@@ -448,6 +449,9 @@ step, and no CLI reviewer is substituted when Dot is unavailable.
 The factory coordinator pins the selection for its session. New
 settings apply to new sessions, not to an already selected reviewer.
 `berth factory-review-route --project <name>` reports the selection.
+A reviewer serving that handoff reads the pinned selection with
+`berth factory-review-route --coordinator <id>`, which never falls
+back to the current settings or creates a new route.
 
 ## Model router
 

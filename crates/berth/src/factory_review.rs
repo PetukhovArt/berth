@@ -29,7 +29,7 @@ fn saved_route(path: &Path) -> Result<Option<Value>> {
     }
 }
 
-fn pin_route(directory: &Path, id: &str, value: &Value) -> Result<Value> {
+fn validate_coordinator_id(id: &str) -> Result<()> {
     ensure!(
         !id.is_empty()
             && id.len() <= 128
@@ -38,6 +38,11 @@ fn pin_route(directory: &Path, id: &str, value: &Value) -> Result<Value> {
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')),
         "invalid coordinator session ID"
     );
+    Ok(())
+}
+
+fn pin_route(directory: &Path, id: &str, value: &Value) -> Result<Value> {
+    validate_coordinator_id(id)?;
     let path = directory.join(format!("{id}.json"));
     if let Some(saved) = saved_route(&path)? {
         return Ok(saved);
@@ -98,17 +103,25 @@ fn connect_pinned_reviewer(
     Ok(selected)
 }
 
-pub fn run(project: Option<&str>) -> Result<()> {
-    let session = berth_core::env::non_empty(berth_core::env::AGENT_ID);
+fn reviewer_route(id: &str, folder: &Path) -> Result<Value> {
+    validate_coordinator_id(id)?;
+    let selected = saved_route(&folder.join(format!("{id}.json")))?
+        .context("no factory review route pinned for that coordinator")?;
+    // A worker can read an existing connection, not take a key from
+    // current settings and attach it to the old run.
+    connect_pinned_reviewer(folder, id, selected, None)
+}
+
+pub fn run(project: Option<&str>, coordinator: Option<&str>) -> Result<()> {
     let folder = berth_core::paths::data_dir().join("factory-review-routes");
+    if let Some(id) = coordinator {
+        println!("{}", reviewer_route(id, &folder)?);
+        return Ok(());
+    }
+
+    let session = berth_core::env::non_empty(berth_core::env::AGENT_ID);
     if let Some(id) = &session {
-        ensure!(
-            id.len() <= 128
-                && id
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')),
-            "invalid coordinator session ID"
-        );
+        validate_coordinator_id(id)?;
         if let Some(saved) = saved_route(&folder.join(format!("{id}.json")))? {
             if saved["executor"] == "dot" && saved["publicKey"].is_null() {
                 let key = read_router()?.factory.dot_reviewer_public_key;
@@ -193,5 +206,21 @@ mod tests {
                 .unwrap(),
             connected
         );
+    }
+
+    #[test]
+    fn a_worker_can_only_read_the_named_pinned_route_and_its_connection() {
+        let directory = tempfile::tempdir().unwrap();
+        let folder = directory.path();
+        assert!(reviewer_route("../run-a", folder).is_err());
+        assert!(reviewer_route("missing", folder).is_err());
+        let pending = json!({"executor":"dot","publicKey":null,"configured":false});
+        pin_route(folder, "run-a", &pending).unwrap();
+        pin_route(folder, "run-b", &json!({"executor":"cli"})).unwrap();
+        assert_eq!(reviewer_route("run-a", folder).unwrap(), pending);
+        assert!(!folder.join("reviewer-keys").exists());
+        let connected = connect_pinned_reviewer(folder, "run-a", pending, Some("first")).unwrap();
+        assert_eq!(reviewer_route("run-a", folder).unwrap(), connected);
+        assert_eq!(reviewer_route("run-b", folder).unwrap()["executor"], "cli");
     }
 }
