@@ -302,6 +302,9 @@ pub enum FeedbackAnswer {
 
 pub const ACP_DRIVER: &str = "acp";
 
+/// Reserved for saved transcripts and old config entries; do not offer or launch it.
+pub const RETIRED_GEMINI_PROVIDER: &str = "gemini";
+
 pub struct BuiltInProvider {
     pub id: &'static str,
     pub name: &'static str,
@@ -312,7 +315,7 @@ pub struct BuiltInProvider {
     pub hidden: bool,
 }
 
-pub const BUILT_IN_PROVIDERS: [BuiltInProvider; 9] = [
+pub const BUILT_IN_PROVIDERS: [BuiltInProvider; 8] = [
     BuiltInProvider {
         id: "cursor",
         name: "Cursor",
@@ -338,15 +341,6 @@ pub const BUILT_IN_PROVIDERS: [BuiltInProvider; 9] = [
         args: &["acp"],
         driver: ACP_DRIVER,
         on_by_default: true,
-        hidden: false,
-    },
-    BuiltInProvider {
-        id: "gemini",
-        name: "Gemini",
-        command: "gemini",
-        args: &["--acp"],
-        driver: ACP_DRIVER,
-        on_by_default: false,
         hidden: false,
     },
     BuiltInProvider {

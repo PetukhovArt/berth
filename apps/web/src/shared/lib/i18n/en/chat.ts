@@ -1,4 +1,5 @@
 export const chat = {
+  retiredGemini: 'This Gemini CLI conversation is read-only. You can still view its history.',
   tools: {
     read: { one: 'read {count} file', other: 'read {count} files' },
     edit: { one: 'edited {count} file', other: 'edited {count} files' },

@@ -18,7 +18,7 @@ export const settings: Translation<typeof en> = {
   resetLabel: 'Сбросить',
   connectorKeywords: 'коннекторы коннектор github gitlab jira confluence токен токены подключение аккаунт',
   routerKeywords: 'llm роутер маршрутизация правило правила цепочка замена лимит ошибка модель провайдер',
-  providerKeywords: 'провайдеры провайдер агенты агент acp claude codex gemini antigravity agy cursor команда включить выключить',
+  providerKeywords: 'провайдеры провайдер агенты агент acp claude codex antigravity agy cursor команда включить выключить',
   chatKeywords: 'мост чат мессенджер telegram телеграм бот токен вебхук webhook slack mattermost уведомления тестовое сообщение',
   category: {
     chat: 'Мост в чат',

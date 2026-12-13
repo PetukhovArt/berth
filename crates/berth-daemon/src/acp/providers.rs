@@ -1,5 +1,5 @@
 use anyhow::{bail, Result};
-use berth_core::acp::{ACP_DRIVER, BUILT_IN_PROVIDERS as BUILT_IN};
+use berth_core::acp::{ACP_DRIVER, BUILT_IN_PROVIDERS as BUILT_IN, RETIRED_GEMINI_PROVIDER};
 use berth_core::host_text;
 use berth_core::AgentKind;
 use serde::Deserialize;
@@ -62,6 +62,9 @@ pub struct AcpProvider {
 }
 
 pub fn resolve(config: &ProvidersConfig, id: &str) -> Option<AcpProvider> {
+    if id == RETIRED_GEMINI_PROVIDER {
+        return None;
+    }
     let built_in = BUILT_IN.iter().find(|b| b.id == id);
     let custom = config.acp.get(id);
     let (name, command, args) = match (built_in, custom) {
@@ -137,15 +140,28 @@ mod tests {
         assert!(!pi.enabled);
         assert_eq!(pi.command, "npx");
         assert_eq!(pi.args, ["-y", "pi-acp"]);
-        assert!(resolve_enabled(&none, "gemini").is_err());
+        assert!(resolve_enabled(&none, "cursor").is_err());
         let codex = resolve_enabled(&none, "codex").unwrap();
         assert_eq!(codex.name, "Codex");
         assert!(codex.enabled);
 
-        let on = config(r#"{"acp": {"gemini": {"enabled": true}}}"#);
-        let gemini = resolve_enabled(&on, "gemini").unwrap();
-        assert_eq!(gemini.command, "gemini");
-        assert_eq!(gemini.args, ["--acp"]);
+        let on = config(r#"{"acp": {"cursor": {"enabled": true}}}"#);
+        let cursor = resolve_enabled(&on, "cursor").unwrap();
+        assert_eq!(cursor.command, "cursor-agent");
+        assert_eq!(cursor.args, ["acp"]);
+    }
+
+    #[test]
+    fn retired_gemini_config_still_loads_but_no_longer_enables_a_provider() {
+        let legacy =
+            config(r#"{"acp":{"gemini":{"enabled":true,"command":"gemini","args":["--acp"]}}}"#);
+        assert!(legacy.acp.contains_key(RETIRED_GEMINI_PROVIDER));
+        assert!(resolve(&legacy, RETIRED_GEMINI_PROVIDER).is_none());
+        assert!(resolve_enabled(&legacy, RETIRED_GEMINI_PROVIDER).is_err());
+        assert_eq!(
+            resolve_enabled(&legacy, "antigravity").unwrap().command,
+            "agy"
+        );
     }
 
     #[test]

@@ -656,6 +656,30 @@ impl super::wire::Host for RecordingHost {
     }
 }
 
+#[tokio::test]
+async fn retired_gemini_history_stays_readable_without_spawning_a_provider() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (daemon, worktree, _) = daemon_in(tmp.path()).await.unwrap();
+    let id = AgentId::generate();
+    daemon
+        .store
+        .insert_acp_agent(&id, &worktree, "Old Gemini chat", "gemini", false, None)
+        .unwrap();
+    let message = berth_core::acp::AcpItem::Assistant {
+        text: "saved answer".into(),
+    };
+    daemon
+        .store
+        .put_acp_item(&id, 1, &serde_json::to_string(&message).unwrap(), 10)
+        .unwrap();
+
+    let transcript = daemon.acp_transcript(&id, 0).unwrap();
+    assert_eq!(transcript.len(), 1);
+    assert_eq!(transcript[0].item, message);
+    assert!(daemon.acp_ensure(&id).is_err());
+    assert!(!daemon.is_alive(&berth_core::protocol::SessionRef::Agent(id)));
+}
+
 fn antigravity_provider() -> AcpProvider {
     AcpProvider {
         id: "antigravity".into(),

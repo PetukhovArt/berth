@@ -18,7 +18,6 @@ use super::{secrets, Connectors};
 pub enum AiKind {
     Claude,
     Codex,
-    Gemini,
     Antigravity,
     Opencode,
     GrokBuild,
@@ -28,10 +27,9 @@ pub enum AiKind {
     Grok,
 }
 
-const ALL: [AiKind; 9] = [
+const ALL: [AiKind; 8] = [
     AiKind::Claude,
     AiKind::Codex,
-    AiKind::Gemini,
     AiKind::Antigravity,
     AiKind::GrokBuild,
     AiKind::AnthropicApi,
@@ -43,7 +41,7 @@ const ALL: [AiKind; 9] = [
 struct CliSpec {
     binary: &'static str,
     login: &'static [&'static str],
-    logout: Option<&'static [&'static str]>,
+    logout: &'static [&'static str],
 }
 
 struct KeySpec {
@@ -56,7 +54,6 @@ impl AiKind {
         match self {
             AiKind::Claude => "Claude Code",
             AiKind::Codex => "Codex",
-            AiKind::Gemini => "Gemini CLI",
             AiKind::Antigravity => "Antigravity",
             AiKind::Opencode => "OpenCode",
             AiKind::GrokBuild => "Grok Build",
@@ -71,7 +68,6 @@ impl AiKind {
         match self {
             AiKind::Claude => "claude",
             AiKind::Codex => "codex",
-            AiKind::Gemini => "gemini",
             AiKind::Antigravity => "antigravity",
             AiKind::Opencode => "opencode",
             AiKind::GrokBuild => "grok_build",
@@ -87,32 +83,27 @@ impl AiKind {
             AiKind::Claude => Some(CliSpec {
                 binary: "claude",
                 login: &["claude", "auth", "login"],
-                logout: Some(&["claude", "auth", "logout"]),
+                logout: &["claude", "auth", "logout"],
             }),
             AiKind::Codex => Some(CliSpec {
                 binary: "codex",
                 login: &["codex", "login"],
-                logout: Some(&["codex", "logout"]),
-            }),
-            AiKind::Gemini => Some(CliSpec {
-                binary: "gemini",
-                login: &["gemini"],
-                logout: None,
+                logout: &["codex", "logout"],
             }),
             AiKind::Antigravity => Some(CliSpec {
                 binary: "agy",
                 login: &["agy", "login"],
-                logout: Some(&["agy", "logout"]),
+                logout: &["agy", "logout"],
             }),
             AiKind::Opencode => Some(CliSpec {
                 binary: "opencode",
                 login: &["opencode", "auth", "login"],
-                logout: Some(&["opencode", "auth", "logout"]),
+                logout: &["opencode", "auth", "logout"],
             }),
             AiKind::GrokBuild => Some(CliSpec {
                 binary: "grok",
                 login: &["grok", "login"],
-                logout: Some(&["grok", "logout"]),
+                logout: &["grok", "logout"],
             }),
             _ => None,
         }
@@ -428,37 +419,6 @@ async fn probe_codex(program: &str) -> Probe {
     }
 }
 
-fn gemini_dir() -> Option<PathBuf> {
-    home().map(|home| home.join(".gemini"))
-}
-
-fn probe_gemini() -> Probe {
-    let dir = gemini_dir();
-    let oauth = dir
-        .as_ref()
-        .is_some_and(|dir| dir.join("oauth_creds.json").is_file());
-    if oauth {
-        let account = dir
-            .and_then(|dir| read_json(&dir.join("google_accounts.json")))
-            .and_then(|json| json["active"].as_str().map(str::to_owned));
-        return Probe {
-            account,
-            plan: Some("Google".into()),
-            ..Probe::new(AiStatus::SignedIn)
-        };
-    }
-    let env_key = ["GEMINI_API_KEY", "GOOGLE_API_KEY"]
-        .iter()
-        .any(|name| std::env::var(name).is_ok_and(|value| !value.trim().is_empty()));
-    if env_key {
-        return Probe {
-            plan: Some(crate::host_text!("apiKeyFromEnv")),
-            ..Probe::new(AiStatus::SignedIn)
-        };
-    }
-    Probe::new(AiStatus::SignedOut)
-}
-
 async fn probe_antigravity(program: &str) -> Probe {
     let output = match capture(program, &["login", "--status"]).await {
         Ok(output) => output,
@@ -618,7 +578,7 @@ async fn check_cli(kind: AiKind) -> AiView {
         AiKind::Opencode => tokio::join!(version_of(&program), probe_opencode(&program)),
         AiKind::Antigravity => tokio::join!(version_of(&program), probe_antigravity(&program)),
         AiKind::GrokBuild => (version_of(&program).await, probe_grok()),
-        _ => (version_of(&program).await, probe_gemini()),
+        _ => return AiView::base(kind, AiStatus::Error),
     };
     AiView {
         account: probe.account,
@@ -785,22 +745,7 @@ pub async fn ai_logout(state: &Connectors, kind: AiKind) -> Result<(), String> {
     let spec = cli_spec(kind)?;
     ensure_installed(&spec)?;
     state.ai.drop_kind(kind);
-    match spec.logout {
-        Some(command) => open_console(command).await,
-        None => {
-            let dir = gemini_dir().ok_or_else(|| crate::host_text!("noHomeDir"))?;
-            let file = dir.join("oauth_creds.json");
-            match std::fs::remove_file(&file) {
-                Ok(()) => Ok(()),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(error) => Err(crate::host_text!(
-                    "signOutFailed",
-                    provider = kind.label(),
-                    error = error
-                )),
-            }
-        }
-    }
+    open_console(spec.logout).await
 }
 
 pub async fn ai_key_set(state: &Connectors, kind: AiKind, key: String) -> Result<AiView, String> {

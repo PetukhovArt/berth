@@ -2,6 +2,7 @@ import type { Translation } from '../types';
 import type { chat as en } from '../en/chat';
 
 export const chat: Translation<typeof en> = {
+  retiredGemini: 'Этот диалог Gemini CLI доступен только для чтения. История сохранена.',
   tools: {
     read: { one: 'прочитан {count} файл', few: 'прочитано {count} файла', many: 'прочитано {count} файлов', other: 'прочитано {count} файла' },
     edit: { one: 'изменён {count} файл', few: 'изменено {count} файла', many: 'изменено {count} файлов', other: 'изменено {count} файла' },
