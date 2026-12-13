@@ -227,7 +227,7 @@ pub fn worktree_dir(repo: &Path, branch: &str) -> PathBuf {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "repo".into());
-    let safe_branch = branch.replace('/', "-");
+    let safe_branch = safe_worktree_segment(branch);
     let dir = repo
         .parent()
         .map(|p| p.to_path_buf())
@@ -235,6 +235,17 @@ pub fn worktree_dir(repo: &Path, branch: &str) -> PathBuf {
         .join(format!("{repo_name}-worktrees"))
         .join(safe_branch);
     in_git_spelling(dir)
+}
+
+fn safe_worktree_segment(branch: &str) -> String {
+    branch
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | '#' | '?' | '%' | ':' | '*' | '"' | '<' | '>' | '|' => '-',
+            c if c.is_whitespace() => '-',
+            _ => c,
+        })
+        .collect()
 }
 
 fn in_git_spelling(path: PathBuf) -> PathBuf {
@@ -415,6 +426,18 @@ mod tests {
                 PathBuf::from(r"C:/Users/me/repos\shop-api-worktrees\fix-cart-total");
             assert_eq!(dir, stored_mixed);
         }
+    }
+
+    #[test]
+    fn worktree_dir_replaces_hash_and_url_special_characters() {
+        let dir = worktree_dir(
+            Path::new("/home/me/repos/berth"),
+            "factory/PetukhovArt/berth#140",
+        );
+        assert_eq!(
+            dir.to_str(),
+            Some("/home/me/repos/berth-worktrees/factory-PetukhovArt-berth-140")
+        );
     }
 
     /// Captured `git worktree list --porcelain` shape: the main checkout
