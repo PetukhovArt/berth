@@ -24,7 +24,7 @@ async fn a_permission_round_trip_reaches_the_real_claude() {
     let host = Arc::new(DaemonHost {
         agent: AgentId::generate(),
     });
-    let mut wire = open(&provider, &dir, host).unwrap();
+    let (mut wire, _) = open(&provider, &dir, host).unwrap();
     let send = |value: Value| wire.outbound.send(value.to_string()).unwrap();
     send(
         json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1}}),

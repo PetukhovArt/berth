@@ -50,15 +50,15 @@ pub(crate) fn build_with_user_dir(
 ) -> CatalogResult {
     let mut commands = Vec::new();
     let mut command_names = HashSet::new();
-    let mut non_runtime_command_names = HashSet::new();
+    let mut non_skill_command_names = HashSet::new();
 
-    let mut push_command = |cmd: AcpCommand, is_runtime: bool| {
+    let mut push_command = |cmd: AcpCommand, is_skill: bool| {
         let key = cmd.name.trim_start_matches('/').to_ascii_lowercase();
         if key.is_empty() {
             return;
         }
-        if !is_runtime {
-            non_runtime_command_names.insert(key.clone());
+        if !is_skill {
+            non_skill_command_names.insert(key.clone());
         }
         if !command_names.insert(key) {
             return;
@@ -87,7 +87,7 @@ pub(crate) fn build_with_user_dir(
                 action: cmd.action.clone(),
                 source: cmd.source.clone().or_else(|| Some("runtime".into())),
             },
-            true,
+            cmd.source.as_deref() == Some("runtime-skill"),
         );
     }
 
@@ -146,7 +146,7 @@ pub(crate) fn build_with_user_dir(
         if let Some(enabled) = skill_enabled_override(&skill_overrides, &skill.path) {
             skill.enabled = enabled;
         }
-        let conflict = non_runtime_command_names.contains(&key);
+        let conflict = non_skill_command_names.contains(&key);
         let (unavailable_reason, conflict_command) = if conflict {
             (
                 Some(format!(
@@ -779,7 +779,7 @@ mod tests {
             name: "lint".into(),
             description: "Run linter".into(),
             action: None,
-            source: Some("runtime".into()),
+            source: Some("runtime-skill".into()),
         }];
         let built = build_with_user_dir(
             crate::agent::of(AgentKind::Claude),
@@ -802,6 +802,46 @@ mod tests {
             built.commands.iter().filter(|c| c.name == "lint").count(),
             1
         );
+    }
+
+    #[test]
+    fn native_runtime_command_survives_enabled_and_disabled_same_name_skill() {
+        let dir = tempdir().unwrap();
+        let user = tempdir().unwrap();
+        let skill = dir.path().join(".agents/skills/check/SKILL.md");
+        fs::create_dir_all(skill.parent().unwrap()).unwrap();
+        fs::write(&skill, "---\nname: check\ndescription: Skill\n---\nBody").unwrap();
+        let runtime = [AcpCommand {
+            name: "check".into(),
+            description: "Native command".into(),
+            action: None,
+            source: Some("runtime".into()),
+        }];
+        for enabled in [true, false] {
+            let path = skill.display().to_string().replace('\\', "\\\\");
+            fs::write(
+                user.path().join("config.toml"),
+                format!("[[skills.config]]\npath = \"{path}\"\nenabled = {enabled}\n"),
+            )
+            .unwrap();
+            let built = build_with_user_dir(
+                crate::agent::of(AgentKind::Codex),
+                dir.path(),
+                Some(user.path()),
+                &ChatCaps::default(),
+                &[],
+                &[],
+                &runtime,
+            );
+            assert_eq!(
+                built.commands.iter().find(|c| c.name == "check"),
+                runtime.first()
+            );
+            assert!(!built.skill_paths.contains_key("check"));
+            let extension = built.extensions.iter().find(|e| e.name == "check").unwrap();
+            assert!(!extension.enabled);
+            assert_eq!(extension.conflict_command.as_deref(), Some("/check"));
+        }
     }
 
     #[test]

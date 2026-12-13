@@ -26,6 +26,10 @@ const DEFAULT_MODEL: &str = "default";
 pub struct Claude;
 
 impl Driver for Claude {
+    fn can_cancel_compaction(&self) -> bool {
+        true
+    }
+
     fn open(&self, provider: &AcpProvider, cwd: &Path, host: Arc<dyn Host>) -> Result<Wire> {
         let mut translator = ClaudeTranslator::new(
             provider.command.clone(),

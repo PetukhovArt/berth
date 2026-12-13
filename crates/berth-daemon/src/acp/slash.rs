@@ -209,8 +209,10 @@ impl Daemon {
             }
             "stop" => {
                 if live.turn_open.load(Ordering::SeqCst) || live.compacting.load(Ordering::SeqCst) {
-                    self.acp_stop(agent_id).await;
-                    self.acp_notice(agent_id, "Stopped the current turn.".into());
+                    match self.acp_stop(agent_id).await {
+                        Ok(()) => self.acp_notice(agent_id, "Cancellation requested.".into()),
+                        Err(error) => self.acp_notice(agent_id, error.to_string()),
+                    }
                 } else {
                     self.acp_notice(agent_id, "No turn is running.".into());
                 }
@@ -250,13 +252,16 @@ impl Daemon {
             );
             return;
         }
-        if live.turn_open.load(Ordering::SeqCst) {
-            self.acp_notice(agent_id, "Wait for the turn to end before /compact.".into());
-            return;
-        }
-        if live.compacting.swap(true, Ordering::SeqCst) {
-            self.acp_notice(agent_id, "Compaction is already running.".into());
-            return;
+        {
+            let _state = live.state.lock().unwrap();
+            if live.turn_open.load(Ordering::SeqCst) {
+                self.acp_notice(agent_id, "Wait for the turn to end before /compact.".into());
+                return;
+            }
+            if live.compacting.swap(true, Ordering::SeqCst) {
+                self.acp_notice(agent_id, "Compaction is already running.".into());
+                return;
+            }
         }
         let _reset = ResetBool(&live.compacting);
         let has_history = self

@@ -19,6 +19,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub trait Driver: Sync {
+    fn can_cancel_compaction(&self) -> bool {
+        false
+    }
+
     fn open(&self, provider: &AcpProvider, cwd: &Path, host: Arc<dyn Host>) -> Result<Wire>;
 }
 
@@ -28,11 +32,14 @@ static DRIVERS: &[(&str, &dyn Driver)] = &[
     ("codex", &codex::Codex),
 ];
 
-pub fn open(provider: &AcpProvider, cwd: &Path, host: Arc<dyn Host>) -> Result<Wire> {
+pub fn open(provider: &AcpProvider, cwd: &Path, host: Arc<dyn Host>) -> Result<(Wire, bool)> {
     let driver = DRIVERS
         .iter()
         .find(|(known, _)| *known == provider.driver)
         .map(|(_, driver)| *driver)
         .with_context(|| format!("{}: unknown driver `{}`", provider.name, provider.driver))?;
-    driver.open(provider, cwd, host)
+    Ok((
+        driver.open(provider, cwd, host)?,
+        driver.can_cancel_compaction(),
+    ))
 }

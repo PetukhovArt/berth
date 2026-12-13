@@ -494,6 +494,7 @@ async fn session_info_update_only_renames_when_auto_title_pending() {
         ready: watch::channel(None).0,
         turn_open: AtomicBool::new(false),
         compacting: AtomicBool::new(false),
+        can_cancel_compaction: false,
         feedback_queue: Mutex::new(std::collections::VecDeque::new()),
         next_feedback_id: AtomicU64::new(1),
         transcript: Mutex::new(Transcript::after(0)),
@@ -1205,5 +1206,125 @@ async fn acp_slash_handles_ui_action_shared_commands_without_forwarding() {
             "{cmd} must be handled locally rather than forwarded to the LLM"
         );
     }
+    daemon.acp.kill(&agent);
+}
+
+async fn mock_idle_chat() -> (tempfile::TempDir, Arc<Daemon>, AgentId, Arc<super::AcpLive>) {
+    let tmp = tempfile::tempdir().unwrap();
+    let (daemon, worktree, _) = daemon_in(tmp.path()).await.unwrap();
+    let script_path = tmp.path().join("idle.json");
+    std::fs::write(
+        &script_path,
+        json!([
+            {"expect": "initialize", "result": {"protocolVersion": 1, "agentCapabilities": {}}},
+            {"expect": "session/new", "result": {"sessionId": "mock-1"}}
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    let provider = AcpProvider {
+        id: "mock".into(),
+        name: "Mock".into(),
+        command: std::env::current_exe().unwrap().display().to_string(),
+        args: mock_agent_args(&script_path),
+        driver: berth_core::acp::ACP_DRIVER.into(),
+        enabled: true,
+    };
+    let agent = AgentId::generate();
+    daemon
+        .create_acp_agent_with(
+            agent.clone(),
+            worktree,
+            "mock".into(),
+            provider,
+            false,
+            None,
+            None,
+            Arc::new(DaemonHost {
+                agent: agent.clone(),
+            }),
+        )
+        .unwrap();
+    let live = daemon.acp.get(&agent).unwrap();
+    tokio::time::timeout(EVENT_WAIT, live.session_id())
+        .await
+        .unwrap()
+        .unwrap();
+    (tmp, daemon, agent, live)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn compaction_rejects_prompts_before_history_and_refuses_unavailable_cancel() {
+    use std::sync::atomic::Ordering;
+
+    let (_tmp, daemon, agent, live) = mock_idle_chat().await;
+    live.compacting.store(true, Ordering::SeqCst);
+
+    let error = daemon.acp_prompt(&agent, "not yet").await.unwrap_err();
+    assert!(error.to_string().contains("Wait for compaction"));
+    daemon.acp_prompt(&agent, "/stop").await.unwrap();
+    assert!(live.compacting.load(Ordering::SeqCst));
+    let err = daemon.stop_agent_or_its_acp_turn(&agent).await.unwrap_err();
+    assert!(err.to_string().contains("cannot cancel compaction"));
+    let items = daemon.acp_transcript(&agent, 0).unwrap();
+    assert!(!items
+        .iter()
+        .any(|at| matches!(&at.item, AcpItem::User { .. })));
+    assert!(items.iter().any(|at| matches!(&at.item, AcpItem::Notice { text } if text.contains("cannot cancel compaction"))));
+    daemon.acp.kill(&agent);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_followup_feedback_request_remains_visible_after_the_previous_reply() {
+    use super::Pending;
+    use berth_core::{FeedbackKind, FeedbackRequest};
+
+    let (_tmp, daemon, agent, live) = mock_idle_chat().await;
+    let enqueue = |title: &str| {
+        daemon.acp_enqueue_feedback(
+            &agent,
+            &live,
+            Pending::Permission {
+                rpc_id: json!(title),
+                option_ids: vec!["allow".into()],
+            },
+            FeedbackRequest {
+                kind: FeedbackKind::Permission,
+                title: title.into(),
+                detail: None,
+                options: vec!["Allow".into()],
+                always_allow: false,
+                form: None,
+                request_id: String::new(),
+                pending_count: 0,
+            },
+        )
+    };
+    let first = enqueue("first");
+    let in_flight = live.feedback_queue.lock().unwrap().pop_front().unwrap();
+    assert_eq!(in_flight.request_id, first);
+    let next = enqueue("next");
+    daemon.acp_refresh_feedback_after_answer(&agent, &live);
+    let visible = daemon.feedback.all();
+    assert_eq!(visible.len(), 1);
+    assert_eq!(visible[0].1.request_id, next);
+    assert_eq!(visible[0].1.pending_count, 1);
+    assert_eq!(
+        daemon.store.get_agent(&agent).unwrap().unwrap().status,
+        AgentStatus::NeedsFeedback
+    );
+    daemon
+        .answer_feedback(
+            &agent,
+            berth_core::acp::FeedbackAnswer::Option(0),
+            Some(next),
+        )
+        .await
+        .unwrap();
+    assert!(daemon.feedback.all().is_empty());
+    assert_eq!(
+        daemon.store.get_agent(&agent).unwrap().unwrap().status,
+        AgentStatus::Running
+    );
     daemon.acp.kill(&agent);
 }

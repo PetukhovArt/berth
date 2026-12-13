@@ -85,6 +85,10 @@ impl Daemon {
         if mode == PromptMode::User && self.acp_slash(agent_id, &live, text).await? {
             return Ok(());
         }
+        ensure!(
+            !live.compacting.load(Ordering::SeqCst),
+            "Wait for compaction to finish before sending a prompt."
+        );
         let worktree = self.checkpoint_dir(agent_id)?;
         let input = PromptInput {
             text: text.trim().into(),
@@ -96,6 +100,10 @@ impl Daemon {
         let blocks = self.acp_blocks(agent_id, &live, &input).await?;
         let queued = {
             let mut state = live.state.lock().unwrap();
+            ensure!(
+                !live.compacting.load(Ordering::SeqCst),
+                "Wait for compaction to finish before sending a prompt."
+            );
             let running = live.turn_open.swap(true, Ordering::SeqCst);
             if running {
                 ensure!(
