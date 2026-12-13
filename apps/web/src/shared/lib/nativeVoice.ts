@@ -203,6 +203,7 @@ function buildListenOptions(options: TakeOptions) {
   const sendContext = cleanupEnabled && s['voice.cleanup.sendDraftContext'];
   return {
     modelId,
+    requireExactModel: Boolean(options.modelId),
     language: s['voice.language'] || 'auto',
     wakePhrase: options.wakePhrase || null,
     handsFree: options.handsFree,

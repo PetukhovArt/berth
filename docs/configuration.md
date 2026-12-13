@@ -635,8 +635,10 @@ microphone access the first time.
 
 Silence filtering uses batch recognition. Turn it off to use streaming on a supported model.
 The wake word model can be downloaded or repaired separately in Settings > `Voice`.
-Older Whisper `ggml-base.bin` files are left untouched, but the new engine needs a compatible
-`.gguf` model. Set up that model before going offline after an upgrade.
+After an upgrade, default dictation can reuse the verified Whisper `ggml-base.bin` already on
+disk until Parakeet is installed. It keeps the old file and does not change the selected model
+setting. An explicit alternative or microphone test still uses the model you selected.
+Install wake word files separately before going offline if you use hands-free dictation.
 
 The phone client in a browser, the Linux desktop app, and a desktop app built without the engine use the speech recognition built into the
 browser engine instead, so voice input works there only where that engine offers it (Chrome, Edge and

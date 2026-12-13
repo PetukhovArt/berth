@@ -196,6 +196,7 @@ export const host = {
   voiceDownloadFileMissing: 'temporary model download file disappeared',
   voiceDownloadWriteFailed: 'could not save the downloaded speech model to disk',
   voiceChecksumMismatch: 'the downloaded model did not match its checksum',
+  voiceWakeOfflineUnavailable: 'The wake word model is not installed. Use push-to-talk to dictate offline.',
   voiceWakeFilesMissing: 'the wake word archive is missing required files',
   voiceLinkPathInvalid: 'enter a local .gguf file or folder path',
   voiceLinkPathMissing: 'path does not exist: {path}',

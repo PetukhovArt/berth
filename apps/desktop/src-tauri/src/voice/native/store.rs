@@ -13,13 +13,15 @@ use tokio::sync::watch;
 use super::super::catalog::{self, CatalogModel};
 use super::super::{AuxModelState, Issue, VoiceCatalogEntry};
 use super::inference;
+use super::upgrade::{
+    LEGACY_WHISPER_FILE, LEGACY_WHISPER_ID, LEGACY_WHISPER_SHA256, LEGACY_WHISPER_SIZE,
+};
 
 pub type Failure = (Issue, String);
 
 const WAKE_DIR: &str = "kws";
 const VAD_FILE: &str = catalog::SILERO_VAD_FILENAME;
 const LINKS_FILE: &str = "links.json";
-const LEGACY_WHISPER: &str = "ggml-base.bin";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 const DOWNLOAD_ATTEMPTS: usize = 3;
@@ -182,6 +184,14 @@ impl Store {
     }
 
     pub fn resolve_model_path(&self, model_id: &str) -> Result<Option<(PathBuf, bool)>, Failure> {
+        if model_id == LEGACY_WHISPER_ID {
+            // The original, complete model installed by the previous Berth release.
+            let path = self.root()?.join(LEGACY_WHISPER_FILE);
+            return Ok(
+                is_verified_file(&path, LEGACY_WHISPER_SIZE, LEGACY_WHISPER_SHA256)
+                    .then_some((path, false)),
+            );
+        }
         let links = self.links.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(entry) = links.links.iter().find(|item| item.id == model_id) {
             let path = PathBuf::from(&entry.path);

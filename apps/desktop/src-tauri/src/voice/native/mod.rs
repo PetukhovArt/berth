@@ -3,6 +3,7 @@ mod capture;
 mod inference;
 mod run;
 mod store;
+mod upgrade;
 mod wake;
 
 use std::collections::HashMap;
@@ -20,6 +21,7 @@ use super::catalog;
 use super::{Issue, ListenOptions, RunEvent, VoiceModels, MODELS_EVENT};
 use run::Signal;
 use store::{Failure, Store, WakeFiles};
+use upgrade::{model_for_dictation, LEGACY_WHISPER_ID};
 use wake::Spotter;
 
 const MODEL_DIR: &str = "voice";
@@ -136,7 +138,8 @@ impl Engine {
             .unwrap_or("auto")
             .to_owned();
         let unload_after = options.unload_after_secs;
-        let request = run::Request {
+        let require_exact_model = options.require_exact_model;
+        let mut request = run::Request {
             model_id,
             language: options.language,
             wake_phrase: options
@@ -155,6 +158,50 @@ impl Engine {
         };
         let inner = self.inner.clone();
         tauri::async_runtime::spawn(async move {
+            if !require_exact_model && request.model_id == catalog::DEFAULT_MODEL_ID {
+                let store = inner.clone();
+                // Verifying an existing file can hash hundreds of MB on first use.
+                let effective = tokio::task::spawn_blocking(move || {
+                    model_for_dictation(
+                        catalog::DEFAULT_MODEL_ID,
+                        catalog::DEFAULT_MODEL_ID,
+                        true,
+                        || store.store.is_model_ready(catalog::DEFAULT_MODEL_ID),
+                        || store.store.is_model_ready(LEGACY_WHISPER_ID),
+                    )
+                })
+                .await;
+                match effective {
+                    Ok(model_id) => request.model_id = model_id.to_owned(),
+                    Err(_) => {
+                        if *rx.borrow() != Signal::Cancel {
+                            let _ = sink.send(RunEvent::Failed {
+                                issue: Issue::Failed,
+                                message: crate::host_text!("voiceLoadStopped"),
+                            });
+                        }
+                        inner.finish(id, unload_after);
+                        return;
+                    }
+                }
+            }
+            if *rx.borrow() == Signal::Cancel {
+                inner.finish(id, unload_after);
+                return;
+            }
+            if request.model_id == LEGACY_WHISPER_ID {
+                // Don't start an auxiliary download merely because an offline
+                // upgrade selected the existing model.
+                request.filter_silence &= inner.store.is_vad_ready();
+                if request.wake_phrase.is_some() && !inner.store.is_wake_ready() {
+                    let _ = sink.send(RunEvent::Failed {
+                        issue: Issue::Failed,
+                        message: crate::host_text!("voiceWakeOfflineUnavailable"),
+                    });
+                    inner.finish(id, unload_after);
+                    return;
+                }
+            }
             run::run(&inner, request, &sink, rx).await;
             inner.finish(id, unload_after);
         });

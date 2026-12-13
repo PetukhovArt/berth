@@ -196,6 +196,7 @@ export const host = {
   voiceDownloadFileMissing: 'временный файл скачивания модели пропал',
   voiceDownloadWriteFailed: 'не удалось сохранить скачанную модель речи на диск',
   voiceChecksumMismatch: 'контрольная сумма скачанной модели не совпала',
+  voiceWakeOfflineUnavailable: 'Модель фразы вызова не установлена. Для офлайн-диктовки используйте горячую клавишу.',
   voiceWakeFilesMissing: 'в архиве фразы вызова не хватает файлов',
   voiceLinkPathInvalid: 'укажите путь к локальному .gguf файлу или папке',
   voiceLinkPathMissing: 'путь не найден: {path}',
