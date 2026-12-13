@@ -94,6 +94,30 @@ impl ProcessGroup {
     }
 
     #[cfg(all(windows, test))]
+    pub(crate) fn contains_role_process(&self, pid: u32) -> std::io::Result<bool> {
+        use windows_sys::Win32::System::JobObjects::IsProcessInJob;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        let inner = self
+            .inner
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("no managed Job"))?;
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                return Err(std::io::Error::last_os_error());
+            }
+            let process = Handle(process);
+            let mut in_job = 0;
+            if IsProcessInJob(process.0, inner.job.0, &mut in_job) == 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(in_job != 0)
+        }
+    }
+
+    #[cfg(all(windows, test))]
     pub(crate) fn active_role_processes(&self) -> Option<u32> {
         self.inner.as_ref()?.active_processes()
     }

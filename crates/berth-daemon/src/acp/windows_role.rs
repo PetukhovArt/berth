@@ -186,7 +186,11 @@ mod tests {
         let (mut child, group) = spawn(&mut fixture(&name, &marker)).unwrap();
         let group = group.expect("test runner must permit a Job for a suspended child");
         wait_for_file(&marker).await;
-        assert_eq!(group.active_role_processes(), Some(2));
+        let descendant = std::fs::read_to_string(&marker).unwrap().parse().unwrap();
+        // Console helpers may also be in the Job; prove membership of the
+        // actual worker and descendant rather than imposing a process count.
+        assert!(group.contains_role_process(child.id().unwrap()).unwrap());
+        assert!(group.contains_role_process(descendant).unwrap());
         assert!(group.fence().await);
         assert_eq!(group.active_role_processes(), Some(0));
         tokio::time::timeout(Duration::from_secs(5), child.wait())
@@ -207,7 +211,11 @@ mod tests {
             spawn(&mut fixture(&test_name("spawn_early_descendant"), &marker)).unwrap();
         let group = group.expect("test runner must permit a Job for a suspended child");
         wait_for_file(&marker).await;
-        assert_eq!(group.active_role_processes(), Some(2));
+        let descendant = std::fs::read_to_string(&marker).unwrap().parse().unwrap();
+        // Console helpers may also be in the Job; prove membership of the
+        // actual worker and descendant rather than imposing a process count.
+        assert!(group.contains_role_process(child.id().unwrap()).unwrap());
+        assert!(group.contains_role_process(descendant).unwrap());
         write_marker(&dir.join("worker"), child.id().unwrap());
 
         tokio::time::sleep(Duration::from_secs(20)).await;
