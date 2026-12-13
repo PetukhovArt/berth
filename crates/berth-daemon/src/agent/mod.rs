@@ -81,6 +81,7 @@ pub struct Terminal {
 
 pub type TitleFn = fn(Option<&Path>, &str, &mut TitleCache) -> Option<(String, TitleKind)>;
 pub type AnswerFn = fn(&Daemon, &Agent) -> Option<String>;
+pub type RoleAnswerFn = fn(&Daemon, &Agent, &str) -> Option<String>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TitleKind {
@@ -92,6 +93,7 @@ pub struct History {
     pub transcripts: bool,
     pub title: Option<TitleFn>,
     pub last_answer: Option<AnswerFn>,
+    pub role_answer: Option<RoleAnswerFn>,
     pub context: Option<&'static crate::context_fill::ContextFormat>,
     pub session_choice: Option<SessionChoiceFn>,
 }

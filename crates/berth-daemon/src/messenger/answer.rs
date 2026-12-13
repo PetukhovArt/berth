@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use berth_core::acp::AcpItem;
-use berth_core::{Agent, AgentKind, Backend};
+use berth_core::{Agent, Backend};
 use serde_json::Value;
 
 use crate::agent;
@@ -35,17 +35,9 @@ impl Daemon {
     }
 
     pub(crate) fn terminal_role_answer(&self, agent: &Agent, prompt: &str) -> Option<String> {
-        let session = agent.session_id.as_deref()?;
-        let path = match agent.kind {
-            AgentKind::Claude => self.claude_transcript(agent)?,
-            AgentKind::Codex => codex_transcript(session)?,
-            AgentKind::Antigravity => {
-                let hint = self.transcript_path(&agent.id);
-                crate::agent::antigravity::session::transcript(hint.as_deref(), session)?
-            }
-            _ => return None,
-        };
-        terminal_answer_after(&tail(&path)?, agent.kind, prompt)
+        agent.session_id.as_deref()?;
+        let role_answer = agent::history(agent.kind)?.role_answer?;
+        role_answer(self, agent, prompt)
     }
 
     /// The answer of the turn that just ended: Claude appends it to the transcript after its Stop
@@ -61,7 +53,7 @@ impl Daemon {
         }
     }
 
-    fn claude_transcript(&self, agent: &Agent) -> Option<PathBuf> {
+    pub(crate) fn claude_transcript(&self, agent: &Agent) -> Option<PathBuf> {
         if let Some(path) = self.transcript_path(&agent.id) {
             return Some(path);
         }
@@ -107,7 +99,7 @@ pub(crate) fn joined_text(blocks: &Value) -> String {
     }
 }
 
-fn claude_prompt(line: &Value) -> bool {
+pub(crate) fn claude_prompt(line: &Value) -> bool {
     line["type"].as_str() == Some("user")
         && line["isMeta"].as_bool() != Some(true)
         && match &line["message"]["content"] {
@@ -144,62 +136,30 @@ fn codex_answer(lines: &str) -> Option<String> {
         .find(|text| !text.trim().is_empty())
 }
 
-fn terminal_answer_after(lines: &str, kind: AgentKind, prompt: &str) -> Option<String> {
+pub(crate) enum TerminalTurn {
+    Prompt(String),
+    Reply(String),
+}
+
+pub(crate) fn terminal_answer_after(
+    lines: &str,
+    classify: impl Fn(&Value) -> Option<TerminalTurn>,
+    prompt: &str,
+) -> Option<String> {
     let mut latest = None;
     for line in lines
         .lines()
         .rev()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
     {
-        let (is_prompt, reply, mut text) = match kind {
-            AgentKind::Claude if line["isSidechain"].as_bool() != Some(true) => (
-                claude_prompt(&line),
-                line["type"].as_str() == Some("assistant"),
-                joined_text(&line["message"]["content"]),
-            ),
-            AgentKind::Codex
-                if line["type"] == "response_item" && line["payload"]["type"] == "message" =>
-            {
-                let content = &line["payload"]["content"];
-                let text = if let Some(items) = content.as_array() {
-                    items
-                        .iter()
-                        .filter(|item| {
-                            item["type"] == "input_text" || item["type"] == "output_text"
-                        })
-                        .filter_map(|item| item["text"].as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                } else {
-                    joined_text(content)
-                };
-                (
-                    line["payload"]["role"] == "user",
-                    line["payload"]["role"] == "assistant",
-                    text,
-                )
+        match classify(&line) {
+            Some(TerminalTurn::Prompt(text)) => {
+                return (text.trim() == prompt.trim()).then_some(latest).flatten();
             }
-            AgentKind::Antigravity => (
-                line["type"] == "USER_INPUT",
-                line["type"] == "PLANNER_RESPONSE" && line["status"] == "DONE",
-                line["content"].as_str().unwrap_or_default().into(),
-            ),
-            _ => continue,
-        };
-        if is_prompt {
-            if kind == AgentKind::Antigravity {
-                if let Some(inner) = text
-                    .trim()
-                    .strip_prefix("<USER_REQUEST>")
-                    .and_then(|s| s.strip_suffix("</USER_REQUEST>"))
-                {
-                    text = inner.to_owned();
-                }
+            Some(TerminalTurn::Reply(text)) if latest.is_none() && !text.trim().is_empty() => {
+                latest = Some(text);
             }
-            return (text.trim() == prompt.trim()).then_some(latest).flatten();
-        }
-        if reply && latest.is_none() && !text.trim().is_empty() {
-            latest = Some(text);
+            _ => {}
         }
     }
     None
@@ -293,7 +253,9 @@ pub(crate) fn summary(answer: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{claude_answer, terminal_answer_after, AgentKind};
+    use super::{claude_answer, terminal_answer_after, TerminalTurn};
+    use crate::agent::{antigravity, claude, codex};
+    use serde_json::Value;
 
     #[test]
     fn a_claude_turn_with_no_answer_yet_does_not_give_the_previous_one() {
@@ -314,9 +276,10 @@ mod tests {
 
     #[test]
     fn terminal_report_uses_the_matching_attempt_not_an_adjacent_turn() {
-        let fixtures = [
+        type Classifier = fn(&Value) -> Option<TerminalTurn>;
+        let fixtures: [(Classifier, [&str; 3]); 3] = [
             (
-                AgentKind::Claude,
+                claude::role_turn,
                 [
                     r#"{"type":"user","message":{"content":"attempt-1"}}"#,
                     r#"{"type":"assistant","message":{"content":"result-1"}}"#,
@@ -324,7 +287,7 @@ mod tests {
                 ],
             ),
             (
-                AgentKind::Codex,
+                codex::role_turn,
                 [
                     r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"attempt-1"}]}}"#,
                     r#"{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"result-1"}]}}"#,
@@ -332,7 +295,7 @@ mod tests {
                 ],
             ),
             (
-                AgentKind::Antigravity,
+                antigravity::session::role_turn,
                 [
                     r#"{"type":"USER_INPUT","content":"<USER_REQUEST>\nattempt-1\n</USER_REQUEST>"}"#,
                     r#"{"type":"PLANNER_RESPONSE","status":"DONE","content":"result-1"}"#,
@@ -340,13 +303,13 @@ mod tests {
                 ],
             ),
         ];
-        for (kind, lines) in fixtures {
+        for (classify, lines) in fixtures {
             assert_eq!(
-                terminal_answer_after(&lines[..2].join("\n"), kind, "attempt-1").as_deref(),
+                terminal_answer_after(&lines[..2].join("\n"), classify, "attempt-1").as_deref(),
                 Some("result-1")
             );
-            assert!(terminal_answer_after(&lines.join("\n"), kind, "attempt-1").is_none());
-            assert!(terminal_answer_after(&lines.join("\n"), kind, "attempt-2").is_none());
+            assert!(terminal_answer_after(&lines.join("\n"), classify, "attempt-1").is_none());
+            assert!(terminal_answer_after(&lines.join("\n"), classify, "attempt-2").is_none());
         }
     }
 }

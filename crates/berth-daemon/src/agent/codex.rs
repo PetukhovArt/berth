@@ -35,6 +35,7 @@ pub static PROFILE: Profile = Profile {
         transcripts: false,
         title: Some(title),
         last_answer: Some(answer::codex),
+        role_answer: Some(role_answer),
         context: Some(&crate::context_fill::CODEX_FORMAT),
         session_choice: None,
     }),
@@ -106,4 +107,35 @@ fn args(launch: &Launch) -> Vec<String> {
     }
     args.extend(launch.prompt.map(String::from));
     args
+}
+
+fn role_answer(
+    _daemon: &crate::registry::Daemon,
+    agent: &berth_core::Agent,
+    prompt: &str,
+) -> Option<String> {
+    let lines = answer::tail(&answer::codex_transcript(agent.session_id.as_deref()?)?)?;
+    answer::terminal_answer_after(&lines, role_turn, prompt)
+}
+
+pub(crate) fn role_turn(line: &serde_json::Value) -> Option<answer::TerminalTurn> {
+    let payload = &line["payload"];
+    if line["type"] != "response_item" || payload["type"] != "message" {
+        return None;
+    }
+    let content = &payload["content"];
+    let text = || match content.as_array() {
+        Some(items) => items
+            .iter()
+            .filter(|item| matches!(item["type"].as_str(), Some("input_text" | "output_text")))
+            .filter_map(|item| item["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        None => answer::joined_text(content),
+    };
+    match payload["role"].as_str() {
+        Some("user") => Some(answer::TerminalTurn::Prompt(text())),
+        Some("assistant") => Some(answer::TerminalTurn::Reply(text())),
+        _ => None,
+    }
 }
