@@ -351,19 +351,26 @@ impl Inner {
         outcome
     }
 
-    async fn ensure_vad_loaded(self: &Arc<Self>) -> Result<Arc<Model>, Failure> {
-        if let Some(model) = self.vad.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-            return Ok(model);
-        }
+    fn prefetch_vad(self: &Arc<Self>) {
         let inner = self.clone();
-        let path = self.store.ensure_vad(move || inner.publish()).await?;
+        self.store.start_vad_download(move || inner.publish());
+    }
+
+    async fn load_ready_vad(self: &Arc<Self>) -> Result<Option<Arc<Model>>, Failure> {
+        if let Some(model) = self.vad.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            return Ok(Some(model));
+        }
+        if !self.store.is_vad_ready() {
+            return Ok(None);
+        }
+        let path = self.store.vad_path()?;
         let model = tokio::task::spawn_blocking(move || inference::load_vad(&path))
             .await
-            .map_err(|error| (Issue::Failed, error.to_string()))?
+            .map_err(|_| (Issue::Failed, crate::host_text!("voiceLoadStopped")))?
             .map_err(|message| (Issue::Failed, message))?;
         let arc = Arc::new(model);
         *self.vad.lock().unwrap_or_else(|e| e.into_inner()) = Some(arc.clone());
-        Ok(arc)
+        Ok(Some(arc))
     }
 
     fn cached_asr(&self, model_id: &str, acceleration: &str) -> Option<Arc<Model>> {
@@ -409,7 +416,7 @@ impl Inner {
             let loaded =
                 tokio::task::spawn_blocking(move || inference::load_asr(&path, &acc_for_load))
                     .await
-                    .map_err(|error| (Issue::Failed, error.to_string()))
+                    .map_err(|_| (Issue::Failed, crate::host_text!("voiceLoadStopped")))
                     .and_then(|result| result.map_err(|message| (Issue::Failed, message)));
             let handle_result: AsrResult = match loaded {
                 Ok((model, backend)) => {
@@ -469,7 +476,7 @@ impl Inner {
         let phrase = phrase.to_owned();
         let spotter = tokio::task::spawn_blocking(move || Spotter::load(&files, &phrase))
             .await
-            .map_err(|error| (Issue::Failed, error.to_string()))??;
+            .map_err(|_| (Issue::Failed, crate::host_text!("voiceWakeLoadFailed")))??;
         let spotter = Arc::new(spotter);
         *self.spotter.lock().unwrap_or_else(|e| e.into_inner()) = Some(spotter.clone());
         Ok(spotter)

@@ -119,7 +119,7 @@ pub fn inspect_gguf(path: &Path) -> Result<GgufMeta, String> {
         ..Default::default()
     };
     let model = Model::load_with(path, &options)
-        .map_err(|error| crate::host_text!("speechModelLoadFailed", error = error))?;
+        .map_err(|_| crate::host_text!("speechModelLoadFailedPlain"))?;
     let is_asr = model.roles().contains(Role::Asr);
     if !is_asr {
         return Ok(GgufMeta {
@@ -145,7 +145,7 @@ pub fn load_asr(path: &Path, acceleration: &str) -> Result<(Model, String), Stri
     init_once();
     let options = resolve_model_options(acceleration);
     let model = Model::load_with(path, &options)
-        .map_err(|error| crate::host_text!("speechModelLoadFailed", error = error))?;
+        .map_err(|_| crate::host_text!("speechModelLoadFailedPlain"))?;
     let backend = model.backend();
     Ok((model, backend))
 }
@@ -156,8 +156,7 @@ pub fn load_vad(path: &Path) -> Result<Model, String> {
         backend: Backend::Cpu,
         ..Default::default()
     };
-    Model::load_with(path, &options)
-        .map_err(|error| crate::host_text!("speechModelLoadFailed", error = error))
+    Model::load_with(path, &options).map_err(|_| crate::host_text!("speechModelLoadFailedPlain"))
 }
 
 fn resolve_model_options(acceleration: &str) -> ModelOptions {
@@ -265,7 +264,7 @@ pub fn transcribe_clip(
     };
     let mut session = model
         .session_with(&session_opts)
-        .map_err(|error| crate::host_text!("speechTranscribeFailed", error = error))?;
+        .map_err(|_| crate::host_text!("speechTranscribeFailedPlain"))?;
     if let Some(token) = cancel {
         session.set_cancel_token(token);
     }
@@ -279,7 +278,7 @@ pub fn transcribe_clip(
     };
     let transcript = session
         .run(&audio, &run_opts)
-        .map_err(|error| crate::host_text!("speechTranscribeFailed", error = error))?;
+        .map_err(|_| crate::host_text!("speechTranscribeFailedPlain"))?;
     Ok(transcript.text)
 }
 

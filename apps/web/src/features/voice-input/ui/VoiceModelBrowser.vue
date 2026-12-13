@@ -7,6 +7,7 @@ import { useSettings } from '../../../shared/config/settings/store';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { cancelVoiceDownload, downloadVoiceModel, linkLocalVoiceModels, openModelTest, removeVoiceModel, removeVoiceModels, voiceModels, type VoiceCatalogEntry } from '../../../shared/lib/nativeVoice';
 import type { HoldToTalkIssue, Take } from '../../../shared/lib/speechEngine';
+import { pauseWakeForTest, resumeWakeAfterTest } from '../model/voiceInput';
 
 type SortKey = 'recommended' | 'size' | 'accuracy' | 'speed';
 
@@ -175,10 +176,17 @@ async function confirmLink() {
 }
 
 function stopTest() {
-  if (activeTestTake) {
-    testState.value = 'processing';
-    activeTestTake.stop();
+  if (!activeTestTake) return;
+  if (testState.value === 'loading') {
+    const take = activeTestTake;
+    activeTestTake = null;
+    testState.value = 'idle';
+    take.abort();
+    resumeWakeAfterTest();
+    return;
   }
+  testState.value = 'processing';
+  activeTestTake.stop();
 }
 
 function describeTestIssue(issue: HoldToTalkIssue, errorMessage?: string): string {
@@ -191,7 +199,7 @@ function describeTestIssue(issue: HoldToTalkIssue, errorMessage?: string): strin
 }
 
 function toggleTest(model: VoiceCatalogEntry) {
-  if (testingId.value === model.id) {
+  if (testingId.value === model.id && activeTestTake) {
     stopTest();
     return;
   }
@@ -199,6 +207,7 @@ function toggleTest(model: VoiceCatalogEntry) {
     activeTestTake.abort();
     activeTestTake = null;
   }
+  pauseWakeForTest();
   testingId.value = model.id;
   testState.value = 'loading';
   testTranscript.value = null;
@@ -217,6 +226,7 @@ function toggleTest(model: VoiceCatalogEntry) {
     },
     end: (text, issue, _notice, errorMessage) => {
       activeTestTake = null;
+      resumeWakeAfterTest();
       if (testingId.value !== model.id) return;
       testState.value = 'idle';
       if (issue) {
@@ -231,6 +241,7 @@ function toggleTest(model: VoiceCatalogEntry) {
 onBeforeUnmount(() => {
   activeTestTake?.abort();
   activeTestTake = null;
+  resumeWakeAfterTest();
 });
 </script>
 
@@ -385,8 +396,8 @@ onBeforeUnmount(() => {
       <p v-if="!filteredModels.length" class="hint">{{ t('voice.models.none') }}</p>
     </div>
 
-    <VMessage v-if="state?.wake.error" class="msg" severity="warn" size="small">{{ t('voice.models.failed', { error: state.wake.error }) }}</VMessage>
-    <VMessage v-if="state?.vad.error" class="msg" severity="warn" size="small">{{ t('voice.models.failed', { error: state.vad.error }) }}</VMessage>
+    <VMessage v-if="state?.wake.error" class="msg" severity="warn" size="small">{{ t('voice.models.wakeFailed', { error: state.wake.error }) }}</VMessage>
+    <VMessage v-if="state?.vad.error" class="msg" severity="warn" size="small">{{ t('voice.models.vadFailed', { error: state.vad.error }) }}</VMessage>
 
     <div class="footer">
       <span class="hint">

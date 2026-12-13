@@ -142,6 +142,8 @@ export const voice = {
     downloading: 'Downloading {percent}%',
     verifying: 'Verifying checksum…',
     failed: 'Last download failed: {error}',
+    wakeFailed: 'Wake word model download failed: {error}',
+    vadFailed: 'Silence filter (VAD) model download failed: {error}',
     wakeStatus: 'Wake word model: {state}',
     wakeReady: 'Ready ({size})',
     wakeNotDownloaded: 'Downloads on first wake word use ({size})',
@@ -168,7 +170,7 @@ export const voice = {
       description: 'Optional LLM pass to polish punctuation and formatting after local transcription.',
     },
     disclosureTitle: 'Before you turn on transcript cleanup',
-    disclosureBody: 'Audio never leaves this computer. When enabled, only the recognized text (plus optional draft text around the cursor) is sent to the provider you choose below. If the provider fails or you are offline, your raw transcript is kept.',
+    disclosureBody: 'Audio never leaves this computer. When enabled, only the recognized text, your personal and shared dictionary terms, and optional draft text around the cursor are sent to the provider you choose below. If the provider fails or you are offline, your raw transcript is kept.',
     confirmEnable: 'I understand, enable cleanup',
     provider: {
       label: 'Cleanup provider',

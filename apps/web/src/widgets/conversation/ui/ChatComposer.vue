@@ -6,6 +6,7 @@ import { VButton, VMenu, VSelectButton, VTextarea, useIsPhone, vTooltip } from '
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { PlainKey } from '../../../shared/lib/i18n/translate';
 import { speechLang, useHoldToTalk, type HoldToTalkIssue } from '../../../shared/lib/dictation';
+import { voiceDownload } from '../../../shared/lib/nativeVoice';
 import { acpReload, AttachmentChip, ContextMeter, describeError, listSlashCommands, matchSlashCommands, uploadName, uploadSrc, useBerth, type AcpAttachmentUpload, type AcpChatCaps, type AcpConfigOption, type AcpMcpAction, type AcpMcpServer, type ContextFill, type PromptQuote, type SlashAction, type SlashCommand, type SlashSource, type TranscriptMessage, useAttachments } from '../../../entities/session';
 import { useDock } from '../../../shared/model/dock';
 import { openSettings } from '../../../shared/model/nav';
@@ -135,9 +136,9 @@ const talk = useHoldToTalk({
   },
   draftContext: draftContextForVoice,
   onCleanupNotice: (reason) => say(t('voice.cleanupSkipped', { reason }), NOTICE_MS),
-  onIssue: (issue) => {
+  onIssue: (issue, errorMessage) => {
     if (voice.active.value && issue !== 'short' && issue !== 'empty') voice.end();
-    say(t(ISSUES[issue]), NOTICE_MS);
+    say(issue === 'failed' && errorMessage ? errorMessage : t(ISSUES[issue]), NOTICE_MS);
   },
 });
 
@@ -173,6 +174,11 @@ const voiceStatus = computed(() => {
   return talk.transcript.value ? t('chat.heard', { text: talk.transcript.value }) : t('agents.sessionView.chatVoiceListening');
 });
 const talkNote = computed(() => {
+  if (talk.holding.value && voiceDownload.value) {
+    const dl = voiceDownload.value;
+    return dl.verifying ? t('voice.verifying', { name: dl.name }) : t('voice.downloading', { name: dl.name, percent: dl.percent, total: dl.totalMb });
+  }
+  if (talk.loadingModel.value) return t('voice.loadingModel');
   if (talk.holding.value) return `${talk.transcript.value || t('agents.sessionView.chatTalkListening')} ${t('agents.sessionView.chatTalkHint')}`;
   if (talk.recognising.value) return t('voice.recognising');
   return notice.value;

@@ -38,7 +38,7 @@ export type { HoldToTalkIssue };
 
 type DictationOptions = {
   onSend: (text: string) => void | Promise<void>;
-  onIssue: (issue: HoldToTalkIssue) => void;
+  onIssue: (issue: HoldToTalkIssue, errorMessage?: string) => void;
   onCleanupNotice?: (notice: string) => void;
   onSpeech?: () => void;
   onWoke?: () => void;
@@ -149,11 +149,11 @@ export function createDictation(options: DictationOptions) {
     transcript.value = '';
   }
 
-  function finish(text: string, issue: HoldToTalkIssue | null, cleanupNotice?: string) {
+  function finish(text: string, issue: HoldToTalkIssue | null, cleanupNotice?: string, errorMessage?: string) {
     const heldFor = Date.now() - startedAt;
     const free = handsFree;
     reset();
-    if (issue) options.onIssue(issue);
+    if (issue) options.onIssue(issue, errorMessage);
     else if (!text) {
       if (!free) options.onIssue(heldFor < MIN_HOLD_MS ? 'short' : 'empty');
     } else {
@@ -195,8 +195,8 @@ export function createDictation(options: DictationOptions) {
         interim: (text) => {
           if (owner === token) transcript.value = text;
         },
-        end: (text, issue, cleanupNotice) => {
-          if (owner === token) finish(text, issue, cleanupNotice);
+        end: (text, issue, cleanupNotice, errorMessage) => {
+          if (owner === token) finish(text, issue, cleanupNotice, errorMessage);
         },
       },
     );

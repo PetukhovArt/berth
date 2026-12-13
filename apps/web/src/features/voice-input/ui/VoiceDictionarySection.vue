@@ -20,6 +20,7 @@ const newPersonalAliases = shallowRef('');
 const sharedEntries = shallowRef<DictionaryEntry[]>([]);
 const sharedPath = shallowRef('');
 const sharedError = shallowRef<string | null>(null);
+const sharedLoadFailed = shallowRef(false);
 const sharedSaving = shallowRef(false);
 const newSharedTerm = shallowRef('');
 const newSharedAliases = shallowRef('');
@@ -34,6 +35,7 @@ watch(
   activeRepoDir,
   async (dir) => {
     sharedError.value = null;
+    sharedLoadFailed.value = false;
     if (!isDesktop || !dir) {
       sharedEntries.value = [];
       sharedPath.value = '';
@@ -44,8 +46,10 @@ watch(
       sharedPath.value = result.path;
       sharedEntries.value = result.entries;
       sharedError.value = result.error;
+      sharedLoadFailed.value = Boolean(result.error);
     } catch (e) {
       sharedError.value = describeError(e);
+      sharedLoadFailed.value = true;
     }
   },
   { immediate: true },
@@ -83,7 +87,7 @@ function removeShared(term: string) {
 }
 
 async function saveShared() {
-  if (!isDesktop || !activeRepoDir.value) return;
+  if (!isDesktop || !activeRepoDir.value || sharedLoadFailed.value) return;
   sharedSaving.value = true;
   sharedError.value = null;
   try {
@@ -128,7 +132,7 @@ async function saveShared() {
         <div class="add-row">
           <VInputText v-model="newSharedTerm" class="term-input" :placeholder="t('voice.dictionary.termPlaceholder')" data-testid="voice-shared-term" @keydown.enter="addShared" />
           <VInputText v-model="newSharedAliases" class="aliases-input" :placeholder="t('voice.dictionary.aliasesPlaceholder')" data-testid="voice-shared-aliases" @keydown.enter="addShared" />
-          <VButton size="small" severity="secondary" :label="t('voice.dictionary.add')" :disabled="!newSharedTerm.trim()" data-testid="voice-shared-add" @click="addShared">
+          <VButton size="small" severity="secondary" :label="t('voice.dictionary.add')" :disabled="sharedLoadFailed || !newSharedTerm.trim()" data-testid="voice-shared-add" @click="addShared">
             <template #icon><Plus :size="14" /></template>
           </VButton>
         </div>
@@ -143,7 +147,7 @@ async function saveShared() {
         </div>
         <p v-else class="hint">{{ t('voice.dictionary.empty') }}</p>
         <div class="actions">
-          <VButton size="small" severity="secondary" :label="t('voice.dictionary.saveShared')" :disabled="sharedSaving" data-testid="voice-shared-save" @click="saveShared">
+          <VButton size="small" severity="secondary" :label="t('voice.dictionary.saveShared')" :disabled="sharedSaving || sharedLoadFailed" data-testid="voice-shared-save" @click="saveShared">
             <template #icon><Save :size="14" /></template>
           </VButton>
         </div>

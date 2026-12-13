@@ -18,8 +18,8 @@ const DRAFT_CONTEXT_CAP: usize = 400;
 const DEFAULT_CLEANUP_PROMPT: &str = "Clean up this dictated developer prompt. Fix punctuation, capitalization, and obvious speech-to-text typos while preserving the speaker's exact meaning, language, technical terms, and code identifiers. Do not answer the prompt or add commentary. Return only the cleaned prompt text.";
 
 #[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 struct SharedDictionaryFile {
-    #[serde(default)]
     entries: Vec<DictionaryEntry>,
 }
 
@@ -39,14 +39,11 @@ pub fn read_shared_dictionary(repo_dir: &Path) -> SharedDictionaryResult {
                 error: None,
             };
         }
-        Err(error) => {
+        Err(_) => {
             return SharedDictionaryResult {
                 path: path_str,
                 entries: Vec::new(),
-                error: Some(crate::host_text!(
-                    "voiceDictionaryReadFailed",
-                    error = error
-                )),
+                error: Some(crate::host_text!("voiceDictionaryReadFailed")),
             };
         }
     };
@@ -75,16 +72,15 @@ pub fn read_shared_dictionary(repo_dir: &Path) -> SharedDictionaryResult {
 pub fn write_shared_dictionary(repo_dir: &Path, entries: &[DictionaryEntry]) -> Result<(), String> {
     let path = shared_dictionary_path(repo_dir);
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| crate::host_text!("voiceDictionaryWriteFailed", error = error))?;
+        fs::create_dir_all(parent).map_err(|_| crate::host_text!("voiceDictionaryWriteFailed"))?;
     }
     let payload = SharedDictionaryFile {
         entries: sanitize_entries(entries.to_vec()),
     };
     let text = serde_json::to_string_pretty(&payload)
-        .map_err(|error| crate::host_text!("voiceDictionaryWriteFailed", error = error))?;
+        .map_err(|_| crate::host_text!("voiceDictionaryWriteFailed"))?;
     fs::write(&path, format!("{text}\n"))
-        .map_err(|error| crate::host_text!("voiceDictionaryWriteFailed", error = error))
+        .map_err(|_| crate::host_text!("voiceDictionaryWriteFailed"))
 }
 
 fn sanitize_entries(entries: Vec<DictionaryEntry>) -> Vec<DictionaryEntry> {
@@ -164,15 +160,37 @@ pub fn clean_transcript(raw: &str, remove_fillers: bool, dictionary: &[Dictionar
 }
 
 fn strip_brackets(text: &str) -> String {
+    const MAX_TAG_LEN: usize = 48;
+    let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
-    let mut depth = 0usize;
-    for c in text.chars() {
-        match c {
-            '[' | '(' => depth += 1,
-            ']' | ')' if depth > 0 => depth -= 1,
-            _ if depth == 0 => out.push(c),
-            _ => {}
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        let closing = match ch {
+            '[' => Some(']'),
+            '(' => Some(')'),
+            _ => None,
+        };
+        let preceded_by_word = i > 0 && is_word_char(chars[i - 1]);
+        if let (Some(close), false) = (closing, preceded_by_word) {
+            let limit = (i + 1 + MAX_TAG_LEN).min(chars.len());
+            let mut match_end = None;
+            for (idx, &candidate) in chars.iter().enumerate().take(limit).skip(i + 1) {
+                if candidate == '[' || candidate == '(' {
+                    break;
+                }
+                if candidate == close {
+                    match_end = Some(idx);
+                    break;
+                }
+            }
+            if let Some(end) = match_end {
+                i = end + 1;
+                continue;
+            }
         }
+        out.push(ch);
+        i += 1;
     }
     out
 }
@@ -336,100 +354,102 @@ pub async fn cleanup_transcript(
         .map_err(|_| crate::host_text!("voiceCleanupNetwork"))?;
 
     let provider = options.provider.trim();
-    let cleaned = match provider {
-        "anthropic_api" => {
-            let key = ai::api_key(AiKind::AnthropicApi).ok_or_else(|| {
-                crate::host_text!("voiceCleanupMissingKey", provider = "Anthropic API")
-            })?;
-            let model = options
-                .model
-                .as_deref()
-                .map(str::trim)
-                .filter(|m| !m.is_empty())
-                .unwrap_or("claude-haiku-4-5-20251001");
-            call_anthropic(&client, &key, model, system_prompt, &user_content).await?
+    let cleaned = if provider == "custom" {
+        let base = options
+            .custom_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+            .ok_or_else(|| crate::host_text!("voiceCleanupMissingUrl"))?;
+        let url = openai_completions_url(base);
+        let model = options
+            .model
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .ok_or_else(|| crate::host_text!("voiceCleanupMissingModel"))?;
+        let key = options
+            .custom_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|k| !k.is_empty());
+        call_openai_compat(&client, &url, key, model, system_prompt, &user_content).await?
+    } else {
+        match serde_json::from_value::<AiKind>(Value::String(provider.to_owned())).ok() {
+            Some(AiKind::AnthropicApi) => {
+                let key = ai::api_key(AiKind::AnthropicApi).ok_or_else(|| {
+                    crate::host_text!("voiceCleanupMissingKey", provider = "Anthropic API")
+                })?;
+                let model = options
+                    .model
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|m| !m.is_empty())
+                    .unwrap_or("claude-haiku-4-5-20251001");
+                call_anthropic(&client, &key, model, system_prompt, &user_content).await?
+            }
+            Some(AiKind::OpenaiApi) => {
+                let key = ai::api_key(AiKind::OpenaiApi).ok_or_else(|| {
+                    crate::host_text!("voiceCleanupMissingKey", provider = "OpenAI API")
+                })?;
+                let model = options
+                    .model
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|m| !m.is_empty())
+                    .unwrap_or("gpt-4o-mini");
+                call_openai_compat(
+                    &client,
+                    "https://api.openai.com/v1/chat/completions",
+                    Some(&key),
+                    model,
+                    system_prompt,
+                    &user_content,
+                )
+                .await?
+            }
+            Some(AiKind::Openrouter) => {
+                let key = ai::api_key(AiKind::Openrouter).ok_or_else(|| {
+                    crate::host_text!("voiceCleanupMissingKey", provider = "OpenRouter")
+                })?;
+                let model = options
+                    .model
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|m| !m.is_empty())
+                    .unwrap_or("openai/gpt-4o-mini");
+                call_openai_compat(
+                    &client,
+                    "https://openrouter.ai/api/v1/chat/completions",
+                    Some(&key),
+                    model,
+                    system_prompt,
+                    &user_content,
+                )
+                .await?
+            }
+            Some(AiKind::Grok) => {
+                let key = ai::api_key(AiKind::Grok).ok_or_else(|| {
+                    crate::host_text!("voiceCleanupMissingKey", provider = "xAI API")
+                })?;
+                let model = options
+                    .model
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|m| !m.is_empty())
+                    .unwrap_or("grok-3-mini");
+                call_openai_compat(
+                    &client,
+                    "https://api.x.ai/v1/chat/completions",
+                    Some(&key),
+                    model,
+                    system_prompt,
+                    &user_content,
+                )
+                .await?
+            }
+            _ => return Err(crate::host_text!("voiceCleanupMissingProvider")),
         }
-        "openai_api" => {
-            let key = ai::api_key(AiKind::OpenaiApi).ok_or_else(|| {
-                crate::host_text!("voiceCleanupMissingKey", provider = "OpenAI API")
-            })?;
-            let model = options
-                .model
-                .as_deref()
-                .map(str::trim)
-                .filter(|m| !m.is_empty())
-                .unwrap_or("gpt-4o-mini");
-            call_openai_compat(
-                &client,
-                "https://api.openai.com/v1/chat/completions",
-                Some(&key),
-                model,
-                system_prompt,
-                &user_content,
-            )
-            .await?
-        }
-        "openrouter" => {
-            let key = ai::api_key(AiKind::Openrouter).ok_or_else(|| {
-                crate::host_text!("voiceCleanupMissingKey", provider = "OpenRouter")
-            })?;
-            let model = options
-                .model
-                .as_deref()
-                .map(str::trim)
-                .filter(|m| !m.is_empty())
-                .unwrap_or("openai/gpt-4o-mini");
-            call_openai_compat(
-                &client,
-                "https://openrouter.ai/api/v1/chat/completions",
-                Some(&key),
-                model,
-                system_prompt,
-                &user_content,
-            )
-            .await?
-        }
-        "grok" => {
-            let key = ai::api_key(AiKind::Grok)
-                .ok_or_else(|| crate::host_text!("voiceCleanupMissingKey", provider = "xAI API"))?;
-            let model = options
-                .model
-                .as_deref()
-                .map(str::trim)
-                .filter(|m| !m.is_empty())
-                .unwrap_or("grok-3-mini");
-            call_openai_compat(
-                &client,
-                "https://api.x.ai/v1/chat/completions",
-                Some(&key),
-                model,
-                system_prompt,
-                &user_content,
-            )
-            .await?
-        }
-        "custom" => {
-            let base = options
-                .custom_url
-                .as_deref()
-                .map(str::trim)
-                .filter(|u| !u.is_empty())
-                .ok_or_else(|| crate::host_text!("voiceCleanupMissingUrl"))?;
-            let url = openai_completions_url(base);
-            let model = options
-                .model
-                .as_deref()
-                .map(str::trim)
-                .filter(|m| !m.is_empty())
-                .ok_or_else(|| crate::host_text!("voiceCleanupMissingModel"))?;
-            let key = options
-                .custom_key
-                .as_deref()
-                .map(str::trim)
-                .filter(|k| !k.is_empty());
-            call_openai_compat(&client, &url, key, model, system_prompt, &user_content).await?
-        }
-        _ => return Err(crate::host_text!("voiceCleanupMissingProvider")),
     };
     let trimmed = cleaned.trim();
     if trimmed.is_empty() {
@@ -455,13 +475,14 @@ async fn call_anthropic(
     system: &str,
     user: &str,
 ) -> Result<String, String> {
+    let max_tokens = (user.chars().count() / 2).clamp(2048, 8192);
     let response = client
         .post("https://api.anthropic.com/v1/messages")
         .header("x-api-key", key)
         .header("anthropic-version", "2023-06-01")
         .json(&json!({
             "model": model,
-            "max_tokens": 1024,
+            "max_tokens": max_tokens,
             "system": system,
             "messages": [{ "role": "user", "content": user }],
         }))
@@ -475,6 +496,9 @@ async fn call_anthropic(
         ));
     }
     let body: Value = response.json().await.map_err(describe_cleanup_error)?;
+    if body.get("stop_reason").and_then(Value::as_str) == Some("max_tokens") {
+        return Err(crate::host_text!("voiceCleanupTruncated"));
+    }
     let text = body
         .get("content")
         .and_then(Value::as_array)
@@ -513,10 +537,18 @@ async fn call_openai_compat(
         ));
     }
     let body: Value = response.json().await.map_err(describe_cleanup_error)?;
-    let text = body
+    let first_choice = body
         .get("choices")
         .and_then(Value::as_array)
-        .and_then(|arr| arr.first())
+        .and_then(|arr| arr.first());
+    if first_choice
+        .and_then(|choice| choice.get("finish_reason"))
+        .and_then(Value::as_str)
+        == Some("length")
+    {
+        return Err(crate::host_text!("voiceCleanupTruncated"));
+    }
+    let text = first_choice
         .and_then(|first| first.get("message"))
         .and_then(|msg| msg.get("content"))
         .and_then(Value::as_str)

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -95,6 +95,7 @@ struct ActiveTransfer {
 pub struct Store {
     dir: Option<PathBuf>,
     transfers: Mutex<HashMap<String, ActiveTransfer>>,
+    file_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     errors: Mutex<HashMap<String, String>>,
     links: Mutex<LinksManifest>,
     external_cache: Mutex<HashMap<String, PathBuf>>,
@@ -110,10 +111,28 @@ impl Store {
         Self {
             dir,
             transfers: Mutex::new(HashMap::new()),
+            file_locks: Mutex::new(HashMap::new()),
             errors: Mutex::new(HashMap::new()),
             links: Mutex::new(manifest),
             external_cache: Mutex::new(external),
         }
+    }
+
+    pub fn is_custom_model(&self, model_id: &str) -> bool {
+        self.links
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .links
+            .iter()
+            .any(|item| item.id == model_id && item.custom)
+    }
+
+    fn file_lock(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self.file_locks.lock().unwrap_or_else(|e| e.into_inner());
+        locks
+            .entry(id.to_owned())
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
     }
 
     pub fn refresh_external_cache(&self) {
@@ -304,7 +323,14 @@ impl Store {
                 verifying: false,
                 received: None,
                 total: custom.size,
-                error: None,
+                error: if exists {
+                    None
+                } else {
+                    Some(crate::host_text!(
+                        "voiceCustomModelMissing",
+                        path = &custom.path
+                    ))
+                },
                 custom: true,
             });
         }
@@ -427,6 +453,19 @@ impl Store {
         if let Some((path, _)) = self.resolve_model_path(model_id)? {
             return Ok(path);
         }
+        if let Some(custom_path) = {
+            let links = self.links.lock().unwrap_or_else(|e| e.into_inner());
+            links
+                .links
+                .iter()
+                .find(|item| item.id == model_id && item.custom)
+                .map(|item| item.path.clone())
+        } {
+            return Err((
+                Issue::Failed,
+                crate::host_text!("voiceCustomModelMissing", path = custom_path),
+            ));
+        }
         let rx = self.start_model_download_rx(model_id, on_progress)?;
         wait_transfer(rx).await?;
         self.resolve_model_path(model_id)?
@@ -439,19 +478,16 @@ impl Store {
             })
     }
 
-    pub async fn ensure_vad(
-        &self,
-        on_progress: impl Fn() + Send + Sync + 'static,
-    ) -> Result<PathBuf, Failure> {
+    pub fn start_vad_download(&self, on_progress: impl Fn() + Send + Sync + 'static) {
         if self.is_vad_ready() {
-            return self.vad_path();
+            return;
         }
         let url = catalog::download_url(
             catalog::SILERO_VAD_ID,
             catalog::SILERO_VAD_REVISION,
             catalog::SILERO_VAD_FILENAME,
         );
-        let rx = self.start_file_transfer(
+        let _ = self.start_file_transfer(
             catalog::SILERO_VAD_ID.to_owned(),
             url,
             VAD_FILE.to_owned(),
@@ -459,9 +495,7 @@ impl Store {
             catalog::SILERO_VAD_SHA256.to_owned(),
             false,
             on_progress,
-        )?;
-        wait_transfer(rx).await?;
-        self.vad_path()
+        );
     }
 
     pub async fn ensure_wake(
@@ -522,8 +556,14 @@ impl Store {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&id);
+        let file_lock = self.file_lock(&id);
         tauri::async_runtime::spawn(async move {
             on_progress();
+            let _guard = file_lock.lock().await;
+            if *cancel_rx.borrow() {
+                on_progress();
+                return;
+            }
             let outcome = fetch_with_resume(
                 &url,
                 &root,
@@ -564,27 +604,19 @@ impl Store {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(model_id);
-        {
-            let mut links = self.links.lock().unwrap_or_else(|e| e.into_inner());
-            if links.links.iter().any(|item| item.id == model_id) {
-                let mut next = links.clone();
-                next.links.retain(|item| item.id != model_id);
-                if let Some(root) = self.dir.as_deref() {
-                    save_links(root, &next)?;
-                }
-                *links = next;
-                return Ok(());
-            }
+        let mut links_changed = false;
+        let mut links_guard = self.links.lock().unwrap_or_else(|e| e.into_inner());
+        let mut next_links = links_guard.clone();
+        if next_links.links.iter().any(|item| item.id == model_id) {
+            next_links.links.retain(|item| item.id != model_id);
+            links_changed = true;
         }
         if let Some(spec) = catalog::find_model(model_id) {
             if let Ok(path) = self.managed_model_path(spec) {
-                let has_managed =
-                    path.exists() || sidecar_path(&path).exists() || part_path(&path).exists();
-                if has_managed {
+                if path.exists() || sidecar_path(&path).exists() || part_path(&path).exists() {
                     remove_file_if_exists(&path)?;
                     remove_file_if_exists(&sidecar_path(&path))?;
                     remove_file_if_exists(&part_path(&path))?;
-                    return Ok(());
                 }
             }
             let has_external = self
@@ -594,20 +626,21 @@ impl Store {
                 .contains_key(model_id)
                 || discover_external_cache(spec).is_some();
             if has_external {
-                let mut links = self.links.lock().unwrap_or_else(|e| e.into_inner());
-                let mut next = links.clone();
-                if !next.ignored_external.iter().any(|id| id == model_id) {
-                    next.ignored_external.push(model_id.to_owned());
+                if !next_links.ignored_external.iter().any(|id| id == model_id) {
+                    next_links.ignored_external.push(model_id.to_owned());
+                    links_changed = true;
                 }
-                if let Some(root) = self.dir.as_deref() {
-                    save_links(root, &next)?;
-                }
-                *links = next;
                 self.external_cache
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .remove(model_id);
             }
+        }
+        if links_changed {
+            if let Some(root) = self.dir.as_deref() {
+                save_links(root, &next_links)?;
+            }
+            *links_guard = next_links;
         }
         Ok(())
     }
@@ -626,18 +659,17 @@ impl Store {
         let entries = match fs::read_dir(root) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(crate::host_text!("voiceModelRemoveFailed", error = error)),
+            Err(_) => return Err(crate::host_text!("voiceModelRemoveFailed")),
         };
         for entry in entries {
-            let entry = entry
-                .map_err(|error| crate::host_text!("voiceModelRemoveFailed", error = error))?;
+            let entry = entry.map_err(|_| crate::host_text!("voiceModelRemoveFailed"))?;
             let path = entry.path();
             if path.file_name().and_then(|n| n.to_str()) == Some(LINKS_FILE) {
                 continue;
             }
             if path.is_dir() {
                 fs::remove_dir_all(&path)
-                    .map_err(|error| crate::host_text!("voiceModelRemoveFailed", error = error))?;
+                    .map_err(|_| crate::host_text!("voiceModelRemoveFailed"))?;
             } else {
                 remove_file_if_exists(&path)?;
             }
@@ -939,7 +971,11 @@ async fn fetch_with_resume(
         let target_owned = target_name.to_owned();
         let sha_owned = expected_sha256.to_owned();
         let part_install = part.clone();
+        let cancel_install = cancel.clone();
         tokio::task::spawn_blocking(move || {
+            if *cancel_install.borrow() {
+                return Err(cancelled_error());
+            }
             if is_wake_archive {
                 install_wake(&part_install, &root_buf)
             } else {
@@ -1162,6 +1198,16 @@ fn collect_gguf_recursive(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
             continue;
         };
         if meta.file_type().is_symlink() {
+            if let Ok(target_meta) = fs::metadata(&path) {
+                if target_meta.is_file()
+                    && path
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"))
+                {
+                    found.push(path);
+                }
+            }
             continue;
         }
         if meta.is_dir() {
@@ -1188,8 +1234,7 @@ fn short_path_hash(path: &str) -> String {
 }
 
 fn classify_local_gguf(path: &Path) -> Result<Option<LinkedModel>, String> {
-    let meta = fs::metadata(path)
-        .map_err(|error| crate::host_text!("voiceLinkReadFailed", error = error))?;
+    let meta = fs::metadata(path).map_err(|_| crate::host_text!("voiceLinkReadFailed"))?;
     let size = meta.len();
     let filename = path
         .file_name()
@@ -1249,12 +1294,11 @@ fn load_links(root: &Path) -> LinksManifest {
 }
 
 fn save_links(root: &Path, manifest: &LinksManifest) -> Result<(), String> {
-    fs::create_dir_all(root)
-        .map_err(|error| crate::host_text!("voiceLinkSaveFailed", error = error))?;
+    fs::create_dir_all(root).map_err(|_| crate::host_text!("voiceLinkSaveFailed"))?;
     let text = serde_json::to_string_pretty(manifest)
-        .map_err(|error| crate::host_text!("voiceLinkSaveFailed", error = error))?;
+        .map_err(|_| crate::host_text!("voiceLinkSaveFailed"))?;
     fs::write(root.join(LINKS_FILE), format!("{text}\n"))
-        .map_err(|error| crate::host_text!("voiceLinkSaveFailed", error = error))
+        .map_err(|_| crate::host_text!("voiceLinkSaveFailed"))
 }
 
 fn cleanup_legacy(root: &Path) {
@@ -1267,7 +1311,7 @@ fn remove_file_if_exists(path: &Path) -> Result<(), String> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(crate::host_text!("voiceModelRemoveFailed", error = error)),
+        Err(_) => Err(crate::host_text!("voiceModelRemoveFailed")),
     }
 }
 

@@ -111,7 +111,9 @@ async fn drive(
     sink: &Channel<RunEvent>,
     signal: &mut watch::Receiver<Signal>,
 ) -> Result<Outcome, Failure> {
-    if !inner.store.is_model_ready(&request.model_id) {
+    if !inner.store.is_model_ready(&request.model_id)
+        && !inner.store.is_custom_model(&request.model_id)
+    {
         let _ = sink.send(RunEvent::Downloading {
             model_id: request.model_id.clone(),
             role: "dictation".to_owned(),
@@ -121,6 +123,9 @@ async fn drive(
         ready = inner.ensure_model(&request.model_id) => ready?,
         now = interrupted(signal) => return halted_downloading(now),
     };
+    if request.filter_silence && !inner.store.is_vad_ready() {
+        inner.prefetch_vad();
+    }
 
     if request.wake_phrase.is_some() {
         if !inner.store.is_wake_ready() {
@@ -158,7 +163,7 @@ async fn drive(
     let mic = request.microphone.clone();
     let (capture, mut audio) = tokio::task::spawn_blocking(move || capture::open(mic))
         .await
-        .map_err(|error| (Issue::Failed, error.to_string()))??;
+        .map_err(|_| (Issue::Failed, crate::host_text!("voiceMicOpenFailed")))??;
     let _ = sink.send(RunEvent::Listening);
 
     if let Some(spotter) = spotter.as_deref() {
@@ -418,7 +423,7 @@ async fn transcribe_batch(
     let mut clip = recorder.into_clip();
     if request.filter_silence {
         let vad_loaded = tokio::select! {
-            res = inner.ensure_vad_loaded() => res.ok(),
+            res = inner.load_ready_vad() => res.ok().flatten(),
             () = cancelled(signal) => return Ok(None),
         };
         if let Some(vad_model) = vad_loaded {
@@ -451,7 +456,7 @@ async fn transcribe_batch(
     });
     tokio::select! {
         text = finished => text
-            .map_err(|error| (Issue::Failed, error.to_string()))?
+            .map_err(|_| (Issue::Failed, crate::host_text!("speechTranscribeFailedPlain")))?
             .map_err(|message| (Issue::Failed, message))
             .map(Some),
         () = cancelled(signal) => {
@@ -477,8 +482,8 @@ fn spawn_stream_worker(
         };
         let mut session = match model.session_with(&session_opts) {
             Ok(s) => s,
-            Err(error) => {
-                let _ = done_tx.send(Err(error.to_string()));
+            Err(_) => {
+                let _ = done_tx.send(Err(crate::host_text!("speechTranscribeFailedPlain")));
                 return;
             }
         };
@@ -487,8 +492,8 @@ fn spawn_stream_worker(
         let stream_opts = inference::default_stream_options();
         let mut stream = match session.stream(&run_opts, &stream_opts) {
             Ok(s) => s,
-            Err(error) => {
-                let _ = done_tx.send(Err(error.to_string()));
+            Err(_) => {
+                let _ = done_tx.send(Err(crate::host_text!("speechTranscribeFailedPlain")));
                 return;
             }
         };
@@ -513,7 +518,7 @@ fn spawn_stream_worker(
         let outcome = stream
             .finalize()
             .map(|_| stream.text().full)
-            .map_err(|error| error.to_string());
+            .map_err(|_| crate::host_text!("speechTranscribeFailedPlain"));
         let _ = done_tx.send(outcome);
     })
 }

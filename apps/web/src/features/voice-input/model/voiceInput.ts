@@ -26,6 +26,8 @@ const wakeHeard = shallowRef(false);
 let pushKey: string | null = null;
 let pushStartedAt = 0;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+let wakePausedForTest = false;
+let suppressNextSentNotice = false;
 
 export const pushToggled = shallowRef(false);
 export const voiceNotice = shallowRef('');
@@ -59,12 +61,14 @@ function notify(text: string) {
 }
 
 async function deliver(key: string | null, text: string) {
+  const skipSent = suppressNextSentNotice;
+  suppressNextSentNotice = false;
   const session = sessionOf(key);
   if (!session) return notify(tr('voice.gone'));
   try {
     const ref = session.ref;
     await submitPrompt(ref, text);
-    notify(tr('voice.sent', { name: session.name, text }));
+    if (!skipSent) notify(tr('voice.sent', { name: session.name, text }));
   } catch (e) {
     notify(describeError(e));
   }
@@ -91,8 +95,11 @@ function afterPhrase(text: string, phrase: string): string | null {
 
 const push = createDictation({
   onSend: (text) => deliver(pushKey, text),
-  onIssue: (issue) => notify(tr(ISSUES[issue])),
-  onCleanupNotice: (reason) => notify(tr('voice.cleanupSkipped', { reason })),
+  onIssue: (issue, errorMessage) => notify(issue === 'failed' && errorMessage ? errorMessage : tr(ISSUES[issue])),
+  onCleanupNotice: (reason) => {
+    suppressNextSentNotice = true;
+    notify(tr('voice.cleanupSkipped', { reason }));
+  },
   repoDir: () => repoDirOf(pushKey),
   onSettled: () => {
     pushToggled.value = false;
@@ -110,11 +117,14 @@ const wake = createDictation({
   onSend: heard,
   wakePhrase: listenFor,
   repoDir: () => repoDirOf(wakeKey.value),
-  onCleanupNotice: (reason) => notify(tr('voice.cleanupSkipped', { reason })),
-  onIssue: (issue) => {
+  onCleanupNotice: (reason) => {
+    suppressNextSentNotice = true;
+    notify(tr('voice.cleanupSkipped', { reason }));
+  },
+  onIssue: (issue, errorMessage) => {
     if (issue === 'short' || issue === 'empty') return;
     stopWakeWord();
-    notify(tr(ISSUES[issue]));
+    notify(issue === 'failed' && errorMessage ? errorMessage : tr(ISSUES[issue]));
   },
   onWoke: () => (wakeHeard.value = true),
   onSettled: () => {
@@ -125,6 +135,7 @@ const wake = createDictation({
 
 export const pushHolding = push.holding;
 export const pushLoading = push.loadingModel;
+export const wakeLoading = wake.loadingModel;
 export const pushRecognising = push.recognising;
 export const voiceTranscript = computed(() => (push.holding.value ? push.transcript.value : wake.transcript.value));
 
@@ -142,7 +153,19 @@ function heard(text: string) {
 }
 
 function resumeWake() {
-  if (wakeKey.value && !push.holding.value && !push.recognising.value && !wake.holding.value) wake.listen();
+  if (!wakePausedForTest && wakeKey.value && !push.holding.value && !push.recognising.value && !wake.holding.value) wake.listen();
+}
+
+export function pauseWakeForTest() {
+  wakePausedForTest = true;
+  wakeHeard.value = false;
+  wake.stopListening();
+}
+
+export function resumeWakeAfterTest() {
+  if (!wakePausedForTest) return;
+  wakePausedForTest = false;
+  resumeWake();
 }
 
 function sessionInView(): string | null {
@@ -150,14 +173,24 @@ function sessionInView(): string | null {
   return sessionOf(key) ? key : null;
 }
 
-function release() {
-  window.removeEventListener('keyup', release, true);
-  window.removeEventListener('blur', release);
+function detachHoldListeners() {
+  window.removeEventListener('keyup', releaseOnKeyUp, true);
+  window.removeEventListener('blur', releaseOnBlur);
+}
+
+function releaseOnKeyUp() {
+  detachHoldListeners();
   const mode = values.value['voice.shortcutMode'];
   if (mode === 'auto' && Date.now() - pushStartedAt < AUTO_TAP_MS) {
     pushToggled.value = true;
     return;
   }
+  pushToggled.value = false;
+  push.letGo();
+}
+
+function releaseOnBlur() {
+  detachHoldListeners();
   pushToggled.value = false;
   push.letGo();
 }
@@ -183,8 +216,8 @@ export function holdToTalk() {
     pushToggled.value = true;
   } else {
     pushToggled.value = false;
-    window.addEventListener('keyup', release, true);
-    window.addEventListener('blur', release);
+    window.addEventListener('keyup', releaseOnKeyUp, true);
+    window.addEventListener('blur', releaseOnBlur);
   }
   push.hold();
 }
