@@ -14,7 +14,7 @@ impl Daemon {
         if !self.acp.is_live(id) {
             return self.stop_agent(id);
         }
-        self.acp_stop(id).await;
+        self.acp_stop(id).await?;
         self.broadcast_agent(id)
     }
 }

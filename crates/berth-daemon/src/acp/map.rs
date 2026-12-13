@@ -75,7 +75,13 @@ pub fn available_commands(params: &Value) -> Option<Vec<AcpCommand>> {
                 name: str_at(c, "name")?.trim_start_matches('/').to_string(),
                 description: str_at(c, "description").unwrap_or_default().to_string(),
                 action: None,
-                source: Some("runtime".into()),
+                source: Some(
+                    if c.pointer("/_meta/berth/kind").and_then(Value::as_str) == Some("skill") {
+                        "runtime-skill".into()
+                    } else {
+                        "runtime".into()
+                    },
+                ),
             })
         })
         .collect();

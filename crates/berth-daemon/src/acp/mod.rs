@@ -159,6 +159,7 @@ struct AcpLive {
     ready: watch::Sender<SessionReady>,
     turn_open: AtomicBool,
     compacting: AtomicBool,
+    can_cancel_compaction: bool,
     feedback_queue: Mutex<VecDeque<QueuedFeedback>>,
     next_feedback_id: AtomicU64,
     transcript: Mutex<Transcript>,
@@ -412,7 +413,8 @@ impl Daemon {
                 host = Arc::new(wire::WithEnvHost::new(host, role_env));
             }
         }
-        let wire = driver::open(&provider, cwd, host).with_context(|| provider.name.clone())?;
+        let (wire, can_cancel_compaction) =
+            driver::open(&provider, cwd, host).with_context(|| provider.name.clone())?;
         let (conn, inbound) = Conn::over(wire);
         let live = Arc::new(AcpLive {
             conn,
@@ -422,6 +424,7 @@ impl Daemon {
             ready: watch::channel(None).0,
             turn_open: AtomicBool::new(false),
             compacting: AtomicBool::new(false),
+            can_cancel_compaction,
             feedback_queue: Mutex::new(VecDeque::new()),
             next_feedback_id: AtomicU64::new(1),
             transcript: Mutex::new(Transcript::after(
@@ -641,21 +644,35 @@ impl Daemon {
             .await;
     }
 
-    fn acp_publish_feedback_head(&self, agent_id: &AgentId, live: &AcpLive) {
-        let head = {
-            let queue = live.feedback_queue.lock().unwrap();
-            let count = queue.len() as u32;
-            queue.front().map(|entry| {
-                let mut req = entry.request.clone();
-                req.request_id = entry.request_id.clone();
-                req.pending_count = count;
-                req
-            })
-        };
-        match head {
-            Some(request) => self.set_feedback_request(agent_id, request),
-            None => self.clear_feedback(agent_id),
+    fn acp_publish_feedback_head(
+        &self,
+        agent_id: &AgentId,
+        live: &AcpLive,
+        queue: &VecDeque<QueuedFeedback>,
+        answered: bool,
+    ) {
+        match queue.front() {
+            Some(entry) => {
+                let mut request = entry.request.clone();
+                request.pending_count = queue.len() as u32;
+                self.set_feedback_request(agent_id, request);
+            }
+            None => {
+                self.clear_feedback(agent_id);
+                if answered {
+                    self.apply_hook_event(
+                        agent_id,
+                        HookEvent::UserPromptSubmit,
+                        live.current_session_id(),
+                    );
+                }
+            }
         }
+    }
+
+    fn acp_refresh_feedback_after_answer(&self, agent_id: &AgentId, live: &AcpLive) {
+        let queue = live.feedback_queue.lock().unwrap();
+        self.acp_publish_feedback_head(agent_id, live, &queue, true);
     }
 
     fn acp_enqueue_feedback(
@@ -670,14 +687,12 @@ impl Daemon {
             live.next_feedback_id.fetch_add(1, Ordering::SeqCst)
         );
         request.request_id = request_id.clone();
-        live.feedback_queue
-            .lock()
-            .unwrap()
-            .push_back(QueuedFeedback {
-                request_id: request_id.clone(),
-                pending,
-                request,
-            });
+        let mut queue = live.feedback_queue.lock().unwrap();
+        queue.push_back(QueuedFeedback {
+            request_id: request_id.clone(),
+            pending,
+            request,
+        });
         self.apply_hook_event(
             agent_id,
             HookEvent::PermissionRequest {
@@ -687,7 +702,7 @@ impl Daemon {
             },
             live.current_session_id(),
         );
-        self.acp_publish_feedback_head(agent_id, live);
+        self.acp_publish_feedback_head(agent_id, live, &queue, false);
         request_id
     }
 
@@ -791,18 +806,9 @@ impl Daemon {
             return self.acp_answer_sign_in(agent_id, live, index, entry, answer);
         };
         live.touch();
-        live.conn.respond(rpc_id, result).await?;
-        let has_more = !live.feedback_queue.lock().unwrap().is_empty();
-        if has_more {
-            self.acp_publish_feedback_head(agent_id, &live);
-        } else {
-            self.clear_feedback(agent_id);
-            self.apply_hook_event(
-                agent_id,
-                HookEvent::UserPromptSubmit,
-                live.current_session_id(),
-            );
-        }
+        let delivered = live.conn.respond(rpc_id, result).await;
+        self.acp_refresh_feedback_after_answer(agent_id, &live);
+        delivered?;
         Ok(())
     }
 
@@ -843,16 +849,7 @@ impl Daemon {
             );
             bail!(host_text!("daemon.noSuchOption", "no such option"));
         };
-        if live.feedback_queue.lock().unwrap().is_empty() {
-            self.clear_feedback(agent_id);
-            self.apply_hook_event(
-                agent_id,
-                HookEvent::UserPromptSubmit,
-                live.current_session_id(),
-            );
-        } else {
-            self.acp_publish_feedback_head(agent_id, &live);
-        }
+        self.acp_refresh_feedback_after_answer(agent_id, &live);
         live.ready.send_replace(None);
         tokio::spawn(self.clone().acp_sign_in(
             agent_id.clone(),
@@ -864,15 +861,18 @@ impl Daemon {
         Ok(())
     }
 
-    pub(crate) async fn acp_stop(self: &Arc<Self>, agent_id: &AgentId) {
+    pub(crate) async fn acp_stop(self: &Arc<Self>, agent_id: &AgentId) -> Result<()> {
         let Some(live) = self.acp.get(agent_id) else {
-            return;
+            return Ok(());
         };
+        if live.compacting.load(Ordering::SeqCst) && !live.can_cancel_compaction {
+            bail!("The agent cannot cancel compaction. Wait for it to finish.");
+        }
         let Some(sid) = live.current_session_id().filter(|_| {
             live.turn_open.load(Ordering::SeqCst) || live.compacting.load(Ordering::SeqCst)
         }) else {
             self.acp.kill(agent_id);
-            return;
+            return Ok(());
         };
         let cleared = std::mem::take(&mut live.state.lock().unwrap().queue);
         self.acp_push_state(agent_id, &live);
@@ -887,21 +887,22 @@ impl Daemon {
                 texts,
             });
         }
-        let _ = live
-            .conn
+        live.conn
             .notify("session/cancel", json!({"sessionId": sid}))
-            .await;
-        let cancelled: Vec<(Value, Value)> = live
-            .feedback_queue
-            .lock()
-            .unwrap()
-            .drain(..)
-            .filter_map(|entry| entry.pending.cancel_reply())
-            .collect();
-        self.clear_feedback(agent_id);
+            .await?;
+        let cancelled: Vec<(Value, Value)> = {
+            let mut queue = live.feedback_queue.lock().unwrap();
+            let replies = queue
+                .drain(..)
+                .filter_map(|entry| entry.pending.cancel_reply())
+                .collect();
+            self.acp_publish_feedback_head(agent_id, &live, &queue, false);
+            replies
+        };
         for (rpc_id, reply) in cancelled {
             let _ = live.conn.respond(rpc_id, reply).await;
         }
+        Ok(())
     }
 
     pub fn acp_transcript(&self, agent_id: &AgentId, after: u64) -> Result<Vec<AcpItemAt>> {
