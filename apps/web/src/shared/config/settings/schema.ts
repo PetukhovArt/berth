@@ -27,7 +27,6 @@ export const CATEGORIES = [
   { id: 'app', label: 'update.category' },
   { id: 'keymap', label: 'settings.category.keymap' },
   { id: 'team', label: 'hub.category' },
-  { id: 'diagnostics', label: 'diagnostics.category' },
 ] as const satisfies readonly { readonly id: Category; readonly label: MessageKey }[];
 
 const FALLBACK_MONO = "'JetBrains Mono Variable', 'JetBrains Mono', Consolas, monospace";
@@ -569,6 +568,7 @@ export const SETTINGS = {
     description: 'update.autoSetting.description',
     category: 'app',
   },
+  // Legacy preference retained for settings.json compatibility; no Settings UI uses it.
   'diagnostics.send': {
     type: 'boolean',
     default: false,
