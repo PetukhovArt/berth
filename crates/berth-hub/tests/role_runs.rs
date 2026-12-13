@@ -180,6 +180,68 @@ async fn a_role_run_waits_for_its_report_retries_twice_and_resumes_its_stage() {
     );
 }
 
+#[tokio::test]
+async fn a_role_receipt_is_retryable_if_the_hub_cannot_store_its_report() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ann, _) = setup(dir.path()).await;
+    ann.rule_inbound(&about("e-rollback", "TX-1"))
+        .await
+        .unwrap();
+    let work = next_work(&ann, &[]).await;
+    let db = rusqlite::Connection::open(dir.path().join("hub.db")).unwrap();
+    // Fail after the report row was inserted, simulating interruption part
+    // way through committing the receipt. No partial result may survive.
+    db.execute_batch(
+        "CREATE TRIGGER reject_test_decision BEFORE INSERT ON work_item_log
+         WHEN NEW.key = 'TX-1' AND NEW.kind = 'decision'
+         BEGIN SELECT RAISE(ABORT, 'injected commit interruption'); END;",
+    )
+    .unwrap();
+    let receipt = WorkDone {
+        id: work.id.clone(),
+        agent: Some("agent-1".into()),
+        report: Some(json!({
+            "status": "done",
+            "summary": "done",
+            "evidence": [],
+            "decisions": [{ "decision": "accept", "by": "agent" }],
+            "exit": "implement"
+        })),
+        ..WorkDone::default()
+    };
+    assert!(ann.machine_work_done(&receipt).await.is_err());
+    assert!(ann
+        .machine_work(MACHINE)
+        .await
+        .unwrap()
+        .iter()
+        .any(|w| w.id == work.id));
+    let pending = ann.work_item("TX-1").await.unwrap();
+    assert_eq!(pending.item.state, "new");
+    assert!(pending.log.iter().all(|entry| entry.kind != "reported"));
+
+    db.execute_batch("DROP TRIGGER reject_test_decision")
+        .unwrap();
+    ann.machine_work_done(&receipt).await.unwrap();
+    ann.machine_work_done(&receipt).await.unwrap();
+    let item = ann.work_item("TX-1").await.unwrap();
+    assert_eq!(item.item.state, "review");
+    assert_eq!(
+        item.log
+            .iter()
+            .filter(|entry| entry.kind == "reported")
+            .count(),
+        1
+    );
+    assert_eq!(
+        item.log
+            .iter()
+            .filter(|entry| entry.kind == "decision")
+            .count(),
+        1
+    );
+}
+
 async fn factory_hub(dir: &std::path::Path) -> HubClient {
     let hub = serve(
         &dir.join("hub.db"),

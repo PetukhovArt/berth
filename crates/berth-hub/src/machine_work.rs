@@ -708,6 +708,25 @@ impl Store {
             machine_name,
         }))
     }
+
+    fn complete_machine_work(&self, member: &Member, done: &WorkDone) -> Result<Out, Refusal> {
+        // A terminal receipt and the dependent rule state have one fate. A
+        // crash between writes must leave the same work pending for redelivery.
+        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        let result = (|| {
+            let mut out = Out::default();
+            if let Some(fed) = self.work_done(member, done)? {
+                self.feed_placed_in(&fed, done, &mut out)
+                    .map_err(Refusal::Internal)?;
+            }
+            self.db.execute_batch("COMMIT")?;
+            Ok(out)
+        })();
+        if result.is_err() {
+            let _ = self.db.execute_batch("ROLLBACK");
+        }
+        result
+    }
 }
 
 pub(crate) struct RunStep {
@@ -758,16 +777,11 @@ pub(crate) async fn work_done(
     headers: HeaderMap,
     Json(done): Json<WorkDone>,
 ) -> Reply {
-    let mut out = Out::default();
-    {
+    let out = {
         let store = s.store.lock().unwrap();
         let member = authorize(&store, &headers, Need::Signed)?.into_member()?;
-        if let Some(fed) = store.work_done(&member, &done)? {
-            store
-                .feed_placed(&fed, &done, &mut out)
-                .map_err(Refusal::Internal)?;
-        }
-    }
+        store.complete_machine_work(&member, &done)?
+    };
     announce(&s, out);
     Ok(Json(json!({ "ok": true })))
 }
