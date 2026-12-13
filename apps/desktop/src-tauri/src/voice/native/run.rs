@@ -111,16 +111,13 @@ async fn drive(
     sink: &Channel<RunEvent>,
     signal: &mut watch::Receiver<Signal>,
 ) -> Result<Outcome, Failure> {
-    if !inner.store.is_model_ready(&request.model_id)
-        && !inner.store.is_custom_model(&request.model_id)
-    {
-        let _ = sink.send(RunEvent::Downloading {
-            model_id: request.model_id.clone(),
-            role: "dictation".to_owned(),
-        });
-    }
     let model_path = tokio::select! {
-        ready = inner.ensure_model(&request.model_id) => ready?,
+        ready = inner.ensure_model(&request.model_id, || {
+            let _ = sink.send(RunEvent::Downloading {
+                model_id: request.model_id.clone(),
+                role: "dictation".to_owned(),
+            });
+        }) => ready?,
         now = interrupted(signal) => return halted_downloading(now),
     };
     if request.filter_silence && !inner.store.is_vad_ready() {
@@ -128,20 +125,20 @@ async fn drive(
     }
 
     if request.wake_phrase.is_some() {
-        if !inner.store.is_wake_ready() {
-            let _ = sink.send(RunEvent::Downloading {
-                model_id: super::super::catalog::WAKE_MODEL_ID.to_owned(),
-                role: "wake".to_owned(),
-            });
-        }
         tokio::select! {
-            ready = inner.ensure_wake() => { ready?; }
+            ready = inner.ensure_wake(|| {
+                let _ = sink.send(RunEvent::Downloading {
+                    model_id: super::super::catalog::WAKE_MODEL_ID.to_owned(),
+                    role: "wake".to_owned(),
+                });
+            }) => { ready?; }
             now = interrupted(signal) => return halted_downloading(now),
         };
     }
 
+    let streaming = request.streaming && !request.filter_silence;
     let needs_load = inner
-        .cached_asr(&request.model_id, &request.acceleration)
+        .cached_asr(&request.model_id, &request.acceleration, &model_path)
         .is_none();
     if needs_load {
         let _ = sink.send(RunEvent::Loading {
@@ -149,7 +146,7 @@ async fn drive(
         });
     }
     let mut asr_handle =
-        Some(inner.start_asr(&request.model_id, &request.acceleration, model_path));
+        Some(inner.start_asr(&request.model_id, &request.acceleration, model_path.clone()));
     let mut loaded_model: Option<Arc<Model>> = None;
 
     let spotter = match request.wake_phrase.as_deref() {
@@ -206,8 +203,9 @@ async fn drive(
     let mut stream_worker: Option<tokio::task::JoinHandle<()>> = None;
     let mut pending_stream_pcm: Vec<Vec<f32>> = Vec::new();
 
-    if request.streaming {
-        if let Some(model) = inner.cached_asr(&request.model_id, &request.acceleration) {
+    if streaming {
+        if let Some(model) = inner.cached_asr(&request.model_id, &request.acceleration, &model_path)
+        {
             asr_handle = None;
             loaded_model = Some(model.clone());
             if inference::supports_streaming(&model) {
@@ -239,7 +237,7 @@ async fn drive(
                 Some(Captured::Samples(samples)) => {
                     if let Some(tx) = &stream_tx {
                         let _ = tx.send(samples.clone());
-                    } else if request.streaming && asr_handle.is_some() {
+                    } else if streaming && asr_handle.is_some() {
                         pending_stream_pcm.push(samples.clone());
                     }
                     if recorder.push(&samples) {
@@ -252,7 +250,7 @@ async fn drive(
                 Some(Captured::Lost(message)) => break Some(Err((Issue::Failed, message))),
                 None => break Some(Err((Issue::Failed, crate::host_text!("voiceMicStopped")))),
             },
-            res = wait_asr_for_stream(&mut asr_handle, request.streaming) => {
+            res = wait_asr_for_stream(&mut asr_handle, streaming) => {
                 asr_handle = None;
                 match res {
                     Ok(model) => {

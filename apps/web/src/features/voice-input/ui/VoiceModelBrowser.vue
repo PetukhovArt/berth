@@ -62,7 +62,7 @@ function accuracyScore(model: VoiceCatalogEntry): number {
 function speedScore(model: VoiceCatalogEntry): number {
   const spd = model.benchmark?.secondsPer30s;
   if (!spd) return 999;
-  const val = tier.value === 'accelerated' ? (spd.accelerated ?? spd.cpu) : (spd.cpu ?? spd.accelerated);
+  const val = spd[tier.value];
   return val ?? 999;
 }
 
@@ -125,7 +125,7 @@ function benchmarkLangs(model: VoiceCatalogEntry): Array<{ lang: string; grade: 
 function speedValue(model: VoiceCatalogEntry): number | null {
   const spd = model.benchmark?.secondsPer30s;
   if (!spd) return null;
-  return tier.value === 'accelerated' ? (spd.accelerated ?? spd.cpu) : (spd.cpu ?? spd.accelerated);
+  return spd[tier.value] ?? null;
 }
 
 function percentOf(model: VoiceCatalogEntry): number {
@@ -143,6 +143,11 @@ async function runAction(id: string, fn: () => Promise<void>) {
   } finally {
     busyId.value = null;
   }
+}
+
+function downloadWakeModel() {
+  const id = state.value?.wake.id;
+  if (id) void runAction(id, () => downloadVoiceModel(id));
 }
 
 function selectModel(modelId: string) {
@@ -400,6 +405,19 @@ onBeforeUnmount(() => {
     <VMessage v-if="state?.vad.error" class="msg" severity="warn" size="small">{{ t('voice.models.vadFailed', { error: state.vad.error }) }}</VMessage>
 
     <div class="footer">
+      <template v-if="state && !state.wake.ready">
+        <span v-if="state.wake.verifying" class="hint">{{ t('voice.models.verifying') }}</span>
+        <span v-else-if="state.wake.received !== null" class="hint">{{ t('voice.models.downloading', { percent: Math.min(100, Math.floor(state.wake.received / Math.max(state.wake.bytes, 1) * 100)) }) }}</span>
+        <VButton
+          v-else
+          size="small"
+          severity="secondary"
+          data-testid="voice-wake-download"
+          :label="state.wake.error ? t('voice.models.retryWake') : t('voice.models.downloadWake')"
+          :disabled="busyId === state.wake.id"
+          @click="downloadWakeModel"
+        />
+      </template>
       <span class="hint">
         {{ t('voice.models.wakeStatus', { state: state?.wake.ready ? t('voice.models.wakeReady', { size: formatBytes(state.wake.bytes) }) : t('voice.models.wakeNotDownloaded', { size: formatBytes(state?.wake.bytes ?? 0) }) }) }}
       </span>

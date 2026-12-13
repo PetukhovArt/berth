@@ -44,8 +44,8 @@ function write(agent: string, items: readonly Queued[]): void {
   }
 }
 
-function exclusive<T>(run: () => Promise<T>): Promise<T> {
-  return navigator.locks ? navigator.locks.request(LOCK, run) : run();
+async function exclusive<T>(run: () => Promise<T>): Promise<T> {
+  return navigator.locks ? await navigator.locks.request(LOCK, run) : run();
 }
 
 export function submitPrompt(session: SessionRef, text: string): Promise<void> {

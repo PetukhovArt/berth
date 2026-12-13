@@ -171,6 +171,8 @@ pub struct CleanupOptions {
 #[serde(rename_all = "camelCase")]
 pub struct ListenOptions {
     pub model_id: Option<String>,
+    #[serde(default)]
+    pub require_exact_model: bool,
     pub language: Option<String>,
     pub wake_phrase: Option<String>,
     #[serde(default)]

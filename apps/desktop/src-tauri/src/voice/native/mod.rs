@@ -3,6 +3,7 @@ mod capture;
 mod inference;
 mod run;
 mod store;
+mod upgrade;
 mod wake;
 
 use std::collections::HashMap;
@@ -20,6 +21,7 @@ use super::catalog;
 use super::{Issue, ListenOptions, RunEvent, VoiceModels, MODELS_EVENT};
 use run::Signal;
 use store::{Failure, Store, WakeFiles};
+use upgrade::{model_for_dictation, LEGACY_WHISPER_ID};
 use wake::Spotter;
 
 const MODEL_DIR: &str = "voice";
@@ -33,6 +35,7 @@ type AsrResult = Result<Arc<Model>, Failure>;
 
 struct LoadedAsr {
     model_id: String,
+    path: PathBuf,
     acceleration: String,
     backend: String,
     model: Arc<Model>,
@@ -42,6 +45,7 @@ enum AsrSlot {
     Empty,
     Loading {
         model_id: String,
+        path: PathBuf,
         acceleration: String,
         rx: watch::Receiver<Option<AsrResult>>,
     },
@@ -134,7 +138,8 @@ impl Engine {
             .unwrap_or("auto")
             .to_owned();
         let unload_after = options.unload_after_secs;
-        let request = run::Request {
+        let require_exact_model = options.require_exact_model;
+        let mut request = run::Request {
             model_id,
             language: options.language,
             wake_phrase: options
@@ -153,6 +158,47 @@ impl Engine {
         };
         let inner = self.inner.clone();
         tauri::async_runtime::spawn(async move {
+            if !require_exact_model && request.model_id == catalog::DEFAULT_MODEL_ID {
+                let store = inner.clone();
+                let effective = tokio::task::spawn_blocking(move || {
+                    model_for_dictation(
+                        catalog::DEFAULT_MODEL_ID,
+                        catalog::DEFAULT_MODEL_ID,
+                        true,
+                        || store.store.is_model_ready(catalog::DEFAULT_MODEL_ID),
+                        || store.store.is_model_ready(LEGACY_WHISPER_ID),
+                    )
+                })
+                .await;
+                match effective {
+                    Ok(model_id) => request.model_id = model_id.to_owned(),
+                    Err(_) => {
+                        if *rx.borrow() != Signal::Cancel {
+                            let _ = sink.send(RunEvent::Failed {
+                                issue: Issue::Failed,
+                                message: crate::host_text!("voiceLoadStopped"),
+                            });
+                        }
+                        inner.finish(id, unload_after);
+                        return;
+                    }
+                }
+            }
+            if *rx.borrow() == Signal::Cancel {
+                inner.finish(id, unload_after);
+                return;
+            }
+            if request.model_id == LEGACY_WHISPER_ID {
+                request.filter_silence &= inner.store.is_vad_ready();
+                if request.wake_phrase.is_some() && !inner.store.is_wake_ready() {
+                    let _ = sink.send(RunEvent::Failed {
+                        issue: Issue::Failed,
+                        message: crate::host_text!("voiceWakeOfflineUnavailable"),
+                    });
+                    inner.finish(id, unload_after);
+                    return;
+                }
+            }
             run::run(&inner, request, &sink, rx).await;
             inner.finish(id, unload_after);
         });
@@ -334,19 +380,29 @@ impl Inner {
             .take();
     }
 
-    async fn ensure_model(self: &Arc<Self>, model_id: &str) -> Result<PathBuf, Failure> {
+    async fn ensure_model(
+        self: &Arc<Self>,
+        model_id: &str,
+        on_download: impl FnOnce(),
+    ) -> Result<PathBuf, Failure> {
         let inner = self.clone();
         let outcome = self
             .store
-            .ensure_model(model_id, move || inner.publish())
+            .ensure_model(model_id, move || inner.publish(), on_download)
             .await;
         self.publish();
         outcome
     }
 
-    async fn ensure_wake(self: &Arc<Self>) -> Result<WakeFiles, Failure> {
+    async fn ensure_wake(
+        self: &Arc<Self>,
+        on_download: impl FnOnce(),
+    ) -> Result<WakeFiles, Failure> {
         let inner = self.clone();
-        let outcome = self.store.ensure_wake(move || inner.publish()).await;
+        let outcome = self
+            .store
+            .ensure_wake(move || inner.publish(), on_download)
+            .await;
         self.publish();
         outcome
     }
@@ -373,10 +429,17 @@ impl Inner {
         Ok(Some(arc))
     }
 
-    fn cached_asr(&self, model_id: &str, acceleration: &str) -> Option<Arc<Model>> {
+    fn cached_asr(
+        &self,
+        model_id: &str,
+        acceleration: &str,
+        path: &std::path::Path,
+    ) -> Option<Arc<Model>> {
         match &*self.asr.lock().unwrap_or_else(|e| e.into_inner()) {
             AsrSlot::Loaded(loaded)
-                if loaded.model_id == model_id && loaded.acceleration == acceleration =>
+                if loaded.model_id == model_id
+                    && loaded.acceleration == acceleration
+                    && loaded.path == path =>
             {
                 Some(loaded.model.clone())
             }
@@ -388,15 +451,18 @@ impl Inner {
         let mut slot = self.asr.lock().unwrap_or_else(|e| e.into_inner());
         match &*slot {
             AsrSlot::Loaded(loaded)
-                if loaded.model_id == model_id && loaded.acceleration == acceleration =>
+                if loaded.model_id == model_id
+                    && loaded.acceleration == acceleration
+                    && loaded.path == path =>
             {
                 return AsrHandle::Ready(loaded.model.clone());
             }
             AsrSlot::Loading {
                 model_id: id,
+                path: loading_path,
                 acceleration: acc,
                 rx,
-            } if id == model_id && acc == acceleration => {
+            } if id == model_id && acc == acceleration && loading_path == &path => {
                 return AsrHandle::Pending(rx.clone());
             }
             _ => {}
@@ -404,6 +470,7 @@ impl Inner {
         let (tx, rx) = watch::channel(None);
         *slot = AsrSlot::Loading {
             model_id: model_id.to_owned(),
+            path: path.clone(),
             acceleration: acceleration.to_owned(),
             rx: rx.clone(),
         };
@@ -413,11 +480,13 @@ impl Inner {
         let acc_owned = acceleration.to_owned();
         tauri::async_runtime::spawn(async move {
             let acc_for_load = acc_owned.clone();
-            let loaded =
-                tokio::task::spawn_blocking(move || inference::load_asr(&path, &acc_for_load))
-                    .await
-                    .map_err(|_| (Issue::Failed, crate::host_text!("voiceLoadStopped")))
-                    .and_then(|result| result.map_err(|message| (Issue::Failed, message)));
+            let path_for_load = path.clone();
+            let loaded = tokio::task::spawn_blocking(move || {
+                inference::load_asr(&path_for_load, &acc_for_load)
+            })
+            .await
+            .map_err(|_| (Issue::Failed, crate::host_text!("voiceLoadStopped")))
+            .and_then(|result| result.map_err(|message| (Issue::Failed, message)));
             let handle_result: AsrResult = match loaded {
                 Ok((model, backend)) => {
                     let arc = Arc::new(model);
@@ -427,12 +496,14 @@ impl Inner {
                             &*slot,
                             AsrSlot::Loading {
                                 model_id,
+                                path: loading_path,
                                 acceleration,
                                 ..
-                            } if model_id == &id_owned && acceleration == &acc_owned
+                            } if model_id == &id_owned && acceleration == &acc_owned && loading_path == &path
                         ) {
                             *slot = AsrSlot::Loaded(LoadedAsr {
                                 model_id: id_owned.clone(),
+                                path: path.clone(),
                                 acceleration: acc_owned.clone(),
                                 backend,
                                 model: arc.clone(),
@@ -448,9 +519,10 @@ impl Inner {
                         &*slot,
                         AsrSlot::Loading {
                             model_id,
+                            path: loading_path,
                             acceleration,
                             ..
-                        } if model_id == &id_owned && acceleration == &acc_owned
+                        } if model_id == &id_owned && acceleration == &acc_owned && loading_path == &path
                     ) {
                         *slot = AsrSlot::Empty;
                     }

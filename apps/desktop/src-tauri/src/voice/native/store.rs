@@ -13,13 +13,15 @@ use tokio::sync::watch;
 use super::super::catalog::{self, CatalogModel};
 use super::super::{AuxModelState, Issue, VoiceCatalogEntry};
 use super::inference;
+use super::upgrade::{
+    LEGACY_WHISPER_FILE, LEGACY_WHISPER_ID, LEGACY_WHISPER_SHA256, LEGACY_WHISPER_SIZE,
+};
 
 pub type Failure = (Issue, String);
 
 const WAKE_DIR: &str = "kws";
 const VAD_FILE: &str = catalog::SILERO_VAD_FILENAME;
 const LINKS_FILE: &str = "links.json";
-const LEGACY_WHISPER: &str = "ggml-base.bin";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 const DOWNLOAD_ATTEMPTS: usize = 3;
@@ -39,6 +41,33 @@ impl WakeFiles {
             joiner: dir.join("joiner.onnx"),
             tokens: dir.join("tokens.txt"),
         }
+    }
+
+    fn verified(&self) -> bool {
+        [
+            (
+                &self.encoder,
+                4_807_159,
+                "1e721676515bcd42a186979733981213c66c80db680e1cc582dfedf3be76e678",
+            ),
+            (
+                &self.decoder,
+                1_063_189,
+                "f61ebd3eed3773a44d088d53dfae92dbb6aec4839f4dcaee2d402414741663a3",
+            ),
+            (
+                &self.joiner,
+                163_380,
+                "eae9da0c7e1e6c6a3f4cc42d167899c388f6c6701b94cb96320e4f55df79624c",
+            ),
+            (
+                &self.tokens,
+                5_006,
+                "fd2ded4050a55d2b1578870ba8697d02371980217806b7558bd0a5cc60f3ba53",
+            ),
+        ]
+        .into_iter()
+        .all(|(path, size, hash)| is_verified_file(path, size, hash))
     }
 
     fn all(&self) -> [&PathBuf; 4] {
@@ -79,6 +108,7 @@ struct LinksManifest {
 
 #[derive(Clone, Debug)]
 enum Progress {
+    Pending,
     Downloading(u64, u64),
     Verifying(u64),
     Done,
@@ -103,9 +133,6 @@ pub struct Store {
 
 impl Store {
     pub fn new(dir: Option<PathBuf>) -> Self {
-        if let Some(root) = dir.as_deref() {
-            cleanup_legacy(root);
-        }
         let manifest = dir.as_deref().map(load_links).unwrap_or_default();
         let external = scan_external_caches();
         Self {
@@ -116,15 +143,6 @@ impl Store {
             links: Mutex::new(manifest),
             external_cache: Mutex::new(external),
         }
-    }
-
-    pub fn is_custom_model(&self, model_id: &str) -> bool {
-        self.links
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .links
-            .iter()
-            .any(|item| item.id == model_id && item.custom)
     }
 
     fn file_lock(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
@@ -166,10 +184,17 @@ impl Store {
     }
 
     pub fn resolve_model_path(&self, model_id: &str) -> Result<Option<(PathBuf, bool)>, Failure> {
+        if model_id == LEGACY_WHISPER_ID {
+            let path = self.root()?.join(LEGACY_WHISPER_FILE);
+            return Ok(
+                is_verified_file(&path, LEGACY_WHISPER_SIZE, LEGACY_WHISPER_SHA256)
+                    .then_some((path, false)),
+            );
+        }
         let links = self.links.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(entry) = links.links.iter().find(|item| item.id == model_id) {
             let path = PathBuf::from(&entry.path);
-            if path.is_file() {
+            if linked_model_is_ready(entry, &path) {
                 return Ok(Some((path, true)));
             }
         }
@@ -185,7 +210,9 @@ impl Store {
                     .unwrap_or_else(|e| e.into_inner())
                     .get(model_id)
                     .cloned();
-                if let Some(external) = cached.filter(|p| p.is_file()) {
+                if let Some(external) =
+                    cached.filter(|p| is_verified_file(p, spec.size, &spec.sha256))
+                {
                     return Ok(Some((external, true)));
                 }
                 if let Some(external) = discover_external_cache(spec) {
@@ -211,8 +238,7 @@ impl Store {
     }
 
     pub fn is_wake_ready(&self) -> bool {
-        self.wake_files()
-            .is_ok_and(|files| files.all().iter().all(|path| path.is_file()))
+        self.wake_files().is_ok_and(|files| files.verified())
     }
 
     pub fn is_downloading(&self, id: &str) -> bool {
@@ -220,7 +246,7 @@ impl Store {
         transfers.get(id).is_some_and(|t| {
             matches!(
                 *t.rx.borrow(),
-                Progress::Downloading(_, _) | Progress::Verifying(_)
+                Progress::Pending | Progress::Downloading(_, _) | Progress::Verifying(_)
             )
         })
     }
@@ -230,7 +256,7 @@ impl Store {
         transfers.values().any(|t| {
             matches!(
                 *t.rx.borrow(),
-                Progress::Downloading(_, _) | Progress::Verifying(_)
+                Progress::Pending | Progress::Downloading(_, _) | Progress::Verifying(_)
             )
         })
     }
@@ -239,7 +265,7 @@ impl Store {
         let mut transfers = self.transfers.lock().unwrap_or_else(|e| e.into_inner());
         let mut errors = self.errors.lock().unwrap_or_else(|e| e.into_inner());
         transfers.retain(|id, transfer| match &*transfer.rx.borrow() {
-            Progress::Downloading(_, _) | Progress::Verifying(_) => true,
+            Progress::Pending | Progress::Downloading(_, _) | Progress::Verifying(_) => true,
             Progress::Done | Progress::Cancelled => false,
             Progress::Failed(_, message) => {
                 errors.insert(id.clone(), message.clone());
@@ -345,7 +371,7 @@ impl Store {
     ) -> Option<(PathBuf, bool)> {
         if let Some(entry) = links.links.iter().find(|item| item.id == model.id) {
             let path = PathBuf::from(&entry.path);
-            if path.is_file() {
+            if linked_model_is_ready(entry, &path) {
                 return Some((path, true));
             }
         }
@@ -356,7 +382,7 @@ impl Store {
         }
         if !links.ignored_external.iter().any(|id| id == &model.id) {
             if let Some(ext) = external.get(&model.id) {
-                if ext.is_file() {
+                if is_verified_file(ext, model.size, &model.sha256) {
                     return Some((ext.clone(), true));
                 }
             }
@@ -418,6 +444,12 @@ impl Store {
         model_id: &str,
         on_progress: impl Fn() + Send + Sync + 'static,
     ) -> Result<(), Failure> {
+        if model_id == catalog::WAKE_MODEL_ID {
+            return self.start_wake_download(on_progress).map(|_| ());
+        }
+        if self.is_model_ready(model_id) {
+            return Ok(());
+        }
         self.start_model_download_rx(model_id, on_progress)
             .map(|_| ())
     }
@@ -449,6 +481,7 @@ impl Store {
         &self,
         model_id: &str,
         on_progress: impl Fn() + Send + Sync + 'static,
+        on_download: impl FnOnce(),
     ) -> Result<PathBuf, Failure> {
         if let Some((path, _)) = self.resolve_model_path(model_id)? {
             return Ok(path);
@@ -467,7 +500,7 @@ impl Store {
             ));
         }
         let rx = self.start_model_download_rx(model_id, on_progress)?;
-        wait_transfer(rx).await?;
+        wait_transfer(rx, on_download).await?;
         self.resolve_model_path(model_id)?
             .map(|(path, _)| path)
             .ok_or_else(|| {
@@ -501,11 +534,21 @@ impl Store {
     pub async fn ensure_wake(
         &self,
         on_progress: impl Fn() + Send + Sync + 'static,
+        on_download: impl FnOnce(),
     ) -> Result<WakeFiles, Failure> {
         if self.is_wake_ready() {
             return self.wake_files();
         }
-        let rx = self.start_file_transfer(
+        let rx = self.start_wake_download(on_progress)?;
+        wait_transfer(rx, on_download).await?;
+        self.wake_files()
+    }
+
+    fn start_wake_download(
+        &self,
+        on_progress: impl Fn() + Send + Sync + 'static,
+    ) -> Result<watch::Receiver<Progress>, Failure> {
+        self.start_file_transfer(
             catalog::WAKE_MODEL_ID.to_owned(),
             catalog::WAKE_MODEL_URL.to_owned(),
             WAKE_DIR.to_owned(),
@@ -513,9 +556,7 @@ impl Store {
             catalog::WAKE_MODEL_SHA256.to_owned(),
             true,
             on_progress,
-        )?;
-        wait_transfer(rx).await?;
-        self.wake_files()
+        )
     }
 
     #[allow(
@@ -536,13 +577,13 @@ impl Store {
         if let Some(active) = transfers.get(&id) {
             if matches!(
                 *active.rx.borrow(),
-                Progress::Downloading(_, _) | Progress::Verifying(_)
+                Progress::Pending | Progress::Downloading(_, _) | Progress::Verifying(_)
             ) {
                 return Ok(active.rx.clone());
             }
         }
         let root = self.root()?.to_path_buf();
-        let (tx, rx) = watch::channel(Progress::Downloading(0, expected_bytes));
+        let (tx, rx) = watch::channel(Progress::Pending);
         let (cancel_tx, cancel_rx) = watch::channel(false);
         transfers.insert(
             id.clone(),
@@ -558,12 +599,24 @@ impl Store {
             .remove(&id);
         let file_lock = self.file_lock(&id);
         tauri::async_runtime::spawn(async move {
-            on_progress();
             let _guard = file_lock.lock().await;
             if *cancel_rx.borrow() {
                 on_progress();
                 return;
             }
+            let target = root.join(&target_name);
+            let cached = if is_wake_archive {
+                WakeFiles::in_dir(&target).verified()
+            } else {
+                is_verified_file(&target, expected_bytes, &expected_sha256)
+            };
+            if cached {
+                tx.send_replace(Progress::Done);
+                on_progress();
+                return;
+            }
+            tx.send_replace(Progress::Downloading(0, expected_bytes));
+            on_progress();
             let outcome = fetch_with_resume(
                 &url,
                 &root,
@@ -664,7 +717,10 @@ impl Store {
         for entry in entries {
             let entry = entry.map_err(|_| crate::host_text!("voiceModelRemoveFailed"))?;
             let path = entry.path();
-            if path.file_name().and_then(|n| n.to_str()) == Some(LINKS_FILE) {
+            if matches!(
+                path.file_name().and_then(|n| n.to_str()),
+                Some(LINKS_FILE | LEGACY_WHISPER | "ggml-base.bin.part")
+            ) {
                 continue;
             }
             if path.is_dir() {
@@ -746,7 +802,11 @@ fn transfer_state(
     progress_state(progress.as_ref(), default_total)
 }
 
-async fn wait_transfer(mut rx: watch::Receiver<Progress>) -> Result<(), Failure> {
+async fn wait_transfer(
+    mut rx: watch::Receiver<Progress>,
+    on_download: impl FnOnce(),
+) -> Result<(), Failure> {
+    let mut on_download = Some(on_download);
     loop {
         match rx.borrow_and_update().clone() {
             Progress::Done => return Ok(()),
@@ -754,7 +814,12 @@ async fn wait_transfer(mut rx: watch::Receiver<Progress>) -> Result<(), Failure>
                 return Err((Issue::Failed, crate::host_text!("voiceDownloadCancelled")))
             }
             Progress::Failed(issue, message) => return Err((issue, message)),
-            Progress::Downloading(_, _) | Progress::Verifying(_) => {}
+            Progress::Pending => {}
+            Progress::Downloading(_, _) | Progress::Verifying(_) => {
+                if let Some(notify) = on_download.take() {
+                    notify();
+                }
+            }
         }
         if rx.changed().await.is_err() {
             return Err((Issue::Failed, crate::host_text!("voiceDownloadStopped")));
@@ -1041,10 +1106,10 @@ fn unpack_wake(archive: &Path, files: &WakeFiles) -> Result<(), Failure> {
         entry.read_to_end(&mut bytes).map_err(io_failed)?;
         fs::write(target, bytes).map_err(io_failed)?;
     }
-    match files.all().iter().find(|path| !path.is_file()) {
-        Some(_) => Err((Issue::Failed, crate::host_text!("voiceWakeFilesMissing"))),
-        None => Ok(()),
+    if !files.verified() {
+        return Err((Issue::Failed, crate::host_text!("voiceWakeFilesMissing")));
     }
+    Ok(())
 }
 
 fn sidecar_path(file: &Path) -> PathBuf {
@@ -1247,6 +1312,9 @@ fn classify_local_gguf(path: &Path) -> Result<Option<LinkedModel>, String> {
         .iter()
         .find(|m| m.filename == filename && m.size == size)
     {
+        if !is_verified_file(path, spec.size, &spec.sha256) {
+            return Ok(None);
+        }
         return Ok(Some(LinkedModel {
             id: spec.id.clone(),
             path: abs,
@@ -1301,10 +1369,11 @@ fn save_links(root: &Path, manifest: &LinksManifest) -> Result<(), String> {
         .map_err(|_| crate::host_text!("voiceLinkSaveFailed"))
 }
 
-fn cleanup_legacy(root: &Path) {
-    let legacy = root.join(LEGACY_WHISPER);
-    let _ = fs::remove_file(&legacy);
-    let _ = fs::remove_file(part_path(&legacy));
+fn linked_model_is_ready(model: &LinkedModel, path: &Path) -> bool {
+    if let Some(spec) = catalog::find_model(&model.id) {
+        return is_verified_file(path, spec.size, &spec.sha256);
+    }
+    path.is_file()
 }
 
 fn remove_file_if_exists(path: &Path) -> Result<(), String> {

@@ -167,6 +167,7 @@
 - Changed the Channels section of the sidebar to also keep listed every Channel a person wrote in themselves; posts of Agents, rules and turn summaries do not count
 - Windows: Fixed Antigravity hooks opening a visible PowerShell/Windows Terminal window on each hook event by invoking built-in `curl.exe` directly from `cmd` and passing `-WindowStyle Hidden` to PowerShell hook commands
 - Fixed Factory and Work showing every single-session factory ticket in `triage`: the Work Item now moves to the stage of the role subagent the Agent runs and on by its report, and shows `live` while a role works, for Claude Code, Codex, Grok and Antigravity
+- Fixed duplicate voice-model downloads, added wake model recovery without clearing dictation models, and kept old Whisper files during upgrades
 - Fixed the jump-to-latest button in chat stretching into an oval instead of staying circular
 - Fixed the first hold-to-talk press after launch or idle failing with a downloading notice while the speech model loaded from disk: the microphone now starts recording immediately while Whisper loads in the background and stays cached
 - Fixed `berth resume` failing on Antigravity and other indexed conversations with no folder in the search index: the indexer and `resume` now look up the folder in Berth's database, fall back to the calling session's worktree or current directory, and accept `--dir` or `--project`

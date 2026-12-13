@@ -69,6 +69,7 @@ export const voice = {
       description: 'Strip spoken hesitation fillers like um, uh, and Russian hesitation fillers.',
     },
     streaming: {
+      silenceConflict: 'Streaming is paused while silence filtering is enabled. Turn off silence filtering to stream.',
       label: 'Streaming transcription',
       description: 'Show partial text while you speak on models that support streaming.',
       unsupported: 'The selected model ({name}) does not support streaming; batch transcription is used.',
@@ -101,7 +102,7 @@ export const voice = {
   models: {
     label: 'Speech models',
     description: 'Models run locally on this computer and cache in {dir}. Benchmarks come from {source} ({tier}).',
-    tierCpu: 'Handy benchmark CPU',
+    tierCpu: 'Handy benchmark CPU (hardware not specified)',
     tierGpu: 'Handy benchmark GPU (Apple M4 Max)',
     searchPlaceholder: 'Search models by name…',
     languageFilter: 'Language',
@@ -142,6 +143,8 @@ export const voice = {
     downloading: 'Downloading {percent}%',
     verifying: 'Verifying checksum…',
     failed: 'Last download failed: {error}',
+    downloadWake: 'Download wake word model',
+    retryWake: 'Retry wake word model',
     wakeFailed: 'Wake word model download failed: {error}',
     vadFailed: 'Silence filter (VAD) model download failed: {error}',
     wakeStatus: 'Wake word model: {state}',
