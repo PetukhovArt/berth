@@ -226,7 +226,13 @@ or moves on by itself when its `skip` holds (never with `--no-skip`), and a rule
 that moves to `approve` or `reject`. An answer to an `ask` card moves the Work Item to `closed`
 only when it says `reject`; any other answer, a question back included, runs the stage again with it. Handing the issue over again moves a
 `closed` Work Item back to `new`, so the factory takes it from the first stage. State and stage ids become a-z, 0-9 and
-`_`, so `plan-review` is the state `plan_review`. A blueprint names no runner, so what a runner does
+`_`, so `plan-review` is the state `plan_review`. With `"session": "single"` one Agent runs every
+stage as a role subagent, and its `run_agent` carries `follow_roles`: when the Agent starts a
+stage's role, the Work Item moves to that stage's state, and when the role ends with its report, the
+stage's first matching exit with a `to` moves it on (an `ask` exit leaves it where it is, the owner
+answers in the session). Berth reads the role and its report from the hooks of Claude Code, Codex,
+Grok and Antigravity, in the terminal and in the chat view, so Factory and Work show the stage and
+the role that runs now. A blueprint names no runner, so what a runner does
 beyond the roles (merging a merge request, creating split tickets) stays in hand-written rules;
 `mr.returned` and `mr.merged` reach a Work Item once forge Events name it.
 

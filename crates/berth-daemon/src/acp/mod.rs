@@ -370,13 +370,16 @@ impl Daemon {
         if let Some(live) = map.get(agent_id) {
             return Ok(live.clone());
         }
-        let (role_args, role_env) = self
+        let (role_args, mut role_env) = self
             .store
             .get_agent(agent_id)
             .ok()
             .flatten()
             .map(|agent| crate::role_run::launch(&self.store, &agent))
             .unwrap_or_default();
+        if crate::factory_roles::placed(&self.store, agent_id) {
+            role_env.extend(self.placed_chat_hooks(&provider.id, cwd));
+        }
         let mut provider = provider.clone();
         let mut host = host;
         if !role_args.is_empty() || !role_env.is_empty() {

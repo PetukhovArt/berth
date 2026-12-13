@@ -723,6 +723,39 @@ impl Compiler<'_> {
         lines.join("\n")
     }
 
+    fn follow_roles(&self, states: &[String]) -> Value {
+        let roles: Vec<Value> = self
+            .blueprint
+            .stages
+            .iter()
+            .filter_map(|stage| {
+                let state = stage.state.as_deref()?;
+                let exits: Vec<Value> = stage
+                    .exits
+                    .iter()
+                    .filter(|exit| {
+                        exit.when
+                            .as_ref()
+                            .and_then(|w| w.stage.as_deref())
+                            .is_none_or(|s| s.is_empty() || s == stage.id)
+                    })
+                    .map(|exit| {
+                        let mut out = json!({});
+                        if let Some(when) = &exit.when {
+                            out["when"] = json!({ "field": when.field, "in": when.values });
+                        }
+                        if let Some(to) = exit.to.as_deref().filter(|_| exit.ask != Some(true)) {
+                            out["to"] = json!(berth_name(to));
+                        }
+                        out
+                    })
+                    .collect();
+                Some(json!({ "role": stage.role, "state": berth_name(state), "exits": exits }))
+            })
+            .collect();
+        json!({ "states": states, "roles": roles })
+    }
+
     fn single_session_rules(&mut self, out: &mut Vec<Value>) {
         let non_end: Vec<String> = self
             .blueprint
@@ -749,6 +782,7 @@ impl Compiler<'_> {
                     if !self.runner.semaphores.is_empty() {
                         run["semaphores"] = json!(self.runner.semaphores);
                     }
+                    run["follow_roles"] = self.follow_roles(&non_end_berth);
                     let mut steps = Vec::new();
                     if let Some(to) = &event.to {
                         steps.push(transition(NEW, to));

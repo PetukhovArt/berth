@@ -87,6 +87,7 @@ const CLAUDE_EVENTS: &[(&str, Option<&str>)] = &[
     // regexes, so one group covers all three.
     // See registry::reparent_agent_by_cwd.
     ("PostToolUse", Some("Bash|EnterWorktree|ExitWorktree")),
+    ("PreToolUse", Some("SubagentHandback")),
     ("SubagentStart", None),
     ("SubagentStop", None),
 ];
@@ -103,9 +104,7 @@ const CODEX_EVENTS: &[(&str, Option<&str>)] = &[
 ];
 
 /// Grok reads Claude-dialect matcher groups. Its Stop fires for the main
-/// agent only (a subagent's turn end is SubagentStop, left out: the payload
-/// carries no subagent id to track), and permission waits arrive as
-/// Notification `permission_prompt`, so there is no PermissionRequest.
+/// agent only
 const GROK_EVENTS: &[(&str, Option<&str>)] = &[
     ("UserPromptSubmit", None),
     ("Stop", None),
@@ -113,6 +112,8 @@ const GROK_EVENTS: &[(&str, Option<&str>)] = &[
     ("StopFailure", None),
     ("SessionStart", None),
     ("Notification", None),
+    ("SubagentStart", None),
+    ("SubagentStop", None),
 ];
 
 /// The shell test every hook opens with. Outside berth (a bare `claude`

@@ -526,7 +526,11 @@ pub(crate) fn transition(
 
 pub(crate) const SELECT_VIEW: &str = "SELECT w.key, w.created_at,
        (SELECT MAX(at) FROM work_item_log l WHERE l.key = w.key),
-       (SELECT id FROM rule_runs r WHERE r.work_item = w.key AND r.status = 'live' LIMIT 1),
+       COALESCE(
+         (SELECT id FROM rule_runs r WHERE r.work_item = w.key AND r.status = 'live' LIMIT 1),
+         (SELECT CASE WHEN l.kind = 'role_started' THEN l.run END FROM work_item_log l
+          WHERE l.key = w.key AND l.kind IN ('role_started', 'role_ended')
+          ORDER BY l.n DESC LIMIT 1)),
        EXISTS(SELECT 1 FROM rule_waits q JOIN rule_runs r ON r.id = q.run
               WHERE r.work_item = w.key AND r.status = 'live' AND q.options IS NOT NULL),
        (SELECT seq FROM work_item_cards c WHERE c.work_item = w.key AND c.status = 'open'
