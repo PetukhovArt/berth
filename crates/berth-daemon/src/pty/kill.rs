@@ -20,26 +20,82 @@ use std::sync::Arc;
 /// The process tree one PTY SESSION owns, and the two questions the kill
 /// watchdog asks of it: is the leader still there, and kill everything.
 #[derive(Clone)]
-pub struct ProcessGroup(Option<Arc<Inner>>);
+pub struct ProcessGroup {
+    inner: Option<Arc<Inner>>,
+    // On Windows a post-spawn Job is useful for cleanup, but may have
+    // missed an early descendant. It must not be used to replace a writer.
+    contained_at_start: bool,
+}
 
 impl ProcessGroup {
     /// Take ownership of a freshly spawned child and everything it will go
     /// on to spawn. `None` when the PTY gave us no pid to work with.
     pub fn claim(pid: Option<u32>) -> Self {
-        Self(pid.and_then(|pid| Inner::claim(pid).map(Arc::new)))
+        Self {
+            inner: pid.and_then(|pid| Inner::claim(pid).map(Arc::new)),
+            contained_at_start: cfg!(unix),
+        }
+    }
+
+    /// The caller must be holding the child and must not have resumed its
+    /// primary thread. Job assignment then precedes the first instruction.
+    #[cfg(windows)]
+    pub(crate) unsafe fn claim_suspended(pid: u32) -> Self {
+        let mut group = Self::claim(Some(pid));
+        group.contained_at_start = true;
+        group
     }
 
     /// True while the session leader is still running. A group we never
     /// claimed reports `false` — nothing to wait for.
     pub fn leader_alive(&self) -> bool {
-        self.0.as_ref().is_some_and(|inner| inner.leader_alive())
+        self.inner
+            .as_ref()
+            .is_some_and(|inner| inner.leader_alive())
+    }
+
+    pub(crate) fn supports_fence(&self) -> bool {
+        self.contained_at_start && self.inner.is_some()
+    }
+
+    pub(crate) fn same_group(&self, other: &Self) -> bool {
+        self.inner
+            .as_ref()
+            .zip(other.inner.as_ref())
+            .is_some_and(|(a, b)| Arc::ptr_eq(a, b))
+    }
+
+    /// Do not let a replacement write to the same checkout just because a
+    /// stop was requested. Wait for the owned tree to be empty.
+    pub(crate) async fn fence(&self) -> bool {
+        let Some(inner) = self.inner.as_ref().filter(|_| self.contained_at_start) else {
+            return false;
+        };
+        inner.kill_all();
+        let stopped = async {
+            loop {
+                match inner.empty() {
+                    Some(true) => return true,
+                    Some(false) => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
+                    None => return false,
+                }
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), stopped)
+            .await
+            .unwrap_or(false)
     }
 
     /// Kill every process still in the group, leader included.
     pub fn kill_all(&self) {
-        if let Some(inner) = &self.0 {
+        if let Some(inner) = &self.inner {
             inner.kill_all();
         }
+    }
+
+    #[cfg(all(windows, test))]
+    pub(crate) fn active_role_processes(&self) -> Option<u32> {
+        self.inner.as_ref()?.active_processes()
     }
 }
 
@@ -67,6 +123,15 @@ impl Inner {
 
     fn kill_all(&self) {
         let _ = nix::sys::signal::killpg(self.pid, nix::sys::signal::Signal::SIGKILL);
+    }
+
+    fn empty(&self) -> Option<bool> {
+        use nix::errno::Errno;
+        match nix::sys::signal::killpg(self.pid, None) {
+            Ok(()) | Err(Errno::EPERM) => Some(false),
+            Err(Errno::ESRCH) => Some(true),
+            Err(_) => None,
+        }
     }
 }
 
@@ -184,5 +249,27 @@ impl Inner {
     fn kill_all(&self) {
         use windows_sys::Win32::System::JobObjects::TerminateJobObject;
         unsafe { TerminateJobObject(self.job.0, 1) };
+    }
+
+    fn empty(&self) -> Option<bool> {
+        self.active_processes().map(|count| count == 0)
+    }
+
+    fn active_processes(&self) -> Option<u32> {
+        use windows_sys::Win32::System::JobObjects::{
+            JobObjectBasicAccountingInformation, QueryInformationJobObject,
+            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+        };
+        unsafe {
+            let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = std::mem::zeroed();
+            let ok = QueryInformationJobObject(
+                self.job.0,
+                JobObjectBasicAccountingInformation,
+                (&mut info as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION).cast(),
+                std::mem::size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                std::ptr::null_mut(),
+            );
+            (ok != 0).then_some(info.ActiveProcesses)
+        }
     }
 }

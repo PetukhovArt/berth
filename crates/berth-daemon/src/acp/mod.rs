@@ -25,6 +25,8 @@ mod slash;
 #[cfg(test)]
 mod tests;
 pub mod transcript;
+#[cfg(windows)]
+mod windows_role;
 pub mod wire;
 
 use crate::not_found;
@@ -254,7 +256,15 @@ impl Daemon {
             .inspect_err(|_| crate::model_access::release(&id))?;
         let recorded = access.record_for(&self.store, &id);
         self.rollback_agent_on_spawn_error(&id, recorded)?;
-        self.acp_launch(id, launch);
+        // The router awaits the replacement's options before making it the
+        // active report writer, or sending any prompt to it.
+        if !launch
+            .role
+            .as_ref()
+            .is_some_and(|role| role.is_provisional())
+        {
+            self.acp_launch(id, launch);
+        }
         Ok(created)
     }
 
@@ -659,6 +669,13 @@ impl Daemon {
             .ok()
             .flatten()
             .is_some_and(|agent| agent.backend == Backend::Chat)
+    }
+
+    pub(crate) fn acp_role_process_group(
+        &self,
+        id: &AgentId,
+    ) -> Option<crate::pty::kill::ProcessGroup> {
+        self.acp.get(id)?.conn.role_process_group()
     }
 
     pub async fn answer_feedback(

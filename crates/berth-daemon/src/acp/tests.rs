@@ -555,6 +555,8 @@ async fn session_info_update_only_renames_when_auto_title_pending() {
 struct RecordingHost {
     specs: std::sync::Mutex<Vec<super::wire::LaunchSpec>>,
     reply: std::sync::Mutex<String>,
+    prompts: Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
+    response_gate: std::sync::Mutex<Option<Arc<tokio::sync::Notify>>>,
 }
 
 impl RecordingHost {
@@ -562,6 +564,8 @@ impl RecordingHost {
         Arc::new(Self {
             specs: Default::default(),
             reply: std::sync::Mutex::new(reply.into()),
+            prompts: Default::default(),
+            response_gate: Default::default(),
         })
     }
 
@@ -588,6 +592,8 @@ impl super::wire::Host for RecordingHost {
     fn spawn(&self, spec: super::wire::LaunchSpec) -> anyhow::Result<super::wire::Wire> {
         self.specs.lock().unwrap().push(spec);
         let reply = self.reply.lock().unwrap().clone();
+        let prompts = self.prompts.clone();
+        let response_gate = self.response_gate.lock().unwrap().clone();
         let (to_berth, inbound) = tokio::sync::mpsc::unbounded_channel();
         let (outbound, mut from_berth) = tokio::sync::mpsc::unbounded_channel::<String>();
         let tx = to_berth.clone();
@@ -615,6 +621,13 @@ impl super::wire::Host for RecordingHost {
                         "result": {"sessionId": "mock-role-1"}
                     })),
                     "session/prompt" => {
+                        prompts
+                            .lock()
+                            .unwrap()
+                            .push(msg["params"]["prompt"].clone());
+                        if let Some(gate) = &response_gate {
+                            gate.notified().await;
+                        }
                         send(update(
                             "agent_message_chunk",
                             json!({"content": {"type": "text", "text": reply}}),
@@ -652,6 +665,7 @@ fn role_launch(work: &str) -> crate::role_run::RoleLaunch {
     crate::role_run::RoleLaunch {
         hub_key: "hub".into(),
         work: work.into(),
+        brief: None,
         run: berth_hub::RoleRun {
             role: "reviewer".into(),
             stage: Some("review".into()),
@@ -743,6 +757,73 @@ async fn an_antigravity_acp_role_run_passes_args_and_env_and_settles_on_turn_end
     .await
     .expect("the ACP role report did not settle and end immediately");
     daemon.acp.kill(&agent);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_live_idle_acp_successor_dispatches_the_saved_role_brief_only_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (daemon, worktree, _) = daemon_in(tmp.path()).await.unwrap();
+    let report = r#"{"status":"done","summary":"ok","evidence":[],"notChecked":[],"decisions":[],"questions":[]}"#;
+    let host = RecordingHost::new(format!("STATUS: done\n\n```json\n{report}\n```"));
+    let gate = Arc::new(tokio::sync::Notify::new());
+    *host.response_gate.lock().unwrap() = Some(gate.clone());
+    let agent = AgentId::generate();
+    let role = role_launch("w-saved-dispatch");
+    daemon
+        .create_acp_agent_with(
+            agent.clone(),
+            worktree,
+            "reviewer".into(),
+            antigravity_provider(),
+            false,
+            None,
+            Some(&role),
+            host.clone(),
+        )
+        .unwrap();
+    daemon.prepare_acp_route(&agent, None, None).await.unwrap();
+    assert!(daemon.is_alive(&berth_core::protocol::SessionRef::Agent(agent.clone())));
+    assert!(host.prompts.lock().unwrap().is_empty());
+    crate::role_dispatch::enqueue(
+        &daemon.store.conn(),
+        &agent,
+        "inspect the existing change",
+        false,
+    )
+    .unwrap();
+
+    daemon.recover_waiting_role(&agent).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while host.prompts.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the request did not reach the provider");
+    assert!(
+        matches!(
+            crate::role_dispatch::state(&daemon.store.conn(), &agent).unwrap(),
+            Some(crate::role_dispatch::Dispatch::SendingHere { .. })
+        ),
+        "an in-memory request without a provider response is still uncertain on restart"
+    );
+    daemon.recover_waiting_role(&agent).await.unwrap();
+    assert_eq!(host.prompts.lock().unwrap().len(), 1);
+    gate.notify_one();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !matches!(
+            crate::role_run::reported(&daemon.store, "hub", &role.work).unwrap(),
+            Some(crate::role_run::Reported::Report(_))
+        ) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the saved dispatch did not reach the live successor");
+    daemon.recover_waiting_role(&agent).await.unwrap();
+    let prompts = host.prompts.lock().unwrap();
+    assert_eq!(prompts.len(), 1);
+    assert_eq!(prompts[0][0]["text"], "inspect the existing change");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
