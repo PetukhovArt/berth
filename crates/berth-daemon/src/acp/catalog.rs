@@ -50,10 +50,17 @@ pub(crate) fn build_with_user_dir(
 ) -> CatalogResult {
     let mut commands = Vec::new();
     let mut command_names = HashSet::new();
+    let mut non_runtime_command_names = HashSet::new();
 
-    let mut push_command = |cmd: AcpCommand| {
+    let mut push_command = |cmd: AcpCommand, is_runtime: bool| {
         let key = cmd.name.trim_start_matches('/').to_ascii_lowercase();
-        if key.is_empty() || !command_names.insert(key) {
+        if key.is_empty() {
+            return;
+        }
+        if !is_runtime {
+            non_runtime_command_names.insert(key.clone());
+        }
+        if !command_names.insert(key) {
             return;
         }
         commands.push(AcpCommand {
@@ -65,31 +72,38 @@ pub(crate) fn build_with_user_dir(
     };
 
     for cmd in shared_commands(profile, caps, options, mcp) {
-        push_command(cmd);
+        push_command(cmd, false);
     }
 
     for cmd in runtime_commands {
-        push_command(AcpCommand {
-            name: cmd.name.clone(),
-            description: cmd.description.clone(),
-            action: cmd.action.clone(),
-            source: cmd.source.clone().or_else(|| Some("runtime".into())),
-        });
+        let key = cmd.name.trim_start_matches('/').to_ascii_lowercase();
+        if key == "compact" && !caps.compact {
+            continue;
+        }
+        push_command(
+            AcpCommand {
+                name: cmd.name.clone(),
+                description: cmd.description.clone(),
+                action: cmd.action.clone(),
+                source: cmd.source.clone().or_else(|| Some("runtime".into())),
+            },
+            true,
+        );
     }
 
     if let Some(rel) = profile.catalog.project_commands_dir {
         for cmd in scan_commands(&cwd.join(rel), None, "project") {
-            push_command(cmd);
+            push_command(cmd, false);
         }
     }
     if let (Some(user), Some(sub)) = (user_dir, profile.catalog.user_commands_subpath) {
         for cmd in scan_commands(&user.join(sub), None, "user") {
-            push_command(cmd);
+            push_command(cmd, false);
         }
     }
     if let (Some(user), Some(sub)) = (user_dir, profile.catalog.user_prompts_subpath) {
         for cmd in scan_prompts(&user.join(sub)) {
-            push_command(cmd);
+            push_command(cmd, false);
         }
     }
 
@@ -108,22 +122,31 @@ pub(crate) fn build_with_user_dir(
                 Some(&plugin.short_name),
                 "plugin",
             ) {
-                push_command(cmd);
+                push_command(cmd, false);
             }
         }
     }
     drop(push_command);
 
+    let skill_overrides = if profile.catalog.writable_skills_rpc {
+        codex_skill_overrides(user_dir, cwd)
+    } else {
+        HashMap::new()
+    };
+
     let mut extensions = Vec::new();
     let mut skill_paths = HashMap::new();
     let mut seen_skills = HashSet::new();
 
-    let mut add_skill = |skill: DiscoveredSkill, writable: bool| {
+    let mut add_skill = |mut skill: DiscoveredSkill, writable: bool| {
         let key = skill.name.to_ascii_lowercase();
         if !seen_skills.insert(key.clone()) {
             return;
         }
-        let conflict = command_names.contains(&key);
+        if let Some(enabled) = skill_enabled_override(&skill_overrides, &skill.path) {
+            skill.enabled = enabled;
+        }
+        let conflict = non_runtime_command_names.contains(&key);
         let (unavailable_reason, conflict_command) = if conflict {
             (
                 Some(format!(
@@ -142,13 +165,25 @@ pub(crate) fn build_with_user_dir(
                 AcpExtensionScope::SharedSetup => "shared_setup",
                 AcpExtensionScope::Plugin => "plugin",
             };
-            commands.push(AcpCommand {
-                name: skill.name.clone(),
-                description: skill.description.clone(),
-                action: None,
-                source: Some(source.into()),
-            });
+            if command_names.insert(key.clone()) {
+                commands.push(AcpCommand {
+                    name: skill.name.clone(),
+                    description: skill.description.clone(),
+                    action: None,
+                    source: Some(source.into()),
+                });
+            } else if let Some(existing) = commands
+                .iter_mut()
+                .find(|c| c.name.eq_ignore_ascii_case(&skill.name))
+            {
+                existing.source = Some(source.into());
+                if existing.description.is_empty() {
+                    existing.description = skill.description.clone();
+                }
+            }
             skill_paths.insert(key, skill.path.clone());
+        } else if !conflict && !skill.enabled {
+            commands.retain(|c| !c.name.eq_ignore_ascii_case(&skill.name));
         }
         extensions.push(AcpExtension {
             id: skill.id,
@@ -414,39 +449,111 @@ fn discover_plugins(user_dir: &Path, cwd: &Path) -> Vec<DiscoveredPlugin> {
     out
 }
 
+fn normalize_path_key(path: &Path) -> String {
+    let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut text = resolved.to_string_lossy().replace('\\', "/");
+    if let Some(stripped) = text.strip_prefix("//?/") {
+        text = stripped.to_string();
+    }
+    while text.len() > 1 && text.ends_with('/') {
+        text.pop();
+    }
+    if cfg!(windows) {
+        text.make_ascii_lowercase();
+    }
+    text
+}
+
+fn codex_skill_overrides(user_dir: Option<&Path>, cwd: &Path) -> HashMap<String, bool> {
+    let mut out = HashMap::new();
+    let mut files = Vec::new();
+    if let Some(user) = user_dir {
+        files.push(user.join("config.toml"));
+    }
+    files.push(cwd.join(".codex").join("config.toml"));
+    for file in files {
+        let Ok(text) = fs::read_to_string(&file) else {
+            continue;
+        };
+        let Ok(doc) = toml::from_str::<toml::Value>(&text) else {
+            continue;
+        };
+        let Some(entries) = doc
+            .get("skills")
+            .and_then(|skills| skills.get("config"))
+            .and_then(toml::Value::as_array)
+        else {
+            continue;
+        };
+        for entry in entries {
+            let Some(path) = entry.get("path").and_then(toml::Value::as_str) else {
+                continue;
+            };
+            let Some(enabled) = entry.get("enabled").and_then(toml::Value::as_bool) else {
+                continue;
+            };
+            out.insert(normalize_path_key(Path::new(path)), enabled);
+        }
+    }
+    out
+}
+
+fn skill_enabled_override(overrides: &HashMap<String, bool>, skill_file: &Path) -> Option<bool> {
+    if overrides.is_empty() {
+        return None;
+    }
+    overrides
+        .get(&normalize_path_key(skill_file))
+        .copied()
+        .or_else(|| {
+            skill_file
+                .parent()
+                .and_then(|dir| overrides.get(&normalize_path_key(dir)).copied())
+        })
+}
+
 fn plugin_install_path(installs: &Value, cwd: &Path) -> Option<PathBuf> {
     let list = installs.as_array()?;
+    let cwd_key = normalize_path_key(cwd);
     let pick = list
         .iter()
         .find(|entry| {
             entry
                 .get("projectPath")
                 .and_then(Value::as_str)
-                .is_some_and(|p| Path::new(p) == cwd)
+                .is_some_and(|p| normalize_path_key(Path::new(p)) == cwd_key)
         })
         .or_else(|| {
             list.iter()
                 .find(|entry| entry.get("scope").and_then(Value::as_str) == Some("user"))
-        })
-        .or_else(|| list.first())?;
+        })?;
     let path = PathBuf::from(pick.get("installPath").and_then(Value::as_str)?);
     path.is_dir().then_some(path)
 }
 
 fn shared_setup_skills(cwd: &Path) -> HashSet<String> {
     let mut names = HashSet::new();
-    let manifest_path = cwd.join(".git").join("berth-setup.json");
-    let Some(value) = read_json(&manifest_path) else {
+    let Ok((git_dir, common_dir)) = crate::git_exclude::git_dirs(cwd) else {
         return names;
     };
-    if let Some(files) = value.get("files").and_then(Value::as_array) {
-        for entry in files.iter().filter_map(Value::as_str) {
-            let norm = entry.replace('\\', "/");
-            if let Some(rest) = norm.split("/skills/").nth(1) {
-                if let Some(skill) = rest.split('/').next() {
-                    if !skill.is_empty() {
-                        names.insert(skill.to_ascii_lowercase());
-                    }
+    let Some(value) = read_json(&git_dir.join("berth-setup.json"))
+        .or_else(|| read_json(&common_dir.join("berth-setup.json")))
+    else {
+        return names;
+    };
+    let entries: Vec<&str> = if let Some(files) = value.get("files").and_then(Value::as_object) {
+        files.keys().map(String::as_str).collect()
+    } else if let Some(files) = value.get("files").and_then(Value::as_array) {
+        files.iter().filter_map(Value::as_str).collect()
+    } else {
+        Vec::new()
+    };
+    for entry in entries {
+        let norm = entry.replace('\\', "/");
+        if let Some(rest) = norm.split("/skills/").nth(1) {
+            if let Some(skill) = rest.split('/').next() {
+                if !skill.is_empty() {
+                    names.insert(skill.to_ascii_lowercase());
                 }
             }
         }
@@ -647,5 +754,185 @@ mod tests {
             .expect("renamed skill available");
         assert!(renamed_skill.enabled);
         assert!(renamed_skill.unavailable_reason.is_none());
+    }
+
+    #[test]
+    fn runtime_echoed_skill_does_not_collide_with_disk_skill() {
+        let dir = tempdir().unwrap();
+        let skill_dir = dir.path().join(".claude").join("skills").join("lint");
+        fs::create_dir_all(&skill_dir).unwrap();
+        fs::write(
+            skill_dir.join("SKILL.md"),
+            "---\nname: lint\ndescription: Run linter\n---\nBody",
+        )
+        .unwrap();
+
+        let echoed = vec![AcpCommand {
+            name: "lint".into(),
+            description: "Run linter".into(),
+            action: None,
+            source: Some("runtime".into()),
+        }];
+        let built = build_with_user_dir(
+            crate::agent::of(AgentKind::Claude),
+            dir.path(),
+            None,
+            &ChatCaps::default(),
+            &[],
+            &[],
+            &echoed,
+        );
+        let skill = built
+            .extensions
+            .iter()
+            .find(|e| e.kind == AcpExtensionKind::Skill && e.name == "lint")
+            .expect("skill listed");
+        assert!(skill.enabled);
+        assert!(skill.unavailable_reason.is_none());
+        assert!(built.skill_paths.contains_key("lint"));
+        assert_eq!(
+            built.commands.iter().filter(|c| c.name == "lint").count(),
+            1
+        );
+    }
+
+    #[test]
+    fn runtime_compact_is_gated_by_caps_compact() {
+        let dir = tempdir().unwrap();
+        let runtime = vec![AcpCommand {
+            name: "compact".into(),
+            description: "Compact".into(),
+            action: None,
+            source: Some("runtime".into()),
+        }];
+        let built = build_with_user_dir(
+            crate::agent::of(AgentKind::Grok),
+            dir.path(),
+            None,
+            &ChatCaps::default(),
+            &[],
+            &[],
+            &runtime,
+        );
+        assert!(!built.commands.iter().any(|c| c.name == "compact"));
+    }
+
+    #[test]
+    fn codex_disabled_skill_is_omitted_from_commands_and_skill_paths() {
+        let dir = tempdir().unwrap();
+        let user_dir = tempdir().unwrap();
+        let skill_dir = dir.path().join(".agents").join("skills").join("deploy");
+        fs::create_dir_all(&skill_dir).unwrap();
+        let skill_file = skill_dir.join("SKILL.md");
+        fs::write(
+            &skill_file,
+            "---\nname: deploy\ndescription: Deploy app\n---\nBody",
+        )
+        .unwrap();
+        let path_toml = skill_file.to_string_lossy().replace('\\', "\\\\");
+        fs::write(
+            user_dir.path().join("config.toml"),
+            format!("[[skills.config]]\npath = \"{path_toml}\"\nenabled = false\n"),
+        )
+        .unwrap();
+
+        let built = build_with_user_dir(
+            crate::agent::of(AgentKind::Codex),
+            dir.path(),
+            Some(user_dir.path()),
+            &ChatCaps::default(),
+            &[],
+            &[],
+            &[],
+        );
+        let skill = built
+            .extensions
+            .iter()
+            .find(|e| e.kind == AcpExtensionKind::Skill && e.name == "deploy")
+            .expect("disabled codex skill still shown in extensions");
+        assert!(!skill.enabled);
+        assert!(!built.commands.iter().any(|c| c.name == "deploy"));
+        assert!(!built.skill_paths.contains_key("deploy"));
+    }
+
+    #[test]
+    fn shared_setup_skills_reads_manifest_object_in_linked_worktree() {
+        let main_repo = tempdir().unwrap();
+        let wt = tempdir().unwrap();
+        let wt_git_dir = main_repo.path().join(".git").join("worktrees").join("wt1");
+        fs::create_dir_all(&wt_git_dir).unwrap();
+        fs::write(
+            wt.path().join(".git"),
+            format!("gitdir: {}\n", wt_git_dir.display()),
+        )
+        .unwrap();
+        fs::write(
+            wt_git_dir.join("berth-setup.json"),
+            r#"{"files":{".claude/skills/shared-one/SKILL.md":"abc123"}}"#,
+        )
+        .unwrap();
+        let skill_dir = wt.path().join(".claude").join("skills").join("shared-one");
+        fs::create_dir_all(&skill_dir).unwrap();
+        fs::write(
+            skill_dir.join("SKILL.md"),
+            "---\nname: shared-one\ndescription: Shared skill\n---\nBody",
+        )
+        .unwrap();
+
+        let built = build_with_user_dir(
+            crate::agent::of(AgentKind::Claude),
+            wt.path(),
+            None,
+            &ChatCaps::default(),
+            &[],
+            &[],
+            &[],
+        );
+        let skill = built
+            .extensions
+            .iter()
+            .find(|e| e.kind == AcpExtensionKind::Skill && e.name == "shared-one")
+            .expect("shared setup skill discovered");
+        assert_eq!(skill.scope, AcpExtensionScope::SharedSetup);
+    }
+
+    #[test]
+    fn project_scoped_plugin_from_other_repo_does_not_leak() {
+        let repo_a = tempdir().unwrap();
+        let repo_b = tempdir().unwrap();
+        let user_dir = tempdir().unwrap();
+        let plugin_dir = user_dir.path().join("plugins").join("cache").join("other");
+        fs::create_dir_all(&plugin_dir).unwrap();
+        let installed = serde_json::json!({
+            "plugins": {
+                "other@mp": [{
+                    "scope": "project",
+                    "projectPath": repo_a.path().display().to_string(),
+                    "installPath": plugin_dir.display().to_string()
+                }]
+            }
+        });
+        fs::create_dir_all(user_dir.path().join("plugins")).unwrap();
+        fs::write(
+            user_dir.path().join("plugins").join("installed_plugins.json"),
+            installed.to_string(),
+        )
+        .unwrap();
+
+        let built = build_with_user_dir(
+            crate::agent::of(AgentKind::Claude),
+            repo_b.path(),
+            Some(user_dir.path()),
+            &ChatCaps::default(),
+            &[],
+            &[],
+            &[],
+        );
+        assert!(
+            !built
+                .extensions
+                .iter()
+                .any(|e| e.kind == AcpExtensionKind::Plugin && e.id == "other@mp")
+        );
     }
 }

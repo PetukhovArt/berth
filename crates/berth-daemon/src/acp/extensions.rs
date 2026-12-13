@@ -40,13 +40,26 @@ impl Daemon {
         agent_id: &AgentId,
     ) -> Result<Vec<AcpExtension>> {
         let live = self.acp_ensure(agent_id)?;
+        let _ = live.session_id().await?;
         let kind = AgentKind::of_provider(&live.provider_id);
         let runtime = live.runtime_commands.lock().unwrap().clone();
         let (caps, options, mcp) = {
             let state = live.state.lock().unwrap();
             (state.caps.clone(), state.options.clone(), state.mcp.clone())
         };
-        let built = catalog::build(kind, &live.cwd, &caps, &options, &mcp, &runtime);
+        let built = if self.acp.skip_terminal_spawn.load(Ordering::SeqCst) {
+            catalog::build_with_user_dir(
+                crate::agent::of(kind),
+                &live.cwd,
+                None,
+                &caps,
+                &options,
+                &mcp,
+                &runtime,
+            )
+        } else {
+            catalog::build(kind, &live.cwd, &caps, &options, &mcp, &runtime)
+        };
         *live.skills.lock().unwrap() = built.skill_paths;
         live.state.lock().unwrap().commands = built.commands;
         self.acp_push_state(agent_id, &live);
@@ -61,6 +74,7 @@ impl Daemon {
         enabled: bool,
     ) -> Result<()> {
         let live = self.acp_ensure(agent_id)?;
+        let _ = live.session_id().await?;
         let kind = AgentKind::of_provider(&live.provider_id);
         let profile = crate::agent::of(kind);
         match ext_kind {
@@ -101,10 +115,32 @@ impl Daemon {
                         "Plugins for this agent are read-only here"
                     ));
                 }
+                let extensions = self.acp_get_extensions(agent_id).await?;
+                let target = extensions
+                    .into_iter()
+                    .find(|e| e.kind == AcpExtensionKind::Plugin && (e.id == id || e.name == id))
+                    .ok_or_else(|| anyhow!("plugin `{id}` not found"))?;
                 let Some(user_dir) = (profile.catalog.user_dir)() else {
                     bail!("user config directory not found");
                 };
-                toggle_claude_plugin(&user_dir.join("settings.json"), id, enabled)?;
+                toggle_claude_plugin(&user_dir.join("settings.json"), &target.id, enabled)?;
+                let project_claude = live.cwd.join(".claude");
+                let project_settings = project_claude.join("settings.json");
+                let local_settings = project_claude.join("settings.local.json");
+                if has_plugin_override(&project_settings, &target.id)
+                    || has_plugin_override(&local_settings, &target.id)
+                {
+                    toggle_claude_plugin(&local_settings, &target.id, enabled)?;
+                }
+                if !enabled {
+                    let prefix = format!("{}:", target.name.to_ascii_lowercase());
+                    live.runtime_commands.lock().unwrap().retain(|cmd| {
+                        !cmd.name
+                            .trim_start_matches('/')
+                            .to_ascii_lowercase()
+                            .starts_with(&prefix)
+                    });
+                }
             }
         }
         self.acp_refresh_catalog(agent_id, &live);
@@ -113,6 +149,7 @@ impl Daemon {
 
     pub async fn acp_get_config(self: &Arc<Self>, agent_id: &AgentId) -> Result<AcpAgentConfig> {
         let live = self.acp_ensure(agent_id)?;
+        let _ = live.session_id().await?;
         let kind = AgentKind::of_provider(&live.provider_id);
         let profile = crate::agent::of(kind);
         let options = live.state.lock().unwrap().options.clone();
@@ -131,6 +168,18 @@ impl Daemon {
             gaps,
         })
     }
+}
+
+fn has_plugin_override(settings_path: &std::path::Path, plugin_id: &str) -> bool {
+    let Ok(text) = fs::read_to_string(settings_path) else {
+        return false;
+    };
+    let Ok(root) = serde_json::from_str::<Value>(&text) else {
+        return false;
+    };
+    root.get("enabledPlugins")
+        .and_then(Value::as_object)
+        .is_some_and(|map| map.contains_key(plugin_id))
 }
 
 fn toggle_claude_plugin(settings_path: &std::path::Path, plugin_id: &str, enabled: bool) -> Result<()> {
