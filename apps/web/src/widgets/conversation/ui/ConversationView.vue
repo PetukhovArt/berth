@@ -374,7 +374,7 @@ function sendQueuedNow(id: number) {
 }
 
 async function controlMcp(server: string, action: AcpMcpAction) {
-  await acp?.controlMcp(server, action).catch(fail);
+  await acp?.controlMcp(server, action);
 }
 
 async function refreshMcp() {

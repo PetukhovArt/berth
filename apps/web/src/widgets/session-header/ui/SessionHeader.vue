@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useTemplateRef, watch, type ComponentPublicInstance } from 'vue';
+import { computed, shallowRef, useTemplateRef, watch, type ComponentPublicInstance } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { ContextMeter, createTerminal, entitySessionRef, isChat, latestModel, modelLabel, sessionKey, sessionStateOf, StatusDot, StatusIcon, useAgentMessages, useBerth, useContextFill, useExternalSessions, useSessionDock, type AgentKind, type SessionStatus } from '../../../entities/session';
@@ -110,16 +110,24 @@ const phone = useIsPhone();
 const { detail } = useDock();
 const sessionDock = useSessionDock();
 
+const openingTerminal = shallowRef(false);
+
 async function openWorktreeTerminal() {
   const wt = worktree.value;
-  if (!wt) return;
-  const existing = [...(entities.value?.terminals.values() ?? [])].filter((item) => item.worktree_id === wt.id);
-  const taken = new Set(existing.map((item) => item.name));
-  let n = 1;
-  while (taken.has(`terminal-${n}`)) n++;
-  const id = await createTerminal(wt.id, `terminal-${n}`);
-  const ref = entitySessionRef(id);
-  if (ref) sessionDock.openWhenListed(ref);
+  if (!wt || openingTerminal.value) return;
+  openingTerminal.value = true;
+  try {
+    const existing = [...(entities.value?.terminals.values() ?? [])].filter((item) => item.worktree_id === wt.id);
+    const taken = new Set(existing.map((item) => item.name));
+    let n = 1;
+    while (taken.has(`terminal-${n}`)) n++;
+    const id = await createTerminal(wt.id, `terminal-${n}`);
+    const ref = entitySessionRef(id);
+    if (ref) sessionDock.openWhenListed(ref);
+  } catch {
+  } finally {
+    openingTerminal.value = false;
+  }
 }
 const menu = useTemplateRef<InstanceType<typeof VMenu>>('menu');
 const more = useTemplateRef<ComponentPublicInstance>('more');
@@ -152,7 +160,7 @@ const menuGroups = computed<MenuAction[][]>(() => {
     present([last.value && continueAs.value?.item, backend.value?.item, route.value?.item]),
     present([checkpoints.value?.item, agentLog.value?.item]),
     present([share.value?.item, taskNote.value?.item]),
-    present([phone.value && gitStep.value?.item]),
+    present([phone.value && gitStep.value?.item, phone.value && worktree.value && { label: t('agents.session.newWorktreeTerminal'), icon: SquareTerminal, testid: 'session-header-new-terminal', disabled: openingTerminal.value, run: () => void openWorktreeTerminal() }]),
   ].filter((group) => group.length);
 });
 const menuModel = computed(() =>
@@ -208,7 +216,7 @@ watch(
     <SessionViewSwitch :panel="panel" :active="active" :compact="fit >= FIT_VIEWS_ICONS" />
     <ContinueAsAgentButton v-if="terminalId && lapsed" v-show="!last" ref="continueAs" :terminal="terminalId" :terminal-key="panel.id" :conversation="lapsed" />
     <GitStepButton v-if="worktree && worktree.branch" ref="gitStep" :path="worktree.path" :branch="worktree.branch" :has-request="!!mr" :refresh-key="status" quiet />
-    <VButton v-if="worktree && !phone" v-tooltip="t('agents.session.newWorktreeTerminal')" class="more" text severity="secondary" size="small" :aria-label="t('agents.session.newWorktreeTerminal')" data-testid="session-header-new-terminal" @click="openWorktreeTerminal">
+    <VButton v-if="worktree && !phone" v-tooltip="t('agents.session.newWorktreeTerminal')" class="more" text severity="secondary" size="small" :disabled="openingTerminal" :aria-label="t('agents.session.newWorktreeTerminal')" data-testid="session-header-new-terminal" @click="openWorktreeTerminal">
       <template #icon><SquareTerminal :size="15" /></template>
     </VButton>
     <VButton v-if="!phone" v-show="menuModel.length" ref="more" v-tooltip="t('agents.session.actions')" class="more" text severity="secondary" size="small" :aria-label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-header-menu" @click="openMenu">

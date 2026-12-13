@@ -1,4 +1,4 @@
-import { createChannel, hasBackend, invoke } from '../../../bridge';
+import { createChannel, createHostChannel, hasBackend, invoke } from '../../../bridge';
 import { computed, shallowRef, type ComputedRef, type ShallowRef } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { watchUsageLimits } from './limits';
@@ -408,7 +408,7 @@ function createStore(): BerthStore {
   }
 
   watchUsageLimits();
-  watching = invoke<void>('berth_watch', { onEvent: createChannel<WatchEvent>(receive) }).catch((e: unknown) => {
+  watching = invoke<void>('berth_watch', { onEvent: createHostChannel<WatchEvent>(receive) }).catch((e: unknown) => {
     error.value = describeError(e);
   });
 
@@ -485,13 +485,15 @@ export type BerthReply =
   | { ChannelGrants: { req_id: number; grants: { channel: string; agent: string; member: string; member_name: string }[] } }
   | { AcpTranscript: { req_id: number; agent: string; items: AcpItemAt[] } }
   | { AcpSessionState: { req_id: number; agent: string; state: AcpSessionState } }
+  | { AcpExtensions: { req_id: number; agent: string; extensions: AcpExtension[] } }
+  | { AcpConfig: { req_id: number; agent: string; config: AcpAgentConfig } }
   | { AcpAttachment: { req_id: number; data: string } }
   | { WorktreeFiles: { req_id: number; files: string[] } }
   | { Hub: { req_id: number; json: string } };
 
 export class BerthCallError extends Error {}
 
-const REPLY_VARIANTS = new Set(['Ack', 'OrphanedSessions', 'Branches', 'WorktreeEntered', 'Metrics', 'UsageLimits', 'TaskNote', 'RouterConfig', 'ProjectSetup', 'Checkpoints', 'Channels', 'ChannelEvents', 'ChannelPresence', 'ChannelOpened', 'Overlaps', 'ChannelGrants', 'AcpTranscript', 'AcpSessionState', 'AcpAttachment', 'WorktreeFiles', 'Hub']);
+const REPLY_VARIANTS = new Set(['Ack', 'OrphanedSessions', 'Branches', 'WorktreeEntered', 'Metrics', 'UsageLimits', 'TaskNote', 'RouterConfig', 'ProjectSetup', 'Checkpoints', 'Channels', 'ChannelEvents', 'ChannelPresence', 'ChannelOpened', 'Overlaps', 'ChannelGrants', 'AcpTranscript', 'AcpSessionState', 'AcpExtensions', 'AcpConfig', 'AcpAttachment', 'WorktreeFiles', 'Hub']);
 
 function isBerthReply(value: unknown): value is BerthReply {
   if (typeof value !== 'object' || value === null) return false;
@@ -550,7 +552,7 @@ export async function acpPrompt(agent: string, text: string, attachments: AcpAtt
 
 export async function acpGetExtensions(agent: string): Promise<AcpExtension[]> {
   const reply = await call({ AcpGetExtensions: { agent } });
-  if ('AcpExtensions' in reply) return (reply as { AcpExtensions: { extensions: AcpExtension[] } }).AcpExtensions.extensions;
+  if ('AcpExtensions' in reply) return reply.AcpExtensions.extensions;
   return [];
 }
 
@@ -560,7 +562,7 @@ export async function acpSetExtension(agent: string, id: string, kind: AcpExtens
 
 export async function acpGetConfig(agent: string): Promise<AcpAgentConfig> {
   const reply = await call({ AcpGetConfig: { agent } });
-  if ('AcpConfig' in reply) return (reply as { AcpConfig: { config: AcpAgentConfig } }).AcpConfig.config;
+  if ('AcpConfig' in reply) return reply.AcpConfig.config;
   return { provider: '', options: [], gaps: [] };
 }
 

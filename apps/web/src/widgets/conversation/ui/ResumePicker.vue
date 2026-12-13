@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { shallowRef } from 'vue';
-import { VButton, VDialog, VMessage } from '../../../shared/ui/kit';
+import { VButton, VDialog, VMessage, vTooltip } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { describeError, listProjectConversations, resumeConversation, useBerth, useSessionDock, type OrphanedSession } from '../../../entities/session';
 
@@ -37,7 +37,7 @@ async function pick(item: OrphanedSession) {
   busyId.value = item.session_id;
   error.value = null;
   try {
-    const agentId = await resumeConversation({ kind: item.kind, sessionId: item.session_id, name: item.name }, props.worktreeId);
+    const agentId = await resumeConversation({ harness: item.kind, id: item.session_id, title: item.name }, props.worktreeId);
     visible.value = false;
     dock.openWhenListed({ Agent: agentId });
   } catch (e) {
@@ -54,14 +54,17 @@ defineExpose({ open });
   <VDialog v-model:visible="visible" modal :header="t('chat.resume.title')" :style="{ width: 'min(520px, 92vw)' }" data-testid="chat-resume-dialog">
     <div class="panel">
       <VMessage v-if="error" severity="error" :closable="false">{{ error }}</VMessage>
-      <div v-if="!loading && !items.length" class="empty" data-testid="chat-resume-empty">
+      <div v-if="loading && !items.length" class="empty" data-testid="chat-resume-loading">
+        {{ t('common.loading') }}
+      </div>
+      <div v-else-if="!loading && !error && !items.length" class="empty" data-testid="chat-resume-empty">
         {{ t('chat.resume.empty') }}
       </div>
-      <div v-else class="list" data-testid="chat-resume-list">
+      <div v-else-if="items.length" class="list" data-testid="chat-resume-list">
         <div v-for="item in items" :key="item.session_id" class="row" data-testid="chat-resume-item">
           <div class="info">
-            <span class="name">{{ item.name }}</span>
-            <span class="meta">{{ item.kind }} · {{ formatRelative(item.last_seen_at) }}</span>
+            <span v-tooltip="item.name" class="name">{{ item.name }}</span>
+            <span class="meta">{{ item.kind }} · {{ formatRelative(item.orphaned_at ?? item.created_at) }}</span>
           </div>
           <VButton :label="t('chat.resume.pick')" severity="secondary" size="small" :disabled="busyId === item.session_id" @click="pick(item)" />
         </div>

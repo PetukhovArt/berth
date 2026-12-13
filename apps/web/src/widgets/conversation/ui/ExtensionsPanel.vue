@@ -32,12 +32,14 @@ async function load() {
 
 async function open(kind: AcpExtensionKind) {
   filterKind.value = kind;
+  items.value = [];
+  error.value = null;
   visible.value = true;
   await load();
 }
 
 async function toggle(item: AcpExtension) {
-  if (!item.writable || busyId.value) return;
+  if (!item.writable || loading.value || busyId.value) return;
   busyId.value = item.id;
   error.value = null;
   try {
@@ -52,6 +54,7 @@ async function toggle(item: AcpExtension) {
 }
 
 async function reload() {
+  if (loading.value || busyId.value) return;
   loading.value = true;
   error.value = null;
   try {
@@ -85,15 +88,18 @@ defineExpose({ open });
   <VDialog v-model:visible="visible" modal :header="t(filterKind === 'plugin' ? 'chat.extensions.pluginsTitle' : 'chat.extensions.skillsTitle')" :style="{ width: 'min(560px, 92vw)' }" data-testid="chat-extensions-dialog">
     <div class="panel">
       <div class="bar">
-        <VButton :label="t('chat.extensions.reload')" severity="secondary" size="small" :disabled="loading" data-testid="chat-extensions-reload" @click="reload">
+        <VButton :label="t('chat.extensions.reload')" severity="secondary" size="small" :disabled="loading || !!busyId" data-testid="chat-extensions-reload" @click="reload">
           <template #icon><RefreshCw :size="13" /></template>
         </VButton>
       </div>
       <VMessage v-if="error" severity="error" :closable="false">{{ error }}</VMessage>
-      <div v-if="!loading && !shown.length" class="empty" data-testid="chat-extensions-empty">
+      <div v-if="loading && !shown.length" class="empty" data-testid="chat-extensions-loading">
+        {{ t('common.loading') }}
+      </div>
+      <div v-else-if="!loading && !error && !shown.length" class="empty" data-testid="chat-extensions-empty">
         {{ t(filterKind === 'plugin' ? 'chat.extensions.emptyPlugins' : 'chat.extensions.emptySkills') }}
       </div>
-      <div v-else class="list" data-testid="chat-extensions-list">
+      <div v-else-if="shown.length" class="list" data-testid="chat-extensions-list">
         <div v-for="item in shown" :key="item.id" class="row" :data-testid="`chat-extension-${item.name}`" :data-unavailable="item.unavailable_reason ? 'true' : 'false'">
           <div class="info">
             <div class="head">
@@ -183,7 +189,7 @@ defineExpose({ open });
 .conflict {
   margin: 0;
   font-size: var(--vr-font-size-xs);
-  color: var(--vr-status-needs-feedback);
+  color: var(--vr-status-feedback);
 }
 
 .empty {

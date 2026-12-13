@@ -168,7 +168,6 @@ const DIRECT_ACTIONS: Readonly<Record<string, SlashAction>> = {
   settings: 'settings',
   config: 'config',
   skills: 'skills',
-  plugins: 'plugins',
   resume: 'resume',
   reload: 'reload',
   'reload-plugins': 'reload',
@@ -180,7 +179,10 @@ function actionOf(name: string | undefined): SlashAction | undefined {
   const key = name?.trim().replace(/\s+/g, ' ').toLowerCase();
   if (!key) return undefined;
   const fromList = visibleCommands.value.find((command) => command.name.toLowerCase() === key)?.action;
-  if (fromList) return fromList;
+  if (fromList) {
+    if (fromList === 'mcp' && !props.mcp.length) return undefined;
+    return fromList;
+  }
   const source = props.slashSource;
   if (!source || !('acpAgent' in source)) return undefined;
   const fallback = DIRECT_ACTIONS[key];
@@ -279,7 +281,7 @@ function acceptSuggestion() {
 }
 
 const slashQuery = computed(() => SLASH_QUERY.exec(draft.value)?.[1] ?? null);
-const visibleCommands = computed(() => commands.value.filter((command) => command.action !== 'diff' || diffAvailable.value));
+const visibleCommands = computed(() => commands.value.filter((command) => (command.action !== 'diff' || diffAvailable.value) && (command.action !== 'mcp' || props.mcp.length > 0)));
 const slashItems = computed<PopupItem[]>(() => (slashQuery.value === null ? [] : matchSlashCommands(visibleCommands.value, slashQuery.value).map((command) => ({ key: command.name, label: `/${command.name}`, description: command.description }))));
 const mentionItems = computed<PopupItem[]>(() => mention.files.value.map((path) => ({ key: path, label: path, description: '' })));
 const popupKind = computed(() => (dismissed.value ? null : slashItems.value.length ? 'slash' : mentionItems.value.length ? 'mention' : null));
@@ -492,7 +494,7 @@ function handsFree() {
           <OptionPicker v-if="modeOption" :option="modeOption" kind="mode" @pick="(id, value) => emit('option', id, value)" />
           <McpPicker v-if="mcp.length" ref="mcpPicker" :servers="mcp" :manage="caps?.mcp === 'toggle'" :refresh="refreshMcp" :control="controlMcp" />
           <ExtensionsPanel v-if="acpAgentId" ref="extensionsPanel" :agent-id="acpAgentId" />
-          <AgentConfigPanel v-if="acpAgentId" ref="agentConfigPanel" :agent-id="acpAgentId" @option="(id, value) => emit('option', id, value)" />
+          <AgentConfigPanel v-if="acpAgentId" ref="agentConfigPanel" :agent-id="acpAgentId" />
           <ResumePicker ref="resumePicker" :worktree-id="worktreeId" />
           <div class="tail">
             <ContextMeter v-if="context" :fill="context" />

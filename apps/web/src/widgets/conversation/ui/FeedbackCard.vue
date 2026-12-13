@@ -66,7 +66,7 @@ const card = useTemplateRef<HTMLElement>('card');
 useDigitKeys(card, () => props.panelId, (index) => {
   const choice = choices.value[index];
   if (!choice) return false;
-  void pick(choice);
+  void pick(choice).catch(() => undefined);
   return true;
 });
 </script>
@@ -76,7 +76,7 @@ useDigitKeys(card, () => props.panelId, (index) => {
     <h3 class="title">
       <TriangleAlert :size="15" class="icon" />
       <span>{{ feedbackText(request) }}</span>
-      <VTag v-if="pendingCount > 1" :value="`1 / ${pendingCount}`" severity="secondary" data-testid="feedback-queue-count" />
+      <VTag v-if="pendingCount > 1" class="queue-count" :value="`1 / ${pendingCount}`" severity="secondary" data-testid="feedback-queue-count" />
     </h3>
     <code v-if="code" class="code mono" data-testid="feedback-detail">{{ code }}</code>
     <p v-if="place || request.kind === 'Question'" class="sub">{{ [place ? t('feedback.place', { place }) : '', request.kind === 'Question' ? t('feedback.asks', { agent: agentLabel }) : ''].filter(Boolean).join(' · ') }}</p>
@@ -117,6 +117,11 @@ useDigitKeys(card, () => props.panelId, (index) => {
 .icon {
   flex: none;
   color: var(--vr-status-feedback);
+}
+
+.queue-count {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .code {

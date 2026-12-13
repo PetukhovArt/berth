@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { shallowRef } from 'vue';
+import { shallowRef, useId } from 'vue';
 import { VDialog, VMessage, VSelect } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { acpGetConfig, describeError, type AcpAgentConfig } from '../../../entities/session';
+import { acpGetConfig, describeError, setConfigOption, type AcpAgentConfig } from '../../../entities/session';
 
 const props = defineProps<{ agentId: string }>();
-const emit = defineEmits<{ option: [id: string, value: string] }>();
 
 const { t } = useI18n();
+const baseId = useId();
 const visible = shallowRef(false);
 const loading = shallowRef(false);
+const savingId = shallowRef<string | null>(null);
 const error = shallowRef<string | null>(null);
 const config = shallowRef<AcpAgentConfig | null>(null);
 
@@ -26,17 +27,28 @@ async function load() {
 }
 
 async function open() {
+  config.value = null;
+  error.value = null;
   visible.value = true;
   await load();
 }
 
-function choose(id: string, value: string) {
-  emit('option', id, value);
-  if (config.value) {
-    config.value = {
-      ...config.value,
-      options: config.value.options.map((o) => (o.id === id ? { ...o, current: value } : o)),
-    };
+async function choose(id: string, value: string) {
+  if (savingId.value) return;
+  savingId.value = id;
+  error.value = null;
+  try {
+    await setConfigOption(props.agentId, id, value);
+    if (config.value) {
+      config.value = {
+        ...config.value,
+        options: config.value.options.map((o) => (o.id === id ? { ...o, current: value } : o)),
+      };
+    }
+  } catch (e) {
+    error.value = describeError(e);
+  } finally {
+    savingId.value = null;
   }
 }
 
@@ -47,17 +59,20 @@ defineExpose({ open });
   <VDialog v-model:visible="visible" modal :header="t('chat.config.title')" :style="{ width: 'min(520px, 92vw)' }" data-testid="chat-config-dialog">
     <div class="panel">
       <VMessage v-if="error" severity="error" :closable="false">{{ error }}</VMessage>
-      <template v-if="config">
+      <div v-if="loading && !config" class="empty" data-testid="chat-config-loading">{{ t('common.loading') }}</div>
+      <template v-else-if="config">
         <div v-if="config.options.length" class="section" data-testid="chat-config-options">
           <div v-for="opt in config.options" :key="opt.id" class="field">
-            <label class="label">{{ opt.name }}</label>
+            <label :for="`${baseId}-${opt.id}`" class="label">{{ opt.name }}</label>
             <VSelect
+              :input-id="`${baseId}-${opt.id}`"
               :model-value="opt.current"
               :options="opt.choices"
+              :disabled="savingId === opt.id"
               option-label="name"
               option-value="value"
               :data-testid="`chat-config-opt-${opt.id}`"
-              @update:model-value="(val: string) => choose(opt.id, val)"
+              @update:model-value="(val: string) => void choose(opt.id, val)"
             />
           </div>
         </div>
@@ -68,6 +83,7 @@ defineExpose({ open });
             <span class="gap-reason">{{ gap.reason }}</span>
           </div>
         </div>
+        <div v-if="!config.options.length && !config.gaps.length" class="empty" data-testid="chat-config-empty">{{ t('common.noResults') }}</div>
         <p class="note">{{ t('chat.config.terminalNote') }}</p>
       </template>
     </div>
@@ -132,5 +148,12 @@ defineExpose({ open });
   margin: 0;
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-subtle);
+}
+
+.empty {
+  padding: var(--vr-space-4);
+  font-size: var(--vr-font-size-sm);
+  color: var(--vr-color-text-muted);
+  text-align: center;
 }
 </style>
