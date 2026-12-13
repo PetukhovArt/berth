@@ -27,7 +27,6 @@ export const CATEGORIES = [
   { id: 'app', label: 'update.category' },
   { id: 'keymap', label: 'settings.category.keymap' },
   { id: 'team', label: 'hub.category' },
-  { id: 'diagnostics', label: 'diagnostics.category' },
 ] as const satisfies readonly { readonly id: Category; readonly label: MessageKey }[];
 
 const FALLBACK_MONO = "'JetBrains Mono Variable', 'JetBrains Mono', Consolas, monospace";
