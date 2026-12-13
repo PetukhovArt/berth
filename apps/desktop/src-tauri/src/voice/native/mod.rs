@@ -160,7 +160,6 @@ impl Engine {
         tauri::async_runtime::spawn(async move {
             if !require_exact_model && request.model_id == catalog::DEFAULT_MODEL_ID {
                 let store = inner.clone();
-                // Verifying an existing file can hash hundreds of MB on first use.
                 let effective = tokio::task::spawn_blocking(move || {
                     model_for_dictation(
                         catalog::DEFAULT_MODEL_ID,
@@ -190,8 +189,6 @@ impl Engine {
                 return;
             }
             if request.model_id == LEGACY_WHISPER_ID {
-                // Don't start an auxiliary download merely because an offline
-                // upgrade selected the existing model.
                 request.filter_silence &= inner.store.is_vad_ready();
                 if request.wake_phrase.is_some() && !inner.store.is_wake_ready() {
                     let _ = sink.send(RunEvent::Failed {

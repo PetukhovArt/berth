@@ -185,7 +185,6 @@ impl Store {
 
     pub fn resolve_model_path(&self, model_id: &str) -> Result<Option<(PathBuf, bool)>, Failure> {
         if model_id == LEGACY_WHISPER_ID {
-            // The original, complete model installed by the previous Berth release.
             let path = self.root()?.join(LEGACY_WHISPER_FILE);
             return Ok(
                 is_verified_file(&path, LEGACY_WHISPER_SIZE, LEGACY_WHISPER_SHA256)
