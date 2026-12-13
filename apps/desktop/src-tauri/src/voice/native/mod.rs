@@ -33,6 +33,7 @@ type AsrResult = Result<Arc<Model>, Failure>;
 
 struct LoadedAsr {
     model_id: String,
+    path: PathBuf,
     acceleration: String,
     backend: String,
     model: Arc<Model>,
@@ -42,6 +43,7 @@ enum AsrSlot {
     Empty,
     Loading {
         model_id: String,
+        path: PathBuf,
         acceleration: String,
         rx: watch::Receiver<Option<AsrResult>>,
     },
@@ -334,19 +336,29 @@ impl Inner {
             .take();
     }
 
-    async fn ensure_model(self: &Arc<Self>, model_id: &str) -> Result<PathBuf, Failure> {
+    async fn ensure_model(
+        self: &Arc<Self>,
+        model_id: &str,
+        on_download: impl FnOnce(),
+    ) -> Result<PathBuf, Failure> {
         let inner = self.clone();
         let outcome = self
             .store
-            .ensure_model(model_id, move || inner.publish())
+            .ensure_model(model_id, move || inner.publish(), on_download)
             .await;
         self.publish();
         outcome
     }
 
-    async fn ensure_wake(self: &Arc<Self>) -> Result<WakeFiles, Failure> {
+    async fn ensure_wake(
+        self: &Arc<Self>,
+        on_download: impl FnOnce(),
+    ) -> Result<WakeFiles, Failure> {
         let inner = self.clone();
-        let outcome = self.store.ensure_wake(move || inner.publish()).await;
+        let outcome = self
+            .store
+            .ensure_wake(move || inner.publish(), on_download)
+            .await;
         self.publish();
         outcome
     }
@@ -373,10 +385,17 @@ impl Inner {
         Ok(Some(arc))
     }
 
-    fn cached_asr(&self, model_id: &str, acceleration: &str) -> Option<Arc<Model>> {
+    fn cached_asr(
+        &self,
+        model_id: &str,
+        acceleration: &str,
+        path: &std::path::Path,
+    ) -> Option<Arc<Model>> {
         match &*self.asr.lock().unwrap_or_else(|e| e.into_inner()) {
             AsrSlot::Loaded(loaded)
-                if loaded.model_id == model_id && loaded.acceleration == acceleration =>
+                if loaded.model_id == model_id
+                    && loaded.acceleration == acceleration
+                    && loaded.path == path =>
             {
                 Some(loaded.model.clone())
             }
@@ -388,15 +407,18 @@ impl Inner {
         let mut slot = self.asr.lock().unwrap_or_else(|e| e.into_inner());
         match &*slot {
             AsrSlot::Loaded(loaded)
-                if loaded.model_id == model_id && loaded.acceleration == acceleration =>
+                if loaded.model_id == model_id
+                    && loaded.acceleration == acceleration
+                    && loaded.path == path =>
             {
                 return AsrHandle::Ready(loaded.model.clone());
             }
             AsrSlot::Loading {
                 model_id: id,
+                path: loading_path,
                 acceleration: acc,
                 rx,
-            } if id == model_id && acc == acceleration => {
+            } if id == model_id && acc == acceleration && loading_path == &path => {
                 return AsrHandle::Pending(rx.clone());
             }
             _ => {}
@@ -404,6 +426,7 @@ impl Inner {
         let (tx, rx) = watch::channel(None);
         *slot = AsrSlot::Loading {
             model_id: model_id.to_owned(),
+            path: path.clone(),
             acceleration: acceleration.to_owned(),
             rx: rx.clone(),
         };
@@ -413,11 +436,13 @@ impl Inner {
         let acc_owned = acceleration.to_owned();
         tauri::async_runtime::spawn(async move {
             let acc_for_load = acc_owned.clone();
-            let loaded =
-                tokio::task::spawn_blocking(move || inference::load_asr(&path, &acc_for_load))
-                    .await
-                    .map_err(|_| (Issue::Failed, crate::host_text!("voiceLoadStopped")))
-                    .and_then(|result| result.map_err(|message| (Issue::Failed, message)));
+            let path_for_load = path.clone();
+            let loaded = tokio::task::spawn_blocking(move || {
+                inference::load_asr(&path_for_load, &acc_for_load)
+            })
+            .await
+            .map_err(|_| (Issue::Failed, crate::host_text!("voiceLoadStopped")))
+            .and_then(|result| result.map_err(|message| (Issue::Failed, message)));
             let handle_result: AsrResult = match loaded {
                 Ok((model, backend)) => {
                     let arc = Arc::new(model);
@@ -427,12 +452,14 @@ impl Inner {
                             &*slot,
                             AsrSlot::Loading {
                                 model_id,
+                                path: loading_path,
                                 acceleration,
                                 ..
-                            } if model_id == &id_owned && acceleration == &acc_owned
+                            } if model_id == &id_owned && acceleration == &acc_owned && loading_path == &path
                         ) {
                             *slot = AsrSlot::Loaded(LoadedAsr {
                                 model_id: id_owned.clone(),
+                                path: path.clone(),
                                 acceleration: acc_owned.clone(),
                                 backend,
                                 model: arc.clone(),
@@ -448,9 +475,10 @@ impl Inner {
                         &*slot,
                         AsrSlot::Loading {
                             model_id,
+                            path: loading_path,
                             acceleration,
                             ..
-                        } if model_id == &id_owned && acceleration == &acc_owned
+                        } if model_id == &id_owned && acceleration == &acc_owned && loading_path == &path
                     ) {
                         *slot = AsrSlot::Empty;
                     }

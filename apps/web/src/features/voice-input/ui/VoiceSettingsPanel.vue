@@ -227,12 +227,13 @@ onMounted(() => {
           <div class="meta">
             <span class="label">{{ t('voice.settings.streaming.label') }}</span>
             <p class="hint">{{ t('voice.settings.streaming.description') }}</p>
-            <p v-if="activeModel && !activeModel.supportsStreaming" class="hint" data-testid="voice-streaming-unsupported">
+            <p v-if="filterSilence" class="hint">{{ t('voice.settings.streaming.silenceConflict') }}</p>
+            <p v-else-if="activeModel && !activeModel.supportsStreaming" class="hint" data-testid="voice-streaming-unsupported">
               {{ t('voice.settings.streaming.unsupported', { name: activeModel.name }) }}
             </p>
           </div>
           <div class="control">
-            <VToggleSwitch v-model="streaming" :disabled="Boolean(activeModel && !activeModel.supportsStreaming)" :aria-label="t('voice.settings.streaming.label')" data-testid="voice-streaming" />
+            <VToggleSwitch v-model="streaming" :disabled="filterSilence || Boolean(activeModel && !activeModel.supportsStreaming)" :aria-label="t('voice.settings.streaming.label')" data-testid="voice-streaming" />
           </div>
         </div>
 

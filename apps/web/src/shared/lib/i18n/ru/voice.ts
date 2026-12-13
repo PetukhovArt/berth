@@ -72,6 +72,7 @@ export const voice: Translation<typeof en> = {
       description: 'Убирать паузы хезитации вроде «эм», «ээ», «um», «uh».',
     },
     streaming: {
+      silenceConflict: 'Потоковое распознавание приостановлено, пока включён фильтр тишины. Чтобы возобновить его, отключите фильтр.',
       label: 'Потоковое распознавание',
       description: 'Показывать промежуточный текст во время речи на моделях с поддержкой стриминга.',
       unsupported: 'Выбранная модель ({name}) не поддерживает стриминг; используется пакетное распознавание.',
@@ -104,7 +105,7 @@ export const voice: Translation<typeof en> = {
   models: {
     label: 'Модели речи',
     description: 'Модели работают локально и кэшируются в {dir}. Замеры из {source} ({tier}).',
-    tierCpu: 'бенчмарк Handy CPU',
+    tierCpu: 'бенчмарк Handy CPU (модель процессора не указана)',
     tierGpu: 'бенчмарк Handy GPU (Apple M4 Max)',
     searchPlaceholder: 'Поиск моделей по названию…',
     languageFilter: 'Язык',
@@ -145,6 +146,8 @@ export const voice: Translation<typeof en> = {
     downloading: 'Скачивается {percent}%',
     verifying: 'Проверка контрольной суммы…',
     failed: 'Последнее скачивание не удалось: {error}',
+    downloadWake: 'Скачать модель фразы вызова',
+    retryWake: 'Повторить загрузку модели фразы вызова',
     wakeFailed: 'Не удалось скачать модель фразы вызова: {error}',
     vadFailed: 'Не удалось скачать модель фильтра тишины (VAD): {error}',
     wakeStatus: 'Модель фразы вызова: {state}',

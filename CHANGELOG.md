@@ -164,6 +164,7 @@
 - Changed the session header to give the session name the free width of one row: status is a dot and a word, the context meter a small bar with its percent, the view switch drops its key letters (each tab's tooltip names its key), and Run in terminal or chat mode, Switch model or agent, Checkpoints, Agent log, Share and Task note move into the `⋯` menu with their names
 - Changed the Channels section of the sidebar to list only the Channels you use: shared ones, those of running Agents, those with unread messages or an open question, and the open one; a "N more" row shows the rest, and the sidebar filter still searches them all
 - Changed the Channels section of the sidebar to also keep listed every Channel a person wrote in themselves; posts of Agents, rules and turn summaries do not count
+- Fixed duplicate voice-model downloads, added wake model recovery without clearing dictation models, and kept old Whisper files during upgrades
 - Fixed the jump-to-latest button in chat stretching into an oval instead of staying circular
 - Fixed the first hold-to-talk press after launch or idle failing with a downloading notice while the speech model loaded from disk: the microphone now starts recording immediately while Whisper loads in the background and stays cached
 - Fixed `berth resume` failing on Antigravity and other indexed conversations with no folder in the search index: the indexer and `resume` now look up the folder in Berth's database, fall back to the calling session's worktree or current directory, and accept `--dir` or `--project`
