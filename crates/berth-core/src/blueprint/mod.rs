@@ -41,6 +41,32 @@ pub struct Blueprint {
     pub extensions: BTreeMap<String, Value>,
 }
 
+impl Blueprint {
+    fn coordinator_assets(&self) -> Result<(&str, &str), &'static str> {
+        let Some(value) = self.extensions.get("x-coordinator") else {
+            return Ok(("flows/factory.md", "blueprints/factory.json"));
+        };
+        let fields = value
+            .as_object()
+            .filter(|fields| fields.len() == 2)
+            .ok_or("x-coordinator must contain only flow and blueprint")?;
+        let path = |key: &str, prefix: &str, extension: &str| {
+            let value = fields.get(key)?.as_str()?;
+            let name = value.strip_prefix(prefix)?.strip_suffix(extension)?;
+            (!name.is_empty()
+                && name
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')))
+            .then_some(value)
+        };
+        Ok((
+            path("flow", "flows/", ".md").ok_or("x-coordinator.flow must be flows/<name>.md")?,
+            path("blueprint", "blueprints/", ".json")
+                .ok_or("x-coordinator.blueprint must be blueprints/<name>.json")?,
+        ))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct State {
     pub id: String,

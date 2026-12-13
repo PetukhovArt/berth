@@ -2,19 +2,14 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import { BerthCallError, call } from '../../../entities/session';
 import { isDefaultName } from './builtInRules';
 import { fromConditionList, isObject, toConditionList, type ConditionList, type Json, type JsonObject } from './conditionRows';
+import { readExternalReviewer, readChain, readPreReview, readPreReviewExecutor, setPreReview, writeChain, type ChainEntry, type ExternalReviewer, type PreReviewExecutor } from './routeTargets';
 
-type ChainEntry = { kind: string; model: string };
 export type RuleDraft = { raw: JsonObject; id: string; name: string; enabled: boolean; cooldownSecs: number | null; conditions: ConditionList; actions: Json[] };
-export type RouterDraft = { raw: JsonObject; mode: string; fallback: ChainEntry[]; rules: RuleDraft[] };
+export type RouterDraft = { raw: JsonObject; mode: string; fallback: ChainEntry[]; preReview: ChainEntry[]; preReviewExecutor: PreReviewExecutor | undefined; externalReviewer: ExternalReviewer; rules: RuleDraft[] };
 export type Loaded = { draft: RouterDraft; path: string };
 
 const ACTIONS_KEY = `then`;
 const text = (value: Json | undefined, fallback = '') => (typeof value === 'string' ? value : fallback);
-
-function toEntry(entry: Json): ChainEntry {
-  const [kind = '', model = ''] = text(entry).split(/:(.*)/s);
-  return { kind: kind.trim(), model: model.trim() };
-}
 
 function toRule(value: Json): RuleDraft {
   const raw = isObject(value) ? value : {};
@@ -35,7 +30,10 @@ function toDraft(json: string): RouterDraft {
   return {
     raw,
     mode: text(raw.mode, 'suggest'),
-    fallback: (Array.isArray(raw.fallback) ? raw.fallback : []).map(toEntry),
+    fallback: readChain(raw.fallback),
+    preReview: readPreReview(raw),
+    preReviewExecutor: readPreReviewExecutor(raw),
+    externalReviewer: readExternalReviewer(raw),
     rules: (Array.isArray(raw.rule) ? raw.rule : []).map(toRule),
   };
 }
@@ -49,8 +47,8 @@ function ruleJson(rule: RuleDraft): JsonObject {
 }
 
 export function draftJson(draft: RouterDraft): string {
-  const fallback = draft.fallback.filter((entry) => entry.kind).map((entry) => (entry.model ? `${entry.kind}:${entry.model}` : entry.kind));
-  return JSON.stringify({ ...draft.raw, mode: draft.mode, fallback, rule: draft.rules.map(ruleJson) });
+  const out: JsonObject = { ...draft.raw, mode: draft.mode, fallback: writeChain(draft.fallback), rule: draft.rules.map(ruleJson) };
+  return JSON.stringify(setPreReview(out, draft.preReview, draft.preReviewExecutor));
 }
 
 export function newRule(taken: string[]): RuleDraft {

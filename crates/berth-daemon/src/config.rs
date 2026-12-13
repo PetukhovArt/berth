@@ -48,6 +48,7 @@ pub struct Config {
     pub messenger_projects: Vec<String>,
     pub worktree_base: std::collections::BTreeMap<String, String>,
     pub coordinator_harness: std::collections::BTreeMap<String, String>,
+    pub factory_profile: std::collections::BTreeMap<String, String>,
     pub providers: crate::acp::providers::ProvidersConfig,
     pub shared_setup: Option<String>,
     pub machine_name: Option<String>,
@@ -90,6 +91,7 @@ impl Default for Config {
             suggested_prompts: shared.suggested_prompts,
             worktree_base: shared.worktree_base.clone(),
             coordinator_harness: std::collections::BTreeMap::new(),
+            factory_profile: std::collections::BTreeMap::new(),
             messenger_telegram_token: None,
             messenger_telegram_chat: None,
             messenger_telegram_owner: None,
@@ -145,6 +147,17 @@ impl Config {
         parse_timeout(&self.session_archive_after).unwrap_or_else(|| {
             parse_timeout(&daemon_defaults().session_archive_after).expect("default parses")
         })
+    }
+
+    pub fn factory_profile_for(&self, project: &str) -> &'static str {
+        let mut matches = self
+            .factory_profile
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case(project));
+        match (matches.next(), matches.next()) {
+            (Some((_, profile)), None) if profile == "lite" => "lite",
+            _ => "full",
+        }
     }
 }
 

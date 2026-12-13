@@ -4,6 +4,7 @@ mod blueprint;
 mod channel;
 mod client;
 mod definitions;
+mod factory_review;
 mod hub_sign_in;
 mod machines;
 mod machines_add;
@@ -298,6 +299,15 @@ enum Command {
     Blueprint {
         #[command(subcommand)]
         command: BlueprintCommand,
+    },
+    /// Print the configured factory pre-review executor and its public settings as JSON.
+    FactoryReviewRoute {
+        /// Exactly the project whose factory profile should be read.
+        #[arg(long)]
+        project: Option<String>,
+        /// Read the immutable selection for this coordinator, without opening a new route.
+        #[arg(long, conflicts_with = "project")]
+        coordinator: Option<String>,
     },
     #[command(
         about = "Check, dry-run and publish rules written in YAML: a Trigger that picks Events and a Reaction of steps"
@@ -1366,6 +1376,10 @@ fn main() -> Result<()> {
                 blueprint::run_apply(&files, &options)
             }
         },
+        Some(Command::FactoryReviewRoute {
+            project,
+            coordinator,
+        }) => factory_review::run(project.as_deref(), coordinator.as_deref()),
         Some(Command::Rules { command }) => match command {
             RulesCommand::Check { file } => rules::run_check(&file),
             RulesCommand::Test {

@@ -89,6 +89,7 @@ file or a missing key means the default.
 | `shared_setup` | none | a directory, or a git URL, holding the skills, MCP servers, hooks, Claude plugins and instructions berth installs into every project (see below) |
 | `providers` | `{}` | which agents berth may start. `providers.acp.<id>` turns a chat (ACP) provider on or off with `enabled`, or defines one with `name`, `command`, `args` and `driver`; `providers.<kind>.enabled` set to `false` turns off a terminal agent such as `cursor`. Settings > Providers writes it (see [Chat or terminal](#chat-or-terminal)) |
 | `coordinator_harness` | `{}` | project name (or repo folder name) to the harness the coordinator of its factory Work Items runs in, like `{"my-app": "codex"}`: one of the values `berth spawn --kind` takes. A project not listed gets Claude. Read when a coordinator starts. Only Claude runs the coordinator's commands without a permission prompt, and an Agent whose last message berth cannot read, such as Grok in a terminal, posts no answer to the Channel |
+| `factory_profile` | `{}` | project name to factory profile, such as `{"my-app": "lite"}`. Unlisted projects use `full`. The blueprint must support the requested profile. |
 | `worktree_base` | `{}` | project name (or repo folder name) to the branch a new worktree starts from, like `{"my-app": "develop"}`. A project not listed starts from `develop`, `main` or `master`, the first one it has. The branch is fetched from `origin` first; when the fetch fails the local branch is used. Applies to `berth worktree` without `--base` and to `New worktree…` in the desktop app, whose `sessions.worktreeBase` sets it |
 
 ## Shared setup
@@ -427,6 +428,33 @@ An interrupted dispatch is not resumed if the previous writer's process exit can
 This does not move a role to
 another Machine, switch from a leased account to a personal one, or change providers inside a
 single agent conversation.
+
+### Factory pre-review
+
+In the LLM Router, choose who reviews the
+candidate before verification in a single coordinator session. CLI is the
+default. The Pre-review CLI chain controls a separate role launched by
+Berth; a local reviewer invoked inside a single session still uses that
+session's harness.
+
+An external reviewer is a separate executor, not a provider in the
+fallback chain. Selecting it without a reviewer connection leaves it
+waiting. Set `factory.external_reviewer_id` to a stable identifier and
+`factory.external_reviewer_public_key` to that reviewer's Ed25519 public
+key (base64-encoded DER SubjectPublicKeyInfo). A display name is optional
+in `factory.external_reviewer_name`. Never put a private key in Router
+settings. A key alone does not start a reviewer: the worker also needs
+access to the authorized worktree and must poll or receive handoff
+notifications. Jig checks the reviewer identity, report signature and
+candidate commit before advancing. Verification remains a separate step,
+and no local reviewer is substituted if the external worker is offline.
+
+The factory coordinator pins the selection for its session. New
+settings apply to new sessions, not to an already selected reviewer.
+`berth factory-review-route --project <name>` reports the selection.
+A reviewer serving that handoff reads the pinned selection with
+`berth factory-review-route --coordinator <id>`, which never falls
+back to the current settings or creates a new route.
 
 ## Model router
 
