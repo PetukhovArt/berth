@@ -568,7 +568,6 @@ export const SETTINGS = {
     description: 'update.autoSetting.description',
     category: 'app',
   },
-  // Legacy preference retained for settings.json compatibility; no Settings UI uses it.
   'diagnostics.send': {
     type: 'boolean',
     default: false,
