@@ -59,7 +59,7 @@ pub const HOOKS: Hooks = Hooks {
     context: HookContext::InjectSteps,
     foreground: true,
     windows: false,
-    powershell_on_windows: true,
+    powershell_on_windows: false,
     cli_events: &[("UserPromptSubmit", "PreInvocation")],
 };
 
