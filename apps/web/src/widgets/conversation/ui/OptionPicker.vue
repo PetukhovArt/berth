@@ -51,7 +51,11 @@ function pick(value: unknown) {
     <div class="list">
       <VListbox flat :model-value="option.current" :options="choices" :label="kind === 'mode' ? t('chat.mode.title') : option.name" :test-id="`chat-${kind}-choice`" @update:model-value="pick">
         <template #option="{ option: choice }">
-          <span v-tooltip="choice.description ?? undefined">{{ choice.label }}</span>
+          <span v-if="kind === 'model' && choice.description" class="choice-with-desc">
+            <span class="choice-label">{{ choice.label }}</span>
+            <span class="choice-desc">{{ choice.description }}</span>
+          </span>
+          <span v-else v-tooltip="choice.description ?? undefined">{{ choice.label }}</span>
         </template>
       </VListbox>
     </div>
@@ -75,5 +79,27 @@ function pick(value: unknown) {
 
 .list {
   min-width: 180px;
+  max-width: 320px;
+}
+
+.choice-with-desc {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: var(--vr-space-1) 0;
+}
+
+.choice-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.choice-desc {
+  overflow: hidden;
+  font-size: var(--vr-font-size-xs);
+  font-weight: 400;
+  color: var(--vr-color-text-muted);
+  text-overflow: ellipsis;
 }
 </style>
