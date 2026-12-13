@@ -184,14 +184,14 @@ pub fn run_place(
     if isolation.as_deref() == Some("container") && on.is_none() && labels.is_empty() {
         bail!("--isolation container needs --on or --label: name the Machine whose container runs the Agent");
     }
-    if req.chat
+    if req.backend.is_some()
         || req.name.is_some()
         || req.definition.is_some()
         || req.access.is_some()
         || !req.write.is_empty()
         || !req.read.is_empty()
     {
-        bail!("--chat, --name, --definition, --access, --write and --read work only for a session started here, not for one placed on a Machine or in a sandbox");
+        bail!("--chat, --terminal, --name, --definition, --access, --write and --read work only for a session started here, not for one placed on a Machine or in a sandbox");
     }
     let prompt = req.prompt.trim();
     if prompt.is_empty() {

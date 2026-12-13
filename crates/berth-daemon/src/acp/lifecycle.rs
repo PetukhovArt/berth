@@ -121,7 +121,7 @@ impl Daemon {
         match opened {
             Ok(Opened::Session(sid)) => {
                 self.acp_apply_remembered(&agent_id, &live, &sid).await;
-                self.acp_push_state(&agent_id, &live);
+                self.acp_refresh_catalog(&agent_id, &live);
                 self.apply_hook_event(
                     &agent_id,
                     HookEvent::SessionStart {
@@ -256,11 +256,6 @@ impl Daemon {
         live.ready.send_replace(Some(Err(format!(
             "{message} Answer the sign-in card first."
         ))));
-        *live.permission.lock().unwrap() = Some(Pending::SignIn {
-            method_ids,
-            cwd,
-            previous_session,
-        });
         self.acp_push(
             agent_id,
             live,
@@ -268,17 +263,14 @@ impl Daemon {
                 text: message.clone(),
             },
         );
-        self.apply_hook_event(
+        self.acp_enqueue_feedback(
             agent_id,
-            HookEvent::PermissionRequest {
-                tool_name: None,
-                subagent_id: None,
-                detail: None,
+            live,
+            Pending::SignIn {
+                method_ids,
+                cwd,
+                previous_session,
             },
-            None,
-        );
-        self.set_feedback_request(
-            agent_id,
             FeedbackRequest {
                 kind: FeedbackKind::Question,
                 title: format!("Sign in to {}", live.provider_name),
@@ -288,6 +280,8 @@ impl Daemon {
                 options: names,
                 always_allow: false,
                 form: None,
+                request_id: String::new(),
+                pending_count: 0,
             },
         );
     }
@@ -335,7 +329,7 @@ impl Daemon {
             .iter()
             .filter(|(_, live)| {
                 !live.turn_open.load(Ordering::SeqCst)
-                    && live.permission.lock().unwrap().is_none()
+                    && live.feedback_queue.lock().unwrap().is_empty()
                     && now.duration_since(*live.last_active.lock().unwrap()) >= timeout
             })
             .map(|(id, _)| id.clone())

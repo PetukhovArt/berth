@@ -7,7 +7,8 @@ mod tools;
 
 use super::options::Model;
 use super::translator::{
-    run, text_at, Frame, Outputs, Translator, INCOMPATIBLE, MCP_CONTROL, MCP_STATUS, REWIND, STEER,
+    run, text_at, Frame, Outputs, Translator, COMPACT, INCOMPATIBLE, MCP_CONTROL, MCP_STATUS,
+    REWIND, STEER,
 };
 use super::Driver;
 use crate::acp::providers::AcpProvider;
@@ -63,6 +64,11 @@ enum Control {
     Fire,
 }
 
+struct CompactRun {
+    reply: Value,
+    boundary_seen: bool,
+}
+
 struct ClaudeTranslator {
     command: String,
     extra_args: Vec<String>,
@@ -77,6 +83,7 @@ struct ClaudeTranslator {
     models: Vec<Model>,
     resolved: Option<String>,
     turn: Option<Value>,
+    compacting: Option<CompactRun>,
     interrupted: bool,
     asked: HashMap<u64, Asked>,
     controls: HashMap<String, Control>,
@@ -130,6 +137,7 @@ impl ClaudeTranslator {
             models: options::static_models(),
             resolved: None,
             turn: None,
+            compacting: None,
             interrupted: false,
             asked: HashMap::new(),
             controls: HashMap::new(),
@@ -339,7 +347,7 @@ impl ClaudeTranslator {
                     "agentCapabilities": {
                         "sessionCapabilities": {"resume": {}},
                         "promptCapabilities": {"image": true, "embeddedContext": true},
-                        "_meta": {"berth": {"rewind": true, "steer": true, "reload": true, "mcp": "toggle"}},
+                        "_meta": {"berth": {"rewind": true, "steer": true, "reload": true, "compact": true, "mcp": "toggle"}},
                     },
                     "authMethods": [],
                 }),
@@ -419,6 +427,32 @@ impl ClaudeTranslator {
                 };
                 self.ensure_native(out)?;
                 self.control(out, request, Control::ManageMcp(id))?;
+            }
+            COMPACT => {
+                ensure!(
+                    self.turn.is_none() && self.compacting.is_none(),
+                    "a turn is already open"
+                );
+                ensure!(
+                    self.last_assistant.is_some() || self.transcript().is_some(),
+                    "no conversation history to compact"
+                );
+                let focus = text_at(params, "args").trim();
+                let prompt = if focus.is_empty() {
+                    "/compact".to_string()
+                } else {
+                    format!("/compact {focus}")
+                };
+                self.ensure_native(out)?;
+                out.send_native(&blocks::user_message(
+                    &[json!({"type": "text", "text": prompt})],
+                    None,
+                ))?;
+                self.compacting = Some(CompactRun {
+                    reply: id,
+                    boundary_seen: false,
+                });
+                self.interrupted = false;
             }
             other => bail!("{other} is not supported"),
         }
@@ -726,10 +760,35 @@ impl ClaudeTranslator {
         if !self.interrupted && !self.steered.is_empty() {
             return;
         }
+        let succeeded = text_at(frame, "subtype") == "success" && frame["is_error"] != json!(true);
+        if let Some(compact) = self.compacting.take() {
+            if self.interrupted || text_at(frame, "terminal_reason") == "aborted_streaming" {
+                out.fail(compact.reply, "compaction interrupted");
+            } else if succeeded && compact.boundary_seen {
+                out.reply(
+                    compact.reply,
+                    json!({"compacted": true, "evidence": "compact_boundary"}),
+                );
+            } else if succeeded {
+                out.fail(
+                    compact.reply,
+                    "compaction did not produce a native compact_boundary signal",
+                );
+            } else {
+                let message = match text_at(frame, "result") {
+                    "" => text_at(frame, "subtype"),
+                    text => text,
+                };
+                out.fail(compact.reply, message);
+            }
+            self.interrupted = false;
+            self.steered.clear();
+            self.streamed.clear();
+            return;
+        }
         let Some(id) = self.turn.take() else {
             return;
         };
-        let succeeded = text_at(frame, "subtype") == "success" && frame["is_error"] != json!(true);
         if self.interrupted || text_at(frame, "terminal_reason") == "aborted_streaming" {
             out.reply(id, json!({"stopReason": "cancelled"}));
         } else if succeeded {
@@ -778,7 +837,8 @@ impl Translator for ClaudeTranslator {
         match frame {
             Frame::Request { id, method, params } => self.request(id, &method, &params, out),
             Frame::Notification { method, .. } => {
-                if method == "session/cancel" && self.turn.is_some() {
+                if method == "session/cancel" && (self.turn.is_some() || self.compacting.is_some())
+                {
                     self.interrupted = true;
                     self.control(out, json!({"subtype": "interrupt"}), Control::Fire)?;
                 }
@@ -795,8 +855,20 @@ impl Translator for ClaudeTranslator {
         match text_at(&frame, "type") {
             "stream_event" => self.stream_event(&frame, out),
             "system" => {
-                if text_at(&frame, "subtype") == "init" {
-                    self.note_model(text_at(&frame, "model"), out);
+                match text_at(&frame, "subtype") {
+                    "init" => self.note_model(text_at(&frame, "model"), out),
+                    "status" if text_at(&frame, "status") == "compacting" => {
+                        out.update(
+                            &self.session,
+                            json!({"sessionUpdate": "compact_progress", "status": "compacting"}),
+                        );
+                    }
+                    "compact_boundary" => {
+                        if let Some(compact) = self.compacting.as_mut() {
+                            compact.boundary_seen = true;
+                        }
+                    }
+                    _ => {}
                 }
                 self.note_mode(text_at(&frame, "permissionMode"), out);
             }
@@ -837,6 +909,10 @@ impl Translator for ClaudeTranslator {
         if let Some(id) = self.turn.take() {
             let reason = format!("claude exited{code} during the turn\n{tail}");
             out.fail(id, reason.trim());
+        }
+        if let Some(compact) = self.compacting.take() {
+            let reason = format!("claude exited{code} during compaction\n{tail}");
+            out.fail(compact.reply, reason.trim());
         }
         Ok(())
     }

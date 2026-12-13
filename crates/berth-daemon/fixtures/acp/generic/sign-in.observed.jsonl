@@ -1,8 +1,8 @@
 {"item":{"item":{"Notice":{"text":"generic needs you to sign in."}},"seq":1}}
 {"status":"needs_feedback"}
-{"feedback":{"always_allow":false,"detail":"The agent opens its own sign-in flow, usually in the browser.","form":null,"kind":"Question","options":["Log in with the browser"],"title":"Sign in to generic"}}
+{"feedback":{"always_allow":false,"detail":"The agent opens its own sign-in flow, usually in the browser.","form":null,"kind":"Question","options":["Log in with the browser"],"pending_count":1,"request_id":"fb-1","title":"Sign in to generic"}}
 {"feedback":null}
-{"session":{"caps":{"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":[],"options":[],"queue":[]}}
+{"session":{"caps":{"compact":false,"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":["reload","rename","clear","new","diff","resume","config","settings","skills","mcp","context","status","stop"],"options":[],"queue":[]}}
 {"item":{"item":{"User":{"attachments":[],"rewind":{"after":null,"checkpoint":1},"text":"hello"}},"seq":2}}
 {"status":"running"}
 {"item":{"item":{"Assistant":{"text":"signed in"}},"seq":3}}

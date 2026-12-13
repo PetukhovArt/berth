@@ -1,5 +1,8 @@
 use super::setup::{Setup, AGENTS_SKILLS};
-use super::{no_args, no_env, History, HookContext, Hooks, Launch, Profile, Terminal, TitleKind};
+use super::{
+    no_args, no_env, CatalogProfile, History, HookContext, Hooks, Launch, Profile, Terminal,
+    TitleKind,
+};
 use crate::cli_title::TitleCache;
 use crate::hooks::installer;
 use anyhow::Result;
@@ -44,7 +47,25 @@ pub static PROFILE: Profile = Profile {
         imports_hooks_of: &[],
         plugins: false,
     },
+    catalog: &CatalogProfile {
+        project_commands_dir: None,
+        user_dir: user_dir,
+        user_skills_subpath: Some("skills"),
+        user_commands_subpath: None,
+        user_prompts_subpath: None,
+        native_skill_input: false,
+        writable_skills_rpc: false,
+        writable_plugins_settings: false,
+        config_gaps: &[(
+            "trusted_workspaces",
+            "Configured in ~/.gemini/antigravity-cli/settings.json",
+        )],
+    },
 };
+
+fn user_dir() -> Option<std::path::PathBuf> {
+    berth_core::env::home_dir().map(|home| home.join(".gemini").join("antigravity-cli"))
+}
 
 fn title(
     transcript: Option<&Path>,

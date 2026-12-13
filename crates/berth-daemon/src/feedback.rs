@@ -99,6 +99,8 @@ pub fn from_hook(
             options: Vec::new(),
             always_allow: false,
             form: None,
+            request_id: String::new(),
+            pending_count: 0,
         }),
         _ => None,
     }
@@ -140,6 +142,8 @@ fn question(input: &Value) -> Option<FeedbackRequest> {
         options,
         always_allow: false,
         form: None,
+        request_id: String::new(),
+        pending_count: 0,
     })
 }
 

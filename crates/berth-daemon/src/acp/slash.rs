@@ -1,14 +1,17 @@
+use super::driver::COMPACT;
 use super::lifecycle::Opened;
 use super::AcpLive;
 use crate::registry::Daemon;
 use crate::status::HookEvent;
 use anyhow::{anyhow, bail, Result};
 use berth_core::acp::{Choice, ConfigOption, OptionCategory};
+use berth_core::host_text;
 use berth_core::{AgentId, ContextFill, ServerEvent};
+use serde_json::json;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-fn parse_command(text: &str) -> Option<(&str, &str)> {
+pub(super) fn parse_command(text: &str) -> Option<(&str, &str)> {
     let rest = text.trim().strip_prefix('/')?;
     let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
     let word = &rest[..end];
@@ -102,7 +105,7 @@ impl Daemon {
             return Ok(false);
         };
         let lower = name.to_ascii_lowercase();
-        let (listed, unlisted, can_rewind) = {
+        let (listed, unlisted, can_rewind, can_compact) = {
             let state = live.state.lock().unwrap();
             let listed = state.commands.iter().any(|command| {
                 command
@@ -110,7 +113,12 @@ impl Daemon {
                     .trim_start_matches('/')
                     .eq_ignore_ascii_case(name)
             });
-            (listed, state.commands.is_empty(), state.caps.rewind)
+            (
+                listed,
+                state.commands.is_empty(),
+                state.caps.rewind,
+                state.caps.compact,
+            )
         };
         match lower.as_str() {
             "rename" => {
@@ -130,17 +138,22 @@ impl Daemon {
                 }
                 return Ok(true);
             }
-            "model" | "mode" | "effort" if !listed => {
+            "compact" => {
+                self.acp_slash_compact(agent_id, live, args, can_compact)
+                    .await;
+                return Ok(true);
+            }
+            "model" | "mode" | "permissions" | "effort" => {
                 let category = match lower.as_str() {
                     "model" => OptionCategory::Model,
-                    "mode" => OptionCategory::Mode,
+                    "mode" | "permissions" => OptionCategory::Mode,
                     _ => OptionCategory::ThoughtLevel,
                 };
                 self.acp_slash_option(agent_id, live, &lower, category, args)
                     .await;
                 return Ok(true);
             }
-            "context" if !listed => {
+            "context" => {
                 let fill = live.state.lock().unwrap().context;
                 let notice = match fill {
                     Some(fill) => format!("Context: {}", format_context(fill)),
@@ -149,11 +162,11 @@ impl Daemon {
                 self.acp_notice(agent_id, notice);
                 return Ok(true);
             }
-            "status" if !listed => {
+            "status" => {
                 self.acp_slash_status(agent_id, live);
                 return Ok(true);
             }
-            "stop" if !listed => {
+            "stop" => {
                 if live.turn_open.load(Ordering::SeqCst) {
                     self.acp_stop(agent_id).await;
                     self.acp_notice(agent_id, "Stopped the current turn.".into());
@@ -167,13 +180,78 @@ impl Daemon {
         if !listed && !unlisted {
             self.acp_notice(
                 agent_id,
-                format!(
-                    "/{name} is not a command this agent offers in the chat. Switch to terminal mode to run it."
+                host_text!(
+                    "daemon.slashUnsupported",
+                    "Command /{name} is not supported.",
+                    name = name
                 ),
             );
             return Ok(true);
         }
         Ok(false)
+    }
+
+    async fn acp_slash_compact(
+        self: &Arc<Self>,
+        agent_id: &AgentId,
+        live: &AcpLive,
+        args: &str,
+        can_compact: bool,
+    ) {
+        if !can_compact {
+            self.acp_notice(
+                agent_id,
+                host_text!(
+                    "daemon.slashUnsupported",
+                    "Command /{name} is not supported.",
+                    name = "compact"
+                ),
+            );
+            return;
+        }
+        if live.turn_open.load(Ordering::SeqCst) {
+            self.acp_notice(agent_id, "Wait for the turn to end before /compact.".into());
+            return;
+        }
+        let has_history = self.store.last_acp_seq(agent_id).unwrap_or(0) > 0;
+        if !has_history {
+            self.acp_notice(agent_id, "Compaction failed: no conversation history yet.".into());
+            return;
+        }
+        let Ok(sid) = live.session_id().await else {
+            self.acp_notice(agent_id, "Compaction failed: session is not ready.".into());
+            return;
+        };
+        self.acp_notice(agent_id, "Compacting conversation...".into());
+        let reply = live
+            .conn
+            .request(COMPACT, json!({"sessionId": sid, "args": args}))
+            .await;
+        let outcome = match reply {
+            Ok(v) => Ok(v),
+            Err(super::conn::RpcError::Remote { code: -32601, .. }) => {
+                live.conn
+                    .request("session/compact", json!({"sessionId": sid, "args": args}))
+                    .await
+            }
+            Err(err) => Err(err),
+        };
+        match outcome {
+            Ok(val) if val.get("compacted").and_then(|v| v.as_bool()) == Some(true)
+                || val.get("evidence").and_then(|v| v.as_str()).is_some() =>
+            {
+                self.acp_notice(agent_id, "Conversation compacted.".into());
+            }
+            Ok(_) => {
+                self.acp_notice(
+                    agent_id,
+                    "Compaction failed: agent did not report native compaction evidence.".into(),
+                );
+            }
+            Err(err) => {
+                self.acp_notice(agent_id, format!("Compaction failed: {err}"));
+            }
+        }
     }
 
     fn acp_slash_rename(self: &Arc<Self>, agent_id: &AgentId, args: &str) {
@@ -206,7 +284,11 @@ impl Daemon {
         let Some(option) = option else {
             self.acp_notice(
                 agent_id,
-                format!("This agent does not expose /{command} in the chat."),
+                host_text!(
+                    "daemon.slashUnsupported",
+                    "Command /{name} is not supported.",
+                    name = command
+                ),
             );
             return;
         };
@@ -240,10 +322,12 @@ impl Daemon {
         let Some((value, label)) = target else {
             self.acp_notice(
                 agent_id,
-                format!(
-                    "Unknown {} \"{args}\". Available: {}",
-                    option.name,
-                    format_choices(&option.choices)
+                host_text!(
+                    "daemon.slashInvalidArg",
+                    "Invalid value \"{arg}\" for /{command}. Valid options: {choices}",
+                    arg = args,
+                    command = command,
+                    choices = format_choices(&option.choices)
                 ),
             );
             return;

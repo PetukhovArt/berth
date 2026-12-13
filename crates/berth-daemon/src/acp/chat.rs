@@ -166,7 +166,30 @@ impl Daemon {
             if !notice {
                 live.fire_shared_hooks(Fired::prompt(&sid, &prompt));
             }
-            let params = json!({"sessionId": sid, "prompt": blocks});
+            let mut params = json!({"sessionId": sid, "prompt": blocks});
+            let kind = berth_core::AgentKind::of_provider(&live.provider_id);
+            if crate::agent::of(kind).catalog.native_skill_input {
+                if let Some((name, rest)) = super::slash::parse_command(&prompt) {
+                    let skill_path = live.skills.lock().unwrap().get(&name.to_ascii_lowercase()).cloned();
+                    if let Some(path) = skill_path {
+                        params["_meta"] = json!({
+                            "berth": {
+                                "skill": {
+                                    "name": name,
+                                    "path": path.display().to_string(),
+                                }
+                            }
+                        });
+                        if let Some(arr) = params.get_mut("prompt").and_then(Value::as_array_mut) {
+                            if let Some(first) = arr.first_mut() {
+                                if first.get("type").and_then(Value::as_str) == Some("text") {
+                                    first["text"] = json!(rest);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             tokio::spawn(async move {
                 let outcome = live.conn.request("session/prompt", params).await;
                 daemon
@@ -214,7 +237,7 @@ impl Daemon {
         self.acp_mark_rewind_point(agent_id, live, &outcome);
         self.acp.persist.flush(&self.store, agent_id);
         live.touch();
-        live.permission.lock().unwrap().take();
+        live.feedback_queue.lock().unwrap().clear();
         if mode == PromptMode::RoleDispatch && !matches!(&outcome, Err(RpcError::Closed)) {
             self.ack_role_dispatch(agent_id, prompt);
         }

@@ -1,10 +1,10 @@
-{"session":{"caps":{"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":[],"options":[],"queue":[]}}
+{"session":{"caps":{"compact":false,"embedded_files":false,"images":false,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":["reload","rename","clear","new","diff","resume","config","settings","skills","mcp","context","status","stop"],"options":[],"queue":[]}}
 {"item":{"item":{"User":{"attachments":[],"rewind":{"after":null,"checkpoint":1},"text":"run the tests"}},"seq":1}}
 {"status":"running"}
 {"item":{"item":{"Assistant":{"text":"Let me check."}},"seq":2}}
 {"item":{"item":{"Tool":{"detail":"cargo test","diff":null,"id":"t1","kind":"execute","output":null,"status":"pending","title":"Run tests"}},"seq":3}}
 {"status":"needs_feedback"}
-{"feedback":{"always_allow":false,"detail":"cargo test","form":null,"kind":"Permission","options":["Allow once","Reject"],"title":"Run tests"}}
+{"feedback":{"always_allow":false,"detail":"cargo test","form":null,"kind":"Permission","options":["Allow once","Reject"],"pending_count":1,"request_id":"fb-1","title":"Run tests"}}
 {"feedback":null}
 {"status":"running"}
 {"item":{"item":{"Tool":{"detail":"cargo test","diff":null,"id":"t1","kind":"execute","output":"ok","status":"completed","title":"Run tests"}},"seq":3}}

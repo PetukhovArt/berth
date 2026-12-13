@@ -1,21 +1,21 @@
-{"session":{"caps":{"embedded_files":true,"images":true,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":[],"options":[{"category":"Model","choices":379,"current":"opencode/big-pickle","id":"model"},{"category":"Mode","choices":2,"current":"build","id":"mode"}],"queue":[]}}
+{"session":{"caps":{"compact":false,"embedded_files":true,"images":true,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":["reload","rename","clear","new","diff","resume","config","settings","skills","mcp","model","mode","permissions","context","status","stop"],"options":[{"category":"Model","choices":379,"current":"opencode/big-pickle","id":"model"},{"category":"Mode","choices":2,"current":"build","id":"mode"}],"queue":[]}}
 {"item":{"item":{"User":{"attachments":[],"rewind":{"after":null,"checkpoint":1},"text":"Create a file named hello.txt in the current directory containing exactly the word hi. Then run the shell command `echo done` and tell me the output. Be brief."}},"seq":1}}
 {"status":"running"}
-{"session":{"caps":{"embedded_files":true,"images":true,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":["accessibility","agent-browser","ai-feed","ai-feed-draft","api-design"],"options":[{"category":"Model","choices":379,"current":"opencode/big-pickle","id":"model"},{"category":"Mode","choices":2,"current":"build","id":"mode"}],"queue":[]}}
+{"session":{"caps":{"compact":false,"embedded_files":true,"images":true,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":["reload","rename","clear","new","diff","resume","config","settings","skills","mcp","model","mode","permissions","context","status","stop","accessibility","agent-browser","ai-feed","ai-feed-draft","api-design"],"options":[{"category":"Model","choices":379,"current":"opencode/big-pickle","id":"model"},{"category":"Mode","choices":2,"current":"build","id":"mode"}],"queue":[]}}
 {"item":{"item":{"Thought":{"text":"**Exploring the task"}},"seq":2}}
 {"item":{"item":{"Tool":{"detail":"<workspace>/hello.txt","diff":null,"id":"3a068d91-b9f7-4b2c-99f7-2de89cfe5ee2","kind":"edit","output":null,"status":"in_progress","title":"write"}},"seq":3}}
 {"item":{"item":{"Tool":{"detail":"<workspace>","diff":null,"id":"71c4b888-50a3-4846-8e12-4b46e9789816","kind":"execute","output":null,"status":"pending","title":"bash"}},"seq":4}}
 {"status":"needs_feedback"}
-{"feedback":{"always_allow":false,"detail":"<workspace>/hello.txt","form":null,"kind":"Permission","options":["Allow once","Always allow","Reject"],"title":"<workspace>/hello.txt"}}
+{"feedback":{"always_allow":false,"detail":"<workspace>/hello.txt","form":null,"kind":"Permission","options":["Allow once","Always allow","Reject"],"pending_count":1,"request_id":"fb-1","title":"<workspace>/hello.txt"}}
 {"feedback":null}
 {"status":"running"}
 {"item":{"item":{"Tool":{"detail":"<workspace>/hello.txt","diff":null,"id":"3a068d91-b9f7-4b2c-99f7-2de89cfe5ee2","kind":"edit","output":"Wrote file successfully.","status":"completed","title":"hello.txt"}},"seq":3}}
 {"item":{"item":{"Tool":{"detail":"echo done","diff":null,"id":"71c4b888-50a3-4846-8e12-4b46e9789816","kind":"execute","output":null,"status":"in_progress","title":"echo done"}},"seq":4}}
 {"status":"needs_feedback"}
-{"feedback":{"always_allow":false,"detail":"echo done","form":null,"kind":"Permission","options":["Allow once","Always allow","Reject"],"title":"echo done"}}
+{"feedback":{"always_allow":false,"detail":"echo done","form":null,"kind":"Permission","options":["Allow once","Always allow","Reject"],"pending_count":1,"request_id":"fb-2","title":"echo done"}}
 {"feedback":null}
 {"status":"running"}
 {"item":{"item":{"Tool":{"detail":"echo done","diff":null,"id":"71c4b888-50a3-4846-8e12-4b46e9789816","kind":"execute","output":"done\n","status":"completed","title":"echo done"}},"seq":4}}
 {"item":{"item":{"Assistant":{"text":"`hello.txt` created. `echo done` output: `done`"}},"seq":5}}
-{"session":{"caps":{"embedded_files":true,"images":true,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":["accessibility","agent-browser","ai-feed","ai-feed-draft","api-design"],"options":[{"category":"Model","choices":379,"current":"opencode/big-pickle","id":"model"},{"category":"Mode","choices":2,"current":"build","id":"mode"}],"queue":[]}}
+{"session":{"caps":{"compact":false,"embedded_files":true,"images":true,"mcp":"list","questions":"typed","reload":false,"rewind":false,"steer":false,"terminal_view":false},"commands":["reload","rename","clear","new","diff","resume","config","settings","skills","mcp","model","mode","permissions","context","status","stop","accessibility","agent-browser","ai-feed","ai-feed-draft","api-design"],"options":[{"category":"Model","choices":379,"current":"opencode/big-pickle","id":"model"},{"category":"Mode","choices":2,"current":"build","id":"mode"}],"queue":[]}}
 {"status":"finished"}

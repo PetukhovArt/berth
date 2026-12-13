@@ -1,7 +1,9 @@
 mod blobs;
+mod catalog;
 mod chat;
 pub mod conn;
 mod driver;
+mod extensions;
 mod fallback;
 mod files;
 mod latency;
@@ -34,7 +36,7 @@ use crate::registry::Daemon;
 use crate::status::HookEvent;
 use anyhow::{bail, Context, Result};
 use berth_core::acp::{
-    AcpItem, AcpItemAt, AcpSessionState, FeedbackAnswer, OptionCategory, QuestionForm,
+    AcpCommand, AcpItem, AcpItemAt, AcpSessionState, FeedbackAnswer, OptionCategory, QuestionForm,
 };
 use berth_core::host_text;
 use berth_core::WorktreeId;
@@ -43,7 +45,7 @@ use conn::{Conn, Inbound};
 pub(crate) use launch::ChatLaunch;
 use providers::AcpProvider;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -141,20 +143,31 @@ impl Pending {
     }
 }
 
+struct QueuedFeedback {
+    request_id: String,
+    pending: Pending,
+    request: FeedbackRequest,
+}
+
 type SessionReady = Option<Result<String, String>>;
 
 struct AcpLive {
     conn: Arc<Conn>,
+    provider_id: String,
     provider_name: String,
+    cwd: PathBuf,
     ready: watch::Sender<SessionReady>,
     turn_open: AtomicBool,
-    permission: Mutex<Option<Pending>>,
+    feedback_queue: Mutex<VecDeque<QueuedFeedback>>,
+    next_feedback_id: AtomicU64,
     transcript: Mutex<Transcript>,
     capabilities: Mutex<lifecycle::Capabilities>,
     notifications_handled: AtomicU64,
     replay_until: AtomicU64,
     last_active: Mutex<Instant>,
     state: Mutex<AcpSessionState>,
+    runtime_commands: Mutex<Vec<AcpCommand>>,
+    skills: Mutex<HashMap<String, PathBuf>>,
     next_queue_id: AtomicU64,
     prompt_item: Mutex<Option<AcpItemAt>>,
     shared_hooks: Mutex<Option<shared_hooks::SharedHooks>>,
@@ -402,10 +415,13 @@ impl Daemon {
         let (conn, inbound) = Conn::over(wire);
         let live = Arc::new(AcpLive {
             conn,
+            provider_id: provider.id.clone(),
             provider_name: provider.name.clone(),
+            cwd: cwd.to_path_buf(),
             ready: watch::channel(None).0,
             turn_open: AtomicBool::new(false),
-            permission: Mutex::new(None),
+            feedback_queue: Mutex::new(VecDeque::new()),
+            next_feedback_id: AtomicU64::new(1),
             transcript: Mutex::new(Transcript::after(
                 self.store.last_acp_seq(agent_id).unwrap_or(0),
             )),
@@ -414,6 +430,8 @@ impl Daemon {
             replay_until: AtomicU64::new(0),
             last_active: Mutex::new(Instant::now()),
             state: Default::default(),
+            runtime_commands: Default::default(),
+            skills: Default::default(),
             next_queue_id: AtomicU64::new(1),
             prompt_item: Default::default(),
             shared_hooks: Default::default(),
@@ -461,8 +479,8 @@ impl Daemon {
                     read_at,
                 } if method == "session/update" => {
                     if let Some(commands) = map::available_commands(&params) {
-                        live.state.lock().unwrap().commands = commands;
-                        self.acp_push_state(&agent_id, &live);
+                        *live.runtime_commands.lock().unwrap() = commands;
+                        self.acp_refresh_catalog(&agent_id, &live);
                     }
                     if let Some(options) = map::config_option_update(&params) {
                         let moved = {
@@ -478,7 +496,7 @@ impl Daemon {
                                 tracing::debug!(agent = %agent_id, error = %error, "mode not remembered");
                             }
                         }
-                        self.acp_push_state(&agent_id, &live);
+                        self.acp_refresh_catalog(&agent_id, &live);
                     }
                     if let Some(fill) = map::usage_update(&params) {
                         let changed =
@@ -609,6 +627,8 @@ impl Daemon {
             options: questions::option_names(&form),
             always_allow: false,
             form: Some(form.clone()),
+            request_id: String::new(),
+            pending_count: 0,
         };
         let pending = Pending::Question {
             rpc_id,
@@ -617,6 +637,53 @@ impl Daemon {
         };
         self.acp_wait_for_human(agent_id, live, pending, request)
             .await;
+    }
+
+    fn acp_publish_feedback_head(&self, agent_id: &AgentId, live: &AcpLive) {
+        let head = {
+            let queue = live.feedback_queue.lock().unwrap();
+            let count = queue.len() as u32;
+            queue.front().map(|entry| {
+                let mut req = entry.request.clone();
+                req.request_id = entry.request_id.clone();
+                req.pending_count = count;
+                req
+            })
+        };
+        match head {
+            Some(request) => self.set_feedback_request(agent_id, request),
+            None => self.clear_feedback(agent_id),
+        }
+    }
+
+    fn acp_enqueue_feedback(
+        &self,
+        agent_id: &AgentId,
+        live: &AcpLive,
+        pending: Pending,
+        mut request: FeedbackRequest,
+    ) -> String {
+        let request_id = format!(
+            "fb-{}",
+            live.next_feedback_id.fetch_add(1, Ordering::SeqCst)
+        );
+        request.request_id = request_id.clone();
+        live.feedback_queue.lock().unwrap().push_back(QueuedFeedback {
+            request_id: request_id.clone(),
+            pending,
+            request,
+        });
+        self.apply_hook_event(
+            agent_id,
+            HookEvent::PermissionRequest {
+                tool_name: None,
+                subagent_id: None,
+                detail: None,
+            },
+            live.current_session_id(),
+        );
+        self.acp_publish_feedback_head(agent_id, live);
+        request_id
     }
 
     async fn acp_wait_for_human(
@@ -628,24 +695,11 @@ impl Daemon {
     ) {
         self.acp_flush_tail(agent_id, live);
         live.touch();
-        let replaced = live.permission.lock().unwrap().replace(pending);
-        if let Some((rpc_id, reply)) = replaced.as_ref().and_then(Pending::cancel_reply) {
-            let _ = live.conn.respond(rpc_id, reply).await;
-        }
-        self.apply_hook_event(
-            agent_id,
-            HookEvent::PermissionRequest {
-                tool_name: None,
-                subagent_id: None,
-                detail: None,
-            },
-            live.current_session_id(),
-        );
-        self.set_feedback_request(agent_id, request);
+        self.acp_enqueue_feedback(agent_id, live, pending, request);
     }
 
     fn acp_exited(&self, agent_id: &AgentId, live: &Arc<AcpLive>, exit_code: Option<i32>) {
-        live.permission.lock().unwrap().take();
+        live.feedback_queue.lock().unwrap().clear();
         live.ready.send_if_modified(|ready| {
             let unanswered = ready.is_none();
             if unanswered {
@@ -682,6 +736,7 @@ impl Daemon {
         self: &Arc<Self>,
         agent_id: &AgentId,
         answer: FeedbackAnswer,
+        request_id: Option<String>,
     ) -> Result<()> {
         let live = self.acp.get(agent_id).with_context(|| {
             host_text!(
@@ -689,32 +744,58 @@ impl Daemon {
                 "only a running ACP agent can be answered this way"
             )
         })?;
-        let pending = live.permission.lock().unwrap().take().with_context(|| {
-            host_text!(
-                "daemon.notWaitingForAnswer",
-                "the agent is not waiting for an answer"
-            )
-        })?;
-        let reply = match &pending {
+        let (index, entry) = {
+            let mut queue = live.feedback_queue.lock().unwrap();
+            let idx = match request_id.as_deref().filter(|id| !id.is_empty()) {
+                Some(wanted) => queue
+                    .iter()
+                    .position(|item| item.request_id == wanted)
+                    .with_context(|| {
+                        host_text!(
+                            "daemon.staleFeedbackRequest",
+                            "this prompt was already answered"
+                        )
+                    })?,
+                None => {
+                    if queue.is_empty() {
+                        bail!(host_text!(
+                            "daemon.notWaitingForAnswer",
+                            "the agent is not waiting for an answer"
+                        ));
+                    }
+                    0
+                }
+            };
+            (idx, queue.remove(idx).unwrap())
+        };
+        let reply = match &entry.pending {
             Pending::SignIn { .. } => None,
-            _ => match pending.reply_to(&answer) {
+            _ => match entry.pending.reply_to(&answer) {
                 Ok(reply) => Some(reply),
                 Err(error) => {
-                    live.permission.lock().unwrap().replace(pending);
+                    let mut queue = live.feedback_queue.lock().unwrap();
+                    let at = index.min(queue.len());
+                    queue.insert(at, entry);
                     return Err(error);
                 }
             },
         };
         let Some((rpc_id, result)) = reply else {
-            return self.acp_answer_sign_in(agent_id, live, pending, answer);
+            return self.acp_answer_sign_in(agent_id, live, index, entry, answer);
         };
         live.touch();
         live.conn.respond(rpc_id, result).await?;
-        self.apply_hook_event(
-            agent_id,
-            HookEvent::UserPromptSubmit,
-            live.current_session_id(),
-        );
+        let has_more = !live.feedback_queue.lock().unwrap().is_empty();
+        if has_more {
+            self.acp_publish_feedback_head(agent_id, &live);
+        } else {
+            self.clear_feedback(agent_id);
+            self.apply_hook_event(
+                agent_id,
+                HookEvent::UserPromptSubmit,
+                live.current_session_id(),
+            );
+        }
         Ok(())
     }
 
@@ -722,14 +803,15 @@ impl Daemon {
         self: &Arc<Self>,
         agent_id: &AgentId,
         live: Arc<AcpLive>,
-        pending: Pending,
+        index: usize,
+        entry: QueuedFeedback,
         answer: FeedbackAnswer,
     ) -> Result<()> {
         let Pending::SignIn {
             method_ids,
             cwd,
             previous_session,
-        } = pending
+        } = entry.pending
         else {
             bail!("not a sign-in");
         };
@@ -738,14 +820,23 @@ impl Daemon {
             FeedbackAnswer::Form(_) => None,
         };
         let Some(method_id) = method_id else {
-            live.permission.lock().unwrap().replace(Pending::SignIn {
-                method_ids,
-                cwd,
-                previous_session,
-            });
+            let mut queue = live.feedback_queue.lock().unwrap();
+            let at = index.min(queue.len());
+            queue.insert(
+                at,
+                QueuedFeedback {
+                    request_id: entry.request_id,
+                    pending: Pending::SignIn {
+                        method_ids,
+                        cwd,
+                        previous_session,
+                    },
+                    request: entry.request,
+                },
+            );
             bail!(host_text!("daemon.noSuchOption", "no such option"));
         };
-        self.clear_feedback(agent_id);
+        self.acp_publish_feedback_head(agent_id, &live);
         live.ready.send_replace(None);
         tokio::spawn(self.clone().acp_sign_in(
             agent_id.clone(),
@@ -785,8 +876,15 @@ impl Daemon {
             .conn
             .notify("session/cancel", json!({"sessionId": sid}))
             .await;
-        let pending = live.permission.lock().unwrap().take();
-        if let Some((rpc_id, reply)) = pending.as_ref().and_then(Pending::cancel_reply) {
+        let cancelled: Vec<(Value, Value)> = live
+            .feedback_queue
+            .lock()
+            .unwrap()
+            .drain(..)
+            .filter_map(|entry| entry.pending.cancel_reply())
+            .collect();
+        self.clear_feedback(agent_id);
+        for (rpc_id, reply) in cancelled {
             let _ = live.conn.respond(rpc_id, reply).await;
         }
     }

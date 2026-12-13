@@ -188,8 +188,10 @@ enum Command {
             help = "Reasoning effort the agent starts with (default: the agent's own)"
         )]
         effort: Option<String>,
-        #[arg(long, help = "Start a chat session instead of a terminal one")]
+        #[arg(long, conflicts_with = "terminal", help = "Start a chat session")]
         chat: bool,
+        #[arg(long, conflicts_with = "chat", help = "Start a terminal session instead of a chat one")]
+        terminal: bool,
         #[arg(
             long,
             help = "Session title (default: agent-N, which the agent retitles on its first prompt)"
@@ -198,7 +200,7 @@ enum Command {
         #[arg(
             long,
             value_name = "SCOPE/NAME",
-            conflicts_with_all = ["kind", "model", "effort", "chat"],
+            conflicts_with_all = ["kind", "model", "effort", "chat", "terminal"],
             help = "Start from an Agent Definition, such as personal/reviewer or org/fixer: its harness, model, effort, framing text and Setup Bundle"
         )]
         definition: Option<String>,
@@ -1281,6 +1283,7 @@ fn main() -> Result<()> {
             model,
             effort,
             chat,
+            terminal,
             name,
             definition,
             access,
@@ -1291,6 +1294,13 @@ fn main() -> Result<()> {
             write,
             read,
         }) => {
+            let backend = if chat {
+                Some(berth_core::Backend::Chat)
+            } else if terminal {
+                Some(berth_core::Backend::Terminal)
+            } else {
+                None
+            };
             let req = start::StartRequest {
                 project,
                 prompt: prompt.join(" "),
@@ -1299,7 +1309,7 @@ fn main() -> Result<()> {
                 kind,
                 model,
                 effort,
-                chat,
+                backend,
                 name,
                 definition,
                 access,

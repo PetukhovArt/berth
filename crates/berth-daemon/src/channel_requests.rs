@@ -303,7 +303,9 @@ impl Daemon {
             let Answer::Option(i) = answer else {
                 bail!("an ACP agent is answered with one of its options");
             };
-            return self.answer_feedback(agent, FeedbackAnswer::Option(i)).await;
+            return self
+                .answer_feedback(agent, FeedbackAnswer::Option(i), None)
+                .await;
         }
         let keys = match answer {
             Answer::Allow => crate::feedback::ALLOW_KEY.to_vec(),
@@ -511,6 +513,8 @@ mod tests {
             options: vec![],
             always_allow: false,
             form: None,
+            request_id: String::new(),
+            pending_count: 0,
         }
     }
 
@@ -626,6 +630,8 @@ mod tests {
             options: vec!["Half up".into(), "Half even".into()],
             always_allow: false,
             form: None,
+            request_id: String::new(),
+            pending_count: 0,
         };
         assert!(Answer::parse("2").unwrap().fits(&question));
         assert!(!Answer::parse("3").unwrap().fits(&question));

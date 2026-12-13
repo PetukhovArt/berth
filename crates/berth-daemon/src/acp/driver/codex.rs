@@ -4,7 +4,10 @@ mod models;
 use super::blocks::{pieces, Piece};
 use super::options::{self, Model};
 use super::shape::{self, ALLOW_ALWAYS, ALLOW_ONCE};
-use super::translator::{run, str_at, text_at, Frame, Outputs, Translator, MCP_STATUS, REWIND};
+use super::translator::{
+    run, str_at, text_at, Frame, Outputs, Translator, COMPACT, MCP_STATUS, REWIND,
+    SKILLS_CONFIG_WRITE,
+};
 use super::Driver;
 use crate::acp::providers::AcpProvider;
 use crate::acp::wire::{Host, LaunchSpec, Wire};
@@ -17,6 +20,13 @@ use std::sync::Arc;
 
 const NATIVE_ARGS: [&str; 3] = ["app-server", "--listen", "stdio://"];
 const DEFAULT_EFFORT: &str = "medium";
+const DEFAULT_MODE: &str = "on-request";
+const MODES: [(&str, &str, &str, &str); 4] = [
+    ("on-request", "Ask on request", "on-request", "workspace-write"),
+    ("untrusted", "Ask unless trusted", "untrusted", "workspace-write"),
+    ("read-only", "Read-only", "on-request", "read-only"),
+    ("never", "Full access", "never", "danger-full-access"),
+];
 const METHOD_NOT_FOUND: i64 = -32601;
 const OUTPUT_KEPT: usize = 64 * 1024;
 const SILENT_NOTIFICATIONS: [&str; 2] = ["turn/diff/updated", "account/rateLimits/updated"];
@@ -61,6 +71,8 @@ enum Pending {
     Thread(Then),
     Turn,
     Mcp(Value),
+    Compact(Value),
+    SkillsConfigWrite(Value),
     Ignore,
 }
 
@@ -91,7 +103,9 @@ struct CodexTranslator {
     models: Vec<Model>,
     model: Option<String>,
     effort: Option<String>,
+    mode: Option<String>,
     turn: Option<OpenTurn>,
+    compacting: Option<Value>,
     pending: HashMap<u64, Pending>,
     asked: HashMap<u64, Asked>,
     calls: HashMap<String, Value>,
@@ -132,7 +146,9 @@ impl CodexTranslator {
             models: Vec::new(),
             model: None,
             effort: None,
+            mode: None,
             turn: None,
+            compacting: None,
             pending: HashMap::new(),
             asked: HashMap::new(),
             calls: HashMap::new(),
@@ -153,6 +169,15 @@ impl CodexTranslator {
         }
     }
 
+    fn approval_and_sandbox(&self) -> (&'static str, &'static str) {
+        let current = self.mode.as_deref().unwrap_or(DEFAULT_MODE);
+        MODES
+            .iter()
+            .find(|(value, ..)| *value == current)
+            .map(|(_, _, approval, sandbox)| (*approval, *sandbox))
+            .unwrap_or(("on-request", "workspace-write"))
+    }
+
     fn config_options(&self) -> Value {
         let model = self.current_model();
         let effort = self
@@ -161,7 +186,19 @@ impl CodexTranslator {
             .or(model.and_then(|m| m.default_effort.as_deref()))
             .unwrap_or(DEFAULT_EFFORT);
         let value = model.map(|m| m.value.as_str()).unwrap_or_default();
-        options::config_options(&self.models, value, effort)
+        let mut opts = options::config_options(&self.models, value, effort);
+        if let Value::Array(list) = &mut opts {
+            let current_mode = self.mode.as_deref().unwrap_or(DEFAULT_MODE);
+            list.push(json!({
+                "id": "mode",
+                "name": "Permissions",
+                "category": "mode",
+                "type": "select",
+                "currentValue": current_mode,
+                "options": MODES.iter().map(|(v, label, ..)| json!({"value": v, "name": label})).collect::<Vec<_>>(),
+            }));
+        }
+        opts
     }
 
     fn capabilities(&self) -> Value {
@@ -171,7 +208,7 @@ impl CodexTranslator {
             "agentCapabilities": {
                 "sessionCapabilities": {"resume": {}},
                 "promptCapabilities": {"image": images, "embeddedContext": true},
-                "_meta": {"berth": {"rewind": true, "mcp": "list"}},
+                "_meta": {"berth": {"rewind": true, "mcp": "list", "compact": true}},
             },
             "authMethods": [],
         })
@@ -240,10 +277,11 @@ impl CodexTranslator {
     }
 
     fn thread_params(&self) -> Value {
+        let (approval, sandbox) = self.approval_and_sandbox();
         let mut params = json!({
             "cwd": self.cwd,
-            "approvalPolicy": "on-request",
-            "sandbox": "workspace-write",
+            "approvalPolicy": approval,
+            "sandbox": sandbox,
         });
         if let Some(instructions) = &self.instructions {
             params["developerInstructions"] = json!(instructions);
@@ -301,15 +339,27 @@ impl CodexTranslator {
             .and_then(Value::as_array)
             .ok_or_else(|| anyhow!("the prompt has no blocks"))?;
         let mut input = Vec::new();
+        if let Some(skill) = params.pointer("/_meta/berth/skill").and_then(Value::as_object) {
+            if let (Some(name), Some(path)) = (
+                skill.get("name").and_then(Value::as_str),
+                skill.get("path").and_then(Value::as_str),
+            ) {
+                input.push(json!({"type": "skill", "name": name, "path": path}));
+            }
+        }
         let mut images = false;
         for piece in pieces(blocks) {
-            input.push(match piece {
-                Piece::Text(text) => json!({"type": "text", "text": text}),
+            match piece {
+                Piece::Text(text) => {
+                    if !text.is_empty() || input.is_empty() {
+                        input.push(json!({"type": "text", "text": text}));
+                    }
+                }
                 Piece::Image { mime, data } => {
                     images = true;
-                    json!({"type": "image", "url": format!("data:{mime};base64,{data}")})
+                    input.push(json!({"type": "image", "url": format!("data:{mime};base64,{data}")}));
                 }
-            });
+            }
         }
         ensure!(!input.is_empty(), "the prompt is empty");
         if let Some(model) = self.current_model().filter(|m| images && !m.images) {
@@ -319,7 +369,13 @@ impl CodexTranslator {
                 model = model.name
             ));
         }
-        let mut turn = json!({"threadId": self.session(), "input": input});
+        let (approval, sandbox) = self.approval_and_sandbox();
+        let mut turn = json!({
+            "threadId": self.session(),
+            "input": input,
+            "approvalPolicy": approval,
+            "sandbox": sandbox,
+        });
         if let Some(model) = &self.model {
             turn["model"] = json!(model);
         }
@@ -390,6 +446,29 @@ impl CodexTranslator {
                 let params = json!({"threadId": self.thread});
                 self.call(out, "mcpServerStatus/list", params, Pending::Mcp(id))?;
             }
+            COMPACT => {
+                ensure!(self.turn.is_none(), "a turn is open");
+                ensure!(self.compacting.is_none(), "compaction is already running");
+                let thread = self
+                    .thread
+                    .clone()
+                    .filter(|t| !t.is_empty())
+                    .ok_or_else(|| anyhow!("no conversation history to compact"))?;
+                self.call(
+                    out,
+                    "thread/compact/start",
+                    json!({"threadId": thread}),
+                    Pending::Compact(id),
+                )?;
+            }
+            SKILLS_CONFIG_WRITE => {
+                self.call(
+                    out,
+                    "skills/config/write",
+                    params.clone(),
+                    Pending::SkillsConfigWrite(id),
+                )?;
+            }
             other => bail!("{other} is not supported"),
         }
         Ok(())
@@ -416,6 +495,11 @@ impl CodexTranslator {
                     .is_some_and(|m| m.efforts.iter().any(|e| e == value));
                 ensure!(supported, "the model has no effort `{value}`");
                 self.effort = Some(value.to_string());
+            }
+            "mode" => {
+                let supported = MODES.iter().any(|(v, ..)| *v == value);
+                ensure!(supported, "unknown permissions mode `{value}`");
+                self.mode = Some(value.to_string());
             }
             other => bail!("no option `{other}`"),
         }
@@ -529,6 +613,16 @@ impl CodexTranslator {
                     .collect();
                 out.reply(id, json!({"servers": servers}));
             }
+            Pending::Compact(id) => {
+                self.compacting = Some(id);
+                out.update(
+                    &self.session(),
+                    json!({"sessionUpdate": "compact_progress", "status": "compacting"}),
+                );
+            }
+            Pending::SkillsConfigWrite(id) => {
+                out.reply(id, result);
+            }
             Pending::Ignore => {}
         }
         Ok(())
@@ -554,7 +648,9 @@ impl CodexTranslator {
                     out.fail(turn.reply, message);
                 }
             }
-            Pending::Mcp(id) => out.fail(id, message),
+            Pending::Mcp(id) | Pending::Compact(id) | Pending::SkillsConfigWrite(id) => {
+                out.fail(id, message)
+            }
             Pending::Ignore => {}
         }
     }
@@ -651,13 +747,37 @@ impl CodexTranslator {
                 out.update(&session, update);
             }
             "item/started" => {
-                if let Some(call) = items::started(&params["item"]) {
+                if text_at(&params["item"], "type") == "contextCompaction" {
+                    out.update(
+                        &session,
+                        json!({"sessionUpdate": "compact_progress", "status": "compacting"}),
+                    );
+                } else if let Some(call) = items::started(&params["item"]) {
                     self.calls
                         .insert(text_at(&params["item"], "id").to_string(), call.clone());
                     out.update(&session, call);
                 }
             }
-            "item/completed" => self.item_completed(&params["item"], &session, out),
+            "item/completed" => {
+                if text_at(&params["item"], "type") == "contextCompaction" {
+                    if let Some(reply) = self.compacting.take() {
+                        out.reply(
+                            reply,
+                            json!({"compacted": true, "evidence": "contextCompaction"}),
+                        );
+                    }
+                } else {
+                    self.item_completed(&params["item"], &session, out);
+                }
+            }
+            "thread/compacted" => {
+                if let Some(reply) = self.compacting.take() {
+                    out.reply(
+                        reply,
+                        json!({"compacted": true, "evidence": "thread/compacted"}),
+                    );
+                }
+            }
             "turn/plan/updated" => out.update(&session, items::plan(params)),
             "thread/tokenUsage/updated" => {
                 if let Some(update) = usage_update(&params["tokenUsage"]) {
@@ -772,7 +892,81 @@ impl Translator for CodexTranslator {
         if let Some(turn) = self.turn.take() {
             out.fail(turn.reply, reason.trim());
         }
+        if let Some(compact) = self.compacting.take() {
+            out.fail(compact, reason.trim());
+        }
         self.forget_native();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mode_option_is_exposed_and_updates_approval_and_sandbox() {
+        let mut t = CodexTranslator::new("codex".into(), Vec::new(), PathBuf::from("."));
+        let opts = t.config_options();
+        let mode = opts
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["category"] == "mode")
+            .expect("mode config option");
+        assert_eq!(mode["currentValue"], "on-request");
+        assert_eq!(t.approval_and_sandbox(), ("on-request", "workspace-write"));
+
+        t.set_option("mode", "read-only").unwrap();
+        assert_eq!(t.approval_and_sandbox(), ("on-request", "read-only"));
+
+        t.set_option("mode", "never").unwrap();
+        assert_eq!(t.approval_and_sandbox(), ("never", "danger-full-access"));
+
+        assert!(t.set_option("mode", "bogus").is_err());
+        assert_eq!(t.approval_and_sandbox(), ("never", "danger-full-access"));
+    }
+
+    #[test]
+    fn switching_model_refreshes_effort_choices_and_drops_unsupported_effort() {
+        let mut t = CodexTranslator::new("codex".into(), Vec::new(), PathBuf::from("."));
+        t.models = vec![
+            Model {
+                value: "gpt-5".into(),
+                name: "GPT-5".into(),
+                description: None,
+                efforts: vec!["low".into(), "high".into(), "xhigh".into()],
+                default_effort: Some("high".into()),
+                images: true,
+            },
+            Model {
+                value: "gpt-mini".into(),
+                name: "GPT Mini".into(),
+                description: None,
+                efforts: vec!["low".into(), "medium".into()],
+                default_effort: Some("low".into()),
+                images: true,
+            },
+        ];
+        t.set_option("model", "gpt-5").unwrap();
+        t.set_option("effort", "xhigh").unwrap();
+        assert_eq!(t.effort.as_deref(), Some("xhigh"));
+
+        t.set_option("model", "gpt-mini").unwrap();
+        assert_eq!(t.effort, None);
+        let opts = t.config_options();
+        let effort = opts
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["category"] == "thought_level")
+            .expect("effort option");
+        let values: Vec<&str> = effort["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["value"].as_str())
+            .collect();
+        assert_eq!(values, vec!["low", "medium"]);
     }
 }

@@ -111,11 +111,40 @@ pub struct Limits {
     pub windows: fn() -> Vec<UsageWindow>,
 }
 
+pub struct CatalogProfile {
+    pub project_commands_dir: Option<&'static str>,
+    pub user_dir: fn() -> Option<std::path::PathBuf>,
+    pub user_skills_subpath: Option<&'static str>,
+    pub user_commands_subpath: Option<&'static str>,
+    pub user_prompts_subpath: Option<&'static str>,
+    pub native_skill_input: bool,
+    pub writable_skills_rpc: bool,
+    pub writable_plugins_settings: bool,
+    pub config_gaps: &'static [(&'static str, &'static str)],
+}
+
+pub(crate) fn no_user_dir() -> Option<std::path::PathBuf> {
+    None
+}
+
+pub static DEFAULT_CATALOG: CatalogProfile = CatalogProfile {
+    project_commands_dir: None,
+    user_dir: no_user_dir,
+    user_skills_subpath: None,
+    user_commands_subpath: None,
+    user_prompts_subpath: None,
+    native_skill_input: false,
+    writable_skills_rpc: false,
+    writable_plugins_settings: false,
+    config_gaps: &[],
+};
+
 pub struct Profile {
     pub terminal: Option<Terminal>,
     pub history: Option<History>,
     pub limits: Option<Limits>,
     pub setup: &'static Setup,
+    pub catalog: &'static CatalogProfile,
 }
 
 pub const ALL: [AgentKind; 7] = [

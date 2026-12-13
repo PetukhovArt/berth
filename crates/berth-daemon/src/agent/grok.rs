@@ -1,5 +1,7 @@
 use super::setup::{HookFormat, Mcp, McpFormat, Setup, AGENTS_SKILLS};
-use super::{no_args, no_role, HookContext, Hooks, Launch, Limits, Profile, Terminal};
+use super::{
+    no_args, no_role, CatalogProfile, HookContext, Hooks, Launch, Limits, Profile, Terminal,
+};
 use crate::channel_posts::post_guidance;
 use crate::hooks::{installer, AUTO_TITLE_INSTRUCTION};
 use crate::launch;
@@ -51,7 +53,25 @@ pub static PROFILE: Profile = Profile {
         imports_hooks_of: &[AgentKind::Claude, AgentKind::Cursor],
         plugins: false,
     },
+    catalog: &CatalogProfile {
+        project_commands_dir: None,
+        user_dir: user_dir,
+        user_skills_subpath: Some("skills"),
+        user_commands_subpath: None,
+        user_prompts_subpath: None,
+        native_skill_input: false,
+        writable_skills_rpc: false,
+        writable_plugins_settings: false,
+        config_gaps: &[(
+            "trusted_folders",
+            "Configured in ~/.grok/trusted_folders.toml",
+        )],
+    },
 };
+
+fn user_dir() -> Option<std::path::PathBuf> {
+    Some(installer::grok_home())
+}
 
 pub const HOOKS: Hooks = Hooks {
     endpoint: "grok",

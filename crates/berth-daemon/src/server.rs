@@ -1232,15 +1232,65 @@ async fn handle_client(
                         })
                         .await;
                 }
+                ClientRequest::AcpGetExtensions { req_id, agent } => {
+                    let daemon = daemon.clone();
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let ev = match daemon.acp_get_extensions(&agent).await {
+                            Ok(extensions) => ServerEvent::AcpExtensions { req_id, extensions },
+                            Err(e) => ServerEvent::Error {
+                                req_id: Some(req_id),
+                                message: format!("{e:#}"),
+                            },
+                        };
+                        let _ = out_tx.send(ev).await;
+                    });
+                }
+                ClientRequest::AcpSetExtension {
+                    req_id,
+                    agent,
+                    id,
+                    kind,
+                    enabled,
+                } => {
+                    let daemon = daemon.clone();
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        reply(
+                            &out_tx,
+                            req_id,
+                            daemon
+                                .acp_set_extension(&agent, &id, kind, enabled)
+                                .await
+                                .map(|()| None),
+                        )
+                        .await;
+                    });
+                }
+                ClientRequest::AcpGetConfig { req_id, agent } => {
+                    let daemon = daemon.clone();
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let ev = match daemon.acp_get_config(&agent).await {
+                            Ok(config) => ServerEvent::AcpConfig { req_id, config },
+                            Err(e) => ServerEvent::Error {
+                                req_id: Some(req_id),
+                                message: format!("{e:#}"),
+                            },
+                        };
+                        let _ = out_tx.send(ev).await;
+                    });
+                }
                 ClientRequest::AnswerFeedback {
                     req_id,
                     agent,
                     answer,
+                    request_id,
                 } => {
                     reply_done(
                         &out_tx,
                         req_id,
-                        daemon.answer_feedback(&agent, answer).await,
+                        daemon.answer_feedback(&agent, answer, request_id).await,
                     )
                     .await;
                 }
@@ -1484,33 +1534,30 @@ async fn handle_client(
                     auto_title,
                     starting_prompt,
                     access,
+                    backend,
                 } => {
                     // Logged by mode only — never the task or prompt text.
                     let launch_mode = starting_prompt.is_some().then_some("preset");
                     let daemon = daemon.clone();
                     let out_tx = out_tx.clone();
                     tokio::spawn(async move {
-                        let providers = crate::config::Config::load().providers;
-                        let result =
-                            match crate::acp::providers::ensure_native_enabled(&providers, kind) {
-                                Err(off) => Err(off),
-                                Ok(()) => {
-                                    daemon
-                                        .create_agent(CreateAgentSpec {
-                                            worktree: worktree.clone(),
-                                            name,
-                                            kind,
-                                            model,
-                                            effort,
-                                            auto_title,
-                                            starting_prompt,
-                                            definition: None,
-                                            access,
-                                            role: None,
-                                        })
-                                        .await
-                                }
-                            };
+                        let result = daemon
+                            .create_agent_with_backend(
+                                CreateAgentSpec {
+                                    worktree: worktree.clone(),
+                                    name,
+                                    kind,
+                                    model,
+                                    effort,
+                                    auto_title,
+                                    starting_prompt,
+                                    definition: None,
+                                    access,
+                                    role: None,
+                                },
+                                backend,
+                            )
+                            .await;
                         if let Some(launch_mode) = launch_mode {
                             match &result {
                                 Ok(berth_core::EntityId::Agent(agent)) => tracing::info!(

@@ -74,6 +74,8 @@ pub fn available_commands(params: &Value) -> Option<Vec<AcpCommand>> {
             Some(AcpCommand {
                 name: str_at(c, "name")?.trim_start_matches('/').to_string(),
                 description: str_at(c, "description").unwrap_or_default().to_string(),
+                action: None,
+                source: Some("runtime".into()),
             })
         })
         .collect();
@@ -175,6 +177,12 @@ pub fn chat_caps(initialized: &Value) -> ChatCaps {
             .and_then(Value::as_bool)
             .unwrap_or(false)
     };
+    let native_compact = initialized
+        .pointer("/agentCapabilities/sessionCapabilities/compact")
+        .is_some_and(|v| !v.is_null() && v != &Value::Bool(false))
+        || initialized
+            .pointer("/agentCapabilities/compact")
+            .is_some_and(|v| !v.is_null() && v != &Value::Bool(false));
     ChatCaps {
         images: prompt("image"),
         embedded_files: prompt("embeddedContext"),
@@ -182,6 +190,7 @@ pub fn chat_caps(initialized: &Value) -> ChatCaps {
         rewind: flag("rewind"),
         steer: flag("steer"),
         reload: flag("reload"),
+        compact: flag("compact") || native_compact,
         mcp: match berth.and_then(|meta| str_at(meta, "mcp")) {
             Some("none") => McpAccess::None,
             Some("toggle") => McpAccess::Toggle,
@@ -226,6 +235,8 @@ pub fn permission(params: &Value) -> Permission {
             options: names,
             always_allow: false,
             form: None,
+            request_id: String::new(),
+            pending_count: 0,
         },
         option_ids,
     }
@@ -359,11 +370,15 @@ mod tests {
             vec![
                 AcpCommand {
                     name: "review".into(),
-                    description: "Review changes".into()
+                    description: "Review changes".into(),
+                    action: None,
+                    source: Some("runtime".into()),
                 },
                 AcpCommand {
                     name: "compact".into(),
-                    description: String::new()
+                    description: String::new(),
+                    action: None,
+                    source: Some("runtime".into()),
                 },
             ]
         );

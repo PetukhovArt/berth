@@ -48,10 +48,24 @@ impl Daemon {
         let sid = live.session_id().await?;
         let params = json!({"sessionId": sid, "server": server, "action": action});
         let outcome = live.conn.request(MCP_CONTROL, params).await;
-        if let Err(error) = &outcome {
+        let control_err = outcome.as_ref().err().map(|e| e.to_string());
+        if let Some(ref error) = control_err {
             tracing::debug!(agent = %agent_id, server, error = %error, "MCP control failed");
         }
-        self.acp_refresh_mcp(agent_id).await?;
+        let _ = self.acp_refresh_mcp(agent_id).await;
+        if let Some(error) = control_err {
+            {
+                let mut state = live.state.lock().unwrap();
+                if let Some(found) = state.mcp.iter_mut().find(|s| s.name == server) {
+                    found.status = Some("failed".into());
+                    if found.error.is_none() {
+                        found.error = Some(error.clone());
+                    }
+                }
+            }
+            self.acp_push_state(agent_id, &live);
+            return Err(anyhow!("{error}"));
+        }
         let auth_url = outcome
             .ok()
             .and_then(|reply| reply.get("authUrl")?.as_str().map(str::to_string));

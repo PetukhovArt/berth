@@ -138,7 +138,9 @@ mod tests {
         assert_eq!(pi.command, "npx");
         assert_eq!(pi.args, ["-y", "pi-acp"]);
         assert!(resolve_enabled(&none, "gemini").is_err());
-        assert!(!resolve(&none, "codex").unwrap().enabled);
+        let codex = resolve_enabled(&none, "codex").unwrap();
+        assert_eq!(codex.name, "Codex");
+        assert!(codex.enabled);
 
         let on = config(r#"{"acp": {"gemini": {"enabled": true}}}"#);
         let gemini = resolve_enabled(&on, "gemini").unwrap();
@@ -169,17 +171,19 @@ mod tests {
     }
 
     #[test]
-    fn claude_grok_and_antigravity_open_in_the_chat_view_and_codex_in_its_terminal() {
+    fn claude_codex_grok_and_antigravity_open_in_the_chat_view_by_default() {
         let none = ProvidersConfig::default();
         assert_eq!(default_chat(&none, AgentKind::Claude).unwrap().id, "claude");
+        assert_eq!(default_chat(&none, AgentKind::Codex).unwrap().id, "codex");
         assert_eq!(default_chat(&none, AgentKind::Grok).unwrap().id, "grok");
         assert_eq!(
             default_chat(&none, AgentKind::Antigravity).unwrap().id,
             "antigravity"
         );
-        assert!(default_chat(&none, AgentKind::Codex).is_none());
         let off = config(r#"{"acp": {"claude": {"enabled": false}}}"#);
         assert!(default_chat(&off, AgentKind::Claude).is_none());
+        let codex_off = config(r#"{"acp": {"codex": {"enabled": false}}}"#);
+        assert!(default_chat(&codex_off, AgentKind::Codex).is_none());
         let agy_off = config(r#"{"acp": {"antigravity": {"enabled": false}}}"#);
         assert!(default_chat(&agy_off, AgentKind::Antigravity).is_none());
     }
