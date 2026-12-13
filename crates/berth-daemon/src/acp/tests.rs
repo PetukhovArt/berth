@@ -661,6 +661,142 @@ fn antigravity_provider() -> AcpProvider {
     }
 }
 
+#[cfg(windows)]
+struct WindowsRoleFixtureHost(std::path::PathBuf);
+
+#[cfg(windows)]
+impl super::wire::Host for WindowsRoleFixtureHost {
+    fn spawn(&self, spec: super::wire::LaunchSpec) -> anyhow::Result<super::wire::Wire> {
+        let program = std::env::current_exe()?;
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let fixture = format!("{module}::run_unattended_role_fixture");
+        let mut command = tokio::process::Command::new(&program);
+        command.args(["--exact", &fixture, "--ignored", "--nocapture", "--quiet"]);
+        command
+            .current_dir(spec.cwd)
+            .env("BERTH_ROLE_FIXTURE_PROMPT", &self.0);
+        super::wire::pipe(command, &AgentId::generate(), &program, None, true)
+    }
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "subprocess fixture for the Windows ACP handoff test"]
+fn run_unattended_role_fixture() {
+    use std::io::{BufRead, Write};
+    let Some(marker) = std::env::var_os("BERTH_ROLE_FIXTURE_PROMPT") else {
+        return;
+    };
+    let mut out = std::io::stdout().lock();
+    // libtest can print a test prefix before entering the fixture; keep it
+    // off the JSON-RPC response line.
+    writeln!(out).unwrap();
+    out.flush().unwrap();
+    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+        let Ok(request) = serde_json::from_str::<serde_json::Value>(&line) else {
+            continue;
+        };
+        let id = request["id"].clone();
+        let result = match request["method"].as_str() {
+            Some("initialize") => {
+                json!({"protocolVersion": 1, "agentCapabilities": {}, "authMethods": []})
+            }
+            Some("session/new" | "session/load") => json!({"sessionId": "fixture-role"}),
+            Some("session/prompt") => {
+                let prompt = request["params"]["prompt"][0]["text"].as_str().unwrap();
+                std::fs::write(&marker, prompt).unwrap();
+                let report = "STATUS: done\n\n```json\n{\"status\":\"done\",\"summary\":\"exact handoff\",\"evidence\":[],\"notChecked\":[],\"decisions\":[],\"questions\":[]}\n```";
+                writeln!(out, "{}", json!({
+                    "jsonrpc": "2.0", "method": "session/update",
+                    "params": {"sessionId": "fixture-role", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": report}}}
+                })).unwrap();
+                json!({"stopReason": "end_turn"})
+            }
+            _ => continue,
+        };
+        writeln!(
+            out,
+            "{}",
+            json!({"jsonrpc": "2.0", "id": id, "result": result})
+        )
+        .unwrap();
+        out.flush().unwrap();
+    }
+}
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn windows_acp_handoff_runs_only_after_the_original_job_is_empty() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (daemon, worktree, _) = daemon_in(tmp.path()).await.unwrap();
+    let old = AgentId::generate();
+    let new = AgentId::generate();
+    let role = role_launch("windows-handoff");
+    let mut staged = role.clone();
+    staged.work = "handoff/windows-fixture".into();
+    let provider = AcpProvider {
+        id: "windows-role-fixture".into(),
+        ..antigravity_provider()
+    };
+    let received = tmp.path().join("received");
+    for (id, work, name, marker) in [
+        (&old, &role, "old role", tmp.path().join("old")),
+        (&new, &staged, "new role", received.clone()),
+    ] {
+        daemon
+            .create_acp_agent_with(
+                id.clone(),
+                worktree.clone(),
+                name.into(),
+                provider.clone(),
+                false,
+                None,
+                Some(work),
+                Arc::new(WindowsRoleFixtureHost(marker)),
+            )
+            .unwrap();
+        daemon.prepare_acp_route(id, None, None).await.unwrap();
+        assert!(daemon
+            .acp_role_process_group(id)
+            .is_some_and(|group| group.supports_fence()));
+    }
+
+    let source = daemon.acp_role_process_group(&old).unwrap();
+    assert!(crate::role_run::finish_handoff(
+        &daemon.store,
+        &old,
+        &new,
+        &role,
+        &staged.work,
+        "original brief; do not redo verified work",
+    )
+    .unwrap());
+    daemon.recover_waiting_role(&new).await.unwrap();
+    assert!(!received.exists());
+    assert!(source.leader_alive());
+    assert!(source.fence().await);
+    crate::role_dispatch::fence_confirmed(&daemon.store.conn(), &new).unwrap();
+    daemon.recover_waiting_role(&new).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            if let Some(crate::role_run::Reported::Report(report)) =
+                crate::role_run::reported(&daemon.store, &role.hub_key, &role.work).unwrap()
+            {
+                assert_eq!(report["summary"], "exact handoff");
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the fenced successor did not settle the original role");
+    assert_eq!(
+        std::fs::read_to_string(received).unwrap(),
+        "original brief; do not redo verified work"
+    );
+    assert!(!source.leader_alive());
+}
+
 fn role_launch(work: &str) -> crate::role_run::RoleLaunch {
     crate::role_run::RoleLaunch {
         hub_key: "hub".into(),
