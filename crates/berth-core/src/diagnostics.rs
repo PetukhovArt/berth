@@ -185,7 +185,9 @@ const SETTINGS_WITHOUT_FREE_TEXT: &[(&str, SettingValue)] = &[
         SettingValue::Enum(&[
             "claude:terminal",
             "claude",
+            "codex:terminal",
             "codex",
+            "grok:terminal",
             "grok",
             "antigravity:terminal",
             "antigravity",
