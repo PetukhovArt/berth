@@ -291,6 +291,25 @@ fn single_session_blueprint_compiles_to_one_coordinator_session_rule() {
 }
 
 #[test]
+fn single_coordinator_can_use_a_profile_specific_flow_without_changing_rule_names() {
+    let full = read(SHIPPED, None).unwrap();
+    let runner = Runner::new("berth");
+    let mut profile = read(SHIPPED, None).unwrap();
+    profile.blueprint.extensions.insert("x-coordinator".into(), serde_json::json!({"flow":"flows/factory-lite.md","blueprint":"blueprints/factory-lite.json"}));
+    let original = full.compile(&runner).unwrap();
+    let updated = profile.compile(&runner).unwrap();
+    assert_eq!(
+        original.iter().map(|r| &r.name).collect::<Vec<_>>(),
+        updated.iter().map(|r| &r.name).collect::<Vec<_>>()
+    );
+    let encoded = serde_json::to_string(&updated).unwrap();
+    assert!(encoded.contains("flows/factory-lite.md"));
+    assert!(encoded.contains("blueprints/factory-lite.json"));
+    profile.blueprint.extensions.insert("x-coordinator".into(), serde_json::json!({"flow":"flows/../outside.md","blueprint":"blueprints/factory-lite.json"}));
+    assert!(profile.compile(&runner).is_err());
+}
+
+#[test]
 fn x_extensions_are_accepted_everywhere_and_merged_via_overlay() {
     let mut base: serde_json::Value = serde_json::from_str(SHIPPED).unwrap();
     base["x-vendor"] = serde_json::json!({ "owner": "team-a" });

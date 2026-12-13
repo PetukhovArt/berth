@@ -49,4 +49,21 @@ then = [{ next_in_chain = {} }]
         assert!(from_json("{\"schema_version\": 9}").is_err());
         assert!(from_json("[]").is_err());
     }
+
+    #[test]
+    fn settings_can_save_dot_without_enabling_an_unauthenticated_result() {
+        let raw = r#"{"schema_version":1,"factory":{"pre_review_executor":"dot","stages":{"verify":["codex::high"]}}}"#;
+        let (file, rendered) = from_json(raw).unwrap();
+        assert_eq!(
+            file.factory.pre_review_executor,
+            rules::PreReviewExecutor::Dot
+        );
+        assert!(file.factory.dot_reviewer_public_key.is_none());
+        assert!(rendered.contains("pre_review_executor = \"dot\""));
+        assert_eq!(file.factory.stages["verify"], ["codex::high"]);
+        assert!(
+            from_json(r#"{"schema_version":1,"factory":{"pre_review_executor":"typo"}}"#).is_err()
+        );
+        assert!(from_json(r#"{"schema_version":1,"factory":{"pre_review_executor":"dot","dot_reviewer_public_key":"not-a-key"}}"#).is_err());
+    }
 }

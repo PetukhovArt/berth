@@ -674,13 +674,20 @@ impl Compiler<'_> {
     }
 
     fn coordinator_brief(&self) -> String {
+        let (flow, blueprint) = self
+            .blueprint
+            .coordinator_assets()
+            .unwrap_or(("flows/factory.md", "blueprints/factory.json"));
+        let project =
+            serde_json::to_string(&self.runner.project).expect("a project name serializes as JSON");
         let mut lines = vec![
             format!(
                 "You are the single-session coordinator of the {} for {KEY}.",
                 self.blueprint.name
             ),
             "One session owns this ticket: delegate every work stage to its role subagent and never spawn extra top-level sessions.".to_owned(),
-            "Follow the factory flow (`flows/factory.md`) and blueprint (`blueprints/factory.json`) for stage order, retry limits, and report schemas.".to_owned(),
+            format!("Follow the factory flow (`{flow}`) and blueprint (`{blueprint}`) for stage order, retry limits, and report schemas."),
+            format!("The configured Berth project name is {project}. Use this exact name for project-scoped factory settings."),
             format!("The ticket: read it with its comments, berth tracker get {KEY}."),
         ];
         let stage_roles: Vec<String> = self
@@ -886,11 +893,25 @@ impl Compiler<'_> {
 }
 
 pub(super) fn compile(blueprint: &Blueprint, runner: &Runner) -> Result<Vec<Rule>, Vec<Problem>> {
+    if let Err(message) = blueprint.coordinator_assets() {
+        return Err(vec![Problem {
+            path: vec![Seg::Key("x-coordinator".to_owned())],
+            message: message.to_owned(),
+        }]);
+    }
     let mut compiler = Compiler {
         blueprint,
         runner,
         problems: Vec::new(),
     };
+    if blueprint.extensions.contains_key("x-coordinator")
+        && compiler.session_mode() != SessionMode::Single
+    {
+        return Err(vec![Problem {
+            path: vec![Seg::Key("x-coordinator".to_owned())],
+            message: "x-coordinator requires a single-session blueprint".to_owned(),
+        }]);
+    }
     let mut values = Vec::new();
     match compiler.session_mode() {
         SessionMode::Single => compiler.single_session_rules(&mut values),

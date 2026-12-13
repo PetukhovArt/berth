@@ -81,13 +81,35 @@ pub struct FactoryRouting {
     pub stages: BTreeMap<String, Vec<String>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub roles: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "PreReviewExecutor::is_cli")]
+    pub pre_review_executor: PreReviewExecutor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dot_reviewer_public_key: Option<String>,
     #[serde(flatten)]
     pub extra: Table,
 }
 
 impl FactoryRouting {
     pub fn is_empty(&self) -> bool {
-        self.stages.is_empty() && self.roles.is_empty() && self.extra.is_empty()
+        self.stages.is_empty()
+            && self.roles.is_empty()
+            && self.pre_review_executor.is_cli()
+            && self.dot_reviewer_public_key.is_none()
+            && self.extra.is_empty()
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreReviewExecutor {
+    #[default]
+    Cli,
+    Dot,
+}
+
+impl PreReviewExecutor {
+    fn is_cli(&self) -> bool {
+        *self == Self::Cli
     }
 }
 
@@ -341,6 +363,18 @@ pub fn parse(text: &str) -> Result<RouterFile, String> {
             file.schema_version
         ));
     }
+    if let Some(key) = &file.factory.dot_reviewer_public_key {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let valid = STANDARD.decode(key).is_ok_and(|der| {
+            der.len() == 44
+                && der.starts_with(&[
+                    0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+                ])
+        });
+        if !valid {
+            return Err("factory.dot_reviewer_public_key must be a base64-encoded Ed25519 public key (DER SPKI)".into());
+        }
+    }
     Ok(file)
 }
 
@@ -379,8 +413,21 @@ pub fn render(file: &RouterFile) -> Result<String, String> {
         Value::Array(file.fallback.iter().cloned().map(Value::String).collect()),
     );
     extra_lines(&mut out, &file.extra);
-    if !file.factory.extra.is_empty() {
+    if !file.factory.pre_review_executor.is_cli()
+        || file.factory.dot_reviewer_public_key.is_some()
+        || !file.factory.extra.is_empty()
+    {
         out.push_str("\n[factory]\n");
+        if file.factory.pre_review_executor == PreReviewExecutor::Dot {
+            line(&mut out, "pre_review_executor", Value::String("dot".into()));
+        }
+        if let Some(key) = &file.factory.dot_reviewer_public_key {
+            line(
+                &mut out,
+                "dot_reviewer_public_key",
+                Value::String(key.clone()),
+            );
+        }
         extra_lines(&mut out, &file.factory.extra);
     }
     if !file.factory.stages.is_empty() {

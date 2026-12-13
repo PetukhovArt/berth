@@ -149,6 +149,9 @@ pub(super) fn check(blueprint: &Blueprint, repository: Option<&Path>) -> Vec<Pro
         );
     }
     c.extensions(&[], &blueprint.extensions);
+    if let Err(message) = blueprint.coordinator_assets() {
+        c.report(path(&[("x-coordinator", None)]), message.into());
+    }
     c.unique("states", blueprint.states.iter().map(|s| s.id.as_str()));
     c.unique("stages", blueprint.stages.iter().map(|s| s.id.as_str()));
     c.unique("gates", blueprint.gates.iter().map(|g| g.state.as_str()));
