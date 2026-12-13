@@ -7,6 +7,7 @@ import { describeError, LaunchChoiceSelect } from '../../../entities/session';
 import ConditionRows from './ConditionRows.vue';
 import { ROUTE_KINDS, isObject, type Json } from '../model/conditionRows';
 import { draftJson, loadRouter, newRule, saveRouter, type RouterDraft } from '../model/routerFile';
+import { newTarget } from '../model/routeTargets';
 import { routeRuleLabel } from '../model/builtInRules';
 
 const draft = ref(null) as Ref<RouterDraft | null>;
@@ -115,6 +116,32 @@ onMounted(() => void reload());
         <VSelect v-model="draft.mode" :options="modeOptions" option-label="label" option-value="value" data-testid="router-mode" />
       </label>
 
+      <div class="block" data-testid="router-factory-pre-review">
+        <h3>{{ t('router.factoryRoutes') }} · {{ t('router.preReview') }}</h3>
+        <p class="muted">{{ t('router.preReviewHint') }}</p>
+        <p v-if="!draft.preReview.length" class="empty">{{ t('router.preReviewDefault') }}</p>
+        <ol v-else class="chain">
+          <li v-for="(entry, index) in draft.preReview" :key="index" class="chain-row" :data-testid="`router-pre-review-${index}`">
+            <span class="muted">{{ index + 1 }}</span>
+            <VSelect :model-value="entry.kind" :options="kindOptions" option-label="label" option-value="value" :aria-label="t('router.preReview')" data-testid="router-pre-review-kind" @update:model-value="draft.preReview[index] = newTarget($event)" />
+            <LaunchChoiceSelect :model-value="entry.model" :harness="entry.kind" field="model" data-testid="router-pre-review-model" @update:model-value="entry.model = $event ?? ''" />
+            <LaunchChoiceSelect :model-value="entry.effort" :harness="entry.kind" field="effort" data-testid="router-pre-review-effort" @update:model-value="entry.effort = $event ?? ''" />
+            <VButton v-tooltip="t('router.moveUp')" size="small" text severity="secondary" :aria-label="t('router.moveUp')" :disabled="index === 0" @click="move(draft.preReview, index, -1)">
+              <template #icon><ArrowUp :size="14" /></template>
+            </VButton>
+            <VButton v-tooltip="t('router.moveDown')" size="small" text severity="secondary" :aria-label="t('router.moveDown')" :disabled="index === draft.preReview.length - 1" @click="move(draft.preReview, index, 1)">
+              <template #icon><ArrowDown :size="14" /></template>
+            </VButton>
+            <VButton v-tooltip="t('router.remove')" size="small" text severity="secondary" :aria-label="t('router.remove')" @click="draft.preReview.splice(index, 1)">
+              <template #icon><Trash2 :size="14" /></template>
+            </VButton>
+          </li>
+        </ol>
+        <VButton size="small" severity="secondary" outlined class="add" :label="t('router.preReviewAdd')" data-testid="router-pre-review-add" @click="draft.preReview.push(newTarget())">
+          <template #icon><Plus :size="14" /></template>
+        </VButton>
+      </div>
+
       <div class="block" data-testid="router-chain">
         <h3>{{ t('router.chain') }}</h3>
         <p class="muted">{{ t('router.chainHint') }}</p>
@@ -122,8 +149,9 @@ onMounted(() => void reload());
         <ol v-else class="chain">
           <li v-for="(entry, index) in draft.fallback" :key="index" class="chain-row" :data-testid="`router-chain-${index}`">
             <span class="muted">{{ index + 1 }}</span>
-            <VSelect v-model="entry.kind" :options="kindOptions" option-label="label" option-value="value" :aria-label="t('router.chain')" data-testid="router-chain-kind" />
+            <VSelect :model-value="entry.kind" :options="kindOptions" option-label="label" option-value="value" :aria-label="t('router.chain')" data-testid="router-chain-kind" @update:model-value="draft.fallback[index] = newTarget($event)" />
             <LaunchChoiceSelect :model-value="entry.model" :harness="entry.kind" field="model" data-testid="router-chain-model" @update:model-value="entry.model = $event ?? ''" />
+            <LaunchChoiceSelect :model-value="entry.effort" :harness="entry.kind" field="effort" data-testid="router-chain-effort" @update:model-value="entry.effort = $event ?? ''" />
             <VButton v-tooltip="t('router.moveUp')" size="small" text severity="secondary" :aria-label="t('router.moveUp')" :disabled="index === 0" @click="move(draft.fallback, index, -1)">
               <template #icon><ArrowUp :size="14" /></template>
             </VButton>
@@ -135,7 +163,7 @@ onMounted(() => void reload());
             </VButton>
           </li>
         </ol>
-        <VButton size="small" severity="secondary" outlined class="add" :label="t('router.chainAdd')" data-testid="router-chain-add" @click="draft.fallback.push({ kind: 'codex', model: '' })">
+        <VButton size="small" severity="secondary" outlined class="add" :label="t('router.chainAdd')" data-testid="router-chain-add" @click="draft.fallback.push(newTarget())">
           <template #icon><Plus :size="14" /></template>
         </VButton>
       </div>
@@ -270,6 +298,10 @@ p {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.chain-row {
+  flex-wrap: wrap;
 }
 
 .add {
