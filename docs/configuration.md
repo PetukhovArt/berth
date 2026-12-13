@@ -605,7 +605,7 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `remote.ssh` | empty | Remote access | `ssh` destination of another machine whose Daemon the desktop app shows; empty is this machine; applies at the next app start; `BERTH_REMOTE` wins over it (see [Berth on another machine](#berth-on-another-machine)) |
 | `app.autoUpdate` | `true` | Updates | every 10 minutes check for a newer version and get it ready in the background, then offer a restart |
 | `app.sourceRepo` | empty | Updates | the berth checkout a working copy builds `main` from; empty means the checkout this build came from |
-| `diagnostics.send` | `false` | Diagnostics | show a button that opens a public GitHub issue with the diagnostics report in your browser (see [Diagnostics](#diagnostics)); off, Berth sends the report nowhere |
+| `diagnostics.send` | `false` | Legacy (not shown) | Accepted for compatibility, but ignored; no reports are sent |
 
 Internal keys, read from neither file: `worktree_default_bases`.
 It is the built-in list of branches a new worktree falls back to (`develop`, `main`, `master`), kept
@@ -621,19 +621,10 @@ macOS it starts the working copy's `app/current` launcher, so an update does not
 
 ### Diagnostics
 
-Settings > Diagnostics builds a short report for a bug report, on this computer and without the
-network. It reads the app and OS versions, the daemon's state over its socket, `daemon.log` with the
-panics the daemon appended to it, `settings.json` and the log of the last working-copy update, and
-keeps only known facts: versions, counts of projects and Agents by kind and status, settings that
-take a switch, a number or a fixed choice, and counts of known log event types and error codes. A
-panic is reduced to its kind and the berth module it came from. Log lines, paths, names, branches,
-addresses, tokens, ids and conversation text never reach the report, and there is no raw-data mode.
-The section shows the whole text and which sources were not available, and you copy it or save it
-as `berth-diagnostics-<time>.txt` in your Downloads folder. Berth sends it nowhere unless you turn on
-`diagnostics.send`: then a Send via GitHub button asks you to confirm and opens a new public issue on
-github.com/PetukhovArt/berth in your browser with the report filled in, and you submit it there. A
-report too long for the link goes in cut short, with the full text copied to the clipboard to paste.
-On the phone the section says it works only in the desktop app.
+The Settings page no longer includes Diagnostics or an option to send reports to GitHub.
+Existing `diagnostics.send` values in `settings.json` remain readable for compatibility but
+no longer have any effect. The native local report APIs remain available and do not send
+the report anywhere.
 
 ### Voice
 
