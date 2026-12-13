@@ -719,7 +719,7 @@ impl Store {
             let path = entry.path();
             if matches!(
                 path.file_name().and_then(|n| n.to_str()),
-                Some(LINKS_FILE | LEGACY_WHISPER | "ggml-base.bin.part")
+                Some(LINKS_FILE | LEGACY_WHISPER_FILE | "ggml-base.bin.part")
             ) {
                 continue;
             }
