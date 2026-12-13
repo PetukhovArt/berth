@@ -55,7 +55,7 @@ pub static PROFILE: Profile = Profile {
     },
     catalog: &CatalogProfile {
         project_commands_dir: None,
-        user_dir: user_dir,
+        user_dir,
         user_skills_subpath: Some("skills"),
         user_commands_subpath: None,
         user_prompts_subpath: None,
