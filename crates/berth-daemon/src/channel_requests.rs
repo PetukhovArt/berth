@@ -298,13 +298,19 @@ impl Daemon {
             .min()
     }
 
-    async fn apply_answer(self: &Arc<Self>, agent: &AgentId, answer: Answer) -> Result<()> {
+    async fn apply_answer(
+        self: &Arc<Self>,
+        agent: &AgentId,
+        answer: Answer,
+        request_id: Option<String>,
+    ) -> Result<()> {
         if self.is_acp_agent(agent) {
             let Answer::Option(i) = answer else {
                 bail!("an ACP agent is answered with one of its options");
             };
+            let request_id = request_id.filter(|id| !id.is_empty());
             return self
-                .answer_feedback(agent, FeedbackAnswer::Option(i), None)
+                .answer_feedback(agent, FeedbackAnswer::Option(i), request_id)
                 .await;
         }
         let keys = match answer {
@@ -333,7 +339,11 @@ impl Daemon {
         let gone: Vec<AgentId> = tracked
             .posted
             .iter()
-            .filter(|(agent, p)| pending.get(*agent) != Some(&p.request))
+            .filter(|(agent, p)| {
+                !pending
+                    .get(*agent)
+                    .is_some_and(|cur| same_request(cur, &p.request))
+            })
             .map(|(agent, _)| agent.clone())
             .collect();
         for agent in gone {
@@ -368,7 +378,10 @@ impl Daemon {
             let Some((answer, by)) = owner_answer(&events, p.seq, &answerers, &p.request) else {
                 continue;
             };
-            match self.apply_answer(agent, answer).await {
+            match self
+                .apply_answer(agent, answer, Some(p.request.request_id.clone()))
+                .await
+            {
                 Ok(()) => {
                     p.settle(
                         hub,
@@ -430,15 +443,20 @@ impl Daemon {
 
     async fn requests_pass(self: &Arc<Self>, tracked: &mut Tracked) -> bool {
         let pending: Requests = self.feedback.all().into_iter().collect();
-        tracked
-            .quiet
-            .retain(|agent, request| pending.get(agent) == Some(request));
+        tracked.quiet.retain(|agent, request| {
+            pending
+                .get(agent)
+                .is_some_and(|cur| same_request(cur, request))
+        });
         let unposted = |tracked: &Tracked| {
             pending
                 .iter()
                 .filter(|(agent, request)| {
                     !tracked.posted.contains_key(*agent)
-                        && tracked.quiet.get(*agent) != Some(request)
+                        && !tracked
+                            .quiet
+                            .get(*agent)
+                            .is_some_and(|q| same_request(q, request))
                 })
                 .map(|(agent, request)| (agent.clone(), request.clone()))
                 .collect::<Vec<_>>()
@@ -499,6 +517,19 @@ pub(crate) async fn wake_event(events: &mut broadcast::Receiver<ServerEvent>) ->
             Err(broadcast::error::RecvError::Closed) => return false,
         }
     }
+}
+
+fn same_request(a: &FeedbackRequest, b: &FeedbackRequest) -> bool {
+    if !a.request_id.is_empty() && !b.request_id.is_empty() {
+        return a.request_id == b.request_id;
+    }
+    a.kind == b.kind
+        && a.title == b.title
+        && a.detail == b.detail
+        && a.options == b.options
+        && a.always_allow == b.always_allow
+        && a.form == b.form
+        && a.request_id == b.request_id
 }
 
 #[cfg(test)]
@@ -653,5 +684,27 @@ mod tests {
                 vec!["detail", "pnpm test"]
             ]
         );
+    }
+
+    #[test]
+    fn same_request_ignores_pending_count_changes() {
+        let mut first = permission();
+        first.request_id = "req-1".into();
+        first.pending_count = 1;
+
+        let mut queued = first.clone();
+        queued.pending_count = 2;
+        assert!(same_request(&first, &queued));
+
+        let mut next = first.clone();
+        next.request_id = "req-2".into();
+        next.pending_count = 1;
+        assert!(!same_request(&first, &next));
+
+        let mut terminal_a = permission();
+        terminal_a.pending_count = 1;
+        let mut terminal_b = permission();
+        terminal_b.pending_count = 3;
+        assert!(same_request(&terminal_a, &terminal_b));
     }
 }

@@ -120,6 +120,9 @@ impl Daemon {
     ) {
         match opened {
             Ok(Opened::Session(sid)) => {
+                if live.feedback_queue.lock().unwrap().is_empty() {
+                    self.clear_feedback(&agent_id);
+                }
                 self.acp_apply_remembered(&agent_id, &live, &sid).await;
                 self.acp_refresh_catalog(&agent_id, &live);
                 self.apply_hook_event(

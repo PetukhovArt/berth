@@ -711,7 +711,9 @@ impl Daemon {
         });
         self.acp_flush_tail(agent_id, live);
         self.acp.persist.flush(&self.store, agent_id);
-        if !self.acp.remove_if_same(agent_id, live) && self.acp.is_live(agent_id) {
+        if !self.acp.remove_if_same(agent_id, live)
+            && (self.acp.is_live(agent_id) || !self.is_acp_agent(agent_id))
+        {
             return;
         }
         self.clear_feedback(agent_id);
@@ -838,7 +840,16 @@ impl Daemon {
             );
             bail!(host_text!("daemon.noSuchOption", "no such option"));
         };
-        self.acp_publish_feedback_head(agent_id, &live);
+        if live.feedback_queue.lock().unwrap().is_empty() {
+            self.clear_feedback(agent_id);
+            self.apply_hook_event(
+                agent_id,
+                HookEvent::UserPromptSubmit,
+                live.current_session_id(),
+            );
+        } else {
+            self.acp_publish_feedback_head(agent_id, &live);
+        }
         live.ready.send_replace(None);
         tokio::spawn(self.clone().acp_sign_in(
             agent_id.clone(),
