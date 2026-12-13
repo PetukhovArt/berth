@@ -34,7 +34,7 @@ export function denyRequest(session: SessionRef): Promise<void> {
   return sendInput(session, DENY);
 }
 
-export function chooseOption(session: SessionRef, index: number): Promise<void> {
-  if ('Agent' in session && isAcpAgent(session.Agent)) return answerFeedback(session.Agent, index);
+export function chooseOption(session: SessionRef, index: number, requestId?: string): Promise<void> {
+  if ('Agent' in session && isAcpAgent(session.Agent)) return answerFeedback(session.Agent, index, requestId);
   return sendInput(session, String(index + 1));
 }

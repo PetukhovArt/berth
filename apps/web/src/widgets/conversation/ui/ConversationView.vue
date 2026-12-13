@@ -153,7 +153,11 @@ function drainRestored() {
 watch(heldCount, drainRestored, { flush: 'post' });
 const rewindOf = computed(() => (acp?.session.value?.caps.rewind && !turnRunning.value ? acp.rewinds.value : undefined));
 const slashSource = computed<SlashSource | null>(() => {
-  if (acp) return { acpAgent: props.sessionId, harness: harness.value, cwd: root.value };
+  if (acp) {
+    const provider = agent.value?.acp_provider ?? agent.value?.kind ?? null;
+    const activeHarness: Harness | null = provider === 'claude' || provider === 'codex' || provider === 'grok' || provider === 'antigravity' ? provider : harness.value;
+    return { acpAgent: props.sessionId, harness: activeHarness, cwd: root.value };
+  }
   return harness.value && root.value ? { harness: harness.value, cwd: root.value } : null;
 });
 const latestModel = computed(() => {

@@ -3,10 +3,10 @@ import { computed, shallowRef } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { useSettings } from '../../../shared/config/settings/store';
-import { defaultChatAgent, enabledNativeAgent, inTerminal, useProviders } from '../../../shared/api/providers';
+import { useProviders } from '../../../shared/api/providers';
 import { ArrowUp, ChevronDown } from '../../../shared/ui/icons';
 import { VButton, VTextarea, vTooltip } from '../../../shared/ui/kit';
-import { AttachmentChip, uploadName, uploadSrc, useAttachments } from '../../../entities/session';
+import { AttachmentChip, resolveLaunchChoice, uploadName, uploadSrc, useAttachments } from '../../../entities/session';
 import { defaultMainTarget, startCreate, startCreateInMain } from '../../../features/new-session';
 
 const target = computed(() => defaultMainTarget());
@@ -18,15 +18,14 @@ const attachments = useAttachments(
   () => true,
   (text) => (notice.value = text),
 );
-const takesFiles = computed(() => !!defaultChatAgent(values.value['sessions.default_kind'], providers.value));
+const launchChoice = computed(() => resolveLaunchChoice(values.value['sessions.default_kind'], providers.value));
+const takesFiles = computed(() => launchChoice.value.mode === 'chat');
 
 const agent = computed(() => {
-  const kind = values.value['sessions.default_kind'];
-  if (kind === 'terminal') return t('agents.newSession.terminal');
-  const chat = defaultChatAgent(kind, providers.value);
-  const id = enabledNativeAgent(kind, providers.value);
-  const native = providers.value.find((provider) => provider.id === id)?.name;
-  const name = chat?.name ?? (native && inTerminal(kind) ? t('agents.newSession.terminalOf', { name: native }) : native) ?? kind;
+  const resolved = launchChoice.value;
+  if (resolved.mode === 'shell') return t('agents.newSession.terminal');
+  const native = providers.value.find((provider) => !provider.acp && provider.id === resolved.nativeKind)?.name;
+  const name = resolved.mode === 'chat' ? resolved.provider.name : native && resolved.explicitTerminal ? t('agents.newSession.terminalOf', { name: native }) : (native ?? resolved.nativeKind);
   const model = values.value['sessions.default_model'];
   return model ? `${name} · ${model}` : name;
 });

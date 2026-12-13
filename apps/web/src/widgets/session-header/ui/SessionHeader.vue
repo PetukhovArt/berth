@@ -2,7 +2,7 @@
 import { computed, useTemplateRef, watch, type ComponentPublicInstance } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { ContextMeter, isChat, latestModel, modelLabel, sessionKey, sessionStateOf, StatusDot, StatusIcon, useAgentMessages, useBerth, useContextFill, useExternalSessions, type AgentKind, type SessionStatus } from '../../../entities/session';
+import { ContextMeter, createTerminal, entitySessionRef, isChat, latestModel, modelLabel, sessionKey, sessionStateOf, StatusDot, StatusIcon, useAgentMessages, useBerth, useContextFill, useExternalSessions, useSessionDock, type AgentKind, type SessionStatus } from '../../../entities/session';
 import { knownMr, lookupMr, numberLabel } from '../../../entities/merge-request';
 import { SessionViewSwitch } from '../../../features/session-view-switch';
 import { GitStepButton } from '../../../features/git-step';
@@ -15,7 +15,7 @@ import AgentLogButton from './AgentLogButton.vue';
 import { OverlapChip } from '../../../features/overlaps';
 import { ShareButton } from '../../../features/share-session';
 import { VButton, VMenu, VMiddleTruncate, useIsPhone, vTooltip } from '../../../shared/ui/kit';
-import { ChevronLeft, Ellipsis } from '../../../shared/ui/icons';
+import { ChevronLeft, Ellipsis, SquareTerminal } from '../../../shared/ui/icons';
 import { useDock } from '../../../shared/model/dock';
 import type { MenuAction } from '../../../shared/lib/menuAction';
 import { isDesktop } from '../../../bridge';
@@ -108,6 +108,19 @@ const definition = useDefinitionMark(() => agent.value?.definition);
 
 const phone = useIsPhone();
 const { detail } = useDock();
+const sessionDock = useSessionDock();
+
+async function openWorktreeTerminal() {
+  const wt = worktree.value;
+  if (!wt) return;
+  const existing = [...(entities.value?.terminals.values() ?? [])].filter((item) => item.worktree_id === wt.id);
+  const taken = new Set(existing.map((item) => item.name));
+  let n = 1;
+  while (taken.has(`terminal-${n}`)) n++;
+  const id = await createTerminal(wt.id, `terminal-${n}`);
+  const ref = entitySessionRef(id);
+  if (ref) sessionDock.openWhenListed(ref);
+}
 const menu = useTemplateRef<InstanceType<typeof VMenu>>('menu');
 const more = useTemplateRef<ComponentPublicInstance>('more');
 const phoneMore = useTemplateRef<ComponentPublicInstance>('phoneMore');
@@ -195,6 +208,9 @@ watch(
     <SessionViewSwitch :panel="panel" :active="active" :compact="fit >= FIT_VIEWS_ICONS" />
     <ContinueAsAgentButton v-if="terminalId && lapsed" v-show="!last" ref="continueAs" :terminal="terminalId" :terminal-key="panel.id" :conversation="lapsed" />
     <GitStepButton v-if="worktree && worktree.branch" ref="gitStep" :path="worktree.path" :branch="worktree.branch" :has-request="!!mr" :refresh-key="status" quiet />
+    <VButton v-if="worktree && !phone" v-tooltip="t('agents.session.newWorktreeTerminal')" class="more" text severity="secondary" size="small" :aria-label="t('agents.session.newWorktreeTerminal')" data-testid="session-header-new-terminal" @click="openWorktreeTerminal">
+      <template #icon><SquareTerminal :size="15" /></template>
+    </VButton>
     <VButton v-if="!phone" v-show="menuModel.length" ref="more" v-tooltip="t('agents.session.actions')" class="more" text severity="secondary" size="small" :aria-label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-header-menu" @click="openMenu">
       <template #icon><Ellipsis :size="16" /></template>
     </VButton>

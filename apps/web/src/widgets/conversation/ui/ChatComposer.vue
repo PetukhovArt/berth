@@ -14,6 +14,9 @@ import { useMention } from '../model/useMention';
 import { useVoiceLoop } from '../model/useVoiceLoop';
 import OptionPicker from './OptionPicker.vue';
 import McpPicker from './McpPicker.vue';
+import ExtensionsPanel from './ExtensionsPanel.vue';
+import AgentConfigPanel from './AgentConfigPanel.vue';
+import ResumePicker from './ResumePicker.vue';
 
 const NOTICE_MS = 3000;
 const BLOCKED_NOTICE_MS = 8000;
@@ -31,6 +34,10 @@ const draft = shallowRef('');
 const input = useTemplateRef<{ $el: HTMLTextAreaElement }>('input');
 const slashList = useTemplateRef<HTMLElement>('slashList');
 const mcpPicker = useTemplateRef<InstanceType<typeof McpPicker>>('mcpPicker');
+const extensionsPanel = useTemplateRef<InstanceType<typeof ExtensionsPanel>>('extensionsPanel');
+const agentConfigPanel = useTemplateRef<InstanceType<typeof AgentConfigPanel>>('agentConfigPanel');
+const resumePicker = useTemplateRef<InstanceType<typeof ResumePicker>>('resumePicker');
+const acpAgentId = computed(() => (props.slashSource && 'acpAgent' in props.slashSource ? props.slashSource.acpAgent : null));
 const listId = useId();
 const commands = shallowRef<SlashCommand[]>([]);
 const dismissed = shallowRef(false);
@@ -159,7 +166,10 @@ const DIRECT_ACTIONS: Readonly<Record<string, SlashAction>> = {
   diff: 'diff',
   mcp: 'mcp',
   settings: 'settings',
-  config: 'settings',
+  config: 'config',
+  skills: 'skills',
+  plugins: 'plugins',
+  resume: 'resume',
   reload: 'reload',
   'reload-plugins': 'reload',
   'reload-skills': 'reload',
@@ -188,6 +198,10 @@ async function runAction(action: SlashAction) {
   if (action === 'diff' && diffAvailable.value) showViewInActivePanel('diff');
   else if (action === 'mcp') mcpPicker.value?.open();
   else if (action === 'settings') openSettings();
+  else if (action === 'config') void agentConfigPanel.value?.open();
+  else if (action === 'skills') void extensionsPanel.value?.open('skill');
+  else if (action === 'plugins') void extensionsPanel.value?.open('plugin');
+  else if (action === 'resume') void resumePicker.value?.open();
 }
 
 async function reload() {
@@ -477,6 +491,9 @@ function handsFree() {
           <OptionPicker v-if="effortOption" :option="effortOption" kind="effort" @pick="(id, value) => emit('option', id, value)" />
           <OptionPicker v-if="modeOption" :option="modeOption" kind="mode" @pick="(id, value) => emit('option', id, value)" />
           <McpPicker v-if="mcp.length" ref="mcpPicker" :servers="mcp" :manage="caps?.mcp === 'toggle'" :refresh="refreshMcp" :control="controlMcp" />
+          <ExtensionsPanel v-if="acpAgentId" ref="extensionsPanel" :agent-id="acpAgentId" />
+          <AgentConfigPanel v-if="acpAgentId" ref="agentConfigPanel" :agent-id="acpAgentId" @option="(id, value) => emit('option', id, value)" />
+          <ResumePicker ref="resumePicker" :worktree-id="worktreeId" />
           <div class="tail">
             <ContextMeter v-if="context" :fill="context" />
             <span class="room">

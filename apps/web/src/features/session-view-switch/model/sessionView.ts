@@ -156,7 +156,8 @@ function agentHome(panelId: string): 'terminal' | 'chat' {
 
 export function homeView(panelId: string): SessionView {
   const first = settings.value['sessions.first_view'];
-  return first !== 'terminal' && isAvailable(panelId, first) ? first : agentHome(panelId);
+  if (first === 'channel' && isAvailable(panelId, 'channel')) return 'channel';
+  return agentHome(panelId);
 }
 
 export function viewOf(panelId: string): SessionView {

@@ -62,7 +62,7 @@ type AcpChoice = { value: string; name: string; description: string | null; effo
 export type AcpQuestion = { id: string; header: string; text: string; choices: AcpChoice[]; multi_select: boolean; free_text_allowed: boolean };
 export type AcpQuestionForm = { questions: AcpQuestion[] };
 export type AcpAnswers = Record<string, string[]>;
-export type FeedbackRequest = { kind: 'Permission' | 'Question'; title: string; detail: string | null; options: string[]; always_allow?: boolean; form?: AcpQuestionForm | null };
+export type FeedbackRequest = { kind: 'Permission' | 'Question'; title: string; detail: string | null; options: string[]; always_allow?: boolean; form?: AcpQuestionForm | null; request_id?: string; pending_count?: number };
 
 type ArchivedExternal = { kind: AgentKind; session_id: string; archived_at: number };
 
@@ -93,11 +93,17 @@ export type AcpAttachment = { Image: { blob: string; mime: string; name: string 
 export type AcpAttachmentUpload = { Image: { mime: string; name: string; data: string } } | { File: { mime: string; name: string; text: string } } | { WorktreeFile: { path: string } };
 type AcpOptionCategory = 'Model' | 'ThoughtLevel' | 'Mode' | 'Other';
 export type AcpConfigOption = { id: string; name: string; category: AcpOptionCategory; current: string; choices: AcpChoice[]; applies: 'now' | 'next_start' };
-export type AcpChatCaps = { images: boolean; embedded_files: boolean; questions: 'none' | 'choice' | 'typed'; mcp: 'none' | 'list' | 'toggle'; rewind: boolean; steer: boolean; terminal_view: boolean; reload: boolean };
+export type AcpChatCaps = { images: boolean; embedded_files: boolean; questions: 'none' | 'choice' | 'typed'; mcp: 'none' | 'list' | 'toggle'; rewind: boolean; steer: boolean; terminal_view: boolean; reload: boolean; compact?: boolean };
 export type AcpQueuedPrompt = { id: number; prompt: { text: string; attachments: AcpAttachment[] } };
 export type AcpMcpAction = 'reconnect' | 'enable' | 'disable' | 'authenticate';
 export type AcpMcpServer = { name: string; status: string | null; error?: string | null; auth_url?: string | null };
-export type AcpSessionState = { caps: AcpChatCaps; options: AcpConfigOption[]; commands: { name: string; description: string }[]; queue: AcpQueuedPrompt[]; mcp: AcpMcpServer[]; context?: ContextFill | null };
+export type AcpCommandEntry = { name: string; description: string; action?: string | null; source?: string | null };
+export type AcpSessionState = { caps: AcpChatCaps; options: AcpConfigOption[]; commands: AcpCommandEntry[]; queue: AcpQueuedPrompt[]; mcp: AcpMcpServer[]; context?: ContextFill | null };
+export type AcpExtensionKind = 'skill' | 'plugin';
+export type AcpExtensionScope = 'project' | 'user' | 'shared_setup' | 'plugin';
+export type AcpExtension = { id: string; name: string; description: string; kind: AcpExtensionKind; scope: AcpExtensionScope; enabled: boolean; writable: boolean; path?: string | null; unavailable_reason?: string | null; conflict_command?: string | null };
+export type AcpConfigGap = { setting: string; reason: string };
+export type AcpAgentConfig = { provider: string; options: AcpConfigOption[]; gaps: AcpConfigGap[] };
 type AcpRewind = { checkpoint: number | null; after: string | null };
 export type AcpItem = { User: { text: string; attachments?: AcpAttachment[]; rewind?: AcpRewind | null } } | { Assistant: { text: string } } | { Thought: { text: string } } | { Tool: AcpTool } | { Plan: { entries: AcpPlanEntry[] } } | { Notice: { text: string } };
 export type AcpItemAt = { seq: number; item: AcpItem };
@@ -507,7 +513,7 @@ export async function acknowledged(request: BerthRequest): Promise<EntityId | nu
   return reply.Ack.created;
 }
 
-export type NewAgent = { worktree: string; name: string; kind: AgentKind; model: string | null; effort: string | null; autoTitle: boolean; startingPrompt: string | null; access?: string | null };
+export type NewAgent = { worktree: string; name: string; kind: AgentKind; model: string | null; effort: string | null; autoTitle: boolean; startingPrompt: string | null; access?: string | null; backend?: Backend | null };
 
 export function createAgent(agent: NewAgent): Promise<EntityId | null> {
   return acknowledged({
@@ -520,6 +526,7 @@ export function createAgent(agent: NewAgent): Promise<EntityId | null> {
       auto_title: agent.autoTitle,
       starting_prompt: agent.startingPrompt,
       access: agent.access ?? null,
+      backend: agent.backend ?? null,
     },
   });
 }
@@ -541,12 +548,28 @@ export async function acpPrompt(agent: string, text: string, attachments: AcpAtt
   await acknowledged({ AcpPrompt: { agent, text, attachments } });
 }
 
-export async function answerFeedback(agent: string, option: number): Promise<void> {
-  await acknowledged({ AnswerFeedback: { agent, answer: { Option: option } } });
+export async function acpGetExtensions(agent: string): Promise<AcpExtension[]> {
+  const reply = await call({ AcpGetExtensions: { agent } });
+  if ('AcpExtensions' in reply) return (reply as { AcpExtensions: { extensions: AcpExtension[] } }).AcpExtensions.extensions;
+  return [];
 }
 
-export async function answerFeedbackForm(agent: string, answers: AcpAnswers): Promise<void> {
-  await acknowledged({ AnswerFeedback: { agent, answer: { Form: answers } } });
+export async function acpSetExtension(agent: string, id: string, kind: AcpExtensionKind, enabled: boolean): Promise<void> {
+  await acknowledged({ AcpSetExtension: { agent, id, kind, enabled } });
+}
+
+export async function acpGetConfig(agent: string): Promise<AcpAgentConfig> {
+  const reply = await call({ AcpGetConfig: { agent } });
+  if ('AcpConfig' in reply) return (reply as { AcpConfig: { config: AcpAgentConfig } }).AcpConfig.config;
+  return { provider: '', options: [], gaps: [] };
+}
+
+export async function answerFeedback(agent: string, option: number, requestId?: string): Promise<void> {
+  await acknowledged({ AnswerFeedback: { agent, answer: { Option: option }, request_id: requestId ?? null } });
+}
+
+export async function answerFeedbackForm(agent: string, answers: AcpAnswers, requestId?: string): Promise<void> {
+  await acknowledged({ AnswerFeedback: { agent, answer: { Form: answers }, request_id: requestId ?? null } });
 }
 
 export async function acpSessionState(agent: string): Promise<AcpSessionState> {

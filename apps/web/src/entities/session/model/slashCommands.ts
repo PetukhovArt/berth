@@ -3,8 +3,8 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import { acpSessionState } from './berth';
 import type { Harness } from './external';
 
-export type SlashAction = 'reload' | 'diff' | 'mcp' | 'settings';
-export type SlashCommand = { name: string; description: string; action?: SlashAction };
+export type SlashAction = 'reload' | 'diff' | 'mcp' | 'settings' | 'config' | 'skills' | 'plugins' | 'resume';
+export type SlashCommand = { name: string; description: string; action?: SlashAction; source?: string };
 export type SlashSource = { harness: Harness; cwd: string } | { acpAgent: string; harness?: Harness | null; cwd?: string | null };
 
 const BUILT_INS = {
@@ -48,6 +48,8 @@ const BUILT_IN_KEY = {
   usage: 'usage',
 } as const satisfies Record<BuiltIn, string>;
 
+const VALID_ACTIONS: ReadonlySet<string> = new Set(['reload', 'diff', 'mcp', 'settings', 'config', 'skills', 'plugins', 'resume']);
+
 function builtIns(harness: Harness): SlashCommand[] {
   return BUILT_INS[harness].map((name) => ({ name, description: t(`chat.slash.builtIn.${BUILT_IN_KEY[name]}`) }));
 }
@@ -62,28 +64,15 @@ function dedupeCommands(commands: readonly SlashCommand[]): SlashCommand[] {
   });
 }
 
-async function acpCommands(source: { acpAgent: string; harness?: Harness | null; cwd?: string | null }): Promise<SlashCommand[]> {
+async function acpCommands(source: { acpAgent: string }): Promise<SlashCommand[]> {
   const state = await acpSessionState(source.acpAgent);
-  const priority: SlashCommand[] = [
-    { name: 'reload', description: t('chat.slash.reload.plugins'), action: 'reload' },
-    { name: 'rename', description: t('chat.slash.builtIn.rename') },
-    { name: 'clear', description: t('chat.slash.builtIn.clear') },
-    { name: 'new', description: t('chat.slash.builtIn.new') },
-    { name: 'diff', description: t('chat.slash.builtIn.diff'), action: 'diff' },
-    ...(state.mcp.length ? [{ name: 'mcp', description: t('chat.slash.builtIn.mcp'), action: 'mcp' as const }] : []),
-    { name: 'settings', description: t('chat.slash.builtIn.config'), action: 'settings' },
-    { name: 'config', description: t('chat.slash.builtIn.config'), action: 'settings' },
-  ];
-  const fallback: SlashCommand[] = [
-    ...(state.options.some((option) => option.category === 'Model') ? [{ name: 'model', description: t('chat.slash.builtIn.model') }] : []),
-    ...(state.options.some((option) => option.category === 'Mode') ? [{ name: 'mode', description: t('chat.slash.builtIn.mode') }] : []),
-    ...(state.options.some((option) => option.category === 'ThoughtLevel') ? [{ name: 'effort', description: t('chat.slash.builtIn.effort') }] : []),
-    { name: 'context', description: t('chat.slash.builtIn.context') },
-    { name: 'status', description: t('chat.slash.builtIn.status') },
-    { name: 'stop', description: t('chat.slash.builtIn.stop') },
-  ];
-  const extra = source.harness === 'codex' && source.cwd ? await invoke<SlashCommand[]>('slash_commands', { harness: 'codex', cwd: source.cwd }).catch(() => []) : [];
-  return dedupeCommands([...priority, ...state.commands, ...extra, ...fallback]);
+  const mapped: SlashCommand[] = state.commands.map((command) => ({
+    name: command.name,
+    description: command.description,
+    action: command.action && VALID_ACTIONS.has(command.action) ? (command.action as SlashAction) : undefined,
+    source: command.source ?? undefined,
+  }));
+  return dedupeCommands(mapped);
 }
 
 export async function listSlashCommands(source: SlashSource): Promise<SlashCommand[]> {

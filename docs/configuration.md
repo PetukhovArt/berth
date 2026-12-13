@@ -530,10 +530,10 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `terminal.evictHiddenAfter` | `10` | Terminal | minutes a hidden session tab keeps its terminal; after that it frees it and reconnects with history when shown again. `0` keeps terminals |
 | `terminal.cursor_blink` | `true` | Terminal | blinking cursor |
 | `terminal.option_as_meta` | `true` on macOS, `false` elsewhere | Terminal | on macOS, Option+key sends Esc+key, so Option+B, Option+F and Option+Backspace work by word; off, Option types accented characters |
-| `sessions.default_kind` | `claude:terminal` | Sessions | the type New Session selects: `claude:terminal` (Claude in the terminal), `claude` (the Claude chat, or the terminal when that chat is off), `codex`, `grok`, `antigravity:terminal` (Antigravity in the terminal), `antigravity` (the Antigravity chat, or the terminal when that chat is off), or `terminal` for a shell without an agent |
+| `sessions.default_kind` | `claude` | Sessions | the type New Session selects: `claude`, `codex`, `grok`, `antigravity` (each opens in chat when its chat provider is enabled, or in the terminal when off), `claude:terminal`, `codex:terminal`, `grok:terminal`, `antigravity:terminal` (always in the terminal), or `terminal` for a shell without an agent |
 | `sessions.default_model` | empty | Sessions | model New Session fills in; empty lets the agent pick |
 | `sessions.default_effort` | empty | Sessions | effort New Session fills in; empty lets the agent pick |
-| `sessions.first_view` | `terminal` | Sessions | what an Agent session shows when you open it: its `terminal` (a chat agent has none and opens on its chat), its `chat`, or its `channel` when channels are available; the old value `agent` reads as `terminal` |
+| `sessions.first_view` | `chat` | Sessions | what an Agent session shows when you open it: its Backend default (`chat` for chat agents, `terminal` for terminal agents), or `channel` when channels are available; the old value `agent` reads as `terminal` |
 | `sessions.mrPrompt` | empty | Sessions | first prompt of a session opened from a merge request, with `{url}`, `{title}`, `{description}`, `{branch}`, `{target}`, `{issue}` and `{author}`; empty uses the built-in prompt in the interface language |
 | `sessions.mrEndedSession` | `ask` | Sessions | what Open in session does when the merge request's worktree has an ended session and no live one: `ask`, `continue` the ended one, or start a `new` one |
 | `sessions.worktreeBase` | `{}` | Sessions | writes `worktree_base` |

@@ -54,6 +54,7 @@ export const agents: Translation<typeof en> = {
   session: {
     restart: 'Перезапустить',
     openInTerminal: 'Запустить в терминале',
+    newWorktreeTerminal: 'Новый терминал в worktree',
     backToChat: 'Запустить в режиме чата',
     switchBackendHint: 'Агент перезапустится, разговор сохранится',
     move: 'Перенести…',

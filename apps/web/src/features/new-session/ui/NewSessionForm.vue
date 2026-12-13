@@ -7,8 +7,8 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { chordJoiner, modifierGlyphs, onlyPrimaryPressed, primaryModifier, primaryPressed } from '../../../shared/lib/platform';
 import { invoke } from '../../../bridge';
-import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, openChannel, placeAgent, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices, LaunchChoiceSelect, worktreesOfProject } from '../../../entities/session';
-import { chatAgentFor, defaultChatAgent, enabledNativeAgent, useProviders, type Provider } from '../../../shared/api/providers';
+import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, openChannel, placeAgent, resolveLaunchChoice, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices, LaunchChoiceSelect, worktreesOfProject } from '../../../entities/session';
+import { chatAgentFor, useProviders, type Provider } from '../../../shared/api/providers';
 import { useSessionTarget } from '../model/sessionTarget';
 import { useKindStates, type KindState } from '../model/kindStates';
 import { useProjectConversations } from '../model/conversations';
@@ -81,8 +81,8 @@ const defaultKind = computed<Kind>(() => {
   const chosen = values.value['sessions.default_kind'];
   if (chosen === 'terminal') return 'terminal';
   if (!providers.value.length) return ON_BEFORE_PROVIDERS_LOAD.find((option) => option.value === chosen.replace(/:terminal$/, ''))?.value ?? 'claude';
-  const chat = defaultChatAgent(chosen, providers.value);
-  const preferred = chat ? (`acp:${chat.id}` as Kind) : ((enabledNativeAgent(chosen, providers.value) as Kind | null) ?? 'terminal');
+  const resolved = resolveLaunchChoice(chosen, providers.value);
+  const preferred: Kind = resolved.mode === 'shell' ? 'terminal' : resolved.mode === 'chat' ? `acp:${resolved.provider.id}` : (resolved.nativeKind as Kind);
   const usable = KINDS.value.find((option) => option.value === preferred && !option.disabled) ?? KINDS.value.find((option) => !option.disabled);
   return usable?.value ?? 'terminal';
 });
@@ -299,6 +299,7 @@ async function submit(background = false) {
               autoTitle: sessionName === defaults[index],
               startingPrompt,
               access: paidByShown.value ? paidBy.requested.value : null,
+              backend: 'terminal',
             });
       const created = entitySessionRef(id);
       if (uploads.length && created && 'Agent' in created) await acpPrompt(created.Agent, startingPrompt ?? '', uploads);

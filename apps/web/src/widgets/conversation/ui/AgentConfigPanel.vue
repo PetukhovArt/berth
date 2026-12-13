@@ -1,0 +1,136 @@
+<script setup lang="ts">
+import { shallowRef } from 'vue';
+import { VDialog, VMessage, VSelect } from '../../../shared/ui/kit';
+import { useI18n } from '../../../shared/lib/i18n/i18n';
+import { acpGetConfig, describeError, type AcpAgentConfig } from '../../../entities/session';
+
+const props = defineProps<{ agentId: string }>();
+const emit = defineEmits<{ option: [id: string, value: string] }>();
+
+const { t } = useI18n();
+const visible = shallowRef(false);
+const loading = shallowRef(false);
+const error = shallowRef<string | null>(null);
+const config = shallowRef<AcpAgentConfig | null>(null);
+
+async function load() {
+  loading.value = true;
+  error.value = null;
+  try {
+    config.value = await acpGetConfig(props.agentId);
+  } catch (e) {
+    error.value = describeError(e);
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function open() {
+  visible.value = true;
+  await load();
+}
+
+function choose(id: string, value: string) {
+  emit('option', id, value);
+  if (config.value) {
+    config.value = {
+      ...config.value,
+      options: config.value.options.map((o) => (o.id === id ? { ...o, current: value } : o)),
+    };
+  }
+}
+
+defineExpose({ open });
+</script>
+
+<template>
+  <VDialog v-model:visible="visible" modal :header="t('chat.config.title')" :style="{ width: 'min(520px, 92vw)' }" data-testid="chat-config-dialog">
+    <div class="panel">
+      <VMessage v-if="error" severity="error" :closable="false">{{ error }}</VMessage>
+      <template v-if="config">
+        <div v-if="config.options.length" class="section" data-testid="chat-config-options">
+          <div v-for="opt in config.options" :key="opt.id" class="field">
+            <label class="label">{{ opt.name }}</label>
+            <VSelect
+              :model-value="opt.current"
+              :options="opt.choices"
+              option-label="name"
+              option-value="value"
+              :data-testid="`chat-config-opt-${opt.id}`"
+              @update:model-value="(val: string) => choose(opt.id, val)"
+            />
+          </div>
+        </div>
+        <div v-if="config.gaps.length" class="section" data-testid="chat-config-gaps">
+          <h4 class="heading">{{ t('chat.config.gapsHeading') }}</h4>
+          <div v-for="gap in config.gaps" :key="gap.setting" class="gap">
+            <span class="gap-name">{{ gap.setting }}</span>
+            <span class="gap-reason">{{ gap.reason }}</span>
+          </div>
+        </div>
+        <p class="note">{{ t('chat.config.terminalNote') }}</p>
+      </template>
+    </div>
+  </VDialog>
+</template>
+
+<style scoped>
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vr-space-4);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vr-space-3);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vr-space-1);
+}
+
+.label {
+  font-size: var(--vr-font-size-xs);
+  font-weight: 600;
+  color: var(--vr-color-text-muted);
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--vr-font-size-xs);
+  font-weight: 600;
+  color: var(--vr-color-text-muted);
+  text-transform: uppercase;
+}
+
+.gap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vr-space-1);
+  padding: var(--vr-space-2) var(--vr-space-3);
+  background: var(--vr-color-surface-sunken);
+  border: 1px solid var(--vr-color-border);
+  border-radius: var(--vr-radius-md);
+}
+
+.gap-name {
+  font-size: var(--vr-font-size-sm);
+  font-weight: 600;
+  color: var(--vr-color-text);
+}
+
+.gap-reason {
+  font-size: var(--vr-font-size-xs);
+  color: var(--vr-color-text-muted);
+}
+
+.note {
+  margin: 0;
+  font-size: var(--vr-font-size-xs);
+  color: var(--vr-color-text-subtle);
+}
+</style>

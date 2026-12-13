@@ -1,0 +1,127 @@
+<script setup lang="ts">
+import { shallowRef } from 'vue';
+import { VButton, VDialog, VMessage } from '../../../shared/ui/kit';
+import { useI18n } from '../../../shared/lib/i18n/i18n';
+import { describeError, listProjectConversations, resumeConversation, useBerth, useSessionDock, type OrphanedSession } from '../../../entities/session';
+
+const props = defineProps<{ worktreeId: string | null }>();
+
+const { t, formatRelative } = useI18n();
+const berth = useBerth();
+const dock = useSessionDock();
+const visible = shallowRef(false);
+const loading = shallowRef(false);
+const busyId = shallowRef<string | null>(null);
+const error = shallowRef<string | null>(null);
+const items = shallowRef<OrphanedSession[]>([]);
+
+async function open() {
+  visible.value = true;
+  error.value = null;
+  items.value = [];
+  if (!props.worktreeId || !berth) return;
+  const worktree = berth.entities.value.worktrees.get(props.worktreeId);
+  if (!worktree) return;
+  loading.value = true;
+  try {
+    items.value = await listProjectConversations(worktree.project_id);
+  } catch (e) {
+    error.value = describeError(e);
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function pick(item: OrphanedSession) {
+  if (!props.worktreeId || busyId.value) return;
+  busyId.value = item.session_id;
+  error.value = null;
+  try {
+    const agentId = await resumeConversation({ kind: item.kind, sessionId: item.session_id, name: item.name }, props.worktreeId);
+    visible.value = false;
+    dock.openWhenListed({ Agent: agentId });
+  } catch (e) {
+    error.value = describeError(e);
+  } finally {
+    busyId.value = null;
+  }
+}
+
+defineExpose({ open });
+</script>
+
+<template>
+  <VDialog v-model:visible="visible" modal :header="t('chat.resume.title')" :style="{ width: 'min(520px, 92vw)' }" data-testid="chat-resume-dialog">
+    <div class="panel">
+      <VMessage v-if="error" severity="error" :closable="false">{{ error }}</VMessage>
+      <div v-if="!loading && !items.length" class="empty" data-testid="chat-resume-empty">
+        {{ t('chat.resume.empty') }}
+      </div>
+      <div v-else class="list" data-testid="chat-resume-list">
+        <div v-for="item in items" :key="item.session_id" class="row" data-testid="chat-resume-item">
+          <div class="info">
+            <span class="name">{{ item.name }}</span>
+            <span class="meta">{{ item.kind }} · {{ formatRelative(item.last_seen_at) }}</span>
+          </div>
+          <VButton :label="t('chat.resume.pick')" severity="secondary" size="small" :disabled="busyId === item.session_id" @click="pick(item)" />
+        </div>
+      </div>
+    </div>
+  </VDialog>
+</template>
+
+<style scoped>
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vr-space-3);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vr-space-2);
+  max-height: min(400px, 60vh);
+  overflow-y: auto;
+}
+
+.row {
+  display: flex;
+  gap: var(--vr-space-3);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--vr-space-2) var(--vr-space-3);
+  background: var(--vr-color-surface-sunken);
+  border: 1px solid var(--vr-color-border);
+  border-radius: var(--vr-radius-md);
+}
+
+.info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--vr-space-1);
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  font-size: var(--vr-font-size-sm);
+  font-weight: 600;
+  color: var(--vr-color-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta {
+  font-size: var(--vr-font-size-xs);
+  color: var(--vr-color-text-muted);
+}
+
+.empty {
+  padding: var(--vr-space-4);
+  font-size: var(--vr-font-size-sm);
+  color: var(--vr-color-text-muted);
+  text-align: center;
+}
+</style>
