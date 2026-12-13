@@ -76,6 +76,8 @@ jobs:
 
       - run: pnpm exec knip
 
+      - run: node --test 'crates/berth/tests/review-events-*.test.mjs'
+
   # Secrets in the commits of this push or pull request. scripts/ci-fast.mjs runs the same
   # gitleaks version (GITLEAKS_VERSION below) on the pushed commits in the pre-push hook.
   secrets:

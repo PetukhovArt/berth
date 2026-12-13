@@ -3,7 +3,7 @@
   "ignore": [".claude/**", "npm/**", ".stable-target/**"],
   "workspaces": {
     ".": {
-      "entry": ["scripts/*.mjs"],
+      "entry": ["scripts/*.mjs", "apps/review-events/server.mjs", "crates/berth/tests/review-events-*.test.mjs"],
       "ignoreDependencies": ["vue-tsc"]
     },
     "apps/web": {
