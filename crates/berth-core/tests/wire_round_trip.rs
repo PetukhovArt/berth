@@ -463,6 +463,10 @@ async fn rule_stream_events_round_trip() {
         rule: "r-1".into(),
     })
     .await;
+    assert_round_trips_by_debug_form(ServerEvent::AppsChanged {
+        name: "board".into(),
+    })
+    .await;
 }
 
 #[tokio::test]

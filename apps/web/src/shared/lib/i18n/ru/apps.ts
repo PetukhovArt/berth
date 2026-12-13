@@ -5,6 +5,7 @@ export const apps: Translation<typeof en> = {
   title: 'Apps',
   action: { open: 'Открыть App…' },
   reload: 'Перезагрузить',
+  remove: 'Удалить App',
   opening: 'Открываем App…',
   sandbox: 'Работает в песочнице: до Berth доходит только через App Bridge.',
   stalled: 'App не запустился за 5 с.',

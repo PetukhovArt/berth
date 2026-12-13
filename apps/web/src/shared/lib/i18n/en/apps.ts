@@ -2,6 +2,7 @@ export const apps = {
   title: 'Apps',
   action: { open: 'Open App…' },
   reload: 'Reload',
+  remove: 'Delete App',
   opening: 'Opening the App…',
   sandbox: 'Runs in a sandbox: it reaches Berth only through the App Bridge.',
   stalled: 'The App did not start within 5 s.',

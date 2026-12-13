@@ -157,7 +157,7 @@ async fn handle_client(
                                     }
                                 }
                                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                                    continue
+                                    continue;
                                 }
                                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                             }
@@ -906,10 +906,15 @@ async fn handle_client(
                     });
                 }
                 ClientRequest::SyncHubStore { req_id } => {
+                    let daemon = daemon.clone();
                     let out_tx = out_tx.clone();
-                    let store = daemon.store.clone();
                     tokio::spawn(async move {
-                        let result = crate::hub_store_clone::sync(&store, true).await;
+                        let result = crate::hub_store_clone::sync(&daemon.store, true).await;
+                        if result.is_ok() {
+                            let _ = daemon.events.send(ServerEvent::AppsChanged {
+                                name: String::new(),
+                            });
+                        }
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }
@@ -979,6 +984,15 @@ async fn handle_client(
                     tokio::spawn(async move {
                         let result =
                             crate::hub_apps::change(&daemon.store, &change_json, agent).await;
+                        if let Ok(ref json) = result {
+                            if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(json) {
+                                if parsed.get("waits").is_none() {
+                                    let name =
+                                        parsed["name"].as_str().unwrap_or_default().to_owned();
+                                    let _ = daemon.events.send(ServerEvent::AppsChanged { name });
+                                }
+                            }
+                        }
                         let _ = out_tx.send(crate::hub_rules::reply(req_id, result)).await;
                     });
                 }

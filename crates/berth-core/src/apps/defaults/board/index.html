@@ -41,7 +41,16 @@
   window.addEventListener('message', (event) => {
     if (event.source !== window.parent) return;
     const message = event.data;
-    if (!message || message.jsonrpc !== '2.0' || !pending.has(message.id)) return;
+    if (!message || message.jsonrpc !== '2.0') return;
+    if (message.method === 'ui/notifications/sessions-changed') {
+      void callTool('sessions_list').then(showSessions);
+      return;
+    }
+    if (message.method === 'ui/notifications/channels-changed') {
+      void callTool('channels_list').then(showQuestions);
+      return;
+    }
+    if (!pending.has(message.id)) return;
     const { resolve, reject } = pending.get(message.id);
     pending.delete(message.id);
     if (message.error) reject(new Error(message.error.message));

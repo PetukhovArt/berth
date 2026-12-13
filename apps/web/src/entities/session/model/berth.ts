@@ -85,6 +85,7 @@ type WatchEvent =
   | { type: 'hub_changed' }
   | { type: 'rule_run'; hub: string; rule: string; run_json: string }
   | { type: 'rules_changed'; hub: string; rule: string }
+  | { type: 'apps_changed'; name: string }
   | { type: 'error'; message: string };
 
 type AcpTool = { id: string; title: string; kind: string; status: string; detail: string | null; diff: { path: string; old: string | null; new: string } | null; output: string | null };
@@ -162,6 +163,13 @@ const rulesChangedListeners = new Set<(hub: string, rule: string) => void>();
 export function onRulesChanged(listener: (hub: string, rule: string) => void): () => void {
   rulesChangedListeners.add(listener);
   return () => rulesChangedListeners.delete(listener);
+}
+
+const appsChangedListeners = new Set<(name: string) => void>();
+
+export function onAppsChanged(listener: (name: string) => void): () => void {
+  appsChangedListeners.add(listener);
+  return () => appsChangedListeners.delete(listener);
 }
 
 export type SessionEvent = { type: 'reset'; data: string } | { type: 'output'; data: string } | { type: 'exited'; exit_code: number | null };
@@ -396,6 +404,9 @@ function createStore(): BerthStore {
         return;
       case 'rules_changed':
         for (const listener of rulesChangedListeners) listener(event.hub, event.rule);
+        return;
+      case 'apps_changed':
+        for (const listener of appsChangedListeners) listener(event.name);
         return;
       case 'error':
         error.value = event.message;

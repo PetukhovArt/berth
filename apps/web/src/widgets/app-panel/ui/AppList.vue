@@ -1,17 +1,18 @@
 <script setup lang="ts">
-import { onMounted, shallowRef } from 'vue';
-import { Copy, Layers, RefreshCw } from '../../../shared/ui/icons';
+import { onBeforeUnmount, onMounted, shallowRef } from 'vue';
+import { Copy, Layers, RefreshCw, Trash2 } from '../../../shared/ui/icons';
 import { VButton, VMessage, VRowButton, VTag, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { hostText } from '../../../shared/lib/i18n/hostText';
-import { describeError, useOpenWorkspace } from '../../../entities/session';
+import { describeError, onAppsChanged, useAction, useOpenWorkspace } from '../../../entities/session';
 import { openApp } from '../../../entities/app';
-import { listApps, type ListedApp } from '../model/api';
+import { changeApp, listApps, type ListedApp } from '../model/api';
 import { scopeLabel } from '../model/labels';
 
 const workspace = useOpenWorkspace();
 const apps = shallowRef<ListedApp[] | null>(null);
 const failure = shallowRef<string | null>(null);
+const deleting = useAction();
 
 async function load() {
   failure.value = null;
@@ -26,7 +27,20 @@ function copyAsk() {
   void navigator.clipboard.writeText(t('apps.empty.ask'));
 }
 
-onMounted(() => void load());
+function remove(app: ListedApp) {
+  if (app.scope === 'default') return;
+  void deleting.run(async () => {
+    await changeApp({ delete: { scope: app.scope, name: app.name } });
+    await load();
+  });
+}
+
+let stopApps: (() => void) | undefined;
+onMounted(() => {
+  void load();
+  stopApps = onAppsChanged(() => void load());
+});
+onBeforeUnmount(() => stopApps?.());
 </script>
 
 <template>
@@ -38,7 +52,7 @@ onMounted(() => void load());
         <template #icon><RefreshCw :size="14" /></template>
       </VButton>
     </header>
-    <VMessage v-if="failure" class="pad" severity="error" size="small" data-testid="app-list-error">{{ failure }}</VMessage>
+    <VMessage v-if="failure || deleting.error.value" class="pad" severity="error" size="small" data-testid="app-list-error">{{ failure ?? deleting.error.value }}</VMessage>
     <div v-else-if="apps && !apps.length" class="empty" data-testid="app-list-empty">
       <p class="muted">{{ t('apps.empty.text') }}</p>
       <pre class="ask">{{ t('apps.empty.ask') }}</pre>
@@ -54,6 +68,9 @@ onMounted(() => void load());
           <template #trailing>
             <span class="key">{{ app.name }}</span>
             <VTag :value="scopeLabel(app.scope)" severity="secondary" rounded />
+            <VButton v-if="app.scope !== 'default'" v-tooltip="t('apps.remove')" size="small" severity="danger" text :aria-label="t('apps.remove')" :disabled="deleting.busy.value" data-testid="app-list-delete" @click.stop="remove(app)">
+              <template #icon><Trash2 :size="13" /></template>
+            </VButton>
           </template>
         </VRowButton>
         <p v-if="app.error" class="error">{{ hostText(app.error) }}</p>

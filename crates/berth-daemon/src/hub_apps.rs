@@ -455,6 +455,24 @@ async fn change_in(
     }
 }
 
+fn personal_unchanged_permissions(hub_key: &str, folder: &str, next: &AppManifest) -> bool {
+    if next.scope != Scope::Personal {
+        return false;
+    }
+    let clones = Clones::here();
+    let Ok(text) = clones.read(hub_key, &format!("{folder}/{MANIFEST_FILE}")) else {
+        return false;
+    };
+    let Ok(current) = apps::parse_app(&text, Some(&next.name)) else {
+        return false;
+    };
+    current.scope == Scope::Personal
+        && next
+            .permissions
+            .iter()
+            .all(|perm| current.permissions.contains(perm))
+}
+
 async fn publish_in(
     store: &Store,
     hubs: &RuleHubs,
@@ -474,7 +492,12 @@ async fn publish_in(
     }
     let (hub_key, hub) = hub_for(hubs, &manifest.scope)?;
     let folder = folder_of(hub, &manifest.scope, &manifest.name).await?;
-    let member = as_member(hub, &agent).await?;
+    let auto_approve = personal_unchanged_permissions(hub_key, &folder, &manifest);
+    let member = if auto_approve {
+        None
+    } else {
+        as_member(hub, &agent).await?
+    };
     let version = apps::app_version(&manifest, &html);
     let mut changes = vec![
         StoreChange {

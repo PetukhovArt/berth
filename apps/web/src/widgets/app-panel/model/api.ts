@@ -19,4 +19,4 @@ export const appCall = (appRef: string, tool: string, args: unknown) => hubJson<
 
 export type AppChanged = { up_to_date?: boolean; conflicts?: string };
 
-export const changeApp = (change: { fork: { name: string } } | { rebase: { name: string } }) => hubJson<AppChanged>({ ChangeApp: { change_json: JSON.stringify(change), agent: null } });
+export const changeApp = (change: { fork: { name: string } } | { rebase: { name: string } } | { delete: { scope: string; name: string } }) => hubJson<AppChanged>({ ChangeApp: { change_json: JSON.stringify(change), agent: null } });

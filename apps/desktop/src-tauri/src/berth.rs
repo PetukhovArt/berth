@@ -135,6 +135,9 @@ pub enum WatchEvent {
         hub: String,
         rule: String,
     },
+    AppsChanged {
+        name: String,
+    },
     Error {
         message: String,
     },
@@ -711,6 +714,7 @@ impl Actor {
                 run_json,
             },
             ServerEvent::RulesChanged { hub, rule } => WatchEvent::RulesChanged { hub, rule },
+            ServerEvent::AppsChanged { name } => WatchEvent::AppsChanged { name },
             ServerEvent::Error { message, .. } => WatchEvent::Error { message },
             ServerEvent::Scrollback {
                 session,

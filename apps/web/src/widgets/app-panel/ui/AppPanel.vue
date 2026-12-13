@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue';
-import { Layers, LoaderCircle, RefreshCw } from '../../../shared/ui/icons';
+import { Layers, LoaderCircle, RefreshCw, Trash2 } from '../../../shared/ui/icons';
 import { VButton, VMessage, VTag, vTooltip } from '../../../shared/ui/kit';
 import { openUrl } from '../../../shared/api/connectors/api';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { hostText } from '../../../shared/lib/i18n/hostText';
 import { isDark } from '../../../shared/ui/appearance';
-import { describeError, useAction, useOpenWorkspace } from '../../../entities/session';
+import { describeError, onAppsChanged, onChannelAppended, useAction, useBerth, useOpenWorkspace } from '../../../entities/session';
 import { pickedApp } from '../../../entities/app';
 import { startCreateInMain } from '../../../features/new-session';
 import { appCall, changeApp, readApp, type OpenedApp } from '../model/api';
@@ -20,6 +20,7 @@ const TOAST_MS = 8000;
 
 const { t, locale } = useI18n();
 const workspace = useOpenWorkspace();
+const berth = useBerth();
 const frame = useTemplateRef<HTMLIFrameElement>('frame');
 const app = shallowRef<OpenedApp | null>(null);
 const doc = shallowRef('');
@@ -34,9 +35,38 @@ let startTimer: ReturnType<typeof setTimeout> | undefined;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let generation = 0;
 
+const TOKEN_NAMES = [
+  '--vr-color-bg',
+  '--vr-color-surface',
+  '--vr-color-surface-muted',
+  '--vr-color-border',
+  '--vr-color-text',
+  '--vr-color-text-muted',
+  '--vr-color-text-subtle',
+  '--vr-color-accent',
+  '--vr-color-danger',
+  '--vr-color-warn',
+  '--vr-color-success',
+  '--vr-font-sans',
+  '--vr-font-mono',
+  '--vr-radius-sm',
+  '--vr-radius-md',
+] as const;
+
+function designTokens(): Record<string, string> {
+  const style = getComputedStyle(document.documentElement);
+  const tokens: Record<string, string> = {};
+  for (const name of TOKEN_NAMES) {
+    const value = style.getPropertyValue(name).trim();
+    if (value) tokens[name] = value;
+  }
+  return tokens;
+}
+
 const title = computed(() => app.value?.manifest.title ?? props.name);
 const may = computed(() => mayText(app.value?.manifest.permissions ?? []));
-const hostContext = () => ({ theme: isDark.value ? 'dark' : 'light', locale: locale.value, displayMode: 'inline' });
+const hasPermission = (permission: string) => app.value?.manifest.permissions?.includes(permission) ?? false;
+const hostContext = () => ({ theme: isDark.value ? 'dark' : 'light', locale: locale.value, displayMode: 'inline', tokens: designTokens() });
 
 function post(message: Record<string, unknown>) {
   frame.value?.contentWindow?.postMessage({ jsonrpc: '2.0', ...message }, '*');
@@ -65,11 +95,22 @@ async function load() {
 }
 
 const forkable = computed(() => app.value?.scope === 'default' && !app.value.fell_back);
+const removable = computed(() => Boolean(app.value && app.value.scope !== 'default'));
 
 function fork() {
   rebased.value = null;
   void changing.run(async () => {
     await changeApp({ fork: { name: props.name } });
+    await load();
+  });
+}
+
+function remove() {
+  const opened = app.value;
+  if (!opened || opened.scope === 'default') return;
+  rebased.value = null;
+  void changing.run(async () => {
+    await changeApp({ delete: { scope: opened.scope, name: opened.name } });
     await load();
   });
 }
@@ -145,18 +186,39 @@ watch([isDark, locale], () => {
   if (started.value) post({ method: 'ui/notifications/host-context-changed', params: hostContext() });
 });
 
+watch(
+  () =>
+    [...(berth?.entities.value.agents.values() ?? [])]
+      .map((a) => `${a.id}:${a.name}:${a.status}:${a.archived}`)
+      .join('|'),
+  () => {
+    if (started.value && hasPermission('sessions.read')) post({ method: 'ui/notifications/sessions-changed', params: {} });
+  },
+);
+
 watch(pickedApp, (picked) => {
   if (picked?.name === props.name) reload();
 });
 
+let stopApps: (() => void) | undefined;
+let stopChannels: (() => void) | undefined;
+
 onMounted(() => {
   window.addEventListener('message', onMessage);
+  stopApps = onAppsChanged((changed) => {
+    if (!changed || changed === props.name) reload();
+  });
+  stopChannels = onChannelAppended((channel) => {
+    if (started.value && hasPermission('channels.read')) post({ method: 'ui/notifications/channels-changed', params: { channel } });
+  });
   void load();
 });
 
 onBeforeUnmount(() => {
   if (started.value) post({ id: 'teardown', method: 'ui/resource-teardown', params: {} });
   window.removeEventListener('message', onMessage);
+  stopApps?.();
+  stopChannels?.();
   clearTimeout(startTimer);
   clearTimeout(toastTimer);
 });
@@ -170,6 +232,9 @@ onBeforeUnmount(() => {
       <VTag v-if="app" :value="scopeLabel(app.scope)" severity="secondary" rounded data-testid="app-scope" />
       <span v-tooltip="may" class="may" data-testid="app-may">{{ may }}</span>
       <VButton v-if="forkable" v-tooltip="t('apps.fork.hint')" size="small" severity="secondary" :label="t('apps.fork.action')" :loading="changing.busy.value" data-testid="app-fork" @click="fork" />
+      <VButton v-if="removable" v-tooltip="t('apps.remove')" size="small" severity="danger" text :aria-label="t('apps.remove')" :loading="changing.busy.value" data-testid="app-delete" @click="remove">
+        <template #icon><Trash2 :size="14" /></template>
+      </VButton>
       <VButton v-tooltip="t('apps.reload')" size="small" severity="secondary" text :aria-label="t('apps.reload')" data-testid="app-reload" @click="reload">
         <template #icon><RefreshCw :size="14" /></template>
       </VButton>

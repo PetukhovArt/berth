@@ -86,7 +86,11 @@ pub(crate) async fn adopt_on(
     Ok(pass)
 }
 
-async fn adopt_pass(store: &Store, open: &mut HashMap<String, BTreeSet<String>>) -> bool {
+async fn adopt_pass(
+    store: &Store,
+    events: &broadcast::Sender<ServerEvent>,
+    open: &mut HashMap<String, BTreeSet<String>>,
+) -> bool {
     let hubs = RuleHubs::now();
     let agents = crate::channels::live_agents(store);
     let mut owed = false;
@@ -97,6 +101,9 @@ async fn adopt_pass(store: &Store, open: &mut HashMap<String, BTreeSet<String>>)
                 let settled = was.is_some_and(|was| was.iter().any(|b| !pass.open.contains(b)));
                 if settled {
                     fetch_hub(key).await;
+                    let _ = events.send(ServerEvent::AppsChanged {
+                        name: String::new(),
+                    });
                 }
                 owed |= pass.owed;
             }
@@ -112,7 +119,7 @@ async fn store_appended(events: &mut broadcast::Receiver<ServerEvent>) -> bool {
     loop {
         match events.recv().await {
             Ok(ServerEvent::ChannelAppended { channel, .. }) if channel == STORE_CHANNEL => {
-                return true
+                return true;
             }
             Ok(_) => {}
             Err(broadcast::error::RecvError::Lagged(_)) => return true,
@@ -130,7 +137,7 @@ impl Daemon {
         loop {
             let mut again = false;
             if *live.borrow_and_update() {
-                let owed = adopt_pass(&self.store, &mut open).await;
+                let owed = adopt_pass(&self.store, &self.events, &mut open).await;
                 tries = if owed { tries + 1 } else { 0 };
                 again = owed && tries <= SETTLE_TRIES;
             }
