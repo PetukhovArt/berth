@@ -662,7 +662,10 @@ fn antigravity_provider() -> AcpProvider {
 }
 
 #[cfg(windows)]
-struct WindowsRoleFixtureHost(std::path::PathBuf);
+struct WindowsRoleFixtureHost {
+    marker: std::path::PathBuf,
+    source_pid: Option<u32>,
+}
 
 #[cfg(windows)]
 impl super::wire::Host for WindowsRoleFixtureHost {
@@ -674,7 +677,12 @@ impl super::wire::Host for WindowsRoleFixtureHost {
         command.args(["--exact", &fixture, "--ignored", "--nocapture", "--quiet"]);
         command
             .current_dir(spec.cwd)
-            .env("BERTH_ROLE_FIXTURE_PROMPT", &self.0);
+            .env("BERTH_ROLE_FIXTURE_PROMPT", &self.marker);
+        if let Some(pid) = self.source_pid {
+            command.env("BERTH_ROLE_FIXTURE_SOURCE_PID", pid.to_string());
+        } else {
+            command.env_remove("BERTH_ROLE_FIXTURE_SOURCE_PID");
+        }
         super::wire::pipe(command, &AgentId::generate(), &program, None, true)
     }
 }
@@ -684,8 +692,25 @@ impl super::wire::Host for WindowsRoleFixtureHost {
 #[ignore = "subprocess fixture for the Windows ACP handoff test"]
 fn run_unattended_role_fixture() {
     use std::io::{BufRead, Write};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::Storage::FileSystem::SYNCHRONIZE;
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
     let Some(marker) = std::env::var_os("BERTH_ROLE_FIXTURE_PROMPT") else {
         return;
+    };
+    let source = if let Ok(pid) = std::env::var("BERTH_ROLE_FIXTURE_SOURCE_PID") {
+        let pid = pid.parse().unwrap();
+        unsafe {
+            let handle = OpenProcess(SYNCHRONIZE, 0, pid);
+            assert!(!handle.is_null());
+            let handle = OwnedHandle::from_raw_handle(handle);
+            assert_eq!(WaitForSingleObject(handle.as_raw_handle(), 0), WAIT_TIMEOUT);
+            Some(handle)
+        }
+    } else {
+        std::fs::write(&marker, std::process::id().to_string()).unwrap();
+        None
     };
     let mut out = std::io::stdout().lock();
     // libtest can print a test prefix before entering the fixture; keep it
@@ -704,7 +729,20 @@ fn run_unattended_role_fixture() {
             Some("session/new" | "session/load") => json!({"sessionId": "fixture-role"}),
             Some("session/prompt") => {
                 let prompt = request["params"]["prompt"][0]["text"].as_str().unwrap();
-                std::fs::write(&marker, prompt).unwrap();
+                let source_stopped = source.as_ref().is_some_and(|handle| unsafe {
+                    WaitForSingleObject(handle.as_raw_handle(), 0) == WAIT_OBJECT_0
+                });
+                let mut log = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&marker)
+                    .unwrap();
+                writeln!(
+                    log,
+                    "{}",
+                    json!({"prompt": prompt, "source_stopped": source_stopped})
+                )
+                .unwrap();
                 let report = "STATUS: done\n\n```json\n{\"status\":\"done\",\"summary\":\"exact handoff\",\"evidence\":[],\"notChecked\":[],\"decisions\":[],\"questions\":[]}\n```";
                 writeln!(out, "{}", json!({
                     "jsonrpc": "2.0", "method": "session/update",
@@ -739,29 +777,57 @@ async fn windows_acp_handoff_runs_only_after_the_original_job_is_empty() {
         ..antigravity_provider()
     };
     let received = tmp.path().join("received");
-    for (id, work, name, marker) in [
-        (&old, &role, "old role", tmp.path().join("old")),
-        (&new, &staged, "new role", received.clone()),
-    ] {
-        daemon
-            .create_acp_agent_with(
-                id.clone(),
-                worktree.clone(),
-                name.into(),
-                provider.clone(),
-                false,
-                None,
-                Some(work),
-                Arc::new(WindowsRoleFixtureHost(marker)),
-            )
-            .unwrap();
-        daemon.prepare_acp_route(id, None, None).await.unwrap();
-        assert!(daemon
-            .acp_role_process_group(id)
-            .is_some_and(|group| group.supports_fence()));
-    }
-
+    let marker = tmp.path().join("old");
+    daemon
+        .create_acp_agent_with(
+            old.clone(),
+            worktree.clone(),
+            "old role".into(),
+            provider.clone(),
+            false,
+            None,
+            Some(&role),
+            Arc::new(WindowsRoleFixtureHost {
+                marker: marker.clone(),
+                source_pid: None,
+            }),
+        )
+        .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        daemon.prepare_acp_route(&old, None, None),
+    )
+    .await
+    .expect("old fixture did not become ready")
+    .unwrap();
     let source = daemon.acp_role_process_group(&old).unwrap();
+    assert!(source.supports_fence());
+    let source_pid = std::fs::read_to_string(marker).unwrap().parse().unwrap();
+    daemon
+        .create_acp_agent_with(
+            new.clone(),
+            worktree,
+            "new role".into(),
+            provider,
+            false,
+            None,
+            Some(&staged),
+            Arc::new(WindowsRoleFixtureHost {
+                marker: received.clone(),
+                source_pid: Some(source_pid),
+            }),
+        )
+        .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        daemon.prepare_acp_route(&new, None, None),
+    )
+    .await
+    .expect("new fixture did not become ready")
+    .unwrap();
+    assert!(daemon
+        .acp_role_process_group(&new)
+        .is_some_and(|group| group.supports_fence()));
     assert!(crate::role_run::finish_handoff(
         &daemon.store,
         &old,
@@ -772,7 +838,11 @@ async fn windows_acp_handoff_runs_only_after_the_original_job_is_empty() {
     )
     .unwrap());
     daemon.recover_waiting_role(&new).await.unwrap();
-    assert!(!received.exists());
+    assert!(matches!(
+        crate::role_dispatch::state(&daemon.store.conn(), &new).unwrap(),
+        Some(crate::role_dispatch::Dispatch::FencingHere { .. })
+    ));
+    assert!(!crate::role_dispatch::claim(&daemon.store.conn(), &new, None).unwrap());
     assert!(source.leader_alive());
     assert!(source.fence().await);
     crate::role_dispatch::fence_confirmed(&daemon.store.conn(), &new).unwrap();
@@ -790,9 +860,15 @@ async fn windows_acp_handoff_runs_only_after_the_original_job_is_empty() {
     })
     .await
     .expect("the fenced successor did not settle the original role");
+    daemon.recover_waiting_role(&new).await.unwrap();
+    let marker = std::fs::read_to_string(received).unwrap();
+    let receipts: Vec<_> = marker
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .collect();
     assert_eq!(
-        std::fs::read_to_string(received).unwrap(),
-        "original brief; do not redo verified work"
+        receipts,
+        [json!({"prompt": "original brief; do not redo verified work", "source_stopped": true})]
     );
     assert!(!source.leader_alive());
 }
