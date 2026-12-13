@@ -493,6 +493,7 @@ async fn session_info_update_only_renames_when_auto_title_pending() {
         cwd: PathBuf::from("."),
         ready: watch::channel(None).0,
         turn_open: AtomicBool::new(false),
+        compacting: AtomicBool::new(false),
         feedback_queue: Mutex::new(std::collections::VecDeque::new()),
         next_feedback_id: AtomicU64::new(1),
         transcript: Mutex::new(Transcript::after(0)),
@@ -1143,5 +1144,42 @@ async fn a_reopened_acp_role_run_respawns_with_its_stored_role_args_and_env() {
         .env
         .iter()
         .any(|(k, v)| k == "OTEL_RESOURCE_ATTRIBUTES" && v.contains("berth.role=reviewer")));
+    daemon.acp.kill(&agent);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn acp_slash_handles_ui_action_shared_commands_without_forwarding() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (daemon, worktree, _path) = daemon_in(tmp.path()).await.unwrap();
+    let agent = AgentId::generate();
+    let host = RecordingHost::new("ok");
+    daemon
+        .create_acp_agent_with(
+            agent.clone(),
+            worktree,
+            "chat".into(),
+            antigravity_provider(),
+            false,
+            None,
+            None,
+            host,
+        )
+        .unwrap();
+    settled(&daemon, &agent).await;
+    let live = daemon.acp.get(&agent).unwrap();
+    for cmd in [
+        "/config",
+        "/settings",
+        "/skills",
+        "/plugins",
+        "/mcp",
+        "/resume",
+        "/diff",
+    ] {
+        assert!(
+            daemon.acp_slash(&agent, &live, cmd).await.unwrap(),
+            "{cmd} must be handled locally rather than forwarded to the LLM"
+        );
+    }
     daemon.acp.kill(&agent);
 }

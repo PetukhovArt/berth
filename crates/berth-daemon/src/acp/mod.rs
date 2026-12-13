@@ -158,6 +158,7 @@ struct AcpLive {
     cwd: PathBuf,
     ready: watch::Sender<SessionReady>,
     turn_open: AtomicBool,
+    compacting: AtomicBool,
     feedback_queue: Mutex<VecDeque<QueuedFeedback>>,
     next_feedback_id: AtomicU64,
     transcript: Mutex<Transcript>,
@@ -420,6 +421,7 @@ impl Daemon {
             cwd: cwd.to_path_buf(),
             ready: watch::channel(None).0,
             turn_open: AtomicBool::new(false),
+            compacting: AtomicBool::new(false),
             feedback_queue: Mutex::new(VecDeque::new()),
             next_feedback_id: AtomicU64::new(1),
             transcript: Mutex::new(Transcript::after(
@@ -852,10 +854,9 @@ impl Daemon {
         let Some(live) = self.acp.get(agent_id) else {
             return;
         };
-        let Some(sid) = live
-            .current_session_id()
-            .filter(|_| live.turn_open.load(Ordering::SeqCst))
-        else {
+        let Some(sid) = live.current_session_id().filter(|_| {
+            live.turn_open.load(Ordering::SeqCst) || live.compacting.load(Ordering::SeqCst)
+        }) else {
             self.acp.kill(agent_id);
             return;
         };

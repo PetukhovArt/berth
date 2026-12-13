@@ -4,12 +4,26 @@ use super::AcpLive;
 use crate::registry::Daemon;
 use crate::status::HookEvent;
 use anyhow::{anyhow, bail, Result};
-use berth_core::acp::{Choice, ConfigOption, OptionCategory};
+use berth_core::acp::{AcpItem, Choice, ConfigOption, OptionCategory};
 use berth_core::host_text;
 use berth_core::{AgentId, ContextFill, ServerEvent};
 use serde_json::json;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+
+struct ResetBool<'a>(&'a AtomicBool);
+
+impl Drop for ResetBool<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+fn has_conversation_items(items: &[berth_core::acp::AcpItemAt]) -> bool {
+    items
+        .iter()
+        .any(|at| !matches!(at.item, AcpItem::Notice { .. }))
+}
 
 pub(super) fn parse_command(text: &str) -> Option<(&str, &str)> {
     let rest = text.trim().strip_prefix('/')?;
@@ -126,7 +140,7 @@ impl Daemon {
                 return Ok(true);
             }
             "clear" | "new" => {
-                if live.turn_open.load(Ordering::SeqCst) {
+                if live.turn_open.load(Ordering::SeqCst) || live.compacting.load(Ordering::SeqCst) {
                     self.acp_notice(
                         agent_id,
                         format!("Wait for the turn to end before /{lower}."),
@@ -141,6 +155,33 @@ impl Daemon {
             "compact" => {
                 self.acp_slash_compact(agent_id, live, args, can_compact)
                     .await;
+                return Ok(true);
+            }
+            "reload" | "reload-plugins" | "reload-skills" => {
+                match self.acp_reload(agent_id).await {
+                    Ok(()) => self.acp_notice(
+                        agent_id,
+                        "Plugins and skills reloaded, conversation kept.".into(),
+                    ),
+                    Err(err) => self.acp_notice(agent_id, format!("Reload failed: {err}")),
+                }
+                return Ok(true);
+            }
+            "config" | "settings" | "skills" | "plugins" | "mcp" | "resume" | "diff" => {
+                if !listed {
+                    self.acp_notice(
+                        agent_id,
+                        host_text!(
+                            "daemon.slashUnsupported",
+                            "Command /{name} is not supported.",
+                            name = name
+                        ),
+                    );
+                } else if lower == "mcp" && live.state.lock().unwrap().mcp.is_empty() {
+                    self.acp_notice(agent_id, "No MCP servers configured.".into());
+                } else {
+                    self.acp_notice(agent_id, format!("/{lower} opens in the Berth UI."));
+                }
                 return Ok(true);
             }
             "model" | "mode" | "permissions" | "effort" => {
@@ -167,7 +208,7 @@ impl Daemon {
                 return Ok(true);
             }
             "stop" => {
-                if live.turn_open.load(Ordering::SeqCst) {
+                if live.turn_open.load(Ordering::SeqCst) || live.compacting.load(Ordering::SeqCst) {
                     self.acp_stop(agent_id).await;
                     self.acp_notice(agent_id, "Stopped the current turn.".into());
                 } else {
@@ -213,7 +254,15 @@ impl Daemon {
             self.acp_notice(agent_id, "Wait for the turn to end before /compact.".into());
             return;
         }
-        let has_history = self.store.last_acp_seq(agent_id).unwrap_or(0) > 0;
+        if live.compacting.swap(true, Ordering::SeqCst) {
+            self.acp_notice(agent_id, "Compaction is already running.".into());
+            return;
+        }
+        let _reset = ResetBool(&live.compacting);
+        let has_history = self
+            .acp_transcript(agent_id, 0)
+            .map(|items| has_conversation_items(&items))
+            .unwrap_or(false);
         if !has_history {
             self.acp_notice(agent_id, "Compaction failed: no conversation history yet.".into());
             return;
@@ -420,7 +469,8 @@ impl Daemon {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_command;
+    use super::{has_conversation_items, parse_command};
+    use berth_core::acp::{AcpItem, AcpItemAt};
 
     #[test]
     fn a_command_is_a_leading_slash_word_and_a_path_is_not() {
@@ -436,5 +486,37 @@ mod tests {
         assert_eq!(parse_command("/etc/hosts what is it"), None);
         assert_eq!(parse_command("/ 5 / 2"), None);
         assert_eq!(parse_command("clear"), None);
+    }
+
+    #[test]
+    fn notice_only_items_do_not_count_as_conversation_history() {
+        let notices_only = vec![
+            AcpItemAt {
+                seq: 1,
+                item: AcpItem::Notice {
+                    text: "Session status".into(),
+                },
+            },
+            AcpItemAt {
+                seq: 2,
+                item: AcpItem::Notice {
+                    text: "No context usage reported yet.".into(),
+                },
+            },
+        ];
+        assert!(!has_conversation_items(&notices_only));
+
+        let with_user = vec![
+            notices_only[0].clone(),
+            AcpItemAt {
+                seq: 3,
+                item: AcpItem::User {
+                    text: "hello".into(),
+                    attachments: Vec::new(),
+                    rewind: None,
+                },
+            },
+        ];
+        assert!(has_conversation_items(&with_user));
     }
 }

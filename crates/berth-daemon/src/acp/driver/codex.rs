@@ -426,7 +426,10 @@ impl CodexTranslator {
                 out.reply(id, json!({"configOptions": self.config_options()}));
             }
             "session/prompt" => {
-                ensure!(self.turn.is_none(), "a turn is already open");
+                ensure!(
+                    self.turn.is_none() && self.compacting.is_none(),
+                    "a turn is already open"
+                );
                 self.turn = Some(OpenTurn {
                     reply: id.clone(),
                     id: None,
@@ -435,7 +438,10 @@ impl CodexTranslator {
                 self.run(Then::Prompt(id, params.clone()), out);
             }
             REWIND => {
-                ensure!(self.turn.is_none(), "a turn is open");
+                ensure!(
+                    self.turn.is_none() && self.compacting.is_none(),
+                    "a turn is open"
+                );
                 let open = match str_at(params, "to") {
                     Some(turn) => Open::Fork(turn.to_string()),
                     None => Open::New,
@@ -454,12 +460,16 @@ impl CodexTranslator {
                     .clone()
                     .filter(|t| !t.is_empty())
                     .ok_or_else(|| anyhow!("no conversation history to compact"))?;
-                self.call(
+                self.compacting = Some(id.clone());
+                if let Err(err) = self.call(
                     out,
                     "thread/compact/start",
                     json!({"threadId": thread}),
                     Pending::Compact(id),
-                )?;
+                ) {
+                    self.compacting = None;
+                    return Err(err);
+                }
             }
             SKILLS_CONFIG_WRITE => {
                 self.call(
@@ -614,7 +624,9 @@ impl CodexTranslator {
                 out.reply(id, json!({"servers": servers}));
             }
             Pending::Compact(id) => {
-                self.compacting = Some(id);
+                if self.compacting.is_none() {
+                    self.compacting = Some(id);
+                }
                 out.update(
                     &self.session(),
                     json!({"sessionUpdate": "compact_progress", "status": "compacting"}),
@@ -648,9 +660,13 @@ impl CodexTranslator {
                     out.fail(turn.reply, message);
                 }
             }
-            Pending::Mcp(id) | Pending::Compact(id) | Pending::SkillsConfigWrite(id) => {
+            Pending::Compact(id) => {
+                if self.compacting.as_ref() == Some(&id) {
+                    self.compacting = None;
+                }
                 out.fail(id, message)
             }
+            Pending::Mcp(id) | Pending::SkillsConfigWrite(id) => out.fail(id, message),
             Pending::Ignore => {}
         }
     }

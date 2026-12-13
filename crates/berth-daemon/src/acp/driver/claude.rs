@@ -375,7 +375,10 @@ impl ClaudeTranslator {
                 out.reply(id, json!({"configOptions": self.config_options()}));
             }
             "session/prompt" => {
-                ensure!(self.turn.is_none(), "a turn is already open");
+                ensure!(
+                    self.turn.is_none() && self.compacting.is_none(),
+                    "a turn is already open"
+                );
                 let blocks = prompt_blocks(params)?;
                 self.ensure_native(out)?;
                 out.send_native(&blocks::user_message(blocks, None))?;
@@ -390,7 +393,10 @@ impl ClaudeTranslator {
                 out.reply(id, json!({}));
             }
             REWIND => {
-                ensure!(self.turn.is_none(), "a turn is open");
+                ensure!(
+                    self.turn.is_none() && self.compacting.is_none(),
+                    "a turn is open"
+                );
                 let from = std::mem::replace(&mut self.session, new_session_id());
                 self.start = match params.get("to").and_then(Value::as_str) {
                     Some(at) => Start::Fork {
@@ -399,6 +405,7 @@ impl ClaudeTranslator {
                     },
                     None => Start::Fresh,
                 };
+                self.last_assistant = None;
                 out.stop_native();
                 self.forget_native(out);
                 self.forget_context();
