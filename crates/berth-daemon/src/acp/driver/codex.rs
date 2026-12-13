@@ -22,8 +22,18 @@ const NATIVE_ARGS: [&str; 3] = ["app-server", "--listen", "stdio://"];
 const DEFAULT_EFFORT: &str = "medium";
 const DEFAULT_MODE: &str = "on-request";
 const MODES: [(&str, &str, &str, &str); 4] = [
-    ("on-request", "Ask on request", "on-request", "workspace-write"),
-    ("untrusted", "Ask unless trusted", "untrusted", "workspace-write"),
+    (
+        "on-request",
+        "Ask on request",
+        "on-request",
+        "workspace-write",
+    ),
+    (
+        "untrusted",
+        "Ask unless trusted",
+        "untrusted",
+        "workspace-write",
+    ),
     ("read-only", "Read-only", "on-request", "read-only"),
     ("never", "Full access", "never", "danger-full-access"),
 ];
@@ -339,7 +349,10 @@ impl CodexTranslator {
             .and_then(Value::as_array)
             .ok_or_else(|| anyhow!("the prompt has no blocks"))?;
         let mut input = Vec::new();
-        if let Some(skill) = params.pointer("/_meta/berth/skill").and_then(Value::as_object) {
+        if let Some(skill) = params
+            .pointer("/_meta/berth/skill")
+            .and_then(Value::as_object)
+        {
             if let (Some(name), Some(path)) = (
                 skill.get("name").and_then(Value::as_str),
                 skill.get("path").and_then(Value::as_str),
@@ -357,7 +370,9 @@ impl CodexTranslator {
                 }
                 Piece::Image { mime, data } => {
                     images = true;
-                    input.push(json!({"type": "image", "url": format!("data:{mime};base64,{data}")}));
+                    input.push(
+                        json!({"type": "image", "url": format!("data:{mime};base64,{data}")}),
+                    );
                 }
             }
         }

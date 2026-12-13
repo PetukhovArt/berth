@@ -170,7 +170,12 @@ impl Daemon {
             let kind = berth_core::AgentKind::of_provider(&live.provider_id);
             if crate::agent::of(kind).catalog.native_skill_input {
                 if let Some((name, rest)) = super::slash::parse_command(&prompt) {
-                    let skill_path = live.skills.lock().unwrap().get(&name.to_ascii_lowercase()).cloned();
+                    let skill_path = live
+                        .skills
+                        .lock()
+                        .unwrap()
+                        .get(&name.to_ascii_lowercase())
+                        .cloned();
                     if let Some(path) = skill_path {
                         params["_meta"] = json!({
                             "berth": {

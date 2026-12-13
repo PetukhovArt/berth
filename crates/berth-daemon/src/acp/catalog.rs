@@ -265,7 +265,11 @@ fn shared_commands(
     mcp: &[McpServer],
 ) -> Vec<AcpCommand> {
     let mut list = vec![
-        shared("reload", "Reload plugins, skills and commands", Some("reload")),
+        shared(
+            "reload",
+            "Reload plugins, skills and commands",
+            Some("reload"),
+        ),
         shared("rename", "Rename this session", None),
         shared("clear", "Start a fresh conversation", None),
         shared("new", "Start a new conversation", None),
@@ -276,7 +280,11 @@ fn shared_commands(
         shared("skills", "Inspect and manage skills", Some("skills")),
     ];
     if profile.setup.plugins {
-        list.push(shared("plugins", "Inspect and manage plugins", Some("plugins")));
+        list.push(shared(
+            "plugins",
+            "Inspect and manage plugins",
+            Some("plugins"),
+        ));
     }
     if !mcp.is_empty() || caps.mcp != McpAccess::None {
         list.push(shared("mcp", "Manage MCP servers", Some("mcp")));
@@ -914,7 +922,10 @@ mod tests {
         });
         fs::create_dir_all(user_dir.path().join("plugins")).unwrap();
         fs::write(
-            user_dir.path().join("plugins").join("installed_plugins.json"),
+            user_dir
+                .path()
+                .join("plugins")
+                .join("installed_plugins.json"),
             installed.to_string(),
         )
         .unwrap();
@@ -928,11 +939,9 @@ mod tests {
             &[],
             &[],
         );
-        assert!(
-            !built
-                .extensions
-                .iter()
-                .any(|e| e.kind == AcpExtensionKind::Plugin && e.id == "other@mp")
-        );
+        assert!(!built
+            .extensions
+            .iter()
+            .any(|e| e.kind == AcpExtensionKind::Plugin && e.id == "other@mp"));
     }
 }

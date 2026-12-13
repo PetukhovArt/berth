@@ -264,7 +264,10 @@ impl Daemon {
             .map(|items| has_conversation_items(&items))
             .unwrap_or(false);
         if !has_history {
-            self.acp_notice(agent_id, "Compaction failed: no conversation history yet.".into());
+            self.acp_notice(
+                agent_id,
+                "Compaction failed: no conversation history yet.".into(),
+            );
             return;
         }
         let Ok(sid) = live.session_id().await else {
@@ -286,8 +289,9 @@ impl Daemon {
             Err(err) => Err(err),
         };
         match outcome {
-            Ok(val) if val.get("compacted").and_then(|v| v.as_bool()) == Some(true)
-                || val.get("evidence").and_then(|v| v.as_str()).is_some() =>
+            Ok(val)
+                if val.get("compacted").and_then(|v| v.as_bool()) == Some(true)
+                    || val.get("evidence").and_then(|v| v.as_str()).is_some() =>
             {
                 self.acp_notice(agent_id, "Conversation compacted.".into());
             }

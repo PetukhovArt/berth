@@ -190,7 +190,11 @@ enum Command {
         effort: Option<String>,
         #[arg(long, conflicts_with = "terminal", help = "Start a chat session")]
         chat: bool,
-        #[arg(long, conflicts_with = "chat", help = "Start a terminal session instead of a chat one")]
+        #[arg(
+            long,
+            conflicts_with = "chat",
+            help = "Start a terminal session instead of a chat one"
+        )]
         terminal: bool,
         #[arg(
             long,

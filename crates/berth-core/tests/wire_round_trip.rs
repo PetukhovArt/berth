@@ -275,7 +275,11 @@ async fn feedback_request_round_trips_with_and_without_a_form() {
                 options: vec!["yes".into()],
                 always_allow: true,
                 form: form.clone(),
-                request_id: if detail.is_some() { "fb-1".into() } else { String::new() },
+                request_id: if detail.is_some() {
+                    "fb-1".into()
+                } else {
+                    String::new()
+                },
                 pending_count: if detail.is_some() { 2 } else { 0 },
             };
             assert_round_trips(request.clone()).await;

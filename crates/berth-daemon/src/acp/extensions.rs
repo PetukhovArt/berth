@@ -182,7 +182,11 @@ fn has_plugin_override(settings_path: &std::path::Path, plugin_id: &str) -> bool
         .is_some_and(|map| map.contains_key(plugin_id))
 }
 
-fn toggle_claude_plugin(settings_path: &std::path::Path, plugin_id: &str, enabled: bool) -> Result<()> {
+fn toggle_claude_plugin(
+    settings_path: &std::path::Path,
+    plugin_id: &str,
+    enabled: bool,
+) -> Result<()> {
     let mut root: Value = if settings_path.exists() {
         serde_json::from_str(&fs::read_to_string(settings_path)?)?
     } else {

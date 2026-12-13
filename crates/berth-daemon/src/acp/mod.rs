@@ -670,11 +670,14 @@ impl Daemon {
             live.next_feedback_id.fetch_add(1, Ordering::SeqCst)
         );
         request.request_id = request_id.clone();
-        live.feedback_queue.lock().unwrap().push_back(QueuedFeedback {
-            request_id: request_id.clone(),
-            pending,
-            request,
-        });
+        live.feedback_queue
+            .lock()
+            .unwrap()
+            .push_back(QueuedFeedback {
+                request_id: request_id.clone(),
+                pending,
+                request,
+            });
         self.apply_hook_event(
             agent_id,
             HookEvent::PermissionRequest {
