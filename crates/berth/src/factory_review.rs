@@ -1,7 +1,9 @@
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
 use berth_daemon::config::Config;
 use berth_daemon::router::rules::{self, PreReviewExecutor, RouterFile};
 use serde_json::{json, Value};
+use std::io::{ErrorKind, Write};
+use std::path::Path;
 
 fn route(file: &RouterFile, profile: &str) -> Value {
     let stage = "pre_review";
@@ -17,17 +19,117 @@ fn route(file: &RouterFile, profile: &str) -> Value {
     }
 }
 
-pub fn run(project: Option<&str>) -> Result<()> {
+fn saved_route(path: &Path) -> Result<Option<Value>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(
+            serde_json::from_slice(&bytes).context("invalid pinned factory review route")?,
+        )),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn pin_route(directory: &Path, id: &str, value: &Value) -> Result<Value> {
+    ensure!(
+        !id.is_empty()
+            && id.len() <= 128
+            && id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')),
+        "invalid coordinator session ID"
+    );
+    let path = directory.join(format!("{id}.json"));
+    if let Some(saved) = saved_route(&path)? {
+        return Ok(saved);
+    }
+    std::fs::create_dir_all(directory)?;
+    let temp = directory.join(format!(".{id}.{}.tmp", std::process::id()));
+    let mut handle = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)?;
+    let result = (|| -> Result<()> {
+        handle.write_all(&serde_json::to_vec(value)?)?;
+        handle.sync_all()?;
+        drop(handle);
+        match std::fs::hard_link(&temp, &path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    })();
+    let _ = std::fs::remove_file(&temp);
+    result?;
+    saved_route(&path)?.context("pinned factory review route disappeared")
+}
+
+fn read_router() -> Result<RouterFile> {
     let path = berth_daemon::router::router_path();
-    let file = match std::fs::read_to_string(&path) {
+    match std::fs::read_to_string(&path) {
         Ok(text) => rules::parse(&text)
             .map_err(anyhow::Error::msg)
-            .with_context(|| format!("reading factory route in {}", path.display()))?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => RouterFile::default(),
-        Err(error) => return Err(error).with_context(|| format!("reading {}", path.display())),
-    };
+            .with_context(|| format!("reading factory route in {}", path.display())),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(RouterFile::default()),
+        Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
+    }
+}
+
+fn connect_pinned_reviewer(
+    folder: &Path,
+    id: &str,
+    mut selected: Value,
+    available: Option<&str>,
+) -> Result<Value> {
+    if selected["executor"] == "dot" && selected["publicKey"].is_null() {
+        let keys = folder.join("reviewer-keys");
+        let path = keys.join(format!("{id}.json"));
+        let public = match saved_route(&path)? {
+            Some(key) => Some(key),
+            None => available
+                .map(|key| pin_route(&keys, id, &json!(key)))
+                .transpose()?,
+        };
+        if let Some(key) = public {
+            ensure!(key.is_string(), "invalid pinned reviewer key");
+            selected["publicKey"] = key;
+            selected["configured"] = json!(true);
+        }
+    }
+    Ok(selected)
+}
+
+pub fn run(project: Option<&str>) -> Result<()> {
+    let session = berth_core::env::non_empty(berth_core::env::AGENT_ID);
+    let folder = berth_core::paths::data_dir().join("factory-review-routes");
+    if let Some(id) = &session {
+        ensure!(
+            id.len() <= 128
+                && id
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')),
+            "invalid coordinator session ID"
+        );
+        if let Some(saved) = saved_route(&folder.join(format!("{id}.json")))? {
+            if saved["executor"] == "dot" && saved["publicKey"].is_null() {
+                let key = read_router()?.factory.dot_reviewer_public_key;
+                println!(
+                    "{}",
+                    connect_pinned_reviewer(&folder, id, saved, key.as_deref())?
+                );
+            } else {
+                println!("{saved}");
+            }
+            return Ok(());
+        }
+    }
+    let file = read_router()?;
     let profile = project.map_or("full", |name| Config::load().factory_profile_for(name));
-    println!("{}", route(&file, profile));
+    let current = route(&file, profile);
+    let selected = match (session, project) {
+        (Some(id), Some(_)) => pin_route(&folder, &id, &current)?,
+        _ => current,
+    };
+    println!("{selected}");
     Ok(())
 }
 
@@ -56,5 +158,40 @@ mod tests {
         assert_eq!(config.factory_profile_for("Berth"), "lite");
         assert_eq!(config.factory_profile_for("TIK"), "full");
         assert_eq!(config.factory_profile_for("berth-tools"), "full");
+    }
+
+    #[test]
+    fn a_coordinator_keeps_its_reviewer_when_router_settings_change() {
+        let directory = tempfile::tempdir().unwrap();
+        let first = json!({"executor":"dot","profile":"full","publicKey":"first"});
+        let changed = json!({"executor":"cli","profile":"lite"});
+        assert_eq!(pin_route(directory.path(), "run-a", &first).unwrap(), first);
+        assert_eq!(
+            pin_route(directory.path(), "run-a", &changed).unwrap(),
+            first
+        );
+        assert_eq!(
+            pin_route(directory.path(), "run-b", &changed).unwrap(),
+            changed
+        );
+        assert!(pin_route(directory.path(), "../run-a", &changed).is_err());
+    }
+
+    #[test]
+    fn a_waiting_dot_route_accepts_a_connection_once_without_changing_executor() {
+        let directory = tempfile::tempdir().unwrap();
+        let pending = json!({"executor":"dot","publicKey":null,"configured":false});
+        let connected =
+            connect_pinned_reviewer(directory.path(), "run-a", pending.clone(), Some("first"))
+                .unwrap();
+        assert_eq!(
+            connected,
+            json!({"executor":"dot","publicKey":"first","configured":true})
+        );
+        assert_eq!(
+            connect_pinned_reviewer(directory.path(), "run-a", pending, Some("new-default"))
+                .unwrap(),
+            connected
+        );
     }
 }
