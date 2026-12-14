@@ -76,6 +76,15 @@ export type VoiceModels = {
 
 export type DictionaryEntry = { term: string; aliases: string[] };
 export type SharedDictionaryResult = { path: string; entries: DictionaryEntry[]; error: string | null };
+type VoiceSetupItem = { id: string; ready: boolean; detail: string | null };
+export type VoiceSetupStatus = {
+  supported: boolean;
+  platformSupported: boolean;
+  workingCopy: boolean;
+  canInstall: boolean;
+  rebuilding: boolean;
+  items: VoiceSetupItem[];
+};
 
 type RunEvent =
   | { kind: 'downloading'; modelId: string; role: string }
@@ -99,6 +108,7 @@ const UNLOAD_SECONDS: Record<string, number> = {
 const available = isDesktop && hostPlatform.value.os !== 'linux';
 
 export const voiceModels = shallowRef<VoiceModels | null>(null);
+export const voiceSetup = shallowRef<VoiceSetupStatus | null>(null);
 
 export const voiceDownload = computed(() => {
   const state = voiceModels.value;
@@ -189,8 +199,22 @@ export async function writeSharedDictionary(repoDir: string, entries: Dictionary
   await invoke<void>('voice_shared_dictionary_write', { repoDir, entries });
 }
 
+export async function refreshVoiceSetup(): Promise<VoiceSetupStatus | null> {
+  if (!available) return null;
+  const next = await invoke<VoiceSetupStatus>('voice_setup_status');
+  voiceSetup.value = next;
+  return next;
+}
+
+export async function installVoiceSetup(): Promise<VoiceSetupStatus> {
+  const next = await invoke<VoiceSetupStatus>('voice_setup_install');
+  voiceSetup.value = next;
+  return next;
+}
+
 if (available) {
   void refreshVoiceModels().catch(() => undefined);
+  void refreshVoiceSetup().catch(() => undefined);
   void listen<VoiceModels>('voice-models', (event) => (voiceModels.value = event.payload));
 }
 

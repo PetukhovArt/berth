@@ -79,6 +79,15 @@ function Start-Berth {
     Start-Process -FilePath (Join-Path $current $exeName) -WorkingDirectory $current
 }
 
+function Find-Cmake {
+    $cmd = Get-Command cmake -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    foreach ($candidate in 'C:\Program Files\CMake\bin\cmake.exe', 'C:\Program Files (x86)\CMake\bin\cmake.exe') {
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    }
+    $null
+}
+
 function Find-CppVisualStudio {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (-not (Test-Path -LiteralPath $vswhere)) { return $null }
@@ -93,13 +102,18 @@ function Find-CppVisualStudio {
 function Get-VoiceSetup {
     $missing = @()
     $buildEnv = [ordered]@{}
-    $cmake = Get-Command cmake -ErrorAction SilentlyContinue
-    if (-not $cmake) { $missing += 'CMake (winget install Kitware.CMake)' }
+    $cmake = Find-Cmake
+    if (-not $cmake) {
+        $missing += 'CMake (winget install Kitware.CMake)'
+    } elseif (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
+        $cmakeDir = Split-Path -Parent $cmake
+        if ($env:Path -notlike "*$cmakeDir*") { $env:Path = "$env:Path;$cmakeDir" }
+    }
     $vs = Find-CppVisualStudio
     if (-not $vs) { $missing += 'the C++ workload of Visual Studio Build Tools' }
     if ($cmake -and $vs -and -not $env:CMAKE_GENERATOR) {
         $generator = @{ 16 = 'Visual Studio 16 2019'; 17 = 'Visual Studio 17 2022' }[$vs.Major]
-        $first = @(& $cmake.Source --version 2>$null)[0]
+        $first = @(& $cmake --version 2>$null)[0]
         $oldCmake = ("$first" -match '(\d+)\.(\d+)') -and ([version]"$($Matches[1]).$($Matches[2])" -lt [version]'3.21')
         if ($oldCmake -and $vs.Major -ge 17) { $missing += 'CMake 3.21 or newer (winget install Kitware.CMake)' }
         elseif (($oldCmake -or -not $vs.Newest) -and $generator) { $buildEnv.CMAKE_GENERATOR = $generator }
@@ -110,7 +124,7 @@ function Get-VoiceSetup {
         if ($msvc) { $buildEnv.VCToolsInstallDir = "$($msvc.FullName)\" }
     }
     $vulkan = [bool]($env:VULKAN_SDK -and (Test-Path -LiteralPath (Join-Path $env:VULKAN_SDK 'Include\vulkan\vulkan.h')))
-    $fallback = if ($missing.Count) { "voice input: building without the local speech engine, so the app uses the browser's speech recognition; install $($missing -join ' and ') to get it" }
+    $fallback = if ($missing.Count) { "voice input: building without the local speech engine; install $($missing -join ' and ') to get it" }
     [pscustomobject]@{ Fallback = $fallback; Env = $buildEnv; Vulkan = $vulkan }
 }
 

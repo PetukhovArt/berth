@@ -459,6 +459,8 @@ pub fn run() {
             crate::voice::voice_unload,
             crate::voice::voice_shared_dictionary_read,
             crate::voice::voice_shared_dictionary_write,
+            crate::voice::voice_setup_status,
+            crate::voice::voice_setup_install,
             app_autostart_read,
             app_autostart_write,
             app_update_info,

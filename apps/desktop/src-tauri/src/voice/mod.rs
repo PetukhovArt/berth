@@ -8,6 +8,7 @@
 
 pub mod catalog;
 pub mod post;
+pub mod setup;
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
@@ -278,4 +279,14 @@ pub fn voice_shared_dictionary_write(
     entries: Vec<DictionaryEntry>,
 ) -> Result<(), String> {
     post::write_shared_dictionary(std::path::Path::new(&repo_dir), &entries)
+}
+
+#[tauri::command]
+pub async fn voice_setup_status() -> setup::VoiceSetupStatus {
+    setup::status().await
+}
+
+#[tauri::command]
+pub async fn voice_setup_install() -> Result<setup::VoiceSetupStatus, String> {
+    setup::install().await
 }

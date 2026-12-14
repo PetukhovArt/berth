@@ -381,7 +381,22 @@ pub async fn app_update_fetch() -> Result<(), String> {
     .map_err(|error| error.to_string())?
 }
 
+pub fn can_rebuild() -> bool {
+    platform::SELF_UPDATE
+        && running_build().is_some()
+        && source_repo().is_some()
+        && script().is_ok()
+}
+
 pub fn app_update_start() -> Result<(), String> {
+    start_build(false)
+}
+
+pub fn app_update_start_force() -> Result<(), String> {
+    start_build(true)
+}
+
+fn start_build(force: bool) -> Result<(), String> {
     require_self_update()?;
     let script = script()?;
     let repo = source_repo().ok_or_else(|| crate::host_text!("noSourceRepoSetting"))?;
@@ -394,6 +409,9 @@ pub fn app_update_start() -> Result<(), String> {
     let target = head(&repo).ok();
     let mut command = platform::installer_command(&script)?;
     command.arg("-Repo").arg(&repo).arg("-Root").arg(&root);
+    if force {
+        command.arg("-Force");
+    }
     if let Some(target) = &target {
         command.arg("-Ref").arg(&target.commit);
     }

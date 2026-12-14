@@ -6,7 +6,7 @@ import { VButton, VMenu, VSelectButton, VTextarea, useIsPhone, vTooltip } from '
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { PlainKey } from '../../../shared/lib/i18n/translate';
 import { speechLang, useHoldToTalk, type HoldToTalkIssue } from '../../../shared/lib/dictation';
-import { voiceDownload } from '../../../shared/lib/nativeVoice';
+import { voiceDownload, voiceSetup } from '../../../shared/lib/nativeVoice';
 import { acpReload, AttachmentChip, ContextMeter, describeError, listSlashCommands, matchSlashCommands, uploadName, uploadSrc, useBerth, type AcpAttachmentUpload, type AcpChatCaps, type AcpConfigOption, type AcpMcpAction, type AcpMcpServer, type ContextFill, type PromptQuote, type SlashAction, type SlashCommand, type SlashSource, type TranscriptMessage, useAttachments } from '../../../entities/session';
 import { useDock } from '../../../shared/model/dock';
 import { openSettings } from '../../../shared/model/nav';
@@ -155,6 +155,7 @@ const talk = useHoldToTalk({
 const secure = isDesktop || window.isSecureContext;
 const showTalk = computed(() => talk.supported && secure);
 const talkBlocked = computed(() => !isDesktop && !showTalk.value);
+const talkNeedsSetup = computed(() => isDesktop && !showTalk.value && voiceSetup.value?.platformSupported === true);
 const showVoice = computed(() => phone.value && showTalk.value && voice.supported);
 const talkPanel = computed(() => phone.value && showTalk.value && !typing.value);
 const diffAvailable = computed(() => !!activeKey.value && isAvailable(activeKey.value, 'diff'));
@@ -563,6 +564,9 @@ function handsFree() {
               <span v-if="!phone" class="keys" data-testid="chat-keys">{{ t(stop && caps ? 'chat.keysQueue' : 'chat.keysHint') }}</span>
             </span>
             <VButton v-if="talkBlocked" v-tooltip="t(secure ? 'chat.talkUnavailable' : 'chat.talkNeedsHttps')" class="talk blocked" text severity="secondary" rounded size="small" aria-disabled="true" :aria-label="t('chat.talkMode')" data-testid="chat-talk-blocked" @click="explainBlocked">
+              <template #icon><Mic :size="14" /></template>
+            </VButton>
+            <VButton v-else-if="talkNeedsSetup" v-tooltip="t('voice.settings.setup.chatHint')" class="talk blocked" text severity="secondary" rounded size="small" :aria-label="t('voice.settings.setup.chatHint')" data-testid="chat-talk-setup" @click="openSettings('voice')">
               <template #icon><Mic :size="14" /></template>
             </VButton>
             <VButton v-else-if="showTalk && phone" v-tooltip="t('chat.talkMode')" class="talk" text severity="secondary" rounded size="small" :aria-label="t('chat.talkMode')" data-testid="chat-talk-mode" @click="typing = false">
