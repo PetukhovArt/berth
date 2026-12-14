@@ -291,8 +291,7 @@ function download() {
 .checks [data-low='true'] { color: var(--vr-color-conflict); }
 .import { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vr-space-1); font-size: var(--vr-font-size-xs); }
 .import :deep(input) { max-width: 13rem; }
-@media (max-width: 50rem) {
-  .row, .layout { grid-template-columns: minmax(0, 1fr); }
-  .fields { max-height: 36vh; }
-}
+:root[data-vr-viewport='phone'] .row,
+:root[data-vr-viewport='phone'] .layout { grid-template-columns: minmax(0, 1fr); }
+:root[data-vr-viewport='phone'] .fields { max-height: 36vh; }
 </style>
