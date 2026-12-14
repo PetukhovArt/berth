@@ -177,7 +177,8 @@ export type SessionEvent = { type: 'reset'; data: string } | { type: 'output'; d
 type NodeStatus = AgentStatus | 'shell' | 'closed';
 export type SessionStatus = NodeStatus | 'limit';
 export type SessionNode = { key: string; id: string; ref: SessionRef; name: string; status: NodeStatus; unseen: boolean; alive: boolean; kind?: AgentKind; limitKind?: AgentKind; changedAt?: number; providerError?: ProviderError; suggestion?: RouteSuggestion };
-export type WorktreeNode = { id: string; path: string; branch: string; main: boolean; sessions: SessionNode[]; ended: SessionNode[]; archived: SessionNode[] };
+type EndedSessionNode = SessionNode & { endedAt: number };
+export type WorktreeNode = { id: string; path: string; branch: string; main: boolean; sessions: SessionNode[]; ended: EndedSessionNode[]; archived: SessionNode[] };
 type ProjectNode = { id: string; name: string; worktrees: WorktreeNode[] };
 type WorkspaceNode = { id: string; name: string; projects: ProjectNode[] };
 
@@ -298,7 +299,7 @@ function buildTree(entities: Entities): WorkspaceNode[] {
     agentsOf(worktree)
       .filter(isEnded)
       .sort((a, b) => b.ended_at - a.ended_at)
-      .map(agentNode);
+      .map((agent): EndedSessionNode => ({ ...agentNode(agent), endedAt: agent.ended_at }));
   const archivedOf = (worktree: string) =>
     agentsOf(worktree)
       .filter((a) => a.archived)

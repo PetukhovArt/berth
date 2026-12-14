@@ -369,7 +369,12 @@ function projectArchive(prefix: string, project: ProjectNode, placed: Placed, ma
 }
 
 function projectEnded(prefix: string, project: ProjectNode, match: (text: string) => boolean, grouping: Grouping): WorkNode[] {
-  const berth = project.worktrees.flatMap((worktree) => worktree.ended.filter((session) => !grouping.sessions.has(session.key) && match(`${session.name} ${worktree.branch} ${project.name}`)).map((session) => endedLeaf(session, worktree.branch)));
+  const berth = project.worktrees
+    .flatMap((worktree) => worktree.ended
+      .filter((session) => !grouping.sessions.has(session.key) && match(`${session.name} ${worktree.branch} ${project.name}`))
+      .map((session) => ({ session, branch: worktree.branch })))
+    .sort((a, b) => b.session.endedAt - a.session.endedAt)
+    .map(({ session, branch }) => endedLeaf(session, branch));
   return endedGroup(`${prefix}en:${project.id}`, berth);
 }
 
