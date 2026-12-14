@@ -184,6 +184,7 @@
 - Fixed an avoidable chat send delay caused by scanning a Git worktree twice for one rewind checkpoint.
 - Fixed Antigravity chat rejecting the built-in `/compact` command when the Agent advertises it.
 - Fixed the jump-to-latest button in chat stretching into an oval instead of staying circular
+- Fixed the oversized Continue now button in the desktop Inbox while keeping its touch target on phones.
 - Fixed the first hold-to-talk press after launch or idle failing with a downloading notice while the speech model loaded from disk: the microphone now starts recording immediately while Whisper loads in the background and stays cached
 - Fixed `berth resume` failing on Antigravity and other indexed conversations with no folder in the search index: the indexer and `resume` now look up the folder in Berth's database, fall back to the calling session's worktree or current directory, and accept `--dir` or `--project`
 - Fixed merge request creation failing on long implementer summaries: blueprint compilation now titles the merge request from the first commit subject instead of the full report summary, and `merge_request::open` collapses whitespace and caps titles at 255 characters

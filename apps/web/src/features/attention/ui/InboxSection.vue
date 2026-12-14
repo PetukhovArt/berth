@@ -194,7 +194,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
         </div>
         <div v-else-if="limitReset(entry) && agentRef(entry)" class="card" data-testid="inbox-limit-reset">
           <div class="actions">
-            <VButton v-tooltip="t('attention.inbox.continueNowTitle')" class="action" :label="t('attention.inbox.continueNow')" :disabled="continuing.busy.value" data-testid="inbox-continue-now" @click="continueNow(entry)" />
+            <VButton v-tooltip="t('attention.inbox.continueNowTitle')" :class="{ action: phone }" :size="phone ? undefined : 'small'" :severity="phone ? undefined : 'secondary'" :text="!phone" :label="t('attention.inbox.continueNow')" :disabled="continuing.busy.value" data-testid="inbox-continue-now" @click="continueNow(entry)" />
           </div>
           <VMessage v-if="continueFailed === entry.key && continuing.error.value" severity="error" size="small" data-testid="inbox-continue-error">{{ continuing.error.value }}</VMessage>
         </div>
