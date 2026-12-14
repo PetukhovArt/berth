@@ -72,14 +72,17 @@ function onKey(event: KeyboardEvent) {
         </div>
         <VTextarea v-model="prompt" rows="3" auto-resize class="prompt" :aria-label="t('workbench.startCard.placeholder')" :placeholder="t('workbench.startCard.placeholder')" data-testid="dock-start-prompt" @keydown="onKey" />
         <div class="bar">
-          <VButton v-for="chip in chips" :key="chip" v-tooltip="t('workbench.startCard.options')" :label="chip" icon-pos="right" severity="secondary" size="small" data-testid="dock-start-chip" @click="openOptions">
-            <template #icon><ChevronDown :size="10" :stroke-width="1.8" /></template>
-          </VButton>
-          <span class="spacer" />
-          <span class="enter">{{ t('workbench.startCard.enter') }}</span>
-          <VButton v-tooltip="t('workbench.startCard.start')" rounded :aria-label="t('workbench.startCard.start')" data-testid="dock-start-go" @click="start">
-            <template #icon><ArrowUp :size="14" :stroke-width="1.9" /></template>
-          </VButton>
+          <div class="choices">
+            <VButton v-for="chip in chips" :key="chip" v-tooltip="chip + ' · ' + t('workbench.startCard.options')" :label="chip" icon-pos="right" severity="secondary" size="small" data-testid="dock-start-chip" @click="openOptions">
+              <template #icon><ChevronDown :size="10" :stroke-width="1.8" /></template>
+            </VButton>
+          </div>
+          <div class="launch">
+            <span class="enter">{{ t('workbench.startCard.enter') }}</span>
+            <VButton v-tooltip="t('workbench.startCard.start')" size="small" :aria-label="t('workbench.startCard.start')" data-testid="dock-start-go" @click="start">
+              <template #icon><ArrowUp :size="14" :stroke-width="1.9" /></template>
+            </VButton>
+          </div>
         </div>
       </div>
       <p v-if="notice" class="foot" role="status" data-testid="dock-start-notice">{{ notice }}</p>
@@ -145,24 +148,38 @@ function onKey(event: KeyboardEvent) {
 }
 
 .bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
   gap: var(--vr-space-2);
   padding: var(--vr-space-2) var(--vr-space-3) var(--vr-space-3);
   font-size: var(--vr-font-size-xs);
 }
 
-.spacer {
-  flex: 1;
+.choices,
+.launch {
+  display: flex;
+  align-items: center;
+  gap: var(--vr-space-2);
+}
+
+.choices {
+  flex-wrap: wrap;
+}
+
+.choices > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .enter {
   color: var(--vr-color-text-subtle);
+  white-space: nowrap;
 }
 
 .foot {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
 }
