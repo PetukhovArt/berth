@@ -1,0 +1,131 @@
+import { computed, shallowRef, watch } from 'vue';
+import { AGENT_KIND_LABEL, type SessionState } from '../../../entities/session';
+import { compareText, t, useI18n } from '../../../shared/lib/i18n/i18n';
+import { bucketOf } from './dateGroups';
+import type { WorkNode } from './tree';
+
+export const VIEW_GROUPS = ['layout', 'worktree', 'project', 'status', 'flat'] as const;
+export const VIEW_ORDERS = ['recent', 'oldest', 'name'] as const;
+export const VIEW_STATUSES = ['running', 'replies', 'finished', 'closed', 'archived'] as const;
+export const VIEW_AGENTS = Object.keys(AGENT_KIND_LABEL) as (keyof typeof AGENT_KIND_LABEL)[];
+type ViewStatus = (typeof VIEW_STATUSES)[number];
+export type SessionView = { id: string; name: string; group: (typeof VIEW_GROUPS)[number]; sort: (typeof VIEW_ORDERS)[number]; statuses: ViewStatus[]; project: string; agent: string; showRecent: boolean };
+
+const BASE: SessionView = { id: 'recent', name: '', group: 'layout', sort: 'recent', statuses: [], project: '', agent: '', showRecent: false };
+const BUILTINS: SessionView[] = [BASE, { ...BASE, id: 'projects', group: 'worktree' }, { ...BASE, id: 'active', group: 'status', statuses: ['running', 'replies'] }];
+const VIEWS_KEY = 'berth.tree.sessionViews';
+const VIEW_KEY = 'berth.tree.sessionView';
+const LAYOUT_KEY = 'berth.tree.sessionLayout';
+const text = (value: unknown) => typeof value === 'string';
+function readViews(): SessionView[] {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(VIEWS_KEY) ?? '[]');
+    return Array.isArray(raw) ? raw.filter((v): v is SessionView => v && text(v.id) && text(v.name) && VIEW_GROUPS.includes(v.group) && VIEW_ORDERS.includes(v.sort) && Array.isArray(v.statuses) && v.statuses.every((s: ViewStatus) => VIEW_STATUSES.includes(s)) && text(v.project) && text(v.agent) && typeof v.showRecent === 'boolean') : [];
+  } catch {
+    return [];
+  }
+}
+
+const saved = shallowRef(readViews());
+export const activeSessionViewId = shallowRef(localStorage.getItem(VIEW_KEY) ?? BASE.id);
+export const sessionLayout = shallowRef<'recent' | 'tree'>(localStorage.getItem(LAYOUT_KEY) === 'tree' ? 'tree' : 'recent');
+export const sessionQuickStatus = shallowRef<ViewStatus | ''>('');
+export const sessionViews = computed(() => [...BUILTINS, ...saved.value]);
+export const activeSessionView = computed(() => sessionViews.value.find((view) => view.id === activeSessionViewId.value) ?? BASE);
+watch(saved, (views) => localStorage.setItem(VIEWS_KEY, JSON.stringify(views)));
+watch(activeSessionViewId, (id) => localStorage.setItem(VIEW_KEY, id));
+watch(sessionLayout, (layout) => localStorage.setItem(LAYOUT_KEY, layout));
+
+export function saveSessionView(input: SessionView) {
+  const name = input.name.trim();
+  if (!name) return;
+  const prev = saved.value.find((v) => v.id === input.id);
+  const view = { ...input, id: prev?.id ?? crypto.randomUUID(), name };
+  saved.value = prev ? saved.value.map((v) => v.id === view.id ? view : v) : [...saved.value, view];
+  activeSessionViewId.value = view.id;
+}
+
+export function removeSessionView(id: string) {
+  saved.value = saved.value.filter((v) => v.id !== id);
+  if (activeSessionViewId.value === id) activeSessionViewId.value = BASE.id;
+}
+
+type Row = { node: WorkNode; project: string; path: string; at: number; status: ViewStatus; agent: string };
+const ARCHIVE = new Set(['archived', 'archived-external']);
+const viewStatus = (node: WorkNode, status?: SessionState['status']): ViewStatus => {
+  if (ARCHIVE.has(node.kind)) return 'archived';
+  if (node.kind === 'ended-session' || status === 'closed') return 'closed';
+  if (status === 'running') return 'running';
+  if (status === 'needs_feedback' || status === 'limit') return 'replies';
+  return 'finished';
+};
+
+export function projectSessionView(nodes: readonly WorkNode[], states: ReadonlyMap<string, SessionState>, view: SessionView, layout: 'recent' | 'tree', quick: ViewStatus | '', now: Date, pruned: boolean): WorkNode[] {
+  const joined = (a: string, b: string) => [a, b].filter(Boolean).join(' › ');
+  const rows: Row[] = [];
+  const matches = (row: Row) => (!view.project || view.project === row.project) && (!view.agent || view.agent === row.agent) && (!view.statuses.length || view.statuses.includes(row.status)) && (!quick || quick === row.status);
+  const hasFilters = !!(quick || view.statuses.length || view.project || view.agent);
+  const order = (a: Row, b: Row) => (view.sort === 'name' ? 0 : Number(!a.at) - Number(!b.at) || (view.sort === 'oldest' ? a.at - b.at : b.at - a.at)) || compareText(a.node.label, b.node.label);
+  const byId = new Map<string, Row>();
+  const traverse = (list: readonly WorkNode[], project = '', itemPath = ''): WorkNode[] => {
+    const result = list.flatMap((node): WorkNode[] => {
+      if (node.children) {
+        const path = ['workspace', 'project', 'worktree', 'work-item', 'folder', 'folders'].includes(node.kind) ? joined(itemPath, node.label) : itemPath;
+        const children = traverse(node.children, node.kind === 'project' ? node.data?.projectId ?? '' : project, path);
+        if (!children.length && (hasFilters || pruned)) return [];
+        return [{ ...node, children, defaultExpanded: hasFilters || node.defaultExpanded }];
+      }
+      const { session, external, linked, activityAt } = node.data ?? {};
+      if (!session && !external) return [node];
+      const state = states.get(session?.key ?? node.id);
+      const at = Math.max(activityAt ?? 0, state?.since ?? 0, session?.changedAt ?? 0, linked?.updated_at ?? 0, external?.updated_at ?? 0);
+      const status = viewStatus(node, state?.status ?? session?.status ?? external?.status);
+      const row = { node, project, path: joined(itemPath, node.data?.where && !itemPath.endsWith(node.data.where) ? node.data.where : ''), at, status, agent: linked?.harness ?? session?.kind ?? external?.harness ?? '' };
+      if (!matches(row)) return [];
+      rows.push(row);
+      byId.set(node.id, row);
+      return [node];
+    });
+    if (view.sort === 'recent' && view.group === 'layout') return result;
+    return result.sort((a, b) => {
+      const first = byId.get(a.id);
+      const second = byId.get(b.id);
+      return first && second ? order(first, second) : Number(!first) - Number(!second);
+    });
+  };
+  const tree = traverse(nodes);
+  const { formatDate, formatTime } = useI18n();
+  const date = (at: number) => !at ? '' : bucketOf(at, now) === 'today' ? formatTime(at) : formatDate(at, { month: 'short', day: 'numeric' });
+  const leaf = (row: Row, prefix = '', path = row.path): WorkNode => ({
+    ...row.node,
+    id: prefix + row.node.id,
+    data: { ...row.node.data, ...(row.node.data?.session ? { shown: row.node.data.shown ?? row.node.data.session.name } : {}), where: path, when: date(row.at) },
+  });
+  const visible = rows.filter((row) => row.status !== 'archived' || quick === 'archived' || view.statuses.includes('archived')).sort(order);
+  const groups = (keyer: (row: Row) => string, label: (key: string) => string): WorkNode[] => {
+    const byKey = new Map<string, WorkNode[]>();
+    for (const row of visible) {
+      const key = keyer(row);
+      const next = byKey.get(key);
+      if (next) next.push(leaf(row));
+      else byKey.set(key, [leaf(row)]);
+    }
+    return [...byKey].map(([key, children]) => ({ id: `session-view:${view.group}:${key}`, kind: 'session-view', label: label(key), children, defaultExpanded: true }));
+  };
+  let main: WorkNode[];
+  if (view.group === 'worktree' || (view.group === 'layout' && layout === 'tree')) main = tree;
+  else if (view.group === 'flat' || (view.group === 'layout' && view.sort !== 'recent')) main = visible.map((row) => leaf(row));
+  else if (view.group === 'status') main = groups((row) => row.status, (id) => t(`workbench.sessionView.${id as ViewStatus}`));
+  else if (view.group === 'project') {
+    const labels = new Map<string, string>();
+    const gather = (list: readonly WorkNode[]) => list.forEach((node) => {
+      if (node.kind === 'project' && node.data?.projectId) labels.set(node.data.projectId, node.label);
+      if (node.children) gather(node.children);
+    });
+    gather(tree);
+    main = groups((row) => row.project, (id) => labels.get(id) ?? t('workbench.notInProject'));
+  } else main = groups((row) => row.at ? bucketOf(row.at, now) : 'undated', (id) => id === 'undated' ? t('workbench.sessionView.undated') : t(`workbench.dates.${id as ReturnType<typeof bucketOf>}`));
+  if (!view.showRecent || (view.group === 'layout' && layout === 'recent') || !visible.some((row) => row.at)) return main;
+  const recent = [...visible].filter((row) => row.at).sort((a, b) => b.at - a.at).slice(0, 5);
+  return [{ id: 'session-view:top', kind: 'session-view', label: t('workbench.sessionView.recent'), children: recent.map((row) => leaf(row, 'recent:')), defaultExpanded: true }, ...main];
+}

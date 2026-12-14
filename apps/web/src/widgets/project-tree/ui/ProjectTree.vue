@@ -12,6 +12,7 @@ import EndedRow from './EndedRow.vue';
 import ExternalSessionRow from './ExternalSessionRow.vue';
 import MarkdownPicker from './MarkdownPicker.vue';
 import SessionRow from './SessionRow.vue';
+import SessionViewControls from './SessionViewControls.vue';
 import WorkspaceWorktreeMark from './WorkspaceWorktreeMark.vue';
 import WorkItemActions from './WorkItemActions.vue';
 import { useExternalSessions, NavNotices, openChannelFor, StatusIcon, useOpenWorkspace, useSessionDock } from '../../../entities/session';
@@ -31,7 +32,7 @@ import { useDock } from '../../../shared/model/dock';
 import { InboxSection, OpenChannelAction, useMrChannelKey } from '../../../features/attention';
 import { ChannelsSection } from '../../../features/channels';
 import { startCreate } from '../../../features/new-session';
-import { openLeaf, type ReviewMeta, type ReviewVerdict, type WorkNode, treeLiveOnly, treeProjectsCollapsed, treeQuery, treeTab, useWorkTree } from '../../../features/work-tree';
+import { openLeaf, type ReviewMeta, type ReviewVerdict, type WorkNode, activeSessionView, sessionLayout, sessionQuickStatus, treeProjectsCollapsed, treeQuery, treeTab, useWorkTree } from '../../../features/work-tree';
 
 import { reopenFirstRun } from '../../../shared/model/firstRun';
 import UiInput from '../../../shared/ui/UiInput.vue';
@@ -51,10 +52,15 @@ function selectTab(id: string | string[] | null) {
   if (tab) treeTab.value = tab.id;
 }
 
+const projectOptions = computed(() => [...(berth?.entities.value.projects.values() ?? [])]);
+const treeShown = computed(() => activeSessionView.value.group === 'worktree' || (activeSessionView.value.group === 'layout' && sessionLayout.value === 'tree'));
 const filtering = computed(() => treeQuery.value.trim().length > 0);
 const projectsOpen = computed(() => !treeProjectsCollapsed.value || filtering.value);
-const liveShown = computed(() => activeTab.value === 'sessions' && treeLiveOnly.value);
 const external = useExternalSessions();
+const opened = computed(() => {
+  const api = dock.api.value;
+  return dock.shown.value.size && api ? new Set(api.panels.map((panel) => panel.id)) : new Set<string>();
+});
 const selected = computed(() => {
   const key = dock.activeKey.value;
   return key ? (external?.terminalOf.value.get(key) ?? key) : null;
@@ -119,7 +125,6 @@ watch(sidebarSearchRequests, async () => {
 const moreMenu = useTemplateRef<InstanceType<typeof VContextMenu>>('moreMenu');
 const moreItems = computed(() => {
   const items: { key: string; label: string; title?: string; checked?: boolean; command: () => void }[] = [];
-  if (activeTab.value === 'sessions') items.push({ key: 'live-only', label: t('workbench.liveOnly'), checked: treeLiveOnly.value, command: () => (treeLiveOnly.value = !treeLiveOnly.value) });
   if (berth && isDesktop) {
     const title = cleanupRemoving.value ? t('cleanup.removing', { name: cleanupRemoving.value.name }) : cleanupCount.value ? t('cleanup.buttonCount', { count: cleanupCount.value }) : t('cleanup.button');
     items.push({ key: 'cleanup', label: title, command: openCleanup });
@@ -149,6 +154,7 @@ const moreItems = computed(() => {
         </div>
       </div>
     </div>
+    <InboxSection v-if="withInbox" class="pinned-inbox" pinned />
     <label class="filter">
       <Search :size="14" />
       <UiInput ref="filterInput" v-model="treeQuery" v-tooltip="filterTitle" :placeholder="t('workbench.filter')" :aria-label="t('workbench.filter')" data-testid="tree-filter" @keydown.esc="clearFilter" />
@@ -156,7 +162,7 @@ const moreItems = computed(() => {
         <template #icon><X :size="14" /></template>
       </VButton>
     </label>
-    <InboxSection v-if="withInbox && activeTab === 'sessions'" class="pinned-inbox" :query="treeQuery" />
+    <SessionViewControls v-if="activeTab === 'sessions'" :projects="projectOptions" />
     <div class="scroll">
       <NavNotices />
       <MrSessionNotice v-for="run in mrSession.runs.value.values()" :key="run.id" :run="run">
@@ -164,12 +170,13 @@ const moreItems = computed(() => {
       </MrSessionNotice>
       <ChannelsSection v-if="activeTab === 'sessions'" :query="treeQuery" />
       <div v-if="activeTab === 'sessions'" class="section-head" data-testid="project-tree-head">
-        <VButton class="section-toggle" text severity="secondary" size="small" :aria-expanded="projectsOpen" :disabled="filtering" data-testid="project-tree-toggle" @click="treeProjectsCollapsed = !treeProjectsCollapsed">
+        <VButton v-if="treeShown" class="section-toggle" text severity="secondary" size="small" :aria-expanded="projectsOpen" :disabled="filtering" data-testid="project-tree-toggle" @click="treeProjectsCollapsed = !treeProjectsCollapsed">
           <ChevronRight :size="14" class="chevron vr-chevron" />
           <span class="section-title">{{ t('workbench.tree') }}</span>
         </VButton>
+        <span v-else class="section-title">{{ t('workbench.sessions') }}</span>
         <span class="section-actions">
-          <VButton v-if="moreItems.length" v-tooltip="t('workbench.more')" class="icon more" text severity="secondary" size="small" :data-active="liveShown" :aria-label="t('workbench.more')" aria-haspopup="menu" data-testid="tree-more" @click="moreMenu?.show($event)">
+          <VButton v-if="moreItems.length" v-tooltip="t('workbench.more')" class="icon more" text severity="secondary" size="small" :aria-label="t('workbench.more')" aria-haspopup="menu" data-testid="tree-more" @click="moreMenu?.show($event)">
             <template #icon><Ellipsis :size="14" /></template>
           </VButton>
           <VButton v-if="addWorkspaceId" v-tooltip="t('agents.project.add')" class="icon" text severity="secondary" size="small" :aria-label="t('agents.project.add')" data-testid="project-add" @click="projectAdd?.openAdd()">
@@ -179,12 +186,12 @@ const moreItems = computed(() => {
       </div>
       <ProjectActions v-if="activeTab === 'sessions' && addWorkspaceId" ref="projectAdd" :workspace-id="addWorkspaceId" bare @added="treeProjectsCollapsed = false" />
       <ExplorerTree
-        v-show="activeTab !== 'sessions' || projectsOpen"
+        v-show="activeTab !== 'sessions' || !treeShown || projectsOpen"
         :nodes="nodes"
         :storage-key="`berth.tree.expanded.${activeTab}`"
         :label="t('workbench.tree')"
         :selected="selected"
-        :reveal-all="filtering || liveShown"
+        :reveal-all="filtering || (activeTab === 'sessions' && !!sessionQuickStatus)"
         test-id="explorer-tree"
         @open="openLeaf"
       >
@@ -229,11 +236,14 @@ const moreItems = computed(() => {
             :mr="node.data.mr"
             :work-item="node.data.workItem"
             :coordinator="node.data.coordinator"
-            :active="node.id === selected"
+            :active="node.data.session.key === selected"
+            :where="node.data.where"
+            :when="node.data.when"
+            :background="!opened.has(node.data.session.key)"
             @open="(split) => node.data?.session && sessions.openSession(node.data.session, undefined, false, split)"
             @open-conversation="node.data.linked && sessions.openLinkedConversation(node.data.session, node.data.linked)"
           />
-          <ExternalSessionRow v-else-if="node.kind === 'external' && node.data?.external" :session="node.data.external" :when="node.data.when" :active="node.id === dock.activeKey.value" @open="(split) => node.data?.external && sessions.openExternal(node.data.external, split)" />
+          <ExternalSessionRow v-else-if="node.kind === 'external' && node.data?.external" :session="node.data.external" :when="node.data.when" :where="node.data.where" :active="node.id.replace(/^recent:/, '') === dock.activeKey.value" @open="(split) => node.data?.external && sessions.openExternal(node.data.external, split)" />
           <EndedRow v-else-if="node.kind === 'ended-session' && node.data?.session" :session="node.data.session" :where="node.data.where" :shown="node.data.shown" :when="node.data.when" />
           <ArchivedRow v-else-if="node.kind === 'archived' && node.data?.session" :session="node.data.session" :where="node.data.where" />
           <ArchivedExternalRow v-else-if="node.kind === 'archived-external' && node.data?.external" :session="node.data.external" @open="(split) => node.data?.external && sessions.openExternal(node.data.external, split)" />

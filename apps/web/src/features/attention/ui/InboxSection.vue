@@ -11,9 +11,9 @@ import { inboxCollapsed, openNextNeedingYou, settleInbox, snoozeInbox, useInbox,
 
 const { t, formatTime } = useI18n();
 const phone = useIsPhone();
-const props = withDefaults(defineProps<{ query?: string }>(), { query: '' });
+const props = withDefaults(defineProps<{ query?: string; pinned?: boolean }>(), { query: '' });
 const filtering = computed(() => props.query.trim().length > 0);
-const open = computed(() => phone.value || !inboxCollapsed.value || filtering.value);
+const open = computed(() => props.pinned || phone.value || !inboxCollapsed.value || filtering.value);
 
 function toggle() {
   if (!filtering.value) inboxCollapsed.value = !inboxCollapsed.value;
@@ -140,9 +140,13 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
 </script>
 
 <template>
-  <section v-if="total || calm" class="inbox" data-testid="inbox">
+  <section v-if="pinned || total || calm" class="inbox" data-testid="inbox">
     <div class="head">
-      <VButton class="toggle" text severity="secondary" size="small" :aria-expanded="open" :aria-disabled="filtering" data-testid="inbox-toggle" @click="toggle">
+      <div v-if="pinned" class="toggle pinned">
+        <span class="title">{{ t('attention.inbox.title') }}</span>
+        <VBadge v-if="total" class="count" severity="secondary" size="small" :value="total" :max="999" data-testid="inbox-count" />
+      </div>
+      <VButton v-else class="toggle" text severity="secondary" size="small" :aria-expanded="open" :aria-disabled="filtering" data-testid="inbox-toggle" @click="toggle">
         <ChevronRight :size="14" class="chevron vr-chevron" />
         <span class="title">{{ t('attention.inbox.title') }}</span>
         <VBadge v-if="total" class="count" severity="secondary" size="small" :value="open ? total : t('attention.inbox.needYou', { count: total })" :max="999" data-testid="inbox-count" />
@@ -260,6 +264,11 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
   height: 28px;
   padding: 0 4px 0 6px;
   text-align: left;
+}
+
+.toggle.pinned {
+  display: flex;
+  align-items: center;
 }
 
 .toggle[aria-disabled='true'] {

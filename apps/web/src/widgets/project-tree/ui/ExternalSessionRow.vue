@@ -5,7 +5,8 @@ import { copyText } from '../../../shared/lib/atlassian';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { primaryPressed } from '../../../shared/lib/platform';
 import { archiveExternal, externalOrigin, resumeCommand, type ExternalSession, StatusDot, useAction } from '../../../entities/session';
-const props = defineProps<{ session: ExternalSession; active: boolean; when?: string }>();
+import SessionLocation from './SessionLocation.vue';
+const props = defineProps<{ session: ExternalSession; active: boolean; when?: string; where?: string }>();
 const emit = defineEmits<{ open: [split: boolean] }>();
 
 const { t, formatRelative, formatDate } = useI18n();
@@ -38,7 +39,8 @@ const menuItems = computed(() => [
       @contextmenu.prevent="menu?.show($event)"
     >
       <template #leading><StatusDot :status="session.status" :unseen="false" /></template>
-      <VMiddleTruncate class="name" :text="session.title" />
+      <SessionLocation v-if="where" class="name" :name="session.title" :where="where" />
+      <VMiddleTruncate v-else class="name" :text="session.title" />
       <template #trailing><span class="label">{{ session.running ? t(`agents.status.${session.status}`) : (when ?? formatRelative(session.updated_at)) }}</span></template>
     </VRowButton>
     <VContextMenu ref="menu" :model="menuItems">

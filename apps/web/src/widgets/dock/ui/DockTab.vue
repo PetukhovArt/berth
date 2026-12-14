@@ -4,7 +4,7 @@ import type { DockviewPanelApi } from 'dockview-vue';
 import { Factory, FileText, GitPullRequest, Layers, Network, Search, Ticket, Waypoints, Workflow, X } from '../../../shared/ui/icons';
 import { isDirtyPath, settleDirty } from '../../../entities/document';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { METRICS_PANEL, archiveAgent, archiveExternal, deleteAgent, endAgent, useAction, useBerth, isExternalPanel, stopAgent, useExternalSessions, useSessionStates, StatusDot } from '../../../entities/session';
+import { METRICS_PANEL, archiveAgent, archiveExternal, deleteAgent, endAgent, useAction, useBerth, isExternalPanel, useExternalSessions, useSessionStates, StatusDot } from '../../../entities/session';
 import { VButton, VContextMenu, VDialog, VMessage, VMiddleTruncate, vTooltip } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import { useSettings } from '../../../shared/config/settings/store';
@@ -45,9 +45,7 @@ const tabName = () => {
 
 async function close() {
   if (isFilePanel(props.panel.id) && !(await settleDirty([props.panel.id.slice(FILE_PANEL_PREFIX.length)]))) return;
-  const node = session(props.panel.id);
   props.panel.close();
-  if (node?.alive && 'Agent' in node.ref) void stopAgent(node.ref.Agent);
 }
 
 function closeAndEnd() {
@@ -74,7 +72,13 @@ const isAgent = () => {
   return !!node && 'Agent' in node.ref;
 };
 
+const confirmingClose = shallowRef(false);
 const confirmingDelete = shallowRef(false);
+
+function cancelClose() {
+  confirmingClose.value = false;
+  void nextTick(() => tab.value?.querySelector<HTMLElement>('.close')?.focus());
+}
 const deleting = useAction();
 
 async function confirmDelete() {
@@ -112,7 +116,8 @@ const layoutItems = () => {
 };
 const menuItems = computed(() => [
   ...(withLayout.value ? layoutItems() : []),
-  isAgent() ? { key: 'close', label: t('agents.session.end'), command: closeAndEnd } : { key: 'close', label: t('common.close'), command: () => void close() },
+  { key: 'close-tab', label: t('agents.session.closeTab'), command: () => (withLayout.value ? onClose() : void close()) },
+  ...(isAgent() ? [{ key: 'close', label: t('agents.session.end'), command: closeAndEnd }] : []),
   { key: 'archive', label: t('agents.session.archive'), command: closeAndArchive },
   ...(isAgent() ? [{ separator: true }, { key: 'delete', label: t('agents.session.deleteForever'), command: () => (confirmingDelete.value = true) }] : []),
 ]);
@@ -133,12 +138,15 @@ function showTabMenu(event: MouseEvent) {
 }
 
 function onMenuHide() {
-  if (!confirmingDelete.value) tab.value?.querySelector<HTMLElement>('.close')?.focus();
+  if (!confirmingDelete.value && !confirmingClose.value) tab.value?.querySelector<HTMLElement>('.close')?.focus();
   menuOpen.value = false;
 }
 
 function onClose() {
-  if (!archivable()) void close();
+  const node = session(props.panel.id);
+  const status = states.value.get(props.panel.id)?.status ?? node?.status;
+  if (isAgent() && (status === 'running' || status === 'needs_feedback')) confirmingClose.value = true;
+  else if (!archivable()) void close();
   else if (values.value['sessions.archiveOnClose']) (isAgent() ? closeAndEnd : closeAndArchive)();
   else showMenuUnderCloseButton();
 }
@@ -172,6 +180,14 @@ function onClose() {
         <a v-bind="itemProps.action" :class="{ danger: item.key === 'delete' }" :data-testid="item.layout ? `dock-tab-${item.key}` : `session-tab-close-${item.key}`">{{ item.label }}</a>
       </template>
     </VContextMenu>
+    <VDialog v-if="confirmingClose" :visible="true" modal :header="t('agents.session.closeTabTitle')" :style="{ width: '29rem', maxWidth: '95vw' }" data-testid="session-tab-close-confirm" @update:visible="cancelClose">
+      <p class="confirm">{{ t('agents.session.closeTabBody', { name: tabName() }) }}</p>
+      <DialogActions class="actions" :confirm-label="t('agents.session.keepRunning')" confirm-testid="session-tab-keep-running" @cancel="cancelClose" @confirm="close">
+        <template #middle="{ size }">
+          <VButton :label="t('agents.session.end')" :size="size" severity="danger" text data-testid="session-tab-end" @click="closeAndEnd" />
+        </template>
+      </DialogActions>
+    </VDialog>
     <VDialog v-if="confirmingDelete" :visible="true" modal dismissable-mask :header="t('agents.session.confirmDeleteLabel')" :style="{ width: '26rem', maxWidth: '95vw' }" data-testid="session-delete-confirm" @update:visible="cancelDelete">
       <p class="confirm">{{ t((states.get(panel.id)?.alive ?? session(panel.id)?.alive) === false ? 'agents.session.confirmDeleteStopped' : 'agents.session.confirmDelete', { name: session(panel.id)?.name ?? panel.title ?? panel.id }) }}</p>
       <VMessage v-if="deleting.error.value" severity="error" size="small" data-testid="session-error">{{ deleting.error.value }}</VMessage>

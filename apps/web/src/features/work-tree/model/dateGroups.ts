@@ -8,7 +8,7 @@ export type DateGrouping<T> = { loose: T[]; flat: { item: T; bucket: DateBucket 
 
 const dayNumber = (date: Date) => Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000);
 
-function bucketOf(time: number, now: Date): DateBucket {
+export function bucketOf(time: number, now: Date): DateBucket {
   const days = dayNumber(now) - dayNumber(new Date(time));
   if (days <= 0) return 'today';
   if (days === 1) return 'yesterday';

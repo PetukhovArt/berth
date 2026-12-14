@@ -12,6 +12,8 @@ import { workItemPins } from './workItemPins';
 import { loadWorkItemParents, workItemParents } from './workItemLinks';
 import { buildTree, tabCounts, type ReviewMeta, type ReviewNoteView, type ReviewSource, type ReviewState, type Sources, type TreeTab } from './tree';
 
+import { activeSessionView, projectSessionView, sessionLayout, sessionQuickStatus } from './sessionViews';
+
 const DAY_CHECK_MS = 60_000;
 const TAB_KEY = 'berth.tree.tab';
 const OLD_KEYS = ['berth.tree.mode', 'berth.tree.expanded.project', 'berth.tree.expanded.type'];
@@ -51,10 +53,6 @@ export const treeQuery = shallowRef('');
 export const treeTab = shallowRef<TreeTab>(TABS.find((tab) => tab === localStorage.getItem(TAB_KEY)) ?? 'sessions');
 
 watch(treeTab, (tab) => localStorage.setItem(TAB_KEY, tab));
-
-const LIVE_KEY = 'berth.tree.liveOnly';
-export const treeLiveOnly = shallowRef(localStorage.getItem(LIVE_KEY) === '1');
-watch(treeLiveOnly, (on) => localStorage.setItem(LIVE_KEY, on ? '1' : '0'));
 
 const PROJECTS_KEY = 'berth.tree.projectsCollapsed';
 export const treeProjectsCollapsed = shallowRef(localStorage.getItem(PROJECTS_KEY) === '1');
@@ -240,7 +238,10 @@ function createWorkTree(scope: Scope) {
   }, DAY_CHECK_MS);
   scope.add(() => clearInterval(dayTimer));
 
-  const nodes = computed(() => buildTree(sources.value, activeTab.value, treeQuery.value, treeLiveOnly.value, today.value));
+  const nodes = computed(() => {
+    const tree = buildTree(sources.value, activeTab.value, treeQuery.value, false, today.value);
+    return activeTab.value === 'sessions' ? projectSessionView(tree, states.value, activeSessionView.value, sessionLayout.value, sessionQuickStatus.value, today.value, !!treeQuery.value.trim()) : tree;
+  });
   const all = computed(() => buildTree(sources.value, 'all', '', false, today.value));
 
   const failureSince = new Map<string, number>();

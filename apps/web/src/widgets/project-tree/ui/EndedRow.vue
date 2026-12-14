@@ -4,6 +4,7 @@ import { Archive, Trash2 } from '../../../shared/ui/icons';
 import { VButton, VMessage, VMiddleTruncate, VRowButton, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { archiveAgent, deleteAgent, unarchiveAgent, type SessionNode, StatusIcon, useAction, useSessionDock } from '../../../entities/session';
+import SessionLocation from './SessionLocation.vue';
 import SessionDeleteConfirm from './SessionDeleteConfirm.vue';
 const props = defineProps<{ session: SessionNode; where?: string | undefined; shown?: string; when?: string }>();
 
@@ -25,11 +26,12 @@ async function confirmDelete() {
 </script>
 
 <template>
-  <div class="ended" :class="{ timed: when }" data-testid="ended-row" :data-session-id="session.id" :data-busy="action.busy.value">
+  <div class="ended" :class="{ timed: when, located: where }" data-testid="ended-row" :data-session-id="session.id" :data-busy="action.busy.value">
     <div class="line">
       <VRowButton v-tooltip="where ? `${session.name} · ${where}` : session.name" class="open" :disabled="action.busy.value" data-testid="ended-open" @click="open">
         <template #leading><StatusIcon tone="ended" /></template>
-        <span class="title"><VMiddleTruncate :text="shown ?? session.name" /><span v-if="where" class="where"> · {{ where }}</span></span>
+        <SessionLocation v-if="where" :name="shown ?? session.name" :where="where" />
+        <VMiddleTruncate v-else :text="shown ?? session.name" />
         <template v-if="when" #trailing><span class="when" data-testid="ended-when">{{ when }}</span></template>
       </VRowButton>
       <template v-if="!confirming">
@@ -65,19 +67,9 @@ async function confirmDelete() {
   color: var(--vr-color-text);
 }
 
-.title {
-  display: flex;
-  min-width: 0;
-}
-
-.where {
-  flex: 0 6 auto;
-  min-width: 0;
-  overflow: hidden;
-  white-space: pre;
-  text-overflow: ellipsis;
-  font-size: var(--vr-font-size-xs);
-  color: var(--vr-color-text-subtle);
+.located .line {
+  height: auto;
+  min-height: max(28px, var(--vr-row-min));
 }
 
 .when {
