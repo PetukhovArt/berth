@@ -2,6 +2,7 @@ pub mod auto;
 pub mod config;
 pub mod detect;
 pub mod handoff;
+pub mod limit_book;
 pub mod limit_continue;
 pub mod rules;
 
@@ -44,6 +45,9 @@ pub struct ProviderErrors {
     suggestions: Mutex<HashMap<AgentId, RouteSuggestion>>,
     rules: Mutex<Option<LoadedRules>>,
     auto: auto::AutoRoutes,
+    limits: limit_book::LimitBook,
+    handoff_prompts: Mutex<HashMap<AgentId, String>>,
+    screen_quiet_since: Mutex<HashMap<AgentId, (u64, i64)>>,
 }
 
 impl ProviderErrors {
@@ -123,6 +127,24 @@ impl ProviderErrors {
         }
     }
 
+    fn note_screen_end(&self, id: &AgentId, end_seq: u64, now_ms: i64) {
+        let mut quiet = self.screen_quiet_since.lock().unwrap();
+        match quiet.get(id) {
+            Some((seen, _)) if *seen == end_seq => {}
+            _ => {
+                quiet.insert(id.clone(), (end_seq, now_ms));
+            }
+        }
+    }
+
+    fn screen_quiet_since(&self, id: &AgentId) -> Option<i64> {
+        self.screen_quiet_since
+            .lock()
+            .unwrap()
+            .get(id)
+            .map(|(_, since)| *since)
+    }
+
     fn router_file(&self) -> Arc<rules::RouterFile> {
         let path = router_path();
         let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
@@ -200,8 +222,15 @@ fn may_route(status: AgentStatus, error: Option<&ProviderError>) -> bool {
     error.is_some() || matches!(status, AgentStatus::Finished | AgentStatus::NeedsFeedback)
 }
 
-fn stuck_long_enough(status: AgentStatus, error: Option<&ProviderError>, now_ms: i64) -> bool {
-    status != AgentStatus::Running || error.is_some_and(|e| now_ms - e.since_ms >= auto::STUCK_MS)
+fn stuck_long_enough(
+    status: AgentStatus,
+    error: Option<&ProviderError>,
+    screen_quiet_since: Option<i64>,
+    now_ms: i64,
+) -> bool {
+    let lasted = |since: i64| now_ms - since >= auto::STUCK_MS;
+    status != AgentStatus::Running
+        || (error.is_some_and(|e| lasted(e.since_ms)) && screen_quiet_since.is_some_and(lasted))
 }
 
 impl Daemon {
@@ -211,9 +240,28 @@ impl Daemon {
         agent.routed_from = self.store.routed_from(&agent.id).ok().flatten();
     }
 
+    fn route_windows(&self) -> Vec<UsageWindow> {
+        let mut windows = crate::usage_limits::cached();
+        windows.extend(self.provider_errors.limits.as_full_windows(now_ms()));
+        windows
+    }
+
+    fn note_kind_limited(&self, agent: &Agent, error: &ProviderError) {
+        if error.kind == ProviderErrorKind::UsageLimit {
+            self.provider_errors
+                .limits
+                .note(agent.kind, error.resets_at_ms, now_ms());
+        }
+    }
+
     fn set_provider_error(&self, agent: &Agent, found: DetectedError, source: Source) {
         let reset = window_reset(&crate::usage_limits::cached(), agent.kind);
         if self.provider_errors.set(&agent.id, found, source, reset) {
+            if source == Source::TurnEnd {
+                if let Some(error) = self.provider_errors.get(&agent.id) {
+                    self.note_kind_limited(agent, &error);
+                }
+            }
             self.refresh_route_suggestion(agent);
             let _ = self.broadcast_agent(&agent.id);
         }
@@ -278,9 +326,26 @@ impl Daemon {
     }
 
     fn screen_error(&self, agent: &Agent) -> Option<DetectedError> {
+        self.screen_scan(agent).and_then(|(_, found)| found)
+    }
+
+    fn screen_scan(&self, agent: &Agent) -> Option<(u64, Option<DetectedError>)> {
         let session = self.session(&SessionRef::Agent(agent.id.clone()))?;
-        let (_, bytes) = session.snapshot(None);
-        detect::from_screen_text(agent.kind, &detect::screen_text(&bytes))
+        let (base, bytes) = session.snapshot(None);
+        let end_seq = base + bytes.len() as u64;
+        Some((end_seq, self.unechoed_screen_error(agent, &bytes)))
+    }
+
+    fn unechoed_screen_error(&self, agent: &Agent, bytes: &[u8]) -> Option<DetectedError> {
+        let found = detect::from_screen_text(agent.kind, &detect::screen_text(bytes))?;
+        let echoed = self
+            .provider_errors
+            .handoff_prompts
+            .lock()
+            .unwrap()
+            .get(&agent.id)
+            .is_some_and(|prompt| detect::echoes(prompt, &found.message));
+        (!echoed).then_some(found)
     }
 
     fn route_suggestion_for(&self, agent: &Agent) -> Option<RouteSuggestion> {
@@ -295,7 +360,7 @@ impl Daemon {
             return None;
         }
         let file = self.provider_errors.router_file();
-        let windows = crate::usage_limits::cached();
+        let windows = self.route_windows();
         let now = now_ms();
         let role = role_run::pending_launch(&self.store, &agent.id)
             .ok()
@@ -384,11 +449,19 @@ impl Daemon {
         let error = self.provider_errors.get(&agent.id);
         let now = now_ms();
         if !may_route(agent.status, error.as_ref())
-            || !stuck_long_enough(agent.status, error.as_ref(), now)
+            || !stuck_long_enough(
+                agent.status,
+                error.as_ref(),
+                self.provider_errors.screen_quiet_since(&agent.id),
+                now,
+            )
         {
             return;
         }
-        let windows = crate::usage_limits::cached();
+        if let Some(error) = &error {
+            self.note_kind_limited(agent, error);
+        }
+        let windows = self.route_windows();
         let role = role_run::pending_launch(&self.store, &agent.id)
             .ok()
             .flatten();
@@ -451,15 +524,16 @@ impl Daemon {
             if !admission {
                 // Role replacements are bounded by the durable route depth.
                 // A failed new provider must not spend the old source's cooldown.
-                let cooldown_key = role.as_ref().map(|launch| {
-                    format!(
+                let cooldown_key = match &role {
+                    Some(launch) => format!(
                         "factory/{}/{}/{id}/{}",
                         launch.hub_key, launch.work, picked.rule.id
-                    )
-                });
+                    ),
+                    None => format!("{id}/{}", picked.rule.id),
+                };
                 let attempt = auto::Attempt {
                     agent: id,
-                    rule_id: cooldown_key.as_deref().unwrap_or(&picked.rule.id),
+                    rule_id: &cooldown_key,
                     cooldown_ms: picked.cooldown_ms(),
                     hops_before: self.route_depth(id),
                     hop_cap: file.hop_cap_for(stage, role_name),
@@ -567,9 +641,16 @@ impl Daemon {
                             .and_then(|p| detect::from_transcript(&p))
                     })
                     .or_else(|| self.screen_error(&agent));
-                if let Some(found) = found {
-                    tracing::info!(agent = %id, kind = ?found.kind, "provider error at turn end");
-                    self.set_provider_error(&agent, found, Source::TurnEnd);
+                match found {
+                    Some(found) => {
+                        tracing::info!(agent = %id, kind = ?found.kind, "provider error at turn end");
+                        self.set_provider_error(&agent, found, Source::TurnEnd);
+                    }
+                    None => {
+                        if self.provider_errors.limits.lift(agent.kind) {
+                            tracing::info!(agent = %id, kind = ?agent.kind, "limit lifted by a clean turn");
+                        }
+                    }
                 }
                 if let Ok(Some(agent)) = self.store.get_agent(id) {
                     if self.refresh_route_suggestion(&agent) {
@@ -588,10 +669,16 @@ impl Daemon {
         };
         for agent in agents.iter().filter(|a| !a.archived && !a.is_ended()) {
             if agent.status == AgentStatus::Running {
-                match self.screen_error(agent) {
+                let Some((end_seq, found)) = self.screen_scan(agent) else {
+                    continue;
+                };
+                self.provider_errors
+                    .note_screen_end(&agent.id, end_seq, now_ms());
+                match found {
                     Some(found) => {
                         if self.provider_errors.get(&agent.id).is_none() {
                             tracing::info!(agent = %agent.id, kind = ?found.kind, "provider error on screen");
+                            self.recheck_after_stuck(agent);
                         }
                         self.set_provider_error(agent, found, Source::Screen)
                     }
@@ -603,6 +690,26 @@ impl Daemon {
             }
             self.auto_route(agent);
         }
+    }
+
+    fn recheck_after_stuck(self: &Arc<Self>, agent: &Agent) {
+        let daemon = self.clone();
+        let id = agent.id.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(
+                auto::STUCK_MS as u64 + 500,
+            ))
+            .await;
+            let Ok(Some(agent)) = daemon.store.get_agent(&id) else {
+                return;
+            };
+            if let Some((end_seq, _)) = daemon.screen_scan(&agent) {
+                daemon
+                    .provider_errors
+                    .note_screen_end(&id, end_seq, now_ms());
+            }
+            daemon.auto_route_live(&agent).await;
+        });
     }
 
     pub async fn switch_agent_model(
@@ -697,7 +804,7 @@ impl Daemon {
         action: &RouteAction,
     ) -> Option<String> {
         let error = self.provider_errors.get(&agent.id);
-        let windows = crate::usage_limits::cached();
+        let windows = self.route_windows();
         let file = self.provider_errors.router_file();
         rules::pick_for(
             &file,
@@ -875,7 +982,15 @@ impl Daemon {
                 }
             }
             if role.is_none() {
+                self.provider_errors
+                    .handoff_prompts
+                    .lock()
+                    .unwrap()
+                    .insert(new_id.clone(), detect::echo_key(&prompt));
                 self.store.set_routed_from(new_id, id)?;
+                if let Err(error) = self.end_agent(id) {
+                    tracing::warn!(agent = %id, %error, "ending the moved session failed");
+                }
             }
             let limited = role.is_none()
                 && error
@@ -919,7 +1034,7 @@ impl Daemon {
         role: Option<&str>,
     ) -> rules::RouteTarget {
         let file = self.provider_errors.router_file();
-        let windows = crate::usage_limits::cached();
+        let windows = self.route_windows();
         let mut installed = Vec::with_capacity(AgentKind::NATIVE.len());
         for kind in AgentKind::NATIVE {
             if self.cli_available(kind).await {

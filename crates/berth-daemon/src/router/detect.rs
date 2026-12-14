@@ -26,7 +26,7 @@ const COMMON_ANCHORS: &[&str] = &[
 pub fn classify_status(status: u64) -> Option<ProviderErrorKind> {
     Some(match status {
         529 => ProviderErrorKind::Overloaded,
-        429 => ProviderErrorKind::UsageLimit,
+        402 | 429 => ProviderErrorKind::UsageLimit,
         401 | 403 => ProviderErrorKind::Auth,
         500..=599 => ProviderErrorKind::Server,
         _ => return None,
@@ -58,6 +58,9 @@ pub fn classify(text: &str) -> Option<ProviderErrorKind> {
         "weekly limit",
         "spending cap",
         "credit limit",
+        "balance exhausted",
+        "payment required",
+        "402",
         "429",
         "quota",
         "too many requests",
@@ -221,6 +224,21 @@ pub fn from_screen_text(kind: AgentKind, text: &str) -> Option<DetectedError> {
     })
 }
 
+pub fn echo_key(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect::<String>()
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn echoes(typed_key: &str, line: &str) -> bool {
+    let line = echo_key(line);
+    !line.is_empty() && typed_key.contains(&line)
+}
+
 pub fn screen_text(bytes: &[u8]) -> String {
     let start = bytes.len().saturating_sub(SCREEN_TAIL_BYTES);
     let mut parser = vt100::Parser::new(50, 200, 0);
@@ -297,6 +315,31 @@ mod tests {
             "\n",
         );
         assert!(from_transcript_lines(lines).is_none());
+    }
+
+    #[test]
+    fn an_exhausted_grok_balance_is_a_usage_limit() {
+        let line = "API error (status 402 Payment Required): Grok Build usage balance exhausted";
+        assert_eq!(classify(line), Some(ProviderErrorKind::UsageLimit));
+        assert_eq!(classify_status(402), Some(ProviderErrorKind::UsageLimit));
+        assert_eq!(
+            from_screen_text(AgentKind::Grok, line).unwrap().kind,
+            ProviderErrorKind::UsageLimit
+        );
+    }
+
+    #[test]
+    fn a_handoff_prompt_echoed_on_screen_is_not_the_new_agent_error() {
+        let typed = echo_key(
+            "[berth] Continue the task the codex agent 'x' was working on (usage limit).\n\nIt stopped on: You've hit your usage limit. Upgrade to Pro.",
+        );
+        assert!(echoes(&typed, "│ It stopped on: You've hit your usage"));
+        assert!(echoes(&typed, "limit. Upgrade to Pro."));
+        assert!(!echoes(
+            &typed,
+            "API error (status 402 Payment Required): Grok Build usage balance exhausted"
+        ));
+        assert!(!echoes(&typed, "│  "));
     }
 
     #[test]

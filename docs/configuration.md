@@ -382,8 +382,10 @@ then = [{ next_in_chain = {} }]
 ```
 
 `fallback` entries are `kind` or `kind:model`. `next_in_chain` suggests the first entry after the
-Agent's own one, skipping agents whose usage window is at 95% or more, and never wraps around to the
-start. Conditions are `all`, `any`, `not`, `provider_error` (`kinds`, `for_secs`), `limit_used`
+Agent's own one, skipping agents whose usage window is at 95% or more and agents that hit a usage
+limit in any session since the daemon started, and never wraps around to the start. With no such entry
+left, the Agent stays where it is. A usage limit marks its agent until the reset time the error named,
+an hour when it named none, or until a turn of that agent ends without an error. Conditions are `all`, `any`, `not`, `provider_error` (`kinds`, `for_secs`), `limit_used`
 (`pct`, `window_minutes`), `status`, `kind` and `model`. Actions are `next_in_chain`,
 `switch_model = { model = "sonnet" }` and `continue_in = { kind = "codex", model = "..." }`. A
 model downgrade such as opus to sonnet happens only through a rule you write, for example
@@ -394,8 +396,9 @@ never matches, and it is kept as written when the file is saved. A file with a n
 
 `mode = "auto"` applies the suggestion without a click. It stays careful: one switch per Agent per
 turn, no more hops along one task's chain of sessions than `fallback` has entries, a running Agent
-only after its error has lasted a minute, and a rule that switched an Agent waits
-`auto_cooldown_secs` (default 600) before it switches any Agent again. When an Agent moved because
+only after its error has stayed on a screen that printed nothing else for 10 seconds, and a rule that
+switched an Agent waits `auto_cooldown_secs` (default 600) before it switches that Agent again.
+Continuing in another agent, by the router or by a click, ends the session it left. When an Agent moved because
 of a usage limit, the session that took over offers to return to the original agent or model once
 the limit has reset and its turn has ended. That offer is always a chip you click; berth never moves
 a task back on its own. The offer lives in the daemon's memory and is gone after a daemon restart.

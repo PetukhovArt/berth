@@ -309,10 +309,22 @@ async fn serve() -> Result<()> {
                     _ = daemon.shutdown.cancelled() => break,
                     _ = interval.tick() => {
                         daemon.tick_status_machines();
-                        daemon.scan_provider_errors();
                         daemon.continue_after_limits();
                         daemon.reap_prewarmed();
                     }
+                }
+            }
+        });
+    }
+
+    {
+        let daemon = daemon.clone();
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
+            loop {
+                tokio::select! {
+                    _ = daemon.shutdown.cancelled() => break,
+                    _ = interval.tick() => daemon.scan_provider_errors(),
                 }
             }
         });

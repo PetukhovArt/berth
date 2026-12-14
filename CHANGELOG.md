@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+
 - Added voice build setup diagnostics and one-click prerequisite installation and rebuild in Settings > Voice, a chat microphone shortcut to Voice settings when the speech engine is missing, and CMake auto-discovery outside `PATH` in `scripts/install-app.ps1`
 - Added Settings > Voice with Parakeet Ultra (`handy-computer/parakeet-ultra-gguf`) as the default local speech model via `transcribe.cpp`, searchable model catalog with benchmarks, local `.gguf` linking, mic model testing, Silero VAD silence filtering, filler removal, personal and per-repo `.berth/voice-dictionary.json` dictionaries, hardware and idle unload controls, opt-in text-only transcript cleanup, and verified model caching that distinguishes local loading from downloading (#140)
 - Added daemon-owned chat command catalog with command-vs-skill collision diagnostics, verified native `/compact` across Claude, Codex and ACP agents, HTML `/config`, `/skills`, `/plugins` and `/resume` controls, Codex permissions mode and native skill input, correlated FIFO permission/question queues, `--terminal` on `berth start`, and standalone worktree terminal launch from the session header (#141)
@@ -168,6 +169,8 @@
 - Changed the Channels section of the sidebar to list only the Channels you use: shared ones, those of running Agents, those with unread messages or an open question, and the open one; a "N more" row shows the rest, and the sidebar filter still searches them all
 - Changed the Channels section of the sidebar to also keep listed every Channel a person wrote in themselves; posts of Agents, rules and turn summaries do not count
 - Changed the session header to move `Commit and push` into the actions menu and show the agent harness as an icon with its name in a tooltip (#149)
+- Changed the LLM Router to skip agents that hit a usage limit in another session and to stay put when no agent in the fallback chain has usage left
+- Changed the LLM Router to end the session it moved from and to switch about 10 seconds after a limit appears instead of a minute or more
 - Windows: Fixed Antigravity hooks opening a visible PowerShell/Windows Terminal window on each hook event by invoking built-in `curl.exe` directly from `cmd` and passing `-WindowStyle Hidden` to PowerShell hook commands
 - Fixed Enter waiting for the current chat turn even when the agent can receive a new message during it
 - Fixed recently closed sessions appearing in the middle of Ended when a project has several worktrees
@@ -231,6 +234,7 @@
 - Fixed `Ctrl+Shift+R` doing nothing visible: it opens the Reviews tab of the sidebar
 - Fixed a chat session that you moved back from its terminal showing no model, effort and mode pickers and no context meter until the next prompt
 - Fixed the turn summary of a Claude Agent, the coordinator's and the foreman's answer in a Channel, and the Telegram answer repeating the previous turn's answer instead of the one just given
+- Fixed the LLM Router reading Grok's `402 Payment Required` balance error as a generic API error, and the session it continued in taking the error quoted in its handoff prompt for its own
 - Removed the macOS and Linux downloads from releases, which now carry Windows builds only: on macOS and Linux `install.sh` and `berth upgrade` build `berth` from source with cargo, the desktop app builds from source too, and a macOS or Linux app installed from an older release no longer finds updates
 - Removed voice notes and spoken answers from the Telegram chat bridge: the bot takes text messages only and answers a voice note with `I take text messages only.`
 

@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 pub const RETURN_RULE: &str = "Return after the limit reset";
-pub const STUCK_MS: i64 = 60_000;
+pub const STUCK_MS: i64 = 10_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReturnOffer {
