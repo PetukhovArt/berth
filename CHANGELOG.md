@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.28.0 (2026-12-14)
+
 - Added provider retry notices and final request failures in the chat feed, with separate messages for rate limits and exhausted usage budgets
 - Added Recent and Tree session navigation, personal saved views, a pinned Inbox, and a choice to keep agents running when closing active tabs.
 - Added editable chat and sidebar palettes in Settings > Appearance, with live light and dark previews, saved themes, and JSON import and export.
