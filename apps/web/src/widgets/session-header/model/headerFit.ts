@@ -1,6 +1,6 @@
 import { nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue';
 
-const FIT_TIERS = 6;
+const FIT_TIERS = 4;
 const READABLE_TITLE_REM = 8;
 
 export function useHeaderFit(element: Ref<HTMLElement | null>, enabled: Ref<boolean>, title: Ref<HTMLElement | null>, nameFirst = 0) {
