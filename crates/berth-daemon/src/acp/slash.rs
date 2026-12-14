@@ -520,12 +520,14 @@ mod tests {
             AcpItemAt {
                 seq: 1,
                 item: AcpItem::Notice {
+                    diagnostic: None,
                     text: "Session status".into(),
                 },
             },
             AcpItemAt {
                 seq: 2,
                 item: AcpItem::Notice {
+                    diagnostic: None,
                     text: "No context usage reported yet.".into(),
                 },
             },

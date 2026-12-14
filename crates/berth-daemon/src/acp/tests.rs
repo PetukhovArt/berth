@@ -493,6 +493,7 @@ async fn session_info_update_only_renames_when_auto_title_pending() {
         cwd: PathBuf::from("."),
         ready: watch::channel(None).0,
         turn_open: AtomicBool::new(false),
+        retry_notice_shown: AtomicBool::new(false),
         compacting: AtomicBool::new(false),
         can_cancel_compaction: false,
         feedback_queue: Mutex::new(std::collections::VecDeque::new()),
@@ -1345,7 +1346,9 @@ async fn compact_is_forwarded_only_when_the_agent_advertises_the_native_command(
             .acp_transcript(&agent, 0)
             .unwrap()
             .iter()
-            .filter(|at| matches!(&at.item, AcpItem::Notice { text } if text.contains("/compact")))
+            .filter(
+                |at| matches!(&at.item, AcpItem::Notice { text, .. } if text.contains("/compact"))
+            )
             .count(),
         2
     );
@@ -1381,7 +1384,7 @@ async fn compaction_rejects_prompts_before_history_and_refuses_unavailable_cance
     assert!(!items
         .iter()
         .any(|at| matches!(&at.item, AcpItem::User { .. })));
-    assert!(items.iter().any(|at| matches!(&at.item, AcpItem::Notice { text } if text.contains("cannot cancel compaction"))));
+    assert!(items.iter().any(|at| matches!(&at.item, AcpItem::Notice { text, .. } if text.contains("cannot cancel compaction"))));
     daemon.acp.kill(&agent);
 }
 

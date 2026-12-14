@@ -1,5 +1,14 @@
 export const chat = {
   retiredGemini: 'This Gemini CLI conversation is read-only. You can still view its history.',
+  providerDiagnostic: {
+    retry: 'Automatic retry',
+    failed: 'Model request failed',
+    rate_limit: 'The provider is receiving too many requests.',
+    usage_limit: 'The usage limit or spending budget was reached.',
+    auth: 'The provider rejected the credentials or access.',
+    provider_unavailable: 'The provider is temporarily unavailable.',
+    unknown: 'The agent could not complete the request.',
+  },
   tools: {
     read: { one: 'read {count} file', other: 'read {count} files' },
     edit: { one: 'edited {count} file', other: 'edited {count} files' },

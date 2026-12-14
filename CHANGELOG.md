@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added provider retry notices and final request failures in the chat feed, with separate messages for rate limits and exhausted usage budgets
 - Added Recent and Tree session navigation, personal saved views, a pinned Inbox, and a choice to keep agents running when closing active tabs.
 - Added editable chat and sidebar palettes in Settings > Appearance, with live light and dark previews, saved themes, and JSON import and export.
 - Added voice build setup diagnostics and one-click prerequisite installation and rebuild in Settings > Voice, a chat microphone shortcut to Voice settings when the speech engine is missing, and CMake auto-discovery outside `PATH` in `scripts/install-app.ps1`

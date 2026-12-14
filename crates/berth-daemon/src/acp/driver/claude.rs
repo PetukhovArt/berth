@@ -774,7 +774,9 @@ impl ClaudeTranslator {
         if !self.interrupted && !self.steered.is_empty() {
             return;
         }
-        let succeeded = text_at(frame, "subtype") == "success" && frame["is_error"] != json!(true);
+        let succeeded = text_at(frame, "subtype") == "success"
+            && frame["is_error"] != json!(true)
+            && text_at(frame, "terminal_reason") != "api_error";
         if let Some(compact) = self.compacting.take() {
             if self.interrupted || text_at(frame, "terminal_reason") == "aborted_streaming" {
                 out.fail(compact.reply, "compaction interrupted");
@@ -820,10 +822,17 @@ impl ClaudeTranslator {
             );
         } else {
             let message = match text_at(frame, "result") {
-                "" => text_at(frame, "subtype"),
+                "" => frame["errors"]
+                    .as_array()
+                    .and_then(|errors| errors.iter().find_map(Value::as_str))
+                    .unwrap_or_else(|| text_at(frame, "terminal_reason")),
                 text => text,
             };
-            out.fail(id, message);
+            if let Some(status) = frame["api_error_status"].as_i64() {
+                out.fail_with(id, status, message);
+            } else {
+                out.fail(id, message);
+            }
         }
         self.interrupted = false;
         self.steered.clear();
@@ -877,6 +886,15 @@ impl Translator for ClaudeTranslator {
                             json!({"sessionUpdate": "compact_progress", "status": "compacting"}),
                         );
                     }
+                    "api_retry" if self.turn.is_some() && !self.interrupted => {
+                        out.update(
+                            &self.session,
+                            crate::acp::provider_notice::retry_update(
+                                frame["error_status"].as_u64(),
+                                text_at(&frame, "error"),
+                            ),
+                        );
+                    }
                     "compact_boundary" => {
                         if let Some(compact) = self.compacting.as_mut() {
                             compact.boundary_seen = true;
@@ -886,7 +904,9 @@ impl Translator for ClaudeTranslator {
                 }
                 self.note_mode(text_at(&frame, "permissionMode"), out);
             }
-            "assistant" => self.assistant(&frame, out),
+            "assistant" if frame["is_api_error_message"].as_bool() != Some(true) => {
+                self.assistant(&frame, out);
+            }
             "user" => self.user(&frame, out),
             "control_response" => self.control_response(&frame, out),
             "result" => self.result(&frame, out),

@@ -203,7 +203,10 @@ impl Daemon {
             let prompt = input.text.clone();
             let notice = mode == PromptMode::Notice;
             let item = if notice {
-                AcpItem::Notice { text: input.text }
+                AcpItem::Notice {
+                    text: input.text,
+                    diagnostic: None,
+                }
             } else {
                 let checkpoint = daemon.checkpoint_for_prompt(&agent_id).await;
                 daemon.acp_title_from_prompt(&agent_id, &input.text);
@@ -216,6 +219,7 @@ impl Daemon {
                     }),
                 }
             };
+            live.retry_notice_shown.store(false, Ordering::SeqCst);
             let pushed = daemon.acp_push(&agent_id, &live, item);
             *live.prompt_item.lock().unwrap() = pushed;
             daemon.apply_hook_event(&agent_id, HookEvent::UserPromptSubmit, Some(sid.clone()));
@@ -312,6 +316,10 @@ impl Daemon {
                 return;
             }
         }
+        let info = |text| AcpItem::Notice {
+            text,
+            diagnostic: None,
+        };
         let notice = match &outcome {
             Err(RpcError::Closed) => {
                 live.state.lock().unwrap().queue.clear();
@@ -319,20 +327,20 @@ impl Daemon {
                 live.turn_open.store(false, Ordering::SeqCst);
                 return;
             }
-            Err(error) => {
-                tracing::debug!(agent = %agent_id, error = ?error, "turn failed");
-                Some(format!("The turn failed: {error}"))
+            Err(RpcError::Remote { code, message }) => {
+                tracing::debug!(agent = %agent_id, code, "turn failed");
+                Some(super::provider_notice::failure_notice(*code, message))
             }
             Ok(result) => match result.get("stopReason").and_then(Value::as_str) {
                 Some("end_turn") | Some("cancelled") => None,
-                Some("refusal") => Some("The agent refused to continue.".into()),
-                Some("max_tokens") => Some("The turn hit the token limit.".into()),
-                Some("max_turn_requests") => Some("The turn hit its request limit.".into()),
-                other => other.map(|r| format!("The turn stopped: {r}")),
+                Some("refusal") => Some(info("The agent refused to continue.".into())),
+                Some("max_tokens") => Some(info("The turn hit the token limit.".into())),
+                Some("max_turn_requests") => Some(info("The turn hit its request limit.".into())),
+                other => other.map(|r| info(format!("The turn stopped: {r}"))),
             },
         };
-        if let Some(text) = notice {
-            self.acp_push(agent_id, live, AcpItem::Notice { text });
+        if let Some(notice) = notice {
+            self.acp_push(agent_id, live, notice);
         }
         self.apply_hook_event(agent_id, HookEvent::Stop, Some(sid.clone()));
         live.fire_shared_hooks(Fired::stop(&sid));
@@ -375,6 +383,7 @@ impl Daemon {
                         agent_id,
                         live,
                         AcpItem::Notice {
+                            diagnostic: None,
                             text: format!(
                                 "A queued message was not sent: {}",
                                 host_text::plain(&format!("{error:#}"))

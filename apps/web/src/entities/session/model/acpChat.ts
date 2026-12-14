@@ -48,7 +48,10 @@ function toMessages(seq: number, item: AcpItem): TranscriptMessage[] {
   if ('User' in item) return [{ ...base, role: 'user', text: item.User.text, ...(item.User.attachments?.length ? { attachments: item.User.attachments } : {}) }];
   if ('Assistant' in item) return item.Assistant.text.trim() ? [{ ...base, role: 'assistant', text: item.Assistant.text }] : [];
   if ('Thought' in item) return item.Thought.text.trim() ? [{ ...base, role: 'assistant', text: quoted(item.Thought.text) }] : [];
-  if ('Notice' in item) return [{ ...base, role: 'assistant', text: `_${item.Notice.text}_` }];
+  if ('Notice' in item) {
+    const { text, diagnostic } = item.Notice;
+    return [{ ...base, role: 'assistant', text: diagnostic ? text : `_${text}_`, ...(diagnostic ? { diagnostic } : {}) }];
+  }
   if ('Plan' in item) return [];
   const tool = item.Tool;
   const label = [tool.detail, tool.status === 'completed' ? '' : toolStatus(tool.status)].filter(Boolean).join(' · ');

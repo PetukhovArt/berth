@@ -5,7 +5,7 @@ import { useSettings } from '../../../shared/config/settings/store';
 import { getMetrics } from './metrics';
 import { resumeConversation } from './orphans';
 import { withShellBlocks, type ShellMessage } from './shellTags';
-import { archiveExternalSession, describeError, externalArchiveKey, sessionKey, unarchiveExternalSession, useBerth, worktreesOfProject, type Entities, type SessionRef, type SessionStatus } from './berth';
+import { archiveExternalSession, describeError, externalArchiveKey, sessionKey, unarchiveExternalSession, useBerth, worktreesOfProject, type AcpProviderDiagnostic, type Entities, type SessionRef, type SessionStatus } from './berth';
 
 const RESUME_COMMAND = { claude: 'claude --resume', codex: 'codex resume', grok: 'grok --resume', antigravity: 'agy --resume' } as const;
 export type Harness = keyof typeof RESUME_COMMAND;
@@ -24,7 +24,7 @@ export type ExternalSession = {
   berth_pids: number[];
   messages: number;
 };
-export type TranscriptMessage = ShellMessage;
+export type TranscriptMessage = ShellMessage & { diagnostic?: AcpProviderDiagnostic };
 export type ExternalTarget = { projectId: string; projectName: string; worktreeId: string; branch: string; exact: boolean };
 export type Placement = { kind: 'worktree'; projectId: string; worktreeId: string } | { kind: 'project'; projectId: string } | { kind: 'loose'; folder: string };
 

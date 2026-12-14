@@ -139,7 +139,7 @@ pub fn retry_after_secs(text: &str) -> Option<i64> {
             tokens.push(word.to_string());
         }
     }
-    let mut total = 0;
+    let mut total = 0_i64;
     let mut found = false;
     let mut i = 0;
     while i < tokens.len() {
@@ -152,7 +152,7 @@ pub fn retry_after_secs(text: &str) -> Option<i64> {
         };
         match tokens.get(i + 1).and_then(|u| unit_secs(u)) {
             Some(unit) => {
-                total += n * unit;
+                total = total.saturating_add(n.saturating_mul(unit));
                 found = true;
                 i += 2;
             }

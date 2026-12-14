@@ -22,7 +22,34 @@ pub enum AcpItem {
     },
     Notice {
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        diagnostic: Option<ProviderDiagnostic>,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderDiagnostic {
+    pub kind: ProviderDiagnosticKind,
+    pub code: ProviderDiagnosticCode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_secs: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderDiagnosticKind {
+    ProviderRetry,
+    ProviderError,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderDiagnosticCode {
+    RateLimit,
+    UsageLimit,
+    Auth,
+    ProviderUnavailable,
+    Unknown,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

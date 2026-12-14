@@ -859,6 +859,22 @@ impl CodexTranslator {
                     turn.id = str_at(&params["turn"], "id").map(str::to_string);
                 }
             }
+            "error" if params["willRetry"].as_bool() == Some(true) => {
+                let active = self.turn.as_ref().is_some_and(|turn| {
+                    !turn.interrupted
+                        && str_at(params, "turnId").is_none_or(|id| turn.id.as_deref() == Some(id))
+                });
+                if active {
+                    let error = &params["error"];
+                    out.update(
+                        &session,
+                        crate::acp::provider_notice::retry_update(
+                            error_http_status(error),
+                            text_at(error, "message"),
+                        ),
+                    );
+                }
+            }
             "turn/completed" => self.turn_completed(&params["turn"], out),
             _ => {}
         }
@@ -902,8 +918,15 @@ impl CodexTranslator {
         if open.interrupted || status == "interrupted" {
             out.reply(open.reply, json!({"stopReason": "cancelled"}));
         } else if status == "failed" {
-            let message = str_at(&turn["error"], "message").unwrap_or("the turn failed");
-            out.fail(open.reply, message);
+            let error = &turn["error"];
+            let message = str_at(error, "message").unwrap_or("the turn failed");
+            if let Some(status) =
+                error_http_status(error).and_then(|status| i64::try_from(status).ok())
+            {
+                out.fail_with(open.reply, status, message);
+            } else {
+                out.fail(open.reply, message);
+            }
         } else {
             out.reply(
                 open.reply,
@@ -914,6 +937,15 @@ impl CodexTranslator {
             );
         }
     }
+}
+
+fn error_http_status(error: &Value) -> Option<u64> {
+    error["httpStatusCode"].as_u64().or_else(|| {
+        error["codexErrorInfo"]
+            .as_object()?
+            .values()
+            .find_map(|detail| detail["httpStatusCode"].as_u64())
+    })
 }
 
 impl Translator for CodexTranslator {

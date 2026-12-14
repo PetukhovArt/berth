@@ -3,6 +3,15 @@ import type { chat as en } from '../en/chat';
 
 export const chat: Translation<typeof en> = {
   retiredGemini: 'Этот диалог Gemini CLI доступен только для чтения. История сохранена.',
+  providerDiagnostic: {
+    retry: 'Автоматический повтор запроса',
+    failed: 'Запрос к модели не выполнен',
+    rate_limit: 'Слишком много запросов к провайдеру.',
+    usage_limit: 'Достигнут лимит использования или расходов у провайдера.',
+    auth: 'Провайдер не принял учётные данные или не разрешил доступ.',
+    provider_unavailable: 'Провайдер временно недоступен.',
+    unknown: 'Агент не смог завершить запрос.',
+  },
   tools: {
     read: { one: 'прочитан {count} файл', few: 'прочитано {count} файла', many: 'прочитано {count} файлов', other: 'прочитано {count} файла' },
     edit: { one: 'изменён {count} файл', few: 'изменено {count} файла', many: 'изменено {count} файлов', other: 'изменено {count} файла' },

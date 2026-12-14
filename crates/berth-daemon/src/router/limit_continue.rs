@@ -3,7 +3,7 @@ use crate::config::Config;
 use crate::registry::Daemon;
 use crate::store::Store;
 use anyhow::Result;
-use berth_core::acp::AcpItem;
+use berth_core::acp::{AcpItem, ProviderDiagnosticCode, ProviderDiagnosticKind};
 use berth_core::{Agent, AgentId, AgentStatus, Backend, ProviderError, ProviderErrorKind};
 use rusqlite::{params, OptionalExtension};
 use std::sync::Arc;
@@ -127,13 +127,30 @@ pub fn next(f: &Facts) -> Next {
 }
 
 pub fn chat_stop(item: &AcpItem) -> Option<DetectedError> {
-    let AcpItem::Notice { text } = item else {
+    let AcpItem::Notice { text, diagnostic } = item else {
         return None;
     };
-    (detect::classify(text)? == ProviderErrorKind::UsageLimit).then(|| DetectedError {
+    let retry_after_secs = if let Some(diagnostic) = diagnostic {
+        if diagnostic.kind != ProviderDiagnosticKind::ProviderError
+            || !matches!(
+                diagnostic.code,
+                ProviderDiagnosticCode::RateLimit | ProviderDiagnosticCode::UsageLimit
+            )
+        {
+            return None;
+        }
+        diagnostic.retry_after_secs
+    } else {
+        if detect::classify(text)? != ProviderErrorKind::UsageLimit {
+            return None;
+        }
+        detect::retry_after_secs(text)
+    };
+    Some(DetectedError {
         kind: ProviderErrorKind::UsageLimit,
         message: text.clone(),
-        resets_at_ms: detect::retry_after_secs(text).map(|secs| super::now_ms() + secs * 1000),
+        resets_at_ms: retry_after_secs
+            .map(|secs| now_ms().saturating_add(secs.saturating_mul(1000))),
     })
 }
 
@@ -342,7 +359,10 @@ mod tests {
 
     #[test]
     fn only_a_usage_limit_notice_is_a_chat_stop() {
-        let notice = |text: &str| AcpItem::Notice { text: text.into() };
+        let notice = |text: &str| AcpItem::Notice {
+            text: text.into(),
+            diagnostic: None,
+        };
         let found = chat_stop(&notice(
             "The turn failed: You've hit your limit, try again in 2 hours",
         ))

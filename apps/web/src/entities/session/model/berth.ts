@@ -106,7 +106,8 @@ export type AcpExtension = { id: string; name: string; description: string; kind
 type AcpConfigGap = { setting: string; reason: string };
 export type AcpAgentConfig = { provider: string; options: AcpConfigOption[]; gaps: AcpConfigGap[] };
 type AcpRewind = { checkpoint: number | null; after: string | null };
-export type AcpItem = { User: { text: string; attachments?: AcpAttachment[]; rewind?: AcpRewind | null } } | { Assistant: { text: string } } | { Thought: { text: string } } | { Tool: AcpTool } | { Plan: { entries: AcpPlanEntry[] } } | { Notice: { text: string } };
+export type AcpProviderDiagnostic = { kind: 'provider_retry' | 'provider_error'; code: 'rate_limit' | 'usage_limit' | 'auth' | 'provider_unavailable' | 'unknown' };
+export type AcpItem = { User: { text: string; attachments?: AcpAttachment[]; rewind?: AcpRewind | null } } | { Assistant: { text: string } } | { Thought: { text: string } } | { Tool: AcpTool } | { Plan: { entries: AcpPlanEntry[] } } | { Notice: { text: string; diagnostic?: AcpProviderDiagnostic } };
 export type AcpItemAt = { seq: number; item: AcpItem };
 
 const acpListeners = new Set<(agent: string, item: AcpItemAt) => void>();

@@ -15,6 +15,7 @@ mod mcp;
 mod mock;
 mod persist;
 mod prompt;
+mod provider_notice;
 pub mod providers;
 mod questions;
 mod relocate;
@@ -158,6 +159,7 @@ struct AcpLive {
     cwd: PathBuf,
     ready: watch::Sender<SessionReady>,
     turn_open: AtomicBool,
+    retry_notice_shown: AtomicBool,
     compacting: AtomicBool,
     can_cancel_compaction: bool,
     feedback_queue: Mutex<VecDeque<QueuedFeedback>>,
@@ -423,6 +425,7 @@ impl Daemon {
             cwd: cwd.to_path_buf(),
             ready: watch::channel(None).0,
             turn_open: AtomicBool::new(false),
+            retry_notice_shown: AtomicBool::new(false),
             compacting: AtomicBool::new(false),
             can_cancel_compaction,
             feedback_queue: Mutex::new(VecDeque::new()),
@@ -559,6 +562,14 @@ impl Daemon {
         params: &Value,
         read_at: Instant,
     ) {
+        if let Some(notice) = provider_notice::retry_notice(params) {
+            if live.turn_open.load(Ordering::SeqCst)
+                && !live.retry_notice_shown.swap(true, Ordering::SeqCst)
+            {
+                self.acp_push(agent_id, live, notice);
+            }
+            return;
+        }
         let update = map::session_update(params);
         if let map::Update::Title(title) = &update {
             let _ = self.adopt_auto_title(agent_id, title);

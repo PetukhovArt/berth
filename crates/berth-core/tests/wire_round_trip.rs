@@ -187,7 +187,10 @@ fn all_items() -> Vec<AcpItem> {
     items.push(AcpItem::Thought { text: "t".into() });
     items.push(AcpItem::Tool(AcpTool::default()));
     items.push(AcpItem::Plan { entries: vec![] });
-    items.push(AcpItem::Notice { text: "n".into() });
+    items.push(AcpItem::Notice {
+        text: "n".into(),
+        diagnostic: None,
+    });
     items
 }
 

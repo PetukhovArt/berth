@@ -152,6 +152,7 @@ impl Daemon {
                     &agent_id,
                     &live,
                     AcpItem::Notice {
+                        diagnostic: None,
                         text: message.clone(),
                     },
                 );
@@ -248,6 +249,7 @@ impl Daemon {
                 agent_id,
                 live,
                 AcpItem::Notice {
+                    diagnostic: None,
                     text: "The previous conversation could not be resumed; this is a new session."
                         .into(),
                 },
@@ -273,6 +275,7 @@ impl Daemon {
             agent_id,
             live,
             AcpItem::Notice {
+                diagnostic: None,
                 text: message.clone(),
             },
         );
@@ -322,6 +325,7 @@ impl Daemon {
                     &agent_id,
                     &live,
                     AcpItem::Notice {
+                        diagnostic: None,
                         text: format!("Sign-in failed: {e}"),
                     },
                 );
@@ -377,7 +381,14 @@ impl Daemon {
 
     pub(crate) fn acp_notice(&self, agent_id: &AgentId, text: String) {
         if let Some(live) = self.acp.get(agent_id) {
-            self.acp_push(agent_id, &live, AcpItem::Notice { text });
+            self.acp_push(
+                agent_id,
+                &live,
+                AcpItem::Notice {
+                    text,
+                    diagnostic: None,
+                },
+            );
             return;
         }
         let seq = self.store.last_acp_seq(agent_id).unwrap_or(0) + 1;
@@ -385,7 +396,10 @@ impl Daemon {
             agent_id,
             vec![AcpItemAt {
                 seq,
-                item: AcpItem::Notice { text },
+                item: AcpItem::Notice {
+                    text,
+                    diagnostic: None,
+                },
             }],
             None,
         );
