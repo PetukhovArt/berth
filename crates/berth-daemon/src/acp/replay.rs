@@ -86,6 +86,7 @@ enum Call {
         id: u64,
     },
     Stop,
+    StopSession,
     Resume,
     RefreshMcp,
     McpControl {
@@ -347,11 +348,8 @@ impl Run {
                     .acp_send_queued_now(self.agent()?, QueueId(id))
                     .await?
             }
-            Call::Stop => {
-                self.daemon
-                    .stop_agent_or_its_acp_turn(self.agent()?)
-                    .await?
-            }
+            Call::Stop => self.daemon.acp_stop(self.agent()?).await?,
+            Call::StopSession => self.daemon.stop_agent(self.agent()?)?,
             Call::Rewind { seq } => {
                 self.daemon.acp_rewind(self.agent()?, seq).await?;
             }

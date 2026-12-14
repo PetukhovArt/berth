@@ -689,6 +689,10 @@ export async function stopAgent(id: string): Promise<void> {
   await acknowledged({ StopAgent: { id } });
 }
 
+export async function cancelAcpTurn(id: string): Promise<void> {
+  await acknowledged({ CancelAcpTurn: { id } });
+}
+
 export async function unarchiveAgent(id: string): Promise<void> {
   await acknowledged({ UnarchiveAgent: { id } });
 }

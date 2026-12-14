@@ -8,7 +8,7 @@
 {"type":"expect_outbound","label":"session/prompt","frame":{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"s-1"}}}
 {"type":"emit_inbound","label":"chunk","frame":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"first answer"}}}}}
 {"type":"emit_inbound","label":"session/prompt","frame":{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}}
-{"type":"berth","call":{"call":"stop"}}
+{"type":"berth","call":{"call":"stop_session"}}
 {"type":"berth","call":{"call":"resume"}}
 {"type":"expect_outbound","label":"initialize","frame":{"jsonrpc":"2.0","id":1,"method":"initialize"}}
 {"type":"emit_inbound","label":"initialize","frame":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true},"authMethods":[]}}}

@@ -862,6 +862,14 @@ impl Daemon {
     }
 
     pub(crate) async fn acp_stop(self: &Arc<Self>, agent_id: &AgentId) -> Result<()> {
+        self.acp_stop_inner(agent_id, false).await
+    }
+
+    pub(crate) async fn acp_stop_or_kill_idle(self: &Arc<Self>, agent_id: &AgentId) -> Result<()> {
+        self.acp_stop_inner(agent_id, true).await
+    }
+
+    async fn acp_stop_inner(self: &Arc<Self>, agent_id: &AgentId, kill_idle: bool) -> Result<()> {
         let Some(live) = self.acp.get(agent_id) else {
             return Ok(());
         };
@@ -871,7 +879,9 @@ impl Daemon {
         let Some(sid) = live.current_session_id().filter(|_| {
             live.turn_open.load(Ordering::SeqCst) || live.compacting.load(Ordering::SeqCst)
         }) else {
-            self.acp.kill(agent_id);
+            if kill_idle {
+                self.acp.kill(agent_id);
+            }
             return Ok(());
         };
         let cleared = std::mem::take(&mut live.state.lock().unwrap().queue);

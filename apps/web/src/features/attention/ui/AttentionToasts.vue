@@ -1,14 +1,19 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { X } from '../../../shared/ui/icons';
 import { VButton, VRowButton, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { attentionToasts, dismissAttention, openAttention } from '../model/attention';
+
+const toasts = computed(() => [...attentionToasts.value].reverse());
 </script>
 
 <template>
-  <ul v-if="attentionToasts.length" class="toasts" data-testid="attention-toasts">
-    <li v-for="toast in attentionToasts" :key="toast.id" class="toast" :data-kind="toast.kind">
-      <VRowButton class="open" data-testid="attention-toast" @click="openAttention(toast)">{{ toast.text }}</VRowButton>
+  <ul v-if="toasts.length" class="toasts" data-testid="attention-toasts">
+    <li v-for="toast in toasts" :key="toast.id" class="toast" :data-kind="toast.kind">
+      <VRowButton class="open" data-testid="attention-toast" :title="toast.text" @click="openAttention(toast)">
+        <span class="message">{{ toast.text }}</span>
+      </VRowButton>
       <VButton v-tooltip="t('attention.dismiss')" class="close" text severity="secondary" size="small" :aria-label="t('attention.dismiss')" @click="dismissAttention(toast.id)">
         <template #icon><X :size="14" /></template>
       </VButton>
@@ -18,20 +23,24 @@ import { attentionToasts, dismissAttention, openAttention } from '../model/atten
 
 <style scoped>
 .toasts {
-  position: fixed;
-  right: var(--vr-space-4);
-  bottom: var(--vr-space-6);
-  z-index: 1100;
+  align-self: flex-end;
+  flex: none;
+  max-width: min(36rem, calc(100% - 2 * var(--vr-space-4)));
+  max-height: 28vh;
+  overflow: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: var(--vr-space-2);
-  margin: 0;
+  margin: var(--vr-space-2) var(--vr-space-4) var(--vr-space-4);
   padding: 0;
   list-style: none;
 }
 
 .toast {
   display: flex;
+  flex: none;
+  min-width: 0;
   align-items: center;
   gap: var(--vr-space-1);
   padding: var(--vr-space-1);
@@ -44,6 +53,18 @@ import { attentionToasts, dismissAttention, openAttention } from '../model/atten
 }
 
 .open {
+  min-width: 0;
   font-size: inherit;
+}
+
+.message {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.close {
+  flex: none;
 }
 </style>

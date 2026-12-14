@@ -100,6 +100,15 @@ async fn worktree_tree(repo: &Path) -> Result<String> {
 }
 
 async fn listed(repo: &Path, agent: &AgentId) -> Result<Vec<Checkpoint>> {
+    let now = worktree_tree(repo).await.ok();
+    listed_against(repo, agent, now.as_deref()).await
+}
+
+async fn listed_against(
+    repo: &Path,
+    agent: &AgentId,
+    now: Option<&str>,
+) -> Result<Vec<Checkpoint>> {
     let prefix = format!("{REF_ROOT}/{}/", agent.as_str());
     let out = git(
         repo,
@@ -111,7 +120,6 @@ async fn listed(repo: &Path, agent: &AgentId) -> Result<Vec<Checkpoint>> {
         ],
     )
     .await?;
-    let now = worktree_tree(repo).await.ok();
     let mut all: Vec<Checkpoint> = out
         .lines()
         .filter_map(|line| {
@@ -124,7 +132,7 @@ async fn listed(repo: &Path, agent: &AgentId) -> Result<Vec<Checkpoint>> {
                 number,
                 created_at,
                 before_restore,
-                changed: now.as_deref() != Some(tree),
+                changed: now != Some(tree),
             })
         })
         .collect();
@@ -133,10 +141,8 @@ async fn listed(repo: &Path, agent: &AgentId) -> Result<Vec<Checkpoint>> {
 }
 
 async fn take(repo: &Path, agent: &AgentId, before_restore: bool) -> Result<u32> {
-    let temp = TempIndex::seeded_from_worktree(repo).await?;
-    git(repo, Some(&temp.0), &["add", "-A"]).await?;
-    let tree = git(repo, Some(&temp.0), &["write-tree"]).await?;
-    let tree = tree.trim();
+    let tree = worktree_tree(repo).await?;
+    let tree = tree.as_str();
     let subject = if before_restore {
         SUBJECT_BEFORE_RESTORE
     } else {
@@ -148,7 +154,7 @@ async fn take(repo: &Path, agent: &AgentId, before_restore: bool) -> Result<u32>
         args.extend(["-p", parent]);
     }
     let commit = git(repo, None, &args).await?;
-    let existing = listed(repo, agent).await?;
+    let existing = listed_against(repo, agent, Some(tree)).await?;
     let number = existing.first().map_or(1, |c| c.number + 1);
     git(
         repo,

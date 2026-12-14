@@ -1210,18 +1210,21 @@ async fn acp_slash_handles_ui_action_shared_commands_without_forwarding() {
 }
 
 async fn mock_idle_chat() -> (tempfile::TempDir, Arc<Daemon>, AgentId, Arc<super::AcpLive>) {
+    mock_chat_with_steps(vec![]).await
+}
+
+async fn mock_chat_with_steps(
+    steps: Vec<serde_json::Value>,
+) -> (tempfile::TempDir, Arc<Daemon>, AgentId, Arc<super::AcpLive>) {
     let tmp = tempfile::tempdir().unwrap();
     let (daemon, worktree, _) = daemon_in(tmp.path()).await.unwrap();
     let script_path = tmp.path().join("idle.json");
-    std::fs::write(
-        &script_path,
-        json!([
-            {"expect": "initialize", "result": {"protocolVersion": 1, "agentCapabilities": {}}},
-            {"expect": "session/new", "result": {"sessionId": "mock-1"}}
-        ])
-        .to_string(),
-    )
-    .unwrap();
+    let mut script = vec![
+        json!({"expect": "initialize", "result": {"protocolVersion": 1, "agentCapabilities": {}}}),
+        json!({"expect": "session/new", "result": {"sessionId": "mock-1"}}),
+    ];
+    script.extend(steps);
+    std::fs::write(&script_path, json!(script).to_string()).unwrap();
     let provider = AcpProvider {
         id: "mock".into(),
         name: "Mock".into(),
@@ -1254,6 +1257,114 @@ async fn mock_idle_chat() -> (tempfile::TempDir, Arc<Daemon>, AgentId, Arc<super
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chat_stop_cancels_the_turn_without_killing_the_session() {
+    use std::sync::atomic::Ordering;
+
+    let (_tmp, daemon, agent, live) = mock_chat_with_steps(vec![
+        json!({"expect": "session/prompt"}),
+        json!({"send": update("agent_message_chunk", json!({
+            "content": {"type": "text", "text": "first turn running"}
+        }))}),
+        json!({"expect": "session/cancel"}),
+        json!({"reply_to": "session/prompt", "result": {"stopReason": "cancelled"}}),
+        json!({"expect": "session/prompt", "result": {"stopReason": "end_turn"}}),
+    ])
+    .await;
+
+    // An idle click and a stale click after cancellation must preserve the ACP connection.
+    daemon.acp_stop(&agent).await.unwrap();
+    assert!(Arc::ptr_eq(&daemon.acp.get(&agent).unwrap(), &live));
+    daemon.acp_prompt(&agent, "first turn").await.unwrap();
+    tokio::time::timeout(EVENT_WAIT, async {
+        while live.notifications_handled.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    daemon.acp_stop(&agent).await.unwrap();
+    tokio::time::timeout(EVENT_WAIT, async {
+        while live.turn_open.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    daemon.acp_stop(&agent).await.unwrap();
+    assert!(Arc::ptr_eq(&daemon.acp.get(&agent).unwrap(), &live));
+    daemon
+        .acp_prompt(&agent, "next turn in the same session")
+        .await
+        .unwrap();
+    tokio::time::timeout(EVENT_WAIT, async {
+        while live.turn_open.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(Arc::ptr_eq(&daemon.acp.get(&agent).unwrap(), &live));
+    daemon.acp.kill(&agent);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn compact_is_forwarded_only_when_the_agent_advertises_the_native_command() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (daemon, worktree, _) = daemon_in(tmp.path()).await.unwrap();
+    let host = RecordingHost::new("mock compact result");
+    let agent = AgentId::generate();
+    daemon
+        .create_acp_agent_with(
+            agent.clone(),
+            worktree,
+            "chat".into(),
+            antigravity_provider(),
+            false,
+            None,
+            None,
+            host.clone(),
+        )
+        .unwrap();
+    settled(&daemon, &agent).await;
+    let live = daemon.acp.get(&agent).unwrap();
+    assert!(!live.state.lock().unwrap().caps.compact);
+    let advertise = |commands| {
+        let params = json!({"update": {
+            "sessionUpdate": "available_commands_update",
+            "availableCommands": commands
+        }});
+        *live.runtime_commands.lock().unwrap() = super::map::available_commands(&params).unwrap();
+        daemon.acp_refresh_catalog(&agent, &live);
+    };
+    let text = "/compact keep deployment notes";
+    daemon.acp_prompt(&agent, text).await.unwrap();
+    advertise(json!([{"name": "compact", "_meta": {"berth": {"kind": "skill"}}}]));
+    daemon.acp_prompt(&agent, text).await.unwrap();
+    assert_eq!(
+        daemon
+            .acp_transcript(&agent, 0)
+            .unwrap()
+            .iter()
+            .filter(|at| matches!(&at.item, AcpItem::Notice { text } if text.contains("/compact")))
+            .count(),
+        2
+    );
+    assert!(host.prompts.lock().unwrap().is_empty());
+
+    advertise(json!([{"name": "compact", "description": "Compact"}]));
+    daemon.acp_prompt(&agent, text).await.unwrap();
+    tokio::time::timeout(EVENT_WAIT, async {
+        while host.prompts.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("compact did not reach the provider as a prompt");
+    assert_eq!(host.prompts.lock().unwrap()[0][0]["text"], text);
+    daemon.acp.kill(&agent);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn compaction_rejects_prompts_before_history_and_refuses_unavailable_cancel() {
     use std::sync::atomic::Ordering;
 
@@ -1264,7 +1375,7 @@ async fn compaction_rejects_prompts_before_history_and_refuses_unavailable_cance
     assert!(error.to_string().contains("Wait for compaction"));
     daemon.acp_prompt(&agent, "/stop").await.unwrap();
     assert!(live.compacting.load(Ordering::SeqCst));
-    let err = daemon.stop_agent_or_its_acp_turn(&agent).await.unwrap_err();
+    let err = daemon.acp_stop(&agent).await.unwrap_err();
     assert!(err.to_string().contains("cannot cancel compaction"));
     let items = daemon.acp_transcript(&agent, 0).unwrap();
     assert!(!items

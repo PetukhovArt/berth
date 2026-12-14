@@ -72,6 +72,7 @@ pub static PROFILE: Profile = Profile {
         user_prompts_subpath: None,
         shared_user_agents_skills: false,
         native_skill_input: false,
+        prompt_compact: false,
         writable_skills_rpc: false,
         writable_plugins_settings: true,
         mcp_config_home_paths: &[],

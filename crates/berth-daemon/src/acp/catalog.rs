@@ -39,6 +39,14 @@ pub fn build(
     )
 }
 
+pub(super) fn is_native_compact(command: &AcpCommand) -> bool {
+    command.source.as_deref() == Some("runtime")
+        && command
+            .name
+            .trim_start_matches('/')
+            .eq_ignore_ascii_case("compact")
+}
+
 pub(crate) fn build_with_user_dir(
     profile: &'static crate::agent::Profile,
     cwd: &Path,
@@ -86,7 +94,9 @@ pub(crate) fn build_with_user_dir(
 
     for cmd in runtime_commands {
         let key = cmd.name.trim_start_matches('/').to_ascii_lowercase();
-        if key == "compact" && !caps.compact {
+        if key == "compact"
+            && !(caps.compact || profile.catalog.prompt_compact && is_native_compact(cmd))
+        {
             continue;
         }
         push_command(
@@ -1070,24 +1080,33 @@ mod tests {
     }
 
     #[test]
-    fn runtime_compact_is_gated_by_caps_compact() {
+    fn native_runtime_compact_does_not_require_a_private_rpc_capability() {
         let dir = tempdir().unwrap();
-        let runtime = vec![AcpCommand {
-            name: "compact".into(),
-            description: "Compact".into(),
-            action: None,
-            source: Some("runtime".into()),
-        }];
-        let built = build_with_user_dir(
-            crate::agent::of(AgentKind::Grok),
-            dir.path(),
-            None,
-            &ChatCaps::default(),
-            &[],
-            &[],
-            &runtime,
-        );
-        assert!(!built.commands.iter().any(|c| c.name == "compact"));
+        for (kind, source, available) in [
+            (AgentKind::Antigravity, "runtime", true),
+            (AgentKind::Antigravity, "runtime-skill", false),
+            (AgentKind::Grok, "runtime", false),
+        ] {
+            let runtime = [AcpCommand {
+                name: "compact".into(),
+                description: "Compact".into(),
+                action: None,
+                source: Some(source.into()),
+            }];
+            let built = build_with_user_dir(
+                crate::agent::of(kind),
+                dir.path(),
+                None,
+                &ChatCaps::default(),
+                &[],
+                &[],
+                &runtime,
+            );
+            assert_eq!(
+                built.commands.iter().any(|c| c.name == "compact"),
+                available
+            );
+        }
     }
 
     #[test]

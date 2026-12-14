@@ -1779,6 +1779,9 @@ async fn handle_client(
                     )
                     .await;
                 }
+                ClientRequest::CancelAcpTurn { req_id, id } => {
+                    reply_done(&out_tx, req_id, daemon.acp_stop(&id).await).await;
+                }
                 ClientRequest::ArchiveExternalSession {
                     req_id,
                     kind,

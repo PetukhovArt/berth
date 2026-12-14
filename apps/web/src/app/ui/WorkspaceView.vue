@@ -83,6 +83,7 @@ watch(
       </main>
       <MobileNav v-if="mobile" class="mobile-nav" />
     </div>
+    <AttentionToasts v-if="inTauri" />
     <SearchPopup />
     <UnsavedDialog />
     <UpdateDialog v-if="inTauri" />
@@ -90,7 +91,6 @@ watch(
     <ChangesDialog v-if="inTauri" />
     <CleanupDialog v-if="inTauri" />
     <HotHost />
-    <AttentionToasts v-if="inTauri" />
     <VoiceIndicator />
     <Transition name="palette">
       <CommandPalette v-if="paletteOpen" />

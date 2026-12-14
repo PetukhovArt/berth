@@ -6,7 +6,7 @@ use crate::status::HookEvent;
 use anyhow::{anyhow, bail, Result};
 use berth_core::acp::{AcpItem, Choice, ConfigOption, OptionCategory};
 use berth_core::host_text;
-use berth_core::{AgentId, ContextFill, ServerEvent};
+use berth_core::{AgentId, AgentKind, ContextFill, ServerEvent};
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -153,6 +153,18 @@ impl Daemon {
                 return Ok(true);
             }
             "compact" => {
+                let profile = crate::agent::of(AgentKind::of_provider(&live.provider_id));
+                if !can_compact
+                    && profile.catalog.prompt_compact
+                    && live
+                        .runtime_commands
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .any(super::catalog::is_native_compact)
+                {
+                    return Ok(false);
+                }
                 self.acp_slash_compact(agent_id, live, args, can_compact)
                     .await;
                 return Ok(true);
