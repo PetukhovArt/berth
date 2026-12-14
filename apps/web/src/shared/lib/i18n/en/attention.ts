@@ -58,6 +58,7 @@ export const attention = {
     crashedDetail: 'Exited unexpectedly',
     question: 'question',
     approval: 'approval',
+    approvalTitle: 'Approval',
     planCard: 'plan waits for a decision',
     planQuestions: { one: '{count} question', other: '{count} questions' },
   },

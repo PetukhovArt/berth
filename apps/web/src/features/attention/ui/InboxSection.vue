@@ -2,7 +2,7 @@
 import { computed, shallowRef, useTemplateRef } from 'vue';
 import { ChevronRight, Ellipsis, MessageSquare } from '../../../shared/ui/icons';
 import { useIsPhone, VBadge, VButton, VContextMenu, VMessage, VRowButton, vTooltip } from '../../../shared/ui/kit';
-import { agentName, allowRequest, continueAfterLimit, alwaysAllowRequest, chooseOption, denyRequest, isYesNoPermission, offersAlways, openChannel, openQuestionChannel, restartAgent, StatusIcon, useAction, useHollow, useBerth, useChannelUnread, useOpenQuestions, useSessionDock, type OpenQuestion, type SessionRef } from '../../../entities/session';
+import { agentName, allowRequest, continueAfterLimit, alwaysAllowRequest, chooseOption, denyRequest, HarnessIcon, isYesNoPermission, offersAlways, openChannel, openQuestionChannel, restartAgent, StatusIcon, useAction, useHollow, useBerth, useChannelUnread, useOpenQuestions, useSessionDock, type OpenQuestion, type SessionRef } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { shortAge } from '../../../shared/lib/shortAge';
@@ -66,6 +66,7 @@ const requestOf = (entry: InboxEntry) => {
   const ref = agentRef(entry);
   return ref ? berth?.feedback.value.get(ref.Agent) : undefined;
 };
+const isApproval = (entry: InboxEntry) => entry.kind === 'needs_feedback' && requestOf(entry)?.kind === 'Permission';
 const answering = shallowRef<string | null>(null);
 const answerKeyOf = (entry: InboxEntry) => `${entry.key}:${requestOf(entry)?.request_id ?? ''}`;
 const isAnswering = (entry: InboxEntry) => answering.value === answerKeyOf(entry);
@@ -160,10 +161,13 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
     <div v-if="open && total" class="items" data-testid="inbox-items">
       <div v-for="entry in shown" :key="entry.key" class="item" data-testid="inbox-item" :data-kind="entry.kind" :data-hollow="!!hollow" :data-session-id="entry.node?.id">
         <VRowButton v-tooltip="entry.state.name" class="row" align="start" @click="dock.openKey(entry.key)" @contextmenu.prevent="showMenu($event, entry)">
-          <template #leading><StatusIcon class="status-lead" :status="entry.state.status" :unseen="entry.state.unseen" /></template>
+          <template #leading>
+            <HarnessIcon v-if="isApproval(entry) && entry.state.kind === 'claude'" class="status-lead" harness="claude" :size="14" />
+            <StatusIcon v-else class="status-lead" :status="entry.state.status" :unseen="entry.state.unseen" />
+          </template>
           <span class="body">
             <span class="line">
-              <span class="name">{{ entry.state.name }}</span>
+              <span class="name" data-testid="inbox-item-title">{{ isApproval(entry) ? t('attention.inbox.approvalTitle') : entry.state.name }}</span>
               <span class="age">{{ age(entry.since) }}</span>
             </span>
             <span class="reason"><span class="kind">{{ reason(entry) }}</span><template v-if="entry.place"> · {{ entry.place }}</template></span>

@@ -58,6 +58,7 @@ export const attention = {
     crashedDetail: 'Завершилась неожиданно',
     question: 'вопрос',
     approval: 'согласование',
+    approvalTitle: 'Согласование',
     planCard: 'план ждёт решения',
     planQuestions: { one: '{count} вопрос', few: '{count} вопроса', many: '{count} вопросов', other: '{count} вопроса' },
   },
