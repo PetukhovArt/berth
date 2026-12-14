@@ -1,14 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
+import { computed, onMounted, shallowRef, watch } from 'vue';
 import { VButton, VDialog, VInputText, VMessage, VSelect, VSelectButton, VTag, VTextarea, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { chordJoiner, modifierGlyphs, onlyPrimaryPressed, primaryModifier, primaryPressed } from '../../../shared/lib/platform';
-import { invoke } from '../../../bridge';
 import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, openChannel, placeAgent, resolveLaunchChoice, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices, LaunchChoiceSelect, worktreesOfProject } from '../../../entities/session';
-import { chatAgentFor, useProviders, type Provider } from '../../../shared/api/providers';
+import { useProviders, type Provider } from '../../../shared/api/providers';
 import { useSessionTarget } from '../model/sessionTarget';
 import { useKindStates, type KindState } from '../model/kindStates';
 import { useProjectConversations } from '../model/conversations';
@@ -39,18 +38,12 @@ const ON_BEFORE_PROVIDERS_LOAD: { label: string; value: Kind }[] = [
 const providers = useProviders();
 const kindStates = useKindStates();
 type KindOption = { label: string; value: Kind; state: KindState; disabled: boolean; provider: Provider | null };
-function kindLabel(provider: Provider): string {
-  if (provider.acp) return provider.on_by_default ? provider.name : t('agents.newSession.acpProvider', { name: provider.name });
-  const chat = chatAgentFor(provider.id, providers.value);
-  return chat ? t('agents.newSession.terminalOf', { name: chat.name }) : provider.name;
-}
-
 const KINDS = computed<KindOption[]>(() => {
-  const enabled = providers.value.filter((provider) => provider.enabled);
+  const enabled = providers.value.filter((provider) => provider.acp && provider.enabled);
   const agents: KindOption[] = providers.value.length
     ? enabled.map((provider) => {
         const state = kindStates.stateOf(provider);
-        return { label: kindLabel(provider), value: (provider.acp ? `acp:${provider.id}` : provider.id) as Kind, state, disabled: state !== 'ready', provider };
+        return { label: provider.name, value: `acp:${provider.id}` as AcpKind, state, disabled: state !== 'ready', provider };
       })
     : ON_BEFORE_PROVIDERS_LOAD.map((option) => ({ ...option, state: 'ready' as const, disabled: false, provider: null }));
   return [...agents, { label: t('agents.newSession.terminal'), value: 'terminal', state: 'ready', disabled: false, provider: null }];
@@ -79,15 +72,19 @@ const dialogPt = computed(() =>
 const { values } = useSettings();
 const defaultKind = computed<Kind>(() => {
   const chosen = values.value['sessions.default_kind'];
-  if (chosen === 'terminal') return 'terminal';
-  if (!providers.value.length) return ON_BEFORE_PROVIDERS_LOAD.find((option) => option.value === chosen.replace(/:terminal$/, ''))?.value ?? 'claude';
+  if (!providers.value.length) return ON_BEFORE_PROVIDERS_LOAD.find((option) => option.value === chosen)?.value ?? 'claude';
   const resolved = resolveLaunchChoice(chosen, providers.value);
-  const preferred: Kind = resolved.mode === 'shell' ? 'terminal' : resolved.mode === 'chat' ? `acp:${resolved.provider.id}` : (resolved.nativeKind as Kind);
-  const usable = KINDS.value.find((option) => option.value === preferred && !option.disabled) ?? KINDS.value.find((option) => !option.disabled);
-  return usable?.value ?? 'terminal';
+  const preferred: Kind = resolved.mode === 'chat' ? `acp:${resolved.provider.id}` : (resolved.nativeKind as Kind);
+  const usable = KINDS.value.find((option) => option.value === preferred && !option.disabled) ?? KINDS.value.find((option) => option.value !== 'terminal' && !option.disabled);
+  return usable?.value ?? preferred;
 });
 const picked = shallowRef<Kind | null>(null);
-const kind = computed<Kind>(() => picked.value ?? defaultKind.value);
+const kind = computed<Kind>(() => {
+  const selected = picked.value;
+  if (!selected) return defaultKind.value;
+  if (selected !== 'terminal' && !acpProviderOf(selected) && providers.value.length) return `acp:${selected}`;
+  return selected;
+});
 const name = shallowRef(generatedName(kind.value));
 const model = shallowRef<string | null>(values.value['sessions.default_model']);
 const effort = shallowRef<string | null>(values.value['sessions.default_effort']);
@@ -168,10 +165,8 @@ function toggleExtra(value: Kind) {
   extras.value = extras.value.includes(value) ? extras.value.filter((extra) => extra !== value) : [...extras.value, value];
 }
 
-function pickKind(value: unknown, remapToChat = false): boolean {
-  const chat = remapToChat && typeof value === 'string' ? chatAgentFor(value, providers.value) : null;
-  const wanted = chat ? `acp:${chat.id}` : value;
-  const next = KINDS.value.find((option) => option.value === wanted);
+function pickKind(value: unknown): boolean {
+  const next = KINDS.value.find((option) => option.value === value);
   if (!next || next.disabled) return false;
   if (name.value.trim() === defaultName.value || !name.value.trim()) name.value = generatedName(next.value);
   picked.value = next.value;
@@ -179,28 +174,6 @@ function pickKind(value: unknown, remapToChat = false): boolean {
 }
 
 const optional = (text: string | null) => text?.trim() || null;
-
-const warmWorktree = computed(() => (location.plan.value.kind === 'use' && providers.value.length ? location.plan.value.worktree.id : null));
-
-const warmTarget = computed(() => {
-  const worktree = warmWorktree.value;
-  const chosen = kind.value;
-  if (!worktree || continuing.value || chosenDefinition.value || chosen === 'terminal' || acpProviderOf(chosen)) return null;
-  return { worktree, kind: chosen, model: optional(model.value), effort: optional(effort.value) };
-});
-
-let prewarmTimer: ReturnType<typeof setTimeout> | undefined;
-watch(
-  () => JSON.stringify(warmTarget.value),
-  () => {
-    clearTimeout(prewarmTimer);
-    const target = warmTarget.value;
-    if (!target) return;
-    prewarmTimer = setTimeout(() => invoke<void>('berth_prewarm', target).catch(() => undefined), 150);
-  },
-  { immediate: true },
-);
-onBeforeUnmount(() => clearTimeout(prewarmTimer));
 
 async function continueConversation(background: boolean) {
   const conversation = chosenConversation.value;
@@ -262,6 +235,7 @@ async function place() {
 }
 
 async function submit(background = false) {
+  if (!startable()) return;
   started.value = null;
   placed.value = null;
   if (continuing.value) return continueConversation(background);
@@ -299,7 +273,7 @@ async function submit(background = false) {
               autoTitle: sessionName === defaults[index],
               startingPrompt,
               access: paidByShown.value ? paidBy.requested.value : null,
-              backend: 'terminal',
+              backend: 'chat',
             });
       const created = entitySessionRef(id);
       if (uploads.length && created && 'Agent' in created) await acpPrompt(created.Agent, startingPrompt ?? '', uploads);
@@ -312,30 +286,31 @@ async function submit(background = false) {
 }
 
 function startable(): boolean {
+  if (!continuing.value && !chosenDefinition.value && !KINDS.value.some((option) => option.value === kind.value && !option.disabled)) return false;
   return location.plan.value.kind !== 'incomplete' && !action.busy.value && (!continuing.value || !!chosenConversation.value) && !placeBlocked.value;
 }
 
 function onPromptKey(event: KeyboardEvent) {
   if (phone.value || event.key !== 'Enter' || event.shiftKey || event.isComposing || primaryPressed(event)) return;
   event.preventDefault();
-  if (startable()) void submit();
+  void submit();
 }
 
 function onBranchEnter() {
-  if (startable()) void submit();
+  void submit();
 }
 
 function onFormKey(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.isComposing || !onlyPrimaryPressed(event)) return;
   event.preventDefault();
-  if (startable()) void submit(true);
+  void submit(true);
 }
 
 const starting = shallowRef(!!props.autoStart);
 
 onMounted(async () => {
   if (!props.autoStart) return;
-  if (startable()) await submit();
+  await submit();
   starting.value = false;
 });
 
@@ -621,7 +596,7 @@ function onVisible(visible: boolean) {
           focus="none"
           :confirm-label="continuing ? t('agents.newSession.continueStart') : many ? t('agents.newSession.startMany', { count: kinds.length }) : t('common.create')"
           :busy="action.busy.value"
-          :disabled="location.plan.value.kind === 'incomplete' || (continuing && !chosenConversation) || placeBlocked"
+          :disabled="!startable()"
           cancel-testid="new-session-cancel"
           confirm-testid="new-session-submit"
           @cancel="emit('close')"

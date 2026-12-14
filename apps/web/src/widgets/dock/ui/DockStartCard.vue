@@ -23,9 +23,8 @@ const takesFiles = computed(() => launchChoice.value.mode === 'chat');
 
 const agent = computed(() => {
   const resolved = launchChoice.value;
-  if (resolved.mode === 'shell') return t('agents.newSession.terminal');
   const native = providers.value.find((provider) => !provider.acp && provider.id === resolved.nativeKind)?.name;
-  const name = resolved.mode === 'chat' ? resolved.provider.name : native && resolved.explicitTerminal ? t('agents.newSession.terminalOf', { name: native }) : (native ?? resolved.nativeKind);
+  const name = resolved.mode === 'chat' ? resolved.provider.name : (native ?? resolved.nativeKind);
   const model = values.value['sessions.default_model'];
   return model ? `${name} · ${model}` : name;
 });

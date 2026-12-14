@@ -172,7 +172,7 @@ export function useOpenInSession() {
         const resolved = resolveLaunchChoice(values.value['sessions.default_kind'], rows);
         const chat = resolved.mode === 'chat' ? resolved.provider : null;
         const legacy = resolved.mode === 'chat' && resolved.legacy;
-        const kind: AgentKind = resolved.mode === 'shell' ? 'claude' : resolved.nativeKind;
+        const kind: AgentKind = resolved.nativeKind;
         const model = values.value['sessions.default_model'].trim() || null;
         const effort = values.value['sessions.default_effort'].trim() || null;
         update({ message: t('forge.openSession.step.agent', { kind: chat?.name ?? KIND_LABEL[kind] }) });
@@ -199,7 +199,7 @@ export function useOpenInSession() {
                 effort,
                 autoTitle: false,
                 startingPrompt: prompt,
-                backend: 'terminal',
+                backend: 'chat',
               }),
         );
         if (!created) throw new Problem(t('forge.openSession.errors.failed', { detail: 'CreateAgent' }));

@@ -30,26 +30,6 @@ export async function loadedProviders(): Promise<readonly Provider[]> {
   return providers.value;
 }
 
-const IN_TERMINAL = ':terminal';
-
-export const inTerminal = (kind: string): boolean => kind.endsWith(IN_TERMINAL);
-
-export function enabledNativeAgent(preferred: string, rows: readonly Provider[]): string | null {
-  const id = inTerminal(preferred) ? preferred.slice(0, -IN_TERMINAL.length) : preferred;
-  const native = rows.filter((row) => !row.acp && row.enabled);
-  return (native.find((row) => row.id === id) ?? native[0])?.id ?? null;
-}
-
-export function chatAgentFor(native: string, rows: readonly Provider[]): Provider | null {
-  return rows.find((row) => row.acp && row.enabled && row.on_by_default && row.id === native) ?? null;
-}
-
-export function defaultChatAgent(preferred: string, rows: readonly Provider[]): Provider | null {
-  if (inTerminal(preferred)) return null;
-  const native = enabledNativeAgent(preferred, rows);
-  return legacyChatAgent(preferred, rows) ?? (native ? chatAgentFor(native, rows) : null);
-}
-
 export async function setProviderEnabled(provider: Provider, enabled: boolean): Promise<void> {
   await invoke<void>('providers_write', { id: provider.id, acp: provider.acp, enabled });
   await reloadProviders();
@@ -72,7 +52,3 @@ export function readAcpAgentLog(agent: string): Promise<string> {
 const LEGACY_CHAT_KINDS: ReadonlySet<string> = new Set(['cursor', 'opencode']);
 
 export const isLegacyChatKind = (kind: string): boolean => LEGACY_CHAT_KINDS.has(kind);
-
-export function legacyChatAgent(kind: string, rows: readonly Provider[]): Provider | null {
-  return isLegacyChatKind(kind) ? (rows.find((row) => row.acp && row.enabled && row.id === kind) ?? null) : null;
-}

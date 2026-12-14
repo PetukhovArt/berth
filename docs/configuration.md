@@ -231,14 +231,11 @@ machine, so only a role with `store.team` (Admin by default) can save one.
 
 ## Chat or terminal
 
-A new Claude, Grok or Antigravity session opens in the chat view: berth drives the CLI over a protocol and keeps the
-transcript. Codex opens in its terminal. In New Session the plain name is the chat (`Claude`) and the
-terminal sits beside it (`Claude (terminal)`). A session also switches either way from its row menu
-(`Run in terminal`, `Run in chat mode`) and resumes the same conversation; turns taken in the other view
-are not shown in the chat history. Sessions that already exist, and Resume or Continue of a
-conversation, keep the way they ran.
+New Claude, Codex, Grok and Antigravity sessions start in Chat. Pick an agent once in New Session.
+Use Switch to Terminal or Switch to Chat in the session menu to change how that agent runs.
+The agent resumes its saved conversation when available. Terminal turns do not appear in the Chat history.
 
-Antigravity runs in the chat view over `agy acp` by default. Its terminal stays beside it. A terminal Antigravity session reports its turns through hooks berth adds under `_berthManaged` in
+Antigravity runs over `agy acp` by default. A terminal Antigravity session reports its turns through hooks berth adds under `_berthManaged` in
 `~/.gemini/config/hooks.json`; your own named hooks in that file stay as they are. berth starts
 `agy` with `--dangerously-skip-permissions`, passes `--model`, `--effort` and `--prompt-interactive`,
 resumes it with `--resume` after a restart, and reads the context meter and turn summary from its
@@ -250,7 +247,7 @@ Settings > Providers turns the chat off per agent. By hand it is `config.json`:
 { "providers": { "acp": { "claude": { "enabled": false } } } }
 ```
 
-A new Claude session then opens in its terminal. A `claude` that cannot run as a chat moves its
+This removes Claude from New Session. A `claude` that cannot run as a chat moves its
 session to the terminal on its own, once, and says so in the chat.
 
 ## Chat bridge
@@ -558,10 +555,10 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `terminal.evictHiddenAfter` | `10` | Terminal | minutes a hidden session tab keeps its terminal; after that it frees it and reconnects with history when shown again. `0` keeps terminals |
 | `terminal.cursor_blink` | `true` | Terminal | blinking cursor |
 | `terminal.option_as_meta` | `true` on macOS, `false` elsewhere | Terminal | on macOS, Option+key sends Esc+key, so Option+B, Option+F and Option+Backspace work by word; off, Option types accented characters |
-| `sessions.default_kind` | `claude` | Sessions | the type New Session selects: `claude`, `codex`, `grok`, `antigravity` (each opens in chat when its chat provider is enabled, or in the terminal when off), `claude:terminal`, `codex:terminal`, `grok:terminal`, `antigravity:terminal` (always in the terminal), or `terminal` for a shell without an agent |
+| `sessions.default_kind` | `claude` | Sessions | default agent for Chat: `claude`, `codex`, `grok` or `antigravity`. Old `:terminal` suffixes are ignored. A former shell default selects Claude. |
 | `sessions.default_model` | empty | Sessions | model New Session fills in; empty lets the agent pick |
 | `sessions.default_effort` | empty | Sessions | effort New Session fills in; empty lets the agent pick |
-| `sessions.first_view` | `chat` | Sessions | what an Agent session shows when you open it: its Backend default (`chat` for chat agents, `terminal` for terminal agents), or `channel` when channels are available; the old value `agent` reads as `terminal` |
+| `sessions.first_view` | `chat` | Sessions | open the current agent backend or its `channel` when available. Legacy `agent` and `terminal` values select the current backend. |
 | `sessions.mrPrompt` | empty | Sessions | first prompt of a session opened from a merge request, with `{url}`, `{title}`, `{description}`, `{branch}`, `{target}`, `{issue}` and `{author}`; empty uses the built-in prompt in the interface language |
 | `sessions.mrEndedSession` | `ask` | Sessions | what Open in session does when the merge request's worktree has an ended session and no live one: `ask`, `continue` the ended one, or start a `new` one |
 | `sessions.worktreeBase` | `{}` | Sessions | writes `worktree_base` |

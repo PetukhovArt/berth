@@ -50,10 +50,10 @@ export const agents = {
   },
   session: {
     restart: 'Restart',
-    openInTerminal: 'Run in terminal',
+    openInTerminal: 'Switch to Terminal',
     newWorktreeTerminal: 'New terminal in worktree',
-    backToChat: 'Run in chat mode',
-    switchBackendHint: 'The Agent restarts and keeps its conversation',
+    backToChat: 'Switch to Chat',
+    switchBackendHint: 'Restarts the agent and tries to resume the conversation',
     move: 'Move…',
     end: 'End session',
     archive: 'Archive',
@@ -71,8 +71,6 @@ export const agents = {
   },
   newSession: {
     title: 'New Session',
-    acpProvider: '{name} (ACP)',
-    terminalOf: '{name} (terminal)',
     project: 'Project',
     target: 'Worktree',
     branch: 'Branch',

@@ -24,7 +24,10 @@ function resolve(object: Record<string, unknown>): { values: SettingValues; issu
   const found: string[] = [];
   for (const [key, raw] of Object.entries(object)) {
     if (!isSettingKey(key)) continue;
-    const value = key === 'workbench.hot' && typeof raw === 'string' && LEGACY_HOT_MODES.has(raw) ? 'titlebar' : key === 'sessions.first_view' && raw === 'agent' ? 'terminal' : raw;
+    let value = raw;
+    if (key === 'workbench.hot' && typeof raw === 'string' && LEGACY_HOT_MODES.has(raw)) value = 'titlebar';
+    if (key === 'sessions.first_view' && (raw === 'agent' || raw === 'terminal')) value = 'chat';
+    if (key === 'sessions.default_kind' && typeof raw === 'string') value = raw === 'terminal' ? 'claude' : raw.replace(/:terminal$/, '');
     if (key === 'sessions.default_kind' && typeof value === 'string' && isLegacyChatKind(value)) {
       next[key] = value;
       continue;

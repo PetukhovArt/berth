@@ -53,10 +53,10 @@ export const agents: Translation<typeof en> = {
   },
   session: {
     restart: 'Перезапустить',
-    openInTerminal: 'Запустить в терминале',
+    openInTerminal: 'Переключить на терминал',
     newWorktreeTerminal: 'Новый терминал в worktree',
-    backToChat: 'Запустить в режиме чата',
-    switchBackendHint: 'Агент перезапустится, разговор сохранится',
+    backToChat: 'Переключить на чат',
+    switchBackendHint: 'Агент перезапустится и попробует продолжить разговор',
     move: 'Перенести…',
     end: 'Завершить',
     archive: 'В архив',
@@ -74,8 +74,6 @@ export const agents: Translation<typeof en> = {
   },
   newSession: {
     title: 'Новая сессия',
-    acpProvider: '{name} (ACP)',
-    terminalOf: '{name} (терминал)',
     project: 'Проект',
     target: 'Worktree',
     branch: 'Ветка',

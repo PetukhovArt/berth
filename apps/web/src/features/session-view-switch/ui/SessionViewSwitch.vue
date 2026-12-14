@@ -6,7 +6,7 @@ import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { numberLabel, knownMr, lookupMr } from '../../../entities/merge-request';
 import { lookupChanges } from '../model/worktreeChanged';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { useBerth } from '../../../entities/session';
+import { isChat, useBerth } from '../../../entities/session';
 import { VSelectButton, useIsPhone } from '../../../shared/ui/kit';
 import { FileDiff, GitPullRequest, MessageSquare, MessagesSquare, SquareTerminal } from '../../../shared/ui/icons';
 import { homeView, isAvailable, sessionViewModes, showView, viewOf, worktreeOf, type SessionView, type SessionViewMode } from '../model/sessionView';
@@ -17,6 +17,17 @@ const berth = useBerth();
 const worktree = computed(() => worktreeOf(props.panel.id));
 const current = computed(() => viewOf(props.panel.id));
 const phone = useIsPhone();
+const backend = computed(() => {
+  const ref = berth?.sessions.value.get(props.panel.id)?.ref;
+  const agent = ref && 'Agent' in ref ? berth?.entities.value.agents.get(ref.Agent) : null;
+  if (!agent) return null;
+  return isChat(agent) ? 'chat' : 'terminal';
+});
+
+watch(backend, (next, previous) => {
+  if (next && previous) showView(props.panel.id, next);
+});
+
 const modes = computed(() => {
   const available = sessionViewModes.filter((mode) => isAvailable(props.panel.id, mode.view));
   if (!phone.value) return available;
@@ -35,8 +46,13 @@ watch(
   { immediate: true },
 );
 
+function viewLabel(mode: SessionViewMode): string {
+  if (mode.view === 'chat' && phone.value && backend.value === 'terminal') return t('agents.sessionView.terminal');
+  return t(`agents.sessionView.${mode.view}`);
+}
+
 function label(mode: SessionViewMode): string {
-  const name = t(`agents.sessionView.${mode.view}`);
+  const name = viewLabel(mode);
   const shortcut = shortcutLabel(mode.action);
   return shortcut ? t('agents.sessionView.withShortcut', { name, shortcut }) : name;
 }
@@ -47,7 +63,7 @@ function title(mode: SessionViewMode): string {
 }
 
 const options = computed(() =>
-  modes.value.map((mode) => ({ value: mode.view, label: t(`agents.sessionView.${mode.view}`), title: title(mode), testId: `tab-view-${mode.view}` })),
+  modes.value.map((mode) => ({ value: mode.view, label: viewLabel(mode), title: title(mode), testId: `tab-view-${mode.view}` })),
 );
 
 const selected = computed({

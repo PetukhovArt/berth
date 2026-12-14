@@ -41,7 +41,7 @@ function chatOf(panelId: string): { harness: Harness | 'acp'; sessionId: string;
   const external = useExternalSessions();
   const berth = useBerth();
   const session = berth?.sessions.value.get(panelId);
-  if (!session) return null;
+  if (!session || ('Agent' in session.ref && !phone.value)) return null;
   const linked = external?.linked.value.get(panelId);
   if (linked?.running) return { harness: linked.harness, sessionId: linked.id, terminal: session.ref };
   if (!('Agent' in session.ref)) return null;

@@ -142,7 +142,8 @@
 - Added a mirror of the Hub Store to your company forge: with `[store] mirror` in the team hub's `hub.toml`, the hub pushes `main` to that repository after each change and at start, with a token from `mirror_token_env` or `mirror_token_file` or the hub user's ssh key, never force-pushes, and shows the last pushed commit and the last error to an admin in `GET /store` (#100)
 - Added `insecure_http = true` on a `[[provider]]` of the team hub's `hub.toml` to sign in through an internal OpenID provider, such as GitLab, that serves only plain HTTP, with a warning in the hub log and in Settings > Team (#67)
 - Added chat text zoom: `Ctrl` with the wheel, `mod-=`, `mod--` and `mod-0` in a chat change its text size like in the terminal, kept in the `chat.zoom` setting
-- Changed new Claude, Codex, Grok and Antigravity sessions to start in Chat by default across desktop, daemon, CLI (`berth start`) and MCP (`berth_start`), with explicit `<kind>:terminal` and `--terminal` overrides (#141)
+- Changed New Session to list each agent once and start in Chat. Switch between Chat and Terminal from the session menu.
+- Changed new Claude, Codex, Grok and Antigravity sessions to start in Chat by default across desktop, daemon, CLI (`berth start`) and MCP (`berth_start`), with an explicit `--terminal` CLI override (#141)
 - Changed OpenCode to be hidden from Berth's agent providers and AI connectors for now
 - Changed hold-to-talk dictation in the chat composer to insert the recognised text into the input box instead of sending it right away
 - Changed `run_agent` steps with no explicit `harness` to pick the first installed, non-limited harness (and optional model) from `router.toml`'s `fallback` chain on the Machine instead of defaulting to `claude`

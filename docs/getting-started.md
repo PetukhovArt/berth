@@ -98,11 +98,10 @@ Projects sit in workspaces, named groups of projects shown in the tree. Every in
 
 `Ctrl+Shift+N` (`Cmd+Shift+N` on macOS) opens `New Session`. Pick the project, then where to run: the
 main checkout, an existing worktree, or `New worktree…` with a new branch. Pick the type, and for an
-agent the model, the effort and an optional first prompt. The form selects `Claude (terminal)` unless
-`sessions.default_kind` names another type:
+agent the model, the effort and an optional first prompt. The default agent is Claude. Change it with
+`sessions.default_kind`.
 
-- `Claude`, `Grok` and `Antigravity` run in the Chat view. `Claude (terminal)`, `Grok (terminal)` and `Antigravity (terminal)` run in a terminal.
-- Codex opens in a terminal.
+- Claude, Codex, Grok and Antigravity start in Chat. Use Switch to Terminal or Switch to Chat in the session menu.
 - An ACP agent such as Cursor, OpenCode or Kiro runs in the Chat view once you turn it on in
   Settings → Providers. It has no terminal.
 - A plain terminal runs a shell in the worktree.
@@ -112,8 +111,7 @@ project its own worktree on the new branch, `Read` links the shared read-only ch
 branch, and the session starts in one folder that holds them all. `berth workspace-worktree list` shows
 these folders.
 
-A session opens on its terminal, or on its Chat view when it has no terminal; `sessions.first_view`
-changes that. `Ctrl+Space` then `C`, `T` or `L` shows its Chat view, its terminal or its Channel.
+A session opens on its current backend. Set `sessions.first_view` to `channel` to open its Channel when available.
 
 Under the prompt box of a Claude chat, the model, effort and permission mode pickers change the
 session as it runs, and berth starts it with the same choices when you reopen it. The permission mode

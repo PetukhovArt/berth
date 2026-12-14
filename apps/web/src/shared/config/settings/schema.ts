@@ -282,14 +282,9 @@ export const SETTINGS = {
     category: 'sessions',
     options: [
       { value: 'claude', label: 'settings.def.sessionsDefaultKind.claude' },
-      { value: 'claude:terminal', label: 'settings.def.sessionsDefaultKind.claudeTerminal' },
       { value: 'codex', label: 'settings.def.sessionsDefaultKind.codex' },
-      { value: 'codex:terminal', label: 'settings.def.sessionsDefaultKind.codexTerminal' },
       { value: 'grok', label: 'settings.def.sessionsDefaultKind.grok' },
-      { value: 'grok:terminal', label: 'settings.def.sessionsDefaultKind.grokTerminal' },
       { value: 'antigravity', label: 'settings.def.sessionsDefaultKind.antigravity' },
-      { value: 'antigravity:terminal', label: 'settings.def.sessionsDefaultKind.antigravityTerminal' },
-      { value: 'terminal', label: 'settings.def.sessionsDefaultKind.terminal' },
     ],
   },
   'sessions.default_model': {
@@ -315,7 +310,6 @@ export const SETTINGS = {
     description: 'settings.def.sessionsFirstView.description',
     category: 'sessions',
     options: [
-      { value: 'terminal', label: 'settings.def.sessionsFirstView.terminal' },
       { value: 'chat', label: 'settings.def.sessionsFirstView.chat' },
       { value: 'channel', label: 'settings.def.sessionsFirstView.channel' },
     ],
