@@ -169,6 +169,7 @@
 - Changed the Channels section of the sidebar to also keep listed every Channel a person wrote in themselves; posts of Agents, rules and turn summaries do not count
 - Changed the session header to move `Commit and push` into the actions menu and show the agent harness as an icon with its name in a tooltip (#149)
 - Windows: Fixed Antigravity hooks opening a visible PowerShell/Windows Terminal window on each hook event by invoking built-in `curl.exe` directly from `cmd` and passing `-WindowStyle Hidden` to PowerShell hook commands
+- Fixed Enter waiting for the current chat turn even when the agent can receive a new message during it
 - Fixed recently closed sessions appearing in the middle of Ended when a project has several worktrees
 - Fixed Factory and Work showing every single-session factory ticket in `triage`: the Work Item now moves to the stage of the role subagent the Agent runs and on by its report, and shows `live` while a role works, for Claude Code, Codex, Grok and Antigravity
 - Fixed duplicate voice-model downloads, added wake model recovery without clearing dictation models, and kept old Whisper files during upgrades

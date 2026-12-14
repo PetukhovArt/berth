@@ -15,6 +15,7 @@ pub const SKILLS_CONFIG_WRITE: &str = "_berth/skills_config_write";
 
 const FAILURE_CODE: i64 = -32000;
 pub const INCOMPATIBLE: i64 = -32001;
+pub const STEER_REJECTED: i64 = -32002;
 const STDERR_LINES_IN_FAILURE: usize = 8;
 
 #[derive(Debug, Clone, PartialEq)]

@@ -8,7 +8,7 @@ mod tools;
 use super::options::Model;
 use super::translator::{
     run, text_at, Frame, Outputs, Translator, COMPACT, INCOMPATIBLE, MCP_CONTROL, MCP_STATUS,
-    REWIND, STEER,
+    REWIND, STEER, STEER_REJECTED,
 };
 use super::Driver;
 use crate::acp::providers::AcpProvider;
@@ -390,7 +390,10 @@ impl ClaudeTranslator {
                 self.interrupted = false;
             }
             STEER => {
-                ensure!(self.turn.is_some(), "no turn is open");
+                if self.turn.is_none() || self.interrupted {
+                    out.fail_with(id, STEER_REJECTED, "no turn is open");
+                    return Ok(());
+                }
                 let uuid = new_session_id();
                 out.send_native(&blocks::user_message(prompt_blocks(params)?, Some(&uuid)))?;
                 self.steered.push(uuid);

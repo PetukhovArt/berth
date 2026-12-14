@@ -561,7 +561,7 @@ function handsFree() {
           <div class="tail">
             <ContextMeter v-if="context" :fill="context" />
             <span class="room">
-              <span v-if="!phone" class="keys" data-testid="chat-keys">{{ t(stop && caps ? 'chat.keysQueue' : 'chat.keysHint') }}</span>
+              <span v-if="!phone" class="keys" data-testid="chat-keys">{{ t(stop && !caps?.steer ? 'chat.keysQueue' : 'chat.keysHint') }}</span>
             </span>
             <VButton v-if="talkBlocked" v-tooltip="t(secure ? 'chat.talkUnavailable' : 'chat.talkNeedsHttps')" class="talk blocked" text severity="secondary" rounded size="small" aria-disabled="true" :aria-label="t('chat.talkMode')" data-testid="chat-talk-blocked" @click="explainBlocked">
               <template #icon><Mic :size="14" /></template>

@@ -6,7 +6,7 @@ use super::options::{self, Model};
 use super::shape::{self, ALLOW_ALWAYS, ALLOW_ONCE};
 use super::translator::{
     run, str_at, text_at, Frame, Outputs, Translator, COMPACT, MCP_STATUS, REWIND,
-    SKILLS_CONFIG_WRITE,
+    SKILLS_CONFIG_WRITE, STEER, STEER_REJECTED,
 };
 use super::Driver;
 use crate::acp::providers::AcpProvider;
@@ -80,6 +80,7 @@ enum Pending {
     Models(Then),
     Thread(Then),
     Turn,
+    Steer(Value),
     Mcp(Value),
     Compact(Value),
     SkillsConfigWrite(Value),
@@ -218,7 +219,7 @@ impl CodexTranslator {
             "agentCapabilities": {
                 "sessionCapabilities": {"resume": {}},
                 "promptCapabilities": {"image": images, "embeddedContext": true},
-                "_meta": {"berth": {"rewind": true, "mcp": "list", "compact": true}},
+                "_meta": {"berth": {"rewind": true, "steer": true, "mcp": "list", "compact": true}},
             },
             "authMethods": [],
         })
@@ -343,7 +344,7 @@ impl CodexTranslator {
         Ok(())
     }
 
-    fn begin_turn(&mut self, params: &Value, out: &mut Outputs) -> Result<()> {
+    fn prompt_input(&self, params: &Value) -> Result<Vec<Value>> {
         let blocks = params
             .get("prompt")
             .and_then(Value::as_array)
@@ -384,6 +385,11 @@ impl CodexTranslator {
                 model = model.name
             ));
         }
+        Ok(input)
+    }
+
+    fn begin_turn(&mut self, params: &Value, out: &mut Outputs) -> Result<()> {
+        let input = self.prompt_input(params)?;
         let (approval, sandbox) = self.approval_and_sandbox();
         let mut turn = json!({
             "threadId": self.session(),
@@ -451,6 +457,24 @@ impl CodexTranslator {
                     interrupted: false,
                 });
                 self.run(Then::Prompt(id, params.clone()), out);
+            }
+            STEER => {
+                let Some(turn_id) = self
+                    .turn
+                    .as_ref()
+                    .filter(|turn| !turn.interrupted)
+                    .and_then(|turn| turn.id.as_deref())
+                else {
+                    out.fail_with(id, STEER_REJECTED, "no turn is ready for steering");
+                    return Ok(());
+                };
+                let input = self.prompt_input(params)?;
+                let steer = json!({
+                    "threadId": self.session(),
+                    "expectedTurnId": turn_id,
+                    "input": input,
+                });
+                self.call(out, "turn/steer", steer, Pending::Steer(id))?;
             }
             REWIND => {
                 ensure!(
@@ -591,7 +615,11 @@ impl CodexTranslator {
         let result = match outcome {
             Ok(result) => result,
             Err(message) => {
-                self.failed(pending, &message, out);
+                if let Pending::Steer(id) = pending {
+                    out.fail_with(id, STEER_REJECTED, &message);
+                } else {
+                    self.failed(pending, &message, out);
+                }
                 return Ok(());
             }
         };
@@ -629,6 +657,7 @@ impl CodexTranslator {
                     self.interrupt(out)?;
                 }
             }
+            Pending::Steer(id) => out.reply(id, json!({})),
             Pending::Mcp(id) => {
                 let servers: Vec<Value> = result["data"]
                     .as_array()
@@ -681,7 +710,9 @@ impl CodexTranslator {
                 }
                 out.fail(id, message)
             }
-            Pending::Mcp(id) | Pending::SkillsConfigWrite(id) => out.fail(id, message),
+            Pending::Steer(id) | Pending::Mcp(id) | Pending::SkillsConfigWrite(id) => {
+                out.fail(id, message)
+            }
             Pending::Ignore => {}
         }
     }

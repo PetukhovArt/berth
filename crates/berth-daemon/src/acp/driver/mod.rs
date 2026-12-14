@@ -9,6 +9,7 @@ mod translator;
 pub use shape::elicitation_params;
 pub use translator::{
     COMPACT, INCOMPATIBLE, MCP_CONTROL, MCP_STATUS, REWIND, SKILLS_CONFIG_WRITE, STEER,
+    STEER_REJECTED,
 };
 
 use super::providers::AcpProvider;

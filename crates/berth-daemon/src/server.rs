@@ -1109,7 +1109,9 @@ async fn handle_client(
                     let out_tx = out_tx.clone();
                     tokio::spawn(async move {
                         let asked = daemon.questions_before_prompt(&agent, Some(&text));
-                        let sent = daemon.acp_prompt_with(&agent, &text, attachments).await;
+                        let sent = daemon
+                            .acp_prompt_interactive(&agent, &text, attachments)
+                            .await;
                         let closes = sent.is_ok();
                         reply_done(&out_tx, req_id, sent).await;
                         if closes {

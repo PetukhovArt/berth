@@ -1,5 +1,5 @@
 use super::conn::RpcError;
-use super::driver::{INCOMPATIBLE, STEER};
+use super::driver::{INCOMPATIBLE, STEER, STEER_REJECTED};
 use super::shared_hooks::Fired;
 use super::{files, map, prompt, AcpLive, AUTO_TITLE_CHARS};
 use crate::not_found;
@@ -23,6 +23,7 @@ use std::sync::Arc;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PromptMode {
     User,
+    Interactive,
     Notice,
     RoleDispatch,
 }
@@ -54,6 +55,16 @@ impl Daemon {
             .await
     }
 
+    pub(crate) async fn acp_prompt_interactive(
+        self: &Arc<Self>,
+        agent_id: &AgentId,
+        text: &str,
+        uploads: Vec<AttachmentUpload>,
+    ) -> Result<()> {
+        self.acp_submit(agent_id, text, uploads, PromptMode::Interactive)
+            .await
+    }
+
     pub(crate) async fn acp_instruct(
         self: &Arc<Self>,
         agent_id: &AgentId,
@@ -82,7 +93,9 @@ impl Daemon {
         let live = self.acp_ensure(agent_id)?;
         let sid = live.session_id().await?;
         live.touch();
-        if mode == PromptMode::User && self.acp_slash(agent_id, &live, text).await? {
+        if matches!(mode, PromptMode::User | PromptMode::Interactive)
+            && self.acp_slash(agent_id, &live, text).await?
+        {
             return Ok(());
         }
         ensure!(
@@ -98,6 +111,19 @@ impl Daemon {
             bail!(host_text!("daemon.promptEmpty", "the prompt is empty"));
         }
         let blocks = self.acp_blocks(agent_id, &live, &input).await?;
+        let steer = mode == PromptMode::Interactive
+            && live.turn_open.load(Ordering::SeqCst)
+            && live.state.lock().unwrap().caps.steer;
+        if steer {
+            match self.acp_steer(agent_id, &live, &sid, &input, &blocks).await {
+                Ok(()) => return Ok(()),
+                Err(RpcError::Remote {
+                    code: STEER_REJECTED | -32601,
+                    ..
+                }) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
         let queued = {
             let mut state = live.state.lock().unwrap();
             ensure!(
@@ -124,6 +150,29 @@ impl Daemon {
         }
         self.acp_run_turn(agent_id, &live, sid, input, blocks, mode)
             .await;
+        Ok(())
+    }
+
+    async fn acp_steer(
+        &self,
+        agent_id: &AgentId,
+        live: &AcpLive,
+        sid: &str,
+        input: &PromptInput,
+        blocks: &[Value],
+    ) -> Result<(), RpcError> {
+        live.conn
+            .request(STEER, json!({"sessionId": sid, "prompt": blocks}))
+            .await?;
+        self.acp_push(
+            agent_id,
+            live,
+            AcpItem::User {
+                text: input.text.clone(),
+                attachments: input.attachments.clone(),
+                rewind: None,
+            },
+        );
         Ok(())
     }
 
@@ -415,26 +464,14 @@ impl Daemon {
         };
         self.acp_push_state(agent_id, &live);
         let steered = async {
-            let prompt = self.acp_blocks(agent_id, &live, &queued.prompt).await?;
-            live.conn
-                .request(STEER, json!({"sessionId": sid, "prompt": prompt}))
-                .await
-                .map_err(|error| anyhow!("{error}"))
+            let blocks = self.acp_blocks(agent_id, &live, &queued.prompt).await?;
+            self.acp_steer(agent_id, &live, &sid, &queued.prompt, &blocks)
+                .await?;
+            Ok(())
         }
         .await;
         match steered {
-            Ok(_) => {
-                self.acp_push(
-                    agent_id,
-                    &live,
-                    AcpItem::User {
-                        text: queued.prompt.text,
-                        attachments: queued.prompt.attachments,
-                        rewind: None,
-                    },
-                );
-                Ok(())
-            }
+            Ok(()) => Ok(()),
             Err(error) => {
                 {
                     let mut state = live.state.lock().unwrap();
