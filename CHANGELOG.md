@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added editable chat and sidebar palettes in Settings > Appearance, with live light and dark previews, saved themes, and JSON import and export.
+
 
 - Added voice build setup diagnostics and one-click prerequisite installation and rebuild in Settings > Voice, a chat microphone shortcut to Voice settings when the speech engine is missing, and CMake auto-discovery outside `PATH` in `scripts/install-app.ps1`
 - Added Settings > Voice with Parakeet Ultra (`handy-computer/parakeet-ultra-gguf`) as the default local speech model via `transcribe.cpp`, searchable model catalog with benchmarks, local `.gguf` linking, mic model testing, Silero VAD silence filtering, filler removal, personal and per-repo `.berth/voice-dictionary.json` dictionaries, hardware and idle unload controls, opt-in text-only transcript cleanup, and verified model caching that distinguishes local loading from downloading (#140)

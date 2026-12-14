@@ -2,9 +2,12 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import StyleDictionary from 'style-dictionary';
 
 const themes = [
-  { name: 'light', selector: ':root' },
+  { name: 'light', selector: ':root, .vr-light' },
   { name: 'dark', selector: '.vr-dark' },
 ] as const;
+
+const cssTransforms = StyleDictionary.hooks.transformGroups.css;
+if (!cssTransforms) throw new Error('Missing Style Dictionary CSS transforms');
 
 const FONT_SCALED = new Set(['size', 'leading']);
 const isFontScaled = (token: { path: string[] }) => token.path[0] === 'font' && FONT_SCALED.has(token.path[1] ?? '');
@@ -21,7 +24,7 @@ const config = (source: string[], destination: string, selector: string, filter?
   log: { verbosity: 'silent' as const },
   platforms: {
     css: {
-      transforms: [...StyleDictionary.hooks.transformGroups.css, 'vr/font-scale'],
+      transforms: [...cssTransforms, 'vr/font-scale'],
       prefix: 'vr',
       buildPath: 'generated/',
       files: [{ destination, format: 'css/variables', filter, options: { selector, outputReferences: false } }],

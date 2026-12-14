@@ -139,9 +139,24 @@ watch(
   }
 }
 
+.body {
+  --sidebar-text: var(--vr-theme-sidebar-text, var(--vr-color-text));
+  --sidebar-selected: var(--vr-theme-selected, var(--vr-color-nav-active));
+  --sidebar-panel: var(--vr-theme-panel, var(--vr-color-surface-muted));
+  --sidebar-success: var(--vr-theme-success, var(--vr-status-live));
+  --sidebar-warning: var(--vr-theme-warning, var(--vr-status-feedback));
+  --sidebar-error: var(--vr-theme-error, var(--vr-status-crashed));
+}
+
 .body > .sidebar {
-  background: var(--vr-color-surface);
-  border-right: 1px solid var(--vr-color-border);
+  --vr-color-text: var(--sidebar-text);
+  --vr-color-nav-active: var(--sidebar-selected);
+  --vr-color-surface-muted: var(--sidebar-panel);
+  --vr-status-live: var(--sidebar-success);
+  --vr-status-feedback: var(--sidebar-warning);
+  --vr-status-crashed: var(--sidebar-error);
+  background: var(--vr-theme-sidebar, var(--vr-color-surface));
+  border-right: 1px solid var(--vr-theme-border, var(--vr-color-border));
 }
 
 .pane {

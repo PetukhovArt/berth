@@ -3,6 +3,7 @@ import { DARK_CLASS } from './kit';
 import { SETTINGS } from '../config/settings/schema';
 import { useSettings } from '../config/settings/store';
 import { hostWindow } from '../../bridge';
+import { activePalette, applyPalette } from './themePalette';
 
 const { values, set } = useSettings();
 const scheme = window.matchMedia('(prefers-color-scheme: dark)');
@@ -23,6 +24,7 @@ export function initAppearance(): () => void {
   const root = document.documentElement;
   const stopTheme = watchEffect(() => {
     root.classList.toggle(DARK_CLASS, isDark.value);
+    applyPalette(root, activePalette.value.variants[isDark.value ? 'dark' : 'light']);
     const [red, green, blue] = getComputedStyle(document.body).backgroundColor.match(/\d+(\.\d+)?/g)?.map(Number) ?? [];
     if (red !== undefined && green !== undefined && blue !== undefined) void hostWindow.setBackground([red, green, blue]).catch(() => undefined);
   });

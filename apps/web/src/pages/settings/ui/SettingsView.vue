@@ -14,6 +14,7 @@ import { withViewTransition } from '../../../shared/ui/motion/motion';
 import { leaveSettings, requestedSettingsCategory, viewBeforeSettings } from '../../../shared/model/nav';
 import { useDock } from '../../../shared/model/dock';
 import SettingRow from './SettingRow.vue';
+import ThemePaletteRow from './ThemePaletteRow.vue';
 import { KeymapPanel } from '../../../features/keymap-editor';
 import { RemotePanel, SshMachineRow } from '../../../features/remote-access';
 import { ProvidersPanel } from '../../../features/manage-providers';
@@ -65,6 +66,7 @@ const showChat = computed(() => panelShown('chat', `${t('settings.category.chat'
 const showTeam = computed(() => panelShown('team', `${t('hub.category').toLowerCase()} ${t('hub.keywords')} ${t('access.settings.keywords')}`));
 const showUpdates = computed(() => isDesktop && panelShown('app', `${t('update.category').toLowerCase()} ${t('update.versions.keywords')}`));
 const showSshMachine = computed(() => isDesktop && panelShown('remote', `${t('remote.category').toLowerCase()} ${t('remote.def.ssh.label').toLowerCase()} ${t('remote.def.ssh.keywords')} remote.ssh`));
+const showThemePalette = computed(() => panelShown('appearance', t('settings.palette.keywords')));
 const showDockLayout = computed(() => panelShown('appearance', `${t('settings.category.appearance').toLowerCase()} ${t('settings.layout.keywords')}`));
 const voiceSettingKeywords = computed(() =>
   SETTING_KEYS.filter((key) => SETTINGS[key].category === 'voice')
@@ -235,8 +237,13 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
           </section>
           <section v-for="group in groups" :key="group.id" v-auto-animate class="group">
             <h2 v-if="normalizedQuery">{{ t(group.label) }}</h2>
-            <SettingRow v-for="key in group.keys" :key="key" :setting-key="key" />
+            <template v-for="key in group.keys" :key="key">
+              <SettingRow :setting-key="key" />
+              <ThemePaletteRow v-if="key === 'theme' && showThemePalette" />
+            </template>
+            <ThemePaletteRow v-if="group.id === 'appearance' && !group.keys.includes('theme') && showThemePalette" />
           </section>
+          <section v-if="showThemePalette && !groups.some((group) => group.id === 'appearance')" class="group"><ThemePaletteRow /></section>
           <section v-if="showSshMachine" class="group" data-testid="settings-ssh-machine">
             <h2 v-if="normalizedQuery">{{ t('remote.category') }}</h2>
             <SshMachineRow />
@@ -251,7 +258,7 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
           <section v-if="showModelRates" class="group" data-testid="settings-model-rates">
             <ModelRatesRow />
           </section>
-          <p v-if="!groups.length && !showConnectors && !showProviders && !showRouter && !showChat && !showTeam && !showVoice && !showModelRates && !showUpdates && !showDockLayout && !showSshMachine" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
+          <p v-if="!groups.length && !showConnectors && !showProviders && !showRouter && !showChat && !showTeam && !showVoice && !showModelRates && !showUpdates && !showDockLayout && !showSshMachine && !showThemePalette" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
         </div>
       </div>
     </div>

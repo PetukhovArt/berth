@@ -630,13 +630,22 @@ function handsFree() {
   position: relative;
   display: flex;
   flex-direction: column;
-  background: var(--vr-color-surface);
-  border: 1px solid var(--vr-color-border-strong);
+  --vr-composer-foreground: var(--vr-theme-chat-text, var(--vr-color-text));
+  background: var(--vr-theme-composer, var(--vr-color-surface));
+  border: 1px solid var(--vr-theme-border, var(--vr-color-border-strong));
   border-radius: var(--vr-radius-2xl);
 }
 
 .box:focus-within {
-  border-color: var(--vr-color-focus);
+  border-color: var(--vr-theme-accent, var(--vr-color-focus));
+}
+
+.box :deep(textarea) {
+  color: var(--vr-composer-foreground);
+}
+
+.box :deep(textarea::placeholder) {
+  color: var(--vr-theme-muted-text, var(--vr-color-text-subtle));
 }
 
 .slash {

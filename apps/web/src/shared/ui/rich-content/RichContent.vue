@@ -188,9 +188,9 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
 
 <style scoped>
 .rich-content {
-  --rc-link: color-mix(in srgb, var(--vr-palette-blue-500) 75%, var(--vr-color-text));
+  --rc-link: var(--rc-chat-link, color-mix(in srgb, var(--vr-palette-blue-500) 75%, var(--vr-color-text)));
   --rc-zebra: color-mix(in srgb, var(--vr-color-text) 4%, transparent);
-  --rc-code-bg: color-mix(in srgb, var(--vr-color-text) 6%, transparent);
+  --rc-code-bg: var(--rc-chat-code-bg, color-mix(in srgb, var(--vr-color-text) 6%, transparent));
   --rc-size: var(--vr-font-size-sm);
   --rc-leading: 1.7;
   --rc-h1: 1.7em;
@@ -199,7 +199,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
   --rc-h4: 1.14em;
   --rc-h5: 1em;
   --rc-h6: 1em;
-  color: var(--vr-color-text);
+  color: var(--rc-chat-text, var(--vr-color-text));
   font-size: var(--rc-size);
   line-height: var(--rc-leading);
   overflow-wrap: anywhere;
@@ -444,6 +444,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
   padding: 0.2em 0.4em;
   border-radius: var(--vr-radius-sm);
   background: var(--rc-code-bg);
+  color: var(--rc-chat-code-text, inherit);
   font-family: var(--vr-font-mono);
   font-size: 85%;
   overflow-wrap: anywhere;
@@ -460,6 +461,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
   border: 1px solid var(--vr-color-border);
   border-radius: var(--vr-radius-md);
   background: var(--rc-code-bg);
+  color: var(--rc-chat-code-text, inherit);
   font-family: var(--vr-font-mono);
   font-size: 85%;
   line-height: 1.45;

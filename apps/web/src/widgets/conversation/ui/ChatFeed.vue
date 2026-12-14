@@ -156,7 +156,7 @@ const working = computed(() => (props.workingSince === null ? null : durationLab
   align-items: center;
   gap: var(--vr-space-2);
   font-size: var(--vr-font-size-xs);
-  color: var(--vr-color-text-muted);
+  color: var(--vr-theme-muted-text, var(--vr-color-text-muted));
 }
 
 .turn-time {
@@ -198,7 +198,8 @@ const working = computed(() => (props.workingSince === null ? null : durationLab
   line-height: 1.57;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  background: var(--vr-color-surface-muted);
+  background: var(--vr-theme-message-bg, var(--vr-color-surface-muted));
+  color: var(--vr-theme-message-text, var(--vr-theme-chat-text, var(--vr-color-text)));
   border-radius: var(--vr-radius-bubble) var(--vr-radius-bubble) var(--vr-radius-chip) var(--vr-radius-bubble);
 }
 
@@ -211,6 +212,7 @@ const working = computed(() => (props.workingSince === null ? null : durationLab
 }
 
 .assistant {
+  --rc-chat-text: var(--vr-theme-assistant-text, var(--vr-theme-chat-text));
   font-size: var(--vr-font-size-sm);
   line-height: 1.57;
   text-wrap: pretty;
@@ -222,7 +224,7 @@ const working = computed(() => (props.workingSince === null ? null : durationLab
   gap: var(--vr-space-2);
   min-width: 0;
   font-size: var(--vr-font-size-control);
-  color: var(--vr-color-text-muted);
+  color: var(--vr-theme-muted-text, var(--vr-color-text-muted));
 }
 
 .note code {
@@ -234,7 +236,7 @@ const working = computed(() => (props.workingSince === null ? null : durationLab
 }
 
 .working :deep(svg) {
-  color: var(--vr-status-running);
+  color: var(--vr-theme-success, var(--vr-status-running));
 }
 
 .spin {
