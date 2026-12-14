@@ -174,6 +174,7 @@
 - Changed the LLM Router to skip agents that hit a usage limit in another session and to stay put when no agent in the fallback chain has usage left
 - Changed the LLM Router to end the session it moved from and to switch about 10 seconds after a limit appears instead of a minute or more
 - Windows: Fixed Antigravity hooks opening a visible PowerShell/Windows Terminal window on each hook event by invoking built-in `curl.exe` directly from `cmd` and passing `-WindowStyle Hidden` to PowerShell hook commands
+- Fixed Codex chat sessions ignoring Full access by sending `sandboxPolicy` on `turn/start` and defaulting new chat sessions to Full access for Codex and Auto or Accept edits for Antigravity and Claude
 - Fixed Enter waiting for the current chat turn even when the agent can receive a new message during it
 - Fixed recently closed sessions appearing in the middle of Ended when a project has several worktrees
 - Fixed Factory and Work showing every single-session factory ticket in `triage`: the Work Item now moves to the stage of the role subagent the Agent runs and on by its report, and shows `live` while a role works, for Claude Code, Codex, Grok and Antigravity

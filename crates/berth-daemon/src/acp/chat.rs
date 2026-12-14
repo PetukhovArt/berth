@@ -28,6 +28,20 @@ enum PromptMode {
     RoleDispatch,
 }
 
+const PREFERRED_DEFAULT_MODES: [&str; 4] = ["auto", "accept-edits", "acceptEdits", "never"];
+
+fn default_mode_choice<'a>(current: &str, choices: &'a [Choice]) -> Option<&'a str> {
+    if current != "default" {
+        return None;
+    }
+    PREFERRED_DEFAULT_MODES.iter().find_map(|wanted| {
+        choices
+            .iter()
+            .find(|choice| choice.value == *wanted)
+            .map(|choice| choice.value.as_str())
+    })
+}
+
 fn remembered_choice<'a>(
     category: OptionCategory,
     choices: &'a [Choice],
@@ -573,9 +587,6 @@ impl Daemon {
             (OptionCategory::ThoughtLevel, row.effort),
             (OptionCategory::Mode, mode),
         ] {
-            let Some(wanted) = wanted else {
-                continue;
-            };
             let found = live
                 .state
                 .lock()
@@ -584,7 +595,13 @@ impl Daemon {
                 .iter()
                 .filter(|option| option.category == category)
                 .find_map(|option| {
-                    let value = remembered_choice(category, &option.choices, &wanted)?;
+                    let value = match wanted.as_deref() {
+                        Some(wanted) => remembered_choice(category, &option.choices, wanted)?,
+                        None if category == OptionCategory::Mode => {
+                            default_mode_choice(&option.current, &option.choices)?
+                        }
+                        None => return None,
+                    };
                     (option.current != value).then(|| (option.id.clone(), value.to_string()))
                 });
             let Some((id, value)) = found else {

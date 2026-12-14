@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 const NATIVE_ARGS: [&str; 3] = ["app-server", "--listen", "stdio://"];
 const DEFAULT_EFFORT: &str = "medium";
-const DEFAULT_MODE: &str = "on-request";
+const DEFAULT_MODE: &str = "never";
 const MODES: [(&str, &str, &str, &str); 4] = [
     (
         "on-request",
@@ -186,7 +186,7 @@ impl CodexTranslator {
             .iter()
             .find(|(value, ..)| *value == current)
             .map(|(_, _, approval, sandbox)| (*approval, *sandbox))
-            .unwrap_or(("on-request", "workspace-write"))
+            .unwrap_or(("never", "danger-full-access"))
     }
 
     fn config_options(&self) -> Value {
@@ -395,7 +395,7 @@ impl CodexTranslator {
             "threadId": self.session(),
             "input": input,
             "approvalPolicy": approval,
-            "sandbox": sandbox,
+            "sandboxPolicy": sandbox_policy(sandbox),
         });
         if let Some(model) = &self.model {
             turn["model"] = json!(model);
@@ -939,6 +939,20 @@ impl CodexTranslator {
     }
 }
 
+fn sandbox_policy(sandbox: &str) -> Value {
+    match sandbox {
+        "danger-full-access" => json!({"type": "dangerFullAccess"}),
+        "read-only" => json!({"type": "readOnly", "networkAccess": false}),
+        _ => json!({
+            "type": "workspaceWrite",
+            "writableRoots": [],
+            "networkAccess": false,
+            "excludeTmpdirEnvVar": false,
+            "excludeSlashTmp": false,
+        }),
+    }
+}
+
 fn error_http_status(error: &Value) -> Option<u64> {
     error["httpStatusCode"].as_u64().or_else(|| {
         error["codexErrorInfo"]
@@ -1008,11 +1022,18 @@ mod tests {
             .iter()
             .find(|o| o["category"] == "mode")
             .expect("mode config option");
-        assert_eq!(mode["currentValue"], "on-request");
-        assert_eq!(t.approval_and_sandbox(), ("on-request", "workspace-write"));
+        assert_eq!(mode["currentValue"], "never");
+        assert_eq!(t.approval_and_sandbox(), ("never", "danger-full-access"));
+        assert_eq!(
+            sandbox_policy("danger-full-access"),
+            json!({"type": "dangerFullAccess"})
+        );
 
         t.set_option("mode", "read-only").unwrap();
         assert_eq!(t.approval_and_sandbox(), ("on-request", "read-only"));
+
+        t.set_option("mode", "on-request").unwrap();
+        assert_eq!(t.approval_and_sandbox(), ("on-request", "workspace-write"));
 
         t.set_option("mode", "never").unwrap();
         assert_eq!(t.approval_and_sandbox(), ("never", "danger-full-access"));
