@@ -1,4 +1,4 @@
-use crate::router::detect::{classify, classify_status, retry_after_secs};
+use crate::router::detect::{classify, classify_status, retry_after_secs, transient_chat_rate};
 use berth_core::{
     acp::{
         AcpItem, ProviderDiagnostic, ProviderDiagnosticCode as Code, ProviderDiagnosticKind as Kind,
@@ -35,7 +35,7 @@ fn classify_failure(status: Option<u64>, message: &str) -> ProviderErrorKind {
 }
 
 pub(super) fn retry_update(status: Option<u64>, message: &str) -> Value {
-    json!({"sessionUpdate": UPDATE, "kind": classify_failure(status, message), "rate": is_rate_limit(status, message)})
+    json!({"sessionUpdate": UPDATE, "kind": classify_failure(status, message), "rate": transient_chat_rate(status, message)})
 }
 
 pub(super) fn retry_notice(params: &Value) -> Option<AcpItem> {
@@ -58,18 +58,10 @@ pub(super) fn failure_notice(code: i64, message: &str) -> AcpItem {
     notice(
         Kind::ProviderError,
         kind,
-        is_rate_limit(u64::try_from(code).ok(), message),
+        transient_chat_rate(u64::try_from(code).ok(), message),
         format!("Turn failed. {}", reason(kind)),
         retry_after_secs(message),
     )
-}
-
-fn is_rate_limit(status: Option<u64>, message: &str) -> bool {
-    let lower = message.to_ascii_lowercase();
-    let budget = ["budget", "quota", "usage limit", "spend limit"]
-        .iter()
-        .any(|needle| lower.contains(needle));
-    !budget && (status == Some(429) || lower.contains("429") || lower.contains("rate limit"))
 }
 
 fn notice(

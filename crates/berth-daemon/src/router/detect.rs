@@ -23,6 +23,41 @@ const COMMON_ANCHORS: &[&str] = &[
     "couldn't set model",
 ];
 
+/// Chat may report an HTTP throttle without exhausting a usage window.
+pub fn explicit_usage_limit(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    [
+        "usage limit",
+        "hit your limit",
+        "5-hour limit",
+        "5 hour limit",
+        "7-day limit",
+        "weekly limit",
+        "daily limit",
+        "budget",
+        "quota",
+        "spending cap",
+        "spend limit",
+        "credit limit",
+        "balance exhausted",
+        "insufficient credit",
+        "payment required",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+pub fn transient_chat_rate(status: Option<u64>, message: &str) -> bool {
+    if explicit_usage_limit(message) {
+        return false;
+    }
+    let lower = message.to_ascii_lowercase();
+    status == Some(429)
+        || ["429", "rate limit", "rate_limit", "too many requests"]
+            .iter()
+            .any(|needle| lower.contains(needle))
+}
+
 pub fn classify_status(status: u64) -> Option<ProviderErrorKind> {
     Some(match status {
         529 => ProviderErrorKind::Overloaded,

@@ -132,16 +132,13 @@ pub fn chat_stop(item: &AcpItem) -> Option<DetectedError> {
     };
     let retry_after_secs = if let Some(diagnostic) = diagnostic {
         if diagnostic.kind != ProviderDiagnosticKind::ProviderError
-            || !matches!(
-                diagnostic.code,
-                ProviderDiagnosticCode::RateLimit | ProviderDiagnosticCode::UsageLimit
-            )
+            || diagnostic.code != ProviderDiagnosticCode::UsageLimit
         {
             return None;
         }
         diagnostic.retry_after_secs
     } else {
-        if detect::classify(text)? != ProviderErrorKind::UsageLimit {
+        if !detect::explicit_usage_limit(text) {
             return None;
         }
         detect::retry_after_secs(text)
@@ -298,6 +295,40 @@ impl Daemon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn temporary_chat_throttles_do_not_schedule_quota_continuation() {
+        use berth_core::acp::ProviderDiagnostic;
+
+        let notice = |text: &str, diagnostic| AcpItem::Notice {
+            text: text.into(),
+            diagnostic,
+        };
+        let diagnostic = |kind, code| {
+            Some(ProviderDiagnostic {
+                kind,
+                code,
+                retry_after_secs: Some(5),
+            })
+        };
+        let throttled = diagnostic(
+            ProviderDiagnosticKind::ProviderError,
+            ProviderDiagnosticCode::RateLimit,
+        );
+        let quota = diagnostic(
+            ProviderDiagnosticKind::ProviderError,
+            ProviderDiagnosticCode::UsageLimit,
+        );
+        let retry = diagnostic(
+            ProviderDiagnosticKind::ProviderRetry,
+            ProviderDiagnosticCode::UsageLimit,
+        );
+        assert!(chat_stop(&notice("Temporary throttle", throttled)).is_none());
+        assert!(chat_stop(&notice("API error 429: too many requests", None)).is_none());
+        assert!(chat_stop(&notice("Provider is retrying", retry)).is_none());
+        assert!(chat_stop(&notice("Weekly limit reached", quota)).is_some());
+        assert!(chat_stop(&notice("Weekly limit reached", None)).is_some());
+    }
 
     const RESET: i64 = 1_000_000;
 
