@@ -12,7 +12,7 @@ import { workItemPins } from './workItemPins';
 import { loadWorkItemParents, workItemParents } from './workItemLinks';
 import { buildTree, tabCounts, type ReviewMeta, type ReviewNoteView, type ReviewSource, type ReviewState, type Sources, type TreeTab } from './tree';
 
-import { activeSessionView, projectSessionView, sessionLayout, sessionQuickStatus } from './sessionViews';
+import { activeSessionView, projectSessionView, sessionLayout, sessionFilters } from './sessionViews';
 
 const DAY_CHECK_MS = 60_000;
 const TAB_KEY = 'berth.tree.tab';
@@ -240,7 +240,7 @@ function createWorkTree(scope: Scope) {
 
   const nodes = computed(() => {
     const tree = buildTree(sources.value, activeTab.value, treeQuery.value, false, today.value);
-    return activeTab.value === 'sessions' ? projectSessionView(tree, states.value, activeSessionView.value, sessionLayout.value, sessionQuickStatus.value, today.value, !!treeQuery.value.trim()) : tree;
+    return activeTab.value === 'sessions' ? projectSessionView(tree, states.value, activeSessionView.value, sessionLayout.value, sessionFilters.value, today.value, !!treeQuery.value.trim()) : tree;
   });
   const all = computed(() => buildTree(sources.value, 'all', '', false, today.value));
 

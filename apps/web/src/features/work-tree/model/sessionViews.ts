@@ -9,9 +9,9 @@ export const VIEW_ORDERS = ['recent', 'oldest', 'name'] as const;
 export const VIEW_STATUSES = ['running', 'replies', 'finished', 'closed', 'archived'] as const;
 export const VIEW_AGENTS = Object.keys(AGENT_KIND_LABEL) as (keyof typeof AGENT_KIND_LABEL)[];
 type ViewStatus = (typeof VIEW_STATUSES)[number];
-export type SessionView = { id: string; name: string; group: (typeof VIEW_GROUPS)[number]; sort: (typeof VIEW_ORDERS)[number]; statuses: ViewStatus[]; project: string; agent: string; showRecent: boolean };
+export type SessionView = { id: string; name: string; group: (typeof VIEW_GROUPS)[number]; sort: (typeof VIEW_ORDERS)[number]; statuses: ViewStatus[]; projects: string[]; agents: string[]; showRecent: boolean };
 
-const BASE: SessionView = { id: 'recent', name: '', group: 'layout', sort: 'recent', statuses: [], project: '', agent: '', showRecent: false };
+const BASE: SessionView = { id: 'recent', name: '', group: 'layout', sort: 'recent', statuses: [], projects: [], agents: [], showRecent: false };
 const BUILTINS: SessionView[] = [BASE, { ...BASE, id: 'projects', group: 'worktree' }, { ...BASE, id: 'active', group: 'status', statuses: ['running', 'replies'] }];
 const VIEWS_KEY = 'berth.tree.sessionViews';
 const VIEW_KEY = 'berth.tree.sessionView';
@@ -20,7 +20,13 @@ const text = (value: unknown) => typeof value === 'string';
 function readViews(): SessionView[] {
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(VIEWS_KEY) ?? '[]');
-    return Array.isArray(raw) ? raw.filter((v): v is SessionView => v && text(v.id) && text(v.name) && VIEW_GROUPS.includes(v.group) && VIEW_ORDERS.includes(v.sort) && Array.isArray(v.statuses) && v.statuses.every((s: ViewStatus) => VIEW_STATUSES.includes(s)) && text(v.project) && text(v.agent) && typeof v.showRecent === 'boolean') : [];
+    if (!Array.isArray(raw)) return [];
+    return raw.flatMap((v) => {
+      if (!v || !text(v.id) || !text(v.name) || !VIEW_GROUPS.includes(v.group) || !VIEW_ORDERS.includes(v.sort) || !Array.isArray(v.statuses) || !v.statuses.every((s: ViewStatus) => VIEW_STATUSES.includes(s)) || typeof v.showRecent !== 'boolean') return [];
+      const list = (values: unknown, legacy: unknown) => Array.isArray(values) ? values.filter((x): x is string => typeof x === 'string' && !!x) : typeof legacy === 'string' && legacy ? [legacy] : [];
+      const { project, agent, ...view } = v;
+      return [{ ...view, projects: list(v.projects, project), agents: list(v.agents, agent) }];
+    });
   } catch {
     return [];
   }
@@ -29,9 +35,16 @@ function readViews(): SessionView[] {
 const saved = shallowRef(readViews());
 export const activeSessionViewId = shallowRef(localStorage.getItem(VIEW_KEY) ?? BASE.id);
 export const sessionLayout = shallowRef<'recent' | 'tree'>(localStorage.getItem(LAYOUT_KEY) === 'tree' ? 'tree' : 'recent');
-export const sessionQuickStatus = shallowRef<ViewStatus | ''>('');
+type SessionFilters = Pick<SessionView, 'statuses' | 'projects' | 'agents'>;
+export const sessionQuickFilters = shallowRef<Partial<SessionFilters>>({});
 export const sessionViews = computed(() => [...BUILTINS, ...saved.value]);
 export const activeSessionView = computed(() => sessionViews.value.find((view) => view.id === activeSessionViewId.value) ?? BASE);
+export const sessionFilters = computed<SessionFilters>(() => ({
+  statuses: sessionQuickFilters.value.statuses ?? activeSessionView.value.statuses,
+  projects: sessionQuickFilters.value.projects ?? activeSessionView.value.projects,
+  agents: sessionQuickFilters.value.agents ?? activeSessionView.value.agents,
+}));
+export const sessionFiltersActive = computed(() => Object.values(sessionFilters.value).some((values) => values.length > 0));
 watch(saved, (views) => localStorage.setItem(VIEWS_KEY, JSON.stringify(views)));
 watch(activeSessionViewId, (id) => localStorage.setItem(VIEW_KEY, id));
 watch(sessionLayout, (layout) => localStorage.setItem(LAYOUT_KEY, layout));
@@ -60,11 +73,11 @@ const viewStatus = (node: WorkNode, status?: SessionState['status']): ViewStatus
   return 'finished';
 };
 
-export function projectSessionView(nodes: readonly WorkNode[], states: ReadonlyMap<string, SessionState>, view: SessionView, layout: 'recent' | 'tree', quick: ViewStatus | '', now: Date, pruned: boolean): WorkNode[] {
+export function projectSessionView(nodes: readonly WorkNode[], states: ReadonlyMap<string, SessionState>, view: SessionView, layout: 'recent' | 'tree', filters: SessionFilters, now: Date, pruned: boolean): WorkNode[] {
   const joined = (a: string, b: string) => [a, b].filter(Boolean).join(' › ');
   const rows: Row[] = [];
-  const matches = (row: Row) => (!view.project || view.project === row.project) && (!view.agent || view.agent === row.agent) && (!view.statuses.length || view.statuses.includes(row.status)) && (!quick || quick === row.status);
-  const hasFilters = !!(quick || view.statuses.length || view.project || view.agent);
+  const matches = (row: Row) => (!filters.projects.length || filters.projects.includes(row.project)) && (!filters.agents.length || filters.agents.includes(row.agent)) && (!filters.statuses.length || filters.statuses.includes(row.status));
+  const hasFilters = Object.values(filters).some((values) => values.length > 0);
   const order = (a: Row, b: Row) => (view.sort === 'name' ? 0 : Number(!a.at) - Number(!b.at) || (view.sort === 'oldest' ? a.at - b.at : b.at - a.at)) || compareText(a.node.label, b.node.label);
   const byId = new Map<string, Row>();
   const traverse = (list: readonly WorkNode[], project = '', itemPath = ''): WorkNode[] => {
@@ -101,7 +114,7 @@ export function projectSessionView(nodes: readonly WorkNode[], states: ReadonlyM
     id: prefix + row.node.id,
     data: { ...row.node.data, ...(row.node.data?.session ? { shown: row.node.data.shown ?? row.node.data.session.name } : {}), where: path, when: date(row.at) },
   });
-  const visible = rows.filter((row) => row.status !== 'archived' || quick === 'archived' || view.statuses.includes('archived')).sort(order);
+  const visible = rows.filter((row) => row.status !== 'archived' || filters.statuses.includes('archived')).sort(order);
   const groups = (keyer: (row: Row) => string, label: (key: string) => string): WorkNode[] => {
     const byKey = new Map<string, WorkNode[]>();
     for (const row of visible) {

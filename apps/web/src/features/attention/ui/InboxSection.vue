@@ -141,7 +141,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
 </script>
 
 <template>
-  <section v-if="pinned || total || calm" class="inbox" data-testid="inbox">
+  <section v-if="pinned ? total > 0 : total || calm" class="inbox" data-testid="inbox">
     <div class="head">
       <div v-if="pinned" class="toggle pinned">
         <span class="title">{{ t('attention.inbox.title') }}</span>
@@ -198,7 +198,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
           </div>
           <VMessage v-if="continueFailed === entry.key && continuing.error.value" severity="error" size="small" data-testid="inbox-continue-error">{{ continuing.error.value }}</VMessage>
         </div>
-        <VButton v-tooltip="t('attention.inbox.actions')" class="more" text severity="secondary" size="small" :aria-label="t('attention.inbox.actions')" aria-haspopup="menu" data-testid="inbox-menu" @click="showMenu($event, entry)">
+        <VButton class="more" text severity="secondary" size="small" :aria-label="t('attention.inbox.actions')" aria-haspopup="menu" data-testid="inbox-menu" @click="showMenu($event, entry)">
           <template #icon><Ellipsis :size="14" /></template>
         </VButton>
       </div>

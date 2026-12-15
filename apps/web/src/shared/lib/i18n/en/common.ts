@@ -29,6 +29,8 @@ export const common = {
     searchMessage: '{0} results are available',
     selectionMessage: '{0} items selected',
     emptySelectionMessage: 'No selected item',
+    selectAllAction: 'Select all',
+    clearSelectionAction: 'Clear selection',
     selectAll: 'All items selected',
     unselectAll: 'All items unselected',
   },

@@ -32,7 +32,7 @@ import { useDock } from '../../../shared/model/dock';
 import { InboxSection, OpenChannelAction, useMrChannelKey } from '../../../features/attention';
 import { ChannelsSection } from '../../../features/channels';
 import { startCreate } from '../../../features/new-session';
-import { openLeaf, type ReviewMeta, type ReviewVerdict, type WorkNode, activeSessionView, sessionLayout, sessionQuickStatus, treeProjectsCollapsed, treeQuery, treeTab, useWorkTree } from '../../../features/work-tree';
+import { openLeaf, type ReviewMeta, type ReviewVerdict, type WorkNode, activeSessionView, sessionLayout, sessionFiltersActive, treeProjectsCollapsed, treeQuery, treeTab, useWorkTree } from '../../../features/work-tree';
 
 import { reopenFirstRun } from '../../../shared/model/firstRun';
 import UiInput from '../../../shared/ui/UiInput.vue';
@@ -155,14 +155,16 @@ const moreItems = computed(() => {
       </div>
     </div>
     <InboxSection v-if="withInbox" class="pinned-inbox" pinned />
+    <div class="filter-row">
     <label class="filter">
-      <Search :size="14" />
-      <UiInput ref="filterInput" v-model="treeQuery" v-tooltip="filterTitle" :placeholder="t('workbench.filter')" :aria-label="t('workbench.filter')" data-testid="tree-filter" @keydown.esc="clearFilter" />
-      <VButton v-if="treeQuery" v-tooltip="t('workbench.clearFilter')" class="icon" text severity="secondary" size="small" :aria-label="t('workbench.clearFilter')" data-testid="tree-filter-clear" @click="clearFilterButton">
+      <Search :size="14" class="filter-glyph" aria-hidden="true" />
+      <UiInput ref="filterInput" class="filter-field vr-outline-field" size="small" v-model="treeQuery" v-tooltip="filterTitle" :placeholder="t('workbench.filter')" :aria-label="t('workbench.filter')" data-testid="tree-filter" @keydown.esc="clearFilter" />
+      <VButton v-if="treeQuery" class="icon filter-clear" text severity="secondary" size="small" :aria-label="t('workbench.clearFilter')" data-testid="tree-filter-clear" @click="clearFilterButton">
         <template #icon><X :size="14" /></template>
       </VButton>
     </label>
     <SessionViewControls v-if="activeTab === 'sessions'" :projects="projectOptions" />
+    </div>
     <div class="scroll">
       <NavNotices />
       <MrSessionNotice v-for="run in mrSession.runs.value.values()" :key="run.id" :run="run">
@@ -176,7 +178,7 @@ const moreItems = computed(() => {
         </VButton>
         <span v-else class="section-title">{{ t('workbench.sessions') }}</span>
         <span class="section-actions">
-          <VButton v-if="moreItems.length" v-tooltip="t('workbench.more')" class="icon more" text severity="secondary" size="small" :aria-label="t('workbench.more')" aria-haspopup="menu" data-testid="tree-more" @click="moreMenu?.show($event)">
+          <VButton v-if="moreItems.length" class="icon more" text severity="secondary" size="small" :aria-label="t('workbench.more')" aria-haspopup="menu" data-testid="tree-more" @click="moreMenu?.show($event)">
             <template #icon><Ellipsis :size="14" /></template>
           </VButton>
           <VButton v-if="addWorkspaceId" v-tooltip="t('agents.project.add')" class="icon" text severity="secondary" size="small" :aria-label="t('agents.project.add')" data-testid="project-add" @click="projectAdd?.openAdd()">
@@ -191,7 +193,7 @@ const moreItems = computed(() => {
         :storage-key="`berth.tree.expanded.${activeTab}`"
         :label="t('workbench.tree')"
         :selected="selected"
-        :reveal-all="filtering || (activeTab === 'sessions' && !!sessionQuickStatus)"
+        :reveal-all="filtering || (activeTab === 'sessions' && sessionFiltersActive)"
         test-id="explorer-tree"
         @open="openLeaf"
       >
@@ -330,27 +332,39 @@ const moreItems = computed(() => {
   user-select: text;
 }
 
-.filter {
+.filter-row {
   display: flex;
-  flex: none;
   align-items: center;
-  gap: var(--vr-space-2);
-  height: var(--vr-size-row);
-  margin: 0 var(--vr-space-1) var(--vr-space-1);
-  padding: 0 var(--vr-space-2);
-  color: var(--vr-color-nav-muted);
-  background: var(--vr-color-nav-hover);
-  border-radius: var(--vr-radius-md);
+  gap: var(--vr-space-1);
+  margin: var(--vr-space-2) var(--vr-space-1);
 }
 
-.filter input {
+.filter {
+  position: relative;
   flex: 1;
   min-width: 0;
-  padding: 0;
-  font: inherit;
-  background: none;
-  border: 0;
-  box-shadow: none;
+  color: var(--vr-color-nav-muted);
+}
+
+.filter .filter-field {
+  width: 100%;
+  padding-inline: var(--vr-space-6);
+}
+
+.filter-glyph,
+.filter .filter-clear {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.filter-glyph {
+  inset-inline-start: var(--vr-space-2);
+  pointer-events: none;
+}
+
+.filter .filter-clear {
+  inset-inline-end: var(--vr-space-1);
 }
 
 .head {

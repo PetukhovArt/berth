@@ -32,6 +32,8 @@ export const common: Translation<typeof en> = {
     searchMessage: 'Найдено результатов: {0}',
     selectionMessage: 'Выбрано: {0}',
     emptySelectionMessage: 'Ничего не выбрано',
+    selectAllAction: 'Выбрать всё',
+    clearSelectionAction: 'Снять всё',
     selectAll: 'Выбраны все элементы',
     unselectAll: 'Выбор снят со всех элементов',
   },

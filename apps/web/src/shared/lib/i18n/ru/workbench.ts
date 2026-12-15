@@ -3,6 +3,10 @@ import type { Translation } from '../types';
 
 export const workbench: Translation<typeof en> = {
   sessionView: {
+    saveAsView: 'Сохранить как вид',
+    saveAsHint: 'Вид запомнит выбранные статусы, проекты и агентов.',
+    filtersWithCount: 'Фильтры и виды сессий, активных фильтров: {count}',
+    filters: 'Фильтры и виды сессий',
     background: 'В фоне',
     recent: 'Недавние',
     tree: 'Дерево',
