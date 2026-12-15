@@ -304,6 +304,7 @@ export const agents: Translation<typeof en> = {
     chatPlaceholder: 'Сообщение агенту',
     chatPlaceholderRunning: 'Агент работает · Стоп, чтобы прервать',
     chatPlaceholderQuoted: 'Скажите, что сделать с этими строками',
+    chatQuotePreview: 'Посмотреть цитату: {label}',
     chatQuoteRemove: 'Убрать {label} из промпта',
     chatSuggestion: 'Предложенный следующий запрос, Tab чтобы вставить, Escape чтобы скрыть',
     chatSend: 'Отправить',
