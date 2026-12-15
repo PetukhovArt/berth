@@ -899,6 +899,10 @@ impl Translator for ClaudeTranslator {
                         if let Some(compact) = self.compacting.as_mut() {
                             compact.boundary_seen = true;
                         }
+                        if let Some(used) = frame["compact_metadata"]["post_tokens"].as_u64() {
+                            self.prompt_tokens = Some(used);
+                            self.report_context(out);
+                        }
                     }
                     _ => {}
                 }
