@@ -39,6 +39,9 @@ fn mock_agent_entry() {
             let id = loop {
                 let message: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
                 if message.get("method").and_then(Value::as_str) == Some(method) {
+                    if let Some(text) = step.get("text") {
+                        assert_eq!(&message["params"]["prompt"][0]["text"], text);
+                    }
                     break message.get("id").cloned().unwrap_or(Value::Null);
                 }
             };
@@ -46,7 +49,11 @@ fn mock_agent_entry() {
                 (Some(result), _) => send(&json!({"jsonrpc": "2.0", "id": id, "result": result})),
                 (None, Some(error)) => send(&json!({"jsonrpc": "2.0", "id": id, "error": error})),
                 (None, None) => {
-                    ids.insert(method.to_string(), id);
+                    let name = step
+                        .get("save_as")
+                        .and_then(Value::as_str)
+                        .unwrap_or(method);
+                    ids.insert(name.to_string(), id);
                 }
             }
         } else if let Some(message) = step.get("send") {

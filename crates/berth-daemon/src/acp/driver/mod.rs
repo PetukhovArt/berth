@@ -1,4 +1,5 @@
 mod acp;
+mod antigravity;
 mod blocks;
 mod claude;
 mod codex;

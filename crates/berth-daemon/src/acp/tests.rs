@@ -693,6 +693,86 @@ fn antigravity_provider() -> AcpProvider {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn antigravity_accepts_follow_ups_before_the_subagent_finishes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (daemon, worktree, _) = daemon_in(tmp.path()).await.unwrap();
+    let agent = AgentId::generate();
+    let script_path = tmp.path().join("steering.json");
+    let end_turn = json!({"stopReason": "end_turn"});
+    let script = json!([
+        {"expect": "initialize", "result": {
+            "protocolVersion": 1, "agentCapabilities": {}, "authMethods": [],
+            "agentInfo": {"name": "Antigravity ACP Server", "version": "1.5.31"}
+        }},
+        {"expect": "session/new", "result": {"sessionId": "mock-1"}},
+        {"expect": "session/prompt", "text": "start child", "save_as": "original"},
+        {"send": update("tool_call", json!({
+            "toolCallId": "child", "title": "Run subagent", "status": "in_progress"
+        }))},
+        {"expect": "session/prompt", "text": "first follow-up", "save_as": "first"},
+        {"reply_to": "original", "result": end_turn},
+        {"expect": "session/prompt", "text": "second follow-up", "save_as": "second"},
+        {"reply_to": "first", "result": end_turn},
+        {"send": update("tool_call_update", json!({"toolCallId": "child", "status": "completed"}))},
+        {"reply_to": "second", "result": end_turn},
+    ]);
+    std::fs::write(&script_path, script.to_string()).unwrap();
+    let provider = AcpProvider {
+        command: std::env::current_exe().unwrap().display().to_string(),
+        args: mock_agent_args(&script_path),
+        ..antigravity_provider()
+    };
+    let mut events = daemon.events.subscribe();
+    daemon
+        .create_acp_agent_with(
+            agent.clone(),
+            worktree,
+            "steering".into(),
+            provider,
+            false,
+            None,
+            None,
+            Arc::new(DaemonHost {
+                agent: agent.clone(),
+            }),
+        )
+        .unwrap();
+    daemon.acp_prompt(&agent, "start child").await.unwrap();
+    assert!(daemon.acp_session(&agent).caps.steer);
+    tokio::time::timeout(EVENT_WAIT, async {
+        loop {
+            if let ServerEvent::AcpItem { item, .. } = events.recv().await.unwrap() {
+                if matches!(*item, AcpItem::Tool(tool) if tool.status == "in_progress") {
+                    break;
+                }
+            }
+        }
+        for text in ["first follow-up", "second follow-up"] {
+            daemon.acp_prompt_interactive(&agent, text, vec![]).await.unwrap();
+            assert!(daemon.acp_session(&agent).queue.is_empty());
+        }
+        let mut completed = false;
+        loop {
+            match events.recv().await.unwrap() {
+                ServerEvent::AcpItem { item, .. }
+                    if matches!(&*item, AcpItem::Tool(tool) if tool.status == "completed") =>
+                {
+                    completed = true;
+                }
+                ServerEvent::StatusChanged { status: AgentStatus::Finished, .. } => {
+                    assert!(completed, "Antigravity ended the turn while the child was running");
+                    break;
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("Antigravity did not finish the steered turn");
+    daemon.acp.kill(&agent);
+}
+
 #[cfg(windows)]
 struct WindowsRoleFixtureHost {
     marker: std::path::PathBuf,
