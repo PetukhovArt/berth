@@ -528,7 +528,7 @@ function handsFree() {
             v-model="draft"
             class="input"
             rows="1"
-            :placeholder="shownSuggestion ? '' : t(quotes.length ? 'agents.sessionView.chatPlaceholderQuoted' : stop ? 'agents.sessionView.chatPlaceholderRunning' : 'agents.sessionView.chatPlaceholder')"
+            :placeholder="shownSuggestion ? '' : t(quotes.length ? 'agents.sessionView.chatPlaceholderQuoted' : 'agents.sessionView.chatPlaceholder')"
             :aria-label="t('agents.sessionView.chatPlaceholder')"
             role="combobox"
             aria-autocomplete="list"

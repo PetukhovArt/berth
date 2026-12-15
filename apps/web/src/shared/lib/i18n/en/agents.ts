@@ -298,7 +298,6 @@ export const agents = {
     terminal: 'Terminal',
     chat: 'Chat',
     chatPlaceholder: 'Message the Agent',
-    chatPlaceholderRunning: 'Agent is working · Stop to interrupt',
     chatPlaceholderQuoted: 'Say what to do with these lines',
     chatQuoteRemove: 'Remove {label} from the prompt',
     chatSuggestion: 'Suggested next prompt, Tab to use, Escape to hide',
