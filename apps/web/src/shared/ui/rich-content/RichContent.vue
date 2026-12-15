@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue';
-import { openUrl } from '../../api/connectors/api';
-import { fsOpenExternal } from '../../api/fs';
+import { describeError, openUrl } from '../../api/connectors/api';
+import { fsOpenExternal, fsReadBinary } from '../../api/fs';
+import { VMessage } from '../kit';
 import { isRelative, loadLocalImages, loadRemoteImages, localTarget, resolveAgainst } from '../../lib/content/assets';
 import { emojiLoaded, hasShortcode, loadEmoji } from '../../lib/content/emoji';
 import { renderMath } from '../../lib/content/math';
@@ -14,6 +15,7 @@ import { createStreamRenderer } from '../../lib/content/streamRender';
 type Diagram = { key: string; el: HTMLElement; source: string };
 
 const MARKDOWN_LINK = /\.(?:md|markdown|mdx)$/i;
+const IMAGE_LINK = /\.(?:png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i;
 const COPY_FEEDBACK_MS = 1500;
 
 const props = withDefaults(
@@ -35,6 +37,7 @@ const body = useTemplateRef<HTMLElement>('body');
 const diagrams = shallowRef<Diagram[]>([]);
 const emojiTick = shallowRef(0);
 const viewing = shallowRef<{ src: string; alt: string; origin: string | null } | null>(null);
+const linkFailure = shallowRef('');
 const streamRender = props.streaming ? createStreamRenderer() : null;
 const rendered = computed(() => {
   void emojiTick.value;
@@ -88,8 +91,22 @@ async function openLocal(raw: string): Promise<boolean> {
   if (!props.basePath || !isRelative(raw)) return false;
   const target = localTarget(props.basePath, raw);
   if (!target) return true;
-  if (MARKDOWN_LINK.test(target.path)) emit('open-file', target.path, target.hash);
-  else await fsOpenExternal(target.path).catch(() => undefined);
+  if (props.variant === 'document' && MARKDOWN_LINK.test(target.path)) {
+    emit('open-file', target.path, target.hash);
+    return true;
+  }
+  try {
+    if (IMAGE_LINK.test(target.path)) {
+      const file = await fsReadBinary(target.path).catch(() => null);
+      if (file?.mime.startsWith('image/')) {
+        viewing.value = { src: `data:${file.mime};base64,${file.base64}`, alt: target.path.split('/').pop() ?? '', origin: null };
+        return true;
+      }
+    }
+    await fsOpenExternal(target.path);
+  } catch (error) {
+    linkFailure.value = describeError(error);
+  }
   return true;
 }
 
@@ -155,6 +172,7 @@ async function onClick(event: MouseEvent) {
   if (!anchor || !body.value?.contains(anchor)) return;
   const raw = anchor.getAttribute('href') ?? '';
   event.preventDefault();
+  linkFailure.value = '';
   if (raw.startsWith('#')) {
     jumpTo(decodeURIComponent(raw.slice(1)));
     return;
@@ -179,6 +197,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
 <template>
   <div class="rich-content" :data-variant="variant" data-testid="rich-content">
     <div ref="body" class="body" @click="onClick" @error.capture="onImageError" @load.capture="onImageLoad" v-html="rendered.html" />
+    <VMessage v-if="linkFailure" severity="error">{{ linkFailure }}</VMessage>
     <Teleport v-for="diagram in diagrams" :key="diagram.key" :to="diagram.el">
       <MermaidView :source="diagram.source" />
     </Teleport>

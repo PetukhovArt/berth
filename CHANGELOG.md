@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added previews for local image links and opening local file links from chat responses
 - Added click-to-preview for image attachments in chat drafts and messages
 - Fixed chat question forms blocking free-text replies when optional fields are blank, and localized Antigravity question labels
 

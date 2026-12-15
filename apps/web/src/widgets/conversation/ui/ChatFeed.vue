@@ -77,7 +77,7 @@ const working = computed(() => (props.workingSince === null ? null : durationLab
         <div v-else v-tooltip="block.message.at ? formatDate(block.message.at) : undefined" class="message" :data-role="block.message.role" data-testid="conversation-message">
           <RichContent v-if="block.message.shell && block.message.markdown" class="shell" :data-shell="block.message.shell" :markdown="block.message.markdown" />
           <p v-else-if="block.message.role === 'user'" class="user">{{ block.message.text }}</p>
-          <RichContent v-else class="assistant" :markdown="block.message.text" streaming />
+          <RichContent v-else class="assistant" :markdown="block.message.text" :base-path="root ?? undefined" streaming />
         </div>
       </li>
       <li v-for="note in notesAfter(block.key)" :key="`note-${note.id}`" class="note" data-testid="conversation-note">
