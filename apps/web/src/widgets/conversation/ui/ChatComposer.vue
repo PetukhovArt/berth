@@ -280,17 +280,23 @@ async function reload() {
 }
 
 async function sendDraft() {
-  const text = draft.value.trim();
-  const action = actionOf(text.startsWith('/') ? text.slice(1) : undefined);
+  const submittedDraft = draft.value;
+  const text = submittedDraft.trim();
+  const isSlashCommand = text.startsWith('/');
+  const action = actionOf(isSlashCommand ? text.slice(1) : undefined);
   if (action) {
     await runAction(action);
     return;
   }
   const uploads = attachments.uploads.value;
-  if ((text || uploads.length) && (await props.send(text, false, uploads))) {
-    draft.value = '';
-    attachments.clear();
+  if ((!text && !uploads.length) || props.sending) return;
+  if (isSlashCommand) draft.value = '';
+  if (!(await props.send(text, false, uploads))) {
+    if (isSlashCommand && !draft.value) draft.value = submittedDraft;
+    return;
   }
+  if (!isSlashCommand && draft.value === submittedDraft) draft.value = '';
+  attachments.clear();
 }
 
 function fill(text: string) {
