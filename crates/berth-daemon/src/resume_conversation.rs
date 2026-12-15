@@ -208,6 +208,10 @@ impl Daemon {
         if owner.archived {
             self.unarchive_agent(&owner.id)?;
         }
+        if owner.backend == Backend::Chat {
+            self.restore_acp_agent(&owner.id)?;
+            return Ok(owner.id);
+        }
         if owner.worktree_id != worktree.id {
             if let Err(e) = self.move_agent(&owner.id, &worktree.id) {
                 tracing::warn!(agent = %owner.id, error = %e, "the conversation resumes in its own worktree");

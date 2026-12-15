@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 #[serde(default)]
 pub struct ProvidersConfig {
     pub acp: BTreeMap<String, AcpProviderOverride>,
+    pub claude_profiles: BTreeMap<String, String>,
     #[serde(flatten)]
     pub native: BTreeMap<String, serde_json::Value>,
 }
@@ -64,6 +65,19 @@ pub struct AcpProvider {
 pub fn resolve(config: &ProvidersConfig, id: &str) -> Option<AcpProvider> {
     if id == RETIRED_GEMINI_PROVIDER {
         return None;
+    }
+    if berth_core::claude_profiles::is_profile(id) {
+        let name = config.claude_profiles.get(id)?;
+        let base_id = AgentKind::of_provider(id).as_str();
+        let claude = BUILT_IN.iter().find(|provider| provider.id == base_id)?;
+        return Some(AcpProvider {
+            id: id.into(),
+            name: name.clone(),
+            command: claude.command.into(),
+            args: claude.args.iter().map(|arg| arg.to_string()).collect(),
+            driver: claude.driver.into(),
+            enabled: true,
+        });
     }
     let built_in = BUILT_IN.iter().find(|b| b.id == id);
     let custom = config.acp.get(id);
@@ -131,6 +145,23 @@ mod tests {
 
     fn config(json: &str) -> ProvidersConfig {
         serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn isolated_claude_profiles_never_fall_back_to_the_default_provider() {
+        let id = berth_core::claude_profiles::new_id();
+        let mut config = ProvidersConfig::default();
+        assert!(resolve(&config, &id).is_none());
+        config.claude_profiles.insert(id.clone(), "Work".into());
+        let provider = resolve_enabled(&config, &id).unwrap();
+        assert_eq!(provider.id, id);
+        assert_eq!(provider.name, "Work");
+        assert_eq!(provider.driver, resolve(&config, "claude").unwrap().driver);
+        assert_eq!(AgentKind::of_provider(&id), AgentKind::Claude);
+        assert_eq!(
+            default_chat(&config, AgentKind::Claude).unwrap().id,
+            "claude"
+        );
     }
 
     #[test]

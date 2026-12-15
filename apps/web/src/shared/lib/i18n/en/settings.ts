@@ -129,6 +129,20 @@ export const settings = {
     defaultAccount: 'Current CLI sign-in',
     noLaunch: 'This profile is a preview and cannot start a session.',
   },
+  claudeAccounts: {
+    "add": "Add account",
+    "rename": "Rename",
+    "name": "Account name",
+    "signIn": "Sign in",
+    "copy": "Copy command",
+    "copied": "Copied",
+    "done": "Done",
+    "signedIn": "Signed in",
+    "signedOut": "Not signed in",
+    "workspace": "Run this command in your terminal, then return to Berth and select Done.",
+    "statusError": "Could not check the account.",
+    "generic": "Could not update the Claude account."
+  },
   providers: {
     native: 'Agents with a terminal',
     nativeHint: 'Controls terminal launches. Chat providers are configured separately.',

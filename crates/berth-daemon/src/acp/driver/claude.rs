@@ -36,7 +36,14 @@ impl Driver for Claude {
             provider.args.clone(),
             cwd.to_path_buf(),
         );
-        translator.config_dir = host.claude_config_dir();
+        translator.profile_dir = berth_core::claude_profiles::config_dir(&provider.id);
+        translator.config_dir = translator
+            .profile_dir
+            .clone()
+            .or_else(|| host.claude_config_dir());
+        if let Some(dir) = translator.profile_dir.as_deref() {
+            translator.defaults = defaults::read_from(cwd, Some(dir));
+        }
         translator.mode = host.permission_mode().map(str::to_owned);
         Ok(run(translator, host))
     }
@@ -78,6 +85,7 @@ struct ClaudeTranslator {
     extra_args: Vec<String>,
     cwd: PathBuf,
     config_dir: Option<PathBuf>,
+    profile_dir: Option<PathBuf>,
     session: String,
     start: Start,
     model: Option<String>,
@@ -132,6 +140,7 @@ impl ClaudeTranslator {
             extra_args,
             cwd,
             config_dir: None,
+            profile_dir: None,
             session: new_session_id(),
             start: Start::Fresh,
             model: None,
@@ -283,6 +292,7 @@ impl ClaudeTranslator {
             args,
             cwd: self.cwd.clone(),
             env: vec![("CLAUDE_CODE_ENABLE_TODO_TOOLS".into(), "true".into())],
+            claude_profile_dir: self.profile_dir.clone(),
         }
     }
 
@@ -357,7 +367,10 @@ impl ClaudeTranslator {
                 }),
             ),
             "session/new" => {
-                self.defaults = defaults::read(&self.cwd);
+                self.defaults = match self.profile_dir.as_deref() {
+                    Some(dir) => defaults::read_from(&self.cwd, Some(dir)),
+                    None => defaults::read(&self.cwd),
+                };
                 self.session = new_session_id();
                 self.start = Start::Fresh;
                 self.forget_context();
@@ -367,7 +380,10 @@ impl ClaudeTranslator {
                 );
             }
             "session/resume" => {
-                self.defaults = defaults::read(&self.cwd);
+                self.defaults = match self.profile_dir.as_deref() {
+                    Some(dir) => defaults::read_from(&self.cwd, Some(dir)),
+                    None => defaults::read(&self.cwd),
+                };
                 self.session = text_at(params, "sessionId").to_string();
                 ensure!(!self.session.is_empty(), "the session id is missing");
                 self.start = Start::Resume;
@@ -959,6 +975,43 @@ impl Translator for ClaudeTranslator {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn separate_claude_accounts_resume_only_their_own_transcript() {
+        let homes = tempfile::tempdir().unwrap();
+        let a = homes.path().join("account-a");
+        let b = homes.path().join("account-b");
+        let project_a = a.join("projects/example");
+        let project_b = b.join("projects/example");
+        std::fs::create_dir_all(&project_a).unwrap();
+        std::fs::create_dir_all(&project_b).unwrap();
+        let session = new_session_id();
+        let transcript = project_a.join(format!("{session}.jsonl"));
+        std::fs::write(&transcript, "{}").unwrap();
+        let prepare = |home: &PathBuf| {
+            let mut translator =
+                ClaudeTranslator::new("claude".into(), Vec::new(), PathBuf::from("."));
+            translator.profile_dir = Some(home.clone());
+            translator.config_dir = Some(home.clone());
+            translator.session = session.clone();
+            translator.start = Start::Resume;
+            translator
+        };
+        let mut own = prepare(&a);
+        assert_eq!(own.transcript(), Some(transcript));
+        let own = own.spec();
+        assert_eq!(own.claude_profile_dir, Some(a));
+        assert!(own
+            .args
+            .windows(2)
+            .any(|args| args[0] == "--resume" && args[1] == session));
+
+        let mut other = prepare(&b);
+        assert_eq!(other.transcript(), None);
+        let other = other.spec();
+        assert_eq!(other.claude_profile_dir, Some(b));
+        assert!(!other.args.iter().any(|arg| arg == "--resume"));
+    }
 
     #[test]
     fn the_launch_appends_the_berth_guidance_the_terminal_gets() {

@@ -1,0 +1,146 @@
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use berth_core::claude_profiles::{self, AUTH_ENV};
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+const KEY: &str = "claude_profiles";
+static WRITE: Mutex<()> = Mutex::new(());
+
+fn names(providers: &Map<String, Value>) -> BTreeMap<String, String> {
+    providers
+        .get(KEY)
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(id, _)| claude_profiles::is_profile(id))
+        .filter_map(|(id, name)| Some((id.clone(), name.as_str()?.to_owned())))
+        .collect()
+}
+
+fn providers_object() -> Result<Map<String, Value>, String> {
+    let config = crate::settings::berth_config_object(&berth_core::paths::config_path())?;
+    Ok(config
+        .get("providers")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default())
+}
+
+pub async fn claude_profile_list() -> Result<Vec<Value>, String> {
+    let found = berth_core::platform::resolve_program("claude").is_some();
+    Ok(names(&providers_object()?).into_iter().map(|(id, name)| serde_json::json!({
+        "id": id, "name": name, "acp": true, "enabled": true, "command": null,
+        "program": null, "args": null, "built_in": true, "on_by_default": false, "found": found
+    })).collect())
+}
+
+fn directory(id: &str) -> Result<PathBuf, String> {
+    if !names(&providers_object()?).contains_key(id) {
+        return Err(crate::host_text!("unknownProvider", id = id));
+    }
+    claude_profiles::config_dir(id).ok_or_else(|| crate::host_text!("unknownProvider", id = id))
+}
+
+pub async fn claude_profile_save(id: Option<String>, name: String) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 60 || name.chars().any(char::is_control) {
+        return Err(crate::host_text!("claudeProfileInvalidName"));
+    }
+    let _guard = WRITE.lock().map_err(|error| error.to_string())?;
+    let mut providers = providers_object()?;
+    let mut profiles = names(&providers);
+    let id = match id {
+        Some(id) if profiles.contains_key(&id) => id,
+        Some(id) => return Err(crate::host_text!("unknownProvider", id = id)),
+        None => claude_profiles::new_id(),
+    };
+    profiles.insert(id.clone(), name.into());
+    providers.insert(KEY.into(), serde_json::json!(profiles));
+    crate::settings::berth_config_write("providers", Value::Object(providers))?;
+    Ok(id)
+}
+
+#[derive(Serialize)]
+pub struct ProfileStatus {
+    signed_in: bool,
+    email: Option<String>,
+}
+
+pub async fn claude_profile_status(id: String) -> Result<ProfileStatus, String> {
+    let dir = directory(&id)?;
+    let signed_out = ProfileStatus {
+        signed_in: false,
+        email: None,
+    };
+    if !dir.is_dir() {
+        return Ok(signed_out);
+    }
+    let mut command = tokio::process::Command::new("claude");
+    command
+        .args(["auth", "status"])
+        .current_dir(&dir)
+        .env("CLAUDE_CONFIG_DIR", &dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    for name in AUTH_ENV {
+        command.env_remove(name);
+    }
+    let run = async {
+        crate::platform::spawn_tied(&mut command)?
+            .wait_with_output()
+            .await
+    };
+    let output = tokio::time::timeout(Duration::from_secs(15), run)
+        .await
+        .map_err(|_| crate::host_text!("claudeProfileStatusFailed"))?
+        .map_err(|error| crate::host_text!("launchFailed", program = "claude", error = error))?;
+    let json: Value = serde_json::from_slice(&output.stdout)
+        .map_err(|_| crate::host_text!("claudeProfileStatusFailed"))?;
+    match json.get("loggedIn").and_then(Value::as_bool) {
+        Some(false) => Ok(signed_out),
+        Some(true) if output.status.success() => Ok(ProfileStatus {
+            signed_in: true,
+            email: json.get("email").and_then(Value::as_str).map(str::to_owned),
+        }),
+        _ => Err(crate::host_text!("claudeProfileStatusFailed")),
+    }
+}
+
+pub async fn claude_profile_login_command(id: String) -> Result<String, String> {
+    let dir = directory(&id)?;
+    claude_profiles::create_config_dir(&dir).map_err(|error| error.to_string())?;
+    let dir = dir
+        .to_str()
+        .ok_or_else(|| crate::host_text!("claudeProfilePathFailed"))?;
+    #[cfg(windows)]
+    {
+        use base64::Engine;
+        let unset = AUTH_ENV
+            .iter()
+            .map(|name| format!("Env:{name}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let escaped = dir.replace('\'', "''");
+        let script = format!("Remove-Item -ErrorAction SilentlyContinue {unset}; $env:CLAUDE_CONFIG_DIR = '{escaped}'; Set-Location -LiteralPath '{escaped}'; & claude auth login");
+        let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        Ok(format!(
+            "powershell.exe -NoProfile -EncodedCommand {}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        ))
+    }
+    #[cfg(not(windows))]
+    {
+        let escaped = dir.replace('\'', "'\"'\"'");
+        let unset = AUTH_ENV.join(" ");
+        Ok(format!(
+            "(cd '{escaped}' && unset {unset} && CLAUDE_CONFIG_DIR='{escaped}' claude auth login)"
+        ))
+    }
+}

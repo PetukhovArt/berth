@@ -3,9 +3,11 @@ import { computed, onMounted, shallowRef } from 'vue';
 import { VButton, VInputText, VMessage } from '../../../shared/ui/kit';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import AiAccounts from './AiAccounts.vue';
+import ClaudeAccounts from './ClaudeAccounts.vue';
+import { isDesktop } from '../../../bridge';
 import { useAiAccounts, type AiKind } from '../../../shared/api/connectors/ai';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { isOfferedProvider, reloadProviders, removeAcpProvider, saveAcpProvider, useProviders, type Provider } from '../../../shared/api/providers';
+import { isClaudeProfile, isOfferedProvider, reloadProviders, removeAcpProvider, saveAcpProvider, useProviders, type Provider } from '../../../shared/api/providers';
 
 const { t } = useI18n();
 const providers = useProviders();
@@ -15,7 +17,7 @@ const { accounts } = ai;
 const CLI_NAMES: Readonly<Record<string, AiKind | undefined>> = { claude: 'claude', codex: 'codex', antigravity: 'antigravity', grok: 'grok_build' };
 const groups = computed(() => {
   const groups = new Map<string, { id: string; name: string; kinds: AiKind[]; custom: Provider | null }>();
-  for (const provider of providers.value.filter(isOfferedProvider)) {
+  for (const provider of providers.value.filter((provider) => isOfferedProvider(provider) && !isClaudeProfile(provider.id))) {
     const kind = CLI_NAMES[provider.id];
     const id = kind ?? provider.id;
     const group = groups.get(id) ?? { id, name: provider.name, kinds: kind ? [kind] : [], custom: null };
@@ -83,6 +85,7 @@ async function remove(provider: Provider) {
         </h2>
       </div>
       <AiAccounts v-if="group.kinds.length" class="agent-account" :kinds="group.kinds" inline />
+      <ClaudeAccounts v-if="group.id === 'claude' && isDesktop" />
       <VButton v-if="group.custom && editing !== group.custom.id" :label="t('settings.providers.edit')" class="custom-edit" size="small" text :data-testid="`provider-edit-${group.custom.id}`" @click="startEdit(group.custom)" />
       <form v-if="group.custom && editing === group.custom.id" class="editor" :data-testid="`provider-editor-${group.custom.id}`" @submit.prevent="saveEdit">
         <label class="field"><span>{{ t('settings.providers.name') }}</span><VInputText v-model="draftName" data-testid="provider-draft-name" /></label>

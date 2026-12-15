@@ -249,6 +249,12 @@ impl Daemon {
     ) -> Result<EntityId> {
         let config = crate::config::Config::load();
         let provider = providers::resolve_enabled(&config.providers, provider_id)?;
+        if berth_core::claude_profiles::is_profile(provider_id) {
+            anyhow::ensure!(
+                launch.access.is_none() && launch.role.is_none(),
+                "Claude profiles are only available for personal chat sessions"
+            );
+        }
         let access = crate::model_access::gate(
             &self.store,
             &worktree,

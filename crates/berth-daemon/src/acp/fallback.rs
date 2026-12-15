@@ -15,7 +15,13 @@ impl Daemon {
         let Ok(Some(mut agent)) = self.store.get_agent(id) else {
             return false;
         };
-        if agent.backend == Backend::Terminal || agent::terminal(agent.kind).is_none() {
+        if agent.backend == Backend::Terminal
+            || agent::terminal(agent.kind).is_none()
+            || agent
+                .acp_provider
+                .as_deref()
+                .is_some_and(berth_core::claude_profiles::is_profile)
+        {
             return false;
         }
         if let Err(error) = self.set_backend(id, Backend::Terminal, None) {

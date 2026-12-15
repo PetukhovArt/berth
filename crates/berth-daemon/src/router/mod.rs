@@ -247,6 +247,13 @@ impl Daemon {
     }
 
     fn note_kind_limited(&self, agent: &Agent, error: &ProviderError) {
+        if agent
+            .acp_provider
+            .as_deref()
+            .is_some_and(berth_core::claude_profiles::is_profile)
+        {
+            return;
+        }
         if error.kind == ProviderErrorKind::UsageLimit {
             self.provider_errors
                 .limits
@@ -255,7 +262,7 @@ impl Daemon {
     }
 
     fn set_provider_error(&self, agent: &Agent, found: DetectedError, source: Source) {
-        let reset = window_reset(&crate::usage_limits::cached(), agent.kind);
+        let reset = self.account_window_reset(agent);
         if self.provider_errors.set(&agent.id, found, source, reset) {
             if source == Source::TurnEnd {
                 if let Some(error) = self.provider_errors.get(&agent.id) {
@@ -605,7 +612,25 @@ impl Daemon {
         .filter(crate::pty::kill::ProcessGroup::supports_fence)
     }
 
+    fn account_window_reset(&self, agent: &Agent) -> Option<i64> {
+        if agent
+            .acp_provider
+            .as_deref()
+            .is_some_and(berth_core::claude_profiles::is_profile)
+        {
+            return None;
+        }
+        window_reset(&crate::usage_limits::cached(), agent.kind)
+    }
+
     fn limit_reset_of(&self, agent: &Agent, error: Option<&ProviderError>) -> Option<i64> {
+        if agent
+            .acp_provider
+            .as_deref()
+            .is_some_and(berth_core::claude_profiles::is_profile)
+        {
+            return error.and_then(|reported| reported.resets_at_ms);
+        }
         error.and_then(|e| e.resets_at_ms).or_else(|| {
             let windows = crate::usage_limits::cached();
             window_reset(&windows, agent.kind)

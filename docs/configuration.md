@@ -250,6 +250,19 @@ Settings > Providers turns the chat off per agent. By hand it is `config.json`:
 This removes Claude from New Session. A `claude` that cannot run as a chat moves its
 session to the terminal on its own, once, and says so in the chat.
 
+### Separate Claude Code accounts
+
+In the desktop app, go to Settings > Agents > Claude Code and choose Add account. Name the
+account, select Sign in, and run the copied command in your terminal. It runs Claude Code's
+own login in that account's configuration directory. Return to Berth and select Done to check
+the login. Berth stores the account name and identifier in `providers.claude_profiles`, but
+does not copy or store Claude credentials.
+
+Choose the named account in New Session. Berth reuses that account when you resume one of
+its chats. Each account keeps its own Claude settings and history. The primary CLI account
+stays as it was. Named profiles are for local desktop Chat sessions, not terminal, team model
+leases, containers, or remote placement.
+
 ## Chat bridge
 
 The daemon can post a short message to a chat when an Agent starts waiting on you, when an Agent

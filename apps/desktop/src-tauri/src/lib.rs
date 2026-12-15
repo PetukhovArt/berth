@@ -19,6 +19,7 @@ mod git_step;
 mod history_projects;
 pub mod hub_sign_in;
 pub use berth_core::host_text;
+mod claude_profiles;
 pub mod legacy;
 pub mod merge_watch;
 mod mr_checkout;

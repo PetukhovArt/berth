@@ -1,4 +1,4 @@
-use super::{detect, now_ms, window_reset, DetectedError, Source};
+use super::{detect, now_ms, DetectedError, Source};
 use crate::config::Config;
 use crate::registry::Daemon;
 use crate::store::Store;
@@ -258,7 +258,7 @@ impl Daemon {
         let found = chat_stop(&item)?;
         let resets_at_ms = found
             .resets_at_ms
-            .or_else(|| window_reset(&crate::usage_limits::cached(), agent.kind))?;
+            .or_else(|| self.account_window_reset(agent))?;
         let message = found.message.clone();
         self.set_provider_error(
             agent,
