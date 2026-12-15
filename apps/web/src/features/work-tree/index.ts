@@ -1,4 +1,4 @@
-export { activeSessionView, activeSessionViewId, removeSessionView, saveSessionView, sessionLayout, sessionQuickStatus, sessionViews, VIEW_AGENTS, VIEW_GROUPS, VIEW_ORDERS, VIEW_STATUSES, type SessionView } from './model/sessionViews';
+export { activeSessionView, activeSessionViewId, removeSessionView, saveSessionView, sessionLayout, sessionFilters, sessionFiltersActive, sessionQuickFilters, sessionViews, VIEW_AGENTS, VIEW_GROUPS, VIEW_ORDERS, VIEW_STATUSES, type SessionView } from './model/sessionViews';
 export { openLeaf } from './model/openLeaf';
 export { quickItems } from './model/tree';
 export type { QuickItem, ReviewMeta, ReviewVerdict, WorkItemGroup, WorkNode } from './model/tree';

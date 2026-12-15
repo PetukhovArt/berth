@@ -17,7 +17,7 @@ const { open, dismiss } = useOpenInSession();
       <LoaderCircle v-if="run.busy" :size="12" class="spin" />
       <TriangleAlert v-else :size="12" />
       <span v-tooltip="run.label" class="label">{{ run.label }}</span>
-      <VButton v-if="!run.busy" v-tooltip="t('forge.openSession.dismiss')" class="close" text severity="secondary" size="small" :aria-label="t('forge.openSession.dismiss')" data-testid="mr-session-dismiss" @click="dismiss(run.id)">
+      <VButton v-if="!run.busy" class="close" text severity="secondary" size="small" :aria-label="t('forge.openSession.dismiss')" data-testid="mr-session-dismiss" @click="dismiss(run.id)">
         <template #icon><X :size="12" /></template>
       </VButton>
     </div>

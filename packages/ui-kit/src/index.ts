@@ -65,6 +65,35 @@ const dangerButton = {
   focusRing: { color: v('btn-danger'), shadow: 'none' },
 };
 
+const darkSecondaryButton = {
+  background: v('button-outline-surface'),
+  hoverBackground: v('button-outline-hover-surface'),
+  activeBackground: v('button-outline-active-surface'),
+  borderColor: v('button-outline-border'),
+  hoverBorderColor: v('button-outline-hover-border'),
+  activeBorderColor: v('button-outline-hover-border'),
+  color: v('button-outline-text'),
+  hoverColor: v('button-outline-text'),
+  activeColor: v('button-outline-text'),
+};
+
+const darkPrimaryButton = {
+  ...darkSecondaryButton,
+  background: v('button-outline-primary-surface'),
+  borderColor: v('button-outline-primary-border'),
+};
+
+const darkDangerButton = {
+  ...dangerButton,
+  background: v('button-outline-danger-surface'),
+  hoverBackground: v('button-outline-danger-hover-surface'),
+  activeBackground: v('button-outline-danger-active-surface'),
+  borderColor: v('button-outline-danger-border'),
+  color: v('button-outline-danger-text'),
+  hoverColor: v('button-outline-danger-text'),
+  activeColor: v('button-outline-danger-text'),
+};
+
 const linkButton = { color: v('color-link'), hoverColor: v('color-link'), activeColor: v('color-link') };
 
 const outlinedBorder = { primary: { borderColor: v('color-border-control') }, secondary: { borderColor: v('color-border-control') } };
@@ -146,10 +175,10 @@ const BerthPreset = definePreset(Aura, {
     },
     checkbox: { root: { borderColor: v('color-text-subtle'), checkedHoverBackground: v('color-accent'), checkedHoverBorderColor: v('color-accent') } },
     button: {
-      root: { borderRadius: v('radius-md'), gap: '6px', sm: { fontSize: v('font-size-label'), paddingX: '11px', paddingY: '3px', iconOnlyWidth: '28px' } },
+      root: { borderRadius: v('radius-md'), gap: '6px', paddingX: '10px', paddingY: '4px', iconOnlyWidth: '32px', sm: { fontSize: 'calc(var(--vr-font-size-root) * 0.8)', paddingX: '10px', paddingY: '3px', iconOnlyWidth: '28px' } },
       colorScheme: {
         light: { root: { danger: dangerButton, secondary: { borderColor: '{surface.300}', hoverBorderColor: '{surface.300}', activeBorderColor: '{surface.400}' } }, outlined: { ...outlinedBorder, danger: { color: '{red.600}' } }, text: { danger: { color: '{red.600}' } }, link: linkButton },
-        dark: { root: { danger: dangerButton }, outlined: outlinedBorder, link: linkButton },
+        dark: { root: { primary: darkPrimaryButton, secondary: darkSecondaryButton, danger: darkDangerButton }, outlined: { primary: darkSecondaryButton, secondary: darkSecondaryButton }, link: linkButton },
       },
     },
   },
@@ -160,6 +189,7 @@ export type KitLocale = Partial<Omit<PrimeVueLocaleOptions, 'aria'>> & { aria?: 
 export function installUiKit(app: App, locale: () => KitLocale): void {
   app.use(PrimeVue, { theme: { preset: BerthPreset, options: { darkModeSelector: `.${DARK_CLASS}` } } });
   const { config } = app.runWithContext(usePrimeVue);
+  if (config.zIndex) config.zIndex.tooltip = 2100;
   const defaults = config.locale;
   if (defaults)
     watchEffect(() => {
@@ -186,6 +216,7 @@ export { default as VToggleSwitch } from 'primevue/toggleswitch';
 export { VDialog } from './Dialog';
 export { default as VContextMenu } from 'primevue/contextmenu';
 export { default as VPopover } from 'primevue/popover';
+export { default as VPickerPopover } from './PickerPopover.vue';
 export { default as VChipGroup } from './ChipGroup.vue';
 export { default as VToggleButton } from 'primevue/togglebutton';
 export { default as VBadge } from './Badge.vue';

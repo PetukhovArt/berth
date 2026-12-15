@@ -4,13 +4,15 @@ import { RefreshCw, RotateCw } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { VButton } from '../../../shared/ui/kit';
 import { busy } from '../model/state';
-import { currentVersion, latestVersion, loadVersions, runUpdate, updateAction, updateClickable } from '../model/versions';
+import { currentVersion, latestVersion, loadVersions, runUpdate, unmanagedDevBuild, updateAction, updateClickable } from '../model/versions';
 
 const latestText = computed(() => {
   const latest = latestVersion.value;
   if (latest.state === 'known') return latest.text;
   if (latest.state === 'failed') return t('update.versions.failed', { error: latest.error });
   if (latest.state === 'checking') return t('update.versions.checking');
+  if (latest.state === 'unavailable') return t('update.versions.unavailable');
+  if (latest.state === 'unchecked') return t('update.versions.unchecked');
   return t('update.versions.unknown');
 });
 
@@ -31,7 +33,7 @@ onMounted(() => void loadVersions());
       <p class="description">{{ t('update.versions.currentHint') }}</p>
     </div>
     <div class="control">
-      <span class="value" data-testid="updates-current-version">{{ currentVersion ?? t('update.versions.unknown') }}</span>
+      <span class="value" data-testid="updates-current-version">{{ currentVersion ?? t(unmanagedDevBuild ? 'update.versions.devBuild' : 'update.versions.unknown') }}</span>
     </div>
   </div>
   <div class="row vr-field" data-testid="updates-latest">

@@ -1,41 +1,54 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, useTemplateRef } from 'vue';
 import { AGENT_KIND_LABEL } from '../../../entities/session';
-import { activeSessionView, activeSessionViewId, removeSessionView, saveSessionView, sessionLayout, sessionQuickStatus, sessionViews, VIEW_AGENTS, VIEW_GROUPS, VIEW_ORDERS, VIEW_STATUSES, type SessionView } from '../../../features/work-tree';
+import { activeSessionView, activeSessionViewId, removeSessionView, saveSessionView, sessionLayout, sessionFilters, sessionQuickFilters, sessionViews, VIEW_AGENTS, VIEW_GROUPS, VIEW_ORDERS, VIEW_STATUSES, type SessionView } from '../../../features/work-tree';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { SlidersHorizontal } from '../../../shared/ui/icons';
-import { VButton, VCheckbox, VInputText, VSelect, VSelectButton, vTooltip } from '../../../shared/ui/kit';
+import { Pencil, SlidersHorizontal } from '../../../shared/ui/icons';
+import { VButton, VInputText, VPopover, VSelect, VSelectButton } from '../../../shared/ui/kit';
+
+
+import MultiFilterSelect from '../../../shared/ui/MultiFilterSelect.vue';
 
 const props = defineProps<{ projects: { id: string; name: string }[] }>();
 const draft = ref<SessionView | null>(null);
+const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
+const shown = ref(false);
+const filterCount = computed(() => Object.values(sessionFilters.value).filter((values) => values.length > 0).length);
 const viewLabel = (view: SessionView) => view.name || t(view.id === 'projects' ? 'workbench.sessionView.byProject' : view.id === 'active' ? 'workbench.sessionView.active' : 'workbench.sessionView.recent');
-const option = (value: string, label: string) => ({ value, label });
+const option = <Value extends string>(value: Value, label: string) => ({ value, label });
 const statusOptions = computed(() => VIEW_STATUSES.map((id) => option(id, t(`workbench.sessionView.${id}`))));
-const quickOptions = computed(() => [option('', t('workbench.sessionView.allStatuses')), ...statusOptions.value]);
 const views = computed(() => sessionViews.value.map((view) => option(view.id, viewLabel(view))));
 const groups = computed(() => VIEW_GROUPS.map((id) => option(id, t(`workbench.sessionView.${id}`))));
 const orders = computed(() => VIEW_ORDERS.map((id) => option(id, t(id === 'recent' ? 'workbench.sessionView.activity' : `workbench.sessionView.${id}`))));
-const agents = computed(() => [option('', t('workbench.sessionView.allAgents')), ...VIEW_AGENTS.map((id) => option(id, AGENT_KIND_LABEL[id]))]);
-const projects = computed(() => [option('', t('workbench.sessionView.allProjects')), ...props.projects.map((project) => option(project.id, project.name))]);
+const agents = computed(() => VIEW_AGENTS.map((id) => option(id, AGENT_KIND_LABEL[id])));
+const projects = computed(() => props.projects.map((project) => option(project.id, project.name)));
 const layouts = computed(() => [option('recent', t('workbench.sessionView.recent')), option('tree', t('workbench.sessionView.tree'))]);
 
-function selectStatus(id: string) {
-  sessionQuickStatus.value = VIEW_STATUSES.find((status) => status === id) ?? '';
+function setFilter<K extends keyof typeof sessionFilters.value>(key: K, value: (typeof sessionFilters.value)[K] | null) {
+  sessionQuickFilters.value = { ...sessionQuickFilters.value, [key]: value ?? [] };
 }
 
 function selectView(id: string) {
   activeSessionViewId.value = id;
+  sessionQuickFilters.value = {};
   draft.value = null;
 }
 
 function edit() {
   const view = activeSessionView.value;
-  draft.value = draft.value ? null : { ...view, statuses: [...view.statuses] };
+  if (view.name) draft.value = { ...view };
+}
+
+function saveAs() {
+  const { statuses, projects, agents } = sessionFilters.value;
+  draft.value = { ...activeSessionView.value, id: '', name: '', statuses: [...statuses], projects: [...projects], agents: [...agents] };
 }
 
 function save() {
   if (!draft.value?.name.trim()) return;
-  saveSessionView(draft.value);
+  const isNew = !draft.value.id;
+  saveSessionView(isNew ? { ...draft.value, ...sessionFilters.value } : draft.value);
+  if (isNew) sessionQuickFilters.value = {};
   draft.value = null;
 }
 
@@ -47,48 +60,57 @@ function remove() {
 </script>
 
 <template>
+  <VButton size="small" severity="secondary" outlined class="filters-trigger vr-compact-icon" :aria-label="filterCount ? t('workbench.sessionView.filtersWithCount', { count: filterCount }) : t('workbench.sessionView.filters')" :aria-expanded="shown" aria-haspopup="dialog" data-testid="session-filter-options" @click="popover?.toggle($event)">
+    <template #icon><SlidersHorizontal :size="14" aria-hidden="true" /><span v-if="filterCount" class="filter-dot" aria-hidden="true" data-testid="session-filters-active" /></template>
+  </VButton>
+  <VPopover ref="popover" @show="shown = true" @hide="shown = false; draft = null">
   <div class="session-controls" data-testid="session-view-controls">
+    <strong>{{ t('workbench.sessionView.filters') }}</strong>
     <div class="controls">
-      <VSelect :model-value="sessionQuickStatus" :options="quickOptions" :placeholder="t('workbench.sessionView.allStatuses')" @update:model-value="selectStatus" option-label="label" option-value="value" :aria-label="t('workbench.sessionView.status')" data-testid="session-quick-status" />
       <VSelect :model-value="activeSessionView.id" :options="views" option-label="label" option-value="value" :aria-label="t('workbench.sessionView.savedViews')" data-testid="session-saved-view" @update:model-value="selectView" />
-      <VButton v-tooltip="t('workbench.sessionView.settings')" text severity="secondary" size="small" :aria-label="t('workbench.sessionView.settings')" :aria-expanded="!!draft" data-testid="session-view-settings" @click="edit">
-        <template #icon><SlidersHorizontal :size="14" /></template>
+      <VButton v-if="activeSessionView.name" text severity="secondary" size="small" :aria-label="t('workbench.sessionView.settings')" :aria-expanded="!!draft" data-testid="session-view-settings" @click="edit">
+        <template #icon><Pencil :size="14" /></template>
       </VButton>
     </div>
+    <div class="filter-options">
+      <MultiFilterSelect :model-value="sessionFilters.statuses" @update:model-value="setFilter('statuses', $event)" :options="statusOptions" :placeholder="t('workbench.sessionView.allStatuses')" :aria-label="t('workbench.sessionView.status')" data-testid="session-quick-status" />
+      <MultiFilterSelect :model-value="sessionFilters.projects" @update:model-value="setFilter('projects', $event)" :options="projects" :placeholder="t('workbench.sessionView.allProjects')" :aria-label="t('workbench.sessionView.project')" filter data-testid="session-quick-projects" />
+      <MultiFilterSelect :model-value="sessionFilters.agents" @update:model-value="setFilter('agents', $event)" :options="agents" :placeholder="t('workbench.sessionView.allAgents')" :aria-label="t('workbench.sessionView.agent')" filter data-testid="session-quick-agents" />
+    </div>
+    <VButton v-if="!draft" text severity="secondary" size="small" class="save-view" :label="t('workbench.sessionView.saveAsView')" data-testid="session-save-as-view" @click="saveAs" />
     <form v-if="draft" class="view-editor" data-testid="session-view-editor" @submit.prevent="save" @keydown.esc.stop="draft = null">
       <div class="fields">
         <label>{{ t('workbench.sessionView.groupBy') }}<VSelect v-model="draft.group" :options="groups" option-label="label" option-value="value" :aria-label="t('workbench.sessionView.groupBy')" /></label>
         <label>{{ t('workbench.sessionView.sortBy') }}<VSelect v-model="draft.sort" :options="orders" option-label="label" option-value="value" :aria-label="t('workbench.sessionView.sortBy')" /></label>
-        <label>{{ t('workbench.sessionView.project') }}<VSelect v-model="draft.project" :options="projects" :placeholder="t('workbench.sessionView.allProjects')" option-label="label" option-value="value" :aria-label="t('workbench.sessionView.project')" /></label>
-        <label>{{ t('workbench.sessionView.agent') }}<VSelect v-model="draft.agent" :options="agents" :placeholder="t('workbench.sessionView.allAgents')" option-label="label" option-value="value" :aria-label="t('workbench.sessionView.agent')" /></label>
       </div>
-      <div class="checks" role="group" :aria-label="t('workbench.sessionView.savedStatuses')">
-        <VCheckbox v-for="status in statusOptions" :key="status.value" v-model="draft.statuses" :binary="false" :value="status.value" :label="status.label" />
-      </div>
-      <VCheckbox v-model="draft.showRecent" :label="t('workbench.sessionView.keepRecent')" />
       <div class="controls save">
         <VInputText v-model="draft.name" data-testid="session-view-name" maxlength="28" required :placeholder="t('workbench.sessionView.viewName')" :aria-label="t('workbench.sessionView.viewName')" />
         <VButton type="submit" size="small" :disabled="!draft.name.trim()" :label="t('workbench.sessionView.save')" />
       </div>
-      <p class="hint">{{ t('workbench.sessionView.hint') }}</p>
-      <VButton v-if="activeSessionView.name" type="button" text severity="danger" size="small" :label="t('workbench.sessionView.delete')" @click="remove" />
+      <p v-if="!draft.id" class="hint">{{ t('workbench.sessionView.saveAsHint') }}</p>
+      <VButton v-if="draft.id" type="button" text severity="danger" size="small" :label="t('workbench.sessionView.delete')" @click="remove" />
     </form>
     <VSelectButton v-if="activeSessionView.group === 'layout'" class="layout" :model-value="sessionLayout" :options="layouts" :label="t('workbench.sessionView.layoutLabel')" @update:model-value="(value) => { if (value === 'recent' || value === 'tree') sessionLayout = value; }" />
   </div>
+  </VPopover>
 </template>
 
 <style scoped>
 .session-controls {
   display: grid;
   gap: var(--vr-space-1);
-  margin: 0 var(--vr-space-1) var(--vr-space-1);
+  width: min(300px, calc(100vw - 32px));
 }
+.filters-trigger { position: relative; flex: none; }
+.filter-dot { position: absolute; inset-block-start: 4px; inset-inline-end: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--vr-color-accent); }
+
 .controls {
   display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--vr-space-1);
 }
+.filter-options { display: grid; gap: var(--vr-space-1); }
 .view-editor {
   display: grid;
   min-height: 0;
@@ -112,11 +134,7 @@ function remove() {
 .controls > *, .fields label > * {
   min-width: 0;
 }
-.checks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--vr-space-1) var(--vr-space-2);
-}
+.save-view { justify-self: start; }
 .save {
   grid-template-columns: minmax(0, 1fr) auto;
 }

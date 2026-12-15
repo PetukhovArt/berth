@@ -7,7 +7,7 @@ const listings = new Map<string, WorktreeCommits>();
 <script setup lang="ts">
 import { computed, onMounted, shallowRef, useTemplateRef } from 'vue';
 import { ChevronDown } from '../../../shared/ui/icons';
-import { VButton, VListbox, VPopover, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VListbox, VPickerPopover, vTooltip } from '../../../shared/ui/kit';
 import { worktreeCommits, type ChangesScope } from '../../../shared/api/fs';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { relativeTime } from '../../../entities/merge-request';
@@ -15,8 +15,8 @@ import { relativeTime } from '../../../entities/merge-request';
 const props = defineProps<{ path: string; modelValue: ChangesScope }>();
 const emit = defineEmits<{ 'update:modelValue': [scope: ChangesScope] }>();
 
-const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
-const listing =shallowRef<WorktreeCommits>(listings.get(props.path) ?? { base: null, commits: [] });
+const popover = useTemplateRef<InstanceType<typeof VPickerPopover>>('popover');
+const listing = shallowRef<WorktreeCommits>(listings.get(props.path) ?? { base: null, commits: [] });
 
 const baseLabel = computed(() => t('agents.changes.scope.base', { base: listing.value.base ?? 'main' }));
 const chosen = computed(() => {
@@ -56,12 +56,14 @@ const baseOptions = computed(() => [
 ]);
 const commitOptions = computed(() => listing.value.commits.map((commit) => ({ value: `commit:${commit.sha}`, label: commit.subject })));
 const commitByValue = computed(() => new Map(listing.value.commits.map((commit) => [`commit:${commit.sha}`, commit])));
-const baseModel = computed(() => (props.modelValue === 'uncommitted' || props.modelValue === 'base' ? props.modelValue : null));
-const commitModel = computed(() => (props.modelValue.startsWith('commit:') ? props.modelValue : null));
+const groups = computed(() => [
+  { label: '', options: baseOptions.value },
+  ...(commitOptions.value.length ? [{ label: t('agents.changes.scope.commits'), options: commitOptions.value }] : []),
+]);
 </script>
 
 <template>
-  <VButton v-tooltip="t('agents.changes.scope.title')" class="scope" size="small" severity="secondary" aria-haspopup="menu" data-testid="changes-scope" @click="open">
+  <VButton v-tooltip="t('agents.changes.scope.title')" class="scope vr-picker-trigger" size="small" severity="secondary" aria-haspopup="dialog" data-testid="changes-scope" @click="open">
     <template v-if="chosen">
       <code class="scope-sha">{{ chosen.short }}</code>
       <span v-if="chosen.subject" class="scope-label">{{ chosen.subject }}</span>
@@ -69,23 +71,18 @@ const commitModel = computed(() => (props.modelValue.startsWith('commit:') ? pro
     <span v-else class="scope-label">{{ label }}</span>
     <ChevronDown :size="12" />
   </VButton>
-  <VPopover ref="popover">
-    <div class="menu" data-testid="changes-scope-menu">
-      <VListbox flat :filter="false" :model-value="baseModel" :options="baseOptions" :label="t('agents.changes.scope.title')" test-id="changes-scope" @update:model-value="pick($event as ChangesScope)" />
-      <template v-if="listing.commits.length">
-        <p class="group">{{ t('agents.changes.scope.commits') }}</p>
-        <VListbox flat :model-value="commitModel" :options="commitOptions" :label="t('agents.changes.scope.commits')" test-id="changes-scope-commit" @update:model-value="pick($event as ChangesScope)">
-          <template #option="{ option }">
-            <span v-tooltip="option.label" class="commit">
-              <code>{{ commitByValue.get(option.value)?.short }}</code>
-              <span class="subject">{{ option.label }}</span>
-              <span class="when">{{ relativeTime(commitByValue.get(option.value)?.date ?? '') }}</span>
-            </span>
-          </template>
-        </VListbox>
+  <VPickerPopover ref="popover" wide content-test-id="changes-scope-menu">
+    <VListbox flat :model-value="modelValue" :groups="groups" :label="t('agents.changes.scope.title')" test-id="changes-scope" @update:model-value="pick($event as ChangesScope)">
+      <template #option="{ option }">
+        <span v-if="option.value.startsWith('commit:')" v-tooltip="option.label" class="commit">
+          <code>{{ commitByValue.get(option.value)?.short }}</code>
+          <span class="subject">{{ option.label }}</span>
+          <span class="when">{{ relativeTime(commitByValue.get(option.value)?.date ?? '') }}</span>
+        </span>
+        <span v-else>{{ option.label }}</span>
       </template>
-    </div>
-  </VPopover>
+    </VListbox>
+  </VPickerPopover>
 </template>
 
 <style scoped>
@@ -105,23 +102,6 @@ const commitModel = computed(() => (props.modelValue.startsWith('commit:') ? pro
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.menu {
-  display: flex;
-  flex-direction: column;
-  min-width: 240px;
-  max-width: 360px;
-  max-height: 320px;
-  overflow: auto;
-}
-
-.group {
-  margin: var(--vr-space-1) 0 0;
-  padding: var(--vr-space-2) var(--vr-space-3) var(--vr-space-1);
-  color: var(--vr-color-text-muted);
-  font-size: var(--vr-font-size-xs);
-  border-top: 1px solid var(--vr-color-border);
 }
 
 .commit {

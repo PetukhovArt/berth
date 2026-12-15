@@ -109,3 +109,14 @@
   color: var(--vr-color-text-muted);
   font-size: var(--vr-font-size-xs);
 }
+
+:root .p-dialog-close-button.p-button-sm {
+  inline-size: var(--vr-size-control);
+  block-size: var(--vr-size-control);
+  flex: none;
+}
+
+:root .p-dialog-close-button.p-button-sm:focus-visible {
+  outline: 1px solid var(--vr-color-text-muted);
+  outline-offset: 1px;
+}

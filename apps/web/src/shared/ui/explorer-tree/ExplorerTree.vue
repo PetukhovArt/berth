@@ -267,14 +267,14 @@ function onKey(event: KeyboardEvent) {
     >
       <i v-for="level in row.depth" :key="level" class="guide" :style="{ '--level': level - 1 }" />
       <slot v-if="row.node.custom" name="row" :node="row.node" :row="row" />
-      <button v-else class="toggle" tabindex="-1" v-tooltip="row.node.title ?? row.node.label" :data-testid="`tree-${row.node.kind}`" @click="onRowClick(row, $event)">
+      <button v-else class="toggle" :class="{ 'vr-section-toggle': row.group && row.node.kind === 'session-view' }" tabindex="-1" v-tooltip="row.node.title ?? (row.node.kind === 'session-view' ? undefined : row.node.label)" :data-testid="`tree-${row.node.kind}`" @click="onRowClick(row, $event)">
         <ChevronRight v-if="row.group" :size="14" class="chevron vr-chevron" :data-open="row.expanded" />
         <slot name="lead" :node="row.node" :expanded="row.expanded" :icon="row.expanded && row.node.iconOpen ? row.node.iconOpen : row.node.icon">
           <component :is="row.expanded && row.node.iconOpen ? row.node.iconOpen : row.node.icon" v-if="row.node.icon" :size="14" class="kind-icon" />
         </slot>
         <template v-if="row.group">
           <slot name="label" :node="row.node" :expanded="row.expanded">
-            <span class="label" :data-kind="row.node.kind">
+            <span class="label" :class="{ 'vr-section-label': row.node.kind === 'session-view' }" :data-kind="row.node.kind">
               <template v-if="row.node.detail">
                 <b class="name">{{ row.node.label }}</b>
                 <span class="detail">{{ row.node.detail }}</span>
@@ -382,6 +382,10 @@ function onKey(event: KeyboardEvent) {
   cursor: pointer;
 }
 
+.toggle.vr-section-toggle {
+  --vr-section-start: calc(var(--depth) * var(--indent) + var(--vr-space-2));
+}
+
 .leaf .toggle {
   padding-left: calc(var(--depth) * var(--indent) + 6px + 14px + 7px);
 }
@@ -422,7 +426,7 @@ function onKey(event: KeyboardEvent) {
   display: none;
 }
 
-.group[aria-level='1'] > .toggle > .label {
+.group[aria-level='1'] > .toggle > .label:not(.vr-section-label) {
   font-weight: 600;
 }
 

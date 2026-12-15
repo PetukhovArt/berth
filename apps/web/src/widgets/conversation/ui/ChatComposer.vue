@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, shallowRef, useId, useTemplateRef, watch } from 'vue';
 import { isDesktop } from '../../../bridge';
-import { ArrowUp, Ellipsis, Mic, Paperclip, Radio, Square, X } from '../../../shared/ui/icons';
+import { ArrowUp, ChevronDown, Ellipsis, Mic, Paperclip, Radio, Square, X } from '../../../shared/ui/icons';
 import { VButton, VMenu, VSelectButton, VTextarea, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { PlainKey } from '../../../shared/lib/i18n/translate';
@@ -32,6 +32,22 @@ const emit = defineEmits<{ unquote: [label: string]; option: [id: string, value:
 
 const phone = useIsPhone();
 const draft = shallowRef('');
+const quotePreviewId = useId();
+const openedQuote = shallowRef<string | null>(null);
+const quotePreview = computed(() => props.quotes.find((quote) => quote.label === openedQuote.value));
+let quoteTrigger: HTMLElement | null = null;
+function toggleQuotePreview(quote: PromptQuote, event: Event) {
+  quoteTrigger = event.currentTarget as HTMLElement;
+  openedQuote.value = openedQuote.value === quote.label ? null : quote.label;
+}
+function closeQuotePreview() {
+  openedQuote.value = null;
+  quoteTrigger?.focus();
+}
+function removeQuote(label: string) {
+  if (openedQuote.value === label) openedQuote.value = null;
+  emit('unquote', label);
+}
 const input = useTemplateRef<{ $el: HTMLTextAreaElement }>('input');
 const slashList = useTemplateRef<HTMLElement>('slashList');
 const modelPicker = useTemplateRef<InstanceType<typeof OptionPicker>>('modelPicker');
@@ -521,13 +537,17 @@ function handsFree() {
           <AttachmentChip v-for="entry in attachments.pending.value" :key="entry.id" :label="uploadName(entry.upload)" :src="uploadSrc(entry.upload)" removable @remove="attachments.remove(entry.id)" />
         </div>
         <div v-if="quotes.length" class="quotes" data-testid="chat-quotes">
-          <span v-for="quote in quotes" :key="quote.label" v-tooltip="quote.text" class="quote" data-testid="chat-quote">
-            {{ quote.label }}
-            <VButton class="unquote" text severity="secondary" size="small" :aria-label="t('agents.sessionView.chatQuoteRemove', { label: quote.label })" data-testid="chat-quote-remove" @click="emit('unquote', quote.label)">
+          <span v-for="quote in quotes" :key="quote.label" class="quote" data-testid="chat-quote">
+            <VButton class="quote-open" size="small" text severity="secondary" :aria-expanded="quotePreview?.label === quote.label" :aria-controls="quotePreview?.label === quote.label ? quotePreviewId : undefined" :aria-label="t('agents.sessionView.chatQuotePreview', { label: quote.label })" data-testid="chat-quote-open" @click="toggleQuotePreview(quote, $event)" @keydown.esc.stop="closeQuotePreview">
+              <ChevronDown :size="13" aria-hidden="true" />
+              <span class="quote-name">{{ quote.label }}</span>
+            </VButton>
+            <VButton class="unquote" text severity="secondary" size="small" :aria-label="t('agents.sessionView.chatQuoteRemove', { label: quote.label })" data-testid="chat-quote-remove" @click="removeQuote(quote.label)">
               <template #icon><X :size="12" /></template>
             </VButton>
           </span>
         </div>
+        <pre v-if="quotePreview" :id="quotePreviewId" class="quote-preview" tabindex="0" role="region" :aria-label="t('agents.sessionView.chatQuotePreview', { label: quotePreview.label })" data-testid="chat-quote-preview" @keydown.esc.stop.prevent="closeQuotePreview">{{ quotePreview.text }}</pre>
         <div class="field">
           <VTextarea
             ref="input"
@@ -552,7 +572,7 @@ function handsFree() {
         </div>
         <div class="foot">
           <template v-if="caps">
-            <VButton v-tooltip="t('chat.attach.button')" class="attach" text severity="secondary" size="small" :aria-label="t('chat.attach.button')" data-testid="chat-attach" @click="pickFiles">
+            <VButton class="attach" text severity="secondary" size="small" :aria-label="t('chat.attach.button')" data-testid="chat-attach" @click="pickFiles">
               <template #icon><Paperclip :size="14" /></template>
             </VButton>
           </template>
@@ -601,7 +621,7 @@ function handsFree() {
             <VButton v-if="stop && !canSend" v-tooltip="t('agents.sessionView.chatStop')" class="send foot-stop" severity="danger" size="small" :aria-label="t('agents.sessionView.chatStop')" data-testid="chat-stop" @click="stop">
               <template #icon><Square :size="12" fill="currentColor" /></template>
             </VButton>
-            <VButton v-else v-tooltip="t('agents.sessionView.chatSend')" class="send" type="submit" size="small" :disabled="!canSend || sending" :aria-busy="sending" :aria-label="t('agents.sessionView.chatSend')" data-testid="chat-send">
+            <VButton v-else class="send" type="submit" size="small" :disabled="!canSend || sending" :aria-busy="sending" :aria-label="t('agents.sessionView.chatSend')" data-testid="chat-send">
               <template #icon><ArrowUp :size="14" /></template>
             </VButton>
           </div>
@@ -733,12 +753,46 @@ function handsFree() {
   align-items: center;
   gap: var(--vr-space-2);
   min-width: 0;
-  height: 24px;
-  padding: 0 var(--vr-space-2);
+  max-width: 100%;
+  height: 28px;
+  padding-inline-end: var(--vr-space-1);
   font-family: var(--vr-font-mono);
   font-size: var(--vr-font-size-xs);
   background: var(--vr-color-surface-muted);
   border-radius: var(--vr-radius-sm);
+  border: 1px solid var(--vr-color-border);
+}
+
+.quote .quote-open {
+  min-width: 0;
+  min-height: 0;
+  height: 26px;
+  padding: 0 var(--vr-space-1) 0 var(--vr-space-2);
+  border-radius: inherit;
+  font: inherit;
+}
+
+.quote-open[aria-expanded='true'] svg { transform: rotate(180deg); }
+
+.quote-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quote-preview {
+  box-sizing: border-box;
+  max-height: min(36vh, 240px);
+  overflow: auto;
+  margin: var(--vr-space-2) var(--vr-space-3) 0;
+  padding: var(--vr-space-2) var(--vr-space-3);
+  border: 1px solid var(--vr-color-border);
+  border-radius: var(--vr-radius-sm);
+  background: var(--vr-color-surface-sunken);
+  color: var(--vr-color-text);
+  font: var(--vr-font-size-xs)/1.6 var(--vr-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .unquote {

@@ -27,6 +27,7 @@ export const agents: Translation<typeof en> = {
     unknown: 'неизвестно',
   },
   route: {
+    openShort: 'Сменить агента',
     open: 'Сменить модель или агента',
     errorKind: {
       overloaded: 'Провайдер перегружен',
@@ -302,6 +303,7 @@ export const agents: Translation<typeof en> = {
     chat: 'Чат',
     chatPlaceholder: 'Сообщение агенту',
     chatPlaceholderQuoted: 'Скажите, что сделать с этими строками',
+    chatQuotePreview: 'Посмотреть цитату: {label}',
     chatQuoteRemove: 'Убрать {label} из промпта',
     chatSuggestion: 'Предложенный следующий запрос, Tab чтобы вставить, Escape чтобы скрыть',
     chatSend: 'Отправить',

@@ -1,4 +1,20 @@
 {
+  "button-outline": {
+    "$type": "color",
+    "surface": { "$value": "#141414" },
+    "primary-surface": { "$value": "#181818" },
+    "hover-surface": { "$value": "#262626" },
+    "active-surface": { "$value": "#2d2d2d" },
+    "border": { "$value": "#343434" },
+    "primary-border": { "$value": "#4b4b4b" },
+    "hover-border": { "$value": "#505050" },
+    "text": { "$value": "#fafafa" },
+    "danger-surface": { "$value": "#231718" },
+    "danger-hover-surface": { "$value": "#311c1e" },
+    "danger-active-surface": { "$value": "#3c2426" },
+    "danger-border": { "$value": "#653b3b" },
+    "danger-text": { "$value": "#ff9792" }
+  },
   "color": {
     "$type": "color",
     "canvas-top": {

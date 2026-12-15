@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from 'vue';
 import { ChevronDown } from '../../../shared/ui/icons';
-import { VButton, VListbox, VPopover, VTag, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VListbox, VPickerPopover, VTag, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { PlainKey } from '../../../shared/lib/i18n/translate';
 import type { AcpConfigOption } from '../../../entities/session';
@@ -36,7 +36,7 @@ function tierOf(value: string, label: string, description?: string | null): Mode
 }
 
 const trigger = useTemplateRef<{ $el: HTMLElement }>('trigger');
-const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
+const popover = useTemplateRef<InstanceType<typeof VPickerPopover>>('popover');
 defineExpose({ open: () => trigger.value?.$el.click() });
 const nameOf = (value: string, name: string) => {
   const key = props.kind === 'mode' ? MODE_NAMES[value] : undefined;
@@ -73,11 +73,10 @@ function pick(value: unknown) {
 </script>
 
 <template>
-  <VButton ref="trigger" v-tooltip="title" class="picker" :class="[`picker-${kind}`, { loud: severity !== 'secondary' }]" :label="current" icon-pos="right" text :severity="severity" size="small" aria-haspopup="listbox" :data-testid="`chat-${kind}`" :data-value="kind === 'mode' ? option.current : undefined" @click="popover?.toggle($event)">
+  <VButton ref="trigger" v-tooltip="title" class="picker vr-picker-trigger" :class="[`picker-${kind}`, { loud: severity !== 'secondary' }]" :label="current" icon-pos="right" text :severity="severity" size="small" aria-haspopup="dialog" :data-testid="`chat-${kind}`" :data-value="kind === 'mode' ? option.current : undefined" @click="popover?.toggle($event)">
     <template #icon><ChevronDown :size="12" /></template>
   </VButton>
-  <VPopover ref="popover">
-    <div class="list">
+  <VPickerPopover ref="popover">
       <VListbox flat :model-value="option.current" :options="choices" :label="kind === 'mode' ? t('chat.mode.title') : option.name" :test-id="`chat-${kind}-choice`" @update:model-value="pick">
         <template #option="{ option: choice }">
           <span v-if="kind === 'model' && (choice.description || choice.tierLabel)" class="choice-row">
@@ -90,8 +89,7 @@ function pick(value: unknown) {
           <span v-else v-tooltip="choice.description ?? undefined">{{ choice.label }}</span>
         </template>
       </VListbox>
-    </div>
-  </VPopover>
+  </VPickerPopover>
 </template>
 
 <style scoped>
@@ -100,18 +98,12 @@ function pick(value: unknown) {
   min-width: 0;
   max-width: 100%;
   white-space: nowrap;
-  height: 26px;
   padding: 0 var(--vr-space-2);
   border-radius: var(--vr-radius-control);
 }
 
 .loud {
   font-weight: 600;
-}
-
-.list {
-  min-width: 180px;
-  max-width: 360px;
 }
 
 .choice-row {

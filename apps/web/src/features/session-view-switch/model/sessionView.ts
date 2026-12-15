@@ -100,7 +100,7 @@ const SESSION_VIEWS = {
     letter: 'D',
     available: (panelId: string) => {
       const worktree = worktreeOf(panelId);
-      return worktree !== null && hasChanges(worktree.path);
+      return worktree !== null && (!phone.value || hasChanges(worktree.path));
     },
     props: (panelId: string) => {
       const path = worktreeOf(panelId)?.path;

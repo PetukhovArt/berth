@@ -4,12 +4,14 @@ import { useSettings } from '../../../shared/config/settings/store';
 import { info, openUpdate, refresh, restart, short } from './state';
 import { checkRelease, installRelease, releaseStatus, releaseUpdates } from './release';
 
-export type Latest = { state: 'checking' | 'unknown' } | { state: 'known'; text: string } | { state: 'failed'; error: string };
+export type Latest = { state: 'checking' | 'unknown' | 'unavailable' | 'unchecked' } | { state: 'known'; text: string } | { state: 'failed'; error: string };
 export type UpdateAction = 'apply' | 'prepare' | 'preparing' | 'check';
 
 const appVersion = ref<string | null>(null);
 
 const describe = (build: { commit: string; subject: string }) => `${short(build.commit)} ${build.subject}`;
+
+export const unmanagedDevBuild = computed(() => import.meta.env.DEV && isDesktop && !releaseUpdates() && info.value !== null && !info.value.running);
 
 export const currentVersion = computed<string | null>(() => {
   if (releaseUpdates()) return appVersion.value;
@@ -23,10 +25,11 @@ export const latestVersion = computed<Latest>(() => {
     if (status.state === 'failed') return { state: 'failed', error: status.error };
     if ('version' in status) return { state: 'known', text: status.version };
     if (status.state === 'upToDate') return appVersion.value ? { state: 'known', text: appVersion.value } : { state: 'unknown' };
-    return status.state === 'checking' ? { state: 'checking' } : { state: 'unknown' };
+    return status.state === 'checking' ? { state: 'checking' } : { state: 'unchecked' };
   }
   const state = info.value;
   if (!state) return { state: 'checking' };
+  if (unmanagedDevBuild.value) return { state: 'unavailable' };
   if (state.headError) return { state: 'failed', error: state.headError };
   return state.head ? { state: 'known', text: describe(state.head) } : { state: 'unknown' };
 });

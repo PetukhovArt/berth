@@ -1,3 +1,35 @@
+.p-button:not(.p-button-link) {
+  align-items: center;
+  font-family: var(--vr-font-family);
+  font-weight: 500;
+  line-height: normal;
+}
+
+:root .p-button:not(.p-button-sm, .p-button-lg, .p-button-link) {
+  min-height: max(32px, var(--vr-size-control));
+  font-size: var(--vr-font-size-sm);
+}
+
+:root .p-button-icon-only:not(.p-button-sm, .p-button-lg, .p-button-link) {
+  width: max(32px, var(--vr-size-control));
+  min-width: max(32px, var(--vr-size-control));
+  padding-inline: 0;
+}
+
+:root .p-button:not(.p-button-link):focus-visible {
+  outline: 1px solid var(--vr-color-text-muted);
+  outline-offset: 1px;
+}
+
+:root:not([data-vr-viewport='phone']) .p-button.p-button-sm.p-button-icon-only.vr-compact-icon {
+  width: var(--vr-size-control);
+  min-width: var(--vr-size-control);
+  height: var(--vr-size-control);
+  min-height: var(--vr-size-control);
+  padding: 0;
+  border-radius: var(--vr-radius-md);
+}
+
 .p-button-label {
   min-width: 0;
   overflow: hidden;

@@ -179,13 +179,13 @@ onMounted(() => void reload());
               <VSelect :model-value="entry.kind" :options="kindOptions" option-label="label" option-value="value" :aria-label="t('router.preReview')" data-testid="router-pre-review-kind" @update:model-value="draft.preReview[index] = newTarget($event)" />
               <LaunchChoiceSelect :model-value="entry.model" :harness="entry.kind" field="model" data-testid="router-pre-review-model" @update:model-value="entry.model = $event ?? ''" />
               <LaunchChoiceSelect :model-value="entry.effort" :harness="entry.kind" field="effort" data-testid="router-pre-review-effort" @update:model-value="entry.effort = $event ?? ''" />
-              <VButton v-tooltip="t('router.moveUp')" size="small" text severity="secondary" :aria-label="t('router.moveUp')" :disabled="index === 0" @click="move(draft.preReview, index, -1)">
+              <VButton size="small" text severity="secondary" :aria-label="t('router.moveUp')" :disabled="index === 0" @click="move(draft.preReview, index, -1)">
                 <template #icon><ArrowUp :size="14" /></template>
               </VButton>
-              <VButton v-tooltip="t('router.moveDown')" size="small" text severity="secondary" :aria-label="t('router.moveDown')" :disabled="index === draft.preReview.length - 1" @click="move(draft.preReview, index, 1)">
+              <VButton size="small" text severity="secondary" :aria-label="t('router.moveDown')" :disabled="index === draft.preReview.length - 1" @click="move(draft.preReview, index, 1)">
                 <template #icon><ArrowDown :size="14" /></template>
               </VButton>
-              <VButton v-tooltip="t('router.remove')" size="small" text severity="secondary" :aria-label="t('router.remove')" @click="draft.preReview.splice(index, 1)">
+              <VButton size="small" text severity="secondary" :aria-label="t('router.remove')" @click="draft.preReview.splice(index, 1)">
                 <template #icon><Trash2 :size="14" /></template>
               </VButton>
             </li>
@@ -215,13 +215,13 @@ onMounted(() => void reload());
             <VSelect :model-value="entry.kind" :options="kindOptions" option-label="label" option-value="value" :aria-label="t('router.chain')" data-testid="router-chain-kind" @update:model-value="draft.fallback[index] = newTarget($event)" />
             <LaunchChoiceSelect :model-value="entry.model" :harness="entry.kind" field="model" data-testid="router-chain-model" @update:model-value="entry.model = $event ?? ''" />
             <LaunchChoiceSelect :model-value="entry.effort" :harness="entry.kind" field="effort" data-testid="router-chain-effort" @update:model-value="entry.effort = $event ?? ''" />
-            <VButton v-tooltip="t('router.moveUp')" size="small" text severity="secondary" :aria-label="t('router.moveUp')" :disabled="index === 0" @click="move(draft.fallback, index, -1)">
+            <VButton size="small" text severity="secondary" :aria-label="t('router.moveUp')" :disabled="index === 0" @click="move(draft.fallback, index, -1)">
               <template #icon><ArrowUp :size="14" /></template>
             </VButton>
-            <VButton v-tooltip="t('router.moveDown')" size="small" text severity="secondary" :aria-label="t('router.moveDown')" :disabled="index === draft.fallback.length - 1" @click="move(draft.fallback, index, 1)">
+            <VButton size="small" text severity="secondary" :aria-label="t('router.moveDown')" :disabled="index === draft.fallback.length - 1" @click="move(draft.fallback, index, 1)">
               <template #icon><ArrowDown :size="14" /></template>
             </VButton>
-            <VButton v-tooltip="t('router.remove')" size="small" text severity="secondary" :aria-label="t('router.remove')" @click="draft.fallback.splice(index, 1)">
+            <VButton size="small" text severity="secondary" :aria-label="t('router.remove')" @click="draft.fallback.splice(index, 1)">
               <template #icon><Trash2 :size="14" /></template>
             </VButton>
           </li>
@@ -254,13 +254,13 @@ onMounted(() => void reload());
                 <span class="muted">{{ t('router.ruleId') }}</span>
                 <VInputText v-model="rule.id" :aria-label="t('router.ruleId')" class="id" data-testid="router-rule-id" />
               </label>
-              <VButton v-tooltip="t('router.moveUp')" size="small" text severity="secondary" :aria-label="t('router.moveUp')" :disabled="index === 0" @click="move(draft.rules, index, -1)">
+              <VButton size="small" text severity="secondary" :aria-label="t('router.moveUp')" :disabled="index === 0" @click="move(draft.rules, index, -1)">
                 <template #icon><ArrowUp :size="14" /></template>
               </VButton>
-              <VButton v-tooltip="t('router.moveDown')" size="small" text severity="secondary" :aria-label="t('router.moveDown')" :disabled="index === draft.rules.length - 1" @click="move(draft.rules, index, 1)">
+              <VButton size="small" text severity="secondary" :aria-label="t('router.moveDown')" :disabled="index === draft.rules.length - 1" @click="move(draft.rules, index, 1)">
                 <template #icon><ArrowDown :size="14" /></template>
               </VButton>
-              <VButton v-tooltip="t('router.remove')" size="small" text severity="secondary" :aria-label="t('router.remove')" data-testid="router-rule-remove" @click="draft.rules.splice(index, 1)">
+              <VButton size="small" text severity="secondary" :aria-label="t('router.remove')" data-testid="router-rule-remove" @click="draft.rules.splice(index, 1)">
                 <template #icon><Trash2 :size="14" /></template>
               </VButton>
             </div>
@@ -274,7 +274,7 @@ onMounted(() => void reload());
                 <LaunchChoiceSelect v-if="actionKey(action) !== 'next_in_chain'" :model-value="str(actionBody(action).model)" :harness="actionKey(action) === 'continue_in' ? str(actionBody(action).kind) : null" field="model" data-testid="router-action-model" @update:model-value="setActionField(rule.actions, at, 'model', $event ?? '')" />
               </template>
               <code v-else v-tooltip="t('router.kept')" class="raw" data-testid="router-action-opaque">{{ JSON.stringify(action) }}</code>
-              <VButton v-tooltip="t('router.remove')" size="small" text severity="secondary" :aria-label="t('router.remove')" @click="rule.actions.splice(at, 1)">
+              <VButton size="small" text severity="secondary" :aria-label="t('router.remove')" @click="rule.actions.splice(at, 1)">
                 <template #icon><Trash2 :size="14" /></template>
               </VButton>
             </div>

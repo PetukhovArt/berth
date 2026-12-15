@@ -74,6 +74,70 @@
   padding: 2px var(--vr-segmented-pad, 0.75rem);
 }
 
+:root .vr-segmented-nav {
+  gap: var(--vr-space-1);
+  border: 0;
+  background: transparent;
+}
+
+:root .vr-segmented-nav .p-togglebutton {
+  --vr-nav-radius: var(--vr-radius-md);
+  flex: 0 1 auto;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: var(--vr-radius-sm);
+  background: transparent;
+  box-shadow: none;
+}
+
+:root .vr-segmented-nav .p-togglebutton:is(:first-child, :last-child, :not(:first-child):not(:last-child)) {
+  border-radius: var(--vr-nav-radius);
+}
+
+:root .vr-segmented-nav .p-togglebutton:not([aria-pressed='true']):hover {
+  background: var(--vr-color-surface-muted);
+}
+
+:root .vr-segmented-nav .p-togglebutton[aria-pressed='true'] {
+  border-color: var(--vr-color-border);
+  background: var(--vr-color-surface-muted);
+}
+
+:root .vr-segmented-nav .p-togglebutton .p-togglebutton-content {
+  background: transparent;
+  box-shadow: none;
+}
+
+:root .vr-section-toggle {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: var(--vr-space-2);
+  padding-inline: var(--vr-section-start, var(--vr-space-2)) var(--vr-space-2);
+  border-radius: var(--vr-radius-md);
+}
+
+:root .vr-section-toggle .vr-chevron {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--vr-color-text-muted);
+}
+
+:root .vr-section-toggle:hover:not(:disabled, [aria-disabled='true']) {
+  background: var(--vr-color-nav-hover);
+}
+
+:root .vr-section-toggle .vr-section-label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--vr-color-text-muted);
+  font-size: var(--vr-font-size-label);
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 :root .p-togglebutton {
   white-space: nowrap;
 }
@@ -125,7 +189,6 @@
 }
 
 :root .p-tooltip {
-  border: 1px solid var(--vr-color-border);
   font-size: var(--vr-font-size-xs);
   line-height: 1.4;
 }
@@ -237,4 +300,115 @@
 :root :is(.p-button, .p-togglebutton, .p-tab, .p-menu, .p-tieredmenu, .p-contextmenu) :is(input, textarea, [contenteditable]:not([contenteditable='false'])) {
   -webkit-user-select: text;
   user-select: text;
+}
+
+:root :is(.p-select-sm, .p-multiselect-sm, .vr-outline-field.p-inputtext-sm) {
+  font-family: var(--vr-font-family);
+  font-size: calc(var(--vr-font-size-root) * 0.8);
+  font-weight: 500;
+}
+
+:root :is(.p-select-sm .p-select-label, .p-multiselect-sm .p-multiselect-label) {
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: normal;
+  padding-inline-start: var(--vr-space-3);
+}
+
+.vr-dark :is(.p-select, .p-multiselect, .vr-outline-field.p-inputtext, .p-button[aria-haspopup='dialog'].vr-picker-trigger.p-button-secondary):not(.p-disabled, :disabled) {
+  color: var(--vr-button-outline-text);
+  background: var(--vr-button-outline-surface);
+  border-color: var(--vr-button-outline-border);
+  border-radius: var(--vr-radius-md);
+}
+
+.vr-dark :is(.p-select, .p-multiselect, .vr-outline-field.p-inputtext, .p-button[aria-haspopup='dialog'].vr-picker-trigger.p-button-secondary):not(.p-disabled, :disabled, .p-focus, :focus-within):hover {
+  background: var(--vr-button-outline-hover-surface);
+  border-color: var(--vr-button-outline-hover-border);
+}
+
+:root:not(.vr-dark) :is(.p-select, .p-multiselect, .p-button[aria-haspopup='dialog'].vr-picker-trigger.p-button-secondary):not(.p-disabled, :disabled) {
+  color: var(--vr-color-text);
+  background: var(--vr-color-surface);
+  border-color: var(--vr-color-border-control);
+  border-radius: var(--vr-radius-md);
+}
+
+:root:not(.vr-dark) :is(.p-select, .p-multiselect, .p-button[aria-haspopup='dialog'].vr-picker-trigger.p-button-secondary):not(.p-disabled, :disabled):hover {
+  background: var(--vr-color-surface-muted);
+}
+
+:root :is(.p-select, .p-multiselect, .p-button[aria-haspopup='dialog'].vr-picker-trigger.p-button-secondary):not(.p-disabled, :disabled) {
+  box-shadow: none;
+}
+
+:root :is(.p-select, .p-multiselect, .p-button[aria-haspopup='dialog'].vr-picker-trigger.p-button-secondary):is(.p-focus, :focus-visible, :has(:focus-visible)):not(.p-disabled, :disabled) {
+  border-color: var(--vr-color-text-muted);
+  outline: 1px solid var(--vr-color-text-muted);
+  outline-offset: 1px;
+}
+
+.vr-dark .vr-outline-field.p-inputtext:is(.p-focus, :focus-within):not(.p-disabled) {
+  border-color: var(--vr-color-accent);
+}
+
+.vr-dark :is(.p-select, .p-multiselect):not(.p-disabled) :is(.p-select-label:not(.p-placeholder), .p-multiselect-label:not(.p-placeholder)) {
+  color: inherit;
+}
+
+:root :is(.p-select-overlay, .p-multiselect-overlay, .vr-compact-select-overlay) {
+  font-family: var(--vr-font-family);
+  font-size: calc(var(--vr-font-size-root) * 0.8);
+}
+
+:root :is(.p-select-option, .p-multiselect-option, .vr-compact-select-overlay .p-listbox-option) {
+  min-height: var(--vr-size-control);
+  padding-block: var(--vr-space-1);
+  line-height: normal;
+}
+
+:root :is(.p-select-option, .p-multiselect-option, .vr-compact-select-overlay .p-listbox-option) :is(.kind-label, .choice-label) {
+  font-size: inherit;
+}
+
+:root .p-button.p-button-secondary[aria-pressed='true']:not(.p-button-outlined, .p-button-text, .p-button-link) {
+  --p-button-secondary-background: var(--vr-color-nav-active);
+  --p-button-secondary-hover-background: var(--vr-color-nav-active);
+}
+
+.vr-picker-content {
+  display: flex;
+  flex-direction: column;
+  min-width: min(180px, calc(100vw - 32px));
+  max-width: min(360px, calc(100vw - 32px));
+  max-height: min(320px, 60vh);
+  overflow: auto;
+}
+
+.vr-picker-content .p-listbox-option-group {
+  margin-top: var(--vr-space-1);
+  padding: var(--vr-space-2) var(--vr-space-3) var(--vr-space-1);
+  border-top: 1px solid var(--vr-color-border);
+  color: var(--vr-color-text-muted);
+  font-size: var(--vr-font-size-xs);
+}
+
+.p-listbox-option-group:has(.vr-listbox-empty-group) {
+  display: none;
+}
+
+.vr-picker-content.vr-picker-wide {
+  min-width: min(240px, calc(100vw - 32px));
+}
+
+.vr-dark :is(.p-select-overlay, .p-multiselect-overlay, .vr-compact-select-overlay) {
+  background: var(--vr-button-outline-surface);
+  border-color: var(--vr-button-outline-border);
+  border-radius: var(--vr-radius-md);
+}
+
+:root:not(.vr-dark) :is(.p-select-overlay, .p-multiselect-overlay, .vr-compact-select-overlay) {
+  background: var(--vr-color-surface-raised);
+  border-color: var(--vr-color-border-control);
+  border-radius: var(--vr-radius-md);
 }

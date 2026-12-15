@@ -24,6 +24,7 @@ export const agents = {
     unknown: 'unknown',
   },
   route: {
+    openShort: 'Switch agent',
     open: 'Switch model or agent',
     errorKind: {
       overloaded: 'Provider overloaded',
@@ -299,6 +300,7 @@ export const agents = {
     chat: 'Chat',
     chatPlaceholder: 'Message the Agent',
     chatPlaceholderQuoted: 'Say what to do with these lines',
+    chatQuotePreview: 'Preview quote: {label}',
     chatQuoteRemove: 'Remove {label} from the prompt',
     chatSuggestion: 'Suggested next prompt, Tab to use, Escape to hide',
     chatSend: 'Send',

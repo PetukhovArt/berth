@@ -13,7 +13,7 @@ import CompareView from './CompareView.vue';
 import { createExtensions, darkSlot, languageSlot, phrases, scrollTopOfLine, topLineOf } from '../lib/editor';
 import { useEditableDoc } from '../model/useEditableDoc';
 
-import { VButton, VListbox, VMessage, VPopover, VSelectButton, VToggleButton, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VListbox, VMessage, VPickerPopover, VSelectButton, VToggleButton, vTooltip } from '../../../shared/ui/kit';
 type Mode = 'code' | 'split' | 'preview';
 type Heading = { id: string; level: number; text: string; line: number };
 type Anchor = { line: number; top: number };
@@ -41,7 +41,7 @@ const mineSnapshot = shallowRef('');
 
 const sourcePane = useTemplateRef<HTMLElement>('source');
 const previewPane = useTemplateRef<HTMLElement>('preview');
-const toc = useTemplateRef<InstanceType<typeof VPopover>>('toc');
+const toc = useTemplateRef<InstanceType<typeof VPickerPopover>>('toc');
 
 const { locale } = useI18n();
 const dark = useDarkTheme();
@@ -330,10 +330,10 @@ onBeforeUnmount(() => {
         <template #icon><Save :size="14" /></template>
       </VButton>
       <span class="spacer" />
-      <VButton size="small" severity="secondary" text :disabled="!headings.length" aria-haspopup="menu" data-testid="markdown-toc" @click="toc?.toggle($event)">
+      <VButton class="vr-picker-trigger" size="small" severity="secondary" text :disabled="!headings.length" aria-haspopup="dialog" data-testid="markdown-toc" @click="toc?.toggle($event)">
         <ListTree :size="14" />{{ t('files.markdown.toc') }}<ChevronDown :size="12" />
       </VButton>
-      <VPopover ref="toc">
+      <VPickerPopover ref="toc">
         <div class="toc" data-testid="markdown-toc-list">
           <VListbox flat :model-value="null" :options="headingOptions" :label="t('files.markdown.toc')" @update:model-value="pickHeading">
             <template #option="{ option }">
@@ -341,7 +341,7 @@ onBeforeUnmount(() => {
             </template>
           </VListbox>
         </div>
-      </VPopover>
+      </VPickerPopover>
       <VButton v-if="canOpenExternal" v-tooltip="t('files.markdown.openExternalTitle')" size="small" severity="secondary" text :label="t('files.markdown.openExternal')" data-testid="markdown-open-external" @click="openExternal">
         <template #icon><ExternalLink :size="14" /></template>
       </VButton>

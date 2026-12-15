@@ -1,5 +1,9 @@
 export const workbench = {
   sessionView: {
+    saveAsView: 'Save as view',
+    saveAsHint: 'Saves the selected statuses, projects and agents with this view.',
+    filtersWithCount: 'Session filters and views, active filters: {count}',
+    filters: 'Session filters and views',
     background: 'In background',
     recent: 'Recent',
     tree: 'Tree',

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, useTemplateRef } from 'vue';
 import { ChevronDown, ChevronUp, X } from '../../../shared/ui/icons';
-import { VButton, VInputText, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VInputText } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 
 defineProps<{ index: number; total: number }>();
@@ -31,13 +31,13 @@ defineExpose({ focus: () => input.value?.$el.focus() });
   <div class="find" role="search" data-testid="chat-find">
     <VInputText ref="input" v-model="query" class="field" type="search" :placeholder="t('chat.find.placeholder')" :aria-label="t('chat.find.placeholder')" data-testid="chat-find-input" @keydown="onKey" />
     <span class="count" role="status" data-testid="chat-find-count">{{ !query ? '' : total ? t('chat.find.count', { index: index + 1, total }) : t('chat.find.none') }}</span>
-    <VButton v-tooltip="t('chat.find.previous')" class="step" text severity="secondary" size="small" :disabled="!total" :aria-label="t('chat.find.previous')" data-testid="chat-find-prev" @click="emit('step', -1)">
+    <VButton class="step" text severity="secondary" size="small" :disabled="!total" :aria-label="t('chat.find.previous')" data-testid="chat-find-prev" @click="emit('step', -1)">
       <template #icon><ChevronUp :size="14" /></template>
     </VButton>
-    <VButton v-tooltip="t('chat.find.next')" class="step" text severity="secondary" size="small" :disabled="!total" :aria-label="t('chat.find.next')" data-testid="chat-find-next" @click="emit('step', 1)">
+    <VButton class="step" text severity="secondary" size="small" :disabled="!total" :aria-label="t('chat.find.next')" data-testid="chat-find-next" @click="emit('step', 1)">
       <template #icon><ChevronDown :size="14" /></template>
     </VButton>
-    <VButton v-tooltip="t('chat.find.close')" class="step" text severity="secondary" size="small" :aria-label="t('chat.find.close')" data-testid="chat-find-close" @click="emit('close')">
+    <VButton class="step" text severity="secondary" size="small" :aria-label="t('chat.find.close')" data-testid="chat-find-close" @click="emit('close')">
       <template #icon><X :size="14" /></template>
     </VButton>
   </div>
