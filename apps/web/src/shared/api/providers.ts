@@ -36,11 +36,6 @@ export async function loadedProviders(): Promise<readonly Provider[]> {
   return providers.value;
 }
 
-export async function setProviderEnabled(provider: Provider, enabled: boolean): Promise<void> {
-  await invoke<void>('providers_write', { id: provider.id, acp: provider.acp, enabled });
-  await reloadProviders();
-}
-
 export async function saveAcpProvider(draft: AcpProviderDraft): Promise<void> {
   await invoke<void>('providers_save_acp', { ...draft });
   await reloadProviders();
