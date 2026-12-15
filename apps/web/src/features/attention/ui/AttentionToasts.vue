@@ -23,8 +23,10 @@ const toasts = computed(() => [...attentionToasts.value].reverse());
 
 <style scoped>
 .toasts {
-  align-self: flex-end;
-  flex: none;
+  position: absolute;
+  inset-block-start: var(--vr-space-4);
+  inset-inline-end: var(--vr-space-4);
+  z-index: 20;
   max-width: min(36rem, calc(100% - 2 * var(--vr-space-4)));
   max-height: 28vh;
   overflow: auto;
@@ -32,7 +34,7 @@ const toasts = computed(() => [...attentionToasts.value].reverse());
   display: flex;
   flex-direction: column;
   gap: var(--vr-space-2);
-  margin: var(--vr-space-2) var(--vr-space-4) var(--vr-space-4);
+  margin: 0;
   padding: 0;
   list-style: none;
 }

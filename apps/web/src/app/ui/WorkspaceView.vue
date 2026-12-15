@@ -82,8 +82,8 @@ watch(
         </KeepAlive>
       </main>
       <MobileNav v-if="mobile" class="mobile-nav" />
+      <AttentionToasts v-if="inTauri" />
     </div>
-    <AttentionToasts v-if="inTauri" />
     <SearchPopup />
     <UnsavedDialog />
     <UpdateDialog v-if="inTauri" />
@@ -108,6 +108,7 @@ watch(
 }
 
 .body {
+  position: relative;
   display: grid;
   flex: 1;
   grid-template-columns: auto minmax(0, 1fr);

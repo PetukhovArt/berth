@@ -4,6 +4,7 @@
 
 - Added previews for local image links and opening local file links from chat responses
 - Added click-to-preview for image attachments in chat drafts and messages
+- Fixed notifications shifting the workspace by placing them in the top-right corner
 - Fixed chat question forms blocking free-text replies when optional fields are blank, and localized Antigravity question labels
 
 ## 0.28.0 (2026-12-14)
