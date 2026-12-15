@@ -3,7 +3,7 @@ import type { MessageKey } from '../../lib/i18n/i18n';
 import { isMac } from '../../lib/platform';
 import { tr } from '../../lib/i18n/translate';
 
-type Category = 'appearance' | 'terminal' | 'sessions' | 'voice' | 'providers' | 'router' | 'files' | 'connectors' | 'chat' | 'team' | 'remote' | 'app' | 'keymap' | 'notifications' | 'diagnostics';
+type Category = 'appearance' | 'terminal' | 'sessions' | 'voice' | 'providers' | 'router' | 'internal' | 'connectors' | 'chat' | 'team' | 'remote' | 'app' | 'keymap' | 'notifications' | 'diagnostics';
 type Option = { readonly value: string; readonly label: MessageKey };
 type Base = { readonly label: MessageKey; readonly description: MessageKey; readonly category: Category };
 type BooleanDef = Base & { readonly type: 'boolean'; readonly default: boolean };
@@ -21,11 +21,10 @@ export const CATEGORIES = [
   { id: 'notifications', label: 'settings.category.notifications' },
   { id: 'providers', label: 'settings.category.providers' },
   { id: 'router', label: 'settings.category.router' },
-  { id: 'files', label: 'files.settings.category' },
   { id: 'connectors', label: 'settings.category.connectors' },
   { id: 'chat', label: 'settings.category.chat' },
   { id: 'remote', label: 'remote.category' },
-  { id: 'app', label: 'update.category' },
+  { id: 'app', label: 'settings.category.app' },
   { id: 'keymap', label: 'settings.category.keymap' },
   { id: 'team', label: 'hub.category' },
 ] as const satisfies readonly { readonly id: Category; readonly label: MessageKey }[];
@@ -113,14 +112,14 @@ export const SETTINGS = {
     default: false,
     label: 'settings.def.closeToTray.label',
     description: 'settings.def.closeToTray.description',
-    category: 'appearance',
+    category: 'app',
   },
   'app.launchAtLogin': {
     type: 'boolean',
     default: false,
     label: 'settings.def.launchAtLogin.label',
     description: 'settings.def.launchAtLogin.description',
-    category: 'appearance',
+    category: 'app',
   },
   'notifications.needsFeedback': {
     type: 'boolean',
@@ -632,7 +631,7 @@ export const SETTINGS = {
     default: 'off',
     label: 'files.settings.autoSave.label',
     description: 'files.settings.autoSave.description',
-    category: 'files',
+    category: 'internal',
     options: [
       { value: 'off', label: 'files.settings.autoSave.off' },
       { value: 'onBlur', label: 'files.settings.autoSave.onBlur' },
@@ -644,7 +643,7 @@ export const SETTINGS = {
     default: {},
     label: 'settings.def.treeJiraProjects.label',
     description: 'settings.def.treeJiraProjects.description',
-    category: 'connectors',
+    category: 'internal',
     placeholder: 'settings.def.treeJiraProjects.placeholder',
   },
   'connectors.trackerWriteBack': {
@@ -652,14 +651,14 @@ export const SETTINGS = {
     default: false,
     label: 'settings.def.trackerWriteBack.label',
     description: 'settings.def.trackerWriteBack.description',
-    category: 'connectors',
+    category: 'sessions',
   },
   'connectors.autoReconnect': {
     type: 'boolean',
     default: true,
     label: 'settings.def.connectorsAutoReconnect.label',
     description: 'settings.def.connectorsAutoReconnect.description',
-    category: 'connectors',
+    category: 'internal',
   },
   'remote.enabled': {
     type: 'boolean',

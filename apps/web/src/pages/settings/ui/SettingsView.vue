@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, shallowRef, watch, type Component } from 'vue';
-import { ArrowLeft, Bell, Bot, ExternalLink, FileJson, FileText, History, Keyboard, MessageSquare, Mic, Palette, Plug, RefreshCw, Search, SlidersHorizontal, Smartphone, SquareTerminal, Users, Waypoints } from '../../../shared/ui/icons';
+import { ArrowLeft, Bell, Bot, ExternalLink, FileJson, History, Keyboard, MessageSquare, Mic, Palette, Plug, RefreshCw, Search, SlidersHorizontal, Smartphone, SquareTerminal, Users, Waypoints } from '../../../shared/ui/icons';
 import { VButton, VInputText, VListbox, VMessage, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { ConnectorsPanel } from '../../../features/manage-connectors';
 import { RouterPanel } from '../../../features/edit-router';
@@ -14,6 +14,7 @@ import { withViewTransition } from '../../../shared/ui/motion/motion';
 import { leaveSettings, requestedSettingsCategory, viewBeforeSettings } from '../../../shared/model/nav';
 import { useDock } from '../../../shared/model/dock';
 import SettingRow from './SettingRow.vue';
+import SectionToggle from '../../../shared/ui/SectionToggle.vue';
 import ThemePaletteRow from './ThemePaletteRow.vue';
 import { KeymapPanel } from '../../../features/keymap-editor';
 import { RemotePanel, SshMachineRow } from '../../../features/remote-access';
@@ -37,7 +38,7 @@ const category = shallowRef<CategoryId>('appearance');
 const rawMode = shallowRef(false);
 const picked = shallowRef(false);
 
-const CATEGORY_ICONS: Record<CategoryId, Component> = { appearance: Palette, terminal: SquareTerminal, sessions: History, voice: Mic, providers: Bot, router: Waypoints, files: FileText, connectors: Plug, chat: MessageSquare, team: Users, remote: Smartphone, app: RefreshCw, keymap: Keyboard, notifications: Bell };
+const CATEGORY_ICONS: Record<CategoryId, Component> = { appearance: Palette, terminal: SquareTerminal, sessions: History, voice: Mic, providers: Bot, router: Waypoints, connectors: Plug, chat: MessageSquare, team: Users, remote: Smartphone, app: RefreshCw, keymap: Keyboard, notifications: Bell };
 
 const phone = useIsPhone();
 const categoryOptions = computed(() => CATEGORIES.map((entry) => ({ value: entry.id, label: t(entry.label) })));
@@ -62,8 +63,15 @@ function panelShown(id: CategoryId, keywords: string) {
 const showRouter = computed(() => panelShown('router', `${t('settings.category.router').toLowerCase()} ${t('settings.routerKeywords')}`));
 const showProviders = computed(() => panelShown('providers', `${t('settings.category.providers').toLowerCase()} ${t('settings.providerKeywords')}`));
 const showConnectors = computed(() => panelShown('connectors', t('settings.connectorKeywords')));
+const connectorAdvancedOpen = shallowRef(false);
+const showConnectorReconnect = computed(() => {
+  const def = SETTINGS['connectors.autoReconnect'];
+  if (!normalizedQuery.value) return category.value === 'connectors' && connectorAdvancedOpen.value;
+  return [t(def.label), t(def.description), 'connectors.autoReconnect'].some((field) => field.toLowerCase().includes(normalizedQuery.value));
+});
 const showChat = computed(() => panelShown('chat', `${t('settings.category.chat').toLowerCase()} ${t('settings.chatKeywords')}`));
 const showTeam = computed(() => panelShown('team', `${t('hub.category').toLowerCase()} ${t('hub.keywords')} ${t('access.settings.keywords')}`));
+const showAppBehavior = computed(() => isDesktop && category.value === 'app' && !normalizedQuery.value);
 const showUpdates = computed(() => isDesktop && panelShown('app', `${t('update.category').toLowerCase()} ${t('update.versions.keywords')}`));
 const showSshMachine = computed(() => isDesktop && panelShown('remote', `${t('remote.category').toLowerCase()} ${t('remote.def.ssh.label').toLowerCase()} ${t('remote.def.ssh.keywords')} remote.ssh`));
 const showThemePalette = computed(() => panelShown('appearance', t('settings.palette.keywords')));
@@ -81,7 +89,11 @@ const groups = computed(() =>
     keys: SETTING_KEYS.filter((key) => {
       const def = SETTINGS[key];
       if (def.category !== entry.id || key === 'remote.ssh' || def.category === 'voice') return false;
-      if (!normalizedQuery.value) return entry.id === category.value;
+      if (!isDesktop && (key === 'app.launchAtLogin' || key === 'window.closeToTray')) return false;
+      if (!normalizedQuery.value) {
+        if (key === 'app.launchAtLogin' || key === 'window.closeToTray') return false;
+        return entry.id === category.value;
+      }
       return [t(def.label), key, t(def.description)].some((field) => field.toLowerCase().includes(normalizedQuery.value));
     }),
   })).filter((group) => group.keys.length),
@@ -134,12 +146,12 @@ const backLabel = computed(() => {
 });
 
 const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .cm-editor';
-const OPEN_OVERLAY = '[role="dialog"], [role="menu"], [role="listbox"], .p-overlay-mask, .p-popover, .p-select-overlay, .p-multiselect-overlay, .p-contextmenu';
+const OPEN_OVERLAY = '[role="dialog"], [role="menu"], .p-overlay-mask, .p-popover, .p-select-overlay, .p-multiselect-overlay, .p-contextmenu';
 
 function onEscape(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
   if (event.target instanceof Element && event.target.closest(EDITABLE)) return;
-  if (document.querySelector(OPEN_OVERLAY)) return;
+  if ([...document.querySelectorAll(OPEN_OVERLAY)].some((overlay) => overlay.getClientRects().length > 0)) return;
   void leaveSettings();
 }
 
@@ -166,8 +178,8 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
       <span class="divider" role="separator" aria-orientation="vertical" />
       <h1><SlidersHorizontal :size="18" />{{ t('settings.title') }}</h1>
       <label class="search">
-        <Search :size="16" />
-        <VInputText v-model="query" class="search-input" :placeholder="t('settings.search')" :aria-label="t('settings.search')" data-testid="settings-search" @keydown="onSearchKey" />
+        <Search :size="16" aria-hidden="true" />
+        <VInputText v-model="query" class="search-input vr-outline-field" size="small" :placeholder="t('settings.search')" :aria-label="t('settings.search')" data-testid="settings-search" @keydown="onSearchKey" />
       </label>
       <VButton
         :label="rawMode ? t('settings.backToSettings') : t('settings.openJson')"
@@ -208,8 +220,12 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
         <SettingsJsonEditor v-if="rawMode" name="settings.json" :text="text" :save="saveText" />
         <KeymapPanel v-else-if="showKeymap" />
         <div v-else class="list" :class="{ locked: parseError }" data-testid="settings-list">
-          <section v-if="showConnectors" class="group" data-testid="settings-connectors">
-            <ConnectorsPanel />
+          <section v-if="showConnectors || showConnectorReconnect" class="group" data-testid="settings-connectors">
+            <ConnectorsPanel v-if="showConnectors" />
+            <SectionToggle v-if="!normalizedQuery" :label="t('settings.connectorAdvanced')" :expanded="connectorAdvancedOpen" aria-controls="connectors-advanced-settings" data-testid="connectors-advanced" @click="connectorAdvancedOpen = !connectorAdvancedOpen" />
+            <div v-if="showConnectorReconnect" id="connectors-advanced-settings" data-testid="connectors-reconnect-setting">
+              <SettingRow setting-key="connectors.autoReconnect" />
+            </div>
           </section>
           <section v-if="showProviders" class="group" data-testid="settings-providers">
             <h2 v-if="normalizedQuery">{{ t('settings.category.providers') }}</h2>
@@ -231,8 +247,13 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
             <RemotePanel />
             <PushToggle v-if="!isDesktop" />
           </section>
+          <section v-if="showAppBehavior" class="group" data-testid="settings-app-behavior">
+            <h2>{{ t('settings.startupAndWindow') }}</h2>
+            <SettingRow setting-key="app.launchAtLogin" />
+            <SettingRow setting-key="window.closeToTray" />
+          </section>
           <section v-if="showUpdates" class="group" data-testid="settings-updates">
-            <h2 v-if="normalizedQuery">{{ t('update.category') }}</h2>
+            <h2>{{ t('update.category') }}</h2>
             <UpdatesPanel />
           </section>
           <section v-for="group in groups" :key="group.id" v-auto-animate class="group">
@@ -258,7 +279,7 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
           <section v-if="showModelRates" class="group" data-testid="settings-model-rates">
             <ModelRatesRow />
           </section>
-          <p v-if="!groups.length && !showConnectors && !showProviders && !showRouter && !showChat && !showTeam && !showVoice && !showModelRates && !showUpdates && !showDockLayout && !showSshMachine && !showThemePalette" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
+          <p v-if="!groups.length && !showConnectors && !showConnectorReconnect && !showProviders && !showRouter && !showChat && !showTeam && !showVoice && !showModelRates && !showAppBehavior && !showUpdates && !showDockLayout && !showSshMachine && !showThemePalette" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
         </div>
       </div>
     </div>
@@ -320,6 +341,7 @@ h1 {
 }
 
 .search {
+  --vr-outline-padding-start: calc(var(--vr-space-2) * 2 + var(--vr-space-4));
   position: relative;
   display: flex;
   flex: 1 1 12rem;
@@ -330,13 +352,12 @@ h1 {
 
 .search svg {
   position: absolute;
-  left: var(--vr-space-2);
+  inset-inline-start: var(--vr-space-2);
   pointer-events: none;
 }
 
 .search-input {
   width: 100%;
-  padding-left: calc(var(--vr-space-2) * 3.5);
 }
 
 .notices {
@@ -377,6 +398,10 @@ h1 {
   min-height: 0;
   padding: var(--vr-space-2) var(--vr-page-gutter) var(--vr-space-6);
   overflow-y: auto;
+}
+
+.list :deep(.vr-field) {
+  padding-block: var(--vr-space-2);
 }
 
 .list.locked {

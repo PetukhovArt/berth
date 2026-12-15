@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingLabel from '../../../shared/ui/SettingLabel.vue';
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue';
 import { Palette, RotateCcw } from '../../../shared/ui/icons';
 import { DARK_CLASS, VButton, VDialog, VInputText, VMessage, VSelect, VSelectButton } from '../../../shared/ui/kit';
@@ -30,7 +31,8 @@ type PaletteMessage = Extract<MessageKey, `settings.palette.${string}`>;
 const error = shallowRef<PaletteMessage | null>(null);
 const notice = shallowRef<PaletteMessage | null>(null);
 
-const paletteOptions = computed(() => palettes.value.map((theme) => ({ value: theme.name, label: theme.name || t('settings.palette.default') })));
+const paletteKey = (name: string) => name ? `saved:${name}` : 'builtin:default';
+const paletteOptions = computed(() => palettes.value.map((theme) => ({ value: paletteKey(theme.name), name: theme.name, label: theme.name || t('settings.palette.default') })));
 const variantOptions = computed(() => ['dark', 'light'].map((value) => ({ value, label: t(value === 'dark' ? 'settings.def.theme.dark' : 'settings.def.theme.light') })));
 const modeOptions = computed(() => ['quick', 'advanced'].map((value) => ({ value, label: t(value === 'quick' ? 'settings.palette.quick' : 'settings.palette.advanced') })));
 const current = computed(() => draft.value?.variants[variant.value] ?? {});
@@ -144,7 +146,8 @@ function resetVariant() {
 }
 
 function select(value: unknown) {
-  if (typeof value === 'string') notice.value = selectPalette(value) ? null : 'settings.palette.storageError';
+  const option = paletteOptions.value.find(({ value: id }) => id === value);
+  if (option) notice.value = selectPalette(option.name) ? null : 'settings.palette.storageError';
 }
 
 function save() {
@@ -199,12 +202,11 @@ function download() {
 <template>
   <div class="row vr-field" data-testid="settings-theme-palette">
     <div class="meta">
-      <label class="label" for="settings-palette-select">{{ t('settings.palette.title') }}</label>
-      <p class="description">{{ t('settings.palette.description') }}</p>
+      <SettingLabel :label="t('settings.palette.title')" :details="t('settings.palette.description')" field-id="settings-palette-select" />
       <VMessage v-if="notice && !shown" size="small" :severity="notice === 'settings.palette.storageError' ? 'error' : 'success'">{{ t(notice) }}</VMessage>
     </div>
     <div class="control">
-      <VSelect :model-value="activePalette.name" :options="paletteOptions" option-label="label" option-value="value" input-id="settings-palette-select" :aria-label="t('settings.palette.title')" data-testid="theme-palette-select" @update:model-value="select" />
+      <VSelect :model-value="paletteKey(activePalette.name)" :options="paletteOptions" option-label="label" option-value="value" input-id="settings-palette-select" :aria-label="t('settings.palette.title')" data-testid="theme-palette-select" @update:model-value="select" />
       <VButton :label="t('settings.palette.edit')" size="small" severity="secondary" data-testid="theme-palette-edit" @click="edit">
         <template #icon><Palette :size="14" /></template>
       </VButton>
@@ -217,13 +219,13 @@ function download() {
         </div>
         <div class="layout">
           <div class="fields">
-            <VInputText v-if="mode === 'advanced'" v-model="query" type="search" :placeholder="t('settings.palette.find')" :aria-label="t('settings.palette.find')" data-testid="theme-color-search" />
+            <VInputText v-if="mode === 'advanced'" v-model="query" type="search" class="vr-outline-field" size="small" :placeholder="t('settings.palette.find')" :aria-label="t('settings.palette.find')" data-testid="theme-color-search" />
             <template v-for="group in mode === 'quick' ? [{ group: 'chat', roles: quickRoles }] : visibleGroups" :key="group.group">
               <h3 v-if="mode === 'advanced'" class="group-title">{{ groupLabel(group.group) }}</h3>
               <div v-for="role in group.roles" :key="role" class="color-row">
                 <label :for="'theme-hex-' + role">{{ labelOf(role) }}</label>
                 <VInputText class="swatch" type="color" :model-value="valueOf(role)" :aria-label="labelOf(role)" @update:model-value="setColor(role, $event)" />
-                <VInputText :id="'theme-hex-' + role" class="hex" maxlength="7" :model-value="updates[role] ?? valueOf(role)" :aria-invalid="updates[role] !== undefined && !hexColor(updates[role])" :data-testid="'theme-color-' + role" @update:model-value="setColor(role, $event)" />
+                <VInputText :id="'theme-hex-' + role" class="hex vr-outline-field" size="small" maxlength="7" :model-value="updates[role] ?? valueOf(role)" :aria-invalid="updates[role] !== undefined && !hexColor(updates[role])" :data-testid="'theme-color-' + role" @update:model-value="setColor(role, $event)" />
                 <VButton text severity="secondary" size="small" :aria-label="t('settings.resetLabel') + ' ' + labelOf(role)" @click="resetRole(role)"><RotateCcw :size="13" /></VButton>
               </div>
             </template>
@@ -262,7 +264,7 @@ function download() {
 </template>
 
 <style scoped>
-.row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, 32%); gap: var(--vr-space-4); padding-block: var(--vr-space-5); align-items: start; border-bottom: 1px solid var(--vr-color-border); }
+.row { padding-block: var(--vr-space-2); align-items: center; border-bottom: 1px solid var(--vr-color-border); }
 .label { color: var(--vr-color-text); font-weight: 600; }
 .description { margin: var(--vr-space-1) 0 0; color: var(--vr-color-text-muted); }
 .control, .selectors, .footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vr-space-2); }
@@ -291,7 +293,6 @@ function download() {
 .checks [data-low='true'] { color: var(--vr-color-conflict); }
 .import { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vr-space-1); font-size: var(--vr-font-size-xs); }
 .import :deep(input) { max-width: 13rem; }
-:root[data-vr-viewport='phone'] .row,
 :root[data-vr-viewport='phone'] .layout { grid-template-columns: minmax(0, 1fr); }
 :root[data-vr-viewport='phone'] .fields { max-height: 36vh; }
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingLabel from '../../../shared/ui/SettingLabel.vue';
 import { ExternalLink, RotateCcw } from '../../../shared/ui/icons';
 import { VButton, VMessage, vTooltip } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
@@ -12,8 +13,7 @@ const { t } = useI18n();
 <template>
   <div class="row vr-field" data-testid="dock-layout">
     <div class="meta">
-      <span class="label">{{ t('settings.layout.label') }}</span>
-      <p class="description">{{ t('settings.layout.description') }}</p>
+      <SettingLabel :label="t('settings.layout.label')" :details="t('settings.layout.description')" />
       <VMessage v-if="layoutParseError" severity="error" size="small" data-testid="layout-parse-error">{{ t('settings.layout.parseError') }} {{ describeFailure(layoutParseError) }}</VMessage>
       <VMessage v-if="layoutIoError" severity="error" size="small" data-testid="layout-io-error">{{ layoutIoError }}</VMessage>
     </div>
@@ -32,7 +32,8 @@ const { t } = useI18n();
 
 <style scoped>
 .row {
-  padding: var(--vr-space-4) 0;
+  align-items: center;
+  padding: var(--vr-space-2) 0;
   border-bottom: 1px solid var(--vr-color-border);
 }
 

@@ -120,3 +120,12 @@
   outline: 1px solid var(--vr-color-text-muted);
   outline-offset: 1px;
 }
+
+:root .p-tooltip.vr-setting-hint {
+  max-width: min(23rem, calc(100vw - 2rem));
+}
+
+:root .p-tooltip.vr-setting-hint .p-tooltip-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

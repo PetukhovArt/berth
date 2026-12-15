@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingLabel from '../../../shared/ui/SettingLabel.vue';
 import { computed, onMounted, shallowRef, watch } from 'vue';
 import { RotateCw } from '../../../shared/ui/icons';
 import { VButton, VInputText, VMessage } from '../../../shared/ui/kit';
@@ -74,9 +75,7 @@ async function restart() {
 <template>
   <div class="row vr-field" data-testid="setting-row-remote.ssh">
     <div class="meta">
-      <label class="label" :for="INPUT_ID">{{ t('remote.def.ssh.label') }}</label>
-      <p class="description">{{ t('remote.def.ssh.description') }}</p>
-      <code class="key">{{ KEY }}</code>
+      <SettingLabel :label="t('remote.def.ssh.label')" :details="t('remote.def.ssh.description')" :field-id="INPUT_ID" :setting-key="KEY" />
     </div>
     <div class="control">
       <VInputText v-model="draft" class="input" :invalid="refused" :placeholder="t('remote.def.ssh.placeholder')" :id="INPUT_ID" :data-testid="INPUT_ID" @change="commit" />
@@ -100,7 +99,7 @@ async function restart() {
   display: flex;
   flex-direction: column;
   gap: var(--vr-space-2);
-  padding: var(--vr-space-4) 0;
+  padding: var(--vr-space-2) 0;
   border-bottom: 1px solid var(--vr-color-border);
 }
 

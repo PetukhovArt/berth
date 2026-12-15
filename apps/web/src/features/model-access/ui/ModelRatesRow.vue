@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingLabel from '../../../shared/ui/SettingLabel.vue';
 import { onMounted, shallowRef } from 'vue';
 import { Plus, X } from '../../../shared/ui/icons';
 import { VButton, VInputText, VMessage } from '../../../shared/ui/kit';
@@ -65,8 +66,7 @@ async function save() {
 <template>
   <div class="row vr-field" data-testid="model-rates">
     <div class="meta">
-      <span class="label">{{ t('access.rates.label') }}</span>
-      <p class="description">{{ t('access.rates.description') }}</p>
+      <SettingLabel :label="t('access.rates.label')" :details="t('access.rates.description')" />
       <p v-if="loaded && !rows.length" class="description" data-testid="model-rates-empty">{{ t('access.rates.empty') }}</p>
       <div v-for="(row, index) in rows" :key="index" class="rate" :data-testid="`model-rates-row-${index}`">
         <VInputText :model-value="row.prefix" class="prefix" :aria-label="t('access.settings.ratePrefix')" :placeholder="t('access.settings.ratePrefix')" @update:model-value="edit(index, { prefix: String($event ?? '') })" />
@@ -89,7 +89,7 @@ async function save() {
 
 <style scoped>
 .row {
-  padding: var(--vr-space-4) 0;
+  padding: var(--vr-space-2) 0;
   border-bottom: 1px solid var(--vr-color-border);
 }
 

@@ -4,6 +4,7 @@ import { RotateCcw } from '../../../shared/ui/icons';
 import { VButton, VInputText, VSelect, VToggleSwitch, vTooltip } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import LanguageSwitch from '../../../shared/ui/LanguageSwitch.vue';
+import SettingLabel from '../../../shared/ui/SettingLabel.vue';
 import { LaunchChoiceSelect } from '../../../entities/session';
 import { SETTINGS, type SettingKey } from '../../../shared/config/settings/schema';
 import { useSettings } from '../../../shared/config/settings/store';
@@ -54,13 +55,11 @@ function commit() {
 <template>
   <div class="row vr-field" :data-modified="modified" :data-testid="`setting-row-${settingKey}`">
     <div class="meta">
-      <label class="label" :for="testId">{{ t(def.label) }}</label>
-      <p class="description">{{ t(def.description) }}</p>
-      <code class="key">{{ settingKey }}</code>
+      <SettingLabel :label="t(def.label)" :details="t(def.description)" :field-id="testId" :setting-key="settingKey" />
     </div>
     <div class="control">
       <VToggleSwitch v-if="def.type === 'boolean'" class="toggle" :input-id="testId" :model-value="value === true" :data-testid="testId" @update:model-value="set(settingKey, $event)" />
-      <div v-else-if="settingKey === 'ui.language'"><LanguageSwitch /></div>
+      <LanguageSwitch v-else-if="settingKey === 'ui.language'" :input-id="testId" />
       <LaunchChoiceSelect
         v-else-if="settingKey === 'sessions.default_model' || settingKey === 'sessions.default_effort'"
         :model-value="String(value)"
@@ -86,6 +85,8 @@ function commit() {
         v-else-if="def.type === 'number'"
         v-model="draft"
         type="number"
+        class="vr-outline-field"
+        size="small"
         :min="def.min"
         :max="def.max"
         :step="def.step"
@@ -93,7 +94,7 @@ function commit() {
         :data-testid="testId"
         @change="commit"
       />
-      <VInputText v-else v-model="draft" :placeholder="placeholder" :id="testId" :data-testid="testId" @change="commit" />
+      <VInputText v-else v-model="draft" class="vr-outline-field" size="small" :placeholder="placeholder" :id="testId" :data-testid="testId" @change="commit" />
       <VButton
         v-if="modified"
         v-tooltip="t('settings.resetTitle')"
@@ -113,7 +114,8 @@ function commit() {
 
 <style scoped>
 .row {
-  padding: var(--vr-space-4) 0;
+  align-items: center;
+  padding: var(--vr-space-2) 0;
   border-bottom: 1px solid var(--vr-color-border);
 }
 
@@ -122,23 +124,6 @@ function commit() {
   flex-direction: column;
   gap: var(--vr-space-1);
   min-width: 0;
-}
-
-.label {
-  font-weight: 600;
-}
-
-.description {
-  margin: 0;
-  font-size: var(--vr-font-size-xs);
-  color: var(--vr-color-text-muted);
-}
-
-.key {
-  align-self: flex-start;
-  font-family: var(--vr-font-mono);
-  font-size: var(--vr-font-size-2xs);
-  color: var(--vr-color-text-muted);
 }
 
 .control {

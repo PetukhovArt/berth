@@ -2,6 +2,7 @@
 import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
 import { VButton, VInputText, VMessage } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
+import { useSettings } from '../../../shared/config/settings/store';
 import { useBerth, worktreesOfProject, useAction, canMove, moved, pinned, unpinned, addProject, removeProject, renameProject, setProjectPins } from '../../../entities/session';
 import { openUrl } from '../../../bridge';
 import { projectRepoUrl } from '../../../shared/api/fs';
@@ -13,7 +14,7 @@ const MISSING_FOLDER = /не существует|не найден|not exist|no
 const props = defineProps<{ projectId?: string; workspaceId?: string; bare?: boolean; hint?: string; primary?: boolean }>();
 const emit = defineEmits<{ resumed: [agent: string]; create: [worktree: string]; added: [] }>();
 
-type Mode = 'idle' | 'adding' | 'renaming' | 'removing';
+type Mode = 'idle' | 'adding' | 'renaming' | 'removing' | 'jira';
 
 const berth = useBerth();
 const mode = shallowRef<Mode>('idle');
@@ -21,6 +22,10 @@ const path = shallowRef('');
 const name = shallowRef('');
 const refusedPath = shallowRef<string | null>(null);
 const orphansOpen = shallowRef(false);
+const jiraInput = useTemplateRef<{ $el: HTMLInputElement }>('jiraInput');
+const jiraDraft = shallowRef('');
+const jiraError = shallowRef<string | null>(null);
+const { values, parseError, set } = useSettings();
 const { error, busy, run, clear } = useAction();
 const pathInput = useTemplateRef<{ $el: HTMLInputElement }>('pathInput');
 const nameInput = useTemplateRef<{ $el: HTMLInputElement }>('nameInput');
@@ -38,9 +43,11 @@ const pinItems = computed((): MenuItem[] => {
   const id = props.projectId;
   if (!projects || !id || !current.value) return [];
   const repo: MenuItem = { key: 'repo', label: t('agents.project.openRepo'), testid: 'project-open-repo' };
-  if (current.value.pin_order === null) return [repo, { key: 'pin', label: t('agents.project.pin'), testid: 'project-pin' }];
+  const jira: MenuItem = { key: 'jira', label: t('settings.projectJira.action'), testid: 'project-jira-links', disabled: !!parseError.value };
+  if (current.value.pin_order === null) return [repo, jira, { key: 'pin', label: t('agents.project.pin'), testid: 'project-pin' }];
   return [
     repo,
+    jira,
     { key: 'unpin', label: t('agents.project.unpin'), testid: 'project-unpin' },
     { key: 'up', label: t('agents.project.moveUp'), testid: 'project-move-up', disabled: !canMove(projects, id, -1) },
     { key: 'down', label: t('agents.project.moveDown'), testid: 'project-move-down', disabled: !canMove(projects, id, 1) },
@@ -60,8 +67,47 @@ function pinOrder(key: string): string[] | undefined {
 
 async function choosePin(key: string) {
   if (key === 'repo') return openRepo();
+  if (key === 'jira') return openJira();
   const order = pinOrder(key);
   if (order) await run(() => setProjectPins(order));
+}
+
+function jiraOwner(ref: string): string | undefined {
+  const wanted = ref.trim().toLowerCase();
+  return [...(berth?.entities.value.projects.values() ?? [])].find((project) => project.id === ref || project.name.toLowerCase() === wanted)?.id;
+}
+
+async function openJira() {
+  if (parseError.value || !props.projectId) return;
+  clear();
+  jiraError.value = null;
+  jiraDraft.value = Object.entries(values.value['tree.jiraProjects'])
+    .filter(([, ref]) => jiraOwner(ref) === props.projectId)
+    .map(([key]) => key.trim().toUpperCase())
+    .join(', ');
+  mode.value = 'jira';
+  await nextTick();
+  jiraInput.value?.$el.focus();
+}
+
+function saveJira() {
+  if (parseError.value || !props.projectId) return;
+  const keys = [...new Set(jiraDraft.value.trim().toUpperCase().split(/[\s,;]+/).filter(Boolean))];
+  const invalid = keys.find((key) => !/^[A-Z][A-Z0-9_]*$/.test(key));
+  if (invalid) {
+    jiraError.value = t('settings.projectJira.invalid', { key: invalid });
+    return;
+  }
+  const currentLinks = Object.entries(values.value['tree.jiraProjects']);
+  const otherLinks = currentLinks.filter(([, ref]) => jiraOwner(ref) !== props.projectId);
+  const conflict = otherLinks.find(([key]) => keys.includes(key.trim().toUpperCase()));
+  if (conflict) {
+    jiraError.value = t('settings.projectJira.conflict', { key: conflict[0] });
+    return;
+  }
+  const mine = keys.map((key) => [key, props.projectId ?? ''] as const);
+  set('tree.jiraProjects', Object.fromEntries([...otherLinks, ...mine]));
+  cancel();
 }
 
 async function openRepo() {
@@ -169,6 +215,13 @@ async function confirmRemove() {
       <span class="hint">{{ t('agents.project.renameHint') }}</span>
       <VButton type="submit" :label="t('common.save')" size="small" :loading="busy" data-testid="project-rename-submit" />
       <VButton :label="t('common.cancel')" size="small" text severity="secondary" @click="cancel" />
+    </form>
+    <form v-else-if="mode === 'jira'" class="inline" data-testid="project-jira-form" @submit.prevent="saveJira" @keydown.esc.stop="cancel">
+      <VInputText ref="jiraInput" v-model="jiraDraft" :placeholder="t('settings.projectJira.placeholder')" :aria-label="t('settings.projectJira.action')" data-testid="project-jira-input" />
+      <span class="hint">{{ t('settings.projectJira.hint') }}</span>
+      <VMessage v-if="jiraError" class="error" severity="error" size="small">{{ jiraError }}</VMessage>
+      <VButton type="submit" :label="t('common.save')" size="small" :disabled="!!parseError" data-testid="project-jira-save" />
+      <VButton type="button" :label="t('common.cancel')" size="small" text severity="secondary" data-testid="project-jira-cancel" @click="cancel" />
     </form>
     <div v-else-if="mode === 'removing'" class="inline" role="alertdialog" :aria-label="t('agents.project.confirm')">
       <span class="hint">{{ t('agents.project.removeQuestion', { name: current?.name ?? '' }) }}</span>
