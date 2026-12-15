@@ -563,6 +563,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "ulid",
+ "url",
  "windows-sys 0.61.2",
 ]
 

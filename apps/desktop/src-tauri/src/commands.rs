@@ -75,6 +75,7 @@ macro_rules! plain_commands {
             local_free claude_profile_list() = $crate::claude_profiles::claude_profile_list;
             local_free claude_profile_save(id: Option<String>, name: String) = $crate::claude_profiles::claude_profile_save;
             local_free claude_profile_status(id: String) = $crate::claude_profiles::claude_profile_status;
+            local_free claude_profile_gateway_path(id: String) = $crate::claude_profiles::claude_profile_gateway_path;
             local_free claude_profile_login_command(id: String) = $crate::claude_profiles::claude_profile_login_command;
             free providers_write(id: String, acp: bool, enabled: bool) = $crate::providers::providers_write;
             free providers_save_acp(id: String, name: String, command: String, args: Vec<String>) = $crate::providers::providers_save_acp;

@@ -122,6 +122,7 @@ export const host = {
   bundledCliMissing: 'this copy of Berth has no berth CLI beside it',
   buildStillRunning: 'the build is still running',
   claudeProfileInvalidName: "Enter an account name of 1–60 characters.",
+  claudeProfileGatewayInUse: "Create a new Claude profile to use a different sign-in method.",
   claudeProfileStatusFailed: "Claude CLI did not confirm account status.",
   claudeProfilePathFailed: "Claude profile path is not valid UTF-8.",
   consoleOpenFailedPlain: 'could not open a console',

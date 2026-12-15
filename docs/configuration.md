@@ -258,10 +258,17 @@ own login in that account's configuration directory. Return to Berth and select 
 the login. Berth stores the account name and identifier in `providers.claude_profiles`, but
 does not copy or store Claude credentials.
 
-Choose the named account in New Session. Berth reuses that account when you resume one of
-its chats. Each account keeps its own Claude settings and history. The primary CLI account
-stays as it was. Named profiles are for local desktop Chat sessions, not terminal, team model
-leases, containers, or remote placement.
+For an Anthropic-compatible work server, choose Custom server instead of Sign in on a new,
+unused profile. Copy the file path, open the settings file, and set the URL and credential under
+env. The template also sets CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC. This file accepts
+only those gateway environment keys (and supports ANTHROPIC_API_KEY instead of a bearer token).
+The configured status confirms the file is in place; it does not contact the server.
+
+The work profile uses the main Claude user settings (including hooks) when a session starts
+and shares user skills and other Claude assets. Only the work profile gets the gateway
+environment. The original user settings and login stay unchanged. Choose the profile in
+New Session. Resume keeps that profile and its isolated history. Named profiles are for local
+desktop Chat sessions, not terminal, team model leases, containers, or remote placement.
 
 ## Chat bridge
 

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Mutex;
@@ -68,6 +69,8 @@ pub async fn claude_profile_save(id: Option<String>, name: String) -> Result<Str
 #[derive(Serialize)]
 pub struct ProfileStatus {
     signed_in: bool,
+    gateway: bool,
+    gateway_configured: bool,
     email: Option<String>,
 }
 
@@ -75,8 +78,17 @@ pub async fn claude_profile_status(id: String) -> Result<ProfileStatus, String> 
     let dir = directory(&id)?;
     let signed_out = ProfileStatus {
         signed_in: false,
+        gateway: false,
+        gateway_configured: false,
         email: None,
     };
+    if claude_profiles::gateway_dir(&dir).exists() {
+        return Ok(ProfileStatus {
+            gateway: true,
+            gateway_configured: matches!(claude_profiles::gateway_settings(&dir), Ok(Some(_))),
+            ..signed_out
+        });
+    }
     if !dir.is_dir() {
         return Ok(signed_out);
     }
@@ -107,14 +119,54 @@ pub async fn claude_profile_status(id: String) -> Result<ProfileStatus, String> 
         Some(false) => Ok(signed_out),
         Some(true) if output.status.success() => Ok(ProfileStatus {
             signed_in: true,
+            gateway: false,
+            gateway_configured: false,
             email: json.get("email").and_then(Value::as_str).map(str::to_owned),
         }),
         _ => Err(crate::host_text!("claudeProfileStatusFailed")),
     }
 }
 
+pub async fn claude_profile_gateway_path(id: String) -> Result<String, String> {
+    let profile = directory(&id)?;
+    let gateway = claude_profiles::gateway_dir(&profile);
+    if !gateway.exists()
+        && (profile.join("projects").exists()
+            || profile.join(".credentials.json").exists()
+            || claude_profile_status(id).await?.signed_in)
+    {
+        return Err(crate::host_text!("claudeProfileGatewayInUse"));
+    }
+    claude_profiles::create_config_dir(&gateway).map_err(|err| err.to_string())?;
+    let path = gateway.join("settings.json");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    berth_core::platform::owner_only(&mut options);
+    let file = options.open(&path);
+    match file {
+        Ok(mut file) => file
+            .write_all(
+                br#"{
+  "env": {
+    "ANTHROPIC_BASE_URL": "",
+    "ANTHROPIC_AUTH_TOKEN": "",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
+  }
+}
+"#,
+            )
+            .map_err(|err| err.to_string())?,
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(err) => return Err(err.to_string()),
+    }
+    Ok(path.to_string_lossy().into_owned())
+}
+
 pub async fn claude_profile_login_command(id: String) -> Result<String, String> {
     let dir = directory(&id)?;
+    if claude_profiles::gateway_dir(&dir).exists() {
+        return Err(crate::host_text!("claudeProfileGatewayInUse"));
+    }
     claude_profiles::create_config_dir(&dir).map_err(|error| error.to_string())?;
     let dir = dir
         .to_str()

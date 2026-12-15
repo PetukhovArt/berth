@@ -11,7 +11,7 @@ export function isOfferedProvider(provider: Provider): boolean {
   return isClaudeProfile(provider.id) || OFFERED_AGENT_IDS.has(provider.id) || (provider.acp && !provider.built_in);
 }
 
-type ClaudeProfileStatus = { signed_in: boolean; email: string | null };
+type ClaudeProfileStatus = { signed_in: boolean; gateway: boolean; gateway_configured: boolean; email: string | null };
 const claudeStatuses = shallowRef<ReadonlyMap<string, ClaudeProfileStatus>>(new Map());
 export const getClaudeProfileStatus = (id: string) => claudeStatuses.value.get(id);
 
@@ -25,6 +25,8 @@ export async function saveClaudeProfile(id: string | null, name: string): Promis
   await reloadProviders();
   return saved;
 }
+
+export const claudeProfileGatewayPath = (id: string) => invoke<string>('claude_profile_gateway_path', { id });
 
 export const claudeProfileLoginCommand = (id: string) => invoke<string>('claude_profile_login_command', { id });
 

@@ -362,6 +362,7 @@ pub fn run() {
             claude_profile_list,
             claude_profile_save,
             claude_profile_status,
+            claude_profile_gateway_path,
             claude_profile_login_command,
             providers_write,
             providers_save_acp,

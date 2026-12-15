@@ -130,6 +130,11 @@ export const settings = {
     noLaunch: 'This profile is a preview and cannot start a session.',
   },
   claudeAccounts: {
+    "gateway": "Custom server",
+    "gatewayConfigured": "Server configured",
+    "gatewayIncomplete": "Server not configured",
+    "copyPath": "Copy file path",
+    "gatewayHelp": "Open settings.json at the copied path, fill in the URL and token under env, save, then select Done.",
     "add": "Add account",
     "rename": "Rename",
     "name": "Account name",

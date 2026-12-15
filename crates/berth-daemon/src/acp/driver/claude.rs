@@ -42,7 +42,7 @@ impl Driver for Claude {
             .clone()
             .or_else(|| host.claude_config_dir());
         if let Some(dir) = translator.profile_dir.as_deref() {
-            translator.defaults = defaults::read_from(cwd, Some(dir));
+            translator.defaults = profile_defaults(cwd, dir);
         }
         translator.mode = host.permission_mode().map(str::to_owned);
         Ok(run(translator, host))
@@ -130,6 +130,13 @@ fn new_session_id() -> String {
         &hex[16..20],
         &hex[20..]
     )
+}
+
+fn profile_defaults(cwd: &Path, dir: &Path) -> defaults::Defaults {
+    if berth_core::claude_profiles::gateway_dir(dir).exists() {
+        return defaults::read(cwd);
+    }
+    defaults::read_from(cwd, Some(dir))
 }
 
 impl ClaudeTranslator {
@@ -368,7 +375,7 @@ impl ClaudeTranslator {
             ),
             "session/new" => {
                 self.defaults = match self.profile_dir.as_deref() {
-                    Some(dir) => defaults::read_from(&self.cwd, Some(dir)),
+                    Some(dir) => profile_defaults(&self.cwd, dir),
                     None => defaults::read(&self.cwd),
                 };
                 self.session = new_session_id();
@@ -381,7 +388,7 @@ impl ClaudeTranslator {
             }
             "session/resume" => {
                 self.defaults = match self.profile_dir.as_deref() {
-                    Some(dir) => defaults::read_from(&self.cwd, Some(dir)),
+                    Some(dir) => profile_defaults(&self.cwd, dir),
                     None => defaults::read(&self.cwd),
                 };
                 self.session = text_at(params, "sessionId").to_string();

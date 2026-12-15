@@ -175,6 +175,15 @@ impl Host for DaemonHost {
             for name in berth_core::claude_profiles::AUTH_ENV {
                 command.env_remove(name);
             }
+            if let Some(settings) = berth_core::claude_profiles::gateway_settings(&dir)
+                .context("Configure the Claude gateway profile before starting a session")?
+            {
+                if let Some(source) = berth_core::claude_profiles::shared_config_dir() {
+                    berth_core::claude_profiles::refresh_shared_config(&source, &dir)
+                        .context("Could not load shared Claude settings for the gateway profile")?;
+                }
+                command.arg("--settings").arg(settings);
+            }
             command.env("CLAUDE_CONFIG_DIR", dir);
         } else {
             command.envs(leased);

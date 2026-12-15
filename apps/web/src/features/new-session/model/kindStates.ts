@@ -34,7 +34,9 @@ export function useKindStates() {
 
   function stateOf(provider: Provider): KindState {
     if (isClaudeProfile(provider.id)) {
-      return provider.found === false ? 'missing' : getClaudeProfileStatus(provider.id)?.signed_in ? 'ready' : 'signedOut';
+      const status = getClaudeProfileStatus(provider.id);
+      if (provider.found === false) return 'missing';
+      return status?.signed_in || status?.gateway_configured ? 'ready' : 'signedOut';
     }
     if (provider.acp) return provider.found === false ? 'missing' : 'ready';
     const kind = ACCOUNT_OF[provider.id];

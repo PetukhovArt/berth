@@ -133,6 +133,11 @@ export const settings: Translation<typeof en> = {
     noLaunch: 'Это предпросмотр. Сессию с этим профилем пока нельзя запустить.',
   },
   claudeAccounts: {
+    "gateway": "Свой сервер",
+    "gatewayConfigured": "Сервер настроен",
+    "gatewayIncomplete": "Настрой сервер",
+    "copyPath": "Копировать путь",
+    "gatewayHelp": "Открой settings.json по скопированному пути, добавь адрес и токен в env, сохрани и нажми «Готово».",
     "add": "Добавить аккаунт",
     "rename": "Переименовать",
     "name": "Название аккаунта",

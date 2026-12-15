@@ -122,6 +122,7 @@ export const host = {
   bundledCliMissing: 'рядом с этой копией Berth нет CLI berth',
   buildStillRunning: 'сборка ещё идёт',
   claudeProfileInvalidName: "Укажи название аккаунта длиной от 1 до 60 символов.",
+  claudeProfileGatewayInUse: "Для другого способа входа создай новый профиль Claude.",
   claudeProfileStatusFailed: "Claude CLI не подтвердил статус аккаунта.",
   claudeProfilePathFailed: "Путь к профилю Claude не в кодировке UTF-8.",
   consoleOpenFailedPlain: 'не удалось открыть консоль',
