@@ -79,6 +79,7 @@ export const forge: Translation<typeof en> = {
     loading: 'Загрузка файла…',
   },
   diff: {
+    lineNumber: "Строка {number}",
     showAll: 'Показать весь файл',
     filter: 'Фильтр файлов',
     clearFilter: 'Сбросить фильтр',

@@ -76,6 +76,7 @@ export const forge = {
     loading: 'Loading file…',
   },
   diff: {
+    lineNumber: "Line {number}",
     showAll: 'Show the whole file',
     filter: 'Filter files',
     clearFilter: 'Clear the filter',

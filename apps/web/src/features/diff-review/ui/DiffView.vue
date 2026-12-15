@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch, type ShallowRef } from 'vue';
 import { Check, ChevronDown, ChevronRight, ChevronUp, Columns2, Folder, FolderOpen, ListTree, Rows2, Search, WrapText, X } from '../../../shared/ui/icons';
-import { useIsPhone, VButton, VInputText, VRowButton, VSelectButton, VTag, VToggleButton, vTooltip } from '../../../shared/ui/kit';
+import { useIsPhone, VButton, VInputText, VRowButton, VRowList, VSelectButton, VTag, VToggleButton, vTooltip } from '../../../shared/ui/kit';
 import type { DiffFile, Discussion } from '../../../shared/api/connectors/api';
 import type { PromptQuote } from '../../../entities/session';
 import { t, compareText } from '../../../shared/lib/i18n/i18n';
@@ -536,7 +536,7 @@ defineExpose({ focusThread, focusFile, root });
           <template #icon><X :size="16" /></template>
         </VButton>
       </div>
-      <div v-auto-animate class="tree-list">
+      <VRowList v-auto-animate class="tree-list">
         <template v-for="row in treeRows" :key="row.key">
           <VRowButton v-if="row.kind === 'dir'" density="compact" :depth="row.depth" class="dir" @click="toggleDir(row)">
             <template #leading><component :is="row.open ? FolderOpen : Folder" :size="14" /></template>
@@ -557,7 +557,7 @@ defineExpose({ focusThread, focusFile, root });
           </VRowButton>
         </template>
         <p v-if="!treeRows.length && files.length" class="tree-empty vr-phone-only">{{ t('common.noResults') }}</p>
-      </div>
+      </VRowList>
     </SidePane>
 
     <div class="main vr-detail">

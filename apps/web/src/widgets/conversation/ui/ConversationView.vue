@@ -150,6 +150,9 @@ const opened = computed(() => (openedCall.value ? subagentOf.value.get(openedCal
 let savedScroll = 0;
 const checkpointOf = computed(() => new Map([...checkpointsByPrompt(messages.value, checkpoints.value)].filter(([, checkpoint]) => checkpoint.changed)));
 const composer = useTemplateRef<InstanceType<typeof ChatComposer>>('composer');
+watch([composer, quotes], ([input, next], [previousInput, previous]) => {
+  if (input && next.length && (input !== previousInput || next.some((quote) => !previous.includes(quote)))) input.focus();
+}, { flush: 'post' });
 async function rewindTo(seq: number, text: string) {
   await acpRewind(props.sessionId, seq);
   holdRestored(props.sessionId, [text]);

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue';
 import type { DiffFile, Discussion } from '../../../shared/api/connectors/api';
 import type { PromptQuote } from '../../../entities/session';
 import { VButton, vTooltip } from '../../../shared/ui/kit';
@@ -116,8 +116,59 @@ function rowThreads(row: SplitRow): Discussion[] {
 
 const isPicked = (line: PatchLine | null) => !!line && !!props.picked && line.index >= props.picked.from && line.index <= props.picked.to;
 
+const activeLine = shallowRef<number | null>(null);
+const lineStops = computed(() => shownMode.value === 'unified'
+  ? shownLines.value.filter((line) => line.oldLine != null || line.newLine != null)
+  : shownRows.value.flatMap(({ left, right }) => left && right && left.index !== right.index ? [left, right] : right ? [right] : left ? [left] : []));
+const focusLine = computed(() => lineStops.value.some((line) => line.index === activeLine.value) ? activeLine.value : lineStops.value[0]?.index);
+
 function pick(line: PatchLine | null, event: MouseEvent) {
-  if (props.pickable && line) emit('pick', line.index, event.shiftKey);
+  if (!props.pickable || !line) return;
+  activeLine.value = line.index;
+  emit('pick', line.index, event.shiftKey);
+}
+
+const lineLabel = (line: PatchLine) => t('forge.diff.lineNumber', { number: line.newLine ?? line.oldLine ?? 0 });
+const tabStop = (line: PatchLine) => focusLine.value === line.index ? 0 : -1;
+
+async function navigate(event: KeyboardEvent) {
+  const target = event.target;
+  if (!props.pickable || !(target instanceof HTMLElement) || event.altKey || event.ctrlKey || event.metaKey) return;
+  const n = target.dataset.diffLine;
+  if (n === undefined) return;
+  const lines = lineStops.value;
+  const index = lines.findIndex((line) => line.index === Number(n));
+  const line = lines[index];
+  if (!line) return;
+  const key = event.key;
+  const change = key === 'ArrowUp' ? -1 : key === 'ArrowDown' ? 1 : 0;
+  if (!change && key !== 'Home' && key !== 'End' && key !== 'Escape' && key !== 'Enter' && key !== ' ') return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (key === 'Escape') {
+    emit('clear');
+    return;
+  }
+  if (key === 'Enter' || key === ' ') {
+    if (event.repeat) return;
+    if (key === ' ') {
+      emit('pick', line.index, event.shiftKey);
+      return;
+    }
+    if (!quoted.value) {
+      emit('pick', line.index, false);
+      await nextTick();
+    }
+    addToPrompt();
+    return;
+  }
+  const next = lines[key === 'Home' ? 0 : key === 'End' ? lines.length - 1 : Math.max(0, Math.min(lines.length - 1, index + change))];
+  if (!next || next.index === line.index) return;
+  if (event.shiftKey && !props.picked) emit('pick', line.index, false);
+  activeLine.value = next.index;
+  if (event.shiftKey || props.picked?.from !== next.index || props.picked?.to !== next.index) emit('pick', next.index, event.shiftKey);
+  await nextTick();
+  bodyEl.value?.querySelector<HTMLElement>('[data-diff-line="' + next.index + '"]')?.focus();
 }
 
 const quoted = computed(() => {
@@ -146,7 +197,7 @@ const codeOf = (line: PatchLine | null) => (line ? model.value.html[line.index] 
 </script>
 
 <template>
-  <div ref="body" class="body" :data-mode="shownMode" :data-wrap="wrap">
+  <div ref="body" class="body" :data-mode="shownMode" :data-wrap="wrap" @keydown="navigate">
     <div v-for="d in model.orphans" :key="d.id" class="thread-row" :data-flash="flashId === d.id">
       <ThreadView :discussion="d" :connector="connector" :quotable="pickable" show-position @quote="emit('quote', $event)" />
     </div>
@@ -156,8 +207,8 @@ const codeOf = (line: PatchLine | null) => (line ? model.value.html[line.index] 
         <div v-if="line.kind === 'hunk'" class="hunk">{{ line.text }}</div>
         <div v-else-if="line.kind === 'meta'" class="hunk meta">{{ line.text }}</div>
         <div v-else class="line" :data-kind="line.kind" :data-picked="isPicked(line)">
-          <span class="num" :data-pickable="pickable" @click="pick(line, $event)">{{ line.oldLine ?? '' }}</span>
-          <span class="num" :data-pickable="pickable" @click="pick(line, $event)">{{ line.newLine ?? '' }}</span>
+          <span class="num" :data-pickable="pickable" @click="pick(line, $event)" :data-diff-line="pickable && line.newLine == null && line.oldLine != null ? line.index : undefined" :tabindex="pickable && line.newLine == null && line.oldLine != null ? tabStop(line) : undefined" :role="pickable && line.newLine == null && line.oldLine != null ? 'button' : undefined" :aria-pressed="pickable && line.newLine == null && line.oldLine != null ? isPicked(line) : undefined" :aria-label="pickable && line.newLine == null && line.oldLine != null ? lineLabel(line) : undefined" @focus="pickable && line.newLine == null && line.oldLine != null && (activeLine = line.index)">{{ line.oldLine ?? '' }}</span>
+          <span class="num" :data-pickable="pickable" @click="pick(line, $event)" :data-diff-line="pickable && line.newLine != null ? line.index : undefined" :tabindex="pickable && line.newLine != null ? tabStop(line) : undefined" :role="pickable && line.newLine != null ? 'button' : undefined" :aria-pressed="pickable && line.newLine != null ? isPicked(line) : undefined" :aria-label="pickable && line.newLine != null ? lineLabel(line) : undefined" @focus="pickable && line.newLine != null && (activeLine = line.index)">{{ line.newLine ?? '' }}</span>
           <span class="sign">{{ line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : '' }}</span>
           <span class="code" v-html="codeOf(line)" />
         </div>
@@ -177,9 +228,9 @@ const codeOf = (line: PatchLine | null) => (line ? model.value.html[line.index] 
       <template v-for="(row, r) in shownRows" :key="r">
         <div v-if="row.full" class="hunk" :class="{ meta: row.full.kind === 'meta' }">{{ row.full.text }}</div>
         <div v-else class="line split-line">
-          <span class="num" :data-kind="row.left?.kind" :data-picked="isPicked(row.left)" :data-pickable="pickable" @click="pick(row.left, $event)">{{ row.left?.oldLine ?? '' }}</span>
+          <span class="num" :data-kind="row.left?.kind" :data-picked="isPicked(row.left)" :data-pickable="pickable" @click="pick(row.left, $event)" :data-diff-line="pickable && row.left && row.left !== row.right ? row.left.index : undefined" :tabindex="pickable && row.left && row.left !== row.right ? tabStop(row.left) : undefined" :role="pickable && row.left && row.left !== row.right ? 'button' : undefined" :aria-pressed="pickable && row.left && row.left !== row.right ? isPicked(row.left) : undefined" :aria-label="pickable && row.left && row.left !== row.right ? lineLabel(row.left) : undefined" @focus="pickable && row.left && row.left !== row.right && (activeLine = row.left.index)">{{ row.left?.oldLine ?? '' }}</span>
           <span class="code" data-side="old" :data-kind="row.left?.kind" :data-picked="isPicked(row.left)" v-html="codeOf(row.left)" />
-          <span class="num" :data-kind="row.right?.kind" :data-picked="isPicked(row.right)" :data-pickable="pickable" @click="pick(row.right, $event)">{{ row.right?.newLine ?? '' }}</span>
+          <span class="num" :data-kind="row.right?.kind" :data-picked="isPicked(row.right)" :data-pickable="pickable" @click="pick(row.right, $event)" :data-diff-line="pickable && row.right ? row.right.index : undefined" :tabindex="pickable && row.right ? tabStop(row.right) : undefined" :role="pickable && row.right ? 'button' : undefined" :aria-pressed="pickable && row.right ? isPicked(row.right) : undefined" :aria-label="pickable && row.right ? lineLabel(row.right) : undefined" @focus="pickable && row.right && (activeLine = row.right.index)">{{ row.right?.newLine ?? '' }}</span>
           <span class="code" data-side="new" :data-kind="row.right?.kind" :data-picked="isPicked(row.right)" v-html="codeOf(row.right)" />
         </div>
         <div v-if="quoted && (endsPick(row.right) || endsPick(row.left))" class="pick-bar" data-testid="diff-pick-bar">
@@ -267,6 +318,11 @@ const codeOf = (line: PatchLine | null) => (line ? model.value.html[line.index] 
 
 .num[data-pickable='true'] {
   cursor: pointer;
+}
+
+.num:focus-visible {
+  outline: 2px solid var(--vr-color-focus);
+  outline-offset: -2px;
 }
 
 .num[data-pickable='true']:hover {

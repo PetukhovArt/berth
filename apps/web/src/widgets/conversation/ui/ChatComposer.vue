@@ -348,7 +348,7 @@ function restore(texts: string[]) {
   fill(draft.value.trim() ? `${draft.value.trimEnd()}\n\n${joined}` : joined);
 }
 
-defineExpose({ fill, restore, notify: (text: string) => say(text, BLOCKED_NOTICE_MS) });
+defineExpose({ fill, restore, focus: () => input.value?.$el.focus(), notify: (text: string) => say(text, BLOCKED_NOTICE_MS) });
 
 const canSend = computed(() => !!draft.value.trim() || attachments.pending.value.length > 0);
 
