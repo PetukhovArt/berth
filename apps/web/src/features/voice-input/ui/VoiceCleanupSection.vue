@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingLabel from '../../../shared/ui/SettingLabel.vue';
 import { computed, shallowRef } from 'vue';
 import { VButton, VInputText, VMessage, VSelect, VTextarea, VToggleSwitch } from '../../../shared/ui/kit';
 import { useSettings } from '../../../shared/config/settings/store';
@@ -60,8 +61,7 @@ function confirmEnable() {
   <div class="cleanup" data-testid="voice-cleanup-section">
     <div class="row vr-field">
       <div class="meta">
-        <span class="label">{{ t('voice.cleanup.enabled.label') }}</span>
-        <p class="hint">{{ t('voice.cleanup.enabled.description') }}</p>
+        <SettingLabel :label="t('voice.cleanup.enabled.label')" :details="t('voice.cleanup.enabled.description')" />
       </div>
       <div class="control">
         <VToggleSwitch :key="`${enabled}-${toggleKey}`" :model-value="enabled" :aria-label="t('voice.cleanup.enabled.label')" data-testid="voice-cleanup-toggle" @update:model-value="toggleEnabled" />
@@ -83,8 +83,7 @@ function confirmEnable() {
     <template v-if="enabled">
       <div class="row vr-field">
         <div class="meta">
-          <span class="label">{{ t('voice.cleanup.provider.label') }}</span>
-          <p class="hint">{{ t('voice.cleanup.provider.description') }}</p>
+          <SettingLabel :label="t('voice.cleanup.provider.label')" :details="t('voice.cleanup.provider.description')" />
         </div>
         <div class="control">
           <VSelect v-model="provider" :options="providerOptions" option-label="label" option-value="value" data-testid="voice-cleanup-provider" />
@@ -93,8 +92,7 @@ function confirmEnable() {
 
       <div v-if="provider === 'custom'" class="row vr-field">
         <div class="meta">
-          <span class="label">{{ t('voice.cleanup.customUrl.label') }}</span>
-          <p class="hint">{{ t('voice.cleanup.customUrl.description') }}</p>
+          <SettingLabel :label="t('voice.cleanup.customUrl.label')" :details="t('voice.cleanup.customUrl.description')" />
         </div>
         <div class="control wide">
           <VInputText v-model="customUrl" :placeholder="t('voice.cleanup.customUrl.placeholder')" data-testid="voice-cleanup-url" />
@@ -103,8 +101,7 @@ function confirmEnable() {
 
       <div class="row vr-field">
         <div class="meta">
-          <span class="label">{{ t('voice.cleanup.model.label') }}</span>
-          <p class="hint">{{ t('voice.cleanup.model.description') }}</p>
+          <SettingLabel :label="t('voice.cleanup.model.label')" :details="t('voice.cleanup.model.description')" />
         </div>
         <div class="control wide">
           <VInputText v-model="model" :placeholder="t('voice.cleanup.model.placeholder')" data-testid="voice-cleanup-model" />
@@ -113,8 +110,7 @@ function confirmEnable() {
 
       <div class="row vr-field">
         <div class="meta">
-          <span class="label">{{ t('voice.cleanup.sendDraftContext.label') }}</span>
-          <p class="hint">{{ t('voice.cleanup.sendDraftContext.description') }}</p>
+          <SettingLabel :label="t('voice.cleanup.sendDraftContext.label')" :details="t('voice.cleanup.sendDraftContext.description')" />
         </div>
         <div class="control">
           <VToggleSwitch v-model="sendDraftContext" :aria-label="t('voice.cleanup.sendDraftContext.label')" data-testid="voice-cleanup-draft-context" />
@@ -122,8 +118,7 @@ function confirmEnable() {
       </div>
 
       <div class="row stack">
-        <span class="label">{{ t('voice.cleanup.prompt.label') }}</span>
-        <p class="hint">{{ t('voice.cleanup.prompt.description') }}</p>
+        <SettingLabel :label="t('voice.cleanup.prompt.label')" :details="t('voice.cleanup.prompt.description')" />
         <VTextarea v-model="prompt" rows="3" :placeholder="t('voice.cleanup.prompt.placeholder')" data-testid="voice-cleanup-prompt" />
       </div>
     </template>

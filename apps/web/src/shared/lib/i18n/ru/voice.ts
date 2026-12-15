@@ -74,6 +74,8 @@ export const voice: Translation<typeof en> = {
       label: 'Микрофон',
       description: 'Устройство ввода для диктовки и фразы вызова.',
       systemDefault: 'По умолчанию в системе',
+      systemNamed: 'Системный: {name}',
+      unavailable: '{name} (недоступен)',
     },
     shortcutMode: {
       label: 'Режим клавиши диктовки',

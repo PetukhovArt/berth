@@ -416,3 +416,27 @@
 :root .vr-outline-field.p-inputtext-sm {
   padding-inline: var(--vr-outline-padding-start, var(--vr-space-3)) var(--vr-space-3);
 }
+
+:root .vr-bounded-select-trigger {
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: min(100%, 18rem);
+}
+
+:root .vr-bounded-select-trigger .p-select-label {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root .p-select-overlay.vr-bounded-select {
+  box-sizing: border-box;
+  max-inline-size: min(18rem, calc(100vw - var(--vr-space-4)));
+}
+
+:root .vr-bounded-select .p-select-option {
+  min-inline-size: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

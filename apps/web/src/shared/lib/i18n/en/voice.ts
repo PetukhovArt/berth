@@ -71,6 +71,8 @@ export const voice = {
       label: 'Microphone',
       description: 'Input device used for dictation and wake word.',
       systemDefault: 'System default',
+      systemNamed: 'System default: {name}',
+      unavailable: '{name} (unavailable)',
     },
     shortcutMode: {
       label: 'Push-to-talk shortcut mode',

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingLabel from '../../../shared/ui/SettingLabel.vue';
 import { computed, onMounted, shallowRef, watch } from 'vue';
 import { CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Cpu, Download, RefreshCw } from '../../../shared/ui/icons';
 import { VButton, VInputText, VMessage, VSelect, VToggleSwitch } from '../../../shared/ui/kit';
@@ -45,10 +46,14 @@ const activeModel = computed(() => {
   return state.value?.catalog.find((m) => m.id === id) ?? null;
 });
 
-const microphone = computed({
-  get: () => values.value['voice.microphone'],
-  set: (v: string) => set('voice.microphone', v),
-});
+const SYSTEM_MICROPHONE = 'system';
+const microphoneKey = (id: string) => id ? `device:${id}` : SYSTEM_MICROPHONE;
+const microphone = computed(() => microphoneKey(values.value['voice.microphone']));
+
+function chooseMicrophone(value: unknown) {
+  const option = microphoneOptions.value.find((candidate) => candidate.value === value);
+  if (option && !option.disabled) set('voice.microphone', option.id);
+}
 const shortcutMode = computed({
   get: () => values.value['voice.shortcutMode'],
   set: (v: 'auto' | 'hold' | 'toggle') => set('voice.shortcutMode', v),
@@ -82,10 +87,24 @@ const unloadAfter = computed({
   set: (v: 'never' | 'immediately' | '2m' | '5m' | '10m' | '15m' | '1h') => set('voice.unloadAfter', v),
 });
 
-const microphoneOptions = computed(() => [
-  { value: '', label: t('voice.settings.microphone.systemDefault') },
-  ...(state.value?.microphones ?? []).map((mic) => ({ value: mic.id, label: mic.name })),
-]);
+const microphoneOptions = computed(() => {
+  const devices = state.value?.microphones ?? [];
+  const systemDevice = devices.find((device) => device.isDefault);
+  const preferred = values.value['voice.microphone'];
+  const options = [
+    {
+      id: '',
+      value: SYSTEM_MICROPHONE,
+      label: systemDevice ? t('voice.settings.microphone.systemNamed', { name: systemDevice.name }) : t('voice.settings.microphone.systemDefault'),
+      disabled: false,
+    },
+    ...devices.map((mic) => ({ id: mic.id, value: microphoneKey(mic.id), label: mic.name, disabled: false })),
+  ];
+  if (preferred && !devices.some((mic) => mic.id === preferred)) {
+    options.push({ id: preferred, value: microphoneKey(preferred), label: t('voice.settings.microphone.unavailable', { name: preferred }), disabled: true });
+  }
+  return options;
+});
 
 const shortcutModeOptions = computed(() => [
   { value: 'auto', label: t('voice.settings.shortcutMode.auto') },
@@ -223,13 +242,13 @@ onMounted(() => {
 
       <div v-if="supported" class="row vr-field">
         <div class="meta">
-          <span class="label">{{ t('voice.settings.microphone.label') }}</span>
-          <p class="hint">{{ t('voice.settings.microphone.description') }}</p>
+          <SettingLabel :label="t('voice.settings.microphone.label')" :details="t('voice.settings.microphone.description')" />
         </div>
         <div class="control">
-          <VSelect v-model="microphone" :options="microphoneOptions" option-label="label" option-value="value" data-testid="voice-microphone" />
+          <VSelect class="vr-bounded-select-trigger" overlay-class="vr-bounded-select" :model-value="microphone" :options="microphoneOptions" option-label="label" option-value="value" option-disabled="disabled" :aria-label="t('voice.settings.microphone.label')" data-testid="voice-microphone" @update:model-value="chooseMicrophone" />
         </div>
       </div>
+
 
       <div class="row vr-field">
         <div class="meta">
@@ -243,8 +262,7 @@ onMounted(() => {
 
       <div class="row vr-field">
         <div class="meta">
-          <span class="label">{{ t('voice.setting.label') }}</span>
-          <p class="hint">{{ t('voice.setting.description') }}</p>
+          <SettingLabel :label="t('voice.setting.label')" :details="t('voice.setting.description')" />
         </div>
         <div class="control">
           <VInputText v-model="wakePhrase" data-testid="voice-wake-phrase" />
@@ -253,8 +271,7 @@ onMounted(() => {
 
       <div v-if="supported" class="row vr-field">
         <div class="meta">
-          <span class="label">{{ t('voice.settings.language.label') }}</span>
-          <p class="hint">{{ t('voice.settings.language.description') }}</p>
+          <SettingLabel :label="t('voice.settings.language.label')" :details="t('voice.settings.language.description')" />
           <p v-if="activeModel && activeModel.languages.length === 1" class="hint">
             {{ t('voice.settings.language.fixedHint', { lang: (activeModel.languages[0] ?? '').toUpperCase() }) }}
           </p>
@@ -269,8 +286,7 @@ onMounted(() => {
 
       <div v-if="supported" class="row vr-field">
         <div class="meta">
-          <span class="label">{{ t('voice.settings.filterSilence.label') }}</span>
-          <p class="hint">{{ t('voice.settings.filterSilence.description') }}</p>
+          <SettingLabel :label="t('voice.settings.filterSilence.label')" :details="t('voice.settings.filterSilence.description')" />
         </div>
         <div class="control">
           <VToggleSwitch v-model="filterSilence" :aria-label="t('voice.settings.filterSilence.label')" data-testid="voice-filter-silence" />
@@ -279,8 +295,7 @@ onMounted(() => {
 
       <div v-if="supported" class="row vr-field">
         <div class="meta">
-          <span class="label">{{ t('voice.settings.removeFillers.label') }}</span>
-          <p class="hint">{{ t('voice.settings.removeFillers.description') }}</p>
+          <SettingLabel :label="t('voice.settings.removeFillers.label')" :details="t('voice.settings.removeFillers.description')" />
         </div>
         <div class="control">
           <VToggleSwitch v-model="removeFillers" :aria-label="t('voice.settings.removeFillers.label')" data-testid="voice-remove-fillers" />
@@ -304,8 +319,7 @@ onMounted(() => {
       <div v-if="advancedOpen" class="advanced-body" data-testid="voice-advanced-body">
         <div class="row vr-field">
           <div class="meta">
-            <span class="label">{{ t('voice.settings.streaming.label') }}</span>
-            <p class="hint">{{ t('voice.settings.streaming.description') }}</p>
+            <SettingLabel :label="t('voice.settings.streaming.label')" :details="t('voice.settings.streaming.description')" />
             <p v-if="filterSilence" class="hint">{{ t('voice.settings.streaming.silenceConflict') }}</p>
             <p v-else-if="activeModel && !activeModel.supportsStreaming" class="hint" data-testid="voice-streaming-unsupported">
               {{ t('voice.settings.streaming.unsupported', { name: activeModel.name }) }}
@@ -318,8 +332,7 @@ onMounted(() => {
 
         <div class="row vr-field">
           <div class="meta">
-            <span class="label">{{ t('voice.settings.acceleration.label') }}</span>
-            <p class="hint">{{ t('voice.settings.acceleration.description') }}</p>
+            <SettingLabel :label="t('voice.settings.acceleration.label')" :details="t('voice.settings.acceleration.description')" />
             <p v-if="state?.gpuUnavailableReason" class="hint" data-testid="voice-gpu-reason">
               {{ state.gpuUnavailableReason }}
             </p>
@@ -331,8 +344,7 @@ onMounted(() => {
 
         <div class="row vr-field">
           <div class="meta">
-            <span class="label">{{ t('voice.settings.unloadAfter.label') }}</span>
-            <p class="hint">{{ t('voice.settings.unloadAfter.description') }}</p>
+            <SettingLabel :label="t('voice.settings.unloadAfter.label')" :details="t('voice.settings.unloadAfter.description')" />
             <p class="hint" data-testid="voice-loaded-state">
               {{ loadedName ? t('voice.settings.loadedState', { model: loadedName, backend: state?.loadedBackend ?? 'cpu' }) : t('voice.settings.notLoadedState') }}
             </p>
