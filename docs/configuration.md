@@ -585,7 +585,6 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `voice.model` | `handy-computer/parakeet-ultra-gguf` | Voice | local dictation model id (see [Voice](#voice)) |
 | `voice.language` | `auto` | Voice | recognition language: `auto` where supported or an ISO language code |
 | `voice.microphone` | `""` | Voice | preferred input device name; empty uses the system default |
-| `voice.shortcutMode` | `auto` | Voice | push-to-talk shortcut mode: `auto` (tap to toggle, hold to talk), `hold` or `toggle` |
 | `voice.wakePhrase` | `hey berth` | Voice | the words that start a spoken prompt while the wake word is on (see [Voice](#voice)) |
 | `voice.filterSilence` | `true` | Voice | trim silent stretches with Silero VAD before transcription |
 | `voice.removeFillers` | `false` | Voice | strip spoken hesitation filler words from transcripts |
@@ -673,9 +672,12 @@ browser engine instead, so voice input works there only where that engine offers
 Safari do; some webviews do not, and then the voice controls stay hidden or report that speech
 recognition is unavailable).
 
-- Hold `mod-shift-space` (the `voice.pushToTalk` action) to dictate: what you say while the key is
-  down is sent as a prompt to the Session in view when you release it.
-- The Chat view of a Session has a microphone button that works the same way while you hold it.
+- In Chat, select the microphone or press `mod-shift-space` (the `voice.pushToTalk` action) to start
+  dictation. Use Stop or press the shortcut again to insert editable text into the draft without
+  sending it. Cancel discards the recording. Change the shortcut in Settings > Keys.
+- The separate Voice mode control sends each spoken phrase as a chat prompt after a pause and reads
+  the answer aloud where speech playback is available. You can mute the microphone, stop playback,
+  or leave Voice mode without stopping the agent. Bind `voice.chatMode` in Settings > Keys if desired.
 - The wake word is off until you run `Wake word: listen for the wake phrase for the Session in
   view` from the command palette (`voice.wakeWord`). The microphone then stays on for that one
   Session: say the wake phrase (setting `voice.wakePhrase`, default `hey berth`) and then your

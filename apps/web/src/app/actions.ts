@@ -1,6 +1,6 @@
 import { showViewInActivePanel } from '../features/session-view-switch';
 import { zoomTerminal } from '../widgets/terminal';
-import { zoomChat } from '../widgets/conversation';
+import { toggleChatDictation, toggleChatVoice, zoomChat } from '../widgets/conversation';
 import { isDesktop } from '../bridge';
 import { openCleanup } from '../features/cleanup';
 import { navigate, openSettings } from '../shared/model/nav';
@@ -15,7 +15,7 @@ import { movePanel, splitPanel } from '../shared/model/dockMoves';
 import { startNewSession } from '../features/new-session';
 import { openNextNeedingYou } from '../features/attention';
 import { openSearch } from '../widgets/search';
-import { holdToTalk, toggleWakeWord } from '../features/voice-input';
+import { toggleWakeWord } from '../features/voice-input';
 import { openRules } from '../entities/rule';
 import { openWork } from '../entities/work';
 import { openFactory } from '../entities/factory';
@@ -77,7 +77,8 @@ defineAction({ id: 'dock.moveRight', title: 'commands.action.dockMoveRight', cat
 defineAction({ id: 'dock.moveUp', title: 'commands.action.dockMoveUp', category: VIEW, run: () => movePanel('up') });
 defineAction({ id: 'dock.moveDown', title: 'commands.action.dockMoveDown', category: VIEW, run: () => movePanel('down') });
 
-defineAction({ id: 'voice.pushToTalk', title: 'voice.action.pushToTalk', category: 'voice.category', run: holdToTalk });
+defineAction({ id: 'voice.pushToTalk', title: 'voice.action.pushToTalk', category: 'voice.category', run: toggleChatDictation, when: 'view == agents' });
+defineAction({ id: 'voice.chatMode', title: 'voice.action.chatMode', category: 'voice.category', run: toggleChatVoice, when: 'view == agents' });
 defineAction({ id: 'voice.wakeWord', title: 'voice.action.wakeWord', category: 'voice.category', run: toggleWakeWord });
 
 defineAction({ id: 'keymap.openSettings', title: 'commands.action.keymapOpenSettings', category: KEYS, run: () => openSettings('keymap') });

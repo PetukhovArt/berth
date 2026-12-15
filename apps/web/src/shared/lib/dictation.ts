@@ -16,17 +16,16 @@ interface Recognition {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
+  onstart: (() => void) | null;
   onresult: ((event: RecognitionEvent) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
-  onstart: (() => void) | null;
   start(): void;
   stop(): void;
   abort(): void;
 }
 type RecognitionCtor = new () => Recognition;
 
-const CANCEL_SLIDE_PX = 80;
 const MIN_HOLD_MS = 400;
 const PAUSE_MS = 1600;
 
@@ -135,23 +134,20 @@ export function createDictation(options: DictationOptions) {
   const ready = shallowRef(false);
   const downloadingModel = shallowRef<string | null>(null);
   const recognising = shallowRef(false);
-  const cancelling = shallowRef(false);
   const transcript = shallowRef('');
   let take: Take | null = null;
   let owner: object | null = null;
-  let origin = { x: 0, y: 0 };
   let startedAt = 0;
   let handsFree = false;
 
   function reset() {
     owner = null;
     take = null;
+    holding.value = false;
     ready.value = false;
     downloadingModel.value = null;
-    holding.value = false;
     loadingModel.value = false;
     recognising.value = false;
-    cancelling.value = false;
     transcript.value = '';
   }
 
@@ -228,19 +224,10 @@ export function createDictation(options: DictationOptions) {
   function settle() {
     if (!holding.value || !take) return;
     holding.value = false;
-    loadingModel.value = false;
-    recognising.value = true;
-    downloadingModel.value = null;
     ready.value = false;
+    downloadingModel.value = null;
+    recognising.value = true;
     take.stop();
-  }
-
-  function start(event: PointerEvent) {
-    if (!isSupported() || owner) return;
-    event.preventDefault();
-    (event.currentTarget as HTMLElement | null)?.setPointerCapture(event.pointerId);
-    origin = { x: event.clientX, y: event.clientY };
-    begin(false);
   }
 
   function listen() {
@@ -249,18 +236,6 @@ export function createDictation(options: DictationOptions) {
 
   function stopListening() {
     if (owner) abort();
-  }
-
-  function move(event: PointerEvent) {
-    if (!holding.value) return;
-    cancelling.value = Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > CANCEL_SLIDE_PX;
-  }
-
-  function release(event: PointerEvent) {
-    if (!holding.value || !take) return;
-    (event.currentTarget as HTMLElement | null)?.releasePointerCapture?.(event.pointerId);
-    if (event.type === 'pointercancel' || cancelling.value) return abort();
-    settle();
   }
 
   function hold() {
@@ -280,11 +255,7 @@ export function createDictation(options: DictationOptions) {
     ready,
     downloadingModel,
     recognising,
-    cancelling,
     transcript,
-    start,
-    move,
-    release,
     hold,
     letGo,
     listen,

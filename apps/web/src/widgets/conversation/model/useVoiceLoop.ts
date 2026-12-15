@@ -2,6 +2,7 @@ import { onBeforeUnmount, shallowRef } from 'vue';
 import type { TranscriptMessage } from '../../../entities/session';
 
 const SETTLE_MS = 2500;
+const FINAL_EVENT_MS = 200;
 const CHUNK_CHARS = 180;
 
 type Phase = 'listen' | 'wait' | 'speak';
@@ -35,13 +36,14 @@ function chunks(text: string): string[] {
   return out;
 }
 
-export function useVoiceLoop(options: { messages: () => TranscriptMessage[]; lang: () => string; listen: () => void; stop: () => void; listening: () => boolean }) {
+export function useVoiceLoop(options: { messages: () => TranscriptMessage[]; lang: () => string; listen: () => void; stop: () => void; listening: () => boolean; working: () => boolean }) {
   const supported = typeof window !== 'undefined' && 'speechSynthesis' in window;
   const active = shallowRef(false);
   const muted = shallowRef(false);
   const phase = shallowRef<Phase>('listen');
   let baseline = new Set<string>();
   let signature = '';
+  let observedTurn = false;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
 
   function snapshot(): string {
@@ -68,6 +70,7 @@ export function useVoiceLoop(options: { messages: () => TranscriptMessage[]; lan
       return listenAgain();
     }
     phase.value = 'speak';
+    options.stop();
     parts.forEach((part, index) => {
       const utterance = new SpeechSynthesisUtterance(part);
       utterance.lang = options.lang();
@@ -77,28 +80,33 @@ export function useVoiceLoop(options: { messages: () => TranscriptMessage[]; lan
       }
       window.speechSynthesis.speak(utterance);
     });
-    listenAgain();
   }
 
   function reply(): TranscriptMessage[] {
-    return options.messages().filter((message) => !baseline.has(message.key) && message.role === 'assistant' && message.tool === null && message.text.trim());
+    return options.messages().filter((message) => !baseline.has(message.key) && message.role === 'assistant' && message.tool === null && !message.shell && !message.diagnostic && !message.text.startsWith('> ') && message.text.trim());
   }
 
   function settle() {
-    if (!active.value || phase.value !== 'wait') return;
-    if (options.messages().at(-1)?.tool) return;
+    if (!active.value || phase.value !== 'wait' || options.working()) return;
+    if (!observedTurn && options.messages().at(-1)?.tool) return;
     const fresh = reply();
-    if (!fresh.length) return;
+    if (!fresh.length && !observedTurn) return;
     speak(fresh.map((message) => speakable(message.text)).join(' '));
   }
 
   function transcriptChanged() {
     if (!active.value || phase.value !== 'wait') return;
+    if (options.working()) {
+      observedTurn = true;
+      signature = '';
+      clearTimeout(settleTimer);
+      return;
+    }
     const next = snapshot();
     if (next === signature) return;
     signature = next;
     clearTimeout(settleTimer);
-    settleTimer = setTimeout(settle, SETTLE_MS);
+    settleTimer = setTimeout(settle, observedTurn ? FINAL_EVENT_MS : SETTLE_MS);
   }
 
   function start() {
@@ -121,12 +129,13 @@ export function useVoiceLoop(options: { messages: () => TranscriptMessage[]; lan
   function toggleMute() {
     muted.value = !muted.value;
     if (muted.value) options.stop();
-    else if (phase.value !== 'wait') listenAgain();
+    else if (phase.value === 'listen') listenAgain();
   }
 
   function sent() {
     if (!active.value) return;
     phase.value = 'wait';
+    observedTurn = options.working();
     baseline = new Set(options.messages().map((message) => message.key));
     signature = '';
     clearTimeout(settleTimer);
@@ -138,14 +147,15 @@ export function useVoiceLoop(options: { messages: () => TranscriptMessage[]; lan
     listenAgain();
   }
 
-  function onSpeech() {
+  function skipSpeech() {
     if (!active.value || phase.value !== 'speak') return;
     phase.value = 'listen';
     window.speechSynthesis.cancel();
+    listenAgain();
   }
 
   function onSettled() {
-    if (active.value && phase.value !== 'wait') listenAgain();
+    if (active.value && phase.value === 'listen') listenAgain();
   }
 
   onBeforeUnmount(() => {
@@ -154,5 +164,5 @@ export function useVoiceLoop(options: { messages: () => TranscriptMessage[]; lan
     active.value = false;
   });
 
-  return { supported, active, muted, phase, start, end, toggleMute, sent, unsent, onSpeech, onSettled, transcriptChanged };
+  return { supported, active, muted, phase, start, end, toggleMute, sent, unsent, skipSpeech, onSettled, transcriptChanged };
 }

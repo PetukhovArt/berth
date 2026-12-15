@@ -54,10 +54,6 @@ function chooseMicrophone(value: unknown) {
   const option = microphoneOptions.value.find((candidate) => candidate.value === value);
   if (option && !option.disabled) set('voice.microphone', option.id);
 }
-const shortcutMode = computed({
-  get: () => values.value['voice.shortcutMode'],
-  set: (v: 'auto' | 'hold' | 'toggle') => set('voice.shortcutMode', v),
-});
 const wakePhrase = computed({
   get: () => values.value['voice.wakePhrase'],
   set: (v: string) => set('voice.wakePhrase', v),
@@ -105,12 +101,6 @@ const microphoneOptions = computed(() => {
   }
   return options;
 });
-
-const shortcutModeOptions = computed(() => [
-  { value: 'auto', label: t('voice.settings.shortcutMode.auto') },
-  { value: 'hold', label: t('voice.settings.shortcutMode.hold') },
-  { value: 'toggle', label: t('voice.settings.shortcutMode.toggle') },
-]);
 
 const languageOptions = computed(() => {
   const modelLangs = activeModel.value?.languages ?? [];
@@ -249,16 +239,6 @@ onMounted(() => {
         </div>
       </div>
 
-
-      <div class="row vr-field">
-        <div class="meta">
-          <span class="label">{{ t('voice.settings.shortcutMode.label') }}</span>
-          <p class="hint">{{ t('voice.settings.shortcutMode.description') }}</p>
-        </div>
-        <div class="control">
-          <VSelect v-model="shortcutMode" :options="shortcutModeOptions" option-label="label" option-value="value" data-testid="voice-shortcut-mode" />
-        </div>
-      </div>
 
       <div class="row vr-field">
         <div class="meta">

@@ -507,18 +507,6 @@ export const SETTINGS = {
     description: 'voice.settings.microphone.description',
     category: 'voice',
   },
-  'voice.shortcutMode': {
-    type: 'enum',
-    default: 'auto',
-    label: 'voice.settings.shortcutMode.label',
-    description: 'voice.settings.shortcutMode.description',
-    category: 'voice',
-    options: [
-      { value: 'auto', label: 'voice.settings.shortcutMode.auto' },
-      { value: 'hold', label: 'voice.settings.shortcutMode.hold' },
-      { value: 'toggle', label: 'voice.settings.shortcutMode.toggle' },
-    ],
-  },
   'voice.wakePhrase': {
     type: 'string',
     default: 'hey berth',

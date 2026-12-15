@@ -7,10 +7,9 @@ import { describeError, submitPrompt, useBerth, type SessionNode } from '../../.
 
 const NOTICE_MS = 3500;
 const ARMED_MS = 10_000;
-const AUTO_TAP_MS = 350;
 const ISSUES: Record<HoldToTalkIssue, PlainKey> = {
   denied: 'agents.sessionView.chatTalkDenied',
-  short: 'voice.short',
+  short: 'agents.sessionView.chatTalkShort',
   empty: 'agents.sessionView.chatTalkEmpty',
   failed: 'agents.sessionView.chatTalkFailed',
   offline: 'voice.issue.offline',
@@ -23,13 +22,11 @@ const { values } = useSettings();
 const wakeKey = shallowRef<string | null>(null);
 const armedAt = shallowRef(0);
 const wakeHeard = shallowRef(false);
-let pushKey: string | null = null;
-let pushStartedAt = 0;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 let wakePausedForTest = false;
+let captureCount = 0;
 let suppressNextSentNotice = false;
 
-export const pushToggled = shallowRef(false);
 export const voiceNotice = shallowRef('');
 export const wakePhrase = computed(() => values.value['voice.wakePhrase'].trim());
 
@@ -93,20 +90,6 @@ function afterPhrase(text: string, phrase: string): string | null {
   return null;
 }
 
-const push = createDictation({
-  onSend: (text) => deliver(pushKey, text),
-  onIssue: (issue, errorMessage) => notify(issue === 'failed' && errorMessage ? errorMessage : tr(ISSUES[issue])),
-  onCleanupNotice: (reason) => {
-    suppressNextSentNotice = true;
-    notify(tr('voice.cleanupSkipped', { reason }));
-  },
-  repoDir: () => repoDirOf(pushKey),
-  onSettled: () => {
-    pushToggled.value = false;
-    resumeWake();
-  },
-});
-
 function listenFor(): string {
   if (armedAt.value && Date.now() - armedAt.value < ARMED_MS) return '';
   armedAt.value = 0;
@@ -133,11 +116,8 @@ const wake = createDictation({
   },
 });
 
-export const pushHolding = push.holding;
-export const pushLoading = push.loadingModel;
-export const wakeLoading = wake.loadingModel;
-export const pushRecognising = push.recognising;
-export const voiceTranscript = computed(() => (push.holding.value ? push.transcript.value : wake.transcript.value));
+export const wakeLoading = computed(() => wake.holding.value && !wake.ready.value);
+export const voiceTranscript = wake.transcript;
 
 function heard(text: string) {
   if (!wakeKey.value) return;
@@ -153,7 +133,18 @@ function heard(text: string) {
 }
 
 function resumeWake() {
-  if (!wakePausedForTest && wakeKey.value && !push.holding.value && !push.recognising.value && !wake.holding.value) wake.listen();
+  if (!wakePausedForTest && captureCount === 0 && wakeKey.value && !wake.holding.value) wake.listen();
+}
+
+export function suspendWakeWord(): () => void {
+  captureCount += 1;
+  wakeHeard.value = false;
+  armedAt.value = 0;
+  wake.stopListening();
+  return () => {
+    captureCount -= 1;
+    resumeWake();
+  };
 }
 
 export function pauseWakeForTest() {
@@ -171,55 +162,6 @@ export function resumeWakeAfterTest() {
 function sessionInView(): string | null {
   const key = useDock().activeKey.value;
   return sessionOf(key) ? key : null;
-}
-
-function detachHoldListeners() {
-  window.removeEventListener('keyup', releaseOnKeyUp, true);
-  window.removeEventListener('blur', releaseOnBlur);
-}
-
-function releaseOnKeyUp() {
-  detachHoldListeners();
-  const mode = values.value['voice.shortcutMode'];
-  if (mode === 'auto' && Date.now() - pushStartedAt < AUTO_TAP_MS) {
-    pushToggled.value = true;
-    return;
-  }
-  pushToggled.value = false;
-  push.letGo();
-}
-
-function releaseOnBlur() {
-  detachHoldListeners();
-  pushToggled.value = false;
-  push.letGo();
-}
-
-export function holdToTalk() {
-  if (push.holding.value) {
-    if (pushToggled.value || values.value['voice.shortcutMode'] === 'toggle') {
-      pushToggled.value = false;
-      push.letGo();
-    }
-    return;
-  }
-  if (push.recognising.value) return;
-  if (!push.supported) return notify(tr('voice.unsupported'));
-  const key = sessionInView();
-  if (!key) return notify(tr('voice.noSession'));
-  pushKey = key;
-  pushStartedAt = Date.now();
-  wakeHeard.value = false;
-  wake.stopListening();
-  const mode = values.value['voice.shortcutMode'];
-  if (mode === 'toggle') {
-    pushToggled.value = true;
-  } else {
-    pushToggled.value = false;
-    window.addEventListener('keyup', releaseOnKeyUp, true);
-    window.addEventListener('blur', releaseOnBlur);
-  }
-  push.hold();
 }
 
 export function stopWakeWord() {

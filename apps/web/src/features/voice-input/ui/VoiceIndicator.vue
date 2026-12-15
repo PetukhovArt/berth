@@ -4,22 +4,19 @@ import { Mic } from '../../../shared/ui/icons';
 import { VButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { inlineVoiceDownload, voiceDownload } from '../../../shared/lib/nativeVoice';
-import { pushHolding, pushLoading, pushRecognising, pushToggled, stopWakeWord, voiceNotice, voiceTranscript, wakeArmed, wakeLoading, wakePhrase, wakeSession } from '../model/voiceInput';
+import { stopWakeWord, voiceNotice, voiceTranscript, wakeArmed, wakeLoading, wakePhrase, wakeSession } from '../model/voiceInput';
 
-const standaloneDownload = computed(() => {
-  const running = voiceDownload.value;
-  return running && (running.role !== 'dictation' || running.id !== inlineVoiceDownload.value) ? running : null;
+const downloadStatus = computed(() => {
+  const active = voiceDownload.value;
+  return active && (active.role !== 'dictation' || active.id !== inlineVoiceDownload.value) ? active : null;
 });
 const status = computed(() => {
-  const download = standaloneDownload.value;
+  const download = downloadStatus.value;
   if (download) {
     return download.verifying
       ? t('voice.verifying', { name: download.name })
       : t('voice.downloading', { name: download.name, percent: download.percent, total: download.totalMb });
   }
-  if (pushLoading.value || wakeLoading.value) return t('voice.loadingModel');
-  if (pushHolding.value) return pushToggled.value ? t('voice.toggled') : t('voice.holding');
-  if (pushRecognising.value) return t('voice.recognising');
   const session = wakeSession.value;
   if (!session) return '';
   return wakeArmed.value ? t('voice.armed', { name: session.name }) : t('voice.wake', { phrase: wakePhrase.value, name: session.name });
@@ -27,12 +24,12 @@ const status = computed(() => {
 </script>
 
 <template>
-  <div v-if="status || voiceNotice" class="voice" role="status" data-testid="voice-indicator" :data-mode="standaloneDownload ? 'download' : pushLoading || wakeLoading ? 'loading' : pushHolding ? 'push' : wakeSession ? 'wake' : undefined">
+  <div v-if="status || voiceNotice" class="voice" role="status" data-testid="voice-indicator" :data-mode="downloadStatus ? 'download' : wakeLoading ? 'loading' : wakeSession ? 'wake' : undefined">
     <template v-if="status">
       <Mic class="mic" :size="14" />
       <span class="status" data-testid="voice-status">{{ status }}</span>
       <span v-if="voiceTranscript" class="transcript" data-testid="voice-transcript">{{ voiceTranscript }}</span>
-      <VButton v-if="wakeSession && !pushHolding" class="off" :label="t('voice.off')" text severity="secondary" size="small" data-testid="voice-wake-off" @click="stopWakeWord" />
+      <VButton v-if="wakeSession" class="off" :label="t('voice.off')" text severity="secondary" size="small" data-testid="voice-wake-off" @click="stopWakeWord" />
     </template>
     <span v-if="voiceNotice" class="notice" data-testid="voice-notice">{{ voiceNotice }}</span>
   </div>

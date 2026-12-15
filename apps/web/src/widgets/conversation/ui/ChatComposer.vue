@@ -1,16 +1,20 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, shallowRef, useId, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onDeactivated, shallowRef, useId, useTemplateRef, watch } from 'vue';
 import { isDesktop } from '../../../bridge';
 import { ArrowUp, ChevronDown, Ellipsis, Mic, Paperclip, Radio, Square, X } from '../../../shared/ui/icons';
-import { VButton, VMenu, VProgressBar, VSelectButton, VTextarea, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VMenu, VTextarea, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { PlainKey } from '../../../shared/lib/i18n/translate';
+import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { speechLang, useHoldToTalk, type HoldToTalkIssue } from '../../../shared/lib/dictation';
 import { cancelVoiceDownload, inlineVoiceDownload, voiceDownload, voiceSetup } from '../../../shared/lib/nativeVoice';
 import { acpReload, AttachmentChip, ContextMeter, describeError, listSlashCommands, matchSlashCommands, uploadName, uploadSrc, useBerth, type AcpAttachmentUpload, type AcpChatCaps, type AcpConfigOption, type AcpMcpAction, type AcpMcpServer, type ContextFill, type PromptQuote, type SlashAction, type SlashCommand, type SlashSource, type TranscriptMessage, useAttachments } from '../../../entities/session';
 import { useDock } from '../../../shared/model/dock';
 import { openSettings } from '../../../shared/model/nav';
 import { isAvailable, showViewInActivePanel } from '../../../features/session-view-switch';
+import { useClock } from '../model/clock';
+import { claimChatMic, registerChatVoice } from '../model/chatVoiceCommands';
+import ChatVoiceStrip from './ChatVoiceStrip.vue';
 import { useMention } from '../model/useMention';
 import { useVoiceLoop } from '../model/useVoiceLoop';
 import OptionPicker from './OptionPicker.vue';
@@ -21,13 +25,12 @@ import ResumePicker from './ResumePicker.vue';
 
 const NOTICE_MS = 3000;
 const BLOCKED_NOTICE_MS = 8000;
-const WAVE_BARS = [10, 22, 34, 18, 40, 26, 14, 30, 20, 8];
 
 const SLASH_QUERY = /^\/(\S*)$/;
 
 type PopupItem = { key: string; label: string; description: string };
 
-const props = defineProps<{ messages: TranscriptMessage[]; suggestion: string | null; modelChip: string; sending: boolean; slashSource: SlashSource | null; stop: (() => Promise<void>) | null; send: (text: string, spoken: boolean, uploads?: AcpAttachmentUpload[]) => Promise<boolean>; quotes: readonly PromptQuote[]; caps: AcpChatCaps | null; options: readonly AcpConfigOption[]; mcp: readonly AcpMcpServer[]; refreshMcp: () => Promise<void>; controlMcp: (server: string, action: AcpMcpAction) => Promise<void>; worktreeId: string | null; context: ContextFill | null }>();
+const props = defineProps<{ panelId?: string; messages: TranscriptMessage[]; suggestion: string | null; modelChip: string; sending: boolean; slashSource: SlashSource | null; stop: (() => Promise<void>) | null; send: (text: string, spoken: boolean, uploads?: AcpAttachmentUpload[]) => Promise<boolean>; quotes: readonly PromptQuote[]; caps: AcpChatCaps | null; options: readonly AcpConfigOption[]; mcp: readonly AcpMcpServer[]; refreshMcp: () => Promise<void>; controlMcp: (server: string, action: AcpMcpAction) => Promise<void>; worktreeId: string | null; context: ContextFill | null }>();
 const emit = defineEmits<{ unquote: [label: string]; option: [id: string, value: string] }>();
 
 const phone = useIsPhone();
@@ -64,7 +67,9 @@ const dismissed = shallowRef(false);
 const active = shallowRef(0);
 let commandsRun = 0;
 const notice = shallowRef('');
-const typing = shallowRef(false);
+const recordingFrom = shallowRef<number | null>(null);
+let selection: readonly [number, number] | null = null;
+let releaseWake: (() => void) | null = null;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
 function say(text: string, ms: number) {
@@ -125,6 +130,7 @@ const voice = useVoiceLoop({
   listen: () => talk.listen(),
   stop: () => talk.stopListening(),
   listening: () => talk.holding.value,
+  working: () => Boolean(props.stop),
 });
 const talk = useHoldToTalk({
   onSend: async (text) => {
@@ -134,9 +140,12 @@ const talk = useHoldToTalk({
     }
     voice.sent();
     if (!(await props.send(text, true))) voice.unsent();
+    else voice.transcriptChanged();
   },
-  onSpeech: () => voice.onSpeech(),
-  onSettled: () => voice.onSettled(),
+  onSettled: () => {
+    if (voice.active.value) voice.onSettled();
+    else finishCapture();
+  },
   repoDir: () => {
     const berth = useBerth();
     if (!berth) return undefined;
@@ -160,10 +169,10 @@ const talk = useHoldToTalk({
     }
     return undefined;
   },
-  draftContext: draftContextForVoice,
+  draftContext: () => (voice.active.value ? undefined : draftContextForVoice()),
   onCleanupNotice: (reason) => say(t('voice.cleanupSkipped', { reason }), NOTICE_MS),
   onIssue: (issue, errorMessage) => {
-    if (voice.active.value && issue !== 'short' && issue !== 'empty') voice.end();
+    if (voice.active.value && issue !== 'short' && issue !== 'empty') endVoice();
     say(issue === 'failed' && errorMessage ? errorMessage : t(ISSUES[issue]), NOTICE_MS);
   },
 });
@@ -172,8 +181,23 @@ const secure = isDesktop || window.isSecureContext;
 const showTalk = computed(() => talk.supported && secure);
 const talkBlocked = computed(() => !isDesktop && !showTalk.value);
 const talkNeedsSetup = computed(() => isDesktop && !showTalk.value && voiceSetup.value?.platformSupported === true);
-const showVoice = computed(() => phone.value && showTalk.value && voice.supported);
-const talkPanel = computed(() => phone.value && showTalk.value && !typing.value);
+const showVoice = computed(() => showTalk.value && voice.supported);
+const capturing = computed(() => !voice.active.value && (talk.holding.value || talk.recognising.value));
+const recording = computed(() => capturing.value && talk.holding.value && talk.ready.value);
+const clock = useClock(() => recordingFrom.value !== null);
+const elapsed = computed(() => {
+  const seconds = Math.max(0, Math.floor((clock.value - (recordingFrom.value ?? clock.value)) / 1000));
+  return [Math.floor(seconds / 60), seconds % 60].map((part) => String(part).padStart(2, '0')).join(':');
+});
+const dictateLabel = computed(() => {
+  const key = shortcutLabel('voice.pushToTalk');
+  return key ? t('chat.dictateWithKey', { key }) : t('chat.dictate');
+});
+const liveLabel = computed(() => {
+  if (voice.active.value) return t('agents.sessionView.chatVoiceEnd');
+  const key = shortcutLabel('voice.chatMode');
+  return key ? t('chat.voiceWithKey', { key }) : t('chat.voiceMode');
+});
 const diffAvailable = computed(() => !!activeKey.value && isAvailable(activeKey.value, 'diff'));
 const quickSending = shallowRef(false);
 const quickMenu = useTemplateRef<InstanceType<typeof VMenu>>('quickMenu');
@@ -197,25 +221,16 @@ const preparingVoice = computed(() => talk.holding.value && !talk.ready.value);
 watch(talk.downloadingModel, (current, previous) => {
   if (current || inlineVoiceDownload.value === previous) inlineVoiceDownload.value = current;
 }, { flush: 'sync' });
-const activeDownload = computed(() => {
-  const running = voiceDownload.value;
-  return running?.role === 'dictation' && running.id === talk.downloadingModel.value ? running : null;
+const download = computed(() => {
+  const active = voiceDownload.value;
+  return active?.role === 'dictation' && active.id === talk.downloadingModel.value ? active : null;
 });
 const preparationStatus = computed(() => {
-  const dl = activeDownload.value;
+  const dl = download.value;
   if (dl) return dl.verifying ? t('voice.verifying', { name: dl.name }) : t('voice.downloading', { name: dl.name, percent: dl.percent, total: dl.totalMb });
   return t(talk.downloadingModel.value ? 'voice.issue.downloading' : 'voice.loadingModel');
 });
-function cancelPreparation() {
-  const download = activeDownload.value;
-  if (voice.active.value) voice.end();
-  else talk.stopListening();
-  if (download) void cancelVoiceDownload(download.id).catch(failVoiceCancellation);
-}
-function failVoiceCancellation() {
-  say(t(ISSUES.failed), NOTICE_MS);
-}
-const listening = computed(() => voice.active.value && voice.phase.value === 'listen' && !voice.muted.value && talk.ready.value);
+const listening = computed(() => voice.active.value && !voice.muted.value && voice.phase.value === 'listen' && talk.ready.value);
 const voiceStatus = computed(() => {
   if (voice.phase.value === 'wait') return t('agents.sessionView.chatVoiceWaiting');
   if (voice.phase.value === 'speak') return t('agents.sessionView.chatVoiceSpeaking');
@@ -223,14 +238,13 @@ const voiceStatus = computed(() => {
   return talk.transcript.value ? t('chat.heard', { text: talk.transcript.value }) : t('agents.sessionView.chatVoiceListening');
 });
 const talkNote = computed(() => {
-
-  if (talk.holding.value) return `${talk.transcript.value || t('agents.sessionView.chatTalkListening')} ${t('agents.sessionView.chatTalkHint')}`;
+  if (recording.value) return t('chat.recording');
   if (talk.recognising.value) return t('voice.recognising');
   return notice.value;
 });
 
 watch(
-  () => props.messages,
+  [() => props.messages, () => props.stop],
   () => voice.transcriptChanged(),
 );
 
@@ -314,6 +328,7 @@ async function reload() {
 }
 
 async function sendDraft() {
+  if (capturing.value) return;
   const submittedDraft = draft.value;
   const text = submittedDraft.trim();
   const isSlashCommand = text.startsWith('/');
@@ -339,8 +354,23 @@ function fill(text: string) {
 }
 
 function insertDictated(text: string) {
-  if (phone.value) typing.value = true;
-  fill(draft.value.trim() ? `${draft.value.trimEnd()} ${text}` : text);
+  const current = draft.value;
+  const [start, end] = selection ?? [current.length, current.length];
+  const before = current.slice(0, start);
+  const after = current.slice(end);
+  const left = before && !/\s$/.test(before) ? ' ' : '';
+  const right = after && !/^\s/.test(after) ? ' ' : '';
+  draft.value = before + left + text + right + after;
+  say(t('chat.draftRecorded'), NOTICE_MS);
+  if (!props.panelId || activeKey.value === props.panelId) focusDraft(before.length + left.length + text.length);
+}
+
+function focusDraft(at?: number) {
+  void nextTick(() => {
+    const field = input.value?.$el;
+    field?.focus();
+    if (field && at !== undefined) field.setSelectionRange(at, at);
+  });
 }
 
 function restore(texts: string[]) {
@@ -442,6 +472,12 @@ function onSlashKey(event: KeyboardEvent): boolean {
 }
 
 function onKey(event: KeyboardEvent) {
+  if (capturing.value && event.key === 'Escape' && !event.isComposing) {
+    event.preventDefault();
+    event.stopPropagation();
+    discardRecording();
+    return;
+  }
   if (onSlashKey(event)) return;
   if (event.key === 'Tab' && event.shiftKey && !event.isComposing && cycleMode()) {
     event.preventDefault();
@@ -469,188 +505,197 @@ function explainBlocked() {
   noticeTimer = setTimeout(() => (notice.value = ''), BLOCKED_NOTICE_MS);
 }
 
-const voiceMode = computed({
-  get: () => (voice.active.value ? 'free' : 'hold'),
-  set: (value: string | string[] | null | undefined) => {
-    if (value === 'free') handsFree();
-    else if (value === 'hold') holdMode();
-  },
-});
-
-function holdMode() {
-  if (voice.active.value) voice.end();
-  typing.value = false;
+function freeMicrophone() {
+  releaseWake?.();
+  releaseWake = null;
 }
 
-function handsFree() {
-  typing.value = false;
+function finishCapture() {
+  recordingFrom.value = null;
+  selection = null;
+  freeMicrophone();
+}
+
+function toggleDictation() {
+  if (!showTalk.value || voice.active.value || talk.recognising.value || preparingVoice.value) return;
+  if (recording.value) {
+    talk.letGo();
+    return;
+  }
+  const field = input.value?.$el;
+  selection = field ? [field.selectionStart, field.selectionEnd] : null;
+  notice.value = '';
+  releaseWake = claimChatMic(releaseCapture);
+  talk.hold();
+}
+
+function cancelPreparation() {
+  const model = talk.downloadingModel.value;
+  if (voice.active.value) endVoice();
+  else discardRecording();
+  if (model) void cancelVoiceDownload(model).catch(() => say(t(ISSUES.failed), NOTICE_MS));
+}
+
+function discardRecording() {
+  const at = selection?.[0];
+  talk.stopListening();
+  finishCapture();
+  say(t('chat.recordingDiscarded'), NOTICE_MS);
+  focusDraft(at);
+}
+
+function stopAgentTurn() {
+  if (voice.active.value) voice.unsent();
+  void props.stop?.();
+}
+
+function endVoice() {
+  voice.end();
+  freeMicrophone();
+}
+
+function toggleVoice() {
+  if (voice.active.value) {
+    endVoice();
+    return;
+  }
+  if (!showVoice.value || capturing.value) return;
+  notice.value = '';
+  releaseWake = claimChatMic(releaseCapture);
   voice.start();
 }
+
+const recordStrip = useTemplateRef<InstanceType<typeof ChatVoiceStrip>>('recordStrip');
+watch(recording, (active) => {
+  if (!active) return;
+  recordingFrom.value = Date.now();
+  void nextTick(() => recordStrip.value?.focusStop());
+});
+watch(() => props.panelId, (id, _, cleanup) => {
+  if (id) cleanup(registerChatVoice(id, { dictate: toggleDictation, converse: toggleVoice }));
+}, { immediate: true });
+watch(activeKey, (key) => {
+  if (props.panelId && key !== props.panelId && voice.active.value) endVoice();
+});
+function releaseCapture() {
+  if (voice.active.value) endVoice();
+  talk.stopListening();
+  finishCapture();
+}
+onBeforeUnmount(releaseCapture);
+onDeactivated(releaseCapture);
 </script>
 
 <template>
   <form class="composer" data-testid="chat-composer" :data-phone="phone || undefined" @submit.prevent="sendDraft">
-    <VSelectButton
-      v-if="showVoice && voice.active.value"
-      v-model="voiceMode"
-      class="modes"
-      :options="[
-        { value: 'hold', label: t('chat.holdToTalk'), testId: 'chat-voice-hold' },
-        { value: 'free', label: t('chat.handsFree'), testId: 'chat-voice-start' },
-      ]"
-      :label="t('chat.voiceMode')"
-      data-testid="chat-voice-modes"
+    <ChatVoiceStrip
+      v-if="preparingVoice"
+      mode="prepare"
+      :status="preparationStatus"
+      :progress="download && !download.verifying ? download.percent : null"
+      @discard="cancelPreparation"
     />
-    <div v-if="preparingVoice" class="voice" data-testid="chat-voice-preparing" @keydown.esc.stop.prevent="cancelPreparation">
-      <p class="voice-text" role="status">{{ preparationStatus }}</p>
-      <VProgressBar v-if="activeDownload && !activeDownload.verifying" :value="activeDownload.percent" :label="preparationStatus" />
-      <VButton type="button" size="small" severity="secondary" outlined :label="t('common.cancel')" data-testid="chat-voice-cancel-preparation" @click="cancelPreparation" />
+    <ChatVoiceStrip
+      v-else-if="voice.active.value"
+      mode="live"
+      :phase="voice.phase.value"
+      :status="voiceStatus"
+      :listening="listening"
+      :muted="voice.muted.value"
+      @mute="voice.toggleMute"
+      @discard="endVoice"
+      @stop="voice.skipSpeech"
+    />
+    <p v-if="!preparingVoice && !recording && talkNote" class="talk-note" data-testid="chat-talk-note" role="status">{{ talkNote }}</p>
+    <div class="box" @dragover.prevent @drop.prevent="onDrop">
+      <ul v-if="slashOpen && !capturing" :id="listId" ref="slashList" class="slash" role="listbox" :aria-label="t(popupKind === 'mention' ? 'chat.mention.list' : 'chat.slash.list')" :data-testid="popupKind === 'mention' ? 'chat-mention-list' : 'chat-slash-list'">
+        <li v-for="(item, index) in popupItems" :id="`${listId}-${index}`" :key="item.key" class="slash-item" role="option" :aria-selected="index === active" :data-name="item.key" :data-testid="popupKind === 'mention' ? 'chat-mention-item' : 'chat-slash-item'" @pointerdown.prevent @click="pickItem(item)">
+          <span class="slash-name">{{ item.label }}</span>
+          <span v-if="item.description" v-tooltip="item.description" class="slash-description">{{ item.description }}</span>
+        </li>
+      </ul>
+      <div v-if="attachments.pending.value.length" class="quotes" data-testid="chat-pending-attachments">
+        <AttachmentChip v-for="entry in attachments.pending.value" :key="entry.id" :label="uploadName(entry.upload)" :src="uploadSrc(entry.upload)" removable @remove="attachments.remove(entry.id)" />
+      </div>
+      <div v-if="quotes.length" class="quotes" data-testid="chat-quotes">
+        <span v-for="quote in quotes" :key="quote.label" class="quote" data-testid="chat-quote">
+          <VButton class="quote-open" size="small" text severity="secondary" :aria-expanded="quotePreview?.label === quote.label" :aria-controls="quotePreview?.label === quote.label ? quotePreviewId : undefined" :aria-label="t('agents.sessionView.chatQuotePreview', { label: quote.label })" data-testid="chat-quote-open" @click="toggleQuotePreview(quote, $event)" @keydown.esc.stop="closeQuotePreview">
+            <ChevronDown :size="13" aria-hidden="true" />
+            <span class="quote-name">{{ quote.label }}</span>
+          </VButton>
+          <VButton class="unquote" text severity="secondary" size="small" :aria-label="t('agents.sessionView.chatQuoteRemove', { label: quote.label })" data-testid="chat-quote-remove" @click="removeQuote(quote.label)">
+            <template #icon><X :size="12" /></template>
+          </VButton>
+        </span>
+      </div>
+      <pre v-if="quotePreview" :id="quotePreviewId" class="quote-preview" tabindex="0" role="region" :aria-label="t('agents.sessionView.chatQuotePreview', { label: quotePreview.label })" data-testid="chat-quote-preview" @keydown.esc.stop.prevent="closeQuotePreview">{{ quotePreview.text }}</pre>
+      <div class="field">
+        <ChatVoiceStrip v-if="recording" ref="recordStrip" mode="record" :status="talkNote" :elapsed="elapsed" @stop="toggleDictation" @discard="discardRecording" />
+        <VTextarea
+          v-else
+          :readonly="capturing"
+          ref="input"
+          v-model="draft"
+          class="input"
+          rows="1"
+          :placeholder="shownSuggestion ? '' : t(quotes.length ? 'agents.sessionView.chatPlaceholderQuoted' : 'agents.sessionView.chatPlaceholder')"
+          :aria-label="t('agents.sessionView.chatPlaceholder')"
+          role="combobox"
+          aria-autocomplete="list"
+          :aria-expanded="slashOpen"
+          :aria-controls="slashOpen ? listId : undefined"
+          :aria-activedescendant="activeId"
+          data-testid="chat-input"
+          @keydown="onKey"
+          @paste="onPaste"
+        />
+        <div v-if="shownSuggestion && !capturing" class="ghost" data-testid="chat-suggestion">
+          <span class="ghost-text">{{ shownSuggestion }}</span>
+          <VButton v-tooltip="t('agents.sessionView.chatSuggestion')" class="keycap" :label="t('chat.tabKey')" text severity="secondary" size="small" tabindex="-1" @click="acceptSuggestion" />
+        </div>
+      </div>
+      <div class="foot">
+        <template v-if="caps">
+          <VButton class="attach vr-compact-icon" text severity="secondary" size="small" :aria-label="t('chat.attach.button')" data-testid="chat-attach" @click="pickFiles">
+            <template #icon><Paperclip :size="14" /></template>
+          </VButton>
+        </template>
+        <OptionPicker v-if="modelOption" ref="modelPicker" :option="modelOption" kind="model" @pick="(id, value) => emit('option', id, value)" />
+        <span v-else-if="modelChip" v-tooltip="modelChip" class="model" data-testid="chat-model">{{ modelChip }}</span>
+        <OptionPicker v-if="effortOption" ref="effortPicker" :option="effortOption" kind="effort" @pick="(id, value) => emit('option', id, value)" />
+        <OptionPicker v-if="modeOption" ref="modePicker" :option="modeOption" kind="mode" @pick="(id, value) => emit('option', id, value)" />
+        <McpPicker v-if="mcp.length" ref="mcpPicker" :servers="mcp" :manage="caps?.mcp === 'toggle'" :refresh="refreshMcp" :control="controlMcp" />
+        <ExtensionsPanel v-if="acpAgentId" ref="extensionsPanel" :agent-id="acpAgentId" />
+        <AgentConfigPanel v-if="acpAgentId" ref="agentConfigPanel" :agent-id="acpAgentId" />
+        <ResumePicker ref="resumePicker" :worktree-id="worktreeId" />
+        <div class="tail">
+          <ContextMeter v-if="context" :fill="context" />
+          <span class="room" aria-hidden="true" />
+          <VButton v-if="talkBlocked" v-tooltip="t(secure ? 'chat.talkUnavailable' : 'chat.talkNeedsHttps')" class="talk blocked vr-compact-icon" text severity="secondary" rounded size="small" aria-disabled="true" :aria-label="t('chat.talkMode')" data-testid="chat-talk-blocked" @click="explainBlocked">
+            <template #icon><Mic :size="14" /></template>
+          </VButton>
+          <VButton v-else-if="talkNeedsSetup" v-tooltip="t('voice.settings.setup.chatHint')" class="talk blocked vr-compact-icon" text severity="secondary" rounded size="small" :aria-label="t('voice.settings.setup.chatHint')" data-testid="chat-talk-setup" @click="openSettings('voice')">
+            <template #icon><Mic :size="14" /></template>
+          </VButton>
+          <VButton v-else-if="showTalk && !recording" v-tooltip="dictateLabel" class="talk vr-compact-icon" text severity="secondary" size="small" :disabled="capturing || voice.active.value" :aria-label="dictateLabel" data-testid="chat-talk" @click="toggleDictation">
+            <template #icon><Mic :size="14" /></template>
+          </VButton>
+          <VButton v-if="showVoice" v-tooltip="liveLabel" class="talk vr-compact-icon" text severity="secondary" size="small" :disabled="capturing" :aria-pressed="voice.active.value" :aria-label="liveLabel" data-testid="chat-voice-start" @click="toggleVoice">
+            <template #icon><Radio :size="14" /></template>
+          </VButton>
+          <VButton v-if="phone" class="talk vr-compact-icon" text severity="secondary" size="small" :aria-label="t('chat.quick.more')" aria-haspopup="menu" data-testid="chat-quick-more" @click="quickMenu?.toggle($event)">
+            <template #icon><Ellipsis :size="16" /></template>
+          </VButton>
+          <VMenu v-if="phone" ref="quickMenu" :model="quickItems" :label="t('chat.quick.more')" />
+          <VButton v-if="stop && !canSend" v-tooltip="t('agents.sessionView.chatStop')" class="send foot-stop" severity="danger" :aria-label="t('agents.sessionView.chatStop')" data-testid="chat-stop" @click="stopAgentTurn">
+            <template #icon><Square :size="12" fill="currentColor" /></template>
+          </VButton>
+          <VButton v-else class="send" type="submit" :disabled="!canSend || sending || capturing" :aria-busy="sending" :aria-label="t('agents.sessionView.chatSend')" data-testid="chat-send">
+            <template #icon><ArrowUp :size="14" /></template>
+          </VButton>
+        </div>
+      </div>
     </div>
-    <div v-else-if="voice.active.value" class="voice" data-testid="chat-voice" :data-phase="voice.phase.value" role="status">
-      <div class="wave" :data-live="listening || undefined" aria-hidden="true">
-        <span v-for="(height, bar) in WAVE_BARS" :key="bar" class="bar" :style="{ '--bar': bar, '--h': `${height}px` }" />
-      </div>
-      <p class="voice-text" data-testid="chat-voice-status">{{ voiceStatus }}</p>
-      <div class="voice-actions">
-        <VButton class="pill" :label="voice.muted.value ? t('agents.sessionView.chatVoiceUnmute') : t('agents.sessionView.chatVoiceMute')" severity="secondary" rounded data-testid="chat-voice-mute" @click="voice.toggleMute" />
-        <VButton class="pill" :label="t('agents.sessionView.chatVoiceEnd')" rounded data-testid="chat-voice-end" @click="voice.end" />
-      </div>
-    </div>
-    <template v-else>
-      <p v-if="talkNote" class="talk-note" :data-cancelling="talk.cancelling.value || undefined" data-testid="chat-talk-note" role="status">{{ talkNote }}</p>
-      <VButton v-if="shownSuggestion && talkPanel" v-tooltip="t('agents.sessionView.chatSuggestion')" class="suggestion" :label="shownSuggestion" text severity="secondary" size="small" data-testid="chat-suggestion" @click="acceptSuggestion" />
-      <div v-if="talkPanel" class="talk-row" data-testid="chat-talk-row">
-        <VButton v-tooltip="t('chat.typeMode')" class="aa" :label="t('chat.typeGlyph')" severity="secondary" rounded :aria-label="t('chat.typeMode')" data-testid="chat-type-mode" @click="typing = true" />
-        <VButton
-          v-tooltip="t('agents.sessionView.chatTalk')"
-          class="talk wide"
-          rounded
-          :label="t('chat.holdToTalk')"
-          :data-holding="talk.holding.value || undefined"
-          :data-cancelling="talk.cancelling.value || undefined"
-          :aria-label="t('agents.sessionView.chatTalk')"
-          data-testid="chat-talk"
-          @pointerdown="talk.start"
-          @pointermove="talk.move"
-          @pointerup="talk.release"
-          @pointercancel="talk.release"
-          @contextmenu.prevent
-        >
-          <template #icon><Mic :size="20" /></template>
-        </VButton>
-        <VButton v-if="showVoice" v-tooltip="t('chat.handsFree')" class="aa" severity="secondary" rounded :aria-label="t('chat.handsFree')" data-testid="chat-voice-start" @click="handsFree">
-          <template #icon><Radio :size="18" /></template>
-        </VButton>
-        <VButton v-if="stop" v-tooltip="t('agents.sessionView.chatStop')" class="aa" severity="danger" rounded :aria-label="t('agents.sessionView.chatStop')" data-testid="chat-stop" @click="stop">
-          <template #icon><Square :size="14" fill="currentColor" /></template>
-        </VButton>
-        <VButton class="aa" text severity="secondary" rounded :aria-label="t('chat.quick.more')" aria-haspopup="menu" data-testid="chat-quick-more" @click="quickMenu?.toggle($event)">
-          <template #icon><Ellipsis :size="18" /></template>
-        </VButton>
-        <VMenu ref="quickMenu" :model="quickItems" :label="t('chat.quick.more')" />
-      </div>
-      <div v-else class="box" @dragover.prevent @drop.prevent="onDrop">
-        <ul v-if="slashOpen" :id="listId" ref="slashList" class="slash" role="listbox" :aria-label="t(popupKind === 'mention' ? 'chat.mention.list' : 'chat.slash.list')" :data-testid="popupKind === 'mention' ? 'chat-mention-list' : 'chat-slash-list'">
-          <li v-for="(item, index) in popupItems" :id="`${listId}-${index}`" :key="item.key" class="slash-item" role="option" :aria-selected="index === active" :data-name="item.key" :data-testid="popupKind === 'mention' ? 'chat-mention-item' : 'chat-slash-item'" @pointerdown.prevent @click="pickItem(item)">
-            <span class="slash-name">{{ item.label }}</span>
-            <span v-if="item.description" v-tooltip="item.description" class="slash-description">{{ item.description }}</span>
-          </li>
-        </ul>
-        <div v-if="attachments.pending.value.length" class="quotes" data-testid="chat-pending-attachments">
-          <AttachmentChip v-for="entry in attachments.pending.value" :key="entry.id" :label="uploadName(entry.upload)" :src="uploadSrc(entry.upload)" removable @remove="attachments.remove(entry.id)" />
-        </div>
-        <div v-if="quotes.length" class="quotes" data-testid="chat-quotes">
-          <span v-for="quote in quotes" :key="quote.label" class="quote" data-testid="chat-quote">
-            <VButton class="quote-open" size="small" text severity="secondary" :aria-expanded="quotePreview?.label === quote.label" :aria-controls="quotePreview?.label === quote.label ? quotePreviewId : undefined" :aria-label="t('agents.sessionView.chatQuotePreview', { label: quote.label })" data-testid="chat-quote-open" @click="toggleQuotePreview(quote, $event)" @keydown.esc.stop="closeQuotePreview">
-              <ChevronDown :size="13" aria-hidden="true" />
-              <span class="quote-name">{{ quote.label }}</span>
-            </VButton>
-            <VButton class="unquote" text severity="secondary" size="small" :aria-label="t('agents.sessionView.chatQuoteRemove', { label: quote.label })" data-testid="chat-quote-remove" @click="removeQuote(quote.label)">
-              <template #icon><X :size="12" /></template>
-            </VButton>
-          </span>
-        </div>
-        <pre v-if="quotePreview" :id="quotePreviewId" class="quote-preview" tabindex="0" role="region" :aria-label="t('agents.sessionView.chatQuotePreview', { label: quotePreview.label })" data-testid="chat-quote-preview" @keydown.esc.stop.prevent="closeQuotePreview">{{ quotePreview.text }}</pre>
-        <div class="field">
-          <VTextarea
-            ref="input"
-            v-model="draft"
-            class="input"
-            rows="1"
-            :placeholder="shownSuggestion ? '' : t(quotes.length ? 'agents.sessionView.chatPlaceholderQuoted' : 'agents.sessionView.chatPlaceholder')"
-            :aria-label="t('agents.sessionView.chatPlaceholder')"
-            role="combobox"
-            aria-autocomplete="list"
-            :aria-expanded="slashOpen"
-            :aria-controls="slashOpen ? listId : undefined"
-            :aria-activedescendant="activeId"
-            data-testid="chat-input"
-            @keydown="onKey"
-            @paste="onPaste"
-          />
-          <div v-if="shownSuggestion" class="ghost" data-testid="chat-suggestion">
-            <span class="ghost-text">{{ shownSuggestion }}</span>
-            <VButton v-tooltip="t('agents.sessionView.chatSuggestion')" class="keycap" :label="t('chat.tabKey')" text severity="secondary" size="small" tabindex="-1" @click="acceptSuggestion" />
-          </div>
-        </div>
-        <div class="foot">
-          <template v-if="caps">
-            <VButton class="attach" text severity="secondary" size="small" :aria-label="t('chat.attach.button')" data-testid="chat-attach" @click="pickFiles">
-              <template #icon><Paperclip :size="14" /></template>
-            </VButton>
-          </template>
-          <OptionPicker v-if="modelOption" ref="modelPicker" :option="modelOption" kind="model" @pick="(id, value) => emit('option', id, value)" />
-          <span v-else-if="modelChip" v-tooltip="modelChip" class="model" data-testid="chat-model">{{ modelChip }}</span>
-          <OptionPicker v-if="effortOption" ref="effortPicker" :option="effortOption" kind="effort" @pick="(id, value) => emit('option', id, value)" />
-          <OptionPicker v-if="modeOption" ref="modePicker" :option="modeOption" kind="mode" @pick="(id, value) => emit('option', id, value)" />
-          <McpPicker v-if="mcp.length" ref="mcpPicker" :servers="mcp" :manage="caps?.mcp === 'toggle'" :refresh="refreshMcp" :control="controlMcp" />
-          <ExtensionsPanel v-if="acpAgentId" ref="extensionsPanel" :agent-id="acpAgentId" />
-          <AgentConfigPanel v-if="acpAgentId" ref="agentConfigPanel" :agent-id="acpAgentId" />
-          <ResumePicker ref="resumePicker" :worktree-id="worktreeId" />
-          <div class="tail">
-            <ContextMeter v-if="context" :fill="context" />
-            <span class="room">
-              <span v-if="!phone" class="keys" data-testid="chat-keys">{{ t(stop && !caps?.steer ? 'chat.keysQueue' : 'chat.keysHint') }}</span>
-            </span>
-            <VButton v-if="talkBlocked" v-tooltip="t(secure ? 'chat.talkUnavailable' : 'chat.talkNeedsHttps')" class="talk blocked" text severity="secondary" rounded size="small" aria-disabled="true" :aria-label="t('chat.talkMode')" data-testid="chat-talk-blocked" @click="explainBlocked">
-              <template #icon><Mic :size="14" /></template>
-            </VButton>
-            <VButton v-else-if="talkNeedsSetup" v-tooltip="t('voice.settings.setup.chatHint')" class="talk blocked" text severity="secondary" rounded size="small" :aria-label="t('voice.settings.setup.chatHint')" data-testid="chat-talk-setup" @click="openSettings('voice')">
-              <template #icon><Mic :size="14" /></template>
-            </VButton>
-            <VButton v-else-if="showTalk && phone" v-tooltip="t('chat.talkMode')" class="talk" text severity="secondary" rounded size="small" :aria-label="t('chat.talkMode')" data-testid="chat-talk-mode" @click="typing = false">
-              <template #icon><Mic :size="14" /></template>
-            </VButton>
-            <VButton
-              v-else-if="showTalk"
-              v-tooltip="t('agents.sessionView.chatTalk')"
-              class="talk"
-              text
-              severity="secondary"
-              rounded
-              size="small"
-              :data-holding="talk.holding.value || undefined"
-              :data-cancelling="talk.cancelling.value || undefined"
-              :aria-label="t('agents.sessionView.chatTalk')"
-              data-testid="chat-talk"
-              @pointerdown="talk.start"
-              @pointermove="talk.move"
-              @pointerup="talk.release"
-              @pointercancel="talk.release"
-              @contextmenu.prevent
-            >
-              <template #icon><Mic :size="14" /></template>
-            </VButton>
-            <VButton v-if="stop && !canSend" v-tooltip="t('agents.sessionView.chatStop')" class="send foot-stop" severity="danger" size="small" :aria-label="t('agents.sessionView.chatStop')" data-testid="chat-stop" @click="stop">
-              <template #icon><Square :size="12" fill="currentColor" /></template>
-            </VButton>
-            <VButton v-else class="send" type="submit" size="small" :disabled="!canSend || sending" :aria-busy="sending" :aria-label="t('agents.sessionView.chatSend')" data-testid="chat-send">
-              <template #icon><ArrowUp :size="14" /></template>
-            </VButton>
-          </div>
-        </div>
-      </div>
-    </template>
   </form>
 </template>
 
@@ -925,160 +970,31 @@ function handsFree() {
 }
 
 .room {
-  display: flex;
-  flex: 1 1 0;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  width: 0;
+  flex: 1;
   min-width: 0;
-  height: 1lh;
-  overflow: hidden;
-  font-size: var(--vr-font-size-xs);
 }
 
-.room::before {
-  content: '';
-  height: 100%;
-}
-
-.keys {
-  flex: none;
-  color: var(--vr-color-text-subtle);
-  white-space: nowrap;
-}
-
-.attach {
-  flex: none;
-  width: 28px;
-  height: 26px;
-  padding: 0;
-  border-radius: var(--vr-radius-control);
-}
-
+.attach,
 .talk {
   flex: none;
-  width: 30px;
-  height: 30px;
 }
 
 .send {
   flex: none;
 }
 
-.talk {
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
 .talk.blocked {
   opacity: 0.5;
 }
 
-.talk[data-holding] {
-  transform: scale(1.1);
+.talk[aria-pressed='true'] {
+  color: var(--vr-color-focus);
+  background: var(--vr-color-nav-active);
 }
 
-.talk[data-cancelling] {
-  color: var(--vr-color-danger);
-}
-
-.talk-row {
-  display: flex;
-  align-items: center;
-  gap: var(--vr-space-2);
-}
-
-.aa {
-  flex: none;
-  width: 44px;
-  height: 44px;
-}
-
-.foot .foot-stop {
-  margin-left: var(--vr-space-1);
-}
-
-.talk.wide {
-  flex: 1;
-  width: auto;
-  height: 44px;
-}
-
-.talk.wide[data-holding] {
-  box-shadow: 0 0 0 4px var(--vr-color-nav-active);
-}
-
-.talk.wide[data-cancelling] {
-  color: var(--vr-color-accent-contrast);
-  background: var(--vr-color-danger);
-}
-
-.modes {
-  align-self: center;
-}
-
-.voice {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--vr-space-3);
-}
-
-.wave {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  height: 44px;
-}
-
-.bar {
-  width: 4px;
-  height: var(--h);
-  background: var(--vr-color-text);
-  border-radius: 2px;
-  opacity: 0.5;
-}
-
-.wave[data-live] .bar {
-  opacity: 1;
-  animation: wave calc(var(--vr-motion-slow) * 3) ease-in-out infinite alternate;
-  animation-delay: calc(var(--bar) * var(--vr-motion-fast) * -0.7);
-}
-
-@keyframes wave {
-  from {
-    height: 6px;
-  }
-
-  to {
-    height: var(--h);
-  }
-}
-
-.voice-text {
-  max-width: 300px;
-  margin: 0;
-  font-size: var(--vr-font-size-label);
-  color: var(--vr-color-text-muted);
-  text-align: center;
-}
-
-.voice-actions {
-  display: flex;
-  gap: var(--vr-space-3);
-}
-
-.pill {
-  min-height: 44px;
-  padding-inline: var(--vr-space-4);
-}
-
-.suggestion {
-  justify-content: flex-start;
-  max-width: 100%;
-  border: 1px dashed var(--vr-color-border);
-  border-radius: var(--vr-radius-md);
+.composer[data-phone] .talk {
+  width: 40px;
+  height: 40px;
 }
 
 .talk-note {
