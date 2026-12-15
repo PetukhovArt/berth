@@ -239,13 +239,14 @@ function firstMatch(row: HTMLElement, words: readonly string[]): DOMRect | null 
 
 function reveal(key: string, words: readonly string[]) {
   const box = scroller.value;
-  const row = box ? [...box.querySelectorAll<HTMLElement>('[data-key]')].find((el) => el.dataset.key === key) : undefined;
+  const blockKey = blocks.value.find((block) => block.type === 'message' && block.sourceKeys?.includes(key))?.key ?? key;
+  const row = box ? [...box.querySelectorAll<HTMLElement>('[data-key]')].find((el) => el.dataset.key === blockKey) : undefined;
   if (!box || !row) return;
   const top = box.getBoundingClientRect().top;
   const match = row.offsetHeight > box.clientHeight ? firstMatch(row, words) : null;
   if (match) box.scrollTop += match.top - top - (box.clientHeight - match.height) / 2;
   else box.scrollTop += row.getBoundingClientRect().top - top - Math.max(0, (box.clientHeight - row.offsetHeight) / 2);
-  found.value = key;
+  found.value = blockKey;
   clearTimeout(foundTimer);
   foundTimer = setTimeout(() => (found.value = null), FOUND_MS);
 }

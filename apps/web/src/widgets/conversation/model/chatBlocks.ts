@@ -8,7 +8,7 @@ export type ChatBlock =
   | { type: 'turn'; key: string; seconds: number | null; model: string | null }
   | { type: 'tools'; key: string; calls: ToolCall[]; seconds: number | null }
   | { type: 'subagents'; key: string; callIds: string[] }
-  | { type: 'message'; key: string; message: TranscriptMessage }
+  | { type: 'message'; key: string; message: TranscriptMessage; sourceKeys?: string[] }
   | { type: 'files'; key: string; files: ChangedFile[] };
 
 const CATEGORY_BY_TOOL: Readonly<Record<string, ToolCategory>> = {
@@ -85,6 +85,14 @@ function turnBlocks(prompt: TranscriptMessage | null, messages: TranscriptMessag
   out.push({ type: 'turn', key: `${first.key}:turn`, seconds: secondsBetween(prompt ?? first, messages.at(-1)), model });
   let group: ToolCall[] | null = null;
   let subagents: string[] | null = null;
+  let answer: TranscriptMessage[] = [];
+  function flushAnswer() {
+    const first = answer[0];
+    if (!first) return;
+    const text = answer.map((part) => part.text).join('');
+    if (text.trim()) out.push({ type: 'message', key: first.key, message: { ...first, text }, sourceKeys: answer.map((part) => part.key) });
+    answer = [];
+  }
   for (const message of messages) {
     if (message.subagent) {
       if (!subagents) {
@@ -112,8 +120,14 @@ function turnBlocks(prompt: TranscriptMessage | null, messages: TranscriptMessag
       continue;
     }
     group = null;
+    if (message.acpAnswerFragment) {
+      answer.push(message);
+      continue;
+    }
+    flushAnswer();
     out.push({ type: 'message', key: message.key, message });
   }
+  flushAnswer();
   for (const block of out) if (block.type === 'tools') block.seconds = secondsBetween(block.calls[0]?.message, block.calls.at(-1)?.message);
   const files = changedFiles(messages);
   if (files.length) out.push({ type: 'files', key: `${first.key}:files`, files });

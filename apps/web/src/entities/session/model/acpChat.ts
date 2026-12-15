@@ -46,7 +46,7 @@ function toMessages(seq: number, item: AcpItem): TranscriptMessage[] {
   const key = `acp:${seq}`;
   const base = { key, at: null, tool: null };
   if ('User' in item) return [{ ...base, role: 'user', text: item.User.text, ...(item.User.attachments?.length ? { attachments: item.User.attachments } : {}) }];
-  if ('Assistant' in item) return item.Assistant.text.trim() ? [{ ...base, role: 'assistant', text: item.Assistant.text }] : [];
+  if ('Assistant' in item) return item.Assistant.text ? [{ ...base, role: 'assistant', text: item.Assistant.text, acpAnswerFragment: true }] : [];
   if ('Thought' in item) return item.Thought.text.trim() ? [{ ...base, role: 'assistant', text: quoted(item.Thought.text) }] : [];
   if ('Notice' in item) {
     const { text, diagnostic } = item.Notice;
