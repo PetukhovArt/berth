@@ -103,6 +103,7 @@ export const chat = {
     terminalNote: 'Terminal appearance, status line and keybindings stay in Berth Settings (/settings).',
   },
   resume: {
+    noTitle: 'Title unavailable · {id}',
     title: 'Resume conversation',
     empty: 'No resumable conversations found for this project.',
     pick: 'Resume',

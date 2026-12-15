@@ -106,6 +106,7 @@ export const chat: Translation<typeof en> = {
     terminalNote: 'Внешний вид терминала, статусная строка и горячие клавиши остаются в настройках Berth (/settings).',
   },
   resume: {
+    noTitle: 'Нет названия · {id}',
     title: 'Продолжить разговор',
     empty: 'Для этого проекта нет разговоров для продолжения.',
     pick: 'Продолжить',
