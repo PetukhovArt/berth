@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { Bot, Check, LoaderCircle } from '../../../shared/ui/icons';
-import { VMessage, vTooltip } from '../../../shared/ui/kit';
+import { VMessage, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { worktreeOf } from '../../../features/session-view-switch';
 import RichContent from '../../../shared/ui/rich-content/RichContent.vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { HarnessIcon, modelLabel, type AcpQueuedPrompt, type Checkpoint, type Harness, type Subagent } from '../../../entities/session';
@@ -43,13 +44,15 @@ const props = withDefaults(
 const emit = defineEmits<{ restored: [];openSubagent: [callId: string]; editQueued: [id: number, text: string]; removeQueued: [id: number]; sendQueuedNow: [id: number] }>();
 
 const { t, formatDate } = useI18n();
+const phone = useIsPhone();
+const visibleBlocks = computed(() => !phone.value && props.panelId && worktreeOf(props.panelId) ? props.blocks.filter((block) => block.type !== 'files') : props.blocks);
 const notesAfter = (key: string) => props.notes.filter((note) => note.afterKey === key);
 const working = computed(() => (props.workingSince === null ? null : durationLabel(Math.max(0, Math.round((props.now - props.workingSince) / 1000)))));
 </script>
 
 <template>
   <ol class="messages" data-testid="conversation-messages">
-    <template v-for="block in blocks" :key="block.key">
+    <template v-for="block in visibleBlocks" :key="block.key">
       <li class="block" :data-block="block.type" :data-key="block.key" :data-found="block.key === found || undefined">
         <div v-if="block.type === 'prompt'" v-tooltip="block.message.at ? formatDate(block.message.at) : undefined" class="message" data-role="user" data-testid="conversation-message">
           <StoredAttachments v-if="block.message.attachments" :attachments="block.message.attachments" />

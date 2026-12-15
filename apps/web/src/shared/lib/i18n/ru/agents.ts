@@ -27,6 +27,7 @@ export const agents: Translation<typeof en> = {
     unknown: 'неизвестно',
   },
   route: {
+    openShort: 'Сменить агента',
     open: 'Сменить модель или агента',
     errorKind: {
       overloaded: 'Провайдер перегружен',

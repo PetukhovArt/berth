@@ -1,22 +1,33 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue';
+import { computed, onMounted, onUnmounted, watch } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { pendingLeadsTo } from '../../../shared/lib/commands/dispatcher';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { numberLabel, knownMr, lookupMr } from '../../../entities/merge-request';
-import { lookupChanges } from '../model/worktreeChanged';
+import { changesSummary, lookupChanges } from '../model/worktreeChanged';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { isChat, useBerth } from '../../../entities/session';
-import { VSelectButton, useIsPhone } from '../../../shared/ui/kit';
+import { VButton, VSelectButton, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { FileDiff, GitPullRequest, MessageSquare, MessagesSquare, SquareTerminal } from '../../../shared/ui/icons';
-import { homeView, isAvailable, sessionViewModes, showView, viewOf, worktreeOf, type SessionView, type SessionViewMode } from '../model/sessionView';
+import { homeView, isAvailable, sessionViewModes, showView, talkViewOf, viewOf, worktreeOf, type SessionView, type SessionViewMode } from '../model/sessionView';
 
-const props = defineProps<{ panel: DockviewPanelApi; active: boolean; compact?: boolean }>();
+const props = defineProps<{ panel: DockviewPanelApi; active: boolean; compact?: boolean; minimal?: boolean }>();
 
 const berth = useBerth();
 const worktree = computed(() => worktreeOf(props.panel.id));
 const current = computed(() => viewOf(props.panel.id));
 const phone = useIsPhone();
+const summary = computed(() => worktree.value ? changesSummary(worktree.value.path) : undefined);
+const changesTitle = computed(() => summary.value
+  ? `${t('agents.sessionView.diff')} · ${t('forge.diff.fileCount', { count: summary.value.files })} · +${summary.value.additions} −${summary.value.deletions}`
+  : t('agents.sessionView.diff'));
+let refresh: number | undefined;
+onMounted(() => {
+  if (props.minimal) refresh = window.setInterval(() => {
+    if (props.active && !document.hidden && worktree.value) lookupChanges(worktree.value.path);
+  }, 5_000);
+});
+onUnmounted(() => window.clearInterval(refresh));
 const backend = computed(() => {
   const ref = berth?.sessions.value.get(props.panel.id)?.ref;
   const agent = ref && 'Agent' in ref ? berth?.entities.value.agents.get(ref.Agent) : null;
@@ -80,7 +91,10 @@ const iconOf = (view: string) => ICONS[view as SessionView];
 </script>
 
 <template>
-  <span v-if="modes.length > 1" class="modes" :data-compact="compact || undefined" data-testid="tab-mr" @pointerdown.stop @dblclick.stop @click.stop="panel.setActive()">
+  <VButton v-if="minimal && worktree" v-tooltip="changesTitle" class="diff-button" text severity="secondary" size="small" :aria-label="changesTitle" :aria-pressed="current === 'diff'" data-testid="tab-view-diff" @click="panel.setActive(); showView(panel.id, current === 'diff' ? talkViewOf(panel.id) : 'diff')">
+      <span class="diff-stat" aria-hidden="true"><FileDiff :size="15" /><template v-if="summary?.files"><span class="add">+{{ summary.additions }}</span><span class="del">−{{ summary.deletions }}</span></template></span>
+  </VButton>
+  <span v-else-if="!minimal && modes.length > 1" class="modes" :data-compact="compact || undefined" data-testid="tab-mr" @pointerdown.stop @dblclick.stop @click.stop="panel.setActive()">
     <VSelectButton v-model="selected" class="switch" :options="options" :label="t('agents.sessionView.switcher')">
       <template #option="{ option }">
         <span class="mode" :data-current="option.value === current || undefined" :data-pending="active && pendingLeadsTo(actionOf(option.value)) || undefined">
@@ -93,6 +107,12 @@ const iconOf = (view: string) => ICONS[view as SessionView];
 </template>
 
 <style scoped>
+.diff-button.p-button { flex: none; width: auto; min-width: 28px; padding-inline: var(--vr-space-2); }
+.diff-button[aria-pressed='true'] { background: var(--vr-color-nav-active); color: var(--vr-color-text); }
+.diff-stat { display: inline-flex; align-items: center; gap: 5px; font: 500 var(--vr-font-size-xs)/1 var(--vr-font-mono); white-space: nowrap; }
+.diff-stat .add { color: var(--vr-color-success); }
+.diff-stat .del { color: var(--vr-color-danger); }
+
 .modes {
   display: inline-flex;
   flex: none;

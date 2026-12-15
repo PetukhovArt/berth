@@ -4,7 +4,7 @@ import type { DockviewPanelApi } from 'dockview-vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { ContextMeter, createTerminal, HarnessIcon, entitySessionRef, isChat, latestModel, modelLabel, sessionKey, sessionStateOf, StatusDot, StatusIcon, useAgentMessages, useBerth, useContextFill, useExternalSessions, useSessionDock, type AgentKind, type SessionStatus } from '../../../entities/session';
 import { knownMr, lookupMr, numberLabel } from '../../../entities/merge-request';
-import { SessionViewSwitch } from '../../../features/session-view-switch';
+import { isAvailable, SessionViewSwitch, showView, talkViewOf, viewOf } from '../../../features/session-view-switch';
 import { GitStepButton } from '../../../features/git-step';
 import TaskNoteButton from './TaskNoteButton.vue';
 import CheckpointsButton from './CheckpointsButton.vue';
@@ -15,7 +15,7 @@ import AgentLogButton from './AgentLogButton.vue';
 import { OverlapChip } from '../../../features/overlaps';
 import { ShareButton } from '../../../features/share-session';
 import { VButton, VMenu, VMiddleTruncate, useIsPhone, vTooltip } from '../../../shared/ui/kit';
-import { ChevronLeft, Ellipsis, SquareTerminal } from '../../../shared/ui/icons';
+import { ArrowLeftRight, ChevronLeft, Ellipsis, MessagesSquare, SquareTerminal } from '../../../shared/ui/icons';
 import { useDock } from '../../../shared/model/dock';
 import type { MenuAction } from '../../../shared/lib/menuAction';
 import { isDesktop } from '../../../bridge';
@@ -152,6 +152,22 @@ function defer(entry: MenuAction, anchor: HTMLElement | null) {
 
 const menuGroups = computed<MenuAction[][]>(() => {
   const present = (entries: (MenuAction | null | undefined | false)[]) => entries.filter((entry): entry is MenuAction => !!entry);
+  if (!phone.value) {
+    const switchBackend = backend.value?.item;
+    const otherMode = switchBackend
+      ? { ...switchBackend, label: t(isChat(agent.value!) ? 'agents.sessionView.terminal' : 'agents.sessionView.chat') }
+      : continueAs.value?.item ? { ...continueAs.value.item, label: t('agents.sessionView.chat') } : undefined;
+    const current = viewOf(props.panel.id);
+    const conversation = talkViewOf(props.panel.id);
+    const channel = isAvailable(props.panel.id, 'channel') ? {
+      label: t(current === 'channel' ? `agents.sessionView.${conversation}` : 'agents.sessionView.channel'),
+      icon: MessagesSquare,
+      testid: 'session-menu-channel',
+      run: () => showView(props.panel.id, current === 'channel' ? conversation : 'channel'),
+    } : undefined;
+    const switchAgent = route.value?.item;
+    return [present([otherMode, channel, checkpoints.value?.item, switchAgent && { ...switchAgent, label: t('agents.route.openShort'), icon: ArrowLeftRight }])];
+  }
   return [
     present([last.value && definition.item.value, !phone.value && last.value && overlap.value?.item]),
     present([last.value && continueAs.value?.item, backend.value?.item, route.value?.item]),
@@ -213,12 +229,9 @@ watch(
         <span v-if="meta" class="meta-text">{{ meta }}</span>
       </div>
     </div>
-    <SessionViewSwitch :panel="panel" :active="active" :compact="fit >= FIT_VIEWS_ICONS" />
-    <ContinueAsAgentButton v-if="terminalId && lapsed" v-show="!last" ref="continueAs" :terminal="terminalId" :terminal-key="panel.id" :conversation="lapsed" />
-    <GitStepButton v-if="worktree && worktree.branch" ref="gitStep" :path="worktree.path" :branch="worktree.branch" :has-request="!!mr" :refresh-key="status" quiet />
-    <VButton v-if="worktree && !phone" v-tooltip="t('agents.session.newWorktreeTerminal')" class="more" text severity="secondary" size="small" :disabled="openingTerminal" :aria-label="t('agents.session.newWorktreeTerminal')" data-testid="session-header-new-terminal" @click="openWorktreeTerminal">
-      <template #icon><SquareTerminal :size="15" /></template>
-    </VButton>
+    <SessionViewSwitch :panel="panel" :active="active" :compact="fit >= FIT_VIEWS_ICONS" :minimal="!phone" />
+    <ContinueAsAgentButton v-if="terminalId && lapsed" v-show="phone && !last" ref="continueAs" :terminal="terminalId" :terminal-key="panel.id" :conversation="lapsed" />
+    <GitStepButton v-if="phone && worktree && worktree.branch" ref="gitStep" :path="worktree.path" :branch="worktree.branch" :has-request="!!mr" :refresh-key="status" quiet />
     <VButton v-if="!phone" v-show="menuModel.length" ref="more" v-tooltip="t('agents.session.actions')" class="more" text severity="secondary" size="small" :aria-label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-header-menu" @click="openMenu">
       <template #icon><Ellipsis :size="16" /></template>
     </VButton>

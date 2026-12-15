@@ -24,6 +24,7 @@ export const agents = {
     unknown: 'unknown',
   },
   route: {
+    openShort: 'Switch agent',
     open: 'Switch model or agent',
     errorKind: {
       overloaded: 'Provider overloaded',
