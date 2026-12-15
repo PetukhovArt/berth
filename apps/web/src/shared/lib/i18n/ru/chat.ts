@@ -110,7 +110,7 @@ export const chat: Translation<typeof en> = {
     empty: 'Для этого проекта нет разговоров для продолжения.',
     pick: 'Продолжить',
   },
-  question: { placeholder: 'Введите другой ответ', submit: 'Отправить' },
+  question: { recommended: '(Рекомендуется)', answerTo: 'Ваш ответ на вопрос «{question}»', placeholder: 'Введите другой ответ', submit: 'Отправить' },
   typeMode: 'Текст',
   typeGlyph: 'Аа',
   heard: 'Слушаю… «{text}»',

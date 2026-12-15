@@ -12,4 +12,5 @@ export const feedback = {
   denied: 'Отклонено',
   answered: 'Ответ: «{answer}»',
   asks: '{agent} задаёт вопрос',
+  questionCount: { one: 'У агента {count} вопрос.', few: 'У агента {count} вопроса.', many: 'У агента {count} вопросов.', other: 'У агента {count} вопроса.' },
 } as const;

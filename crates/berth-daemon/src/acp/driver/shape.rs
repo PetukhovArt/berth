@@ -47,10 +47,11 @@ pub fn elicitation_params(questions: &[Value], fallback: &str) -> Value {
         property["description"] = json!(str_at(question, "question"));
         properties.insert(question_id(index), property);
     }
+    let required: Vec<_> = properties.keys().collect();
     json!({
         "mode": "form",
         "message": questions.first().and_then(|q| str_at(q, "question")).unwrap_or(fallback),
-        "requestedSchema": {"type": "object", "properties": properties},
+        "requestedSchema": {"type": "object", "properties": properties, "required": required},
     })
 }
 

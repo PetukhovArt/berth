@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed chat question forms blocking free-text replies when optional fields are blank, and localized Antigravity question labels
+
 ## 0.28.0 (2026-12-14)
 
 - Added provider retry notices and final request failures in the chat feed, with separate messages for rate limits and exhausted usage budgets

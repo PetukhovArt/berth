@@ -12,4 +12,5 @@ export const feedback = {
   denied: 'Denied',
   answered: 'Answered “{answer}”',
   asks: '{agent} asks a question',
+  questionCount: { one: 'The agent has a question.', other: 'The agent has {count} questions.' },
 } as const;

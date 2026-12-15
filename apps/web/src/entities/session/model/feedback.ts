@@ -23,7 +23,11 @@ export function useFeedbackRequest(session: SessionRef): ComputedRef<FeedbackReq
 }
 
 export function feedbackText(request: FeedbackRequest): string {
-  return request.kind === 'Permission' ? t('feedback.permission', { tool: request.title }) : request.title;
+  if (request.kind === 'Permission') return t('feedback.permission', { tool: request.title });
+  const count = request.form?.questions.filter((question) => !/^Optional free-form answer to: /i.test(question.text)).length;
+  return count && /^The agent has \d+ questions?\.?$/i.test(request.title)
+    ? t('feedback.questionCount', { count })
+    : request.title;
 }
 
 export function allowRequest(session: SessionRef): Promise<void> {

@@ -317,6 +317,8 @@ pub struct Question {
     pub choices: Vec<Choice>,
     pub multi_select: bool,
     pub free_text_allowed: bool,
+    #[serde(default)]
+    pub optional: bool,
 }
 
 pub type Answers = BTreeMap<String, Vec<String>>;

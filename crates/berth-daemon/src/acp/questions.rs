@@ -66,9 +66,14 @@ pub fn form_from_schema(schema: &Value) -> Option<QuestionForm> {
             .collect(),
         None => properties.iter().collect(),
     };
+    let required = schema.get("required").and_then(Value::as_array);
     let questions: Option<Vec<Question>> = ordered
         .into_iter()
-        .map(|(id, property)| question(id, property))
+        .map(|(id, property)| {
+            let optional =
+                !required.is_some_and(|ids| ids.iter().any(|key| key.as_str() == Some(id)));
+            question(id, property, optional)
+        })
         .collect();
     questions
         .filter(|questions| !questions.is_empty())
@@ -107,10 +112,15 @@ pub fn content(form: &QuestionForm, answers: &Answers) -> Result<Value> {
     );
     let mut content = Map::new();
     for question in &form.questions {
-        let values = answers
+        let Some(values) = answers
             .get(&question.id)
             .filter(|values| !values.is_empty())
-            .ok_or_else(|| anyhow::anyhow!("\"{}\" is not answered", question.header))?;
+        else {
+            if question.optional {
+                continue;
+            }
+            bail!("\"{}\" is not answered", question.header);
+        };
         ensure!(
             question.multi_select || values.len() == 1,
             "\"{}\" takes one answer",
@@ -134,7 +144,7 @@ pub fn content(form: &QuestionForm, answers: &Answers) -> Result<Value> {
     Ok(Value::Object(content))
 }
 
-fn question(id: &str, property: &Value) -> Option<Question> {
+fn question(id: &str, property: &Value, optional: bool) -> Option<Question> {
     let header = str_at(property, "title").unwrap_or(id).to_string();
     let text = str_at(property, "description")
         .unwrap_or(&header)
@@ -161,6 +171,7 @@ fn question(id: &str, property: &Value) -> Option<Question> {
         choices,
         multi_select,
         free_text_allowed: free_text,
+        optional,
     })
 }
 

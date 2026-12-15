@@ -102,6 +102,7 @@ fn form(full: bool) -> QuestionForm {
             choices: if full { vec![choice(true)] } else { vec![] },
             multi_select: full,
             free_text_allowed: full,
+            optional: full,
         }],
     }
 }

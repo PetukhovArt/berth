@@ -59,7 +59,7 @@ type Entity = { Workspace: Workspace } | { Project: Project } | { Worktree: Work
 type EntityId = { Workspace: string } | { Project: string } | { Worktree: string } | { Agent: string } | { Terminal: string };
 
 type AcpChoice = { value: string; name: string; description: string | null; efforts?: string[] };
-export type AcpQuestion = { id: string; header: string; text: string; choices: AcpChoice[]; multi_select: boolean; free_text_allowed: boolean };
+export type AcpQuestion = { id: string; header: string; text: string; choices: AcpChoice[]; multi_select: boolean; free_text_allowed: boolean; optional?: boolean };
 export type AcpQuestionForm = { questions: AcpQuestion[] };
 export type AcpAnswers = Record<string, string[]>;
 export type FeedbackRequest = { kind: 'Permission' | 'Question'; title: string; detail: string | null; options: string[]; always_allow?: boolean; form?: AcpQuestionForm | null; request_id?: string; pending_count?: number };

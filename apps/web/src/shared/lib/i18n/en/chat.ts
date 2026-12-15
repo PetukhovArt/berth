@@ -107,7 +107,7 @@ export const chat = {
     empty: 'No resumable conversations found for this project.',
     pick: 'Resume',
   },
-  question: { placeholder: 'Type another answer', submit: 'Send' },
+  question: { recommended: '(Recommended)', answerTo: 'Your answer to {question}', placeholder: 'Type another answer', submit: 'Send' },
   typeMode: 'Type',
   typeGlyph: 'Aa',
   heard: 'Listening… “{text}”',
