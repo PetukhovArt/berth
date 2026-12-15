@@ -5,6 +5,7 @@
 - Added previews for local image links and opening local file links from chat responses
 - Added click-to-preview for image attachments in chat drafts and messages
 - Changed the chat input to keep its normal prompt while the agent is working
+- Fixed returning from Settings to show the latest messages in chat
 - Fixed the Claude chat context meter keeping the old token count after compaction when Claude reports the new count
 - Fixed notifications shifting the workspace by placing them in the top-right corner
 - Fixed chat question forms blocking free-text replies when optional fields are blank, and localized Antigravity question labels

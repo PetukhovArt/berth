@@ -8,6 +8,8 @@ import { showViewInActivePanel, worktreeOf } from '../../../features/session-vie
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { agentLogFor } from '../../../shared/model/agentLog';
+import { useDock } from '../../../shared/model/dock';
+import { view } from '../../../shared/model/nav';
 import { chatBlocks } from '../model/chatBlocks';
 import { forwardSlashes } from '../../../shared/lib/homePath';
 import { COLUMN_EDGES, COLUMN_GUTTER, useChatColumn, type ColumnEdge } from '../model/chatColumn';
@@ -36,6 +38,7 @@ const { t, formatRelative, formatDate } = useI18n();
 const external = useExternalSessions();
 const berth = useBerth();
 const dock = useSessionDock();
+const { shown: shownPanels } = useDock();
 const action = useAction();
 const scroller = useTemplateRef<HTMLElement>('scroller');
 const column = useChatColumn(scroller);
@@ -298,6 +301,14 @@ async function toBottom() {
   const el = scroller.value;
   if (el && !found.value && !seeking.value) el.scrollTop = el.scrollHeight;
 }
+
+watch(
+  () => view.value.kind,
+  (kind, previous) => {
+    if (kind === 'agents' && previous === 'settings' && (!props.panelId || shownPanels.value.has(props.panelId))) void toBottom();
+  },
+  { flush: 'post' },
+);
 
 onMounted(() => {
   drainRestored();
