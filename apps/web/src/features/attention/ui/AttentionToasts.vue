@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { X } from '../../../shared/ui/icons';
-import { VButton, VRowButton, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VRowButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { attentionToasts, dismissAttention, openAttention } from '../model/attention';
 
@@ -14,7 +14,7 @@ const toasts = computed(() => [...attentionToasts.value].reverse());
       <VRowButton class="open" data-testid="attention-toast" :title="toast.text" @click="openAttention(toast)">
         <span class="message">{{ toast.text }}</span>
       </VRowButton>
-      <VButton v-tooltip="t('attention.dismiss')" class="close" text severity="secondary" size="small" :aria-label="t('attention.dismiss')" @click="dismissAttention(toast.id)">
+      <VButton class="close" text severity="secondary" size="small" :aria-label="t('attention.dismiss')" @click="dismissAttention(toast.id)">
         <template #icon><X :size="14" /></template>
       </VButton>
     </li>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { X } from '../../../shared/ui/icons';
-import { VButton, vTooltip } from '../../../shared/ui/kit';
+import { VButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { baseNotice, dismissBaseNotice } from '../model/baseNotice';
 </script>
@@ -8,7 +8,7 @@ import { baseNotice, dismissBaseNotice } from '../model/baseNotice';
 <template>
   <div v-if="baseNotice" class="notice" role="status" data-testid="new-session-base-notice">
     <span class="text">{{ baseNotice }}</span>
-    <VButton v-tooltip="t('common.close')" size="small" text severity="secondary" :aria-label="t('common.close')" data-testid="new-session-base-notice-close" @click="dismissBaseNotice">
+    <VButton size="small" text severity="secondary" :aria-label="t('common.close')" data-testid="new-session-base-notice-close" @click="dismissBaseNotice">
       <template #icon><X :size="14" /></template>
     </VButton>
   </div>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef, watch } from 'vue';
-import { VButton, VDialog, VInputText, VMessage, VSelect, VSelectButton, VTag, VTextarea, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VDialog, VInputText, VMessage, VSelect, VSelectButton, VTag, VTextarea, useIsPhone } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
@@ -333,10 +333,10 @@ function onVisible(visible: boolean) {
   >
     <template #header>
       <span class="p-dialog-title">{{ t('agents.newSession.title') }}</span>
-      <VButton v-if="phone" v-tooltip="t('common.close')" class="close" text severity="secondary" :aria-label="t('common.close')" data-testid="new-session-close" @click="emit('close')">
+      <VButton v-if="phone" class="close" text severity="secondary" :aria-label="t('common.close')" data-testid="new-session-close" @click="emit('close')">
         <template #icon><X :size="18" /></template>
       </VButton>
-      <VButton v-else v-tooltip="t('common.close')" class="esc" size="small" outlined severity="secondary" label="Esc" :aria-label="t('common.close')" data-testid="new-session-close" @click="emit('close')" />
+      <VButton v-else class="esc" size="small" outlined severity="secondary" label="Esc" :aria-label="t('common.close')" data-testid="new-session-close" @click="emit('close')" />
     </template>
     <div v-if="noProjects" class="empty" data-testid="new-session-no-projects">
       <span class="empty-title">{{ t('agents.newSession.noProjectsTitle') }}</span>
@@ -586,7 +586,7 @@ function onVisible(visible: boolean) {
       <div class="footer">
         <label v-if="!many && !continuing" class="name">
           <span>{{ t('agents.newSession.name') }}</span>
-          <VInputText v-model="name" :placeholder="defaultName" data-testid="new-session-name" />
+          <VInputText v-model="name" class="vr-outline-field" :placeholder="defaultName" data-testid="new-session-name" />
         </label>
         <span class="spacer" />
         <span v-if="!phone" class="hint" data-testid="new-session-background-hint">{{ t('agents.newSession.backgroundHint', { key: backgroundKey }) }}</span>

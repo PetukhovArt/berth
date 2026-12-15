@@ -60,7 +60,7 @@ function remove() {
 </script>
 
 <template>
-  <VButton size="small" severity="secondary" outlined class="filters-trigger" :aria-label="filterCount ? t('workbench.sessionView.filtersWithCount', { count: filterCount }) : t('workbench.sessionView.filters')" :aria-expanded="shown" aria-haspopup="dialog" data-testid="session-filter-options" @click="popover?.toggle($event)">
+  <VButton size="small" severity="secondary" outlined class="filters-trigger vr-compact-icon" :aria-label="filterCount ? t('workbench.sessionView.filtersWithCount', { count: filterCount }) : t('workbench.sessionView.filters')" :aria-expanded="shown" aria-haspopup="dialog" data-testid="session-filter-options" @click="popover?.toggle($event)">
     <template #icon><SlidersHorizontal :size="14" aria-hidden="true" /><span v-if="filterCount" class="filter-dot" aria-hidden="true" data-testid="session-filters-active" /></template>
   </VButton>
   <VPopover ref="popover" @show="shown = true" @hide="shown = false; draft = null">

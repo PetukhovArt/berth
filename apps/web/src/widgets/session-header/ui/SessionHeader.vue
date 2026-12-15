@@ -232,7 +232,7 @@ watch(
     <SessionViewSwitch :panel="panel" :active="active" :compact="fit >= FIT_VIEWS_ICONS" :minimal="!phone" />
     <ContinueAsAgentButton v-if="terminalId && lapsed" v-show="phone && !last" ref="continueAs" :terminal="terminalId" :terminal-key="panel.id" :conversation="lapsed" />
     <GitStepButton v-if="phone && worktree && worktree.branch" ref="gitStep" :path="worktree.path" :branch="worktree.branch" :has-request="!!mr" :refresh-key="status" quiet />
-    <VButton v-if="!phone" v-show="menuModel.length" ref="more" v-tooltip="t('agents.session.actions')" class="more" text severity="secondary" size="small" :aria-label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-header-menu" @click="openMenu">
+    <VButton v-if="!phone" v-show="menuModel.length" ref="more" class="more vr-compact-icon" text severity="secondary" size="small" :aria-label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-header-menu" @click="openMenu">
       <template #icon><Ellipsis :size="16" /></template>
     </VButton>
     <BackendSwitchButton v-if="agent" ref="backend" :agent-id="agent.id" />

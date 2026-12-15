@@ -98,7 +98,7 @@ const models = (value: string | undefined) =>
             @update:model-value="setCondition(index, row, { ...row.condition, values: $event as string[] })"
           />
         </template>
-        <VButton v-tooltip="t('router.remove')" size="small" text severity="secondary" :aria-label="t('router.remove')" data-testid="router-row-remove" @click="remove(index)">
+        <VButton size="small" text severity="secondary" :aria-label="t('router.remove')" data-testid="router-row-remove" @click="remove(index)">
           <template #icon><Trash2 :size="14" /></template>
         </VButton>
       </template>

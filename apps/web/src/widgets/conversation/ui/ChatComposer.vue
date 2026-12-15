@@ -566,7 +566,7 @@ function handsFree() {
         </div>
         <div class="foot">
           <template v-if="caps">
-            <VButton v-tooltip="t('chat.attach.button')" class="attach" text severity="secondary" size="small" :aria-label="t('chat.attach.button')" data-testid="chat-attach" @click="pickFiles">
+            <VButton class="attach" text severity="secondary" size="small" :aria-label="t('chat.attach.button')" data-testid="chat-attach" @click="pickFiles">
               <template #icon><Paperclip :size="14" /></template>
             </VButton>
           </template>
@@ -615,7 +615,7 @@ function handsFree() {
             <VButton v-if="stop && !canSend" v-tooltip="t('agents.sessionView.chatStop')" class="send foot-stop" severity="danger" size="small" :aria-label="t('agents.sessionView.chatStop')" data-testid="chat-stop" @click="stop">
               <template #icon><Square :size="12" fill="currentColor" /></template>
             </VButton>
-            <VButton v-else v-tooltip="t('agents.sessionView.chatSend')" class="send" type="submit" size="small" :disabled="!canSend || sending" :aria-busy="sending" :aria-label="t('agents.sessionView.chatSend')" data-testid="chat-send">
+            <VButton v-else class="send" type="submit" size="small" :disabled="!canSend || sending" :aria-busy="sending" :aria-label="t('agents.sessionView.chatSend')" data-testid="chat-send">
               <template #icon><ArrowUp :size="14" /></template>
             </VButton>
           </div>

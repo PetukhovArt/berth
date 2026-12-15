@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue';
-import { Check, ChevronRight, Ellipsis, GitPullRequestDraft, MessageSquare, Plus, RefreshCw, Search, TriangleAlert, X } from '../../../shared/ui/icons';
+import { Check, Ellipsis, GitPullRequestDraft, MessageSquare, Plus, RefreshCw, Search, TriangleAlert, X } from '../../../shared/ui/icons';
 import { tabIcons } from '../model/tabIcons';
 import { tabBadgeSeverity } from '../model/tabBadge';
 import { sidebarSearchRequests } from '../../../shared/model/sidebar';
@@ -35,6 +35,7 @@ import { startCreate } from '../../../features/new-session';
 import { openLeaf, type ReviewMeta, type ReviewVerdict, type WorkNode, activeSessionView, sessionLayout, sessionFiltersActive, treeProjectsCollapsed, treeQuery, treeTab, useWorkTree } from '../../../features/work-tree';
 
 import { reopenFirstRun } from '../../../shared/model/firstRun';
+import SectionToggle from '../../../shared/ui/SectionToggle.vue';
 import UiInput from '../../../shared/ui/UiInput.vue';
 const props = withDefaults(defineProps<{ tabsShown?: readonly string[]; withInbox?: boolean }>(), { tabsShown: undefined, withInbox: true });
 const phone = useIsPhone();
@@ -144,7 +145,7 @@ const moreItems = computed(() => {
     <div class="head">
       <div class="tabs-box">
         <div v-if="shownTabs.length > 1" class="tabs" :data-n="shownTabs.length">
-          <VSelectButton class="tabs-select" :model-value="activeTab" :options="tabOptions" :label="t('workbench.tabs')" @update:model-value="selectTab">
+          <VSelectButton variant="navigation" class="tabs-select" :model-value="activeTab" :options="tabOptions" :label="t('workbench.tabs')" @update:model-value="selectTab">
             <template #option="{ option }">
               <component :is="tabIcons[option.value as keyof typeof tabIcons]" :size="13" class="tab-icon" />
               <span class="tab-label">{{ option.label }}</span>
@@ -172,10 +173,7 @@ const moreItems = computed(() => {
       </MrSessionNotice>
       <ChannelsSection v-if="activeTab === 'sessions'" :query="treeQuery" />
       <div v-if="activeTab === 'sessions'" class="section-head" data-testid="project-tree-head">
-        <VButton v-if="treeShown" class="section-toggle" text severity="secondary" size="small" :aria-expanded="projectsOpen" :disabled="filtering" data-testid="project-tree-toggle" @click="treeProjectsCollapsed = !treeProjectsCollapsed">
-          <ChevronRight :size="14" class="chevron vr-chevron" />
-          <span class="section-title">{{ t('workbench.tree') }}</span>
-        </VButton>
+        <SectionToggle v-if="treeShown" :label="t('workbench.tree')" :expanded="projectsOpen" :disabled="filtering" data-testid="project-tree-toggle" @click="treeProjectsCollapsed = !treeProjectsCollapsed" />
         <span v-else class="section-title">{{ t('workbench.sessions') }}</span>
         <span class="section-actions">
           <VButton v-if="moreItems.length" class="icon more" text severity="secondary" size="small" :aria-label="t('workbench.more')" aria-haspopup="menu" data-testid="tree-more" @click="moreMenu?.show($event)">
@@ -517,23 +515,6 @@ const moreItems = computed(() => {
   gap: var(--vr-space-1);
   height: 28px;
   padding-left: 0;
-}
-
-.section-toggle {
-  flex: 1;
-  justify-content: flex-start;
-  gap: 7px;
-  min-width: 0;
-  height: 28px;
-  padding: 0 4px 0 6px;
-  text-align: left;
-}
-
-.section-toggle .chevron {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  color: var(--vr-color-text-subtle);
 }
 
 .section-title {

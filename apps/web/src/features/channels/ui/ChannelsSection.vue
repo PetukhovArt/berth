@@ -2,6 +2,7 @@
 import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
 import { ChevronRight, Ellipsis, MessageSquare, Plus, SquareTerminal, Users } from '../../../shared/ui/icons';
 import { useIsPhone, VBadge, VButton, VCheckbox, VContextMenu, VInputText, VMessage, VRowButton, vTooltip } from '../../../shared/ui/kit';
+import SectionToggle from '../../../shared/ui/SectionToggle.vue';
 import ConfirmPopover from '../../../shared/ui/ConfirmPopover.vue';
 import { createChannel, deleteChannel, describeError, dismissLocalChannelsNotice, isActive, leaveChannel, openChannel, openLocalChannel, useBerth, useChannels, useHubAdmin, useLocalChannels, useMay, useOpenQuestions, type ChannelSummary } from '../../../entities/session';
 import { channelFitsWorktree } from '../../../shared/lib/channelKey';
@@ -147,11 +148,9 @@ async function create() {
 <template>
   <section v-if="settings['daemon.channels'] && (onHub || localChannels.length) && (!filtering || shown.length || localShown.length)" class="channels" data-testid="channels-section">
     <div class="head">
-      <VButton v-tooltip="t('attention.channels.toggle')" class="toggle" size="small" text severity="secondary" :aria-expanded="open" :aria-disabled="filtering" :aria-label="t('attention.channels.toggle')" data-testid="channels-toggle" @click="toggle">
-        <ChevronRight :size="14" class="chevron vr-chevron" />
-        <span class="title">{{ t('attention.channels.title') }}</span>
+      <SectionToggle :label="t('attention.channels.title')" :expanded="open" :aria-disabled="filtering" :aria-label="t('attention.channels.toggle')" data-testid="channels-toggle" @click="toggle">
         <VBadge v-if="shown.length" :value="shown.length" severity="secondary" size="small" />
-      </VButton>
+      </SectionToggle>
       <VButton v-if="onHub" v-tooltip="t('attention.channels.add')" size="small" text severity="secondary" :aria-label="t('attention.channels.add')" data-testid="channels-add" @click="startForm">
         <template #icon><Plus :size="14" /></template>
       </VButton>
@@ -183,7 +182,7 @@ async function create() {
           <span :class="{ unread: channel.unread > 0 }"># {{ channel.key }}</span>
           <template v-if="channel.unread > 0" #trailing><VBadge class="badge" :value="channel.unread" severity="secondary" size="small" /></template>
         </VRowButton>
-        <VButton v-if="hasActions(channel)" v-tooltip="t('attention.channels.actions')" class="more" size="small" text severity="secondary" :aria-label="t('attention.channels.actions')" aria-haspopup="menu" :data-testid="`channel-menu-${channel.key}`" @click="showMenu($event, channel)">
+        <VButton v-if="hasActions(channel)" class="more" size="small" text severity="secondary" :aria-label="t('attention.channels.actions')" aria-haspopup="menu" :data-testid="`channel-menu-${channel.key}`" @click="showMenu($event, channel)">
           <template #icon><Ellipsis :size="14" /></template>
         </VButton>
       </div>
@@ -228,33 +227,12 @@ async function create() {
   height: 28px;
 }
 
-.toggle {
-  flex: 1;
-  gap: 7px;
-  min-width: 0;
-  justify-content: flex-start;
-}
-
 .chevron {
   flex: none;
   width: 10px;
   height: 10px;
   color: var(--vr-color-text-subtle);
   transition: transform var(--vr-motion-fast) var(--vr-motion-ease-standard);
-}
-
-.toggle[aria-disabled='true'] {
-  cursor: default;
-}
-
-.toggle[aria-expanded='true'] .chevron {
-  transform: rotate(90deg);
-}
-
-.title {
-  font-size: var(--vr-font-size-xs);
-  font-weight: 500;
-  color: var(--vr-color-text-muted);
 }
 
 .form {

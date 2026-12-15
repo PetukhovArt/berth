@@ -172,7 +172,7 @@ function onClose() {
     <VMiddleTruncate v-tooltip="tabName()" class="name" :text="tabName()" />
     <SessionViewSwitch v-if="kindOf(panel) === 'conversation'" :panel="panel" :active="active" />
     <span v-if="isFilePanel(panel.id) && isDirtyPath(panel.id.slice(FILE_PANEL_PREFIX.length))" v-tooltip="t('files.editor.dirty')" class="dirty" data-testid="file-tab-dirty" />
-    <VButton v-tooltip="t('common.close')" class="close" text severity="secondary" size="small" :aria-label="t('common.close')" data-testid="session-tab-close" @pointerdown.stop @click.stop="onClose">
+    <VButton class="close" text severity="secondary" size="small" :aria-label="t('common.close')" data-testid="session-tab-close" @pointerdown.stop @click.stop="onClose">
       <template #icon><X :size="12" /></template>
     </VButton>
     <VContextMenu ref="menu" :model="menuItems" @show="menuOpen = true" @hide="onMenuHide">
