@@ -19,6 +19,7 @@ interface Recognition {
   onresult: ((event: RecognitionEvent) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
+  onstart: (() => void) | null;
   start(): void;
   stop(): void;
   abort(): void;
@@ -71,6 +72,7 @@ const browserEngine: DictationEngine = {
     recognition.lang = speechLang();
     recognition.continuous = true;
     recognition.interimResults = true;
+    recognition.onstart = () => events.listening?.();
     recognition.onresult = (e) => {
       events.speech();
       let next = '';
@@ -130,6 +132,8 @@ export function createDictation(options: DictationOptions) {
   const isSupported = () => nativeEngine?.supported === true || browserEngine.supported;
   const holding = shallowRef(false);
   const loadingModel = shallowRef(false);
+  const ready = shallowRef(false);
+  const downloadingModel = shallowRef<string | null>(null);
   const recognising = shallowRef(false);
   const cancelling = shallowRef(false);
   const transcript = shallowRef('');
@@ -142,6 +146,8 @@ export function createDictation(options: DictationOptions) {
   function reset() {
     owner = null;
     take = null;
+    ready.value = false;
+    downloadingModel.value = null;
     holding.value = false;
     loadingModel.value = false;
     recognising.value = false;
@@ -169,6 +175,8 @@ export function createDictation(options: DictationOptions) {
     startedAt = Date.now();
     transcript.value = '';
     holding.value = true;
+    ready.value = false;
+    downloadingModel.value = null;
     loadingModel.value = false;
     const token = {};
     owner = token;
@@ -180,11 +188,19 @@ export function createDictation(options: DictationOptions) {
         draftContext: options.draftContext?.(),
       },
       {
+        downloading: (modelId, role) => {
+          if (owner === token && role === 'dictation') downloadingModel.value = modelId;
+        },
         loading: () => {
-          if (owner === token) loadingModel.value = true;
+          if (owner !== token) return;
+          downloadingModel.value = null;
+          loadingModel.value = true;
         },
         listening: () => {
-          if (owner === token) loadingModel.value = false;
+          if (owner !== token) return;
+          downloadingModel.value = null;
+          loadingModel.value = false;
+          ready.value = true;
         },
         woke: () => {
           if (owner === token) options.onWoke?.();
@@ -214,6 +230,8 @@ export function createDictation(options: DictationOptions) {
     holding.value = false;
     loadingModel.value = false;
     recognising.value = true;
+    downloadingModel.value = null;
+    ready.value = false;
     take.stop();
   }
 
@@ -259,6 +277,8 @@ export function createDictation(options: DictationOptions) {
     },
     holding,
     loadingModel,
+    ready,
+    downloadingModel,
     recognising,
     cancelling,
     transcript,

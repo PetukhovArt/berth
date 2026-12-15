@@ -2,11 +2,11 @@
 import { computed, nextTick, onBeforeUnmount, shallowRef, useId, useTemplateRef, watch } from 'vue';
 import { isDesktop } from '../../../bridge';
 import { ArrowUp, ChevronDown, Ellipsis, Mic, Paperclip, Radio, Square, X } from '../../../shared/ui/icons';
-import { VButton, VMenu, VSelectButton, VTextarea, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VMenu, VProgressBar, VSelectButton, VTextarea, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { PlainKey } from '../../../shared/lib/i18n/translate';
 import { speechLang, useHoldToTalk, type HoldToTalkIssue } from '../../../shared/lib/dictation';
-import { voiceDownload, voiceSetup } from '../../../shared/lib/nativeVoice';
+import { cancelVoiceDownload, inlineVoiceDownload, voiceDownload, voiceSetup } from '../../../shared/lib/nativeVoice';
 import { acpReload, AttachmentChip, ContextMeter, describeError, listSlashCommands, matchSlashCommands, uploadName, uploadSrc, useBerth, type AcpAttachmentUpload, type AcpChatCaps, type AcpConfigOption, type AcpMcpAction, type AcpMcpServer, type ContextFill, type PromptQuote, type SlashAction, type SlashCommand, type SlashSource, type TranscriptMessage, useAttachments } from '../../../entities/session';
 import { useDock } from '../../../shared/model/dock';
 import { openSettings } from '../../../shared/model/nav';
@@ -193,7 +193,29 @@ async function sendQuick(text: string) {
 }
 const hiddenSuggestion = shallowRef<string | null>(null);
 const shownSuggestion = computed(() => (draft.value || props.suggestion === hiddenSuggestion.value ? null : props.suggestion));
-const listening = computed(() => voice.active.value && voice.phase.value === 'listen' && !voice.muted.value);
+const preparingVoice = computed(() => talk.holding.value && !talk.ready.value);
+watch(talk.downloadingModel, (current, previous) => {
+  if (current || inlineVoiceDownload.value === previous) inlineVoiceDownload.value = current;
+}, { flush: 'sync' });
+const activeDownload = computed(() => {
+  const running = voiceDownload.value;
+  return running?.role === 'dictation' && running.id === talk.downloadingModel.value ? running : null;
+});
+const preparationStatus = computed(() => {
+  const dl = activeDownload.value;
+  if (dl) return dl.verifying ? t('voice.verifying', { name: dl.name }) : t('voice.downloading', { name: dl.name, percent: dl.percent, total: dl.totalMb });
+  return t(talk.downloadingModel.value ? 'voice.issue.downloading' : 'voice.loadingModel');
+});
+function cancelPreparation() {
+  const download = activeDownload.value;
+  if (voice.active.value) voice.end();
+  else talk.stopListening();
+  if (download) void cancelVoiceDownload(download.id).catch(failVoiceCancellation);
+}
+function failVoiceCancellation() {
+  say(t(ISSUES.failed), NOTICE_MS);
+}
+const listening = computed(() => voice.active.value && voice.phase.value === 'listen' && !voice.muted.value && talk.ready.value);
 const voiceStatus = computed(() => {
   if (voice.phase.value === 'wait') return t('agents.sessionView.chatVoiceWaiting');
   if (voice.phase.value === 'speak') return t('agents.sessionView.chatVoiceSpeaking');
@@ -201,11 +223,7 @@ const voiceStatus = computed(() => {
   return talk.transcript.value ? t('chat.heard', { text: talk.transcript.value }) : t('agents.sessionView.chatVoiceListening');
 });
 const talkNote = computed(() => {
-  if (talk.holding.value && voiceDownload.value) {
-    const dl = voiceDownload.value;
-    return dl.verifying ? t('voice.verifying', { name: dl.name }) : t('voice.downloading', { name: dl.name, percent: dl.percent, total: dl.totalMb });
-  }
-  if (talk.loadingModel.value) return t('voice.loadingModel');
+
   if (talk.holding.value) return `${talk.transcript.value || t('agents.sessionView.chatTalkListening')} ${t('agents.sessionView.chatTalkHint')}`;
   if (talk.recognising.value) return t('voice.recognising');
   return notice.value;
@@ -483,7 +501,12 @@ function handsFree() {
       :label="t('chat.voiceMode')"
       data-testid="chat-voice-modes"
     />
-    <div v-if="voice.active.value" class="voice" data-testid="chat-voice" :data-phase="voice.phase.value" role="status">
+    <div v-if="preparingVoice" class="voice" data-testid="chat-voice-preparing" @keydown.esc.stop.prevent="cancelPreparation">
+      <p class="voice-text" role="status">{{ preparationStatus }}</p>
+      <VProgressBar v-if="activeDownload && !activeDownload.verifying" :value="activeDownload.percent" :label="preparationStatus" />
+      <VButton type="button" size="small" severity="secondary" outlined :label="t('common.cancel')" data-testid="chat-voice-cancel-preparation" @click="cancelPreparation" />
+    </div>
+    <div v-else-if="voice.active.value" class="voice" data-testid="chat-voice" :data-phase="voice.phase.value" role="status">
       <div class="wave" :data-live="listening || undefined" aria-hidden="true">
         <span v-for="(height, bar) in WAVE_BARS" :key="bar" class="bar" :style="{ '--bar': bar, '--h': `${height}px` }" />
       </div>

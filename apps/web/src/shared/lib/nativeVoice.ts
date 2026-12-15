@@ -110,6 +110,8 @@ const available = isDesktop && hostPlatform.value.os !== 'linux';
 export const voiceModels = shallowRef<VoiceModels | null>(null);
 export const voiceSetup = shallowRef<VoiceSetupStatus | null>(null);
 
+export const inlineVoiceDownload = shallowRef<string | null>(null);
+
 export const voiceDownload = computed(() => {
   const state = voiceModels.value;
   if (!state) return null;
@@ -118,6 +120,7 @@ export const voiceDownload = computed(() => {
     const received = activeModel.received ?? 0;
     const total = Math.max(activeModel.total, 1);
     return {
+      id: activeModel.id,
       name: activeModel.name,
       role: 'dictation' as const,
       verifying: activeModel.verifying,

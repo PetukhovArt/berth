@@ -3,11 +3,15 @@ import { computed } from 'vue';
 import { Mic } from '../../../shared/ui/icons';
 import { VButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { voiceDownload } from '../../../shared/lib/nativeVoice';
+import { inlineVoiceDownload, voiceDownload } from '../../../shared/lib/nativeVoice';
 import { pushHolding, pushLoading, pushRecognising, pushToggled, stopWakeWord, voiceNotice, voiceTranscript, wakeArmed, wakeLoading, wakePhrase, wakeSession } from '../model/voiceInput';
 
+const standaloneDownload = computed(() => {
+  const running = voiceDownload.value;
+  return running && (running.role !== 'dictation' || running.id !== inlineVoiceDownload.value) ? running : null;
+});
 const status = computed(() => {
-  const download = voiceDownload.value;
+  const download = standaloneDownload.value;
   if (download) {
     return download.verifying
       ? t('voice.verifying', { name: download.name })
@@ -23,7 +27,7 @@ const status = computed(() => {
 </script>
 
 <template>
-  <div v-if="status || voiceNotice" class="voice" role="status" data-testid="voice-indicator" :data-mode="voiceDownload ? 'download' : pushLoading || wakeLoading ? 'loading' : pushHolding ? 'push' : wakeSession ? 'wake' : undefined">
+  <div v-if="status || voiceNotice" class="voice" role="status" data-testid="voice-indicator" :data-mode="standaloneDownload ? 'download' : pushLoading || wakeLoading ? 'loading' : pushHolding ? 'push' : wakeSession ? 'wake' : undefined">
     <template v-if="status">
       <Mic class="mic" :size="14" />
       <span class="status" data-testid="voice-status">{{ status }}</span>
