@@ -3,15 +3,10 @@ import { computed, onMounted, reactive, ref, shallowRef, type Component } from '
 import { BookOpen, ExternalLink, Github, Gitlab, Plug, Plus, RefreshCw, Ticket } from '../../../shared/ui/icons';
 import { VButton, VChipGroup, VInputText, VMessage, VSelect } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
-import AiAccounts from './AiAccounts.vue';
 import PersonAvatar from '../../../shared/ui/PersonAvatar.vue';
-import { useAiAccounts } from '../../../shared/api/connectors/ai';
 import { describeError, openUrl, useConnectors, type ConnectorKind, type ConnectorStatus, type ConnectorView, type Detected } from '../../../shared/api/connectors/api';
 
 const { connectors, detected, loading, checking, error, check, add, update, remove, refresh } = useConnectors();
-const ai = useAiAccounts();
-const checkingAll = computed(() => checking.value || ai.checking.value);
-const checkAll = () => Promise.all([check(), ai.check()]);
 
 const KINDS: { value: ConnectorKind; label: string; icon: Component; cli: boolean }[] = [
   { value: 'github', label: 'GitHub', icon: Github, cli: true },
@@ -173,7 +168,7 @@ onMounted(() => void refresh());
     <header class="head">
       <h2>{{ t('connectors.panel.title') }}</h2>
       <div class="head-actions">
-        <VButton size="small" severity="secondary" text :label="t('connectors.panel.checkAll')" :loading="checkingAll" data-testid="connectors-check" @click="checkAll">
+        <VButton size="small" severity="secondary" text :label="t('connectors.panel.checkAll')" :loading="checking" data-testid="connectors-check" @click="check">
           <template #icon><RefreshCw :size="14" /></template>
         </VButton>
         <VButton v-if="!adding" size="small" :label="t('connectors.panel.add')" data-testid="connectors-add-open" @click="openForm">
@@ -184,7 +179,6 @@ onMounted(() => void refresh());
 
     <VMessage v-if="error" severity="error" size="small" data-testid="connectors-error">{{ error }}</VMessage>
 
-    <AiAccounts />
 
     <h3 class="group-title">{{ t('connectors.panel.gitGroup') }}</h3>
 

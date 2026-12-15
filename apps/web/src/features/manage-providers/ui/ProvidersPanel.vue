@@ -1,22 +1,36 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue';
-import { VButton, VInputText, VMessage, VToggleSwitch } from '../../../shared/ui/kit';
+import { computed, onMounted, shallowRef } from 'vue';
+import { VButton, VInputText, VMessage } from '../../../shared/ui/kit';
+import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
+import AiAccounts from './AiAccounts.vue';
+import { useAiAccounts, type AiKind } from '../../../shared/api/connectors/ai';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { reloadProviders, removeAcpProvider, saveAcpProvider, setProviderEnabled, useProviders, type Provider } from '../../../shared/api/providers';
-
-const PI = 'pi';
+import { isOfferedProvider, reloadProviders, removeAcpProvider, saveAcpProvider, useProviders, type Provider } from '../../../shared/api/providers';
 
 const { t } = useI18n();
 const providers = useProviders();
 const error = shallowRef<string | null>(null);
-const native = computed(() => providers.value.filter((provider) => !provider.acp));
-const acp = computed(() => providers.value.filter((provider) => provider.acp));
-const sections = computed(() => [
-  { id: 'native', title: t('settings.providers.native'), hint: t('settings.providers.nativeHint'), rows: native.value },
-  { id: 'acp', title: t('settings.providers.acp'), hint: t('settings.providers.acpHint'), rows: acp.value },
-]);
-
-void reloadProviders();
+const ai = useAiAccounts();
+const { accounts } = ai;
+const CLI_NAMES: Readonly<Record<string, AiKind | undefined>> = { claude: 'claude', codex: 'codex', antigravity: 'antigravity', grok: 'grok_build' };
+const groups = computed(() => {
+  const groups = new Map<string, { id: string; name: string; kinds: AiKind[]; custom: Provider | null }>();
+  for (const provider of providers.value.filter(isOfferedProvider)) {
+    const kind = CLI_NAMES[provider.id];
+    const id = kind ?? provider.id;
+    const group = groups.get(id) ?? { id, name: provider.name, kinds: kind ? [kind] : [], custom: null };
+    if (provider.acp && !provider.built_in) group.custom = provider;
+    groups.set(id, group);
+  }
+  for (const account of accounts.value) {
+    if (account.method === 'cli' && Object.values(CLI_NAMES).includes(account.kind) && !groups.has(account.kind)) groups.set(account.kind, { id: account.kind, name: account.label, kinds: [account.kind], custom: null });
+  }
+  return [...groups.values()].map((group) => ({ ...group, name: accounts.value.find((account) => group.kinds.includes(account.kind))?.label ?? group.name }));
+});
+onMounted(() => {
+  void reloadProviders();
+  void ai.refresh();
+});
 
 const NEW = '';
 const editing = shallowRef<string | null>(null);
@@ -34,10 +48,6 @@ async function run(task: () => Promise<void>): Promise<boolean> {
     error.value = e instanceof Error ? e.message : String(e);
     return false;
   }
-}
-
-function toggle(provider: Provider, enabled: boolean) {
-  void run(() => setProviderEnabled(provider, enabled));
 }
 
 function startEdit(provider: Provider | null) {
@@ -64,39 +74,29 @@ async function remove(provider: Provider) {
 <template>
   <div class="providers" data-testid="providers-panel">
     <VMessage v-if="error" severity="error" size="small" data-testid="providers-error">{{ error }}</VMessage>
-    <section v-for="section in sections" :key="section.id" class="section" :data-testid="`providers-${section.id}`">
-      <h2 class="title">{{ section.title }}</h2>
-      <p class="hint">{{ section.hint }}</p>
-      <div v-for="provider in section.rows" :key="provider.id" class="row" :data-testid="`provider-${provider.acp ? 'acp' : 'native'}-${provider.id}`" :data-enabled="provider.enabled">
-        <div class="meta">
-          <label class="label" :for="`provider-toggle-${provider.acp ? 'acp' : 'native'}-${provider.id}`">{{ provider.name }}</label>
-          <code v-if="provider.command" class="command">{{ provider.command }}</code>
-          <span v-if="provider.found === false" class="missing" data-testid="provider-not-found">{{ t('settings.providers.notFound') }}</span>
-          <p v-if="provider.acp && provider.id === PI" class="warning" data-testid="provider-pi-warning">{{ t('settings.providers.piWarning') }}</p>
-          <div v-if="provider.acp && editing !== provider.id" class="row-actions">
-            <VButton :label="t('settings.providers.edit')" size="small" text :data-testid="`provider-edit-${provider.id}`" @click="startEdit(provider)" />
-          </div>
-          <form v-if="provider.acp && editing === provider.id" class="editor" :data-testid="`provider-editor-${provider.id}`" @submit.prevent="saveEdit">
-            <label v-if="!provider.built_in" class="field"><span>{{ t('settings.providers.name') }}</span><VInputText v-model="draftName" data-testid="provider-draft-name" /></label>
-            <label class="field"><span>{{ t('settings.providers.command') }}</span><VInputText v-model="draftCommand" data-testid="provider-draft-command" /></label>
-            <label class="field"><span>{{ t('settings.providers.args') }}</span><VInputText v-model="draftArgs" data-testid="provider-draft-args" /></label>
-            <p class="hint">{{ t('settings.providers.argsHint') }}</p>
-            <div class="row-actions">
-              <VButton type="submit" :label="t('settings.providers.save')" size="small" :disabled="!draftCommand.trim()" data-testid="provider-draft-save" />
-              <VButton :label="provider.built_in ? t('settings.providers.reset') : t('settings.providers.remove')" size="small" severity="secondary" outlined :data-testid="`provider-remove-${provider.id}`" @click="remove(provider)" />
-              <VButton :label="t('settings.providers.cancel')" size="small" text data-testid="provider-draft-cancel" @click="editing = null" />
-            </div>
-          </form>
-        </div>
-        <VToggleSwitch
-          class="toggle"
-          :input-id="`provider-toggle-${provider.acp ? 'acp' : 'native'}-${provider.id}`"
-          :model-value="provider.enabled"
-          :data-testid="`provider-toggle-${provider.acp ? 'acp' : 'native'}-${provider.id}`"
-          @update:model-value="toggle(provider, $event)"
-        />
+    <p class="hint">{{ t('settings.providers.description') }}</p>
+    <section v-for="group in groups" :key="group.id" class="agent-card" :data-testid="`agent-settings-${group.id}`">
+      <div class="agent-head">
+        <h2 class="title">
+          <HarnessIcon v-if="group.kinds.length" :harness="group.kinds[0] ?? group.id" :size="16" aria-hidden="true" />
+          {{ group.name }}
+        </h2>
       </div>
-      <template v-if="section.id === 'acp'">
+      <AiAccounts v-if="group.kinds.length" class="agent-account" :kinds="group.kinds" inline />
+      <VButton v-if="group.custom && editing !== group.custom.id" :label="t('settings.providers.edit')" class="custom-edit" size="small" text :data-testid="`provider-edit-${group.custom.id}`" @click="startEdit(group.custom)" />
+      <form v-if="group.custom && editing === group.custom.id" class="editor" :data-testid="`provider-editor-${group.custom.id}`" @submit.prevent="saveEdit">
+        <label class="field"><span>{{ t('settings.providers.name') }}</span><VInputText v-model="draftName" data-testid="provider-draft-name" /></label>
+        <label class="field"><span>{{ t('settings.providers.command') }}</span><VInputText v-model="draftCommand" data-testid="provider-draft-command" /></label>
+        <label class="field"><span>{{ t('settings.providers.args') }}</span><VInputText v-model="draftArgs" data-testid="provider-draft-args" /></label>
+        <p class="hint">{{ t('settings.providers.argsHint') }}</p>
+        <div class="row-actions">
+          <VButton type="submit" :label="t('settings.providers.save')" size="small" :disabled="!draftCommand.trim()" data-testid="provider-draft-save" />
+          <VButton :label="t('settings.providers.remove')" size="small" severity="secondary" outlined :data-testid="`provider-remove-${group.custom.id}`" @click="remove(group.custom)" />
+          <VButton :label="t('settings.providers.cancel')" size="small" text data-testid="provider-draft-cancel" @click="editing = null" />
+        </div>
+      </form>
+    </section>
+    <section>
         <form v-if="editing === NEW" class="editor" data-testid="provider-editor-new" @submit.prevent="saveEdit">
           <label class="field"><span>{{ t('settings.providers.id') }}</span><VInputText v-model="draftId" data-testid="provider-draft-id" /></label>
           <label class="field"><span>{{ t('settings.providers.name') }}</span><VInputText v-model="draftName" data-testid="provider-draft-name" /></label>
@@ -111,7 +111,6 @@ async function remove(provider: Provider) {
         <div v-else class="row-actions">
           <VButton :label="t('settings.providers.add')" size="small" outlined data-testid="provider-add" @click="startEdit(null)" />
         </div>
-      </template>
     </section>
   </div>
 </template>
@@ -120,10 +119,41 @@ async function remove(provider: Provider) {
 .providers {
   display: flex;
   flex-direction: column;
-  gap: var(--vr-space-4);
+  gap: var(--vr-space-2);
+}
+
+.agent-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vr-space-1) var(--vr-space-3);
+  min-width: 0;
+  padding: var(--vr-space-1) var(--vr-space-3);
+  border: 1px solid var(--vr-color-border);
+  border-radius: var(--vr-radius-lg);
+}
+
+.agent-head {
+  flex: 0 0 8.5rem;
+}
+
+.agent-account {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.agent-card > .editor {
+  flex-basis: 100%;
+}
+
+.custom-edit {
+  margin-inline-start: auto;
 }
 
 .title {
+  display: flex;
+  align-items: center;
+  gap: var(--vr-space-2);
   margin: 0;
   font-size: var(--vr-font-size-sm);
   font-weight: 600;
@@ -131,42 +161,6 @@ async function remove(provider: Provider) {
 
 .hint {
   margin: var(--vr-space-1) 0 0;
-  font-size: var(--vr-font-size-xs);
-  color: var(--vr-color-text-muted);
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--vr-space-3);
-  padding: var(--vr-space-3) 0;
-  border-bottom: 1px solid var(--vr-color-border);
-}
-
-.meta {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--vr-space-1);
-  min-width: 0;
-}
-
-.row > .toggle {
-  flex: none;
-}
-
-.label {
-  font-weight: 600;
-}
-
-.command {
-  font-family: var(--vr-font-mono);
-  font-size: var(--vr-font-size-2xs);
-  color: var(--vr-color-text-muted);
-}
-
-.missing {
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
 }
@@ -191,9 +185,4 @@ async function remove(provider: Provider) {
   font-size: var(--vr-font-size-xs);
 }
 
-.warning {
-  margin: 0;
-  font-size: var(--vr-font-size-xs);
-  color: var(--vr-color-danger);
-}
 </style>

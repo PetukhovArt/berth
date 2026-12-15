@@ -225,7 +225,7 @@ watch(
         <DefinitionChip v-if="definition.shown.value" v-show="!last" :mark="definition.shown.value" :compact="fit >= FIT_VIEWS_ICONS" />
       </div>
       <div v-if="agent || meta" class="meta" data-testid="session-header-meta">
-        <span v-if="agent" v-tooltip="KIND_LABEL[agent.kind]" class="kind" data-testid="session-header-harness"><HarnessIcon :harness="agent.kind" /></span>
+        <span v-if="agent" v-tooltip="KIND_LABEL[agent.kind]" class="kind" data-testid="session-header-harness"><HarnessIcon :harness="agent.acp_provider ?? agent.kind" /></span>
         <span v-if="meta" class="meta-text">{{ meta }}</span>
       </div>
     </div>

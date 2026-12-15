@@ -2,12 +2,13 @@
 import { computed, onMounted, shallowRef, watch } from 'vue';
 import { VButton, VDialog, VInputText, VMessage, VSelect, VSelectButton, VTag, VTextarea, useIsPhone } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
+import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { chordJoiner, modifierGlyphs, onlyPrimaryPressed, primaryModifier, primaryPressed } from '../../../shared/lib/platform';
 import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, openChannel, placeAgent, resolveLaunchChoice, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices, LaunchChoiceSelect, worktreesOfProject } from '../../../entities/session';
-import { useProviders, type Provider } from '../../../shared/api/providers';
+import { isOfferedProvider, useProviders, type Provider } from '../../../shared/api/providers';
 import { useSessionTarget } from '../model/sessionTarget';
 import { useKindStates, type KindState } from '../model/kindStates';
 import { useProjectConversations } from '../model/conversations';
@@ -39,7 +40,7 @@ const providers = useProviders();
 const kindStates = useKindStates();
 type KindOption = { label: string; value: Kind; state: KindState; disabled: boolean; provider: Provider | null };
 const KINDS = computed<KindOption[]>(() => {
-  const enabled = providers.value.filter((provider) => provider.acp && provider.enabled);
+  const enabled = providers.value.filter((provider) => provider.acp && provider.enabled && isOfferedProvider(provider));
   const agents: KindOption[] = providers.value.length
     ? enabled.map((provider) => {
         const state = kindStates.stateOf(provider);
@@ -382,6 +383,7 @@ function onVisible(visible: boolean) {
                   <template #option="{ option }">
                     <span class="kind-option" :data-state="option.state" :data-testid="`new-session-kind-${option.value}`">
                       <span class="kind-label">
+                        <HarnessIcon v-if="option.value !== 'terminal'" :harness="option.value" :size="14" aria-hidden="true" />
                         <span>{{ option.label }}</span>
                         <span v-if="option.value === 'terminal'" class="kind-sub">{{ t('agents.newSession.terminalHint') }}</span>
                       </span>

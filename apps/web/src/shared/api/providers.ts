@@ -3,6 +3,12 @@ import { hasBackend, invoke } from '../../bridge';
 
 export type Provider = { id: string; name: string; acp: boolean; enabled: boolean; command: string | null; program: string | null; args: string[] | null; built_in: boolean; on_by_default: boolean; found: boolean | null };
 
+const OFFERED_AGENT_IDS: ReadonlySet<string> = new Set(['claude', 'codex', 'grok', 'antigravity']);
+
+export function isOfferedProvider(provider: Provider): boolean {
+  return OFFERED_AGENT_IDS.has(provider.id) || (provider.acp && !provider.built_in);
+}
+
 export type AcpProviderDraft = { id: string; name: string; command: string; args: string[] };
 
 const providers = shallowRef<readonly Provider[]>([]);

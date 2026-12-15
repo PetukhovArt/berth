@@ -1,26 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, shallowRef, type Component } from 'vue';
-import { Bot, Brain, Cpu, ExternalLink, KeyRound, Sparkles, SquareTerminal, Waypoints, Zap } from '../../../shared/ui/icons';
+import { computed, shallowRef } from 'vue';
+import { ExternalLink, KeyRound } from '../../../shared/ui/icons';
 import { VButton, VInputText, VMessage } from '../../../shared/ui/kit';
+import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { isDesktop } from '../../../bridge';
 import { describeError, openUrl } from '../../../shared/api/connectors/api';
 import { useAiAccounts, type AiKind, type AiStatus, type AiView } from '../../../shared/api/connectors/ai';
 
 const { t, formatDate } = useI18n();
-const { accounts, pending, problems, refresh, recheck, login, logout, cancel, saveKey, removeKey } = useAiAccounts();
-
-const ICONS: Record<AiKind, Component> = {
-  claude: Sparkles,
-  codex: Bot,
-  antigravity: Sparkles,
-  opencode: SquareTerminal,
-  grok_build: Zap,
-  anthropic_api: Brain,
-  openai_api: Cpu,
-  openrouter: Waypoints,
-  grok: Zap,
-};
+const { accounts, pending, problems, login, logout, cancel, saveKey, removeKey } = useAiAccounts();
 
 const KEY_PAGES: Partial<Record<AiKind, string>> = {
   anthropic_api: 'https://console.anthropic.com/settings/keys',
@@ -114,22 +103,23 @@ async function confirmRemove(a: AiView) {
   await removeKey(a.kind);
 }
 
-onMounted(() => void refresh());
+const props = defineProps<{ kinds: readonly AiKind[]; inline?: boolean; id?: string }>();
+const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find((account) => account.kind === kind) ?? []));
 </script>
 
 <template>
-  <section class="group" data-testid="ai-accounts">
-    <h3>{{ t('connectors.ai.title') }}</h3>
+  <section v-if="visible.length" :id="id" class="group" :class="{ inline }" :data-testid="inline ? undefined : 'ai-accounts'" :aria-label="t('connectors.ai.title')">
+
     <ul v-auto-animate class="cards">
-      <li v-for="a in accounts" :key="a.kind" class="card" :data-testid="`ai-${a.kind}`" :data-status="a.status">
+      <li v-for="a in visible" :key="a.kind" class="card" :data-testid="`ai-${a.kind}`" :data-status="a.status">
         <div class="card-row">
-          <component :is="ICONS[a.kind]" :size="20" class="kind-icon" />
+          <HarnessIcon v-if="!inline && a.method === 'cli'" :harness="a.kind" :size="20" class="kind-icon" />
           <div class="card-main">
             <div class="card-title">
-              <b>{{ a.label }}</b>
+              <b v-if="!inline">{{ a.label }}</b>
               <span class="chip" :data-state="chipState(a.status)" data-testid="ai-status">{{ statusText(a) }}</span>
             </div>
-            <div class="muted host">
+            <div v-if="!inline" class="muted host">
               {{ subtitle(a) }}<template v-if="expiry(a)"> · {{ t('connectors.ai.expiresUntil', { date: expiry(a) ?? '' }) }}</template>
             </div>
           </div>
@@ -178,7 +168,7 @@ onMounted(() => void refresh());
           </VButton>
           <VButton v-if="hasKey(a)" size="small" severity="secondary" text :label="t('connectors.ai.replaceKey')" data-testid="ai-key-replace" @click="openKeyForm(a)" />
           <VButton v-if="hasKey(a)" size="small" severity="danger" text :label="t('connectors.ai.removeKey')" data-testid="ai-key-remove" @click="confirmingRemove = a.kind" />
-          <VButton size="small" severity="secondary" text :label="t('connectors.ai.check')" data-testid="ai-check" @click="recheck(a.kind)" />
+
         </div>
       </li>
     </ul>
@@ -189,12 +179,6 @@ onMounted(() => void refresh());
 .group {
   display: flex;
   flex-direction: column;
-}
-
-h3 {
-  margin: 0 0 var(--vr-space-2);
-  font-size: var(--vr-font-size-sm);
-  color: var(--vr-color-text-muted);
 }
 
 .cards {
@@ -211,6 +195,38 @@ h3 {
   background: var(--vr-color-surface-muted);
   border: 1px solid var(--vr-color-border);
   border-radius: var(--vr-radius-lg);
+}
+
+.inline .card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vr-space-2);
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.inline .card-row {
+  flex: 0 1 auto;
+  gap: var(--vr-space-1) var(--vr-space-2);
+}
+
+.inline .card-main {
+  flex: none;
+}
+
+.inline .account {
+  flex: 0 1 auto;
+  font-size: var(--vr-font-size-xs);
+}
+
+.inline .card-actions {
+  margin: 0 0 0 auto;
+}
+
+.inline .card > :not(.card-row, .card-actions) {
+  flex-basis: 100%;
 }
 
 .card-row {
