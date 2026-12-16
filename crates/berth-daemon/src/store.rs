@@ -1320,10 +1320,13 @@ impl Store {
         id: &AgentId,
         backend: Backend,
         provider: Option<&str>,
+        unsaved_session: Option<&str>,
     ) -> Result<()> {
         self.conn.lock().unwrap().execute(
-            "UPDATE agents SET backend = ?2, acp_provider = COALESCE(acp_provider, ?3) WHERE id = ?1",
-            params![id.as_str(), backend.as_str(), provider],
+            "UPDATE agents SET backend = ?2, acp_provider = COALESCE(acp_provider, ?3), \
+             claude_session_id = CASE WHEN status = 'fresh' AND claude_session_id = ?4 \
+             THEN NULL ELSE claude_session_id END WHERE id = ?1",
+            params![id.as_str(), backend.as_str(), provider, unsaved_session],
         )?;
         Ok(())
     }

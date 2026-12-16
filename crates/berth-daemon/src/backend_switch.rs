@@ -3,7 +3,7 @@ use berth_core::host_text;
 use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
-use berth_core::{AgentId, Backend, EntityId, SessionRef};
+use berth_core::{AgentId, AgentStatus, Backend, EntityId, SessionRef};
 
 use crate::acp::{providers, ChatLaunch};
 use crate::agent;
@@ -79,8 +79,13 @@ impl Daemon {
                 Some(providers::resolve_enabled(&crate::config::Config::load().providers, id)?.id)
             }
         };
+        let unsaved_session = agent.session_id.as_deref().filter(|session| {
+            to == Backend::Terminal
+                && agent.status == AgentStatus::Fresh
+                && self.acp_unsaved_codex_session(id, session)
+        });
         self.apply_hook_event(id, HookEvent::SessionEnded { exit_code: Some(0) }, None);
-        self.set_backend(id, to, provider.as_deref())?;
+        self.set_backend(id, to, provider.as_deref(), unsaved_session)?;
         if to == Backend::Chat {
             if let Err(e) = self.restore_acp_agent(id) {
                 tracing::warn!(agent = %id, error = %e, "chat did not start after the switch");
@@ -130,6 +135,7 @@ impl Daemon {
         id: &AgentId,
         to: Backend,
         provider: Option<&str>,
+        unsaved_session: Option<&str>,
     ) -> Result<()> {
         let held = if to == Backend::Terminal {
             self.acp_take_queue(id)
@@ -137,7 +143,8 @@ impl Daemon {
             Vec::new()
         };
         self.kill_session(&SessionRef::Agent(id.clone()));
-        self.store.set_agent_backend(id, to, provider)?;
+        self.store
+            .set_agent_backend(id, to, provider, unsaved_session)?;
         if to == Backend::Chat {
             self.acp_notice(id, BACK_IN_CHAT.into());
         }

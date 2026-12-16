@@ -926,7 +926,7 @@ mod tests {
         let id = stage_agent(&daemon);
         daemon
             .store
-            .set_agent_backend(&id, berth_core::Backend::Chat, Some("antigravity"))
+            .set_agent_backend(&id, berth_core::Backend::Chat, Some("antigravity"), None)
             .unwrap();
         daemon
             .store

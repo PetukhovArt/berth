@@ -109,6 +109,7 @@ struct CodexTranslator {
     extra_args: Vec<String>,
     cwd: PathBuf,
     thread: Option<String>,
+    rollout_path: Option<String>,
     loaded: bool,
     instructions: Option<String>,
     models: Vec<Model>,
@@ -152,6 +153,7 @@ impl CodexTranslator {
             extra_args,
             cwd,
             thread: None,
+            rollout_path: None,
             loaded: false,
             instructions: None,
             models: Vec::new(),
@@ -305,7 +307,11 @@ impl CodexTranslator {
             Then::Initialize(id) => out.reply(id, self.capabilities()),
             Then::Opened(id) => out.reply(
                 id,
-                json!({"sessionId": self.session(), "configOptions": self.config_options()}),
+                json!({
+                    "sessionId": self.session(),
+                    "configOptions": self.config_options(),
+                    "_meta": {"berth": {"codexRolloutPath": self.rollout_path}},
+                }),
             ),
             Then::Open(id, open) => {
                 let mut params = self.thread_params();
@@ -638,6 +644,7 @@ impl CodexTranslator {
             Pending::Thread(then) => {
                 let thread = &result["thread"];
                 self.thread = str_at(thread, "id").map(str::to_string);
+                self.rollout_path = str_at(thread, "path").map(str::to_string);
                 self.loaded = true;
                 if self.model.is_none() {
                     self.model = str_at(&result, "model").map(str::to_string);

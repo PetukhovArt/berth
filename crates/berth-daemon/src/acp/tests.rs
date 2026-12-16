@@ -492,6 +492,7 @@ async fn session_info_update_only_renames_when_auto_title_pending() {
         provider_name: "test".into(),
         cwd: PathBuf::from("."),
         ready: watch::channel(None).0,
+        new_codex_rollout: Default::default(),
         turn_open: AtomicBool::new(false),
         retry_notice_shown: AtomicBool::new(false),
         compacting: AtomicBool::new(false),

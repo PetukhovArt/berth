@@ -244,6 +244,12 @@ impl Daemon {
                 code: 0,
                 message: "session/new returned no sessionId".into(),
             })?;
+        *live.new_codex_rollout.lock().unwrap() = created
+            .pointer("/_meta/berth/codexRolloutPath")
+            .and_then(Value::as_str)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .map(|path| (sid.clone(), path));
         if previous_session.is_some_and(|old| old != sid) {
             self.acp_push(
                 agent_id,

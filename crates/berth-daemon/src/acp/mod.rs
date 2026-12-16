@@ -158,6 +158,7 @@ struct AcpLive {
     provider_name: String,
     cwd: PathBuf,
     ready: watch::Sender<SessionReady>,
+    new_codex_rollout: Mutex<Option<(String, PathBuf)>>,
     turn_open: AtomicBool,
     retry_notice_shown: AtomicBool,
     compacting: AtomicBool,
@@ -424,6 +425,7 @@ impl Daemon {
             provider_name: provider.name.clone(),
             cwd: cwd.to_path_buf(),
             ready: watch::channel(None).0,
+            new_codex_rollout: Default::default(),
             turn_open: AtomicBool::new(false),
             retry_notice_shown: AtomicBool::new(false),
             compacting: AtomicBool::new(false),
@@ -938,6 +940,21 @@ impl Daemon {
                 })
             })
             .collect()
+    }
+
+    pub(crate) fn acp_unsaved_codex_session(&self, agent: &AgentId, session: &str) -> bool {
+        self.acp.get(agent).is_some_and(|live| {
+            !live.turn_open.load(Ordering::SeqCst)
+                && !live.compacting.load(Ordering::SeqCst)
+                && live
+                    .new_codex_rollout
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .is_some_and(|(id, path)| {
+                        id == session && matches!(path.try_exists(), Ok(false))
+                    })
+        })
     }
 
     fn acp_push(&self, agent_id: &AgentId, live: &AcpLive, item: AcpItem) -> Option<AcpItemAt> {

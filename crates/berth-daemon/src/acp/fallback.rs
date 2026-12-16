@@ -18,7 +18,7 @@ impl Daemon {
         if agent.backend == Backend::Terminal || agent::terminal(agent.kind).is_none() {
             return false;
         }
-        if let Err(error) = self.set_backend(id, Backend::Terminal, None) {
+        if let Err(error) = self.set_backend(id, Backend::Terminal, None, None) {
             tracing::warn!(agent = %id, error = %error, "fallback to the terminal failed");
             return false;
         }
