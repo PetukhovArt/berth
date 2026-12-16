@@ -1018,10 +1018,12 @@ onDeactivated(releaseCapture);
   overflow-wrap: break-word;
 }
 .skill-mirror mark {
-  color: var(--vr-color-accent);
+  --skill-fill: color-mix(in srgb, var(--vr-color-accent) 24%, transparent);
+  color: var(--vr-color-text);
   -webkit-text-stroke: 0.4px currentColor;
-  background: color-mix(in srgb, var(--vr-color-accent) 15%, transparent);
-  border-radius: 3px;
+  background: var(--skill-fill);
+  box-shadow: 0 0 0 1px var(--skill-fill);
+  border-radius: 4px;
 }
 .input[data-skill-highlight='true'] {
   position: relative;
