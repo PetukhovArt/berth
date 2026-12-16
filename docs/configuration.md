@@ -258,8 +258,8 @@ own login in that account's configuration directory. Return to Berth and select 
 the login. Berth stores the account name and identifier in `providers.claude_profiles`, but
 does not copy or store Claude credentials.
 
-For an Anthropic-compatible work server, choose Custom server instead of Sign in on a new,
-unused profile. Copy the file path, open the settings file, and set the URL and credential under
+For an Anthropic-compatible work server, open the edit dialog on a new, unsigned profile and
+choose Open server settings.json. Set the URL and credential under
 env. The template also sets CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC. This file accepts
 only those gateway environment keys (and supports ANTHROPIC_API_KEY instead of a bearer token).
 The configured status confirms the file is in place; it does not contact the server.
@@ -272,8 +272,8 @@ Continue under another Claude profile creates a new session in the same project 
 the original unchanged. Sending a prompt in the copy sends the conversation history to the
 selected profile.
 
-Allowed Git origin hosts in Add profile or Edit profile takes a comma-separated list of
-exact hostnames. An empty list allows every project. Berth reads the checkout `origin`
+Allowed Git origin hosts in Add profile or Edit profile lists the hosts of configured GitHub
+and GitLab connectors. Select one or more exact hostnames, or none to allow every project. Berth reads the checkout `origin`
 remote (including SSH remotes); a missing origin does not match a restricted profile.
 The rule is saved in `providers.claude_profile_git_hosts` by profile ID. It does not
 restrict the default subscription. Named profiles are for local desktop Chat sessions,

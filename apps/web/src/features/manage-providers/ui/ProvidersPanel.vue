@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef } from 'vue';
 import { VButton, VInputText, VMessage, vTooltip } from '../../../shared/ui/kit';
-import { Pencil } from '../../../shared/ui/icons';
+import { Pencil, Plus } from '../../../shared/ui/icons';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import AiAccounts from './AiAccounts.vue';
 import ClaudeAccounts from './ClaudeAccounts.vue';
@@ -116,7 +116,9 @@ async function remove(provider: Provider) {
           </div>
         </form>
         <div v-else class="row-actions provider-footer">
-          <VButton :label="t('settings.providers.add')" size="small" severity="secondary" outlined data-testid="provider-add" @click="startEdit(null)" />
+          <VButton v-tooltip="t('settings.providers.add')" class="vr-compact-icon" size="small" severity="secondary" outlined :aria-label="t('settings.providers.add')" data-testid="provider-add" @click="startEdit(null)">
+            <template #icon><Plus :size="14" aria-hidden="true" /></template>
+          </VButton>
         </div>
     </section>
   </div>
