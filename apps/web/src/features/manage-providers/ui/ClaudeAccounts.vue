@@ -7,7 +7,7 @@ import MultiFilterSelect from '../../../shared/ui/MultiFilterSelect.vue';
 import { copyText } from '../../../shared/lib/atlassian';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { VButton, VDialog, VInputText, VMessage, vTooltip } from '../../../shared/ui/kit';
-import { ExternalLink, Pencil, Plus } from '../../../shared/ui/icons';
+import { ExternalLink, Pencil } from '../../../shared/ui/icons';
 
 const providers = useProviders();
 const profiles = computed(() => providers.value.filter((row) => isClaudeProfile(row.id)));
@@ -66,6 +66,8 @@ function startEdit(id: string | null, label = '') {
   edit.value = { id };
   void connectors.list();
 }
+
+defineExpose({ addProfile: () => startEdit(null), busy });
 
 function save() {
   const current = edit.value;
@@ -144,9 +146,6 @@ function finishLogin() {
         </VButton>
       </div>
     </div>
-    <VButton v-tooltip="t('settings.claudeAccounts.add')" class="vr-compact-icon" size="small" severity="secondary" outlined :aria-label="t('settings.claudeAccounts.add')" :disabled="busy" data-testid="claude-profile-add" @click="startEdit(null)">
-      <template #icon><Plus :size="14" aria-hidden="true" /></template>
-    </VButton>
     <VDialog :visible="!!edit" modal :header="t(edit?.id ? 'settings.claudeAccounts.edit' : 'settings.claudeAccounts.add')" @update:visible="visible => { if (!visible) edit = null; }">
       <form class="profile-editor" @submit.prevent="save">
         <label class="profile-field">

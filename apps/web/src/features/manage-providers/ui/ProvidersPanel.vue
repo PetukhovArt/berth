@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, shallowRef } from 'vue';
+import { computed, onMounted, shallowRef, useTemplateRef } from 'vue';
 import { VButton, VInputText, VMessage, vTooltip } from '../../../shared/ui/kit';
 import { Pencil, Plus } from '../../../shared/ui/icons';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
@@ -12,6 +12,8 @@ import { isClaudeProfile, isOfferedProvider, reloadProviders, removeAcpProvider,
 
 const { t } = useI18n();
 const providers = useProviders();
+const claudeAccounts = useTemplateRef<InstanceType<typeof ClaudeAccounts>[]>('claudeAccounts');
+const claudeControls = computed(() => claudeAccounts.value?.[0]);
 const hasClaudeProfiles = computed(() => isDesktop && providers.value.some(({ id }) => isClaudeProfile(id)));
 const error = shallowRef<string | null>(null);
 const ai = useAiAccounts();
@@ -83,11 +85,25 @@ async function remove(provider: Provider) {
       <div class="agent-head">
         <h2 class="title">
           <HarnessIcon v-if="group.kinds.length" :harness="group.kinds[0] ?? group.id" :size="16" aria-hidden="true" />
-          {{ group.name }}
+          <span>{{ group.name }}</span>
         </h2>
+        <VButton
+          v-if="group.id === 'claude' && isDesktop"
+          v-tooltip="t('settings.claudeAccounts.add')"
+          class="profile-add"
+          size="small"
+          severity="secondary"
+          text
+          :aria-label="t('settings.claudeAccounts.add')"
+          :disabled="claudeControls?.busy"
+          data-testid="claude-profile-add"
+          @click="claudeControls?.addProfile()"
+        >
+          <template #icon><Plus :size="12" aria-hidden="true" /></template>
+        </VButton>
       </div>
       <AiAccounts v-if="group.kinds.length" class="agent-account" :kinds="group.kinds" :inline-label="group.id === 'claude' && hasClaudeProfiles ? t('settings.claudeAccounts.personal') : undefined" inline />
-      <ClaudeAccounts v-if="group.id === 'claude' && isDesktop" />
+      <ClaudeAccounts v-if="group.id === 'claude' && isDesktop" ref="claudeAccounts" />
       <VButton v-if="group.custom && editing !== group.custom.id" v-tooltip="t('settings.providers.edit')" :aria-label="t('settings.providers.edit')" class="custom-edit vr-compact-icon" size="small" severity="secondary" outlined :data-testid="`provider-edit-${group.custom.id}`" @click="startEdit(group.custom)">
         <template #icon><Pencil :size="14" aria-hidden="true" /></template>
       </VButton>
@@ -146,6 +162,18 @@ async function remove(provider: Provider) {
 
 .agent-head {
   flex: 0 0 var(--provider-label-width);
+  display: flex;
+  align-items: center;
+  gap: var(--vr-space-1);
+}
+
+.profile-add {
+  flex: none;
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
 }
 
 .agent-account {
