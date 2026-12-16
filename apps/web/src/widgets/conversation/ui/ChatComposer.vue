@@ -18,7 +18,7 @@ import { claimChatMic, registerChatVoice } from '../model/chatVoiceCommands';
 import ChatVoiceStrip from './ChatVoiceStrip.vue';
 import { useMention } from '../model/useMention';
 import { useVoiceLoop } from '../model/useVoiceLoop';
-import { promptSkillAtCursor, promptSkillParts } from '../model/promptSkills';
+import { promptSkillAtCursor, promptSkillParts, type PromptPart } from '../model/promptSkills';
 import OptionPicker from './OptionPicker.vue';
 import McpPicker from './McpPicker.vue';
 import ExtensionsPanel from './ExtensionsPanel.vue';
@@ -43,8 +43,17 @@ const composingDraft = shallowRef(false);
 const nativeSkills = shallowRef(new Map<string, SlashCommand>());
 const skillMirror = useTemplateRef<HTMLElement>('skillMirror');
 const inputWidth = shallowRef(0);
-const skillParts = computed(() => promptSkillParts(draft.value, nativeSkills.value));
-const showSkillMirror = computed(() => skillParts.value.length > 0 && !composingDraft.value && !capturing.value);
+const promptParts = computed<(PromptPart & { command?: boolean })[]>(() => {
+  const full = draft.value.trim();
+  const leading = SLASH_QUERY.exec(full)?.[1]?.toLowerCase();
+  if (leading && !nativeSkills.value.has(leading)
+    && (actionOf(leading) || visibleCommands.value.some((entry) => !entry.action && entry.name.toLowerCase() === leading))) {
+    const start = draft.value.indexOf('/');
+    return [{ text: draft.value.slice(0, start) }, { text: full, command: true }, { text: draft.value.slice(start + full.length) }];
+  }
+  return promptSkillParts(draft.value, nativeSkills.value);
+});
+const showSkillMirror = computed(() => promptParts.value.length > 0 && !composingDraft.value && !capturing.value);
 const quotePreviewId = useId();
 const openedQuote = shallowRef<string | null>(null);
 const quotePreview = computed(() => props.quotes.find((quote) => quote.label === openedQuote.value));
@@ -692,7 +701,7 @@ onDeactivated(releaseCapture);
       <div class="field">
         <ChatVoiceStrip v-if="recording" ref="recordStrip" mode="record" :status="talkNote" :elapsed="elapsed" @stop="toggleDictation" @discard="discardRecording" />
         <div v-if="!recording && showSkillMirror" ref="skillMirror" class="skill-mirror" :style="{ width: inputWidth ? inputWidth + 'px' : '100%' }" aria-hidden="true">
-          <template v-for="(part, index) in skillParts" :key="index"><mark v-if="part.skill" data-testid="chat-prompt-skill">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>{{ draft.endsWith('\n') ? '\u200b' : '' }}
+          <template v-for="(part, index) in promptParts" :key="index"><mark v-if="part.skill || part.command" :class="{ command: part.command }" :data-testid="part.command ? 'chat-prompt-command' : 'chat-prompt-skill'">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>{{ draft.endsWith('\n') ? '\u200b' : '' }}
         </div>
         <VTextarea
           v-if="!recording"
@@ -1024,6 +1033,9 @@ onDeactivated(releaseCapture);
   background: var(--skill-fill);
   box-shadow: 0 0 0 1px var(--skill-fill);
   border-radius: 4px;
+}
+.skill-mirror mark.command {
+  --skill-fill: color-mix(in srgb, var(--vr-status-feedback) 24%, transparent);
 }
 .input[data-skill-highlight='true'] {
   position: relative;
