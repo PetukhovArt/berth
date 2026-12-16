@@ -42,8 +42,12 @@ const kindStates = useKindStates();
 type KindOption = { label: string; value: Kind; state: KindState; disabled: boolean; provider: Provider | null };
 const KINDS = computed<KindOption[]>(() => {
   const enabled = providers.value.filter((provider) => provider.acp && provider.enabled && isOfferedProvider(provider) && (isDesktop || !isClaudeProfile(provider.id)));
+  const profiles = enabled.filter(({ id }) => isClaudeProfile(id));
+  const ordered = enabled.filter(({ id }) => !isClaudeProfile(id));
+  const claudeIndex = ordered.findIndex(({ id }) => id === 'claude');
+  ordered.splice(claudeIndex < 0 ? ordered.length : claudeIndex + 1, 0, ...profiles);
   const agents: KindOption[] = providers.value.length
-    ? enabled.map((provider) => {
+    ? ordered.map((provider) => {
         const state = kindStates.stateOf(provider);
         return { label: isClaudeProfile(provider.id) ? 'Claude Code · ' + provider.name : provider.name, value: `acp:${provider.id}` as AcpKind, state, disabled: state !== 'ready', provider };
       })
