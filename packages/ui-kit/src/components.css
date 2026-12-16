@@ -357,6 +357,7 @@
 }
 
 :root :is(.p-select-overlay, .p-multiselect-overlay, .vr-compact-select-overlay) {
+  background: var(--vr-color-surface-raised);
   font-family: var(--vr-font-family);
   font-size: calc(var(--vr-font-size-root) * 0.8);
 }
@@ -402,13 +403,11 @@
 }
 
 .vr-dark :is(.p-select-overlay, .p-multiselect-overlay, .vr-compact-select-overlay) {
-  background: var(--vr-button-outline-surface);
   border-color: var(--vr-button-outline-border);
   border-radius: var(--vr-radius-md);
 }
 
 :root:not(.vr-dark) :is(.p-select-overlay, .p-multiselect-overlay, .vr-compact-select-overlay) {
-  background: var(--vr-color-surface-raised);
   border-color: var(--vr-color-border-control);
   border-radius: var(--vr-radius-md);
 }

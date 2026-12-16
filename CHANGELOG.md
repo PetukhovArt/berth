@@ -9,6 +9,7 @@
 - Fixed missing /usage command for opening the current account limits
 - Fixed the chat context meter taking up a separate row by making it compact beside the composer actions
 - Fixed absolute local file and folder links in chat on desktop
+- Fixed dropdowns in dark mode letting chat text show through
 
 ## 0.29.0 (2026-12-16)
 
