@@ -100,8 +100,9 @@ const kind = computed<Kind>(() => {
 });
 const previouslyPickedUnavailable = computed(() => picked.value != null && !KINDS.value.some(option => option.value === kind.value && !option.disabled));
 const name = shallowRef(generatedName(kind.value));
-const model = shallowRef<string | null>(values.value['sessions.default_model']);
-const effort = shallowRef<string | null>(values.value['sessions.default_effort']);
+const harness = computed(() => acpProviderOf(kind.value) ?? kind.value);
+const model = shallowRef<string | null>(null);
+const effort = shallowRef<string | null>(null);
 const prompt = shallowRef(props.prompt ?? '');
 const before = shallowRef('');
 const after = shallowRef('');
@@ -135,10 +136,7 @@ const summaryOf = (option: DefinitionOption) => {
   ];
 };
 const launchOptions = computed(() => takesLaunchOptions(kind.value) && !continuing.value && !chosenDefinition.value);
-const listedProvider = computed(() => {
-  const id = acpProviderOf(kind.value) ?? kind.value;
-  return id === 'terminal' ? null : profileFamily(id) ?? id;
-});
+const listedProvider = computed(() => harness.value === 'terminal' ? null : profileFamily(harness.value) ?? harness.value);
 const launchChoices = useLaunchChoices(listedProvider);
 const accessWorktree = computed(() => {
   const plan = location.plan.value;
@@ -150,6 +148,12 @@ const accessWorktree = computed(() => {
 const paidBy = usePaidBy(accessWorktree);
 const paidByShown = computed(() => paidBy.shown.value && !kinds.value.some((entry) => isNamedProfile(acpProviderOf(entry) ?? entry)) && kind.value !== 'terminal' && !continuing.value && !chosenDefinition.value);
 const modelOptions = launchChoices.models;
+
+watch(harness, (id) => {
+  const useConfiguredDefaults = id === values.value['sessions.default_kind'];
+  model.value = useConfiguredDefaults ? values.value['sessions.default_model'] : null;
+  effort.value = useConfiguredDefaults ? values.value['sessions.default_effort'] : null;
+}, { immediate: true });
 
 watch(model, (next) => {
   const wanted = optional(effort.value);
