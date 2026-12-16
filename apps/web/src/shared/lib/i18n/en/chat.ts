@@ -47,6 +47,10 @@ export const chat = {
     expand: 'Show the tool calls',
     exit: 'exit {code}',
   },
+  resize: {
+    label: 'Message field height',
+    hint: 'Drag to resize. Double-click or press Enter to reset.',
+  },
   column: {
     left: 'Left edge of the chat column',
     right: 'Right edge of the chat column',

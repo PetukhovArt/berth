@@ -14,6 +14,7 @@
 - Fixed notifications shifting the workspace by placing them in the top-right corner
 - Fixed chat question forms blocking free-text replies when optional fields are blank, and localized Antigravity question labels
 - Fixed switching a new Codex chat to the terminal before the first message
+- Fixed missing top-edge resize control in the chat composer
 
 ## 0.28.0 (2026-12-14)
 

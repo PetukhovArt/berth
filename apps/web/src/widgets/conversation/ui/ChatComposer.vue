@@ -17,6 +17,7 @@ import { useClock } from '../model/clock';
 import { claimChatMic, registerChatVoice } from '../model/chatVoiceCommands';
 import ChatVoiceStrip from './ChatVoiceStrip.vue';
 import { useMention } from '../model/useMention';
+import { useComposerResize } from '../model/useComposerResize';
 import { useVoiceLoop } from '../model/useVoiceLoop';
 import { promptSkillAtCursor, promptSkillParts, type PromptPart } from '../model/promptSkills';
 import OptionPicker from './OptionPicker.vue';
@@ -71,6 +72,8 @@ function removeQuote(label: string) {
   emit('unquote', label);
 }
 const input = useTemplateRef<{ $el: HTMLTextAreaElement }>('input');
+const inputId = useId();
+const resize = useComposerResize(input);
 const slashList = useTemplateRef<HTMLElement>('slashList');
 const modelPicker = useTemplateRef<InstanceType<typeof OptionPicker>>('modelPicker');
 const effortPicker = useTemplateRef<InstanceType<typeof OptionPicker>>('effortPicker');
@@ -684,7 +687,28 @@ onDeactivated(releaseCapture);
 <template>
   <form class="composer" data-testid="chat-composer" :data-phone="phone || undefined" @submit.prevent="sendDraft">
     <p v-if="!preparingVoice && !capturing && talkNote" class="talk-note" data-testid="chat-talk-note" role="status">{{ talkNote }}</p>
-    <div class="box" @dragover.prevent @drop.prevent="onDrop">
+    <div class="box" :style="phone ? undefined : resize.style.value" @dragover.prevent @drop.prevent="onDrop">
+        <div
+          v-if="!phone"
+          v-tooltip="t('chat.resize.hint')"
+          class="resize-edge"
+          role="separator"
+          tabindex="0"
+          aria-orientation="horizontal"
+          :aria-label="t('chat.resize.label')"
+          :aria-controls="inputId"
+          :aria-valuemin="resize.bounds.value?.min"
+          :aria-valuemax="resize.bounds.value?.max"
+          :aria-valuenow="resize.bounds.value?.current"
+          data-testid="chat-height-resize"
+          @pointerdown="resize.start"
+          @pointermove="resize.move"
+          @pointerup="resize.end"
+          @pointercancel="resize.end"
+          @lostpointercapture="resize.end"
+          @dblclick.prevent="resize.reset"
+          @keydown="resize.key"
+        />
       <ChatVoiceStrip v-if="preparingVoice" ref="recordStrip" mode="prepare" :status="preparationStatus" :progress="download && !download.verifying ? download.percent : null" @discard="cancelPreparation" />
       <ChatVoiceStrip v-else-if="recording" ref="recordStrip" mode="record" :status="talkNote" :elapsed="elapsed" @stop="toggleDictation" @discard="discardRecording" />
       <ChatVoiceStrip v-else-if="voice.active.value" ref="recordStrip" mode="live" :phase="voice.phase.value" :status="voiceStatus" :listening="listening" :muted="voice.muted.value" :interim="talk.transcript.value" @mute="voice.toggleMute" @discard="endVoiceToDraft" @stop="voice.skipSpeech" />
@@ -715,6 +739,7 @@ onDeactivated(releaseCapture);
           <template v-for="(part, index) in promptParts" :key="index"><mark v-if="part.skill || part.command" :class="{ command: part.command }" :data-testid="part.command ? 'chat-prompt-command' : 'chat-prompt-skill'">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>{{ draft.endsWith('\n') ? '\u200b' : '' }}
         </div>
         <VTextarea
+          :id="inputId"
           :readonly="capturing"
           ref="input"
           :model-value="presentedDraft"
@@ -823,6 +848,31 @@ onDeactivated(releaseCapture);
   background: var(--vr-theme-composer, var(--vr-color-surface));
   border: 1px solid var(--vr-theme-border, var(--vr-color-border-strong));
   border-radius: var(--vr-radius-2xl);
+}
+
+.resize-edge {
+  position: absolute;
+  inset: -6px 20% auto;
+  z-index: 1;
+  display: grid;
+  height: 12px;
+  place-items: center;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.resize-edge::after {
+  width: var(--vr-space-6);
+  height: 3px;
+  background: var(--vr-color-border-strong);
+  border-radius: var(--vr-radius-sm);
+  content: '';
+}
+
+.resize-edge:hover::after,
+.resize-edge:focus-visible::after {
+  background: var(--vr-color-focus);
 }
 
 .box:focus-within {
@@ -1008,7 +1058,10 @@ onDeactivated(releaseCapture);
   display: block;
   width: 100%;
   min-width: 0;
-  max-height: 40vh;
+  box-sizing: border-box;
+  height: var(--chat-input-height, auto);
+  min-height: calc(1lh + 2 * var(--vr-space-3));
+  max-height: var(--chat-input-limit, 40vh);
   field-sizing: content;
   overflow-y: auto;
   padding: var(--vr-space-3) 14px;
