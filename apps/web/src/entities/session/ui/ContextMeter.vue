@@ -7,14 +7,14 @@ import type { ContextFill } from '../model/berth';
 const HIGH_PERCENT = 75;
 const FULL_PERCENT = 90;
 
-const props = defineProps<{ fill: ContextFill; bar?: boolean }>();
+const props = defineProps<{ fill: ContextFill; bar?: boolean; compact?: boolean }>();
 const { t, formatNumber } = useI18n();
 
 const percent = computed(() => Math.min(100, Math.round((props.fill.used / props.fill.size) * 100)));
 const tone = computed(() => (percent.value >= FULL_PERCENT ? 'full' : percent.value >= HIGH_PERCENT ? 'high' : undefined));
-const compact = (value: number) => formatNumber(value, { notation: 'compact', maximumFractionDigits: 1 });
+const compactNumber = (value: number) => formatNumber(value, { notation: 'compact', maximumFractionDigits: 1 });
 const share = computed(() => t('agents.context.percent', { percent: percent.value }));
-const tokens = computed(() => t('agents.context.tokens', { used: compact(props.fill.used), size: compact(props.fill.size) }));
+const tokens = computed(() => t('agents.context.tokens', { used: compactNumber(props.fill.used), size: compactNumber(props.fill.size) }));
 const tooltip = computed(() => {
   const { used, size, window: modelWindow, compact_at: compactAt } = props.fill;
   const params = { percent: percent.value, used: formatNumber(used), size: formatNumber(size) };
@@ -26,7 +26,9 @@ const tooltip = computed(() => {
 
 <template>
   <span v-tooltip="tooltip" class="context-meter" :data-tone="tone" role="meter" :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100" :aria-label="tooltip" data-testid="context-meter">
-    <span v-if="bar" class="bar" aria-hidden="true"><span class="fill" :style="{ width: `${percent}%` }" /></span>{{ share }}<span v-if="!bar" class="tokens">{{ tokens }}</span>
+    <span v-if="compact" class="ring" :style="{ '--context-fill': `${percent}%` }" aria-hidden="true" />
+    <span v-else-if="bar" class="bar" aria-hidden="true"><span class="fill" :style="{ width: `${percent}%` }" /></span>
+    {{ share }}<span v-if="!compact && !bar">{{ tokens }}</span>
   </span>
 </template>
 
@@ -49,6 +51,14 @@ const tooltip = computed(() => {
   overflow: hidden;
   background: var(--vr-color-border-strong);
   border-radius: var(--vr-radius-full);
+}
+
+.ring {
+  width: 0.9em;
+  aspect-ratio: 1;
+  background: conic-gradient(currentColor var(--context-fill), var(--vr-color-border-strong) 0);
+  border-radius: 50%;
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), currentColor 0);
 }
 
 .fill {

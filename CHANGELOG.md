@@ -7,6 +7,7 @@
 - Fixed missing provider icons in the sessions tree and keyboard focus in shared pickers
 - Fixed switched conversations reopening away from their latest message
 - Fixed missing /usage command for opening the current account limits
+- Fixed the chat context meter taking up a separate row by making it compact beside the composer actions
 
 ## 0.29.0 (2026-12-16)
 

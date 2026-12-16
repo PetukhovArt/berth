@@ -799,8 +799,8 @@ onDeactivated(releaseCapture);
         <AgentConfigPanel v-if="acpAgentId" ref="agentConfigPanel" :agent-id="acpAgentId" />
         <ResumePicker ref="resumePicker" :worktree-id="worktreeId" />
         <div class="tail">
-          <ContextMeter v-if="context" :fill="context" />
           <span class="room"><span v-if="draftPending" class="send-feedback" role="status" data-testid="chat-pending-send">{{ t('chat.sending') }}</span></span>
+          <ContextMeter v-if="context" :fill="context" compact />
           <VButton v-if="talkBlocked" v-tooltip="t(secure ? 'chat.talkUnavailable' : 'chat.talkNeedsHttps')" class="talk blocked vr-compact-icon" text severity="secondary" rounded size="small" aria-disabled="true" :aria-label="t('chat.talkMode')" data-testid="chat-talk-blocked" @click="explainBlocked">
             <template #icon><Mic :size="14" /></template>
           </VButton>
@@ -1124,14 +1124,7 @@ onDeactivated(releaseCapture);
   background: color-mix(in srgb, var(--vr-color-accent) 45%, transparent);
 }
 
-@container chat-foot (max-width: 720px) {
-  .foot :deep(.context-meter .tokens) {
-    display: none;
-  }
-}
-
 .foot {
-  container: chat-foot / inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
