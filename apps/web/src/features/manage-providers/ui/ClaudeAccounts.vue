@@ -85,10 +85,19 @@ function finishGateway() {
   });
 }
 
-function profileStatus(id: string): string {
+function profileStatus(id: string) {
   const status = getClaudeProfileStatus(id);
-  if (status?.gateway) return t(status.gateway_configured ? 'settings.claudeAccounts.gatewayConfigured' : 'settings.claudeAccounts.gatewayIncomplete');
-  return status?.email || t(status?.signed_in ? 'settings.claudeAccounts.signedIn' : 'settings.claudeAccounts.signedOut');
+  if (!status) return { text: t('connectors.ai.status.unchecked'), ready: false, detail: '' };
+  if (status.gateway) return {
+    text: t(status.gateway_configured ? 'settings.claudeAccounts.gatewayConfigured' : 'settings.claudeAccounts.gatewayIncomplete'),
+    ready: status.gateway_configured,
+    detail: t('settings.claudeAccounts.gatewayIdentity'),
+  };
+  return {
+    text: t(status.signed_in ? 'settings.claudeAccounts.signedIn' : 'settings.claudeAccounts.signedOut'),
+    ready: status.signed_in,
+    detail: status.email ?? '',
+  };
 }
 
 function copy() {
@@ -113,11 +122,16 @@ function finishLogin() {
   <div class="profiles" data-testid="claude-profiles">
     <VMessage v-if="error" severity="error" size="small">{{ t('settings.claudeAccounts.generic') }}</VMessage>
     <div v-for="profile in profiles" :key="profile.id" class="profile" data-testid="claude-profile-row">
-      <span class="name">{{ profile.name }}</span>
-      <span class="status">{{ profileStatus(profile.id) }}</span>
+      <div class="profile-main">
+        <b class="name">{{ profile.name }}</b>
+        <span class="status" :data-ready="profileStatus(profile.id).ready" data-testid="claude-profile-status">{{ profileStatus(profile.id).text }}</span>
+        <span v-if="profileStatus(profile.id).detail" class="identity">{{ profileStatus(profile.id).detail }}</span>
+      </div>
+      <div class="profile-actions">
       <VButton size="small" text :label="t('settings.claudeAccounts.rename')" :disabled="busy" @click="startEdit(profile.id, profile.name)" />
       <VButton v-if="!getClaudeProfileStatus(profile.id)?.signed_in && !getClaudeProfileStatus(profile.id)?.gateway" size="small" outlined :label="t('settings.claudeAccounts.signIn')" :disabled="busy" data-testid="claude-profile-signin" @click="signIn(profile.id)" />
       <VButton v-if="!getClaudeProfileStatus(profile.id)?.signed_in" size="small" text :label="t('settings.claudeAccounts.gateway')" :disabled="busy" data-testid="claude-profile-gateway" @click="configureGateway(profile.id)" />
+      </div>
     </div>
     <VButton size="small" text :label="t('settings.claudeAccounts.add')" :disabled="busy" data-testid="claude-profile-add" @click="startEdit(null)" />
     <VDialog :visible="!!edit" modal :header="t(edit?.id ? 'settings.claudeAccounts.rename' : 'settings.claudeAccounts.add')" @update:visible="visible => { if (!visible) edit = null; }">
@@ -149,9 +163,13 @@ function finishLogin() {
 
 <style scoped>
 .profiles { flex: 1 0 100%; display: grid; justify-items: start; gap: var(--vr-space-1); }
-.profile { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vr-space-2); width: 100%; }
-.name { min-width: 7rem; }
-.status { flex: 1; color: var(--vr-color-text-muted); font-size: var(--vr-font-size-xs); }
+.profile { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vr-space-2); width: 100%; min-width: 0; }
+.profile-main { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: var(--vr-space-1) var(--vr-space-2); min-width: 0; }
+.name { min-width: var(--claude-profile-name-width, auto); overflow-wrap: anywhere; font-size: var(--vr-font-size-sm); font-weight: 600; }
+.status { padding: 1px var(--vr-space-2); white-space: nowrap; border-radius: var(--vr-radius-full); background: var(--vr-color-chip-bg); color: var(--vr-color-text-muted); font-size: var(--vr-font-size-2xs); }
+.status[data-ready='true'] { color: var(--vr-color-success); }
+.identity { min-width: 0; overflow-wrap: anywhere; font-size: var(--vr-font-size-xs); }
+.profile-actions { display: flex; flex-wrap: wrap; gap: var(--vr-space-1); margin-inline-start: auto; }
 .editor { display: flex; flex-wrap: wrap; gap: var(--vr-space-2); }
 .instructions { display: grid; gap: var(--vr-space-2); }
 </style>

@@ -103,7 +103,7 @@ async function confirmRemove(a: AiView) {
   await removeKey(a.kind);
 }
 
-const props = defineProps<{ kinds: readonly AiKind[]; inline?: boolean; id?: string }>();
+const props = defineProps<{ kinds: readonly AiKind[]; inline?: boolean; inlineLabel?: string; id?: string }>();
 const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find((account) => account.kind === kind) ?? []));
 </script>
 
@@ -116,7 +116,7 @@ const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find
           <HarnessIcon v-if="!inline && a.method === 'cli'" :harness="a.kind" :size="20" class="kind-icon" />
           <div class="card-main">
             <div class="card-title">
-              <b v-if="!inline">{{ a.label }}</b>
+              <b v-if="!inline || inlineLabel" :class="{ 'inline-label': inlineLabel }" data-testid="ai-profile-label">{{ inlineLabel ?? a.label }}</b>
               <span class="chip" :data-state="chipState(a.status)" data-testid="ai-status">{{ statusText(a) }}</span>
             </div>
             <div v-if="!inline" class="muted host">
@@ -246,6 +246,12 @@ const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find
   flex-wrap: wrap;
   align-items: center;
   gap: var(--vr-space-1) var(--vr-space-2);
+}
+
+.inline-label {
+  min-width: var(--claude-profile-name-width, auto);
+  font-size: var(--vr-font-size-sm);
+  font-weight: 600;
 }
 
 .kind-icon {

@@ -11,6 +11,7 @@ import { isClaudeProfile, isOfferedProvider, reloadProviders, removeAcpProvider,
 
 const { t } = useI18n();
 const providers = useProviders();
+const hasClaudeProfiles = computed(() => isDesktop && providers.value.some(({ id }) => isClaudeProfile(id)));
 const error = shallowRef<string | null>(null);
 const ai = useAiAccounts();
 const { accounts } = ai;
@@ -77,14 +78,14 @@ async function remove(provider: Provider) {
   <div class="providers" data-testid="providers-panel">
     <VMessage v-if="error" severity="error" size="small" data-testid="providers-error">{{ error }}</VMessage>
     <p class="hint">{{ t('settings.providers.description') }}</p>
-    <section v-for="group in groups" :key="group.id" class="agent-card" :data-testid="`agent-settings-${group.id}`">
+    <section v-for="group in groups" :key="group.id" class="agent-card" :class="{ 'claude-multi': group.id === 'claude' && hasClaudeProfiles }" :data-testid="`agent-settings-${group.id}`">
       <div class="agent-head">
         <h2 class="title">
           <HarnessIcon v-if="group.kinds.length" :harness="group.kinds[0] ?? group.id" :size="16" aria-hidden="true" />
           {{ group.name }}
         </h2>
       </div>
-      <AiAccounts v-if="group.kinds.length" class="agent-account" :kinds="group.kinds" inline />
+      <AiAccounts v-if="group.kinds.length" class="agent-account" :kinds="group.kinds" :inline-label="group.id === 'claude' && hasClaudeProfiles ? t('settings.claudeAccounts.personal') : undefined" inline />
       <ClaudeAccounts v-if="group.id === 'claude' && isDesktop" />
       <VButton v-if="group.custom && editing !== group.custom.id" :label="t('settings.providers.edit')" class="custom-edit" size="small" text :data-testid="`provider-edit-${group.custom.id}`" @click="startEdit(group.custom)" />
       <form v-if="group.custom && editing === group.custom.id" class="editor" :data-testid="`provider-editor-${group.custom.id}`" @submit.prevent="saveEdit">
@@ -143,6 +144,16 @@ async function remove(provider: Provider) {
 .agent-account {
   flex: 1 1 16rem;
   min-width: 0;
+}
+
+.claude-multi { --claude-profile-name-width: 7rem; }
+
+.claude-multi > .agent-head,
+.claude-multi > .agent-account { flex-basis: 100%; }
+
+.claude-multi > .agent-head {
+  padding-block: var(--vr-space-1);
+  border-bottom: 1px solid var(--vr-color-border);
 }
 
 .agent-card > .editor {
