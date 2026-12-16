@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Changed Antigravity chat controls to show the tightest limit from each group in one compact button
 - Fixed missing top-edge resize control in the chat composer
 - Fixed missing immediate send feedback and restored drafts on failed sends
 - Fixed missing provider icons in the sessions tree and keyboard focus in shared pickers
