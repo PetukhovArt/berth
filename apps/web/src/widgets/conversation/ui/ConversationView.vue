@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue';
+import type { DockviewPanelApi } from 'dockview-vue';
 import { Check, Copy, FolderOpen, GitBranch, Play, SquareTerminal, TriangleAlert } from '../../../shared/ui/icons';
 import { VButton, VMessage, VTag, vTooltip } from '../../../shared/ui/kit';
 import { copyText } from '../../../shared/lib/atlassian';
-import { acpRewind, AGENT_KIND_LABEL, clearHandoff, clearMessageFocus, messageFocusOf, continueInBerth, handoffOf, externalKey, externalOrigin, isChat, isHarness, externalTarget, checkpointsByPrompt, listCheckpoints, modelLabel, readTranscript, resumeCommand, useExternalSessions, type AcpMcpAction, type Checkpoint, type Harness, type TranscriptMessage, describeError, useBerth, StatusIcon, useAction, useSessionDock, derivePhases, derivePlan, PlanStrip, deriveSubagents, stripVisible, sendInput, useFeedbackRequest, sessionKey, cancelAcpTurn, useChat, useContextFill, holdRestored, restoredCount, takeRestored, useSessionStates, clearPromptQuotes, promptQuotesOf, removePromptQuote, editQueuedPrompt, queuePrompt, queuedPromptsOf, removeQueuedPrompt, sendQueuedPromptNow, type AcpAttachmentUpload, type SessionRef, type SlashSource } from '../../../entities/session';
+import { acpRewind, AGENT_KIND_LABEL, clearHandoff, clearMessageFocus, messageFocusOf, continueInBerth, handoffOf, externalKey, externalOrigin, isChat, isHarness, externalTarget, checkpointsByPrompt, listCheckpoints, modelLabel, readTranscript, resumeCommand, useExternalSessions, type AcpMcpAction, type Checkpoint, type Harness, type TranscriptMessage, describeError, useBerth, StatusIcon, useAction, useSessionDock, derivePhases, derivePlan, PlanStrip, deriveSubagents, stripVisible, sendInput, useFeedbackRequest, sessionKey, cancelAcpTurn, useChat, useContextFill, holdRestored, restoredCount, takeRestored, useSessionStates, consumePromptQuotes, promptQuotesOf, removePromptQuote, editQueuedPrompt, queuePrompt, queuedPromptsOf, removeQueuedPrompt, sendQueuedPromptNow, type AcpAttachmentUpload, type SessionRef, type SlashSource } from '../../../entities/session';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import { showViewInActivePanel, worktreeOf } from '../../../features/session-view-switch';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
@@ -33,7 +34,7 @@ const PIN_PX = 48;
 const COPIED_MS = 1500;
 const FOUND_MS = 1600;
 
-const props = defineProps<{ harness: Harness | 'acp'; sessionId: string; terminal?: SessionRef; panelId?: string }>();
+const props = defineProps<{ harness: Harness | 'acp'; sessionId: string; terminal?: SessionRef; panelId?: string; panel?: DockviewPanelApi }>();
 
 const { t, formatRelative, formatDate } = useI18n();
 const external = useExternalSessions();
@@ -202,11 +203,12 @@ async function load() {
   if (!own) return;
   const current = ++generation;
   const asked = reach.value;
-  const el = scroller.value;
-  const pinned = !el || el.scrollHeight - el.scrollTop - el.clientHeight < PIN_PX;
+  let pinned = false;
   try {
     const next = await readTranscript({ harness: own, id: props.sessionId }, TAIL, asked);
     if (current !== generation) return;
+    const el = scroller.value;
+    pinned = !el || el.scrollHeight - el.scrollTop - el.clientHeight < PIN_PX;
     transcript.value = next;
     error.value = null;
   } catch (e) {
@@ -217,10 +219,7 @@ async function load() {
       reached.value = asked;
     }
   }
-  if (!pinned || current !== generation) return;
-  await nextTick();
-  const box = scroller.value;
-  if (box && !found.value) box.scrollTop = box.scrollHeight;
+  if (pinned && current === generation) await toBottom();
 }
 
 function firstMatch(row: HTMLElement, words: readonly string[]): DOMRect | null {
@@ -270,9 +269,11 @@ watch(
 
 const section = useTemplateRef<HTMLElement>('section');
 let loaded = false;
-let shown = true;
+let inView = true;
+let shown = props.panel?.isVisible ?? true;
 let stale = false;
 let observer: IntersectionObserver | undefined;
+let visibility: { dispose(): void } | undefined;
 
 watch(
   focus,
@@ -304,7 +305,21 @@ watch(
 async function toBottom() {
   await nextTick();
   const el = scroller.value;
-  if (el && !found.value && !seeking.value) el.scrollTop = el.scrollHeight;
+  if (shown && el?.clientHeight && !found.value && !seeking.value && !find.open.value) el.scrollTop = el.scrollHeight;
+}
+
+async function resumeVisibleChat() {
+  await toBottom();
+  if (!shown || !stale) return;
+  stale = false;
+  void load();
+}
+
+function syncVisibility() {
+  const next = inView && (props.panel?.isVisible ?? true);
+  if (next === shown) return;
+  shown = next;
+  if (shown) void resumeVisibleChat();
 }
 
 watch(
@@ -320,14 +335,12 @@ onMounted(() => {
   if (acp) void toBottom();
   const element = section.value;
   if (!element) return;
+  visibility = props.panel?.onDidVisibilityChange(syncVisibility);
   observer = new IntersectionObserver((entries) => {
-    const latest = entries.at(-1);
-    if (!latest || latest.isIntersecting === shown) return;
-    shown = latest.isIntersecting;
-    if (shown && stale) {
-      stale = false;
-      void load();
-    }
+    const entry = entries.at(-1);
+    if (!entry) return;
+    inView = entry.isIntersecting;
+    syncVisibility();
   });
   observer.observe(element);
 });
@@ -352,9 +365,11 @@ async function continueHere() {
 
 async function submit(text: string, viaVoice: boolean, uploads: AcpAttachmentUpload[] = []): Promise<boolean> {
   if (retiredGemini.value) return false;
-  if (!props.terminal || (!text && !uploads.length) || sending.value) return false;
+  const terminal = props.terminal;
+  if (!terminal || (!text && !uploads.length) || sending.value) return false;
   sending.value = true;
-  const body = quotes.value.length ? `${quotes.value.map((quote) => quote.text.trimEnd()).join('\n\n')}\n\n${text}` : text;
+  const submittedQuotes = quotes.value;
+  const body = submittedQuotes.length ? `${submittedQuotes.map((quote) => quote.text.trimEnd()).join('\n\n')}\n\n${text}` : text;
   try {
     if (acp) {
       await acp.send(body, uploads);
@@ -362,10 +377,10 @@ async function submit(text: string, viaVoice: boolean, uploads: AcpAttachmentUpl
     } else if (agentId.value && turnRunning.value) {
       queuePrompt(agentId.value, body);
     } else {
-      await sendInput(props.terminal, `\x1b[200~${body}\x1b[201~`);
-      await sendInput(props.terminal, '\r');
+      await sendInput(terminal, `\x1b[200~${body}\x1b[201~`);
+      await sendInput(terminal, '\r');
     }
-    clearPromptQuotes(props.terminal);
+    consumePromptQuotes(terminal, submittedQuotes);
     if (viaVoice) spoken.value = new Set(spoken.value).add(text.trim());
     return true;
   } catch (e) {
@@ -447,8 +462,7 @@ watch(messages, async () => {
   if (!acp) return;
   const el = scroller.value;
   if (!el || el.scrollHeight - el.scrollTop - el.clientHeight >= PIN_PX) return;
-  await nextTick();
-  if (!found.value && !seeking.value) el.scrollTop = el.scrollHeight;
+  await toBottom();
 });
 
 watch(
@@ -470,6 +484,7 @@ onBeforeUnmount(() => {
   clearTimeout(copiedTimer);
   clearTimeout(foundTimer);
   observer?.disconnect();
+  visibility?.dispose();
 });
 </script>
 

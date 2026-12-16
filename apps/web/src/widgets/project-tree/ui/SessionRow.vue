@@ -4,6 +4,7 @@ import { Ellipsis, MessageSquare, UserRound } from '../../../shared/ui/icons';
 import { VButton, VContextMenu, VInputText, VMessage, VMiddleTruncate, VRowButton, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { primaryPressed } from '../../../shared/lib/platform';
+import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import { canContinueAsAgent, continueTerminalInDock, sessionStateOf, type ExternalSession, archiveAgent, closeTerminal, deleteAgent, renameSession, restartAgent, setAgentBackend, otherBackend, useBerth, applyRouteSuggestion, entitySessionRef, useSessionDock, type SessionNode, isStopped, useAction, useHollow, StatusDot } from '../../../entities/session';
 import { useProviders } from '../../../shared/api/providers';
 import { MoveAgentDialog } from '../../../features/move-agent';
@@ -52,11 +53,10 @@ function applySuggestion() {
 }
 
 const movableAgent = computed(() => ('Agent' in props.session.ref ? props.session.ref.Agent : null));
+const agent = computed(() => movableAgent.value ? useBerth()?.entities.value.agents.get(movableAgent.value) : undefined);
+const providerMark = computed(() => agent.value?.acp_provider ?? props.session.limitKind ?? props.session.kind ?? props.linked?.harness);
 const providers = useProviders();
-const otherSide = computed(() => {
-  const agent = movableAgent.value ? useBerth()?.entities.value.agents.get(movableAgent.value) : undefined;
-  return agent ? otherBackend(agent, providers.value) : null;
-});
+const otherSide = computed(() => agent.value ? otherBackend(agent.value, providers.value) : null);
 
 const pinItems = computed<MenuAction[]>(() => {
   const key = props.workItem;
@@ -156,7 +156,9 @@ async function confirmDelete() {
         @click="emit('open', primaryPressed($event))"
         @contextmenu.prevent="showMenu"
       >
-        <template #leading><StatusDot :status="status" :unseen="unseen" :alive="alive" /></template>
+        <template #leading>
+          <span class="session-marks"><StatusDot :status="status" :unseen="unseen" :alive="alive" /><HarnessIcon v-if="providerMark" :harness="providerMark" /></span>
+        </template>
         <SessionLocation v-if="where" class="name" :name="shown ?? session.name" :where="where" />
         <VMiddleTruncate v-else class="name" :text="shown ?? session.name" />
         <template #trailing><UserRound v-if="coordinator" :size="12" class="role" data-testid="session-row-coordinator" /><span v-if="mr" class="mr" data-testid="session-row-mr">{{ numberLabel(mr) }}</span><span class="row-meta"><span class="label" data-testid="session-row-label">{{ label }}</span><span v-if="when" class="when">{{ when }}</span></span></template>
@@ -192,6 +194,12 @@ async function confirmDelete() {
 </template>
 
 <style scoped>
+.session-marks {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vr-space-1);
+}
+
 .session {
   position: relative;
 }

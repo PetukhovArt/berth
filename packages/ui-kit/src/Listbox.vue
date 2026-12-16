@@ -1,16 +1,29 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, useTemplateRef } from 'vue';
 import Listbox from 'primevue/listbox';
 import { FILTER_FROM_OPTIONS, highlight, selectFilterTexts } from './optionFilter';
 
 type Option = { value: string; label: string; disabled?: boolean };
 type OptionGroup = { label: string; options: Option[] };
 
-const props = withDefaults(defineProps<{ options?: Option[]; groups?: OptionGroup[]; label: string; filter?: boolean; multiple?: boolean; allowEmpty?: boolean; flat?: boolean; fill?: boolean; testId?: string }>(), { filter: undefined });
+const props = withDefaults(defineProps<{ options?: Option[]; groups?: OptionGroup[]; label: string; filter?: boolean; multiple?: boolean; allowEmpty?: boolean; flat?: boolean; fill?: boolean; focusOnOpen?: boolean; testId?: string }>(), { filter: undefined });
+const listbox = useTemplateRef<{ $el: HTMLElement }>('listbox');
+const previousFocus = props.focusOnOpen ? document.activeElement : null;
 const model = defineModel<string | string[] | null>({ default: null });
 const query = ref('');
 const remount = ref(0);
 const filtered = computed(() => props.filter ?? (props.groups?.reduce((count, group) => count + group.options.length, 0) ?? props.options?.length ?? 0) >= FILTER_FROM_OPTIONS);
+
+onBeforeUnmount(() => {
+  if (!(previousFocus instanceof HTMLElement) || !previousFocus.isConnected) return;
+  const dialog = listbox.value?.$el.closest('[role="dialog"]');
+  if (!dialog?.contains(document.activeElement)) return;
+  queueMicrotask(() => {
+    if (previousFocus.isConnected && (document.activeElement === document.body || dialog.contains(document.activeElement))) {
+      previousFocus.focus({ preventScroll: true });
+    }
+  });
+});
 
 function onUpdate(value: string | string[] | null) {
   if (value === null && !props.multiple && !props.allowEmpty) {
@@ -23,6 +36,7 @@ function onUpdate(value: string | string[] | null) {
 
 <template>
   <Listbox
+    ref="listbox"
     :key="remount"
     :model-value="model"
     class="vr-listbox"
@@ -36,6 +50,7 @@ function onUpdate(value: string | string[] | null) {
     :multiple="multiple"
     :meta-key-selection="!multiple"
     :filter="filtered"
+    :pt="focusOnOpen ? (filtered ? { pcFilter: { root: { autofocus: true } } } : { list: { autofocus: true } }) : undefined"
     :filter-placeholder="selectFilterTexts.placeholder"
     :aria-label="label"
     :scroll-height="fill ? 'none' : '16rem'"

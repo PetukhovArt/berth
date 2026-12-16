@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fixed missing top-edge resize control in the chat composer
+- Fixed missing immediate send feedback and restored drafts on failed sends
+- Fixed missing provider icons in the sessions tree and keyboard focus in shared pickers
+- Fixed switched conversations reopening away from their latest message
+- Fixed missing /usage command for opening the current account limits
+
 ## 0.29.0 (2026-12-16)
 
 - Added multiple Codex subscription accounts and account switching in an existing desktop chat

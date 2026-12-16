@@ -335,7 +335,7 @@ onBeforeUnmount(() => {
       </VButton>
       <VPickerPopover ref="toc">
         <div class="toc" data-testid="markdown-toc-list">
-          <VListbox flat :model-value="null" :options="headingOptions" :label="t('files.markdown.toc')" @update:model-value="pickHeading">
+          <VListbox flat focus-on-open :model-value="null" :options="headingOptions" :label="t('files.markdown.toc')" @update:model-value="pickHeading">
             <template #option="{ option }">
               <span v-tooltip="option.label" class="toc-item" :style="{ paddingLeft: `${(headings[Number(option.value)]?.level ?? 1) * 12 - 12}px` }">{{ option.label }}</span>
             </template>

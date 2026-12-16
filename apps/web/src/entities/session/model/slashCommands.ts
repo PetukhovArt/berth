@@ -3,7 +3,7 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import { acpSessionState } from './berth';
 import type { Harness } from './external';
 
-export type SlashAction = 'reload' | 'diff' | 'mcp' | 'settings' | 'config' | 'skills' | 'plugins' | 'resume' | 'model' | 'effort' | 'mode';
+export type SlashAction = 'reload' | 'diff' | 'mcp' | 'settings' | 'config' | 'skills' | 'plugins' | 'resume' | 'model' | 'effort' | 'mode' | 'usage';
 export type SlashCommand = { name: string; description: string; action?: SlashAction; source?: string };
 export type SlashSource = { harness: Harness; cwd: string } | { acpAgent: string; harness?: Harness | null; cwd?: string | null };
 
@@ -48,7 +48,7 @@ const BUILT_IN_KEY = {
   usage: 'usage',
 } as const satisfies Record<BuiltIn, string>;
 
-const VALID_ACTIONS: ReadonlySet<string> = new Set(['reload', 'diff', 'mcp', 'settings', 'config', 'skills', 'plugins', 'resume']);
+const VALID_ACTIONS: ReadonlySet<string> = new Set(['reload', 'diff', 'mcp', 'settings', 'config', 'skills', 'plugins', 'resume', 'usage']);
 
 function builtIns(harness: Harness): SlashCommand[] {
   return BUILT_INS[harness].map((name) => ({ name, description: t(`chat.slash.builtIn.${BUILT_IN_KEY[name]}`) }));

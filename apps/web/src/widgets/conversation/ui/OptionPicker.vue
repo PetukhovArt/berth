@@ -86,7 +86,7 @@ function pick(value: unknown) {
     <template #icon><ChevronDown :size="12" /></template>
   </VButton>
   <VPickerPopover ref="popover">
-      <VListbox flat :model-value="option.current" :options="choices" :label="kind === 'mode' ? t('chat.mode.title') : option.name" :test-id="`chat-${kind}-choice`" @update:model-value="pick">
+      <VListbox flat focus-on-open :model-value="option.current" :options="choices" :label="kind === 'mode' ? t('chat.mode.title') : option.name" :test-id="`chat-${kind}-choice`" @update:model-value="pick">
         <template #option="{ option: choice }">
           <span v-if="kind === 'model' && (choice.description || choice.tierLabel)" class="choice-row">
             <span class="choice-with-desc">
