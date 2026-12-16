@@ -8,6 +8,7 @@
 - Fixed switched conversations reopening away from their latest message
 - Fixed missing /usage command for opening the current account limits
 - Fixed the chat context meter taking up a separate row by making it compact beside the composer actions
+- Fixed absolute local file and folder links in chat on desktop
 
 ## 0.29.0 (2026-12-16)
 

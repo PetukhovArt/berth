@@ -5,9 +5,10 @@ import { emojiFor, emojiLoaded } from './emoji';
 import { escapeHtml, highlightCode, languageOf } from './highlight';
 import { t } from '../i18n/i18n';
 import { ALERTS, copyButton, type AlertKind } from './icons';
+import { isAbsoluteLocalLink, LOCAL_LINK_FRAGMENT } from './assets';
 
 export type Rendered = { html: string; diagrams: string[] };
-export type RenderInput = { markdown?: string; html?: string; breaks?: boolean };
+export type RenderInput = { markdown?: string; html?: string; breaks?: boolean; localLinks?: boolean };
 
 type LineNode = { type: string; raw: string; line?: number; tokens?: LineNode[]; items?: LineNode[] };
 type Stamped = { line?: number };
@@ -157,10 +158,17 @@ const mathInline: TokenizerAndRendererExtension = {
   },
 };
 
-function engine(breaks: boolean): Marked {
+function engine(breaks: boolean, localLinks: boolean): Marked {
   return new Marked({ gfm: true, breaks }).use(markedFootnote()).use({
     extensions: [mathBlock, mathInline],
-    renderer: stampedRenderer(),
+    renderer: {
+      ...stampedRenderer(),
+      link(token) {
+        if (!localLinks || !isAbsoluteLocalLink(token.href)) return false;
+        const href = LOCAL_LINK_FRAGMENT + encodeURIComponent(token.href);
+        return Renderer.prototype.link.call(this, { ...token, href });
+      },
+    },
     hooks: {
       processAllTokens(tokens) {
         annotate(tokens as unknown as LineNode[], lineOffset, lineSource);
@@ -364,7 +372,7 @@ export function renderRich(input: RenderInput): Rendered {
       }
     }
     lineSource = markdown;
-    source = engine(input.breaks ?? true).parse(markdown, { async: false }) as string;
+    source = engine(input.breaks ?? true, input.localLinks ?? false).parse(markdown, { async: false }) as string;
   } else {
     source = input.html ?? '';
   }

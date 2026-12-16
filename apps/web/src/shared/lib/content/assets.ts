@@ -5,6 +5,8 @@ import { Lru } from '../lru';
 const POOL = 4;
 const CACHE_LIMIT = 64;
 const ABSOLUTE = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i;
+const WINDOWS_PATH = /^[a-z]:[/\\]/i;
+export const LOCAL_LINK_FRAGMENT = '#berth-local=';
 
 let bases: Promise<Map<string, URL>> | null = null;
 const assets = new Lru<string, Promise<string | null>>(CACHE_LIMIT);
@@ -32,6 +34,10 @@ function connectorBases(): Promise<Map<string, URL>> {
 
 export function isRelative(raw: string): boolean {
   return raw !== '' && !raw.startsWith('#') && !ABSOLUTE.test(raw);
+}
+
+export function isAbsoluteLocalLink(raw: string): boolean {
+  return /^file:\/\/(?:localhost)?\//i.test(raw) || WINDOWS_PATH.test(raw);
 }
 
 export async function resolveAgainst(connector: string | undefined, raw: string, baseUrl?: string): Promise<string | null> {
@@ -71,8 +77,10 @@ export function localTarget(basePath: string, raw: string): { path: string; hash
     .join('/');
   const root = encoded.startsWith('/') ? `file://${encoded}` : `file:///${encoded}`;
   try {
-    const url = new URL(raw, root);
+    const url = new URL(WINDOWS_PATH.test(raw) ? `file:///${raw.replace(/\\/g, '/')}` : raw, root);
+    if (url.protocol !== 'file:' || url.host) return null;
     let path = decodeURIComponent(url.pathname);
+    if (path.includes('\0') || (isAbsoluteLocalLink(raw) && /^[/\\]{2}/.test(path))) return null;
     if (/^\/[a-z]:/i.test(path)) path = path.slice(1);
     return { path, hash: decodeURIComponent(url.hash.slice(1)) };
   } catch {

@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch
 import { describeError, openUrl } from '../../api/connectors/api';
 import { fsOpenExternal, fsReadBinary } from '../../api/fs';
 import { VMessage } from '../kit';
-import { isRelative, loadLocalImages, loadRemoteImages, localTarget, resolveAgainst } from '../../lib/content/assets';
+import { isAbsoluteLocalLink, isRelative, loadLocalImages, loadRemoteImages, LOCAL_LINK_FRAGMENT, localTarget, resolveAgainst } from '../../lib/content/assets';
 import { emojiLoaded, hasShortcode, loadEmoji } from '../../lib/content/emoji';
 import { renderMath } from '../../lib/content/math';
 import ImageViewer from './ImageViewer.vue';
@@ -42,7 +42,7 @@ const streamRender = props.streaming ? createStreamRenderer() : null;
 const rendered = computed(() => {
   void emojiTick.value;
   if (streamRender && props.markdown !== undefined) return streamRender(props.markdown, props.breaks, emojiTick.value);
-  return renderRich({ markdown: props.markdown, html: props.html, breaks: props.breaks });
+  return renderRich({ markdown: props.markdown, html: props.html, breaks: props.breaks, localLinks: !!props.basePath });
 });
 
 let generation = 0;
@@ -88,7 +88,7 @@ async function copyCode(button: Element) {
 }
 
 async function openLocal(raw: string): Promise<boolean> {
-  if (!props.basePath || !isRelative(raw)) return false;
+  if (!props.basePath || (!isRelative(raw) && !isAbsoluteLocalLink(raw))) return false;
   const target = localTarget(props.basePath, raw);
   if (!target) return true;
   if (props.variant === 'document' && MARKDOWN_LINK.test(target.path)) {
@@ -173,6 +173,15 @@ async function onClick(event: MouseEvent) {
   const raw = anchor.getAttribute('href') ?? '';
   event.preventDefault();
   linkFailure.value = '';
+  if (raw.startsWith(LOCAL_LINK_FRAGMENT)) {
+    try {
+      const local = decodeURIComponent(raw.slice(LOCAL_LINK_FRAGMENT.length));
+      if (isAbsoluteLocalLink(local)) await openLocal(local);
+    } catch (error) {
+      linkFailure.value = describeError(error);
+    }
+    return;
+  }
   if (raw.startsWith('#')) {
     jumpTo(decodeURIComponent(raw.slice(1)));
     return;

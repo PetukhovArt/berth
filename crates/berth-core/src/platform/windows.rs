@@ -38,12 +38,34 @@ pub fn lead_process_tree(command: &mut tokio::process::Command) -> &mut tokio::p
 }
 
 pub fn open_path(path: &Path) -> io::Result<()> {
-    Command::new("cmd")
-        .args(["/c", "start", ""])
-        .arg(path)
-        .no_window()
-        .spawn()
-        .map(drop)
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let path: PathBuf = path.components().collect();
+    let mut terminated_path: Vec<u16> = path.as_os_str().encode_wide().collect();
+    if terminated_path.contains(&0) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "path contains NUL",
+        ));
+    }
+    terminated_path.push(0);
+    let result = unsafe {
+        ShellExecuteW(
+            null_mut(),
+            null(),
+            terminated_path.as_ptr(),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        )
+    } as isize;
+    if result <= 32 {
+        return Err(io::Error::other(format!("ShellExecuteW returned {result}")));
+    }
+    Ok(())
 }
 
 pub fn open_url(url: &str) -> io::Result<()> {
