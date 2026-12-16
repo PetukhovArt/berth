@@ -166,6 +166,8 @@ export const chat: Translation<typeof en> = {
   dictateWithKey: 'Начать диктовку ({key})',
   voiceWithKey: 'Голосовой диалог ({key})',
   recording: 'Запись',
+  dictationBand: 'Диктовка',
+  voiceBand: 'Голосовой режим',
   finishRecording: 'Остановить запись и вставить в черновик',
   discardRecording: 'Отменить запись',
   recordingDiscarded: 'Запись отменена',

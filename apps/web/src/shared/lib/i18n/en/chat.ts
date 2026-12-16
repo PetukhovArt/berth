@@ -163,6 +163,8 @@ export const chat = {
   dictateWithKey: 'Start dictation ({key})',
   voiceWithKey: 'Voice mode ({key})',
   recording: 'Recording',
+  dictationBand: 'Dictation',
+  voiceBand: 'Voice mode',
   finishRecording: 'Stop recording and insert into draft',
   discardRecording: 'Discard recording',
   recordingDiscarded: 'Recording discarded',

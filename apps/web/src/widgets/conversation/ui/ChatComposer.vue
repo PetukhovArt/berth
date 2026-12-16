@@ -259,7 +259,7 @@ const voiceStatus = computed(() => {
   if (voice.phase.value === 'wait') return t('agents.sessionView.chatVoiceWaiting');
   if (voice.phase.value === 'speak') return t('agents.sessionView.chatVoiceSpeaking');
   if (voice.muted.value) return t('agents.sessionView.chatVoiceMuted');
-  return talk.transcript.value ? t('chat.heard', { text: talk.transcript.value }) : t('agents.sessionView.chatVoiceListening');
+  return t('agents.sessionView.chatVoiceListening');
 });
 const talkNote = computed(() => {
   if (recording.value) return t('chat.recording');
@@ -562,7 +562,13 @@ function onKey(event: KeyboardEvent) {
     return;
   }
   if (onSlashKey(event)) return;
-  if (event.key === 'Tab' && event.shiftKey && !event.isComposing && cycleMode()) {
+  if (voice.active.value && event.key === 'Escape' && !event.isComposing) {
+    event.preventDefault();
+    event.stopPropagation();
+    endVoiceToDraft();
+    return;
+  }
+  if (!capturing.value && !voice.active.value && event.key === 'Tab' && event.shiftKey && !event.isComposing && cycleMode()) {
     event.preventDefault();
     return;
   }
@@ -637,15 +643,21 @@ function endVoice() {
   freeMicrophone();
 }
 
+function endVoiceToDraft() {
+  endVoice();
+  focusDraft();
+}
+
 function toggleVoice() {
   if (voice.active.value) {
-    endVoice();
+    endVoiceToDraft();
     return;
   }
   if (!showVoice.value || capturing.value) return;
   notice.value = '';
   releaseWake = claimChatMic(releaseCapture);
   voice.start();
+  void nextTick(() => recordStrip.value?.focusStop());
 }
 
 const recordStrip = useTemplateRef<InstanceType<typeof ChatVoiceStrip>>('recordStrip');
@@ -671,26 +683,12 @@ onDeactivated(releaseCapture);
 
 <template>
   <form class="composer" data-testid="chat-composer" :data-phone="phone || undefined" @submit.prevent="sendDraft">
-    <ChatVoiceStrip
-      v-if="preparingVoice"
-      mode="prepare"
-      :status="preparationStatus"
-      :progress="download && !download.verifying ? download.percent : null"
-      @discard="cancelPreparation"
-    />
-    <ChatVoiceStrip
-      v-else-if="voice.active.value"
-      mode="live"
-      :phase="voice.phase.value"
-      :status="voiceStatus"
-      :listening="listening"
-      :muted="voice.muted.value"
-      @mute="voice.toggleMute"
-      @discard="endVoice"
-      @stop="voice.skipSpeech"
-    />
-    <p v-if="!preparingVoice && !recording && talkNote" class="talk-note" data-testid="chat-talk-note" role="status">{{ talkNote }}</p>
+    <p v-if="!preparingVoice && !capturing && talkNote" class="talk-note" data-testid="chat-talk-note" role="status">{{ talkNote }}</p>
     <div class="box" @dragover.prevent @drop.prevent="onDrop">
+      <ChatVoiceStrip v-if="preparingVoice" ref="recordStrip" mode="prepare" :status="preparationStatus" :progress="download && !download.verifying ? download.percent : null" @discard="cancelPreparation" />
+      <ChatVoiceStrip v-else-if="recording" ref="recordStrip" mode="record" :status="talkNote" :elapsed="elapsed" @stop="toggleDictation" @discard="discardRecording" />
+      <ChatVoiceStrip v-else-if="voice.active.value" ref="recordStrip" mode="live" :phase="voice.phase.value" :status="voiceStatus" :listening="listening" :muted="voice.muted.value" :interim="talk.transcript.value" @mute="voice.toggleMute" @discard="endVoiceToDraft" @stop="voice.skipSpeech" />
+      <ChatVoiceStrip v-else-if="talk.recognising.value" mode="prepare" :status="talkNote" @discard="discardRecording" />
       <ul v-if="slashOpen && !capturing" :id="listId" ref="slashList" class="slash" role="listbox" :aria-label="t(popupKind === 'mention' ? 'chat.mention.list' : 'chat.slash.list')" :data-testid="popupKind === 'mention' ? 'chat-mention-list' : 'chat-slash-list'">
         <li v-for="(item, index) in popupItems" :id="`${listId}-${index}`" :key="item.key" class="slash-item" role="option" :aria-selected="index === active" :data-name="item.key" :data-testid="popupKind === 'mention' ? 'chat-mention-item' : 'chat-slash-item'" @pointerdown.prevent @click="pickItem(item)">
           <span class="slash-name">{{ item.label }}</span>
@@ -713,7 +711,6 @@ onDeactivated(releaseCapture);
       </div>
       <pre v-if="quotePreview" :id="quotePreviewId" class="quote-preview" tabindex="0" role="region" :aria-label="t('agents.sessionView.chatQuotePreview', { label: quotePreview.label })" data-testid="chat-quote-preview" @keydown.esc.stop.prevent="closeQuotePreview">{{ quotePreview.text }}</pre>
       <div class="field">
-        <ChatVoiceStrip v-if="recording" ref="recordStrip" mode="record" :status="talkNote" :elapsed="elapsed" @stop="toggleDictation" @discard="discardRecording" />
         <div v-if="!recording && showSkillMirror" ref="skillMirror" class="skill-mirror" :style="{ width: inputWidth ? inputWidth + 'px' : '100%' }" aria-hidden="true">
           <template v-for="(part, index) in promptParts" :key="index"><mark v-if="part.skill || part.command" :class="{ command: part.command }" :data-testid="part.command ? 'chat-prompt-command' : 'chat-prompt-skill'">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>{{ draft.endsWith('\n') ? '\u200b' : '' }}
         </div>
@@ -773,10 +770,10 @@ onDeactivated(releaseCapture);
           <VButton v-else-if="talkNeedsSetup" v-tooltip="t('voice.settings.setup.chatHint')" class="talk blocked vr-compact-icon" text severity="secondary" rounded size="small" :aria-label="t('voice.settings.setup.chatHint')" data-testid="chat-talk-setup" @click="openSettings('voice')">
             <template #icon><Mic :size="14" /></template>
           </VButton>
-          <VButton v-else-if="showTalk && !recording" v-tooltip.top="dictateTooltip" class="talk vr-compact-icon" text severity="secondary" size="small" :disabled="capturing || voice.active.value" :aria-label="dictateLabel" data-testid="chat-talk" @click="toggleDictation">
+          <VButton v-else-if="showTalk && !capturing && !voice.active.value" v-tooltip.top="dictateTooltip" class="talk vr-compact-icon" text severity="secondary" size="small" :disabled="capturing || voice.active.value" :aria-label="dictateLabel" data-testid="chat-talk" @click="toggleDictation">
             <template #icon><Mic :size="14" /></template>
           </VButton>
-          <VButton v-if="showVoice" v-tooltip="liveLabel" class="talk vr-compact-icon" text severity="secondary" size="small" :disabled="capturing" :aria-pressed="voice.active.value" :aria-label="liveLabel" data-testid="chat-voice-start" @click="toggleVoice">
+          <VButton v-if="showVoice && !capturing && !voice.active.value" v-tooltip="liveLabel" class="talk vr-compact-icon" text severity="secondary" size="small" :disabled="capturing" :aria-pressed="voice.active.value" :aria-label="liveLabel" data-testid="chat-voice-start" @click="toggleVoice">
             <template #icon><Radio :size="14" /></template>
           </VButton>
           <VButton v-if="phone" class="talk vr-compact-icon" text severity="secondary" size="small" :aria-label="t('chat.quick.more')" aria-haspopup="menu" data-testid="chat-quick-more" @click="quickMenu?.toggle($event)">
@@ -818,6 +815,7 @@ onDeactivated(releaseCapture);
 }
 
 .box {
+  container: voice-composer / inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
