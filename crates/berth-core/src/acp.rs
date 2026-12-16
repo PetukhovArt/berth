@@ -302,6 +302,8 @@ pub struct QueueId(pub u64);
 pub struct QueuedPrompt {
     pub id: QueueId,
     pub prompt: PromptInput,
+    #[serde(skip)]
+    pub internal_notice: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

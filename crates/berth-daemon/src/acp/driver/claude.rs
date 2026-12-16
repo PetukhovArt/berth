@@ -12,7 +12,7 @@ use super::translator::{
 };
 use super::Driver;
 use crate::acp::providers::AcpProvider;
-use crate::acp::wire::{Host, LaunchSpec, Wire};
+use crate::acp::wire::{Host, LaunchSpec, ProfileLaunch, Wire};
 use crate::agent::claude::window::{claude_window, learn_claude_window};
 use crate::context_fill::claude_prompt_tokens;
 use anyhow::{anyhow, bail, ensure, Result};
@@ -286,7 +286,7 @@ impl ClaudeTranslator {
             args,
             cwd: self.cwd.clone(),
             env: vec![("CLAUDE_CODE_ENABLE_TODO_TOOLS".into(), "true".into())],
-            claude_profile_dir: self.profile_dir.clone(),
+            profile: self.profile_dir.clone().map(ProfileLaunch::Claude),
         }
     }
 
@@ -994,7 +994,7 @@ mod tests {
         let mut own = prepare(&a);
         assert_eq!(own.transcript(), Some(transcript));
         let own = own.spec();
-        assert_eq!(own.claude_profile_dir, Some(a));
+        assert!(matches!(own.profile.as_ref(), Some(ProfileLaunch::Claude(dir)) if dir == &a));
         assert!(own
             .args
             .windows(2)
@@ -1003,7 +1003,7 @@ mod tests {
         let mut other = prepare(&b);
         assert_eq!(other.transcript(), None);
         let other = other.spec();
-        assert_eq!(other.claude_profile_dir, Some(b));
+        assert!(matches!(other.profile.as_ref(), Some(ProfileLaunch::Claude(dir)) if dir == &b));
         assert!(!other.args.iter().any(|arg| arg == "--resume"));
     }
 

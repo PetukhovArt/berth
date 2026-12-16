@@ -43,18 +43,27 @@ const nameOf = (value: string, name: string) => {
   return key ? t(key) : name;
 };
 const short = (name: string) => (props.kind === 'model' ? name.replace(/\s*\([^()]*\)$/, '') || name : name);
-const full = computed(() => nameOf(props.option.current, props.option.choices.find((choice) => choice.value === props.option.current)?.name ?? props.option.current));
-const current = computed(() => short(full.value));
+const selected = computed(() => props.option.choices.find((choice) => choice.value === props.option.current));
+const defaultModelName = computed(() => {
+  if (props.kind !== 'model') return undefined;
+  const defaultChoice = props.option.choices.find((choice) => choice.value === 'default');
+  const advertised = defaultChoice?.description?.split(' · ', 1)[0]?.trim();
+  return advertised && props.option.choices.find((choice) => choice.value !== 'default' && choice.name === advertised)?.name;
+});
+const full = computed(() => nameOf(props.option.current, selected.value?.name ?? props.option.current));
+const current = computed(() => props.option.current === 'default' && defaultModelName.value ? defaultModelName.value : short(full.value));
 const severity = computed(() => (props.kind === 'mode' ? (MODE_SEVERITY[props.option.current] ?? 'secondary') : 'secondary'));
 const title = computed(() => {
-  const name = props.kind === 'mode' ? t('chat.mode.title') : current.value === full.value ? props.option.name : `${props.option.name} · ${full.value}`;
+  const name = props.kind === 'mode' ? t('chat.mode.title')
+    : props.option.current === 'default' && defaultModelName.value ? `${props.option.name} · ${defaultModelName.value} · ${full.value}`
+    : current.value === full.value ? props.option.name : `${props.option.name} · ${full.value}`;
   if (props.option.applies === 'next_start') return `${name} · ${t('chat.option.applyOnRestart')}`;
   return props.kind === 'mode' ? `${name} · ${t('chat.mode.cycle')}` : name;
 });
 
 const choices = computed(() =>
   props.option.choices.map((choice) => {
-    const label = nameOf(choice.value, choice.name);
+    const label = choice.value === 'default' && defaultModelName.value ? `${choice.name} · ${defaultModelName.value}` : nameOf(choice.value, choice.name);
     const tier = props.kind === 'model' ? tierOf(choice.value, label, choice.description) : null;
     return {
       value: choice.value,

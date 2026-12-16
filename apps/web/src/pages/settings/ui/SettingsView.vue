@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, shallowRef, watch, type Component } from 'vue';
-import { ArrowLeft, Bell, Bot, ExternalLink, FileJson, History, Keyboard, MessageSquare, Mic, Palette, Plug, RefreshCw, Search, SlidersHorizontal, Smartphone, SquareTerminal, Users, Waypoints } from '../../../shared/ui/icons';
-import { VButton, VInputText, VListbox, VMessage, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { ArrowLeft, Bell, Bot, ExternalLink, FileJson, Keyboard, MessageSquare, Mic, Palette, Plug, RefreshCw, Search, SessionsIcon, SlidersHorizontal, Smartphone, SquareTerminal, Users, Waypoints, X } from '../../../shared/ui/icons';
+import { VButton, VDialog, VInputText, VListbox, VMessage, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { ConnectorsPanel } from '../../../features/manage-connectors';
 import { RouterPanel } from '../../../features/edit-router';
 import { ChatBridgePanel } from '../../../features/chat-bridge';
@@ -12,6 +12,7 @@ import BackBar from '../../../shared/ui/BackBar.vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { withViewTransition } from '../../../shared/ui/motion/motion';
 import { leaveSettings, requestedSettingsCategory, viewBeforeSettings } from '../../../shared/model/nav';
+import { selectSettingsPreview, settingsPreview } from '../../../shared/model/settingsPreview';
 import { useDock } from '../../../shared/model/dock';
 import SettingRow from './SettingRow.vue';
 import SectionToggle from '../../../shared/ui/SectionToggle.vue';
@@ -38,9 +39,11 @@ const category = shallowRef<CategoryId>('appearance');
 const rawMode = shallowRef(false);
 const picked = shallowRef(false);
 
-const CATEGORY_ICONS: Record<CategoryId, Component> = { appearance: Palette, terminal: SquareTerminal, sessions: History, voice: Mic, providers: Bot, router: Waypoints, connectors: Plug, chat: MessageSquare, team: Users, remote: Smartphone, app: RefreshCw, keymap: Keyboard, notifications: Bell };
+const CATEGORY_ICONS: Record<CategoryId, Component> = { appearance: Palette, terminal: SquareTerminal, sessions: SessionsIcon, voice: Mic, providers: Bot, router: Waypoints, connectors: Plug, chat: MessageSquare, team: Users, remote: Smartphone, app: RefreshCw, keymap: Keyboard, notifications: Bell };
 
 const phone = useIsPhone();
+const preview = computed(() => phone.value ? null : settingsPreview.value);
+const dialogPreview = computed(() => preview.value === 'dialog');
 const categoryOptions = computed(() => CATEGORIES.map((entry) => ({ value: entry.id, label: t(entry.label) })));
 const normalizedQuery = computed(() => query.value.trim().toLowerCase());
 const activeCategory = computed(() => (rawMode.value || normalizedQuery.value || (phone.value && !picked.value) ? null : category.value));
@@ -149,6 +152,7 @@ const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditabl
 const OPEN_OVERLAY = '[role="dialog"], [role="menu"], .p-overlay-mask, .p-popover, .p-select-overlay, .p-multiselect-overlay, .p-contextmenu';
 
 function onEscape(event: KeyboardEvent) {
+  if (dialogPreview.value) return;
   if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
   if (event.target instanceof Element && event.target.closest(EDITABLE)) return;
   if ([...document.querySelectorAll(OPEN_OVERLAY)].some((overlay) => overlay.getClientRects().length > 0)) return;
@@ -157,12 +161,22 @@ function onEscape(event: KeyboardEvent) {
 
 onMounted(() => window.addEventListener('keydown', onEscape));
 onUnmounted(() => window.removeEventListener('keydown', onEscape));
+
+function onShellVisibility(visible: boolean) {
+  if (dialogPreview.value && !visible) void leaveSettings();
+}
 </script>
 
 <template>
-  <section class="page" data-testid="settings-view" :data-detail="headerHidden" :aria-label="t('settings.title')">
+  <component
+    :is="dialogPreview ? VDialog : 'div'"
+    v-bind="dialogPreview ? { visible: true, modal: true, showHeader: false, dismissableMask: true, class: 'settings-preview-dialog', 'aria-label': t('settings.title') } : { class: 'inline-settings' }"
+    @update:visible="onShellVisibility"
+  >
+  <section class="page" data-testid="settings-view" :data-detail="headerHidden" :data-preview="preview" :aria-label="t('settings.title')">
     <header class="header vr-toolbar vr-master-only">
       <VButton
+        v-if="!dialogPreview"
         v-tooltip="t('settings.backTo', { name: backLabel })"
         class="back"
         size="small"
@@ -175,12 +189,16 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
         <ArrowLeft :size="14" />
         <span class="back-label">{{ backLabel }}</span>
       </VButton>
-      <span class="divider" role="separator" aria-orientation="vertical" />
+      <span v-if="!dialogPreview" class="divider" role="separator" aria-orientation="vertical" />
       <h1><SlidersHorizontal :size="18" />{{ t('settings.title') }}</h1>
       <label class="search">
         <Search :size="16" aria-hidden="true" />
         <VInputText v-model="query" class="search-input vr-outline-field" size="small" :placeholder="t('settings.search')" :aria-label="t('settings.search')" data-testid="settings-search" @keydown="onSearchKey" />
       </label>
+      <div v-if="preview" class="preview-switch" role="group" :aria-label="t('settings.layoutPreview.label')">
+        <VButton type="button" size="small" severity="secondary" :outlined="preview === 'column'" :text="preview !== 'column'" :label="t('settings.layoutPreview.column')" :aria-pressed="preview === 'column'" data-testid="settings-preview-column" @click="selectSettingsPreview('column')" />
+        <VButton type="button" size="small" severity="secondary" :outlined="dialogPreview" :text="!dialogPreview" :label="t('settings.layoutPreview.dialog')" :aria-pressed="dialogPreview" data-testid="settings-preview-dialog" @click="selectSettingsPreview('dialog')" />
+      </div>
       <VButton
         :label="rawMode ? t('settings.backToSettings') : t('settings.openJson')"
         size="small"
@@ -191,10 +209,23 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
         <template #icon><FileJson :size="14" /></template>
       </VButton>
       <span v-tooltip="canOpenExternal ? t('settings.openExternalTitle') : t('settings.appOnly')" class="hint-host">
-        <VButton :label="t('settings.openExternal')" size="small" severity="secondary" text :disabled="!canOpenExternal" data-testid="settings-open-external" @click="openExternal">
+        <VButton :label="preview ? undefined : t('settings.openExternal')" :aria-label="t('settings.openExternal')" :class="{ 'vr-compact-icon': preview }" size="small" severity="secondary" text :disabled="!canOpenExternal" data-testid="settings-open-external" @click="openExternal">
           <template #icon><ExternalLink :size="14" /></template>
         </VButton>
       </span>
+      <VButton
+        v-if="dialogPreview"
+        v-tooltip="t('settings.backTo', { name: backLabel })"
+        class="preview-close"
+        size="small"
+        text
+        severity="secondary"
+        :aria-label="t('settings.backTo', { name: backLabel })"
+        data-testid="settings-back"
+        @click="leaveSettings()"
+      >
+        <template #icon><X :size="14" /></template>
+      </VButton>
     </header>
 
     <div class="notices">
@@ -284,9 +315,61 @@ onUnmounted(() => window.removeEventListener('keydown', onEscape));
       </div>
     </div>
   </section>
+  </component>
 </template>
 
 <style scoped>
+.inline-settings {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+:global(.settings-preview-dialog.p-dialog) {
+  width: min(58rem, calc(100vw - 3rem));
+  max-height: calc(100dvh - 3rem);
+}
+
+:global(.settings-preview-dialog > .p-dialog-content) {
+  display: flex;
+  min-height: 0;
+  padding: 0;
+}
+
+.page[data-preview='dialog'] {
+  height: min(42rem, calc(100dvh - 3rem));
+}
+
+.page[data-preview='dialog'] .categories {
+  overflow: auto;
+}
+
+.page[data-preview] .header {
+  flex-wrap: wrap;
+  gap: var(--vr-space-2);
+  padding-block: var(--vr-space-2);
+}
+
+.preview-close {
+  margin-inline-start: auto;
+}
+
+.preview-switch {
+  display: inline-flex;
+  flex: none;
+  gap: var(--vr-space-1);
+}
+
+.page[data-preview] .list > * {
+  width: min(100%, 42rem);
+  margin-inline: auto;
+}
+
+.page[data-preview] .list :deep(.vr-field > :last-child) {
+  flex-basis: 13rem;
+}
+
 .page {
   display: flex;
   flex: 1;

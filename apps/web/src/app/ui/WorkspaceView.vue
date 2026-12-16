@@ -14,7 +14,8 @@ import { useIsPhone } from '../../shared/ui/kit';
 import { Sidebar } from '../../widgets/project-tree';
 import { TitleBar } from '../../widgets/title-bar';
 import { ChangesDialog, ReleaseDialog, UpdateDialog } from '../../features/update';
-import { view, type View } from '../../shared/model/nav';
+import { view, viewBeforeSettings, type View } from '../../shared/model/nav';
+import { settingsPreview } from '../../shared/model/settingsPreview';
 import { firstRunActive } from '../../shared/model/firstRun';
 import { isDark, toggleTheme } from '../../shared/ui/appearance';
 import { openReview, reviveReview } from '../../entities/merge-request';
@@ -33,6 +34,7 @@ const JiraView = defineAsyncComponent(() => import('../../pages/jira').then((m) 
 
 const inTauri = '__TAURI_INTERNALS__' in window;
 const mobile = useIsPhone();
+const visibleView = computed<View>(() => view.value.kind === 'settings' && !mobile.value && settingsPreview.value === 'dialog' ? viewBeforeSettings.value ?? { kind: 'agents' } : view.value);
 const berth = useBerth();
 const launch = useLaunch(berth);
 const launching = computed(() => view.value.kind === 'agents' && launch.value.kind !== 'ready');
@@ -75,11 +77,11 @@ watch(
       <main class="pane vt-main">
         <PhoneHeader v-if="mobile" />
         <KeepAlive include="AgentsView">
-          <AgentsView v-if="view.kind === 'agents'" />
-          <JiraView v-else-if="view.kind === 'jira'" />
-          <ConfluenceView v-else-if="view.kind === 'confluence'" />
-          <SettingsView v-else />
+          <AgentsView v-if="visibleView.kind === 'agents'" />
+          <JiraView v-else-if="visibleView.kind === 'jira'" />
+          <ConfluenceView v-else-if="visibleView.kind === 'confluence'" />
         </KeepAlive>
+        <SettingsView v-if="view.kind === 'settings'" />
       </main>
       <MobileNav v-if="mobile" class="mobile-nav" />
       <AttentionToasts v-if="inTauri" />

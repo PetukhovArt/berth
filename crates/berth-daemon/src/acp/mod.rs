@@ -3,6 +3,7 @@ mod catalog;
 mod chat;
 pub mod conn;
 mod driver;
+use driver::codex_profile;
 mod extensions;
 mod fallback;
 mod files;
@@ -251,10 +252,10 @@ impl Daemon {
     ) -> Result<EntityId> {
         let config = crate::config::Config::load();
         let provider = providers::resolve_enabled(&config.providers, provider_id)?;
-        if berth_core::claude_profiles::is_profile(provider_id) {
+        if berth_core::AgentKind::is_named_profile(provider_id) {
             anyhow::ensure!(
                 launch.access.is_none() && launch.role.is_none(),
-                "Claude profiles are only available for personal chat sessions"
+                "Named accounts are only available for personal chat sessions"
             );
         }
         let access = crate::model_access::gate(
@@ -765,8 +766,9 @@ impl Daemon {
         });
         self.acp_flush_tail(agent_id, live);
         self.acp.persist.flush(&self.store, agent_id);
-        if !self.acp.remove_if_same(agent_id, live)
-            && (self.acp.is_live(agent_id) || !self.is_acp_agent(agent_id))
+        let removed = self.acp.remove_if_same(agent_id, live);
+        if codex_profile::switching(agent_id)
+            || (!removed && (self.acp.is_live(agent_id) || !self.is_acp_agent(agent_id)))
         {
             return;
         }

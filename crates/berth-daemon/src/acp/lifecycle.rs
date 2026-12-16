@@ -183,7 +183,7 @@ impl Daemon {
         if !caps.mcp_status {
             let mut list = mcp::configured(&servers);
             if !self.acp.skip_terminal_spawn.load(Ordering::SeqCst)
-                && !berth_core::claude_profiles::is_profile(&live.provider_id)
+                && !berth_core::AgentKind::is_named_profile(&live.provider_id)
             {
                 let kind = berth_core::AgentKind::of_provider(&live.provider_id);
                 let paths = crate::agent::of(kind).catalog.mcp_config_home_paths;
@@ -227,11 +227,14 @@ impl Daemon {
                     }
                 }
             }
-            if berth_core::claude_profiles::is_profile(&live.provider_id) {
+            if berth_core::AgentKind::is_named_profile(&live.provider_id)
+                || super::codex_profile::switching(agent_id)
+            {
                 return Err(RpcError::Remote {
                     code: 0,
-                    message: "Claude could not resume this conversation in its original account."
-                        .into(),
+                    message:
+                        "The agent could not resume this conversation with the selected account."
+                            .into(),
                 });
             }
         }

@@ -195,7 +195,7 @@ pub(crate) struct ContainerHost {
 impl Host for ContainerHost {
     fn spawn(&self, spec: LaunchSpec) -> Result<Wire> {
         anyhow::ensure!(
-            spec.claude_profile_dir.is_none(),
+            spec.profile.is_none(),
             "A local Claude account cannot run in a container"
         );
         let home = home_of(&self.agent);
@@ -578,7 +578,7 @@ mod tests {
             args: vec!["-p".into()],
             cwd: checkout.clone(),
             env: vec![("CLAUDE_CODE_ENABLE_TODO_TOOLS".into(), "true".into())],
-            claude_profile_dir: None,
+            profile: None,
         };
 
         let args = run_args(&line_for(&agent, &offer, &checkout, &home, &passed), &spec);
@@ -653,7 +653,7 @@ mod tests {
             args: vec!["-c".into(), probe],
             cwd: checkout.clone(),
             env: Vec::new(),
-            claude_profile_dir: None,
+            profile: None,
         };
         let mut line = line_for(&agent, &offer, &checkout, &home, &[]);
         line.network = NO_NETWORK;

@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 pub struct ProvidersConfig {
     pub acp: BTreeMap<String, AcpProviderOverride>,
     pub claude_profiles: BTreeMap<String, String>,
+    pub codex_profiles: BTreeMap<String, String>,
     pub claude_profile_git_hosts: BTreeMap<String, Vec<String>>,
     #[serde(flatten)]
     pub native: BTreeMap<String, serde_json::Value>,
@@ -71,11 +72,8 @@ pub fn ensure_git_scope(config: &ProvidersConfig, id: &str, repo: &std::path::Pa
     else {
         return Ok(());
     };
-    let allowed = berth_core::git_remote::git_origin_host(repo).is_some_and(|origin| {
-        hosts.iter().any(|host| {
-            berth_core::git_remote::normalize_git_host(host).as_deref() == Some(origin.as_str())
-        })
-    });
+    let allowed = berth_core::git_remote::git_origin_scope(repo)
+        .is_some_and(|origin| hosts.iter().any(|scope| origin.matches(scope)));
     anyhow::ensure!(
         allowed,
         host_text!(
@@ -90,16 +88,27 @@ pub fn resolve(config: &ProvidersConfig, id: &str) -> Option<AcpProvider> {
     if id == RETIRED_GEMINI_PROVIDER {
         return None;
     }
-    if berth_core::claude_profiles::is_profile(id) {
-        let name = config.claude_profiles.get(id)?;
-        let base_id = AgentKind::of_provider(id).as_str();
-        let claude = BUILT_IN.iter().find(|provider| provider.id == base_id)?;
+    let named_kind = AgentKind::is_named_profile(id).then(|| AgentKind::of_provider(id));
+    if let Some(kind) = named_kind {
+        let name = if berth_core::claude_profiles::is_profile(id) {
+            config.claude_profiles.get(id).map(String::as_str)
+        } else if berth_core::codex_profiles::is_profile(id) {
+            config.codex_profiles.get(id).map(String::as_str)
+        } else {
+            config
+                .native
+                .get(berth_core::cli_profiles::config_key(kind))
+                .and_then(|profiles| profiles.get(id))
+                .and_then(serde_json::Value::as_str)
+        }?;
+        let base_id = kind.as_str();
+        let base = BUILT_IN.iter().find(|provider| provider.id == base_id)?;
         return Some(AcpProvider {
             id: id.into(),
-            name: name.clone(),
-            command: claude.command.into(),
-            args: claude.args.iter().map(|arg| arg.to_string()).collect(),
-            driver: claude.driver.into(),
+            name: name.into(),
+            command: base.command.into(),
+            args: base.args.iter().map(|arg| arg.to_string()).collect(),
+            driver: base.driver.into(),
             enabled: true,
         });
     }

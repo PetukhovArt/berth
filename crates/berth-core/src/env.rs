@@ -119,6 +119,13 @@ pub fn home_dir() -> Option<PathBuf> {
         .or_else(|| crate::platform::profile_home().filter(|p| !p.as_os_str().is_empty()))
 }
 
+pub fn expand_home_dir(path: &std::path::Path) -> PathBuf {
+    match (path.strip_prefix("~"), home_dir()) {
+        (Ok(rest), Some(home)) => home.join(rest),
+        _ => path.to_path_buf(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

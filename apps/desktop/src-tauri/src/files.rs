@@ -305,7 +305,7 @@ fn collect_dirs(root: &Path) -> Result<Vec<String>, String> {
 
 pub async fn fs_list_dirs(root: String) -> Result<Vec<String>, String> {
     spawn_blocking(move || {
-        let root = PathBuf::from(root);
+        let root = berth_core::env::expand_home_dir(Path::new(&root));
         if !root.is_dir() {
             return Err(crate::host_text!("notAFolder", path = root.display()));
         }

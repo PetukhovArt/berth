@@ -15,7 +15,7 @@ const berth = useBerth();
 const mode = shallowRef<Mode>('idle');
 const clones = shallowRef<Clone[]>([]);
 const menu = useTemplateRef<InstanceType<typeof VMenu>>('menu');
-const manual = useTemplateRef<{ openAdd: () => Promise<void> }>('manual');
+const manual = useTemplateRef<InstanceType<typeof ProjectActions>>('manual');
 const { error, busy, run, clear } = useAction();
 
 const fallbackWorkspace = computed(() => berth?.tree.value[0]?.id);
@@ -43,7 +43,7 @@ async function start() {
   }
   mode.value = 'manual';
   await nextTick();
-  await manual.value?.openAdd();
+  manual.value?.openAdd();
 }
 
 function cancel() {

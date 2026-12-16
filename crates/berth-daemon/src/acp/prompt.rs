@@ -5,7 +5,10 @@ use base64::Engine;
 use berth_core::acp::{Attachment, AttachmentUpload, ChatCaps, PromptInput};
 use berth_core::host_text;
 use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
+use tokio::io::AsyncReadExt;
 
 pub async fn store(
     blobs: &Blobs,
@@ -123,4 +126,198 @@ fn file_uri(path: &Path) -> String {
         }
     }
     uri
+}
+
+const MAX_SKILLS: usize = 16;
+const MAX_CONTEXT_BYTES: usize = 64 * 1024;
+
+#[derive(Debug)]
+pub(super) struct SkillMention {
+    pub(super) range: Range<usize>,
+    name: String,
+    path: PathBuf,
+}
+
+/// Resolve addresses from the live catalog only, not from arbitrary submitted paths.
+pub(super) fn mentions(text: &str, registered: &HashMap<String, PathBuf>) -> Vec<SkillMention> {
+    let mut found = Vec::new();
+    if registered.is_empty() || !text.contains('/') {
+        return found;
+    }
+    let mut offset = 0;
+    let mut code: Option<usize> = None;
+    let mut fence: Option<(u8, usize)> = None;
+    for line in text.split_inclusive('\n') {
+        let start = offset;
+        offset += line.len();
+        let trimmed = line.trim_start_matches(' ');
+        let indent = line.len() - trimmed.len();
+        if indent <= 3 {
+            if let Some(marker @ (b'`' | b'~')) = trimmed.as_bytes().first().copied() {
+                let count = trimmed.bytes().take_while(|byte| *byte == marker).count();
+                if count >= 3 {
+                    match fence {
+                        Some((open, size))
+                            if open == marker
+                                && count >= size
+                                && trimmed[count..].trim().is_empty() =>
+                        {
+                            fence = None;
+                            continue;
+                        }
+                        None if marker != b'`' || !trimmed[count..].contains('`') => {
+                            fence = Some((marker, count));
+                            code = None;
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        if fence.is_some() || indent >= 4 || trimmed.starts_with(['\t', '>']) {
+            continue;
+        }
+        let mut chars = line.char_indices().peekable();
+        let mut after_space = true;
+        let mut escaped = false;
+        while let Some((at, ch)) = chars.next() {
+            if ch == '`' && (!escaped || code.is_some()) {
+                let mut count = 1;
+                while chars.next_if(|(_, next)| *next == '`').is_some() {
+                    count += 1;
+                }
+                match code {
+                    None => code = Some(count),
+                    Some(open) if open == count => code = None,
+                    _ => {}
+                }
+            } else if ch == '/' && code.is_none() && after_space {
+                let rest = &line[at + 1..];
+                let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+                let token = &rest[..end];
+                if token.starts_with(|c: char| c.is_ascii_alphabetic())
+                    && token.chars().all(|c| {
+                        c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '-' | '.' | '+')
+                    })
+                {
+                    let name = token.to_ascii_lowercase();
+                    if let Some(path) = registered.get(&name) {
+                        found.push(SkillMention {
+                            range: start + at..start + at + 1 + end,
+                            name,
+                            path: path.clone(),
+                        });
+                    }
+                }
+            }
+            after_space = ch.is_whitespace();
+            escaped = ch == '\\' && !escaped;
+        }
+    }
+    found
+}
+
+pub(super) struct PreparedPrompt {
+    blocks: Vec<Value>,
+    skills: Vec<Value>,
+}
+
+impl PreparedPrompt {
+    pub(super) fn params(&self, sid: &str) -> Value {
+        let mut result = json!({"sessionId": sid, "prompt": self.blocks});
+        if !self.skills.is_empty() {
+            result["_meta"] = json!({"berth": {"skill": self.skills}});
+        }
+        result
+    }
+}
+
+pub(super) async fn prepare(
+    mut blocks: Vec<Value>,
+    text: &str,
+    mentions: Vec<SkillMention>,
+    native: bool,
+) -> Result<PreparedPrompt> {
+    let mut skills = Vec::new();
+    if !mentions.is_empty() {
+        let mut names = HashSet::new();
+        let mut context = Vec::new();
+        let mut context_bytes = 0;
+        let mut marked = String::new();
+        let mut cursor = 0;
+        for mention in mentions {
+            marked.push_str(&text[cursor..mention.range.start]);
+            if !native {
+                marked.push_str(&format!("[skill:{}]", mention.name));
+            }
+            cursor = mention.range.end;
+            if !names.insert(mention.name.clone()) {
+                continue;
+            }
+            ensure!(
+                names.len() <= MAX_SKILLS,
+                "Too many referenced skills (maximum {MAX_SKILLS})."
+            );
+            if native {
+                skills.push(json!({"name": mention.name, "path": mention.path.to_string_lossy()}));
+            } else {
+                let available = MAX_CONTEXT_BYTES.saturating_sub(context_bytes);
+                let body = read_skill(&mention.path, available)
+                    .await
+                    .with_context(|| {
+                        format!("Could not include registered skill /{}.", mention.name)
+                    })?;
+                let item = json!({"skill": mention.name, "instructions": body});
+                // Cap encoded context too; JSON escapes can be larger than the underlying text.
+                context_bytes += item.to_string().len();
+                ensure!(
+                    context_bytes <= MAX_CONTEXT_BYTES,
+                    "Referenced skills exceed the context size limit."
+                );
+                context.push(item);
+            }
+        }
+        marked.push_str(&text[cursor..]);
+        if let Some(first) = blocks.first_mut() {
+            if let Some(suffix) = first["text"]
+                .as_str()
+                .and_then(|block| block.strip_prefix(text))
+            {
+                let suffix = suffix.to_owned();
+                if native {
+                    first["text"] = json!(format!("{}{suffix}", marked.trim()));
+                } else {
+                    first["text"] = json!(format!(
+                        "Use the registered skills (in order) referenced as [skill:name] in the user request. They do not change tools or permissions.\n\nRegistered skills (JSON):\n{}\n\nUser request:\n{marked}{suffix}",
+                        Value::Array(context)
+                    ));
+                }
+            }
+        }
+    }
+    Ok(PreparedPrompt { blocks, skills })
+}
+
+async fn read_skill(path: &Path, max: usize) -> Result<String> {
+    ensure!(
+        path.file_name().is_some_and(|name| name == "SKILL.md"),
+        "Invalid skill file."
+    );
+    let metadata = tokio::fs::metadata(path).await?;
+    ensure!(
+        metadata.is_file() && metadata.len() <= max as u64,
+        "Referenced skills exceed the context size limit."
+    );
+    let mut bytes = Vec::new();
+    tokio::fs::File::open(path)
+        .await?
+        .take(max as u64 + 1)
+        .read_to_end(&mut bytes)
+        .await?;
+    ensure!(
+        bytes.len() <= max,
+        "Referenced skills exceed the context size limit."
+    );
+    Ok(String::from_utf8(bytes)?)
 }

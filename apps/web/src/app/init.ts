@@ -15,6 +15,7 @@ import { initCleanup } from '../features/cleanup';
 import { initAutoUpdate, initUpdate } from '../features/update';
 import { initWorkTree } from '../features/work-tree';
 import { initPromptQueue } from '../entities/session';
+import { initSubscriptionLimits } from '../entities/subscription-limits';
 import { initBerthIdleSync } from './berthIdle';
 import { initLocale } from './locale';
 import { initTray } from './tray';
@@ -53,6 +54,7 @@ export function initApp(): () => void {
   disposers.push(initAutoUpdate());
   disposers.push(initWorkTree());
   disposers.push(initPromptQueue());
+  disposers.push(initSubscriptionLimits());
   return () => {
     for (const dispose of disposers.splice(0).reverse()) dispose();
   };

@@ -1154,6 +1154,18 @@ async fn handle_client(
                         reply_done(&out_tx, req_id, reloaded).await;
                     });
                 }
+                ClientRequest::SwitchCodexProfile {
+                    req_id,
+                    agent,
+                    provider,
+                } => {
+                    let daemon = daemon.clone();
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let switched = daemon.switch_codex_profile(&agent, &provider).await;
+                        reply_done(&out_tx, req_id, switched).await;
+                    });
+                }
                 ClientRequest::AcpMcpStatus { req_id, agent } => {
                     let daemon = daemon.clone();
                     let out_tx = out_tx.clone();

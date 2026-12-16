@@ -5,23 +5,35 @@ import { Pencil, Plus } from '../../../shared/ui/icons';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import AiAccounts from './AiAccounts.vue';
 import ClaudeAccounts from './ClaudeAccounts.vue';
+import SubscriptionAccounts from './SubscriptionAccounts.vue';
 import { isDesktop } from '../../../bridge';
 import { useAiAccounts, type AiKind } from '../../../shared/api/connectors/ai';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { isClaudeProfile, isOfferedProvider, reloadProviders, removeAcpProvider, saveAcpProvider, useProviders, type Provider } from '../../../shared/api/providers';
+import { SUBSCRIPTION_FAMILIES, isNamedProfile, isOfferedProvider, profileFamily, reloadProviders, removeAcpProvider, saveAcpProvider, useProviders, type Provider, type SubscriptionFamily } from '../../../shared/api/providers';
 
 const { t } = useI18n();
 const providers = useProviders();
 const claudeAccounts = useTemplateRef<InstanceType<typeof ClaudeAccounts>[]>('claudeAccounts');
-const claudeControls = computed(() => claudeAccounts.value?.[0]);
-const hasClaudeProfiles = computed(() => isDesktop && providers.value.some(({ id }) => isClaudeProfile(id)));
+const subscriptionAccounts = useTemplateRef<InstanceType<typeof SubscriptionAccounts>[]>('subscriptionAccounts');
+function subscriptionFamily(groupId: string): SubscriptionFamily | null {
+  const id = groupId === 'grok_build' ? 'grok' : groupId;
+  return SUBSCRIPTION_FAMILIES.find((family) => family === id) ?? null;
+}
+const familyOf = (groupId: string) => groupId === 'claude' ? 'claude' : subscriptionFamily(groupId);
+const profileControl = (groupId: string) => groupId === 'claude'
+  ? claudeAccounts.value?.[0]
+  : subscriptionAccounts.value?.find((account) => account.family === subscriptionFamily(groupId));
+const hasProfiles = (id: string) => {
+  const family = familyOf(id);
+  return isDesktop && !!family && providers.value.some(({ id }) => profileFamily(id) === family);
+};
 const error = shallowRef<string | null>(null);
 const ai = useAiAccounts();
 const { accounts } = ai;
 const CLI_NAMES: Readonly<Record<string, AiKind | undefined>> = { claude: 'claude', codex: 'codex', antigravity: 'antigravity', grok: 'grok_build' };
 const groups = computed(() => {
   const groups = new Map<string, { id: string; name: string; kinds: AiKind[]; custom: Provider | null }>();
-  for (const provider of providers.value.filter((provider) => isOfferedProvider(provider) && !isClaudeProfile(provider.id))) {
+  for (const provider of providers.value.filter((provider) => isOfferedProvider(provider) && !isNamedProfile(provider.id))) {
     const kind = CLI_NAMES[provider.id];
     const id = kind ?? provider.id;
     const group = groups.get(id) ?? { id, name: provider.name, kinds: kind ? [kind] : [], custom: null };
@@ -81,29 +93,32 @@ async function remove(provider: Provider) {
   <div class="providers" data-testid="providers-panel">
     <VMessage v-if="error" severity="error" size="small" data-testid="providers-error">{{ error }}</VMessage>
     <p class="hint">{{ t('settings.providers.description') }}</p>
-    <section v-for="group in groups" :key="group.id" class="agent-card" :class="{ 'claude-multi': group.id === 'claude' && hasClaudeProfiles }" :data-testid="`agent-settings-${group.id}`">
+    <section v-for="group in groups" :key="group.id" class="agent-card" :class="{ 'multi-accounts': hasProfiles(group.id) }" :data-testid="`agent-settings-${group.id}`">
       <div class="agent-head">
         <h2 class="title">
           <HarnessIcon v-if="group.kinds.length" :harness="group.kinds[0] ?? group.id" :size="16" aria-hidden="true" />
           <span>{{ group.name }}</span>
         </h2>
         <VButton
-          v-if="group.id === 'claude' && isDesktop"
+          v-if="isDesktop && familyOf(group.id)"
           v-tooltip="t('settings.claudeAccounts.add')"
           class="profile-add"
           size="small"
           severity="secondary"
           text
           :aria-label="t('settings.claudeAccounts.add')"
-          :disabled="claudeControls?.busy"
-          data-testid="claude-profile-add"
-          @click="claudeControls?.addProfile()"
+          :disabled="profileControl(group.id)?.busy"
+          :data-testid="`${familyOf(group.id)}-profile-add`"
+          @click="profileControl(group.id)?.addProfile()"
         >
           <template #icon><Plus :size="12" aria-hidden="true" /></template>
         </VButton>
       </div>
-      <AiAccounts v-if="group.kinds.length" class="agent-account" :kinds="group.kinds" :inline-label="group.id === 'claude' && hasClaudeProfiles ? t('settings.claudeAccounts.personal') : undefined" inline />
+      <AiAccounts v-if="group.kinds.length" class="agent-account" :kinds="group.kinds" :inline-label="hasProfiles(group.id) ? t('settings.claudeAccounts.personal') : undefined" inline />
       <ClaudeAccounts v-if="group.id === 'claude' && isDesktop" ref="claudeAccounts" />
+      <template v-if="isDesktop">
+        <SubscriptionAccounts v-for="family in SUBSCRIPTION_FAMILIES.filter((family) => family === subscriptionFamily(group.id))" :key="family" :family="family" ref="subscriptionAccounts" />
+      </template>
       <VButton v-if="group.custom && editing !== group.custom.id" v-tooltip="t('settings.providers.edit')" :aria-label="t('settings.providers.edit')" class="custom-edit vr-compact-icon" size="small" severity="secondary" outlined :data-testid="`provider-edit-${group.custom.id}`" @click="startEdit(group.custom)">
         <template #icon><Pencil :size="14" aria-hidden="true" /></template>
       </VButton>
@@ -181,10 +196,10 @@ async function remove(provider: Provider) {
   min-width: 0;
 }
 
-.claude-multi > .agent-head,
-.claude-multi > .agent-account { flex-basis: 100%; }
+.multi-accounts > .agent-head,
+.multi-accounts > .agent-account { flex-basis: 100%; }
 
-.claude-multi > .agent-head {
+.multi-accounts > .agent-head {
   padding-block: var(--vr-space-1);
   border-bottom: 1px solid var(--vr-color-border);
 }

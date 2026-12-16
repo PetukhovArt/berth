@@ -2,7 +2,7 @@ import { computed, shallowRef, watch } from 'vue';
 import { AGENT_KIND_LABEL, type SessionState } from '../../../entities/session';
 import { compareText, t, useI18n } from '../../../shared/lib/i18n/i18n';
 import { bucketOf } from './dateGroups';
-import type { WorkNode } from './tree';
+import { sessionActivity, type WorkNode } from './tree';
 
 export const VIEW_GROUPS = ['layout', 'worktree', 'project', 'status', 'flat'] as const;
 export const VIEW_ORDERS = ['recent', 'oldest', 'name'] as const;
@@ -88,10 +88,10 @@ export function projectSessionView(nodes: readonly WorkNode[], states: ReadonlyM
         if (!children.length && (hasFilters || pruned)) return [];
         return [{ ...node, children, defaultExpanded: hasFilters || node.defaultExpanded }];
       }
-      const { session, external, linked, activityAt } = node.data ?? {};
+      const { session, external, linked } = node.data ?? {};
       if (!session && !external) return [node];
       const state = states.get(session?.key ?? node.id);
-      const at = Math.max(activityAt ?? 0, state?.since ?? 0, session?.changedAt ?? 0, linked?.updated_at ?? 0, external?.updated_at ?? 0);
+      const at = sessionActivity(node, state);
       const status = viewStatus(node, state?.status ?? session?.status ?? external?.status);
       const row = { node, project, path: joined(itemPath, node.data?.where && !itemPath.endsWith(node.data.where) ? node.data.where : ''), at, status, agent: linked?.harness ?? session?.kind ?? external?.harness ?? '' };
       if (!matches(row)) return [];

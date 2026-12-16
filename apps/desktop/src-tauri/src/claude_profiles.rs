@@ -5,13 +5,15 @@ use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use crate::subscription_quota::QuotaWindow;
 use berth_core::claude_profiles::{self, AUTH_ENV};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 const KEY: &str = "claude_profiles";
+const LIMITS: &str = "claude_profile_limits";
 const GIT_HOSTS: &str = "claude_profile_git_hosts";
-static WRITE: Mutex<()> = Mutex::new(());
+pub(crate) static PROFILE_WRITE: Mutex<()> = Mutex::new(());
 
 fn names(providers: &Map<String, Value>) -> BTreeMap<String, String> {
     providers
@@ -24,7 +26,7 @@ fn names(providers: &Map<String, Value>) -> BTreeMap<String, String> {
         .collect()
 }
 
-fn providers_object() -> Result<Map<String, Value>, String> {
+pub(crate) fn providers_object() -> Result<Map<String, Value>, String> {
     let config = crate::settings::berth_config_object(&berth_core::paths::config_path())?;
     Ok(config
         .get("providers")
@@ -37,8 +39,11 @@ pub async fn claude_profile_list() -> Result<Vec<Value>, String> {
     let found = berth_core::platform::resolve_program("claude").is_some();
     let providers = providers_object()?;
     let scopes = git_scopes(&providers);
+    let limits = quota_configs(&providers);
+    let archived = archived_profiles(&providers);
     Ok(names(&providers).into_iter().map(|(id, name)| serde_json::json!({
-        "git_hosts": scopes.get(&id).cloned().unwrap_or_default(),
+        "git_hosts": scopes.get(&id).cloned().unwrap_or_default(), "limits": limits.get(&id),
+        "archived": archived.contains(&id),
         "id": id, "name": name, "acp": true, "enabled": true, "command": null,
         "program": null, "args": null, "built_in": true, "on_by_default": false, "found": found
     })).collect())
@@ -59,9 +64,11 @@ fn git_scopes(providers: &Map<String, Value>) -> BTreeMap<String, Vec<String>> {
         .unwrap_or_default()
 }
 
-pub async fn claude_profile_git_origin(repo: String) -> Result<Option<String>, String> {
+pub async fn claude_profile_git_origin(
+    repo: String,
+) -> Result<Option<berth_core::git_remote::GitOriginScope>, String> {
     tokio::task::spawn_blocking(move || {
-        berth_core::git_remote::git_origin_host(&PathBuf::from(repo))
+        berth_core::git_remote::git_origin_scope(&PathBuf::from(repo))
     })
     .await
     .map_err(|error| error.to_string())
@@ -71,12 +78,13 @@ pub async fn claude_profile_save(
     id: Option<String>,
     name: String,
     git_hosts: Option<Vec<String>>,
+    limits: Option<QuotaConfig>,
 ) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 60 || name.chars().any(char::is_control) {
         return Err(crate::host_text!("claudeProfileInvalidName"));
     }
-    let _guard = WRITE.lock().map_err(|error| error.to_string())?;
+    let _guard = PROFILE_WRITE.lock().map_err(|error| error.to_string())?;
     let mut providers = providers_object()?;
     let mut profiles = names(&providers);
     let id = match id {
@@ -91,7 +99,7 @@ pub async fn claude_profile_save(
         let mut normalized = hosts
             .iter()
             .map(|host| {
-                berth_core::git_remote::normalize_git_host(host)
+                berth_core::git_remote::normalize_git_scope(host)
                     .ok_or_else(|| crate::host_text!("claudeProfileInvalidGitHost"))
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -103,6 +111,29 @@ pub async fn claude_profile_save(
             scopes.insert(id.clone(), normalized);
         }
         providers.insert(GIT_HOSTS.into(), serde_json::json!(scopes));
+    }
+
+    if let Some(mut config) = limits {
+        let mut configs = quota_configs(&providers);
+        match config.source.as_str() {
+            "none" => {
+                configs.remove(&id);
+            }
+            "omnistat" => {
+                let profile = claude_profiles::config_dir(&id).ok_or("Unknown profile")?;
+                let (_, endpoint) = quota_credentials(&profile, &config.url)?;
+                if config
+                    .daily_limit_usd
+                    .is_some_and(|budget| !budget.is_finite() || budget <= 0.0)
+                {
+                    return Err(crate::host_text!("quotaInvalidBudget"));
+                }
+                config.url = endpoint.origin().ascii_serialization();
+                configs.insert(id.clone(), config);
+            }
+            _ => return Err(crate::host_text!("quotaInvalidSource")),
+        }
+        providers.insert(LIMITS.into(), serde_json::json!(configs));
     }
     crate::settings::berth_config_write("providers", Value::Object(providers))?;
     Ok(id)
@@ -237,4 +268,188 @@ pub async fn claude_profile_login_command(id: String) -> Result<String, String> 
             "(cd '{escaped}' && unset {unset} && CLAUDE_CONFIG_DIR='{escaped}' claude auth login)"
         ))
     }
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaConfig {
+    source: String,
+    url: String,
+    daily_limit_usd: Option<f64>,
+}
+
+fn quota_configs(providers: &Map<String, Value>) -> BTreeMap<String, QuotaConfig> {
+    providers
+        .get(LIMITS)
+        .cloned()
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default()
+}
+
+fn quota_credentials(
+    dir: &std::path::Path,
+    origin: &str,
+) -> Result<(reqwest::header::HeaderValue, reqwest::Url), String> {
+    let path = claude_profiles::gateway_settings(dir)
+        .map_err(|_| crate::host_text!("quotaGatewayUnavailable"))?
+        .ok_or(crate::host_text!("quotaGatewayUnavailable"))?;
+    let text =
+        std::fs::read_to_string(path).map_err(|_| crate::host_text!("quotaGatewayUnavailable"))?;
+    let json: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|_| crate::host_text!("quotaGatewayUnavailable"))?;
+    let env = |name| json.get("env")?.get(name)?.as_str();
+    let gateway = env("ANTHROPIC_BASE_URL")
+        .and_then(|raw| reqwest::Url::parse(raw).ok())
+        .ok_or(crate::host_text!("quotaGatewayUnavailable"))?;
+    let origin = reqwest::Url::parse(origin).map_err(|_| crate::host_text!("quotaInvalidUrl"))?;
+    let local_http = origin
+        .host_str()
+        .and_then(|host| host.parse::<std::net::Ipv4Addr>().ok())
+        .is_some_and(|ip| ip.is_private() || ip.is_loopback());
+    if (origin.scheme() != "https" && !(origin.scheme() == "http" && local_http))
+        || origin.host_str() != gateway.host_str()
+        || !origin.has_host()
+        || origin.path() != "/"
+        || !origin.username().is_empty()
+        || origin.password().is_some()
+        || origin.query().is_some()
+        || origin.fragment().is_some()
+    {
+        return Err(crate::host_text!("quotaHostMismatch"));
+    }
+    let key = env("ANTHROPIC_AUTH_TOKEN")
+        .filter(|key| !key.trim().is_empty())
+        .ok_or(crate::host_text!("quotaGatewayUnavailable"))?;
+    let mut auth = reqwest::header::HeaderValue::from_str(&format!("Bearer {key}"))
+        .map_err(|_| crate::host_text!("quotaGatewayUnavailable"))?;
+    auth.set_sensitive(true);
+    Ok((auth, origin))
+}
+
+#[derive(Deserialize)]
+struct OmniQuota {
+    usage: OmniPeriods,
+}
+
+#[derive(Deserialize)]
+struct OmniPeriods {
+    daily: Option<OmniWindow>,
+    weekly: Option<OmniWindow>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OmniWindow {
+    cost_usd: Option<f64>,
+    used_usd: Option<f64>,
+    limit_usd: Option<f64>,
+    used_percent: Option<f64>,
+    reset_at: Option<String>,
+}
+
+impl OmniWindow {
+    fn quota(self, duration_minutes: u32, fallback: Option<f64>) -> QuotaWindow {
+        let limit_usd = self
+            .limit_usd
+            .or(fallback)
+            .filter(|n| n.is_finite() && *n > 0.0);
+        let used_usd = self
+            .used_usd
+            .or(self.cost_usd)
+            .filter(|n| n.is_finite() && *n >= 0.0);
+        let used_percent = self.used_percent.filter(|n| n.is_finite()).or_else(|| {
+            used_usd
+                .zip(limit_usd)
+                .map(|(used, limit)| used / limit * 100.0)
+        });
+        QuotaWindow {
+            duration_minutes,
+            used_usd,
+            limit_usd,
+            reset_at: self.reset_at,
+            remaining_percent: used_percent.map(|n| (100.0 - n).clamp(0.0, 100.0)),
+            ..Default::default()
+        }
+    }
+}
+
+pub async fn claude_profile_quota(id: String) -> Result<Vec<QuotaWindow>, String> {
+    let Some(config) = quota_configs(&providers_object()?).remove(&id) else {
+        return Ok(Vec::new());
+    };
+    if config.source != "omnistat" {
+        return Ok(Vec::new());
+    }
+    let (auth, mut endpoint) = quota_credentials(&directory(&id)?, &config.url)?;
+    endpoint.set_path("/api/status");
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(6))
+        .build()
+        .map_err(|_| crate::host_text!("quotaUnavailable"))?;
+    let response = client
+        .get(endpoint)
+        .header(reqwest::header::AUTHORIZATION, auth)
+        .send()
+        .await
+        .map_err(|_| crate::host_text!("quotaUnavailable"))?;
+    if !response.status().is_success() {
+        return Err(crate::host_text!(
+            "quotaHttp",
+            status = response.status().as_u16()
+        ));
+    }
+    let body: OmniQuota = response
+        .json()
+        .await
+        .map_err(|_| crate::host_text!("quotaUnavailable"))?;
+    Ok(body
+        .usage
+        .daily
+        .into_iter()
+        .map(|w| w.quota(1440, config.daily_limit_usd))
+        .chain(body.usage.weekly.into_iter().map(|w| w.quota(10080, None)))
+        .collect())
+}
+
+const ARCHIVED: &str = "archived_subscription_profiles";
+
+pub(crate) fn archived_profiles(
+    providers: &Map<String, Value>,
+) -> std::collections::BTreeSet<String> {
+    providers
+        .get(ARCHIVED)
+        .cloned()
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default()
+}
+
+pub async fn subscription_profile_archive(id: String, archived: bool) -> Result<(), String> {
+    let _guard = PROFILE_WRITE.lock().map_err(|error| error.to_string())?;
+    let mut providers = providers_object()?;
+    let key = if claude_profiles::is_profile(&id) {
+        KEY
+    } else if berth_core::codex_profiles::is_profile(&id) {
+        "codex_profiles"
+    } else if let Some(kind) = berth_core::cli_profiles::kind(&id) {
+        berth_core::cli_profiles::config_key(kind)
+    } else {
+        return Err(crate::host_text!("unknownProvider", id = id));
+    };
+    if !providers
+        .get(key)
+        .and_then(|profiles| profiles.get(&id))
+        .is_some_and(Value::is_string)
+    {
+        return Err(crate::host_text!("unknownProvider", id = id));
+    }
+    let mut profiles = archived_profiles(&providers);
+    if archived {
+        profiles.insert(id);
+    } else {
+        profiles.remove(&id);
+    }
+    providers.insert(ARCHIVED.into(), serde_json::json!(profiles));
+    crate::settings::berth_config_write("providers", Value::Object(providers))
 }

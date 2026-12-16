@@ -20,7 +20,7 @@ impl Daemon {
             || agent
                 .acp_provider
                 .as_deref()
-                .is_some_and(berth_core::claude_profiles::is_profile)
+                .is_some_and(berth_core::AgentKind::is_named_profile)
         {
             return false;
         }

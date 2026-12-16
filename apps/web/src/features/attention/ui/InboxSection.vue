@@ -4,10 +4,9 @@ import { ChevronRight, Ellipsis, MessageSquare } from '../../../shared/ui/icons'
 import { useIsPhone, VBadge, VButton, VContextMenu, VMessage, VRowButton, vTooltip } from '../../../shared/ui/kit';
 import { agentName, allowRequest, continueAfterLimit, alwaysAllowRequest, chooseOption, denyRequest, HarnessIcon, isYesNoPermission, offersAlways, openChannel, openQuestionChannel, restartAgent, StatusIcon, useAction, useHollow, useBerth, useChannelUnread, useOpenQuestions, useSessionDock, type OpenQuestion, type SessionRef } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { shortAge } from '../../../shared/lib/shortAge';
 import { matchesWords } from '../../../shared/lib/fuzzy';
-import { inboxCollapsed, openNextNeedingYou, settleInbox, snoozeInbox, useInbox, type InboxEntry } from '../model/inbox';
+import { inboxCollapsed, settleInbox, snoozeInbox, useInbox, type InboxEntry } from '../model/inbox';
 
 const { t, formatTime } = useI18n();
 const phone = useIsPhone();
@@ -18,7 +17,6 @@ const open = computed(() => props.pinned || phone.value || !inboxCollapsed.value
 function toggle() {
   if (!filtering.value) inboxCollapsed.value = !inboxCollapsed.value;
 }
-const nextShortcut = computed(() => shortcutLabel('inbox.nextWaiting'));
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
@@ -153,9 +151,6 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
         <VBadge v-if="total" class="count" severity="secondary" size="small" :value="open ? total : t('attention.inbox.needYou', { count: total })" :max="999" data-testid="inbox-count" />
       </VButton>
       <span v-if="asOf" class="as-of" data-testid="inbox-as-of">{{ asOf }}</span>
-      <VButton v-if="nextShortcut" v-tooltip="t('attention.inbox.next')" class="next" outlined severity="secondary" size="small" :aria-label="t('attention.inbox.next')" data-testid="inbox-next-waiting" @click="openNextNeedingYou">
-        <kbd>{{ nextShortcut }}</kbd>
-      </VButton>
     </div>
     <p v-if="open && calm" class="calm" data-testid="inbox-empty">{{ t('attention.inbox.nothing') }}</p>
     <div v-if="open && total" class="items" data-testid="inbox-items">
@@ -291,17 +286,6 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-}
-
-.next {
-  height: 18px;
-  padding: 0 var(--vr-space-1);
-  margin-right: var(--vr-space-1);
-}
-
-.next kbd {
-  font-family: var(--vr-font-mono);
-  font-size: var(--vr-font-size-2xs);
 }
 
 .item {

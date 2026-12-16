@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
-use crate::model_access::ModelApi;
+use crate::{cli_profiles::ANTIGRAVITY_DATA_DIR, model_access::ModelApi};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -61,9 +62,21 @@ impl AgentKind {
         }
     }
 
+    pub fn is_named_profile(provider_id: &str) -> bool {
+        crate::claude_profiles::is_profile(provider_id)
+            || crate::codex_profiles::is_profile(provider_id)
+            || crate::cli_profiles::kind(provider_id).is_some()
+    }
+
     pub fn of_provider(provider_id: &str) -> AgentKind {
         if crate::claude_profiles::is_profile(provider_id) {
             return AgentKind::Claude;
+        }
+        if crate::codex_profiles::is_profile(provider_id) {
+            return AgentKind::Codex;
+        }
+        if let Some(kind) = crate::cli_profiles::kind(provider_id) {
+            return kind;
         }
         Self::NATIVE
             .into_iter()
@@ -132,5 +145,95 @@ impl Backend {
             Backend::Terminal
         };
         stored.and_then(Self::parse).unwrap_or(before_the_column)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum CliProfileAdapter {
+    Grok,
+    Antigravity,
+}
+
+pub(crate) const CLI_PROFILE_FAMILIES: [AgentKind; 2] = [AgentKind::Grok, AgentKind::Antigravity];
+
+impl AgentKind {
+    pub(crate) fn cli_profile_adapter(self) -> Option<CliProfileAdapter> {
+        match self {
+            Self::Grok => Some(CliProfileAdapter::Grok),
+            Self::Antigravity => Some(CliProfileAdapter::Antigravity),
+            _ => None,
+        }
+    }
+}
+
+impl CliProfileAdapter {
+    pub(crate) fn config_key(&self) -> &'static str {
+        match self {
+            Self::Grok => "grok_profiles",
+            Self::Antigravity => "antigravity_profiles",
+        }
+    }
+
+    pub(crate) fn credential_location(&self, home: &Path) -> (std::path::PathBuf, bool) {
+        match self {
+            Self::Grok => (home.join("auth.json"), false),
+            Self::Antigravity => (self.data_dir(home), true),
+        }
+    }
+
+    pub(crate) fn data_dir(&self, home: &Path) -> std::path::PathBuf {
+        match self {
+            Self::Grok => home.to_path_buf(),
+            Self::Antigravity => home.join(ANTIGRAVITY_DATA_DIR),
+        }
+    }
+    pub(crate) fn arguments(&self, home: &Path) -> Vec<std::ffi::OsString> {
+        match self {
+            Self::Grok => vec![
+                "--leader-socket".into(),
+                home.join("leader.sock").into_os_string(),
+            ],
+            Self::Antigravity => vec![
+                "--gemini-dir".into(),
+                home.as_os_str().to_os_string(),
+                "--app-data-dir".into(),
+                ANTIGRAVITY_DATA_DIR.into(),
+            ],
+        }
+    }
+    pub(crate) fn auth_env(&self) -> &'static [&'static str] {
+        match self {
+            Self::Grok => &[
+                "XAI_API_KEY",
+                "GROK_CODE_XAI_API_KEY",
+                "GROK_DEPLOYMENT_KEY",
+                "GROK_AUTH_PATH",
+                "GROK_CONFIG",
+                "GROK_CONFIG_PATH",
+            ],
+            Self::Antigravity => &[
+                "GEMINI_API_KEY",
+                "GOOGLE_API_KEY",
+                "GOOGLE_APPLICATION_CREDENTIALS",
+                "GOOGLE_GENAI_USE_VERTEXAI",
+                "AGY_CLI_AUTH_TYPE",
+                "AGY_ACP_AUTH_TYPE",
+            ],
+        }
+    }
+
+    pub(crate) fn profile_env(&self, home: &Path) -> Vec<(&'static str, std::ffi::OsString)> {
+        let at_home = || home.as_os_str().to_os_string();
+        match self {
+            Self::Grok => vec![
+                ("GROK_HOME", at_home()),
+                ("GROK_AUTH_PATH", home.join("auth.json").into_os_string()),
+            ],
+            Self::Antigravity => vec![
+                ("GEMINI_HOME", at_home()),
+                ("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1".into()),
+                ("AGY_ACP_FORCE_FILE_STORAGE", "1".into()),
+            ],
+        }
     }
 }

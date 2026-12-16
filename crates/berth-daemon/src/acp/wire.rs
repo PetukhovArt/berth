@@ -47,7 +47,13 @@ pub struct LaunchSpec {
     pub args: Vec<String>,
     pub cwd: PathBuf,
     pub env: Vec<(String, String)>,
-    pub claude_profile_dir: Option<PathBuf>,
+    pub profile: Option<ProfileLaunch>,
+}
+
+pub enum ProfileLaunch {
+    Claude(PathBuf),
+    Codex(PathBuf),
+    Cli(berth_core::AgentKind, PathBuf),
 }
 
 pub(crate) struct WithEnvHost {
@@ -163,7 +169,7 @@ impl Host for DaemonHost {
             .iter()
             .any(|(key, _)| key == crate::role_run::ROLE_VAR);
         command.envs(spec.env);
-        if let Some(dir) = spec.claude_profile_dir {
+        if let Some(ProfileLaunch::Claude(dir)) = spec.profile.as_ref() {
             anyhow::ensure!(
                 leased.is_empty(),
                 "A Claude account cannot run with a model access lease"
@@ -175,16 +181,42 @@ impl Host for DaemonHost {
             for name in berth_core::claude_profiles::AUTH_ENV {
                 command.env_remove(name);
             }
-            if let Some(settings) = berth_core::claude_profiles::gateway_settings(&dir)
+            if let Some(settings) = berth_core::claude_profiles::gateway_settings(dir)
                 .context("Configure the Claude gateway profile before starting a session")?
             {
                 if let Some(source) = berth_core::claude_profiles::shared_config_dir() {
-                    berth_core::claude_profiles::refresh_shared_config(&source, &dir)
+                    berth_core::claude_profiles::refresh_shared_config(&source, dir)
                         .context("Could not load shared Claude settings for the gateway profile")?;
                 }
                 command.arg("--settings").arg(settings);
             }
             command.env("CLAUDE_CONFIG_DIR", dir);
+        } else if let Some(ProfileLaunch::Codex(dir)) = spec.profile.as_ref() {
+            anyhow::ensure!(
+                leased.is_empty(),
+                "A Codex account cannot run with a model access lease"
+            );
+            let shared = berth_core::codex_profiles::default_home()
+                .context("The shared Codex home is unavailable")?;
+            let home = berth_core::codex_profiles::prepare(&shared, dir)
+                .context("Could not prepare the Codex account")?;
+            for name in berth_core::codex_profiles::AUTH_ENV {
+                command.env_remove(name);
+            }
+            command
+                .env(berth_core::codex_profiles::HOME_ENV, &home)
+                .env(berth_core::codex_profiles::SQLITE_ENV, home.join("sqlite"));
+        } else if let Some(ProfileLaunch::Cli(family, dir)) = spec.profile.as_ref() {
+            anyhow::ensure!(
+                leased.is_empty(),
+                "A CLI profile cannot run with a model access lease"
+            );
+            berth_core::cli_profiles::prepare(*family, dir)
+                .context("Could not prepare the CLI profile")?;
+            for name in berth_core::cli_profiles::auth_env(*family) {
+                command.env_remove(name);
+            }
+            command.envs(berth_core::cli_profiles::profile_env(*family, dir));
         } else {
             command.envs(leased);
         }

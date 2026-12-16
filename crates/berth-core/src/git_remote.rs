@@ -60,7 +60,66 @@ pub fn normalize_git_host(host: &str) -> Option<String> {
     Some(host.to_ascii_lowercase())
 }
 
-pub fn git_origin_host(repo: &std::path::Path) -> Option<String> {
+const GITHUB_HOST: &str = "github.com";
+
+#[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
+pub struct GitOriginScope {
+    pub host: String,
+    pub github_owner: Option<String>,
+}
+
+fn github_owner(value: &str) -> Option<String> {
+    if value.contains('.') || value.len() > 39 {
+        return None;
+    }
+    normalize_git_host(value)
+}
+
+pub fn normalize_git_scope(value: &str) -> Option<String> {
+    let value = value.trim();
+    if let Some((host, scope)) = value.split_once('/') {
+        let host = normalize_git_host(host)?;
+        let owner = github_owner(scope.strip_suffix("/*")?)?;
+        return (host == GITHUB_HOST).then(|| format!("{host}/{owner}/*"));
+    }
+    normalize_git_host(value)
+}
+
+impl GitOriginScope {
+    fn from_remote(remote: GitRemote) -> Option<Self> {
+        let host = normalize_git_host(&remote.host)?;
+        let host = if host == "ssh.github.com" {
+            GITHUB_HOST.into()
+        } else {
+            host
+        };
+        let owner = (host == GITHUB_HOST)
+            .then(|| {
+                let (owner, name) = remote.path.split_once('/')?;
+                if name.is_empty() || name.contains('/') || matches!(name, "." | "..") {
+                    return None;
+                }
+                github_owner(owner)
+            })
+            .flatten();
+        Some(Self {
+            host,
+            github_owner: owner,
+        })
+    }
+
+    pub fn matches(&self, scope: &str) -> bool {
+        normalize_git_scope(scope).is_some_and(|scope| {
+            scope == self.host
+                || self
+                    .github_owner
+                    .as_ref()
+                    .is_some_and(|owner| scope == format!("{}/{owner}/*", self.host))
+        })
+    }
+}
+
+pub fn git_origin_scope(repo: &std::path::Path) -> Option<GitOriginScope> {
     use crate::platform::NoWindow;
     let result = std::process::Command::new("git")
         .current_dir(repo)
@@ -83,7 +142,7 @@ pub fn git_origin_host(repo: &std::path::Path) -> Option<String> {
     if !allowed {
         return None;
     }
-    normalize_git_host(&GitRemote::parse(raw)?.host)
+    GitOriginScope::from_remote(GitRemote::parse(raw)?)
 }
 
 pub fn remote_key(remote: &str) -> Option<String> {
@@ -106,6 +165,30 @@ fn without_port(host: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn github_owner_is_exact_and_independent_of_login() {
+        for raw in [
+            "https://github.com/Vipaks/repo.git",
+            "git@github.com:VIPAKS/repo.git",
+            "ssh://git@ssh.github.com:443/vipaks/repo.git",
+        ] {
+            let origin = GitOriginScope::from_remote(GitRemote::parse(raw).unwrap()).unwrap();
+            assert!(origin.matches("github.com/Vipaks/*"));
+            assert!(origin.matches("github.com"));
+            assert!(!origin.matches("github.com/vipaks-copy/*"));
+            assert!(!origin.matches("github.com/*"));
+            assert!(!origin.matches("gitlab.com/vipaks/*"));
+        }
+        for raw in [
+            "https://github.com/Vipaks-other/repo.git",
+            "https://github.com/Vipaks/../repo.git",
+            "https://gitlab.com/Vipaks/repo.git",
+        ] {
+            let origin = GitOriginScope::from_remote(GitRemote::parse(raw).unwrap()).unwrap();
+            assert!(!origin.matches("github.com/vipaks/*"));
+        }
+    }
 
     #[test]
     fn exact_git_host_does_not_accept_urls_or_wildcards() {
