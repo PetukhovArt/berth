@@ -25,6 +25,7 @@ const props = withDefaults(
     connector?: string;
     baseUrl?: string;
     basePath?: string;
+    localLinks?: boolean;
     variant?: 'compact' | 'document';
     breaks?: boolean;
     streaming?: boolean;
@@ -38,11 +39,11 @@ const diagrams = shallowRef<Diagram[]>([]);
 const emojiTick = shallowRef(0);
 const viewing = shallowRef<{ src: string; alt: string; origin: string | null } | null>(null);
 const linkFailure = shallowRef('');
-const streamRender = props.streaming ? createStreamRenderer() : null;
+const streamRender = props.streaming ? createStreamRenderer(props.localLinks) : null;
 const rendered = computed(() => {
   void emojiTick.value;
   if (streamRender && props.markdown !== undefined) return streamRender(props.markdown, props.breaks, emojiTick.value);
-  return renderRich({ markdown: props.markdown, html: props.html, breaks: props.breaks, localLinks: !!props.basePath });
+  return renderRich({ markdown: props.markdown, html: props.html, breaks: props.breaks, localLinks: props.localLinks });
 });
 
 let generation = 0;
@@ -88,8 +89,8 @@ async function copyCode(button: Element) {
 }
 
 async function openLocal(raw: string): Promise<boolean> {
-  if (!props.basePath || (!isRelative(raw) && !isAbsoluteLocalLink(raw))) return false;
-  const target = localTarget(props.basePath, raw);
+  if (!(props.localLinks && isAbsoluteLocalLink(raw)) && !(props.basePath && isRelative(raw))) return false;
+  const target = localTarget(props.basePath ?? '', raw);
   if (!target) return true;
   if (props.variant === 'document' && MARKDOWN_LINK.test(target.path)) {
     emit('open-file', target.path, target.hash);

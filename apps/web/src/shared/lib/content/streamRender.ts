@@ -3,12 +3,12 @@ import { splitMarkdownBlocks } from './markdownBlocks';
 
 const DIAGRAM_MARK = /data-rc-mermaid="(\d+)"/g;
 
-export function createStreamRenderer(): (markdown: string, breaks: boolean, epoch: number) => Rendered {
+export function createStreamRenderer(localLinks: boolean): (markdown: string, breaks: boolean, epoch: number) => Rendered {
   let cache = new Map<string, Rendered>();
   let seen = 0;
   return (markdown, breaks, epoch) => {
     const blocks = splitMarkdownBlocks(markdown);
-    if (!blocks) return renderRich({ markdown, breaks });
+    if (!blocks) return renderRich({ markdown, breaks, localLinks });
     if (epoch !== seen) {
       cache = new Map();
       seen = epoch;
@@ -17,7 +17,7 @@ export function createStreamRenderer(): (markdown: string, breaks: boolean, epoc
     const diagrams: string[] = [];
     let html = '';
     for (const block of blocks) {
-      const rendered = next.get(block) ?? cache.get(block) ?? renderRich({ markdown: block, breaks });
+      const rendered = next.get(block) ?? cache.get(block) ?? renderRich({ markdown: block, breaks, localLinks });
       next.set(block, rendered);
       const base = diagrams.length;
       html += base ? rendered.html.replace(DIAGRAM_MARK, (_, index: string) => `data-rc-mermaid="${Number(index) + base}"`) : rendered.html;
