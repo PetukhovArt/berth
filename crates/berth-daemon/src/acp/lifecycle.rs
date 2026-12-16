@@ -182,7 +182,9 @@ impl Daemon {
         let servers = setup.servers;
         if !caps.mcp_status {
             let mut list = mcp::configured(&servers);
-            if !self.acp.skip_terminal_spawn.load(Ordering::SeqCst) {
+            if !self.acp.skip_terminal_spawn.load(Ordering::SeqCst)
+                && !berth_core::claude_profiles::is_profile(&live.provider_id)
+            {
                 let kind = berth_core::AgentKind::of_provider(&live.provider_id);
                 let paths = crate::agent::of(kind).catalog.mcp_config_home_paths;
                 for server in mcp::configured_from_home(paths) {
@@ -224,6 +226,13 @@ impl Daemon {
                         tracing::debug!(agent = %agent_id, error = %e, "session/load failed")
                     }
                 }
+            }
+            if berth_core::claude_profiles::is_profile(&live.provider_id) {
+                return Err(RpcError::Remote {
+                    code: 0,
+                    message: "Claude could not resume this conversation in its original account."
+                        .into(),
+                });
             }
         }
         let created = match live

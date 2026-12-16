@@ -20,6 +20,8 @@ serde-saphyr = { version = "2.2", default-features = false, features = ["deseria
 schemars = "1.2"
 sha2 = "0.10"
 subtle = "2"
+url = "2"
+tempfile = "3"
 
 # Windows has no AF_UNIX socket for the DAEMON SOCKET, so `transport` falls
 # back to loopback TCP with a bearer token; `rand` is what mints it.
@@ -36,5 +38,3 @@ libc = "0.2"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["io-util", "rt", "macros", "net", "time"] }
-# `platform`'s resolver tests and `claude_store`'s build fake directory layouts.
-tempfile = "3"

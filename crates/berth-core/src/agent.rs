@@ -62,6 +62,9 @@ impl AgentKind {
     }
 
     pub fn of_provider(provider_id: &str) -> AgentKind {
+        if crate::claude_profiles::is_profile(provider_id) {
+            return AgentKind::Claude;
+        }
         Self::NATIVE
             .into_iter()
             .find(|kind| kind.as_str() == provider_id)

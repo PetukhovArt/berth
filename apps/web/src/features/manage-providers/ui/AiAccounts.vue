@@ -103,7 +103,7 @@ async function confirmRemove(a: AiView) {
   await removeKey(a.kind);
 }
 
-const props = defineProps<{ kinds: readonly AiKind[]; inline?: boolean; id?: string }>();
+const props = defineProps<{ kinds: readonly AiKind[]; inline?: boolean; inlineLabel?: string; id?: string }>();
 const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find((account) => account.kind === kind) ?? []));
 </script>
 
@@ -116,7 +116,7 @@ const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find
           <HarnessIcon v-if="!inline && a.method === 'cli'" :harness="a.kind" :size="20" class="kind-icon" />
           <div class="card-main">
             <div class="card-title">
-              <b v-if="!inline">{{ a.label }}</b>
+              <b v-if="!inline || inlineLabel" :class="{ 'inline-label': inlineLabel }" data-testid="ai-profile-label">{{ inlineLabel ?? a.label }}</b>
               <span class="chip" :data-state="chipState(a.status)" data-testid="ai-status">{{ statusText(a) }}</span>
             </div>
             <div v-if="!inline" class="muted host">
@@ -161,8 +161,8 @@ const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find
         </div>
 
         <div v-else class="card-actions">
-          <VButton v-if="canLogin(a)" size="small" :label="t('connectors.ai.signIn')" data-testid="ai-login" @click="login(a.kind)" />
-          <VButton v-if="canLogout(a)" size="small" severity="secondary" :label="t('connectors.ai.signOut')" data-testid="ai-logout" @click="confirmingLogout = a.kind" />
+          <VButton v-if="canLogin(a)" size="small" :severity="inline ? 'secondary' : undefined" :outlined="inline" :label="t('connectors.ai.signIn')" data-testid="ai-login" @click="login(a.kind)" />
+          <VButton v-if="canLogout(a)" size="small" severity="secondary" :outlined="inline" :label="t('connectors.ai.signOut')" data-testid="ai-logout" @click="confirmingLogout = a.kind" />
           <VButton v-if="a.method === 'key' && !hasKey(a)" size="small" :label="t('connectors.ai.addKey')" data-testid="ai-key-open" @click="openKeyForm(a)">
             <template #icon><KeyRound :size="14" /></template>
           </VButton>
@@ -246,6 +246,16 @@ const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find
   flex-wrap: wrap;
   align-items: center;
   gap: var(--vr-space-1) var(--vr-space-2);
+}
+
+.card-title:has(.inline-label) {
+  column-gap: var(--provider-column-gap, var(--vr-space-2));
+}
+
+.inline-label {
+  min-width: var(--provider-label-width, auto);
+  font-size: var(--vr-font-size-sm);
+  font-weight: 600;
 }
 
 .kind-icon {

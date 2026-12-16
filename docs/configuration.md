@@ -250,6 +250,35 @@ Settings > Providers turns the chat off per agent. By hand it is `config.json`:
 This removes Claude from New Session. A `claude` that cannot run as a chat moves its
 session to the terminal on its own, once, and says so in the chat.
 
+### Separate Claude Code accounts
+
+In the desktop app, go to Settings > Agents > Claude Code and choose Add profile. Name the
+account, select Sign in, and run the copied command in your terminal. It runs Claude Code's
+own login in that account's configuration directory. Return to Berth and select Done to check
+the login. Berth stores the account name and identifier in `providers.claude_profiles`, but
+does not copy or store Claude credentials.
+
+For an Anthropic-compatible work server, open the edit dialog on a new, unsigned profile and
+choose Open server settings.json. Set the URL and credential under
+env. The template also sets CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC. This file accepts
+only those gateway environment keys (and supports ANTHROPIC_API_KEY instead of a bearer token).
+The configured status confirms the file is in place; it does not contact the server.
+
+The work profile uses the main Claude user settings (including hooks) when a session starts
+and shares user skills and other Claude assets. Only the work profile gets the gateway
+environment. The original user settings and login stay unchanged. Choose the profile in
+New Session. Resume keeps that profile and its isolated history. In the Resume picker,
+Continue under another Claude profile creates a new session in the same project and leaves
+the original unchanged. Sending a prompt in the copy sends the conversation history to the
+selected profile.
+
+Allowed Git origin hosts in Add profile or Edit profile lists the hosts of configured GitHub
+and GitLab connectors. Select one or more exact hostnames, or none to allow every project. Berth reads the checkout `origin`
+remote (including SSH remotes); a missing origin does not match a restricted profile.
+The rule is saved in `providers.claude_profile_git_hosts` by profile ID. It does not
+restrict the default subscription. Named profiles are for local desktop Chat sessions,
+not terminal, team model leases, containers, or remote placement.
+
 ## Chat bridge
 
 The daemon can post a short message to a chat when an Agent starts waiting on you, when an Agent

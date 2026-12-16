@@ -19,8 +19,11 @@ export function listProjectConversations(project: string): Promise<OrphanedSessi
 
 export type ResumableConversation = { harness: AgentKind; id: string; title: string };
 
-export async function resumeConversation(conversation: ResumableConversation, worktree: string): Promise<string> {
-  const created = await acknowledged({ ResumeConversation: { worktree, kind: conversation.harness, session_id: conversation.id, name: conversation.title } });
+export async function resumeConversation(conversation: ResumableConversation, worktree: string, copyToProfile?: string): Promise<string> {
+  const params = { worktree, session_id: conversation.id, name: conversation.title };
+  const created = await acknowledged(copyToProfile
+    ? { CopyClaudeConversation: { ...params, target_profile: copyToProfile } }
+    : { ResumeConversation: { ...params, kind: conversation.harness } });
   if (!created || !('Agent' in created)) throw new BerthCallError(t('agents.errors.noAgentCreated'));
   return created.Agent;
 }

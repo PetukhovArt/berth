@@ -261,6 +261,7 @@ impl CodexTranslator {
             args,
             cwd: self.cwd.clone(),
             env: Vec::new(),
+            claude_profile_dir: None,
         })?;
         self.forget_native();
         let params = json!({

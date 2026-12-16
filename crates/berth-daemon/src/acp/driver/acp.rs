@@ -14,6 +14,7 @@ impl Driver for PassThrough {
             args: provider.args.clone(),
             cwd: cwd.to_path_buf(),
             env: Vec::new(),
+            claude_profile_dir: None,
         })?;
         Ok(if provider.id == "antigravity" {
             antigravity::steering(wire)

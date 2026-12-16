@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 #[serde(default)]
 pub struct ProvidersConfig {
     pub acp: BTreeMap<String, AcpProviderOverride>,
+    pub claude_profiles: BTreeMap<String, String>,
+    pub claude_profile_git_hosts: BTreeMap<String, Vec<String>>,
     #[serde(flatten)]
     pub native: BTreeMap<String, serde_json::Value>,
 }
@@ -61,9 +63,45 @@ pub struct AcpProvider {
     pub enabled: bool,
 }
 
+pub fn ensure_git_scope(config: &ProvidersConfig, id: &str, repo: &std::path::Path) -> Result<()> {
+    let Some(hosts) = config
+        .claude_profile_git_hosts
+        .get(id)
+        .filter(|hosts| !hosts.is_empty())
+    else {
+        return Ok(());
+    };
+    let allowed = berth_core::git_remote::git_origin_host(repo).is_some_and(|origin| {
+        hosts.iter().any(|host| {
+            berth_core::git_remote::normalize_git_host(host).as_deref() == Some(origin.as_str())
+        })
+    });
+    anyhow::ensure!(
+        allowed,
+        host_text!(
+            "daemon.claudeProfileGitScope",
+            "this Claude profile is not available for the project's Git origin"
+        )
+    );
+    Ok(())
+}
+
 pub fn resolve(config: &ProvidersConfig, id: &str) -> Option<AcpProvider> {
     if id == RETIRED_GEMINI_PROVIDER {
         return None;
+    }
+    if berth_core::claude_profiles::is_profile(id) {
+        let name = config.claude_profiles.get(id)?;
+        let base_id = AgentKind::of_provider(id).as_str();
+        let claude = BUILT_IN.iter().find(|provider| provider.id == base_id)?;
+        return Some(AcpProvider {
+            id: id.into(),
+            name: name.clone(),
+            command: claude.command.into(),
+            args: claude.args.iter().map(|arg| arg.to_string()).collect(),
+            driver: claude.driver.into(),
+            enabled: true,
+        });
     }
     let built_in = BUILT_IN.iter().find(|b| b.id == id);
     let custom = config.acp.get(id);
@@ -131,6 +169,65 @@ mod tests {
 
     fn config(json: &str) -> ProvidersConfig {
         serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn isolated_claude_profiles_never_fall_back_to_the_default_provider() {
+        let id = berth_core::claude_profiles::new_id();
+        let mut config = ProvidersConfig::default();
+        assert!(resolve(&config, &id).is_none());
+        config.claude_profiles.insert(id.clone(), "Work".into());
+        let provider = resolve_enabled(&config, &id).unwrap();
+        assert_eq!(provider.id, id);
+        assert_eq!(provider.name, "Work");
+        assert_eq!(provider.driver, resolve(&config, "claude").unwrap().driver);
+        assert_eq!(AgentKind::of_provider(&id), AgentKind::Claude);
+        assert_eq!(
+            default_chat(&config, AgentKind::Claude).unwrap().id,
+            "claude"
+        );
+    }
+
+    #[test]
+    fn scoped_claude_is_allowed_only_by_exact_origin_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            assert!(std::process::Command::new("git")
+                .current_dir(dir.path())
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success());
+        };
+        git(&["init", "-q"]);
+        let work = berth_core::claude_profiles::new_id();
+        let mut cfg = ProvidersConfig::default();
+        cfg.claude_profile_git_hosts
+            .insert(work.clone(), vec!["git.vipaks.local".into()]);
+        assert!(ensure_git_scope(&cfg, &work, dir.path()).is_err());
+        git(&[
+            "remote",
+            "add",
+            "origin",
+            "git@git.vipaks.local:group/repo.git",
+        ]);
+        assert!(ensure_git_scope(&cfg, &work, dir.path()).is_ok());
+        git(&[
+            "remote",
+            "set-url",
+            "origin",
+            "https://git.vipaks.local.evil.invalid/repo.git",
+        ]);
+        assert!(ensure_git_scope(&cfg, &work, dir.path()).is_err());
+        assert!(ensure_git_scope(&cfg, "claude", dir.path()).is_ok());
+        git(&[
+            "remote",
+            "set-url",
+            "origin",
+            "https://git.vipaks.local:8443/group/repo.git",
+        ]);
+        assert!(ensure_git_scope(&cfg, &work, dir.path()).is_ok());
     }
 
     #[test]

@@ -205,8 +205,25 @@ impl Daemon {
                 "that conversation is already running — stop its session first"
             ));
         }
+        if let Some(profile) = owner.acp_provider.as_deref() {
+            if berth_core::claude_profiles::is_profile(profile) {
+                let origin = self
+                    .store
+                    .get_worktree(&owner.worktree_id)?
+                    .with_context(not_found::worktree)?;
+                crate::acp::providers::ensure_git_scope(
+                    &crate::config::Config::load().providers,
+                    profile,
+                    &origin.path,
+                )?;
+            }
+        }
         if owner.archived {
             self.unarchive_agent(&owner.id)?;
+        }
+        if owner.backend == Backend::Chat {
+            self.restore_acp_agent(&owner.id)?;
+            return Ok(owner.id);
         }
         if owner.worktree_id != worktree.id {
             if let Err(e) = self.move_agent(&owner.id, &worktree.id) {

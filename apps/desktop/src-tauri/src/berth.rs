@@ -855,6 +855,7 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::ListOrphanedSessions { req_id, .. }
         | ClientRequest::ResumeOrphanedSession { req_id, .. }
         | ClientRequest::ResumeConversation { req_id, .. }
+        | ClientRequest::CopyClaudeConversation { req_id, .. }
         | ClientRequest::CreateAgent { req_id, .. }
         | ClientRequest::RenameAgent { req_id, .. }
         | ClientRequest::AutoRenameAgent { req_id, .. }

@@ -41,6 +41,51 @@ impl GitRemote {
     }
 }
 
+pub fn normalize_git_host(host: &str) -> Option<String> {
+    let host = host.trim().trim_end_matches('.');
+    if host.is_empty()
+        || host.len() > 253
+        || host.split('.').any(|label| {
+            label.is_empty()
+                || label.len() > 63
+                || label.starts_with('-')
+                || label.ends_with('-')
+                || !label
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        })
+    {
+        return None;
+    }
+    Some(host.to_ascii_lowercase())
+}
+
+pub fn git_origin_host(repo: &std::path::Path) -> Option<String> {
+    use crate::platform::NoWindow;
+    let result = std::process::Command::new("git")
+        .current_dir(repo)
+        .args(["remote", "get-url", "origin"])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .no_window()
+        .output()
+        .ok()?;
+    if !result.status.success() {
+        return None;
+    }
+    let raw = std::str::from_utf8(&result.stdout).ok()?.trim();
+    let allowed = raw.split_once("://").map_or_else(
+        || {
+            raw.split_once(':')
+                .is_some_and(|(left, right)| !left.contains(['/', '\\']) && !right.starts_with(':'))
+        },
+        |(scheme, _)| matches!(scheme, "http" | "https" | "ssh" | "git"),
+    );
+    if !allowed {
+        return None;
+    }
+    normalize_git_host(&GitRemote::parse(raw)?.host)
+}
+
 pub fn remote_key(remote: &str) -> Option<String> {
     GitRemote::parse(remote).map(|r| r.key())
 }
@@ -61,6 +106,24 @@ fn without_port(host: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_git_host_does_not_accept_urls_or_wildcards() {
+        assert_eq!(
+            normalize_git_host(" Git.Vipaks.Local. ").as_deref(),
+            Some("git.vipaks.local")
+        );
+        for invalid in [
+            "",
+            "*.vipaks.local",
+            "https://git.vipaks.local",
+            "git.vipaks.local:443",
+            "bad..local",
+            "foo@vipaks.local",
+        ] {
+            assert!(normalize_git_host(invalid).is_none());
+        }
+    }
 
     #[test]
     fn every_form_of_one_repo_gives_one_key() {

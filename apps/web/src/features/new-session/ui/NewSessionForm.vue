@@ -1,14 +1,15 @@
 <script setup lang="ts">
+import { isDesktop } from '../../../bridge';
 import { computed, onMounted, shallowRef, watch } from 'vue';
 import { VButton, VDialog, VInputText, VMessage, VSelect, VSelectButton, VTag, VTextarea, useIsPhone } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from '../../../shared/ui/icons';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, SquareTerminal, X } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { chordJoiner, modifierGlyphs, onlyPrimaryPressed, primaryModifier, primaryPressed } from '../../../shared/lib/platform';
 import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, openChannel, placeAgent, resolveLaunchChoice, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices, LaunchChoiceSelect, worktreesOfProject } from '../../../entities/session';
-import { isOfferedProvider, useProviders, type Provider } from '../../../shared/api/providers';
+import { isClaudeProfile, isOfferedProvider, profileMatchesOrigin, useClaudeProjectOrigin, useProviders, type Provider } from '../../../shared/api/providers';
 import { useSessionTarget } from '../model/sessionTarget';
 import { useKindStates, type KindState } from '../model/kindStates';
 import { useProjectConversations } from '../model/conversations';
@@ -38,13 +39,18 @@ const ON_BEFORE_PROVIDERS_LOAD: { label: string; value: Kind }[] = [
 ];
 const providers = useProviders();
 const kindStates = useKindStates();
+const projectOrigin = useClaudeProjectOrigin(computed(() => location.project.value ? useBerth()?.entities.value.projects.get(location.project.value)?.repo_path ?? null : null));
 type KindOption = { label: string; value: Kind; state: KindState; disabled: boolean; provider: Provider | null };
 const KINDS = computed<KindOption[]>(() => {
-  const enabled = providers.value.filter((provider) => provider.acp && provider.enabled && isOfferedProvider(provider));
+  const enabled = providers.value.filter((provider) => provider.acp && provider.enabled && isOfferedProvider(provider) && (isDesktop || !isClaudeProfile(provider.id)) && profileMatchesOrigin(provider, projectOrigin.value));
+  const profiles = enabled.filter(({ id }) => isClaudeProfile(id));
+  const ordered = enabled.filter(({ id }) => !isClaudeProfile(id));
+  const claudeIndex = ordered.findIndex(({ id }) => id === 'claude');
+  ordered.splice(claudeIndex < 0 ? ordered.length : claudeIndex + 1, 0, ...profiles);
   const agents: KindOption[] = providers.value.length
-    ? enabled.map((provider) => {
+    ? ordered.map((provider) => {
         const state = kindStates.stateOf(provider);
-        return { label: provider.name, value: `acp:${provider.id}` as AcpKind, state, disabled: state !== 'ready', provider };
+        return { label: isClaudeProfile(provider.id) ? 'Claude Code · ' + provider.name : provider.name, value: `acp:${provider.id}` as AcpKind, state, disabled: state !== 'ready', provider };
       })
     : ON_BEFORE_PROVIDERS_LOAD.map((option) => ({ ...option, state: 'ready' as const, disabled: false, provider: null }));
   return [...agents, { label: t('agents.newSession.terminal'), value: 'terminal', state: 'ready', disabled: false, provider: null }];
@@ -53,7 +59,8 @@ const KINDS = computed<KindOption[]>(() => {
 const acpProviderOf = (kind: Kind): string | null => (kind.startsWith('acp:') ? kind.slice('acp:'.length) : null);
 
 function generatedName(kind: Kind): string {
-  return numberedName(acpProviderOf(kind) ?? kind);
+  const id = acpProviderOf(kind) ?? kind;
+  return numberedName(isClaudeProfile(id) ? 'claude' : id);
 }
 
 function numberedName(base: string): string {
@@ -76,13 +83,13 @@ const defaultKind = computed<Kind>(() => {
   if (!providers.value.length) return ON_BEFORE_PROVIDERS_LOAD.find((option) => option.value === chosen)?.value ?? 'claude';
   const resolved = resolveLaunchChoice(chosen, providers.value);
   const preferred: Kind = resolved.mode === 'chat' ? `acp:${resolved.provider.id}` : (resolved.nativeKind as Kind);
-  const usable = KINDS.value.find((option) => option.value === preferred && !option.disabled) ?? KINDS.value.find((option) => option.value !== 'terminal' && !option.disabled);
+  const usable = KINDS.value.find((option) => option.value === preferred && !option.disabled) ?? KINDS.value.find((option) => option.value === 'acp:claude' && !option.disabled) ?? KINDS.value.find((option) => option.value !== 'terminal' && !option.disabled);
   return usable?.value ?? preferred;
 });
 const picked = shallowRef<Kind | null>(null);
 const kind = computed<Kind>(() => {
   const selected = picked.value;
-  if (!selected) return defaultKind.value;
+  if (!selected || (isClaudeProfile(acpProviderOf(selected) ?? '') && !KINDS.value.some((option) => option.value === selected))) return defaultKind.value;
   if (selected !== 'terminal' && !acpProviderOf(selected) && providers.value.length) return `acp:${selected}`;
   return selected;
 });
@@ -99,7 +106,7 @@ const daemonDown = computed(() => berth?.connection.value.state === 'offline');
 const noProjects = computed(() => berth?.connection.value.state === 'connected' && !location.projects.value.length);
 const expanded = shallowRef(false);
 const backgroundKey = `${modifierGlyphs[primaryModifier]}${chordJoiner}Enter`;
-const takesLaunchOptions = (value: Kind) => value !== 'terminal' && (acpProviderOf(value) === null || !!providers.value.find((provider) => provider.acp && provider.on_by_default && `acp:${provider.id}` === value));
+const takesLaunchOptions = (value: Kind) => value !== 'terminal' && (acpProviderOf(value) === null || !!providers.value.find((provider) => provider.acp && (provider.on_by_default || isClaudeProfile(provider.id)) && `acp:${provider.id}` === value));
 function harnessOf(harness: string): HarnessInfo {
   if (!providers.value.length) return { label: harness, block: null };
   const option = KINDS.value.find((item) => item.value === harness || item.value === `acp:${harness}`);
@@ -123,7 +130,7 @@ const summaryOf = (option: DefinitionOption) => {
 const launchOptions = computed(() => takesLaunchOptions(kind.value) && !continuing.value && !chosenDefinition.value);
 const listedProvider = computed(() => {
   const id = acpProviderOf(kind.value) ?? kind.value;
-  return id === 'terminal' ? null : id;
+  return id === 'terminal' ? null : isClaudeProfile(id) ? 'claude' : id;
 });
 const launchChoices = useLaunchChoices(listedProvider);
 const accessWorktree = computed(() => {
@@ -134,7 +141,7 @@ const accessWorktree = computed(() => {
   return entities && project ? (worktreesOfProject(entities, project)[0]?.id ?? null) : null;
 });
 const paidBy = usePaidBy(accessWorktree);
-const paidByShown = computed(() => paidBy.shown.value && kind.value !== 'terminal' && !continuing.value && !chosenDefinition.value);
+const paidByShown = computed(() => paidBy.shown.value && !kinds.value.some((entry) => isClaudeProfile(acpProviderOf(entry) ?? entry)) && kind.value !== 'terminal' && !continuing.value && !chosenDefinition.value);
 const modelOptions = launchChoices.models;
 
 watch(model, (next) => {
@@ -210,7 +217,7 @@ async function startDefinition(option: DefinitionOption, background: boolean) {
 }
 
 const where = useWhere();
-const whereShown = computed(() => where.shown.value && !continuing.value && !chosenDefinition.value && kind.value !== 'terminal');
+const whereShown = computed(() => where.shown.value && !isClaudeProfile(acpProviderOf(kind.value) ?? kind.value) && !continuing.value && !chosenDefinition.value && kind.value !== 'terminal');
 const placing = computed(() => whereShown.value && where.remote.value);
 const placeBlocked = computed(() => placing.value && where.notice.value?.severity === 'error');
 const placed = shallowRef<{ machine: string; channel: string | null } | null>(null);
@@ -383,8 +390,9 @@ function onVisible(visible: boolean) {
                   <template #option="{ option }">
                     <span class="kind-option" :data-state="option.state" :data-testid="`new-session-kind-${option.value}`">
                       <span class="kind-label">
-                        <HarnessIcon v-if="option.value !== 'terminal'" :harness="option.value" :size="14" aria-hidden="true" />
-                        <span>{{ option.label }}</span>
+                        <SquareTerminal v-if="option.value === 'terminal'" class="kind-icon" :size="14" aria-hidden="true" />
+                        <HarnessIcon v-else :harness="isClaudeProfile(option.provider?.id ?? '') ? 'claude' : option.value" :size="14" aria-hidden="true" />
+                        <span class="kind-name">{{ option.label }}</span>
                         <span v-if="option.value === 'terminal'" class="kind-sub">{{ t('agents.newSession.terminalHint') }}</span>
                       </span>
                       <span v-if="option.state === 'missing'" class="kind-badge">{{ t('agents.newSession.kindMissing') }}</span>
@@ -728,11 +736,26 @@ function onVisible(visible: boolean) {
 .kind-label {
   display: flex;
   flex: 1;
-  flex-direction: column;
+  align-items: center;
+  gap: var(--vr-space-2);
   min-width: 0;
 }
 
+.kind-icon {
+  flex: none;
+  color: var(--vr-color-text-muted);
+}
+
+.kind-name,
 .kind-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kind-sub {
+  flex: 1;
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
 }

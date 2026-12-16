@@ -14,6 +14,7 @@ mod mcp;
 #[cfg(test)]
 mod mock;
 mod persist;
+mod profile_copy;
 mod prompt;
 mod provider_notice;
 pub mod providers;
@@ -250,6 +251,12 @@ impl Daemon {
     ) -> Result<EntityId> {
         let config = crate::config::Config::load();
         let provider = providers::resolve_enabled(&config.providers, provider_id)?;
+        if berth_core::claude_profiles::is_profile(provider_id) {
+            anyhow::ensure!(
+                launch.access.is_none() && launch.role.is_none(),
+                "Claude profiles are only available for personal chat sessions"
+            );
+        }
         let access = crate::model_access::gate(
             &self.store,
             &worktree,
@@ -394,6 +401,22 @@ impl Daemon {
         previous_session: Option<String>,
         host: Arc<dyn Host>,
     ) -> Result<Arc<AcpLive>> {
+        let config = crate::config::Config::load();
+        if config
+            .providers
+            .claude_profile_git_hosts
+            .contains_key(&provider.id)
+        {
+            let agent = self
+                .store
+                .get_agent(agent_id)?
+                .with_context(not_found::agent)?;
+            let worktree = self
+                .store
+                .get_worktree(&agent.worktree_id)?
+                .with_context(not_found::worktree)?;
+            providers::ensure_git_scope(&config.providers, &provider.id, &worktree.path)?;
+        }
         let mut map = self.acp.live.lock().unwrap();
         if let Some(live) = map.get(agent_id) {
             return Ok(live.clone());

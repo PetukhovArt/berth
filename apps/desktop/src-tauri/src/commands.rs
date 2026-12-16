@@ -72,6 +72,12 @@ macro_rules! plain_commands {
             free berth_model_rates_read() = $crate::settings::berth_model_rates_read;
             free berth_model_rates_write(value: berth_core::model_access::ModelRates) = $crate::settings::berth_model_rates_write;
             free providers_read() = $crate::providers::providers_read;
+            local_free claude_profile_list() = $crate::claude_profiles::claude_profile_list;
+            local_free claude_profile_save(id: Option<String>, name: String, git_hosts: Option<Vec<String>>) = $crate::claude_profiles::claude_profile_save;
+            local_free claude_profile_git_origin(repo: String) = $crate::claude_profiles::claude_profile_git_origin;
+            local_free claude_profile_status(id: String) = $crate::claude_profiles::claude_profile_status;
+            local_free claude_profile_gateway_path(id: String) = $crate::claude_profiles::claude_profile_gateway_path;
+            local_free claude_profile_login_command(id: String) = $crate::claude_profiles::claude_profile_login_command;
             free providers_write(id: String, acp: bool, enabled: bool) = $crate::providers::providers_write;
             free providers_save_acp(id: String, name: String, command: String, args: Vec<String>) = $crate::providers::providers_save_acp;
             free providers_remove_acp(id: String) = $crate::providers::providers_remove_acp;

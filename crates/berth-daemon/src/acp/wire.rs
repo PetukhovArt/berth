@@ -47,6 +47,7 @@ pub struct LaunchSpec {
     pub args: Vec<String>,
     pub cwd: PathBuf,
     pub env: Vec<(String, String)>,
+    pub claude_profile_dir: Option<PathBuf>,
 }
 
 pub(crate) struct WithEnvHost {
@@ -162,7 +163,31 @@ impl Host for DaemonHost {
             .iter()
             .any(|(key, _)| key == crate::role_run::ROLE_VAR);
         command.envs(spec.env);
-        command.envs(leased);
+        if let Some(dir) = spec.claude_profile_dir {
+            anyhow::ensure!(
+                leased.is_empty(),
+                "A Claude account cannot run with a model access lease"
+            );
+            anyhow::ensure!(
+                dir.is_dir(),
+                "Sign in to this Claude account before starting a session"
+            );
+            for name in berth_core::claude_profiles::AUTH_ENV {
+                command.env_remove(name);
+            }
+            if let Some(settings) = berth_core::claude_profiles::gateway_settings(&dir)
+                .context("Configure the Claude gateway profile before starting a session")?
+            {
+                if let Some(source) = berth_core::claude_profiles::shared_config_dir() {
+                    berth_core::claude_profiles::refresh_shared_config(&source, &dir)
+                        .context("Could not load shared Claude settings for the gateway profile")?;
+                }
+                command.arg("--settings").arg(settings);
+            }
+            command.env("CLAUDE_CONFIG_DIR", dir);
+        } else {
+            command.envs(leased);
+        }
         command.env(berth_core::env::AGENT_ID, &self.agent.0);
         pipe(command, &self.agent, &program, None, is_role)
     }
