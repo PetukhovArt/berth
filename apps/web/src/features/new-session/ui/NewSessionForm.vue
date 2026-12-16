@@ -4,7 +4,7 @@ import { computed, onMounted, shallowRef, watch } from 'vue';
 import { VButton, VDialog, VInputText, VMessage, VSelect, VSelectButton, VTag, VTextarea, useIsPhone } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from '../../../shared/ui/icons';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, SquareTerminal, X } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { chordJoiner, modifierGlyphs, onlyPrimaryPressed, primaryModifier, primaryPressed } from '../../../shared/lib/platform';
@@ -385,8 +385,9 @@ function onVisible(visible: boolean) {
                   <template #option="{ option }">
                     <span class="kind-option" :data-state="option.state" :data-testid="`new-session-kind-${option.value}`">
                       <span class="kind-label">
-                        <HarnessIcon v-if="option.value !== 'terminal'"  :harness="isClaudeProfile(option.provider?.id ?? '') ? 'claude' : option.value" :size="14" aria-hidden="true" />
-                        <span>{{ option.label }}</span>
+                        <SquareTerminal v-if="option.value === 'terminal'" class="kind-icon" :size="14" aria-hidden="true" />
+                        <HarnessIcon v-else :harness="isClaudeProfile(option.provider?.id ?? '') ? 'claude' : option.value" :size="14" aria-hidden="true" />
+                        <span class="kind-name">{{ option.label }}</span>
                         <span v-if="option.value === 'terminal'" class="kind-sub">{{ t('agents.newSession.terminalHint') }}</span>
                       </span>
                       <span v-if="option.state === 'missing'" class="kind-badge">{{ t('agents.newSession.kindMissing') }}</span>
@@ -730,11 +731,26 @@ function onVisible(visible: boolean) {
 .kind-label {
   display: flex;
   flex: 1;
-  flex-direction: column;
+  align-items: center;
+  gap: var(--vr-space-2);
   min-width: 0;
 }
 
+.kind-icon {
+  flex: none;
+  color: var(--vr-color-text-muted);
+}
+
+.kind-name,
 .kind-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kind-sub {
+  flex: 1;
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
 }
