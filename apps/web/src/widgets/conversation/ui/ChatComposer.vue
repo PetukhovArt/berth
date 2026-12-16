@@ -460,12 +460,11 @@ async function loadCommands() {
   const source = props.slashSource;
   if (!source) return;
   const run = ++commandsRun;
-  const extensionsPromise = 'acpAgent' in source ? acpGetExtensions(source.acpAgent).catch(() => []) : Promise.resolve([]);
+  const extensions = 'acpAgent' in source ? await acpGetExtensions(source.acpAgent).catch(() => []) : [];
+  if (run !== commandsRun) return;
   const next = await listSlashCommands(source).catch(() => []);
   if (run !== commandsRun) return;
   commands.value = next;
-  const extensions = await extensionsPromise;
-  if (run !== commandsRun) return;
   const enabled = new Set(extensions.filter(row => row.kind === 'skill' && row.enabled).map(row => row.name.toLowerCase()));
   nativeSkills.value = new Map(next.filter(command => !command.action && enabled.has(command.name.toLowerCase()))
     .map(command => [command.name.toLowerCase(), command]));
@@ -1020,6 +1019,7 @@ onDeactivated(releaseCapture);
 }
 .skill-mirror mark {
   color: var(--vr-color-accent);
+  -webkit-text-stroke: 0.4px currentColor;
   background: color-mix(in srgb, var(--vr-color-accent) 15%, transparent);
   border-radius: 3px;
 }
