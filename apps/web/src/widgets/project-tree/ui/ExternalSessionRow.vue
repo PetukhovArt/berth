@@ -4,6 +4,7 @@ import { VContextMenu, VMessage, VMiddleTruncate, VRowButton, vTooltip } from '.
 import { copyText } from '../../../shared/lib/atlassian';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { primaryPressed } from '../../../shared/lib/platform';
+import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import { archiveExternal, externalOrigin, resumeCommand, type ExternalSession, StatusDot, useAction } from '../../../entities/session';
 import SessionLocation from './SessionLocation.vue';
 const props = defineProps<{ session: ExternalSession; active: boolean; when?: string; where?: string }>();
@@ -38,7 +39,9 @@ const menuItems = computed(() => [
       @click="emit('open', primaryPressed($event))"
       @contextmenu.prevent="menu?.show($event)"
     >
-      <template #leading><StatusDot :status="session.status" :unseen="false" /></template>
+      <template #leading>
+        <span class="session-marks"><StatusDot :status="session.status" :unseen="false" /><HarnessIcon :harness="session.harness" /></span>
+      </template>
       <SessionLocation v-if="where" class="name" :name="session.title" :where="where" />
       <VMiddleTruncate v-else class="name" :text="session.title" />
       <template #trailing><span class="label">{{ session.running ? t(`agents.status.${session.status}`) : (when ?? formatRelative(session.updated_at)) }}</span></template>
@@ -53,6 +56,12 @@ const menuItems = computed(() => [
 </template>
 
 <style scoped>
+.session-marks {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vr-space-1);
+}
+
 .row[data-running='false'] .name {
   color: var(--vr-color-text-muted);
 }

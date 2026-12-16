@@ -28,7 +28,7 @@ export type { FileEdit } from './model/shellTags';
 export { useLinkedPlan } from './model/linkedPlan';
 export { ALLOW, ALWAYS_ALLOW, DENY, allowRequest, alwaysAllowRequest, chooseOption, denyRequest, feedbackText, isYesNoPermission, offersAlways, useFeedbackRequest } from './model/feedback';
 export { editQueuedPrompt, initPromptQueue, queuePrompt, queuedPromptsOf, removeQueuedPrompt, sendQueuedPromptNow, submitPrompt } from './model/promptQueue';
-export { addPromptQuote, clearPromptQuotes, promptQuotesOf, removePromptQuote } from './model/promptQuotes';
+export { addPromptQuote, consumePromptQuotes, promptQuotesOf, removePromptQuote } from './model/promptQuotes';
 export type { PromptQuote } from './model/promptQuotes';
 export { isFiveHourWindow, isMonthWindow, useUsageLimits } from './model/limits';
 export type { UsageWindow } from './model/limits';

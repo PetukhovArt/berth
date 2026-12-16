@@ -72,7 +72,7 @@ const groups = computed(() => [
     <ChevronDown :size="12" />
   </VButton>
   <VPickerPopover ref="popover" wide content-test-id="changes-scope-menu">
-    <VListbox flat :model-value="modelValue" :groups="groups" :label="t('agents.changes.scope.title')" test-id="changes-scope" @update:model-value="pick($event as ChangesScope)">
+    <VListbox flat focus-on-open :model-value="modelValue" :groups="groups" :label="t('agents.changes.scope.title')" test-id="changes-scope" @update:model-value="pick($event as ChangesScope)">
       <template #option="{ option }">
         <span v-if="option.value.startsWith('commit:')" v-tooltip="option.label" class="commit">
           <code>{{ commitByValue.get(option.value)?.short }}</code>

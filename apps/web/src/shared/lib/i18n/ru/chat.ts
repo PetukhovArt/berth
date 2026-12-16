@@ -3,6 +3,7 @@ import type { chat as en } from '../en/chat';
 
 export const chat: Translation<typeof en> = {
   subscriptionLimits: {
+    notReported: 'Для этого аккаунта пока нет данных о лимитах.',
     title: 'Лимиты подписки',
     details: 'Показать лимиты подписки',
     shortTitle: 'Лимиты',
@@ -50,6 +51,7 @@ export const chat: Translation<typeof en> = {
     expand: 'Показать вызовы инструментов',
     exit: 'код {code}',
   },
+  sending: 'Отправка…',
   resize: {
     label: 'Высота поля сообщения',
     hint: 'Потяните для изменения высоты. Двойной щелчок или Enter возвращает авторазмер.',

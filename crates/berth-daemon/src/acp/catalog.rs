@@ -369,6 +369,9 @@ fn shared_commands(
     {
         list.push(shared("effort", "Switch the reasoning effort", None));
     }
+    if profile.limits.is_some() || std::ptr::eq(profile, &crate::agent::antigravity::PROFILE) {
+        list.push(shared("usage", "Show account usage limits", Some("usage")));
+    }
     list.push(shared("context", "Show context window usage", None));
     list.push(shared("status", "Show session status", None));
     list.push(shared("stop", "Stop the running turn", None));

@@ -25,6 +25,6 @@ export function removePromptQuote(session: SessionRef, label: string): void {
   store(session, promptQuotesOf(session).filter((entry) => entry.label !== label));
 }
 
-export function clearPromptQuotes(session: SessionRef): void {
-  store(session, NONE);
+export function consumePromptQuotes(session: SessionRef, submitted: readonly PromptQuote[]): void {
+  if (submitted.length) store(session, promptQuotesOf(session).filter((entry) => !submitted.includes(entry)));
 }

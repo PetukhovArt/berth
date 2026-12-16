@@ -15,6 +15,10 @@
 - Fixed chat question forms blocking free-text replies when optional fields are blank, and localized Antigravity question labels
 - Fixed switching a new Codex chat to the terminal before the first message
 - Fixed missing top-edge resize control in the chat composer
+- Fixed missing immediate send feedback and restored drafts on failed sends
+- Fixed missing provider icons in the sessions tree and keyboard focus in shared pickers
+- Fixed switched conversations reopening away from their latest message
+- Fixed missing /usage command for opening the current account limits
 
 ## 0.28.0 (2026-12-14)
 

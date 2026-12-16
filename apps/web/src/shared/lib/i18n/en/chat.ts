@@ -1,5 +1,6 @@
 export const chat = {
   subscriptionLimits: {
+    notReported: 'No limits reported for this account.',
     title: 'Subscription limits',
     details: 'Show subscription limits',
     shortTitle: 'Limits',
@@ -47,6 +48,7 @@ export const chat = {
     expand: 'Show the tool calls',
     exit: 'exit {code}',
   },
+  sending: 'Sending…',
   resize: {
     label: 'Message field height',
     hint: 'Drag to resize. Double-click or press Enter to reset.',

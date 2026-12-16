@@ -206,6 +206,13 @@ impl Daemon {
                     .await;
                 return Ok(true);
             }
+            "usage" if args.is_empty() => {
+                self.acp_notice(
+                    agent_id,
+                    "Open /usage in the Berth chat to view limits for this account.".into(),
+                );
+                return Ok(true);
+            }
             "context" => {
                 let fill = live.state.lock().unwrap().context;
                 let notice = match fill {

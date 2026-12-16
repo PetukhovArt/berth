@@ -8,6 +8,7 @@ import { useSubscriptionLimits, type LimitWindow } from '../model/limits';
 const { t, formatNumber, formatDate } = useI18n();
 const props = defineProps<{ provider: string | null | undefined; placement: 'inline' | 'option' | 'selected'; model?: string }>();
 const titleId = useId();
+const chip = useTemplateRef<HTMLElement>('quotaChip');
 const closeButton = useTemplateRef<{ $el: HTMLElement }>('quotaClose');
 let anchor: HTMLElement | null = null;
 function toggleQuota(event: MouseEvent) {
@@ -15,6 +16,14 @@ function toggleQuota(event: MouseEvent) {
   popover.value?.toggle(event);
   anchor = trigger;
 }
+function open() {
+  const trigger = chip.value?.querySelector<HTMLButtonElement>('.quota-number');
+  if (!trigger) return false;
+  anchor = trigger;
+  popover.value?.show(new Event('click'), trigger);
+  return true;
+}
+defineExpose({ open });
 function focusDetails() { void nextTick(() => closeButton.value?.$el.focus()); }
 function closeQuota() { popover.value?.hide(); anchor?.focus(); }
 const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
@@ -84,7 +93,7 @@ const windowLabel = (row: LimitWindow) => (row.group ? groupTitle(row.group) + '
       <span v-for="(row, index) in visible" :key="keyOf(row, index)" :data-tone="tone(row)" :aria-label="windowLabel(row)" class="window">{{ chipText(row) }}</span>
     </template>
   </span>
-  <div v-else-if="visible.length" class="quota" :data-placement="placement" :data-grouped="showEveryGroup || undefined" :aria-label="t('chat.subscriptionLimits.title')" role="group" data-testid="quota-chip">
+  <div v-else-if="visible.length" ref="quotaChip" class="quota" :data-placement="placement" :data-grouped="showEveryGroup || undefined" :aria-label="t('chat.subscriptionLimits.title')" role="group" data-testid="quota-chip">
     <template v-if="showEveryGroup">
       <div v-for="group in groupRows" :key="group.id" class="quota-group" data-testid="quota-model-group">
         <span class="group-label">{{ group.title }}</span>
