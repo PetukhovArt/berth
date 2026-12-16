@@ -257,11 +257,15 @@ async fn drive(
                             } else if fast_retry {
                                 Duration::from_millis(450)
                             } else {
-                                Duration::from_secs(3)
+                                Duration::from_millis(1500)
                             };
                             let from = if preview_at == 0 { first } else { preview_at };
                             let start = first.saturating_sub(samples(PRE_ROLL));
-                            if end - start <= samples(Duration::from_secs(30)) && end - from >= samples(interval) {
+                            let after_pause = recorder.audio.len() - end >= samples(Duration::from_millis(350))
+                                && end - from >= samples(Duration::from_millis(if preview_emitted { 450 } else { 850 }));
+                            if end - start <= samples(Duration::from_secs(30))
+                                && (end - from >= samples(interval) || after_pause)
+                            {
                                 let clip = recorder.audio[start..end].to_vec();
                                 let model = model.clone();
                                 let lang = request.language.clone();
