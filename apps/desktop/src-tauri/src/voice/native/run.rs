@@ -205,6 +205,8 @@ async fn drive(
     let mut preview = None;
     let mut preview_cancel: Option<CancelToken> = None;
     let mut preview_at = 0;
+    let mut preview_emitted = false;
+    let mut fast_retries = 2;
 
     if streaming {
         if let Some(model) = inner.cached_asr(&request.model_id, &request.acceleration, &model_path)
@@ -249,7 +251,14 @@ async fn drive(
                     if !hands_free && stream_tx.is_none() && preview.is_none() {
                         if let (Some(first), Some(model)) = (recorder.first_voice, loaded_model.as_ref()) {
                             let end = recorder.last_voice;
-                            let interval = if preview_at == 0 { Duration::from_millis(1200) } else { Duration::from_secs(3) };
+                            let fast_retry = preview_at > 0 && !preview_emitted && fast_retries > 0;
+                            let interval = if preview_at == 0 {
+                                Duration::from_millis(1200)
+                            } else if fast_retry {
+                                Duration::from_millis(450)
+                            } else {
+                                Duration::from_secs(3)
+                            };
                             let from = if preview_at == 0 { first } else { preview_at };
                             let start = first.saturating_sub(samples(PRE_ROLL));
                             if end - start <= samples(Duration::from_secs(30)) && end - from >= samples(interval) {
@@ -260,6 +269,9 @@ async fn drive(
                                 let cancel = CancelToken::new();
                                 preview_cancel = Some(cancel.clone());
                                 preview_at = end;
+                                if fast_retry {
+                                    fast_retries -= 1;
+                                }
                                 preview = Some(tokio::task::spawn_blocking(move || {
                                     inference::transcribe_clip(&model, &clip, lang.as_deref(), &vocab, Some(&cancel))
                                 }));
@@ -317,6 +329,7 @@ async fn drive(
                 preview_cancel = None;
                 if let Ok(Ok(text)) = result {
                     if !text.trim().is_empty() {
+                        preview_emitted = true;
                         let _ = sink.send(RunEvent::Partial { text });
                     }
                 }
