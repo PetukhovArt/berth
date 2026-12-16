@@ -256,7 +256,7 @@ onUnmounted(() => {
       <span class="spacer" />
       <VMessage v-if="addError" severity="error" size="small" data-testid="first-run-add-error">{{ addError }}</VMessage>
       <p v-if="!hasSignedIn" class="next" data-testid="first-run-next">{{ t('workbench.firstRun.nextStep') }}</p>
-      <VButton :disabled="!hasSignedIn || adding || !workspaceId" data-testid="first-run-add-selected" @click="start">
+      <VButton severity="secondary" outlined :disabled="!hasSignedIn || adding || !workspaceId" data-testid="first-run-add-selected" @click="start">
         {{ primaryLabel }}
         <kbd class="key">{{ startKey }}</kbd>
       </VButton>

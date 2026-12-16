@@ -127,7 +127,6 @@ export function projectSessionView(nodes: readonly WorkNode[], states: ReadonlyM
   };
   let main: WorkNode[];
   if (view.group === 'worktree' || (view.group === 'layout' && layout === 'tree')) main = tree;
-  else if (view.group === 'flat' || (view.group === 'layout' && view.sort !== 'recent')) main = visible.map((row) => leaf(row));
   else if (view.group === 'status') main = groups((row) => row.status, (id) => t(`workbench.sessionView.${id as ViewStatus}`));
   else if (view.group === 'project') {
     const labels = new Map<string, string>();
@@ -137,7 +136,7 @@ export function projectSessionView(nodes: readonly WorkNode[], states: ReadonlyM
     });
     gather(tree);
     main = groups((row) => row.project, (id) => labels.get(id) ?? t('workbench.notInProject'));
-  } else main = groups((row) => row.at ? bucketOf(row.at, now) : 'undated', (id) => id === 'undated' ? t('workbench.sessionView.undated') : t(`workbench.dates.${id as ReturnType<typeof bucketOf>}`));
+  } else main = visible.map((row) => leaf(row));
   if (!view.showRecent || (view.group === 'layout' && layout === 'recent') || !visible.some((row) => row.at)) return main;
   const recent = [...visible].filter((row) => row.at).sort((a, b) => b.at - a.at).slice(0, 5);
   return [{ id: 'session-view:top', kind: 'session-view', label: t('workbench.sessionView.recent'), children: recent.map((row) => leaf(row, 'recent:')), defaultExpanded: true }, ...main];
