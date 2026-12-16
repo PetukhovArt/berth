@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef } from 'vue';
-import { VButton, VInputText, VMessage } from '../../../shared/ui/kit';
+import { VButton, VInputText, VMessage, vTooltip } from '../../../shared/ui/kit';
+import { Pencil } from '../../../shared/ui/icons';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import AiAccounts from './AiAccounts.vue';
 import ClaudeAccounts from './ClaudeAccounts.vue';
@@ -87,7 +88,9 @@ async function remove(provider: Provider) {
       </div>
       <AiAccounts v-if="group.kinds.length" class="agent-account" :kinds="group.kinds" :inline-label="group.id === 'claude' && hasClaudeProfiles ? t('settings.claudeAccounts.personal') : undefined" inline />
       <ClaudeAccounts v-if="group.id === 'claude' && isDesktop" />
-      <VButton v-if="group.custom && editing !== group.custom.id" :label="t('settings.providers.edit')" class="custom-edit" size="small" text :data-testid="`provider-edit-${group.custom.id}`" @click="startEdit(group.custom)" />
+      <VButton v-if="group.custom && editing !== group.custom.id" v-tooltip="t('settings.providers.edit')" :aria-label="t('settings.providers.edit')" class="custom-edit vr-compact-icon" size="small" severity="secondary" outlined :data-testid="`provider-edit-${group.custom.id}`" @click="startEdit(group.custom)">
+        <template #icon><Pencil :size="14" aria-hidden="true" /></template>
+      </VButton>
       <form v-if="group.custom && editing === group.custom.id" class="editor" :data-testid="`provider-editor-${group.custom.id}`" @submit.prevent="saveEdit">
         <label class="field"><span>{{ t('settings.providers.name') }}</span><VInputText v-model="draftName" data-testid="provider-draft-name" /></label>
         <label class="field"><span>{{ t('settings.providers.command') }}</span><VInputText v-model="draftCommand" data-testid="provider-draft-command" /></label>
@@ -112,8 +115,8 @@ async function remove(provider: Provider) {
             <VButton :label="t('settings.providers.cancel')" size="small" text data-testid="provider-draft-cancel" @click="editing = null" />
           </div>
         </form>
-        <div v-else class="row-actions">
-          <VButton :label="t('settings.providers.add')" size="small" outlined data-testid="provider-add" @click="startEdit(null)" />
+        <div v-else class="row-actions provider-footer">
+          <VButton :label="t('settings.providers.add')" size="small" severity="secondary" outlined data-testid="provider-add" @click="startEdit(null)" />
         </div>
     </section>
   </div>
@@ -121,6 +124,8 @@ async function remove(provider: Provider) {
 
 <style scoped>
 .providers {
+  --provider-label-width: 8.5rem;
+  --provider-column-gap: var(--vr-space-3);
   display: flex;
   flex-direction: column;
   gap: var(--vr-space-2);
@@ -130,7 +135,7 @@ async function remove(provider: Provider) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--vr-space-1) var(--vr-space-3);
+  gap: var(--vr-space-1) var(--provider-column-gap);
   min-width: 0;
   padding: var(--vr-space-1) var(--vr-space-3);
   border: 1px solid var(--vr-color-border);
@@ -138,15 +143,13 @@ async function remove(provider: Provider) {
 }
 
 .agent-head {
-  flex: 0 0 8.5rem;
+  flex: 0 0 var(--provider-label-width);
 }
 
 .agent-account {
   flex: 1 1 16rem;
   min-width: 0;
 }
-
-.claude-multi { --claude-profile-name-width: 7rem; }
 
 .claude-multi > .agent-head,
 .claude-multi > .agent-account { flex-basis: 100%; }
@@ -199,4 +202,5 @@ async function remove(provider: Provider) {
   font-size: var(--vr-font-size-xs);
 }
 
+.provider-footer { padding-inline: var(--vr-space-3); }
 </style>

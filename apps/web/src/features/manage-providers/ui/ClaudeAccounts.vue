@@ -3,7 +3,8 @@ import { computed, onMounted, onUnmounted, shallowRef, watch } from 'vue';
 import { claudeProfileGatewayPath, claudeProfileLoginCommand, getClaudeProfileStatus, isClaudeProfile, refreshClaudeProfile, saveClaudeProfile, useProviders } from '../../../shared/api/providers';
 import { copyText } from '../../../shared/lib/atlassian';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { VButton, VDialog, VInputText, VMessage } from '../../../shared/ui/kit';
+import { VButton, VDialog, VInputText, VMessage, vTooltip } from '../../../shared/ui/kit';
+import { Pencil } from '../../../shared/ui/icons';
 
 const providers = useProviders();
 const profiles = computed(() => providers.value.filter((row) => isClaudeProfile(row.id)));
@@ -124,19 +125,21 @@ function finishLogin() {
   <div class="profiles" data-testid="claude-profiles">
     <VMessage v-if="error" severity="error" size="small">{{ t('settings.claudeAccounts.generic') }}</VMessage>
     <div v-for="profile in profiles" :key="profile.id" class="profile" data-testid="claude-profile-row">
+      <b class="name">{{ profile.name }}</b>
       <div class="profile-main">
-        <b class="name">{{ profile.name }}</b>
         <span class="status" :data-ready="profileStatus(profile.id).ready" data-testid="claude-profile-status">{{ profileStatus(profile.id).text }}</span>
         <span v-if="profileStatus(profile.id).detail" class="identity">{{ profileStatus(profile.id).detail }}</span>
         <span v-if="profile.git_hosts?.length" class="scope" data-testid="claude-profile-scope">{{ profile.git_hosts.join(', ') }}</span>
       </div>
       <div class="profile-actions">
-      <VButton size="small" text :label="t('settings.claudeAccounts.edit')" :disabled="busy" @click="startEdit(profile.id, profile.name)" />
-      <VButton v-if="!getClaudeProfileStatus(profile.id)?.signed_in && !getClaudeProfileStatus(profile.id)?.gateway" size="small" outlined :label="t('settings.claudeAccounts.signIn')" :disabled="busy" data-testid="claude-profile-signin" @click="signIn(profile.id)" />
-      <VButton v-if="!getClaudeProfileStatus(profile.id)?.signed_in" size="small" text :label="t('settings.claudeAccounts.gateway')" :disabled="busy" data-testid="claude-profile-gateway" @click="configureGateway(profile.id)" />
+        <VButton v-if="!getClaudeProfileStatus(profile.id)?.signed_in && !getClaudeProfileStatus(profile.id)?.gateway" size="small" severity="secondary" outlined :label="t('settings.claudeAccounts.signIn')" :disabled="busy" data-testid="claude-profile-signin" @click="signIn(profile.id)" />
+        <VButton v-if="!getClaudeProfileStatus(profile.id)?.signed_in" size="small" severity="secondary" outlined :label="t('settings.claudeAccounts.gateway')" :disabled="busy" data-testid="claude-profile-gateway" @click="configureGateway(profile.id)" />
+        <VButton v-tooltip="t('settings.claudeAccounts.edit')" class="vr-compact-icon" size="small" severity="secondary" outlined :aria-label="t('settings.claudeAccounts.edit')" :disabled="busy" data-testid="claude-profile-edit" @click="startEdit(profile.id, profile.name)">
+          <template #icon><Pencil :size="14" aria-hidden="true" /></template>
+        </VButton>
       </div>
     </div>
-    <VButton size="small" text :label="t('settings.claudeAccounts.add')" :disabled="busy" data-testid="claude-profile-add" @click="startEdit(null)" />
+    <VButton size="small" severity="secondary" outlined :label="t('settings.claudeAccounts.add')" :disabled="busy" data-testid="claude-profile-add" @click="startEdit(null)" />
     <VDialog :visible="!!edit" modal :header="t(edit?.id ? 'settings.claudeAccounts.edit' : 'settings.claudeAccounts.add')" @update:visible="visible => { if (!visible) edit = null; }">
       <form class="profile-editor" @submit.prevent="save">
         <label class="profile-field">
@@ -175,9 +178,9 @@ function finishLogin() {
 
 <style scoped>
 .profiles { flex: 1 0 100%; display: grid; justify-items: start; gap: var(--vr-space-1); }
-.profile { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vr-space-2); width: 100%; min-width: 0; }
-.profile-main { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: var(--vr-space-1) var(--vr-space-2); min-width: 0; }
-.name { min-width: var(--claude-profile-name-width, auto); overflow-wrap: anywhere; font-size: var(--vr-font-size-sm); font-weight: 600; }
+.profile { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vr-space-1) var(--provider-column-gap, var(--vr-space-2)); width: 100%; min-width: 0; }
+.profile-main { display: flex; flex: 1 1 12rem; flex-wrap: wrap; align-items: center; gap: var(--vr-space-1) var(--vr-space-2); min-width: 0; }
+.name { flex: 0 0 var(--provider-label-width, 8.5rem); max-width: 100%; overflow-wrap: anywhere; font-size: var(--vr-font-size-sm); font-weight: 600; }
 .status { padding: 1px var(--vr-space-2); white-space: nowrap; border-radius: var(--vr-radius-full); background: var(--vr-color-chip-bg); color: var(--vr-color-text-muted); font-size: var(--vr-font-size-2xs); }
 .status[data-ready='true'] { color: var(--vr-color-success); }
 .identity { min-width: 0; overflow-wrap: anywhere; font-size: var(--vr-font-size-xs); }
