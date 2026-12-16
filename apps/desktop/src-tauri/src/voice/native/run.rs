@@ -247,15 +247,19 @@ async fn drive(
                         let _ = sink.send(RunEvent::Speech);
                     }
                     if !hands_free && stream_tx.is_none() && preview.is_none() {
-                        let len = recorder.audio.len();
-                        if recorder.heard() && len <= samples(Duration::from_secs(30)) && len - preview_at >= samples(Duration::from_secs(3)) {
-                            if let Some(model) = loaded_model.clone() {
-                                let clip = recorder.audio.clone();
+                        if let (Some(first), Some(model)) = (recorder.first_voice, loaded_model.as_ref()) {
+                            let end = recorder.last_voice;
+                            let interval = if preview_at == 0 { Duration::from_millis(1200) } else { Duration::from_secs(3) };
+                            let from = if preview_at == 0 { first } else { preview_at };
+                            let start = first.saturating_sub(samples(PRE_ROLL));
+                            if end - start <= samples(Duration::from_secs(30)) && end - from >= samples(interval) {
+                                let clip = recorder.audio[start..end].to_vec();
+                                let model = model.clone();
                                 let lang = request.language.clone();
                                 let vocab = vocab.clone();
                                 let cancel = CancelToken::new();
                                 preview_cancel = Some(cancel.clone());
-                                preview_at = len;
+                                preview_at = end;
                                 preview = Some(tokio::task::spawn_blocking(move || {
                                     inference::transcribe_clip(&model, &clip, lang.as_deref(), &vocab, Some(&cancel))
                                 }));
