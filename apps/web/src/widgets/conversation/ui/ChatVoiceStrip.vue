@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { useTemplateRef } from 'vue';
+import { computed, useTemplateRef } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { Mic, Square, X } from '../../../shared/ui/icons';
+import { Mic, MicOff, Square, X } from '../../../shared/ui/icons';
 import { VButton, VProgressBar, vTooltip } from '../../../shared/ui/kit';
 
-defineProps<{
+const props = defineProps<{
   mode: 'record' | 'live' | 'prepare';
   progress?: number | null;
   status: string;
@@ -12,10 +12,15 @@ defineProps<{
   elapsed?: string;
   listening?: boolean;
   muted?: boolean;
+  interim?: string;
 }>();
+const modeLabel = computed(() => props.mode === 'record' ? t('chat.dictationBand') : t('chat.voiceBand'));
+const dismissLabel = computed(() => props.mode === 'record' ? t('chat.discardRecording')
+  : props.mode === 'live' ? t('agents.sessionView.chatVoiceEnd') : t('common.cancel'));
 const emit = defineEmits<{ stop: []; discard: []; mute: [] }>();
 const stop = useTemplateRef<{ $el: HTMLElement }>('stop');
-defineExpose({ focusStop: () => stop.value?.$el.focus() });
+const dismiss = useTemplateRef<{ $el: HTMLElement }>('dismiss');
+defineExpose({ focusStop: () => (stop.value ?? dismiss.value)?.$el.focus() });
 
 const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5, 4, 6, 10, 15, 8, 5, 3, 5, 4, 8, 15, 11, 6, 4, 10, 15, 10, 6, 4, 4];
 </script>
@@ -30,29 +35,27 @@ const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5,
     @keydown.esc.stop.prevent="emit('discard')"
   >
     <VButton
-      v-if="mode === 'record'" v-tooltip="t('chat.discardRecording')" class="voice-key" severity="secondary" text size="small"
-      :aria-label="t('chat.discardRecording')" data-testid="chat-record-discard" @click="emit('discard')"
+      ref="dismiss" v-tooltip="dismissLabel" class="voice-key" severity="secondary" text size="small"
+      :aria-label="dismissLabel" :data-testid="mode === 'record' ? 'chat-record-discard' : mode === 'live' ? 'chat-voice-end' : 'chat-voice-cancel-preparation'"
+      @click="emit('discard')"
     ><template #icon><X :size="14" /></template></VButton>
     <div class="state" role="status" :data-testid="mode === 'live' ? 'chat-voice-status' : undefined">
       <span class="dot" aria-hidden="true" />
-      {{ status }}
+      <span v-if="mode !== 'prepare'" class="mode">{{ modeLabel }}</span>
+      <span class="status-text" :class="{ 'sr-only': mode === 'record' }">{{ status }}</span>
     </div>
     <VProgressBar v-if="mode === 'prepare'" class="preparation-progress" :label="status" :value="progress" />
     <div v-else class="wave" aria-hidden="true">
       <span v-for="(height, i) in BARS" :key="i" :style="{ '--bar': i, '--h': height + 'px' }" />
     </div>
-    <VButton
-      v-if="mode === 'prepare'" :label="t('common.cancel')" size="small" severity="secondary" outlined
-      data-testid="chat-voice-cancel-preparation" @click="emit('discard')"
-    />
-    <template v-else-if="mode === 'record'">
+    <template v-if="mode === 'record'">
       <span class="elapsed" aria-hidden="true">{{ elapsed }}</span>
       <VButton
         ref="stop" v-tooltip="t('chat.finishRecording')" class="voice-key" severity="danger" text size="small"
         :aria-label="t('chat.finishRecording')" data-testid="chat-record-stop" @click="emit('stop')"
       ><template #icon><Square :size="12" fill="currentColor" /></template></VButton>
     </template>
-    <template v-else>
+    <template v-else-if="mode === 'live'">
       <VButton
         v-if="phase === 'speak'" v-tooltip="t('chat.stopReading')" class="voice-key" severity="secondary" text size="small"
         :aria-label="t('chat.stopReading')" data-testid="chat-voice-stop-reading" @click="emit('stop')"
@@ -61,13 +64,10 @@ const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5,
         class="voice-key" severity="secondary" text size="small" :aria-pressed="muted"
         :aria-label="muted ? t('agents.sessionView.chatVoiceUnmute') : t('agents.sessionView.chatVoiceMute')"
         data-testid="chat-voice-mute" @click="emit('mute')"
-      ><template #icon><Mic :size="14" /></template></VButton>
-      <VButton
-        class="voice-key" severity="danger" text size="small"
-        :aria-label="t('agents.sessionView.chatVoiceEnd')" data-testid="chat-voice-end" @click="emit('discard')"
-      ><template #icon><X :size="14" /></template></VButton>
+      ><template #icon><MicOff v-if="muted" :size="14" /><Mic v-else :size="14" /></template></VButton>
     </template>
   </div>
+  <div v-if="mode === 'live' && interim && !muted" class="interim" v-tooltip.top="interim">{{ interim }}</div>
 </template>
 
 <style scoped>
@@ -75,17 +75,16 @@ const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5,
   display: flex;
   align-items: center;
   min-width: 0;
+  min-height: 36px;
+  margin: var(--vr-space-2) var(--vr-space-2) 0;
   gap: var(--vr-space-2);
-  padding: var(--vr-space-1);
-  border: 1px solid var(--vr-theme-border, var(--vr-color-border-strong));
+  padding-inline: var(--vr-space-1);
   border-radius: var(--vr-radius-lg);
-  background: var(--vr-theme-composer, var(--vr-color-surface-muted));
+  background: color-mix(in srgb, var(--vr-theme-chat-text, var(--vr-color-text)) 6%, var(--vr-theme-composer, var(--vr-color-surface)));
   color: var(--vr-theme-muted-text, var(--vr-color-text-muted));
 }
 
 .strip[data-mode='record'] {
-  margin: var(--vr-space-2) var(--vr-space-2) 0;
-  border-radius: var(--vr-radius-2xl);
   --voice-indicator: var(--vr-color-danger);
 }
 
@@ -99,7 +98,38 @@ const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5,
   min-width: 0;
   gap: var(--vr-space-1);
   font-size: var(--vr-font-size-label);
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.mode {
+  color: var(--vr-theme-chat-text, var(--vr-color-text));
+  flex: 0 0 auto;
+  max-width: 100%;
+  font-weight: 600;
+}
+
+.mode,
+.status-text,
+.interim {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--vr-theme-muted-text, var(--vr-color-text-muted));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.interim {
+  margin: var(--vr-space-1) var(--vr-space-3) 0;
+  font-size: var(--vr-font-size-label);
+  font-style: italic;
 }
 
 .dot {
@@ -137,8 +167,8 @@ const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5,
   max-width: 3px;
   height: var(--h);
   border-radius: 2px;
-  background: var(--voice-indicator);
-  opacity: 0.55;
+  background: currentColor;
+  opacity: 0.42;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -155,8 +185,31 @@ const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5,
 
 .voice-key {
   flex: none;
-  width: 28px;
-  height: 28px;
+  min-width: 32px;
+  min-height: 32px;
+}
+
+@container voice-composer (max-width: 400px) {
+  .wave {
+    flex-basis: 0;
+    min-width: 0;
+    visibility: hidden;
+  }
+
+  .mode {
+    flex: 0 1 auto;
+  }
+
+  .strip[data-mode='live'] .status-text {
+    max-width: 110px;
+  }
+}
+
+@media (pointer: coarse) {
+  .voice-key {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 .voice-key[aria-pressed='true'] {

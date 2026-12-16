@@ -10,7 +10,7 @@ use super::translator::{
 };
 use super::Driver;
 use crate::acp::providers::AcpProvider;
-use crate::acp::wire::{Host, LaunchSpec, Wire};
+use crate::acp::wire::{Host, LaunchSpec, ProfileLaunch, Wire};
 use anyhow::{anyhow, bail, ensure, Result};
 use berth_core::host_text;
 use serde_json::{json, Value};
@@ -45,11 +45,12 @@ pub struct Codex;
 
 impl Driver for Codex {
     fn open(&self, provider: &AcpProvider, cwd: &Path, host: Arc<dyn Host>) -> Result<Wire> {
-        let translator = CodexTranslator::new(
+        let mut translator = CodexTranslator::new(
             provider.command.clone(),
             provider.args.clone(),
             cwd.to_path_buf(),
         );
+        translator.profile_home = berth_core::codex_profiles::home(&provider.id);
         Ok(run(translator, host))
     }
 }
@@ -108,6 +109,7 @@ struct CodexTranslator {
     command: String,
     extra_args: Vec<String>,
     cwd: PathBuf,
+    profile_home: Option<PathBuf>,
     thread: Option<String>,
     rollout_path: Option<String>,
     loaded: bool,
@@ -152,6 +154,7 @@ impl CodexTranslator {
             command,
             extra_args,
             cwd,
+            profile_home: None,
             thread: None,
             rollout_path: None,
             loaded: false,
@@ -256,12 +259,18 @@ impl CodexTranslator {
     fn start(&mut self, then: Then, out: &mut Outputs) -> Result<()> {
         let mut args: Vec<String> = NATIVE_ARGS.iter().map(|arg| arg.to_string()).collect();
         args.extend(self.extra_args.iter().cloned());
+        if self.profile_home.is_some() {
+            args.extend([
+                "-c".to_owned(),
+                berth_core::codex_profiles::FILE_AUTH_ARG.to_owned(),
+            ]);
+        }
         out.start_native(LaunchSpec {
             program: self.command.clone(),
             args,
             cwd: self.cwd.clone(),
             env: Vec::new(),
-            claude_profile_dir: None,
+            profile: self.profile_home.clone().map(ProfileLaunch::Codex),
         })?;
         self.forget_native();
         let params = json!({
@@ -357,15 +366,19 @@ impl CodexTranslator {
             .and_then(Value::as_array)
             .ok_or_else(|| anyhow!("the prompt has no blocks"))?;
         let mut input = Vec::new();
-        if let Some(skill) = params
-            .pointer("/_meta/berth/skill")
-            .and_then(Value::as_object)
-        {
-            if let (Some(name), Some(path)) = (
-                skill.get("name").and_then(Value::as_str),
-                skill.get("path").and_then(Value::as_str),
-            ) {
-                input.push(json!({"type": "skill", "name": name, "path": path}));
+        if let Some(skills) = params.pointer("/_meta/berth/skill") {
+            // Previous clients sent a single object; prepared turns send an ordered array.
+            let skills = skills
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_else(|| std::slice::from_ref(skills));
+            for skill in skills {
+                if let (Some(name), Some(path)) = (
+                    skill.get("name").and_then(Value::as_str),
+                    skill.get("path").and_then(Value::as_str),
+                ) {
+                    input.push(json!({"type": "skill", "name": name, "path": path}));
+                }
             }
         }
         let mut images = false;

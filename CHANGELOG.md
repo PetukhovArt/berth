@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added multiple Codex subscription accounts and account switching in an existing desktop chat
 - Added separate Claude Code accounts for desktop chat sessions, with optional Git origin restrictions and the option to resume in a copy under a different profile
 - Added previews for local image links and opening local file links from chat responses
 - Added click-to-preview for image attachments in chat drafts and messages

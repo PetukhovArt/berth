@@ -139,6 +139,7 @@ fn state(full: bool) -> AcpSessionState {
         }],
         queue: vec![QueuedPrompt {
             id: QueueId(7),
+            internal_notice: false,
             prompt: PromptInput {
                 text: "later".into(),
                 attachments: attachments(),

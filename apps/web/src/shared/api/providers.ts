@@ -1,15 +1,51 @@
 import { shallowRef, watch, type Ref, type ShallowRef } from 'vue';
 import { hasBackend, invoke, isDesktop } from '../../bridge';
 
-export type Provider = { id: string; name: string; acp: boolean; enabled: boolean; command: string | null; program: string | null; args: string[] | null; built_in: boolean; on_by_default: boolean; found: boolean | null; git_hosts?: string[] };
+export type ProfileQuotaConfig = { source: 'none' | 'omnistat'; url: string; dailyLimitUsd?: number | null };
+
+export type Provider = { id: string; name: string; acp: boolean; enabled: boolean; command: string | null; program: string | null; args: string[] | null; built_in: boolean; on_by_default: boolean; found: boolean | null; git_hosts?: string[]; archived?: boolean; limits?: ProfileQuotaConfig | null };
 
 export const isClaudeProfile = (id: string) => /^claude-profile-[0-9a-hjkmnp-tv-z]{26}$/.test(id);
+export const isCodexProfile = (id: string) => /^codex-profile-[0-9a-hjkmnp-tv-z]{26}$/.test(id);
+export const SUBSCRIPTION_FAMILIES = ['codex', 'grok', 'antigravity'] as const;
+export type SubscriptionFamily = (typeof SUBSCRIPTION_FAMILIES)[number];
+export const profileFamily = (id: string): 'claude' | SubscriptionFamily | null =>
+  isClaudeProfile(id) ? 'claude' : isCodexProfile(id) ? 'codex'
+    : /^grok-profile-[0-9a-hjkmnp-tv-z]{26}$/.test(id) ? 'grok'
+    : /^antigravity-profile-[0-9a-hjkmnp-tv-z]{26}$/.test(id) ? 'antigravity' : null;
+export const isNamedProfile = (id: string) => profileFamily(id) !== null;
 
 const OFFERED_AGENT_IDS: ReadonlySet<string> = new Set(['claude', 'codex', 'grok', 'antigravity']);
 
 export function isOfferedProvider(provider: Provider): boolean {
-  return isClaudeProfile(provider.id) || OFFERED_AGENT_IDS.has(provider.id) || (provider.acp && !provider.built_in);
+  return isNamedProfile(provider.id) || OFFERED_AGENT_IDS.has(provider.id) || (provider.acp && !provider.built_in);
 }
+
+type SubscriptionProfileStatus = { signed_in: boolean; email: string | null; plan: string | null };
+const subscriptionStatuses = shallowRef<ReadonlyMap<string, SubscriptionProfileStatus>>(new Map());
+export const getSubscriptionProfileStatus = (id: string) => subscriptionStatuses.value.get(id);
+
+export async function refreshSubscriptionProfile(id: string): Promise<void> {
+  const command = isCodexProfile(id) ? 'codex_profile_status' : 'cli_profile_status';
+  const result = await invoke<SubscriptionProfileStatus>(command, { id });
+  subscriptionStatuses.value = new Map(subscriptionStatuses.value).set(id, result);
+}
+
+export async function setSubscriptionProfileArchived(id: string, archived: boolean): Promise<void> {
+  await invoke<void>('subscription_profile_archive', { id, archived });
+  await reloadProviders();
+}
+
+export async function saveSubscriptionProfile(family: SubscriptionFamily, id: string | null, name: string): Promise<string> {
+  const saved = family === 'codex'
+    ? await invoke<string>('codex_profile_save', { id, name })
+    : await invoke<string>('cli_profile_save', { family, id, name });
+  await reloadProviders();
+  return saved;
+}
+
+export const subscriptionProfileLoginCommand = (id: string) =>
+  invoke<string>(isCodexProfile(id) ? 'codex_profile_login_command' : 'cli_profile_login_command', { id });
 
 type ClaudeProfileStatus = { signed_in: boolean; gateway: boolean; gateway_configured: boolean; email: string | null };
 const claudeStatuses = shallowRef<ReadonlyMap<string, ClaudeProfileStatus>>(new Map());
@@ -20,28 +56,31 @@ export async function refreshClaudeProfile(id: string): Promise<void> {
   claudeStatuses.value = new Map(claudeStatuses.value).set(id, result);
 }
 
-export async function saveClaudeProfile(id: string | null, name: string, gitHosts: string[]): Promise<string> {
-  const saved = await invoke<string>('claude_profile_save', { id, name, gitHosts });
+export async function saveClaudeProfile(id: string | null, name: string, gitHosts: string[], limits?: ProfileQuotaConfig): Promise<string> {
+  const saved = await invoke<string>('claude_profile_save', { id, name, gitHosts, limits });
   await reloadProviders();
   return saved;
 }
 
+type GitOriginScope = { host: string; github_owner: string | null };
+
 export function useClaudeProjectOrigin(path: Readonly<Ref<string | null>>) {
-  const host = shallowRef<string | null>(null);
+  const origin = shallowRef<GitOriginScope | null>(null);
   watch(path, (repo, _, onCleanup) => {
-    host.value = null;
+    origin.value = null;
     if (!isDesktop || !repo) return;
     let active = true;
     onCleanup(() => { active = false; });
-    void invoke<string | null>('claude_profile_git_origin', { repo }).then((result) => {
-      if (active) host.value = result;
+    void invoke<GitOriginScope | null>('claude_profile_git_origin', { repo }).then((result) => {
+      if (active) origin.value = result;
     }).catch(() => undefined);
   }, { immediate: true });
-  return host;
+  return origin;
 }
 
-export const profileMatchesOrigin = (profile: Provider, host: string | null) =>
-  !profile.git_hosts?.length || (host !== null && profile.git_hosts.includes(host));
+export const profileMatchesOrigin = (profile: Provider, origin: GitOriginScope | null) =>
+  !profile.git_hosts?.length || (!!origin && profile.git_hosts.some((scope) =>
+    scope === origin.host || (!!origin.github_owner && scope === `${origin.host}/${origin.github_owner}/*`)));
 
 export const claudeProfileGatewayPath = (id: string) => invoke<string>('claude_profile_gateway_path', { id });
 
@@ -57,8 +96,10 @@ export function reloadProviders(): Promise<void> {
   loading = Promise.all([
     invoke<Provider[]>('providers_read'),
     isDesktop ? invoke<Provider[]>('claude_profile_list').catch(() => []) : Promise.resolve([]),
-  ]).then(([rows, profiles]) => {
-      providers.value = [...rows.filter((row) => !isClaudeProfile(row.id)), ...profiles];
+    isDesktop ? invoke<Provider[]>('codex_profile_list').catch(() => []) : Promise.resolve([]),
+    isDesktop ? invoke<Provider[]>('cli_profile_list').catch(() => []) : Promise.resolve([]),
+  ]).then(([rows, claudeProfiles, codexProfiles, cliProfiles]) => {
+      providers.value = [...rows.filter((row) => !isNamedProfile(row.id)), ...claudeProfiles, ...codexProfiles, ...cliProfiles];
     })
     .catch(() => {
       providers.value = [];

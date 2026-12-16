@@ -3,6 +3,7 @@ mod antigravity;
 mod blocks;
 mod claude;
 mod codex;
+pub(super) mod codex_profile;
 mod options;
 mod shape;
 mod translator;

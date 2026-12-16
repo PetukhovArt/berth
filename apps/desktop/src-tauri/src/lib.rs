@@ -14,12 +14,15 @@ mod daemon_start;
 mod desktop;
 #[cfg(feature = "desktop")]
 mod diagnostics;
+mod driver;
 pub mod files;
 mod git_step;
 mod history_projects;
 pub mod hub_sign_in;
 pub use berth_core::host_text;
 mod claude_profiles;
+mod cli_profiles;
+mod codex_profiles;
 pub mod legacy;
 pub mod merge_watch;
 mod mr_checkout;
@@ -41,6 +44,7 @@ pub mod sink;
 pub mod slash_commands;
 pub mod ssh_remote;
 pub mod stratum;
+mod subscription_quota;
 pub mod tailscale;
 #[cfg(feature = "desktop")]
 mod taskbar;

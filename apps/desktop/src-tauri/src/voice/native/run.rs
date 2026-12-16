@@ -202,6 +202,11 @@ async fn drive(
     let mut stream_cancel: Option<CancelToken> = None;
     let mut stream_worker: Option<tokio::task::JoinHandle<()>> = None;
     let mut pending_stream_pcm: Vec<Vec<f32>> = Vec::new();
+    let mut preview = None;
+    let mut preview_cancel: Option<CancelToken> = None;
+    let mut preview_at = 0;
+    let mut preview_emitted = false;
+    let mut fast_retries = 2;
 
     if streaming {
         if let Some(model) = inner.cached_asr(&request.model_id, &request.acceleration, &model_path)
@@ -234,14 +239,48 @@ async fn drive(
     let outcome = loop {
         tokio::select! {
             chunk = audio.recv() => match chunk {
-                Some(Captured::Samples(samples)) => {
+                Some(Captured::Samples(chunk)) => {
                     if let Some(tx) = &stream_tx {
-                        let _ = tx.send(samples.clone());
+                        let _ = tx.send(chunk.clone());
                     } else if streaming && asr_handle.is_some() {
-                        pending_stream_pcm.push(samples.clone());
+                        pending_stream_pcm.push(chunk.clone());
                     }
-                    if recorder.push(&samples) {
+                    if recorder.push(&chunk) {
                         let _ = sink.send(RunEvent::Speech);
+                    }
+                    if !hands_free && stream_tx.is_none() && preview.is_none() {
+                        if let (Some(first), Some(model)) = (recorder.first_voice, loaded_model.as_ref()) {
+                            let end = recorder.last_voice;
+                            let fast_retry = preview_at > 0 && !preview_emitted && fast_retries > 0;
+                            let interval = if preview_at == 0 {
+                                Duration::from_millis(1200)
+                            } else if fast_retry {
+                                Duration::from_millis(450)
+                            } else {
+                                Duration::from_millis(1500)
+                            };
+                            let from = if preview_at == 0 { first } else { preview_at };
+                            let start = first.saturating_sub(samples(PRE_ROLL));
+                            let after_pause = recorder.audio.len() - end >= samples(Duration::from_millis(350))
+                                && end - from >= samples(Duration::from_millis(if preview_emitted { 450 } else { 850 }));
+                            if end - start <= samples(Duration::from_secs(30))
+                                && (end - from >= samples(interval) || after_pause)
+                            {
+                                let clip = recorder.audio[start..end].to_vec();
+                                let model = model.clone();
+                                let lang = request.language.clone();
+                                let vocab = vocab.clone();
+                                let cancel = CancelToken::new();
+                                preview_cancel = Some(cancel.clone());
+                                preview_at = end;
+                                if fast_retry {
+                                    fast_retries -= 1;
+                                }
+                                preview = Some(tokio::task::spawn_blocking(move || {
+                                    inference::transcribe_clip(&model, &clip, lang.as_deref(), &vocab, Some(&cancel))
+                                }));
+                            }
+                        }
                     }
                     if recorder.done() {
                         break None;
@@ -250,12 +289,12 @@ async fn drive(
                 Some(Captured::Lost(message)) => break Some(Err((Issue::Failed, message))),
                 None => break Some(Err((Issue::Failed, crate::host_text!("voiceMicStopped")))),
             },
-            res = wait_asr_for_stream(&mut asr_handle, streaming) => {
+            res = wait_asr_for_stream(&mut asr_handle, streaming || !hands_free) => {
                 asr_handle = None;
                 match res {
                     Ok(model) => {
                         loaded_model = Some(model.clone());
-                        if inference::supports_streaming(&model) {
+                        if streaming && inference::supports_streaming(&model) {
                             let (pcm_tx, pcm_rx) = mpsc::unbounded_channel();
                             let (part_tx, part_rx) = mpsc::unbounded_channel();
                             let (done_tx, done_rx) = tokio::sync::oneshot::channel();
@@ -284,6 +323,21 @@ async fn drive(
                     Err(err) => break Some(Err(err)),
                 }
             }
+            result = async {
+                match preview.as_mut() {
+                    Some(job) => job.await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                preview = None;
+                preview_cancel = None;
+                if let Ok(Ok(text)) = result {
+                    if !text.trim().is_empty() {
+                        preview_emitted = true;
+                        let _ = sink.send(RunEvent::Partial { text });
+                    }
+                }
+            }
             Some(text) = recv_optional(&mut stream_partial_rx) => {
                 let _ = sink.send(RunEvent::Partial { text });
             }
@@ -293,6 +347,9 @@ async fn drive(
             },
         }
     };
+    if let Some(cancel) = preview_cancel {
+        cancel.cancel();
+    }
     drop(capture);
     drop(stream_tx);
     pending_stream_pcm.clear();

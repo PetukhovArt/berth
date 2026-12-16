@@ -266,7 +266,13 @@ impl Daemon {
         }
         {
             let _state = live.state.lock().unwrap();
-            if live.turn_open.load(Ordering::SeqCst) {
+            if super::codex_profile::switching(agent_id)
+                || !self
+                    .acp
+                    .get(agent_id)
+                    .is_some_and(|active| std::ptr::eq(active.as_ref(), live))
+                || live.turn_open.load(Ordering::SeqCst)
+            {
                 self.acp_notice(agent_id, "Wait for the turn to end before /compact.".into());
                 return;
             }

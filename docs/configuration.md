@@ -272,12 +272,27 @@ Continue under another Claude profile creates a new session in the same project 
 the original unchanged. Sending a prompt in the copy sends the conversation history to the
 selected profile.
 
-Allowed Git origin hosts in Add profile or Edit profile lists the hosts of configured GitHub
-and GitLab connectors. Select one or more exact hostnames, or none to allow every project. Berth reads the checkout `origin`
-remote (including SSH remotes); a missing origin does not match a restricted profile.
+Allowed Git origins in Add profile or Edit profile separates GitHub from GitLab.
+Pick exact GitLab hosts from Connectors, or enter a GitHub owner or organization name
+to allow repositories under `github.com/owner/*`. The current GitHub sign-in is not used
+to match an origin. An empty selection allows every project. Berth reads the checkout
+`origin` remote (including SSH remotes); a missing origin does not match a restricted profile.
+Existing rules for the entire `github.com` host remain valid until narrowed or removed.
 The rule is saved in `providers.claude_profile_git_hosts` by profile ID. It does not
 restrict the default subscription. Named profiles are for local desktop Chat sessions,
 not terminal, team model leases, containers, or remote placement.
+
+### Separate Codex accounts
+
+In Settings > Agents > Codex, add an account, select Sign in and run the copied command in a
+terminal. That command starts Codex login in the profile's own home with file-based credential
+storage. Berth does not copy the default account's credentials. The account name and identifier
+are saved in `providers.codex_profiles`.
+
+Each named account keeps its own auth and SQLite database. Berth links the session and archive
+directories to the main Codex home. It does not link SQLite databases or copy credentials.
+Select the account in New Session or next to the model in an open Codex chat. Switching waits
+for the current turn to finish and reopens the same thread, or keeps the old account if reopening fails.
 
 ## Chat bridge
 

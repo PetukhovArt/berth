@@ -1,4 +1,5 @@
-import { AGENT_KIND_LABEL, isHarness, placeExternal, type AgentKind, type Entities, type ExternalSession, type OrphanedSession } from '../../../entities/session';
+import { AGENT_KIND_LABEL, isChat, isHarness, placeExternal, type AgentKind, type Entities, type ExternalSession, type OrphanedSession } from '../../../entities/session';
+import { profileFamily } from '../../../shared/api/providers';
 
 export type ResumeRow = {
   key: string;
@@ -9,7 +10,12 @@ export type ResumeRow = {
   model: string | null;
   updatedAt: number;
   openAgent: string | null;
-  claudeProfile?: string;
+  ownerAgent?: string;
+  ownerWorktree?: string;
+  provider?: string;
+  chat?: boolean;
+  canSwitchCodex?: boolean;
+  workItem?: boolean;
 };
 
 const keyOf = (kind: AgentKind, id: string) => `${kind}:${id}`;
@@ -33,6 +39,7 @@ export function projectResumeRows(projectId: string, entities: Entities, orphans
       rows.set(key, {
         key, sessionId: session.id, kind: session.harness, title: titleOf(session.title, session.id),
         branch: branchOf(session.branch, session.cwd), model: null, updatedAt: session.updated_at, openAgent: null,
+        ownerWorktree: placement.kind === 'worktree' ? placement.worktreeId : undefined,
       });
     }
   }
@@ -46,12 +53,14 @@ export function projectResumeRows(projectId: string, entities: Entities, orphans
       title: titleOf(item.name, item.session_id) || rows.get(key)?.title || '',
       branch: branchOf(item.branch, item.worktree_path), model: null,
       updatedAt: Math.max(item.orphaned_at || item.created_at, session?.updated_at ?? 0), openAgent: null,
+      ownerWorktree: rows.get(key)?.ownerWorktree,
     });
   }
   for (const agent of entities.agents.values()) {
     const worktree = entities.worktrees.get(agent.worktree_id);
     if (!worktree || worktree.project_id !== projectId || !agent.session_id) continue;
-    const kind = agent.acp_provider && Object.hasOwn(AGENT_KIND_LABEL, agent.acp_provider) ? agent.acp_provider as AgentKind : agent.kind;
+    const provider = agent.acp_provider ?? agent.kind;
+    const kind = profileFamily(provider) ?? (Object.hasOwn(AGENT_KIND_LABEL, provider) ? provider as AgentKind : agent.kind);
     const key = keyOf(kind, agent.session_id);
     const former = rows.get(key);
     if (former?.openAgent && former.openAgent !== agent.id) continue;
@@ -60,7 +69,13 @@ export function projectResumeRows(projectId: string, entities: Entities, orphans
       branch: branchOf(worktree.branch, worktree.path), model: agent.model,
       updatedAt: Math.max(agent.status_changed_at, agent.ended_at, former?.updatedAt ?? 0),
       openAgent: agent.alive || !isHarness(agent.kind) ? agent.id : null,
-      claudeProfile: kind === 'claude' ? agent.acp_provider ?? 'claude' : undefined,
+      ownerAgent: agent.id,
+      ownerWorktree: worktree.id,
+      provider,
+      chat: isChat(agent),
+      canSwitchCodex: (provider === 'codex' || profileFamily(provider) === 'codex')
+        && isChat(agent) && agent.alive && !agent.ended_at && !agent.archived && !agent.work_item,
+      workItem: !!agent.work_item,
     });
   }
   return [...rows.values()].sort((a, b) => b.updatedAt - a.updatedAt || a.key.localeCompare(b.key));

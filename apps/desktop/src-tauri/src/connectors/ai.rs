@@ -378,7 +378,11 @@ pub(crate) fn grok_home() -> Option<PathBuf> {
 }
 
 fn codex_identity() -> (Option<String>, Option<String>) {
-    let Some(json) = codex_home().and_then(|dir| read_json(&dir.join("auth.json"))) else {
+    codex_home().map_or_else(|| (None, None), |dir| codex_identity_at(&dir))
+}
+
+pub(crate) fn codex_identity_at(dir: &std::path::Path) -> (Option<String>, Option<String>) {
+    let Some(json) = read_json(&dir.join("auth.json")) else {
         return (None, None);
     };
     let claims = json["tokens"]["id_token"]

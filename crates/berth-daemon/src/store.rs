@@ -1331,6 +1331,14 @@ impl Store {
         Ok(())
     }
 
+    pub fn update_acp_provider(&self, id: &AgentId, provider: &str) -> Result<()> {
+        self.conn.lock().unwrap().execute(
+            "UPDATE agents SET acp_provider = ?2 WHERE id = ?1 AND backend = ?3",
+            params![id.as_str(), provider, Backend::Chat.as_str()],
+        )?;
+        Ok(())
+    }
+
     pub fn agent_acp_provider(&self, id: &AgentId) -> Result<Option<String>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare("SELECT acp_provider FROM agents WHERE id = ?1")?;

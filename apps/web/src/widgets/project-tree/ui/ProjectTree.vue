@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue';
-import { Check, Ellipsis, GitPullRequestDraft, MessageSquare, Plus, RefreshCw, Search, TriangleAlert, X } from '../../../shared/ui/icons';
+import { Check, Ellipsis, FolderPlus, GitPullRequestDraft, MessageSquare, Plus, RefreshCw, Search, TriangleAlert, X } from '../../../shared/ui/icons';
 import { tabIcons } from '../model/tabIcons';
 import { tabBadgeSeverity } from '../model/tabBadge';
 import { sidebarSearchRequests } from '../../../shared/model/sidebar';
@@ -18,10 +18,9 @@ import WorkItemActions from './WorkItemActions.vue';
 import { useExternalSessions, NavNotices, openChannelFor, StatusIcon, useOpenWorkspace, useSessionDock } from '../../../entities/session';
 import { ProjectActions, WorkspaceActions, RepoActions } from '../../../features/manage-workspace';
 import { channelKeyOf, TypeIcon } from '../../../entities/jira-issue';
-import { isDesktop } from '../../../bridge';
 import { openRules } from '../../../entities/rule';
 import { openApps } from '../../../entities/app';
-import { CleanupBadge, cleanupCount, openCleanup, removing as cleanupRemoving } from '../../../features/cleanup';
+import { CleanupBadge } from '../../../features/cleanup';
 import { openUrl, type InboxItem } from '../../../shared/api/connectors/api';
 import { ArchitectureAction, openArchitecture, useArchitecture } from '../../../features/architecture';
 import { MrSessionNotice, OpenInSessionAction, useOpenInSession } from '../../../features/open-in-session';
@@ -126,10 +125,6 @@ watch(sidebarSearchRequests, async () => {
 const moreMenu = useTemplateRef<InstanceType<typeof VContextMenu>>('moreMenu');
 const moreItems = computed(() => {
   const items: { key: string; label: string; title?: string; checked?: boolean; command: () => void }[] = [];
-  if (berth && isDesktop) {
-    const title = cleanupRemoving.value ? t('cleanup.removing', { name: cleanupRemoving.value.name }) : cleanupCount.value ? t('cleanup.buttonCount', { count: cleanupCount.value }) : t('cleanup.button');
-    items.push({ key: 'cleanup', label: title, command: openCleanup });
-  }
   if (phone.value) {
     items.push({ key: 'quick-open', label: t('agents.layouts.quickOpen'), title: t('agents.layouts.quickOpenTitle'), command: () => (dock.switching.value = true) });
     if (berth) items.push({ key: 'metrics', label: t('agents.metrics.title'), title: t('agents.metrics.open'), command: () => sessions.openMetrics() });
@@ -180,7 +175,7 @@ const moreItems = computed(() => {
             <template #icon><Ellipsis :size="14" /></template>
           </VButton>
           <VButton v-if="addWorkspaceId" v-tooltip="t('agents.project.add')" class="icon" text severity="secondary" size="small" :aria-label="t('agents.project.add')" data-testid="project-add" @click="projectAdd?.openAdd()">
-            <template #icon><Plus :size="14" /></template>
+            <template #icon><FolderPlus :size="14" /></template>
           </VButton>
         </span>
       </div>

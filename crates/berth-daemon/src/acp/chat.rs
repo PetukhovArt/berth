@@ -54,6 +54,22 @@ fn remembered_choice<'a>(
         .or((category == OptionCategory::Model).then_some(wanted))
 }
 
+async fn prepare_prompt(
+    live: &AcpLive,
+    input: &PromptInput,
+    blocks: Vec<Value>,
+    mentions: Vec<prompt::SkillMention>,
+) -> Result<prompt::PreparedPrompt> {
+    let kind = berth_core::AgentKind::of_provider(&live.provider_id);
+    prompt::prepare(
+        blocks,
+        &input.text,
+        mentions,
+        crate::agent::of(kind).catalog.native_skill_input,
+    )
+    .await
+}
+
 impl Daemon {
     pub async fn acp_prompt(self: &Arc<Self>, agent_id: &AgentId, text: &str) -> Result<()> {
         self.acp_prompt_with(agent_id, text, Vec::new()).await
@@ -104,12 +120,26 @@ impl Daemon {
         uploads: Vec<AttachmentUpload>,
         mode: PromptMode,
     ) -> Result<()> {
+        ensure!(
+            !super::codex_profile::switching(agent_id),
+            host_text!(
+                "daemon.codexProfileSwitchBusy",
+                "a Codex account switch is in progress"
+            )
+        );
         let live = self.acp_ensure(agent_id)?;
         let sid = live.session_id().await?;
         live.touch();
-        if matches!(mode, PromptMode::User | PromptMode::Interactive)
-            && self.acp_slash(agent_id, &live, text).await?
-        {
+        let user_prompt = matches!(mode, PromptMode::User | PromptMode::Interactive);
+        let mentions = if user_prompt {
+            prompt::mentions(text, &live.skills.lock().unwrap())
+        } else {
+            Vec::new()
+        };
+        let starts_with_skill = mentions
+            .first()
+            .is_some_and(|skill| skill.range.start == text.len() - text.trim_start().len());
+        if user_prompt && !starts_with_skill && self.acp_slash(agent_id, &live, text).await? {
             return Ok(());
         }
         ensure!(
@@ -118,18 +148,22 @@ impl Daemon {
         );
         let worktree = self.checkpoint_dir(agent_id)?;
         let input = PromptInput {
-            text: text.trim().into(),
+            text: text.into(),
             attachments: prompt::store(&self.acp.blobs, &worktree, uploads).await?,
         };
-        if input.text.is_empty() && input.attachments.is_empty() {
+        if input.text.trim().is_empty() && input.attachments.is_empty() {
             bail!(host_text!("daemon.promptEmpty", "the prompt is empty"));
         }
         let blocks = self.acp_blocks(agent_id, &live, &input).await?;
+        let prepared = prepare_prompt(&live, &input, blocks, mentions).await?;
         let steer = mode == PromptMode::Interactive
             && live.turn_open.load(Ordering::SeqCst)
             && live.state.lock().unwrap().caps.steer;
         if steer {
-            match self.acp_steer(agent_id, &live, &sid, &input, &blocks).await {
+            match self
+                .acp_steer(agent_id, &live, &sid, &input, &prepared)
+                .await
+            {
                 Ok(()) => return Ok(()),
                 Err(RpcError::Remote {
                     code: STEER_REJECTED | -32601,
@@ -140,6 +174,17 @@ impl Daemon {
         }
         let queued = {
             let mut state = live.state.lock().unwrap();
+            ensure!(
+                !super::codex_profile::switching(agent_id)
+                    && self
+                        .acp
+                        .get(agent_id)
+                        .is_some_and(|active| Arc::ptr_eq(&active, &live)),
+                host_text!(
+                    "daemon.codexProfileSwitchBusy",
+                    "an agent account switch is in progress"
+                )
+            );
             ensure!(
                 !live.compacting.load(Ordering::SeqCst),
                 "Wait for compaction to finish before sending a prompt."
@@ -154,6 +199,7 @@ impl Daemon {
                 state.queue.push(QueuedPrompt {
                     id,
                     prompt: input.clone(),
+                    internal_notice: mode == PromptMode::Notice,
                 });
             }
             running
@@ -162,7 +208,7 @@ impl Daemon {
             self.acp_push_state(agent_id, &live);
             return Ok(());
         }
-        self.acp_run_turn(agent_id, &live, sid, input, blocks, mode)
+        self.acp_run_turn(agent_id, &live, sid, input, prepared, mode)
             .await;
         Ok(())
     }
@@ -173,11 +219,9 @@ impl Daemon {
         live: &AcpLive,
         sid: &str,
         input: &PromptInput,
-        blocks: &[Value],
+        prepared: &prompt::PreparedPrompt,
     ) -> Result<(), RpcError> {
-        live.conn
-            .request(STEER, json!({"sessionId": sid, "prompt": blocks}))
-            .await?;
+        live.conn.request(STEER, prepared.params(sid)).await?;
         self.acp_push(
             agent_id,
             live,
@@ -201,13 +245,28 @@ impl Daemon {
         prompt::blocks(input, &caps, &worktree, &self.acp.blobs).await
     }
 
+    async fn prepare_queued(
+        &self,
+        agent_id: &AgentId,
+        live: &AcpLive,
+        queued: &QueuedPrompt,
+    ) -> Result<prompt::PreparedPrompt> {
+        let blocks = self.acp_blocks(agent_id, live, &queued.prompt).await?;
+        let mentions = if queued.internal_notice {
+            Vec::new()
+        } else {
+            prompt::mentions(&queued.prompt.text, &live.skills.lock().unwrap())
+        };
+        prepare_prompt(live, &queued.prompt, blocks, mentions).await
+    }
+
     fn acp_run_turn(
         self: &Arc<Self>,
         agent_id: &AgentId,
         live: &Arc<AcpLive>,
         sid: String,
         input: PromptInput,
-        blocks: Vec<Value>,
+        prepared: prompt::PreparedPrompt,
         mode: PromptMode,
     ) -> Pin<Box<dyn Future<Output = ()> + Send>> {
         let daemon = self.clone();
@@ -241,35 +300,7 @@ impl Daemon {
             if !notice {
                 live.fire_shared_hooks(Fired::prompt(&sid, &prompt));
             }
-            let mut params = json!({"sessionId": sid, "prompt": blocks});
-            let kind = berth_core::AgentKind::of_provider(&live.provider_id);
-            if crate::agent::of(kind).catalog.native_skill_input {
-                if let Some((name, rest)) = super::slash::parse_command(&prompt) {
-                    let skill_path = live
-                        .skills
-                        .lock()
-                        .unwrap()
-                        .get(&name.to_ascii_lowercase())
-                        .cloned();
-                    if let Some(path) = skill_path {
-                        params["_meta"] = json!({
-                            "berth": {
-                                "skill": {
-                                    "name": name,
-                                    "path": path.display().to_string(),
-                                }
-                            }
-                        });
-                        if let Some(arr) = params.get_mut("prompt").and_then(Value::as_array_mut) {
-                            if let Some(first) = arr.first_mut() {
-                                if first.get("type").and_then(Value::as_str) == Some("text") {
-                                    first["text"] = json!(rest);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            let params = prepared.params(&sid);
             tokio::spawn(async move {
                 let outcome = live.conn.request("session/prompt", params).await;
                 daemon
@@ -287,7 +318,7 @@ impl Daemon {
         {
             return;
         }
-        let first_line = text.lines().next().unwrap_or_default();
+        let first_line = text.trim_start().lines().next().unwrap_or_default();
         let title = sanitize_title(
             &first_line
                 .chars()
@@ -386,9 +417,14 @@ impl Daemon {
                 state.queue.remove(0)
             };
             self.acp_push_state(agent_id, live);
-            match self.acp_blocks(agent_id, live, &next.prompt).await {
-                Ok(blocks) => {
-                    self.acp_run_turn(agent_id, live, sid, next.prompt, blocks, PromptMode::User)
+            match self.prepare_queued(agent_id, live, &next).await {
+                Ok(prepared) => {
+                    let mode = if next.internal_notice {
+                        PromptMode::Notice
+                    } else {
+                        PromptMode::User
+                    };
+                    self.acp_run_turn(agent_id, live, sid, next.prompt, prepared, mode)
                         .await;
                     return;
                 }
@@ -487,8 +523,8 @@ impl Daemon {
         };
         self.acp_push_state(agent_id, &live);
         let steered = async {
-            let blocks = self.acp_blocks(agent_id, &live, &queued.prompt).await?;
-            self.acp_steer(agent_id, &live, &sid, &queued.prompt, &blocks)
+            let prepared = self.prepare_queued(agent_id, &live, &queued).await?;
+            self.acp_steer(agent_id, &live, &sid, &queued.prompt, &prepared)
                 .await?;
             Ok(())
         }

@@ -4,7 +4,7 @@ import { AGENT_KIND_LABEL, pinnedFirst, externalKey, placeExternal, type Externa
 import type { ConnectorView, InboxItem, JiraIssueSummary, PipelineStatus } from '../../../shared/api/connectors/api';
 import { numberLabel, itemId, pipelineRollup } from '../../../entities/merge-request';
 import { t, compareText, useI18n } from '../../../shared/lib/i18n/i18n';
-import { groupByDate, type DateBucket } from './dateGroups';
+import { bucketOf } from './dateGroups';
 import { matchesWords } from '../../../shared/lib/fuzzy';
 import type { TreeNode } from '../../../shared/ui/explorer-tree/types';
 import { type RepoRef, projectOfRepo, repoRefOf, connectorBase, type Remote } from '../../../entities/repo';
@@ -196,32 +196,25 @@ function place(sources: Sources): Placed {
 
 const externalText = (session: ExternalSession) => `${session.title} ${session.branch ?? ''} ${session.cwd} ${session.harness}`;
 const externalLeaf = (session: ExternalSession): WorkNode => ({ id: externalKey(session), kind: 'external', label: session.title, title: session.cwd, custom: true, data: { external: session } });
-const datedLeaf = (session: ExternalSession, when: string): WorkNode => ({ ...externalLeaf(session), data: { external: session, when } });
-
-function whenLabel(time: number, bucket: DateBucket, now: Date, flat: boolean): string {
+function whenLabel(time: number, now: Date): string {
   const { formatDate, formatTime } = useI18n();
-  if (bucket === 'today' || (bucket === 'yesterday' && !flat)) return formatTime(time);
+  const bucket = bucketOf(time, now);
+  if (bucket === 'today') return formatTime(time);
   if (bucket === 'yesterday') return t('workbench.dates.yesterday');
   if (bucket === 'week') return formatDate(time, { weekday: 'short' });
   return formatDate(time, new Date(time).getFullYear() === now.getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-const isDated = (session: ExternalSession) => !session.running && session.updated_at > 0;
+export function sessionActivity(node: WorkNode, state: SessionState | undefined): number {
+  const { session, external, linked, activityAt } = node.data ?? {};
+  return Math.max(activityAt ?? 0, state?.since ?? 0, session?.changedAt ?? 0, linked?.updated_at ?? 0, external?.updated_at ?? 0);
+}
 
-function dateRows(id: string, sessions: readonly SessionNode[], external: readonly ExternalSession[], linked: ReadonlyMap<string, ExternalSession>, now: Date): WorkNode[] {
-  const grouping = groupByDate(external, (session) => (isDated(session) ? session.updated_at : null), now);
-  const loose = [...sessions.map(sessionLeaf(linked)), ...grouping.loose.map((session) => externalLeaf(session))];
-  const flat = grouping.flat.map(({ item, bucket }) => datedLeaf(item,whenLabel(item.updated_at, bucket, now, true)));
-  const groups = grouping.groups.map(({ bucket, items, open }) =>
-    group(
-      `${id}|date:${bucket}`,
-      'date',
-      t(`workbench.dates.${bucket}`),
-      items.map((session) => datedLeaf(session, whenLabel(session.updated_at, bucket, now, false))),
-      { defaultExpanded: open, countAlways: true },
-    ),
-  );
-  return [...loose, ...flat, ...groups];
+function orderedSessionRows(leaves: WorkNode[], states: ReadonlyMap<string, SessionState>, now: Date): WorkNode[] {
+  const activity = (node: WorkNode) => sessionActivity(node, states.get(node.data?.session?.key ?? node.id));
+  return leaves.map((node) => ({ node, at: activity(node) }))
+    .sort((a, b) => b.at - a.at || compareText(a.node.label, b.node.label))
+    .map(({ node, at }) => at > 0 ? { ...node, data: { ...node.data, when: whenLabel(at, now) } } : node);
 }
 const liveRollup = (sessions: readonly SessionNode[], external: readonly ExternalSession[], states: ReadonlyMap<string, SessionState>) =>
   rollupOf([...sessions.map((session) => session.key), ...external.filter((session) => session.running).map(externalKey)].flatMap((key) => states.get(key) ?? []));
@@ -346,10 +339,11 @@ function worktreeNodes(prefix: string, project: ProjectNode, links: Links, place
     const visibleClosed = closed.filter((session) => match(`${session.name} ${worktree.branch} ${project.name}`));
     if (!worktree.main && !own.length && !placedHere.length && !closed.length) return [];
     if (filtering && !sessions.length && !external.length && !visibleClosed.length) return [];
-    const children = [
-      ...dateRows(`${prefix}wt:${worktree.id}`, sessions, external, placed.linked, now),
-      ...visibleClosed.sort((a, b) => b.endedAt - a.endedAt).map((session) => endedLeaf(session, '')),
-    ];
+    const children = orderedSessionRows([
+      ...sessions.map(sessionLeaf(placed.linked)),
+      ...external.map(externalLeaf),
+      ...visibleClosed.map((session) => endedLeaf(session, '')),
+    ], placed.states, now);
     const rollup = liveRollup(own, placedHere, placed.states);
     return [
       {

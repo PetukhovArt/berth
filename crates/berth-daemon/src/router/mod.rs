@@ -250,7 +250,7 @@ impl Daemon {
         if agent
             .acp_provider
             .as_deref()
-            .is_some_and(berth_core::claude_profiles::is_profile)
+            .is_some_and(berth_core::AgentKind::is_named_profile)
         {
             return;
         }
@@ -616,7 +616,7 @@ impl Daemon {
         if agent
             .acp_provider
             .as_deref()
-            .is_some_and(berth_core::claude_profiles::is_profile)
+            .is_some_and(berth_core::AgentKind::is_named_profile)
         {
             return None;
         }
@@ -627,7 +627,7 @@ impl Daemon {
         if agent
             .acp_provider
             .as_deref()
-            .is_some_and(berth_core::claude_profiles::is_profile)
+            .is_some_and(berth_core::AgentKind::is_named_profile)
         {
             return error.and_then(|reported| reported.resets_at_ms);
         }

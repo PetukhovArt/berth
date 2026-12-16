@@ -681,6 +681,8 @@ impl Daemon {
         create_missing: bool,
         workspace: Option<WorkspaceId>,
     ) -> Result<EntityId> {
+        let path = berth_core::env::expand_home_dir(path);
+        let path = path.as_path();
         if create_missing && !path.exists() {
             tokio::fs::create_dir_all(path)
                 .await

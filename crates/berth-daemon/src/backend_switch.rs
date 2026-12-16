@@ -62,7 +62,7 @@ impl Daemon {
         let provider = match to {
             Backend::Terminal => {
                 anyhow::ensure!(
-                    !agent.acp_provider.as_deref().is_some_and(berth_core::claude_profiles::is_profile),
+                    !agent.acp_provider.as_deref().is_some_and(berth_core::AgentKind::is_named_profile),
                     "A session using a separate Claude account cannot switch to the default terminal"
                 );
                 crate::container::refuse_move(&self.store, id)?;

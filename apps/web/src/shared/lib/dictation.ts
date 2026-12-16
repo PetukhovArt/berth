@@ -81,7 +81,7 @@ const browserEngine: DictationEngine = {
         else next += result[0].transcript;
       }
       interim = next;
-      events.interim(next);
+      events.interim((finalText + ' ' + interim).trim());
       if (!options.handsFree) return;
       clearTimeout(pauseTimer);
       pauseTimer = setTimeout(() => {

@@ -129,3 +129,22 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+:root .p-tooltip.vr-dictation-tooltip .p-tooltip-arrow {
+  display: none;
+}
+
+:root .p-tooltip.vr-dictation-tooltip .p-tooltip-text {
+  display: flex;
+  align-items: center;
+  gap: var(--vr-space-2);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+:root .p-tooltip.vr-dictation-tooltip .p-tooltip-text[data-shortcut]::after {
+  content: attr(data-shortcut);
+  padding-inline: var(--vr-space-2);
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 20%, transparent);
+}

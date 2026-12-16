@@ -3,13 +3,12 @@ import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
 import { VButton, VInputText, VMessage } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
-import { useBerth, worktreesOfProject, useAction, canMove, moved, pinned, unpinned, addProject, removeProject, renameProject, setProjectPins } from '../../../entities/session';
+import { useBerth, worktreesOfProject, useAction, canMove, moved, pinned, unpinned, removeProject, renameProject, setProjectPins } from '../../../entities/session';
 import { openUrl } from '../../../bridge';
 import { projectRepoUrl } from '../../../shared/api/fs';
 import ActionMenu, { type MenuItem } from '../../../shared/ui/ActionMenu.vue';
 import OrphansDialog from './OrphansDialog.vue';
-
-const MISSING_FOLDER = /не существует|не найден|not exist|no such|not found/i;
+import AddProjectDialog from './AddProjectDialog.vue';
 
 const props = defineProps<{ projectId?: string; workspaceId?: string; bare?: boolean; hint?: string; primary?: boolean }>();
 const emit = defineEmits<{ resumed: [agent: string]; create: [worktree: string]; added: [] }>();
@@ -18,16 +17,13 @@ type Mode = 'idle' | 'adding' | 'renaming' | 'removing' | 'jira';
 
 const berth = useBerth();
 const mode = shallowRef<Mode>('idle');
-const path = shallowRef('');
 const name = shallowRef('');
-const refusedPath = shallowRef<string | null>(null);
 const orphansOpen = shallowRef(false);
 const jiraInput = useTemplateRef<{ $el: HTMLInputElement }>('jiraInput');
 const jiraDraft = shallowRef('');
 const jiraError = shallowRef<string | null>(null);
 const { values, parseError, set } = useSettings();
 const { error, busy, run, clear } = useAction();
-const pathInput = useTemplateRef<{ $el: HTMLInputElement }>('pathInput');
 const nameInput = useTemplateRef<{ $el: HTMLInputElement }>('nameInput');
 
 const current = computed(() => (props.projectId ? berth?.entities.value.projects.get(props.projectId) : undefined));
@@ -125,17 +121,9 @@ function createInMain() {
   if (worktree) emit('create', worktree.id);
 }
 
-const trimmedPath = computed(() => path.value.trim());
-const canCreateMissing = computed(() => error.value !== null && refusedPath.value === trimmedPath.value && MISSING_FOLDER.test(error.value));
-
-async function openAdd() {
+function openAdd() {
   clear();
-  path.value = '';
-  name.value = '';
-  refusedPath.value = null;
   mode.value = 'adding';
-  await nextTick();
-  pathInput.value?.$el.focus();
 }
 
 async function openRename() {
@@ -158,13 +146,7 @@ function cancel() {
   mode.value = 'idle';
 }
 
-async function submitAdd(createMissing: boolean) {
-  const target = trimmedPath.value;
-  const workspace = props.workspaceId;
-  if (!target || !workspace || busy.value) return;
-  refusedPath.value = target;
-  const ok = await run(() => addProject(workspace, { path: target, name: name.value.trim() || null, createMissing }));
-  if (!ok) return;
+function onAdded() {
   mode.value = 'idle';
   emit('added');
 }
@@ -202,14 +184,7 @@ async function confirmRemove() {
       @extra="orphansOpen = true"
     />
     <VButton v-else-if="!bare" :label="t('agents.project.add')" size="small" :text="!primary" :severity="primary ? undefined : 'secondary'" data-testid="project-add" @click="openAdd" />
-    <form v-if="mode === 'adding'" class="inline" @submit.prevent="submitAdd(false)">
-      <span v-if="hint" class="hint" data-testid="project-add-hint">{{ hint }}</span>
-      <VInputText ref="pathInput" v-model="path" :placeholder="t('agents.project.path')" :aria-label="t('agents.project.pathAria')" data-testid="project-path-input" @keydown.esc="cancel" />
-      <VInputText v-model="name" :placeholder="t('agents.project.namePlaceholder')" :aria-label="t('agents.project.nameAria')" data-testid="project-name-input" @keydown.esc="cancel" />
-      <VButton type="submit" :label="t('agents.project.addSubmit')" size="small" :disabled="!trimmedPath" :loading="busy" data-testid="project-add-submit" />
-      <VButton v-if="canCreateMissing" :label="t('agents.project.createFolder')" size="small" severity="secondary" :disabled="busy" data-testid="project-create-missing" @click="submitAdd(true)" />
-      <VButton :label="t('common.cancel')" size="small" text severity="secondary" @click="cancel" />
-    </form>
+    <AddProjectDialog v-if="mode === 'adding' && workspaceId" :workspace-id="workspaceId" :hint="hint" @close="cancel" @added="onAdded" />
     <form v-else-if="mode === 'renaming'" class="inline" @submit.prevent="submitRename">
       <VInputText ref="nameInput" v-model="name" :placeholder="t('agents.project.folderName')" :aria-label="t('agents.project.nameAria')" data-testid="project-name-input" @keydown.esc="cancel" />
       <span class="hint">{{ t('agents.project.renameHint') }}</span>
