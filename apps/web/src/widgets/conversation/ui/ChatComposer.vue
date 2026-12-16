@@ -210,10 +210,13 @@ const elapsed = computed(() => {
   const seconds = Math.max(0, Math.floor((clock.value - (recordingFrom.value ?? clock.value)) / 1000));
   return [Math.floor(seconds / 60), seconds % 60].map((part) => String(part).padStart(2, '0')).join(':');
 });
-const dictateLabel = computed(() => {
-  const key = shortcutLabel('voice.pushToTalk');
-  return key ? t('chat.dictateWithKey', { key }) : t('chat.dictate');
-});
+const dictateShortcut = computed(() => shortcutLabel('voice.pushToTalk'));
+const dictateLabel = computed(() => dictateShortcut.value ? t('chat.dictateWithKey', { key: dictateShortcut.value }) : t('chat.dictate'));
+const dictateTooltip = computed(() => ({
+  value: t('chat.dictate'),
+  class: 'vr-dictation-tooltip',
+  pt: { text: { 'data-shortcut': dictateShortcut.value || undefined } },
+}));
 const liveLabel = computed(() => {
   if (voice.active.value) return t('agents.sessionView.chatVoiceEnd');
   const key = shortcutLabel('voice.chatMode');
@@ -374,16 +377,27 @@ function fill(text: string) {
   void nextTick(() => input.value?.$el.focus());
 }
 
-function insertDictated(text: string) {
+function dictatedDraft(text: string) {
   const current = draft.value;
   const [start, end] = selection ?? [current.length, current.length];
   const before = current.slice(0, start);
   const after = current.slice(end);
   const left = before && !/\s$/.test(before) ? ' ' : '';
   const right = after && !/^\s/.test(after) ? ' ' : '';
-  draft.value = before + left + text + right + after;
+  return { text: before + left + text + right + after, caret: before.length + left.length + text.length };
+}
+
+const presentedDraft = computed(() => capturing.value && talk.transcript.value ? dictatedDraft(talk.transcript.value).text : draft.value);
+
+function editDraft(text: string) {
+  if (!capturing.value) draft.value = text;
+}
+
+function insertDictated(text: string) {
+  const result = dictatedDraft(text);
+  draft.value = result.text;
   say(t('chat.draftRecorded'), NOTICE_MS);
-  if (!props.panelId || activeKey.value === props.panelId) focusDraft(before.length + left.length + text.length);
+  if (!props.panelId || activeKey.value === props.panelId) focusDraft(result.caret);
 }
 
 function focusDraft(at?: number) {
@@ -704,10 +718,10 @@ onDeactivated(releaseCapture);
           <template v-for="(part, index) in promptParts" :key="index"><mark v-if="part.skill || part.command" :class="{ command: part.command }" :data-testid="part.command ? 'chat-prompt-command' : 'chat-prompt-skill'">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>{{ draft.endsWith('\n') ? '\u200b' : '' }}
         </div>
         <VTextarea
-          v-if="!recording"
           :readonly="capturing"
           ref="input"
-          v-model="draft"
+          :model-value="presentedDraft"
+          @update:model-value="editDraft"
           class="input"
           rows="1"
           :placeholder="shownSuggestion ? '' : t(quotes.length ? 'agents.sessionView.chatPlaceholderQuoted' : 'agents.sessionView.chatPlaceholder')"
@@ -759,7 +773,7 @@ onDeactivated(releaseCapture);
           <VButton v-else-if="talkNeedsSetup" v-tooltip="t('voice.settings.setup.chatHint')" class="talk blocked vr-compact-icon" text severity="secondary" rounded size="small" :aria-label="t('voice.settings.setup.chatHint')" data-testid="chat-talk-setup" @click="openSettings('voice')">
             <template #icon><Mic :size="14" /></template>
           </VButton>
-          <VButton v-else-if="showTalk && !recording" v-tooltip="dictateLabel" class="talk vr-compact-icon" text severity="secondary" size="small" :disabled="capturing || voice.active.value" :aria-label="dictateLabel" data-testid="chat-talk" @click="toggleDictation">
+          <VButton v-else-if="showTalk && !recording" v-tooltip.top="dictateTooltip" class="talk vr-compact-icon" text severity="secondary" size="small" :disabled="capturing || voice.active.value" :aria-label="dictateLabel" data-testid="chat-talk" @click="toggleDictation">
             <template #icon><Mic :size="14" /></template>
           </VButton>
           <VButton v-if="showVoice" v-tooltip="liveLabel" class="talk vr-compact-icon" text severity="secondary" size="small" :disabled="capturing" :aria-pressed="voice.active.value" :aria-label="liveLabel" data-testid="chat-voice-start" @click="toggleVoice">

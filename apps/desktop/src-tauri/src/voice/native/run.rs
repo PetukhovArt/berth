@@ -202,6 +202,9 @@ async fn drive(
     let mut stream_cancel: Option<CancelToken> = None;
     let mut stream_worker: Option<tokio::task::JoinHandle<()>> = None;
     let mut pending_stream_pcm: Vec<Vec<f32>> = Vec::new();
+    let mut preview = None;
+    let mut preview_cancel: Option<CancelToken> = None;
+    let mut preview_at = 0;
 
     if streaming {
         if let Some(model) = inner.cached_asr(&request.model_id, &request.acceleration, &model_path)
@@ -234,14 +237,30 @@ async fn drive(
     let outcome = loop {
         tokio::select! {
             chunk = audio.recv() => match chunk {
-                Some(Captured::Samples(samples)) => {
+                Some(Captured::Samples(chunk)) => {
                     if let Some(tx) = &stream_tx {
-                        let _ = tx.send(samples.clone());
+                        let _ = tx.send(chunk.clone());
                     } else if streaming && asr_handle.is_some() {
-                        pending_stream_pcm.push(samples.clone());
+                        pending_stream_pcm.push(chunk.clone());
                     }
-                    if recorder.push(&samples) {
+                    if recorder.push(&chunk) {
                         let _ = sink.send(RunEvent::Speech);
+                    }
+                    if !hands_free && stream_tx.is_none() && preview.is_none() {
+                        let len = recorder.audio.len();
+                        if recorder.heard() && len <= samples(Duration::from_secs(30)) && len - preview_at >= samples(Duration::from_secs(3)) {
+                            if let Some(model) = loaded_model.clone() {
+                                let clip = recorder.audio.clone();
+                                let lang = request.language.clone();
+                                let vocab = vocab.clone();
+                                let cancel = CancelToken::new();
+                                preview_cancel = Some(cancel.clone());
+                                preview_at = len;
+                                preview = Some(tokio::task::spawn_blocking(move || {
+                                    inference::transcribe_clip(&model, &clip, lang.as_deref(), &vocab, Some(&cancel))
+                                }));
+                            }
+                        }
                     }
                     if recorder.done() {
                         break None;
@@ -250,12 +269,12 @@ async fn drive(
                 Some(Captured::Lost(message)) => break Some(Err((Issue::Failed, message))),
                 None => break Some(Err((Issue::Failed, crate::host_text!("voiceMicStopped")))),
             },
-            res = wait_asr_for_stream(&mut asr_handle, streaming) => {
+            res = wait_asr_for_stream(&mut asr_handle, streaming || !hands_free) => {
                 asr_handle = None;
                 match res {
                     Ok(model) => {
                         loaded_model = Some(model.clone());
-                        if inference::supports_streaming(&model) {
+                        if streaming && inference::supports_streaming(&model) {
                             let (pcm_tx, pcm_rx) = mpsc::unbounded_channel();
                             let (part_tx, part_rx) = mpsc::unbounded_channel();
                             let (done_tx, done_rx) = tokio::sync::oneshot::channel();
@@ -284,6 +303,20 @@ async fn drive(
                     Err(err) => break Some(Err(err)),
                 }
             }
+            result = async {
+                match preview.as_mut() {
+                    Some(job) => job.await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                preview = None;
+                preview_cancel = None;
+                if let Ok(Ok(text)) = result {
+                    if !text.trim().is_empty() {
+                        let _ = sink.send(RunEvent::Partial { text });
+                    }
+                }
+            }
             Some(text) = recv_optional(&mut stream_partial_rx) => {
                 let _ = sink.send(RunEvent::Partial { text });
             }
@@ -293,6 +326,9 @@ async fn drive(
             },
         }
     };
+    if let Some(cancel) = preview_cancel {
+        cancel.cancel();
+    }
     drop(capture);
     drop(stream_tx);
     pending_stream_pcm.clear();
