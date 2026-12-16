@@ -1018,7 +1018,7 @@ onDeactivated(releaseCapture);
   overflow-wrap: break-word;
 }
 .skill-mirror mark {
-  --skill-fill: color-mix(in srgb, var(--vr-color-accent) 24%, transparent);
+  --skill-fill: color-mix(in srgb, var(--vr-color-link) 24%, transparent);
   color: var(--vr-color-text);
   -webkit-text-stroke: 0.4px currentColor;
   background: var(--skill-fill);
