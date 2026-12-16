@@ -9,6 +9,7 @@ const providers = useProviders();
 const profiles = computed(() => providers.value.filter((row) => isClaudeProfile(row.id)));
 const edit = shallowRef<{ id: string | null } | null>(null);
 const name = shallowRef('');
+const gitHosts = shallowRef('');
 const login = shallowRef<{ id: string; command: string } | null>(null);
 const gateway = shallowRef<{ id: string; path: string } | null>(null);
 const busy = shallowRef(false);
@@ -40,6 +41,7 @@ async function task(run: () => Promise<void>) {
 
 function startEdit(id: string | null, label = '') {
   name.value = label;
+  gitHosts.value = profiles.value.find((profile) => profile.id === id)?.git_hosts?.join(', ') ?? '';
   edit.value = { id };
 }
 
@@ -47,7 +49,7 @@ function save() {
   const current = edit.value;
   if (!current || !name.value.trim()) return;
   void task(async () => {
-    const id = await saveClaudeProfile(current.id, name.value);
+    const id = await saveClaudeProfile(current.id, name.value, gitHosts.value.split(/[,\s]+/).filter(Boolean));
     edit.value = null;
     await refreshClaudeProfile(id);
   });
@@ -126,17 +128,27 @@ function finishLogin() {
         <b class="name">{{ profile.name }}</b>
         <span class="status" :data-ready="profileStatus(profile.id).ready" data-testid="claude-profile-status">{{ profileStatus(profile.id).text }}</span>
         <span v-if="profileStatus(profile.id).detail" class="identity">{{ profileStatus(profile.id).detail }}</span>
+        <span v-if="profile.git_hosts?.length" class="scope" data-testid="claude-profile-scope">{{ profile.git_hosts.join(', ') }}</span>
       </div>
       <div class="profile-actions">
-      <VButton size="small" text :label="t('settings.claudeAccounts.rename')" :disabled="busy" @click="startEdit(profile.id, profile.name)" />
+      <VButton size="small" text :label="t('settings.claudeAccounts.edit')" :disabled="busy" @click="startEdit(profile.id, profile.name)" />
       <VButton v-if="!getClaudeProfileStatus(profile.id)?.signed_in && !getClaudeProfileStatus(profile.id)?.gateway" size="small" outlined :label="t('settings.claudeAccounts.signIn')" :disabled="busy" data-testid="claude-profile-signin" @click="signIn(profile.id)" />
       <VButton v-if="!getClaudeProfileStatus(profile.id)?.signed_in" size="small" text :label="t('settings.claudeAccounts.gateway')" :disabled="busy" data-testid="claude-profile-gateway" @click="configureGateway(profile.id)" />
       </div>
     </div>
     <VButton size="small" text :label="t('settings.claudeAccounts.add')" :disabled="busy" data-testid="claude-profile-add" @click="startEdit(null)" />
-    <VDialog :visible="!!edit" modal :header="t(edit?.id ? 'settings.claudeAccounts.rename' : 'settings.claudeAccounts.add')" @update:visible="visible => { if (!visible) edit = null; }">
-      <form class="editor" @submit.prevent="save">
-        <VInputText v-model="name" autofocus maxlength="60" :aria-label="t('settings.claudeAccounts.name')" :placeholder="t('settings.claudeAccounts.name')" data-testid="claude-profile-name" />
+    <VDialog :visible="!!edit" modal :header="t(edit?.id ? 'settings.claudeAccounts.edit' : 'settings.claudeAccounts.add')" @update:visible="visible => { if (!visible) edit = null; }">
+      <form class="profile-editor" @submit.prevent="save">
+        <label class="profile-field">
+          <span>{{ t('settings.claudeAccounts.name') }}</span>
+          <VInputText v-model="name" autofocus maxlength="60" data-testid="claude-profile-name" />
+        </label>
+        <label class="profile-field">
+          <span>{{ t('settings.claudeAccounts.gitHosts') }}</span>
+          <VInputText v-model="gitHosts" placeholder="git.example.com" data-testid="claude-profile-git-hosts" />
+          <span class="scope">{{ t('settings.claudeAccounts.gitHostsHint') }}</span>
+        </label>
+        <VMessage v-if="error" severity="error" size="small">{{ t('settings.claudeAccounts.invalidProfileFields') }}</VMessage>
         <VButton type="submit" size="small" :label="t('settings.providers.save')" :disabled="busy || !name.trim()" data-testid="claude-profile-save" />
       </form>
     </VDialog>
@@ -170,6 +182,9 @@ function finishLogin() {
 .status[data-ready='true'] { color: var(--vr-color-success); }
 .identity { min-width: 0; overflow-wrap: anywhere; font-size: var(--vr-font-size-xs); }
 .profile-actions { display: flex; flex-wrap: wrap; gap: var(--vr-space-1); margin-inline-start: auto; }
+.profile-editor, .profile-field { display: grid; gap: var(--vr-space-2); }
+.profile-editor > :last-child { justify-self: end; }
+.scope { min-width: 0; overflow-wrap: anywhere; color: var(--vr-color-text-muted); font-size: var(--vr-font-size-xs); }
 .editor { display: flex; flex-wrap: wrap; gap: var(--vr-space-2); }
 .instructions { display: grid; gap: var(--vr-space-2); }
 </style>

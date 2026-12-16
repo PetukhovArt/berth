@@ -10,6 +10,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 const KEY: &str = "claude_profiles";
+const GIT_HOSTS: &str = "claude_profile_git_hosts";
 static WRITE: Mutex<()> = Mutex::new(());
 
 fn names(providers: &Map<String, Value>) -> BTreeMap<String, String> {
@@ -34,7 +35,10 @@ fn providers_object() -> Result<Map<String, Value>, String> {
 
 pub async fn claude_profile_list() -> Result<Vec<Value>, String> {
     let found = berth_core::platform::resolve_program("claude").is_some();
-    Ok(names(&providers_object()?).into_iter().map(|(id, name)| serde_json::json!({
+    let providers = providers_object()?;
+    let scopes = git_scopes(&providers);
+    Ok(names(&providers).into_iter().map(|(id, name)| serde_json::json!({
+        "git_hosts": scopes.get(&id).cloned().unwrap_or_default(),
         "id": id, "name": name, "acp": true, "enabled": true, "command": null,
         "program": null, "args": null, "built_in": true, "on_by_default": false, "found": found
     })).collect())
@@ -47,7 +51,27 @@ fn directory(id: &str) -> Result<PathBuf, String> {
     claude_profiles::config_dir(id).ok_or_else(|| crate::host_text!("unknownProvider", id = id))
 }
 
-pub async fn claude_profile_save(id: Option<String>, name: String) -> Result<String, String> {
+fn git_scopes(providers: &Map<String, Value>) -> BTreeMap<String, Vec<String>> {
+    providers
+        .get(GIT_HOSTS)
+        .cloned()
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default()
+}
+
+pub async fn claude_profile_git_origin(repo: String) -> Result<Option<String>, String> {
+    tokio::task::spawn_blocking(move || {
+        berth_core::git_remote::git_origin_host(&PathBuf::from(repo))
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+pub async fn claude_profile_save(
+    id: Option<String>,
+    name: String,
+    git_hosts: Option<Vec<String>>,
+) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 60 || name.chars().any(char::is_control) {
         return Err(crate::host_text!("claudeProfileInvalidName"));
@@ -62,6 +86,24 @@ pub async fn claude_profile_save(id: Option<String>, name: String) -> Result<Str
     };
     profiles.insert(id.clone(), name.into());
     providers.insert(KEY.into(), serde_json::json!(profiles));
+    if let Some(hosts) = git_hosts {
+        let mut scopes = git_scopes(&providers);
+        let mut normalized = hosts
+            .iter()
+            .map(|host| {
+                berth_core::git_remote::normalize_git_host(host)
+                    .ok_or_else(|| crate::host_text!("claudeProfileInvalidGitHost"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        normalized.sort();
+        normalized.dedup();
+        if normalized.is_empty() {
+            scopes.remove(&id);
+        } else {
+            scopes.insert(id.clone(), normalized);
+        }
+        providers.insert(GIT_HOSTS.into(), serde_json::json!(scopes));
+    }
     crate::settings::berth_config_write("providers", Value::Object(providers))?;
     Ok(id)
 }

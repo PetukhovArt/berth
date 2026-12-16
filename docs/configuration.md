@@ -252,7 +252,7 @@ session to the terminal on its own, once, and says so in the chat.
 
 ### Separate Claude Code accounts
 
-In the desktop app, go to Settings > Agents > Claude Code and choose Add account. Name the
+In the desktop app, go to Settings > Agents > Claude Code and choose Add profile. Name the
 account, select Sign in, and run the copied command in your terminal. It runs Claude Code's
 own login in that account's configuration directory. Return to Berth and select Done to check
 the login. Berth stores the account name and identifier in `providers.claude_profiles`, but
@@ -267,8 +267,17 @@ The configured status confirms the file is in place; it does not contact the ser
 The work profile uses the main Claude user settings (including hooks) when a session starts
 and shares user skills and other Claude assets. Only the work profile gets the gateway
 environment. The original user settings and login stay unchanged. Choose the profile in
-New Session. Resume keeps that profile and its isolated history. Named profiles are for local
-desktop Chat sessions, not terminal, team model leases, containers, or remote placement.
+New Session. Resume keeps that profile and its isolated history. In the Resume picker,
+Continue under another Claude profile creates a new session in the same project and leaves
+the original unchanged. Sending a prompt in the copy sends the conversation history to the
+selected profile.
+
+Allowed Git origin hosts in Add profile or Edit profile takes a comma-separated list of
+exact hostnames. An empty list allows every project. Berth reads the checkout `origin`
+remote (including SSH remotes); a missing origin does not match a restricted profile.
+The rule is saved in `providers.claude_profile_git_hosts` by profile ID. It does not
+restrict the default subscription. Named profiles are for local desktop Chat sessions,
+not terminal, team model leases, containers, or remote placement.
 
 ## Chat bridge
 

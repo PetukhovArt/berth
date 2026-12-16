@@ -19,7 +19,9 @@ axum = "0.8"
 tokio-util = "0.7"
 rand = "0.10"
 subtle = "2"
+tempfile = "3"
 berth-hub = { workspace = true }
+berth-transcripts = { workspace = true }
 vt100 = "0.16"
 toml = "0.9"
 base64 = "0.22"
@@ -38,5 +40,4 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 
 [dev-dependencies]
 berth-hub = { workspace = true, features = ["mock-issuer"] }
-tempfile = "3"
 tokio = { workspace = true, features = ["test-util"] }

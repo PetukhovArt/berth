@@ -14,6 +14,7 @@ mod mcp;
 #[cfg(test)]
 mod mock;
 mod persist;
+mod profile_copy;
 mod prompt;
 mod provider_notice;
 pub mod providers;
@@ -399,6 +400,22 @@ impl Daemon {
         previous_session: Option<String>,
         host: Arc<dyn Host>,
     ) -> Result<Arc<AcpLive>> {
+        let config = crate::config::Config::load();
+        if config
+            .providers
+            .claude_profile_git_hosts
+            .contains_key(&provider.id)
+        {
+            let agent = self
+                .store
+                .get_agent(agent_id)?
+                .with_context(not_found::agent)?;
+            let worktree = self
+                .store
+                .get_worktree(&agent.worktree_id)?
+                .with_context(not_found::worktree)?;
+            providers::ensure_git_scope(&config.providers, &provider.id, &worktree.path)?;
+        }
         let mut map = self.acp.live.lock().unwrap();
         if let Some(live) = map.get(agent_id) {
             return Ok(live.clone());

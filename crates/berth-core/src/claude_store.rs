@@ -3,6 +3,20 @@ use std::path::{Path, PathBuf};
 
 const MAX_DEPTH: usize = 12;
 
+pub fn new_session_id() -> String {
+    let bits = ulid::Ulid::generate().0;
+    let bits = (bits & !(0xF << 76) & !(0x3 << 62)) | (4 << 76) | (0x2 << 62);
+    let hex = format!("{bits:032x}");
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    )
+}
+
 /// The name Claude Code gives the directory under `~/.claude/projects`
 /// holding the transcripts of sessions run in `path`: every character that
 /// is not an ASCII letter or digit becomes `-`, so `D:\repo\wt` becomes

@@ -131,6 +131,10 @@ export const settings = {
   },
   claudeAccounts: {
     "personal": "Personal",
+    "edit": "Edit profile",
+    "gitHosts": "Allowed Git origin hosts",
+    "gitHostsHint": "Separate hostnames with commas. Leave blank to allow any project.",
+    "invalidProfileFields": "Check the profile name and enter hostnames, not URLs.",
     "gatewayIdentity": "Custom server · API token",
     "gateway": "Custom server",
     "gatewayConfigured": "Configured",

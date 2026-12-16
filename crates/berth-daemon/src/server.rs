@@ -1761,6 +1761,28 @@ async fn handle_client(
                         reply(&out_tx, req_id, created).await;
                     });
                 }
+                ClientRequest::CopyClaudeConversation {
+                    req_id,
+                    worktree,
+                    session_id,
+                    name,
+                    target_profile,
+                } => {
+                    let daemon = daemon.clone();
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let created = daemon
+                            .copy_claude_conversation(
+                                &worktree,
+                                &session_id,
+                                &name,
+                                &target_profile,
+                            )
+                            .await
+                            .map(Some);
+                        reply(&out_tx, req_id, created).await;
+                    });
+                }
                 ClientRequest::EndSelf { req_id, id } => {
                     reply_done(&out_tx, req_id, daemon.end_self(&id)).await;
                 }

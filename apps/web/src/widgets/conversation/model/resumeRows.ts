@@ -9,6 +9,7 @@ export type ResumeRow = {
   model: string | null;
   updatedAt: number;
   openAgent: string | null;
+  claudeProfile?: string;
 };
 
 const keyOf = (kind: AgentKind, id: string) => `${kind}:${id}`;
@@ -59,6 +60,7 @@ export function projectResumeRows(projectId: string, entities: Entities, orphans
       branch: branchOf(worktree.branch, worktree.path), model: agent.model,
       updatedAt: Math.max(agent.status_changed_at, agent.ended_at, former?.updatedAt ?? 0),
       openAgent: agent.alive || !isHarness(agent.kind) ? agent.id : null,
+      claudeProfile: kind === 'claude' ? agent.acp_provider ?? 'claude' : undefined,
     });
   }
   return [...rows.values()].sort((a, b) => b.updatedAt - a.updatedAt || a.key.localeCompare(b.key));

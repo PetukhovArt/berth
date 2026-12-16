@@ -9,7 +9,7 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { chordJoiner, modifierGlyphs, onlyPrimaryPressed, primaryModifier, primaryPressed } from '../../../shared/lib/platform';
 import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, openChannel, placeAgent, resolveLaunchChoice, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices, LaunchChoiceSelect, worktreesOfProject } from '../../../entities/session';
-import { isClaudeProfile, isOfferedProvider, useProviders, type Provider } from '../../../shared/api/providers';
+import { isClaudeProfile, isOfferedProvider, profileMatchesOrigin, useClaudeProjectOrigin, useProviders, type Provider } from '../../../shared/api/providers';
 import { useSessionTarget } from '../model/sessionTarget';
 import { useKindStates, type KindState } from '../model/kindStates';
 import { useProjectConversations } from '../model/conversations';
@@ -39,9 +39,10 @@ const ON_BEFORE_PROVIDERS_LOAD: { label: string; value: Kind }[] = [
 ];
 const providers = useProviders();
 const kindStates = useKindStates();
+const projectOrigin = useClaudeProjectOrigin(computed(() => location.project.value ? useBerth()?.entities.value.projects.get(location.project.value)?.repo_path ?? null : null));
 type KindOption = { label: string; value: Kind; state: KindState; disabled: boolean; provider: Provider | null };
 const KINDS = computed<KindOption[]>(() => {
-  const enabled = providers.value.filter((provider) => provider.acp && provider.enabled && isOfferedProvider(provider) && (isDesktop || !isClaudeProfile(provider.id)));
+  const enabled = providers.value.filter((provider) => provider.acp && provider.enabled && isOfferedProvider(provider) && (isDesktop || !isClaudeProfile(provider.id)) && profileMatchesOrigin(provider, projectOrigin.value));
   const profiles = enabled.filter(({ id }) => isClaudeProfile(id));
   const ordered = enabled.filter(({ id }) => !isClaudeProfile(id));
   const claudeIndex = ordered.findIndex(({ id }) => id === 'claude');
@@ -82,13 +83,13 @@ const defaultKind = computed<Kind>(() => {
   if (!providers.value.length) return ON_BEFORE_PROVIDERS_LOAD.find((option) => option.value === chosen)?.value ?? 'claude';
   const resolved = resolveLaunchChoice(chosen, providers.value);
   const preferred: Kind = resolved.mode === 'chat' ? `acp:${resolved.provider.id}` : (resolved.nativeKind as Kind);
-  const usable = KINDS.value.find((option) => option.value === preferred && !option.disabled) ?? KINDS.value.find((option) => option.value !== 'terminal' && !option.disabled);
+  const usable = KINDS.value.find((option) => option.value === preferred && !option.disabled) ?? KINDS.value.find((option) => option.value === 'acp:claude' && !option.disabled) ?? KINDS.value.find((option) => option.value !== 'terminal' && !option.disabled);
   return usable?.value ?? preferred;
 });
 const picked = shallowRef<Kind | null>(null);
 const kind = computed<Kind>(() => {
   const selected = picked.value;
-  if (!selected) return defaultKind.value;
+  if (!selected || (isClaudeProfile(acpProviderOf(selected) ?? '') && !KINDS.value.some((option) => option.value === selected))) return defaultKind.value;
   if (selected !== 'terminal' && !acpProviderOf(selected) && providers.value.length) return `acp:${selected}`;
   return selected;
 });

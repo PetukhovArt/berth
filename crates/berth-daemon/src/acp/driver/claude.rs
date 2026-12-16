@@ -16,6 +16,7 @@ use crate::acp::wire::{Host, LaunchSpec, Wire};
 use crate::agent::claude::window::{claude_window, learn_claude_window};
 use crate::context_fill::claude_prompt_tokens;
 use anyhow::{anyhow, bail, ensure, Result};
+use berth_core::claude_store::new_session_id;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -116,20 +117,6 @@ fn prompt_blocks(params: &Value) -> Result<&[Value]> {
         .and_then(Value::as_array)
         .map(Vec::as_slice)
         .ok_or_else(|| anyhow!("the prompt has no blocks"))
-}
-
-fn new_session_id() -> String {
-    let bits = ulid::Ulid::generate().0;
-    let bits = (bits & !(0xF << 76) & !(0x3 << 62)) | (4 << 76) | (0x2 << 62);
-    let hex = format!("{bits:032x}");
-    format!(
-        "{}-{}-{}-{}-{}",
-        &hex[..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..]
-    )
 }
 
 fn profile_defaults(cwd: &Path, dir: &Path) -> defaults::Defaults {

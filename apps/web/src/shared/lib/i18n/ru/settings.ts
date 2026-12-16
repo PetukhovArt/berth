@@ -134,6 +134,10 @@ export const settings: Translation<typeof en> = {
   },
   claudeAccounts: {
     "personal": "Личный",
+    "edit": "Настроить профиль",
+    "gitHosts": "Разрешённые домены Git origin",
+    "gitHostsHint": "Домены через запятую. Если оставить поле пустым, доступны все проекты.",
+    "invalidProfileFields": "Проверьте имя профиля и укажите домены, а не URL.",
     "gatewayIdentity": "Свой сервер · API-токен",
     "gateway": "Свой сервер",
     "gatewayConfigured": "Настроен",

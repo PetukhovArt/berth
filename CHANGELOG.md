@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Added separate Claude Code accounts for desktop chat sessions, with the same account used on resume
+- Added separate Claude Code accounts for desktop chat sessions, with optional Git origin restrictions and the option to resume in a copy under a different profile
 - Added previews for local image links and opening local file links from chat responses
 - Added click-to-preview for image attachments in chat drafts and messages
 - Changed the chat input to keep its normal prompt while the agent is working
