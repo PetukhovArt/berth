@@ -95,6 +95,7 @@ let commandsRun = 0;
 const notice = shallowRef('');
 const recordingFrom = shallowRef<number | null>(null);
 let selection: readonly [number, number] | null = null;
+let sendAfterDictation = false;
 let releaseWake: (() => void) | null = null;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -162,6 +163,7 @@ const talk = useHoldToTalk({
   onSend: async (text) => {
     if (!voice.active.value) {
       insertDictated(text);
+      if (sendAfterDictation) void sendDraft();
       return;
     }
     voice.sent();
@@ -410,7 +412,7 @@ function editDraft(text: string) {
 function insertDictated(text: string) {
   const result = dictatedDraft(text);
   draft.value = result.text;
-  say(t('chat.draftRecorded'), NOTICE_MS);
+  if (!sendAfterDictation) say(t('chat.draftRecorded'), NOTICE_MS);
   if (!props.panelId || activeKey.value === props.panelId) focusDraft(result.caret);
 }
 
@@ -570,6 +572,15 @@ function onSlashKey(event: KeyboardEvent): boolean {
 }
 
 function onKey(event: KeyboardEvent) {
+  if (capturing.value && event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat && (recording.value || talk.recognising.value)) {
+      sendAfterDictation = true;
+      talk.letGo();
+    }
+    return;
+  }
   if (capturing.value && event.key === 'Escape' && !event.isComposing) {
     event.preventDefault();
     event.stopPropagation();
@@ -617,6 +628,7 @@ function freeMicrophone() {
 function finishCapture() {
   recordingFrom.value = null;
   selection = null;
+  sendAfterDictation = false;
   freeMicrophone();
 }
 
@@ -679,7 +691,7 @@ const recordStrip = useTemplateRef<InstanceType<typeof ChatVoiceStrip>>('recordS
 watch(recording, (active) => {
   if (!active) return;
   recordingFrom.value = Date.now();
-  void nextTick(() => recordStrip.value?.focusStop());
+  focusDraft(selection?.[1]);
 });
 watch(() => props.panelId, (id, _, cleanup) => {
   if (id) cleanup(registerChatVoice(id, { dictate: toggleDictation, converse: toggleVoice }));

@@ -10,6 +10,7 @@ export const chat: Translation<typeof en> = {
     groupCount: 'Группы лимитов: {n}',
     fiveHours: '5 ч',
     sevenDays: 'Неделя',
+    weekShort: '7 д',
     oneDay: 'День',
     source: 'Источник',
     disabled: 'Не настроен',

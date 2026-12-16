@@ -7,6 +7,7 @@ export const chat = {
     groupCount: '{n} quota groups',
     fiveHours: '5 h',
     sevenDays: 'Week',
+    weekShort: '7d',
     oneDay: 'Day',
     source: 'Source',
     disabled: 'Not configured',

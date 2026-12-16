@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, toRef, useId, useTemplateRef } from 'vue';
-import { X } from '../../../shared/ui/icons';
+import { computed, nextTick, shallowRef, toRef, useId, useTemplateRef } from 'vue';
+import { ChevronDown, X } from '../../../shared/ui/icons';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { VButton, VPopover, VProgressBar, vTooltip } from '../../../shared/ui/kit';
 import { useSubscriptionLimits, type LimitWindow } from '../model/limits';
@@ -8,6 +8,7 @@ import { useSubscriptionLimits, type LimitWindow } from '../model/limits';
 const { t, formatNumber, formatDate } = useI18n();
 const props = defineProps<{ provider: string | null | undefined; placement: 'inline' | 'option' | 'selected'; model?: string }>();
 const titleId = useId();
+const detailsOpen = shallowRef(false);
 const chip = useTemplateRef<HTMLElement>('quotaChip');
 const closeButton = useTemplateRef<{ $el: HTMLElement }>('quotaClose');
 let anchor: HTMLElement | null = null;
@@ -24,7 +25,11 @@ function open() {
   return true;
 }
 defineExpose({ open });
-function focusDetails() { void nextTick(() => closeButton.value?.$el.focus()); }
+function focusDetails() {
+  detailsOpen.value = true;
+  void nextTick(() => closeButton.value?.$el.focus());
+}
+function onDetailsHide() { detailsOpen.value = false; }
 function closeQuota() { popover.value?.hide(); anchor?.focus(); }
 const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
 const windows = useSubscriptionLimits(toRef(props, 'provider'));
@@ -61,6 +66,17 @@ const groupRows = computed(() => {
   }
   return [...values].map(([id, windows]) => ({ id, title: groupTitle(id), windows }));
 });
+const groupedSummary = computed(() => showEveryGroup.value && props.placement === 'inline');
+const summaryRows = computed(() => groupRows.value.map(group => {
+  const row = group.windows.reduce((tightest, current) => {
+    const currentLeft = current.remainingPercent ?? Infinity;
+    const tightestLeft = tightest.remainingPercent ?? Infinity;
+    return currentLeft < tightestLeft || (currentLeft === tightestLeft && current.durationMinutes > tightest.durationMinutes)
+      ? current
+      : tightest;
+  });
+  return { id: group.id, title: group.title, row };
+}));
 const duration = (row: LimitWindow) => {
   switch (row.durationMinutes) {
     case 0: return t('chat.subscriptionLimits.periodUnknown');
@@ -73,6 +89,9 @@ const duration = (row: LimitWindow) => {
       : t('chat.subscriptionLimits.minutes', { n: row.durationMinutes });
   }
 };
+const shortDuration = (row: LimitWindow) => row.durationMinutes === 10080
+  ? t('chat.subscriptionLimits.weekShort')
+  : duration(row);
 const formatUsd = (value: number) => formatNumber(value, { style: 'currency', currency: 'USD' });
 const amount = (row: LimitWindow) => row.remainingPercent != null ? (row.remainingPercent > 0 && row.remainingPercent < 0.5 ? '<1%' : Math.round(row.remainingPercent) + '%') : row.usedUsd != null ? formatUsd(row.usedUsd) : '';
 const tone = (row: LimitWindow) => row.remainingPercent == null ? 'info' : row.remainingPercent < 20 ? 'danger' : row.remainingPercent < 50 ? 'warn' : 'success';
@@ -93,8 +112,32 @@ const windowLabel = (row: LimitWindow) => (row.group ? groupTitle(row.group) + '
       <span v-for="(row, index) in visible" :key="keyOf(row, index)" :data-tone="tone(row)" :aria-label="windowLabel(row)" class="window">{{ chipText(row) }}</span>
     </template>
   </span>
-  <div v-else-if="visible.length" ref="quotaChip" class="quota" :data-placement="placement" :data-grouped="showEveryGroup || undefined" :aria-label="t('chat.subscriptionLimits.title')" role="group" data-testid="quota-chip">
-    <template v-if="showEveryGroup">
+  <div v-else-if="visible.length" ref="quotaChip" class="quota" :data-placement="placement" :data-grouped="(showEveryGroup && !groupedSummary) || undefined" :aria-label="t('chat.subscriptionLimits.title')" role="group" data-testid="quota-chip">
+    <VButton
+      v-if="groupedSummary"
+      type="button"
+      class="quota-number quota-summary"
+      size="small"
+      severity="secondary"
+      outlined
+      aria-haspopup="dialog"
+      :aria-expanded="detailsOpen"
+      :aria-label="t('chat.subscriptionLimits.details') + ': ' + summaryRows.map(({ row }) => windowLabel(row)).join('; ')"
+      data-testid="quota-summary"
+      @click="toggleQuota"
+    >
+      <span class="summary-groups">
+        <span v-for="group in summaryRows" :key="group.id" class="summary-group" data-testid="quota-summary-group">
+          <span>{{ group.title?.replace(/\s*\/\s*/g, '/') }}</span>
+          <span class="summary-period">
+            <span>{{ shortDuration(group.row) }}</span>
+            <b class="window" :data-tone="tone(group.row)">{{ amount(group.row) }}</b>
+          </span>
+        </span>
+      </span>
+      <ChevronDown :size="12" aria-hidden="true" />
+    </VButton>
+    <template v-else-if="showEveryGroup">
       <div v-for="group in groupRows" :key="group.id" class="quota-group" data-testid="quota-model-group">
         <span class="group-label">{{ group.title }}</span>
         <VButton v-for="(row, index) in group.windows" :key="keyOf(row, index)" :data-weekly="row.durationMinutes === 10080 || undefined" v-tooltip="windowLabel(row)"
@@ -124,7 +167,7 @@ const windowLabel = (row: LimitWindow) => (row.group ? groupTitle(row.group) + '
         @click="toggleQuota"
       />
     </template>
-    <VPopover ref="popover" append-to="body" :aria-labelledby="titleId" @show="focusDetails">
+    <VPopover ref="popover" append-to="body" :aria-labelledby="titleId" @show="focusDetails" @hide="onDetailsHide">
       <div class="details" data-testid="quota-details">
         <div class="quota-heading">
           <b :id="titleId">{{ t('chat.subscriptionLimits.title') }}</b>
@@ -154,6 +197,30 @@ const windowLabel = (row: LimitWindow) => (row.group ? groupTitle(row.group) + '
 .window { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
 .details small { color: var(--vr-color-text-muted); }
 .quota-number { padding-inline: var(--vr-space-1); flex: none; }
+.quota-summary {
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: var(--vr-space-1);
+  height: auto;
+  min-height: var(--vr-size-control);
+  padding-inline: var(--vr-space-2);
+  color: var(--vr-color-text-muted);
+  font-size: var(--vr-font-size-xs);
+}
+.summary-groups, .summary-group, .summary-period {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--vr-space-1);
+}
+.summary-groups { flex-wrap: wrap; }
+.summary-group { color: var(--vr-color-text-muted); white-space: nowrap; }
+.summary-group + .summary-group {
+  border-inline-start: 1px solid var(--vr-color-border-strong);
+  padding-inline-start: var(--vr-space-2);
+  margin-inline-start: var(--vr-space-1);
+}
+.quota-summary > svg { flex: 0 0 auto; }
+
 .window[data-tone='success'] { color: var(--vr-color-success); }
 .window[data-tone='warn'] { color: var(--vr-status-feedback); }
 .window[data-tone='danger'] { color: var(--vr-color-danger); }
