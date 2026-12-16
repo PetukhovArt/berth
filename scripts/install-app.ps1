@@ -151,16 +151,46 @@ if ($Rollback) {
     exit 0
 }
 
+function Install-DaemonBinary([string]$built, [string]$prefix) {
+    $installed = Join-Path $prefix 'berth.exe'
+    $old = Join-Path $prefix 'berth.old.exe'
+    $swapId = [Guid]::NewGuid().ToString('N')
+    $staged = Join-Path $prefix "berth.new.$swapId.exe"
+    $moved = $false
+    try {
+        Copy-Item -LiteralPath $built -Destination $staged -ErrorAction Stop
+        if (Test-Path -LiteralPath $installed) {
+            if (Test-Path -LiteralPath $old) {
+                Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
+                if (Test-Path -LiteralPath $old) {
+                    $old = Join-Path $prefix "berth.old.$swapId.exe"
+                }
+            }
+            Move-Item -LiteralPath $installed -Destination $old -ErrorAction Stop
+            $moved = $true
+        }
+        try {
+            Move-Item -LiteralPath $staged -Destination $installed -ErrorAction Stop
+        } catch {
+            if ($moved -and -not (Test-Path -LiteralPath $installed)) {
+                Move-Item -LiteralPath $old -Destination $installed -ErrorAction Stop
+            }
+            throw
+        }
+    } finally {
+        if (Test-Path -LiteralPath $staged) {
+            Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 if ($UpdateDaemon) {
     $built = Join-Path $current 'berth.exe'
     if (-not (Test-Path -LiteralPath $built)) { throw "no berth.exe in $current" }
     $prefix = if ($env:BERTH_BIN_DIR) { $env:BERTH_BIN_DIR } else { Join-Path $HOME '.cargo\bin' }
     New-Item -ItemType Directory -Force -Path $prefix | Out-Null
     $installed = Join-Path $prefix 'berth.exe'
-    $old = Join-Path $prefix 'berth.old.exe'
-    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue }
-    if (Test-Path -LiteralPath $installed) { Move-Item -LiteralPath $installed -Destination $old -Force }
-    Copy-Item -LiteralPath $built -Destination $installed
+    Install-DaemonBinary $built $prefix
     & $installed --version
     & $installed kill
     Start-Process -FilePath $installed -ArgumentList 'daemon' -WindowStyle Hidden
