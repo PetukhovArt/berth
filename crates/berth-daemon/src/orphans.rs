@@ -14,19 +14,11 @@
 
 use anyhow::Result;
 use berth_core::{paths, OrphanedSession, Project, Worktree};
-use serde::Deserialize;
+use berth_transcripts::transcript::{head_of, read_tail_facts, title_of, Harness};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use crate::store::Store;
-
-/// How far into a transcript to look for its metadata. The `cwd` and
-/// `gitBranch` ride on the first real message, behind a handful of tiny
-/// header lines — but that message can be a whole pasted file, so the budget
-/// is a byte count rather than a line count. The scan reads all of it: see
-/// `read_head`.
-const HEAD_BUDGET_BYTES: u64 = 512 * 1024;
 
 /// The resumable conversations of `project`, newest first.
 ///
@@ -234,77 +226,6 @@ fn names_one_file(session_id: &str) -> bool {
         && !session_id.contains(['/', '\\', ':'])
 }
 
-/// The metadata Claude Code writes into the head of a transcript. Every
-/// field is optional: the header lines vary by version, and a conversation
-/// that never took a turn has no message to carry `cwd` at all.
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct TranscriptHead {
-    cwd: Option<String>,
-    git_branch: Option<String>,
-    custom_title: Option<String>,
-    ai_title: Option<String>,
-}
-
-impl TranscriptHead {
-    /// Take whatever this JSONL line knows and keep the first answer for
-    /// each field — the earliest line is the closest to what the session
-    /// started as, and a later `cd` must not rewrite where it belongs.
-    ///
-    /// `aiTitle` is the exception and keeps the last answer instead. It is
-    /// not a fact about where the session started but Claude Code's running
-    /// guess at what it is about, rewritten as the conversation goes on, and
-    /// `/resume` shows the newest one — so matching it means overwriting.
-    fn absorb(&mut self, line: &str) {
-        #[derive(Deserialize)]
-        struct Line {
-            #[serde(default)]
-            cwd: Option<String>,
-            #[serde(default)]
-            #[serde(rename = "gitBranch")]
-            git_branch: Option<String>,
-            #[serde(default)]
-            #[serde(rename = "customTitle")]
-            custom_title: Option<String>,
-            #[serde(default)]
-            #[serde(rename = "aiTitle")]
-            ai_title: Option<String>,
-        }
-        let Ok(parsed) = serde_json::from_str::<Line>(line) else {
-            return;
-        };
-        self.cwd = self.cwd.take().or(parsed.cwd);
-        self.git_branch = self.git_branch.take().or(parsed.git_branch);
-        self.custom_title = self.custom_title.take().or(parsed.custom_title);
-        if parsed.ai_title.is_some() {
-            self.ai_title = parsed.ai_title;
-        }
-    }
-}
-
-/// Read a transcript's head far enough to learn where it ran.
-///
-/// The scan always spends the whole budget. It used to stop early once every
-/// field was answered, but the last `aiTitle` is only known by reading to the
-/// end of the budget — and the early exit required a `customTitle`, which
-/// almost no transcript has, so it practically never fired anyway.
-fn read_head(path: &Path) -> Option<TranscriptHead> {
-    let file = std::fs::File::open(path).ok()?;
-    let mut reader = BufReader::new(file);
-    let mut head = TranscriptHead::default();
-    let mut spent = 0u64;
-    let mut line = String::new();
-    while spent < HEAD_BUDGET_BYTES {
-        line.clear();
-        match reader.read_line(&mut line) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => spent += n as u64,
-        }
-        head.absorb(&line);
-    }
-    head.cwd.is_some().then_some(head)
-}
-
 /// The two directories a project's conversations can have run in: its own
 /// checkout, and the WORKTREE DIR beside it where berth puts new worktrees
 /// (`<repo>/../<repo-name>-worktrees`).
@@ -373,13 +294,12 @@ fn scan_claude_transcripts(
             else {
                 continue;
             };
-            let Some(head) = read_head(&path) else {
+            let harness = Harness::Claude;
+            let head = head_of(harness, &path);
+            let Some(cwd) = head.cwd.as_deref() else {
                 continue;
             };
-            let recorded = head.cwd.as_deref().unwrap_or_default();
-            let cwd = berth_core::claude_store::local_cwd(recorded, &path)
-                .unwrap_or_else(|| PathBuf::from(recorded));
-            let cwd = paths::canonical_or_raw(&cwd);
+            let cwd = paths::canonical_or_raw(Path::new(cwd));
             if !home.iter().any(|dir| paths::contains(dir, &cwd)) {
                 continue;
             }
@@ -387,14 +307,11 @@ fn scan_claude_transcripts(
             let Ok(meta) = file.metadata() else {
                 continue;
             };
-            let branch = head.git_branch.unwrap_or_default();
-            let name = head
-                .custom_title
-                .filter(|t| !t.is_empty())
-                .or_else(|| head.ai_title.filter(|t| !t.is_empty()))
-                .or_else(|| (!branch.is_empty()).then(|| branch.clone()))
-                .unwrap_or_else(|| session_id.chars().take(8).collect());
+            let tail = read_tail_facts(&path, harness);
+            let name = title_of(&head, &tail, &session_id);
+            let branch = head.branch.unwrap_or_default();
             found.push(OrphanedSession {
+                from_transcript: true,
                 session_id,
                 project_id: project.id.clone(),
                 // The scan reads Claude's store and nothing else, so this is
@@ -463,10 +380,10 @@ mod tests {
             ),
         )
         .unwrap();
-        let head = read_head(&path).unwrap();
+        let head = head_of(Harness::Claude, &path);
         assert_eq!(head.cwd.as_deref(), Some(r"D:\web-projects\wt"));
-        assert_eq!(head.git_branch.as_deref(), Some("features"));
-        assert_eq!(head.custom_title.as_deref(), Some("feat-gitlab"));
+        assert_eq!(head.branch.as_deref(), Some("features"));
+        assert_eq!(head.custom.as_deref(), Some("feat-gitlab"));
     }
 
     /// A transcript with no message in it never reports a working directory,
@@ -477,7 +394,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("s.jsonl");
         std::fs::write(&path, "{\"type\":\"mode\",\"mode\":\"normal\"}\n").unwrap();
-        assert!(read_head(&path).is_none());
+        assert!(head_of(Harness::Claude, &path).cwd.is_none());
     }
 
     /// Garbage lines are stepped over: a half-written transcript is common
@@ -495,7 +412,7 @@ mod tests {
             ),
         )
         .unwrap();
-        let head = read_head(&path).unwrap();
+        let head = head_of(Harness::Claude, &path);
         assert_eq!(head.cwd.as_deref(), Some("/w/feat"));
     }
 
@@ -515,7 +432,10 @@ mod tests {
             ),
         )
         .unwrap();
-        assert_eq!(read_head(&path).unwrap().cwd.as_deref(), Some("/w/first"));
+        assert_eq!(
+            head_of(Harness::Claude, &path).cwd.as_deref(),
+            Some("/w/first")
+        );
     }
 
     /// A transcript, written where Claude Code would write it.
@@ -620,6 +540,41 @@ mod tests {
         assert_eq!(found[0].branch, "main");
     }
 
+    #[test]
+    fn synced_session_uses_the_same_title_beyond_the_head_budget() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = dir(tmp.path().to_path_buf());
+        let repo = dir(base.join("demo"));
+        let root = base.join("claude");
+        let slugged = root.join(slug(&repo));
+        std::fs::create_dir_all(&slugged).unwrap();
+        let id = "9a3eec18-acba-4000-8000-3f37fe1d1bcb";
+        let path = slugged.join(format!("{id}.jsonl"));
+        let remote_cwd = base.join("checkout-on-other-machine");
+        let records = [
+            serde_json::json!({"type": "user", "cwd": remote_cwd, "gitBranch": "main"}).to_string(),
+            serde_json::json!({"type": "ai-title", "aiTitle": "Первая задача WC-2560 shared-state skill"}).to_string(),
+            serde_json::json!({"type": "user", "message": {"content": "x".repeat(628 * 1024)}}).to_string(),
+            serde_json::json!({"type": "custom-title", "customTitle": "shared-state-skill"}).to_string(),
+        ];
+        std::fs::write(&path, records.join("\n") + "\n").unwrap();
+
+        let harness = berth_transcripts::transcript::Harness::Claude;
+        let head = berth_transcripts::transcript::head_of(harness, &path);
+        let tail = berth_transcripts::transcript::read_tail_facts(&path, harness);
+        let title = berth_transcripts::transcript::title_of(&head, &tail, id);
+        assert_eq!(title, "shared-state-skill");
+        let facts = berth_transcripts::transcript::session_facts(harness, &path);
+        assert_eq!(facts.id, id);
+        assert_eq!(facts.title.as_deref(), Some(title.as_str()));
+        let rows = scan_claude_transcripts(&root, &project_at(&repo), &[worktree_at(&repo)]);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].session_id, id);
+        assert_eq!(rows[0].name, title);
+        assert!(rows[0].from_transcript);
+        assert!(rows[0].live);
+    }
+
     /// The scan is scoped by the project's own slug, so another repo's
     /// conversations never leak into this project's list.
     #[test]
@@ -700,6 +655,7 @@ mod tests {
 
     fn row(session_id: &str, name: &str, orphaned_at: i64) -> OrphanedSession {
         OrphanedSession {
+            from_transcript: false,
             session_id: session_id.into(),
             project_id: berth_core::ProjectId("p".into()),
             kind: berth_core::AgentKind::Codex,
@@ -720,6 +676,7 @@ mod tests {
     fn a_session_known_to_both_sources_is_one_row() {
         let mut from_disk = row("sid", "claude-title", 50);
         from_disk.kind = berth_core::AgentKind::Claude;
+        from_disk.from_transcript = true;
         from_disk.transcript_bytes = Some(4096);
 
         let merged = merge(vec![row("sid", "the-name-i-gave-it", 100)], vec![from_disk]);
@@ -727,6 +684,7 @@ mod tests {
         assert_eq!(merged.len(), 1);
         assert_eq!(merged[0].name, "the-name-i-gave-it", "the store row wins");
         assert_eq!(merged[0].kind, berth_core::AgentKind::Codex);
+        assert!(!merged[0].from_transcript);
         assert_eq!(merged[0].transcript_bytes, Some(4096), "the disk adds this");
     }
 

@@ -179,6 +179,9 @@ pub fn index_file(
             }
         }
     }
+    // A budgeted pass may not yet have reached the newest rename that
+    // session_facts saw in the tail. Keep that title while indexing catches up.
+    let renamed = facts.tail_rename.or(renamed);
     let size = if done { consumed } else { offset };
     tx.execute(
         "INSERT INTO files(path, harness, session, size, mtime, offset, title, cwd, branch) \
@@ -329,6 +332,32 @@ mod tests {
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn a_budgeted_pass_cannot_replace_the_latest_tail_rename_with_an_old_title() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("s1.jsonl");
+        let older = RENAME.replace("Renamed Later", "Old title");
+        fs::write(
+            &path,
+            format!("{START}{older}\n{}\n{RENAME}", "x".repeat(628 * 1024)),
+        )
+        .unwrap();
+        let mut conn = memory_index();
+        let file = Listed {
+            harness: Harness::Claude,
+            path: path.clone(),
+            key: path.to_string_lossy().into_owned(),
+            size: fs::metadata(&path).unwrap().len() as i64,
+            mtime: 1,
+        };
+        let mut budget = (START.len() + older.len()) as u64;
+        assert!(!index_file(&mut conn, &file, None, &mut budget).unwrap());
+        let title: String = conn
+            .query_row("SELECT title FROM files", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(title, "Renamed Later");
     }
 
     #[test]

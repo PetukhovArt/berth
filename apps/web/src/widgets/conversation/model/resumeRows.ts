@@ -48,12 +48,15 @@ export function projectResumeRows(projectId: string, entities: Entities, orphans
     const key = keyOf(item.kind, item.session_id);
     const session = externalByKey.get(key);
     if (session?.running) continue;
+    const former = rows.get(key);
+    const orphanTitle = titleOf(item.name, item.session_id);
+    const externalTitle = former?.title ?? '';
     rows.set(key, {
       key, sessionId: item.session_id, kind: item.kind,
-      title: titleOf(item.name, item.session_id) || rows.get(key)?.title || '',
+      title: item.from_transcript ? externalTitle || orphanTitle : orphanTitle || externalTitle,
       branch: branchOf(item.branch, item.worktree_path), model: null,
       updatedAt: Math.max(item.orphaned_at || item.created_at, session?.updated_at ?? 0), openAgent: null,
-      ownerWorktree: rows.get(key)?.ownerWorktree,
+      ownerWorktree: former?.ownerWorktree,
     });
   }
   for (const agent of entities.agents.values()) {

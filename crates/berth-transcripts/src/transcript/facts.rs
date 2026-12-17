@@ -51,8 +51,8 @@ pub struct Tail {
 fn claude_head(head: &mut Head, line: &Value) {
     let kind = line["type"].as_str().unwrap_or_default();
     match kind {
-        "custom-title" => head.custom = head.custom.take().or_else(|| owned(&line["customTitle"])),
-        "ai-title" => head.ai = head.ai.take().or_else(|| owned(&line["aiTitle"])),
+        "custom-title" => head.custom = owned(&line["customTitle"]).or(head.custom.take()),
+        "ai-title" => head.ai = owned(&line["aiTitle"]).or(head.ai.take()),
         "summary" => head.summary = head.summary.take().or_else(|| owned(&line["summary"])),
         _ => {}
     }
@@ -352,7 +352,14 @@ fn read_head(path: &Path, harness: Harness) -> Head {
     };
     let mut reader = BufReader::new(file.take(HEAD_BYTES));
     let mut line = Vec::new();
-    for _ in 0..HEAD_LINES {
+    // Claude's title records can follow many short lines. Its byte limit
+    // also bounds the project-wide discovery used by the resume picker.
+    let max_lines = if harness == Harness::Claude {
+        usize::MAX
+    } else {
+        HEAD_LINES
+    };
+    for _ in 0..max_lines {
         line.clear();
         match reader.read_until(b'\n', &mut line) {
             Ok(0) | Err(_) => break,
@@ -451,7 +458,7 @@ pub fn head_of(harness: Harness, path: &Path) -> Head {
     head
 }
 
-pub fn title_of(head: &Head, tail: &Tail, id: &str) -> String {
+fn resolved_title(head: &Head, tail: &Tail) -> Option<String> {
     [
         &tail.custom,
         &head.custom,
@@ -462,11 +469,15 @@ pub fn title_of(head: &Head, tail: &Tail, id: &str) -> String {
     ]
     .into_iter()
     .find_map(Option::as_deref)
-    .map(|title| single_line(title, TITLE_CHARS))
-    .unwrap_or_else(|| id.chars().take(8).collect())
+    .map(title_line)
+}
+
+pub fn title_of(head: &Head, tail: &Tail, id: &str) -> String {
+    resolved_title(head, tail).unwrap_or_else(|| id.chars().take(8).collect())
 }
 
 pub struct SessionFacts {
+    pub(crate) tail_rename: Option<String>,
     pub id: String,
     pub title: Option<String>,
     pub cwd: Option<String>,
@@ -519,12 +530,15 @@ pub fn berth_cwd_for_session(session_id: &str) -> Option<String> {
 pub fn session_facts(harness: Harness, path: &Path) -> SessionFacts {
     let head = head_of(harness, path);
     let id = id_of(harness, path, &head);
-    let title = [&head.custom, &head.ai, &head.summary, &head.prompt]
-        .into_iter()
-        .find_map(Option::as_deref)
-        .map(|title| single_line(title, TITLE_CHARS));
+    let tail = if harness == Harness::Claude {
+        read_tail_facts(path, harness)
+    } else {
+        Tail::default()
+    };
+    let title = resolved_title(&head, &tail);
     let cwd = head.cwd.or_else(|| berth_cwd_for_session(&id));
     SessionFacts {
+        tail_rename: tail.custom.as_deref().map(title_line),
         id,
         title,
         cwd,

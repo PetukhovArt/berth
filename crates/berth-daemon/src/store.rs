@@ -2019,6 +2019,7 @@ fn row_to_orphan(r: &rusqlite::Row) -> rusqlite::Result<OrphanedSession> {
         orphaned_at: r.get(7)?,
         transcript_bytes: None,
         live: false,
+        from_transcript: false,
     })
 }
 

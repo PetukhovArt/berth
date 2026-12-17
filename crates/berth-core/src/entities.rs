@@ -283,4 +283,7 @@ pub struct OrphanedSession {
     /// True when the conversation's checkout still exists in the project's
     /// worktree list — not an orphan, but still resumable anywhere else.
     pub live: bool,
+    /// Whether this row was discovered on disk without a stored Berth name.
+    #[serde(default)]
+    pub from_transcript: bool,
 }
