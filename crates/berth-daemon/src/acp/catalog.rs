@@ -28,7 +28,13 @@ const RESERVED_SKILL_NAMES: &[&str] = &[
 pub struct CatalogResult {
     pub commands: Vec<AcpCommand>,
     pub extensions: Vec<AcpExtension>,
-    pub skill_paths: HashMap<String, PathBuf>,
+    pub skills: PromptSkills,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PromptSkills {
+    pub paths: HashMap<String, PathBuf>,
+    pub descriptions: Vec<Value>,
 }
 
 pub(super) struct CatalogSource<'a> {
@@ -156,7 +162,7 @@ pub(super) fn build(
     };
 
     let mut extensions = Vec::new();
-    let mut skill_paths = HashMap::new();
+    let mut prompt_skills = PromptSkills::default();
     let mut seen_skills = HashSet::new();
 
     let mut add_skill = |mut skill: DiscoveredSkill, writable: bool| {
@@ -185,6 +191,15 @@ pub(super) fn build(
         } else {
             (None, None)
         };
+        if skill.enabled
+            && skill.implicit
+            && !command_names.contains(&key)
+            && !skill.description.is_empty()
+        {
+            prompt_skills.descriptions.push(serde_json::json!({
+                "name": skill.name, "description": skill.description, "path": skill.path.to_string_lossy()
+            }));
+        }
         if skill.user_invocable && !conflict && skill.enabled {
             let source = match skill.scope {
                 AcpExtensionScope::Project => "project",
@@ -208,7 +223,7 @@ pub(super) fn build(
                     existing.description = skill.description.clone();
                 }
             }
-            skill_paths.insert(key, skill.path.clone());
+            prompt_skills.paths.insert(key, skill.path.clone());
         } else if !command_collision {
             commands.retain(|c| !c.name.eq_ignore_ascii_case(&skill.name));
         }
@@ -288,7 +303,7 @@ pub(super) fn build(
     CatalogResult {
         commands,
         extensions,
-        skill_paths,
+        skills: prompt_skills,
     }
 }
 
@@ -365,6 +380,7 @@ pub(super) struct DiscoveredSkill {
     scope: AcpExtensionScope,
     enabled: bool,
     user_invocable: bool,
+    implicit: bool,
     path: PathBuf,
 }
 
@@ -402,6 +418,7 @@ pub(super) fn codex_skills(response: &Value) -> Option<Vec<DiscoveredSkill>> {
                     scope,
                     enabled,
                     user_invocable,
+                    implicit: false,
                     path,
                 })
             })
@@ -510,6 +527,16 @@ fn scan_skills(dir: &Path, plugin: Option<&str>, scope: AcpExtensionScope) -> Ve
             let text = fs::read_to_string(&skill_file).ok()?;
             let meta = frontmatter(&text);
             let user_invocable = !meta.get("user-invocable").is_some_and(|v| v == "false");
+            let implicit = meta.contains_key("description")
+                && meta.get("disable-model-invocation").is_none_or(|value| {
+                    value
+                        .split('#')
+                        .next()
+                        .unwrap_or_default()
+                        .trim()
+                        .eq_ignore_ascii_case("false")
+                })
+                && allows_implicit_invocation(skill_file.parent()?);
             let dir_name = skill_file
                 .parent()
                 .and_then(|p| p.file_name())
@@ -524,6 +551,7 @@ fn scan_skills(dir: &Path, plugin: Option<&str>, scope: AcpExtensionScope) -> Ve
                 scope,
                 enabled: true,
                 user_invocable,
+                implicit,
                 path: skill_file,
             })
         })
@@ -848,6 +876,19 @@ fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
 
+fn allows_implicit_invocation(dir: &Path) -> bool {
+    match fs::read_to_string(dir.join("agents/openai.yaml")) {
+        Ok(yaml) => !yaml.lines().any(|line| {
+            let setting = line.split('#').next().unwrap_or_default().trim();
+            setting.contains("allow_implicit_invocation")
+                && !setting
+                    .split_once(':')
+                    .is_some_and(|(_, value)| value.trim().eq_ignore_ascii_case("true"))
+        }),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
 fn frontmatter(text: &str) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
     let mut lines = text.lines().peekable();
@@ -974,6 +1015,48 @@ mod tests {
             mcp,
             runtime_commands,
         )
+    }
+
+    #[test]
+    fn manual_skills_stay_callable_but_only_automatic_skills_reach_the_prompt() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join(".agents/skills");
+        for name in ["auto", "manual", "explicit"] {
+            let folder = root.join(name);
+            fs::create_dir_all(folder.join("agents")).unwrap();
+            let flag = if name == "manual" {
+                "disable-model-invocation: true\n"
+            } else {
+                ""
+            };
+            fs::write(
+                folder.join("SKILL.md"),
+                format!("---\nname: {name}\ndescription: Check {name}\n{flag}---\nPrivate body"),
+            )
+            .unwrap();
+        }
+        fs::write(
+            root.join("explicit/agents/openai.yaml"),
+            "policy:\n  allow_implicit_invocation: false\n",
+        )
+        .unwrap();
+        let built = build_with_user_dir(
+            crate::agent::of(AgentKind::Acp),
+            dir.path(),
+            None,
+            &ChatCaps::default(),
+            &[],
+            &[],
+            &[],
+        );
+        assert_eq!(built.skills.paths.len(), 3);
+        let mut blocks = Vec::new();
+        crate::acp::prompt::include_descriptions(&mut blocks, &built.skills.descriptions);
+        let text = blocks[0]["text"].as_str().unwrap();
+        assert!(text.contains("Check auto"));
+        assert!(!text.contains("Check manual"));
+        assert!(!text.contains("Check explicit"));
+        assert!(!text.contains("Private body"));
     }
 
     #[test]
@@ -1110,7 +1193,8 @@ mod tests {
             .expect("skill listed");
         assert!(skill.enabled);
         assert!(skill.unavailable_reason.is_none());
-        assert!(built.skill_paths.contains_key("lint"));
+        assert!(built.skills.paths.contains_key("lint"));
+        assert!(built.skills.descriptions.is_empty());
         assert_eq!(
             built.commands.iter().filter(|c| c.name == "lint").count(),
             1
@@ -1150,7 +1234,7 @@ mod tests {
                 built.commands.iter().find(|c| c.name == "check"),
                 runtime.first()
             );
-            assert!(!built.skill_paths.contains_key("check"));
+            assert!(!built.skills.paths.contains_key("check"));
             let extension = built.extensions.iter().find(|e| e.name == "check").unwrap();
             assert!(!extension.enabled);
             assert_eq!(extension.conflict_command.as_deref(), Some("/check"));
@@ -1222,7 +1306,7 @@ mod tests {
             .expect("disabled codex skill still shown in extensions");
         assert!(!skill.enabled);
         assert!(!built.commands.iter().any(|c| c.name == "deploy"));
-        assert!(!built.skill_paths.contains_key("deploy"));
+        assert!(!built.skills.paths.contains_key("deploy"));
     }
 
     #[test]

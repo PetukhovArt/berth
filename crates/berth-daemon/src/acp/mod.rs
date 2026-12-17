@@ -174,7 +174,7 @@ struct AcpLive {
     last_active: Mutex<Instant>,
     state: Mutex<AcpSessionState>,
     runtime_commands: Mutex<Vec<AcpCommand>>,
-    skills: Mutex<HashMap<String, PathBuf>>,
+    skills: Mutex<catalog::PromptSkills>,
     native_skills: Mutex<Option<Vec<catalog::DiscoveredSkill>>>,
     next_queue_id: AtomicU64,
     prompt_item: Mutex<Option<AcpItemAt>>,

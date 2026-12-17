@@ -133,7 +133,7 @@ impl Daemon {
         live.touch();
         let user_prompt = matches!(mode, PromptMode::User | PromptMode::Interactive);
         let mentions = if user_prompt {
-            prompt::mentions(text, &live.skills.lock().unwrap())
+            prompt::mentions(text, &live.skills.lock().unwrap().paths)
         } else {
             Vec::new()
         };
@@ -155,7 +155,10 @@ impl Daemon {
         if input.text.trim().is_empty() && input.attachments.is_empty() {
             bail!(host_text!("daemon.promptEmpty", "the prompt is empty"));
         }
-        let blocks = self.acp_blocks(agent_id, &live, &input).await?;
+        let mut blocks = self.acp_blocks(agent_id, &live, &input).await?;
+        if user_prompt && mentions.is_empty() {
+            prompt::include_descriptions(&mut blocks, &live.skills.lock().unwrap().descriptions);
+        }
         let steer = mode == PromptMode::Interactive
             && live.turn_open.load(Ordering::SeqCst)
             && live.state.lock().unwrap().caps.steer;
@@ -253,11 +256,16 @@ impl Daemon {
         queued: &QueuedPrompt,
         steer: bool,
     ) -> Result<prompt::PreparedPrompt> {
-        let blocks = self.acp_blocks(agent_id, live, &queued.prompt).await?;
+        let mut blocks = self.acp_blocks(agent_id, live, &queued.prompt).await?;
         let mentions = if queued.internal_notice {
             Vec::new()
         } else {
-            prompt::mentions(&queued.prompt.text, &live.skills.lock().unwrap())
+            let skills = live.skills.lock().unwrap();
+            let mentions = prompt::mentions(&queued.prompt.text, &skills.paths);
+            if mentions.is_empty() {
+                prompt::include_descriptions(&mut blocks, &skills.descriptions);
+            }
+            mentions
         };
         prepare_prompt(live, &queued.prompt, blocks, mentions, steer).await
     }

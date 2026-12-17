@@ -51,7 +51,7 @@ impl Daemon {
             &mcp,
             &runtime,
         );
-        *live.skills.lock().unwrap() = built.skill_paths;
+        *live.skills.lock().unwrap() = built.skills;
         live.state.lock().unwrap().commands = built.commands;
         self.acp_push_state(agent_id, live);
         built.extensions
