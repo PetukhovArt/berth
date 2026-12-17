@@ -11,7 +11,79 @@ use crate::rules::parse::{locate, yaml_diagnostic, Node};
 use crate::rules::validate::{Problem, Seg};
 use crate::rules::{Diagnostic, Rule};
 
-pub use compile::Runner;
+pub use compile::{Binding, Runner};
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Installation {
+    pub projects: Vec<ProjectBinding>,
+    pub coordinator: Option<Coordinator>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Coordinator {
+    pub harness: String,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectBinding {
+    pub coordinator: Option<Coordinator>,
+    pub project: String,
+    pub workspace: String,
+    pub tracker: String,
+    pub forge: Option<String>,
+    #[serde(rename = "override")]
+    pub overlay: Option<std::path::PathBuf>,
+    #[serde(default)]
+    pub team_review: bool,
+    pub to: Option<String>,
+    #[serde(default)]
+    pub semaphores: Vec<String>,
+    #[serde(default)]
+    pub allow_skip: bool,
+}
+
+impl ProjectBinding {
+    pub fn runner(&self, default_coordinator: Option<&Coordinator>) -> Result<Runner, String> {
+        use crate::tracker::{TrackerKind, TrackerProject};
+        let tracker = TrackerProject::parse(&self.tracker)?;
+        let forge = self
+            .forge
+            .as_deref()
+            .map(TrackerProject::parse)
+            .transpose()?
+            .unwrap_or_else(|| tracker.clone());
+        if forge.kind == TrackerKind::Jira {
+            return Err("a Jira binding needs a GitHub or GitLab forge".into());
+        }
+        if self.project.trim().is_empty()
+            || self.workspace.trim().is_empty()
+            || self
+                .to
+                .as_ref()
+                .is_some_and(|s| !self.team_review || s.trim().is_empty())
+        {
+            return Err("set project and workspace, and use to only with team_review".into());
+        }
+        Ok(Runner {
+            coordinator: self.coordinator.as_ref().or(default_coordinator).cloned(),
+            binding: Some(Binding {
+                workspace: self.workspace.clone(),
+                tracker: tracker.project,
+                forge: forge.project,
+            }),
+            semaphores: self.semaphores.clone(),
+            team_review: self.team_review,
+            to: self.to.clone(),
+            skip_gates: self.allow_skip,
+            ..Runner::new(&self.project)
+        })
+    }
+}
 
 pub const SUPPORTED_VERSION: u64 = 1;
 

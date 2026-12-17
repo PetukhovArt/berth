@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use super::check::CLOSED;
 use super::{Blueprint, EventOn, Exit, SessionMode, Stage, StateKind};
@@ -16,7 +17,16 @@ const OF_PAYLOAD: &str = "{{payload.work_item}}";
 const REPLIES: &str = "_replies";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Binding {
+    pub workspace: String,
+    pub tracker: String,
+    pub forge: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Runner {
+    pub coordinator: Option<super::Coordinator>,
+    pub binding: Option<Binding>,
     pub project: String,
     pub isolation: String,
     pub branch: String,
@@ -30,6 +40,8 @@ pub struct Runner {
 impl Runner {
     pub fn new(project: &str) -> Self {
         Self {
+            coordinator: None,
+            binding: None,
             project: project.to_owned(),
             isolation: "host".into(),
             branch: format!("factory/{KEY}"),
@@ -783,6 +795,11 @@ impl Compiler<'_> {
                         "branch": self.runner.branch,
                         "prompt": self.coordinator_brief(),
                     });
+                    if let Some(target) = &self.runner.coordinator {
+                        run["harness"] = json!(target.harness);
+                        run["model"] = json!(target.model);
+                        run["effort"] = json!(target.effort);
+                    }
                     if self.runner.team_review {
                         run["base"] = json!(self.delivery_target());
                     }
@@ -904,12 +921,12 @@ pub(super) fn compile(blueprint: &Blueprint, runner: &Runner) -> Result<Vec<Rule
         runner,
         problems: Vec::new(),
     };
-    if blueprint.extensions.contains_key("x-coordinator")
+    if (blueprint.extensions.contains_key("x-coordinator") || runner.coordinator.is_some())
         && compiler.session_mode() != SessionMode::Single
     {
         return Err(vec![Problem {
             path: vec![Seg::Key("x-coordinator".to_owned())],
-            message: "x-coordinator requires a single-session blueprint".to_owned(),
+            message: "a coordinator requires a single-session blueprint".to_owned(),
         }]);
     }
     let mut values = Vec::new();
@@ -925,7 +942,39 @@ pub(super) fn compile(blueprint: &Blueprint, runner: &Runner) -> Result<Vec<Rule
     }
     let mut problems = compiler.problems;
     let mut rules = Vec::new();
-    for value in values {
+    let revision = runner.binding.as_ref().map(|binding| {
+        let inputs = (
+            &binding.workspace,
+            &binding.tracker,
+            &binding.forge,
+            blueprint,
+            &values,
+        );
+        format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&inputs).expect("JSON rules"))
+        )
+    });
+    for mut value in values {
+        if let (Some(binding), Some(revision)) = (&runner.binding, &revision) {
+            let trigger = &mut value["trigger"];
+            trigger["source"] = json!({"blueprint":{
+                "workspace": binding.workspace, "tracker":binding.tracker,
+                "forge":binding.forge, "revision":revision
+            }});
+            let entry = matches!(
+                trigger["on"].as_str(),
+                Some("tracker.issue_taken" | "forge.review_requested")
+            );
+            let suffix = if entry { "" } else { revision.as_str() };
+            value["name"] = json!(format!(
+                "[{}] {} {}",
+                binding.tracker,
+                value["name"].as_str().unwrap_or_default(),
+                suffix
+            )
+            .trim_end());
+        }
         let name = value["name"].as_str().unwrap_or_default().to_owned();
         match serde_json::from_value::<Rule>(value) {
             Ok(rule) => {

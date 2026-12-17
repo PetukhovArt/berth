@@ -522,6 +522,61 @@ fn compiled_first_path() -> Vec<Value> {
         .collect()
 }
 
+#[tokio::test]
+async fn role_reports_follow_the_installed_version_that_started_each_ticket() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = Factory::with_rules(dir.path(), Vec::new()).await;
+    let mut source =
+        blueprint::read(include_str!("fixtures/first-path.blueprint.json"), None).unwrap();
+    let mut runner = blueprint::Runner::new("berth");
+    runner.session = Some(blueprint::SessionMode::Single);
+    runner.binding = Some(blueprint::Binding {
+        workspace: "default".into(),
+        tracker: "org/berth".into(),
+        forge: "org/berth".into(),
+    });
+    let mut runs = Vec::new();
+    for (number, target, closed) in [(4, "plan", "closed"), (5, "spec", "close")] {
+        source.blueprint.events.truncate(1);
+        source
+            .blueprint
+            .events
+            .push(serde_json::from_value(json!({"on":"ticket.closed","to":closed})).unwrap());
+        source.blueprint.stages[1].exits.last_mut().unwrap().to = Some(target.into());
+        for rule in source.compile(&runner).unwrap() {
+            f.ann.publish_rule(&json!(rule)).await.unwrap();
+        }
+        let payload = json!({"workspace":"default","issue":{"key":format!("org/berth#{number}")}});
+        f.ann
+            .rule_inbound(&event("tracker.issue_taken", number, payload))
+            .await
+            .unwrap();
+        runs.push((f.next().await.id, number, target, closed));
+    }
+    for (work, number, target, closed) in runs {
+        let result = f
+            .ann
+            .role_signal(&berth_hub::RoleSignal {
+                work,
+                role: "jig:planner".into(),
+                phase: berth_hub::RolePhase::Ended,
+                report: Some(json!({"status":"done"})),
+            })
+            .await
+            .unwrap();
+        assert_eq!(result["moved"], target);
+        let key = format!("org/berth#{number}");
+        let payload = json!({"workspace":"default","issue":{"key":key}});
+        let count = f
+            .ann
+            .rule_inbound(&event("tracker.issue_closed", number + 10, payload))
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(f.ann.work_item(&key).await.unwrap().item.state, closed);
+    }
+}
+
 async fn comment(f: &Factory, at: i64, body: &str) {
     let comment = json!({
         "workspace": "default", "issue": { "key": KEY, "title": "a bug" },

@@ -109,6 +109,25 @@ pub fn source_matches(trigger: &Trigger, event: &RuleEvent) -> Result<(), String
             event.source.watcher
         ));
     }
+    if let SourceSpec::Blueprint(binding) = &trigger.source {
+        let payload = &event.payload;
+        if event.kind.starts_with("tracker.") && payload["workspace"] != binding.workspace {
+            return Err("different tracker workspace".into());
+        }
+        if event.kind.starts_with("forge.") && payload["merge_request"]["project"] != binding.forge
+        {
+            return Err("different forge project".into());
+        }
+        let key = work_item_key(trigger, event).ok_or("missing work item key")?;
+        let matches = match key.rsplit_once('!') {
+            Some((project, number)) => project == binding.forge && number.parse::<u64>().is_ok(),
+            None => crate::tracker::split_issue_key(&key)
+                .is_some_and(|(project, _)| project == binding.tracker),
+        };
+        if !matches {
+            return Err("work item outside blueprint binding".into());
+        }
+    }
     if let SourceSpec::Forge(forge) = &trigger.source {
         let project = event.payload["merge_request"]["project"].as_str();
         if let Some(want) = forge

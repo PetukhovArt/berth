@@ -81,6 +81,30 @@
         "options"
       ]
     },
+    "BlueprintSource": {
+      "type": "object",
+      "properties": {
+        "forge": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "tracker": {
+          "type": "string"
+        },
+        "workspace": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "workspace",
+        "tracker",
+        "forge",
+        "revision"
+      ]
+    },
     "Card": {
       "description": "Posts a card of the role report of step `from` (a plan card: goal, done criterion, decisions, questions, validation; or the report's summary, verdict, risk and what was not checked) to the Work Item's Channel and the Inbox, and goes on without waiting. The first answer, from the Inbox or a comment in the issue that starts a line with `approve` or `reject`, settles the card and makes a `work_item.answered` Event with the card's `stage`; a later answer is logged as late.",
       "type": "object",
@@ -950,6 +974,18 @@
           "additionalProperties": false,
           "required": [
             "forge"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "blueprint": {
+              "$ref": "#/$defs/BlueprintSource"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "blueprint"
           ]
         }
       ]

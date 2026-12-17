@@ -171,6 +171,10 @@ pub fn run_apply(file: &Path) -> Result<()> {
 }
 
 pub fn publish(rule: &Rule) -> Result<()> {
+    publish_version(rule).map(|_| ())
+}
+
+pub fn publish_version(rule: &Rule) -> Result<bool> {
     let published = hub_reply(ClientRequest::ApplyRule {
         req_id: ONE_SHOT_REQ_ID,
         rule_json: serde_json::to_string(rule)?,
@@ -194,14 +198,18 @@ pub fn publish(rule: &Rule) -> Result<()> {
             rule.name
         );
     }
-    Ok(())
+    Ok(!published["approval"].is_object())
+}
+
+pub fn published_rules() -> Result<Vec<Value>> {
+    let rows = hub_reply(ClientRequest::ListRules {
+        req_id: ONE_SHOT_REQ_ID,
+    })?;
+    serde_json::from_value(rows).context("invalid rule inventory")
 }
 
 pub fn run_list() -> Result<()> {
-    let rules = hub_reply(ClientRequest::ListRules {
-        req_id: ONE_SHOT_REQ_ID,
-    })?;
-    let rules = rules.as_array().cloned().unwrap_or_default();
+    let rules = published_rules()?;
     if rules.is_empty() {
         println!("no rules: publish one with `berth rules apply <file>`");
     }

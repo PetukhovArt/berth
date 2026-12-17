@@ -893,6 +893,14 @@ struct BlueprintRunner {
 
 #[derive(Subcommand)]
 enum BlueprintCommand {
+    #[command(about = "Install one blueprint with project bindings and optional overrides")]
+    Install {
+        file: std::path::PathBuf,
+        #[arg(long, help = "JSON project bindings, one per tracker")]
+        bindings: std::path::PathBuf,
+        #[arg(long, help = "Print compiled YAML without saving or publishing")]
+        dry_run: bool,
+    },
     #[command(
         about = "Check a blueprint and compile it; prints each problem with its file and line"
     )]
@@ -1364,6 +1372,11 @@ fn main() -> Result<()> {
         },
         Some(Command::Triggers { remove }) => triggers::run_triggers(remove),
         Some(Command::Blueprint { command }) => match command {
+            BlueprintCommand::Install {
+                file,
+                bindings,
+                dry_run,
+            } => blueprint::install(&file, &bindings, dry_run),
             BlueprintCommand::Check { files } => {
                 blueprint::run_check(&blueprint_args(files, None).0)
             }

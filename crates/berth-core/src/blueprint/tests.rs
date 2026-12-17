@@ -3,10 +3,81 @@ use crate::rules::Step;
 
 const SHIPPED: &str = include_str!("../../tests/fixtures/jig-factory.blueprint.json");
 
+#[test]
+fn installed_blueprints_keep_tracker_and_forge_events_in_their_project() {
+    use crate::rules::filter::{source_matches, RuleEvent};
+    use serde_json::json;
+    let source = read(SHIPPED, None).unwrap();
+    let compile = |project: &str, repo: &str| {
+        let mut runner = Runner::new(project);
+        runner.session = Some(SessionMode::Single);
+        runner.binding = Some(super::Binding {
+            tracker: repo.into(),
+            forge: repo.into(),
+            workspace: project.into(),
+        });
+        source.compile(&runner).unwrap()
+    };
+    let first = compile("client", "org/client");
+    let second = compile("service", "org/service");
+    for (kind, payload) in [
+        (
+            "tracker.issue_taken",
+            json!({"workspace":"client","issue":{"key":"org/client#8"}}),
+        ),
+        (
+            "forge.returned",
+            json!({"work_item":"org/client#8","merge_request":{"project":"org/client"}}),
+        ),
+    ] {
+        let event =
+            RuleEvent::from_json(json!({"id":"sample","kind":kind,"at_ms":1,"payload":payload}))
+                .unwrap();
+        let rule = first.iter().find(|r| r.trigger.on == kind).unwrap();
+        assert!(source_matches(&rule.trigger, &event).is_ok());
+        assert!(second.iter().all(
+            |other| other.name != rule.name && source_matches(&other.trigger, &event).is_err()
+        ));
+        let mut wrong = event;
+        wrong.payload["workspace"] = json!("service");
+        wrong.payload["merge_request"]["project"] = json!("org/service");
+        assert!(source_matches(&rule.trigger, &wrong).is_err());
+    }
+}
+
 fn runner() -> Runner {
     Runner {
         session: Some(SessionMode::PerStage),
         ..Runner::new("berth")
+    }
+}
+
+#[test]
+fn installed_coordinator_inherits_defaults_and_keeps_delivery_local() {
+    let installation: super::Installation = serde_json::from_value(serde_json::json!({
+        "coordinator":{"harness":"codex","effort":"high"},
+        "projects":[
+            {"project":"api","workspace":"one","tracker":"github:org/api"},
+            {"project":"ui","workspace":"two","tracker":"gitlab:git.example.org/org/ui",
+             "team_review":true,"to":"develop","coordinator":{"harness":"claude","model":"opus"}}
+        ]
+    }))
+    .unwrap();
+    let source = read(SHIPPED, None).unwrap();
+    for (project, harness, base) in [
+        (&installation.projects[0], "codex", None),
+        (&installation.projects[1], "claude", Some("develop")),
+    ] {
+        let runner = project.runner(installation.coordinator.as_ref()).unwrap();
+        let rules = source.compile(&runner).unwrap();
+        let rule = rules
+            .iter()
+            .find(|r| r.trigger.on == "tracker.issue_taken")
+            .unwrap();
+        let run = &serde_json::json!(rule)["reaction"]["steps"][1]["run_agent"];
+        assert_eq!(run["project"], project.project);
+        assert_eq!(run["harness"], harness);
+        assert_eq!(run["base"].as_str(), base);
     }
 }
 

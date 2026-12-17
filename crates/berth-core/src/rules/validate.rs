@@ -198,6 +198,17 @@ impl Validator {
             SourceSpec::Schedule(_) => trigger.on == "schedule.due",
             SourceSpec::Webhook(_) => trigger.on == "webhook.called",
             SourceSpec::Forge(_) => trigger.on.starts_with("forge."),
+            SourceSpec::Blueprint(binding) => {
+                trigger.work_item.is_some()
+                    && [
+                        &binding.workspace,
+                        &binding.tracker,
+                        &binding.forge,
+                        &binding.revision,
+                    ]
+                    .iter()
+                    .all(|value| !value.trim().is_empty())
+            }
         };
         if !fits {
             self.report_at(

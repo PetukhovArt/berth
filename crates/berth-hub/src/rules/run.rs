@@ -53,6 +53,21 @@ const RUN_LIVE: &str = "live";
 const STOPS_RUN: [&str; 2] = ["tracker.issue_closed", "tracker.issue_released"];
 const PENDING: &str = "pending";
 
+fn follows_installation(db: &Connection, key: &str, owner: &str, revision: &str) -> Result<bool> {
+    let pinned: Option<String> = db.query_row(
+        "SELECT json_extract(v.ast, '$.trigger.source.blueprint.revision')
+         FROM work_item_log l
+         JOIN rule_runs r ON r.id = l.run
+         JOIN rule_versions v ON v.rule = r.rule AND v.version = r.version
+         WHERE l.key = ?1 AND l.kind = 'run_started' AND r.owner = ?2
+           AND json_extract(v.ast, '$.trigger.source.blueprint.revision') IS NOT NULL
+           AND json_extract(v.ast, '$.trigger.on') IN ('tracker.issue_taken','forge.review_requested')
+         ORDER BY l.n DESC LIMIT 1",
+        params![key, owner], |row| row.get(0),
+    ).optional()?;
+    Ok(pinned.as_deref() == Some(revision))
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DispatchStep {
@@ -1100,6 +1115,15 @@ impl Store {
                 continue;
             }
             let work_item = work_item_key(&rule.trigger, &event);
+            if let (SourceSpec::Blueprint(source), Some(key)) = (&rule.trigger.source, &work_item) {
+                if !matches!(
+                    event.kind.as_str(),
+                    "tracker.issue_taken" | "forge.review_requested"
+                ) && !follows_installation(&self.db, key, &owner, &source.revision)?
+                {
+                    continue;
+                }
+            }
             if rule.trigger.work_item.is_some() && work_item.is_none() {
                 continue;
             }

@@ -1,8 +1,10 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use berth_core::blueprint::{self, Located, Origin, Runner, Source};
-use berth_core::rules::{to_yaml, Rule};
+use berth_core::rules::{to_yaml, Rule, SourceSpec};
+use serde_json::json;
 
 pub struct Files {
     pub blueprint: PathBuf,
@@ -61,7 +63,16 @@ fn repository(file: &Path, source: &Source) -> Option<PathBuf> {
 fn compiled(files: &Files, runner: &Runner) -> Result<(Source, Vec<Rule>)> {
     let text = read_text(&files.blueprint)?;
     let overlay = files.overlay.as_deref().map(read_text).transpose()?;
-    let source = blueprint::read(&text, overlay.as_deref()).map_err(|p| refuse(files, &p))?;
+    compile_text(files, runner, &text, overlay.as_deref())
+}
+
+fn compile_text(
+    files: &Files,
+    runner: &Runner,
+    text: &str,
+    overlay: Option<&str>,
+) -> Result<(Source, Vec<Rule>)> {
+    let source = blueprint::read(text, overlay).map_err(|p| refuse(files, &p))?;
     let problems = source.check(repository(&files.blueprint, &source).as_deref());
     if !problems.is_empty() {
         return Err(refuse(files, &problems));
@@ -99,12 +110,152 @@ pub fn run_compile(files: &Files, options: &Options) -> Result<()> {
 }
 
 pub fn run_apply(files: &Files, options: &Options) -> Result<()> {
-    let (_, rules) = compiled(files, &runner(options))?;
+    let (source, rules) = compiled(files, &runner(options))?;
     if rules.is_empty() {
         bail!("the blueprint compiles to no rules");
     }
+    let origin = format!("Compiled from the blueprint `{}`.", source.blueprint.name);
+    if crate::rules::published_rules()?.iter().any(|existing| {
+        existing["status"] == "live"
+            && existing["ast"]["note"] == origin
+            && !existing["ast"]["trigger"]["source"]["blueprint"].is_null()
+    }) {
+        bail!("this blueprint has project bindings, use blueprint install");
+    }
     for rule in &rules {
         crate::rules::publish(rule)?;
+    }
+    Ok(())
+}
+
+fn entry(rule: &Rule) -> bool {
+    matches!(
+        rule.trigger.on.as_str(),
+        "tracker.issue_taken" | "forge.review_requested"
+    )
+}
+
+fn unique_rules(rules: Vec<Rule>) -> Result<Vec<Rule>> {
+    let mut by_name = BTreeMap::new();
+    for rule in rules {
+        if let Some(previous) = by_name.get(&rule.name) {
+            if previous != &rule {
+                bail!("different rules share the name {}", rule.name);
+            }
+        } else {
+            by_name.insert(rule.name.clone(), rule);
+        }
+    }
+    Ok(by_name.into_values().collect())
+}
+
+pub fn install(file: &Path, bindings: &Path, dry_run: bool) -> Result<()> {
+    let base = read_text(file)?;
+    let installation: blueprint::Installation = serde_json::from_str(&read_text(bindings)?)?;
+    let mut trackers = BTreeSet::new();
+    let mut forges = BTreeSet::new();
+    let mut snapshots = Vec::new();
+    let mut rules = Vec::new();
+    let mut names = BTreeSet::new();
+    for project in installation.projects {
+        let runner = project
+            .runner(installation.coordinator.as_ref())
+            .map_err(anyhow::Error::msg)?;
+        let binding = runner.binding.as_ref().context("missing binding")?;
+        if !trackers.insert(binding.tracker.to_lowercase())
+            || !forges.insert(binding.forge.to_lowercase())
+        {
+            bail!("each tracker and forge must identify one project");
+        }
+        let files = Files {
+            blueprint: file.into(),
+            overlay: project
+                .overlay
+                .map(|p| bindings.parent().unwrap_or(Path::new(".")).join(p)),
+        };
+        let overlay = files.overlay.as_deref().map(read_text).transpose()?;
+        let (source, compiled) = compile_text(&files, &runner, &base, overlay.as_deref())?;
+        let compiled = unique_rules(compiled)?;
+        let first = compiled
+            .iter()
+            .find(|r| entry(r))
+            .context("missing intake rule")?;
+        let SourceSpec::Blueprint(scope) = &first.trigger.source else {
+            bail!("missing blueprint scope")
+        };
+        names.insert(format!(
+            "Compiled from the blueprint `{}`.",
+            source.blueprint.name
+        ));
+        snapshots.push((
+            scope.revision.clone(),
+            json!({"blueprint":base,"override":overlay,"rules":compiled}),
+        ));
+        rules.extend(compiled);
+    }
+    if rules.is_empty() {
+        bail!("no project bindings");
+    }
+    rules.sort_by_key(entry);
+    if dry_run {
+        print!(
+            "{}",
+            rules.iter().map(to_yaml).collect::<Vec<_>>().join("---\n")
+        );
+        return Ok(());
+    }
+    let entry_names: BTreeSet<_> = rules
+        .iter()
+        .filter(|r| entry(r))
+        .map(|r| r.name.as_str())
+        .collect();
+    for existing in crate::rules::published_rules()? {
+        if existing["status"] != "live" {
+            continue;
+        }
+        let ast = &existing["ast"];
+        let scope = &ast["trigger"]["source"]["blueprint"];
+        if matches!(
+            ast["trigger"]["on"].as_str(),
+            Some("tracker.issue_taken" | "forge.review_requested")
+        ) && !scope.is_null()
+            && !entry_names.contains(existing["name"].as_str().unwrap_or_default())
+            && (scope["tracker"]
+                .as_str()
+                .is_some_and(|s| trackers.contains(&s.to_lowercase()))
+                || scope["forge"]
+                    .as_str()
+                    .is_some_and(|s| forges.contains(&s.to_lowercase())))
+        {
+            bail!("overlapping intake rule {}", existing["name"]);
+        }
+        let note = ast["note"].as_str().unwrap_or_default();
+        if names.contains(note) && scope.is_null() {
+            bail!(
+                "disable the unscoped rule {} before installation",
+                existing["name"]
+            );
+        }
+    }
+    let dir = berth_core::paths::data_dir().join("blueprints");
+    std::fs::create_dir_all(&dir)?;
+    for (revision, snapshot) in snapshots {
+        let path = dir.join(format!("{revision}.json"));
+        if !path.exists() {
+            let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+            std::fs::write(&tmp, serde_json::to_vec_pretty(&snapshot)?)?;
+            std::fs::rename(tmp, &path)?;
+        }
+        println!("blueprint snapshot {}", path.display());
+    }
+    for is_entry in [false, true] {
+        let mut pending = false;
+        for rule in rules.iter().filter(|rule| entry(rule) == is_entry) {
+            pending |= !crate::rules::publish_version(rule)?;
+        }
+        if pending {
+            bail!("approve pending rules and repeat installation");
+        }
     }
     Ok(())
 }

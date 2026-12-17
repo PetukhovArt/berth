@@ -197,6 +197,7 @@ way) and `moves` (how many times the Work Item moved from each state to each oth
 
 ```
 berth blueprint check <file> [--override <file>]
+berth blueprint install <file> --bindings <bindings.json> [--dry-run]
 berth blueprint compile <file> [--override <file>] --project <name> [--semaphore <name>]... [--no-skip] [--team-review [--to <branch>]]
 berth blueprint apply <file> [--override <file>] --project <name> [--semaphore <name>]... [--no-skip] [--team-review [--to <branch>]]
 berth factory-review-route [--project <name> | --coordinator <id>]
@@ -218,6 +219,36 @@ them as your personal rules, each a new version of the rule with its name (`<blu
 so the hub keeps every version. `--override` reads a project's changes: a state, stage or gate with
 the id of one in the blueprint replaces it, one with a new id is added, and its events replace the
 blueprint's events of the same `on`; only the rules of what it changes change.
+
+Use `install` to share a blueprint across Projects. Start with `--dry-run` to print the
+compiled rules. The bindings file uses Workspace IDs from the tracker bindings and the
+Project names that Machines resolve. The optional coordinator applies to single-session
+blueprints. A Project can replace it. Omitting both lets the router choose.
+
+```json
+{
+  "coordinator": {"harness": "codex", "effort": "high"},
+  "projects": [
+    {"workspace": "default", "project": "api", "tracker": "github:org/api"},
+    {"workspace": "web", "project": "client", "tracker": "gitlab:git.example.org/org/client",
+     "team_review": true, "to": "develop", "override": "client.yaml"}
+  ]
+}
+```
+
+Each entry takes an optional `override` relative to the bindings file, `semaphores`,
+`allow_skip` (default false) and `forge` (required for Jira). Give each Project a
+distinct tracker path and forge path. Work Item keys omit the host. Configure the
+Workspace trackers separately with `berth tracker bind`.
+
+Finish existing Work Items and disable old unscoped rules before migrating.
+Install saves the source, overlay and compiled rules under `blueprints/<revision>.json`
+in the local data directory. It publishes continuation rules before intake. If approval
+is pending, approve the rules in the Inbox and repeat the command. Each Project switches
+when its intake rule goes live. Run install again with the original inputs to roll back.
+Omitting a Project leaves its installation active. Keep previous continuation rules
+until all their Work Items finish. The snapshot covers rules and excludes external agent
+executables, credentials and plugin files.
 
 The rules are ordinary ones. An event becomes a rule on its tracker or forge Event per state in its
 `in` (`ticket.taken` from `new`), with a `transition` to its `to`, its `stage` or its `ask`. Each

@@ -37,31 +37,22 @@ struct Followed {
 }
 
 fn followed(db: &Connection, member: &str, work: &str) -> Result<Option<Followed>> {
-    let row: Option<(String, String, String, String)> = db
+    let row: Option<(String, String, String)> = db
         .query_row(
-            "SELECT r.id, r.work_item, r.rule,
-                    (SELECT v.version FROM rule_versions v WHERE v.rule = r.rule ORDER BY v.v DESC LIMIT 1)
+            "SELECT r.id, r.work_item, v.ast
              FROM machine_work w
              JOIN machines m ON m.id = w.machine
              JOIN rule_runs r ON r.id = w.run
+             JOIN rule_versions v ON v.rule = r.rule AND v.version = r.version
              WHERE w.id = ?1 AND m.member = ?2 AND r.work_item IS NOT NULL",
             params![work, member],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
-    let Some((run, work_item, rule, version)) = row else {
+    let Some((run, work_item, ast)) = row else {
         return Ok(None);
     };
-    let ast: Option<String> = db
-        .query_row(
-            "SELECT ast FROM rule_versions WHERE rule = ?1 AND version = ?2",
-            params![rule, version],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let Some(rule) = ast.and_then(|ast| serde_json::from_str::<Rule>(&ast).ok()) else {
-        return Ok(None);
-    };
+    let rule = serde_json::from_str::<Rule>(&ast)?;
     let follow = rule.reaction.steps.into_iter().find_map(|s| match s {
         Step::RunAgent(run) => run.follow_roles.map(|follow| *follow),
         _ => None,

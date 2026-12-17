@@ -198,12 +198,13 @@ pub enum SourceSpec {
     Schedule(ScheduleSource),
     Webhook(WebhookSource),
     Forge(ForgeSource),
+    Blueprint(BlueprintSource),
 }
 
 impl SourceSpec {
     pub fn watcher(&self) -> Option<&'static str> {
         match self {
-            SourceSpec::Any => None,
+            SourceSpec::Any | SourceSpec::Blueprint(_) => None,
             SourceSpec::Schedule(_) => Some("schedule"),
             SourceSpec::Webhook(_) => Some("webhook"),
             SourceSpec::Forge(_) => Some("forge"),
@@ -232,6 +233,15 @@ pub struct ForgeSource {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(description = "Only merge requests of this forge project, such as `org/app`.")]
     pub project: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BlueprintSource {
+    pub workspace: String,
+    pub tracker: String,
+    pub forge: String,
+    pub revision: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
