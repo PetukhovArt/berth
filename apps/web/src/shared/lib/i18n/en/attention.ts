@@ -30,6 +30,11 @@ export const attention = {
     stopWatching: 'Stop watching',
   },
   inbox: {
+    noMatches: 'No matching Inbox items',
+    backTo: 'Back to {title}',
+    newReply: 'New reply',
+    needsApproval: 'Approval required',
+    needsAnswer: 'Answer needed',
     title: 'Inbox',
     needs_feedback: 'waiting for you',
     unseen: 'finished, not seen yet',

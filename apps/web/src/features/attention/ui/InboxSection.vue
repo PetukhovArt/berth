@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { computed, shallowRef, useTemplateRef } from 'vue';
-import { ChevronRight, Ellipsis, MessageSquare } from '../../../shared/ui/icons';
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue';
+import { ArrowDown, ChevronRight, Ellipsis, MessageSquare } from '../../../shared/ui/icons';
 import { useIsPhone, VBadge, VButton, VContextMenu, VMessage, VRowButton, vTooltip } from '../../../shared/ui/kit';
-import { agentName, allowRequest, continueAfterLimit, alwaysAllowRequest, chooseOption, denyRequest, HarnessIcon, isYesNoPermission, offersAlways, openChannel, openQuestionChannel, restartAgent, StatusIcon, useAction, useHollow, useBerth, useChannelUnread, useOpenQuestions, useSessionDock, type OpenQuestion, type SessionRef } from '../../../entities/session';
+import { agentName, allowRequest, continueAfterLimit, alwaysAllowRequest, chooseOption, denyRequest, HarnessIcon, isYesNoPermission, offersAlways, openChannel, openQuestionChannel, restartAgent, StatusIcon, useAction, useHollow, useBerth, useChannelUnread, useOpenQuestions, type OpenQuestion, type SessionRef } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { shortAge } from '../../../shared/lib/shortAge';
 import { matchesWords } from '../../../shared/lib/fuzzy';
-import { inboxCollapsed, settleInbox, snoozeInbox, useInbox, type InboxEntry } from '../model/inbox';
+import { openFromInbox } from '../model/detour';
+import { inboxCollapsed, openInboxEntry, useVisibleInboxNext, settleInbox, snoozeInbox, useInbox, type InboxEntry } from '../model/inbox';
 
 const { t, formatTime } = useI18n();
 const phone = useIsPhone();
-const props = withDefaults(defineProps<{ query?: string; pinned?: boolean }>(), { query: '' });
+const props = withDefaults(defineProps<{ query?: string; pinned?: boolean; bodyCollapsed?: boolean }>(), { query: '' });
 const filtering = computed(() => props.query.trim().length > 0);
 const open = computed(() => props.pinned || phone.value || !inboxCollapsed.value || filtering.value);
 
@@ -22,27 +23,42 @@ const HOUR = 60 * MINUTE;
 
 const { items, now } = useInbox();
 const { unread: channels } = useChannelUnread();
-const dock = useSessionDock();
+const emit = defineEmits<{ focusSearch: [] }>();
 const berth = useBerth();
 const hollow = useHollow();
+const agentRef = (entry: InboxEntry): { Agent: string } | null => (entry.node && 'Agent' in entry.node.ref ? entry.node.ref : null);
+const requestOf = (entry: InboxEntry) => {
+  const ref = agentRef(entry);
+  return ref ? berth?.feedback.value.get(ref.Agent) : undefined;
+};
+const isApproval = (entry: InboxEntry) => entry.kind === 'needs_feedback' && requestOf(entry)?.kind === 'Permission';
 const reason = (entry: InboxEntry) => {
-  if (hollow.value) return t(`agents.status.${hollow.value}`);
+  if (entry.kind === 'needs_feedback') return t(isApproval(entry) ? 'attention.inbox.needsApproval' : 'attention.inbox.needsAnswer');
+  if (entry.kind === 'unseen') return t('attention.inbox.newReply');
   if (entry.kind === 'limit' && !resetTime(entry.state.limitUntil)) return t('attention.inbox.limitNoReset');
   if (limitReset(entry)) return t('attention.inbox.limitReset', { time: resetTime(entry.state.limitUntil) });
   return t(`attention.inbox.${entry.kind}`, { time: resetTime(entry.state.limitUntil) });
 };
 const limitReset = (entry: InboxEntry) => entry.kind === 'limit' && entry.state.limitUntil !== undefined && entry.state.limitUntil <= now.value;
-const shown = computed(() => items.value.filter((entry) => matchesWords(props.query, [entry.state.name, entry.place, reason(entry)].join(' '))));
+const provider = (entry: InboxEntry) => {
+  const agent = entry.node && 'Agent' in entry.node.ref ? berth?.entities.value.agents.get(entry.node.ref.Agent) : null;
+  return agent?.acp_provider ?? entry.node?.limitKind ?? entry.state.kind;
+};
+const shown = computed(() => items.value.filter((entry) => matchesWords(props.query, [entry.state.name, entry.place, provider(entry), reason(entry)].join(' '))));
 const questions = useOpenQuestions();
 const asking = computed(() => new Set(questions.value.map((question) => question.channel)));
-const shownChannels = computed(() => channels.value.filter((channel) => !asking.value.has(channel.key) && matchesWords(props.query, channel.key)));
+const shownChannels = computed(() => channels.value.filter((channel) => phone.value && !asking.value.has(channel.key) && matchesWords(props.query, channel.key)));
 const asker = (question: OpenQuestion) => {
   if (question.request.card) return question.channel.slice(question.channel.lastIndexOf('/') + 1);
   return question.message.authorAgent ? agentName(question.message.authorAgent) : question.message.authorName;
 };
+const questionProvider = (question: OpenQuestion) => {
+  const agent = question.message.authorAgent ? berth?.entities.value.agents.get(question.message.authorAgent) : null;
+  return agent?.acp_provider ?? agent?.kind;
+};
 const questionKind = (question: OpenQuestion) => {
   if (question.request.card) return t('attention.inbox.planCard');
-  return t(question.request.kind === 'approval' ? 'attention.inbox.approval' : 'attention.inbox.question');
+  return t(question.request.kind !== 'question' ? 'attention.inbox.approval' : 'attention.inbox.question');
 };
 const CARD_HEADLINE = /^(?:Goal|Summary): (.+)$/m;
 const questionSummary = (question: OpenQuestion) => {
@@ -51,20 +67,59 @@ const questionSummary = (question: OpenQuestion) => {
   const headline = question.request.issue ?? question.request.detail?.match(CARD_HEADLINE)?.[1] ?? question.request.title;
   return [count ? t('attention.inbox.planQuestions', { count }) : '', headline].filter(Boolean).join(' · ');
 };
-const shownQuestions = computed(() => questions.value.filter((question) => matchesWords(props.query, [asker(question), question.channel, question.request.title].join(' '))));
+const shownQuestions = computed(() => questions.value.filter((question) => matchesWords(props.query, [asker(question), question.channel, question.request.title, questionProvider(question), questionKind(question)].join(' '))));
 const total = computed(() => shown.value.length + shownQuestions.value.length + shownChannels.value.length);
-const hasProjects = computed(() => berth?.tree.value.some((workspace) => workspace.projects.length > 0) ?? false);
-const calm = computed(() => total.value === 0 && !filtering.value && !phone.value && hasProjects.value);
+const noMatches = computed(() => filtering.value && total.value === 0 && (items.value.length > 0 || questions.value.length > 0));
+const root = useTemplateRef<HTMLElement>('root');
+const cursor = shallowRef('');
+const opened = shallowRef('');
+const questionKey = (q: OpenQuestion) => `q:${q.personal}:${q.channel}:${q.message.seq}`;
+const channelKey = (key: string) => `c:${key}`;
+const queue = computed(() => [
+  ...shown.value.map((entry) => ({ key: entry.key, run: () => openInboxEntry(entry) })),
+  ...shownQuestions.value.map((q) => ({ key: questionKey(q), run: () => openFromInbox(() => openQuestionChannel(q)) })),
+  ...shownChannels.value.map((c) => ({ key: channelKey(c.key), run: () => openFromInbox(() => openChannel(c.key)) })),
+]);
+const keys = computed(() => queue.value.map(({ key }) => key));
+const tabKey = computed(() => keys.value.includes(cursor.value) ? cursor.value : keys.value[0]);
+function focusKey(key?: string) {
+  if (!key) { emit('focusSearch'); return; }
+  cursor.value = key;
+  root.value?.querySelector<HTMLElement>(`[data-inbox-key="${CSS.escape(key)}"] .row`)?.focus();
+}
+function visit(key: string) {
+  opened.value = key;
+  cursor.value = key;
+  queue.value.find((row) => row.key === key)?.run();
+}
+function nextItem() {
+  const list = keys.value;
+  const key = list[(list.indexOf(opened.value) + 1) % list.length];
+  if (key) visit(key);
+}
+useVisibleInboxNext(nextItem);
+function move(event: KeyboardEvent) {
+  const row = event.target instanceof Element && event.target.closest<HTMLElement>('.row');
+  if (!row) return;
+  const list = keys.value;
+  const at = list.indexOf(row.closest<HTMLElement>('[data-inbox-key]')?.dataset.inboxKey ?? '');
+  const i = event.key === 'Home' ? 0 : event.key === 'End' ? list.length - 1 : event.key === 'ArrowDown' ? at + 1 : event.key === 'ArrowUp' ? at - 1 : null;
+  if (i === null) return;
+  event.preventDefault();
+  focusKey(list[Math.max(0, Math.min(i, list.length - 1))]);
+}
+watch(keys, async (next, old) => {
+  const active = document.activeElement?.closest<HTMLElement>('[data-inbox-key]');
+  if (!active || !root.value?.contains(active)) return;
+  const key = active.dataset.inboxKey ?? '';
+  if (next.includes(key)) return;
+  await nextTick();
+  focusKey(next[Math.min(old.indexOf(key), next.length - 1)]);
+});
 const asOf = computed(() => {
   const at = berth?.lastConnectedAt.value;
   return hollow.value && at ? t('attention.inbox.asOf', { time: formatTime(at) }) : '';
 });
-const agentRef = (entry: InboxEntry): { Agent: string } | null => (entry.node && 'Agent' in entry.node.ref ? entry.node.ref : null);
-const requestOf = (entry: InboxEntry) => {
-  const ref = agentRef(entry);
-  return ref ? berth?.feedback.value.get(ref.Agent) : undefined;
-};
-const isApproval = (entry: InboxEntry) => entry.kind === 'needs_feedback' && requestOf(entry)?.kind === 'Permission';
 const answering = shallowRef<string | null>(null);
 const answerKeyOf = (entry: InboxEntry) => `${entry.key}:${requestOf(entry)?.request_id ?? ''}`;
 const isAnswering = (entry: InboxEntry) => answering.value === answerKeyOf(entry);
@@ -111,10 +166,31 @@ async function continueNow(entry: InboxEntry) {
 const menu = useTemplateRef<InstanceType<typeof VContextMenu>>('menu');
 const target = shallowRef<InboxEntry | null>(null);
 
+function markTarget(mark: (entry: InboxEntry) => void) {
+  const entry = target.value;
+  if (!entry) return;
+  const index = keys.value.indexOf(entry.key);
+  if (keys.value.length === 1) emit('focusSearch');
+  mark(entry);
+  void nextTick(() => focusKey(keys.value[Math.min(index, keys.value.length - 1)]));
+}
+
+function rowMenu(event: KeyboardEvent, entry: InboxEntry) {
+  if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+  event.preventDefault();
+  const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  showMenu(new MouseEvent('contextmenu', { clientX: box.left + 10, clientY: box.bottom }), entry);
+}
+
+function menuClosed() {
+  const key = target.value?.key;
+  if (key && keys.value.includes(key)) void nextTick(() => focusKey(key));
+}
+
 const menuItems = computed(() => [
-  { key: 'snooze-hour', label: t('attention.inbox.snoozeHour'), command: () => target.value && snoozeInbox(target.value, HOUR) },
-  { key: 'snooze-day', label: t('attention.inbox.snoozeDay'), command: () => target.value && snoozeInbox(target.value, untilTomorrow()) },
-  { key: 'settle', label: t('attention.inbox.settle'), command: () => target.value && settleInbox(target.value) },
+  { key: 'snooze-hour', label: t('attention.inbox.snoozeHour'), command: () => markTarget((entry) => snoozeInbox(entry, HOUR)) },
+  { key: 'snooze-day', label: t('attention.inbox.snoozeDay'), command: () => markTarget((entry) => snoozeInbox(entry, untilTomorrow())) },
+  { key: 'settle', label: t('attention.inbox.settle'), command: () => markTarget(settleInbox) },
 ]);
 
 function untilTomorrow(): number {
@@ -139,7 +215,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
 </script>
 
 <template>
-  <section v-if="pinned ? total > 0 : total || calm" class="inbox" data-testid="inbox">
+  <section v-if="total > 0 || noMatches" ref="root" class="inbox" :class="{ 'pinned-inbox': pinned }" data-testid="inbox">
     <div class="head">
       <div v-if="pinned" class="toggle pinned">
         <span class="title">{{ t('attention.inbox.title') }}</span>
@@ -150,19 +226,20 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
         <span class="title">{{ t('attention.inbox.title') }}</span>
         <VBadge v-if="total" class="count" severity="secondary" size="small" :value="open ? total : t('attention.inbox.needYou', { count: total })" :max="999" data-testid="inbox-count" />
       </VButton>
+      <VButton v-if="pinned && total && !bodyCollapsed" text severity="secondary" size="small" :aria-label="t('attention.inbox.next')" v-tooltip="t('attention.inbox.next')" data-testid="inbox-next" @click="nextItem"><template #icon><ArrowDown :size="14" /></template></VButton>
       <span v-if="asOf" class="as-of" data-testid="inbox-as-of">{{ asOf }}</span>
     </div>
-    <p v-if="open && calm" class="calm" data-testid="inbox-empty">{{ t('attention.inbox.nothing') }}</p>
-    <div v-if="open && total" class="items" data-testid="inbox-items">
-      <div v-for="entry in shown" :key="entry.key" class="item" data-testid="inbox-item" :data-kind="entry.kind" :data-hollow="!!hollow" :data-session-id="entry.node?.id">
-        <VRowButton v-tooltip="entry.state.name" class="row" align="start" @click="dock.openKey(entry.key)" @contextmenu.prevent="showMenu($event, entry)">
+    <p v-if="open && !bodyCollapsed && noMatches" class="calm" data-testid="inbox-empty">{{ t('attention.inbox.noMatches') }}</p>
+    <div v-if="open && !bodyCollapsed && total" class="items" data-testid="inbox-items" @keydown="move">
+      <div v-for="entry in shown" :key="entry.key" :data-inbox-key="entry.key" class="item" data-testid="inbox-item" :data-kind="entry.kind" :data-hollow="!!hollow" :data-session-id="entry.node?.id">
+        <VRowButton v-tooltip="entry.state.name" class="row" align="start" :tabindex="tabKey === entry.key ? 0 : -1" @focus="cursor = entry.key" @click="visit(entry.key)" @contextmenu.prevent="showMenu($event, entry)" @keydown="rowMenu($event, entry)">
           <template #leading>
-            <HarnessIcon v-if="isApproval(entry) && entry.state.kind === 'claude'" class="status-lead" harness="claude" :size="14" />
+            <HarnessIcon v-if="provider(entry)" class="status-lead" :harness="provider(entry)!" :size="14" />
             <StatusIcon v-else class="status-lead" :status="entry.state.status" :unseen="entry.state.unseen" />
           </template>
           <span class="body">
             <span class="line">
-              <span class="name" data-testid="inbox-item-title">{{ isApproval(entry) ? t('attention.inbox.approvalTitle') : entry.state.name }}</span>
+              <span class="name" data-testid="inbox-item-title">{{ entry.state.name }}</span>
               <span class="age">{{ age(entry.since) }}</span>
             </span>
             <span class="reason"><span class="kind">{{ reason(entry) }}</span><template v-if="entry.place"> · {{ entry.place }}</template></span>
@@ -183,7 +260,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
           <code class="detail" data-testid="inbox-crashed-detail">{{ t('attention.inbox.crashedDetail') }}</code>
           <div class="actions">
             <VButton v-tooltip="t('attention.inbox.resumeTitle')" class="action" :label="t('attention.inbox.resume')" :disabled="resuming.busy.value" data-testid="inbox-resume" @click="resume(entry)" />
-            <VButton class="action" severity="secondary" :label="t('attention.inbox.open')" data-testid="inbox-open" @click="dock.openKey(entry.key)" />
+            <VButton class="action" severity="secondary" :label="t('attention.inbox.open')" data-testid="inbox-open" @click="visit(entry.key)" />
           </div>
           <VMessage v-if="resumeFailed === entry.key && resuming.error.value" severity="error" size="small" data-testid="inbox-resume-error">{{ resuming.error.value }}</VMessage>
         </div>
@@ -193,13 +270,13 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
           </div>
           <VMessage v-if="continueFailed === entry.key && continuing.error.value" severity="error" size="small" data-testid="inbox-continue-error">{{ continuing.error.value }}</VMessage>
         </div>
-        <VButton class="more" text severity="secondary" size="small" :aria-label="t('attention.inbox.actions')" aria-haspopup="menu" data-testid="inbox-menu" @click="showMenu($event, entry)">
+        <VButton class="more" :tabindex="phone ? 0 : -1" text severity="secondary" size="small" :aria-label="t('attention.inbox.actions')" aria-haspopup="menu" data-testid="inbox-menu" @click="showMenu($event, entry)">
           <template #icon><Ellipsis :size="14" /></template>
         </VButton>
       </div>
-      <div v-for="question in shownQuestions" :key="`${question.channel}:${question.message.seq}`" class="item" data-testid="inbox-question" data-kind="question">
-        <VRowButton v-tooltip="question.channel" class="row" align="start" @click="openQuestionChannel(question)">
-          <template #leading><MessageSquare :size="14" class="channel-icon" /></template>
+      <div v-for="question in shownQuestions" :key="questionKey(question)" :data-inbox-key="questionKey(question)" class="item" data-testid="inbox-question" data-kind="question">
+        <VRowButton v-tooltip="question.channel" class="row" align="start" :tabindex="tabKey === questionKey(question) ? 0 : -1" @focus="cursor = questionKey(question)" @click="visit(questionKey(question))">
+          <template #leading><HarnessIcon v-if="questionProvider(question)" :harness="questionProvider(question)!" :size="14" /><MessageSquare v-else :size="14" class="channel-icon" /></template>
           <span class="body">
             <span class="line">
               <span class="name">{{ asker(question) }}</span>
@@ -209,8 +286,8 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
           </span>
         </VRowButton>
       </div>
-      <div v-for="channel in shownChannels":key="channel.key" class="item" data-testid="inbox-channel" data-kind="channel">
-        <VRowButton v-tooltip="channel.key" class="row" align="start" @click="openChannel(channel.key)">
+      <div v-for="channel in shownChannels" :key="channel.key" :data-inbox-key="channelKey(channel.key)" class="item" data-testid="inbox-channel" data-kind="channel">
+        <VRowButton v-tooltip="channel.key" class="row" align="start" :tabindex="tabKey === channelKey(channel.key) ? 0 : -1" @focus="cursor = channelKey(channel.key)" @click="visit(channelKey(channel.key))">
           <template #leading><MessageSquare :size="14" class="channel-icon" /></template>
           <span class="body">
             <span class="line">
@@ -221,7 +298,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
         </VRowButton>
       </div>
     </div>
-    <VContextMenu ref="menu" :model="menuItems">
+    <VContextMenu ref="menu" :model="menuItems" @hide="menuClosed">
       <template #item="{ item, props: itemProps }">
         <a v-bind="itemProps.action" :data-testid="`inbox-menu-${item.key}`">{{ item.label }}</a>
       </template>
@@ -239,10 +316,11 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
 }
 
 .inbox.pinned-inbox {
+  max-height: none;
   padding-bottom: var(--vr-space-1);
   margin-bottom: 0;
-  border-bottom: 1px solid var(--vr-color-border);
 }
+.pinned-inbox .items { flex: none; overflow: visible; }
 
 .head {
   display: flex;
@@ -319,6 +397,15 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.pinned-inbox .name,
+.pinned-inbox .reason {
+  display: -webkit-box;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .age {

@@ -5,7 +5,9 @@ import { VButton, VMessage, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { deleteAgent, unarchiveAgent, type SessionNode, useAction } from '../../../entities/session';
 import SessionDeleteConfirm from './SessionDeleteConfirm.vue';
-const props = defineProps<{ session: SessionNode; where?: string | undefined }>();
+import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
+import SessionLocation from './SessionLocation.vue';
+const props = defineProps<{ session: SessionNode; workspace?: boolean; cursor?: boolean; mark?: string; where?: string | undefined }>();
 
 const confirming = shallowRef(false);
 const action = useAction();
@@ -20,14 +22,15 @@ async function confirmDelete() {
 </script>
 
 <template>
-  <div class="archived" data-testid="archived-row" :data-session-id="session.id" :data-busy="action.busy.value">
+  <div class="archived" :class="{ workspace }" data-testid="archived-row" :data-session-id="session.id" :data-busy="action.busy.value">
     <div class="line">
-      <span v-tooltip="where ? `${session.name} · ${where}` : session.name" class="name">{{ session.name }}<span v-if="where" class="where"> · {{ where }}</span></span>
+      <HarnessIcon v-if="workspace && mark" :harness="mark" :size="16" /><SessionLocation v-if="workspace && where" class="name" :name="session.name" :where="where" workspace />
+      <span v-else v-tooltip="where ? `${session.name} · ${where}` : session.name" class="name">{{ session.name }}<span v-if="where" class="where"> · {{ where }}</span></span>
       <template v-if="!confirming">
-        <VButton v-tooltip="t('agents.session.restore')" class="icon vr-reveal" text severity="secondary" size="small" :aria-label="t('agents.session.restore')" :disabled="action.busy.value" data-testid="archived-restore" @click="restore">
+        <VButton :tabindex="workspace && !cursor ? -1 : undefined" v-tooltip="t('agents.session.restore')" class="icon vr-reveal" text severity="secondary" size="small" :aria-label="t('agents.session.restore')" :disabled="action.busy.value" data-testid="archived-restore" @click="restore">
           <template #icon><ArchiveRestore :size="14" /></template>
         </VButton>
-        <VButton v-tooltip="t('agents.session.deleteForever')" class="icon danger vr-reveal" text severity="secondary" size="small" :aria-label="t('agents.session.deleteForever')" :disabled="action.busy.value" data-testid="archived-delete" @click="confirming = true">
+        <VButton :tabindex="workspace && !cursor ? -1 : undefined" v-tooltip="t('agents.session.deleteForever')" class="icon danger vr-reveal" text severity="secondary" size="small" :aria-label="t('agents.session.deleteForever')" :disabled="action.busy.value" data-testid="archived-delete" @click="confirming = true">
           <template #icon><Trash2 :size="14" /></template>
         </VButton>
       </template>
@@ -38,6 +41,8 @@ async function confirmDelete() {
 </template>
 
 <style scoped>
+.workspace .line { height: auto; padding: var(--vr-space-1) var(--vr-space-2); }
+.workspace:not(:hover, :focus-within) .icon { width: 0; }
 .line {
   display: flex;
   align-items: center;

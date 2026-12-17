@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vue';
-import { Activity, BookOpen, BrushCleaning, Layers, LayoutPanelLeft, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, Factory, Ticket, Waypoints, Workflow } from '../../../shared/ui/icons';
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch, type Component } from 'vue';
+import { Activity, BookOpen, BrushCleaning, Ellipsis, Layers, LayoutPanelLeft, Moon, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, Factory, Ticket, Waypoints, Workflow } from '../../../shared/ui/icons';
 import { useConnectors } from '../../../shared/api/connectors/api';
 import { useForgeInbox } from '../../../entities/merge-request';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
@@ -12,7 +12,7 @@ import { ConnectorErrors, treeTab, useWorkTree } from '../../../features/work-tr
 import { toggleQuickOpen } from '../../../shared/model/dock';
 import { tabIcons } from '../model/tabIcons';
 import { tabBadgeSeverity } from '../model/tabBadge';
-import { VBadge, VButton, VListbox, vTooltip } from '../../../shared/ui/kit';
+import { VBadge, VButton, VMenu, VListbox, vTooltip } from '../../../shared/ui/kit';
 import { useBerth, useSessionDock } from '../../../entities/session';
 import { cleanupCount, openCleanup, removing as cleanupRemoving } from '../../../features/cleanup';
 import { isDesktop } from '../../../bridge';
@@ -21,7 +21,7 @@ import { openWork } from '../../../entities/work';
 import { openFactory } from '../../../entities/factory';
 import { openApps } from '../../../entities/app';
 
-defineProps<{ dark: boolean }>();
+const props = defineProps<{ dark: boolean }>();
 const emit = defineEmits<{ theme: [] }>();
 
 const { t, locale, setLocale } = useI18n();
@@ -144,6 +144,20 @@ function toggleSettings() {
   void (view.value.kind === 'settings' ? leaveSettings() : navigate({ kind: 'settings' }));
 }
 
+const footerMenu = useTemplateRef<InstanceType<typeof VMenu>>('footerMenu');
+const footerItems = computed(() => [
+  ...(berth ? [
+    { testid: 'open-metrics', glyph: Activity, label: t('agents.metrics.title'), command: () => sessions.openMetrics() },
+    { testid: 'open-rules', glyph: Workflow, label: t('rules.title'), command: openRules },
+    { testid: 'open-work', glyph: Waypoints, label: t('work.title'), command: openWork },
+    { testid: 'open-factory', glyph: Factory, label: t('factory.title'), command: openFactory },
+    { testid: 'open-apps', glyph: Layers, label: t('apps.title'), command: openApps },
+  ] : []),
+  { testid: 'toggle-theme', glyph: props.dark ? Sun : Moon, label: props.dark ? t('shell.themeLight') : t('shell.themeDark'), command: () => emit('theme') },
+  { testid: 'toggle-language', glyph: BookOpen, label: t(`common.language.${nextLocale.value}`), command: () => setLocale(nextLocale.value) },
+  ...(berth && isDesktop && (cleanupCount.value || cleanupRemoving.value) ? [{ testid: 'open-cleanup', glyph: BrushCleaning, label: t('cleanup.buttonCount', { count: cleanupCount.value }), command: openCleanup }] : []),
+]);
+
 let stopPolling: (() => void) | undefined;
 watch(hasForge, (on) => {
   stopPolling?.();
@@ -229,7 +243,8 @@ onUnmounted(() => {
     <footer>
       <VButton
         v-tooltip="shortcutTitle(t('shell.settings'), 'nav.settings')"
-        class="icon"
+        class="icon footer-action"
+        :label="collapsed ? undefined : t('shell.settings')"
         text
         severity="secondary"
         size="small"
@@ -238,9 +253,13 @@ onUnmounted(() => {
         data-testid="open-settings"
         @click="toggleSettings"
       >
-        <template #icon><Settings :size="16" /></template>
+        <template v-if="collapsed" #icon><Settings :size="16" /></template>
       </VButton>
       <ConnectorErrors v-if="!isDesktop" />
+      <VButton class="icon footer-action" :label="collapsed ? undefined : t('workbench.more')" text severity="secondary" size="small" :aria-label="t('workbench.more')" aria-haspopup="menu" data-testid="sidebar-more" @click="footerMenu?.toggle($event)">
+        <template v-if="collapsed" #icon><Ellipsis :size="16" /></template>
+      </VButton>
+      <VMenu ref="footerMenu" :model="footerItems" :label="t('workbench.more')" />
       <VButton
         v-tooltip="shortcutTitle(collapseLabel, 'sidebar.toggle')"
         class="icon"
@@ -255,45 +274,6 @@ onUnmounted(() => {
         <template #icon>
           <PanelLeftOpen v-if="collapsed" :size="16" />
           <PanelLeftClose v-else :size="16" />
-        </template>
-      </VButton>
-      <VButton v-if="berth" v-tooltip="t('agents.metrics.open')" class="icon" text severity="secondary" size="small" :aria-label="t('agents.metrics.title')" data-testid="open-metrics" @click="sessions.openMetrics()">
-        <template #icon><Activity :size="16" /></template>
-      </VButton>
-      <VButton v-if="berth" v-tooltip="t('rules.action.open')" class="icon" text severity="secondary" size="small" :aria-label="t('rules.title')" data-testid="open-rules" @click="openRules()">
-        <template #icon><Workflow :size="16" /></template>
-      </VButton>
-      <VButton v-if="berth" v-tooltip="t('work.action.open')" class="icon" text severity="secondary" size="small" :aria-label="t('work.title')" data-testid="open-work" @click="openWork()">
-        <template #icon><Waypoints :size="16" /></template>
-      </VButton>
-      <VButton v-if="berth" v-tooltip="t('factory.action.open')" class="icon" text severity="secondary" size="small" :aria-label="t('factory.title')" data-testid="open-factory" @click="openFactory()">
-        <template #icon><Factory :size="16" /></template>
-      </VButton>
-      <VButton v-if="berth" v-tooltip="t('apps.action.open')" class="icon" text severity="secondary" size="small" :aria-label="t('apps.title')" data-testid="open-apps" @click="openApps()">
-        <template #icon><Layers :size="16" /></template>
-      </VButton>
-      <VButton v-tooltip="dark ? t('shell.themeLight') : t('shell.themeDark')" class="icon" text severity="secondary" size="small" :aria-label="dark ? t('shell.themeLight') : t('shell.themeDark')" data-testid="toggle-theme" @click="emit('theme')">
-        <template #icon>
-          <Sun v-if="dark" :size="16" />
-          <Moon v-else :size="16" />
-        </template>
-      </VButton>
-      <VButton v-if="!collapsed" v-tooltip="t(`common.language.${nextLocale}`)" class="icon lang" text severity="secondary" size="small" :label="locale.toUpperCase()" :aria-label="t('common.language.label')" data-testid="toggle-language" @click="setLocale(nextLocale)" />
-      <VButton
-        v-if="!collapsed && berth && isDesktop && (cleanupCount || cleanupRemoving)"
-        v-tooltip="cleanupRemoving ? t('cleanup.removing', { name: cleanupRemoving.name }) : t('cleanup.buttonCount', { count: cleanupCount })"
-        class="icon cleanup"
-        text
-        severity="secondary"
-        size="small"
-        :aria-label="t('cleanup.button')"
-        data-testid="open-cleanup"
-        @click="openCleanup"
-      >
-        <template #icon>
-          <LoaderCircle v-if="cleanupRemoving" :size="16" class="spin" data-testid="cleanup-removing" />
-          <BrushCleaning v-else :size="16" />
-          <VBadge v-if="cleanupCount && !cleanupRemoving" class="count" :value="cleanupCount" severity="secondary" size="xs" data-testid="cleanup-count" />
         </template>
       </VButton>
     </footer>
@@ -444,26 +424,9 @@ footer {
   padding: var(--vr-space-3) var(--vr-space-1);
 }
 
-.cleanup {
-  position: relative;
-}
-
-.cleanup .count {
-  position: absolute;
-  top: 1px;
-  right: 0;
-}
-
-.spin {
-  flex: none;
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
+.sidebar:not(.collapsed) .footer-action { width: auto; min-width: 0; padding-inline: var(--vr-space-1); }
+.sidebar:not(.collapsed) footer { flex-wrap: nowrap; border-top: 1px solid var(--vr-color-border); }
+.sidebar:not(.collapsed) [data-testid='sidebar-collapse'] { margin-inline-start: auto; }
 
 .icon {
   flex: none;

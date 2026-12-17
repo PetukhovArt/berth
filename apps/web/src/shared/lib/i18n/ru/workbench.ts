@@ -2,6 +2,11 @@ import type { workbench as en } from '../en/workbench';
 import type { Translation } from '../types';
 
 export const workbench: Translation<typeof en> = {
+  workspaceView: 'Раздел',
+  workspaceSearch: 'Поиск во входящих и сессиях',
+  viewSearch: 'Поиск: {view}',
+  sessionCount: 'Сессии: {count}',
+  inboxHeight: 'Высота входящих',
   sessionView: {
     saveAsView: 'Сохранить как вид',
     saveAsHint: 'Вид запомнит выбранные статусы, проекты и агентов.',

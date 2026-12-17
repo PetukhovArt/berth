@@ -13,6 +13,7 @@ const props = withDefaults(
     selected?: string | null;
     revealAll?: boolean;
     testId?: string;
+    rowNavigation?: boolean;
   }>(),
   { selected: null, revealAll: false, testId: 'explorer-tree' },
 );
@@ -158,6 +159,8 @@ function focusTree() {
   tree.value?.focus({ preventScroll: true });
 }
 
+defineExpose({ focus: focusTree });
+
 function onRowClick(row: TreeRow<T>, event: MouseEvent) {
   setCursor(row.id);
   if (row.group) setExpanded(row.id, !row.expanded);
@@ -170,6 +173,10 @@ function onFocus() {
   const first = navigable.value.find((row) => row.id === props.selected) ?? navigable.value[0];
   if (first) cursor.value = first.id;
 }
+
+watch(navigable, (list) => {
+  if (props.rowNavigation && !list.some((row) => row.id === cursor.value)) cursor.value = list.find((row) => row.id === props.selected)?.id ?? list[0]?.id ?? null;
+}, { immediate: true });
 
 let typed = '';
 let typedAt = 0;
@@ -192,7 +199,13 @@ function typeAhead(char: string, from: number): boolean {
 }
 
 function onKey(event: KeyboardEvent) {
-  if (event.target !== tree.value) return;
+  if (event.target !== tree.value) {
+    if (!props.rowNavigation || !(event.target instanceof HTMLButtonElement) || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+    const id = event.target.closest<HTMLElement>('[data-row-id]')?.dataset.rowId;
+    if (!id) return;
+    cursor.value = id;
+    focusTree();
+  }
   const list = navigable.value;
   const index = list.findIndex((row) => row.id === cursor.value);
   const current = index >= 0 ? list[index] : undefined;

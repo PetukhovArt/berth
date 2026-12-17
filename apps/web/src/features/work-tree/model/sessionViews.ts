@@ -93,7 +93,7 @@ export function projectSessionView(nodes: readonly WorkNode[], states: ReadonlyM
       const state = states.get(session?.key ?? node.id);
       const at = sessionActivity(node, state);
       const status = viewStatus(node, state?.status ?? session?.status ?? external?.status);
-      const row = { node, project, path: joined(itemPath, node.data?.where && !itemPath.endsWith(node.data.where) ? node.data.where : ''), at, status, agent: linked?.harness ?? session?.kind ?? external?.harness ?? '' };
+      const row = { node, project, path: joined(itemPath, node.data?.where && !itemPath.endsWith(node.data.where) ? node.data.where : ''), at, status, agent: node.data?.providerMark ?? linked?.harness ?? session?.kind ?? external?.harness ?? '' };
       if (!matches(row)) return [];
       rows.push(row);
       byId.set(node.id, row);

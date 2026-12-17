@@ -31,6 +31,8 @@ type NodeData = {
   notes?: ReviewNoteView[];
   reviewState?: ReviewState;
   where?: string;
+  context?: string;
+  providerMark?: string;
   activityAt?: number;
   when?: string;
   shown?: string;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { InboxDraft } from '../../../features/attention';
 import { computed, nextTick, onBeforeUnmount, onDeactivated, shallowRef, useId, useTemplateRef, watch } from 'vue';
 import { isDesktop } from '../../../bridge';
 import { SubscriptionLimitChip } from '../../../entities/subscription-limits';
@@ -9,8 +10,8 @@ import type { PlainKey } from '../../../shared/lib/i18n/translate';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { speechLang, useHoldToTalk, type HoldToTalkIssue } from '../../../shared/lib/dictation';
 import { cancelVoiceDownload, inlineVoiceDownload, voiceDownload, voiceSetup } from '../../../shared/lib/nativeVoice';
-import { acpGetExtensions, acpReload, AttachmentChip, ContextMeter, describeError, listSlashCommands, matchSlashCommands, uploadName, uploadSrc, useBerth, type AcpAttachmentUpload, type AcpChatCaps, type AcpConfigOption, type AcpMcpAction, type AcpMcpServer, type ContextFill, type PromptQuote, type SlashAction, type SlashCommand, type SlashSource, type TranscriptMessage, useAttachments } from '../../../entities/session';
 import { stripSpeechFillers } from '../../../shared/lib/speechFillers';
+import { acpGetExtensions, acpReload, AttachmentChip, ContextMeter, describeError, listSlashCommands, matchSlashCommands, uploadName, uploadSrc, useBerth, type AcpAttachmentUpload, type AcpChatCaps, type AcpConfigOption, type AcpMcpAction, type AcpMcpServer, type ContextFill, type PromptQuote, type SlashAction, type SlashCommand, type SlashSource, type TranscriptMessage, useAttachments } from '../../../entities/session';
 import { useDock } from '../../../shared/model/dock';
 import { openSettings } from '../../../shared/model/nav';
 import { isAvailable, showViewInActivePanel } from '../../../features/session-view-switch';
@@ -430,7 +431,24 @@ function restore(texts: string[]) {
   fill(draft.value.trim() ? `${draft.value.trimEnd()}\n\n${joined}` : joined);
 }
 
-defineExpose({ fill, restore, focus: () => input.value?.$el.focus(), notify: (text: string) => say(text, BLOCKED_NOTICE_MS) });
+function snapshotDraft(): InboxDraft | undefined {
+  const field = input.value?.$el as HTMLTextAreaElement | undefined;
+  if (!field || draftPending.value) return;
+  return { text: draft.value, start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection };
+}
+
+function returnToDraft(saved: InboxDraft) {
+  if (draftPending.value) return;
+  if (!draft.value) draft.value = saved.text;
+  requestAnimationFrame(() => {
+    const field = input.value?.$el as HTMLTextAreaElement | undefined;
+    if (!field || draft.value !== saved.text || (props.panelId && activeKey.value !== props.panelId)) return;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(saved.start, saved.end, saved.direction);
+  });
+}
+
+defineExpose({ fill, restore, snapshotDraft, returnToDraft, focus: () => input.value?.$el.focus(), notify: (text: string) => say(text, BLOCKED_NOTICE_MS) });
 
 const pendingAttachments = computed(() => attachments.pending.value.filter((entry) => !draftPending.value?.has(entry.id)));
 const promptText = computed(() => stripSpeechFillers(draft.value).trim());

@@ -4,7 +4,8 @@ import type { DockviewPanelApi } from 'dockview-vue';
 import { Check, Copy, FolderOpen, GitBranch, Play, SquareTerminal, TriangleAlert } from '../../../shared/ui/icons';
 import { VButton, VMessage, VTag, vTooltip } from '../../../shared/ui/kit';
 import { copyText } from '../../../shared/lib/atlassian';
-import { acpRewind, AGENT_KIND_LABEL, clearHandoff, clearMessageFocus, messageFocusOf, continueInBerth, handoffOf, externalKey, externalOrigin, isChat, isHarness, externalTarget, checkpointsByPrompt, listCheckpoints, modelLabel, readTranscript, resumeCommand, useExternalSessions, type AcpMcpAction, type Checkpoint, type Harness, type TranscriptMessage, describeError, useBerth, useAction, useSessionDock, derivePhases, derivePlan, PlanStrip, deriveSubagents, stripVisible, sendInput, useFeedbackRequest, sessionKey, cancelAcpTurn, useChat, useContextFill, holdRestored, restoredCount, takeRestored, useSessionStates, consumePromptQuotes, promptQuotesOf, removePromptQuote, editQueuedPrompt, queuePrompt, queuedPromptsOf, removeQueuedPrompt, sendQueuedPromptNow, type AcpAttachmentUpload, type SessionRef, type SlashSource } from '../../../entities/session';
+import { acpRewind, AGENT_KIND_LABEL, clearHandoff, clearMessageFocus, messageFocusOf, continueInBerth, handoffOf, externalKey, externalOrigin, isChat, externalTarget, checkpointsByPrompt, listCheckpoints, modelLabel, readTranscript, resumeCommand, useExternalSessions, type AcpMcpAction, type Checkpoint, type Harness, type TranscriptMessage, describeError, useBerth, useAction, useSessionDock, derivePhases, derivePlan, PlanStrip, deriveSubagents, stripVisible, sendInput, useFeedbackRequest, sessionKey, cancelAcpTurn, useChat, useContextFill, holdRestored, restoredCount, takeRestored, useSessionStates, consumePromptQuotes, promptQuotesOf, removePromptQuote, editQueuedPrompt, queuePrompt, queuedPromptsOf, removeQueuedPrompt, sendQueuedPromptNow, type AcpAttachmentUpload, type SessionRef, type SlashSource } from '../../../entities/session';
+import { inboxChatReturn, useInboxChatContext } from '../../../features/attention';
 import { showViewInActivePanel, worktreeOf } from '../../../features/session-view-switch';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
@@ -125,10 +126,7 @@ const agentLabel = computed(() => {
   }
   return harness.value ? t(`workbench.external.harness.${harness.value}`) : AGENT_KIND_LABEL.acp;
 });
-const feedHarness = computed(() => {
-  const provider = agent.value?.acp_provider ?? agent.value?.kind;
-  return isHarness(provider) ? provider : harness.value;
-});
+const feedHarness = computed(() => agent.value?.acp_provider ?? agent.value?.kind ?? harness.value);
 const blocks = computed(() => chatBlocks(messages.value));
 const promptCount = computed(() => blocks.value.filter((block) => block.type === 'prompt').length);
 const roster = computed(() => deriveSubagents(messages.value, live.value));
@@ -301,14 +299,36 @@ watch(
   { immediate: true },
 );
 
+useInboxChatContext(props.panelId, () => {
+  const box = scroller.value;
+  const top = box?.getBoundingClientRect().top ?? 0;
+  const row = box && [...box.querySelectorAll<HTMLElement>('[data-key]')].find((item) => item.getBoundingClientRect().bottom > top);
+  return { key: row?.dataset.key, offset: row ? row.getBoundingClientRect().top - top : 0, top: box?.scrollTop ?? 0, draft: composer.value?.snapshotDraft() };
+});
+const returning = computed(() => inboxChatReturn.value?.panel === props.panelId ? inboxChatReturn.value?.state : undefined);
+let returned = false;
+function restoreInboxReading() {
+  const saved = returning.value;
+  const box = scroller.value;
+  if (!saved || !shown || !box?.clientHeight || loading.value) return;
+  const row = saved.key ? box.querySelector<HTMLElement>(`[data-key="${CSS.escape(saved.key)}"]`) : null;
+  box.scrollTop = row ? box.scrollTop + row.getBoundingClientRect().top - box.getBoundingClientRect().top - saved.offset : saved.top;
+  if (saved.draft) composer.value?.returnToDraft(saved.draft);
+  returned = true;
+  inboxChatReturn.value = null;
+}
+watch([returning, loading, scroller, composer], restoreInboxReading, { flush: 'post' });
+
 async function toBottom() {
   await nextTick();
   const el = scroller.value;
-  if (shown && el?.clientHeight && !found.value && !seeking.value && !find.open.value) el.scrollTop = el.scrollHeight;
+  if (!returning.value && shown && el?.clientHeight && !found.value && !seeking.value && !find.open.value) el.scrollTop = el.scrollHeight;
 }
 
 async function resumeVisibleChat() {
-  await toBottom();
+  await nextTick();
+  if (returning.value) restoreInboxReading();
+  else if (!returned) await toBottom();
   if (!shown || !stale) return;
   stale = false;
   void load();
@@ -319,6 +339,7 @@ function syncVisibility() {
   if (next === shown) return;
   shown = next;
   if (shown) void resumeVisibleChat();
+  else returned = false;
 }
 
 watch(

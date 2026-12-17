@@ -4,7 +4,8 @@ import { VButton, VMessage, VMiddleTruncate, VRowButton, vTooltip } from '../../
 import { t } from '../../../shared/lib/i18n/i18n';
 import { primaryPressed } from '../../../shared/lib/platform';
 import { unarchiveExternal, type ExternalSession, HarnessIcon, useAction } from '../../../entities/session';
-const props = defineProps<{ session: ExternalSession }>();
+import SessionLocation from './SessionLocation.vue';
+const props = defineProps<{ session: ExternalSession; where?: string; workspace?: boolean; cursor?: boolean }>();
 const emit = defineEmits<{ open: [split: boolean] }>();
 
 const action = useAction();
@@ -15,13 +16,13 @@ function restore() {
 </script>
 
 <template>
-  <div class="archived" data-testid="archived-external-row" :data-session-id="session.id" :data-harness="session.harness" :data-busy="action.busy.value">
+  <div class="archived" :class="{ workspace }" data-testid="archived-external-row" :data-session-id="session.id" :data-harness="session.harness" :data-busy="action.busy.value">
     <div class="line">
-      <VRowButton v-tooltip="`${session.title}\n${session.cwd}`" class="open" data-testid="archived-external-open" @click="emit('open', primaryPressed($event))">
-        <template #leading><HarnessIcon :harness="session.harness" /></template>
-        <VMiddleTruncate :text="session.title" />
+      <VRowButton :tabindex="workspace ? -1 : undefined" v-tooltip="`${session.title}\n${session.cwd}`" class="open" data-testid="archived-external-open" @click="emit('open', primaryPressed($event))">
+        <template #leading><HarnessIcon :harness="session.harness" :size="workspace ? 16 : 12" /></template>
+        <SessionLocation v-if="workspace && where" :where="where" :name="session.title" workspace /><VMiddleTruncate v-else :text="session.title" />
       </VRowButton>
-      <VButton v-tooltip="t('agents.session.restore')" class="icon vr-reveal" text severity="secondary" size="small" :aria-label="t('agents.session.restore')" :disabled="action.busy.value" data-testid="archived-external-restore" @click="restore">
+      <VButton :tabindex="workspace && !cursor ? -1 : undefined" v-tooltip="t('agents.session.restore')" class="icon vr-reveal" text severity="secondary" size="small" :aria-label="t('agents.session.restore')" :disabled="action.busy.value" data-testid="archived-external-restore" @click="restore">
         <template #icon><ArchiveRestore :size="14" /></template>
       </VButton>
     </div>
@@ -30,6 +31,7 @@ function restore() {
 </template>
 
 <style scoped>
+.workspace .line { height: auto; padding-inline: 0; }
 .line {
   display: flex;
   align-items: center;

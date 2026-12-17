@@ -7,8 +7,8 @@ import { primaryPressed } from '../../../shared/lib/platform';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import { archiveExternal, externalOrigin, resumeCommand, type ExternalSession, StatusDot, useAction } from '../../../entities/session';
 import SessionLocation from './SessionLocation.vue';
-const props = defineProps<{ session: ExternalSession; active: boolean; when?: string; where?: string }>();
-const emit = defineEmits<{ open: [split: boolean] }>();
+const props = defineProps<{ session: ExternalSession; active: boolean; workspace?: boolean; when?: string; where?: string }>();
+const emit = defineEmits<{ 'return-focus': []; open: [split: boolean] }>();
 
 const { t, formatRelative, formatDate } = useI18n();
 const menu = useTemplateRef<InstanceType<typeof VContextMenu>>('menu');
@@ -28,8 +28,10 @@ const menuItems = computed(() => [
 <template>
   <div class="external">
     <VRowButton
+        :tabindex="workspace ? -1 : undefined"
       v-tooltip="tooltip"
       class="row status-host"
+      :active="workspace && active"
       data-testid="external-session-row"
       :data-session-id="session.id"
       :data-harness="session.harness"
@@ -40,13 +42,13 @@ const menuItems = computed(() => [
       @contextmenu.prevent="menu?.show($event)"
     >
       <template #leading>
-        <span class="session-marks"><StatusDot :status="session.status" :unseen="false" /><HarnessIcon :harness="session.harness" /></span>
+        <span class="session-marks"><StatusDot v-if="!workspace" :status="session.status" :unseen="false" /><HarnessIcon :harness="session.harness" :size="workspace ? 16 : 12" /></span>
       </template>
-      <SessionLocation v-if="where" class="name" :name="session.title" :where="where" />
+      <SessionLocation v-if="where" class="name" :name="session.title" :where="where" :workspace="workspace" :running="workspace && session.running && session.status === 'running'" />
       <VMiddleTruncate v-else class="name" :text="session.title" />
-      <template #trailing><span class="label">{{ session.running ? t(`agents.status.${session.status}`) : (when ?? formatRelative(session.updated_at)) }}</span></template>
+      <template v-if="!workspace" #trailing><span class="label">{{ session.running ? t(`agents.status.${session.status}`) : (when ?? formatRelative(session.updated_at)) }}</span></template>
     </VRowButton>
-    <VContextMenu ref="menu" :model="menuItems">
+    <VContextMenu ref="menu" :model="menuItems" @keydown.esc="workspace && emit('return-focus')">
       <template #item="{ item, props: itemProps }">
         <a v-bind="itemProps.action" :data-testid="`external-menu-${item.key}`">{{ item.label }}</a>
       </template>

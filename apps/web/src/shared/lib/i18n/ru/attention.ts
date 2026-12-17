@@ -30,6 +30,11 @@ export const attention = {
     stopWatching: 'Перестать следить',
   },
   inbox: {
+    noMatches: 'Нет совпадений во входящих',
+    backTo: 'Вернуться: {title}',
+    newReply: 'Новый ответ',
+    needsApproval: 'Запрос разрешения',
+    needsAnswer: 'Нужен ответ',
     title: 'Входящие',
     needs_feedback: 'ждёт вас',
     unseen: 'закончила, не просмотрено',

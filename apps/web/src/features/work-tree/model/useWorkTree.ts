@@ -12,6 +12,7 @@ import { workItemPins } from './workItemPins';
 import { loadWorkItemParents, workItemParents } from './workItemLinks';
 import { buildTree, tabCounts, type ReviewMeta, type ReviewNoteView, type ReviewSource, type ReviewState, type Sources, type TreeTab } from './tree';
 
+import { countWorkspaceRows, workspaceSessionRows, workspaceProjectNodes } from './workspaceSessions';
 import { activeSessionView, projectSessionView, sessionLayout, sessionFilters } from './sessionViews';
 
 const DAY_CHECK_MS = 60_000;
@@ -49,8 +50,13 @@ function hostOf(url: string): string | null {
   }
 }
 
-export const treeQuery = shallowRef('');
 export const treeTab = shallowRef<TreeTab>(TABS.find((tab) => tab === localStorage.getItem(TAB_KEY)) ?? 'sessions');
+
+const queries = shallowRef<Partial<Record<TreeTab, string>>>({});
+export const treeQuery = computed({
+  get: () => queries.value[treeTab.value] ?? '',
+  set: (value: string) => { queries.value = { ...queries.value, [treeTab.value]: value }; },
+});
 
 watch(treeTab, (tab) => localStorage.setItem(TAB_KEY, tab));
 
@@ -242,6 +248,14 @@ function createWorkTree(scope: Scope) {
     const tree = buildTree(sources.value, activeTab.value, treeQuery.value, false, today.value);
     return activeTab.value === 'sessions' ? projectSessionView(tree, states.value, activeSessionView.value, sessionLayout.value, sessionFilters.value, today.value, !!treeQuery.value.trim()) : tree;
   });
+  const workspaceTree = computed(() => buildTree(sources.value, 'sessions', '', false, today.value));
+  const workspaceRows = computed(() => workspaceSessionRows(workspaceTree.value, sources.value, treeQuery.value, activeSessionView.value, sessionLayout.value, sessionFilters.value, today.value));
+  const workspaceTotal = computed(() => {
+    const group = activeSessionView.value.group;
+    return countWorkspaceRows(workspaceTree.value, sessionFilters.value.statuses.includes('archived') || group === 'worktree' || (group === 'layout' && sessionLayout.value === 'tree'));
+  });
+  const workspaceCounts = computed(() => ({ shown: countWorkspaceRows(workspaceRows.value), total: workspaceTotal.value }));
+  const projectNodes = computed(() => workspaceProjectNodes(workspaceTree.value));
   const all = computed(() => buildTree(sources.value, 'all', '', false, today.value));
 
   const failureSince = new Map<string, number>();
@@ -267,7 +281,7 @@ function createWorkTree(scope: Scope) {
     else await inbox.load();
   }
 
-  return { berth, nodes, all, tabs, activeTab, failures, retryConnector };
+  return { berth, nodes, workspaceRows, workspaceCounts, projectNodes, all, tabs, activeTab, failures, retryConnector };
 }
 
 type WorkTree = ReturnType<typeof createWorkTree>;

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Bot, Check, LoaderCircle } from '../../../shared/ui/icons';
+import { Check, LoaderCircle } from '../../../shared/ui/icons';
 import { VMessage, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { worktreeOf } from '../../../features/session-view-switch';
 import RichContent from '../../../shared/ui/rich-content/RichContent.vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { HarnessIcon, modelLabel, type AcpQueuedPrompt, type Checkpoint, type Harness, type Subagent } from '../../../entities/session';
+import { HarnessIcon, modelLabel, type AcpQueuedPrompt, type Checkpoint, type Subagent } from '../../../entities/session';
 import type { ChatBlock } from '../model/chatBlocks';
 import type { FeedNote } from '../model/feedNotes';
 import { durationLabel } from '../model/duration';
@@ -20,7 +20,7 @@ import RewindAction from './RewindAction.vue';
 const props = withDefaults(
   defineProps<{
     blocks: readonly ChatBlock[];
-    harness: Harness | null;
+    harness: string | null;
     agentLabel: string;
     root: string | null;
     place?: string;
@@ -63,10 +63,7 @@ const working = computed(() => (props.workingSince === null ? null : durationLab
           <CheckpointRow v-if="agentId && checkpointOf.get(block.message.key)" :agent-id="agentId" :checkpoint="checkpointOf.get(block.message.key)!" :place="place" :agent-label="agentLabel" @restored="emit('restored')" />
         </div>
         <div v-else-if="block.type === 'turn'" v-tooltip="block.model ? modelLabel(block.model) : undefined" class="turn" data-testid="conversation-turn">
-          <span class="tile" :data-harness="harness ?? 'other'">
-            <HarnessIcon v-if="harness" :harness="harness" :size="11" />
-            <Bot v-else :size="11" />
-          </span>
+          <HarnessIcon :harness="harness ?? 'acp'" :size="16" aria-hidden="true" />
           <span>{{ agentLabel }}</span>
           <span v-if="block.seconds !== null" class="turn-time">· {{ durationLabel(block.seconds) }}</span>
         </div>
@@ -168,34 +165,6 @@ const working = computed(() => (props.workingSince === null ? null : durationLab
 
 .turn-time {
   color: var(--vr-color-text-subtle);
-}
-
-.tile {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  color: var(--vr-color-brand-contrast);
-  background: var(--vr-color-agent-other);
-  border-radius: var(--vr-radius-chip);
-}
-
-.tile[data-harness='claude'] {
-  background: var(--vr-color-agent-claude);
-}
-
-.tile[data-harness='codex'] {
-  background: var(--vr-color-agent-codex);
-}
-
-.tile[data-harness='cursor'] {
-  background: var(--vr-color-agent-cursor);
-}
-
-.tile[data-harness] :deep(.harness) {
-  color: var(--vr-color-brand-contrast);
 }
 
 .user {

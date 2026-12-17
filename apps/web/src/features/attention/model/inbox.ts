@@ -1,8 +1,9 @@
-import { computed, ref, shallowRef, watch } from 'vue';
-import { attentionOf, externalTarget, urgencyOf, useBerth, useExternalSessions, useSessionDock, useSessionStates, useOpenTeamWorkspace, useOpenWorkspace, type AttentionKind, type SessionNode, type SessionState } from '../../../entities/session';
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
+import { attentionOf, externalTarget, urgencyOf, useBerth, useExternalSessions, useSessionDock, useSessionStates, useOpenQuestions, useOpenTeamWorkspace, useOpenWorkspace, type AttentionKind, type SessionNode, type SessionState } from '../../../entities/session';
+import { openFromInbox } from './detour';
 import { useDock } from '../../../shared/model/dock';
 
-export type InboxEntry = { key: string; state: SessionState; kind: AttentionKind; since: number | null; place: string; node: SessionNode | undefined };
+export type InboxEntry = { key: string; state: SessionState; kind: AttentionKind; since: number | null; place: string; node: SessionNode | undefined; requestId?: string };
 
 type Mark = { sig: string; until: number | null };
 
@@ -31,19 +32,26 @@ function writeMarks(next: Record<string, Mark>): void {
   localStorage.setItem(STORE_KEY, JSON.stringify(next));
 }
 
-const signature = (entry: Pick<InboxEntry, 'kind' | 'since'>) => `${entry.kind}:${entry.since ?? ''}`;
+const signature = (entry: InboxEntry) => entry.requestId ? `request:${entry.requestId}` : `${entry.kind}:${entry.since ?? ''}`;
+const markKey = (entry: InboxEntry) => entry.requestId ? JSON.stringify([entry.key, entry.requestId]) : entry.key;
+const openedReplies = shallowRef<ReadonlyMap<string, InboxEntry>>(new Map());
+
+export function openInboxEntry(entry: InboxEntry) {
+  if (entry.kind === 'unseen') openedReplies.value = new Map(openedReplies.value).set(entry.key, entry);
+  openFromInbox(() => useSessionDock().openKey(entry.key));
+}
 
 export function snoozeInbox(entry: InboxEntry, ms: number): void {
   now.value = Date.now();
-  writeMarks({ ...marks.value, [entry.key]: { sig: signature(entry), until: now.value + ms } });
+  writeMarks({ ...marks.value, [markKey(entry)]: { sig: signature(entry), until: now.value + ms } });
 }
 
 export function settleInbox(entry: InboxEntry): void {
-  writeMarks({ ...marks.value, [entry.key]: { sig: signature(entry), until: null } });
+  writeMarks({ ...marks.value, [markKey(entry)]: { sig: signature(entry), until: null } });
 }
 
 function hidden(entry: InboxEntry, at: number): boolean {
-  const mark = marks.value[entry.key];
+  const mark = marks.value[markKey(entry)];
   if (!mark || mark.sig !== signature(entry)) return false;
   return mark.until === null || mark.until > at;
 }
@@ -70,7 +78,8 @@ function createInbox() {
     const list: InboxEntry[] = [];
     const scope = openProjects.value;
     for (const state of states.value.values()) {
-      const kind = attentionOf(state);
+      const retained = state.phase.name === 'finished' ? openedReplies.value.get(state.key) : undefined;
+      const kind = attentionOf(state) ?? retained?.kind;
       if (!kind) continue;
       const node = berth?.sessions.value.get(state.key);
       if (node && 'Agent' in node.ref && berth?.entities.value.agents.get(node.ref.Agent)?.work_item) continue;
@@ -80,9 +89,17 @@ function createInbox() {
       const projectId = path?.project.id ?? target?.projectId;
       if (scope && projectId && !scope.has(projectId)) continue;
       const place = path ? [path.project.name, path.worktree.branch] : [target?.projectName, target?.branch];
-      list.push({ key: state.key, state, kind, since: state.since, place: place.filter(Boolean).join(' › '), node });
+      const requestId = kind === 'needs_feedback' && node && 'Agent' in node.ref ? berth?.feedback.value.get(node.ref.Agent)?.request_id : undefined;
+      list.push({ key: state.key, state, kind, since: retained?.since ?? state.since, place: place.filter(Boolean).join(' › '), node, requestId });
     }
     return list.sort((a, b) => urgencyOf(b.state) - urgencyOf(a.state) || (b.since ?? 0) - (a.since ?? 0));
+  });
+  watch(states, (next) => {
+    const kept = new Map([...openedReplies.value].filter(([key, entry]) => {
+      const current = next.get(key);
+      return current?.phase.name === 'finished' || (current?.phase.name === 'finished_unseen' && current.since === entry.since);
+    }));
+    if (kept.size !== openedReplies.value.size) openedReplies.value = kept;
   });
   const items = computed(() => entries.value.filter((entry) => !hidden(entry, now.value)));
   return { items, now };
@@ -95,7 +112,20 @@ export function useInbox() {
   return inbox;
 }
 
+export function useHasInboxItems() {
+  const { items } = useInbox();
+  const questions = useOpenQuestions();
+  return computed(() => items.value.length > 0 || questions.value.length > 0);
+}
+
+let visibleNext: (() => void) | null = null;
+export function useVisibleInboxNext(next: () => void) {
+  visibleNext = next;
+  onScopeDispose(() => { if (visibleNext === next) visibleNext = null; });
+}
+
 export function openNextNeedingYou(): void {
+  if (visibleNext) return visibleNext();
   const active = useDock().activeKey.value;
   const current = active ? (useExternalSessions()?.terminalOf.value.get(active) ?? active) : null;
   const next = useInbox()
@@ -103,5 +133,5 @@ export function openNextNeedingYou(): void {
     .sort((a, b) => urgencyOf(b.state) - urgencyOf(a.state) || (a.since ?? 0) - (b.since ?? 0))[0];
   if (!next) return;
   inboxCollapsed.value = false;
-  useSessionDock().openKey(next.key);
+  openInboxEntry(next);
 }

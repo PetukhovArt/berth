@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
-import { Ellipsis, MessageSquare, UserRound } from '../../../shared/ui/icons';
+import { Ellipsis, MessageSquare, SquareTerminal as TerminalSquare, UserRound } from '../../../shared/ui/icons';
 import { VButton, VContextMenu, VInputText, VMessage, VMiddleTruncate, VRowButton, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { primaryPressed } from '../../../shared/lib/platform';
@@ -14,8 +14,8 @@ import { toggleWorkItemPin, workItemPins } from '../../../features/work-tree';
 import type { InboxItem } from '../../../shared/api/connectors/api';
 import SessionLocation from './SessionLocation.vue';
 import SessionDeleteConfirm from './SessionDeleteConfirm.vue';
-const props = defineProps<{ session: SessionNode; active: boolean; linked?: ExternalSession; shown?: string; where?: string; when?: string; background?: boolean; mr?: InboxItem; workItem?: string; coordinator?: boolean }>();
-const emit = defineEmits<{ open: [split: boolean]; 'open-conversation': [] }>();
+const props = defineProps<{ session: SessionNode; active: boolean; workspace?: boolean; cursor?: boolean; mark?: string; linked?: ExternalSession; shown?: string; where?: string; when?: string; background?: boolean; mr?: InboxItem; workItem?: string; coordinator?: boolean }>();
+const emit = defineEmits<{ 'return-focus': []; open: [split: boolean]; 'open-conversation': [] }>();
 
 const state = computed(() => sessionStateOf(props.session.key));
 const status = computed(() => state.value?.status ?? props.session.status);
@@ -54,7 +54,7 @@ function applySuggestion() {
 
 const movableAgent = computed(() => ('Agent' in props.session.ref ? props.session.ref.Agent : null));
 const agent = computed(() => movableAgent.value ? useBerth()?.entities.value.agents.get(movableAgent.value) : undefined);
-const providerMark = computed(() => agent.value?.acp_provider ?? props.session.limitKind ?? props.session.kind ?? props.linked?.harness);
+const providerMark = computed(() => props.mark ?? agent.value?.acp_provider ?? props.session.limitKind ?? props.session.kind ?? props.linked?.harness);
 const providers = useProviders();
 const otherSide = computed(() => agent.value ? otherBackend(agent.value, providers.value) : null);
 
@@ -141,8 +141,10 @@ async function confirmDelete() {
     />
     <template v-else>
       <VRowButton
+        :tabindex="workspace ? -1 : undefined"
         v-tooltip="`${session.name} — ${label}`"
         class="row status-host"
+        :active="workspace && active"
         data-testid="session-row"
         :data-session-id="session.id"
         :data-status="hollow ? 'disconnected' : status"
@@ -157,19 +159,20 @@ async function confirmDelete() {
         @contextmenu.prevent="showMenu"
       >
         <template #leading>
-          <span class="session-marks"><StatusDot :status="status" :unseen="unseen" :alive="alive" /><HarnessIcon v-if="providerMark" :harness="providerMark" /></span>
+          <span class="session-marks"><StatusDot v-if="!workspace" :status="status" :unseen="unseen" :alive="alive" /><HarnessIcon v-if="providerMark" :harness="providerMark" :size="workspace ? 16 : 12" /><TerminalSquare v-else-if="workspace" :size="16" /></span>
         </template>
-        <SessionLocation v-if="where" class="name" :name="shown ?? session.name" :where="where" />
+        <SessionLocation v-if="where" class="name" :name="shown ?? session.name" :where="where" :workspace="workspace" :running="workspace && !hollow && !stopped && status === 'running'" />
         <VMiddleTruncate v-else class="name" :text="shown ?? session.name" />
-        <template #trailing><UserRound v-if="coordinator" :size="12" class="role" data-testid="session-row-coordinator" /><span v-if="mr" class="mr" data-testid="session-row-mr">{{ numberLabel(mr) }}</span><span class="row-meta"><span class="label" data-testid="session-row-label">{{ label }}</span><span v-if="when" class="when">{{ when }}</span></span></template>
+        <template v-if="!workspace" #trailing><UserRound v-if="coordinator" :size="12" class="role" data-testid="session-row-coordinator" /><span v-if="mr" class="mr" data-testid="session-row-mr">{{ numberLabel(mr) }}</span><span class="row-meta"><span class="label" data-testid="session-row-label">{{ label }}</span><span v-if="when" class="when">{{ when }}</span></span></template>
       </VRowButton>
-      <VButton v-if="linked" v-tooltip="t('workbench.external.open')" class="more conversation" text severity="secondary" size="small" :aria-label="t('workbench.external.open')" data-testid="session-open-conversation" @click="emit('open-conversation')">
+      <VButton :tabindex="workspace && !cursor ? -1 : undefined" v-if="linked" v-tooltip="t('workbench.external.open')" class="more conversation" text severity="secondary" size="small" :aria-label="t('workbench.external.open')" data-testid="session-open-conversation" @click="emit('open-conversation')">
         <template #icon><MessageSquare :size="14" /></template>
       </VButton>
-      <VButton v-tooltip="t('agents.session.actions')" class="more" text severity="secondary" size="small" :aria-label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-menu" @click="showMenu">
+      <VButton :tabindex="workspace && !cursor ? -1 : undefined" v-tooltip="t('agents.session.actions')" class="more" text severity="secondary" size="small" :aria-label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-menu" @click="showMenu">
         <template #icon><Ellipsis :size="14" /></template>
       </VButton>
       <VButton
+        :tabindex="workspace && !cursor ? -1 : undefined"
         v-if="session.suggestion"
         v-tooltip="t('agents.route.suggestTitle', { rule: routeRuleLabel(session.suggestion.rule) })"
         class="suggestion"
@@ -182,7 +185,7 @@ async function confirmDelete() {
         @click="applySuggestion"
       />
     </template>
-    <VContextMenu ref="menu" :model="menuItems">
+    <VContextMenu ref="menu" :model="menuItems" @keydown.esc="workspace && emit('return-focus')">
       <template #item="{ item, props: itemProps }">
         <a v-bind="itemProps.action" :data-testid="item.testid ?? `session-menu-${item.key}`">{{ item.label }}</a>
       </template>

@@ -4,9 +4,10 @@ import { Archive, Trash2 } from '../../../shared/ui/icons';
 import { VButton, VMessage, VMiddleTruncate, VRowButton, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { archiveAgent, deleteAgent, unarchiveAgent, type SessionNode, StatusIcon, useAction, useSessionDock } from '../../../entities/session';
+import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import SessionLocation from './SessionLocation.vue';
 import SessionDeleteConfirm from './SessionDeleteConfirm.vue';
-const props = defineProps<{ session: SessionNode; where?: string | undefined; shown?: string; when?: string }>();
+const props = defineProps<{ session: SessionNode; where?: string | undefined; workspace?: boolean; cursor?: boolean; mark?: string; shown?: string; when?: string }>();
 
 const dock = useSessionDock();
 const confirming = shallowRef(false);
@@ -26,19 +27,19 @@ async function confirmDelete() {
 </script>
 
 <template>
-  <div class="ended" :class="{ timed: when, located: where }" data-testid="ended-row" :data-session-id="session.id" :data-busy="action.busy.value">
+  <div class="ended" :class="{ timed: when || workspace, located: where, workspace }" data-testid="ended-row" :data-session-id="session.id" :data-busy="action.busy.value">
     <div class="line">
-      <VRowButton v-tooltip="where ? `${session.name} · ${where}` : session.name" class="open" :disabled="action.busy.value" data-testid="ended-open" @click="open">
-        <template #leading><StatusIcon tone="ended" /></template>
-        <SessionLocation v-if="where" :name="shown ?? session.name" :where="where" />
+      <VRowButton :tabindex="workspace ? -1 : undefined" v-tooltip="where ? `${session.name} · ${where}` : session.name" class="open" :disabled="action.busy.value" data-testid="ended-open" @click="open">
+        <template #leading><HarnessIcon v-if="workspace && mark" :harness="mark" :size="16" /><StatusIcon v-else tone="ended" /></template>
+        <SessionLocation v-if="where" :name="shown ?? session.name" :where="where" :workspace="workspace" />
         <VMiddleTruncate v-else :text="shown ?? session.name" />
         <template v-if="when" #trailing><span class="when" data-testid="ended-when">{{ when }}</span></template>
       </VRowButton>
       <template v-if="!confirming">
-        <VButton v-tooltip="t('agents.session.archive')" class="icon vr-reveal" text severity="secondary" size="small" :aria-label="t('agents.session.archive')" :disabled="action.busy.value" data-testid="ended-archive" @click="archive">
+        <VButton :tabindex="workspace && !cursor ? -1 : undefined" v-tooltip="t('agents.session.archive')" class="icon vr-reveal" text severity="secondary" size="small" :aria-label="t('agents.session.archive')" :disabled="action.busy.value" data-testid="ended-archive" @click="archive">
           <template #icon><Archive :size="14" /></template>
         </VButton>
-        <VButton v-tooltip="t('agents.session.deleteForever')" class="icon danger vr-reveal" text severity="secondary" size="small" :aria-label="t('agents.session.deleteForever')" :disabled="action.busy.value" data-testid="ended-delete" @click="confirming = true">
+        <VButton :tabindex="workspace && !cursor ? -1 : undefined" v-tooltip="t('agents.session.deleteForever')" class="icon danger vr-reveal" text severity="secondary" size="small" :aria-label="t('agents.session.deleteForever')" :disabled="action.busy.value" data-testid="ended-delete" @click="confirming = true">
           <template #icon><Trash2 :size="14" /></template>
         </VButton>
       </template>
@@ -49,6 +50,7 @@ async function confirmDelete() {
 </template>
 
 <style scoped>
+.workspace .line { padding-inline: 0; }
 .line {
   display: flex;
   align-items: center;

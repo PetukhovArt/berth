@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { Check, Ellipsis, FolderPlus, GitPullRequestDraft, MessageSquare, Plus, RefreshCw, Search, TriangleAlert, X } from '../../../shared/ui/icons';
+import WorkspacePanes from './WorkspacePanes.vue';
+import WorkspaceSessions from './WorkspaceSessions.vue';
 import { tabIcons } from '../model/tabIcons';
 import { tabBadgeSeverity } from '../model/tabBadge';
 import { sidebarSearchRequests } from '../../../shared/model/sidebar';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
-import { VBadge, VButton, VContextMenu, VSelectButton, VTag, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { VBadge, VButton, VContextMenu, VSelect, VSelectButton, VTag, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import ArchivedExternalRow from './ArchivedExternalRow.vue';
 import ArchivedRow from './ArchivedRow.vue';
 import EndedRow from './EndedRow.vue';
@@ -28,10 +30,10 @@ import { numberLabel, pipelineLabel, pipelineTone, itemId, WorktreeBadge, openRe
 import { t } from '../../../shared/lib/i18n/i18n';
 import ExplorerTree from '../../../shared/ui/explorer-tree/ExplorerTree.vue';
 import { useDock } from '../../../shared/model/dock';
-import { InboxSection, OpenChannelAction, useMrChannelKey } from '../../../features/attention';
+import { InboxReturn, useInboxSidebarContext, OpenChannelAction, useMrChannelKey } from '../../../features/attention';
 import { ChannelsSection } from '../../../features/channels';
 import { startCreate } from '../../../features/new-session';
-import { openLeaf, type ReviewMeta, type ReviewVerdict, type WorkNode, activeSessionView, sessionLayout, sessionFiltersActive, treeProjectsCollapsed, treeQuery, treeTab, useWorkTree } from '../../../features/work-tree';
+import { openLeaf, type ReviewMeta, type ReviewVerdict, type WorkNode, activeSessionView, activeSessionViewId, sessionQuickFilters, sessionLayout, sessionFiltersActive, treeProjectsCollapsed, treeQuery, treeTab, useWorkTree } from '../../../features/work-tree';
 
 import { reopenFirstRun } from '../../../shared/model/firstRun';
 import SectionToggle from '../../../shared/ui/SectionToggle.vue';
@@ -41,7 +43,7 @@ const phone = useIsPhone();
 
 const dock = useDock();
 const sessions = useSessionDock();
-const { berth, nodes, tabs, activeTab } = useWorkTree();
+const { berth, nodes, projectNodes, tabs, activeTab, workspaceCounts } = useWorkTree();
 const shownTabs = computed(() => (props.tabsShown ? tabs.value.filter((tab) => props.tabsShown?.includes(tab.id)) : tabs.value));
 
 const tabOptions = computed(() => shownTabs.value.map((tab) => ({ value: tab.id, label: tab.label, title: tab.count ? `${tab.label} · ${tab.title}` : tab.label, testId: `tree-tab-${tab.id}` })));
@@ -101,15 +103,39 @@ const projectAdd = useTemplateRef<InstanceType<typeof ProjectActions>>('projectA
 const openWorkspace = useOpenWorkspace();
 const addWorkspaceId = computed(() => openWorkspace.value ?? berth?.tree.value[0]?.id);
 
+const workspace = computed(() => props.withInbox && activeTab.value === 'sessions');
+const directory = ref(false);
+const rootEl = useTemplateRef<HTMLElement>('rootEl');
+const panes = useTemplateRef<InstanceType<typeof WorkspacePanes>>('panes');
+const viewLabel = computed(() => tabCount(activeTab.value)?.label ?? '');
+const searchLabel = computed(() => activeTab.value === 'sessions' ? t('workbench.workspaceSearch') : t('workbench.viewSearch', { view: viewLabel.value }));
+const sessionCount = computed(() => workspaceCounts.value.shown === workspaceCounts.value.total ? String(workspaceCounts.value.shown) : `${workspaceCounts.value.shown}/${workspaceCounts.value.total}`);
 const filterTitle = computed(() => {
   const shortcut = shortcutLabel('sidebar.search');
-  return shortcut ? `${t('workbench.filter')} (${shortcut})` : t('workbench.filter');
+  return shortcut ? `${searchLabel.value} (${shortcut})` : searchLabel.value;
+});
+useInboxSidebarContext(() => {
+  const tab = treeTab.value, query = treeQuery.value, expanded = directory.value, percent = panes.value?.percent;
+  const layout = sessionLayout.value, savedView = activeSessionViewId.value, filters = sessionQuickFilters.value;
+  const scroll = new Map(Array.from(rootEl.value?.querySelectorAll<HTMLElement>('[data-workspace-scroll]') ?? [], (el) => [el.dataset.workspaceScroll, el.scrollTop]));
+  return () => {
+    treeTab.value = tab;
+    treeQuery.value = query;
+    directory.value = expanded;
+    sessionLayout.value = layout;
+    activeSessionViewId.value = savedView;
+    sessionQuickFilters.value = filters;
+    void nextTick(() => {
+      if (panes.value && percent !== undefined) panes.value.percent = percent;
+      rootEl.value?.querySelectorAll<HTMLElement>('[data-workspace-scroll]').forEach((el) => { el.scrollTop = scroll.get(el.dataset.workspaceScroll) ?? 0; });
+    });
+  };
 });
 const filterInput = useTemplateRef<InstanceType<typeof UiInput>>('filterInput');
 
-function clearFilter(event: KeyboardEvent) {
+function clearFilter() {
   treeQuery.value = '';
-  if (event.target instanceof HTMLElement) event.target.blur();
+  filterInput.value?.focus();
 }
 
 function clearFilterButton() {
@@ -136,11 +162,22 @@ const moreItems = computed(() => {
 </script>
 
 <template>
-  <section class="project-tree" data-testid="project-tree">
-    <div class="head">
+  <section ref="rootEl" class="project-tree" data-testid="project-tree">
+    <div class="filter-row">
+    <label class="filter">
+      <Search :size="14" class="filter-glyph" aria-hidden="true" />
+      <UiInput ref="filterInput" class="filter-field vr-outline-field" size="small" v-model="treeQuery" v-tooltip="filterTitle" :placeholder="t('common.search')" :aria-label="searchLabel" data-testid="tree-filter" @keydown.esc="clearFilter" />
+      <VButton v-if="treeQuery" class="icon filter-clear" text severity="secondary" size="small" :aria-label="t('workbench.clearFilter')" data-testid="tree-filter-clear" @click="clearFilterButton">
+        <template #icon><X :size="14" /></template>
+      </VButton>
+    </label>
+    <SessionViewControls v-if="!workspace && activeTab === 'sessions'" :projects="projectOptions" />
+    </div>
+    <div v-if="shownTabs.length > 1" class="head">
       <div class="tabs-box">
-        <div v-if="shownTabs.length > 1" class="tabs" :data-n="shownTabs.length">
-          <VSelectButton variant="navigation" class="tabs-select" :model-value="activeTab" :options="tabOptions" :label="t('workbench.tabs')" @update:model-value="selectTab">
+        <div v-if="shownTabs.length > 1" class="tabs" :data-n="shownTabs.length" :data-large-count="shownTabs.some(tab => (tab.count ?? 0) > 99)">
+          <VSelect class="compact-view" :model-value="activeTab" :options="tabOptions" option-label="label" option-value="value" :aria-label="t('workbench.workspaceView')" data-testid="workspace-view" @update:model-value="selectTab" />
+          <VSelectButton variant="navigation" class="tabs-select" :model-value="activeTab" :options="tabOptions" :label="t('workbench.workspaceView')" @update:model-value="selectTab">
             <template #option="{ option }">
               <component :is="tabIcons[option.value as keyof typeof tabIcons]" :size="13" class="tab-icon" />
               <span class="tab-label">{{ option.label }}</span>
@@ -150,27 +187,18 @@ const moreItems = computed(() => {
         </div>
       </div>
     </div>
-    <InboxSection v-if="withInbox" class="pinned-inbox" pinned />
-    <div class="filter-row">
-    <label class="filter">
-      <Search :size="14" class="filter-glyph" aria-hidden="true" />
-      <UiInput ref="filterInput" class="filter-field vr-outline-field" size="small" v-model="treeQuery" v-tooltip="filterTitle" :placeholder="t('workbench.filter')" :aria-label="t('workbench.filter')" data-testid="tree-filter" @keydown.esc="clearFilter" />
-      <VButton v-if="treeQuery" class="icon filter-clear" text severity="secondary" size="small" :aria-label="t('workbench.clearFilter')" data-testid="tree-filter-clear" @click="clearFilterButton">
-        <template #icon><X :size="14" /></template>
-      </VButton>
-    </label>
-    <SessionViewControls v-if="activeTab === 'sessions'" :projects="projectOptions" />
-    </div>
-    <div class="scroll">
-      <NavNotices />
-      <MrSessionNotice v-for="run in mrSession.runs.value.values()" :key="run.id" :run="run">
-        <template #project="{ repo }"><RepoActions :repo="repo" /></template>
-      </MrSessionNotice>
-      <ChannelsSection v-if="activeTab === 'sessions'" :query="treeQuery" />
-      <div v-if="activeTab === 'sessions'" class="section-head" data-testid="project-tree-head">
-        <SectionToggle v-if="treeShown" :label="t('workbench.tree')" :expanded="projectsOpen" :disabled="filtering" data-testid="project-tree-toggle" @click="treeProjectsCollapsed = !treeProjectsCollapsed" />
-        <span v-else class="section-title">{{ t('workbench.sessions') }}</span>
-        <span class="section-actions">
+    <InboxReturn v-if="withInbox" />
+    <WorkspacePanes ref="panes" :label="viewLabel" :inbox-enabled="workspace" @focus-search="filterInput?.focus()">
+      <template #default="{ bodyCollapsed }">
+      <div v-if="workspace" class="view-controls">
+        <span class="result-count" :aria-label="t('workbench.sessionCount', { count: sessionCount })" data-testid="workspace-session-count">{{ sessionCount }}</span>
+        <SessionViewControls :projects="projectOptions" />
+      </div>
+      <div v-if="workspace" v-show="!bodyCollapsed" class="scroll" data-workspace-scroll="sessions"><WorkspaceSessions /></div>
+      <div v-if="activeTab === 'sessions'" class="section-head" :class="{ 'directory-head': workspace }" data-testid="project-tree-head">
+        <SectionToggle v-if="workspace" :label="t('workbench.tree')" :expanded="directory" data-testid="workspace-directory" @click="directory = !directory" />
+        <SectionToggle v-else-if="treeShown" :label="t('workbench.tree')" :expanded="projectsOpen" :disabled="filtering" data-testid="project-tree-toggle" @click="treeProjectsCollapsed = !treeProjectsCollapsed" />
+        <span v-if="!workspace || directory" class="section-actions">
           <VButton v-if="moreItems.length" class="icon more" text severity="secondary" size="small" :aria-label="t('workbench.more')" aria-haspopup="menu" data-testid="tree-more" @click="moreMenu?.show($event)">
             <template #icon><Ellipsis :size="14" /></template>
           </VButton>
@@ -180,9 +208,14 @@ const moreItems = computed(() => {
         </span>
       </div>
       <ProjectActions v-if="activeTab === 'sessions' && addWorkspaceId" ref="projectAdd" :workspace-id="addWorkspaceId" bare @added="treeProjectsCollapsed = false" />
+      <div v-show="!workspace || directory" class="scroll" :class="{ directory: workspace }" data-workspace-scroll="directory">
+      <NavNotices />
+      <MrSessionNotice v-for="run in mrSession.runs.value.values()" :key="run.id" :run="run">
+        <template #project="{ repo }"><RepoActions :repo="repo" /></template>
+      </MrSessionNotice>
       <ExplorerTree
-        v-show="activeTab !== 'sessions' || !treeShown || projectsOpen"
-        :nodes="nodes"
+        v-show="workspace || activeTab !== 'sessions' || !treeShown || projectsOpen"
+        :nodes="workspace ? projectNodes : nodes"
         :storage-key="`berth.tree.expanded.${activeTab}`"
         :label="t('workbench.tree')"
         :selected="selected"
@@ -292,7 +325,10 @@ const moreItems = computed(() => {
           <p v-else class="empty" data-testid="tree-empty">{{ filtering ? t('workbench.nothingFound') : t('workbench.empty') }}</p>
         </template>
       </ExplorerTree>
-    </div>
+      </div>
+      </template>
+    </WorkspacePanes>
+    <ChannelsSection v-if="withInbox || activeTab === 'sessions'" class="sidebar-channels" :query="activeTab === 'sessions' ? treeQuery : ''" />
     <VContextMenu ref="moreMenu" :model="moreItems">
       <template #item="{ item, props: itemProps }">
         <a v-bind="itemProps.action" v-tooltip="item.title" :data-testid="`tree-more-${item.key}`">
@@ -395,31 +431,28 @@ const moreItems = computed(() => {
   text-overflow: ellipsis;
 }
 
+.compact-view { display: none; width: 100%; min-width: 0; }
+@container tabs (max-width: 20em) {
+  .tabs .compact-view { display: flex; }
+  .tabs .tabs-select { display: none; }
+}
+@container tabs (max-width: 24em) {
+  .tabs[data-n='4'] .compact-view { display: flex; }
+  .tabs[data-n='4'] .tabs-select { display: none; }
+}
 @container tabs (max-width: 27em) {
-  .tabs[data-n='4'] .tab-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-  }
-
-  .tabs[data-n='4'] .tab-icon {
-    display: block;
-  }
+  .tabs[data-n='4'][data-large-count='true'] .compact-view { display: flex; }
+  .tabs[data-n='4'][data-large-count='true'] .tabs-select { display: none; }
 }
-
-@container tabs (max-width: 21em) {
-  .tabs:not([data-n='4']) .tab-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-  }
-
-  .tabs:not([data-n='4']) .tab-icon {
-    display: block;
-  }
+@container tabs (max-width: 23em) {
+  .tabs[data-large-count='true'] .compact-view { display: flex; }
+  .tabs[data-large-count='true'] .tabs-select { display: none; }
 }
+.directory-head { border-top: 1px solid var(--vr-color-border); }
+.scroll.directory { flex: 0 1 auto; max-height: 36%; }
+.sidebar-channels { flex: 0 1 auto; min-height: 0; max-height: min(30%, 14em); margin: 0 var(--vr-space-1); overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--vr-color-border); }
+.view-controls { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--vr-space-1); min-height: 30px; padding-inline: var(--vr-space-2); }
+.result-count { color: var(--vr-color-text-muted); font-size: var(--vr-font-size-xs); font-variant-numeric: tabular-nums; }
 
 .icon {
   flex: none;
@@ -443,16 +476,12 @@ const moreItems = computed(() => {
   }
 }
 
-.pinned-inbox {
-  flex: none;
-  margin-inline: var(--vr-space-1);
-}
-
 .scroll {
   flex: 1;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0 var(--vr-space-1) var(--vr-space-2);
 }
 
@@ -508,22 +537,14 @@ const moreItems = computed(() => {
   align-items: center;
   justify-content: space-between;
   gap: var(--vr-space-1);
+  flex: none;
   height: 28px;
-  padding-left: 0;
-}
-
-.section-title {
-  min-width: 0;
-  overflow: hidden;
-  font-size: var(--vr-font-size-xs);
-  font-weight: 500;
-  color: var(--vr-color-text-muted);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  margin-inline: var(--vr-space-1);
 }
 
 .section-actions {
   display: inline-flex;
+  margin-inline-start: auto;
   flex: none;
   align-items: center;
   gap: 2px;

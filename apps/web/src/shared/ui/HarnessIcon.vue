@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { profileFamily } from '../api/providers';
 import { t } from '../lib/i18n/i18n';
 import antigravity from './assets/agents/antigravity.svg';
 import claude from './assets/agents/claude.svg';
@@ -11,7 +12,7 @@ const BRAND = { antigravity, claude, codex, grok };
 type BrandedAgent = keyof typeof BRAND;
 const normalized = computed(() => {
   const key = props.harness.toLowerCase().replace(/^acp:/, '');
-  return key === 'grok_build' ? 'grok' : key === 'agy' ? 'antigravity' : key;
+  return key === 'grok_build' ? 'grok' : key === 'agy' ? 'antigravity' : profileFamily(key) ?? key;
 });
 const isBranded = (key: string): key is BrandedAgent => Object.hasOwn(BRAND, key);
 const brand = computed(() => isBranded(normalized.value) ? BRAND[normalized.value] : undefined);

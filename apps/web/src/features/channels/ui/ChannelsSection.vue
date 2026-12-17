@@ -146,7 +146,7 @@ async function create() {
 </script>
 
 <template>
-  <section v-if="settings['daemon.channels'] && (onHub || localChannels.length) && (!filtering || shown.length || localShown.length)" class="channels" data-testid="channels-section">
+  <section v-if="settings['daemon.channels'] && (onHub || localChannels.length) && (!filtering || shown.length || localShown.length)" class="channels" :aria-label="t('attention.channels.title')" data-testid="channels-section">
     <div class="head">
       <SectionToggle :label="t('attention.channels.title')" :expanded="open" :aria-disabled="filtering" :aria-label="t('attention.channels.toggle')" data-testid="channels-toggle" @click="toggle">
         <VBadge v-if="shown.length" :value="shown.length" severity="secondary" size="small" />

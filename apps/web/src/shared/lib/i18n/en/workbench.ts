@@ -1,4 +1,9 @@
 export const workbench = {
+  workspaceView: 'Workspace view',
+  workspaceSearch: 'Search Inbox and Sessions',
+  viewSearch: 'Search {view}',
+  sessionCount: 'Sessions: {count}',
+  inboxHeight: 'Inbox height',
   sessionView: {
     saveAsView: 'Save as view',
     saveAsHint: 'Saves the selected statuses, projects and agents with this view.',
