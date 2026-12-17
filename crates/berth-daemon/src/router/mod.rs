@@ -51,6 +51,14 @@ pub struct ProviderErrors {
 }
 
 impl ProviderErrors {
+    #[cfg(test)]
+    pub(crate) fn set_test_rules(&self, toml: &str) {
+        let mtime = std::fs::metadata(router_path())
+            .and_then(|m| m.modified())
+            .ok();
+        *self.rules.lock().unwrap() = Some((mtime, Arc::new(rules::parse(toml).unwrap())));
+    }
+
     pub fn get(&self, id: &AgentId) -> Option<ProviderError> {
         self.errors.lock().unwrap().get(id).map(|(e, _)| e.clone())
     }
@@ -283,15 +291,28 @@ impl Daemon {
         }
     }
 
-    pub(crate) fn clear_chat_role_error(&self, id: &AgentId) {
-        if role_run::pending_launch(&self.store, id)
-            .ok()
-            .flatten()
-            .is_some()
+    pub(crate) fn clear_chat_route_error(&self, id: &AgentId) {
+        self.provider_errors.auto.turn_started(id);
+        self.forget_limit_stop(id);
+    }
+
+    pub(crate) fn note_chat_usage_limit(self: &Arc<Self>, id: &AgentId, found: DetectedError) {
+        let Ok(Some(agent)) = self.store.get_agent(id) else {
+            return;
+        };
+        if !agent.is_ended()
+            && !agent.archived
+            && matches!(role_run::has_launch(&self.store, id), Ok(false))
         {
-            self.provider_errors.auto.turn_started(id);
-            self.forget_limit_stop(id);
+            self.set_provider_error(&agent, found, Source::TurnEnd);
+            self.auto_route(&agent);
         }
+    }
+
+    fn chat_limit_can_route(&self, agent: &Agent, error: Option<&ProviderError>) -> bool {
+        agent.status == AgentStatus::Finished
+            && error.is_some_and(|error| error.kind == ProviderErrorKind::UsageLimit)
+            && matches!(role_run::has_launch(&self.store, &agent.id), Ok(false))
     }
 
     pub(crate) fn note_chat_role_failure(
@@ -372,7 +393,9 @@ impl Daemon {
         let role = role_run::pending_launch(&self.store, &agent.id)
             .ok()
             .flatten();
-        if (role.is_none() && agent.backend == Backend::Chat)
+        if (role.is_none()
+            && agent.backend == Backend::Chat
+            && !self.chat_limit_can_route(agent, error.as_ref()))
             || role.as_ref().is_some_and(|launch| {
                 error.is_none()
                     || launch.is_provisional()
@@ -472,7 +495,10 @@ impl Daemon {
         let role = role_run::pending_launch(&self.store, &agent.id)
             .ok()
             .flatten();
-        if (role.is_some() && error.is_none()) || (agent.backend == Backend::Chat && role.is_none())
+        if (role.is_some() && error.is_none())
+            || (agent.backend == Backend::Chat
+                && role.is_none()
+                && !self.chat_limit_can_route(agent, error.as_ref()))
         {
             return;
         }
@@ -494,6 +520,7 @@ impl Daemon {
         }
         let still_current = || {
             !self.shutdown.is_cancelled()
+                && self.provider_errors.router_file().is_auto()
                 && self.provider_errors.get(id).as_ref() == error.as_ref()
                 && role.as_ref().is_none_or(|expected| {
                     role_run::pending_launch(&self.store, id)
@@ -859,10 +886,19 @@ impl Daemon {
         let model = clean_model(model)?;
         let error = self.provider_errors.get(id);
         let transcript = self.transcript_path(id);
-        let conversation = transcript
-            .as_deref()
-            .map(handoff::conversation)
-            .unwrap_or_default();
+        let chat = if old.backend == Backend::Chat {
+            handoff::chat_conversation(self.acp_transcript(id, 0)?)
+        } else {
+            handoff::Conversation::default()
+        };
+        let conversation = if chat.first_prompt.is_none() && chat.recent.is_empty() {
+            transcript
+                .as_deref()
+                .map(handoff::conversation)
+                .unwrap_or_default()
+        } else {
+            chat
+        };
         let worktree = self.store.get_worktree(&old.worktree_id)?;
         let git = match &worktree {
             Some(w) => handoff::git_state(&w.path).await,

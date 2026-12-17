@@ -1,3 +1,4 @@
+use berth_core::acp::{AcpItem, AcpItemAt};
 use berth_core::platform::NoWindow;
 use berth_core::{Agent, ProviderError};
 use std::io::{Read, Seek, SeekFrom};
@@ -14,6 +15,25 @@ const GIT_MAX_CHARS: usize = 1500;
 pub struct Conversation {
     pub first_prompt: Option<String>,
     pub recent: Vec<String>,
+}
+
+pub fn chat_conversation(items: Vec<AcpItemAt>) -> Conversation {
+    let mut conversation = Conversation::default();
+    for item in items {
+        match item.item {
+            AcpItem::User { text, .. } if !text.trim().is_empty() => {
+                conversation.first_prompt.get_or_insert(text);
+            }
+            AcpItem::Assistant { text } if !text.trim().is_empty() => {
+                if conversation.recent.len() == RECENT_TURNS {
+                    conversation.recent.remove(0);
+                }
+                conversation.recent.push(text);
+            }
+            _ => {}
+        }
+    }
+    conversation
 }
 
 pub struct Handoff<'a> {

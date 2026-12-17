@@ -306,7 +306,7 @@ impl Daemon {
             let pushed = daemon.acp_push(&agent_id, &live, item);
             *live.prompt_item.lock().unwrap() = pushed;
             daemon.apply_hook_event(&agent_id, HookEvent::UserPromptSubmit, Some(sid.clone()));
-            daemon.clear_chat_role_error(&agent_id);
+            daemon.clear_chat_route_error(&agent_id);
             if !notice {
                 live.fire_shared_hooks(Fired::prompt(&sid, &prompt));
             }
@@ -394,6 +394,9 @@ impl Daemon {
                 other => other.map(|r| info(format!("The turn stopped: {r}"))),
             },
         };
+        let usage_limit = notice
+            .as_ref()
+            .and_then(crate::router::limit_continue::chat_stop);
         if let Some(notice) = notice {
             self.acp_push(agent_id, live, notice);
         }
@@ -409,6 +412,9 @@ impl Daemon {
         };
         self.settle_acp_role_report(agent_id, provider_failure);
         self.acp_start_queued(agent_id, live, sid).await;
+        if let Some(limit) = usage_limit.filter(|_| !live.turn_open.load(Ordering::SeqCst)) {
+            self.note_chat_usage_limit(agent_id, limit);
+        }
     }
 
     async fn acp_start_queued(

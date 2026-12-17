@@ -98,6 +98,82 @@ async fn a_turn_finishes_only_after_the_answer_sent_before_its_reply() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chat_usage_limit_offers_a_route_for_manual_confirmation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (daemon, worktree, _) = daemon_in(tmp.path()).await.unwrap();
+    daemon.provider_errors.set_test_rules(
+        r#"
+schema_version = 1
+mode = "suggest"
+[[rule]]
+id = "fallback"
+when = { provider_error = { kinds = ["usage_limit"] } }
+then = [{ continue_in = { kind = "codex" } }]
+"#,
+    );
+    let mut events = daemon.events.subscribe();
+    let script_path = tmp.path().join("limited.json");
+    let script = json!([
+        {"expect": "initialize", "result": {"protocolVersion": 1, "agentCapabilities": {}, "authMethods": []}},
+        {"expect": "session/new", "result": {"sessionId": "mock-1"}},
+        {"expect": "session/prompt", "error": {"code": 429, "message": "Weekly usage limit reached"}}
+    ]);
+    std::fs::write(&script_path, script.to_string()).unwrap();
+    let agent = AgentId::generate();
+    daemon
+        .create_acp_agent_with(
+            agent.clone(),
+            worktree,
+            "mock".into(),
+            AcpProvider {
+                id: "claude".into(),
+                name: "Mock Claude".into(),
+                command: std::env::current_exe().unwrap().display().to_string(),
+                args: mock_agent_args(&script_path),
+                driver: berth_core::acp::ACP_DRIVER.into(),
+                enabled: true,
+            },
+            false,
+            None,
+            None,
+            Arc::new(DaemonHost {
+                agent: agent.clone(),
+            }),
+        )
+        .unwrap();
+    daemon
+        .acp_prompt(&agent, "continue the task")
+        .await
+        .unwrap();
+
+    let session = tokio::time::timeout(EVENT_WAIT, async {
+        loop {
+            if let ServerEvent::EntityUpserted {
+                entity: berth_core::Entity::Agent(row),
+            } = events.recv().await.unwrap()
+            {
+                if row.id == agent && row.route_suggestion.is_some() {
+                    break row;
+                }
+            }
+        }
+    })
+    .await
+    .expect("a chat stopped by its quota should offer a route even without a reset time");
+
+    assert_eq!(session.status, AgentStatus::Finished);
+    assert_eq!(
+        session.route_suggestion.unwrap().action,
+        berth_core::RouteAction::ContinueIn {
+            kind: berth_core::AgentKind::Codex,
+            model: None,
+        }
+    );
+    assert!(!daemon.store.was_routed_on(&agent).unwrap());
+    daemon.acp.kill(&agent);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_shared_hook_runs_when_a_chat_agents_tool_call_completes_and_its_turn_ends() {
     let tmp = tempfile::tempdir().unwrap();
     let (daemon, worktree, _) = daemon_in(tmp.path()).await.unwrap();

@@ -31,6 +31,7 @@
 - Fixed missing conversation history when switching an agent from terminal to chat
 
 - Fixed standalone `uh` and `э` fillers being sent in chat and voice prompts
+- Fixed the LLM Router ignoring chats stopped by a provider usage limit
 ## 0.29.0 (2026-12-16)
 
 - Added multiple Codex subscription accounts and account switching in an existing desktop chat
