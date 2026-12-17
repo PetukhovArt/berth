@@ -60,6 +60,7 @@ static KNOWN_HUBS: LazyLock<Mutex<HashMap<String, HubVersion>>> = LazyLock::new(
 pub struct HubClient {
     endpoint: Endpoint,
     token: String,
+    channel_write_check: Option<fn() -> Result<()>>,
 }
 
 fn percent_encode(s: &str) -> String {
@@ -103,10 +104,21 @@ impl HubClient {
         Ok(Self {
             endpoint: Endpoint::parse(url, extra_ca)?,
             token: token.to_string(),
+            channel_write_check: None,
         })
     }
 
+    pub fn with_channel_write_check(mut self, check: fn() -> Result<()>) -> Self {
+        self.channel_write_check = Some(check);
+        self
+    }
+
     async fn call(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
+        if let Some(check) = self.channel_write_check {
+            if method == "POST" && matches!(path, "/channels" | "/events" | "/notes") {
+                check()?;
+            }
+        }
         let (status, body) = self.exchange(method, path, body).await?;
         if status >= 300 {
             bail!("hub: {} ({status})", body.trim());

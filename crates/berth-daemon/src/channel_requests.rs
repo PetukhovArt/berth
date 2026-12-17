@@ -13,6 +13,7 @@ use rusqlite::params;
 use tokio::sync::broadcast;
 
 use crate::channels::{hub, mark, own};
+use crate::config::Config;
 use crate::hub_stream::HubPush;
 use crate::registry::Daemon;
 use crate::store::Store;
@@ -443,6 +444,9 @@ impl Daemon {
 
     async fn requests_pass(self: &Arc<Self>, tracked: &mut Tracked) -> bool {
         let pending: Requests = self.feedback.all().into_iter().collect();
+        if !Config::load().channels {
+            return !pending.is_empty() || !tracked.posted.is_empty();
+        }
         tracked.quiet.retain(|agent, request| {
             pending
                 .get(agent)

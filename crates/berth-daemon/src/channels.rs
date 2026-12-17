@@ -1,9 +1,12 @@
 use crate::config::Config;
 use crate::embedded_hub;
+use crate::hub_session::TeamHub;
 use crate::registry::Daemon;
 use crate::store::Store;
 use anyhow::{bail, Result};
-use berth_core::{AgentId, ChannelEvent, ChannelPresent, ChannelSummary, ChannelTouching};
+use berth_core::{
+    host_text, AgentId, ChannelEvent, ChannelPresent, ChannelSummary, ChannelTouching,
+};
 use berth_hub::client::HubClient;
 use berth_hub::{Event, MENTION_TAG};
 use serde::{de::DeserializeOwned, Serialize};
@@ -14,13 +17,24 @@ use std::sync::Mutex;
 pub(crate) fn hub() -> Result<HubClient> {
     let config = Config::load();
     match embedded_hub::team(&config) {
-        Some(team) => HubClient::trusting(
-            &team.url,
-            &team.token,
-            config.hub_ca.as_deref().map(Path::new),
-        ),
+        Some(team) => team_client(&team, &config),
         None => embedded_hub::client(),
     }
+}
+
+pub(crate) fn team_client(team: &TeamHub, config: &Config) -> Result<HubClient> {
+    let ca = config.hub_ca.as_deref().map(Path::new);
+    Ok(HubClient::trusting(&team.url, &team.token, ca)?.with_channel_write_check(check_writes))
+}
+
+pub(crate) fn check_writes() -> Result<()> {
+    if !Config::load().channels {
+        bail!(host_text!(
+            "daemon.channelsOff",
+            "Channels are off in Berth settings"
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn hub_key() -> String {

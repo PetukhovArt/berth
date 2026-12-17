@@ -21,6 +21,7 @@
 - Fixed Codex plugin skills missing from the chat slash menu and enabled manual invocation from chat
 - Fixed Codex chat losing inline skill names and instructions in follow-up messages sent during a turn
 - Fixed opening session changes in a range that hid committed work shown in the header totals
+- Fixed disabled Channels still being created or receiving messages, including automatic turn summaries
 
 ## 0.29.0 (2026-12-16)
 

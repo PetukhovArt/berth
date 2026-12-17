@@ -63,6 +63,7 @@ const CHANNELS_SEEN_BY: &str = "SELECT channel FROM channel_members WHERE member
 pub struct Store {
     pub(crate) db: Connection,
     pub(crate) personal_hub: bool,
+    pub(crate) channel_write_check: Option<fn() -> Result<()>>,
     pub(crate) keyring: Keyring,
     pub(crate) sandboxes: Arc<Sandboxes>,
 }
@@ -135,6 +136,7 @@ impl Store {
         Ok(Self {
             db,
             personal_hub: false,
+            channel_write_check: None,
             keyring: Keyring::Unset,
             sandboxes: Arc::default(),
         })
@@ -225,6 +227,9 @@ impl Store {
     }
 
     pub fn create_channel(&self, key: &str, creator: &str) -> Result<()> {
+        if let Some(check) = self.channel_write_check {
+            check()?;
+        }
         if key.trim().is_empty() {
             bail!("empty channel key");
         }
@@ -306,6 +311,9 @@ impl Store {
         content: &str,
         tags: &[Vec<String>],
     ) -> Result<Event> {
+        if let Some(check) = self.channel_write_check {
+            check()?;
+        }
         if !self.can_access(key, author)? {
             bail!("not a member of this channel");
         }

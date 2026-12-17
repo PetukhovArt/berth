@@ -283,6 +283,7 @@ export const host = {
     definitionScope: 'scope `{scope}` не `personal`, не `workspace:<id>` и не `org`',
     definitionUnreadable: 'Definition `{definition}` не читается: {reason}',
     definitionWaitsForOwner: 'изменение Definition `{name}` ({scope}) ждёт, пока владелец одобрит его в Inbox',
+    channelsOff: 'Каналы выключены в настройках Berth',
     entryEmpty: 'пустая запись',
     extensionReadOnly: 'Расширения этого агента здесь только для чтения',
     skillConflict: 'Навык `{name}` конфликтует с командой; переименуйте его вручную и выполните /reload',

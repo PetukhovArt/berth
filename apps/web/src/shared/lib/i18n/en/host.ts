@@ -283,6 +283,7 @@ export const host = {
     definitionScope: 'scope `{scope}` is not `personal`, `workspace:<id>` or `org`',
     definitionUnreadable: 'the Definition `{definition}` cannot be read: {reason}',
     definitionWaitsForOwner: 'the change to Definition `{name}` ({scope}) waits for your owner to approve it in the Inbox',
+    channelsOff: 'Channels are off in Berth settings',
     entryEmpty: 'the post is empty',
     extensionReadOnly: 'Extensions for this agent are read-only here',
     skillConflict: 'Skill `{name}` conflicts with a command; rename it manually and run /reload',

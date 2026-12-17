@@ -87,13 +87,17 @@ impl Daemon {
 
     async fn post_turn_summary(self: Arc<Self>, agent: AgentId, start: i64) {
         tokio::time::sleep(ANSWER_SETTLE).await;
+        let config = Config::load();
+        if !config.channels {
+            return;
+        }
         let coordinator = crate::coordinator::work_item(&self.store, &agent).is_some();
         let foreman = coordinator
             || crate::front_door::foreman_channel(&self.store, &agent)
                 .ok()
                 .flatten()
                 .is_some();
-        if !(Config::load().turn_summary || foreman)
+        if !(config.turn_summary || foreman)
             || posted_since(&agent, start)
             || self.reports_through_its_rule(&agent)
         {

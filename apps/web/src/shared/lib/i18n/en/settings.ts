@@ -397,7 +397,7 @@ export const settings = {
     },
     daemonChannels: {
       label: 'Use Channels',
-      description: 'Agents are told to post questions and results to the Channel of their task with `berth post`. Off, agents are not told about it, `berth post` posts nothing and the Channels section is hidden. Stored in the berth config.',
+      description: 'Allow Berth on this machine to create channels and post messages, including automatic turn summaries. Switching this off also hides the Channels section.',
     },
     daemonContinueAfterLimit: {
       label: 'Continue agents when their usage limit resets',

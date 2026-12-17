@@ -77,6 +77,7 @@ async fn launch(store: &Store) -> Result<Running> {
         berth_hub::Options {
             personal_hub: true,
             secret_key: berth_hub::SecretKey::BesideDatabase,
+            channel_write_check: Some(crate::channels::check_writes),
             ..berth_hub::Options::default()
         },
     )

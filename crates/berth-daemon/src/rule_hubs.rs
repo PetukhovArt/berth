@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use anyhow::{anyhow, Result};
 use berth_hub::client::HubClient;
 
@@ -15,8 +13,7 @@ impl RuleHubs {
     pub(crate) fn now() -> RuleHubs {
         let config = Config::load();
         let team = embedded_hub::team(&config).map(|team| {
-            let ca = config.hub_ca.as_deref().map(Path::new);
-            let client = HubClient::trusting(&team.url, &team.token, ca);
+            let client = crate::channels::team_client(&team, &config);
             (team.url, client)
         });
         RuleHubs {

@@ -81,6 +81,7 @@ pub struct Options {
     pub protocol: u32,
     pub personal_hub: bool,
     pub secret_key: SecretKey,
+    pub channel_write_check: Option<fn() -> Result<()>>,
 }
 
 impl Default for Options {
@@ -94,6 +95,7 @@ impl Default for Options {
             protocol: HUB_PROTOCOL,
             personal_hub: false,
             secret_key: SecretKey::Unset,
+            channel_write_check: None,
         }
     }
 }
@@ -158,6 +160,7 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
     let auth = Arc::new(Auth::new(auth)?);
     let mut store = Store::open(db)?;
     store.personal_hub = options.personal_hub;
+    store.channel_write_check = options.channel_write_check;
     store.keyring = Keyring::of(secret_key, db);
     store.sandboxes = Arc::new(Sandboxes::beside(db, sandboxes));
     let admin_token = store.admin_token(options.admin_token)?;
