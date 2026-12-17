@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import families from '../../../shared/lib/model-catalog/families.json';
 import { computed, useTemplateRef } from 'vue';
 import { ChevronDown } from '../../../shared/ui/icons';
 import { VButton, VListbox, VPickerPopover, VTag, vTooltip } from '../../../shared/ui/kit';
@@ -18,20 +19,21 @@ const MODE_NAMES: Readonly<Record<string, PlainKey>> = {
 };
 const MODE_SEVERITY: Readonly<Record<string, 'info' | 'danger'>> = { plan: 'info', bypassPermissions: 'danger' };
 
-type ModelTier = 'deep' | 'flagship' | 'balanced' | 'fast';
+type ModelTier = 'max' | 'pro' | 'balanced' | 'fast';
 const TIER_SEVERITY: Readonly<Record<ModelTier, 'warn' | 'info' | 'secondary' | 'success'>> = {
-  deep: 'warn',
-  flagship: 'info',
+  max: 'warn',
+  pro: 'info',
   balanced: 'secondary',
   fast: 'success',
 };
 
 function tierOf(value: string, label: string, description?: string | null): ModelTier | null {
-  const hay = (value === 'default' && description ? description : `${value} ${label}`).toLowerCase();
-  if (/\b(fable|orchestrator|terra|heavy)\b/.test(hay) || hay.includes('fable') || hay.includes('orchestrator') || hay.includes('terra')) return 'deep';
-  if (/\b(haiku|luna|hydrogen|flash|mini|lite|spark|fast)\b/.test(hay) || hay.includes('haiku') || hay.includes('luna') || hay.includes('hydrogen')) return 'fast';
-  if (/\b(opus|astra|neon|pro)\b/.test(hay) || hay.includes('opus') || hay.includes('astra') || hay.includes('neon') || /\bgrok-[34]\b/.test(hay)) return 'flagship';
-  if (/\b(sonnet|sol|carbon)\b/.test(hay) || hay.includes('sonnet') || hay.includes('carbon') || /-sol\b/.test(hay)) return 'balanced';
+  const source = value === 'default' ? description ?? label : `${value} ${label}`;
+  const words = source.toLowerCase().split(/[^a-z0-9]+/);
+  if (words.includes('orchestrator')) return null;
+  const key = words.find((word): word is keyof typeof families => Object.hasOwn(families, word));
+  if (key) return families[key].tier as ModelTier;
+  if (words.includes('grok')) return words.includes('heavy') ? 'max' : words.includes('fast') ? 'fast' : 'pro';
   return null;
 }
 

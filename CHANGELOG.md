@@ -4,6 +4,8 @@
 
 - Added skill descriptions to chat prompts for skills missing from the provider catalog, respecting manual-only settings
 
+- Changed model labels to follow the shared family catalog. Astra now shows Max, Sol shows Pro and Terra shows Balanced.
+
 - Changed Antigravity chat controls to show the tightest limit from each group in one compact button
 - Fixed missing top-edge resize control in the chat composer
 - Fixed missing immediate send feedback and restored drafts on failed sends

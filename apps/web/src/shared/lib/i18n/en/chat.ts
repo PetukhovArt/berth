@@ -240,8 +240,8 @@ export const chat = {
     },
   },
   modelTier: {
-    deep: 'Max',
-    flagship: 'Pro',
+    max: 'Max',
+    pro: 'Pro',
     balanced: 'Balanced',
     fast: 'Fast',
   },

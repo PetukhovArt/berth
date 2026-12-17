@@ -243,8 +243,8 @@ export const chat: Translation<typeof en> = {
     },
   },
   modelTier: {
-    deep: 'Max',
-    flagship: 'Pro',
+    max: 'Max',
+    pro: 'Pro',
     balanced: 'Баланс',
     fast: 'Быстрая',
   },
