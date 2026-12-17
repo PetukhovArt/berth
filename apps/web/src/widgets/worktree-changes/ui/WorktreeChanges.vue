@@ -22,7 +22,7 @@ const NO_FILES: DiffFile[] = [];
 
 const changes = shallowRef<Changes>({ kind: 'loading' });
 const refreshing = shallowRef(false);
-const scope = shallowRef<ChangesScope>('uncommitted');
+const scope = shallowRef<ChangesScope>('base');
 
 let generation = 0;
 
@@ -54,7 +54,7 @@ async function load() {
 watch(
   () => props.path,
   () => {
-    scope.value = 'uncommitted';
+    scope.value = 'base';
     changes.value = { kind: 'loading' };
     void load();
   },
