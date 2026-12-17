@@ -2,6 +2,7 @@
 import { nextTick, shallowRef, useTemplateRef } from 'vue';
 import { VButton, VTextarea } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
+import { stripSpeechFillers } from '../../../shared/lib/speechFillers';
 import type { AcpQueuedPrompt } from '../../../entities/session';
 import StoredAttachments from './StoredAttachments.vue';
 
@@ -20,7 +21,7 @@ async function startEdit() {
 }
 
 function save() {
-  const text = draft.value.trim();
+  const text = stripSpeechFillers(draft.value).trim();
   if (text && text !== props.item.prompt.text) emit('edit', props.item.id, text);
   editing.value = false;
 }

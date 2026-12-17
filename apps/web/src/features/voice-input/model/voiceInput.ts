@@ -1,5 +1,6 @@
 import { computed, shallowRef, watch } from 'vue';
 import { createDictation, type HoldToTalkIssue } from '../../../shared/lib/dictation';
+import { stripSpeechFillers } from '../../../shared/lib/speechFillers';
 import { useDock } from '../../../shared/model/dock';
 import { useSettings } from '../../../shared/config/settings/store';
 import { tr, type PlainKey } from '../../../shared/lib/i18n/translate';
@@ -121,15 +122,13 @@ export const voiceTranscript = wake.transcript;
 
 function heard(text: string) {
   if (!wakeKey.value) return;
-  if (armedAt.value && Date.now() - armedAt.value < ARMED_MS) {
-    armedAt.value = 0;
-    return deliver(wakeKey.value, text);
-  }
+  const armed = armedAt.value > 0 && Date.now() - armedAt.value < ARMED_MS;
   armedAt.value = 0;
-  const rest = afterPhrase(text, wakePhrase.value);
+  const rest = armed ? text : afterPhrase(text, wakePhrase.value);
   if (rest === null) return;
-  if (rest) return deliver(wakeKey.value, rest);
-  armedAt.value = Date.now();
+  const prompt = stripSpeechFillers(rest).trim();
+  if (prompt) return deliver(wakeKey.value, prompt);
+  if (!armed) armedAt.value = Date.now();
 }
 
 function resumeWake() {

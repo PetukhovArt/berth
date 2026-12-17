@@ -2,6 +2,7 @@ import { onBeforeUnmount, shallowRef } from 'vue';
 import { isDesktop } from '../../bridge';
 import { nativeEngine } from './nativeVoice';
 import { hostPlatform } from './platform';
+import { stripSpeechFillers } from './speechFillers';
 import type { DictationEngine, DraftContext, HoldToTalkIssue, Take } from './speechEngine';
 
 interface RecognitionResult {
@@ -154,13 +155,14 @@ export function createDictation(options: DictationOptions) {
   function finish(text: string, issue: HoldToTalkIssue | null, cleanupNotice?: string, errorMessage?: string) {
     const heldFor = Date.now() - startedAt;
     const free = handsFree;
+    const prompt = options.wakePhrase ? text : stripSpeechFillers(text).trim();
     reset();
     if (issue) options.onIssue(issue, errorMessage);
-    else if (!text) {
+    else if (!prompt) {
       if (!free) options.onIssue(heldFor < MIN_HOLD_MS ? 'short' : 'empty');
     } else {
       if (cleanupNotice) options.onCleanupNotice?.(cleanupNotice);
-      void options.onSend(text);
+      void options.onSend(prompt);
     }
     options.onSettled?.();
   }

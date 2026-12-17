@@ -10,6 +10,7 @@ import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { speechLang, useHoldToTalk, type HoldToTalkIssue } from '../../../shared/lib/dictation';
 import { cancelVoiceDownload, inlineVoiceDownload, voiceDownload, voiceSetup } from '../../../shared/lib/nativeVoice';
 import { acpGetExtensions, acpReload, AttachmentChip, ContextMeter, describeError, listSlashCommands, matchSlashCommands, uploadName, uploadSrc, useBerth, type AcpAttachmentUpload, type AcpChatCaps, type AcpConfigOption, type AcpMcpAction, type AcpMcpServer, type ContextFill, type PromptQuote, type SlashAction, type SlashCommand, type SlashSource, type TranscriptMessage, useAttachments } from '../../../entities/session';
+import { stripSpeechFillers } from '../../../shared/lib/speechFillers';
 import { useDock } from '../../../shared/model/dock';
 import { openSettings } from '../../../shared/model/nav';
 import { isAvailable, showViewInActivePanel } from '../../../features/session-view-switch';
@@ -363,7 +364,7 @@ async function reload() {
 async function sendDraft() {
   if (capturing.value || draftPending.value) return;
   const submittedDraft = draft.value;
-  const text = submittedDraft.trim();
+  const text = promptText.value;
   const isSlashCommand = text.startsWith('/');
   const action = actionOf(isSlashCommand ? text.slice(1) : undefined);
   if (action) {
@@ -432,7 +433,8 @@ function restore(texts: string[]) {
 defineExpose({ fill, restore, focus: () => input.value?.$el.focus(), notify: (text: string) => say(text, BLOCKED_NOTICE_MS) });
 
 const pendingAttachments = computed(() => attachments.pending.value.filter((entry) => !draftPending.value?.has(entry.id)));
-const canSend = computed(() => !!draft.value.trim() || pendingAttachments.value.length > 0);
+const promptText = computed(() => stripSpeechFillers(draft.value).trim());
+const canSend = computed(() => !!promptText.value || pendingAttachments.value.length > 0);
 
 function attach(files: FileList | null | undefined) {
   if (files?.length) void attachments.add(Array.from(files));

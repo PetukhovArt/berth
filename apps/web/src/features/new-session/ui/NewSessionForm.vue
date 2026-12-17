@@ -8,6 +8,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, SquareTerminal, X } 
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { chordJoiner, modifierGlyphs, onlyPrimaryPressed, primaryModifier, primaryPressed } from '../../../shared/lib/platform';
+import { stripSpeechFillers } from '../../../shared/lib/speechFillers';
 import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, openChannel, placeAgent, resolveLaunchChoice, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices, LaunchChoiceSelect, worktreesOfProject } from '../../../entities/session';
 import { SUBSCRIPTION_FAMILIES, isNamedProfile, isOfferedProvider, profileFamily, profileMatchesOrigin, useClaudeProjectOrigin, useProviders, type Provider } from '../../../shared/api/providers';
 import { useSessionTarget } from '../model/sessionTarget';
@@ -220,7 +221,7 @@ async function startDefinition(option: DefinitionOption, background: boolean) {
     const [worktree] = await location.resolve(['']);
     if (!worktree) return;
     const sessionName = name.value.trim() || defaultName.value;
-    const id = await startFromDefinition({ worktree, name: sessionName, definition: option.value, prompt: optional(prompt.value), autoTitle: sessionName === defaultName.value });
+    const id = await startFromDefinition({ worktree, name: sessionName, definition: option.value, prompt: optional(stripSpeechFillers(prompt.value)), autoTitle: sessionName === defaultName.value });
     const created = entitySessionRef(id);
     if (!created) emit('close');
     else if (background) startedInBackground(sessionName, created, 1);
@@ -246,7 +247,7 @@ async function place() {
       harness: acpProviderOf(kind.value) ?? kind.value,
       model: optional(model.value),
       effort: optional(effort.value),
-      prompt: withPromptFrame({ before: before.value, after: after.value }, prompt.value) ?? '',
+      prompt: withPromptFrame({ before: before.value, after: after.value }, stripSpeechFillers(prompt.value)) ?? '',
       on: where.target(),
       isolation: where.placedIsolation.value,
     });
@@ -272,7 +273,7 @@ async function submit(background = false) {
       const worktree = worktrees[index];
       if (!sessionName || !worktree) continue;
       const acpProvider = acpProviderOf(chosenKind);
-      const startingPrompt = withPromptFrame({ before: before.value, after: after.value }, prompt.value);
+      const startingPrompt = withPromptFrame({ before: before.value, after: after.value }, stripSpeechFillers(prompt.value));
       const uploads = acpProvider ? (props.uploads ?? []) : [];
       const id =
         chosenKind === 'terminal'
