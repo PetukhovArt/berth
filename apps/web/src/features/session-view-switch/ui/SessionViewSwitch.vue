@@ -8,10 +8,10 @@ import { changesSummary, lookupChanges } from '../model/worktreeChanged';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { isChat, useBerth } from '../../../entities/session';
 import { VButton, VSelectButton, useIsPhone, vTooltip } from '../../../shared/ui/kit';
-import { FileDiff, GitPullRequest, MessageSquare, MessagesSquare, SquareTerminal } from '../../../shared/ui/icons';
+import { ArrowLeft, FileDiff, GitPullRequest, MessageSquare, MessagesSquare, SquareTerminal } from '../../../shared/ui/icons';
 import { homeView, isAvailable, sessionViewModes, showView, talkViewOf, viewOf, worktreeOf, type SessionView, type SessionViewMode } from '../model/sessionView';
 
-const props = defineProps<{ panel: DockviewPanelApi; active: boolean; compact?: boolean; minimal?: boolean }>();
+const props = defineProps<{ panel: DockviewPanelApi; active: boolean; compact?: boolean; minimal?: boolean; history?: boolean }>();
 
 const berth = useBerth();
 const worktree = computed(() => worktreeOf(props.panel.id));
@@ -21,6 +21,7 @@ const summary = computed(() => worktree.value ? changesSummary(worktree.value.pa
 const changesTitle = computed(() => summary.value
   ? `${t('agents.sessionView.diff')} · ${t('forge.diff.fileCount', { count: summary.value.files })} · +${summary.value.additions} −${summary.value.deletions}`
   : t('agents.sessionView.diff'));
+const diffLabel = computed(() => props.history && current.value === 'diff' ? t('agents.sessionView.history') : changesTitle.value);
 let refresh: number | undefined;
 onMounted(() => {
   if (props.minimal) refresh = window.setInterval(() => {
@@ -77,6 +78,8 @@ const options = computed(() =>
   modes.value.map((mode) => ({ value: mode.view, label: viewLabel(mode), title: title(mode), testId: `tab-view-${mode.view}` })),
 );
 
+const mrLabel = computed(() => current.value === 'mr' ? t('agents.sessionView.history') : title(sessionViewModes.find((mode) => mode.view === 'mr')!));
+
 const selected = computed({
   get: () => current.value,
   set: (view: string | string[] | null | undefined) => {
@@ -91,9 +94,16 @@ const iconOf = (view: string) => ICONS[view as SessionView];
 </script>
 
 <template>
-  <VButton v-if="minimal && worktree" v-tooltip="changesTitle" class="diff-button" text severity="secondary" size="small" :aria-label="changesTitle" :aria-pressed="current === 'diff'" data-testid="tab-view-diff" @click="panel.setActive(); showView(panel.id, current === 'diff' ? talkViewOf(panel.id) : 'diff')">
-      <span class="diff-stat" aria-hidden="true"><FileDiff :size="15" /><template v-if="summary?.files"><span class="add">+{{ summary.additions }}</span><span class="del">−{{ summary.deletions }}</span></template></span>
-  </VButton>
+  <template v-if="minimal">
+    <VButton v-if="history && isAvailable(panel.id, 'mr')" v-tooltip="mrLabel" class="diff-button" text severity="secondary" size="small" :aria-label="mrLabel" data-testid="tab-view-mr" @click="panel.setActive(); showView(panel.id, current === 'mr' ? 'terminal' : 'mr')">
+      <ArrowLeft v-if="current === 'mr'" :size="15" /><GitPullRequest v-else :size="15" />
+      <span v-if="current === 'mr'">{{ t('agents.sessionView.history') }}</span>
+    </VButton>
+    <VButton v-if="worktree && (!history || isAvailable(panel.id, 'diff'))" v-tooltip="diffLabel" class="diff-button" text severity="secondary" size="small" :aria-label="diffLabel" :aria-pressed="history ? undefined : current === 'diff'" data-testid="tab-view-diff" @click="panel.setActive(); showView(panel.id, current === 'diff' ? talkViewOf(panel.id) : 'diff')">
+      <template v-if="history && current === 'diff'"><ArrowLeft :size="15" />{{ t('agents.sessionView.history') }}</template>
+      <span v-else class="diff-stat" aria-hidden="true"><FileDiff :size="15" /><span v-if="summary?.files">{{ summary.files }}</span></span>
+    </VButton>
+  </template>
   <span v-else-if="!minimal && modes.length > 1" class="modes" :data-compact="compact || undefined" data-testid="tab-mr" @pointerdown.stop @dblclick.stop @click.stop="panel.setActive()">
     <VSelectButton v-model="selected" class="switch" :options="options" :label="t('agents.sessionView.switcher')">
       <template #option="{ option }">
@@ -110,8 +120,6 @@ const iconOf = (view: string) => ICONS[view as SessionView];
 .diff-button.p-button { flex: none; width: auto; min-width: 28px; padding-inline: var(--vr-space-2); }
 .diff-button[aria-pressed='true'] { background: var(--vr-color-nav-active); color: var(--vr-color-text); }
 .diff-stat { display: inline-flex; align-items: center; gap: 5px; font: 500 var(--vr-font-size-xs)/1 var(--vr-font-mono); white-space: nowrap; }
-.diff-stat .add { color: var(--vr-color-success); }
-.diff-stat .del { color: var(--vr-color-danger); }
 
 .modes {
   display: inline-flex;

@@ -1,0 +1,58 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import type { DockviewPanelApi } from 'dockview-vue';
+import { HarnessIcon, StatusIcon, useExternalSessions, type Harness } from '../../../entities/session';
+import { SessionViewSwitch } from '../../../features/session-view-switch';
+import { t } from '../../../shared/lib/i18n/i18n';
+
+const props = defineProps<{ panel: DockviewPanelApi; active: boolean; harness: Harness; sessionId: string }>();
+const external = useExternalSessions();
+const session = computed(() => external?.anyByKey.value.get(props.panel.id));
+</script>
+
+<template>
+  <header class="title-line" data-testid="history-header">
+    <HarnessIcon :harness="harness" :size="14" />
+    <h2 class="title">{{ session?.title ?? sessionId }}</h2>
+    <span v-if="session" class="status" data-testid="conversation-status" :data-running="session.running" :data-status="session.status">
+      <StatusIcon :status="session.status" :unseen="false" />
+      {{ t(`agents.status.${session.status}`) }}
+    </span>
+    <SessionViewSwitch :panel="panel" :active="active" minimal history />
+  </header>
+</template>
+
+<style scoped>
+.title-line {
+  flex: none;
+  padding: var(--vr-space-2) var(--vr-space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--vr-space-2);
+  min-width: 0;
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--vr-font-size-base);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--vr-space-1);
+  font-size: var(--vr-font-size-xs);
+  color: var(--vr-color-text-muted);
+}
+:root[data-vr-viewport='phone'] .title-line :deep(button) {
+  min-width: var(--vr-size-touch);
+  min-height: var(--vr-size-touch);
+}
+</style>

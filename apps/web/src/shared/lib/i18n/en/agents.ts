@@ -302,6 +302,7 @@ export const agents = {
     cli_exited: 'The agent could not resume the previous conversation and exited, so Berth started a new conversation.',
   },
   sessionView: {
+    history: 'History',
     switcher: 'Session view',
     channel: 'Channel',
     terminal: 'Terminal',

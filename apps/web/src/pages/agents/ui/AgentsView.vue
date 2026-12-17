@@ -13,7 +13,7 @@ import { BaseNotice, NewSessionForm, cancelCreate, creatingIn, onCreated } from 
 import { ArchitectureView } from '../../../features/architecture';
 import { SessionViews } from '../../../features/session-view-switch';
 import { DockArea } from '../../../widgets/dock';
-import { ResumeNotice, SessionHeader } from '../../../widgets/session-header';
+import { HistoryHeader, ResumeNotice, SessionHeader } from '../../../widgets/session-header';
 import { SessionInspector } from '../../../widgets/session-inspector';
 import { FirstRun, LaunchScreen, isFirstRun, useLaunch } from '../../../widgets/first-run';
 
@@ -83,11 +83,14 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
         <JiraIssueView v-if="typeof params.connector === 'string' && typeof params.key === 'string'" class="vr-fade-in" :connector="params.connector" :issue-key="params.key" @open="(ref) => openIssue(ref.connector, ref.key)" />
       </template>
       <template #panel-conversation="{ params, api }">
-        <SessionViews :panel-id="api.id">
-          <template #terminal><ConversationView v-if="isHarness(params.harness) && typeof params.id === 'string'" class="vr-fade-in" :harness="params.harness" :session-id="params.id" :panel-id="api.id" :panel="api" /></template>
-          <template #mr="{ mr }"><ChangeRequestView class="pane vr-fade-in" :connector="mr.connector" :project="mr.project" :number="mr.number" :panel="api" data-testid="session-mr-view" /></template>
-          <template #diff="{ path, status, session }"><WorktreeChanges class="pane" :path="path" :status="status" :session="session" data-testid="session-diff-view" /></template>
-        </SessionViews>
+        <div v-if="isHarness(params.harness) && typeof params.id === 'string'" class="session">
+          <HistoryHeader :panel="api" :active="activeKey === api.id" :harness="params.harness" :session-id="params.id" />
+          <SessionViews class="body" :panel-id="api.id">
+            <template #terminal><ConversationView class="vr-fade-in" :harness="params.harness" :session-id="params.id" :panel-id="api.id" :panel="api" /></template>
+            <template #mr="{ mr }"><ChangeRequestView class="pane vr-fade-in" :connector="mr.connector" :project="mr.project" :number="mr.number" :panel="api" data-testid="session-mr-view" /></template>
+            <template #diff="{ path, status, session }"><WorktreeChanges class="pane" :path="path" :status="status" :session="session" data-testid="session-diff-view" /></template>
+          </SessionViews>
+        </div>
       </template>
       <template #panel-metrics>
         <MetricsPanel class="vr-fade-in" />

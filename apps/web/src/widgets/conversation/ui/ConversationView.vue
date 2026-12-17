@@ -4,8 +4,7 @@ import type { DockviewPanelApi } from 'dockview-vue';
 import { Check, Copy, FolderOpen, GitBranch, Play, SquareTerminal, TriangleAlert } from '../../../shared/ui/icons';
 import { VButton, VMessage, VTag, vTooltip } from '../../../shared/ui/kit';
 import { copyText } from '../../../shared/lib/atlassian';
-import { acpRewind, AGENT_KIND_LABEL, clearHandoff, clearMessageFocus, messageFocusOf, continueInBerth, handoffOf, externalKey, externalOrigin, isChat, isHarness, externalTarget, checkpointsByPrompt, listCheckpoints, modelLabel, readTranscript, resumeCommand, useExternalSessions, type AcpMcpAction, type Checkpoint, type Harness, type TranscriptMessage, describeError, useBerth, StatusIcon, useAction, useSessionDock, derivePhases, derivePlan, PlanStrip, deriveSubagents, stripVisible, sendInput, useFeedbackRequest, sessionKey, cancelAcpTurn, useChat, useContextFill, holdRestored, restoredCount, takeRestored, useSessionStates, consumePromptQuotes, promptQuotesOf, removePromptQuote, editQueuedPrompt, queuePrompt, queuedPromptsOf, removeQueuedPrompt, sendQueuedPromptNow, type AcpAttachmentUpload, type SessionRef, type SlashSource } from '../../../entities/session';
-import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
+import { acpRewind, AGENT_KIND_LABEL, clearHandoff, clearMessageFocus, messageFocusOf, continueInBerth, handoffOf, externalKey, externalOrigin, isChat, isHarness, externalTarget, checkpointsByPrompt, listCheckpoints, modelLabel, readTranscript, resumeCommand, useExternalSessions, type AcpMcpAction, type Checkpoint, type Harness, type TranscriptMessage, describeError, useBerth, useAction, useSessionDock, derivePhases, derivePlan, PlanStrip, deriveSubagents, stripVisible, sendInput, useFeedbackRequest, sessionKey, cancelAcpTurn, useChat, useContextFill, holdRestored, restoredCount, takeRestored, useSessionStates, consumePromptQuotes, promptQuotesOf, removePromptQuote, editQueuedPrompt, queuePrompt, queuedPromptsOf, removeQueuedPrompt, sendQueuedPromptNow, type AcpAttachmentUpload, type SessionRef, type SlashSource } from '../../../entities/session';
 import { showViewInActivePanel, worktreeOf } from '../../../features/session-view-switch';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
@@ -491,14 +490,6 @@ onBeforeUnmount(() => {
 <template>
   <section ref="section" class="conversation chat-view vr-font-scope" :style="{ '--vr-font-scale': chatFontScale }" tabindex="-1" data-testid="conversation-view" :data-session-id="sessionId" :data-harness="harness" @keydown="onKeydown" @wheel="onWheel">
     <header v-if="!terminal" class="head">
-      <div class="title-line">
-        <HarnessIcon v-if="harness" :harness="harness" :size="14" />
-        <h2 class="title">{{ session?.title ?? sessionId }}</h2>
-        <span v-if="session" class="status" data-testid="conversation-status" :data-running="session.running" :data-status="session.status">
-          <StatusIcon :status="session.status" :unseen="false" />
-          {{ t(`agents.status.${session.status}`) }}
-        </span>
-      </div>
       <div class="meta">
         <VTag v-if="harness" class="chip" severity="secondary" rounded :value="t(`workbench.external.harness.${harness}`)" />
         <VTag v-if="session" v-tooltip="session.cwd" class="chip mono" severity="secondary" rounded :value="forwardSlashes(session.cwd)">
@@ -595,33 +586,6 @@ onBeforeUnmount(() => {
   gap: var(--vr-space-2);
   padding: var(--vr-space-3) var(--vr-space-4);
   border-bottom: 1px solid var(--vr-color-border);
-}
-
-.title-line {
-  display: flex;
-  align-items: center;
-  gap: var(--vr-space-2);
-  min-width: 0;
-}
-
-.title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  font-size: var(--vr-font-size-base);
-  font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.status {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--vr-space-1);
-  font-size: var(--vr-font-size-xs);
-  color: var(--vr-color-text-muted);
 }
 
 .meta,

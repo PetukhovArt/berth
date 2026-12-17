@@ -305,6 +305,7 @@ export const agents: Translation<typeof en> = {
     cli_exited: 'Агент не смог продолжить прежний разговор и завершился, поэтому Berth начал новый разговор.',
   },
   sessionView: {
+    history: 'История',
     switcher: 'Вид сессии',
     channel: 'Канал',
     terminal: 'Терминал',
