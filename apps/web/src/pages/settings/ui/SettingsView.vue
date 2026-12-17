@@ -29,6 +29,7 @@ import SettingsJsonEditor from '../../../shared/ui/SettingsJsonEditor.vue';
 import { CATEGORIES, SETTINGS, SETTING_KEYS } from '../../../shared/config/settings/schema';
 import { useSettings } from '../../../shared/config/settings/store';
 import { describeFailure } from '../../../shared/lib/config-file/parse';
+import { hostPlatform } from '../../../shared/lib/platform';
 
 const { t } = useI18n();
 const { parseError, issues, ioError, text, saveText, openExternal, canOpenExternal } = useSettings();
@@ -92,6 +93,7 @@ const groups = computed(() =>
     keys: SETTING_KEYS.filter((key) => {
       const def = SETTINGS[key];
       if (def.category !== entry.id || key === 'remote.ssh' || def.category === 'voice') return false;
+      if (key === 'app.externalEditor' && (!isDesktop || hostPlatform.value.os !== 'windows')) return false;
       if (!isDesktop && (key === 'app.launchAtLogin' || key === 'window.closeToTray')) return false;
       if (!normalizedQuery.value) {
         if (key === 'app.launchAtLogin' || key === 'window.closeToTray') return false;

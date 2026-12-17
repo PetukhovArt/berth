@@ -121,6 +121,17 @@ export const SETTINGS = {
     description: 'settings.def.launchAtLogin.description',
     category: 'app',
   },
+  'app.externalEditor': {
+    type: 'enum',
+    default: 'system',
+    label: 'settings.def.externalEditor.label',
+    description: 'settings.def.externalEditor.description',
+    category: 'app',
+    options: [
+      { value: 'system', label: 'settings.def.externalEditor.system' },
+      { value: 'notepad++', label: 'settings.def.externalEditor.notepadPlusPlus' },
+    ],
+  },
   'notifications.needsFeedback': {
     type: 'boolean',
     default: true,

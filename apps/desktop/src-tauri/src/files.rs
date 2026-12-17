@@ -315,7 +315,11 @@ pub async fn fs_list_dirs(root: String) -> Result<Vec<String>, String> {
     .map_err(|e| e.to_string())?
 }
 
-pub async fn fs_open_external(path: String) -> Result<(), String> {
+pub async fn fs_open_external(
+    path: String,
+    line: Option<u32>,
+    column: Option<u32>,
+) -> Result<(), String> {
     let path = PathBuf::from(path);
     if !path.exists() {
         return Err(crate::host_text!("fileNotFound", path = path.display()));
@@ -326,10 +330,35 @@ pub async fn fs_open_external(path: String) -> Result<(), String> {
             path = path.display()
         ));
     }
-    open_in_default_app(&path)
+    open_in_editor(&path, line, column)
         .map_err(|e| crate::host_text!("openFailed", path = path.display(), error = e))
 }
 
-fn open_in_default_app(path: &Path) -> io::Result<()> {
-    berth_core::platform::open_path(path)
+pub(crate) fn open_in_editor(
+    path: &Path,
+    line: Option<u32>,
+    column: Option<u32>,
+) -> io::Result<()> {
+    let settings = serde_json::from_str::<serde_json::Value>(&crate::settings::settings_text())
+        .unwrap_or_default();
+    if !path.is_file() || settings["app.externalEditor"].as_str() != Some("notepad++") {
+        return berth_core::platform::open_path(path);
+    }
+    let editor = berth_core::platform::resolve_program("notepad++.exe")
+        .or_else(|| {
+            ["ProgramFiles", "ProgramFiles(x86)"]
+                .into_iter()
+                .filter_map(std::env::var_os)
+                .map(|dir| PathBuf::from(dir).join("Notepad++").join("notepad++.exe"))
+                .find(|path| path.is_file())
+        })
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Notepad++"))?;
+    let mut command = std::process::Command::new(editor);
+    if let Some(line) = line {
+        command.arg(format!("-n{line}"));
+    }
+    if let Some(column) = column {
+        command.arg(format!("-c{column}"));
+    }
+    command.arg(std::path::absolute(path)?).spawn().map(drop)
 }

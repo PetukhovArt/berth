@@ -21,7 +21,7 @@ export const worktreeChanges = (path: string, scope?: ChangesScope) => invoke<Di
 export const worktreeCommits = (path: string) => invoke<WorktreeCommits>('worktree_commits', { path });
 export const projectRepoUrl = (path: string) => invoke<string | null>('project_repo_url', { path });
 export const canOpenExternal = isDesktop;
-export const fsOpenExternal = (path: string) => invoke<void>('fs_open_external', { path });
+export const fsOpenExternal = (path: string, line?: number, column?: number) => invoke<void>('fs_open_external', { path, line, column });
 
 export async function fsWatch(path: string, onChange: (doc: FileDoc) => void): Promise<() => void> {
   const channel = createHostChannel<FileDoc>(onChange);

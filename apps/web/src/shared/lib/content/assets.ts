@@ -5,7 +5,8 @@ import { Lru } from '../lru';
 const POOL = 4;
 const CACHE_LIMIT = 64;
 const ABSOLUTE = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i;
-const WINDOWS_PATH = /^[a-z]:[/\\]/i;
+const WINDOWS_PATH = /^\/?[a-z]:[/\\]/i;
+const LINE_SUFFIX = /([^/:\\]):([1-9]\d*)(?::([1-9]\d*))?$/;
 export const LOCAL_LINK_FRAGMENT = '#berth-local=';
 
 let bases: Promise<Map<string, URL>> | null = null;
@@ -69,7 +70,7 @@ function toRawUrl(url: string): string {
   }
 }
 
-export function localTarget(basePath: string, raw: string): { path: string; hash: string } | null {
+export function localTarget(basePath: string, raw: string): { path: string; hash: string; line?: number; column?: number } | null {
   const dir = basePath.replace(/\\/g, '/').replace(/\/*$/, '/');
   const encoded = dir
     .split('/')
@@ -77,12 +78,17 @@ export function localTarget(basePath: string, raw: string): { path: string; hash
     .join('/');
   const root = encoded.startsWith('/') ? `file://${encoded}` : `file:///${encoded}`;
   try {
-    const url = new URL(WINDOWS_PATH.test(raw) ? `file:///${raw.replace(/\\/g, '/')}` : raw, root);
+    const url = new URL(WINDOWS_PATH.test(raw) ? `file:///${raw.replace(/\\/g, '/').replace(/^\//, '')}` : raw, root);
     if (url.protocol !== 'file:' || url.host) return null;
     let path = decodeURIComponent(url.pathname);
     if (path.includes('\0') || (isAbsoluteLocalLink(raw) && /^[/\\]{2}/.test(path))) return null;
-    if (/^\/[a-z]:/i.test(path)) path = path.slice(1);
-    return { path, hash: decodeURIComponent(url.hash.slice(1)) };
+    const windows = /^\/[a-z]:/i.test(path);
+    const position = windows ? LINE_SUFFIX.exec(path) : null;
+    if (position) path = path.slice(0, position.index + 1);
+    if (windows) path = path.slice(1);
+    const line = Number(position?.[2]);
+    const column = Number(position?.[3]);
+    return { path, hash: decodeURIComponent(url.hash.slice(1)), line: line <= 0x7fffffff ? line : undefined, column: column <= 0x7fffffff ? column : undefined };
   } catch {
     return null;
   }

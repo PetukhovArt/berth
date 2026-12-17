@@ -193,6 +193,12 @@ export const settings: Translation<typeof en> = {
     secretsHint: 'Не пишите сюда API-ключи. Задайте их в окружении, в котором запускается berth.',
   },
   def: {
+    externalEditor: {
+      label: 'Редактор по умолчанию',
+      description: 'Открывает локальные ссылки и файлы для редактирования вне Berth.',
+      system: 'Системное приложение',
+      notepadPlusPlus: 'Notepad++',
+    },
     theme: {
       label: 'Тема',
       description: 'Цветовая схема приложения. «Как в системе» следует настройке ОС.',

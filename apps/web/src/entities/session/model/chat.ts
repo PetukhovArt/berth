@@ -1,7 +1,7 @@
-import { computed, onScopeDispose, shallowRef, triggerRef, type ComputedRef, type ShallowRef } from 'vue';
-import { acpEditQueued, acpMcpControl, acpMcpStatus, acpPrompt, acpRemoveQueued, acpSendQueuedNow, acpSessionState, acpTranscript, answerFeedbackForm, describeError, onAcpItem, onAcpSession, onAcpTruncated, setConfigOption, type AcpAnswers, type AcpAttachmentUpload, type AcpMcpAction, type AcpItemAt, type AcpSessionState } from './berth';
-import { acpMessages, acpPlan, acpRewinds, type RewindOption } from './acpChat';
-import type { TranscriptMessage } from './external';
+import { computed, onScopeDispose, shallowRef, triggerRef, watch, type ComputedRef, type ShallowRef } from 'vue';
+import { acpEditQueued, acpMcpControl, acpMcpStatus, acpPrompt, acpRemoveQueued, acpSendQueuedNow, acpSessionState, acpTranscript, answerFeedbackForm, describeError, onAcpItem, onAcpSession, onAcpTruncated, setConfigOption, useBerth, type AcpAnswers, type AcpAttachmentUpload, type AcpMcpAction, type AcpItemAt, type AcpSessionState } from './berth';
+import { acpPlan, acpRewinds, isTerminalReturn, withTerminalHistory, type RewindOption } from './acpChat';
+import { isHarness, readTranscript, type TranscriptMessage } from './external';
 import type { PlanItem } from './plan';
 
 export type Chat = {
@@ -38,6 +38,18 @@ export function useChat(agent: string): Chat {
   const session = shallowRef<AcpSessionState | null>(null);
   const loading = shallowRef(true);
   const error = shallowRef<string | null>(null);
+  const berth = useBerth();
+  const source = computed(() => berth?.entities.value.agents.get(agent));
+  const terminalReturn = computed(() => items.value.findLast(({ item }) => isTerminalReturn(item))?.seq);
+  const terminalHistory = shallowRef<TranscriptMessage[]>([]);
+  watch([() => source.value?.kind, () => source.value?.session_id, terminalReturn], async ([harness, id, returned], _, onCleanup) => {
+    terminalHistory.value = [];
+    if (!returned || !isHarness(harness) || !id) return;
+    let active = true;
+    onCleanup(() => { active = false; });
+    const history = await readTranscript({ harness, id }, 1000).catch(() => []);
+    if (active) terminalHistory.value = history;
+  }, { immediate: true });
   let frame = 0;
 
   const flush = () => {
@@ -93,7 +105,7 @@ export function useChat(agent: string): Chat {
   void reload();
 
   return {
-    messages: computed(() => acpMessages(items.value)),
+    messages: computed(() => withTerminalHistory(items.value, terminalHistory.value)),
     plan: computed(() => acpPlan(items.value)),
     rewinds: computed(() => acpRewinds(items.value)),
     session,

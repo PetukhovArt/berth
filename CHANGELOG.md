@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added skill descriptions to chat prompts for skills missing from the provider catalog, respecting manual-only settings
+- Windows: Added a default editor setting for opening local files in Notepad++
 
 - Changed model labels to follow the shared family catalog. Astra now shows Max, Sol shows Pro and Terra shows Balanced.
 
@@ -14,6 +15,7 @@
 - Fixed missing /usage command for opening the current account limits
 - Fixed the chat context meter taking up a separate row by making it compact beside the composer actions
 - Fixed absolute local file and folder links in chat on desktop
+- Windows: Fixed local file links with a line or column suffix in chat
 - Fixed model and reasoning effort carrying over when switching agents in New Session
 - Fixed Enter during chat dictation so it finishes recording and sends the transcribed message
 - Fixed dropdowns in dark mode letting chat text show through
@@ -22,6 +24,7 @@
 - Fixed Codex chat losing inline skill names and instructions in follow-up messages sent during a turn
 - Fixed opening session changes in a range that hid committed work shown in the header totals
 - Fixed disabled Channels still being created or receiving messages, including automatic turn summaries
+- Fixed missing conversation history when switching an agent from terminal to chat
 
 ## 0.29.0 (2026-12-16)
 

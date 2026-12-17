@@ -118,7 +118,7 @@ macro_rules! plain_commands {
             free merge_watch_list() = $crate::merge_watch::merge_watch_list;
             free merge_watch_set(connector: String, project: String, number: u64, on: bool) = $crate::merge_watch::merge_watch_set;
             local_free settings_open_external(file: Option<$crate::settings::ConfigFile>) = $crate::settings::settings_open_external;
-            local_free fs_open_external(path: String) = $crate::files::fs_open_external;
+            local_free fs_open_external(path: String, line: Option<u32>, column: Option<u32>) = $crate::files::fs_open_external;
             local_free stratum_probe(repo: String, target: String) = $crate::stratum::stratum_probe;
             local_state stratum_visualize(connector: String, project: String, number: u64, repo: String, target: String) = $crate::stratum::stratum_visualize;
             local_free stratum_progress(connector: String, project: String, number: u64) = $crate::stratum::stratum_progress;

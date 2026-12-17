@@ -90,6 +90,53 @@ export function acpRewinds(items: readonly AcpItemAt[]): Map<string, RewindOptio
 
 export const acpMessages = (items: readonly AcpItemAt[]): TranscriptMessage[] => items.flatMap(messagesOf);
 
+export const isTerminalReturn = (item: AcpItem) => 'Notice' in item && item.Notice.text ===
+  'Back in the chat. The turns taken in the terminal are not shown here, but the agent still has them.';
+
+export function withTerminalHistory(items: readonly AcpItemAt[], history: readonly TranscriptMessage[]): TranscriptMessage[] {
+  if (!history.length) return acpMessages(items);
+
+  const prompts = history.flatMap((message, index) => message.role === 'user' ? [{ index, text: message.text.trim() }] : []);
+  const nextPrompt = new Map(prompts.map((prompt, index) => [prompt.index, prompts[index + 1]?.index ?? history.length]));
+  const anchors = new Map<number, number>();
+  let before = prompts.length;
+  let answer = '';
+  for (let index = items.length - 1; index >= 0; index--) {
+    const { seq, item } = items[index]!;
+    if ('Assistant' in item && item.Assistant.text.trim()) answer = item.Assistant.text.trim().slice(0, 80);
+    if (isTerminalReturn(item)) answer = '';
+    if (!('User' in item)) continue;
+    const text = item.User.text.trim();
+    const matches = (prompt: (typeof prompts)[number], position: number) => position < before && prompt.text === text;
+    const matchingAnswer = answer ? prompts.findLastIndex((prompt, position) => matches(prompt, position) &&
+      history.slice(prompt.index + 1, nextPrompt.get(prompt.index)).some((message) => !message.tool && message.text.includes(answer))) : -1;
+    const match = matchingAnswer >= 0 ? matchingAnswer : prompts.findLastIndex(matches);
+    answer = '';
+    if (match < 0) continue;
+    anchors.set(seq, prompts[match]!.index);
+    before = match;
+  }
+
+  const remaining = [...anchors.values()];
+  const messages: TranscriptMessage[] = [];
+  let from = 0;
+  for (const row of items) {
+    const anchor = anchors.get(row.seq);
+    if (anchor !== undefined) {
+      remaining.pop();
+      from = nextPrompt.get(anchor) ?? history.length;
+    }
+    if (isTerminalReturn(row.item)) {
+      const until = remaining.at(-1) ?? history.length;
+      messages.push(...history.slice(from, until));
+      from = until;
+    } else {
+      messages.push(...messagesOf(row));
+    }
+  }
+  return messages;
+}
+
 const toPlan = (entries: AcpPlanEntry[]): PlanItem[] => entries.map((entry) => ({ text: entry.content, state: PLAN_STATES[entry.status] ?? 'todo' }));
 
 export function acpPlan(items: readonly AcpItemAt[]): PlanItem[] {

@@ -104,7 +104,7 @@ async function openLocal(raw: string): Promise<boolean> {
         return true;
       }
     }
-    await fsOpenExternal(target.path);
+    await fsOpenExternal(target.path, target.line, target.column);
   } catch (error) {
     linkFailure.value = describeError(error);
   }

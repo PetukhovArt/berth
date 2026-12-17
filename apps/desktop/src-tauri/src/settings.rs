@@ -359,9 +359,6 @@ pub async fn settings_open_external(file: Option<ConfigFile>) -> Result<(), Stri
         write_atomic(&dir, file, file.empty_text())
             .map_err(|e| crate::host_text!("createFailed", path = path.display(), error = e))?;
     }
-    open_in_default_app(&path).map_err(|e| crate::host_text!("editorOpenFailed", error = e))
-}
-
-fn open_in_default_app(path: &Path) -> io::Result<()> {
-    berth_core::platform::open_path(path)
+    crate::files::open_in_editor(&path, None, None)
+        .map_err(|e| crate::host_text!("editorOpenFailed", error = e))
 }

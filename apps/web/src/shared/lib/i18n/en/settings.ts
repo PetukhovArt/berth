@@ -190,6 +190,12 @@ export const settings = {
     secretsHint: 'Do not put API keys here. Set them in the environment berth starts in.',
   },
   def: {
+    externalEditor: {
+      label: 'Default editor',
+      description: 'Opens local file links and files you choose to edit outside Berth.',
+      system: 'System default',
+      notepadPlusPlus: 'Notepad++',
+    },
     theme: {
       label: 'Theme',
       description: 'App color scheme. "System" follows the OS setting.',
