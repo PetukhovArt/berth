@@ -15,6 +15,7 @@
 - Fixed dropdowns in dark mode letting chat text show through
 - Fixed Resume rejecting completed chats instead of reopening the original conversation
 - Fixed Codex plugin skills missing from the chat slash menu and enabled manual invocation from chat
+- Fixed Codex chat losing inline skill names and instructions in follow-up messages sent during a turn
 
 ## 0.29.0 (2026-12-16)
 

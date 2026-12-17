@@ -59,13 +59,14 @@ async fn prepare_prompt(
     input: &PromptInput,
     blocks: Vec<Value>,
     mentions: Vec<prompt::SkillMention>,
+    steer: bool,
 ) -> Result<prompt::PreparedPrompt> {
     let kind = berth_core::AgentKind::of_provider(&live.provider_id);
     prompt::prepare(
         blocks,
         &input.text,
         mentions,
-        crate::agent::of(kind).catalog.native_skill_input,
+        !steer && crate::agent::of(kind).catalog.native_skill_input,
     )
     .await
 }
@@ -155,10 +156,10 @@ impl Daemon {
             bail!(host_text!("daemon.promptEmpty", "the prompt is empty"));
         }
         let blocks = self.acp_blocks(agent_id, &live, &input).await?;
-        let prepared = prepare_prompt(&live, &input, blocks, mentions).await?;
         let steer = mode == PromptMode::Interactive
             && live.turn_open.load(Ordering::SeqCst)
             && live.state.lock().unwrap().caps.steer;
+        let prepared = prepare_prompt(&live, &input, blocks, mentions, steer).await?;
         if steer {
             match self
                 .acp_steer(agent_id, &live, &sid, &input, &prepared)
@@ -250,6 +251,7 @@ impl Daemon {
         agent_id: &AgentId,
         live: &AcpLive,
         queued: &QueuedPrompt,
+        steer: bool,
     ) -> Result<prompt::PreparedPrompt> {
         let blocks = self.acp_blocks(agent_id, live, &queued.prompt).await?;
         let mentions = if queued.internal_notice {
@@ -257,7 +259,7 @@ impl Daemon {
         } else {
             prompt::mentions(&queued.prompt.text, &live.skills.lock().unwrap())
         };
-        prepare_prompt(live, &queued.prompt, blocks, mentions).await
+        prepare_prompt(live, &queued.prompt, blocks, mentions, steer).await
     }
 
     fn acp_run_turn(
@@ -417,7 +419,7 @@ impl Daemon {
                 state.queue.remove(0)
             };
             self.acp_push_state(agent_id, live);
-            match self.prepare_queued(agent_id, live, &next).await {
+            match self.prepare_queued(agent_id, live, &next, false).await {
                 Ok(prepared) => {
                     let mode = if next.internal_notice {
                         PromptMode::Notice
@@ -523,7 +525,7 @@ impl Daemon {
         };
         self.acp_push_state(agent_id, &live);
         let steered = async {
-            let prepared = self.prepare_queued(agent_id, &live, &queued).await?;
+            let prepared = self.prepare_queued(agent_id, &live, &queued, true).await?;
             self.acp_steer(agent_id, &live, &sid, &queued.prompt, &prepared)
                 .await?;
             Ok(())

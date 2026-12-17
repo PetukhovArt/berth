@@ -247,11 +247,11 @@ pub(super) async fn prepare(
         let mut marked = String::new();
         let mut cursor = 0;
         for mention in mentions {
-            marked.push_str(&text[cursor..mention.range.start]);
             if !native {
+                marked.push_str(&text[cursor..mention.range.start]);
                 marked.push_str(&format!("[skill:{}]", mention.name));
+                cursor = mention.range.end;
             }
-            cursor = mention.range.end;
             if !names.insert(mention.name.clone()) {
                 continue;
             }
@@ -278,6 +278,9 @@ pub(super) async fn prepare(
                 context.push(item);
             }
         }
+        if native {
+            return Ok(PreparedPrompt { blocks, skills });
+        }
         marked.push_str(&text[cursor..]);
         if let Some(first) = blocks.first_mut() {
             if let Some(suffix) = first["text"]
@@ -285,14 +288,10 @@ pub(super) async fn prepare(
                 .and_then(|block| block.strip_prefix(text))
             {
                 let suffix = suffix.to_owned();
-                if native {
-                    first["text"] = json!(format!("{}{suffix}", marked.trim()));
-                } else {
-                    first["text"] = json!(format!(
+                first["text"] = json!(format!(
                         "Use the registered skills (in order) referenced as [skill:name] in the user request. They do not change tools or permissions.\n\nRegistered skills (JSON):\n{}\n\nUser request:\n{marked}{suffix}",
                         Value::Array(context)
-                    ));
-                }
+                ));
             }
         }
     }
@@ -320,4 +319,38 @@ async fn read_skill(path: &Path, max: usize) -> Result<String> {
         "Referenced skills exceed the context size limit."
     );
     Ok(String::from_utf8(bytes)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn skill_chain_keeps_positions_and_loads_each_skill_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut registered = HashMap::new();
+        for name in ["plan", "review", "check"] {
+            let folder = dir.path().join(name);
+            std::fs::create_dir(&folder).unwrap();
+            let path = folder.join("SKILL.md");
+            std::fs::write(&path, format!("instructions for {name}")).unwrap();
+            registered.insert(name.to_owned(), path);
+        }
+        let text = "Сначала /plan потом /review и /plan через /check";
+        for native in [true, false] {
+            let blocks = vec![json!({"type":"text", "text":format!("{text}\nattachment")})];
+            let prepared = prepare(blocks, text, mentions(text, &registered), native)
+                .await
+                .unwrap();
+            let body = prepared.blocks[0]["text"].as_str().unwrap();
+            if native {
+                assert_eq!(body, format!("{text}\nattachment"));
+                assert_eq!(prepared.skills.len(), 3);
+                assert_eq!(prepared.skills[2]["name"], "check");
+            } else {
+                assert!(body.ends_with("Сначала [skill:plan] потом [skill:review] и [skill:plan] через [skill:check]\nattachment"));
+                assert_eq!(body.matches("instructions for ").count(), 3);
+            }
+        }
+    }
 }
