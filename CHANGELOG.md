@@ -13,6 +13,7 @@
 - Fixed model and reasoning effort carrying over when switching agents in New Session
 - Fixed Enter during chat dictation so it finishes recording and sends the transcribed message
 - Fixed dropdowns in dark mode letting chat text show through
+- Fixed Resume rejecting completed chats instead of reopening the original conversation
 
 ## 0.29.0 (2026-12-16)
 

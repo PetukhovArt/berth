@@ -222,7 +222,7 @@ impl Daemon {
             self.unarchive_agent(&owner.id)?;
         }
         if owner.backend == Backend::Chat {
-            self.restore_acp_agent(&owner.id)?;
+            self.resume_acp_agent(&owner.id)?;
             return Ok(owner.id);
         }
         if owner.worktree_id != worktree.id {

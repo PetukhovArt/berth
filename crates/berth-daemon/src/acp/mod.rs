@@ -351,6 +351,18 @@ impl Daemon {
     }
 
     fn acp_ensure(self: &Arc<Self>, agent_id: &AgentId) -> Result<Arc<AcpLive>> {
+        self.acp_restore(agent_id, false)
+    }
+
+    pub(crate) fn resume_acp_agent(self: &Arc<Self>, agent_id: &AgentId) -> Result<()> {
+        self.acp_restore(agent_id, true).map(|_| ())
+    }
+
+    fn acp_restore(
+        self: &Arc<Self>,
+        agent_id: &AgentId,
+        resume_ended: bool,
+    ) -> Result<Arc<AcpLive>> {
         if let Some(live) = self.acp.get(agent_id) {
             return Ok(live);
         }
@@ -367,7 +379,8 @@ impl Daemon {
                 "agent is archived — unarchive it first"
             ));
         }
-        if agent.is_ended() {
+        let ended = agent.is_ended();
+        if ended && !resume_ended {
             bail!(host_text!("daemon.agentEnded", "agent is ended"));
         }
         let provider_id = self
@@ -390,7 +403,11 @@ impl Daemon {
         let host = crate::container::host_for(&self.store, agent_id)?;
         let dir = crate::workspace_worktree::launch_dir(&self.store, &worktree);
         let live = self.acp_start(agent_id, &dir, &provider, agent.session_id, host)?;
-        self.try_broadcast_acp_agent(agent_id);
+        if ended {
+            self.leave_ended(agent_id);
+        } else {
+            self.try_broadcast_acp_agent(agent_id);
+        }
         Ok(live)
     }
 
