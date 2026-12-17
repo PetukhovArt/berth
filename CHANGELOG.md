@@ -14,6 +14,7 @@
 - Fixed Enter during chat dictation so it finishes recording and sends the transcribed message
 - Fixed dropdowns in dark mode letting chat text show through
 - Fixed Resume rejecting completed chats instead of reopening the original conversation
+- Fixed Codex plugin skills missing from the chat slash menu and enabled manual invocation from chat
 
 ## 0.29.0 (2026-12-16)
 

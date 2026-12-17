@@ -507,6 +507,7 @@ async fn session_info_update_only_renames_when_auto_title_pending() {
         state: Default::default(),
         runtime_commands: Default::default(),
         skills: Default::default(),
+        native_skills: Default::default(),
         next_queue_id: AtomicU64::new(1),
         prompt_item: Mutex::new(None),
         shared_hooks: Mutex::new(None),

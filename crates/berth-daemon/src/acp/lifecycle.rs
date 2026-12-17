@@ -124,6 +124,9 @@ impl Daemon {
                     self.clear_feedback(&agent_id);
                 }
                 self.acp_apply_remembered(&agent_id, &live, &sid).await;
+                if let Err(error) = self.acp_load_native_skills(&live).await {
+                    tracing::warn!(agent = %agent_id, %error, "could not load native skills");
+                }
                 self.acp_refresh_catalog(&agent_id, &live);
                 self.apply_hook_event(
                     &agent_id,

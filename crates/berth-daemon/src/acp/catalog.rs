@@ -2,6 +2,7 @@ use berth_core::acp::{
     AcpCommand, AcpExtension, AcpExtensionKind, AcpExtensionScope, ChatCaps, ConfigOption,
     McpAccess, McpServer, OptionCategory,
 };
+#[cfg(test)]
 use berth_core::AgentKind;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -10,6 +11,18 @@ use std::path::{Path, PathBuf};
 
 const DESCRIPTION_CHARS: usize = 200;
 const COMMAND_DEPTH: usize = 4;
+const RESERVED_SKILL_NAMES: &[&str] = &[
+    "compact",
+    "effort",
+    "mcp",
+    "mode",
+    "model",
+    "permissions",
+    "plugins",
+    "reload-plugins",
+    "reload-skills",
+    "usage",
+];
 
 #[derive(Debug, Clone, Default)]
 pub struct CatalogResult {
@@ -18,25 +31,9 @@ pub struct CatalogResult {
     pub skill_paths: HashMap<String, PathBuf>,
 }
 
-pub fn build(
-    kind: AgentKind,
-    cwd: &Path,
-    caps: &ChatCaps,
-    options: &[ConfigOption],
-    mcp: &[McpServer],
-    runtime_commands: &[AcpCommand],
-) -> CatalogResult {
-    let profile = crate::agent::of(kind);
-    let user_dir = (profile.catalog.user_dir)();
-    build_with_user_dir(
-        profile,
-        cwd,
-        user_dir.as_deref(),
-        caps,
-        options,
-        mcp,
-        runtime_commands,
-    )
+pub(super) struct CatalogSource<'a> {
+    pub user_dir: Option<&'a Path>,
+    pub native_skills: Option<&'a [DiscoveredSkill]>,
 }
 
 pub(super) fn is_native_compact(command: &AcpCommand) -> bool {
@@ -47,15 +44,19 @@ pub(super) fn is_native_compact(command: &AcpCommand) -> bool {
             .eq_ignore_ascii_case("compact")
 }
 
-pub(crate) fn build_with_user_dir(
+pub(super) fn build(
     profile: &'static crate::agent::Profile,
     cwd: &Path,
-    user_dir: Option<&Path>,
+    source: CatalogSource<'_>,
     caps: &ChatCaps,
     options: &[ConfigOption],
     mcp: &[McpServer],
     runtime_commands: &[AcpCommand],
 ) -> CatalogResult {
+    let CatalogSource {
+        user_dir,
+        native_skills,
+    } = source;
     let mut commands = Vec::new();
     let mut command_names = HashSet::new();
     let mut non_skill_command_names = HashSet::new();
@@ -148,7 +149,7 @@ pub(crate) fn build_with_user_dir(
     }
     drop(push_command);
 
-    let skill_overrides = if profile.catalog.writable_skills_rpc {
+    let skill_overrides = if native_skills.is_none() && profile.catalog.writable_skills_rpc {
         codex_skill_overrides(user_dir, cwd)
     } else {
         HashMap::new()
@@ -170,8 +171,9 @@ pub(crate) fn build_with_user_dir(
             && runtime_descriptions
                 .get(&key)
                 .is_some_and(|desc| runtime_mirrors_skill(desc, &skill.description));
-        let conflict =
-            skill.user_invocable && non_skill_command_names.contains(&key) && !mirrored_by_runtime;
+        let command_collision = non_skill_command_names.contains(&key) && !mirrored_by_runtime
+            || native_skills.is_some() && RESERVED_SKILL_NAMES.contains(&key.as_str());
+        let conflict = skill.user_invocable && command_collision;
         let (unavailable_reason, conflict_command) = if conflict {
             (
                 Some(format!(
@@ -207,7 +209,7 @@ pub(crate) fn build_with_user_dir(
                 }
             }
             skill_paths.insert(key, skill.path.clone());
-        } else if !skill.user_invocable || (!conflict && !skill.enabled) {
+        } else if !command_collision {
             commands.retain(|c| !c.name.eq_ignore_ascii_case(&skill.name));
         }
         extensions.push(AcpExtension {
@@ -225,51 +227,19 @@ pub(crate) fn build_with_user_dir(
     };
 
     let shared_manifest_skills = shared_setup_skills(cwd);
-    let project_skills_dir = cwd.join(profile.setup.skills);
-    for mut skill in scan_skills(&project_skills_dir, None, AcpExtensionScope::Project) {
-        if shared_manifest_skills.contains(&skill.name.to_ascii_lowercase()) {
+    let skills = match native_skills {
+        Some(skills) => skills.to_vec(),
+        None => scan_catalog_skills(profile, cwd, user_dir, &plugins),
+    };
+    for mut skill in skills {
+        if skill.scope == AcpExtensionScope::Project
+            && shared_manifest_skills.contains(&skill.name.to_ascii_lowercase())
+        {
             skill.scope = AcpExtensionScope::SharedSetup;
         }
-        add_skill(skill, profile.catalog.writable_skills_rpc);
-    }
-    if profile.setup.skills != crate::agent::setup::AGENTS_SKILLS {
-        for mut skill in scan_skills(
-            &cwd.join(crate::agent::setup::AGENTS_SKILLS),
-            None,
-            AcpExtensionScope::Project,
-        ) {
-            if shared_manifest_skills.contains(&skill.name.to_ascii_lowercase()) {
-                skill.scope = AcpExtensionScope::SharedSetup;
-            }
-            add_skill(skill, profile.catalog.writable_skills_rpc);
-        }
-    }
-    if let (Some(user), Some(sub)) = (user_dir, profile.catalog.user_skills_subpath) {
-        for skill in scan_skills(&user.join(sub), None, AcpExtensionScope::User) {
-            add_skill(skill, profile.catalog.writable_skills_rpc);
-        }
-        if profile.catalog.shared_user_agents_skills {
-            if let Some(home) = home_from_user_dir(user) {
-                for skill in scan_skills(
-                    &home.join(crate::agent::setup::AGENTS_SKILLS),
-                    None,
-                    AcpExtensionScope::User,
-                ) {
-                    add_skill(skill, profile.catalog.writable_skills_rpc);
-                }
-            }
-        }
-    }
-    for plugin in &plugins {
-        if plugin.enabled {
-            for skill in scan_skills(
-                &plugin.install_path.join("skills"),
-                Some(&plugin.short_name),
-                AcpExtensionScope::Plugin,
-            ) {
-                add_skill(skill, false);
-            }
-        }
+        let writable = profile.catalog.writable_skills_rpc
+            && (native_skills.is_some() || skill.scope != AcpExtensionScope::Plugin);
+        add_skill(skill, writable);
     }
     drop(add_skill);
 
@@ -387,7 +357,8 @@ fn shared(name: &str, description: &str, action: Option<&str>) -> AcpCommand {
     }
 }
 
-struct DiscoveredSkill {
+#[derive(Clone)]
+pub(super) struct DiscoveredSkill {
     id: String,
     name: String,
     description: String,
@@ -395,6 +366,87 @@ struct DiscoveredSkill {
     enabled: bool,
     user_invocable: bool,
     path: PathBuf,
+}
+
+pub(super) fn codex_skills(response: &Value) -> Option<Vec<DiscoveredSkill>> {
+    let skills = response.pointer("/data/0/skills")?.as_array()?;
+    Some(
+        skills
+            .iter()
+            .filter_map(|skill| {
+                let name = skill["name"].as_str()?.to_owned();
+                let path = PathBuf::from(skill["path"].as_str()?);
+                let enabled = skill["enabled"].as_bool()?;
+                let scope = if skill["pluginId"].as_str().is_some() {
+                    AcpExtensionScope::Plugin
+                } else if skill["scope"] == "repo" {
+                    AcpExtensionScope::Project
+                } else {
+                    AcpExtensionScope::User
+                };
+                let user_invocable = skill["userInvocable"].as_bool() != Some(false)
+                    && fs::read_to_string(&path)
+                        .ok()
+                        .and_then(|text| frontmatter(&text).remove("user-invocable"))
+                        .is_none_or(|value| !value.eq_ignore_ascii_case("false"));
+                Some(DiscoveredSkill {
+                    id: name.clone(),
+                    name,
+                    description: skill["shortDescription"]
+                        .as_str()
+                        .or_else(|| skill["description"].as_str())
+                        .unwrap_or_default()
+                        .chars()
+                        .take(DESCRIPTION_CHARS)
+                        .collect(),
+                    scope,
+                    enabled,
+                    user_invocable,
+                    path,
+                })
+            })
+            .collect(),
+    )
+}
+
+fn scan_catalog_skills(
+    profile: &crate::agent::Profile,
+    cwd: &Path,
+    user_dir: Option<&Path>,
+    plugins: &[DiscoveredPlugin],
+) -> Vec<DiscoveredSkill> {
+    let mut skills = scan_skills(
+        &cwd.join(profile.setup.skills),
+        None,
+        AcpExtensionScope::Project,
+    );
+    if profile.setup.skills != crate::agent::setup::AGENTS_SKILLS {
+        skills.extend(scan_skills(
+            &cwd.join(crate::agent::setup::AGENTS_SKILLS),
+            None,
+            AcpExtensionScope::Project,
+        ));
+    }
+    if let (Some(user), Some(sub)) = (user_dir, profile.catalog.user_skills_subpath) {
+        skills.extend(scan_skills(&user.join(sub), None, AcpExtensionScope::User));
+        if profile.catalog.shared_user_agents_skills {
+            if let Some(home) = home_from_user_dir(user) {
+                skills.extend(scan_skills(
+                    &home.join(crate::agent::setup::AGENTS_SKILLS),
+                    None,
+                    AcpExtensionScope::User,
+                ));
+            }
+        }
+    }
+    for plugin in plugins.iter().filter(|plugin| plugin.enabled) {
+        skills.extend(scan_skills(
+            &plugin.install_path.join("skills"),
+            Some(&plugin.short_name),
+            AcpExtensionScope::Plugin,
+        ));
+    }
+    skills
 }
 
 fn home_from_user_dir(user_dir: &Path) -> Option<&Path> {
@@ -900,6 +952,29 @@ fn truncate(text: &str) -> String {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    fn build_with_user_dir(
+        profile: &'static crate::agent::Profile,
+        cwd: &Path,
+        user_dir: Option<&Path>,
+        caps: &ChatCaps,
+        options: &[ConfigOption],
+        mcp: &[McpServer],
+        runtime_commands: &[AcpCommand],
+    ) -> CatalogResult {
+        build(
+            profile,
+            cwd,
+            CatalogSource {
+                user_dir,
+                native_skills: None,
+            },
+            caps,
+            options,
+            mcp,
+            runtime_commands,
+        )
+    }
 
     #[test]
     fn compact_is_omitted_when_agent_lacks_compact_capability() {

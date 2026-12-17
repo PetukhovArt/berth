@@ -10,8 +10,8 @@ mod translator;
 
 pub use shape::elicitation_params;
 pub use translator::{
-    COMPACT, INCOMPATIBLE, MCP_CONTROL, MCP_STATUS, REWIND, SKILLS_CONFIG_WRITE, STEER,
-    STEER_REJECTED,
+    COMPACT, INCOMPATIBLE, MCP_CONTROL, MCP_STATUS, REWIND, SKILLS_CONFIG_WRITE, SKILLS_LIST,
+    STEER, STEER_REJECTED,
 };
 
 use super::providers::AcpProvider;
@@ -26,6 +26,10 @@ pub trait Driver: Sync {
         false
     }
 
+    fn has_native_skill_catalog(&self) -> bool {
+        false
+    }
+
     fn open(&self, provider: &AcpProvider, cwd: &Path, host: Arc<dyn Host>) -> Result<Wire>;
 }
 
@@ -35,14 +39,15 @@ static DRIVERS: &[(&str, &dyn Driver)] = &[
     ("codex", &codex::Codex),
 ];
 
-pub fn open(provider: &AcpProvider, cwd: &Path, host: Arc<dyn Host>) -> Result<(Wire, bool)> {
+pub fn open(
+    provider: &AcpProvider,
+    cwd: &Path,
+    host: Arc<dyn Host>,
+) -> Result<(Wire, &'static dyn Driver)> {
     let driver = DRIVERS
         .iter()
         .find(|(known, _)| *known == provider.driver)
         .map(|(_, driver)| *driver)
         .with_context(|| format!("{}: unknown driver `{}`", provider.name, provider.driver))?;
-    Ok((
-        driver.open(provider, cwd, host)?,
-        driver.can_cancel_compaction(),
-    ))
+    Ok((driver.open(provider, cwd, host)?, driver))
 }

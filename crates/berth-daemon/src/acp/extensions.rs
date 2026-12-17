@@ -1,5 +1,5 @@
 use super::catalog;
-use super::driver::SKILLS_CONFIG_WRITE;
+use super::driver::{SKILLS_CONFIG_WRITE, SKILLS_LIST};
 use crate::registry::Daemon;
 use anyhow::{anyhow, bail, Result};
 use berth_core::acp::{AcpAgentConfig, AcpConfigGap, AcpExtension, AcpExtensionKind};
@@ -10,29 +10,51 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 impl Daemon {
-    pub(super) fn acp_refresh_catalog(&self, agent_id: &AgentId, live: &super::AcpLive) {
-        let kind = AgentKind::of_provider(&live.provider_id);
+    pub(super) async fn acp_load_native_skills(&self, live: &super::AcpLive) -> Result<()> {
+        if live.native_skills.lock().unwrap().is_none() {
+            return Ok(());
+        }
+        let response = live.conn.request(SKILLS_LIST, json!({})).await?;
+        let skills = catalog::codex_skills(&response)
+            .ok_or_else(|| anyhow!("Codex did not return a skill catalog for this folder"))?;
+        *live.native_skills.lock().unwrap() = Some(skills);
+        Ok(())
+    }
+
+    pub(super) fn acp_refresh_catalog(
+        &self,
+        agent_id: &AgentId,
+        live: &super::AcpLive,
+    ) -> Vec<AcpExtension> {
+        let profile = crate::agent::of(AgentKind::of_provider(&live.provider_id));
+        let user_dir = if self.acp.skip_terminal_spawn.load(Ordering::SeqCst) {
+            None
+        } else {
+            berth_core::codex_profiles::home(&live.provider_id)
+                .or_else(|| (profile.catalog.user_dir)())
+        };
+        let native_skills = live.native_skills.lock().unwrap();
         let runtime = live.runtime_commands.lock().unwrap().clone();
         let (caps, options, mcp) = {
             let state = live.state.lock().unwrap();
             (state.caps.clone(), state.options.clone(), state.mcp.clone())
         };
-        let built = if self.acp.skip_terminal_spawn.load(Ordering::SeqCst) {
-            catalog::build_with_user_dir(
-                crate::agent::of(kind),
-                &live.cwd,
-                None,
-                &caps,
-                &options,
-                &mcp,
-                &runtime,
-            )
-        } else {
-            catalog::build(kind, &live.cwd, &caps, &options, &mcp, &runtime)
-        };
+        let built = catalog::build(
+            profile,
+            &live.cwd,
+            catalog::CatalogSource {
+                user_dir: user_dir.as_deref(),
+                native_skills: native_skills.as_deref(),
+            },
+            &caps,
+            &options,
+            &mcp,
+            &runtime,
+        );
         *live.skills.lock().unwrap() = built.skill_paths;
         live.state.lock().unwrap().commands = built.commands;
         self.acp_push_state(agent_id, live);
+        built.extensions
     }
 
     pub async fn acp_get_extensions(
@@ -41,29 +63,7 @@ impl Daemon {
     ) -> Result<Vec<AcpExtension>> {
         let live = self.acp_ensure(agent_id)?;
         let _ = live.session_id().await?;
-        let kind = AgentKind::of_provider(&live.provider_id);
-        let runtime = live.runtime_commands.lock().unwrap().clone();
-        let (caps, options, mcp) = {
-            let state = live.state.lock().unwrap();
-            (state.caps.clone(), state.options.clone(), state.mcp.clone())
-        };
-        let built = if self.acp.skip_terminal_spawn.load(Ordering::SeqCst) {
-            catalog::build_with_user_dir(
-                crate::agent::of(kind),
-                &live.cwd,
-                None,
-                &caps,
-                &options,
-                &mcp,
-                &runtime,
-            )
-        } else {
-            catalog::build(kind, &live.cwd, &caps, &options, &mcp, &runtime)
-        };
-        *live.skills.lock().unwrap() = built.skill_paths;
-        live.state.lock().unwrap().commands = built.commands;
-        self.acp_push_state(agent_id, &live);
-        Ok(built.extensions)
+        Ok(self.acp_refresh_catalog(agent_id, &live))
     }
 
     pub async fn acp_set_extension(
@@ -107,6 +107,14 @@ impl Daemon {
                     )
                     .await
                     .map_err(|e| anyhow!("{e}"))?;
+                let refreshed = self.acp_load_native_skills(&live).await;
+                if refreshed.is_err() {
+                    if let Some(skills) = live.native_skills.lock().unwrap().as_mut() {
+                        skills.clear();
+                    }
+                    self.acp_refresh_catalog(agent_id, &live);
+                }
+                refreshed?;
             }
             AcpExtensionKind::Plugin => {
                 if !profile.catalog.writable_plugins_settings {

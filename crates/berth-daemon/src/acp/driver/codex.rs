@@ -6,7 +6,7 @@ use super::options::{self, Model};
 use super::shape::{self, ALLOW_ALWAYS, ALLOW_ONCE};
 use super::translator::{
     run, str_at, text_at, Frame, Outputs, Translator, COMPACT, MCP_STATUS, REWIND,
-    SKILLS_CONFIG_WRITE, STEER, STEER_REJECTED,
+    SKILLS_CONFIG_WRITE, SKILLS_LIST, STEER, STEER_REJECTED,
 };
 use super::Driver;
 use crate::acp::providers::AcpProvider;
@@ -44,6 +44,10 @@ const SILENT_NOTIFICATIONS: [&str; 2] = ["turn/diff/updated", "account/rateLimit
 pub struct Codex;
 
 impl Driver for Codex {
+    fn has_native_skill_catalog(&self) -> bool {
+        true
+    }
+
     fn open(&self, provider: &AcpProvider, cwd: &Path, host: Arc<dyn Host>) -> Result<Wire> {
         let mut translator = CodexTranslator::new(
             provider.command.clone(),
@@ -84,7 +88,7 @@ enum Pending {
     Steer(Value),
     Mcp(Value),
     Compact(Value),
-    SkillsConfigWrite(Value),
+    Skills(Value),
     Ignore,
 }
 
@@ -530,12 +534,20 @@ impl CodexTranslator {
                     return Err(err);
                 }
             }
+            SKILLS_LIST => {
+                self.call(
+                    out,
+                    "skills/list",
+                    json!({"cwds": [self.cwd], "forceReload": true}),
+                    Pending::Skills(id),
+                )?;
+            }
             SKILLS_CONFIG_WRITE => {
                 self.call(
                     out,
                     "skills/config/write",
                     params.clone(),
-                    Pending::SkillsConfigWrite(id),
+                    Pending::Skills(id),
                 )?;
             }
             other => bail!("{other} is not supported"),
@@ -697,7 +709,7 @@ impl CodexTranslator {
                     json!({"sessionUpdate": "compact_progress", "status": "compacting"}),
                 );
             }
-            Pending::SkillsConfigWrite(id) => {
+            Pending::Skills(id) => {
                 out.reply(id, result);
             }
             Pending::Ignore => {}
@@ -731,9 +743,7 @@ impl CodexTranslator {
                 }
                 out.fail(id, message)
             }
-            Pending::Steer(id) | Pending::Mcp(id) | Pending::SkillsConfigWrite(id) => {
-                out.fail(id, message)
-            }
+            Pending::Steer(id) | Pending::Mcp(id) | Pending::Skills(id) => out.fail(id, message),
             Pending::Ignore => {}
         }
     }

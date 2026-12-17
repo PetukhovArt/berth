@@ -675,19 +675,28 @@ impl Daemon {
             return state;
         };
         let cwd = crate::workspace_worktree::launch_dir(&self.store, &worktree);
-        let built = if self.acp.skip_terminal_spawn.load(Ordering::SeqCst) {
-            super::catalog::build_with_user_dir(
-                crate::agent::of(agent.kind),
-                &cwd,
-                None,
-                &state.caps,
-                &[],
-                &[],
-                &[],
-            )
+        let profile = crate::agent::of(agent.kind);
+        let user_dir = if self.acp.skip_terminal_spawn.load(Ordering::SeqCst) {
+            None
         } else {
-            super::catalog::build(agent.kind, &cwd, &state.caps, &[], &[], &[])
+            agent
+                .acp_provider
+                .as_deref()
+                .and_then(berth_core::codex_profiles::home)
+                .or_else(|| (profile.catalog.user_dir)())
         };
+        let built = super::catalog::build(
+            profile,
+            &cwd,
+            super::catalog::CatalogSource {
+                user_dir: user_dir.as_deref(),
+                native_skills: profile.catalog.native_skill_input.then_some(&[]),
+            },
+            &state.caps,
+            &[],
+            &[],
+            &[],
+        );
         state.commands = built.commands;
         state
     }

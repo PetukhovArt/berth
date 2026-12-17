@@ -175,6 +175,7 @@ struct AcpLive {
     state: Mutex<AcpSessionState>,
     runtime_commands: Mutex<Vec<AcpCommand>>,
     skills: Mutex<HashMap<String, PathBuf>>,
+    native_skills: Mutex<Option<Vec<catalog::DiscoveredSkill>>>,
     next_queue_id: AtomicU64,
     prompt_item: Mutex<Option<AcpItemAt>>,
     shared_hooks: Mutex<Option<shared_hooks::SharedHooks>>,
@@ -457,7 +458,7 @@ impl Daemon {
                 host = Arc::new(wire::WithEnvHost::new(host, role_env));
             }
         }
-        let (wire, can_cancel_compaction) =
+        let (wire, driver) =
             driver::open(&provider, cwd, host).with_context(|| provider.name.clone())?;
         let (conn, inbound) = Conn::over(wire);
         let live = Arc::new(AcpLive {
@@ -470,7 +471,7 @@ impl Daemon {
             turn_open: AtomicBool::new(false),
             retry_notice_shown: AtomicBool::new(false),
             compacting: AtomicBool::new(false),
-            can_cancel_compaction,
+            can_cancel_compaction: driver.can_cancel_compaction(),
             feedback_queue: Mutex::new(VecDeque::new()),
             next_feedback_id: AtomicU64::new(1),
             transcript: Mutex::new(Transcript::after(
@@ -483,6 +484,7 @@ impl Daemon {
             state: Default::default(),
             runtime_commands: Default::default(),
             skills: Default::default(),
+            native_skills: Mutex::new(driver.has_native_skill_catalog().then(Vec::new)),
             next_queue_id: AtomicU64::new(1),
             prompt_item: Default::default(),
             shared_hooks: Default::default(),
