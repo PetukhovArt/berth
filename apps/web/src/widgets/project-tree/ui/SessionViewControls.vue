@@ -61,7 +61,13 @@ function remove() {
 
 <template>
   <VButton size="small" severity="secondary" outlined :class="['filters-trigger', caption ? 'captioned' : 'vr-compact-icon']" v-tooltip="t('workbench.sessionView.filters')" :aria-label="filterCount ? t('workbench.sessionView.filtersWithCount', { count: filterCount }) : t('workbench.sessionView.filters')" :aria-expanded="shown" aria-haspopup="dialog" data-testid="session-filter-options" @click="popover?.toggle($event)">
-    <template #icon><SlidersHorizontal :size="14" aria-hidden="true" /><span v-if="caption" class="filter-caption">{{ t('workbench.filter') }}<template v-if="filterCount"> {{ filterCount }}</template></span><span v-if="filterCount" class="filter-dot" aria-hidden="true" data-testid="session-filters-active" /></template>
+    <template #icon>
+      <span class="filter-content">
+        <SlidersHorizontal :size="14" aria-hidden="true" />
+        <span v-if="caption" class="filter-caption">{{ t('workbench.filter') }}{{ filterCount ? ` ${filterCount}` : '' }}</span>
+      </span>
+      <span v-if="filterCount" class="filter-dot" aria-hidden="true" data-testid="session-filters-active" />
+    </template>
   </VButton>
   <VPopover ref="popover" @show="shown = true" @hide="shown = false; draft = null">
   <div class="session-controls" data-testid="session-view-controls">
@@ -102,16 +108,22 @@ function remove() {
   width: min(300px, calc(100vw - 32px));
 }
 .filters-trigger { position: relative; flex: none; }
-.captioned { gap: 3px; padding-inline: var(--vr-space-1); }
+.filter-content { display: inline-flex; align-items: center; gap: 6px; }
 .filters-trigger.captioned {
+  --filter-control-size: var(--vr-size-control);
   width: auto;
-  gap: var(--vr-space-1);
+  min-height: var(--filter-control-size);
+  padding-inline: var(--vr-space-2);
   white-space: nowrap;
 }
-.filter-caption { font-weight: 500; }
+:root[data-vr-viewport='phone'] .filters-trigger.captioned { --filter-control-size: var(--vr-size-row-touch); }
 .captioned .filter-dot { display: none; }
 @container sidebar-view-controls (max-width: 195px) {
-  .filters-trigger.captioned { width: 28px; }
+  .filters-trigger.captioned {
+    width: var(--filter-control-size);
+    justify-content: center;
+    padding-inline: 0;
+  }
   .filter-caption { display: none; }
   .captioned .filter-dot { display: block; }
 }
