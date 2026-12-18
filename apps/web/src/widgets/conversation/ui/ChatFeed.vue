@@ -48,7 +48,8 @@ const emit = defineEmits<{ restored: [];openSubagent: [callId: string]; editQueu
 
 const { t, formatDate } = useI18n();
 const phone = useIsPhone();
-const visibleBlocks = computed(() => !phone.value && props.panelId && worktreeOf(props.panelId) ? props.blocks.filter((block) => block.type !== 'files') : props.blocks);
+const inlineFiles = computed(() => phone.value || !props.panelId || !worktreeOf(props.panelId));
+const visibleBlocks = computed(() => inlineFiles.value ? props.blocks : props.blocks.filter((block) => block.type !== 'files'));
 const working = computed(() => (props.workingSince === null ? '' : durationLabel(Math.max(0, Math.round((props.now - props.workingSince) / 1000)))));
 
 type FeedRow = ChatBlock
