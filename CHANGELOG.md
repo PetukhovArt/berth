@@ -6,6 +6,7 @@
 - Added skill descriptions to chat prompts for skills missing from the provider catalog, respecting manual-only settings
 - Windows: Added a default editor setting for opening local files in Notepad++
 
+- Changed `/skills` to show enabled and disabled skills in separate sections of a larger dialog with shortcuts to each section in the header.
 - Changed history tabs to keep the session name visible while viewing changes.
 - Changed long conversations and sidebar trees to render only nearby rows while scrolling.
 - Changed background chats to catch up on screen when opened without moving the reader away from the current message.
