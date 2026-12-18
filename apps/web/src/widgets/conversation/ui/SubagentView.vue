@@ -17,6 +17,11 @@ const emit = defineEmits<{ close: [] }>();
 
 const { t } = useI18n();
 const scroller = useTemplateRef<HTMLElement>('scroller');
+const stickToEnd = shallowRef(true);
+function trackScroll() {
+  const box = scroller.value;
+  stickToEnd.value = !box || box.scrollHeight - box.scrollTop - box.clientHeight < PIN_PX;
+}
 const messages = shallowRef<TranscriptMessage[]>([]);
 const loading = shallowRef(true);
 const error = shallowRef<string | null>(null);
@@ -90,12 +95,12 @@ onBeforeUnmount(() => {
         </span>
       </div>
     </header>
-    <div ref="scroller" class="scroll" data-testid="subagent-view-scroll">
+    <div ref="scroller" class="scroll" data-testid="subagent-view-scroll" @scroll.passive="trackScroll">
       <p v-if="loading" class="state">{{ t('workbench.external.loading') }}</p>
       <p v-else-if="error" class="state error" role="alert">{{ error }}</p>
       <p v-else-if="missing" class="state" :data-testid="running ? 'subagent-view-pending' : 'subagent-view-missing'">{{ running ? t('chat.subagents.transcriptPending') : t('chat.subagents.transcriptMissing') }}</p>
       <p v-else-if="!messages.length" class="state">{{ t('workbench.external.empty') }}</p>
-      <ChatFeed v-else class="feed" :blocks="blocks" :harness="harness" :agent-label="agentLabel" :root="root" :panel-id="panelId" :subagent-of="nested" :now="now" :subagents-openable="false" />
+      <ChatFeed v-else class="feed" :blocks="blocks" :stick-to-end="stickToEnd" :harness="harness" :agent-label="agentLabel" :root="root" :panel-id="panelId" :subagent-of="nested" :now="now" :subagents-openable="false" />
     </div>
   </section>
 </template>

@@ -3,6 +3,7 @@ import { computed, shallowRef, watch, type ShallowRef } from 'vue';
 type Input = Readonly<ShallowRef<{ $el: HTMLTextAreaElement } | null>>;
 type Bounds = { min: number; max: number; current: number };
 const STEP = 16;
+const VERTICAL = ['line-height', 'padding-top', 'padding-bottom', 'border-top-width', 'border-bottom-width'];
 
 export function useComposerResize(input: Input) {
   const height = shallowRef<number | null>(null);
@@ -13,21 +14,36 @@ export function useComposerResize(input: Input) {
     const field = component?.$el;
     if (!field) return;
     const panel = field.closest<HTMLElement>('.conversation');
+    let current = 0;
+    let frame = 0;
     const measure = () => {
+      if (!current) return;
       const style = getComputedStyle(field);
-      const vertical = ['line-height', 'padding-top', 'padding-bottom', 'border-top-width', 'border-bottom-width'];
-      const min = Math.ceil(vertical.reduce((sum, prop) => sum + (Number.parseFloat(style.getPropertyValue(prop)) || 0), 0));
+      const min = Math.ceil(VERTICAL.reduce((sum, prop) => sum + (Number.parseFloat(style.getPropertyValue(prop)) || 0), 0));
       const max = Math.max(min, Math.floor(Math.min(window.innerHeight * 0.4, (panel?.clientHeight ?? window.innerHeight) * 0.5)));
-      bounds.value = { min, max, current: Math.round(field.getBoundingClientRect().height) };
+      const previous = bounds.value;
+      if (previous?.min !== min || previous.max !== max || previous.current !== current) bounds.value = { min, max, current };
     };
-    const observer = new ResizeObserver(measure);
-    observer.observe(field);
+    const observer = new ResizeObserver((entries) => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      const inputSize = entries.find((entry) => entry.target === field);
+      if (inputSize) current = Math.round(inputSize.borderBoxSize[0]?.blockSize ?? field.getBoundingClientRect().height);
+      measure();
+    });
+    observer.observe(field, { box: 'border-box' });
     if (panel) observer.observe(panel);
-    window.addEventListener('resize', measure);
-    measure();
+    const onWindowResize = () => {
+      if (!frame) frame = requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
+    window.addEventListener('resize', onWindowResize);
     cleanup(() => {
       observer.disconnect();
-      window.removeEventListener('resize', measure);
+      window.removeEventListener('resize', onWindowResize);
+      if (frame) cancelAnimationFrame(frame);
       drag = null;
     });
   }, { flush: 'post' });

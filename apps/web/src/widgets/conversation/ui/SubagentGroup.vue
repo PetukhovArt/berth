@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue';
+import { computed } from 'vue';
 import { Bot, ChevronDown, ChevronRight } from '../../../shared/ui/icons';
 import { VRowButton, vTooltip } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
@@ -11,7 +11,7 @@ const props = defineProps<{ agents: readonly Subagent[]; now: number; openable: 
 const emit = defineEmits<{ open: [callId: string] }>();
 
 const { t } = useI18n();
-const open = shallowRef(false);
+const open = defineModel<boolean>('open', { default: false });
 const STATES: readonly SubagentState[] = ['running', 'done', 'failed', 'stopped'];
 const LABELS: Record<SubagentState, (count: number) => string> = {
   running: (count) => t('chat.subagents.running', { count }),

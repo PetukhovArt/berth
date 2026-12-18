@@ -93,7 +93,7 @@ const routedFrom = computed(() => {
   return names.length ? t('agents.route.routedFrom', { name: names.join(' ← ') }) : undefined;
 });
 const context = useContextFill(() => (node.value && agent.value && !isChat(agent.value) ? sessionKey(node.value.ref) : null));
-const messages = useAgentMessages(() => agent.value, MODEL_TAIL, () => status.value);
+const messages = useAgentMessages(() => agent.value && !isChat(agent.value) ? agent.value : undefined, MODEL_TAIL, () => status.value);
 const modelName = computed(() => {
   const id = latestModel(messages.value) ?? agent.value?.model;
   return id ? modelLabel(id) : undefined;

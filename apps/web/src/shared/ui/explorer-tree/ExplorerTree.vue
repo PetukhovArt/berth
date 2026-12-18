@@ -3,6 +3,7 @@ import { VMiddleTruncate, vTooltip } from '../kit';
 import { computed, nextTick, onMounted, shallowRef, useId, useTemplateRef, watch, type Component } from 'vue';
 import { ChevronRight } from '../icons';
 import { primaryPressed } from '../../lib/platform';
+import { useVirtualRows } from '../virtual-rows/useVirtualRows';
 import type { TreeNode, TreeRow } from './types';
 
 const props = withDefaults(
@@ -14,6 +15,7 @@ const props = withDefaults(
     revealAll?: boolean;
     testId?: string;
     rowNavigation?: boolean;
+    directory?: boolean;
   }>(),
   { selected: null, revealAll: false, testId: 'explorer-tree' },
 );
@@ -36,6 +38,8 @@ const TYPEAHEAD_MS = 600;
 const uid = useId();
 const tree = useTemplateRef<HTMLElement>('tree');
 const cursor = shallowRef<string | null>(null);
+const ownsFocus = shallowRef(false);
+const interaction = shallowRef<string | null>(null);
 const animate = shallowRef(false);
 
 onMounted(() => void nextTick(() => (animate.value = true)));
@@ -99,10 +103,13 @@ function setExpanded(id: string, want: boolean) {
 const rows = computed<TreeRow<T>[]>(() => {
   const out: TreeRow<T>[] = [];
   const walk = (nodes: TreeNode<T>[], depth: number, parent: string | null) => {
+    const siblingCount = nodes.filter((node) => !node.inert).length;
+    let position = 0;
     for (const node of nodes) {
       const group = node.children !== undefined;
       const expanded = group && isExpanded(node);
-      out.push({ id: node.id, depth, parent, node, group, expanded });
+      if (!node.inert) position++;
+      out.push({ id: node.id, depth, parent, node, group, expanded, position, siblingCount });
       if (expanded && node.children) walk(node.children, depth + 1, node.id);
     }
   };
@@ -124,15 +131,36 @@ const index = computed(() => {
   return map;
 });
 
-const domId = (id: string) => `${uid}-${id.replace(/\s+/g, '_')}`;
-const activeDescendant = computed(() => (cursor.value && rows.value.some((row) => row.id === cursor.value) ? domId(cursor.value) : undefined));
+const { entries, tail, reveal, measure, active } = useVirtualRows({
+  root: tree,
+  items: rows,
+  key: (row) => row.id,
+  estimate: (row) => row.node.kind === 'review-notes' ? 100 : row.node.custom ? 46 : 28,
+  pinned: () => [ownsFocus.value ? cursor.value : null, interaction.value].filter((id): id is string => id !== null),
+});
+
+const domId = (id: string) => `${uid}-${encodeURIComponent(id)}`;
+const activeDescendant = computed(() => {
+  const id = cursor.value;
+  return id && entries.value.some((entry) => entry.key === id) ? domId(id) : undefined;
+});
 
 function setCursor(id: string) {
   cursor.value = id;
-  void nextTick(() => {
-    const target = Array.from(tree.value?.querySelectorAll<HTMLElement>('[data-row-id]') ?? []).find((element) => element.dataset.rowId === id);
-    target?.scrollIntoView({ block: 'nearest' });
-  });
+  void nextTick(() => { if (cursor.value === id) void reveal(id); });
+}
+
+function rememberInteraction(event: Event) {
+  const id = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-row-id]')?.dataset.rowId : undefined;
+  if (id) interaction.value = id;
+}
+
+function onFocusIn() {
+  ownsFocus.value = true;
+}
+
+function onFocusOut(event: FocusEvent) {
+  if (!(event.relatedTarget instanceof Node) || !tree.value?.contains(event.relatedTarget)) ownsFocus.value = false;
 }
 
 const revealed = new Set<string>();
@@ -159,7 +187,13 @@ function focusTree() {
   tree.value?.focus({ preventScroll: true });
 }
 
-defineExpose({ focus: focusTree });
+async function revealCursor(): Promise<HTMLElement | undefined> {
+  const id = cursor.value;
+  if (!id || !await reveal(id) || cursor.value !== id) return;
+  return tree.value?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(id)}"]`) ?? undefined;
+}
+
+defineExpose({ focus: focusTree, revealCursor });
 
 function onRowClick(row: TreeRow<T>, event: MouseEvent) {
   setCursor(row.id);
@@ -169,13 +203,17 @@ function onRowClick(row: TreeRow<T>, event: MouseEvent) {
 }
 
 function onFocus() {
-  if (cursor.value && navigable.value.some((row) => row.id === cursor.value)) return;
-  const first = navigable.value.find((row) => row.id === props.selected) ?? navigable.value[0];
-  if (first) cursor.value = first.id;
+  const current = navigable.value.find((row) => row.id === cursor.value);
+  const first = current ?? navigable.value.find((row) => row.id === props.selected) ?? navigable.value[0];
+  if (first) setCursor(first.id);
 }
 
 watch(navigable, (list) => {
-  if (props.rowNavigation && !list.some((row) => row.id === cursor.value)) cursor.value = list.find((row) => row.id === props.selected)?.id ?? list[0]?.id ?? null;
+  const previous = cursor.value;
+  if ((!previous && !props.rowNavigation) || list.some((row) => row.id === previous)) return;
+  const next = list.find((row) => row.id === props.selected)?.id ?? list[0]?.id ?? null;
+  if (next && ownsFocus.value) setCursor(next);
+  else cursor.value = next;
 }, { immediate: true });
 
 let typed = '';
@@ -240,7 +278,10 @@ function onKey(event: KeyboardEvent) {
     case ' ':
       if (!current) return;
       if (current.group) setExpanded(current.id, !current.expanded);
-      else emit('open', current.node, primaryPressed(event));
+      else {
+        interaction.value = current.id;
+        emit('open', current.node, primaryPressed(event));
+      }
       break;
     default:
       if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey || !typeAhead(event.key, index)) return;
@@ -253,7 +294,9 @@ function onKey(event: KeyboardEvent) {
   <div
     ref="tree"
     class="tree"
-    :data-animate="animate || undefined"
+    :class="{ directory }"
+    :data-animate="(animate && !active) || undefined"
+    :data-virtual="active || undefined"
     role="tree"
     tabindex="0"
     :aria-label="label"
@@ -261,53 +304,64 @@ function onKey(event: KeyboardEvent) {
     :data-testid="testId"
     @keydown="onKey"
     @focus="onFocus"
+    @focusin="onFocusIn"
+    @focusout="onFocusOut"
+    @click.capture="rememberInteraction"
+    @contextmenu.capture="rememberInteraction"
   >
-    <div
-      v-for="row in rows"
-      :id="domId(row.id)"
-      :key="row.id"
-      class="node"
-      :class="[row.group ? 'group' : 'leaf', { custom: row.node.custom }]"
-      :role="row.node.inert ? 'none' : 'treeitem'"
-      :aria-level="row.depth + 1"
-      :aria-expanded="row.group ? row.expanded : undefined"
-      :aria-selected="row.id === selected"
-      :data-row-id="row.id"
-      :data-kind="row.node.kind"
-      :data-cursor="row.id === cursor"
-      :data-selected="row.id === selected"
-      :style="{ '--depth': row.depth }"
-    >
-      <i v-for="level in row.depth" :key="level" class="guide" :style="{ '--level': level - 1 }" />
-      <slot v-if="row.node.custom" name="row" :node="row.node" :row="row" />
-      <button v-else class="toggle" :class="{ 'vr-section-toggle': row.group && row.node.kind === 'session-view' }" tabindex="-1" v-tooltip="row.node.title ?? (row.node.kind === 'session-view' ? undefined : row.node.label)" :data-testid="`tree-${row.node.kind}`" @click="onRowClick(row, $event)">
-        <ChevronRight v-if="row.group" :size="14" class="chevron vr-chevron" :data-open="row.expanded" />
-        <slot name="lead" :node="row.node" :expanded="row.expanded" :icon="row.expanded && row.node.iconOpen ? row.node.iconOpen : row.node.icon">
-          <component :is="row.expanded && row.node.iconOpen ? row.node.iconOpen : row.node.icon" v-if="row.node.icon" :size="14" class="kind-icon" />
-        </slot>
-        <template v-if="row.group">
-          <slot name="label" :node="row.node" :expanded="row.expanded">
-            <span class="label" :class="{ 'vr-section-label': row.node.kind === 'session-view' }" :data-kind="row.node.kind">
-              <template v-if="row.node.detail">
-                <b class="name">{{ row.node.label }}</b>
-                <span class="detail">{{ row.node.detail }}</span>
-              </template>
-              <VMiddleTruncate v-else-if="row.node.kind === 'worktree'" :text="row.node.label" />
-              <template v-else>{{ row.node.label }}</template>
-            </span>
+    <template v-for="{ item: row, key, before } in entries" :key="key">
+      <div v-if="before" aria-hidden="true" :style="{ height: `${before}px` }" />
+      <div
+        :id="domId(row.id)"
+        :ref="(element) => measure(key, element)"
+        class="node"
+        :class="[row.group ? 'group' : 'leaf', { custom: row.node.custom }]"
+        :role="row.node.inert ? 'none' : 'treeitem'"
+        :aria-level="row.node.inert ? undefined : row.depth + 1"
+        :aria-posinset="row.node.inert ? undefined : row.position"
+        :aria-setsize="row.node.inert ? undefined : row.siblingCount"
+        :aria-expanded="!row.node.inert && row.group ? row.expanded : undefined"
+        :aria-selected="row.node.inert ? undefined : row.id === selected"
+        :data-row-id="row.id"
+        :data-kind="row.node.kind"
+        :data-cursor="row.id === cursor"
+        :data-selected="row.id === selected"
+        :style="{ '--depth': row.depth }"
+      >
+        <i v-for="level in row.depth" :key="level" class="guide" :style="{ '--level': level - 1 }" />
+        <slot v-if="row.node.custom" name="row" :node="row.node" :row="row" />
+        <button v-else class="toggle" :class="{ 'vr-section-toggle': row.group && row.node.kind === 'session-view' }" tabindex="-1" v-tooltip="row.node.title ?? (row.node.kind === 'session-view' ? undefined : row.node.label)" :data-testid="`tree-${row.node.kind}`" @click="onRowClick(row, $event)">
+          <span v-if="directory" class="directory-disclosure" aria-hidden="true"><ChevronRight v-if="row.group" :size="14" class="chevron vr-chevron" :data-open="row.expanded" /></span>
+          <ChevronRight v-else-if="row.group" :size="14" class="chevron vr-chevron" :data-open="row.expanded" />
+          <span v-if="directory" class="directory-icon" aria-hidden="true"><component :is="row.expanded && row.node.iconOpen ? row.node.iconOpen : row.node.icon" v-if="row.node.icon" :size="14" /></span>
+          <slot v-else name="lead" :node="row.node" :expanded="row.expanded" :icon="row.expanded && row.node.iconOpen ? row.node.iconOpen : row.node.icon">
+            <component :is="row.expanded && row.node.iconOpen ? row.node.iconOpen : row.node.icon" v-if="row.node.icon" :size="14" class="kind-icon" />
           </slot>
-          <span v-if="row.node.count !== undefined && (!row.expanded || row.node.countAlways)" class="count" v-tooltip="row.node.countTitle" data-testid="tree-count">{{ row.node.count }}</span>
-          <slot v-if="!row.expanded" name="rollup" :node="row.node" />
+          <template v-if="row.group">
+            <slot name="label" :node="row.node" :expanded="row.expanded">
+              <span class="label" :class="{ 'vr-section-label': row.node.kind === 'session-view' }" :data-kind="row.node.kind">
+                <template v-if="row.node.detail">
+                  <b class="name">{{ row.node.label }}</b>
+                  <span class="detail">{{ row.node.detail }}</span>
+                </template>
+                <VMiddleTruncate v-else-if="row.node.kind === 'worktree'" :text="row.node.label" />
+                <template v-else>{{ row.node.label }}</template>
+              </span>
+            </slot>
+            <span v-if="row.node.count !== undefined && (!row.expanded || row.node.countAlways)" class="count" v-tooltip="row.node.countTitle" data-testid="tree-count">{{ row.node.count }}</span>
+            <slot v-if="!row.expanded" name="rollup" :node="row.node" />
+          </template>
+          <slot v-else name="leaf" :node="row.node" :data="row.node.data" :selected="row.id === selected">
+            <span class="label" :data-kind="row.node.kind">{{ row.node.label }}</span>
+          </slot>
+        </button>
+        <template v-if="!row.node.custom">
+          <span v-if="$slots.badges" class="node-badges"><slot name="badges" :node="row.node" /></span>
+          <span v-if="$slots.actions" class="node-actions vr-reveal"><slot name="actions" :node="row.node" :row="row" /></span>
         </template>
-        <slot v-else name="leaf" :node="row.node" :data="row.node.data" :selected="row.id === selected">
-          <span class="label" :data-kind="row.node.kind">{{ row.node.label }}</span>
-        </slot>
-      </button>
-      <template v-if="!row.node.custom">
-        <span v-if="$slots.badges" class="node-badges"><slot name="badges" :node="row.node" /></span>
-        <span v-if="$slots.actions" class="node-actions vr-reveal"><slot name="actions" :node="row.node" :row="row" /></span>
-      </template>
-    </div>
+      </div>
+    </template>
+    <div v-if="tail" aria-hidden="true" :style="{ height: `${tail}px` }" />
     <slot v-if="!rows.length" name="empty" />
   </div>
 </template>
@@ -326,6 +380,14 @@ function onKey(event: KeyboardEvent) {
   border-radius: var(--vr-radius-md);
   content-visibility: auto;
   contain-intrinsic-size: auto 28px;
+}
+
+.tree[data-virtual] {
+  overflow-anchor: none;
+}
+
+.tree[data-virtual] .node {
+  content-visibility: visible;
 }
 
 .tree[data-animate] .node {
@@ -401,6 +463,56 @@ function onKey(event: KeyboardEvent) {
 
 .leaf .toggle {
   padding-left: calc(var(--depth) * var(--indent) + 6px + 14px + 7px);
+}
+
+.tree.directory {
+  --indent: 13px;
+  container: project-directory / inline-size;
+}
+
+.directory .toggle {
+  gap: var(--vr-space-1);
+  padding-inline-start: calc(var(--depth) * var(--indent) + 6px);
+}
+
+.directory-disclosure, .directory-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 18px;
+  color: var(--vr-color-text-muted);
+}
+
+.directory-disclosure .chevron {
+  width: 12px;
+  height: 12px;
+  color: inherit;
+}
+
+.directory-icon {
+  inline-size: 15px;
+}
+
+.directory .node-actions:empty, .directory .node-badges:empty {
+  display: none;
+}
+
+@container project-directory (max-width: 195px) {
+  .directory .toggle {
+    flex-basis: 100%;
+    height: auto;
+  }
+
+  .directory .node-actions {
+    display: none;
+    margin-inline-start: auto;
+  }
+
+  .directory .node:hover > .node-actions:not(:empty),
+  .directory .node:focus-within > .node-actions:not(:empty),
+  .directory:focus-within .node[data-cursor='true'] > .node-actions:not(:empty) {
+    display: inline-flex;
+  }
 }
 
 .toggle:hover {

@@ -6,6 +6,7 @@ export const workbench: Translation<typeof en> = {
   workspaceSearch: 'Поиск во входящих и сессиях',
   viewSearch: 'Поиск: {view}',
   sessionCount: 'Сессии: {count}',
+  projectsHeight: 'Высота проектов',
   inboxHeight: 'Высота входящих',
   sessionView: {
     saveAsView: 'Сохранить как вид',

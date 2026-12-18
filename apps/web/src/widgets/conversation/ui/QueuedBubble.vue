@@ -9,7 +9,7 @@ import StoredAttachments from './StoredAttachments.vue';
 const props = defineProps<{ item: AcpQueuedPrompt; agentLabel: string; canSendNow?: boolean }>();
 const emit = defineEmits<{ edit: [id: number, text: string]; remove: [id: number]; sendNow: [id: number] }>();
 
-const editing = shallowRef(false);
+const editing = defineModel<boolean>('editing', { default: false });
 const draft = shallowRef('');
 const input = useTemplateRef<{ $el: HTMLTextAreaElement }>('input');
 

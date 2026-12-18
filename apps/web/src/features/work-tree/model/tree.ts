@@ -34,7 +34,7 @@ type NodeData = {
   context?: string;
   providerMark?: string;
   activityAt?: number;
-  when?: string;
+  when?: () => string;
   shown?: string;
   mr?: InboxItem;
   workItem?: string;
@@ -216,7 +216,7 @@ function orderedSessionRows(leaves: WorkNode[], states: ReadonlyMap<string, Sess
   const activity = (node: WorkNode) => sessionActivity(node, states.get(node.data?.session?.key ?? node.id));
   return leaves.map((node) => ({ node, at: activity(node) }))
     .sort((a, b) => b.at - a.at || compareText(a.node.label, b.node.label))
-    .map(({ node, at }) => at > 0 ? { ...node, data: { ...node.data, when: whenLabel(at, now) } } : node);
+    .map(({ node, at }) => at > 0 ? { ...node, data: { ...node.data, when: () => whenLabel(at, now) } } : node);
 }
 const liveRollup = (sessions: readonly SessionNode[], external: readonly ExternalSession[], states: ReadonlyMap<string, SessionState>) =>
   rollupOf([...sessions.map((session) => session.key), ...external.filter((session) => session.running).map(externalKey)].flatMap((key) => states.get(key) ?? []));
@@ -294,7 +294,7 @@ function workItemGroups(prefix: string, project: ProjectNode, links: Links, plac
       if (!coordinator(member)) withMr.add(worktree);
       const leaf = ended ? endedLeaf(session, '') : sessionLeaf(placed.linked)(session);
       const label = coordinator(member) ? t('factory.group.coordinator') : strip(session.name);
-      return { ...leaf, label, data: { ...leaf.data, shown: label, mr, workItem: key, coordinator: coordinator(member), when: ended ? t('factory.group.ended') : undefined } };
+      return { ...leaf, label, data: { ...leaf.data, shown: label, mr, workItem: key, coordinator: coordinator(member), when: ended ? () => t('factory.group.ended') : undefined } };
     });
     const stage = sorted.find((member) => agentOf(member.session)?.stage);
     const failed = stage?.session.status === 'terminated' ? (agentOf(stage.session)?.stage ?? null) : null;

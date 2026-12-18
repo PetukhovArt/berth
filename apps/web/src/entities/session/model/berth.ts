@@ -289,20 +289,25 @@ const isEnded = (agent: Pick<Agent, 'archived' | 'ended_at'>) => agent.ended_at 
 export const isActive = (agent: Pick<Agent, 'archived' | 'ended_at'>) => !agent.archived && !isEnded(agent);
 
 function buildTree(entities: Entities): WorkspaceNode[] {
-  const agentsOf = (worktree: string) => [...entities.agents.values()].filter((a) => a.worktree_id === worktree);
+  const agentsOf = new Map<string, Agent[]>();
+  for (const agent of entities.agents.values()) {
+    const group = agentsOf.get(agent.worktree_id);
+    if (group) group.push(agent);
+    else agentsOf.set(agent.worktree_id, [agent]);
+  }
   const agentConversations = new Set([...entities.agents.values()].flatMap((a) => (a.session_id ? [a.session_id] : [])));
   const leftByAgent = (terminal: Terminal) => !terminal.alive && !!terminal.session_id && agentConversations.has(terminal.session_id);
   const sessionsOf = (worktree: string) => [
-    ...agentsOf(worktree).filter(isActive).sort(bySortOrder).map(agentNode),
+    ...(agentsOf.get(worktree) ?? []).filter(isActive).sort(bySortOrder).map(agentNode),
     ...[...entities.terminals.values()].filter((t) => t.worktree_id === worktree && !leftByAgent(t)).sort(bySortOrder).map(terminalNode),
   ];
   const endedOf = (worktree: string) =>
-    agentsOf(worktree)
+    (agentsOf.get(worktree) ?? [])
       .filter(isEnded)
       .sort((a, b) => b.ended_at - a.ended_at)
       .map((agent): EndedSessionNode => ({ ...agentNode(agent), endedAt: agent.ended_at }));
   const archivedOf = (worktree: string) =>
-    agentsOf(worktree)
+    (agentsOf.get(worktree) ?? [])
       .filter((a) => a.archived)
       .sort((a, b) => b.archived_at - a.archived_at)
       .map(agentNode);
