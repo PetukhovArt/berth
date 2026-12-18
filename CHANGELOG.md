@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Added a searchable workspace sidebar with an adjustable Inbox, recent sessions, a collapsible project directory and a separate Channels section.
+- Added a searchable workspace sidebar with an adjustable Inbox, recent sessions, a resizable project directory and a separate Channels section.
 - Added skill descriptions to chat prompts for skills missing from the provider catalog, respecting manual-only settings
 - Windows: Added a default editor setting for opening local files in Notepad++
 

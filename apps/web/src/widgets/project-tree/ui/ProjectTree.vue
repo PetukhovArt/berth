@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { Check, Ellipsis, FolderPlus, GitPullRequestDraft, MessageSquare, Plus, RefreshCw, Search, TriangleAlert, X } from '../../../shared/ui/icons';
+import WorkspaceDivider from './WorkspaceDivider.vue';
 import WorkspacePanes from './WorkspacePanes.vue';
 import WorkspaceSessions from './WorkspaceSessions.vue';
 import { tabIcons } from '../model/tabIcons';
@@ -105,6 +106,28 @@ const addWorkspaceId = computed(() => openWorkspace.value ?? berth?.tree.value[0
 
 const workspace = computed(() => props.withInbox && activeTab.value === 'sessions');
 const directory = ref(false);
+const heightKey = 'berth.sidebar.projects.percent';
+const storedHeight = Number(localStorage.getItem(heightKey));
+const lastHeight = ref(storedHeight > 0 && storedHeight <= 100 ? storedHeight : 36);
+const directoryHeight = ref(lastHeight.value);
+function rememberHeight(value: number) {
+  if (value > 0) {
+    lastHeight.value = value;
+    localStorage.setItem(heightKey, String(value));
+  }
+}
+function toggleDirectory() {
+  if (directory.value && directoryHeight.value > 0) directory.value = false;
+  else {
+    directoryHeight.value = lastHeight.value;
+    directory.value = true;
+  }
+}
+const controls = useTemplateRef<HTMLElement>('controls');
+const directoryHead = useTemplateRef<HTMLElement>('directoryHead');
+function directoryRange(grip: HTMLElement): [number, number] {
+  return [controls.value!.getBoundingClientRect().bottom, grip.parentElement!.getBoundingClientRect().bottom - directoryHead.value!.offsetHeight - grip.offsetHeight];
+}
 const rootEl = useTemplateRef<HTMLElement>('rootEl');
 const panes = useTemplateRef<InstanceType<typeof WorkspacePanes>>('panes');
 const viewLabel = computed(() => tabCount(activeTab.value)?.label ?? '');
@@ -188,15 +211,16 @@ const moreItems = computed(() => {
       </div>
     </div>
     <InboxReturn v-if="withInbox" />
-    <WorkspacePanes ref="panes" :label="viewLabel" :inbox-enabled="workspace" @focus-search="filterInput?.focus()">
+    <WorkspacePanes ref="panes" :label="viewLabel" :inbox-enabled="workspace" :projects-open="directory" @focus-search="filterInput?.focus()">
       <template #default="{ bodyCollapsed }">
-      <div v-if="workspace" class="view-controls">
+      <div v-if="workspace" ref="controls" class="view-controls">
         <span class="result-count" :aria-label="t('workbench.sessionCount', { count: sessionCount })" data-testid="workspace-session-count">{{ sessionCount }}</span>
         <SessionViewControls :projects="projectOptions" />
       </div>
-      <div v-if="workspace" v-show="!bodyCollapsed" class="scroll" data-workspace-scroll="sessions"><WorkspaceSessions /></div>
-      <div v-if="activeTab === 'sessions'" class="section-head" :class="{ 'directory-head': workspace }" data-testid="project-tree-head">
-        <SectionToggle v-if="workspace" :label="t('workbench.tree')" :expanded="directory" data-testid="workspace-directory" @click="directory = !directory" />
+      <div v-if="workspace" v-show="!bodyCollapsed && (!directory || directoryHeight < 100)" class="scroll" :style="directory ? { flexGrow: 100 - directoryHeight } : undefined" data-workspace-scroll="sessions"><WorkspaceSessions /></div>
+      <WorkspaceDivider v-if="workspace && directory && !bodyCollapsed" v-model="directoryHeight" lower :restore="lastHeight" @commit="rememberHeight" controls="workspace-projects" :label="t('workbench.projectsHeight')" :range="directoryRange" data-testid="workspace-projects-divider" />
+      <div v-if="activeTab === 'sessions'" ref="directoryHead" class="section-head" :class="{ 'directory-head': workspace && (!directory || bodyCollapsed) }" data-testid="project-tree-head">
+        <SectionToggle v-if="workspace" :label="t('workbench.tree')" :expanded="directory && directoryHeight > 0 && !bodyCollapsed" :disabled="bodyCollapsed" data-testid="workspace-directory" @click="toggleDirectory" />
         <SectionToggle v-else-if="treeShown" :label="t('workbench.tree')" :expanded="projectsOpen" :disabled="filtering" data-testid="project-tree-toggle" @click="treeProjectsCollapsed = !treeProjectsCollapsed" />
         <span v-if="!workspace || directory" class="section-actions">
           <VButton v-if="moreItems.length" class="icon more" text severity="secondary" size="small" :aria-label="t('workbench.more')" aria-haspopup="menu" data-testid="tree-more" @click="moreMenu?.show($event)">
@@ -208,7 +232,7 @@ const moreItems = computed(() => {
         </span>
       </div>
       <ProjectActions v-if="activeTab === 'sessions' && addWorkspaceId" ref="projectAdd" :workspace-id="addWorkspaceId" bare @added="treeProjectsCollapsed = false" />
-      <div v-show="!workspace || directory" class="scroll" :class="{ directory: workspace }" data-workspace-scroll="directory">
+      <div v-show="!workspace || (directory && directoryHeight > 0 && !bodyCollapsed)" :id="workspace ? 'workspace-projects' : undefined" class="scroll" :style="workspace ? { flexGrow: directoryHeight } : undefined" data-workspace-scroll="directory">
       <NavNotices />
       <MrSessionNotice v-for="run in mrSession.runs.value.values()" :key="run.id" :run="run">
         <template #project="{ repo }"><RepoActions :repo="repo" /></template>
@@ -449,7 +473,8 @@ const moreItems = computed(() => {
   .tabs[data-large-count='true'] .tabs-select { display: none; }
 }
 .directory-head { border-top: 1px solid var(--vr-color-border); }
-.scroll.directory { flex: 0 1 auto; max-height: 36%; }
+.scroll[data-workspace-scroll="sessions"], #workspace-projects { padding-block: 0; }
+[data-workspace-scroll="sessions"]::after, #workspace-projects::after { content: ''; display: block; height: var(--vr-space-2); }
 .sidebar-channels { flex: 0 1 auto; min-height: 0; max-height: min(30%, 14em); margin: 0 var(--vr-space-1); overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--vr-color-border); }
 .view-controls { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--vr-space-1); min-height: 30px; padding-inline: var(--vr-space-2); }
 .result-count { color: var(--vr-color-text-muted); font-size: var(--vr-font-size-xs); font-variant-numeric: tabular-nums; }
