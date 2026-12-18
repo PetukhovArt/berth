@@ -450,7 +450,7 @@ async function submit(text: string, viaVoice: boolean, uploads: AcpAttachmentUpl
     if (viaVoice) spoken.value = new Set(spoken.value).add(text.trim());
     return true;
   } catch (e) {
-    error.value = describeError(e);
+    fail(e);
     return false;
   } finally {
     sending.value = false;
@@ -509,7 +509,7 @@ async function stop() {
     if (acp) await cancelAcpTurn(props.sessionId);
     else await sendInput(props.terminal, props.harness === 'grok' ? '\x03' : '\x1b');
   } catch (e) {
-    error.value = describeError(e);
+    fail(e);
   }
 }
 

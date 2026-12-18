@@ -367,6 +367,7 @@ impl Daemon {
             .iter()
             .filter(|(_, live)| {
                 !live.turn_open.load(Ordering::SeqCst)
+                    && !live.compacting.load(Ordering::SeqCst)
                     && live.feedback_queue.lock().unwrap().is_empty()
                     && now.duration_since(*live.last_active.lock().unwrap()) >= timeout
             })

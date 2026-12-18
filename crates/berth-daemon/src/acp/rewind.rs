@@ -21,7 +21,7 @@ impl Daemon {
             host_text!("daemon.cannotRewind", "this agent cannot rewind")
         );
         ensure!(
-            !live.turn_open.load(Ordering::SeqCst),
+            !live.turn_open.load(Ordering::SeqCst) && !live.compacting.load(Ordering::SeqCst),
             host_text!("daemon.waitForTurnEnd", "wait for the turn to end")
         );
         if let Some(number) = checkpoint {

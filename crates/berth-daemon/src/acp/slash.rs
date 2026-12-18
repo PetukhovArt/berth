@@ -4,25 +4,19 @@ use super::AcpLive;
 use crate::registry::Daemon;
 use crate::status::HookEvent;
 use anyhow::{anyhow, bail, Result};
-use berth_core::acp::{AcpItem, Choice, ConfigOption, OptionCategory};
+use berth_core::acp::{Choice, ConfigOption, OptionCategory};
 use berth_core::host_text;
 use berth_core::{AgentId, AgentKind, ContextFill, ServerEvent};
 use serde_json::json;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-struct ResetBool<'a>(&'a AtomicBool);
+struct CompactGuard(Arc<AcpLive>);
 
-impl Drop for ResetBool<'_> {
+impl Drop for CompactGuard {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
+        self.0.compacting.store(false, Ordering::SeqCst);
     }
-}
-
-fn has_conversation_items(items: &[berth_core::acp::AcpItemAt]) -> bool {
-    items
-        .iter()
-        .any(|at| !matches!(at.item, AcpItem::Notice { .. }))
 }
 
 pub(super) fn parse_command(text: &str) -> Option<(&str, &str)> {
@@ -112,7 +106,7 @@ impl Daemon {
     pub(super) async fn acp_slash(
         self: &Arc<Self>,
         agent_id: &AgentId,
-        live: &AcpLive,
+        live: &Arc<AcpLive>,
         text: &str,
     ) -> Result<bool> {
         let Some((name, args)) = parse_command(text) else {
@@ -240,7 +234,7 @@ impl Daemon {
     async fn acp_slash_compact(
         self: &Arc<Self>,
         agent_id: &AgentId,
-        live: &AcpLive,
+        live: &Arc<AcpLive>,
         args: &str,
         can_compact: bool,
     ) {
@@ -261,7 +255,7 @@ impl Daemon {
                 || !self
                     .acp
                     .get(agent_id)
-                    .is_some_and(|active| std::ptr::eq(active.as_ref(), live))
+                    .is_some_and(|active| Arc::ptr_eq(&active, live))
                 || live.turn_open.load(Ordering::SeqCst)
             {
                 self.acp_notice(agent_id, "Wait for the turn to end before /compact.".into());
@@ -272,53 +266,60 @@ impl Daemon {
                 return;
             }
         }
-        let _reset = ResetBool(&live.compacting);
-        let has_history = self
-            .acp_transcript(agent_id, 0)
-            .map(|items| has_conversation_items(&items))
-            .unwrap_or(false);
-        if !has_history {
-            self.acp_notice(
-                agent_id,
-                "Compaction failed: no conversation history yet.".into(),
-            );
-            return;
+        let guard = CompactGuard(live.clone());
+        self.acp.persist.flush(&self.store, agent_id);
+        match self.store.has_acp_conversation(agent_id) {
+            Ok(true) => {}
+            Ok(false) => {
+                self.acp_notice(
+                    agent_id,
+                    "Compaction failed: no conversation history yet.".into(),
+                );
+                return;
+            }
+            Err(err) => {
+                self.acp_notice(agent_id, format!("Compaction failed: {err}"));
+                return;
+            }
         }
         let Ok(sid) = live.session_id().await else {
             self.acp_notice(agent_id, "Compaction failed: session is not ready.".into());
             return;
         };
         self.acp_notice(agent_id, "Compacting conversation...".into());
-        let reply = live
-            .conn
-            .request(COMPACT, json!({"sessionId": sid, "args": args}))
-            .await;
-        let outcome = match reply {
-            Ok(v) => Ok(v),
-            Err(super::conn::RpcError::Remote { code: -32601, .. }) => {
-                live.conn
-                    .request("session/compact", json!({"sessionId": sid, "args": args}))
-                    .await
-            }
-            Err(err) => Err(err),
-        };
-        match outcome {
-            Ok(val)
-                if val.get("compacted").and_then(|v| v.as_bool()) == Some(true)
-                    || val.get("evidence").and_then(|v| v.as_str()).is_some() =>
+        // Acknowledge the command now; native compaction may outlast a desktop RPC.
+        let daemon = self.clone();
+        let agent_id = agent_id.clone();
+        let params = json!({"sessionId": sid, "args": args});
+        tokio::spawn(async move {
+            let live = &guard.0;
+            let outcome = match live.conn.request(COMPACT, params.clone()).await {
+                Err(super::conn::RpcError::Remote { code: -32601, .. }) => {
+                    live.conn.request("session/compact", params).await
+                }
+                result => result,
+            };
+            let text = match outcome {
+                Ok(val)
+                    if val.get("compacted").and_then(|v| v.as_bool()) == Some(true)
+                        || val.get("evidence").and_then(|v| v.as_str()).is_some() =>
+                {
+                    "Conversation compacted.".into()
+                }
+                Ok(_) => {
+                    "Compaction failed: agent did not report native compaction evidence.".into()
+                }
+                Err(err) => format!("Compaction failed: {err}"),
+            };
+            if daemon
+                .acp
+                .get(&agent_id)
+                .is_none_or(|active| Arc::ptr_eq(&active, live))
             {
-                self.acp_notice(agent_id, "Conversation compacted.".into());
+                daemon.acp_notice(&agent_id, text);
             }
-            Ok(_) => {
-                self.acp_notice(
-                    agent_id,
-                    "Compaction failed: agent did not report native compaction evidence.".into(),
-                );
-            }
-            Err(err) => {
-                self.acp_notice(agent_id, format!("Compaction failed: {err}"));
-            }
-        }
+            drop(guard);
+        });
     }
 
     fn acp_slash_rename(self: &Arc<Self>, agent_id: &AgentId, args: &str) {
@@ -492,8 +493,7 @@ impl Daemon {
 
 #[cfg(test)]
 mod tests {
-    use super::{has_conversation_items, parse_command};
-    use berth_core::acp::{AcpItem, AcpItemAt};
+    use super::parse_command;
 
     #[test]
     fn a_command_is_a_leading_slash_word_and_a_path_is_not() {
@@ -509,39 +509,5 @@ mod tests {
         assert_eq!(parse_command("/etc/hosts what is it"), None);
         assert_eq!(parse_command("/ 5 / 2"), None);
         assert_eq!(parse_command("clear"), None);
-    }
-
-    #[test]
-    fn notice_only_items_do_not_count_as_conversation_history() {
-        let notices_only = vec![
-            AcpItemAt {
-                seq: 1,
-                item: AcpItem::Notice {
-                    diagnostic: None,
-                    text: "Session status".into(),
-                },
-            },
-            AcpItemAt {
-                seq: 2,
-                item: AcpItem::Notice {
-                    diagnostic: None,
-                    text: "No context usage reported yet.".into(),
-                },
-            },
-        ];
-        assert!(!has_conversation_items(&notices_only));
-
-        let with_user = vec![
-            notices_only[0].clone(),
-            AcpItemAt {
-                seq: 3,
-                item: AcpItem::User {
-                    text: "hello".into(),
-                    attachments: Vec::new(),
-                    rewind: None,
-                },
-            },
-        ];
-        assert!(has_conversation_items(&with_user));
     }
 }

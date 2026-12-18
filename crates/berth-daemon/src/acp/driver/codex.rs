@@ -701,13 +701,13 @@ impl CodexTranslator {
                 out.reply(id, json!({"servers": servers}));
             }
             Pending::Compact(id) => {
-                if self.compacting.is_none() {
-                    self.compacting = Some(id);
+                // Completion can arrive before the native start acknowledgement.
+                if self.compacting.as_ref() == Some(&id) {
+                    out.update(
+                        &self.session(),
+                        json!({"sessionUpdate": "compact_progress", "status": "compacting"}),
+                    );
                 }
-                out.update(
-                    &self.session(),
-                    json!({"sessionUpdate": "compact_progress", "status": "compacting"}),
-                );
             }
             Pending::Skills(id) => {
                 out.reply(id, result);
@@ -740,8 +740,8 @@ impl CodexTranslator {
             Pending::Compact(id) => {
                 if self.compacting.as_ref() == Some(&id) {
                     self.compacting = None;
+                    out.fail(id, message);
                 }
-                out.fail(id, message)
             }
             Pending::Steer(id) | Pending::Mcp(id) | Pending::Skills(id) => out.fail(id, message),
             Pending::Ignore => {}

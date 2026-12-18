@@ -14,6 +14,7 @@
 - Changed model labels to follow the shared family catalog. Astra now shows Max, Sol shows Pro and Terra shows Balanced.
 
 - Changed Antigravity chat controls to show the tightest limit from each group in one compact button
+- Fixed long-running `/compact` commands reporting a timeout and hiding the conversation.
 - Fixed chat replies showing a colored square instead of the provider icon
 - Fixed missing top-edge resize control in the chat composer
 - Fixed missing immediate send feedback and restored drafts on failed sends

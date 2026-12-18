@@ -52,7 +52,7 @@ impl Daemon {
             )
         );
         ensure!(
-            !live.turn_open.load(Ordering::SeqCst),
+            !live.turn_open.load(Ordering::SeqCst) && !live.compacting.load(Ordering::SeqCst),
             host_text!("daemon.waitForTurnEnd", "wait for the turn to end")
         );
         crate::model_access::renew_if_needed(&self.store, id).await?;

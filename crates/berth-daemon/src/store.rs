@@ -1362,6 +1362,14 @@ impl Store {
         Ok(())
     }
 
+    pub fn has_acp_conversation(&self, agent: &AgentId) -> Result<bool> {
+        Ok(self.conn.lock().unwrap().query_row(
+            "SELECT EXISTS(SELECT 1 FROM acp_items WHERE agent_id = ?1 AND json_type(item, '$.Notice') IS NULL)",
+            params![agent.as_str()],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn acp_items_after(&self, agent: &AgentId, after: u64) -> Result<Vec<(u64, String)>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
@@ -2965,6 +2973,20 @@ mod tests {
             .sweep_after_boot(crate::status::after_daemon_boot)
             .unwrap();
         assert!(unseen(&c), "still waiting to be read after the restart");
+    }
+
+    #[test]
+    fn notice_only_items_do_not_count_as_conversation_history() {
+        let store = Store::open_in_memory().unwrap();
+        let (_, _, agent) = project_with_agent(&store, None);
+        store
+            .put_acp_item(&agent, 1, r#"{"Notice":{"text":"Session status"}}"#, 10)
+            .unwrap();
+        assert!(!store.has_acp_conversation(&agent).unwrap());
+        store
+            .put_acp_item(&agent, 2, r#"{"User":{"text":"hello"}}"#, 10)
+            .unwrap();
+        assert!(store.has_acp_conversation(&agent).unwrap());
     }
 
     /// A worktree row and one agent in it, the setup every orphan test wants.
