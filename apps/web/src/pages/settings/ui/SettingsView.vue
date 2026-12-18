@@ -4,6 +4,7 @@ import { ArrowLeft, Bell, Bot, ExternalLink, FileJson, Keyboard, MessageSquare, 
 import { VButton, VDialog, VInputText, VListbox, VMessage, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { ConnectorsPanel } from '../../../features/manage-connectors';
 import { RouterPanel } from '../../../features/edit-router';
+import { FactoryPreview } from '../../../widgets/factory-panel';
 import { ChatBridgePanel } from '../../../features/chat-bridge';
 import { HubAdminPanel } from '../../../features/hub-admin';
 import { MachinesPanel } from '../../../features/machines';
@@ -40,7 +41,7 @@ const category = shallowRef<CategoryId>('appearance');
 const rawMode = shallowRef(false);
 const picked = shallowRef(false);
 
-const CATEGORY_ICONS: Record<CategoryId, Component> = { appearance: Palette, terminal: SquareTerminal, sessions: SessionsIcon, voice: Mic, providers: Bot, router: Waypoints, connectors: Plug, chat: MessageSquare, team: Users, remote: Smartphone, app: RefreshCw, keymap: Keyboard, notifications: Bell };
+const CATEGORY_ICONS: Record<CategoryId, Component> = { factory: Waypoints, appearance: Palette, terminal: SquareTerminal, sessions: SessionsIcon, voice: Mic, providers: Bot, router: Waypoints, connectors: Plug, chat: MessageSquare, team: Users, remote: Smartphone, app: RefreshCw, keymap: Keyboard, notifications: Bell };
 
 const phone = useIsPhone();
 const preview = computed(() => phone.value ? null : settingsPreview.value);
@@ -65,6 +66,7 @@ function panelShown(id: CategoryId, keywords: string) {
   return normalizedQuery.value.split(/\s+/).every((word) => keywords.includes(word));
 }
 const showRouter = computed(() => panelShown('router', `${t('settings.category.router').toLowerCase()} ${t('settings.routerKeywords')}`));
+const showFactory = computed(() => import.meta.env.DEV && panelShown('factory', `${t('factory.title').toLowerCase()} factory blueprint`));
 const showProviders = computed(() => panelShown('providers', `${t('settings.category.providers').toLowerCase()} ${t('settings.providerKeywords')}`));
 const showConnectors = computed(() => panelShown('connectors', t('settings.connectorKeywords')));
 const connectorAdvancedOpen = shallowRef(false);
@@ -268,6 +270,7 @@ function onShellVisibility(visible: boolean) {
             <h2 v-if="normalizedQuery">{{ t('settings.category.router') }}</h2>
             <RouterPanel />
           </section>
+          <FactoryPreview v-if="showFactory" />
           <section v-if="showChat" class="group" data-testid="settings-chat">
             <ChatBridgePanel />
           </section>
@@ -312,7 +315,7 @@ function onShellVisibility(visible: boolean) {
           <section v-if="showModelRates" class="group" data-testid="settings-model-rates">
             <ModelRatesRow />
           </section>
-          <p v-if="!groups.length && !showConnectors && !showConnectorReconnect && !showProviders && !showRouter && !showChat && !showTeam && !showVoice && !showModelRates && !showAppBehavior && !showUpdates && !showDockLayout && !showSshMachine && !showThemePalette" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
+          <p v-if="!groups.length && !showFactory && !showConnectors && !showConnectorReconnect && !showProviders && !showRouter && !showChat && !showTeam && !showVoice && !showModelRates && !showAppBehavior && !showUpdates && !showDockLayout && !showSshMachine && !showThemePalette" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
         </div>
       </div>
     </div>

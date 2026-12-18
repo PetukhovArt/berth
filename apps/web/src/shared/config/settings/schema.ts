@@ -3,7 +3,7 @@ import type { MessageKey } from '../../lib/i18n/i18n';
 import { isMac } from '../../lib/platform';
 import { tr } from '../../lib/i18n/translate';
 
-type Category = 'appearance' | 'terminal' | 'sessions' | 'voice' | 'providers' | 'router' | 'internal' | 'connectors' | 'chat' | 'team' | 'remote' | 'app' | 'keymap' | 'notifications' | 'diagnostics';
+type Category = 'factory' | 'appearance' | 'terminal' | 'sessions' | 'voice' | 'providers' | 'router' | 'internal' | 'connectors' | 'chat' | 'team' | 'remote' | 'app' | 'keymap' | 'notifications' | 'diagnostics';
 type Option = { readonly value: string; readonly label: MessageKey };
 type Base = { readonly label: MessageKey; readonly description: MessageKey; readonly category: Category };
 type BooleanDef = Base & { readonly type: 'boolean'; readonly default: boolean };
@@ -21,6 +21,7 @@ export const CATEGORIES = [
   { id: 'notifications', label: 'settings.category.notifications' },
   { id: 'providers', label: 'settings.category.providers' },
   { id: 'router', label: 'settings.category.router' },
+  ...(import.meta.env.DEV ? [{ id: 'factory', label: 'factory.title' } as const] : []),
   { id: 'connectors', label: 'settings.category.connectors' },
   { id: 'chat', label: 'settings.category.chat' },
   { id: 'remote', label: 'remote.category' },
