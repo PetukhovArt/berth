@@ -14,6 +14,7 @@
 - Changed model labels to follow the shared family catalog. Astra now shows Max, Sol shows Pro and Terra shows Balanced.
 
 - Changed Antigravity chat controls to show the tightest limit from each group in one compact button
+- Fixed cleanup refusing to remove Claude Code worktrees nested in the main checkout.
 - Fixed long chats losing their connection when opened. Recent messages load first and older messages stay available.
 - Fixed long-running `/compact` commands reporting a timeout and hiding the conversation.
 - Fixed chat replies showing a colored square instead of the provider icon

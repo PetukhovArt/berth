@@ -450,7 +450,11 @@ fn classify(dir: &Path, common: &str) -> Child {
             } else {
                 dir.join(pointer)
             };
-            let owner = gitdir.parent().and_then(Path::parent).map(key);
+            let owner = gitdir
+                .parent()
+                .filter(|parent| parent.file_name().is_some_and(|n| n == "worktrees"))
+                .and_then(Path::parent)
+                .map(key);
             if owner.as_deref() == Some(common) {
                 Child::StaleGit
             } else {
@@ -688,14 +692,28 @@ pub async fn cleanup_sizes(paths: Vec<String>) -> Result<Vec<u64>, String> {
         .map_err(|e| e.to_string())
 }
 
-fn collect_links(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+fn collect_links(
+    dir: &Path,
+    orphan_root: Option<&Path>,
+    out: &mut Vec<PathBuf>,
+) -> std::io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
         let meta = path.symlink_metadata()?;
+        if orphan_root.is_some_and(|root| {
+            path.file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case(".git"))
+                && !(dir == root && meta.is_file() && !is_link(&meta))
+        }) {
+            return Err(std::io::Error::other(crate::host_text!(
+                "refuseTouch",
+                path = path.display()
+            )));
+        }
         if is_link(&meta) {
             out.push(path);
         } else if meta.is_dir() {
-            collect_links(&path, out)?;
+            collect_links(&path, orphan_root, out)?;
         }
     }
     Ok(())
@@ -711,13 +729,102 @@ fn unlink(path: &Path) -> std::io::Result<()> {
     fs::remove_dir(path).or_else(|_| fs::remove_file(path))
 }
 
-fn guard(repo: &Path, path: &Path) -> Result<(), String> {
+async fn nested_candidate(repo: &Path, path: &Path, remove: bool) -> bool {
+    let Some(container) = path.parent() else {
+        return false;
+    };
+    let expected = berth_core::paths::canonical_or_raw(repo).join(".claude/worktrees");
+    let actual = berth_core::paths::canonical_or_raw(container);
+    if !berth_core::paths::contains(&expected, &actual)
+        || !berth_core::paths::contains(&actual, &expected)
+        || !path
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_dir() && !is_link(&m))
+        || container
+            .join(berth_core::paths::WORKSPACE_WORKTREE_MARKER)
+            .exists()
+    {
+        return false;
+    }
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let literal = if berth_core::platform::CAPABILITIES.paths_case_insensitive {
+        ":(literal,icase)"
+    } else {
+        ":(literal)"
+    };
+    let pathspec = format!("{literal}.claude/worktrees/{name}");
+    if !git_out(repo, &["ls-files", "-z", "--", &pathspec])
+        .await
+        .is_some_and(|s| s.is_empty())
+    {
+        return false;
+    }
+    let Some(list) = git_out(repo, &["worktree", "list", "--porcelain", "-z"]).await else {
+        return false;
+    };
+    let mut registered = list
+        .split('\0')
+        .filter_map(|s| s.strip_prefix("worktree "))
+        .map(|p| key(Path::new(p)));
+    if registered.next() != Some(key(repo)) {
+        return false;
+    }
+    let registered: HashSet<_> = registered.collect();
+    let target = key(path);
+    if registered
+        .iter()
+        .any(|p| p != &target && is_within(p, &target))
+    {
+        return false;
+    }
+    let Some(common) = git_out(
+        repo,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+    .await
+    else {
+        return false;
+    };
+    let common = key(Path::new(&common));
+    if registered.contains(&target) {
+        return !remove && matches!(classify(path, &common), Child::StaleGit);
+    }
+    if !remove {
+        return false;
+    }
+    let claude_agent = name.strip_prefix("agent-").is_some_and(|id| !id.is_empty());
+    let containers = containers_of(repo, &[path.to_string_lossy().into_owned()]).await;
+    let repo = repo.to_owned();
+    spawn_blocking(move || {
+        find_orphans(&repo, &common, containers, &registered)
+            .iter()
+            .any(|o| {
+                key(Path::new(&o.path)) == target
+                    && (claude_agent || matches!(o.kind, OrphanKind::StaleGit))
+            })
+    })
+    .await
+    .unwrap_or(false)
+}
+
+async fn guard(repo: &Path, path: &Path, remove: bool) -> Result<(), String> {
     let target = key(path);
     let repo_key = key(repo);
-    if path.parent().is_none() || target.is_empty() {
+    if path.parent().is_none()
+        || target.is_empty()
+        || path.symlink_metadata().is_ok_and(|m| is_link(&m))
+    {
         return Err(crate::host_text!("refuseTouch", path = path.display()));
     }
-    if is_within(&repo_key, &target) || is_within(&target, &repo_key) {
+    if (is_within(&target, &repo_key) || berth_core::paths::contains(repo, path))
+        && !is_within(&repo_key, &target)
+        && !nested_candidate(repo, path, remove).await
+    {
+        return Err(crate::host_text!("refuseTouch", path = path.display()));
+    }
+    if is_within(&repo_key, &target) {
         return Err(crate::host_text!(
             "refuseMainCheckout",
             path = path.display()
@@ -728,7 +835,8 @@ fn guard(repo: &Path, path: &Path) -> Result<(), String> {
 
 fn unlink_tree(path: &Path, remove: bool) -> Result<Unlinked, String> {
     let mut links = Vec::new();
-    collect_links(path, &mut links).map_err(|e| format!("{}: {e}", path.display()))?;
+    collect_links(path, remove.then_some(path), &mut links)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     let mut checks = Vec::new();
     for link in &links {
         let target = fs::read_link(link).ok();
@@ -737,7 +845,8 @@ fn unlink_tree(path: &Path, remove: bool) -> Result<Unlinked, String> {
         checks.push((link.clone(), target, before));
     }
     let mut left = Vec::new();
-    collect_links(path, &mut left).map_err(|e| format!("{}: {e}", path.display()))?;
+    collect_links(path, remove.then_some(path), &mut left)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     if let Some(first) = left.first() {
         return Err(crate::host_text!("linkStillThere", path = first.display()));
     }
@@ -772,7 +881,7 @@ fn unlink_tree(path: &Path, remove: bool) -> Result<Unlinked, String> {
 pub async fn cleanup_unlink(repo: String, path: String, remove: bool) -> Result<Unlinked, String> {
     let repo = PathBuf::from(repo);
     let path = PathBuf::from(path);
-    guard(&repo, &path)?;
+    guard(&repo, &path, remove).await?;
     if !path.exists() {
         return Ok(Unlinked {
             links: Vec::new(),
