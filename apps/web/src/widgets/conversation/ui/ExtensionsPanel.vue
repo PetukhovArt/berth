@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, shallowRef, useId } from 'vue';
+import { computed, nextTick, onUnmounted, shallowRef, useId, useTemplateRef } from 'vue';
 import { Check, RefreshCw } from '../../../shared/ui/icons';
-import { VButton, VDialog, VMessage, VTag } from '../../../shared/ui/kit';
+import { VButton, VDialog, VMessage, VTag, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { acpGetExtensions, acpReload, acpSetExtension, describeError, type AcpExtension, type AcpExtensionKind } from '../../../entities/session';
 
@@ -39,12 +39,24 @@ const groups = computed(() => skills.value
     ]
   : [{ key: 'plugins', title: '', rows: shown.value }]);
 const prefix = useId();
+const phone = useIsPhone();
+const list = useTemplateRef<HTMLElement>('list');
+const current = shallowRef('enabled');
+
+function trackGroup() {
+  const box = list.value;
+  const last = document.getElementById(prefix + 'disabled');
+  if (!skills.value || !box || !last) return;
+  const atEnd = box.scrollTop > 0 && box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
+  current.value = atEnd || last.getBoundingClientRect().top <= box.getBoundingClientRect().top + 1 ? 'disabled' : 'enabled';
+}
 const announcement = shallowRef('');
 
 function jump(key: string) {
   const heading = document.getElementById(prefix + key);
   heading?.focus({ preventScroll: true });
   heading?.scrollIntoView({ block: 'start' });
+  current.value = key;
 }
 
 async function load() {
@@ -61,6 +73,7 @@ async function load() {
 
 async function open(kind: AcpExtensionKind) {
   filterKind.value = kind;
+  current.value = 'enabled';
   announcement.value = '';
   items.value = [];
   error.value = null;
@@ -136,15 +149,22 @@ defineExpose({ open });
 </script>
 
 <template>
-  <VDialog v-model:visible="visible" modal :aria-label="t(skills ? 'chat.extensions.skillsTitle' : 'chat.extensions.pluginsTitle')" :style="{ width: skills ? 'min(900px, calc(100vw - 24px))' : 'min(560px, 92vw)' }" data-testid="chat-extensions-dialog">
+  <VDialog v-model:visible="visible" modal :pt="skills ? { header: { class: 'skills-catalog-header' }, headerActions: { style: { alignSelf: 'flex-start' } } } : undefined" :aria-label="t(skills ? 'chat.extensions.skillsTitle' : 'chat.extensions.pluginsTitle')" :style="{ width: skills ? 'min(900px, calc(100vw - 24px))' : 'min(560px, 92vw)' }" data-testid="chat-extensions-dialog">
     <template #header>
-      <div class="dialog-head">
-        <span class="dialog-title">
-          {{ t(filterKind === 'plugin' ? 'chat.extensions.pluginsTitle' : 'chat.extensions.skillsTitle') }}
-        </span>
-        <VTag v-if="shown.length" :value="String(shown.length)" severity="secondary" />
+      <div class="dialog-head" :class="{ 'skills-toolbar': skills }">
+        <div class="heading">
+          <span class="dialog-title">
+            {{ t(filterKind === 'plugin' ? 'chat.extensions.pluginsTitle' : 'chat.extensions.skillsTitle') }}
+          </span>
+          <VTag v-if="shown.length" :value="String(shown.length)" severity="secondary" />
+        </div>
+        <nav v-if="skills && shown.length" class="jumps" :aria-label="t('chat.extensions.sections')">
+          <VButton v-for="group in groups" :key="group.key" size="small" outlined severity="secondary" :aria-current="current === group.key ? 'location' : undefined" :aria-controls="prefix + group.key" :label="group.title + ' · ' + group.rows.length" @click="jump(group.key)" />
+        </nav>
         <VButton
-          :label="t(reloaded ? 'chat.extensions.reloaded' : 'chat.extensions.reload')"
+          :aria-label="t(reloaded ? 'chat.extensions.reloaded' : 'chat.extensions.reload')"
+          v-tooltip="skills && phone ? t(reloaded ? 'chat.extensions.reloaded' : 'chat.extensions.reload') : undefined"
+          :label="skills && phone ? undefined : t(reloaded ? 'chat.extensions.reloaded' : 'chat.extensions.reload')"
           :severity="reloaded ? 'success' : 'secondary'"
           size="small"
           :loading="reloading"
@@ -170,10 +190,7 @@ defineExpose({ open });
         {{ t(filterKind === 'plugin' ? 'chat.extensions.emptyPlugins' : 'chat.extensions.emptySkills') }}
       </div>
       <template v-else-if="shown.length">
-        <nav v-if="skills" class="jumps" :aria-label="t('chat.extensions.skillsTitle')">
-          <VButton v-for="group in groups" :key="group.key" size="small" text severity="secondary" :aria-controls="prefix + group.key" :label="group.title + ' · ' + group.rows.length" @click="jump(group.key)" />
-        </nav>
-        <div class="list" data-testid="chat-extensions-list">
+        <div ref="list" class="list" data-testid="chat-extensions-list" @scroll.passive="trackGroup">
           <section v-for="group in groups" :key="group.key" class="group" :aria-labelledby="skills ? prefix + group.key : undefined">
             <h3 v-if="skills" :id="prefix + group.key" tabindex="-1">{{ group.title }} <VTag :value="String(group.rows.length)" severity="secondary" /></h3>
             <p v-if="!group.rows.length" class="empty">{{ t(group.key === 'enabled' ? 'chat.extensions.noneEnabled' : 'chat.extensions.noneDisabled') }}</p>
@@ -216,6 +233,53 @@ defineExpose({ open });
   align-items: center;
   min-width: 0;
   padding-right: var(--vr-space-2);
+}
+
+.heading {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vr-space-2);
+}
+
+:global(.skills-catalog-header) {
+  align-items: flex-start;
+  border-bottom: 1px solid var(--vr-color-border);
+}
+
+.skills-toolbar {
+  flex-wrap: wrap;
+  column-gap: var(--vr-space-4);
+  min-height: 2em;
+}
+
+.skills-toolbar .dialog-title {
+  font-size: var(--vr-font-size-lg);
+}
+
+.skills-toolbar .jumps button {
+  box-shadow: inset 0 0 0 1px var(--vr-color-border);
+}
+
+.skills-toolbar .jumps button[aria-current] {
+  background: var(--vr-color-surface-sunken);
+  color: var(--vr-color-text);
+  border-color: var(--vr-color-text-muted);
+}
+
+:root[data-vr-viewport='phone'] .skills-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--vr-space-1);
+}
+
+:root[data-vr-viewport='phone'] .skills-toolbar .jumps {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+:root[data-vr-viewport='phone'] .skills-toolbar .reload-btn {
+  grid-column: 2;
+  grid-row: 1;
 }
 
 .dialog-title {

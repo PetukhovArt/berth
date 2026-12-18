@@ -129,6 +129,7 @@ export const chat: Translation<typeof en> = {
     disable: 'Выключить',
     readOnly: 'Только чтение',
     unavailable: 'Недоступен',
+    sections: 'Разделы навыков',
     enabledGroup: 'Включены',
     disabledGroup: 'Выключены',
     noneEnabled: 'Нет включённых навыков.',

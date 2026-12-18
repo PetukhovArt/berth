@@ -126,6 +126,7 @@ export const chat = {
     disable: 'Disable',
     readOnly: 'Read-only',
     unavailable: 'Unavailable',
+    sections: 'Skill sections',
     enabledGroup: 'Enabled',
     disabledGroup: 'Disabled',
     noneEnabled: 'No enabled skills.',
