@@ -176,14 +176,16 @@ function moved(node: { id: string; position: { x: number; y: number } }) {
 const nodes = computed(() => {
   const ordered: NodeId[] = ['intake', ...traversal.value.steps, ...graph.value.steps.filter(id => !traversal.value.steps.includes(id)), 'human'];
   return ordered.map((id, i) => {
-    const reverse = Math.floor(i / 3) % 2 === 1;
+    const row = Math.floor(i / 3);
+    const position = graph.value.positions[id] ?? { x: (row % 2 ? 2 - i % 3 : i % 3) * 380, y: row * 220 };
+    const reverse = Math.round(position.y / 220) % 2 !== 0;
     const assignment = id === 'human' || id === 'intake' ? null : assignmentFor(flow.value, id);
     const attempt = showingRun.value ? run.value?.history.findLast(a => a.step === id) : undefined;
     const execution = attempt ?? assignment;
     const delegated = id === 'review' && flow.value.reviewer === 'external';
     return {
       id, type: 'role',
-      position: graph.value.positions[id] ?? { x: (reverse ? 2 - i % 3 : i % 3) * 380, y: Math.floor(i / 3) * 220 },
+      position,
       data: {
         title: stepTitle(id),
         number: traversal.value.steps.indexOf(id as Step) + 1,
@@ -191,6 +193,8 @@ const nodes = computed(() => {
         details: delegated ? 'MCP · reviewer-a' : execution ? execution.agent + ' · ' + model(execution) + ' / ' + execution.effort : id === 'human' ? t('factory.preview.decision') : '',
         location: delegated ? 'review.requested' : execution ? t(`factory.preview.${execution.machine}`) : '',
         state: attempt?.status, picked: details.value && page.value === 'graph' && id === step.value,
+        source: reverse ? Position.Left : Position.Right,
+        target: reverse ? Position.Right : Position.Left,
       },
     };
   });
@@ -277,13 +281,13 @@ const edges = computed(() => {
             @edge-click="closeDetails(); selectedEdge = $event.edge.id.startsWith('next-') ? $event.edge.source as keyof Graph['next'] : undefined">
             <template #node-role="{ id, data }">
               <div class="node" :class="{ picked: data.picked }" :data-state="data.state" :data-color="data.color" :data-testid="'preview-node-' + id">
-                <Handle v-if="id !== 'intake'" id="previous" type="target" :position="Position.Left" :data-testid="'preview-in-' + id" />
-                <Handle v-if="id === flow.target" id="back" type="target" :connectable="false" :position="Position.Top" />
+                <Handle v-if="id !== 'intake'" id="previous" type="target" :position="data.target" :data-testid="'preview-in-' + id" />
+                <Handle v-if="id === flow.target" id="back" type="target" :connectable="false" :position="Position.Bottom" />
                 <strong><b v-if="data.number" class="number">{{ data.number }}</b>{{ data.title }}</strong>
                 <span>{{ data.details }}</span>
                 <small>{{ data.state ? t(`factory.preview.${data.state}` as 'factory.preview.running') : data.location }}</small>
-                <Handle v-if="id !== 'human'" id="next" type="source" :position="Position.Right" :data-testid="'preview-out-' + id" />
-                <Handle v-if="(id === 'review' || id === 'cross') && reworkTarget(flow, id)" id="issues" type="source" :connectable="false" :position="Position.Bottom" />
+                <Handle v-if="id !== 'human'" id="next" type="source" :position="data.source" :data-testid="'preview-out-' + id" />
+                <Handle v-if="(id === 'review' || id === 'cross') && reworkTarget(flow, id)" id="issues" type="source" :connectable="false" :position="Position.Top" />
               </div>
             </template>
           </VueFlow>
