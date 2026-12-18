@@ -100,12 +100,10 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
         <SearchView class="vr-fade-in" />
       </template>
       <template #panel-rules="{ api }">
-        <FactoryPreview v-if="previewActive" page="journal" />
-        <RulesView v-else class="vr-fade-in" :panel="api" />
+        <RulesView class="vr-fade-in" :panel="api" />
       </template>
       <template #panel-work="{ api }">
-        <FactoryPreview v-if="previewActive" page="work" />
-        <WorkView v-else class="vr-fade-in" :panel="api" />
+        <WorkView class="vr-fade-in" :panel="api" />
       </template>
       <template #panel-factory="{ api }">
         <FactoryPreview v-if="previewActive" page="graph" />

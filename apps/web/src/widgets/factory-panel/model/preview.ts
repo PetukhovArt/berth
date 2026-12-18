@@ -21,17 +21,18 @@ type Flow = {
 };
 type Attempt = Assignment & { step: Step; number: number; status: 'running' | Failure | 'accepted'; sha: string; receipt?: 'requested' | 'delivered' | 'claimed' | 'verified' };
 type Run = { version: number; flow: Flow; history: Attempt[]; done: boolean; stale: boolean; round: number; trigger: string };
-type Ticket = { id: string; name: string; needs: string[]; note?: string };
-type Sample = { project: string; parent: string; tickets: Ticket[] };
-type Project = { enabled: boolean; version: number; live: Flow; draft: Flow; runs: Record<string, Run>; trigger: string; duplicate: boolean; ticket: string; merged: string[] };
+type Project = {
+  enabled: boolean;
+  version: number;
+  live: Flow;
+  draft: Flow;
+  run?: Run;
+  trigger: string;
+  duplicate: boolean;
+  merged: boolean;
+};
 
-export const sample = ref<Sample>();
-if (import.meta.env.DEV) {
-  const fixtures = import.meta.glob<Sample>('../../../../../../.jig/factory-preview.json', { import: 'default' });
-  const load = Object.values(fixtures)[0];
-  if (load) void load().then(data => { sample.value = data; });
-}
-
+export const factoryMode = ref<'graph' | 'work'>('graph');
 export const previewActive = ref(false);
 export const selectedProject = ref('');
 const projects = reactive(new Map<string, Project>());
@@ -54,7 +55,7 @@ export function copy(flow: Flow): Flow {
 }
 
 export function previewProject(id: string): Project {
-  if (!projects.has(id)) projects.set(id, { enabled: false, version: 1, live: defaults(), draft: defaults(), runs: {}, trigger: 'factory-inbox', duplicate: false, ticket: '', merged: [] });
+  if (!projects.has(id)) projects.set(id, { enabled: false, version: 1, live: defaults(), draft: defaults(), trigger: 'factory-inbox', duplicate: false, merged: false });
   return projects.get(id)!;
 }
 
@@ -81,16 +82,16 @@ function attempt(run: Run, step: Step, assignment = run.flow.assignments[step]) 
   run.history.push({ ...assignment, step, number, status: 'running', sha, receipt: external ? 'requested' : undefined });
 }
 
-export function start(project: Project, ticket: Ticket) {
-  if (!project.enabled || ticket.needs.some(id => !project.merged.includes(id))) return;
-  if (project.runs[ticket.id]) {
+export function start(project: Project) {
+  if (!project.enabled) return;
+  if (project.run) {
     project.duplicate = true;
     return;
   }
   project.duplicate = false;
   const run: Run = { version: project.version, flow: copy(project.live), history: [], done: false, stale: false, round: 0, trigger: project.trigger };
   attempt(run, run.flow.profile === 'Full' ? 'triage' : 'plan');
-  project.runs[ticket.id] = run;
+  project.run = run;
 }
 
 export function acceptReport(run: Run, report: Attempt) {
