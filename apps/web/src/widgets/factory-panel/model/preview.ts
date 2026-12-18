@@ -1,6 +1,6 @@
 import { reactive, ref } from 'vue';
+import { createGraph, route, type Graph, type Profile, type Step } from './previewGraph';
 
-export type Step = 'triage' | 'plan' | 'examine' | 'implement' | 'review' | 'cross' | 'env' | 'verify';
 export type Failure = 'expired' | 'quota' | 'invalid' | 'timeout' | 'paused' | 'changes';
 type Assignment = {
   agent: 'Codex' | 'Claude';
@@ -12,12 +12,11 @@ type Assignment = {
 };
 type Flow = {
   reviewer: 'session' | 'external';
-  profile: 'Lite' | 'Full';
-  cross: boolean;
+  profile: Profile;
   returns: number;
   target: 'implement' | 'plan';
   assignments: Record<Step, Assignment>;
-  positions: Record<string, { x: number; y: number }>;
+  graphs: Record<Profile, Graph>;
 };
 type Attempt = Assignment & { step: Step; number: number; status: 'running' | Failure | 'accepted'; sha: string; receipt?: 'requested' | 'delivered' | 'claimed' | 'verified' };
 type Run = { version: number; flow: Flow; history: Attempt[]; done: boolean; stale: boolean; round: number; trigger: string };
@@ -41,7 +40,8 @@ export function defaults(): Flow {
   const role = (tier: Assignment['tier'] = 'Balanced'): Assignment =>
     ({ agent: 'Codex', machine: 'local', effort: 'high', tier, account: 'A', fallback: 'wait' });
   return {
-    profile: 'Lite', reviewer: 'session', cross: false, returns: 1, target: 'implement', positions: {},
+    profile: 'Lite', reviewer: 'session', returns: 1, target: 'implement',
+    graphs: { Lite: createGraph('Lite'), Full: createGraph('Full') },
     assignments: {
       triage: role(), plan: role('Pro'), examine: role(), implement: role('Pro'), review: role(),
       cross: { ...role(), agent: 'Claude', machine: 'cloud', account: 'B' },
@@ -59,10 +59,18 @@ export function previewProject(id: string): Project {
   return projects.get(id)!;
 }
 
-export function steps(flow: Flow): Step[] {
-  const prefix: Step[] = flow.profile === 'Full' ? ['triage', 'plan', 'examine'] : ['plan'];
-  const reviews: Step[] = flow.cross ? ['review', 'cross'] : ['review'];
-  return [...prefix, 'implement', ...reviews, 'env', 'verify'];
+export function graphFor(flow: Flow) {
+  return flow.graphs[flow.profile];
+}
+
+export function assignmentFor(flow: Flow, step: Step): Assignment {
+  return flow.assignments[step] ?? defaults().assignments.verify;
+}
+
+export function reworkTarget(flow: Flow, step: Step) {
+  const { steps } = route(graphFor(flow));
+  const target = steps.indexOf(flow.target);
+  return target >= 0 && target < steps.indexOf(step) ? flow.target : undefined;
 }
 
 export function model(a: Assignment) {
@@ -75,7 +83,7 @@ export function publish(project: Project) {
   project.version++;
 }
 
-function attempt(run: Run, step: Step, assignment = run.flow.assignments[step]) {
+function attempt(run: Run, step: Step, assignment = assignmentFor(run.flow, step)) {
   const number = run.history.filter(item => item.step === step).length + 1;
   const sha = run.round ? '7ea210' + run.round : '7ea210b';
   const external = step === 'review' && run.flow.reviewer === 'external';
@@ -84,13 +92,15 @@ function attempt(run: Run, step: Step, assignment = run.flow.assignments[step]) 
 
 export function start(project: Project) {
   if (!project.enabled) return;
+  const order = route(graphFor(project.live));
+  if (!order.complete || !order.steps[0]) return;
   if (project.run) {
     project.duplicate = true;
     return;
   }
   project.duplicate = false;
   const run: Run = { version: project.version, flow: copy(project.live), history: [], done: false, stale: false, round: 0, trigger: project.trigger };
-  attempt(run, run.flow.profile === 'Full' ? 'triage' : 'plan');
+  attempt(run, order.steps[0]);
   project.run = run;
 }
 
@@ -110,7 +120,7 @@ export function acceptReport(run: Run, report: Attempt) {
   }
   if (current.receipt === 'claimed') current.receipt = 'verified';
   current.status = 'accepted';
-  const order = steps(run.flow);
+  const order = route(graphFor(run.flow)).steps;
   const next = order[order.indexOf(current.step) + 1];
   if (next) attempt(run, next);
   else run.done = true;
@@ -122,18 +132,22 @@ export function interrupt(run: Run, reason: Failure) {
   current.status = reason;
   if (reason === 'changes' && current.receipt === 'claimed') current.receipt = 'verified';
   run.stale = false;
-  if (reason === 'changes' && run.round < run.flow.returns) {
+  const target = reworkTarget(run.flow, current.step);
+  if (reason === 'changes' && target && run.round < run.flow.returns) {
     run.round++;
-    attempt(run, run.flow.target);
-  } else if (!current.receipt && reason === 'quota' && current.fallback === 'alternate' && current.account === run.flow.assignments[current.step].account) {
+    attempt(run, target);
+  } else if (!current.receipt && reason === 'quota' && current.fallback === 'alternate' && current.account === assignmentFor(run.flow, current.step).account) {
     retry(run, 'alternate');
   }
 }
 
 export function manualRework(run: Run) {
-  if (run.history.at(-1)?.status !== 'changes') return;
+  const current = run.history.at(-1);
+  if (current?.status !== 'changes') return;
+  const target = reworkTarget(run.flow, current.step);
+  if (!target) return;
   run.round++;
-  attempt(run, run.flow.target);
+  attempt(run, target);
 }
 
 export function retry(run: Run, target: 'same' | 'alternate' | 'remote' | 'cloud') {
