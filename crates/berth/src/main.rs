@@ -414,7 +414,7 @@ enum Command {
     )]
     Attention,
     #[command(
-        about = "Type a message into a running session and press Enter; prints JSON. The session is an id, an id prefix or an exact name"
+        about = "Send a message to a running session; prints JSON. The session is an id, an id prefix or an exact name"
     )]
     Send {
         session: String,
@@ -422,7 +422,7 @@ enum Command {
         text: Vec<String>,
         #[arg(
             long,
-            help = "Leave the message in the input box without pressing Enter"
+            help = "Terminal sessions only: leave the message in the input box without pressing Enter"
         )]
         no_enter: bool,
     },

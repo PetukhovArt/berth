@@ -119,7 +119,7 @@ impl Daemon {
             return Ok(false);
         };
         let lower = name.to_ascii_lowercase();
-        let (listed, unlisted, can_rewind, can_compact) = {
+        let (listed, can_rewind, can_compact) = {
             let state = live.state.lock().unwrap();
             let listed = state.commands.iter().any(|command| {
                 command
@@ -127,12 +127,7 @@ impl Daemon {
                     .trim_start_matches('/')
                     .eq_ignore_ascii_case(name)
             });
-            (
-                listed,
-                state.commands.is_empty(),
-                state.caps.rewind,
-                state.caps.compact,
-            )
+            (listed, state.caps.rewind, state.caps.compact)
         };
         match lower.as_str() {
             "rename" => {
@@ -238,17 +233,6 @@ impl Daemon {
                 return Ok(true);
             }
             _ => {}
-        }
-        if !listed && !unlisted {
-            self.acp_notice(
-                agent_id,
-                host_text!(
-                    "daemon.slashUnsupported",
-                    "Command /{name} is not supported.",
-                    name = name
-                ),
-            );
-            return Ok(true);
         }
         Ok(false)
     }

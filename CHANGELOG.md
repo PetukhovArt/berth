@@ -23,6 +23,8 @@
 - Fixed model and reasoning effort carrying over when switching agents in New Session
 - Fixed Enter during chat dictation so it finishes recording and sends the transcribed message
 - Fixed dropdowns in dark mode letting chat text show through
+- Fixed `berth start` dropping chat prompts that begin with an unrecognized slash command
+- Fixed `berth send` reporting success without delivering messages to chat sessions
 - Fixed `/resume` showing an older name for renamed Claude Code sessions synced from another computer
 - Fixed Resume rejecting completed chats instead of reopening the original conversation
 - Fixed Codex plugin skills missing from the chat slash menu and enabled manual invocation from chat

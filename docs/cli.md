@@ -690,7 +690,7 @@ there yet.
 berth sessions [--all]   # list live sessions (--all adds ended and archived ones)
 berth attention          # only the sessions that need you
 berth send <session> <message...> [--no-enter]
-                         # type a message into a running session and press Enter
+                         # submit a message to a running session
 berth start <project> <prompt...> [--worktree <branch> [--base <ref>]] [--kind <claude|codex|grok|antigravity>]
             [--model <m>] [--effort <e>] [--chat | --terminal] [--name <title>] [--definition <scope>/<name>]
             [--access <account|personal>] [--write <project>]... [--read <project>]...
@@ -722,7 +722,8 @@ the team account the session runs on or from `model_rates` (`null` when a model 
 
 `<session>` is an id, a unique id prefix or an exact name. `send` returns
 `{"ok": true, "session": {"id", "name"}, "submitted": true, "bytes": N}`. It refuses a session
-that is not running, and it does not wait for the agent's answer.
+that is not running, and it does not wait for the agent's answer. `--no-enter` leaves a draft in a
+terminal session's input box and is unavailable for chat sessions.
 
 `start` works outside a session too. `<project>` is a project name as Berth shows it (case does not
 matter), its repo directory or one of its worktree directories; it never adds a project. The session

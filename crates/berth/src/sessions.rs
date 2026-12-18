@@ -1,10 +1,10 @@
 use crate::client::{
-    connect_or_spawn, handshake, runtime, try_connect, Connection, ONE_SHOT_REQ_ID,
+    await_created, connect_or_spawn, handshake, runtime, try_connect, Connection, ONE_SHOT_REQ_ID,
 };
 use anyhow::{bail, Result};
 use berth_core::codec::{read_frame, write_frame};
 use berth_core::{
-    Agent, AgentId, Attention, ClientRequest, Project, ServerEvent, SessionRef, Workspace,
+    Agent, AgentId, Attention, Backend, ClientRequest, Project, ServerEvent, SessionRef, Workspace,
     Worktree, WorktreeOverlaps,
 };
 use serde_json::{json, Value};
@@ -343,6 +343,28 @@ pub(crate) async fn send(session: &str, text: &str, submit: bool) -> Result<Valu
             agent.name,
             agent.status.as_str()
         );
+    }
+    if agent.backend == Backend::Chat {
+        if !submit {
+            bail!("--no-enter is only supported for terminal sessions");
+        }
+        write_frame(
+            &mut conn.stream,
+            &ClientRequest::AcpPrompt {
+                req_id: ONE_SHOT_REQ_ID,
+                agent: agent.id.clone(),
+                text: text.to_string(),
+                attachments: Vec::new(),
+            },
+        )
+        .await?;
+        await_created(&mut conn, ONE_SHOT_REQ_ID).await?;
+        return Ok(json!({
+            "ok": true,
+            "session": { "id": agent.id.as_str(), "name": agent.name },
+            "submitted": true,
+            "bytes": text.len(),
+        }));
     }
     let target = SessionRef::Agent(AgentId(agent.id.0.clone()));
     let mut bytes = 0;
