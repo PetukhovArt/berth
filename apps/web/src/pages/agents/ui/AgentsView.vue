@@ -9,6 +9,7 @@ import { useDock } from '../../../shared/model/dock';
 import { useSessionDock, isSessionRef, isHarness, useBerth } from '../../../entities/session';
 import { openIssue } from '../../../entities/jira-issue';
 import { ProjectTree } from '../../../widgets/project-tree';
+import { FactoryPreview, previewActive } from '../../../widgets/factory-panel';
 import { BaseNotice, NewSessionForm, cancelCreate, creatingIn, onCreated } from '../../../features/new-session';
 import { ArchitectureView } from '../../../features/architecture';
 import { SessionViews } from '../../../features/session-view-switch';
@@ -99,13 +100,16 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
         <SearchView class="vr-fade-in" />
       </template>
       <template #panel-rules="{ api }">
-        <RulesView class="vr-fade-in" :panel="api" />
+        <FactoryPreview v-if="previewActive" page="journal" />
+        <RulesView v-else class="vr-fade-in" :panel="api" />
       </template>
       <template #panel-work="{ api }">
-        <WorkView class="vr-fade-in" :panel="api" />
+        <FactoryPreview v-if="previewActive" page="work" />
+        <WorkView v-else class="vr-fade-in" :panel="api" />
       </template>
       <template #panel-factory="{ api }">
-        <FactoryView class="vr-fade-in" :panel="api" />
+        <FactoryPreview v-if="previewActive" page="graph" />
+        <FactoryView v-else class="vr-fade-in" :panel="api" />
       </template>
       <template #panel-apps>
         <AppList class="vr-fade-in" />

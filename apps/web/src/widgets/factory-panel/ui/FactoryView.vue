@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import FactoryPreview from './FactoryPreview.vue';
+import { computed } from 'vue';
+import { previewActive } from '../model/preview';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { openChannelFor } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
@@ -10,7 +10,6 @@ import { useFactory, type FactoryItem, type Outlier } from '../model/factory';
 
 const props = defineProps<{ panel?: DockviewPanelApi }>();
 const dev = import.meta.env.DEV;
-const preview = ref(false);
 const { t, formatTime, formatNumber, formatRelative } = useI18n();
 const { data, failure, loading, updatedAt, refresh } = useFactory(props.panel);
 
@@ -46,14 +45,13 @@ function why(item: FactoryItem): string {
     <div class="toolbar vr-toolbar">
       <span class="title">{{ t('factory.title') }}</span>
       <span class="spacer" />
-      <VButton v-if="dev" severity="secondary" size="small" :label="t(preview ? 'factory.preview.reset' : 'factory.preview.title')" data-testid="factory-open-preview" @click="preview = !preview" />
+      <VButton v-if="dev" severity="secondary" size="small" :label="t('factory.preview.title')" data-testid="factory-open-preview" @click="previewActive = true" />
       <span v-if="updatedAt" class="muted vr-wide-only" data-testid="factory-updated">{{ t('factory.updated', { time: formatTime(updatedAt) }) }}</span>
       <VButton severity="secondary" size="small" :label="t('factory.refresh')" :loading="loading" data-testid="factory-refresh" @click="refresh()">
         <template #icon><RefreshCw :size="13" /></template>
       </VButton>
     </div>
-    <FactoryPreview v-if="dev && preview" />
-    <div v-else class="body">
+    <div class="body">
       <VMessage v-if="failure" severity="error" size="small" data-testid="factory-failed">{{ t('factory.failed', { message: failure }) }}</VMessage>
       <VMessage v-for="error in data?.errors ?? []" :key="error" severity="warn" size="small" data-testid="factory-hub-error">{{ error }}</VMessage>
       <p v-if="empty" class="muted pad" data-testid="factory-empty">{{ t('factory.empty') }}</p>

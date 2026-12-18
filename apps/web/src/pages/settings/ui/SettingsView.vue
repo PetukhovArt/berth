@@ -270,7 +270,7 @@ function onShellVisibility(visible: boolean) {
             <h2 v-if="normalizedQuery">{{ t('settings.category.router') }}</h2>
             <RouterPanel />
           </section>
-          <FactoryPreview v-if="showFactory" />
+          <FactoryPreview v-if="showFactory" page="settings" />
           <section v-if="showChat" class="group" data-testid="settings-chat">
             <ChatBridgePanel />
           </section>
