@@ -30,15 +30,16 @@ defineProps<{ name: string; where: string; workspace?: boolean; running?: boolea
 .meta { display: flex; align-items: baseline; column-gap: var(--vr-space-2); row-gap: 1px; min-width: 0; font-size: var(--vr-font-size-xs); line-height: 1.3; }
 .where { flex: 1; min-width: 0; max-width: 100%; overflow: hidden; color: var(--vr-color-text-muted); text-overflow: ellipsis; white-space: nowrap; }
 .running { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--vr-status-live); }
-@container workspace-sessions (max-width: 13em) {
+@container workspace-sessions (max-width: 195px) {
   .session-location[data-workspace] .where {
     display: -webkit-box;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 3;
     white-space: normal;
     overflow-wrap: anywhere;
   }
 
+  .running { align-self: start; margin-top: .35em; }
   .running span { display: none; }
 }
 

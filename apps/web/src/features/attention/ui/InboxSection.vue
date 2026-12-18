@@ -317,6 +317,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
 }
 
 .inbox.pinned-inbox {
+  container: sidebar-inbox / inline-size;
   max-height: none;
   padding-bottom: var(--vr-space-1);
   margin-bottom: 0;
@@ -420,6 +421,28 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
 .reason {
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
+}
+
+@container sidebar-inbox (max-width: 195px) {
+  .pinned-inbox .body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'title title' 'reason age' 'place place';
+    column-gap: var(--vr-space-2);
+  }
+
+  .pinned-inbox .line { display: contents; }
+  .pinned-inbox .name { grid-area: title; min-width: 0; }
+  .pinned-inbox .reason { grid-area: reason; min-width: 0; }
+  .pinned-inbox .age { grid-area: age; align-self: end; }
+  .pinned-inbox .place {
+    grid-area: place;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .item[data-kind='needs_feedback'] .kind,

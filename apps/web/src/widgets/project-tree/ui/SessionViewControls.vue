@@ -4,7 +4,7 @@ import { AGENT_KIND_LABEL } from '../../../entities/session';
 import { activeSessionView, activeSessionViewId, removeSessionView, saveSessionView, sessionLayout, sessionFilters, sessionQuickFilters, sessionViews, VIEW_AGENTS, VIEW_GROUPS, VIEW_ORDERS, VIEW_STATUSES, type SessionView } from '../../../features/work-tree';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { Pencil, SlidersHorizontal } from '../../../shared/ui/icons';
-import { VButton, VInputText, VPopover, VSelect, VSelectButton } from '../../../shared/ui/kit';
+import { VButton, VInputText, VPopover, VSelect, VSelectButton, vTooltip } from '../../../shared/ui/kit';
 
 
 import MultiFilterSelect from '../../../shared/ui/MultiFilterSelect.vue';
@@ -60,8 +60,8 @@ function remove() {
 </script>
 
 <template>
-  <VButton size="small" severity="secondary" outlined :class="['filters-trigger', caption ? 'captioned' : 'vr-compact-icon']" :label="caption ? [t('workbench.filter'), filterCount || ''].join(' ').trim() : undefined" :aria-label="filterCount ? t('workbench.sessionView.filtersWithCount', { count: filterCount }) : t('workbench.sessionView.filters')" :aria-expanded="shown" aria-haspopup="dialog" data-testid="session-filter-options" @click="popover?.toggle($event)">
-    <template #icon><SlidersHorizontal :size="14" aria-hidden="true" /><span v-if="filterCount && !caption" class="filter-dot" aria-hidden="true" data-testid="session-filters-active" /></template>
+  <VButton size="small" severity="secondary" outlined :class="['filters-trigger', caption ? 'captioned' : 'vr-compact-icon']" v-tooltip="t('workbench.sessionView.filters')" :aria-label="filterCount ? t('workbench.sessionView.filtersWithCount', { count: filterCount }) : t('workbench.sessionView.filters')" :aria-expanded="shown" aria-haspopup="dialog" data-testid="session-filter-options" @click="popover?.toggle($event)">
+    <template #icon><SlidersHorizontal :size="14" aria-hidden="true" /><span v-if="caption" class="filter-caption">{{ t('workbench.filter') }}<template v-if="filterCount"> {{ filterCount }}</template></span><span v-if="filterCount" class="filter-dot" aria-hidden="true" data-testid="session-filters-active" /></template>
   </VButton>
   <VPopover ref="popover" @show="shown = true" @hide="shown = false; draft = null">
   <div class="session-controls" data-testid="session-view-controls">
@@ -103,6 +103,19 @@ function remove() {
 }
 .filters-trigger { position: relative; flex: none; }
 .captioned { gap: 3px; padding-inline: var(--vr-space-1); }
+.filters-trigger.captioned {
+  width: auto;
+  gap: var(--vr-space-1);
+  white-space: nowrap;
+}
+.filter-caption { font-weight: 500; }
+.captioned .filter-dot { display: none; }
+@container sidebar-view-controls (max-width: 195px) {
+  .filters-trigger.captioned { width: 28px; }
+  .filter-caption { display: none; }
+  .captioned .filter-dot { display: block; }
+}
+
 .filter-dot { position: absolute; inset-block-start: 4px; inset-inline-end: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--vr-color-accent); }
 
 .controls {

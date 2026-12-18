@@ -500,6 +500,7 @@ function onKey(event: KeyboardEvent) {
 @container project-directory (max-width: 195px) {
   .directory .toggle {
     flex-basis: 100%;
+    height: auto;
   }
 
   .directory .node-actions {

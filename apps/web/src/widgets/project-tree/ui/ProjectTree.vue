@@ -218,7 +218,7 @@ const moreItems = computed(() => {
     <div class="filter-row">
     <label class="filter">
       <Search :size="14" class="filter-glyph" aria-hidden="true" />
-      <UiInput ref="filterInput" class="filter-field vr-outline-field" size="small" v-model="treeQuery" v-tooltip="filterTitle" :placeholder="searchLabel" :aria-label="searchLabel" data-testid="tree-filter" @keydown.esc="clearFilter" />
+      <UiInput ref="filterInput" class="filter-field vr-outline-field" size="small" v-model="treeQuery" v-tooltip="filterTitle" :placeholder="activeTab === 'sessions' ? t('common.search') : searchLabel" :aria-label="searchLabel" data-testid="tree-filter" @keydown.esc="clearFilter" />
       <VButton v-if="treeQuery" class="icon filter-clear" text severity="secondary" size="small" :aria-label="t('workbench.clearFilter')" data-testid="tree-filter-clear" @click="clearFilterButton">
         <template #icon><X :size="14" /></template>
       </VButton>
@@ -306,6 +306,7 @@ const moreItems = computed(() => {
             <span class="key">{{ data.issue.key }}</span>
             <span class="title">{{ data.issue.summary }}</span>
           </span>
+          <span v-else-if="workspace && node.kind === 'worktree'" class="directory-branch">{{ node.label }}</span>
           <span v-else class="line">
             <span class="title">{{ node.label }}</span>
           </span>
@@ -497,11 +498,12 @@ const moreItems = computed(() => {
   .tabs-select { --vr-segmented-pad: 1px; }
 }
 .view-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.directory-branch { min-width: 0; overflow-wrap: anywhere; }
 .directory-head { border-top: 1px solid var(--vr-color-border); }
 .scroll[data-workspace-scroll="sessions"], #workspace-projects { padding-block: 0; }
 [data-workspace-scroll="sessions"]::after, #workspace-projects::after { content: ''; display: block; height: var(--vr-space-2); }
 .sidebar-channels { flex: 0 1 auto; min-height: 0; max-height: min(30%, 14em); margin: 0 var(--vr-space-1); overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--vr-color-border); }
-.view-controls { display: flex; flex: none; align-items: center; gap: var(--vr-space-1); min-height: 30px; padding-inline: var(--vr-space-2); }
+.view-controls { container: sidebar-view-controls / inline-size; display: flex; flex: none; align-items: center; gap: var(--vr-space-1); min-height: 30px; padding-inline: var(--vr-space-2); }
 .result-count { margin-inline-end: auto; color: var(--vr-color-text-muted); font-size: var(--vr-font-size-xs); font-variant-numeric: tabular-nums; }
 
 .icon {
