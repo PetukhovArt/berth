@@ -43,8 +43,10 @@ const dock = useSessionDock();
 const { shown: shownPanels } = useDock();
 const action = useAction();
 const scroller = useTemplateRef<HTMLElement>('scroller');
+const feed = useTemplateRef<InstanceType<typeof ChatFeed>>('feed');
 const column = useChatColumn(scroller);
 const latest = useJumpToLatest(scroller, PIN_PX);
+const jumpingToLatest = shallowRef(false);
 
 function edgeX(edge: ColumnEdge): number {
   const box = column.box.value;
@@ -146,7 +148,7 @@ const findBar = useTemplateRef<InstanceType<typeof ChatFindBar>>('findBar');
 const stripAgents = computed(() => (stripVisible(roster.value.current, now.value) ? roster.value.current : []));
 const openedCall = shallowRef<string | null>(null);
 const opened = computed(() => (openedCall.value ? subagentOf.value.get(openedCall.value) : undefined));
-let savedScroll = 0;
+let savedSubagentReading: ReturnType<typeof chatReading> | undefined;
 const checkpointOf = computed(() => new Map([...checkpointsByPrompt(messages.value, checkpoints.value)].filter(([, checkpoint]) => checkpoint.changed)));
 const composer = useTemplateRef<InstanceType<typeof ChatComposer>>('composer');
 watch([composer, quotes], ([input, next], [previousInput, previous]) => {
@@ -237,17 +239,29 @@ function firstMatch(row: HTMLElement, words: readonly string[]): DOMRect | null 
   return null;
 }
 
-function reveal(key: string, words: readonly string[]) {
+function chatRow(box: HTMLElement, key: string) {
+  return box.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
+}
+
+let revealRequest = 0;
+async function reveal(key: string, words: readonly string[]) {
   const box = scroller.value;
+  if (!box || !feed.value) return;
+  const current = ++revealRequest;
   const blockKey = blocks.value.find((block) => block.type === 'message' && block.sourceKeys?.includes(key))?.key ?? key;
-  const row = box ? [...box.querySelectorAll<HTMLElement>('[data-key]')].find((el) => el.dataset.key === blockKey) : undefined;
-  if (!box || !row) return;
+  found.value = blockKey;
+  clearTimeout(foundTimer);
+  if (!chatRow(box, blockKey)) await feed.value.reveal(blockKey, 'start');
+  if (current !== revealRequest) return;
+  const row = chatRow(box, blockKey);
+  if (!row) {
+    found.value = null;
+    return;
+  }
   const top = box.getBoundingClientRect().top;
   const match = row.offsetHeight > box.clientHeight ? firstMatch(row, words) : null;
   if (match) box.scrollTop += match.top - top - (box.clientHeight - match.height) / 2;
   else box.scrollTop += row.getBoundingClientRect().top - top - Math.max(0, (box.clientHeight - row.offsetHeight) / 2);
-  found.value = blockKey;
-  clearTimeout(foundTimer);
   foundTimer = setTimeout(() => (found.value = null), FOUND_MS);
 }
 
@@ -259,7 +273,7 @@ watch(
     const present = messages.value.some((message) => message.key === key);
     if (!present && !acp && reached.value !== key) return;
     seeking.value = null;
-    if (present) reveal(key, seekWords);
+    if (present) void reveal(key, seekWords);
   },
   { flush: 'post' },
 );
@@ -299,23 +313,39 @@ watch(
   { immediate: true },
 );
 
-useInboxChatContext(props.panelId, () => {
+function chatReading(): { key?: string; offset: number; top: number } {
   const box = scroller.value;
   const top = box?.getBoundingClientRect().top ?? 0;
   const row = box && [...box.querySelectorAll<HTMLElement>('[data-key]')].find((item) => item.getBoundingClientRect().bottom > top);
-  return { key: row?.dataset.key, offset: row ? row.getBoundingClientRect().top - top : 0, top: box?.scrollTop ?? 0, draft: composer.value?.snapshotDraft() };
-});
+  return { key: row?.dataset.key, offset: row ? row.getBoundingClientRect().top - top : 0, top: box?.scrollTop ?? 0 };
+}
+
+async function restoreChatReading(saved: ReturnType<typeof chatReading>, stillCurrent: () => boolean) {
+  const box = scroller.value;
+  if (!box?.clientHeight) return false;
+  if (saved.key && !chatRow(box, saved.key)) await feed.value?.reveal(saved.key, 'start');
+  if (!stillCurrent()) return false;
+  const row = saved.key ? chatRow(box, saved.key) : null;
+  box.scrollTop = row ? box.scrollTop + row.getBoundingClientRect().top - box.getBoundingClientRect().top - saved.offset : saved.top;
+  return true;
+}
+
+useInboxChatContext(props.panelId, () => ({ ...chatReading(), draft: composer.value?.snapshotDraft() }));
 const returning = computed(() => inboxChatReturn.value?.panel === props.panelId ? inboxChatReturn.value?.state : undefined);
 let returned = false;
-function restoreInboxReading() {
+let restoring: typeof returning.value;
+async function restoreInboxReading() {
   const saved = returning.value;
-  const box = scroller.value;
-  if (!saved || !shown || !box?.clientHeight || loading.value) return;
-  const row = saved.key ? box.querySelector<HTMLElement>(`[data-key="${CSS.escape(saved.key)}"]`) : null;
-  box.scrollTop = row ? box.scrollTop + row.getBoundingClientRect().top - box.getBoundingClientRect().top - saved.offset : saved.top;
-  if (saved.draft) composer.value?.returnToDraft(saved.draft);
-  returned = true;
-  inboxChatReturn.value = null;
+  if (!saved || !shown || loading.value || restoring === saved) return;
+  restoring = saved;
+  try {
+    if (!await restoreChatReading(saved, () => shown && returning.value === saved)) return;
+    if (saved.draft) composer.value?.returnToDraft(saved.draft);
+    returned = true;
+    inboxChatReturn.value = null;
+  } finally {
+    if (restoring === saved) restoring = undefined;
+  }
 }
 watch([returning, loading, scroller, composer], restoreInboxReading, { flush: 'post' });
 
@@ -325,9 +355,24 @@ async function toBottom() {
   if (!returning.value && shown && el?.clientHeight && !found.value && !seeking.value && !find.open.value) el.scrollTop = el.scrollHeight;
 }
 
+async function jumpToLatest() {
+  if (jumpingToLatest.value) return;
+  const request = ++revealRequest;
+  clearTimeout(foundTimer);
+  found.value = null;
+  seeking.value = null;
+  jumpingToLatest.value = true;
+  try {
+    const virtual = await feed.value?.revealLatest();
+    if (request === revealRequest) latest.jump(virtual ? 'auto' : undefined);
+  } finally {
+    jumpingToLatest.value = false;
+  }
+}
+
 async function resumeVisibleChat() {
   await nextTick();
-  if (returning.value) restoreInboxReading();
+  if (returning.value) await restoreInboxReading();
   else if (!returned) await toBottom();
   if (!shown || !stale) return;
   stale = false;
@@ -468,14 +513,16 @@ async function stop() {
 }
 
 function openSubagent(callId: string) {
-  savedScroll = scroller.value?.scrollTop ?? 0;
+  savedSubagentReading = chatReading();
   openedCall.value = callId;
 }
 
 async function closeSubagent() {
   openedCall.value = null;
   await nextTick();
-  if (scroller.value) scroller.value.scrollTop = savedScroll;
+  const saved = savedSubagentReading;
+  savedSubagentReading = undefined;
+  if (saved) await restoreChatReading(saved, () => !openedCall.value);
 }
 
 watch(messages, async () => {
@@ -501,6 +548,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  revealRequest++;
   clearTimeout(copiedTimer);
   clearTimeout(foundTimer);
   observer?.disconnect();
@@ -550,9 +598,9 @@ onBeforeUnmount(() => {
           <ChatStates v-if="loading" class="column" state="loading" />
           <ChatStates v-else-if="shownError" class="column" state="error" :message="shownError" :can-show-terminal="!!terminal" :can-show-agent-log="!!acp" @retry="retry" @show-terminal="showViewInActivePanel('terminal')" @show-agent-log="agentLogFor = sessionId" />
           <ChatStates v-else-if="!messages.length" class="column" state="empty" />
-          <ChatFeed v-else class="column" :blocks="blocks" :harness="feedHarness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :now="now" :found="found" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
+          <ChatFeed v-else ref="feed" class="column" :blocks="blocks" :render-all="find.open.value" :stick-to-end="(jumpingToLatest || !latest.away.value) && !found && !seeking && !returning && !opened" :harness="feedHarness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :now="now" :found="found" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
         </div>
-        <JumpToLatest v-if="latest.away.value" :unseen="latest.unseen.value" @jump="latest.jump" />
+        <JumpToLatest v-if="latest.away.value" :unseen="latest.unseen.value" @jump="jumpToLatest" />
       </div>
       <FeedbackCard v-if="terminal && request" class="column" :session="terminal" :request="request" :agent-label="agentLabel" :place="place" :questions="acp?.session.value?.caps.questions" :panel-id="panelId" @resolved="noteResolved" />
       <SubagentStrip v-if="stripAgents.length" class="column" :agents="stripAgents" :now="now" @open="openSubagent" />

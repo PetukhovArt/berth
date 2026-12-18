@@ -11,7 +11,7 @@ import EndedRow from './EndedRow.vue';
 import ExternalSessionRow from './ExternalSessionRow.vue';
 import SessionRow from './SessionRow.vue';
 
-const list = useTemplateRef<{ focus: () => void }>('list');
+const list = useTemplateRef<{ focus: () => void; revealCursor: () => Promise<HTMLElement | undefined> }>('list');
 const actionRow = shallowRef<string | null>(null);
 function trackFocus(event: FocusEvent) {
   actionRow.value = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[data-row-id]')?.dataset.rowId ?? null : null;
@@ -28,7 +28,7 @@ const selected = computed(() => {
   return key ? external?.terminalOf.value.get(key) ?? key : null;
 });
 
-function rowMenu(event: KeyboardEvent) {
+async function rowMenu(event: KeyboardEvent) {
   if (event.key === 'Escape' && event.target instanceof HTMLButtonElement && event.target.closest('.custom')) {
     event.preventDefault();
     list.value?.focus();
@@ -37,27 +37,29 @@ function rowMenu(event: KeyboardEvent) {
   const context = event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
   if (!context && event.key !== 'ArrowRight') return;
   if (!(event.currentTarget instanceof HTMLElement) || event.target !== event.currentTarget) return;
-  const node = event.currentTarget.querySelector<HTMLElement>('.custom[data-cursor="true"]');
+  const current = event.currentTarget.querySelector<HTMLElement>('.custom[data-cursor="true"]');
+  if (!current) return;
+  if (!context && !current.querySelector('button:not(.row-button):not(:disabled)')) return;
+  event.preventDefault();
+  const node = await list.value?.revealCursor();
   if (!node) return;
   const row = node.querySelector<HTMLElement>('.row-button');
   if (row && context) {
     const { left, bottom } = row.getBoundingClientRect();
-    if (!row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: left, clientY: bottom }))) {
-      event.preventDefault();
-      return;
-    }
+    if (!row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: left, clientY: bottom }))) return;
   }
   const action = node.querySelector<HTMLButtonElement>('button:not(.row-button):not(:disabled)');
   if (action) {
-    event.preventDefault();
     row?.focus();
     action.focus();
   }
 }
 
-function activate(node: WorkNode, split: boolean) {
+async function activate(node: WorkNode, split: boolean) {
   if (node.kind === 'ended-session' || node.kind === 'archived') {
-    const target = document.querySelector<HTMLButtonElement>(`[data-testid="workspace-sessions"] [data-row-id="${CSS.escape(node.id)}"] [data-testid="${node.kind === 'archived' ? 'archived-restore' : 'ended-open'}"]`);
+    const row = await list.value?.revealCursor();
+    if (row?.dataset.rowId !== node.id) return;
+    const target = row.querySelector<HTMLButtonElement>(`[data-testid="${node.kind === 'archived' ? 'archived-restore' : 'ended-open'}"]`);
     if (node.kind === 'ended-session') target?.click();
     else target?.focus();
   } else openLeaf(node, split);

@@ -35,11 +35,12 @@ export function useJumpToLatest(scroller: Readonly<ShallowRef<HTMLElement | null
     if (away.value) unseen.value = true;
   }
 
-  function jump() {
+  function jump(behavior?: ScrollBehavior) {
     const el = scroller.value;
     if (!el) return;
     unseen.value = false;
-    el.scrollTo({ top: el.scrollHeight, behavior: isMotionEnabled() ? 'smooth' : 'auto' });
+    el.scrollTo({ top: el.scrollHeight, behavior: behavior ?? (isMotionEnabled() ? 'smooth' : 'auto') });
+    if (behavior === 'auto') measure();
   }
 
   return { away, unseen, markUnseen, jump };

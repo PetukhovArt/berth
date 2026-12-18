@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue';
+import { computed } from 'vue';
 import { ChevronDown, ChevronRight } from '../../../shared/ui/icons';
 import { VRowButton, vTooltip } from '../../../shared/ui/kit';
 import RichContent from '../../../shared/ui/rich-content/RichContent.vue';
@@ -10,7 +10,7 @@ import { durationLabel } from '../model/duration';
 
 const props = defineProps<{ calls: ToolCall[]; seconds: number | null; root: string | null }>();
 
-const open = shallowRef(false);
+const open = defineModel<boolean>('open', { default: false });
 
 const summary = computed(() => {
   const text = toolCounts(props.calls)
