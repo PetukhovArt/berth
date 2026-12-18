@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use super::{
     client_ip, cookie_token, denied, guard, harden, plain, qr_svg, Auth, Ctx, Remote, Shared,
 };
+use crate::acp_history;
 use crate::agent_sessions::{self, Harness};
 use crate::berth::{self, Berth, WatchEvent};
 use crate::connectors::types::DiffFile;
@@ -110,34 +111,47 @@ impl Feed {
         }
     }
 
-    async fn messages(&self, agent: &Agent) -> Value {
+    async fn messages(&self, agent: &Agent) -> Result<Value, String> {
         if agent.backend == Backend::Chat {
             return self.acp_items(agent).await;
         }
         let (Some(harness), Some(id)) = (Harness::of(agent.kind), agent.session_id.clone()) else {
-            return json!({ "transcript": [] });
+            return Ok(json!({ "transcript": [] }));
         };
         let transcript = agent_sessions::agent_session_transcript(harness, id, Some(TAIL), None)
             .await
             .unwrap_or_default();
-        json!({ "transcript": transcript })
+        Ok(json!({ "transcript": transcript }))
     }
 
-    async fn acp_items(&self, agent: &Agent) -> Value {
-        let request = json!({ "AcpTranscript": { "agent": agent.id, "after": 0 } });
-        let items = berth::berth_call(&self.link().berth, request)
-            .await
-            .ok()
-            .and_then(|reply| reply.pointer("/AcpTranscript/items").cloned())
-            .and_then(|items| match items {
-                Value::Array(mut items) => {
-                    let skip = items.len().saturating_sub(TAIL as usize);
-                    Some(Value::Array(items.drain(skip..).collect()))
-                }
-                _ => None,
-            })
-            .unwrap_or_else(|| json!([]));
-        json!({ "acp": items })
+    async fn acp_items(&self, agent: &Agent) -> Result<Value, String> {
+        let berth = &self.link().berth;
+        let mut rows = Vec::new();
+        let mut before = None;
+        while rows.len() < TAIL as usize {
+            let page = acp_history::page(berth, &agent.id, before, None).await?;
+            let Some(first) = page.items.first() else {
+                break;
+            };
+            if before.is_some_and(|cursor| first.seq >= cursor) {
+                return Err(crate::host_text!("unexpectedReply", service = "Berth"));
+            }
+            before = Some(first.seq);
+            rows.extend(
+                page.items
+                    .into_iter()
+                    .rev()
+                    .take(TAIL as usize - rows.len()),
+            );
+            if !page.has_older {
+                break;
+            }
+        }
+        let mut items = Vec::with_capacity(rows.len());
+        for row in rows.into_iter().rev() {
+            items.push(acp_history::materialize(berth, &agent.id, row).await?);
+        }
+        Ok(json!({ "acp": items }))
     }
 }
 
@@ -275,6 +289,9 @@ pub(super) async fn feed_api(
         Read::Found(agent, worktree) => {
             let (messages, changes) =
                 tokio::join!(feed.messages(&agent), changes(worktree.as_ref()));
+            let Ok(messages) = messages else {
+                return harden(plain(StatusCode::SERVICE_UNAVAILABLE));
+            };
             axum::Json(json!({
                 "name": agent.name,
                 "kind": agent.kind,

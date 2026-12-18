@@ -1,14 +1,14 @@
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
-use berth_core::acp::{AcpItem, AcpItemAt};
-use berth_core::{
-    Agent, AgentId, Backend, ClientRequest, Entity, EntityId, ServerEvent, Worktree, WorktreeId,
-};
+use berth_core::acp::{AcpHistoryRow, AcpItem};
+use berth_core::{Agent, AgentId, Backend, Entity, EntityId, Worktree, WorktreeId};
 use rusqlite::{params, Connection};
 use tokio::runtime::Handle;
 
-use crate::berth::{self, Berth, ConnectionState, WatchEvent};
+use crate::acp_history;
+use crate::berth::{Berth, ConnectionState, WatchEvent};
 use berth_transcripts::search::Known;
 
 const PREFIX: &str = "acp:";
@@ -122,21 +122,17 @@ impl Daemon {
         Self { berth, runtime }
     }
 
-    fn transcript(&self, agent: &AgentId, after: u64) -> Option<Vec<AcpItemAt>> {
-        let request = serde_json::to_value(ClientRequest::AcpTranscript {
-            req_id: 0,
-            agent: agent.clone(),
-            after,
-        })
-        .ok()?;
-        let reply = self
-            .runtime
-            .block_on(berth::berth_call(&self.berth, request))
-            .ok()?;
-        match serde_json::from_value::<ServerEvent>(reply).ok()? {
-            ServerEvent::AcpTranscript { items, .. } => Some(items),
-            _ => None,
-        }
+    fn transcript(&self, agent: &AgentId, after: u64) -> Option<acp_history::Page> {
+        self.runtime
+            .block_on(acp_history::page(&self.berth, agent, None, Some(after)))
+            .ok()
+    }
+
+    fn item(&self, agent: &AgentId, row: AcpHistoryRow) -> Option<AcpItem> {
+        self.runtime
+            .block_on(acp_history::materialize(&self.berth, agent, row))
+            .ok()
+            .map(|row| row.item)
     }
 }
 
@@ -161,8 +157,19 @@ fn indexed(item: AcpItem) -> Option<(&'static str, String)> {
     (!text.is_empty()).then_some((role, text))
 }
 
-fn width(text: &str) -> i64 {
-    i64::try_from(text.len()).unwrap_or(i64::MAX)
+fn revision(row: &AcpHistoryRow) -> i64 {
+    let (role, text) = match &row.item {
+        AcpItem::User { text, .. } => ("user", text),
+        AcpItem::Assistant { text } => ("assistant", text),
+        _ => return 0,
+    };
+    let mut revision = DefaultHasher::new();
+    role.hash(&mut revision);
+    row.detail_id.as_deref().hash(&mut revision);
+    if row.detail_id.is_none() {
+        text.hash(&mut revision);
+    }
+    i64::from_ne_bytes(revision.finish().to_ne_bytes())
 }
 
 pub fn index(
@@ -174,26 +181,45 @@ pub fn index(
     let key = agent.key();
     let (seen, tail) = known.map_or((0, 0), |known| (known.offset, known.mtime));
     let after = u64::try_from(seen.saturating_sub(1)).unwrap_or(0);
-    let Some(items) = daemon.transcript(&agent.id, after) else {
+    let Some(mut page) = daemon.transcript(&agent.id, after) else {
         return Ok(false);
     };
-    let last = items
+    if seen > 0 && page.items.is_empty() {
+        forget(conn, &[key])?;
+        return Ok(false);
+    }
+    if page.has_newer && page.items.last().is_some_and(|row| row.seq == seen as u64) {
+        let Some(next) = daemon.transcript(&agent.id, seen as u64) else {
+            return Ok(false);
+        };
+        page.items.extend(next.items);
+        page.has_newer = next.has_newer;
+    }
+    let last = page
+        .items
         .last()
         .map_or(seen, |item| i64::try_from(item.seq).unwrap_or(i64::MAX));
     let mut fresh = Vec::new();
-    let mut last_width = tail;
-    for AcpItemAt { seq, item } in items {
-        let seq = i64::try_from(seq).unwrap_or(i64::MAX);
-        let message = indexed(item);
-        let message_width = message.as_ref().map_or(0, |(_, text)| width(text));
+    let mut last_revision = tail;
+    for row in page.items {
+        let seq = i64::try_from(row.seq).unwrap_or(i64::MAX);
+        let message_revision = revision(&row);
         if seq == last {
-            last_width = message_width;
+            last_revision = message_revision;
         }
-        if known.is_some() && seq == seen && message_width == tail {
+        if known.is_some() && seq == seen && message_revision == tail {
             continue;
         }
-        if let Some((role, text)) = message {
-            fresh.push((seq, role, text));
+        let message = if matches!(row.item, AcpItem::User { .. } | AcpItem::Assistant { .. }) {
+            let Some(item) = daemon.item(&agent.id, row) else {
+                return Ok(false);
+            };
+            indexed(item)
+        } else {
+            None
+        };
+        if message.is_some() || (seq == seen && tail != 0) {
+            fresh.push((seq, message));
         }
     }
     if fresh.is_empty() && last == seen {
@@ -211,11 +237,14 @@ pub fn index(
             "INSERT INTO messages(text, harness, session, key, role, at, path) \
              VALUES (?1, ?2, ?3, ?4, ?5, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?6)",
         )?;
-        for (seq, role, text) in &fresh {
+        for (seq, message) in &fresh {
             let seq_key = format!("{PREFIX}{seq}");
             if known.is_some() && *seq == seen {
                 remove.execute(params![key, seq_key])?;
             }
+            let Some((role, text)) = message else {
+                continue;
+            };
             insert.execute(params![
                 text,
                 HARNESS,
@@ -237,12 +266,12 @@ pub fn index(
             HARNESS,
             agent.id.as_str(),
             last,
-            last_width,
+            last_revision,
             agent.title,
             agent.cwd,
             agent.branch
         ],
     )?;
     tx.commit()?;
-    Ok(true)
+    Ok(!page.has_newer)
 }

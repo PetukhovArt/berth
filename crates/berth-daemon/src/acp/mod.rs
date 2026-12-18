@@ -7,6 +7,7 @@ use driver::codex_profile;
 mod extensions;
 mod fallback;
 mod files;
+pub(crate) mod history;
 mod latency;
 mod launch;
 mod lifecycle;
@@ -39,7 +40,8 @@ use crate::registry::Daemon;
 use crate::status::HookEvent;
 use anyhow::{bail, Context, Result};
 use berth_core::acp::{
-    AcpCommand, AcpItem, AcpItemAt, AcpSessionState, FeedbackAnswer, OptionCategory, QuestionForm,
+    AcpCommand, AcpHistoryRow, AcpItem, AcpItemAt, AcpSessionState, FeedbackAnswer, OptionCategory,
+    QuestionForm,
 };
 use berth_core::host_text;
 use berth_core::WorktreeId;
@@ -68,6 +70,8 @@ pub struct AcpSessions {
     live: Mutex<HashMap<AgentId, Arc<AcpLive>>>,
     blobs: blobs::Blobs,
     persist: persist::Persist,
+    history_detail: history::DetailCache,
+    history_order: Mutex<u64>,
     latency: latency::Latency,
     skip_terminal_spawn: AtomicBool,
     #[cfg(test)]
@@ -624,7 +628,7 @@ impl Daemon {
             map::Update::Tool(patch) => Some(patch.id.clone()),
             _ => None,
         };
-        let (items, stamp, completed) = {
+        let completed = {
             let mut transcript = live.transcript.lock().unwrap();
             let was_completed = tool_id
                 .as_deref()
@@ -635,21 +639,18 @@ impl Daemon {
                 .as_deref()
                 .filter(|_| !was_completed)
                 .and_then(|id| transcript.completed_tool(id).cloned());
-            (items, stamp, completed)
+            self.acp_emit(agent_id, items, stamp);
+            completed
         };
-        self.acp_emit(agent_id, items, stamp);
         if let (Some(tool), Some(sid)) = (completed, live.current_session_id()) {
             live.fire_shared_hooks(shared_hooks::Fired::tool_done(&sid, &tool));
         }
     }
 
     fn acp_flush_tail(&self, agent_id: &AgentId, live: &AcpLive) {
-        let (items, stamp) = {
-            let mut transcript = live.transcript.lock().unwrap();
-            let items = transcript.flush();
-            let stamp = transcript.stamp(&items);
-            (items, stamp)
-        };
+        let mut transcript = live.transcript.lock().unwrap();
+        let items = transcript.flush();
+        let stamp = transcript.stamp(&items);
         self.acp_emit(agent_id, items, stamp);
     }
 
@@ -1002,30 +1003,36 @@ impl Daemon {
     }
 
     fn acp_push(&self, agent_id: &AgentId, live: &AcpLive, item: AcpItem) -> Option<AcpItemAt> {
-        let items = live.transcript.lock().unwrap().push(item);
+        let mut transcript = live.transcript.lock().unwrap();
+        let items = transcript.push(item);
         let pushed = items.last().cloned();
         self.acp_emit(agent_id, items, None);
         pushed
     }
 
     fn acp_emit(&self, agent_id: &AgentId, items: Vec<AcpItemAt>, read_at: Option<Instant>) {
-        let mut written = Vec::with_capacity(items.len());
+        let mut revision = self.acp.history_order.lock().unwrap();
         for AcpItemAt { seq, item } in items {
             match serde_json::to_string(&item) {
-                Ok(json) => written.push((seq, json, is_open(&item))),
+                Ok(json) => self
+                    .acp
+                    .persist
+                    .put(&self.store, agent_id, seq, json, is_open(&item)),
                 Err(e) => tracing::warn!(error = %e, "encode ACP item failed"),
             }
-            self.broadcast(ServerEvent::AcpItem {
+            *revision = revision.saturating_add(1);
+            self.broadcast(ServerEvent::AcpHistoryItem {
                 agent: agent_id.clone(),
-                seq,
-                item: Box::new(item),
+                row: Box::new(AcpHistoryRow {
+                    seq,
+                    item,
+                    detail_id: None,
+                    revision: *revision,
+                }),
             });
         }
         if let Some(read_at) = read_at {
             self.acp.latency.record(agent_id, read_at.elapsed());
-        }
-        for (seq, json, open) in written {
-            self.acp.persist.put(&self.store, agent_id, seq, json, open);
         }
     }
 

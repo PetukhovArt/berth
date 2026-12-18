@@ -67,7 +67,7 @@ export type FeedbackRequest = { kind: 'Permission' | 'Question'; title: string; 
 type ArchivedExternal = { kind: AgentKind; session_id: string; archived_at: number };
 
 type WatchEvent =
-  | ({ type: 'connection' } & Connection)
+  | ({ type: 'connection'; ready_epoch?: number | null; history_paging?: boolean } & Connection)
   | { type: 'snapshot'; workspaces: Workspace[]; projects: Project[]; worktrees: Worktree[]; agents: Agent[]; terminals: Terminal[]; archived_external: ArchivedExternal[] }
   | { type: 'upserted'; entity: Entity }
   | { type: 'external_archived'; session: ArchivedExternal }
@@ -77,7 +77,8 @@ type WatchEvent =
   | { type: 'status'; agent: string; status: AgentStatus; changed_at: number; unseen: boolean }
   | { type: 'feedback_request'; agent: string; request: FeedbackRequest | null }
   | { type: 'task_note'; worktree: string; text: string }
-  | { type: 'acp_item'; agent: string; seq: number; item: AcpItem }
+  | { type: 'acp_item'; agent: string; seq: number; item: AcpItem; detail_id?: string | null; revision?: number | null }
+  | { type: 'acp_history_gap' }
   | { type: 'acp_session'; agent: string; state: AcpSessionState }
   | { type: 'acp_truncated'; agent: string; from_seq: number }
   | { type: 'acp_queue_cleared'; agent: string; texts: string[] }
@@ -108,13 +109,20 @@ export type AcpAgentConfig = { provider: string; options: AcpConfigOption[]; gap
 type AcpRewind = { checkpoint: number | null; after: string | null };
 export type AcpProviderDiagnostic = { kind: 'provider_retry' | 'provider_error'; code: 'rate_limit' | 'usage_limit' | 'auth' | 'provider_unavailable' | 'unknown' };
 export type AcpItem = { User: { text: string; attachments?: AcpAttachment[]; rewind?: AcpRewind | null } } | { Assistant: { text: string } } | { Thought: { text: string } } | { Tool: AcpTool } | { Plan: { entries: AcpPlanEntry[] } } | { Notice: { text: string; diagnostic?: AcpProviderDiagnostic } };
-export type AcpItemAt = { seq: number; item: AcpItem };
+export type AcpItemAt = { seq: number; item: AcpItem; detail_id?: string | null; revision?: number | null };
 
 const acpListeners = new Set<(agent: string, item: AcpItemAt) => void>();
 
 export function onAcpItem(listener: (agent: string, item: AcpItemAt) => void): () => void {
   acpListeners.add(listener);
   return () => acpListeners.delete(listener);
+}
+
+const acpHistoryGapListeners = new Set<() => void>();
+
+export function onAcpHistoryGap(listener: () => void): () => void {
+  acpHistoryGapListeners.add(listener);
+  return () => acpHistoryGapListeners.delete(listener);
 }
 
 const acpTruncatedListeners = new Set<(agent: string, fromSeq: number) => void>();
@@ -187,6 +195,8 @@ type BerthStore = {
   entities: ComputedRef<Entities>;
   connection: ShallowRef<Connection>;
   lastConnectedAt: ShallowRef<number | null>;
+  readyEpoch: ComputedRef<number | null>;
+  historyPaging: ComputedRef<boolean>;
   hasConnected: ShallowRef<boolean>;
   error: ShallowRef<string | null>;
   tree: ComputedRef<WorkspaceNode[]>;
@@ -335,6 +345,7 @@ function createStore(): BerthStore {
   };
   const connection = shallowRef<Connection>({ state: 'connecting', message: null });
   const lastConnectedAt = shallowRef<number | null>(null);
+  const readiness = shallowRef<{ epoch: number | null; historyPaging: boolean }>({ epoch: null, historyPaging: false });
   const hasConnected = shallowRef(false);
   const error = shallowRef<string | null>(null);
   const archivedExternal = shallowRef<ReadonlyMap<string, number>>(new Map());
@@ -348,6 +359,7 @@ function createStore(): BerthStore {
         if (connection.value.state === 'connected' && event.state !== 'connected') lastConnectedAt.value = Date.now();
         connection.value ={ state: event.state, message: event.message };
         if (event.state === 'connected') hasConnected.value = true;
+        readiness.value = { epoch: event.ready_epoch ?? null, historyPaging: event.history_paging ?? false };
         return;
       case 'snapshot':
         state = {
@@ -386,7 +398,10 @@ function createStore(): BerthStore {
         taskNotes.value = new Map(taskNotes.value).set(event.worktree, event.text);
         return;
       case 'acp_item':
-        for (const listener of acpListeners) listener(event.agent, { seq: event.seq, item: event.item });
+        for (const listener of acpListeners) listener(event.agent, { seq: event.seq, item: event.item, detail_id: event.detail_id ?? null, revision: event.revision ?? null });
+        return;
+      case 'acp_history_gap':
+        for (const listener of acpHistoryGapListeners) listener();
         return;
       case 'acp_truncated':
         for (const listener of acpTruncatedListeners) listener(event.agent, event.from_seq);
@@ -432,7 +447,7 @@ function createStore(): BerthStore {
 
   const tree = computed(() => buildTree(entities.value));
   const sessions = computed(() => new Map(tree.value.flatMap((w) => w.projects.flatMap((p) => p.worktrees.flatMap((t) => t.sessions.map((s) => [s.key, s] as const))))));
-  return { entities: computed(() => entities.value), connection, lastConnectedAt, hasConnected, error, tree, sessions, archivedExternal: computed(() => archivedExternal.value), feedback: computed(() => feedback.value), taskNotes: computed(() => taskNotes.value) };
+  return { entities: computed(() => entities.value), connection, lastConnectedAt, readyEpoch: computed(() => readiness.value.epoch), historyPaging: computed(() => readiness.value.historyPaging), hasConnected, error, tree, sessions, archivedExternal: computed(() => archivedExternal.value), feedback: computed(() => feedback.value), taskNotes: computed(() => taskNotes.value) };
 }
 
 export function useBerth(): BerthStore | null {
@@ -502,7 +517,9 @@ export type BerthReply =
   | { ChannelOpened: { req_id: number; key: string } }
   | { Overlaps: { req_id: number; overlaps: WorktreeOverlaps[] } }
   | { ChannelGrants: { req_id: number; grants: { channel: string; agent: string; member: string; member_name: string }[] } }
-  | { AcpTranscript: { req_id: number; agent: string; items: AcpItemAt[] } }
+  | { AcpHistoryPage: AcpHistoryPage & { req_id: number; agent: string } }
+  | { AcpHistoryDetail: { req_id: number; agent: string; seq: number; detail_id: string; chunk: string; next_offset: number | null } }
+  | { AcpHistorySearch: { req_id: number; agent: string; matches: number[]; next_after: number | null } }
   | { AcpSessionState: { req_id: number; agent: string; state: AcpSessionState } }
   | { AcpExtensions: { req_id: number; agent: string; extensions: AcpExtension[] } }
   | { AcpConfig: { req_id: number; agent: string; config: AcpAgentConfig } }
@@ -512,7 +529,7 @@ export type BerthReply =
 
 export class BerthCallError extends Error {}
 
-const REPLY_VARIANTS = new Set(['Ack', 'OrphanedSessions', 'Branches', 'WorktreeEntered', 'Metrics', 'UsageLimits', 'TaskNote', 'RouterConfig', 'ProjectSetup', 'Checkpoints', 'Channels', 'ChannelEvents', 'ChannelPresence', 'ChannelOpened', 'Overlaps', 'ChannelGrants', 'AcpTranscript', 'AcpSessionState', 'AcpExtensions', 'AcpConfig', 'AcpAttachment', 'WorktreeFiles', 'Hub']);
+const REPLY_VARIANTS = new Set(['Ack', 'OrphanedSessions', 'Branches', 'WorktreeEntered', 'Metrics', 'UsageLimits', 'TaskNote', 'RouterConfig', 'ProjectSetup', 'Checkpoints', 'Channels', 'ChannelEvents', 'ChannelPresence', 'ChannelOpened', 'Overlaps', 'ChannelGrants', 'AcpHistoryPage', 'AcpHistoryDetail', 'AcpHistorySearch', 'AcpSessionState', 'AcpExtensions', 'AcpConfig', 'AcpAttachment', 'WorktreeFiles', 'Hub']);
 
 function isBerthReply(value: unknown): value is BerthReply {
   if (typeof value !== 'object' || value === null) return false;
@@ -643,10 +660,26 @@ export async function listWorktreeFiles(worktree: string, query: string, limit: 
   return reply.WorktreeFiles.files;
 }
 
-export async function acpTranscript(agent: string, after: number): Promise<AcpItemAt[]> {
-  const reply = await call({ AcpTranscript: { agent, after } });
-  if (!('AcpTranscript' in reply)) throw new BerthCallError(t('agents.errors.unexpectedReply', { reply: Object.keys(reply).join('') }));
-  return reply.AcpTranscript.items;
+export type AcpHistoryPage = { items: AcpItemAt[]; has_older: boolean; has_newer: boolean; ready_epoch?: number };
+
+type HistoryCursor = { before?: number; after?: number; around?: number };
+
+export async function acpHistoryPage(agent: string, cursor: HistoryCursor = {}): Promise<AcpHistoryPage> {
+  const reply = await call({ AcpHistoryPage: { agent, before: cursor.before ?? null, after: cursor.after ?? null, around: cursor.around ?? null } });
+  if (!('AcpHistoryPage' in reply)) throw new BerthCallError(t('agents.errors.unexpectedReply', { reply: Object.keys(reply).join('') }));
+  return reply.AcpHistoryPage;
+}
+
+export async function acpHistoryDetail(agent: string, seq: number, detailId: string, offset: number) {
+  const reply = await call({ AcpHistoryDetail: { agent, seq, detail_id: detailId, offset } });
+  if (!('AcpHistoryDetail' in reply)) throw new BerthCallError(t('agents.errors.unexpectedReply', { reply: Object.keys(reply).join('') }));
+  return reply.AcpHistoryDetail;
+}
+
+export async function acpHistorySearch(agent: string, query: string, after: number | null) {
+  const reply = await call({ AcpHistorySearch: { agent, query, after } });
+  if (!('AcpHistorySearch' in reply)) throw new BerthCallError(t('agents.errors.unexpectedReply', { reply: Object.keys(reply).join('') }));
+  return reply.AcpHistorySearch;
 }
 
 export function createTerminal(worktree: string, name: string | null): Promise<EntityId | null> {

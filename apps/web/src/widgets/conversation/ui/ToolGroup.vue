@@ -3,12 +3,15 @@ import { computed } from 'vue';
 import { ChevronDown, ChevronRight } from '../../../shared/ui/icons';
 import { VRowButton, vTooltip } from '../../../shared/ui/kit';
 import RichContent from '../../../shared/ui/rich-content/RichContent.vue';
+import type { AcpDetailContent } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { withinWorktree } from '../../../shared/lib/worktreePath';
 import { toolCounts, type ToolCall } from '../model/chatBlocks';
 import { durationLabel } from '../model/duration';
+import HistoryDetail from './HistoryDetail.vue';
 
-const props = defineProps<{ calls: ToolCall[]; seconds: number | null; root: string | null }>();
+const props = defineProps<{ calls: ToolCall[]; seconds: number | null; root: string | null; detailText?: (seq: number, id: string) => Promise<AcpDetailContent>; detailFocus?: string | null }>();
+const emit = defineEmits<{ detailReady: [] }>();
 
 const open = defineModel<boolean>('open', { default: false });
 
@@ -33,13 +36,20 @@ const summary = computed(() => {
       </template>
     </VRowButton>
     <ol v-if="open" class="calls" data-testid="chat-tool-calls">
-      <li v-for="call in calls" :key="call.message.key" class="call" :data-category="call.category" data-testid="chat-tool-call">
+      <li v-for="call in calls" :key="call.message.key" class="call" :data-category="call.category" :data-message-key="call.message.key" data-testid="chat-tool-call">
         <div class="row">
           <span class="name">{{ call.message.tool }}</span>
           <span v-tooltip="call.message.text" class="arg mono">{{ withinWorktree(call.message.text, root) }}</span>
           <span v-if="call.category === 'run' && call.message.exit !== undefined" class="exit mono" :data-failed="call.message.exit !== 0 || undefined" data-testid="chat-tool-exit">{{ t('chat.tools.exit', { code: call.message.exit }) }}</span>
         </div>
-        <RichContent v-for="detail in call.details" :key="detail.key" class="detail" :markdown="detail.markdown ?? detail.text" />
+        <HistoryDetail v-if="detailText && call.message.acpDetail" class="detail" :seq="call.message.acpDetail.seq" :id="call.message.acpDetail.id" :load="detailText" :requested="detailFocus === call.message.key" @ready="emit('detailReady')">
+          <template #preview>
+            <RichContent v-for="detail in call.details" :key="detail.key" :markdown="detail.markdown ?? detail.text" />
+          </template>
+        </HistoryDetail>
+        <template v-else>
+          <RichContent v-for="detail in call.details" :key="detail.key" class="detail" :markdown="detail.markdown ?? detail.text" />
+        </template>
       </li>
     </ol>
   </div>

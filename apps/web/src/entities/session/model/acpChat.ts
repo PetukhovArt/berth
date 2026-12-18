@@ -1,4 +1,4 @@
-import type { AcpItem, AcpItemAt, AcpPlanEntry } from './berth';
+import type { AcpAttachment, AcpItem, AcpItemAt, AcpPlanEntry } from './berth';
 import type { TranscriptMessage } from './external';
 import type { PlanItem } from './plan';
 import { t } from '../../../shared/lib/i18n/i18n';
@@ -12,8 +12,8 @@ const TOOL_STATUSES =['pending', 'in_progress', 'failed'] as const;
 const isKnownStatus = (status: string): status is (typeof TOOL_STATUSES)[number] => (TOOL_STATUSES as readonly string[]).includes(status);
 const toolStatus = (status: string) => (isKnownStatus(status) ? t(`agents.sessionView.toolStatus.${status}`) : status);
 
-const fenced = (text: string, lang: string) => {
-  const clipped = text.length > OUTPUT_CHARS ? `${text.slice(0, OUTPUT_CHARS)}\n…` : text;
+const fenced = (text: string, lang: string, preview = false) => {
+  const clipped = preview && text.length > OUTPUT_CHARS ? `${text.slice(0, OUTPUT_CHARS)}\n…` : text;
   const fence = clipped.includes('```') ? '````' : '```';
   return `${fence}${lang}\n${clipped}\n${fence}`;
 };
@@ -42,9 +42,9 @@ function lineDelta(before: string, after: string): { additions: number; deletion
   return { additions: next.length - head - tail, deletions: old.length - head - tail };
 }
 
-function toMessages(seq: number, item: AcpItem): TranscriptMessage[] {
+function toMessages(seq: number, item: AcpItem, detailId?: string | null): TranscriptMessage[] {
   const key = `acp:${seq}`;
-  const base = { key, at: null, tool: null };
+  const base = { key, at: null, tool: null, ...(detailId ? { acpDetail: { seq, id: detailId } } : {}) };
   if ('User' in item) return [{ ...base, role: 'user', text: item.User.text, ...(item.User.attachments?.length ? { attachments: item.User.attachments } : {}) }];
   if ('Assistant' in item) return item.Assistant.text ? [{ ...base, role: 'assistant', text: item.Assistant.text, acpAnswerFragment: true }] : [];
   if ('Thought' in item) return item.Thought.text.trim() ? [{ ...base, role: 'assistant', text: quoted(item.Thought.text) }] : [];
@@ -52,14 +52,14 @@ function toMessages(seq: number, item: AcpItem): TranscriptMessage[] {
     const { text, diagnostic } = item.Notice;
     return [{ ...base, role: 'assistant', text: diagnostic ? text : `_${text}_`, ...(diagnostic ? { diagnostic } : {}) }];
   }
-  if ('Plan' in item) return [];
+  if ('Plan' in item) return detailId ? [{ ...base, role: 'assistant', text: t('chat.history.plan') }] : [];
   const tool = item.Tool;
   const label = [tool.detail, tool.status === 'completed' ? '' : toolStatus(tool.status)].filter(Boolean).join(' · ');
   const edits = tool.diff ? [{ path: tool.diff.path, ...lineDelta(tool.diff.old ?? '', tool.diff.new) }] : [];
   const exit = tool.kind === 'execute' ? EXIT_BY_STATUS[tool.status] : undefined;
   const out: TranscriptMessage[] = [{ ...base, role: 'assistant', tool: tool.title || tool.kind, text: label, toolKind: tool.kind, edits, ...(tool.status === 'failed' ? { failed: true } : {}), ...(exit === undefined ? {} : { exit }) }];
-  if (tool.diff) out.push({ ...base, key: `${key}:diff`, role: 'assistant', text: tool.diff.path, shell: 'output', markdown: fenced(diffText(tool.diff), 'diff'), callOf: key });
-  if (tool.output) out.push({ ...base, key: `${key}:output`, role: 'assistant', text: tool.output, shell: 'output', markdown: fenced(tool.output, ''), callOf: key });
+  if (tool.diff) out.push({ ...base, key: `${key}:diff`, role: 'assistant', text: tool.diff.path, acpDetail: undefined, shell: 'output', markdown: fenced(diffText(tool.diff), 'diff', !!detailId), callOf: key });
+  if (tool.output) out.push({ ...base, key: `${key}:output`, role: 'assistant', text: tool.output, acpDetail: undefined, shell: 'output', markdown: fenced(tool.output, '', !!detailId), callOf: key });
   return out;
 }
 
@@ -68,7 +68,7 @@ const converted = new WeakMap<AcpItem, TranscriptMessage[]>();
 function messagesOf(at: AcpItemAt): TranscriptMessage[] {
   let hit = converted.get(at.item);
   if (!hit) {
-    hit = toMessages(at.seq, at.item);
+    hit = toMessages(at.seq, at.item, at.detail_id);
     converted.set(at.item, hit);
   }
   return hit;
@@ -76,9 +76,9 @@ function messagesOf(at: AcpItemAt): TranscriptMessage[] {
 
 export type RewindOption = { seq: number; files: boolean };
 
-export function acpRewinds(items: readonly AcpItemAt[]): Map<string, RewindOption> {
+export function acpRewinds(items: readonly AcpItemAt[], atStart = true): Map<string, RewindOption> {
   const out = new Map<string, RewindOption>();
-  let previousAfter = true;
+  let previousAfter = atStart;
   for (const { seq, item } of items) {
     if (!('User' in item)) continue;
     const rewind = item.User.rewind;
@@ -89,6 +89,17 @@ export function acpRewinds(items: readonly AcpItemAt[]): Map<string, RewindOptio
 }
 
 export const acpMessages = (items: readonly AcpItemAt[]): TranscriptMessage[] => items.flatMap(messagesOf);
+
+export type AcpDetailContent = { text: string; attachments?: readonly AcpAttachment[] };
+
+export function acpFullDetail(item: AcpItem): AcpDetailContent {
+  if ('Tool' in item) return { text: [item.Tool.detail, item.Tool.diff && diffText(item.Tool.diff), item.Tool.output].filter(Boolean).join('\n\n') };
+  if ('User' in item) return { text: item.User.text, attachments: item.User.attachments };
+  if ('Assistant' in item) return { text: item.Assistant.text };
+  if ('Thought' in item) return { text: item.Thought.text };
+  if ('Notice' in item) return { text: item.Notice.text };
+  return { text: item.Plan.entries.map((entry) => t('chat.history.planEntry', { status: entry.status, text: entry.content })).join('\n') };
+}
 
 export const isTerminalReturn = (item: AcpItem) => 'Notice' in item && item.Notice.text ===
   'Back in the chat. The turns taken in the terminal are not shown here, but the agent still has them.';

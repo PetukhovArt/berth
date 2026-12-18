@@ -424,11 +424,9 @@ impl Run {
                 Err(_) => break,
             };
             let mut seen = match event {
-                ServerEvent::AcpItem {
-                    agent: a,
-                    seq,
-                    item,
-                } if a == agent => json!({"item": {"seq": seq, "item": item}}),
+                ServerEvent::AcpHistoryItem { agent: a, row } if a == agent => {
+                    json!({"item": {"seq": row.seq, "item": row.item}})
+                }
                 ServerEvent::AcpTruncated { agent: a, from_seq } if a == agent => {
                     json!({"truncated": from_seq})
                 }

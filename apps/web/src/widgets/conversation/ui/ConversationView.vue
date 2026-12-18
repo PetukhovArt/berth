@@ -31,6 +31,7 @@ import { useJumpToLatest } from '../../../shared/ui/jump-to-latest/useJumpToLate
 
 const TAIL = 200;
 const PIN_PX = 48;
+const OLDER_EDGE_PX = 96;
 const COPIED_MS = 1500;
 const FOUND_MS = 1600;
 
@@ -59,14 +60,19 @@ function handleX(edge: ColumnEdge): number {
 }
 
 function onWheel(event: WheelEvent) {
-  if (!event.ctrlKey || event.deltaY === 0) return;
+  if (!event.ctrlKey) {
+    if (event.deltaY < 0) rememberScrollIntent();
+    else if (event.deltaY > 0) scrollInputVersion++;
+    return;
+  }
+  if (event.deltaY === 0) return;
   event.preventDefault();
   zoomChat(event.deltaY < 0 ? 1 : -1);
 }
-const acp = props.harness === 'acp' ? useChat(props.sessionId) : null;
+const panelVisible = shallowRef(props.panel?.isVisible ?? true);
+const acp = props.harness === 'acp' ? useChat(props.sessionId, () => panelVisible.value) : null;
 const harness = computed<Harness | null>(() => (props.harness === 'acp' ? null : props.harness));
 const transcript = shallowRef<TranscriptMessage[]>([]);
-const panelVisible = shallowRef(props.panel?.isVisible ?? true);
 const liveMessages = computed(() => acp?.messages.value ?? transcript.value);
 const messages = computed<TranscriptMessage[]>((previous) => !panelVisible.value && previous ? previous : liveMessages.value);
 const loadingTranscript = shallowRef(!acp);
@@ -90,6 +96,8 @@ const reached = shallowRef<string | null>(null);
 const seeking = shallowRef<string | null>(null);
 let seekWords: readonly string[] = [];
 const found = shallowRef<string | null>(null);
+const detailFocus = shallowRef<string | null>(null);
+const seekError = shallowRef<string | null>(null);
 let foundTimer: ReturnType<typeof setTimeout> | undefined;
 
 let generation = 0;
@@ -145,7 +153,17 @@ const place = computed(() => {
 });
 const notes = shallowRef<FeedNote[]>([]);
 let noteId = 0;
-const find = useChatFind(scroller, () => blocks.value);
+const find = useChatFind(scroller, () => blocks.value, () => panelVisible.value, acp ? {
+  search: async (query, cancelled) => {
+    const matches = (await acp.search(query, cancelled)).map((seq) => `acp:${seq}`);
+    const term = query.toLocaleLowerCase();
+    const terminalMatches = liveMessages.value.filter((message) => !message.key.startsWith('acp:') &&
+      [message.text, message.tool, message.markdown].some((text) => text?.toLocaleLowerCase().includes(term)));
+    return [...terminalMatches.map((message) => message.key), ...matches];
+  },
+  reveal: (key, query, cancelled) => key.startsWith('acp:') ? seekAcp(key, [query], cancelled) : reveal(key, [query], cancelled),
+  change: () => acp.change.value,
+} : undefined);
 const findBar = useTemplateRef<InstanceType<typeof ChatFindBar>>('findBar');
 const stripAgents = computed(() => (stripVisible(roster.value.current, now.value) ? roster.value.current : []));
 const openedCall = shallowRef<string | null>(null);
@@ -157,8 +175,10 @@ watch([composer, quotes], ([input, next], [previousInput, previous]) => {
   if (input && next.length && (input !== previousInput || next.some((quote) => !previous.includes(quote)))) input.focus();
 }, { flush: 'post' });
 async function rewindTo(seq: number, text: string) {
+  const pointer = messages.value.find((message) => message.key === `acp:${seq}`)?.acpDetail;
+  const original = pointer && acp ? (await acp.detailText(pointer.seq, pointer.id)).text : text;
   await acpRewind(props.sessionId, seq);
-  holdRestored(props.sessionId, [text]);
+  holdRestored(props.sessionId, [original]);
 }
 const heldCount = computed(() => (acp && agent.value && isChat(agent.value) ? restoredCount(props.sessionId) : 0));
 function drainRestored() {
@@ -223,19 +243,21 @@ async function load() {
   if (pinned && current === generation) await toBottom();
 }
 
-function firstMatch(row: HTMLElement, words: readonly string[]): DOMRect | null {
+function firstMatch(row: HTMLElement, words: readonly string[]): Range | null {
   const wanted = words.map((word) => word.toLocaleLowerCase()).filter(Boolean);
   if (!wanted.length) return null;
-  const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+  const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) => node.parentElement?.getClientRects().length ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT,
+  });
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const text = (node.textContent ?? '').toLocaleLowerCase();
     for (const word of wanted) {
       const at = text.indexOf(word);
-      if (at < 0) continue;
+      if (at < 0 || at + word.length > node.textContent!.length) continue;
       const range = document.createRange();
       range.setStart(node, at);
       range.setEnd(node, at + word.length);
-      return range.getBoundingClientRect();
+      return range;
     }
   }
   return null;
@@ -245,35 +267,109 @@ function chatRow(box: HTMLElement, key: string) {
   return box.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
 }
 
+function resolveBlockKey(key: string) {
+  return blocks.value.find((block) =>
+    (block.type === 'message' && block.sourceKeys?.includes(key)) ||
+    (block.type === 'tools' && block.calls.some((call) => call.message.key === key || call.details.some((entry) => entry.key === key)))
+  )?.key ?? key;
+}
+
 let revealRequest = 0;
-async function reveal(key: string, words: readonly string[]) {
+let detailWords: readonly string[] = [];
+async function reveal(key: string, words: readonly string[], cancelled: () => boolean = () => false) {
   const box = scroller.value;
-  if (!box || !feed.value) return;
+  if (!box || !feed.value || cancelled()) return;
   const current = ++revealRequest;
-  const blockKey = blocks.value.find((block) => block.type === 'message' && block.sourceKeys?.includes(key))?.key ?? key;
+  const blockKey = resolveBlockKey(key);
+  const targetKey = key.replace(/:(?:output|diff)$/, '');
   found.value = blockKey;
+  detailFocus.value = null;
   clearTimeout(foundTimer);
+  if (blocks.value.some((block) => block.key === blockKey && block.type === 'tools')) feed.value.openTool(blockKey);
   if (!chatRow(box, blockKey)) await feed.value.reveal(blockKey, 'start');
-  if (current !== revealRequest) return;
-  const row = chatRow(box, blockKey);
+  await nextTick();
+  if (current !== revealRequest || cancelled()) return;
+  const row = matchRow(box, blockKey, targetKey);
   if (!row) {
     found.value = null;
     return;
   }
+  const match = positionMatch(box, row, words);
+  if (!match && words.length && messages.value.some((message) => message.key === targetKey && message.acpDetail)) {
+    detailWords = words;
+    detailFocus.value = targetKey;
+  }
+  foundTimer = setTimeout(() => {
+    found.value = null;
+    if (!find.open.value) CSS.highlights?.delete('chat-find-current');
+  }, FOUND_MS);
+}
+
+function matchRow(box: HTMLElement, blockKey: string, key: string) {
+  const row = chatRow(box, blockKey);
+  return row?.querySelector<HTMLElement>(`[data-message-key="${CSS.escape(key)}"]`) ?? row;
+}
+
+function positionMatch(box: HTMLElement, row: HTMLElement, words: readonly string[]): Range | null {
   const top = box.getBoundingClientRect().top;
-  const match = row.offsetHeight > box.clientHeight ? firstMatch(row, words) : null;
-  if (match) box.scrollTop += match.top - top - (box.clientHeight - match.height) / 2;
-  else box.scrollTop += row.getBoundingClientRect().top - top - Math.max(0, (box.clientHeight - row.offsetHeight) / 2);
-  foundTimer = setTimeout(() => (found.value = null), FOUND_MS);
+  const match = words.length ? firstMatch(row, words) : null;
+  if (match) {
+    const rect = match.getBoundingClientRect();
+    box.scrollTop += rect.top - top - (box.clientHeight - rect.height) / 2;
+    if (acp && typeof Highlight !== 'undefined') CSS.highlights.set('chat-find-current', new Highlight(match));
+  } else box.scrollTop += row.getBoundingClientRect().top - top - Math.max(0, (box.clientHeight - row.offsetHeight) / 2);
+  return match;
+}
+
+async function detailReady() {
+  const key = detailFocus.value;
+  if (!key) return;
+  await nextTick();
+  const box = scroller.value;
+  if (key !== detailFocus.value || !box || !shown) return;
+  const row = matchRow(box, resolveBlockKey(key), key);
+  if (row) {
+    positionMatch(box, row, detailWords);
+    if (!find.open.value) {
+      clearTimeout(foundTimer);
+      foundTimer = setTimeout(() => { found.value = null; CSS.highlights?.delete('chat-find-current'); }, FOUND_MS);
+    }
+  }
+}
+
+let seekVersion = 0;
+watch(find.query, () => {
+  if (!acp) return;
+  seekVersion++;
+  seeking.value = null;
+  detailFocus.value = null;
+});
+async function seekAcp(key: string, words: readonly string[], cancelled: () => boolean = () => false) {
+  const seq = Number(/^acp:(\d+)/.exec(key)?.[1]);
+  if (!acp || !Number.isSafeInteger(seq)) return;
+  const current = ++seekVersion;
+  const stale = () => current !== seekVersion || cancelled();
+  seeking.value = key;
+  seekError.value = null;
+  try {
+    if (!await acp.reach(seq, stale)) {
+      if (!stale()) throw new Error(t('chat.history.missing'));
+      return;
+    }
+    await nextTick();
+    if (!stale()) await reveal(key, words, stale);
+  } finally {
+    if (current === seekVersion) seeking.value = null;
+  }
 }
 
 watch(
   [messages, loading, seeking, reached],
   () => {
     const key = seeking.value;
-    if (!key || loading.value) return;
+    if (!key || loading.value || acp) return;
     const present = messages.value.some((message) => message.key === key);
-    if (!present && !acp && reached.value !== key) return;
+    if (!present && reached.value !== key) return;
     seeking.value = null;
     if (present) void reveal(key, seekWords);
   },
@@ -293,9 +389,13 @@ watch(
   (target) => {
     if (!target) return;
     clearMessageFocus(target);
+    if (acp) {
+      void seekAcp(target.key, target.words).catch((e) => { seekError.value = describeError(e); });
+      return;
+    }
     seekWords = target.words;
     seeking.value = target.key;
-    if (acp || messages.value.some((message) => message.key === target.key)) return;
+    if (messages.value.some((message) => message.key === target.key)) return;
     reach.value = target.key;
     if (loaded) void load();
   },
@@ -305,7 +405,7 @@ watch(
 watch(
   () => [props.harness, props.sessionId, session.value?.updated_at] as const,
   () => {
-    if (loaded && !shown) {
+    if (!shown) {
       stale = true;
       return;
     }
@@ -318,18 +418,76 @@ watch(
 function chatReading(): { key?: string; offset: number; top: number } {
   const box = scroller.value;
   const top = box?.getBoundingClientRect().top ?? 0;
-  const row = box && [...box.querySelectorAll<HTMLElement>('[data-key]')].find((item) => item.getBoundingClientRect().bottom > top);
+  const visible = box && [...box.querySelectorAll<HTMLElement>('[data-key]')].filter((item) => item.getBoundingClientRect().bottom > top);
+  const row = visible?.find((item) => item.dataset.block !== 'turn') ?? visible?.[0];
   return { key: row?.dataset.key, offset: row ? row.getBoundingClientRect().top - top : 0, top: box?.scrollTop ?? 0 };
 }
 
 async function restoreChatReading(saved: ReturnType<typeof chatReading>, stillCurrent: () => boolean) {
   const box = scroller.value;
   if (!box?.clientHeight) return false;
-  if (saved.key && !chatRow(box, saved.key)) await feed.value?.reveal(saved.key, 'start');
+  const key = saved.key ? resolveBlockKey(saved.key.replace(/:tools$/, '')) : undefined;
+  if (key && await feed.value?.hold(key, saved.offset, stillCurrent)) return true;
   if (!stillCurrent()) return false;
-  const row = saved.key ? chatRow(box, saved.key) : null;
-  box.scrollTop = row ? box.scrollTop + row.getBoundingClientRect().top - box.getBoundingClientRect().top - saved.offset : saved.top;
+  box.scrollTop = saved.top;
   return true;
+}
+
+const historyPaging = shallowRef(false);
+const sawOlder = shallowRef(false);
+let lastTop = 0;
+let scrollIntent = 0;
+let scrollInputVersion = 0;
+
+function rememberScrollIntent() {
+  scrollIntent = Date.now();
+  scrollInputVersion++;
+}
+
+function onScroll() {
+  const top = scroller.value?.scrollTop ?? 0;
+  const upwards = top + 1 < lastTop;
+  lastTop = top;
+  if (upwards && top <= OLDER_EDGE_PX && Date.now() - scrollIntent < 700 &&
+      !find.open.value && !found.value && !seeking.value && !acp?.pageError.value) {
+    scrollIntent = 0;
+    void loadAdjacent('older');
+  }
+}
+
+async function loadAdjacent(direction: 'older' | 'newer', event?: MouseEvent) {
+  if (!acp || !shown || historyPaging.value || !(direction === 'older' ? acp.hasOlder.value : acp.hasNewer.value)) return;
+  const box = scroller.value;
+  let saved: ReturnType<typeof chatReading> | undefined;
+  let inputVersion = scrollInputVersion;
+  const wantedView = revealRequest;
+  const focusAtStart = event?.detail === 0 ? document.activeElement : null;
+  historyPaging.value = true;
+  try {
+    if (!await acp.adjacent(direction, () => {
+      saved = chatReading();
+      inputVersion = scrollInputVersion;
+    }) || !saved) return;
+    if (direction === 'older') sawOlder.value = true;
+    await nextTick();
+    if (box && shown && wantedView === revealRequest) {
+      await restoreChatReading(saved, () => shown && wantedView === revealRequest && inputVersion === scrollInputVersion);
+      lastTop = box.scrollTop;
+      if (focusAtStart && saved.key && [document.body, focusAtStart].includes(document.activeElement as HTMLElement)) {
+        const viewport = box.getBoundingClientRect();
+        const control = focusAtStart.getBoundingClientRect();
+        if (!focusAtStart.isConnected || control.bottom <= viewport.top || control.top >= viewport.bottom) {
+          const key = resolveBlockKey(saved.key.replace(/:tools$/, ''));
+          const row = chatRow(box, key);
+          row?.setAttribute('tabindex', '-1');
+          row?.setAttribute('data-history-anchor', '');
+          row?.focus({ preventScroll: true });
+        }
+      }
+    }
+  } finally {
+    historyPaging.value = false;
+  }
 }
 
 useInboxChatContext(props.panelId, () => ({ ...chatReading(), draft: composer.value?.snapshotDraft() }));
@@ -352,16 +510,20 @@ watch([returning, loading, scroller, composer], restoreInboxReading, { flush: 'p
 async function toBottom() {
   await nextTick();
   const el = scroller.value;
-  if (!returning.value && shown && el?.clientHeight && !found.value && !seeking.value && !find.open.value) el.scrollTop = el.scrollHeight;
+  if (!returning.value && shown && el?.clientHeight && !found.value && !seeking.value && !find.open.value && !acp?.hasNewer.value) el.scrollTop = el.scrollHeight;
 }
 
 async function jumpToLatest() {
   if (jumpingToLatest.value) return;
   const request = ++revealRequest;
+  seekVersion++;
+  detailFocus.value = null;
+  jumpingToLatest.value = true;
+  acp?.goLatest();
+  await nextTick();
   clearTimeout(foundTimer);
   found.value = null;
   seeking.value = null;
-  jumpingToLatest.value = true;
   try {
     const virtual = await feed.value?.revealLatest();
     if (request === revealRequest) latest.jump(virtual ? 'auto' : undefined);
@@ -375,6 +537,7 @@ async function resumeVisibleChat() {
   if (returning.value) await restoreInboxReading();
   if (!shown || !stale) return;
   stale = false;
+  loaded = true;
   void load();
 }
 
@@ -492,10 +655,14 @@ function noteResolved(note: Omit<FeedNote, 'id' | 'afterKey'>) {
 function retry() {
   error.value = null;
   if (acp) void acp.reload();
-  else void load();
+  else {
+    if (!messages.value.length) loadingTranscript.value = true;
+    void load();
+  }
 }
 
 async function onKeydown(event: KeyboardEvent) {
+  if (['ArrowUp', 'PageUp', 'Home'].includes(event.key) && event.target instanceof Node && scroller.value?.contains(event.target)) rememberScrollIntent();
   if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') {
     event.preventDefault();
     await find.show();
@@ -527,13 +694,13 @@ async function closeSubagent() {
 }
 
 watch(messages, async () => {
-  if (acp && panelVisible.value && !latest.away.value) await toBottom();
+  if (acp && panelVisible.value && !latest.away.value && !historyPaging.value && !acp.hasNewer.value) await toBottom();
 });
 
 watch(
   () => messages.value.at(-1)?.key,
   (now, before) => {
-    if (before && now !== before) latest.markUnseen();
+    if (before && now !== before && !historyPaging.value && !seeking.value) latest.markUnseen();
   },
   { flush: 'sync' },
 );
@@ -547,6 +714,7 @@ watch(
 
 onBeforeUnmount(() => {
   revealRequest++;
+  seekVersion++;
   clearTimeout(copiedTimer);
   clearTimeout(foundTimer);
   observer?.disconnect();
@@ -592,17 +760,34 @@ onBeforeUnmount(() => {
     <SubagentView v-if="opened && harness" :harness="harness" :session-id="sessionId" :agent="opened" :agent-label="agentLabel" :root="root" :panel-id="panelId" :now="now" @close="closeSubagent" />
     <div v-show="!opened" class="body" :style="column.style.value" data-testid="chat-body">
       <div class="scroll-box">
-        <div ref="scroller" class="scroll" data-testid="conversation-scroll">
+        <div ref="scroller" class="scroll" data-testid="conversation-scroll" @scroll.passive="onScroll" @touchmove.passive="rememberScrollIntent">
           <ChatStates v-if="loading" class="column" state="loading" />
-          <ChatStates v-else-if="shownError" class="column" state="error" :message="shownError" :can-show-terminal="!!terminal" :can-show-agent-log="!!acp" @retry="retry" @show-terminal="showViewInActivePanel('terminal')" @show-agent-log="agentLogFor = sessionId" />
+          <ChatStates v-else-if="shownError && !messages.length" class="column" state="error" :message="shownError" :can-show-terminal="!!terminal" :can-show-agent-log="!!acp" @retry="retry" @show-terminal="showViewInActivePanel('terminal')" @show-agent-log="agentLogFor = sessionId" />
           <ChatStates v-else-if="!messages.length" class="column" state="empty" />
-          <ChatFeed v-else ref="feed" class="column" :blocks="blocks" :render-all="find.open.value" :stick-to-end="(jumpingToLatest || !latest.away.value) && !found && !seeking && !returning && !opened" :harness="feedHarness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :now="now" :found="found" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
+          <template v-else>
+            <VMessage v-if="shownError" class="column history-status" severity="error" size="small" role="alert">
+              {{ shownError }}
+              <VButton size="small" text :label="t('chat.state.retry')" @click="retry" />
+            </VMessage>
+            <VMessage v-if="seekError" class="column history-status" severity="warn" size="small" role="alert">{{ seekError }}</VMessage>
+            <div v-if="acp && (acp.hasOlder.value || sawOlder)" class="column history-control" :aria-busy="historyPaging">
+              <VButton v-if="acp.hasOlder.value" size="small" severity="secondary" text :label="t('chat.history.older')" :aria-disabled="historyPaging" data-testid="chat-older" @click="loadAdjacent('older', $event)" />
+              <span v-else role="status">{{ t('chat.history.oldest') }}</span>
+              <span v-if="historyPaging" class="history-sr" role="status">{{ t('chat.history.loading') }}</span>
+              <VMessage v-if="acp.pageError.value && !acp.hasNewer.value" severity="error" size="small" role="alert">{{ acp.pageError.value }}</VMessage>
+            </div>
+            <ChatFeed ref="feed" class="column" :blocks="blocks" :render-all="find.open.value && !acp" :stick-to-end="(jumpingToLatest || !latest.away.value) && !found && !seeking && !returning && !opened && !historyPaging && !acp?.hasNewer.value" :detail-text="acp?.detailText" :detail-focus="detailFocus" @detail-ready="detailReady" :harness="feedHarness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :now="now" :found="found" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
+            <div v-if="acp?.hasNewer.value" class="column history-control">
+              <VButton size="small" severity="secondary" text :label="t('chat.history.newer')" :aria-disabled="historyPaging" data-testid="chat-newer" @click="loadAdjacent('newer', $event)" />
+              <VMessage v-if="acp.pageError.value" severity="error" size="small" role="alert">{{ acp.pageError.value }}</VMessage>
+            </div>
+          </template>
         </div>
-        <JumpToLatest v-if="latest.away.value" :unseen="latest.unseen.value" @jump="jumpToLatest" />
+        <JumpToLatest v-if="latest.away.value || acp?.hasNewer.value" :unseen="latest.unseen.value" @jump="jumpToLatest" />
       </div>
       <FeedbackCard v-if="terminal && request" class="column" :session="terminal" :request="request" :agent-label="agentLabel" :place="place" :questions="acp?.session.value?.caps.questions" :panel-id="panelId" @resolved="noteResolved" />
       <SubagentStrip v-if="stripAgents.length" class="column" :agents="stripAgents" :now="now" @open="openSubagent" />
-      <ChatFindBar v-if="find.open.value" ref="findBar" v-model="find.query.value" :index="find.index.value" :total="find.total.value" @step="find.step" @close="find.hide" />
+      <ChatFindBar v-if="find.open.value" ref="findBar" v-model="find.query.value" :index="find.index.value" :total="find.total.value" :searching="find.searching.value" :error="find.error.value" :matching-messages="!!acp" @step="find.step" @close="find.hide" />
       <VMessage v-if="retiredGemini" class="column" severity="info" size="small" data-testid="retired-gemini-chat">{{ t('chat.retiredGemini') }}</VMessage>
       <ChatComposer v-else-if="terminal" ref="composer" :panel-id="panelId" :messages="liveMessages" :suggestion="suggestion" :model-chip="modelChip" :sending="sending" :slash-source="slashSource" :stop="turnRunning ? stop : null" :send="submit" :quotes="quotes" :caps="acp?.session.value?.caps ?? null" :options="acp?.session.value?.options ?? []" :mcp="acp?.session.value?.mcp ?? []" :refresh-mcp="refreshMcp" :control-mcp="controlMcp" :worktree-id="agent?.worktree_id ?? null" :context="context" @unquote="(label) => terminal && removePromptQuote(terminal, label)" @option="(id, value) => acp?.setOption(id, value).catch(fail)" />
       <template v-if="column.box.value && !column.phone.value">
@@ -702,6 +887,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
+  overflow-anchor: none;
   padding: var(--vr-space-6) 0 var(--vr-space-4);
 }
 
@@ -726,6 +912,27 @@ onBeforeUnmount(() => {
   width: var(--chat-column-width, auto);
   margin-left: var(--chat-column-left, var(--vr-space-4));
   margin-right: var(--vr-space-4);
+}
+
+.history-control {
+  display: grid;
+  justify-items: center;
+  min-height: var(--vr-row-min);
+  margin-block: var(--vr-space-2);
+  font-size: var(--vr-font-size-xs);
+  color: var(--vr-color-text-muted);
+}
+
+.history-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.history-status {
+  margin-bottom: var(--vr-space-2);
 }
 
 .column-handle {

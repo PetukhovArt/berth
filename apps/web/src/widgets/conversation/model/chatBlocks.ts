@@ -120,7 +120,7 @@ function turnBlocks(prompt: TranscriptMessage | null, messages: TranscriptMessag
       continue;
     }
     group = null;
-    if (message.acpAnswerFragment) {
+    if (message.acpAnswerFragment && !message.acpDetail) {
       answer.push(message);
       continue;
     }

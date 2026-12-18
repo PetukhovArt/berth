@@ -33,7 +33,7 @@ export function useVirtualRows<T>(opts: Options<T>) {
   let box: HTMLElement | undefined;
   let width = 0;
   let revealId = 0;
-  let reading: { key: string; scroll: number } | undefined;
+  let reading: { key: string; scroll: number; offset?: number } | undefined;
   let cleanup: (() => void) | undefined;
 
   const layout = computed(() => rowLayout(opts.items.value, opts.key, (key, row) => sizes.value.get(key) ?? opts.estimate(row), opts.gap ?? 0));
@@ -53,7 +53,8 @@ export function useVirtualRows<T>(opts: Options<T>) {
     const items = opts.items.value;
     const indices = new Set<number>();
     const overscan = Math.max(160, height.value * 0.6);
-    const offset = top.value ?? (stickToEnd() ? Math.max(0, total - height.value) : 0);
+    const endOffset = Math.max(0, total - height.value);
+    const offset = Math.min(top.value ?? (stickToEnd() ? endOffset : 0), endOffset);
     const start = active.value ? at(offset - overscan) : 0;
     const end = active.value ? Math.min(items.length, at(offset + height.value + overscan) + 1) : items.length;
     for (let i = start; i < end; i++) indices.add(i);
@@ -76,18 +77,21 @@ export function useVirtualRows<T>(opts: Options<T>) {
     for (const key of sizes.value.keys()) if (!next.byKey.has(key)) sizes.value.delete(key);
     if (!box || !box.clientHeight || target.value !== undefined) return;
     const stick = stickToEnd();
-    const held = reading && Math.abs(box.scrollTop - reading.scroll) <= 1 ? prev.byKey.get(reading.key) : undefined;
+    const anchor = reading && Math.abs(box.scrollTop - reading.scroll) <= 1 ? reading : undefined;
+    const held = anchor && prev.byKey.get(anchor.key);
     const offset = top.value ?? 0;
     const i = held ?? prev.at(offset);
     const key = prev.keys[i];
     const j = key !== undefined ? next.byKey.get(key) : undefined;
     const delta = j !== undefined ? next.starts[j]! - prev.starts[i]! : 0;
-    if (!stick && (!delta || offset + height.value <= 0)) return;
+    if (!stick && ((anchor?.offset === undefined && !delta) || offset + height.value <= 0)) return;
     const origin = box.scrollTop;
     void nextTick(() => {
       if (!box || target.value !== undefined || Math.abs(box.scrollTop - origin) > 1) return;
-      box.scrollTop = stick && stickToEnd() ? box.scrollHeight : origin + delta;
-      reading = !stick && key !== undefined ? { key, scroll: box.scrollTop } : undefined;
+      const node = anchor?.offset !== undefined && key !== undefined ? elements.get(key) : undefined;
+      const correction = node && anchor?.offset !== undefined ? node.getBoundingClientRect().top - box.getBoundingClientRect().top - anchor.offset : delta;
+      box.scrollTop = stick && stickToEnd() ? box.scrollHeight : origin + correction;
+      reading = !stick && key !== undefined ? { key, scroll: box.scrollTop, offset: anchor?.offset } : undefined;
       sync();
     });
   });
@@ -195,11 +199,38 @@ export function useVirtualRows<T>(opts: Options<T>) {
     return !!node;
   }
 
+  async function hold(key: string, offset: number, stillCurrent: () => boolean) {
+    const request = ++revealId;
+    target.value = key;
+    let restored = false;
+    let stable = 0;
+    for (let frame = 0; frame < 8 && stable < 2; frame++) {
+      if (frame > 0) await new Promise<void>((done) => requestAnimationFrame(() => done()));
+      await nextTick();
+      if (request !== revealId) return false;
+      const node = elements.get(key);
+      if (!node || !box || !box.clientHeight || !stillCurrent()) break;
+      const start = node.getBoundingClientRect().top - box.getBoundingClientRect().top;
+      const delta = start - offset;
+      if (Math.abs(delta) > 0.5) {
+        box.scrollTop += delta;
+        stable = 0;
+      } else {
+        stable++;
+      }
+      reading = { key, scroll: box.scrollTop, offset };
+      sync();
+      restored = true;
+    }
+    target.value = undefined;
+    return restored;
+  }
+
   onBeforeUnmount(() => {
     cleanup?.();
     rowObserver.disconnect();
     revealId++;
   });
 
-  return { entries: computed(() => windowRows.value.entries), tail: computed(() => windowRows.value.tail), active, measure, reveal };
+  return { entries: computed(() => windowRows.value.entries), tail: computed(() => windowRows.value.tail), active, measure, reveal, hold };
 }

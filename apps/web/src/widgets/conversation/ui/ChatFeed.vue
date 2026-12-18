@@ -6,7 +6,7 @@ import { useVirtualRows } from '../../../shared/ui/virtual-rows/useVirtualRows';
 import { worktreeOf } from '../../../features/session-view-switch';
 import RichContent from '../../../shared/ui/rich-content/RichContent.vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { HarnessIcon, modelLabel, type AcpQueuedPrompt, type Checkpoint, type Subagent } from '../../../entities/session';
+import { HarnessIcon, modelLabel, type AcpDetailContent, type AcpQueuedPrompt, type Checkpoint, type Subagent } from '../../../entities/session';
 import type { ChatBlock } from '../model/chatBlocks';
 import type { FeedNote } from '../model/feedNotes';
 import { durationLabel } from '../model/duration';
@@ -17,6 +17,7 @@ import SubagentGroup from './SubagentGroup.vue';
 import StoredAttachments from './StoredAttachments.vue';
 import QueuedBubble from './QueuedBubble.vue';
 import RewindAction from './RewindAction.vue';
+import HistoryDetail from './HistoryDetail.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -41,10 +42,12 @@ const props = withDefaults(
     canSendNow?: boolean;
     renderAll?: boolean;
     stickToEnd?: boolean;
+    detailText?: (seq: number, id: string) => Promise<AcpDetailContent>;
+    detailFocus?: string | null;
   }>(),
   { place: '', panelId: undefined, agentId: null, checkpointOf: () => new Map(), rewindOf: () => new Map(), spoken: () => new Set(), subagentsOpenable: true, found: null, notes: () => [], workingSince: null, queued: () => [] },
 );
-const emit = defineEmits<{ restored: [];openSubagent: [callId: string]; editQueued: [id: number, text: string]; removeQueued: [id: number]; sendQueuedNow: [id: number] }>();
+const emit = defineEmits<{ restored: []; detailReady: [];openSubagent: [callId: string]; editQueued: [id: number, text: string]; removeQueued: [id: number]; sendQueuedNow: [id: number] }>();
 
 const { t, formatDate } = useI18n();
 const phone = useIsPhone();
@@ -102,7 +105,7 @@ function trackInteraction(event: Event) {
 }
 
 function trackFocusIn(event: FocusEvent) {
-  focusWithin.value = true;
+  focusWithin.value = !(event.target instanceof HTMLElement && event.target.hasAttribute('data-history-anchor'));
   trackInteraction(event);
 }
 
@@ -110,8 +113,11 @@ function trackFocusOut(event: FocusEvent) {
   focusWithin.value = event.relatedTarget instanceof Node && !!feed.value?.contains(event.relatedTarget);
 }
 
+const requestedDetail = computed(() => props.detailFocus ? rows.value.find((row) => row.key === props.detailFocus ||
+  (row.type === 'tools' && row.calls.some((call) => call.message.key === props.detailFocus)))?.key : undefined);
+
 const GAP = 14;
-const { entries, tail, measure, reveal, active } = useVirtualRows({
+const { entries, tail, measure, reveal, hold, active } = useVirtualRows({
   root: feed,
   viewport: root => root.parentElement,
   items: rows,
@@ -119,7 +125,7 @@ const { entries, tail, measure, reveal, active } = useVirtualRows({
   estimate,
   gap: GAP,
   all: () => !!props.renderAll || focusWithin.value,
-  pinned: () => [interactionKey.value, ...editingQueued.value],
+  pinned: () => [interactionKey.value, props.found, requestedDetail.value, ...editingQueued.value],
   stickToEnd: () => !!props.stickToEnd && !props.renderAll && !focusWithin.value,
 });
 
@@ -130,7 +136,7 @@ async function revealLatest() {
   return true;
 }
 
-defineExpose({ reveal, revealLatest });
+defineExpose({ reveal, hold, revealLatest, openTool: (key: string) => { expanded.value = toggleKey(expanded.value, key, true); } });
 </script>
 
 <template>
@@ -153,6 +159,7 @@ defineExpose({ reveal, revealLatest });
           <StoredAttachments v-if="block.message.attachments" :attachments="block.message.attachments" />
           <RichContent v-if="block.message.shell && block.message.markdown" class="shell" :data-shell="block.message.shell" :markdown="block.message.markdown" />
           <p v-else-if="block.message.text" class="user">{{ block.message.text }}</p>
+          <HistoryDetail v-if="detailText && block.message.acpDetail" :seq="block.message.acpDetail.seq" :id="block.message.acpDetail.id" :load="detailText" :requested="detailFocus === block.key" @ready="emit('detailReady')" />
           <span v-if="spoken.has(block.message.text.trim())" class="spoken" data-testid="conversation-spoken">{{ t('chat.sentByVoice') }}</span>
           <RewindAction v-if="rewind && rewindOf.get(block.message.key)" :seq="rewindOf.get(block.message.key)!.seq" :files="rewindOf.get(block.message.key)!.files" :agent-label="agentLabel" :apply="(seq) => rewind!(seq, block.message.text)" />
           <CheckpointRow v-if="agentId && checkpointOf.get(block.message.key)" :agent-id="agentId" :checkpoint="checkpointOf.get(block.message.key)!" :place="place" :agent-label="agentLabel" @restored="emit('restored')" />
@@ -162,7 +169,7 @@ defineExpose({ reveal, revealLatest });
           <span>{{ agentLabel }}</span>
           <span v-if="block.seconds !== null" class="turn-time">· {{ durationLabel(block.seconds) }}</span>
         </div>
-        <ToolGroup v-else-if="block.type === 'tools'" :calls="block.calls" :seconds="block.seconds" :root="root" :open="expanded.has(key)" @update:open="expanded = toggleKey(expanded, key, $event)" />
+        <ToolGroup v-else-if="block.type === 'tools'" :calls="block.calls" :seconds="block.seconds" :root="root" :open="expanded.has(key)" :detail-text="detailText" :detail-focus="detailFocus" @update:open="expanded = toggleKey(expanded, key, $event)" @detail-ready="emit('detailReady')" />
         <SubagentGroup v-else-if="block.type === 'subagents'" :agents="block.callIds.flatMap((callId) => subagentOf.get(callId) ?? [])" :now="now" :openable="subagentsOpenable" :open="expanded.has(key)" @update:open="expanded = toggleKey(expanded, key, $event)" @open="emit('openSubagent', $event)" />
         <TurnFiles v-else-if="block.type === 'files'" :files="block.files" :root="root" :panel-id="panelId" />
         <template v-else-if="block.type === 'note'">
@@ -175,14 +182,18 @@ defineExpose({ reveal, revealLatest });
           <span>{{ t('chat.working', { time: working }) }}</span>
         </template>
         <QueuedBubble v-else-if="block.type === 'queued'" :item="block.prompt" :editing="editingQueued.has(key)" @update:editing="editingQueued = toggleKey(editingQueued, key, $event)" :agent-label="agentLabel" :can-send-now="canSendNow" @edit="(id, text) => emit('editQueued', id, text)" @remove="emit('removeQueued', $event)" @send-now="emit('sendQueuedNow', $event)" />
-        <VMessage v-else-if="block.message.diagnostic" :severity="block.message.diagnostic.kind === 'provider_retry' ? 'warn' : 'error'" size="small" :role="block.message.diagnostic.kind === 'provider_retry' ? 'status' : 'alert'" :aria-live="block.message.diagnostic.kind === 'provider_retry' ? 'polite' : 'assertive'" :data-diagnostic="block.message.diagnostic.kind" data-testid="conversation-provider-diagnostic">
-          <strong>{{ t(block.message.diagnostic.kind === 'provider_retry' ? 'chat.providerDiagnostic.retry' : 'chat.providerDiagnostic.failed') }}</strong>
-          {{ t(`chat.providerDiagnostic.${block.message.diagnostic.code}`) }}
-        </VMessage>
+        <template v-else-if="block.message.diagnostic">
+          <VMessage :severity="block.message.diagnostic.kind === 'provider_retry' ? 'warn' : 'error'" size="small" :role="block.message.diagnostic.kind === 'provider_retry' ? 'status' : 'alert'" :aria-live="block.message.diagnostic.kind === 'provider_retry' ? 'polite' : 'assertive'" :data-diagnostic="block.message.diagnostic.kind" data-testid="conversation-provider-diagnostic">
+            <strong>{{ t(block.message.diagnostic.kind === 'provider_retry' ? 'chat.providerDiagnostic.retry' : 'chat.providerDiagnostic.failed') }}</strong>
+            {{ t(`chat.providerDiagnostic.${block.message.diagnostic.code}`) }}
+          </VMessage>
+          <HistoryDetail v-if="detailText && block.message.acpDetail" :seq="block.message.acpDetail.seq" :id="block.message.acpDetail.id" :load="detailText" :requested="detailFocus === block.key" @ready="emit('detailReady')" />
+        </template>
         <div v-else v-tooltip="block.message.at ? formatDate(block.message.at) : undefined" class="message" :data-role="block.message.role" data-testid="conversation-message">
           <RichContent v-if="block.message.shell && block.message.markdown" class="shell" :data-shell="block.message.shell" :markdown="block.message.markdown" />
           <p v-else-if="block.message.role === 'user'" class="user">{{ block.message.text }}</p>
           <RichContent v-else class="assistant" :markdown="block.message.text" :base-path="root ?? undefined" local-links streaming />
+          <HistoryDetail v-if="detailText && block.message.acpDetail" :seq="block.message.acpDetail.seq" :id="block.message.acpDetail.id" :load="detailText" :requested="detailFocus === block.key" @ready="emit('detailReady')" />
         </div>
       </li>
     </template>
@@ -212,6 +223,11 @@ defineExpose({ reveal, revealLatest });
 
 .block {
   line-height: 1.57;
+}
+
+.block:focus-visible {
+  outline: 2px solid var(--vr-color-accent);
+  outline-offset: 2px;
 }
 
 .block[data-block='prompt'] {

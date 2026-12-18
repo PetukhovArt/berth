@@ -1,8 +1,8 @@
 use berth_core::acp::{
     AcpAgentConfig, AcpCommand, AcpConfigGap, AcpExtension, AcpExtensionKind, AcpExtensionScope,
-    AcpItem, AcpItemAt, AcpSessionState, AcpTool, Applies, Attachment, AttachmentUpload, ChatCaps,
-    Choice, ConfigOption, FeedbackAnswer, McpAccess, McpServer, OptionCategory, PromptInput,
-    Question, QuestionForm, Questions, QueueId, QueuedPrompt, Rewind,
+    AcpHistoryRow, AcpItem, AcpItemAt, AcpSessionState, AcpTool, Applies, Attachment,
+    AttachmentUpload, ChatCaps, Choice, ConfigOption, FeedbackAnswer, McpAccess, McpServer,
+    OptionCategory, PromptInput, Question, QuestionForm, Questions, QueueId, QueuedPrompt, Rewind,
 };
 use berth_core::codec::{read_frame, write_frame};
 use berth_core::{
@@ -213,6 +213,33 @@ async fn chat_items_round_trip_inside_the_events_that_carry_them() {
         })
         .await;
     }
+    let page = all_items()
+        .into_iter()
+        .zip(1u64..)
+        .map(|(item, seq)| AcpHistoryRow {
+            seq,
+            item,
+            detail_id: (seq % 2 == 0).then(|| "sample-revision".to_owned()),
+            revision: 42,
+        })
+        .collect();
+    assert_round_trips_by_debug_form(ServerEvent::AcpHistoryPage {
+        req_id: 1,
+        agent: agent(),
+        items: page,
+        has_older: true,
+        has_newer: false,
+    })
+    .await;
+    assert_round_trips_by_debug_form(ClientRequest::AcpHistoryPage {
+        req_id: 2,
+        agent: agent(),
+        before: Some(12),
+        after: None,
+        around: None,
+    })
+    .await;
+    assert_round_trips_by_debug_form(ServerEvent::AcpHistoryGap).await;
     let items = all_items()
         .into_iter()
         .zip(1u64..)

@@ -6,7 +6,7 @@ use crate::status::HookEvent;
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use berth_core::acp::{AcpItem, OptionCategory, Rewind};
 use berth_core::host_text;
-use berth_core::{AgentId, ServerEvent};
+use berth_core::AgentId;
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -28,12 +28,7 @@ impl Daemon {
             self.restore_checkpoint_files(agent_id, number).await?;
         }
         self.acp_rewind_session(agent_id, &live, to).await?;
-        self.acp.persist.flush(&self.store, agent_id);
-        self.store.delete_acp_items_from(agent_id, seq)?;
-        self.broadcast(ServerEvent::AcpTruncated {
-            agent: agent_id.clone(),
-            from_seq: seq,
-        });
+        self.acp_truncate_history(agent_id, seq)?;
         Ok(())
     }
 

@@ -23,17 +23,40 @@ fn check_len(len: u32) -> io::Result<()> {
     Ok(())
 }
 
+/// The size of an encoded element, excluding the transport length prefix.
+pub fn encoded_len(msg: &impl Serialize) -> io::Result<usize> {
+    rmp_serde::to_vec(msg)
+        .map(|payload| payload.len())
+        .map_err(invalid_data)
+}
+
+/// An encoded, size-checked frame, ready to write without further serialization.
+pub struct EncodedFrame {
+    payload: Vec<u8>,
+    len: u32,
+}
+
+impl EncodedFrame {
+    pub async fn write_to<W: AsyncWrite + Unpin>(&self, w: &mut W) -> io::Result<()> {
+        w.write_all(&self.len.to_le_bytes()).await?;
+        w.write_all(&self.payload).await?;
+        w.flush().await
+    }
+}
+
+pub fn encode_frame(msg: &impl Serialize) -> io::Result<EncodedFrame> {
+    let payload = rmp_serde::to_vec(msg).map_err(invalid_data)?;
+    let len = u32::try_from(payload.len()).map_err(invalid_data)?;
+    check_len(len)?;
+    Ok(EncodedFrame { payload, len })
+}
+
 pub async fn write_frame<T, W>(w: &mut W, msg: &T) -> io::Result<()>
 where
     T: Serialize,
     W: AsyncWrite + Unpin,
 {
-    let payload = rmp_serde::to_vec(msg).map_err(invalid_data)?;
-    let len = payload.len() as u32;
-    check_len(len)?;
-    w.write_all(&len.to_le_bytes()).await?;
-    w.write_all(&payload).await?;
-    w.flush().await
+    encode_frame(msg)?.write_to(w).await
 }
 
 /// Returns Ok(None) on clean EOF at a frame boundary.

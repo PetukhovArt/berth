@@ -23,6 +23,8 @@ export const host = {
   berthCallNeedsReqId: 'berth_call принимает только RPC-запросы с req_id',
   berthConnectionLost: 'соединение с berth потеряно',
   berthOffline: 'демон berth не запущен',
+  berthHistoryQueryTooLong: 'Слишком длинный текст поиска по чату.',
+  berthHistoryUpgrade: 'Обновите демон Berth, чтобы безопасно загрузить историю чата.',
   berthTimeout: 'berth не ответил за {seconds} с',
   cliSignInUnavailable: '{kind}: вход через CLI недоступен, нужен токен',
   cliSignedOut: '{program} не авторизован для {host}: выполните {program} login',

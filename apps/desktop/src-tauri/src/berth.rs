@@ -10,12 +10,13 @@ use berth_core::transport::{self, Stream};
 use berth_core::{
     Agent, AgentId, AgentKind, AgentStatus, ArchivedExternalSession, ClientRequest, Entity,
     EntityId, FeedbackRequest, Project, ServerEvent, SessionRef, TerminalTab, Workspace,
-    WorkspaceId, Worktree, WorktreeId, PROTOCOL_VERSION,
+    WorkspaceId, Worktree, WorktreeId, LEGACY_PROTOCOL_VERSION, MAX_ACP_SEARCH_QUERY_BYTES,
+    PROTOCOL_VERSION,
 };
 use serde::Serialize;
 use tokio::io::{BufReader, BufWriter, ReadHalf, WriteHalf};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use tokio::task::AbortHandle;
 
 use crate::sink::BoxSink;
@@ -26,7 +27,33 @@ const INCOMPATIBLE_RETRY: Duration = Duration::from_secs(5);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
-type CallResult = Result<serde_json::Value, String>;
+type CallResult = Result<serde_json::Value, CallError>;
+
+enum CallError {
+    LinkLost,
+    Request(String),
+}
+
+impl CallError {
+    fn message(self) -> String {
+        match self {
+            Self::LinkLost => crate::host_text!("berthConnectionLost"),
+            Self::Request(message) => message,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ReadyLink {
+    epoch: u64,
+    protocol: u32,
+}
+
+impl ReadyLink {
+    fn has_history(self) -> bool {
+        self.protocol >= PROTOCOL_VERSION
+    }
+}
 
 static DAEMON_PROTOCOL: AtomicU32 = AtomicU32::new(0);
 
@@ -63,6 +90,8 @@ pub enum WatchEvent {
     Connection {
         state: ConnectionState,
         message: Option<String>,
+        ready_epoch: Option<u64>,
+        history_paging: bool,
     },
     Snapshot {
         workspaces: Vec<Workspace>,
@@ -108,7 +137,10 @@ pub enum WatchEvent {
         agent: AgentId,
         seq: u64,
         item: Box<berth_core::acp::AcpItem>,
+        detail_id: Option<String>,
+        revision: Option<u64>,
     },
+    AcpHistoryGap,
     AcpTruncated {
         agent: AgentId,
         from_seq: u64,
@@ -151,7 +183,7 @@ pub enum SessionEvent {
     Exited { exit_code: Option<i32> },
 }
 
-pub struct Berth(UnboundedSender<Msg>);
+pub struct Berth(UnboundedSender<Msg>, watch::Receiver<Option<ReadyLink>>);
 
 impl Berth {
     pub fn spawn() -> Self {
@@ -164,8 +196,13 @@ impl Berth {
 
     fn start(autostart: bool) -> Self {
         let (tx, rx) = unbounded_channel();
-        tokio::spawn(Actor::new(tx.clone(), autostart).run(rx));
-        Self(tx)
+        let (ready, link) = watch::channel(None);
+        tokio::spawn(Actor::new(tx.clone(), ready, autostart).run(rx));
+        Self(tx, link)
+    }
+
+    pub fn supports_acp_history(&self) -> Option<bool> {
+        self.1.borrow().map(ReadyLink::has_history)
     }
 
     fn send(&self, command: Command) {
@@ -236,7 +273,10 @@ pub fn berth_prewarm(
     }));
 }
 
-pub async fn berth_call(berth: &Berth, mut request: serde_json::Value) -> CallResult {
+pub async fn berth_call(
+    berth: &Berth,
+    mut request: serde_json::Value,
+) -> Result<serde_json::Value, String> {
     if let Some(serde_json::Value::Object(fields)) = request
         .as_object_mut()
         .and_then(|tagged| tagged.values_mut().next())
@@ -245,11 +285,83 @@ pub async fn berth_call(berth: &Berth, mut request: serde_json::Value) -> CallRe
     }
     let request: ClientRequest = serde_json::from_value(request)
         .map_err(|error| crate::host_text!("badBerthRequest", error = error))?;
+    if matches!(&request, ClientRequest::AcpHistorySearch { query, .. } if query.len() > MAX_ACP_SEARCH_QUERY_BYTES)
+    {
+        return Err(crate::host_text!("berthHistoryQueryTooLong"));
+    }
+    let result = if is_chat_read(&request) {
+        chat_read(berth, request).await
+    } else {
+        invoke_call(berth, request, None).await
+    };
+    result.map_err(CallError::message)
+}
+
+fn needs_history_guard(request: &ClientRequest) -> bool {
+    matches!(
+        request,
+        ClientRequest::AcpTranscript { .. }
+            | ClientRequest::AcpHistoryPage { .. }
+            | ClientRequest::AcpHistoryDetail { .. }
+            | ClientRequest::AcpHistorySearch { .. }
+    )
+}
+
+fn is_chat_read(request: &ClientRequest) -> bool {
+    needs_history_guard(request)
+        || matches!(
+            request,
+            ClientRequest::AcpSessionState { .. }
+                | ClientRequest::AcpAttachment { .. }
+                | ClientRequest::AcpGetExtensions { .. }
+                | ClientRequest::AcpGetConfig { .. }
+        )
+}
+
+async fn chat_read(berth: &Berth, request: ClientRequest) -> CallResult {
+    let mut readiness = berth.1.clone();
+    let mut previous = None;
+    for attempt in 0..=1 {
+        let wait =
+            readiness.wait_for(|ready| ready.is_some_and(|link| Some(link.epoch) != previous));
+        let ready = match tokio::time::timeout(CALL_TIMEOUT, wait).await {
+            Ok(Ok(ready)) => *ready,
+            Ok(Err(_)) => return Err(CallError::LinkLost),
+            Err(_) if previous.is_some() => return Err(CallError::LinkLost),
+            Err(_) => return Err(CallError::Request(crate::host_text!("berthOffline"))),
+        };
+        let Some(link) = ready else {
+            return Err(CallError::LinkLost);
+        };
+        match invoke_call(berth, request.clone(), Some(link.epoch)).await {
+            Ok(mut reply) => {
+                if let Some(page) = reply
+                    .get_mut("AcpHistoryPage")
+                    .and_then(serde_json::Value::as_object_mut)
+                {
+                    page.insert("ready_epoch".into(), link.epoch.into());
+                }
+                return Ok(reply);
+            }
+            Err(CallError::LinkLost) if attempt == 0 => previous = Some(link.epoch),
+            Err(error) => return Err(error),
+        }
+    }
+    Err(CallError::LinkLost)
+}
+
+async fn invoke_call(
+    berth: &Berth,
+    request: ClientRequest,
+    ready_epoch: Option<u64>,
+) -> CallResult {
     let (reply, answer) = oneshot::channel();
-    berth.send(Command::Call { request, reply });
-    answer
-        .await
-        .unwrap_or_else(|_| Err(crate::host_text!("berthConnectionLost")))
+    berth.send(Command::Call {
+        request,
+        ready_epoch,
+        reply,
+    });
+    answer.await.unwrap_or(Err(CallError::LinkLost))
 }
 
 enum Msg {
@@ -285,12 +397,13 @@ enum Command {
     Prewarm(ClientRequest),
     Call {
         request: ClientRequest,
+        ready_epoch: Option<u64>,
         reply: oneshot::Sender<CallResult>,
     },
 }
 
 enum LinkEvent {
-    Up(Stream),
+    Up(Stream, u32),
     Failed(Failure),
     RetryDue,
     Frame(Box<ServerEvent>),
@@ -403,6 +516,8 @@ struct Actor {
     epoch: u64,
     tasks: Vec<AbortHandle>,
     writer: Option<UnboundedSender<ClientRequest>>,
+    protocol: u32,
+    ready: watch::Sender<Option<ReadyLink>>,
     next_req_id: u64,
     pending: HashMap<u64, oneshot::Sender<CallResult>>,
     autostart: bool,
@@ -412,7 +527,11 @@ struct Actor {
 }
 
 impl Actor {
-    fn new(inbox: UnboundedSender<Msg>, autostart: bool) -> Self {
+    fn new(
+        inbox: UnboundedSender<Msg>,
+        ready: watch::Sender<Option<ReadyLink>>,
+        autostart: bool,
+    ) -> Self {
         Self {
             autostart,
             started_daemon: false,
@@ -425,6 +544,8 @@ impl Actor {
             epoch: 0,
             tasks: Vec::new(),
             writer: None,
+            protocol: 0,
+            ready,
             next_req_id: 0,
             pending: HashMap::new(),
         }
@@ -442,10 +563,10 @@ impl Actor {
                 }
                 Msg::CallTimedOut(req_id) => {
                     if let Some(reply) = self.pending.remove(&req_id) {
-                        let _ = reply.send(Err(crate::host_text!(
+                        let _ = reply.send(Err(CallError::Request(crate::host_text!(
                             "berthTimeout",
                             seconds = CALL_TIMEOUT.as_secs()
-                        )));
+                        ))));
                     }
                 }
             }
@@ -499,24 +620,48 @@ impl Actor {
             }
             Command::MarkSeen { agent } => self.write(ClientRequest::MarkAgentSeen { id: agent }),
             Command::Prewarm(request) => self.write(request),
-            Command::Call { request, reply } => self.call(request, reply),
+            Command::Call {
+                request,
+                ready_epoch,
+                reply,
+            } => self.call(request, ready_epoch, reply),
         }
     }
 
-    fn call(&mut self, mut request: ClientRequest, reply: oneshot::Sender<CallResult>) {
+    fn call(
+        &mut self,
+        mut request: ClientRequest,
+        ready_epoch: Option<u64>,
+        reply: oneshot::Sender<CallResult>,
+    ) {
+        if let Some(epoch) = ready_epoch {
+            let link = *self.ready.borrow();
+            if !link.is_some_and(|ready| ready.epoch == epoch) {
+                let _ = reply.send(Err(CallError::LinkLost));
+                return;
+            }
+            if needs_history_guard(&request) && !link.is_some_and(ReadyLink::has_history) {
+                let _ = reply.send(Err(CallError::Request(crate::host_text!(
+                    "berthHistoryUpgrade"
+                ))));
+                return;
+            }
+        }
         let Some(slot) = rpc_req_id(&mut request) else {
-            let _ = reply.send(Err(crate::host_text!("berthCallNeedsReqId")));
+            let _ = reply.send(Err(CallError::Request(crate::host_text!(
+                "berthCallNeedsReqId"
+            ))));
             return;
         };
         let Some(writer) = &self.writer else {
-            let _ = reply.send(Err(crate::host_text!("berthOffline")));
+            let _ = reply.send(Err(CallError::Request(crate::host_text!("berthOffline"))));
             return;
         };
         self.next_req_id += 1;
         let req_id = self.next_req_id;
         *slot = req_id;
         if writer.send(request).is_err() {
-            let _ = reply.send(Err(crate::host_text!("berthConnectionLost")));
+            let _ = reply.send(Err(CallError::LinkLost));
             return;
         }
         self.pending.insert(req_id, reply);
@@ -528,20 +673,22 @@ impl Actor {
     }
 
     fn resolve(&mut self, event: ServerEvent) -> Option<ServerEvent> {
-        let Some(reply) = reply_req_id(&event).and_then(|req_id| self.pending.remove(&req_id))
-        else {
+        let Some(req_id) = event.request_id() else {
             return Some(event);
         };
-        let _ = reply.send(match event {
-            ServerEvent::Error { message, .. } => Err(message),
-            other => serde_json::to_value(&other).map_err(|error| error.to_string()),
-        });
+        if let Some(reply) = self.pending.remove(&req_id) {
+            let _ = reply.send(match event {
+                ServerEvent::Error { message, .. } => Err(CallError::Request(message)),
+                other => serde_json::to_value(&other)
+                    .map_err(|error| CallError::Request(error.to_string())),
+            });
+        }
         None
     }
 
     fn link(&mut self, event: LinkEvent) {
         match event {
-            LinkEvent::Up(stream) => self.up(stream),
+            LinkEvent::Up(stream, protocol) => self.up(stream, protocol),
             LinkEvent::Failed(failure) => {
                 self.tasks.clear();
                 let retry_after = failure.retry_after();
@@ -567,8 +714,8 @@ impl Actor {
                 });
             }
             LinkEvent::RetryDue => self.connect(),
-            LinkEvent::Frame(event) => self.frame(*event),
-            LinkEvent::Down => {
+            LinkEvent::Frame(event) if self.writer.is_some() => self.frame(*event),
+            LinkEvent::Down if self.writer.is_some() => {
                 self.show(ConnectionState::Connecting, None);
                 if self
                     .up_since
@@ -588,6 +735,7 @@ impl Actor {
                     self.connect();
                 }
             }
+            LinkEvent::Frame(_) | LinkEvent::Down => {}
         }
     }
 
@@ -603,7 +751,7 @@ impl Actor {
                 HANDSHAKE_TIMEOUT
             };
             let event = match tokio::time::timeout(timeout, handshake()).await {
-                Ok(Ok(stream)) => LinkEvent::Up(stream),
+                Ok(Ok((stream, protocol))) => LinkEvent::Up(stream, protocol),
                 Ok(Err(failure)) => LinkEvent::Failed(failure),
                 Err(_) => {
                     LinkEvent::Failed(Failure::Offline(crate::host_text!("handshakeTimeout")))
@@ -613,8 +761,9 @@ impl Actor {
         });
     }
 
-    fn up(&mut self, stream: Stream) {
+    fn up(&mut self, stream: Stream, protocol: u32) {
         self.tasks.clear();
+        self.protocol = protocol;
         let (reader, writer) = tokio::io::split(stream);
         let (writer_tx, writer_rx) = unbounded_channel();
         self.spawn(read_loop(
@@ -635,13 +784,13 @@ impl Actor {
         self.writer = Some(writer_tx);
         self.up_since = Some(Instant::now());
         self.started_daemon = false;
-        self.show(ConnectionState::Connected, None);
     }
 
     fn frame(&mut self, event: ServerEvent) {
         let Some(event) = self.resolve(event) else {
             return;
         };
+        let snapshot = matches!(event, ServerEvent::Snapshot { .. });
         let watch = match event {
             ServerEvent::Snapshot {
                 workspaces,
@@ -690,7 +839,21 @@ impl Actor {
             ServerEvent::TaskNoteChanged { worktree, text } => {
                 WatchEvent::TaskNote { worktree, text }
             }
-            ServerEvent::AcpItem { agent, seq, item } => WatchEvent::AcpItem { agent, seq, item },
+            ServerEvent::AcpItem { agent, seq, item } => WatchEvent::AcpItem {
+                agent,
+                seq,
+                item,
+                detail_id: None,
+                revision: None,
+            },
+            ServerEvent::AcpHistoryItem { agent, row } => WatchEvent::AcpItem {
+                agent,
+                seq: row.seq,
+                item: Box::new(row.item),
+                detail_id: row.detail_id,
+                revision: Some(row.revision),
+            },
+            ServerEvent::AcpHistoryGap => WatchEvent::AcpHistoryGap,
             ServerEvent::AcpSessionChanged { agent, state } => {
                 WatchEvent::AcpSession { agent, state }
             }
@@ -741,6 +904,14 @@ impl Actor {
             _ => return,
         };
         self.emit(watch);
+        let first_snapshot = snapshot && self.ready.borrow().is_none();
+        if first_snapshot {
+            self.ready.send_replace(Some(ReadyLink {
+                epoch: self.epoch,
+                protocol: self.protocol,
+            }));
+            self.show(ConnectionState::Connected, None);
+        }
     }
 
     fn write(&self, request: ClientRequest) {
@@ -782,7 +953,17 @@ impl Actor {
             return;
         }
         self.shown = shown;
-        self.emit(WatchEvent::Connection { state, message });
+        let ready = if state == ConnectionState::Connected {
+            *self.ready.borrow()
+        } else {
+            None
+        };
+        self.emit(WatchEvent::Connection {
+            state,
+            message,
+            ready_epoch: ready.map(|link| link.epoch),
+            history_paging: ready.is_some_and(ReadyLink::has_history),
+        });
     }
 
     fn emit(&self, event: WatchEvent) {
@@ -800,42 +981,10 @@ impl Actor {
             task.abort();
         }
         self.writer = None;
+        self.ready.send_replace(None);
         for (_, reply) in self.pending.drain() {
-            let _ = reply.send(Err(crate::host_text!("berthConnectionLost")));
+            let _ = reply.send(Err(CallError::LinkLost));
         }
-    }
-}
-
-fn reply_req_id(event: &ServerEvent) -> Option<u64> {
-    match event {
-        ServerEvent::Ack { req_id, .. }
-        | ServerEvent::OrphanedSessions { req_id, .. }
-        | ServerEvent::Branches { req_id, .. }
-        | ServerEvent::WorktreeEntered { req_id, .. }
-        | ServerEvent::UsageLimits { req_id, .. }
-        | ServerEvent::TaskNote { req_id, .. }
-        | ServerEvent::RouterConfig { req_id, .. }
-        | ServerEvent::ProjectSetup { req_id, .. }
-        | ServerEvent::Triggers { req_id, .. }
-        | ServerEvent::TriggerCreated { req_id, .. }
-        | ServerEvent::Checkpoints { req_id, .. }
-        | ServerEvent::Channels { req_id, .. }
-        | ServerEvent::ChannelEvents { req_id, .. }
-        | ServerEvent::ChannelPresence { req_id, .. }
-        | ServerEvent::ChannelOpened { req_id, .. }
-        | ServerEvent::ChannelTouched { req_id, .. }
-        | ServerEvent::Overlaps { req_id, .. }
-        | ServerEvent::ChannelGrants { req_id, .. }
-        | ServerEvent::AcpTranscript { req_id, .. }
-        | ServerEvent::AcpSessionState { req_id, .. }
-        | ServerEvent::AcpExtensions { req_id, .. }
-        | ServerEvent::AcpConfig { req_id, .. }
-        | ServerEvent::AcpAttachment { req_id, .. }
-        | ServerEvent::WorktreeFiles { req_id, .. }
-        | ServerEvent::Hub { req_id, .. }
-        | ServerEvent::Metrics { req_id, .. } => Some(*req_id),
-        ServerEvent::Error { req_id, .. } => *req_id,
-        _ => None,
     }
 }
 
@@ -910,6 +1059,9 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::CreateAcpAgent { req_id, .. }
         | ClientRequest::AcpPrompt { req_id, .. }
         | ClientRequest::AcpTranscript { req_id, .. }
+        | ClientRequest::AcpHistoryPage { req_id, .. }
+        | ClientRequest::AcpHistoryDetail { req_id, .. }
+        | ClientRequest::AcpHistorySearch { req_id, .. }
         | ClientRequest::AcpSessionState { req_id, .. }
         | ClientRequest::AcpGetExtensions { req_id, .. }
         | ClientRequest::AcpSetExtension { req_id, .. }
@@ -987,8 +1139,17 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
     }
 }
 
-async fn handshake() -> Result<Stream, Failure> {
+async fn handshake() -> Result<(Stream, u32), Failure> {
     DAEMON_PROTOCOL.store(0, Ordering::Relaxed);
+    match handshake_protocol(PROTOCOL_VERSION).await {
+        Err(Failure::Incompatible(protocol)) if protocol == LEGACY_PROTOCOL_VERSION => {
+            handshake_protocol(LEGACY_PROTOCOL_VERSION).await
+        }
+        result => result,
+    }
+}
+
+async fn handshake_protocol(protocol: u32) -> Result<(Stream, u32), Failure> {
     let mut stream = match crate::ssh_remote::target() {
         Some(target) => crate::ssh_remote::connect(&target).await,
         None => transport::connect().await,
@@ -997,22 +1158,25 @@ async fn handshake() -> Result<Stream, Failure> {
     write_frame(
         &mut stream,
         &ClientRequest::Hello {
-            protocol_version: PROTOCOL_VERSION,
+            protocol_version: protocol,
         },
     )
     .await?;
     match read_frame::<ServerEvent, _>(&mut stream).await? {
         Some(ServerEvent::HelloOk {
             protocol_version, ..
+        }) if protocol_version == protocol => {
+            DAEMON_PROTOCOL.store(protocol_version, Ordering::Relaxed);
+            Ok((stream, protocol_version))
+        }
+        Some(ServerEvent::HelloOk {
+            protocol_version, ..
+        })
+        | Some(ServerEvent::Incompatible {
+            daemon_protocol_version: protocol_version,
         }) => {
             DAEMON_PROTOCOL.store(protocol_version, Ordering::Relaxed);
-            Ok(stream)
-        }
-        Some(ServerEvent::Incompatible {
-            daemon_protocol_version,
-        }) => {
-            DAEMON_PROTOCOL.store(daemon_protocol_version, Ordering::Relaxed);
-            Err(Failure::Incompatible(daemon_protocol_version))
+            Err(Failure::Incompatible(protocol_version))
         }
         Some(other) => Err(Failure::Offline(format!(
             "unexpected berth handshake reply: {other:?}"

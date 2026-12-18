@@ -1,6 +1,6 @@
 use crate::acp::{
-    AcpAgentConfig, AcpExtension, AcpExtensionKind, AcpItem, AcpItemAt, AcpSessionState,
-    AttachmentUpload, FeedbackAnswer, McpAction, QuestionForm, QueueId,
+    AcpAgentConfig, AcpExtension, AcpExtensionKind, AcpHistoryRow, AcpItem, AcpItemAt,
+    AcpSessionState, AttachmentUpload, FeedbackAnswer, McpAction, QuestionForm, QueueId,
 };
 use crate::agent::{AgentKind, Backend};
 use crate::attention::Attention;
@@ -12,14 +12,21 @@ use crate::ids::{AgentId, ProjectId, TerminalId, WorkspaceId, WorktreeId};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// Bump on any breaking change to these enums. The daemon refuses mismatched
-/// clients; the client then offers a kill-and-restart of the old daemon.
-pub const PROTOCOL_VERSION: u32 = 112;
+/// Latest version of the daemon socket protocol. The daemon refuses unknown
+/// versions; additive changes can explicitly negotiate a previous version.
+pub const PROTOCOL_VERSION: u32 = 113;
+
+/// Additive chat-history capability is selected in Hello. The baseline remains usable by
+/// the CLI and older desktops, which do not understand history events.
+pub const LEGACY_PROTOCOL_VERSION: u32 = 112;
 
 /// Max IPC frame size (length prefix sanity bound).
 pub const MAX_FRAME_LEN: u32 = 4 * 1024 * 1024;
 
 pub const MAX_STARTING_PROMPT_BYTES: usize = 16 * 1024;
+
+/// Bound the chat find term before sending it over the daemon connection.
+pub const MAX_ACP_SEARCH_QUERY_BYTES: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SessionRef {
@@ -637,6 +644,29 @@ pub enum ClientRequest {
         req_id: u64,
         agent: AgentId,
         after: u64,
+    },
+
+    AcpHistoryPage {
+        req_id: u64,
+        agent: AgentId,
+        before: Option<u64>,
+        after: Option<u64>,
+        around: Option<u64>,
+    },
+
+    AcpHistoryDetail {
+        req_id: u64,
+        agent: AgentId,
+        seq: u64,
+        detail_id: String,
+        offset: u64,
+    },
+
+    AcpHistorySearch {
+        req_id: u64,
+        agent: AgentId,
+        query: String,
+        after: Option<u64>,
     },
 
     AnswerFeedback {
@@ -1396,6 +1426,37 @@ pub enum ServerEvent {
         items: Vec<AcpItemAt>,
     },
 
+    AcpHistoryPage {
+        req_id: u64,
+        agent: AgentId,
+        items: Vec<AcpHistoryRow>,
+        has_older: bool,
+        has_newer: bool,
+    },
+
+    AcpHistoryDetail {
+        req_id: u64,
+        agent: AgentId,
+        seq: u64,
+        detail_id: String,
+        chunk: String,
+        next_offset: Option<u64>,
+    },
+
+    AcpHistorySearch {
+        req_id: u64,
+        agent: AgentId,
+        matches: Vec<u64>,
+        next_after: Option<u64>,
+    },
+
+    AcpHistoryItem {
+        agent: AgentId,
+        row: Box<AcpHistoryRow>,
+    },
+
+    AcpHistoryGap,
+
     AcpItem {
         agent: AgentId,
         seq: u64,
@@ -1459,6 +1520,45 @@ pub enum ServerEvent {
     AppsChanged {
         name: String,
     },
+}
+
+impl ServerEvent {
+    /// Correlates a reply (including a failed encoding) to its originating request.
+    pub fn request_id(&self) -> Option<u64> {
+        match self {
+            Self::Ack { req_id, .. }
+            | Self::OrphanedSessions { req_id, .. }
+            | Self::Branches { req_id, .. }
+            | Self::WorktreeEntered { req_id, .. }
+            | Self::UsageLimits { req_id, .. }
+            | Self::Metrics { req_id, .. }
+            | Self::RouterConfig { req_id, .. }
+            | Self::TaskNote { req_id, .. }
+            | Self::ProjectSetup { req_id, .. }
+            | Self::Checkpoints { req_id, .. }
+            | Self::Triggers { req_id, .. }
+            | Self::TriggerCreated { req_id, .. }
+            | Self::Channels { req_id, .. }
+            | Self::ChannelEvents { req_id, .. }
+            | Self::ChannelPresence { req_id, .. }
+            | Self::ChannelOpened { req_id, .. }
+            | Self::ChannelTouched { req_id, .. }
+            | Self::AcpExtensions { req_id, .. }
+            | Self::AcpConfig { req_id, .. }
+            | Self::Overlaps { req_id, .. }
+            | Self::ChannelGrants { req_id, .. }
+            | Self::AcpTranscript { req_id, .. }
+            | Self::AcpHistoryPage { req_id, .. }
+            | Self::AcpHistoryDetail { req_id, .. }
+            | Self::AcpHistorySearch { req_id, .. }
+            | Self::AcpSessionState { req_id, .. }
+            | Self::AcpAttachment { req_id, .. }
+            | Self::WorktreeFiles { req_id, .. }
+            | Self::Hub { req_id, .. } => Some(*req_id),
+            Self::Error { req_id, .. } => *req_id,
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

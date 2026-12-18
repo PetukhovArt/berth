@@ -16,8 +16,8 @@ export { deriveSubagents, stripVisible, subagentCounts, subagentSeconds, subagen
 export type { Subagent, SubagentState } from './model/subagents';
 export { listSlashCommands, matchSlashCommands } from './model/slashCommands';
 export type { SlashAction, SlashCommand, SlashSource } from './model/slashCommands';
-export { acpMessages } from './model/acpChat';
-export { acpTranscript } from './model/berth';
+export { acpMessages, type AcpDetailContent } from './model/acpChat';
+export { acpHistoryPage } from './model/berth';
 export { useChat } from './model/chat';
 export { useLaunchChoices } from './model/launchChoices';
 export { resolveLaunchChoice } from './model/launchPolicy';

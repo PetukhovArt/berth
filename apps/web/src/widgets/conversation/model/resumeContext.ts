@@ -1,4 +1,4 @@
-import { acpMessages, acpTranscript, isHarness, readTranscript, type TranscriptMessage } from '../../../entities/session';
+import { acpMessages, acpHistoryPage, isHarness, readTranscript, type TranscriptMessage } from '../../../entities/session';
 import { isNamedProfile } from '../../../shared/api/providers';
 import type { ResumeRow } from './resumeRows';
 
@@ -23,7 +23,7 @@ function boundedConversation(messages: readonly TranscriptMessage[]): string {
 }
 
 export async function readResumeContext(row: ResumeRow): Promise<string> {
-  const cached = row.chat && row.ownerAgent ? acpMessages(await acpTranscript(row.ownerAgent, 0)) : [];
+  const cached = row.chat && row.ownerAgent ? acpMessages((await acpHistoryPage(row.ownerAgent)).items) : [];
   const text = boundedConversation(cached);
   if (text || !isHarness(row.kind) || (row.provider && isNamedProfile(row.provider))) return text;
   return boundedConversation(await readTranscript({ harness: row.kind, id: row.sessionId }, TAIL));

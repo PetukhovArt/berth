@@ -348,8 +348,8 @@ async fn an_agent_moves_to_its_terminal_and_back_to_its_chat() {
     assert_eq!(row(&daemon).backend, Backend::Chat);
     tokio::time::timeout(EVENT_WAIT, async {
         loop {
-            if let ServerEvent::AcpItem { item, .. } = events.recv().await.unwrap() {
-                if matches!(*item, AcpItem::Notice { .. }) {
+            if let ServerEvent::AcpHistoryItem { row, .. } = events.recv().await.unwrap() {
+                if matches!(row.item, AcpItem::Notice { .. }) {
                     return;
                 }
             }
@@ -820,8 +820,8 @@ async fn antigravity_accepts_follow_ups_before_the_subagent_finishes() {
     assert!(daemon.acp_session(&agent).caps.steer);
     tokio::time::timeout(EVENT_WAIT, async {
         loop {
-            if let ServerEvent::AcpItem { item, .. } = events.recv().await.unwrap() {
-                if matches!(*item, AcpItem::Tool(tool) if tool.status == "in_progress") {
+            if let ServerEvent::AcpHistoryItem { row, .. } = events.recv().await.unwrap() {
+                if matches!(row.item, AcpItem::Tool(tool) if tool.status == "in_progress") {
                     break;
                 }
             }
@@ -833,8 +833,8 @@ async fn antigravity_accepts_follow_ups_before_the_subagent_finishes() {
         let mut completed = false;
         loop {
             match events.recv().await.unwrap() {
-                ServerEvent::AcpItem { item, .. }
-                    if matches!(&*item, AcpItem::Tool(tool) if tool.status == "completed") =>
+                ServerEvent::AcpHistoryItem { row, .. }
+                    if matches!(&row.item, AcpItem::Tool(tool) if tool.status == "completed") =>
                 {
                     completed = true;
                 }

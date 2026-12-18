@@ -1,3 +1,4 @@
+mod acp_history;
 pub mod agent_sessions;
 #[cfg(feature = "desktop")]
 mod app_menu;

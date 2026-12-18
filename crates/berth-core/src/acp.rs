@@ -99,6 +99,16 @@ pub struct AcpItemAt {
     pub item: AcpItem,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcpHistoryRow {
+    pub seq: u64,
+    pub item: AcpItem,
+    /// Present when the item is a preview. Tie detail reads to this revision.
+    pub detail_id: Option<String>,
+    /// Comparable only within a daemon connection epoch.
+    pub revision: u64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PromptInput {
     pub text: String,

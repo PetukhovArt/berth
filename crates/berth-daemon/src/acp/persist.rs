@@ -64,6 +64,21 @@ impl Persist {
         }
     }
 
+    /// Publish the open tail to SQLite without resetting its write debounce.
+    pub(super) fn sync(&self, store: &Store, agent: &AgentId) {
+        if let Some(tail) = self
+            .tails
+            .lock()
+            .unwrap()
+            .get_mut(agent)
+            .filter(|tail| tail.dirty)
+        {
+            write(store, agent, tail.seq, &tail.json);
+            tail.written_at = Instant::now();
+            tail.dirty = false;
+        }
+    }
+
     pub fn flush(&self, store: &Store, agent: &AgentId) {
         if let Some(tail) = self.tails.lock().unwrap().remove(agent) {
             if tail.dirty {

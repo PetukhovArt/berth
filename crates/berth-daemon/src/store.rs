@@ -1381,6 +1381,51 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    pub(crate) fn visit_acp_rows(
+        &self,
+        agent: &AgentId,
+        bound: i64,
+        ascending: bool,
+        mut visit: impl FnMut(u64, &str) -> Result<bool>,
+    ) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let sql = if ascending {
+            "SELECT seq, item FROM acp_items WHERE agent_id = ?1 AND seq > ?2 ORDER BY seq"
+        } else {
+            "SELECT seq, item FROM acp_items WHERE agent_id = ?1 AND seq <= ?2 ORDER BY seq DESC"
+        };
+        let mut stmt = conn.prepare_cached(sql)?;
+        let mut rows = stmt.query(params![agent.as_str(), bound])?;
+        while let Some(row) = rows.next()? {
+            if !visit(row.get::<_, i64>(0)? as u64, row.get_ref(1)?.as_str()?)? {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn first_acp_seq(&self, agent: &AgentId) -> Result<Option<u64>> {
+        let seq: Option<i64> = self.conn.lock().unwrap().query_row(
+            "SELECT MIN(seq) FROM acp_items WHERE agent_id = ?1",
+            [agent.as_str()],
+            |row| row.get(0),
+        )?;
+        Ok(seq.map(|seq| seq as u64))
+    }
+
+    pub(crate) fn acp_item(&self, agent: &AgentId, seq: i64) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT item FROM acp_items WHERE agent_id = ?1 AND seq = ?2",
+                params![agent.as_str(), seq],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
     pub fn delete_acp_items_from(&self, agent: &AgentId, seq: u64) -> Result<()> {
         self.conn.lock().unwrap().execute(
             "DELETE FROM acp_items WHERE agent_id = ?1 AND seq >= ?2",

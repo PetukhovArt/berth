@@ -23,6 +23,8 @@ export const host = {
   berthCallNeedsReqId: 'berth_call takes only RPC requests with req_id',
   berthConnectionLost: 'connection to berth lost',
   berthOffline: 'berth daemon is not running',
+  berthHistoryQueryTooLong: 'Chat search text is too long.',
+  berthHistoryUpgrade: 'Update the Berth daemon to load chat history safely.',
   berthTimeout: 'berth did not answer in {seconds} s',
   cliSignInUnavailable: '{kind}: sign-in through the CLI is not available, a token is needed',
   cliSignedOut: '{program} is not signed in to {host}: run {program} login',

@@ -3,11 +3,13 @@
 //! are the transport's business (`berth_core::transport`) — this module
 //! sees one shape on every platform.
 
+use crate::acp::history;
 use crate::acp::ChatLaunch;
 use crate::pty::{PtyEvent, PtySession};
 use crate::registry::{CreateAgentSpec, Daemon};
 use anyhow::Result;
-use berth_core::codec::{read_frame, write_frame};
+use berth_core::codec::{encode_frame, read_frame};
+use berth_core::protocol::LEGACY_PROTOCOL_VERSION;
 use berth_core::transport::{Authorizer, Listener, Stream};
 use berth_core::{ClientRequest, ServerEvent, SessionRef, WorkspaceId, PROTOCOL_VERSION};
 use std::collections::HashMap;
@@ -61,7 +63,26 @@ async fn handle_client(
     let writer_task = tokio::spawn(async move {
         let mut w = BufWriter::new(write_half);
         while let Some(ev) = out_rx.recv().await {
-            if write_frame(&mut w, &ev).await.is_err() {
+            let frame = match encode_frame(&ev) {
+                Ok(frame) => frame,
+                Err(error) => {
+                    let Some(req_id) = ev.request_id() else {
+                        tracing::warn!(%error, "could not encode an uncorrelated daemon event");
+                        break;
+                    };
+                    tracing::warn!(%error, req_id, "could not encode daemon reply");
+                    let Ok(frame) = encode_frame(&ServerEvent::Error {
+                        req_id: Some(req_id),
+                        message: "Berth could not fit this response on the connection.".to_owned(),
+                    }) else {
+                        break;
+                    };
+                    frame
+                }
+            };
+            // Only write a complete frame. A real failure during the write may
+            // have left a partial frame on the wire and must stop this writer.
+            if frame.write_to(&mut w).await.is_err() {
                 break;
             }
         }
@@ -71,6 +92,8 @@ async fn handle_client(
     // Per-connection attach state: forward-task handles keyed by session.
     let mut attached: HashMap<SessionRef, tokio::task::JoinHandle<()>> = HashMap::new();
     let mut handshaken = false;
+    let mut paged_history = false;
+    let mut subscription: Option<tokio::task::JoinHandle<()>> = None;
     // Which workspace THIS client is scoped to. Per-connection on purpose:
     // two berth instances are two independent views, so one switching
     // workspaces must not move the other. Pinned at Subscribe to whatever
@@ -85,10 +108,11 @@ async fn handle_client(
         while let Some(req) = read_frame::<ClientRequest, _>(&mut reader).await? {
             match req {
                 ClientRequest::Hello { protocol_version } => {
-                    handshaken = protocol_version == PROTOCOL_VERSION;
+                    paged_history = protocol_version == PROTOCOL_VERSION;
+                    handshaken = protocol_version == LEGACY_PROTOCOL_VERSION || paged_history;
                     let reply = if handshaken {
                         ServerEvent::HelloOk {
-                            protocol_version: PROTOCOL_VERSION,
+                            protocol_version,
                             daemon_pid: std::process::id(),
                         }
                     } else {
@@ -117,6 +141,10 @@ async fn handle_client(
                     break;
                 }
                 ClientRequest::Subscribe => {
+                    if let Some(task) = subscription.take() {
+                        task.abort();
+                    }
+                    let mut rx = daemon.events.subscribe();
                     let snapshot = daemon.snapshot().unwrap_or(ServerEvent::Snapshot {
                         workspaces: vec![],
                         active_workspace: Default::default(),
@@ -138,7 +166,6 @@ async fn handle_client(
                         }
                     }
                     let _ = out_tx.send(snapshot).await;
-                    let mut rx = daemon.events.subscribe();
                     for (agent, request) in daemon.feedback.all() {
                         let _ = out_tx
                             .send(ServerEvent::FeedbackRequestChanged {
@@ -148,21 +175,29 @@ async fn handle_client(
                             .await;
                     }
                     let tx = out_tx.clone();
-                    tokio::spawn(async move {
+                    subscription = Some(tokio::spawn(async move {
                         loop {
                             match rx.recv().await {
                                 Ok(ev) => {
-                                    if tx.send(ev).await.is_err() {
+                                    if tx
+                                        .send(history::live_event(ev, paged_history))
+                                        .await
+                                        .is_err()
+                                    {
                                         break;
                                     }
                                 }
                                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                                    continue;
+                                    if paged_history
+                                        && tx.send(ServerEvent::AcpHistoryGap).await.is_err()
+                                    {
+                                        break;
+                                    }
                                 }
                                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                             }
                         }
-                    });
+                    }));
                 }
                 ClientRequest::Attach {
                     session: sref,
@@ -1237,18 +1272,45 @@ async fn handle_client(
                     agent,
                     after,
                 } => {
-                    let ev = match daemon.acp_transcript(&agent, after) {
-                        Ok(items) => ServerEvent::AcpTranscript {
-                            req_id,
-                            agent,
-                            items,
-                        },
-                        Err(e) => ServerEvent::Error {
-                            req_id: Some(req_id),
-                            message: format!("{e:#}"),
-                        },
-                    };
-                    let _ = out_tx.send(ev).await;
+                    let daemon = daemon.clone();
+                    reply_history(&out_tx, req_id, true, move || {
+                        daemon.acp_legacy_reply(req_id, agent, after)
+                    });
+                }
+                ClientRequest::AcpHistoryPage {
+                    req_id,
+                    agent,
+                    before,
+                    after,
+                    around,
+                } => {
+                    let daemon = daemon.clone();
+                    reply_history(&out_tx, req_id, paged_history, move || {
+                        daemon.acp_history_page(req_id, agent, before, after, around)
+                    });
+                }
+                ClientRequest::AcpHistoryDetail {
+                    req_id,
+                    agent,
+                    seq,
+                    detail_id,
+                    offset,
+                } => {
+                    let daemon = daemon.clone();
+                    reply_history(&out_tx, req_id, paged_history, move || {
+                        daemon.acp_history_detail(req_id, agent, seq, detail_id, offset)
+                    });
+                }
+                ClientRequest::AcpHistorySearch {
+                    req_id,
+                    agent,
+                    query,
+                    after,
+                } => {
+                    let daemon = daemon.clone();
+                    reply_history(&out_tx, req_id, paged_history, move || {
+                        daemon.acp_history_search(req_id, agent, query, after)
+                    });
                 }
                 ClientRequest::AcpSessionState { req_id, agent } => {
                     let state = Box::new(daemon.acp_session(&agent));
@@ -1901,9 +1963,36 @@ async fn handle_client(
         h.abort();
         daemon.note_detached(&sref);
     }
+    if let Some(task) = subscription {
+        task.abort();
+    }
     drop(out_tx);
     let _ = writer_task.await;
     result
+}
+
+fn reply_history(
+    out: &mpsc::Sender<ServerEvent>,
+    req_id: u64,
+    allowed: bool,
+    read: impl FnOnce() -> Result<ServerEvent> + Send + 'static,
+) {
+    let out = out.clone();
+    tokio::spawn(async move {
+        let reply = if allowed {
+            match tokio::task::spawn_blocking(read).await {
+                Ok(result) => result,
+                Err(error) => Err(error.into()),
+            }
+        } else {
+            Err(anyhow::anyhow!("Paged chat history was not negotiated"))
+        };
+        let event = reply.unwrap_or_else(|error| ServerEvent::Error {
+            req_id: Some(req_id),
+            message: format!("{error:#}"),
+        });
+        let _ = out.send(event).await;
+    });
 }
 
 /// Forward live PTY output/exit to one client, skipping bytes the attach

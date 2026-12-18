@@ -6,7 +6,7 @@ use crate::status::HookEvent;
 use anyhow::{anyhow, bail, Result};
 use berth_core::acp::{Choice, ConfigOption, OptionCategory};
 use berth_core::host_text;
-use berth_core::{AgentId, AgentKind, ContextFill, ServerEvent};
+use berth_core::{AgentId, AgentKind, ContextFill};
 use serde_json::json;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -444,12 +444,7 @@ impl Daemon {
     async fn acp_clear_rewind(self: &Arc<Self>, agent_id: &AgentId, live: &AcpLive) -> Result<()> {
         self.acp_rewind_session(agent_id, live, None).await?;
         let had_context = live.state.lock().unwrap().context.take().is_some();
-        self.acp.persist.flush(&self.store, agent_id);
-        self.store.delete_acp_items_from(agent_id, 0)?;
-        self.broadcast(ServerEvent::AcpTruncated {
-            agent: agent_id.clone(),
-            from_seq: 0,
-        });
+        self.acp_truncate_history(agent_id, 0)?;
         if had_context {
             self.acp_push_state(agent_id, live);
         }
@@ -479,12 +474,7 @@ impl Daemon {
             Some(sid.clone()),
         );
         self.acp_apply_remembered(agent_id, live, &sid).await;
-        self.acp.persist.flush(&self.store, agent_id);
-        self.store.delete_acp_items_from(agent_id, 0)?;
-        self.broadcast(ServerEvent::AcpTruncated {
-            agent: agent_id.clone(),
-            from_seq: 0,
-        });
+        self.acp_truncate_history(agent_id, 0)?;
         self.acp_push_state(agent_id, live);
         self.acp_refresh_mcp_later(agent_id, live);
         Ok(())
