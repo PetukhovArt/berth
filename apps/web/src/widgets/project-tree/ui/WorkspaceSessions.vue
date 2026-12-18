@@ -82,11 +82,16 @@ async function activate(node: WorkNode, split: boolean) {
 </template>
 
 <style scoped>
-.workspace-sessions { container-type: inline-size; min-width: 0; }
+.workspace-sessions { container: workspace-sessions / inline-size; min-width: 0; }
 .workspace-sessions :deep(.row-button) { padding-block: var(--vr-space-2); }
 .workspace-sessions:not(:focus-within) :deep(.node[data-cursor='true']:not([data-selected='true'])) { background: transparent; }
 .workspace-sessions :deep(.node[data-selected='true']) { box-shadow: inset 2px 0 var(--vr-color-accent); }
 .workspace-sessions :deep(.row-button[aria-current='true'] .title) { font-weight: 700; }
+.workspace-sessions:focus-visible :deep(.node[data-cursor='true'] .session-location :is(.title, .where)) {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .workspace-sessions :deep(.session .more) { pointer-events: none; }
 .workspace-sessions :deep(.session:is(:hover, :focus-within) .more) { background: var(--vr-color-surface); pointer-events: auto; }
 .empty { padding: var(--vr-space-2); margin: 0; font-size: var(--vr-font-size-label); color: var(--vr-color-text-muted); }

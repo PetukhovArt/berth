@@ -242,7 +242,8 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
               <span class="name" data-testid="inbox-item-title">{{ entry.state.name }}</span>
               <span class="age">{{ age(entry.since) }}</span>
             </span>
-            <span class="reason"><span class="kind">{{ reason(entry) }}</span><template v-if="entry.place"> · {{ entry.place }}</template></span>
+            <span class="reason"><span class="kind">{{ reason(entry) }}</span><template v-if="entry.place && !pinned"> · {{ entry.place }}</template></span>
+            <span v-if="entry.place && pinned" class="place">{{ entry.place }}</span>
           </span>
         </VRowButton>
         <div v-if="requestOf(entry)" class="card vr-phone-only" data-testid="inbox-request">
@@ -407,6 +408,8 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+
+.place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--vr-font-size-xs); color: var(--vr-color-text-muted); }
 
 .age {
   flex: none;

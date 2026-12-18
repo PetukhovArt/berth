@@ -15,6 +15,7 @@ const props = withDefaults(
     revealAll?: boolean;
     testId?: string;
     rowNavigation?: boolean;
+    directory?: boolean;
   }>(),
   { selected: null, revealAll: false, testId: 'explorer-tree' },
 );
@@ -293,6 +294,7 @@ function onKey(event: KeyboardEvent) {
   <div
     ref="tree"
     class="tree"
+    :class="{ directory }"
     :data-animate="(animate && !active) || undefined"
     :data-virtual="active || undefined"
     role="tree"
@@ -329,8 +331,10 @@ function onKey(event: KeyboardEvent) {
         <i v-for="level in row.depth" :key="level" class="guide" :style="{ '--level': level - 1 }" />
         <slot v-if="row.node.custom" name="row" :node="row.node" :row="row" />
         <button v-else class="toggle" :class="{ 'vr-section-toggle': row.group && row.node.kind === 'session-view' }" tabindex="-1" v-tooltip="row.node.title ?? (row.node.kind === 'session-view' ? undefined : row.node.label)" :data-testid="`tree-${row.node.kind}`" @click="onRowClick(row, $event)">
-          <ChevronRight v-if="row.group" :size="14" class="chevron vr-chevron" :data-open="row.expanded" />
-          <slot name="lead" :node="row.node" :expanded="row.expanded" :icon="row.expanded && row.node.iconOpen ? row.node.iconOpen : row.node.icon">
+          <span v-if="directory" class="directory-disclosure" aria-hidden="true"><ChevronRight v-if="row.group" :size="14" class="chevron vr-chevron" :data-open="row.expanded" /></span>
+          <ChevronRight v-else-if="row.group" :size="14" class="chevron vr-chevron" :data-open="row.expanded" />
+          <span v-if="directory" class="directory-icon" aria-hidden="true"><component :is="row.expanded && row.node.iconOpen ? row.node.iconOpen : row.node.icon" v-if="row.node.icon" :size="14" /></span>
+          <slot v-else name="lead" :node="row.node" :expanded="row.expanded" :icon="row.expanded && row.node.iconOpen ? row.node.iconOpen : row.node.icon">
             <component :is="row.expanded && row.node.iconOpen ? row.node.iconOpen : row.node.icon" v-if="row.node.icon" :size="14" class="kind-icon" />
           </slot>
           <template v-if="row.group">
@@ -459,6 +463,55 @@ function onKey(event: KeyboardEvent) {
 
 .leaf .toggle {
   padding-left: calc(var(--depth) * var(--indent) + 6px + 14px + 7px);
+}
+
+.tree.directory {
+  --indent: 13px;
+  container: project-directory / inline-size;
+}
+
+.directory .toggle {
+  gap: var(--vr-space-1);
+  padding-inline-start: calc(var(--depth) * var(--indent) + 6px);
+}
+
+.directory-disclosure, .directory-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 18px;
+  color: var(--vr-color-text-muted);
+}
+
+.directory-disclosure .chevron {
+  width: 12px;
+  height: 12px;
+  color: inherit;
+}
+
+.directory-icon {
+  inline-size: 15px;
+}
+
+.directory .node-actions:empty, .directory .node-badges:empty {
+  display: none;
+}
+
+@container project-directory (max-width: 195px) {
+  .directory .toggle {
+    flex-basis: 100%;
+  }
+
+  .directory .node-actions {
+    display: none;
+    margin-inline-start: auto;
+  }
+
+  .directory .node:hover > .node-actions:not(:empty),
+  .directory .node:focus-within > .node-actions:not(:empty),
+  .directory:focus-within .node[data-cursor='true'] > .node-actions:not(:empty) {
+    display: inline-flex;
+  }
 }
 
 .toggle:hover {

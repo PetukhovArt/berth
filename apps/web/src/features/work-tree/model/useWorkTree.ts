@@ -255,7 +255,7 @@ function createWorkTree(scope: Scope) {
     return countWorkspaceRows(workspaceTree.value, sessionFilters.value.statuses.includes('archived') || group === 'worktree' || (group === 'layout' && sessionLayout.value === 'tree'));
   });
   const workspaceCounts = computed(() => ({ shown: countWorkspaceRows(workspaceRows.value), total: workspaceTotal.value }));
-  const projectNodes = computed(() => workspaceProjectNodes(workspaceTree.value));
+  const projectNodes = computed(() => workspaceProjectNodes(workspaceTree.value, scopedTree.value));
   const all = computed(() => buildTree(sources.value, 'all', '', false, today.value));
 
   const failureSince = new Map<string, number>();

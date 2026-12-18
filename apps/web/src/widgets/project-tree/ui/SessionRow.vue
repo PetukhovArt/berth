@@ -142,7 +142,7 @@ async function confirmDelete() {
     <template v-else>
       <VRowButton
         :tabindex="workspace ? -1 : undefined"
-        v-tooltip="`${session.name} — ${label}`"
+        v-tooltip="[session.name, workspace ? where : null, label].filter(Boolean).join(' · ')"
         class="row status-host"
         :active="workspace && active"
         data-testid="session-row"

@@ -9,7 +9,7 @@ import { VButton, VInputText, VPopover, VSelect, VSelectButton } from '../../../
 
 import MultiFilterSelect from '../../../shared/ui/MultiFilterSelect.vue';
 
-const props = defineProps<{ projects: { id: string; name: string }[] }>();
+const props = defineProps<{ caption?: boolean; projects: { id: string; name: string }[] }>();
 const draft = ref<SessionView | null>(null);
 const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
 const shown = ref(false);
@@ -60,8 +60,8 @@ function remove() {
 </script>
 
 <template>
-  <VButton size="small" severity="secondary" outlined class="filters-trigger vr-compact-icon" :aria-label="filterCount ? t('workbench.sessionView.filtersWithCount', { count: filterCount }) : t('workbench.sessionView.filters')" :aria-expanded="shown" aria-haspopup="dialog" data-testid="session-filter-options" @click="popover?.toggle($event)">
-    <template #icon><SlidersHorizontal :size="14" aria-hidden="true" /><span v-if="filterCount" class="filter-dot" aria-hidden="true" data-testid="session-filters-active" /></template>
+  <VButton size="small" severity="secondary" outlined :class="['filters-trigger', caption ? 'captioned' : 'vr-compact-icon']" :label="caption ? [t('workbench.filter'), filterCount || ''].join(' ').trim() : undefined" :aria-label="filterCount ? t('workbench.sessionView.filtersWithCount', { count: filterCount }) : t('workbench.sessionView.filters')" :aria-expanded="shown" aria-haspopup="dialog" data-testid="session-filter-options" @click="popover?.toggle($event)">
+    <template #icon><SlidersHorizontal :size="14" aria-hidden="true" /><span v-if="filterCount && !caption" class="filter-dot" aria-hidden="true" data-testid="session-filters-active" /></template>
   </VButton>
   <VPopover ref="popover" @show="shown = true" @hide="shown = false; draft = null">
   <div class="session-controls" data-testid="session-view-controls">
@@ -102,6 +102,7 @@ function remove() {
   width: min(300px, calc(100vw - 32px));
 }
 .filters-trigger { position: relative; flex: none; }
+.captioned { gap: 3px; padding-inline: var(--vr-space-1); }
 .filter-dot { position: absolute; inset-block-start: 4px; inset-inline-end: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--vr-color-accent); }
 
 .controls {

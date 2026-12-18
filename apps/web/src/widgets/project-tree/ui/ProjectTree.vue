@@ -129,16 +129,25 @@ function directoryRange(grip: HTMLElement): [number, number] {
   return [controls.value!.getBoundingClientRect().bottom, grip.parentElement!.getBoundingClientRect().bottom - directoryHead.value!.offsetHeight - grip.offsetHeight];
 }
 const rootEl = useTemplateRef<HTMLElement>('rootEl');
+const positions = new Map<string, number>();
+watch(activeTab, (next, prev) => {
+  const scrollers = () => rootEl.value?.querySelectorAll<HTMLElement>('[data-workspace-scroll]');
+  scrollers()?.forEach((el) => positions.set(`${prev}:${el.dataset.workspaceScroll}`, el.scrollTop));
+  void nextTick(() => {
+    if (activeTab.value === next) scrollers()?.forEach((el) => { el.scrollTop = positions.get(`${next}:${el.dataset.workspaceScroll}`) ?? 0; });
+  });
+}, { flush: 'sync' });
 const panes = useTemplateRef<InstanceType<typeof WorkspacePanes>>('panes');
 const viewLabel = computed(() => tabCount(activeTab.value)?.label ?? '');
 const searchLabel = computed(() => activeTab.value === 'sessions' ? t('workbench.workspaceSearch') : t('workbench.viewSearch', { view: viewLabel.value }));
 const sessionCount = computed(() => workspaceCounts.value.shown === workspaceCounts.value.total ? String(workspaceCounts.value.shown) : `${workspaceCounts.value.shown}/${workspaceCounts.value.total}`);
+const listLabel = computed(() => activeSessionView.value.name || t(activeSessionView.value.id === 'projects' ? 'workbench.sessionView.byProject' : activeSessionView.value.id === 'active' ? 'workbench.sessionView.active' : 'workbench.sessionView.recent'));
 const filterTitle = computed(() => {
   const shortcut = shortcutLabel('sidebar.search');
   return shortcut ? `${searchLabel.value} (${shortcut})` : searchLabel.value;
 });
 useInboxSidebarContext(() => {
-  const tab = treeTab.value, query = treeQuery.value, expanded = directory.value, percent = panes.value?.percent;
+  const tab = treeTab.value, query = treeQuery.value, expanded = directory.value, manual = panes.value?.manual;
   const layout = sessionLayout.value, savedView = activeSessionViewId.value, filters = sessionQuickFilters.value;
   const scroll = new Map(Array.from(rootEl.value?.querySelectorAll<HTMLElement>('[data-workspace-scroll]') ?? [], (el) => [el.dataset.workspaceScroll, el.scrollTop]));
   return () => {
@@ -149,7 +158,7 @@ useInboxSidebarContext(() => {
     activeSessionViewId.value = savedView;
     sessionQuickFilters.value = filters;
     void nextTick(() => {
-      if (panes.value && percent !== undefined) panes.value.percent = percent;
+      if (panes.value && manual !== undefined) panes.value.manual = manual;
       rootEl.value?.querySelectorAll<HTMLElement>('[data-workspace-scroll]').forEach((el) => { el.scrollTop = scroll.get(el.dataset.workspaceScroll) ?? 0; });
     });
   };
@@ -189,7 +198,7 @@ const moreItems = computed(() => {
     <div class="filter-row">
     <label class="filter">
       <Search :size="14" class="filter-glyph" aria-hidden="true" />
-      <UiInput ref="filterInput" class="filter-field vr-outline-field" size="small" v-model="treeQuery" v-tooltip="filterTitle" :placeholder="t('common.search')" :aria-label="searchLabel" data-testid="tree-filter" @keydown.esc="clearFilter" />
+      <UiInput ref="filterInput" class="filter-field vr-outline-field" size="small" v-model="treeQuery" v-tooltip="filterTitle" :placeholder="searchLabel" :aria-label="searchLabel" data-testid="tree-filter" @keydown.esc="clearFilter" />
       <VButton v-if="treeQuery" class="icon filter-clear" text severity="secondary" size="small" :aria-label="t('workbench.clearFilter')" data-testid="tree-filter-clear" @click="clearFilterButton">
         <template #icon><X :size="14" /></template>
       </VButton>
@@ -198,7 +207,7 @@ const moreItems = computed(() => {
     </div>
     <div v-if="shownTabs.length > 1" class="head">
       <div class="tabs-box">
-        <div v-if="shownTabs.length > 1" class="tabs" :data-n="shownTabs.length" :data-large-count="shownTabs.some(tab => (tab.count ?? 0) > 99)">
+        <div v-if="shownTabs.length > 1" class="tabs">
           <VSelect class="compact-view" :model-value="activeTab" :options="tabOptions" option-label="label" option-value="value" :aria-label="t('workbench.workspaceView')" data-testid="workspace-view" @update:model-value="selectTab" />
           <VSelectButton variant="navigation" class="tabs-select" :model-value="activeTab" :options="tabOptions" :label="t('workbench.workspaceView')" @update:model-value="selectTab">
             <template #option="{ option }">
@@ -214,8 +223,9 @@ const moreItems = computed(() => {
     <WorkspacePanes ref="panes" :label="viewLabel" :inbox-enabled="workspace" :projects-open="directory" @focus-search="filterInput?.focus()">
       <template #default="{ bodyCollapsed }">
       <div v-if="workspace" ref="controls" class="view-controls">
+        <span class="view-label" v-tooltip="listLabel">{{ listLabel }}</span>
         <span class="result-count" :aria-label="t('workbench.sessionCount', { count: sessionCount })" data-testid="workspace-session-count">{{ sessionCount }}</span>
-        <SessionViewControls :projects="projectOptions" />
+        <SessionViewControls caption :projects="projectOptions" />
       </div>
       <div v-if="workspace" v-show="!bodyCollapsed && (!directory || directoryHeight < 100)" class="scroll" :style="directory ? { flexGrow: 100 - directoryHeight } : undefined" data-workspace-scroll="sessions"><WorkspaceSessions /></div>
       <WorkspaceDivider v-if="workspace && directory && !bodyCollapsed" v-model="directoryHeight" lower :restore="lastHeight" @commit="rememberHeight" controls="workspace-projects" :label="t('workbench.projectsHeight')" :range="directoryRange" data-testid="workspace-projects-divider" />
@@ -240,10 +250,11 @@ const moreItems = computed(() => {
       <ExplorerTree
         v-show="workspace || activeTab !== 'sessions' || !treeShown || projectsOpen"
         :nodes="workspace ? projectNodes : nodes"
-        :storage-key="`berth.tree.expanded.${activeTab}`"
+        :directory="workspace"
+        :storage-key="workspace ? 'berth.tree.expanded.directory' : `berth.tree.expanded.${activeTab}`"
         :label="t('workbench.tree')"
         :selected="selected"
-        :reveal-all="filtering || (activeTab === 'sessions' && sessionFiltersActive)"
+        :reveal-all="!workspace && (filtering || (activeTab === 'sessions' && sessionFiltersActive))"
         test-id="explorer-tree"
         @open="openLeaf"
       >
@@ -412,6 +423,7 @@ const moreItems = computed(() => {
 }
 
 .filter-glyph {
+  z-index: 1;
   inset-inline-start: var(--vr-space-2);
   pointer-events: none;
 }
@@ -456,28 +468,21 @@ const moreItems = computed(() => {
 }
 
 .compact-view { display: none; width: 100%; min-width: 0; }
-@container tabs (max-width: 20em) {
+@container tabs (max-width: 248px) {
   .tabs .compact-view { display: flex; }
   .tabs .tabs-select { display: none; }
 }
-@container tabs (max-width: 24em) {
-  .tabs[data-n='4'] .compact-view { display: flex; }
-  .tabs[data-n='4'] .tabs-select { display: none; }
+@container tabs (max-width: 322px) {
+  .tabs-select :deep([data-testid^='tree-tab-count-']) { display: none; }
+  .tabs-select { --vr-segmented-pad: 1px; }
 }
-@container tabs (max-width: 27em) {
-  .tabs[data-n='4'][data-large-count='true'] .compact-view { display: flex; }
-  .tabs[data-n='4'][data-large-count='true'] .tabs-select { display: none; }
-}
-@container tabs (max-width: 23em) {
-  .tabs[data-large-count='true'] .compact-view { display: flex; }
-  .tabs[data-large-count='true'] .tabs-select { display: none; }
-}
+.view-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
 .directory-head { border-top: 1px solid var(--vr-color-border); }
 .scroll[data-workspace-scroll="sessions"], #workspace-projects { padding-block: 0; }
 [data-workspace-scroll="sessions"]::after, #workspace-projects::after { content: ''; display: block; height: var(--vr-space-2); }
 .sidebar-channels { flex: 0 1 auto; min-height: 0; max-height: min(30%, 14em); margin: 0 var(--vr-space-1); overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--vr-color-border); }
-.view-controls { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--vr-space-1); min-height: 30px; padding-inline: var(--vr-space-2); }
-.result-count { color: var(--vr-color-text-muted); font-size: var(--vr-font-size-xs); font-variant-numeric: tabular-nums; }
+.view-controls { display: flex; flex: none; align-items: center; gap: var(--vr-space-1); min-height: 30px; padding-inline: var(--vr-space-2); }
+.result-count { margin-inline-end: auto; color: var(--vr-color-text-muted); font-size: var(--vr-font-size-xs); font-variant-numeric: tabular-nums; }
 
 .icon {
   flex: none;
