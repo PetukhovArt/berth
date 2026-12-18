@@ -66,7 +66,9 @@ function onWheel(event: WheelEvent) {
 const acp = props.harness === 'acp' ? useChat(props.sessionId) : null;
 const harness = computed<Harness | null>(() => (props.harness === 'acp' ? null : props.harness));
 const transcript = shallowRef<TranscriptMessage[]>([]);
-const messages = computed(() => acp?.messages.value ?? transcript.value);
+const panelVisible = shallowRef(props.panel?.isVisible ?? true);
+const liveMessages = computed(() => acp?.messages.value ?? transcript.value);
+const messages = computed<TranscriptMessage[]>((previous) => !panelVisible.value && previous ? previous : liveMessages.value);
 const loadingTranscript = shallowRef(!acp);
 const loading = computed(() => acp?.loading.value ?? loadingTranscript.value);
 const error = shallowRef<string | null>(null);
@@ -332,7 +334,6 @@ async function restoreChatReading(saved: ReturnType<typeof chatReading>, stillCu
 
 useInboxChatContext(props.panelId, () => ({ ...chatReading(), draft: composer.value?.snapshotDraft() }));
 const returning = computed(() => inboxChatReturn.value?.panel === props.panelId ? inboxChatReturn.value?.state : undefined);
-let returned = false;
 let restoring: typeof returning.value;
 async function restoreInboxReading() {
   const saved = returning.value;
@@ -341,7 +342,6 @@ async function restoreInboxReading() {
   try {
     if (!await restoreChatReading(saved, () => shown && returning.value === saved)) return;
     if (saved.draft) composer.value?.returnToDraft(saved.draft);
-    returned = true;
     inboxChatReturn.value = null;
   } finally {
     if (restoring === saved) restoring = undefined;
@@ -373,7 +373,6 @@ async function jumpToLatest() {
 async function resumeVisibleChat() {
   await nextTick();
   if (returning.value) await restoreInboxReading();
-  else if (!returned) await toBottom();
   if (!shown || !stale) return;
   stale = false;
   void load();
@@ -384,7 +383,6 @@ function syncVisibility() {
   if (next === shown) return;
   shown = next;
   if (shown) void resumeVisibleChat();
-  else returned = false;
 }
 
 watch(
@@ -397,10 +395,13 @@ watch(
 
 onMounted(() => {
   drainRestored();
-  if (acp) void toBottom();
+  if (acp && !loading.value) void toBottom();
   const element = section.value;
   if (!element) return;
-  visibility = props.panel?.onDidVisibilityChange(syncVisibility);
+  visibility = props.panel?.onDidVisibilityChange(() => {
+    panelVisible.value = props.panel?.isVisible ?? true;
+    syncVisibility();
+  });
   observer = new IntersectionObserver((entries) => {
     const entry = entries.at(-1);
     if (!entry) return;
@@ -526,10 +527,7 @@ async function closeSubagent() {
 }
 
 watch(messages, async () => {
-  if (!acp) return;
-  const el = scroller.value;
-  if (!el || el.scrollHeight - el.scrollTop - el.clientHeight >= PIN_PX) return;
-  await toBottom();
+  if (acp && panelVisible.value && !latest.away.value) await toBottom();
 });
 
 watch(
@@ -606,7 +604,7 @@ onBeforeUnmount(() => {
       <SubagentStrip v-if="stripAgents.length" class="column" :agents="stripAgents" :now="now" @open="openSubagent" />
       <ChatFindBar v-if="find.open.value" ref="findBar" v-model="find.query.value" :index="find.index.value" :total="find.total.value" @step="find.step" @close="find.hide" />
       <VMessage v-if="retiredGemini" class="column" severity="info" size="small" data-testid="retired-gemini-chat">{{ t('chat.retiredGemini') }}</VMessage>
-      <ChatComposer v-else-if="terminal" ref="composer" :panel-id="panelId" :messages="messages" :suggestion="suggestion" :model-chip="modelChip" :sending="sending" :slash-source="slashSource" :stop="turnRunning ? stop : null" :send="submit" :quotes="quotes" :caps="acp?.session.value?.caps ?? null" :options="acp?.session.value?.options ?? []" :mcp="acp?.session.value?.mcp ?? []" :refresh-mcp="refreshMcp" :control-mcp="controlMcp" :worktree-id="agent?.worktree_id ?? null" :context="context" @unquote="(label) => terminal && removePromptQuote(terminal, label)" @option="(id, value) => acp?.setOption(id, value).catch(fail)" />
+      <ChatComposer v-else-if="terminal" ref="composer" :panel-id="panelId" :messages="liveMessages" :suggestion="suggestion" :model-chip="modelChip" :sending="sending" :slash-source="slashSource" :stop="turnRunning ? stop : null" :send="submit" :quotes="quotes" :caps="acp?.session.value?.caps ?? null" :options="acp?.session.value?.options ?? []" :mcp="acp?.session.value?.mcp ?? []" :refresh-mcp="refreshMcp" :control-mcp="controlMcp" :worktree-id="agent?.worktree_id ?? null" :context="context" @unquote="(label) => terminal && removePromptQuote(terminal, label)" @option="(id, value) => acp?.setOption(id, value).catch(fail)" />
       <template v-if="column.box.value && !column.phone.value">
         <div
           v-for="edge in COLUMN_EDGES"

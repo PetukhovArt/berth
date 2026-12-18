@@ -8,7 +8,8 @@ export function useJumpToLatest(scroller: Readonly<ShallowRef<HTMLElement | null
 
   const measure = () => {
     const el = scroller.value;
-    away.value = !!el && el.scrollHeight - el.scrollTop - el.clientHeight >= pinPx;
+    if (!el?.clientHeight) return;
+    away.value = el.scrollHeight - el.scrollTop - el.clientHeight >= pinPx;
     if (!away.value) unseen.value = false;
   };
 
@@ -21,7 +22,6 @@ export function useJumpToLatest(scroller: Readonly<ShallowRef<HTMLElement | null
       el.addEventListener('scroll', measure, { passive: true });
       resize = new ResizeObserver(measure);
       resize.observe(el);
-      measure();
     },
     { immediate: true, flush: 'post' },
   );

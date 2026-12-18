@@ -45,7 +45,7 @@ export function workspaceSessionRows(nodes: readonly WorkNode[], sources: Source
       const providerMark = provider && (profileFamily(provider) ?? provider);
       const title = session?.name ?? node.label;
       const agentLabel = providerMark && Object.hasOwn(AGENT_KIND_LABEL, providerMark) ? AGENT_KIND_LABEL[providerMark as AgentKind] : undefined;
-      if (!matchesWords(query, [title, context, providerMark, agentLabel, node.data?.workItem, external?.cwd].filter(Boolean).join(' '))) return [];
+      if (query && !matchesWords(query, [title, context, providerMark, agentLabel, node.data?.workItem, external?.cwd].filter(Boolean).join(' '))) return [];
       return [{ ...node, label: title, data: { ...node.data, context, providerMark, shown: title } }];
     });
   }

@@ -266,13 +266,13 @@ const moreItems = computed(() => {
             :coordinator="node.data.coordinator"
             :active="node.data.session.key === selected"
             :where="node.data.where"
-            :when="node.data.when"
+            :when="node.data.when?.()"
             :background="!opened.has(node.data.session.key)"
             @open="(split) => node.data?.session && sessions.openSession(node.data.session, undefined, false, split)"
             @open-conversation="node.data.linked && sessions.openLinkedConversation(node.data.session, node.data.linked)"
           />
-          <ExternalSessionRow v-else-if="node.kind === 'external' && node.data?.external" :session="node.data.external" :when="node.data.when" :where="node.data.where" :active="node.id.replace(/^recent:/, '') === dock.activeKey.value" @open="(split) => node.data?.external && sessions.openExternal(node.data.external, split)" />
-          <EndedRow v-else-if="node.kind === 'ended-session' && node.data?.session" :session="node.data.session" :where="node.data.where" :shown="node.data.shown" :when="node.data.when" />
+          <ExternalSessionRow v-else-if="node.kind === 'external' && node.data?.external" :session="node.data.external" :when="node.data.when?.()" :where="node.data.where" :active="node.id.replace(/^recent:/, '') === dock.activeKey.value" @open="(split) => node.data?.external && sessions.openExternal(node.data.external, split)" />
+          <EndedRow v-else-if="node.kind === 'ended-session' && node.data?.session" :session="node.data.session" :where="node.data.where" :shown="node.data.shown" :when="node.data.when?.()" />
           <ArchivedRow v-else-if="node.kind === 'archived' && node.data?.session" :session="node.data.session" :where="node.data.where" />
           <ArchivedExternalRow v-else-if="node.kind === 'archived-external' && node.data?.external" :session="node.data.external" @open="(split) => node.data?.external && sessions.openExternal(node.data.external, split)" />
           <div v-else-if="node.kind === 'review-state' && node.data?.reviewState" v-tooltip="node.data.reviewState.error ?? undefined" class="review-state" :data-error="!!node.data.reviewState.error" role="status" data-testid="review-state">

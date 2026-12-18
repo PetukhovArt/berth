@@ -3,6 +3,7 @@ import { rowLayout } from './rowLayout';
 
 interface Options<T> {
   root: Readonly<Ref<HTMLElement | null>>;
+  viewport?: (root: HTMLElement) => HTMLElement | null;
   items: Readonly<Ref<readonly T[]>>;
   key: (item: T) => string;
   estimate: (item: T) => number;
@@ -23,7 +24,7 @@ export function useVirtualRows<T>(opts: Options<T>) {
   const elements = new Map<string, HTMLElement>();
   const elementKeys = new WeakMap<Element, string>();
   const sizes = shallowRef(new Map<string, number>());
-  const top = shallowRef(0);
+  const top = shallowRef<number>();
   const height = shallowRef(640);
   const focused = shallowRef<string>();
   const dragged = shallowRef<string>();
@@ -52,8 +53,9 @@ export function useVirtualRows<T>(opts: Options<T>) {
     const items = opts.items.value;
     const indices = new Set<number>();
     const overscan = Math.max(160, height.value * 0.6);
-    const start = active.value ? at(top.value - overscan) : 0;
-    const end = active.value ? Math.min(items.length, at(top.value + height.value + overscan) + 1) : items.length;
+    const offset = top.value ?? (stickToEnd() ? Math.max(0, total - height.value) : 0);
+    const start = active.value ? at(offset - overscan) : 0;
+    const end = active.value ? Math.min(items.length, at(offset + height.value + overscan) + 1) : items.length;
     for (let i = start; i < end; i++) indices.add(i);
     if (active.value) {
       for (const key of [focused.value, dragged.value, target.value, ...(opts.pinned?.() ?? [])]) {
@@ -75,11 +77,12 @@ export function useVirtualRows<T>(opts: Options<T>) {
     if (!box || !box.clientHeight || target.value !== undefined) return;
     const stick = stickToEnd();
     const held = reading && Math.abs(box.scrollTop - reading.scroll) <= 1 ? prev.byKey.get(reading.key) : undefined;
-    const i = held ?? prev.at(top.value);
+    const offset = top.value ?? 0;
+    const i = held ?? prev.at(offset);
     const key = prev.keys[i];
     const j = key !== undefined ? next.byKey.get(key) : undefined;
     const delta = j !== undefined ? next.starts[j]! - prev.starts[i]! : 0;
-    if (!stick && (!delta || top.value + height.value <= 0)) return;
+    if (!stick && (!delta || offset + height.value <= 0)) return;
     const origin = box.scrollTop;
     void nextTick(() => {
       if (!box || target.value !== undefined || Math.abs(box.scrollTop - origin) > 1) return;
@@ -126,7 +129,7 @@ export function useVirtualRows<T>(opts: Options<T>) {
   watch(opts.root, root => {
     cleanup?.();
     if (!root) return;
-    box = scrollParent(root);
+    box = opts.viewport?.(root) ?? scrollParent(root);
     const events = new AbortController();
     const options = { signal: events.signal, passive: true };
     const scrollTarget = box === document.scrollingElement ? window : box;
@@ -154,7 +157,6 @@ export function useVirtualRows<T>(opts: Options<T>) {
     });
     viewport.observe(root);
     if (root !== box) viewport.observe(box);
-    sync();
     cleanup = () => {
       events.abort();
       viewport.disconnect();
@@ -165,6 +167,18 @@ export function useVirtualRows<T>(opts: Options<T>) {
   async function reveal(key: string, align: ScrollLogicalPosition = 'nearest') {
     const request = ++revealId;
     reading = undefined;
+    if (align === 'nearest' && active.value && top.value !== undefined && elements.has(key)) {
+      const index = layout.value.byKey.get(key);
+      const size = sizes.value.get(key);
+      if (index !== undefined && size !== undefined) {
+        const start = layout.value.starts[index]! - top.value;
+        const end = start + size - height.value;
+        if (start >= 0 && end <= 0) {
+          target.value = undefined;
+          return true;
+        }
+      }
+    }
     target.value = key;
     await nextTick();
     if (request !== revealId) return false;

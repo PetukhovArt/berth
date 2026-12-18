@@ -56,7 +56,8 @@ type FeedRow = ChatBlock
   | { type: 'working'; key: string }
   | { type: 'queued'; key: string; prompt: AcpQueuedPrompt };
 
-const rows = computed(() => {
+const rows = computed<readonly FeedRow[]>(() => {
+  if (!props.notes.length && !props.queued.length && props.workingSince === null) return visibleBlocks.value;
   const notesAfter = new Map<string, FeedNote[]>();
   for (const note of props.notes) {
     const notes = notesAfter.get(note.afterKey);
@@ -111,6 +112,7 @@ function trackFocusOut(event: FocusEvent) {
 const GAP = 14;
 const { entries, tail, measure, reveal, active } = useVirtualRows({
   root: feed,
+  viewport: root => root.parentElement,
   items: rows,
   key: (row) => row.key,
   estimate,

@@ -112,7 +112,7 @@ export function projectSessionView(nodes: readonly WorkNode[], states: ReadonlyM
   const leaf = (row: Row, prefix = '', path = row.path): WorkNode => ({
     ...row.node,
     id: prefix + row.node.id,
-    data: { ...row.node.data, ...(row.node.data?.session ? { shown: row.node.data.shown ?? row.node.data.session.name } : {}), where: path, when: date(row.at) },
+    data: { ...row.node.data, ...(row.node.data?.session ? { shown: row.node.data.shown ?? row.node.data.session.name } : {}), where: path, when: () => date(row.at) },
   });
   const visible = rows.filter((row) => row.status !== 'archived' || filters.statuses.includes('archived')).sort(order);
   const groups = (keyer: (row: Row) => string, label: (key: string) => string): WorkNode[] => {

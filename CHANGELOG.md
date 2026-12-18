@@ -8,6 +8,7 @@
 
 - Changed history tabs to keep the session name visible while viewing changes.
 - Changed long conversations and sidebar trees to render only nearby rows while scrolling.
+- Changed background chats to catch up on screen when opened without moving the reader away from the current message.
 - Changed model labels to follow the shared family catalog. Astra now shows Max, Sol shows Pro and Terra shows Balanced.
 
 - Changed Antigravity chat controls to show the tightest limit from each group in one compact button
