@@ -75,14 +75,17 @@
 }
 
 :root .vr-segmented-nav {
-  gap: var(--vr-space-1);
-  border: 0;
-  background: transparent;
+  gap: 0;
+  padding: 2px;
+  border: 1px solid var(--vr-color-border);
+  border-radius: var(--vr-radius-lg);
+  background: var(--vr-color-surface-sunken);
 }
 
 :root .vr-segmented-nav .p-togglebutton {
   --vr-nav-radius: var(--vr-radius-md);
-  flex: 0 1 auto;
+  position: relative;
+  flex: 1 1 0;
   margin: 0;
   border: 1px solid transparent;
   border-radius: var(--vr-radius-sm);
@@ -92,6 +95,15 @@
 
 :root .vr-segmented-nav .p-togglebutton:is(:first-child, :last-child, :not(:first-child):not(:last-child)) {
   border-radius: var(--vr-nav-radius);
+}
+
+:root .vr-segmented-nav .p-togglebutton:not(:last-child):not([aria-pressed='true'])::after {
+  content: '';
+  position: absolute;
+  inset-block: 22%;
+  inset-inline-end: 0;
+  width: 1px;
+  background: var(--vr-color-border);
 }
 
 :root .vr-segmented-nav .p-togglebutton:not([aria-pressed='true']):hover {

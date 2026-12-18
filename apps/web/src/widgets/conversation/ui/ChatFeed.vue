@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, shallowRef, useTemplateRef } from 'vue';
 import { Check, LoaderCircle } from '../../../shared/ui/icons';
 import { VMessage, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { useVirtualRows } from '../../../shared/ui/virtual-rows/useVirtualRows';
 import { worktreeOf } from '../../../features/session-view-switch';
 import RichContent from '../../../shared/ui/rich-content/RichContent.vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
@@ -38,6 +39,8 @@ const props = withDefaults(
     workingSince?: number | null;
     queued?: readonly AcpQueuedPrompt[];
     canSendNow?: boolean;
+    renderAll?: boolean;
+    stickToEnd?: boolean;
   }>(),
   { place: '', panelId: undefined, agentId: null, checkpointOf: () => new Map(), rewindOf: () => new Map(), spoken: () => new Set(), subagentsOpenable: true, found: null, notes: () => [], workingSince: null, queued: () => [] },
 );
@@ -45,15 +48,107 @@ const emit = defineEmits<{ restored: [];openSubagent: [callId: string]; editQueu
 
 const { t, formatDate } = useI18n();
 const phone = useIsPhone();
-const visibleBlocks = computed(() => !phone.value && props.panelId && worktreeOf(props.panelId) ? props.blocks.filter((block) => block.type !== 'files') : props.blocks);
-const notesAfter = (key: string) => props.notes.filter((note) => note.afterKey === key);
-const working = computed(() => (props.workingSince === null ? null : durationLabel(Math.max(0, Math.round((props.now - props.workingSince) / 1000)))));
+const inlineFiles = computed(() => phone.value || !props.panelId || !worktreeOf(props.panelId));
+const visibleBlocks = computed(() => inlineFiles.value ? props.blocks : props.blocks.filter((block) => block.type !== 'files'));
+const working = computed(() => (props.workingSince === null ? '' : durationLabel(Math.max(0, Math.round((props.now - props.workingSince) / 1000)))));
+
+type FeedRow = ChatBlock
+  | { type: 'note'; key: string; note: FeedNote }
+  | { type: 'working'; key: string }
+  | { type: 'queued'; key: string; prompt: AcpQueuedPrompt };
+
+const rows = computed<readonly FeedRow[]>(() => {
+  if (!props.notes.length && !props.queued.length && props.workingSince === null) return visibleBlocks.value;
+  const notesAfter = new Map<string, FeedNote[]>();
+  for (const note of props.notes) {
+    const notes = notesAfter.get(note.afterKey);
+    if (notes) notes.push(note);
+    else notesAfter.set(note.afterKey, [note]);
+  }
+  const next: FeedRow[] = [];
+  for (const block of visibleBlocks.value) {
+    next.push(block);
+    for (const note of notesAfter.get(block.key) ?? []) next.push({ type: 'note', key: `note-${note.id}`, note });
+  }
+  if (props.workingSince !== null) next.push({ type: 'working', key: 'working' });
+  for (const prompt of props.queued) next.push({ type: 'queued', key: `queued-${prompt.id}`, prompt });
+  return next;
+});
+
+function estimate(row: FeedRow): number {
+  if (row.type === 'prompt' || row.type === 'message') return 40 + Math.min(Math.ceil(row.message.text.length / 80), 24) * 20;
+  if (row.type === 'files') return 35 + row.files.length * 30;
+  if (row.type === 'queued') return 70;
+  if (row.type === 'subagents' || row.type === 'tools') return 39;
+  return 23;
+}
+
+const feed = useTemplateRef<HTMLOListElement>('feed');
+const focusWithin = shallowRef(false);
+const expanded = shallowRef<ReadonlySet<string>>(new Set());
+const editingQueued = shallowRef<ReadonlySet<string>>(new Set());
+const interactionKey = shallowRef<string>();
+
+function toggleKey(keys: ReadonlySet<string>, key: string, value: boolean) {
+  const next = new Set(keys);
+  if (value) next.add(key);
+  else next.delete(key);
+  return next;
+}
+
+function trackInteraction(event: Event) {
+  const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-feed-key]') : null;
+  if (row && feed.value?.contains(row)) interactionKey.value = row.dataset.feedKey;
+}
+
+function trackFocusIn(event: FocusEvent) {
+  focusWithin.value = true;
+  trackInteraction(event);
+}
+
+function trackFocusOut(event: FocusEvent) {
+  focusWithin.value = event.relatedTarget instanceof Node && !!feed.value?.contains(event.relatedTarget);
+}
+
+const GAP = 14;
+const { entries, tail, measure, reveal, active } = useVirtualRows({
+  root: feed,
+  viewport: root => root.parentElement,
+  items: rows,
+  key: (row) => row.key,
+  estimate,
+  gap: GAP,
+  all: () => !!props.renderAll || focusWithin.value,
+  pinned: () => [interactionKey.value, ...editingQueued.value],
+  stickToEnd: () => !!props.stickToEnd && !props.renderAll && !focusWithin.value,
+});
+
+async function revealLatest() {
+  const last = rows.value.at(-1);
+  if (!last || !active.value) return false;
+  await reveal(last.key, 'end');
+  return true;
+}
+
+defineExpose({ reveal, revealLatest });
 </script>
 
 <template>
-  <ol class="messages" data-testid="conversation-messages">
-    <template v-for="block in visibleBlocks" :key="block.key">
-      <li class="block" :data-block="block.type" :data-key="block.key" :data-found="block.key === found || undefined">
+  <ol ref="feed" class="messages" role="list" :data-virtual="active || undefined" data-testid="conversation-messages" @click.capture="trackInteraction" @focusin="trackFocusIn" @focusout="trackFocusOut">
+    <template v-for="{ item: block, index, key, before } in entries" :key="key">
+      <li v-if="before > 0" class="spacer" aria-hidden="true" role="presentation" :style="{ height: `${before}px` }" />
+      <li
+        :ref="(el) => measure(key, el)"
+        :class="block.type === 'note' ? 'note' : block.type === 'working' ? 'note working' : block.type === 'queued' ? 'block queued' : 'block'"
+        :style="{ marginBottom: index + 1 < rows.length ? `${GAP}px` : undefined }"
+        :aria-posinset="active ? index + 1 : undefined"
+        :aria-setsize="active ? rows.length : undefined"
+        :data-block="block.type"
+        :data-feed-key="key"
+        :data-key="block.type === 'note' || block.type === 'working' || block.type === 'queued' ? undefined : key"
+        :data-found="key === found || undefined"
+        :data-testid="block.type === 'note' ? 'conversation-note' : block.type === 'working' ? 'conversation-working' : block.type === 'queued' ? 'conversation-queued' : undefined"
+      >
         <div v-if="block.type === 'prompt'" v-tooltip="block.message.at ? formatDate(block.message.at) : undefined" class="message" data-role="user" data-testid="conversation-message">
           <StoredAttachments v-if="block.message.attachments" :attachments="block.message.attachments" />
           <RichContent v-if="block.message.shell && block.message.markdown" class="shell" :data-shell="block.message.shell" :markdown="block.message.markdown" />
@@ -67,9 +162,19 @@ const working = computed(() => (props.workingSince === null ? null : durationLab
           <span>{{ agentLabel }}</span>
           <span v-if="block.seconds !== null" class="turn-time">· {{ durationLabel(block.seconds) }}</span>
         </div>
-        <ToolGroup v-else-if="block.type === 'tools'" :calls="block.calls" :seconds="block.seconds" :root="root" />
-        <SubagentGroup v-else-if="block.type === 'subagents'" :agents="block.callIds.flatMap((callId) => subagentOf.get(callId) ?? [])" :now="now" :openable="subagentsOpenable" @open="emit('openSubagent', $event)" />
+        <ToolGroup v-else-if="block.type === 'tools'" :calls="block.calls" :seconds="block.seconds" :root="root" :open="expanded.has(key)" @update:open="expanded = toggleKey(expanded, key, $event)" />
+        <SubagentGroup v-else-if="block.type === 'subagents'" :agents="block.callIds.flatMap((callId) => subagentOf.get(callId) ?? [])" :now="now" :openable="subagentsOpenable" :open="expanded.has(key)" @update:open="expanded = toggleKey(expanded, key, $event)" @open="emit('openSubagent', $event)" />
         <TurnFiles v-else-if="block.type === 'files'" :files="block.files" :root="root" :panel-id="panelId" />
+        <template v-else-if="block.type === 'note'">
+          <Check :size="13" />
+          <span>{{ block.note.text }}</span>
+          <code v-if="block.note.code">{{ block.note.code }}</code>
+        </template>
+        <template v-else-if="block.type === 'working'">
+          <LoaderCircle :size="13" class="spin" />
+          <span>{{ t('chat.working', { time: working }) }}</span>
+        </template>
+        <QueuedBubble v-else-if="block.type === 'queued'" :item="block.prompt" :editing="editingQueued.has(key)" @update:editing="editingQueued = toggleKey(editingQueued, key, $event)" :agent-label="agentLabel" :can-send-now="canSendNow" @edit="(id, text) => emit('editQueued', id, text)" @remove="emit('removeQueued', $event)" @send-now="emit('sendQueuedNow', $event)" />
         <VMessage v-else-if="block.message.diagnostic" :severity="block.message.diagnostic.kind === 'provider_retry' ? 'warn' : 'error'" size="small" :role="block.message.diagnostic.kind === 'provider_retry' ? 'status' : 'alert'" :aria-live="block.message.diagnostic.kind === 'provider_retry' ? 'polite' : 'assertive'" :data-diagnostic="block.message.diagnostic.kind" data-testid="conversation-provider-diagnostic">
           <strong>{{ t(block.message.diagnostic.kind === 'provider_retry' ? 'chat.providerDiagnostic.retry' : 'chat.providerDiagnostic.failed') }}</strong>
           {{ t(`chat.providerDiagnostic.${block.message.diagnostic.code}`) }}
@@ -80,19 +185,8 @@ const working = computed(() => (props.workingSince === null ? null : durationLab
           <RichContent v-else class="assistant" :markdown="block.message.text" :base-path="root ?? undefined" local-links streaming />
         </div>
       </li>
-      <li v-for="note in notesAfter(block.key)" :key="`note-${note.id}`" class="note" data-testid="conversation-note">
-        <Check :size="13" />
-        <span>{{ note.text }}</span>
-        <code v-if="note.code">{{ note.code }}</code>
-      </li>
     </template>
-    <li v-if="working" class="note working" data-testid="conversation-working">
-      <LoaderCircle :size="13" class="spin" />
-      <span>{{ t('chat.working', { time: working }) }}</span>
-    </li>
-    <li v-for="item in queued" :key="`queued-${item.id}`" class="block queued" data-testid="conversation-queued">
-      <QueuedBubble :item="item" :agent-label="agentLabel" :can-send-now="canSendNow" @edit="(id, text) => emit('editQueued', id, text)" @remove="emit('removeQueued', $event)" @send-now="emit('sendQueuedNow', $event)" />
-    </li>
+    <li v-if="tail > 0" class="spacer" aria-hidden="true" role="presentation" :style="{ height: `${tail}px` }" />
   </ol>
 </template>
 
@@ -100,11 +194,16 @@ const working = computed(() => (props.workingSince === null ? null : durationLab
 .messages {
   display: flex;
   flex-direction: column;
-  gap: 14px;
   margin-top: 0;
   margin-bottom: 0;
   padding: 0;
   list-style: none;
+  overflow-anchor: none;
+}
+
+.spacer {
+  flex: none;
+  pointer-events: none;
 }
 
 .messages :deep(.rich-content .body :is(p, ul, ol, dl, blockquote, h1, h2, h3, h4, h5, h6)) {

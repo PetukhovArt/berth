@@ -43,8 +43,10 @@ const dock = useSessionDock();
 const { shown: shownPanels } = useDock();
 const action = useAction();
 const scroller = useTemplateRef<HTMLElement>('scroller');
+const feed = useTemplateRef<InstanceType<typeof ChatFeed>>('feed');
 const column = useChatColumn(scroller);
 const latest = useJumpToLatest(scroller, PIN_PX);
+const jumpingToLatest = shallowRef(false);
 
 function edgeX(edge: ColumnEdge): number {
   const box = column.box.value;
@@ -64,7 +66,9 @@ function onWheel(event: WheelEvent) {
 const acp = props.harness === 'acp' ? useChat(props.sessionId) : null;
 const harness = computed<Harness | null>(() => (props.harness === 'acp' ? null : props.harness));
 const transcript = shallowRef<TranscriptMessage[]>([]);
-const messages = computed(() => acp?.messages.value ?? transcript.value);
+const panelVisible = shallowRef(props.panel?.isVisible ?? true);
+const liveMessages = computed(() => acp?.messages.value ?? transcript.value);
+const messages = computed<TranscriptMessage[]>((previous) => !panelVisible.value && previous ? previous : liveMessages.value);
 const loadingTranscript = shallowRef(!acp);
 const loading = computed(() => acp?.loading.value ?? loadingTranscript.value);
 const error = shallowRef<string | null>(null);
@@ -146,7 +150,7 @@ const findBar = useTemplateRef<InstanceType<typeof ChatFindBar>>('findBar');
 const stripAgents = computed(() => (stripVisible(roster.value.current, now.value) ? roster.value.current : []));
 const openedCall = shallowRef<string | null>(null);
 const opened = computed(() => (openedCall.value ? subagentOf.value.get(openedCall.value) : undefined));
-let savedScroll = 0;
+let savedSubagentReading: ReturnType<typeof chatReading> | undefined;
 const checkpointOf = computed(() => new Map([...checkpointsByPrompt(messages.value, checkpoints.value)].filter(([, checkpoint]) => checkpoint.changed)));
 const composer = useTemplateRef<InstanceType<typeof ChatComposer>>('composer');
 watch([composer, quotes], ([input, next], [previousInput, previous]) => {
@@ -237,17 +241,29 @@ function firstMatch(row: HTMLElement, words: readonly string[]): DOMRect | null 
   return null;
 }
 
-function reveal(key: string, words: readonly string[]) {
+function chatRow(box: HTMLElement, key: string) {
+  return box.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
+}
+
+let revealRequest = 0;
+async function reveal(key: string, words: readonly string[]) {
   const box = scroller.value;
+  if (!box || !feed.value) return;
+  const current = ++revealRequest;
   const blockKey = blocks.value.find((block) => block.type === 'message' && block.sourceKeys?.includes(key))?.key ?? key;
-  const row = box ? [...box.querySelectorAll<HTMLElement>('[data-key]')].find((el) => el.dataset.key === blockKey) : undefined;
-  if (!box || !row) return;
+  found.value = blockKey;
+  clearTimeout(foundTimer);
+  if (!chatRow(box, blockKey)) await feed.value.reveal(blockKey, 'start');
+  if (current !== revealRequest) return;
+  const row = chatRow(box, blockKey);
+  if (!row) {
+    found.value = null;
+    return;
+  }
   const top = box.getBoundingClientRect().top;
   const match = row.offsetHeight > box.clientHeight ? firstMatch(row, words) : null;
   if (match) box.scrollTop += match.top - top - (box.clientHeight - match.height) / 2;
   else box.scrollTop += row.getBoundingClientRect().top - top - Math.max(0, (box.clientHeight - row.offsetHeight) / 2);
-  found.value = blockKey;
-  clearTimeout(foundTimer);
   foundTimer = setTimeout(() => (found.value = null), FOUND_MS);
 }
 
@@ -259,7 +275,7 @@ watch(
     const present = messages.value.some((message) => message.key === key);
     if (!present && !acp && reached.value !== key) return;
     seeking.value = null;
-    if (present) reveal(key, seekWords);
+    if (present) void reveal(key, seekWords);
   },
   { flush: 'post' },
 );
@@ -299,23 +315,37 @@ watch(
   { immediate: true },
 );
 
-useInboxChatContext(props.panelId, () => {
+function chatReading(): { key?: string; offset: number; top: number } {
   const box = scroller.value;
   const top = box?.getBoundingClientRect().top ?? 0;
   const row = box && [...box.querySelectorAll<HTMLElement>('[data-key]')].find((item) => item.getBoundingClientRect().bottom > top);
-  return { key: row?.dataset.key, offset: row ? row.getBoundingClientRect().top - top : 0, top: box?.scrollTop ?? 0, draft: composer.value?.snapshotDraft() };
-});
-const returning = computed(() => inboxChatReturn.value?.panel === props.panelId ? inboxChatReturn.value?.state : undefined);
-let returned = false;
-function restoreInboxReading() {
-  const saved = returning.value;
+  return { key: row?.dataset.key, offset: row ? row.getBoundingClientRect().top - top : 0, top: box?.scrollTop ?? 0 };
+}
+
+async function restoreChatReading(saved: ReturnType<typeof chatReading>, stillCurrent: () => boolean) {
   const box = scroller.value;
-  if (!saved || !shown || !box?.clientHeight || loading.value) return;
-  const row = saved.key ? box.querySelector<HTMLElement>(`[data-key="${CSS.escape(saved.key)}"]`) : null;
+  if (!box?.clientHeight) return false;
+  if (saved.key && !chatRow(box, saved.key)) await feed.value?.reveal(saved.key, 'start');
+  if (!stillCurrent()) return false;
+  const row = saved.key ? chatRow(box, saved.key) : null;
   box.scrollTop = row ? box.scrollTop + row.getBoundingClientRect().top - box.getBoundingClientRect().top - saved.offset : saved.top;
-  if (saved.draft) composer.value?.returnToDraft(saved.draft);
-  returned = true;
-  inboxChatReturn.value = null;
+  return true;
+}
+
+useInboxChatContext(props.panelId, () => ({ ...chatReading(), draft: composer.value?.snapshotDraft() }));
+const returning = computed(() => inboxChatReturn.value?.panel === props.panelId ? inboxChatReturn.value?.state : undefined);
+let restoring: typeof returning.value;
+async function restoreInboxReading() {
+  const saved = returning.value;
+  if (!saved || !shown || loading.value || restoring === saved) return;
+  restoring = saved;
+  try {
+    if (!await restoreChatReading(saved, () => shown && returning.value === saved)) return;
+    if (saved.draft) composer.value?.returnToDraft(saved.draft);
+    inboxChatReturn.value = null;
+  } finally {
+    if (restoring === saved) restoring = undefined;
+  }
 }
 watch([returning, loading, scroller, composer], restoreInboxReading, { flush: 'post' });
 
@@ -325,10 +355,24 @@ async function toBottom() {
   if (!returning.value && shown && el?.clientHeight && !found.value && !seeking.value && !find.open.value) el.scrollTop = el.scrollHeight;
 }
 
+async function jumpToLatest() {
+  if (jumpingToLatest.value) return;
+  const request = ++revealRequest;
+  clearTimeout(foundTimer);
+  found.value = null;
+  seeking.value = null;
+  jumpingToLatest.value = true;
+  try {
+    const virtual = await feed.value?.revealLatest();
+    if (request === revealRequest) latest.jump(virtual ? 'auto' : undefined);
+  } finally {
+    jumpingToLatest.value = false;
+  }
+}
+
 async function resumeVisibleChat() {
   await nextTick();
-  if (returning.value) restoreInboxReading();
-  else if (!returned) await toBottom();
+  if (returning.value) await restoreInboxReading();
   if (!shown || !stale) return;
   stale = false;
   void load();
@@ -339,7 +383,6 @@ function syncVisibility() {
   if (next === shown) return;
   shown = next;
   if (shown) void resumeVisibleChat();
-  else returned = false;
 }
 
 watch(
@@ -352,10 +395,13 @@ watch(
 
 onMounted(() => {
   drainRestored();
-  if (acp) void toBottom();
+  if (acp && !loading.value) void toBottom();
   const element = section.value;
   if (!element) return;
-  visibility = props.panel?.onDidVisibilityChange(syncVisibility);
+  visibility = props.panel?.onDidVisibilityChange(() => {
+    panelVisible.value = props.panel?.isVisible ?? true;
+    syncVisibility();
+  });
   observer = new IntersectionObserver((entries) => {
     const entry = entries.at(-1);
     if (!entry) return;
@@ -468,21 +514,20 @@ async function stop() {
 }
 
 function openSubagent(callId: string) {
-  savedScroll = scroller.value?.scrollTop ?? 0;
+  savedSubagentReading = chatReading();
   openedCall.value = callId;
 }
 
 async function closeSubagent() {
   openedCall.value = null;
   await nextTick();
-  if (scroller.value) scroller.value.scrollTop = savedScroll;
+  const saved = savedSubagentReading;
+  savedSubagentReading = undefined;
+  if (saved) await restoreChatReading(saved, () => !openedCall.value);
 }
 
 watch(messages, async () => {
-  if (!acp) return;
-  const el = scroller.value;
-  if (!el || el.scrollHeight - el.scrollTop - el.clientHeight >= PIN_PX) return;
-  await toBottom();
+  if (acp && panelVisible.value && !latest.away.value) await toBottom();
 });
 
 watch(
@@ -501,6 +546,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  revealRequest++;
   clearTimeout(copiedTimer);
   clearTimeout(foundTimer);
   observer?.disconnect();
@@ -550,15 +596,15 @@ onBeforeUnmount(() => {
           <ChatStates v-if="loading" class="column" state="loading" />
           <ChatStates v-else-if="shownError" class="column" state="error" :message="shownError" :can-show-terminal="!!terminal" :can-show-agent-log="!!acp" @retry="retry" @show-terminal="showViewInActivePanel('terminal')" @show-agent-log="agentLogFor = sessionId" />
           <ChatStates v-else-if="!messages.length" class="column" state="empty" />
-          <ChatFeed v-else class="column" :blocks="blocks" :harness="feedHarness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :now="now" :found="found" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
+          <ChatFeed v-else ref="feed" class="column" :blocks="blocks" :render-all="find.open.value" :stick-to-end="(jumpingToLatest || !latest.away.value) && !found && !seeking && !returning && !opened" :harness="feedHarness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :now="now" :found="found" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
         </div>
-        <JumpToLatest v-if="latest.away.value" :unseen="latest.unseen.value" @jump="latest.jump" />
+        <JumpToLatest v-if="latest.away.value" :unseen="latest.unseen.value" @jump="jumpToLatest" />
       </div>
       <FeedbackCard v-if="terminal && request" class="column" :session="terminal" :request="request" :agent-label="agentLabel" :place="place" :questions="acp?.session.value?.caps.questions" :panel-id="panelId" @resolved="noteResolved" />
       <SubagentStrip v-if="stripAgents.length" class="column" :agents="stripAgents" :now="now" @open="openSubagent" />
       <ChatFindBar v-if="find.open.value" ref="findBar" v-model="find.query.value" :index="find.index.value" :total="find.total.value" @step="find.step" @close="find.hide" />
       <VMessage v-if="retiredGemini" class="column" severity="info" size="small" data-testid="retired-gemini-chat">{{ t('chat.retiredGemini') }}</VMessage>
-      <ChatComposer v-else-if="terminal" ref="composer" :panel-id="panelId" :messages="messages" :suggestion="suggestion" :model-chip="modelChip" :sending="sending" :slash-source="slashSource" :stop="turnRunning ? stop : null" :send="submit" :quotes="quotes" :caps="acp?.session.value?.caps ?? null" :options="acp?.session.value?.options ?? []" :mcp="acp?.session.value?.mcp ?? []" :refresh-mcp="refreshMcp" :control-mcp="controlMcp" :worktree-id="agent?.worktree_id ?? null" :context="context" @unquote="(label) => terminal && removePromptQuote(terminal, label)" @option="(id, value) => acp?.setOption(id, value).catch(fail)" />
+      <ChatComposer v-else-if="terminal" ref="composer" :panel-id="panelId" :messages="liveMessages" :suggestion="suggestion" :model-chip="modelChip" :sending="sending" :slash-source="slashSource" :stop="turnRunning ? stop : null" :send="submit" :quotes="quotes" :caps="acp?.session.value?.caps ?? null" :options="acp?.session.value?.options ?? []" :mcp="acp?.session.value?.mcp ?? []" :refresh-mcp="refreshMcp" :control-mcp="controlMcp" :worktree-id="agent?.worktree_id ?? null" :context="context" @unquote="(label) => terminal && removePromptQuote(terminal, label)" @option="(id, value) => acp?.setOption(id, value).catch(fail)" />
       <template v-if="column.box.value && !column.phone.value">
         <div
           v-for="edge in COLUMN_EDGES"

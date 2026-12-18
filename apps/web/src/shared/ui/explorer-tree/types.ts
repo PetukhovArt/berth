@@ -26,4 +26,6 @@ export type TreeRow<T = unknown> = {
   node: TreeNode<T>;
   group: boolean;
   expanded: boolean;
+  position: number;
+  siblingCount: number;
 };

@@ -242,7 +242,8 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
               <span class="name" data-testid="inbox-item-title">{{ entry.state.name }}</span>
               <span class="age">{{ age(entry.since) }}</span>
             </span>
-            <span class="reason"><span class="kind">{{ reason(entry) }}</span><template v-if="entry.place"> · {{ entry.place }}</template></span>
+            <span class="reason"><span class="kind">{{ reason(entry) }}</span><template v-if="entry.place && !pinned"> · {{ entry.place }}</template></span>
+            <span v-if="entry.place && pinned" class="place">{{ entry.place }}</span>
           </span>
         </VRowButton>
         <div v-if="requestOf(entry)" class="card vr-phone-only" data-testid="inbox-request">
@@ -316,6 +317,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
 }
 
 .inbox.pinned-inbox {
+  container: sidebar-inbox / inline-size;
   max-height: none;
   padding-bottom: var(--vr-space-1);
   margin-bottom: 0;
@@ -408,6 +410,8 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
   -webkit-line-clamp: 2;
 }
 
+.place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--vr-font-size-xs); color: var(--vr-color-text-muted); }
+
 .age {
   flex: none;
   font-size: var(--vr-font-size-xs);
@@ -417,6 +421,28 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
 .reason {
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
+}
+
+@container sidebar-inbox (max-width: 195px) {
+  .pinned-inbox .body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'title title' 'reason age' 'place place';
+    column-gap: var(--vr-space-2);
+  }
+
+  .pinned-inbox .line { display: contents; }
+  .pinned-inbox .name { grid-area: title; min-width: 0; }
+  .pinned-inbox .reason { grid-area: reason; min-width: 0; }
+  .pinned-inbox .age { grid-area: age; align-self: end; }
+  .pinned-inbox .place {
+    grid-area: place;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .item[data-kind='needs_feedback'] .kind,

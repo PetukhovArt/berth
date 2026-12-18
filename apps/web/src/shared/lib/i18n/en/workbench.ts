@@ -3,6 +3,7 @@ export const workbench = {
   workspaceSearch: 'Search Inbox and Sessions',
   viewSearch: 'Search {view}',
   sessionCount: 'Sessions: {count}',
+  projectsHeight: 'Projects height',
   inboxHeight: 'Inbox height',
   sessionView: {
     saveAsView: 'Save as view',

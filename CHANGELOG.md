@@ -2,11 +2,14 @@
 
 ## Unreleased
 
-- Added a searchable workspace sidebar with an adjustable Inbox, recent sessions, a collapsible project directory and a separate Channels section.
+- Added a searchable workspace sidebar with an Inbox that fits its queue until resized, recent sessions and a separately resizable project directory.
 - Added skill descriptions to chat prompts for skills missing from the provider catalog, respecting manual-only settings
 - Windows: Added a default editor setting for opening local files in Notepad++
 
+- Changed `/skills` to show enabled and disabled skills in separate sections of a larger dialog with shortcuts to each section in the header.
 - Changed history tabs to keep the session name visible while viewing changes.
+- Changed long conversations and sidebar trees to render only nearby rows while scrolling.
+- Changed background chats to catch up on screen when opened without moving the reader away from the current message.
 - Changed model labels to follow the shared family catalog. Astra now shows Max, Sol shows Pro and Terra shows Balanced.
 
 - Changed Antigravity chat controls to show the tightest limit from each group in one compact button

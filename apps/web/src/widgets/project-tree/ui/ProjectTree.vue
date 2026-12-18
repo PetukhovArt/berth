@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { Check, Ellipsis, FolderPlus, GitPullRequestDraft, MessageSquare, Plus, RefreshCw, Search, TriangleAlert, X } from '../../../shared/ui/icons';
+import WorkspaceDivider from './WorkspaceDivider.vue';
 import WorkspacePanes from './WorkspacePanes.vue';
 import WorkspaceSessions from './WorkspaceSessions.vue';
 import { tabIcons } from '../model/tabIcons';
@@ -104,18 +105,69 @@ const openWorkspace = useOpenWorkspace();
 const addWorkspaceId = computed(() => openWorkspace.value ?? berth?.tree.value[0]?.id);
 
 const workspace = computed(() => props.withInbox && activeTab.value === 'sessions');
+const mountedSessions = ref(workspace.value);
+watch(workspace, (shown) => { if (shown) mountedSessions.value = true; });
 const directory = ref(false);
+const heightKey = 'berth.sidebar.projects.percent';
+const storedHeight = Number(localStorage.getItem(heightKey));
+const lastHeight = ref(storedHeight > 0 && storedHeight <= 100 ? storedHeight : 36);
+const directoryHeight = ref(lastHeight.value);
+function rememberHeight(value: number) {
+  if (value > 0) {
+    lastHeight.value = value;
+    localStorage.setItem(heightKey, String(value));
+  }
+}
+function toggleDirectory() {
+  if (directory.value && directoryHeight.value > 0) directory.value = false;
+  else {
+    directoryHeight.value = lastHeight.value;
+    directory.value = true;
+  }
+}
+const controls = useTemplateRef<HTMLElement>('controls');
+const directoryHead = useTemplateRef<HTMLElement>('directoryHead');
+function directoryRange(grip: HTMLElement): [number, number] {
+  return [controls.value!.getBoundingClientRect().bottom, grip.parentElement!.getBoundingClientRect().bottom - directoryHead.value!.offsetHeight - grip.offsetHeight];
+}
 const rootEl = useTemplateRef<HTMLElement>('rootEl');
+type ScrollPosition = { top: number; anchor?: { id: string; offset: number } };
+const positions = new Map<string, ScrollPosition>();
+function scrollPosition(el: HTMLElement): ScrollPosition {
+  const edge = el.getBoundingClientRect().top + el.clientTop;
+  const row = Array.from(el.querySelectorAll<HTMLElement>('[data-row-id]')).find((candidate) => {
+    const rect = candidate.getBoundingClientRect();
+    return rect.bottom > edge && rect.top < edge + el.clientHeight;
+  });
+  const id = row?.dataset.rowId;
+  return { top: el.scrollTop, anchor: id && row ? { id, offset: row.getBoundingClientRect().top - edge } : undefined };
+}
+function restoreScroll(el: HTMLElement, position?: ScrollPosition) {
+  const anchor = position?.anchor;
+  const row = anchor && el.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(anchor.id)}"]`);
+  if (anchor && row) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientTop - anchor.offset;
+  else el.scrollTop = position?.top ?? 0;
+}
+watch(activeTab, (next, prev) => {
+  const scrollers = () => rootEl.value?.querySelectorAll<HTMLElement>('[data-workspace-scroll]');
+  scrollers()?.forEach((el) => { if (el.clientHeight > 0) positions.set(`${prev}:${el.dataset.workspaceScroll}`, scrollPosition(el)); });
+  void nextTick(() => {
+    if (activeTab.value === next) scrollers()?.forEach((el) => {
+      if (el.clientHeight > 0) restoreScroll(el, positions.get(`${next}:${el.dataset.workspaceScroll}`));
+    });
+  });
+}, { flush: 'sync' });
 const panes = useTemplateRef<InstanceType<typeof WorkspacePanes>>('panes');
 const viewLabel = computed(() => tabCount(activeTab.value)?.label ?? '');
 const searchLabel = computed(() => activeTab.value === 'sessions' ? t('workbench.workspaceSearch') : t('workbench.viewSearch', { view: viewLabel.value }));
 const sessionCount = computed(() => workspaceCounts.value.shown === workspaceCounts.value.total ? String(workspaceCounts.value.shown) : `${workspaceCounts.value.shown}/${workspaceCounts.value.total}`);
+const listLabel = computed(() => activeSessionView.value.name || t(activeSessionView.value.id === 'projects' ? 'workbench.sessionView.byProject' : activeSessionView.value.id === 'active' ? 'workbench.sessionView.active' : 'workbench.sessionView.recent'));
 const filterTitle = computed(() => {
   const shortcut = shortcutLabel('sidebar.search');
   return shortcut ? `${searchLabel.value} (${shortcut})` : searchLabel.value;
 });
 useInboxSidebarContext(() => {
-  const tab = treeTab.value, query = treeQuery.value, expanded = directory.value, percent = panes.value?.percent;
+  const tab = treeTab.value, query = treeQuery.value, expanded = directory.value, manual = panes.value?.manual;
   const layout = sessionLayout.value, savedView = activeSessionViewId.value, filters = sessionQuickFilters.value;
   const scroll = new Map(Array.from(rootEl.value?.querySelectorAll<HTMLElement>('[data-workspace-scroll]') ?? [], (el) => [el.dataset.workspaceScroll, el.scrollTop]));
   return () => {
@@ -126,7 +178,7 @@ useInboxSidebarContext(() => {
     activeSessionViewId.value = savedView;
     sessionQuickFilters.value = filters;
     void nextTick(() => {
-      if (panes.value && percent !== undefined) panes.value.percent = percent;
+      if (panes.value && manual !== undefined) panes.value.manual = manual;
       rootEl.value?.querySelectorAll<HTMLElement>('[data-workspace-scroll]').forEach((el) => { el.scrollTop = scroll.get(el.dataset.workspaceScroll) ?? 0; });
     });
   };
@@ -166,7 +218,7 @@ const moreItems = computed(() => {
     <div class="filter-row">
     <label class="filter">
       <Search :size="14" class="filter-glyph" aria-hidden="true" />
-      <UiInput ref="filterInput" class="filter-field vr-outline-field" size="small" v-model="treeQuery" v-tooltip="filterTitle" :placeholder="t('common.search')" :aria-label="searchLabel" data-testid="tree-filter" @keydown.esc="clearFilter" />
+      <UiInput ref="filterInput" class="filter-field vr-outline-field" size="small" v-model="treeQuery" v-tooltip="filterTitle" :placeholder="activeTab === 'sessions' ? t('common.search') : searchLabel" :aria-label="searchLabel" data-testid="tree-filter" @keydown.esc="clearFilter" />
       <VButton v-if="treeQuery" class="icon filter-clear" text severity="secondary" size="small" :aria-label="t('workbench.clearFilter')" data-testid="tree-filter-clear" @click="clearFilterButton">
         <template #icon><X :size="14" /></template>
       </VButton>
@@ -175,7 +227,7 @@ const moreItems = computed(() => {
     </div>
     <div v-if="shownTabs.length > 1" class="head">
       <div class="tabs-box">
-        <div v-if="shownTabs.length > 1" class="tabs" :data-n="shownTabs.length" :data-large-count="shownTabs.some(tab => (tab.count ?? 0) > 99)">
+        <div v-if="shownTabs.length > 1" class="tabs">
           <VSelect class="compact-view" :model-value="activeTab" :options="tabOptions" option-label="label" option-value="value" :aria-label="t('workbench.workspaceView')" data-testid="workspace-view" @update:model-value="selectTab" />
           <VSelectButton variant="navigation" class="tabs-select" :model-value="activeTab" :options="tabOptions" :label="t('workbench.workspaceView')" @update:model-value="selectTab">
             <template #option="{ option }">
@@ -188,15 +240,17 @@ const moreItems = computed(() => {
       </div>
     </div>
     <InboxReturn v-if="withInbox" />
-    <WorkspacePanes ref="panes" :label="viewLabel" :inbox-enabled="workspace" @focus-search="filterInput?.focus()">
+    <WorkspacePanes ref="panes" :label="viewLabel" :inbox-enabled="workspace" :projects-open="directory" @focus-search="filterInput?.focus()">
       <template #default="{ bodyCollapsed }">
-      <div v-if="workspace" class="view-controls">
+      <div v-if="workspace" ref="controls" class="view-controls">
+        <span class="view-label" v-tooltip="listLabel">{{ listLabel }}</span>
         <span class="result-count" :aria-label="t('workbench.sessionCount', { count: sessionCount })" data-testid="workspace-session-count">{{ sessionCount }}</span>
-        <SessionViewControls :projects="projectOptions" />
+        <SessionViewControls caption :projects="projectOptions" />
       </div>
-      <div v-if="workspace" v-show="!bodyCollapsed" class="scroll" data-workspace-scroll="sessions"><WorkspaceSessions /></div>
-      <div v-if="activeTab === 'sessions'" class="section-head" :class="{ 'directory-head': workspace }" data-testid="project-tree-head">
-        <SectionToggle v-if="workspace" :label="t('workbench.tree')" :expanded="directory" data-testid="workspace-directory" @click="directory = !directory" />
+      <div v-if="mountedSessions" v-show="workspace && !bodyCollapsed && (!directory || directoryHeight < 100)" class="scroll" :style="directory ? { flexGrow: 100 - directoryHeight } : undefined" data-workspace-scroll="sessions"><WorkspaceSessions /></div>
+      <WorkspaceDivider v-if="workspace && directory && !bodyCollapsed" v-model="directoryHeight" lower :restore="lastHeight" @commit="rememberHeight" controls="workspace-projects" :label="t('workbench.projectsHeight')" :range="directoryRange" data-testid="workspace-projects-divider" />
+      <div v-if="activeTab === 'sessions'" ref="directoryHead" class="section-head" :class="{ 'directory-head': workspace && (!directory || bodyCollapsed) }" data-testid="project-tree-head">
+        <SectionToggle v-if="workspace" :label="t('workbench.tree')" :expanded="directory && directoryHeight > 0 && !bodyCollapsed" :disabled="bodyCollapsed" data-testid="workspace-directory" @click="toggleDirectory" />
         <SectionToggle v-else-if="treeShown" :label="t('workbench.tree')" :expanded="projectsOpen" :disabled="filtering" data-testid="project-tree-toggle" @click="treeProjectsCollapsed = !treeProjectsCollapsed" />
         <span v-if="!workspace || directory" class="section-actions">
           <VButton v-if="moreItems.length" class="icon more" text severity="secondary" size="small" :aria-label="t('workbench.more')" aria-haspopup="menu" data-testid="tree-more" @click="moreMenu?.show($event)">
@@ -208,7 +262,7 @@ const moreItems = computed(() => {
         </span>
       </div>
       <ProjectActions v-if="activeTab === 'sessions' && addWorkspaceId" ref="projectAdd" :workspace-id="addWorkspaceId" bare @added="treeProjectsCollapsed = false" />
-      <div v-show="!workspace || directory" class="scroll" :class="{ directory: workspace }" data-workspace-scroll="directory">
+      <div v-show="!workspace || (directory && directoryHeight > 0 && !bodyCollapsed)" :id="workspace ? 'workspace-projects' : undefined" class="scroll" :style="workspace ? { flexGrow: directoryHeight } : undefined" data-workspace-scroll="directory">
       <NavNotices />
       <MrSessionNotice v-for="run in mrSession.runs.value.values()" :key="run.id" :run="run">
         <template #project="{ repo }"><RepoActions :repo="repo" /></template>
@@ -216,10 +270,11 @@ const moreItems = computed(() => {
       <ExplorerTree
         v-show="workspace || activeTab !== 'sessions' || !treeShown || projectsOpen"
         :nodes="workspace ? projectNodes : nodes"
-        :storage-key="`berth.tree.expanded.${activeTab}`"
+        :directory="workspace"
+        :storage-key="workspace ? 'berth.tree.expanded.directory' : `berth.tree.expanded.${activeTab}`"
         :label="t('workbench.tree')"
         :selected="selected"
-        :reveal-all="filtering || (activeTab === 'sessions' && sessionFiltersActive)"
+        :reveal-all="!workspace && (filtering || (activeTab === 'sessions' && sessionFiltersActive))"
         test-id="explorer-tree"
         @open="openLeaf"
       >
@@ -251,6 +306,7 @@ const moreItems = computed(() => {
             <span class="key">{{ data.issue.key }}</span>
             <span class="title">{{ data.issue.summary }}</span>
           </span>
+          <span v-else-if="workspace && node.kind === 'worktree'" class="directory-branch">{{ node.label }}</span>
           <span v-else class="line">
             <span class="title">{{ node.label }}</span>
           </span>
@@ -266,13 +322,13 @@ const moreItems = computed(() => {
             :coordinator="node.data.coordinator"
             :active="node.data.session.key === selected"
             :where="node.data.where"
-            :when="node.data.when"
+            :when="node.data.when?.()"
             :background="!opened.has(node.data.session.key)"
             @open="(split) => node.data?.session && sessions.openSession(node.data.session, undefined, false, split)"
             @open-conversation="node.data.linked && sessions.openLinkedConversation(node.data.session, node.data.linked)"
           />
-          <ExternalSessionRow v-else-if="node.kind === 'external' && node.data?.external" :session="node.data.external" :when="node.data.when" :where="node.data.where" :active="node.id.replace(/^recent:/, '') === dock.activeKey.value" @open="(split) => node.data?.external && sessions.openExternal(node.data.external, split)" />
-          <EndedRow v-else-if="node.kind === 'ended-session' && node.data?.session" :session="node.data.session" :where="node.data.where" :shown="node.data.shown" :when="node.data.when" />
+          <ExternalSessionRow v-else-if="node.kind === 'external' && node.data?.external" :session="node.data.external" :when="node.data.when?.()" :where="node.data.where" :active="node.id.replace(/^recent:/, '') === dock.activeKey.value" @open="(split) => node.data?.external && sessions.openExternal(node.data.external, split)" />
+          <EndedRow v-else-if="node.kind === 'ended-session' && node.data?.session" :session="node.data.session" :where="node.data.where" :shown="node.data.shown" :when="node.data.when?.()" />
           <ArchivedRow v-else-if="node.kind === 'archived' && node.data?.session" :session="node.data.session" :where="node.data.where" />
           <ArchivedExternalRow v-else-if="node.kind === 'archived-external' && node.data?.external" :session="node.data.external" @open="(split) => node.data?.external && sessions.openExternal(node.data.external, split)" />
           <div v-else-if="node.kind === 'review-state' && node.data?.reviewState" v-tooltip="node.data.reviewState.error ?? undefined" class="review-state" :data-error="!!node.data.reviewState.error" role="status" data-testid="review-state">
@@ -388,6 +444,7 @@ const moreItems = computed(() => {
 }
 
 .filter-glyph {
+  z-index: 1;
   inset-inline-start: var(--vr-space-2);
   pointer-events: none;
 }
@@ -432,27 +489,22 @@ const moreItems = computed(() => {
 }
 
 .compact-view { display: none; width: 100%; min-width: 0; }
-@container tabs (max-width: 20em) {
+@container tabs (max-width: 248px) {
   .tabs .compact-view { display: flex; }
   .tabs .tabs-select { display: none; }
 }
-@container tabs (max-width: 24em) {
-  .tabs[data-n='4'] .compact-view { display: flex; }
-  .tabs[data-n='4'] .tabs-select { display: none; }
+@container tabs (max-width: 322px) {
+  .tabs-select :deep([data-testid^='tree-tab-count-']) { display: none; }
+  .tabs-select { --vr-segmented-pad: 1px; }
 }
-@container tabs (max-width: 27em) {
-  .tabs[data-n='4'][data-large-count='true'] .compact-view { display: flex; }
-  .tabs[data-n='4'][data-large-count='true'] .tabs-select { display: none; }
-}
-@container tabs (max-width: 23em) {
-  .tabs[data-large-count='true'] .compact-view { display: flex; }
-  .tabs[data-large-count='true'] .tabs-select { display: none; }
-}
+.view-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.directory-branch { min-width: 0; overflow-wrap: anywhere; }
 .directory-head { border-top: 1px solid var(--vr-color-border); }
-.scroll.directory { flex: 0 1 auto; max-height: 36%; }
+.scroll[data-workspace-scroll="sessions"], #workspace-projects { padding-block: 0; }
+[data-workspace-scroll="sessions"]::after, #workspace-projects::after { content: ''; display: block; height: var(--vr-space-2); }
 .sidebar-channels { flex: 0 1 auto; min-height: 0; max-height: min(30%, 14em); margin: 0 var(--vr-space-1); overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--vr-color-border); }
-.view-controls { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--vr-space-1); min-height: 30px; padding-inline: var(--vr-space-2); }
-.result-count { color: var(--vr-color-text-muted); font-size: var(--vr-font-size-xs); font-variant-numeric: tabular-nums; }
+.view-controls { container: sidebar-view-controls / inline-size; display: flex; flex: none; align-items: center; gap: var(--vr-space-1); min-height: 30px; padding-inline: var(--vr-space-2); }
+.result-count { margin-inline-end: auto; color: var(--vr-color-text-muted); font-size: var(--vr-font-size-xs); font-variant-numeric: tabular-nums; }
 
 .icon {
   flex: none;

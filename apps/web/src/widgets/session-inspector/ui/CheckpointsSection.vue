@@ -17,7 +17,7 @@ const { items, busy, error, available, restore } = useCheckpoints(
   () => props.refreshKey,
 );
 const messages = useAgentMessages(
-  () => ({ id: props.agentId, kind: props.kind, backend: props.backend, session_id: props.sessionId ?? null }),
+  () => items.value.length ? { id: props.agentId, kind: props.kind, backend: props.backend, session_id: props.sessionId ?? null } : undefined,
   PROMPT_TAIL,
   () => [props.refreshKey, items.value.length],
 );
