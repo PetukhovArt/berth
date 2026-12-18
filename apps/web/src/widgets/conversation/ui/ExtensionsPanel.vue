@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, shallowRef } from 'vue';
+import { computed, nextTick, onUnmounted, shallowRef, useId } from 'vue';
 import { Check, RefreshCw } from '../../../shared/ui/icons';
 import { VButton, VDialog, VMessage, VTag } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
@@ -31,6 +31,22 @@ onUnmounted(clearReloaded);
 
 const shown = computed(() => items.value.filter((item) => item.kind === filterKind.value));
 
+const skills = computed(() => filterKind.value === 'skill');
+const groups = computed(() => skills.value
+  ? [
+      { key: 'enabled', title: t('chat.extensions.enabledGroup'), rows: shown.value.filter(item => item.enabled) },
+      { key: 'disabled', title: t('chat.extensions.disabledGroup'), rows: shown.value.filter(item => !item.enabled) },
+    ]
+  : [{ key: 'plugins', title: '', rows: shown.value }]);
+const prefix = useId();
+const announcement = shallowRef('');
+
+function jump(key: string) {
+  const heading = document.getElementById(prefix + key);
+  heading?.focus({ preventScroll: true });
+  heading?.scrollIntoView({ block: 'start' });
+}
+
 async function load() {
   loading.value = true;
   error.value = null;
@@ -45,6 +61,7 @@ async function load() {
 
 async function open(kind: AcpExtensionKind) {
   filterKind.value = kind;
+  announcement.value = '';
   items.value = [];
   error.value = null;
   clearReloaded();
@@ -52,18 +69,30 @@ async function open(kind: AcpExtensionKind) {
   await load();
 }
 
-async function toggle(item: AcpExtension) {
+async function toggle(item: AcpExtension, event: MouseEvent) {
   if (!item.writable || loading.value || busyId.value) return;
+  const trigger = event.currentTarget as HTMLButtonElement;
+  const section = skills.value ? trigger.closest('section') : null;
+  const buttons = Array.from(section?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
+  const index = buttons.indexOf(trigger);
+  const neighbor = buttons[index + 1] ?? buttons[index - 1] ?? section?.querySelector('h3');
   busyId.value = item.id;
   error.value = null;
   try {
     await acpSetExtension(props.agentId, item.id, item.kind, !item.enabled);
     await load();
+    if (skills.value && !error.value && shown.value.some(row => row.id === item.id && row.enabled !== item.enabled)) {
+      announcement.value = t(item.enabled ? 'chat.extensions.didDisable' : 'chat.extensions.didEnable', { name: item.name });
+    }
     emit('refreshed');
   } catch (e) {
     error.value = describeError(e);
   } finally {
     busyId.value = null;
+    await nextTick();
+    if (section && visible.value && (document.activeElement === document.body || document.activeElement === trigger)) {
+      (trigger.isConnected ? trigger : neighbor)?.focus();
+    }
   }
 }
 
@@ -107,7 +136,7 @@ defineExpose({ open });
 </script>
 
 <template>
-  <VDialog v-model:visible="visible" modal :style="{ width: 'min(560px, 92vw)' }" data-testid="chat-extensions-dialog">
+  <VDialog v-model:visible="visible" modal :aria-label="t(skills ? 'chat.extensions.skillsTitle' : 'chat.extensions.pluginsTitle')" :style="{ width: skills ? 'min(900px, calc(100vw - 24px))' : 'min(560px, 92vw)' }" data-testid="chat-extensions-dialog">
     <template #header>
       <div class="dialog-head">
         <span class="dialog-title">
@@ -131,7 +160,8 @@ defineExpose({ open });
         </VButton>
       </div>
     </template>
-    <div class="panel">
+    <div class="panel" :class="{ skills }">
+      <span v-if="skills" class="sr-only" role="status">{{ announcement }}</span>
       <VMessage v-if="error" severity="error" :closable="false">{{ error }}</VMessage>
       <div v-if="loading && !shown.length" class="empty" data-testid="chat-extensions-loading">
         {{ t('common.loading') }}
@@ -139,31 +169,41 @@ defineExpose({ open });
       <div v-else-if="!loading && !error && !shown.length" class="empty" data-testid="chat-extensions-empty">
         {{ t(filterKind === 'plugin' ? 'chat.extensions.emptyPlugins' : 'chat.extensions.emptySkills') }}
       </div>
-      <div v-else-if="shown.length" class="list" data-testid="chat-extensions-list">
-        <div v-for="item in shown" :key="item.id" class="row" :data-testid="`chat-extension-${item.name}`" :data-unavailable="item.unavailable_reason ? 'true' : 'false'">
-          <div class="info">
-            <div class="head">
-              <span class="name">{{ item.name }}</span>
-              <VTag :value="scopeLabel(item.scope)" severity="secondary" />
-              <VTag v-if="item.unavailable_reason" :value="t('chat.extensions.unavailable')" severity="warn" />
-              <VTag v-else-if="!item.writable" :value="t('chat.extensions.readOnly')" severity="secondary" />
+      <template v-else-if="shown.length">
+        <nav v-if="skills" class="jumps" :aria-label="t('chat.extensions.skillsTitle')">
+          <VButton v-for="group in groups" :key="group.key" size="small" text severity="secondary" :aria-controls="prefix + group.key" :label="group.title + ' · ' + group.rows.length" @click="jump(group.key)" />
+        </nav>
+        <div class="list" data-testid="chat-extensions-list">
+          <section v-for="group in groups" :key="group.key" class="group" :aria-labelledby="skills ? prefix + group.key : undefined">
+            <h3 v-if="skills" :id="prefix + group.key" tabindex="-1">{{ group.title }} <VTag :value="String(group.rows.length)" severity="secondary" /></h3>
+            <p v-if="!group.rows.length" class="empty">{{ t(group.key === 'enabled' ? 'chat.extensions.noneEnabled' : 'chat.extensions.noneDisabled') }}</p>
+            <div v-for="item in group.rows" :key="item.id" class="row" :data-testid="`chat-extension-${item.name}`" :data-unavailable="item.unavailable_reason ? 'true' : 'false'">
+              <div class="info">
+                <div class="head">
+                  <span class="name">{{ item.name }}</span>
+                  <VTag :value="scopeLabel(item.scope)" severity="secondary" />
+                  <VTag v-if="item.unavailable_reason" :value="t('chat.extensions.unavailable')" severity="warn" />
+                  <VTag v-else-if="!item.writable" :value="t('chat.extensions.readOnly')" severity="secondary" />
+                </div>
+                <p v-if="item.description" class="desc">{{ item.description }}</p>
+                <p v-if="item.unavailable_reason" class="conflict" role="alert" data-testid="chat-extension-conflict">
+                  {{ item.unavailable_reason }}
+                </p>
+              </div>
+              <VButton
+                v-if="item.writable"
+                :label="t(item.enabled ? 'chat.extensions.disable' : 'chat.extensions.enable')"
+                severity="secondary"
+                size="small"
+                :aria-label="t(item.enabled ? 'chat.extensions.disable' : 'chat.extensions.enable') + ' ' + item.name"
+                :disabled="busyId === item.id || !!item.unavailable_reason"
+                :data-testid="`chat-extension-toggle-${item.name}`"
+                @click="toggle(item, $event)"
+              />
             </div>
-            <p v-if="item.description" class="desc">{{ item.description }}</p>
-            <p v-if="item.unavailable_reason" class="conflict" role="alert" data-testid="chat-extension-conflict">
-              {{ item.unavailable_reason }}
-            </p>
-          </div>
-          <VButton
-            v-if="item.writable"
-            :label="t(item.enabled ? 'chat.extensions.disable' : 'chat.extensions.enable')"
-            severity="secondary"
-            size="small"
-            :disabled="busyId === item.id || !!item.unavailable_reason"
-            :data-testid="`chat-extension-toggle-${item.name}`"
-            @click="toggle(item)"
-          />
+          </section>
         </div>
-      </div>
+      </template>
     </div>
   </VDialog>
 </template>
@@ -200,6 +240,59 @@ defineExpose({ open });
   gap: var(--vr-space-2);
   max-height: min(420px, 60vh);
   overflow-y: auto;
+}
+
+.group {
+  display: grid;
+  gap: var(--vr-space-2);
+}
+
+.skills .list {
+  max-height: min(680px, 65dvh);
+  overscroll-behavior: contain;
+}
+
+:root[data-vr-viewport='phone'] .skills {
+  height: 100%;
+}
+
+:root[data-vr-viewport='phone'] .skills .list {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
+.jumps, .group h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vr-space-2);
+}
+
+.group h3 {
+  margin: 0;
+  padding: var(--vr-space-2) 0;
+  font-size: var(--vr-font-size-sm);
+}
+
+.skills .row {
+  overflow-wrap: anywhere;
+}
+
+.skills .row > button {
+  flex-shrink: 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+:root[data-vr-viewport='phone'] .skills .row {
+  flex-direction: column;
 }
 
 .row {
