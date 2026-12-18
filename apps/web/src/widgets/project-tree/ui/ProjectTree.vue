@@ -105,6 +105,8 @@ const openWorkspace = useOpenWorkspace();
 const addWorkspaceId = computed(() => openWorkspace.value ?? berth?.tree.value[0]?.id);
 
 const workspace = computed(() => props.withInbox && activeTab.value === 'sessions');
+const mountedSessions = ref(workspace.value);
+watch(workspace, (shown) => { if (shown) mountedSessions.value = true; });
 const directory = ref(false);
 const heightKey = 'berth.sidebar.projects.percent';
 const storedHeight = Number(localStorage.getItem(heightKey));
@@ -129,12 +131,30 @@ function directoryRange(grip: HTMLElement): [number, number] {
   return [controls.value!.getBoundingClientRect().bottom, grip.parentElement!.getBoundingClientRect().bottom - directoryHead.value!.offsetHeight - grip.offsetHeight];
 }
 const rootEl = useTemplateRef<HTMLElement>('rootEl');
-const positions = new Map<string, number>();
+type ScrollPosition = { top: number; anchor?: { id: string; offset: number } };
+const positions = new Map<string, ScrollPosition>();
+function scrollPosition(el: HTMLElement): ScrollPosition {
+  const edge = el.getBoundingClientRect().top + el.clientTop;
+  const row = Array.from(el.querySelectorAll<HTMLElement>('[data-row-id]')).find((candidate) => {
+    const rect = candidate.getBoundingClientRect();
+    return rect.bottom > edge && rect.top < edge + el.clientHeight;
+  });
+  const id = row?.dataset.rowId;
+  return { top: el.scrollTop, anchor: id && row ? { id, offset: row.getBoundingClientRect().top - edge } : undefined };
+}
+function restoreScroll(el: HTMLElement, position?: ScrollPosition) {
+  const anchor = position?.anchor;
+  const row = anchor && el.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(anchor.id)}"]`);
+  if (anchor && row) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientTop - anchor.offset;
+  else el.scrollTop = position?.top ?? 0;
+}
 watch(activeTab, (next, prev) => {
   const scrollers = () => rootEl.value?.querySelectorAll<HTMLElement>('[data-workspace-scroll]');
-  scrollers()?.forEach((el) => positions.set(`${prev}:${el.dataset.workspaceScroll}`, el.scrollTop));
+  scrollers()?.forEach((el) => { if (el.clientHeight > 0) positions.set(`${prev}:${el.dataset.workspaceScroll}`, scrollPosition(el)); });
   void nextTick(() => {
-    if (activeTab.value === next) scrollers()?.forEach((el) => { el.scrollTop = positions.get(`${next}:${el.dataset.workspaceScroll}`) ?? 0; });
+    if (activeTab.value === next) scrollers()?.forEach((el) => {
+      if (el.clientHeight > 0) restoreScroll(el, positions.get(`${next}:${el.dataset.workspaceScroll}`));
+    });
   });
 }, { flush: 'sync' });
 const panes = useTemplateRef<InstanceType<typeof WorkspacePanes>>('panes');
@@ -227,7 +247,7 @@ const moreItems = computed(() => {
         <span class="result-count" :aria-label="t('workbench.sessionCount', { count: sessionCount })" data-testid="workspace-session-count">{{ sessionCount }}</span>
         <SessionViewControls caption :projects="projectOptions" />
       </div>
-      <div v-if="workspace" v-show="!bodyCollapsed && (!directory || directoryHeight < 100)" class="scroll" :style="directory ? { flexGrow: 100 - directoryHeight } : undefined" data-workspace-scroll="sessions"><WorkspaceSessions /></div>
+      <div v-if="mountedSessions" v-show="workspace && !bodyCollapsed && (!directory || directoryHeight < 100)" class="scroll" :style="directory ? { flexGrow: 100 - directoryHeight } : undefined" data-workspace-scroll="sessions"><WorkspaceSessions /></div>
       <WorkspaceDivider v-if="workspace && directory && !bodyCollapsed" v-model="directoryHeight" lower :restore="lastHeight" @commit="rememberHeight" controls="workspace-projects" :label="t('workbench.projectsHeight')" :range="directoryRange" data-testid="workspace-projects-divider" />
       <div v-if="activeTab === 'sessions'" ref="directoryHead" class="section-head" :class="{ 'directory-head': workspace && (!directory || bodyCollapsed) }" data-testid="project-tree-head">
         <SectionToggle v-if="workspace" :label="t('workbench.tree')" :expanded="directory && directoryHeight > 0 && !bodyCollapsed" :disabled="bodyCollapsed" data-testid="workspace-directory" @click="toggleDirectory" />

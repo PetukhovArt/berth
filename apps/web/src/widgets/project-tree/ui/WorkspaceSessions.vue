@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, useTemplateRef } from 'vue';
 import { useExternalSessions, useSessionDock } from '../../../entities/session';
-import { openLeaf, sessionFiltersActive, treeQuery, useWorkTree, type WorkNode } from '../../../features/work-tree';
+import { openLeaf, sessionFiltersActive, useWorkTree, workspaceSessionQuery, type WorkNode } from '../../../features/work-tree';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useDock } from '../../../shared/model/dock';
 import ExplorerTree from '../../../shared/ui/explorer-tree/ExplorerTree.vue';
@@ -67,7 +67,7 @@ async function activate(node: WorkNode, split: boolean) {
 </script>
 
 <template>
-  <ExplorerTree ref="list" class="workspace-sessions" row-navigation :nodes="workspaceRows" :selected="selected" :label="t('workbench.tabSessions')" :reveal-all="!!treeQuery.trim() || sessionFiltersActive" storage-key="berth.workspace.sessions.groups" test-id="workspace-sessions" @open="activate" @keydown="rowMenu" @focusin="trackFocus" @focusout="leaveList">
+  <ExplorerTree ref="list" class="workspace-sessions" row-navigation :nodes="workspaceRows" :selected="selected" :label="t('workbench.tabSessions')" :reveal-all="!!workspaceSessionQuery.trim() || sessionFiltersActive" storage-key="berth.workspace.sessions.groups" test-id="workspace-sessions" @open="activate" @keydown="rowMenu" @focusin="trackFocus" @focusout="leaveList">
     <template #row="{ node }">
       <SessionRow v-if="node.kind === 'session' && node.data?.session" workspace :cursor="actionRow === node.id" :session="node.data.session" :linked="node.data.linked" :mark="node.data.providerMark" :work-item="node.data.workItem" :where="node.data.context" :active="node.data.session.key === selected" @return-focus="list?.focus()" @open="split => openLeaf(node, split)" @open-conversation="node.data.linked && sessions.openLinkedConversation(node.data.session, node.data.linked)" />
       <ExternalSessionRow v-else-if="node.kind === 'external' && node.data?.external" workspace :session="node.data.external" :where="node.data.context" :active="node.id.replace(/^recent:/, '') === dock.activeKey.value" @return-focus="list?.focus()" @open="split => openLeaf(node, split)" />
@@ -76,7 +76,7 @@ async function activate(node: WorkNode, split: boolean) {
       <ArchivedExternalRow v-else-if="node.kind === 'archived-external' && node.data?.external" workspace :cursor="actionRow === node.id" :session="node.data.external" :where="node.data.context" @open="split => openLeaf(node, split)" />
     </template>
     <template #empty>
-      <p class="empty" role="status" data-testid="workspace-sessions-empty">{{ treeQuery.trim() || sessionFiltersActive ? t('workbench.nothingFound') : t('workbench.empty') }}</p>
+      <p class="empty" role="status" data-testid="workspace-sessions-empty">{{ workspaceSessionQuery.trim() || sessionFiltersActive ? t('workbench.nothingFound') : t('workbench.empty') }}</p>
     </template>
   </ExplorerTree>
 </template>

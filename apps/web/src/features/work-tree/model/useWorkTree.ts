@@ -53,6 +53,7 @@ function hostOf(url: string): string | null {
 export const treeTab = shallowRef<TreeTab>(TABS.find((tab) => tab === localStorage.getItem(TAB_KEY)) ?? 'sessions');
 
 const queries = shallowRef<Partial<Record<TreeTab, string>>>({});
+export const workspaceSessionQuery = computed(() => queries.value.sessions ?? '');
 export const treeQuery = computed({
   get: () => queries.value[treeTab.value] ?? '',
   set: (value: string) => { queries.value = { ...queries.value, [treeTab.value]: value }; },
@@ -249,7 +250,7 @@ function createWorkTree(scope: Scope) {
     return activeTab.value === 'sessions' ? projectSessionView(tree, states.value, activeSessionView.value, sessionLayout.value, sessionFilters.value, today.value, !!treeQuery.value.trim()) : tree;
   });
   const workspaceTree = computed(() => buildTree(sources.value, 'sessions', '', false, today.value));
-  const workspaceRows = computed(() => workspaceSessionRows(workspaceTree.value, sources.value, treeQuery.value, activeSessionView.value, sessionLayout.value, sessionFilters.value, today.value));
+  const workspaceRows = computed(() => workspaceSessionRows(workspaceTree.value, sources.value, workspaceSessionQuery.value, activeSessionView.value, sessionLayout.value, sessionFilters.value, today.value));
   const workspaceTotal = computed(() => {
     const group = activeSessionView.value.group;
     return countWorkspaceRows(workspaceTree.value, sessionFilters.value.statuses.includes('archived') || group === 'worktree' || (group === 'layout' && sessionLayout.value === 'tree'));
