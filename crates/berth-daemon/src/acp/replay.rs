@@ -616,10 +616,22 @@ async fn antigravity_resume_refusal_keeps_the_original_session_and_history() -> 
         }}))?;
     }
     let peer = run.peer.as_mut().context("missing wire")?;
-    tokio::select! {
-        result = live.session_id() => assert!(result.is_err(), "resume must surface the failure"),
-        request = peer.from_berth.recv() => bail!("resume must not send another RPC: {request:?}"),
-    }
+    let request = tokio::time::timeout(OUTBOUND_WAIT, peer.from_berth.recv())
+        .await
+        .context("the refused resume left the provider wire open")?;
+    assert!(
+        request.is_none(),
+        "resume must not send another RPC: {request:?}"
+    );
+    let refusal = live
+        .session_id()
+        .await
+        .expect_err("resume must surface the failure");
+    assert!(
+        berth_core::host_text::plain(&refusal.to_string())
+            .contains("No new conversation was started."),
+        "expected the resume refusal, got {refusal}"
+    );
     assert_eq!(
         run.daemon
             .store
