@@ -71,6 +71,8 @@ macro_rules! plain_commands {
             free berth_worktree_base_write(value: std::collections::BTreeMap<String, String>) = $crate::settings::berth_worktree_base_write;
             free berth_model_rates_read() = $crate::settings::berth_model_rates_read;
             free berth_model_rates_write(value: berth_core::model_access::ModelRates) = $crate::settings::berth_model_rates_write;
+            free factory_setup_read(repos: std::collections::BTreeMap<String, String>) = $crate::factory_setup::factory_setup_read;
+            free factory_compile_project(input: $crate::factory_setup::FactoryProjectInput) = $crate::factory_setup::factory_compile_project;
             free providers_read() = $crate::providers::providers_read;
             local_free subscription_profile_archive(id: String, archived: bool) = $crate::claude_profiles::subscription_profile_archive;
             local_free claude_profile_list() = $crate::claude_profiles::claude_profile_list;

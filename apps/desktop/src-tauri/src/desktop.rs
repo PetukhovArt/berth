@@ -358,6 +358,8 @@ pub fn run() {
             berth_worktree_base_write,
             berth_model_rates_read,
             berth_model_rates_write,
+            factory_setup_read,
+            factory_compile_project,
             providers_read,
             claude_profile_list,
             subscription_profile_archive,

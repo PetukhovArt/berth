@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added one-click project factory configuration and bulk rule approval in Settings > Factory, applying Blueprint rules directly as the owner without per-rule approval prompts.
 - Added per-project tracker bindings inside one Workspace with `berth tracker bind --project <name>`, so several factories and trackers can run in the same Workspace.
 - Added a live factory flow, project intake switches in Settings and a separate flow editor for local simulations.
 - Added project bindings for shared factory blueprints. Each ticket follows the version that started it.

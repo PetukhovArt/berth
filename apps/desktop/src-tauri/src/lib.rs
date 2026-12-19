@@ -16,6 +16,7 @@ mod desktop;
 #[cfg(feature = "desktop")]
 mod diagnostics;
 mod driver;
+mod factory_setup;
 pub mod files;
 mod git_step;
 mod history_projects;

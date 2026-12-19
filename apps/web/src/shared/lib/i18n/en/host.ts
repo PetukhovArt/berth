@@ -235,6 +235,12 @@ export const host = {
   voiceStillDownloading: 'the speech model is still downloading',
   voiceStillLoading: 'the speech model is loading from disk',
   voiceLoadStopped: 'the speech model stopped loading',
+  factoryInvalidTracker: 'invalid tracker: {reason}',
+  factoryInvalidBinding: 'invalid factory binding: {reason}',
+  factoryBlueprintMissing: 'no Blueprint file found on this machine',
+  factoryBlueprintRead: 'could not read Blueprint {path}: {reason}',
+  factoryBlueprintInvalid: 'Blueprint is not valid: {reason}',
+  factoryBlueprintWrite: 'could not save Blueprint snapshot: {reason}',
   daemon: {
     acpAgentNoTerminal: 'an ACP agent has no terminal',
     agentArchived: 'agent is archived — unarchive it first',

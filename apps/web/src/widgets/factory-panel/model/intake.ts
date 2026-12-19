@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
+import { hasBackend, invoke } from '../../../bridge';
 import { parseCanvases, type CanvasRule } from '../../../entities/rule';
 import { call, describeError, onRulesChanged, useBerth } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
@@ -11,8 +12,48 @@ type IntakeAst = {
   reaction?: { steps?: { run_agent?: Coordinator }[] };
 };
 type Intake = { rule: CanvasRule; source: Source; coordinator: Coordinator };
-type Binding = { label?: string; tracker: { project: string } };
-type WorkspaceBindings = { binding: Binding | null; projects?: Record<string, Binding> };
+type Mirror = { labels?: boolean; comments?: boolean };
+type TrackerBindingInfo = {
+  label?: string;
+  mirror?: Mirror;
+  tracker: { kind: 'github' | 'gitlab' | 'jira'; project: string; host?: string };
+};
+type WorkspaceBindings = { binding: TrackerBindingInfo | null; projects?: Record<string, TrackerBindingInfo> };
+
+type DiscoveredBlueprint = {
+  path: string;
+  name: string;
+  profile: string;
+  snapshot: boolean;
+};
+
+type FactorySetupInfo = {
+  profiles: Record<string, string>;
+  blueprints: DiscoveredBlueprint[];
+  detectedTrackers: Record<string, string>;
+};
+
+export type FactoryProjectConfig = {
+  tracker: string;
+  label: string;
+  mirrorLabels: boolean;
+  mirrorComments: boolean;
+  profile: 'lite' | 'full';
+  blueprintPath: string;
+  harness: string;
+  model: string;
+  effort: string;
+  teamReview: boolean;
+  base: string;
+};
+
+type CompiledFactoryProject = {
+  trackerBinding: TrackerBindingInfo;
+  rules: { name: string }[];
+  intakeRuleName: string;
+  revision: string;
+  blueprintPath: string;
+};
 
 function readIntake(rule: CanvasRule): Intake | undefined {
   const ast = rule.ast as IntakeAst | null;
@@ -23,22 +64,36 @@ function readIntake(rule: CanvasRule): Intake | undefined {
   return { rule, source, coordinator };
 }
 
+function ruleBlueprint(rule: CanvasRule): Source | undefined {
+  const ast = rule.ast as IntakeAst | null;
+  return ast?.trigger?.source?.blueprint;
+}
+
+export function formatTrackerSpec(binding: TrackerBindingInfo | null | undefined): string {
+  if (!binding) return '';
+  const { kind, project, host } = binding.tracker;
+  if (kind === 'github') return `github:${project}`;
+  return host ? `${kind}:${host}/${project}` : `${kind}:${project}`;
+}
+
 async function hub(request: Parameters<typeof call>[0]) {
   const reply = await call(request);
   if (!('Hub' in reply)) throw new Error(t('agents.errors.unexpectedReply', { reply: Object.keys(reply).join('') }));
   return reply.Hub.json;
 }
 
-async function loadIntakes() {
+async function loadIntakes(projectWorkspaces: string[], repos: Record<string, string>) {
   const canvas = parseCanvases(await hub({ ListRuleCanvas: { workspace: null } }))?.personal;
   if (!canvas) throw new Error(t('factory.control.unavailable'));
   const entries = canvas.rules.flatMap(rule => readIntake(rule) ?? []);
+  const pendingRules = canvas.rules.filter(rule => rule.waiting !== null || rule.status === 'pending');
   const legacy = canvas.rules.some(rule => {
     const ast = rule.ast as IntakeAst | null;
     return rule.status === 'live' && ast?.trigger?.on === 'tracker.issue_taken' && !ast.trigger.source?.blueprint;
   });
+  const workspaces = [...new Set([...entries.map(entry => entry.source.workspace), ...projectWorkspaces])];
   const bindings = new Map<string, WorkspaceBindings | null>();
-  await Promise.all([...new Set(entries.map(entry => entry.source.workspace))].map(async workspace => {
+  await Promise.all(workspaces.map(async workspace => {
     try {
       const raw = await hub({ Tracker: { workspace, agent: null, call_json: JSON.stringify({ op: 'binding' }) } });
       bindings.set(workspace, JSON.parse(raw) as WorkspaceBindings);
@@ -46,7 +101,15 @@ async function loadIntakes() {
       bindings.set(workspace, null);
     }
   }));
-  return { entries, bindings, legacy };
+  let setup: FactorySetupInfo = { profiles: {}, blueprints: [], detectedTrackers: {} };
+  if (hasBackend) {
+    try {
+      setup = await invoke<FactorySetupInfo>('factory_setup_read', { repos });
+    } catch {
+      setup = { profiles: {}, blueprints: [], detectedTrackers: {} };
+    }
+  }
+  return { rules: canvas.rules, entries, pendingRules, bindings, legacy, setup };
 }
 
 export function useIntakes() {
@@ -56,6 +119,7 @@ export function useIntakes() {
   const busy = ref(false);
   const loading = ref(false);
   let generation = 0;
+
   const rows = computed(() => {
     const snapshot = state.value;
     const entities = berth?.entities.value;
@@ -66,9 +130,11 @@ export function useIntakes() {
       const matches = snapshot?.entries.filter(entry => entry.coordinator.project === project.name
         && (unique || entry.source.workspace === project.workspace_id)) ?? [];
       const entry = matches.length === 1 ? matches[0] : undefined;
-      const workspace = entry?.source.workspace ?? project.workspace_id;
-      const workspaceBindings = snapshot?.bindings.get(workspace);
+      const workspaceId = entry?.source.workspace ?? project.workspace_id;
+      const workspaceBindings = snapshot?.bindings.get(workspaceId);
       const binding = workspaceBindings?.projects?.[project.name] ?? workspaceBindings?.binding ?? null;
+      const ownBindings = snapshot?.bindings.get(project.workspace_id);
+      const ownBinding = ownBindings?.projects?.[project.name] ?? ownBindings?.binding ?? null;
       const enabled = entry?.rule.status === 'live';
       let problem = '';
       if (snapshot) {
@@ -77,19 +143,37 @@ export function useIntakes() {
         else if (binding?.tracker.project !== entry.source.tracker) problem = t('factory.control.binding');
         else if (!['live', 'disabled'].includes(entry.rule.status)) problem = t('factory.control.pending');
       }
+      const profile = (snapshot?.setup.profiles[project.name] ?? (entry?.coordinator.follow_roles?.roles.some(role => role.state === 'lite_plan') ? 'lite' : 'full')) === 'lite' ? 'lite' as const : 'full' as const;
       return {
-        id: project.id, name: project.name, workspace: entities.workspaces.get(workspace)?.name ?? workspace,
-        entry, enabled, problem, label: binding ? binding.label ?? 'factory-inbox' : '',
+        id: project.id,
+        name: project.name,
+        workspaceId: project.workspace_id,
+        workspace: entities.workspaces.get(workspaceId)?.name ?? workspaceId,
+        ownWorkspaceName: entities.workspaces.get(project.workspace_id)?.name ?? project.workspace_id,
+        entry,
+        binding: ownBinding ?? binding,
+        detectedTracker: snapshot?.setup.detectedTrackers[project.id] ?? '',
+        profile,
+        enabled,
+        problem,
+        label: binding ? binding.label ?? 'factory-inbox' : '',
       };
     }).sort((a, b) => Number(!!b.entry?.coordinator.follow_roles) - Number(!!a.entry?.coordinator.follow_roles)
       || Number(!!b.entry) - Number(!!a.entry));
   });
 
+  const blueprints = computed(() => state.value?.setup.blueprints ?? []);
+  const pendingRules = computed(() => state.value?.pendingRules ?? []);
+
   async function refresh() {
     const mine = ++generation;
     loading.value = true;
     try {
-      const next = await loadIntakes();
+      const entities = berth?.entities.value;
+      const projects = entities ? [...entities.projects.values()] : [];
+      const workspaces = projects.map(project => project.workspace_id);
+      const repos = Object.fromEntries(projects.map(project => [project.id, project.repo_path]));
+      const next = await loadIntakes(workspaces, repos);
       if (mine !== generation) return;
       state.value = next;
       error.value = '';
@@ -122,6 +206,93 @@ export function useIntakes() {
     }
   }
 
+  async function approveAllPending() {
+    if (busy.value || !pendingRules.value.length) return;
+    busy.value = true;
+    try {
+      for (const rule of pendingRules.value) {
+        await hub({ AnswerRuleApproval: { hub: 'personal', rule: rule.id, allow: true } });
+      }
+      await refresh();
+      error.value = '';
+    } catch (reason) {
+      error.value = describeError(reason);
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function configureProject(id: string, config: FactoryProjectConfig): Promise<boolean> {
+    if (busy.value) return false;
+    const target = rows.value.find(row => row.id === id);
+    if (!target) return false;
+    const wasEnabled = target.enabled;
+    const existingSnapshot = state.value;
+    const oldEntries = existingSnapshot?.entries.filter(entry => entry.coordinator.project === target.name) ?? [];
+    const oldRevisions = new Set(oldEntries.map(entry => entry.source.revision));
+    const oldScopes = new Set(oldEntries.map(entry => `${entry.source.workspace}|${entry.source.tracker}`));
+    busy.value = true;
+    try {
+      const compiled = await invoke<CompiledFactoryProject>('factory_compile_project', {
+        input: {
+          workspace: target.workspaceId,
+          project: target.name,
+          tracker: config.tracker.trim(),
+          label: config.label.trim() || null,
+          mirrorLabels: config.mirrorLabels,
+          mirrorComments: config.mirrorComments,
+          profile: config.profile,
+          blueprintPath: config.blueprintPath.trim() || null,
+          harness: config.harness,
+          model: config.model.trim() || null,
+          effort: config.effort.trim() || null,
+          teamReview: config.teamReview,
+          base: config.teamReview ? (config.base.trim() || null) : null,
+        },
+      });
+      await hub({
+        Tracker: {
+          workspace: target.workspaceId,
+          agent: null,
+          call_json: JSON.stringify({
+            op: 'bind',
+            project: target.name,
+            binding: compiled.trackerBinding,
+          }),
+        },
+      });
+      let intakeRuleId = '';
+      for (const rule of compiled.rules) {
+        const raw = await hub({ ApplyRule: { rule_json: JSON.stringify(rule), agent: null } });
+        if (rule.name === compiled.intakeRuleName) {
+          const parsed = JSON.parse(raw) as { rule?: { id?: string } };
+          intakeRuleId = parsed.rule?.id ?? '';
+        }
+      }
+      if (intakeRuleId && !wasEnabled) {
+        await hub({ SetRuleStatus: { hub: 'personal', id: intakeRuleId, enabled: false } });
+      }
+      const newNames = new Set(compiled.rules.map(rule => rule.name));
+      const stale = (existingSnapshot?.rules ?? []).filter(rule => {
+        if (newNames.has(rule.name)) return false;
+        const scope = ruleBlueprint(rule);
+        if (!scope) return false;
+        return oldRevisions.has(scope.revision) || oldScopes.has(`${scope.workspace}|${scope.tracker}`);
+      });
+      for (const rule of stale) {
+        await hub({ DeleteRule: { id: rule.id } });
+      }
+      await refresh();
+      error.value = '';
+      return true;
+    } catch (reason) {
+      error.value = describeError(reason);
+      return false;
+    } finally {
+      busy.value = false;
+    }
+  }
+
   watch(() => berth?.connection.value.state, status => {
     if (status === 'connected') void refresh();
     else {
@@ -134,5 +305,5 @@ export function useIntakes() {
   const unsubscribe = onRulesChanged(() => { if (!busy.value) void refresh(); });
   onScopeDispose(() => { generation++; unsubscribe(); });
   const overlap = computed(() => !!state.value?.legacy || rows.value.some(row => row.problem === t('factory.control.overlap')));
-  return { rows, busy, loading, error, overlap, refresh, toggle };
+  return { rows, blueprints, pendingRules, busy, loading, error, overlap, refresh, toggle, approveAllPending, configureProject };
 }

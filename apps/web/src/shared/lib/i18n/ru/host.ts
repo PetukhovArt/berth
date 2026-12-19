@@ -235,6 +235,12 @@ export const host = {
   voiceStillDownloading: 'модель речи ещё скачивается',
   voiceStillLoading: 'модель речи загружается с диска',
   voiceLoadStopped: 'загрузка модели речи прервана',
+  factoryInvalidTracker: 'некорректный трекер: {reason}',
+  factoryInvalidBinding: 'некорректная привязка фабрики: {reason}',
+  factoryBlueprintMissing: 'файл Blueprint не найден на этой машине',
+  factoryBlueprintRead: 'не удалось прочитать Blueprint {path}: {reason}',
+  factoryBlueprintInvalid: 'некорректный Blueprint: {reason}',
+  factoryBlueprintWrite: 'не удалось сохранить снимок Blueprint: {reason}',
   daemon: {
     acpAgentNoTerminal: 'у ACP-агента нет терминала',
     agentArchived: 'агент в архиве: сначала верните его из архива',
