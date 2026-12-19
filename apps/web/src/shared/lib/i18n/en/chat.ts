@@ -67,6 +67,7 @@ export const chat = {
   restoreApply: 'Restore',
   checkpointWorktree: 'this worktree',
   restoreTitle: 'Restore the files of {place} to how they were before this prompt?',
+  savedAntigravityHistory: 'Saved history, read-only. Switch back to the chat tab to continue.',
   rewind: 'Rewind to here',
   rewindTitle: 'Rewind the conversation to before this message?',
   rewindBody: 'This message and everything after it are removed, and {agent} forgets them. The message goes back into the input box.',

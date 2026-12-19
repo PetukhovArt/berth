@@ -240,6 +240,15 @@ impl Daemon {
                             .into(),
                 });
             }
+            if live.requires_exact_resume {
+                return Err(RpcError::Remote {
+                    code: 0,
+                    message: host_text!(
+                        "daemon.acpResumeFailed",
+                        "The conversation could not be resumed. No new conversation was started."
+                    ),
+                });
+            }
         }
         let created = match live
             .conn

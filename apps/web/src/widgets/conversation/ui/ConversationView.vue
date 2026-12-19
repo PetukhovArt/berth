@@ -106,6 +106,9 @@ let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 const session = computed(() => (harness.value ? external?.anyByKey.value.get(externalKey({ harness: harness.value, id: props.sessionId })) : undefined));
 const target = computed(() => (session.value ? externalTarget(session.value, berth?.entities.value) : null));
 const running = computed(() => session.value?.running ?? false);
+const savedAntigravityHistory = computed(() => harness.value === 'antigravity' &&
+  ((props.panelId && dock.savedHistoryTabs.value.has(props.panelId)) || [...(berth?.entities.value.agents.values() ?? [])].some((owner) =>
+    owner.acp_provider === 'antigravity' && owner.session_id === props.sessionId && isChat(owner))));
 const agentId = computed(() => (props.terminal && 'Agent' in props.terminal ? props.terminal.Agent : null));
 const agent = computed(() => (agentId.value ? berth?.entities.value.agents.get(agentId.value) : undefined));
 const retiredGemini = computed(() => Boolean(acp && agent.value?.acp_provider === 'gemini'));
@@ -123,7 +126,7 @@ const suggestion = computed(() => (agent.value?.status === 'finished' && setting
 const command = computed(() => (harness.value ? resumeCommand({ harness: harness.value, id: props.sessionId }) : ''));
 const handoff = computed(() => (session.value ? handoffOf(session.value) : undefined));
 const continueError = computed(() => action.error.value ?? (handoff.value?.state === 'failed' ? handoff.value.message : null));
-const canContinue = computed(() => !!session.value && !!target.value && !running.value && !action.busy.value && handoff.value?.state !== 'pending');
+const canContinue = computed(() => !!session.value && !!target.value && !running.value && !savedAntigravityHistory.value && !action.busy.value && handoff.value?.state !== 'pending');
 
 const root = computed(() => {
   const own = agent.value ? berth?.entities.value.worktrees.get(agent.value.worktree_id)?.path : undefined;
@@ -584,7 +587,7 @@ async function copyCommand() {
 async function continueHere() {
   const current = session.value;
   const where = target.value;
-  if (!current || !where || current.running) return;
+  if (!current || !where || !canContinue.value) return;
   clearHandoff(current);
   await action.run(async () => {
     const ref = await continueInBerth(current, where);
@@ -738,7 +741,7 @@ onBeforeUnmount(() => {
           <template #icon><SquareTerminal :size="12" /></template>
         </VTag>
       </div>
-      <div class="actions">
+      <div v-if="!savedAntigravityHistory" class="actions">
         <VButton size="small" :disabled="!canContinue" :loading="action.busy.value" data-testid="conversation-continue" @click="continueHere">
           <Play :size="13" />
           {{ t('workbench.external.continue') }}
@@ -750,7 +753,8 @@ onBeforeUnmount(() => {
         </VButton>
         <code class="command mono">{{ command }}</code>
       </div>
-      <p v-if="running && session?.in_berth" class="hint" data-testid="conversation-in-terminal">{{ t('workbench.external.liveInTerminal') }}</p>
+      <p v-if="savedAntigravityHistory" class="hint" data-testid="conversation-saved-antigravity-history">{{ t('chat.savedAntigravityHistory') }}</p>
+      <p v-else-if="running && session?.in_berth" class="hint" data-testid="conversation-in-terminal">{{ t('workbench.external.liveInTerminal') }}</p>
       <p v-else-if="running" class="warning" role="alert" data-testid="conversation-running-warning"><TriangleAlert :size="13" />{{ t('workbench.external.stillOpen') }}</p>
       <p v-else-if="session && !target" class="hint" data-testid="conversation-no-project">{{ t('workbench.external.noProject') }}</p>
       <p v-else-if="target" class="hint" data-testid="conversation-target">{{ t('workbench.external.continuesIn', { project: target.projectName, branch: target.branch }) }}</p>

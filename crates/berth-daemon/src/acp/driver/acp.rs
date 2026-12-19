@@ -9,6 +9,10 @@ use std::sync::Arc;
 pub struct PassThrough;
 
 impl Driver for PassThrough {
+    fn requires_exact_resume(&self, provider: &AcpProvider) -> bool {
+        AgentKind::of_provider(&provider.id) == AgentKind::Antigravity
+    }
+
     fn open(&self, provider: &AcpProvider, cwd: &Path, host: Arc<dyn Host>) -> Result<Wire> {
         let family = AgentKind::of_provider(&provider.id);
         let home = cli_profiles::home(&provider.id);

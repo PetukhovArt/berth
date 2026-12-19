@@ -573,6 +573,7 @@ async fn session_info_update_only_renames_when_auto_title_pending() {
         retry_notice_shown: AtomicBool::new(false),
         compacting: AtomicBool::new(false),
         can_cancel_compaction: false,
+        requires_exact_resume: false,
         feedback_queue: Mutex::new(std::collections::VecDeque::new()),
         next_feedback_id: AtomicU64::new(1),
         transcript: Mutex::new(Transcript::after(0)),

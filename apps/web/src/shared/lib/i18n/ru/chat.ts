@@ -70,6 +70,7 @@ export const chat: Translation<typeof en> = {
   restoreApply: 'Восстановить',
   checkpointWorktree: 'этого worktree',
   restoreTitle: 'Вернуть файлы {place} к состоянию до этого промпта?',
+  savedAntigravityHistory: 'Сохранённая история только для чтения. Чтобы продолжить, вернитесь во вкладку чата.',
   rewind: 'Откатить сюда',
   rewindTitle: 'Откатить разговор к состоянию до этого сообщения?',
   rewindBody: 'Это сообщение и всё после него удалятся, {agent} их забудет. Текст сообщения вернётся в поле ввода.',

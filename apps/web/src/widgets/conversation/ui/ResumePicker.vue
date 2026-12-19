@@ -3,7 +3,7 @@ import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue';
 import { VButton, VDialog, VInputText, VMessage, VRowButton, VRowList, VSelect, vTooltip } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { ChevronRight } from '../../../shared/ui/icons';
-import { AGENT_KIND_LABEL, acknowledged, addPromptQuote, createAcpAgent, describeError, isHarness, listProjectConversations, modelLabel, resumeConversation, useBerth, useExternalSessions, useSessionDock, type AgentKind, type OrphanedSession } from '../../../entities/session';
+import { AGENT_KIND_LABEL, acknowledged, addPromptQuote, createAcpAgent, describeError, externalKey, isHarness, listProjectConversations, modelLabel, resumeConversation, useBerth, useExternalSessions, useSessionDock, type AgentKind, type OrphanedSession } from '../../../entities/session';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import { isDesktop } from '../../../bridge';
 import { getClaudeProfileStatus, getSubscriptionProfileStatus, isClaudeProfile, isNamedProfile, isOfferedProvider, profileFamily, profileMatchesOrigin, refreshClaudeProfile, refreshSubscriptionProfile, useClaudeProjectOrigin, useProviders } from '../../../shared/api/providers';
@@ -161,16 +161,22 @@ watch(visible, (open) => {
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
   if (!q) return items.value;
-  return items.value.filter((item) => [displayName(item), AGENT_KIND_LABEL[item.kind], item.branch, item.model && modelLabel(item.model)].some((value) => value?.toLowerCase().includes(q)));
+  return items.value.filter((item) => [displayName(item), AGENT_KIND_LABEL[item.kind], item.branch, item.model && modelLabel(item.model), nativeAntigravityTitle(item), item.kind === 'antigravity' ? item.sessionId : ''].some((value) => value?.toLowerCase().includes(q)));
 });
 
 function displayName(item: ResumeRow) {
   return item.title || t('chat.resume.noTitle', { id: item.sessionId.slice(0, 8) });
 }
 
+function nativeAntigravityTitle(item: ResumeRow) {
+  if (originProfile(item) !== 'antigravity') return undefined;
+  const nativeTitle = external?.anyByKey.value.get(externalKey({ harness: 'antigravity', id: item.sessionId }))?.title;
+  return nativeTitle !== item.title ? nativeTitle : undefined;
+}
+
 function details(item: ResumeRow) {
   const provider = originProfile(item);
-  return [AGENT_KIND_LABEL[item.kind], provider !== item.kind ? profileLabel(provider, item.kind) : '', item.model && modelLabel(item.model), item.branch, item.updatedAt ? formatRelative(item.updatedAt) : ''].filter(Boolean).join(' · ');
+  return [AGENT_KIND_LABEL[item.kind], nativeAntigravityTitle(item), item.kind === 'antigravity' ? item.sessionId.slice(0, 8) : '', provider !== item.kind ? profileLabel(provider, item.kind) : '', item.model && modelLabel(item.model), item.branch, item.updatedAt ? formatRelative(item.updatedAt) : ''].filter(Boolean).join(' · ');
 }
 
 async function open() {

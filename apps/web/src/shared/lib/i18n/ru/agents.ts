@@ -65,6 +65,8 @@ export const agents: Translation<typeof en> = {
     deleteForever: 'Удалить навсегда',
     delete: 'Удалить',
     actions: 'Действия',
+    savedAntigravityHistory: 'Сохранённая история Antigravity',
+    savedHistoryTab: 'История: {name}',
     newName: 'Новое имя сессии',
     closeTab: 'Закрыть вкладку',
     closeTabTitle: 'Закрыть вкладку сессии?',

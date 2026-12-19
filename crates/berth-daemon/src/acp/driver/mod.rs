@@ -30,6 +30,10 @@ pub trait Driver: Sync {
         false
     }
 
+    fn requires_exact_resume(&self, _provider: &AcpProvider) -> bool {
+        false
+    }
+
     fn open(&self, provider: &AcpProvider, cwd: &Path, host: Arc<dyn Host>) -> Result<Wire>;
 }
 

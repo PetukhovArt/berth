@@ -15,7 +15,7 @@ import AgentLogButton from './AgentLogButton.vue';
 import { OverlapChip } from '../../../features/overlaps';
 import { ShareButton } from '../../../features/share-session';
 import { VButton, VMenu, VMiddleTruncate, useIsPhone, vTooltip } from '../../../shared/ui/kit';
-import { ArrowLeftRight, ChevronLeft, Ellipsis, MessagesSquare, SquareTerminal } from '../../../shared/ui/icons';
+import { ArrowLeftRight, ChevronLeft, Ellipsis, History, MessagesSquare, SquareTerminal } from '../../../shared/ui/icons';
 import { useDock } from '../../../shared/model/dock';
 import type { MenuAction } from '../../../shared/lib/menuAction';
 import { isDesktop } from '../../../bridge';
@@ -107,6 +107,22 @@ const definition = useDefinitionMark(() => agent.value?.definition);
 const phone = useIsPhone();
 const { detail } = useDock();
 const sessionDock = useSessionDock();
+const savedHistory = computed<MenuAction | undefined>(() => {
+  const owner = agent.value;
+  const session = node.value;
+  if (!isDesktop || !session || !owner?.session_id || !isChat(owner) || owner.acp_provider !== 'antigravity') return;
+  const linked = { harness: 'antigravity', id: owner.session_id } as const;
+  return {
+    label: t('agents.session.savedAntigravityHistory'),
+    icon: History,
+    testid: 'session-menu-saved-antigravity-history',
+    run: () => {
+      if (agent.value?.session_id === linked.id) {
+        sessionDock.openExternal({ ...linked, title: t('agents.session.savedHistoryTab', { name: session.name }) }, false, session.key, true);
+      }
+    },
+  };
+});
 
 const openingTerminal = shallowRef(false);
 
@@ -166,12 +182,12 @@ const menuGroups = computed<MenuAction[][]>(() => {
       run: () => showView(props.panel.id, current === 'channel' ? conversation : 'channel'),
     } : undefined;
     const switchAgent = route.value?.item;
-    return [present([otherMode, channel, checkpoints.value?.item, switchAgent && { ...switchAgent, label: t('agents.route.openShort'), icon: ArrowLeftRight }])];
+    return [present([otherMode, channel, savedHistory.value, checkpoints.value?.item, switchAgent && { ...switchAgent, label: t('agents.route.openShort'), icon: ArrowLeftRight }])];
   }
   return [
     present([last.value && definition.item.value, !phone.value && last.value && overlap.value?.item]),
     present([last.value && continueAs.value?.item, backend.value?.item, route.value?.item]),
-    present([checkpoints.value?.item, agentLog.value?.item]),
+    present([savedHistory.value, checkpoints.value?.item, agentLog.value?.item]),
     present([share.value?.item, taskNote.value?.item]),
     present([gitStep.value?.item, phone.value && worktree.value && { label: t('agents.session.newWorktreeTerminal'), icon: SquareTerminal, testid: 'session-header-new-terminal', disabled: openingTerminal.value, run: () => void openWorktreeTerminal() }]),
   ].filter((group) => group.length);

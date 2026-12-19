@@ -31,6 +31,7 @@ function createSessionDock() {
   const dock = useDock();
   const { activeKey, visible, withDock, openPanel } = dock;
   const openingKey = shallowRef<string | null>(null);
+  const savedHistoryTabs = shallowRef<ReadonlySet<string>>(new Set());
   let openingBeside: string | undefined;
   let openingReplace = false;
   const openTabs = loadOpenTabs();
@@ -197,9 +198,14 @@ function createSessionDock() {
     });
   }
 
-  function openExternal(session: Pick<ExternalSession, 'harness' | 'id' | 'title'>, split = false, beside?: string) {
+  function openExternal(session: Pick<ExternalSession, 'harness' | 'id' | 'title'>, split = false, beside?: string, readOnly = false) {
+    const id = externalKey(session);
+    if (readOnly) {
+      savedHistoryTabs.value = new Set([...savedHistoryTabs.value, id]);
+      dock.api.value?.getPanel(id)?.api.setTitle(session.title);
+    }
     const anchor: PanelPosition | boolean = beside && dock.api.value?.getPanel(beside) ? { referencePanel: beside, direction: 'within' } : split;
-    openPanel({ id: externalKey(session), component: 'conversation', title: session.title, params: { harness: session.harness, id: session.id } }, anchor);
+    openPanel({ id, component: 'conversation', title: session.title, params: { harness: session.harness, id: session.id } }, anchor);
   }
 
   function openKey(key: string) {
@@ -326,6 +332,7 @@ function createSessionDock() {
 
   return {
     paths,
+    savedHistoryTabs: computed(() => savedHistoryTabs.value),
     activeSession,
     activeWorktree,
     activeWorktreeId,

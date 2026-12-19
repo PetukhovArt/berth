@@ -113,7 +113,7 @@ Connecting a client's terminal view to a Session: the Daemon replays scrollback,
 _Avoid_: drill in
 
 **Resume**
-Restoring an Agent from its stored CLI session id; a fresh session when the id is gone.
+Restoring an Agent from its stored CLI session id. If the provider cannot resume it, the adapter can either report the failure or start a fresh conversation.
 _Avoid_: restore, restart (a restart is a new process; Resume continues the conversation)
 
 **Sampler**

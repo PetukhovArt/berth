@@ -240,6 +240,7 @@ export const host = {
     agentArchived: 'агент в архиве: сначала верните его из архива',
     agentConnectionDropped: 'соединение с агентом оборвалось',
     agentEnded: 'агент завершён',
+    acpResumeFailed: 'Не удалось продолжить этот разговор. Новый разговор не запущен.',
     agentNoProvider: 'у агента нет провайдера',
     agentNotFound: 'агент не найден',
     agentNotRunning: 'агент не запущен',

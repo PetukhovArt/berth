@@ -4,7 +4,7 @@ import type { DockviewPanelApi } from 'dockview-vue';
 import { Factory, FileText, GitPullRequest, Layers, Network, Search, Ticket, Waypoints, Workflow, X } from '../../../shared/ui/icons';
 import { isDirtyPath, settleDirty } from '../../../entities/document';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { METRICS_PANEL, archiveAgent, archiveExternal, deleteAgent, endAgent, useAction, useBerth, isExternalPanel, useExternalSessions, useSessionStates, StatusDot } from '../../../entities/session';
+import { METRICS_PANEL, archiveAgent, archiveExternal, deleteAgent, endAgent, useAction, useBerth, isExternalPanel, useExternalSessions, useSessionDock, useSessionStates, StatusDot } from '../../../entities/session';
 import { VButton, VContextMenu, VDialog, VMessage, VMiddleTruncate, vTooltip } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import { useSettings } from '../../../shared/config/settings/store';
@@ -37,7 +37,10 @@ function kindOf({ id, component }: DockviewPanelApi): 'metrics' | 'search' | 'ru
 const states = useSessionStates();
 const conversationDot = (id: string) => states.value.get(id)?.status ?? external?.anyByKey.value.get(id)?.status ?? 'closed';
 const session = (id: string) => berth?.sessions.value.get(id);
+const dock = useSessionDock();
+const readOnly = computed(() => dock.savedHistoryTabs.value.has(props.panel.id));
 const tabName = () => {
+  if (readOnly.value) return panelTitle(props.panel.title, props.panel.getParameters());
   const host = external?.terminalOf.value.get(props.panel.id);
   return session(props.panel.id)?.name ?? (host ? session(host)?.name : undefined) ?? external?.anyByKey.value.get(props.panel.id)?.title ?? panelTitle(props.panel.title, props.panel.getParameters());
 };
@@ -54,6 +57,7 @@ function closeAndEnd() {
 }
 
 function closeAndArchive() {
+  if (readOnly.value) return;
   const node = session(props.panel.id);
   const conversation = external?.anyByKey.value.get(props.panel.id);
   props.panel.close();
@@ -62,6 +66,7 @@ function closeAndArchive() {
 }
 
 const archivable = () => {
+  if (readOnly.value) return false;
   const node = session(props.panel.id);
   return node ? 'Agent' in node.ref : !!external?.anyByKey.value.get(props.panel.id);
 };
@@ -117,7 +122,7 @@ const menuItems = computed(() => [
   ...(withLayout.value ? layoutItems() : []),
   { key: 'close-tab', label: t('agents.session.closeTab'), command: () => (withLayout.value ? onClose() : void close()) },
   ...(isAgent() ? [{ key: 'close', label: t('agents.session.end'), command: closeAndEnd }] : []),
-  { key: 'archive', label: t('agents.session.archive'), command: closeAndArchive },
+  ...(readOnly.value ? [] : [{ key: 'archive', label: t('agents.session.archive'), command: closeAndArchive }]),
   ...(isAgent() ? [{ separator: true }, { key: 'delete', label: t('agents.session.deleteForever'), command: () => (confirmingDelete.value = true) }] : []),
 ]);
 

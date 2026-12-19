@@ -18,6 +18,7 @@
 - Fixed cleanup refusing to remove Claude Code worktrees nested in the main checkout.
 - Fixed long chats losing their connection when opened. Recent messages load first and older messages stay available.
 - Fixed long-running `/compact` commands reporting a timeout and hiding the conversation.
+- Fixed failed Antigravity resumes starting a new conversation and made the saved transcript accessible from the chat actions menu.
 - Fixed chat replies showing a colored square instead of the provider icon
 - Fixed missing top-edge resize control in the chat composer
 - Fixed missing immediate send feedback and restored drafts on failed sends

@@ -240,6 +240,7 @@ export const host = {
     agentArchived: 'agent is archived — unarchive it first',
     agentConnectionDropped: 'agent connection dropped',
     agentEnded: 'agent is ended',
+    acpResumeFailed: 'The conversation could not be resumed. No new conversation was started.',
     agentNoProvider: 'the agent has no provider',
     agentNotFound: 'agent not found',
     agentNotRunning: 'the agent is not running',

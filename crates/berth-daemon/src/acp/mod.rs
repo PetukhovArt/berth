@@ -169,6 +169,7 @@ struct AcpLive {
     retry_notice_shown: AtomicBool,
     compacting: AtomicBool,
     can_cancel_compaction: bool,
+    requires_exact_resume: bool,
     feedback_queue: Mutex<VecDeque<QueuedFeedback>>,
     next_feedback_id: AtomicU64,
     transcript: Mutex<Transcript>,
@@ -476,6 +477,7 @@ impl Daemon {
             retry_notice_shown: AtomicBool::new(false),
             compacting: AtomicBool::new(false),
             can_cancel_compaction: driver.can_cancel_compaction(),
+            requires_exact_resume: driver.requires_exact_resume(&provider),
             feedback_queue: Mutex::new(VecDeque::new()),
             next_feedback_id: AtomicU64::new(1),
             transcript: Mutex::new(Transcript::after(

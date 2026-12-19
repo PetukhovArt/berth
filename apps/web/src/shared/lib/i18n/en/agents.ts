@@ -62,6 +62,8 @@ export const agents = {
     deleteForever: 'Delete forever',
     delete: 'Delete',
     actions: 'Actions',
+    savedAntigravityHistory: 'Saved Antigravity history',
+    savedHistoryTab: 'History: {name}',
     newName: 'New session name',
     closeTab: 'Close tab',
     closeTabTitle: 'Close session tab?',
