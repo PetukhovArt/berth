@@ -46,6 +46,7 @@
 
 - Fixed standalone `uh` and `э` fillers being sent in chat and voice prompts
 - Fixed the LLM Router ignoring chats stopped by a provider usage limit
+- Fixed isolated Claude, Codex, Antigravity and Grok profiles not inheriting shared settings, MCP servers, hooks, rules, skills and plugins while keeping credentials private
 ## 0.29.0 (2026-12-16)
 
 - Added multiple Codex subscription accounts and account switching in an existing desktop chat

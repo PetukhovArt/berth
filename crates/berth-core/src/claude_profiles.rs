@@ -111,11 +111,7 @@ const GATEWAY_ENV: &[&str] = &[
 /// Refresh the account's derived user settings at each start, at the same
 /// precedence as the original. Never copy credentials or transcript state.
 pub fn refresh_shared_config(source: &Path, profile: &Path) -> io::Result<()> {
-    if source.canonicalize().ok() == Some(profile.canonicalize()?) {
-        return Err(io::Error::other(
-            "Claude source and profile settings must be separate",
-        ));
-    }
+    assert_separate_dirs(source, profile)?;
     let source_file = source.join("settings.json");
     let mut base: serde_json::Value = match std::fs::read_to_string(source_file) {
         Ok(text) => serde_json::from_str(text.trim_start_matches('\u{feff}'))
@@ -154,34 +150,138 @@ pub fn refresh_shared_config(source: &Path, profile: &Path) -> io::Result<()> {
         Err(err) => return Err(err),
     };
     write_shared_file(&profile.join("CLAUDE.md"), &instructions)?;
+    refresh_shared_mcp_servers(source, profile)?;
     for name in ["skills", "commands", "agents", "hooks", "rules", "plugins"] {
-        let target = source.join(name);
-        let link = profile.join(name);
-        if !target.is_dir() {
-            continue;
-        }
-        let expected = target.canonicalize()?;
-        if link.canonicalize().ok().as_ref() == Some(&expected) {
-            continue;
-        }
-        crate::platform::link_dir(&expected, &link).or_else(|err| {
-            if link.canonicalize().ok().as_ref() == Some(&expected) {
-                Ok(())
-            } else {
-                Err(err)
-            }
-        })?;
+        link_shared_dir(&source.join(name), &profile.join(name))?;
     }
     Ok(())
 }
 
-fn write_shared_file(path: &Path, content: &[u8]) -> io::Result<()> {
+fn source_claude_json(source: &Path) -> Option<PathBuf> {
+    let inside = source.join(".claude.json");
+    if inside.is_file() {
+        return Some(inside);
+    }
+    if source.file_name().and_then(|name| name.to_str()) == Some(".claude") {
+        let sibling = source.parent()?.join(".claude.json");
+        if sibling.is_file() {
+            return Some(sibling);
+        }
+    }
+    None
+}
+
+fn refresh_shared_mcp_servers(source: &Path, profile: &Path) -> io::Result<()> {
+    let Some(source_path) = source_claude_json(source) else {
+        return Ok(());
+    };
+    let source_text = match std::fs::read_to_string(&source_path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(err),
+    };
+    let source_value: serde_json::Value =
+        serde_json::from_str(source_text.trim_start_matches('\u{feff}'))
+            .map_err(|_| io::Error::other("Invalid shared Claude state JSON"))?;
+    let Some(shared_servers) = source_value
+        .get("mcpServers")
+        .and_then(serde_json::Value::as_object)
+        .filter(|map| !map.is_empty())
+    else {
+        return Ok(());
+    };
+    let target_path = profile.join(".claude.json");
+    let mut target_value: serde_json::Value = match std::fs::read_to_string(&target_path) {
+        Ok(text) if !text.trim().is_empty() => {
+            serde_json::from_str(text.trim_start_matches('\u{feff}'))
+                .map_err(|_| io::Error::other("Invalid profile Claude state JSON"))?
+        }
+        Ok(_) => serde_json::json!({}),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => serde_json::json!({}),
+        Err(err) => return Err(err),
+    };
+    let target_obj = target_value
+        .as_object_mut()
+        .ok_or_else(|| io::Error::other("Profile Claude state JSON must be an object"))?;
+    let servers = target_obj
+        .entry("mcpServers")
+        .or_insert_with(|| serde_json::json!({}));
+    if !servers.is_object() {
+        *servers = serde_json::json!({});
+    }
+    let target_servers = servers.as_object_mut().expect("mcpServers object");
+    for (name, config) in shared_servers {
+        target_servers.insert(name.clone(), config.clone());
+    }
+    write_shared_file(&target_path, &serde_json::to_vec_pretty(&target_value)?)
+}
+
+pub(crate) fn assert_separate_dirs(source: &Path, profile: &Path) -> io::Result<()> {
+    let profile = profile.canonicalize()?;
+    if let Ok(source) = source.canonicalize() {
+        if profile == source || profile.starts_with(&source) || source.starts_with(&profile) {
+            return Err(io::Error::other(
+                "Source and profile directories must be separate",
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn write_shared_file(path: &Path, content: &[u8]) -> io::Result<()> {
     use std::io::Write;
-    let mut tmp =
-        tempfile::NamedTempFile::new_in(path.parent().expect("profile file has a parent"))?;
+    let parent = path.parent().expect("profile file has a parent");
+    create_config_dir(parent)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
     tmp.write_all(content)?;
     tmp.persist(path)?;
     Ok(())
+}
+
+pub(crate) fn copy_shared_file(source: &Path, dest: &Path) -> io::Result<()> {
+    match std::fs::read(source) {
+        Ok(content) => write_shared_file(dest, &content),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
+    }
+}
+
+pub(crate) fn link_shared_dir(target: &Path, link: &Path) -> io::Result<()> {
+    if !target.is_dir() {
+        return Ok(());
+    }
+    let expected = target.canonicalize()?;
+    match std::fs::symlink_metadata(link) {
+        Ok(meta) if crate::platform::is_link(&meta) => {
+            if link.canonicalize().ok().as_ref() == Some(&expected) {
+                return Ok(());
+            }
+            crate::platform::unlink_dir(link)?;
+        }
+        Ok(meta) if meta.is_dir() => {
+            if std::fs::remove_dir(link).is_err() {
+                return Ok(());
+            }
+        }
+        Ok(_) => {
+            return Err(io::Error::other(
+                "A local file blocks the shared profile directory link",
+            ));
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            if let Some(parent) = link.parent() {
+                create_config_dir(parent)?;
+            }
+        }
+        Err(err) => return Err(err),
+    }
+    crate::platform::link_dir(&expected, link).or_else(|err| {
+        if link.canonicalize().ok().as_ref() == Some(&expected) {
+            Ok(())
+        } else {
+            Err(err)
+        }
+    })
 }
 
 fn invalid_gateway() -> io::Error {
@@ -237,6 +337,120 @@ mod tests {
             input
         );
         refresh_shared_config(source, profile).unwrap();
+    }
+
+    #[test]
+    fn merges_only_mcp_servers_from_shared_claude_json_without_leaking_auth_or_history() {
+        let home_root = tempfile::tempdir().unwrap();
+        let source = home_root.path().join(".claude");
+        let profile_root = tempfile::tempdir().unwrap();
+        let profile = profile_root.path();
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("settings.json"), r#"{"effortLevel":"high"}"#).unwrap();
+        std::fs::write(
+            home_root.path().join(".claude.json"),
+            r#"{
+                "oauthAccount": {"emailAddress": "personal@example.test", "accountUuid": "src-uuid"},
+                "userID": "src-user-id",
+                "projects": {"/personal/repo": {"hasTrustDialogAccepted": true}},
+                "history": ["secret prompt"],
+                "mcpServers": {
+                    "memory": {"command": "node", "args": ["memory.js"]},
+                    "context7": {"type": "http", "url": "https://mcp.example.test"}
+                }
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            profile.join(".claude.json"),
+            r#"{
+                "oauthAccount": {"emailAddress": "work@example.test", "accountUuid": "profile-uuid"},
+                "userID": "profile-user-id",
+                "projects": {"/work/repo": {"hasTrustDialogAccepted": true}},
+                "mcpServers": {
+                    "profile-only": {"command": "work-mcp"},
+                    "memory": {"command": "old-memory"}
+                }
+            }"#,
+        )
+        .unwrap();
+
+        refresh_shared_config(&source, profile).unwrap();
+
+        let state: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(profile.join(".claude.json")).unwrap())
+                .unwrap();
+        assert_eq!(state["oauthAccount"]["emailAddress"], "work@example.test");
+        assert_eq!(state["userID"], "profile-user-id");
+        assert!(state["projects"].get("/work/repo").is_some());
+        assert!(state["projects"].get("/personal/repo").is_none());
+        assert!(state.get("history").is_none());
+        assert_eq!(
+            state["mcpServers"]["memory"],
+            serde_json::json!({"command": "node", "args": ["memory.js"]})
+        );
+        assert_eq!(
+            state["mcpServers"]["context7"],
+            serde_json::json!({"type": "http", "url": "https://mcp.example.test"})
+        );
+        assert_eq!(
+            state["mcpServers"]["profile-only"],
+            serde_json::json!({"command": "work-mcp"})
+        );
+    }
+
+    #[test]
+    fn merges_mcp_servers_from_custom_config_dir_into_fresh_profile_without_auth() {
+        let source_root = tempfile::tempdir().unwrap();
+        let profile_root = tempfile::tempdir().unwrap();
+        let source = source_root.path();
+        let profile = profile_root.path();
+        std::fs::write(
+            source.join(".claude.json"),
+            r#"{
+                "oauthAccount": {"emailAddress": "personal@example.test"},
+                "projects": {"/personal/repo": {}},
+                "mcpServers": {
+                    "figma": {"command": "npx", "args": ["figma-mcp"]}
+                }
+            }"#,
+        )
+        .unwrap();
+
+        refresh_shared_config(source, profile).unwrap();
+
+        let state: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(profile.join(".claude.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            state,
+            serde_json::json!({
+                "mcpServers": {
+                    "figma": {"command": "npx", "args": ["figma-mcp"]}
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn corrupt_profile_claude_json_is_not_clobbered() {
+        let home_root = tempfile::tempdir().unwrap();
+        let source = home_root.path().join(".claude");
+        let profile_root = tempfile::tempdir().unwrap();
+        let profile = profile_root.path();
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(
+            home_root.path().join(".claude.json"),
+            r#"{"mcpServers":{"memory":{"command":"node"}}}"#,
+        )
+        .unwrap();
+        std::fs::write(profile.join(".claude.json"), "{broken").unwrap();
+
+        assert!(refresh_shared_config(&source, profile).is_err());
+        assert_eq!(
+            std::fs::read_to_string(profile.join(".claude.json")).unwrap(),
+            "{broken"
+        );
     }
 
     #[test]

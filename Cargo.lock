@@ -562,6 +562,7 @@ dependencies = [
  "sysinfo",
  "tempfile",
  "tokio",
+ "toml 0.9.7",
  "ulid",
  "url",
  "windows-sys 0.61.2",

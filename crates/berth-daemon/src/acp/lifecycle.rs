@@ -185,12 +185,26 @@ impl Daemon {
         let servers = setup.servers;
         if !caps.mcp_status {
             let mut list = mcp::configured(&servers);
-            if !self.acp.skip_terminal_spawn.load(Ordering::SeqCst)
-                && !berth_core::AgentKind::is_named_profile(&live.provider_id)
-            {
+            if !self.acp.skip_terminal_spawn.load(Ordering::SeqCst) {
                 let kind = berth_core::AgentKind::of_provider(&live.provider_id);
                 let paths = crate::agent::of(kind).catalog.mcp_config_home_paths;
-                for server in mcp::configured_from_home(paths) {
+                let discovered =
+                    if let Some(dir) = berth_core::cli_profiles::home(&live.provider_id) {
+                        let relative: Vec<&str> = paths
+                            .iter()
+                            .map(|path| {
+                                path.strip_prefix(".gemini/")
+                                    .or_else(|| path.strip_prefix(".grok/"))
+                                    .unwrap_or(path)
+                            })
+                            .collect();
+                        mcp::configured_from_dir(&dir, &relative)
+                    } else if !berth_core::AgentKind::is_named_profile(&live.provider_id) {
+                        mcp::configured_from_home(paths)
+                    } else {
+                        Vec::new()
+                    };
+                for server in discovered {
                     if !list.iter().any(|existing| existing.name == server.name) {
                         list.push(server);
                     }

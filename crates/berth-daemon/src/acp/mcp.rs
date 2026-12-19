@@ -32,10 +32,17 @@ pub(super) fn configured_from_home(relative_paths: &[&str]) -> Vec<McpServer> {
     let Some(home) = berth_core::env::home_dir() else {
         return Vec::new();
     };
+    configured_from_dir(&home, relative_paths)
+}
+
+pub(super) fn configured_from_dir(
+    root: &std::path::Path,
+    relative_paths: &[&str],
+) -> Vec<McpServer> {
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for rel in relative_paths {
-        let Ok(raw) = std::fs::read_to_string(home.join(rel)) else {
+        let Ok(raw) = std::fs::read_to_string(root.join(rel)) else {
             continue;
         };
         let Ok(doc) = serde_json::from_str::<Value>(&raw) else {

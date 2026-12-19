@@ -120,10 +120,15 @@ fn prompt_blocks(params: &Value) -> Result<&[Value]> {
 }
 
 fn profile_defaults(cwd: &Path, dir: &Path) -> defaults::Defaults {
-    if berth_core::claude_profiles::gateway_dir(dir).exists() {
-        return defaults::read(cwd);
-    }
-    defaults::read_from(cwd, Some(dir))
+    profile_defaults_from(
+        cwd,
+        dir,
+        berth_core::claude_profiles::shared_config_dir().as_deref(),
+    )
+}
+
+fn profile_defaults_from(cwd: &Path, dir: &Path, shared: Option<&Path>) -> defaults::Defaults {
+    defaults::read_from(cwd, shared.or(Some(dir)))
 }
 
 impl ClaudeTranslator {
@@ -1095,5 +1100,29 @@ mod tests {
             .any(|a| a == "--allow-dangerously-skip-permissions"));
         let at = args.iter().position(|a| a == "--permission-mode").unwrap();
         assert_eq!(args[at + 1], "bypassPermissions");
+    }
+
+    #[test]
+    fn gateway_and_account_profiles_share_the_same_user_defaults() {
+        let root = tempfile::tempdir().unwrap();
+        let cwd = root.path().join("worktree");
+        let shared = root.path().join("shared-claude");
+        let account = root.path().join("account-profile");
+        let gateway = root.path().join("gateway-profile");
+        std::fs::create_dir(&cwd).unwrap();
+        std::fs::create_dir(&shared).unwrap();
+        std::fs::create_dir(&account).unwrap();
+        std::fs::create_dir_all(berth_core::claude_profiles::gateway_dir(&gateway)).unwrap();
+        std::fs::write(
+            shared.join("settings.json"),
+            r#"{"effortLevel":"high","permissions":{"defaultMode":"auto"}}"#,
+        )
+        .unwrap();
+
+        let account_defaults = profile_defaults_from(&cwd, &account, Some(&shared));
+        let gateway_defaults = profile_defaults_from(&cwd, &gateway, Some(&shared));
+        assert_eq!(account_defaults, gateway_defaults);
+        assert_eq!(account_defaults.effort.as_deref(), Some("high"));
+        assert_eq!(account_defaults.mode.as_deref(), Some("auto"));
     }
 }

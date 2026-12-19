@@ -154,6 +154,33 @@ pub(crate) enum CliProfileAdapter {
     Antigravity,
 }
 
+pub(crate) struct SharedProfileLayout {
+    pub(crate) json_files: &'static [&'static str],
+    pub(crate) strip_security_auth: bool,
+    pub(crate) toml_files: &'static [&'static str],
+    pub(crate) toml_auth_keys: &'static [&'static str],
+    pub(crate) copy_files: &'static [&'static str],
+    pub(crate) link_dirs: &'static [&'static str],
+}
+
+const GROK_TOML_AUTH_KEYS: &[&str] = &[
+    "auth",
+    "api_key",
+    "xai_api_key",
+    "grok_api_key",
+    "deployment_key",
+    "grok_deployment_key",
+    "auth_path",
+    "auth_token",
+    "access_token",
+    "bearer_token",
+    "base_url",
+    "api_base_url",
+    "endpoint",
+    "auth_mode",
+    "credentials",
+];
+
 pub(crate) const CLI_PROFILE_FAMILIES: [AgentKind; 2] = [AgentKind::Grok, AgentKind::Antigravity];
 
 impl AgentKind {
@@ -171,6 +198,58 @@ impl CliProfileAdapter {
         match self {
             Self::Grok => "grok_profiles",
             Self::Antigravity => "antigravity_profiles",
+        }
+    }
+
+    pub(crate) fn shared_home(&self) -> Option<std::path::PathBuf> {
+        match self {
+            Self::Grok => crate::env::non_empty("GROK_HOME")
+                .map(std::path::PathBuf::from)
+                .or_else(|| crate::env::home_dir().map(|home| home.join(".grok"))),
+            Self::Antigravity => crate::env::non_empty("GEMINI_HOME")
+                .map(std::path::PathBuf::from)
+                .or_else(|| crate::env::home_dir().map(|home| home.join(".gemini"))),
+        }
+    }
+
+    pub(crate) fn shared_layout(&self) -> SharedProfileLayout {
+        match self {
+            Self::Antigravity => SharedProfileLayout {
+                json_files: &[
+                    "settings.json",
+                    "antigravity-cli/settings.json",
+                    "config/config.json",
+                ],
+                strip_security_auth: true,
+                toml_files: &[],
+                toml_auth_keys: &[],
+                copy_files: &[
+                    "config/hooks.json",
+                    "config/mcp_config.json",
+                    "config/AGENTS.md",
+                    "config/skills.json",
+                    "antigravity/mcp_config.json",
+                    "hooks.json",
+                    "mcp_config.json",
+                    "AGENTS.md",
+                ],
+                link_dirs: &[
+                    "config/rules",
+                    "config/skills",
+                    "config/plugins",
+                    "rules",
+                    "skills",
+                    "plugins",
+                ],
+            },
+            Self::Grok => SharedProfileLayout {
+                json_files: &["settings.json"],
+                strip_security_auth: false,
+                toml_files: &["config.toml"],
+                toml_auth_keys: GROK_TOML_AUTH_KEYS,
+                copy_files: &["hooks.json", "mcp_config.json", "AGENTS.md"],
+                link_dirs: &["hooks", "rules", "skills", "plugins", "installed-plugins"],
+            },
         }
     }
 
