@@ -4,7 +4,7 @@ import { ArrowLeft, Bell, Bot, ExternalLink, FileJson, Keyboard, MessageSquare, 
 import { VButton, VDialog, VInputText, VListbox, VMessage, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { ConnectorsPanel } from '../../../features/manage-connectors';
 import { RouterPanel } from '../../../features/edit-router';
-import { FactoryPreview } from '../../../widgets/factory-panel';
+import { FactorySettings } from '../../../widgets/factory-panel';
 import { ChatBridgePanel } from '../../../features/chat-bridge';
 import { HubAdminPanel } from '../../../features/hub-admin';
 import { MachinesPanel } from '../../../features/machines';
@@ -66,7 +66,7 @@ function panelShown(id: CategoryId, keywords: string) {
   return normalizedQuery.value.split(/\s+/).every((word) => keywords.includes(word));
 }
 const showRouter = computed(() => panelShown('router', `${t('settings.category.router').toLowerCase()} ${t('settings.routerKeywords')}`));
-const showFactory = computed(() => import.meta.env.DEV && panelShown('factory', `${t('factory.title').toLowerCase()} factory blueprint`));
+const showFactory = computed(() => panelShown('factory', `${t('factory.title').toLowerCase()} factory blueprint`));
 const showProviders = computed(() => panelShown('providers', `${t('settings.category.providers').toLowerCase()} ${t('settings.providerKeywords')}`));
 const showConnectors = computed(() => panelShown('connectors', t('settings.connectorKeywords')));
 const connectorAdvancedOpen = shallowRef(false);
@@ -270,7 +270,7 @@ function onShellVisibility(visible: boolean) {
             <h2 v-if="normalizedQuery">{{ t('settings.category.router') }}</h2>
             <RouterPanel />
           </section>
-          <FactoryPreview v-if="showFactory" page="settings" />
+          <FactorySettings v-if="showFactory" />
           <section v-if="showChat" class="group" data-testid="settings-chat">
             <ChatBridgePanel />
           </section>

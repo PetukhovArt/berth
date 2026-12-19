@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added a live factory flow, project intake switches in Settings and a separate flow editor for local simulations.
 - Added project bindings for shared factory blueprints. Each ticket follows the version that started it.
 - Added a searchable workspace sidebar with an Inbox that fits its queue until resized, recent sessions and a separately resizable project directory.
 - Added skill descriptions to chat prompts for skills missing from the provider catalog, respecting manual-only settings

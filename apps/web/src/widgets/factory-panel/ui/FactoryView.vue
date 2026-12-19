@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
+import FactoryMonitor from './FactoryMonitor.vue';
 import { previewActive } from '../model/preview';
+import { openSettings } from '../../../shared/model/nav';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { openChannelFor } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
@@ -9,9 +11,10 @@ import { VButton, VMessage, VRowButton, VTag, vTooltip } from '../../../shared/u
 import { useFactory, type FactoryItem, type Outlier } from '../model/factory';
 
 const props = defineProps<{ panel?: DockviewPanelApi }>();
-const dev = import.meta.env.DEV;
 const { t, formatTime, formatNumber, formatRelative } = useI18n();
 const { data, failure, loading, updatedAt, refresh } = useFactory(props.panel);
+const monitor = ref(true);
+const items = computed(() => data.value ? [...data.value.waiting, ...data.value.byState.flatMap(group => group.items)] : []);
 
 const empty = computed(() => data.value !== null && !data.value.waiting.length && !data.value.byState.length);
 const slowest = computed(() => Math.max(1, ...(data.value?.roles ?? []).map((role) => role.median_ms ?? 0)));
@@ -44,15 +47,19 @@ function why(item: FactoryItem): string {
   <section class="factory" data-testid="factory-view">
     <div class="toolbar vr-toolbar">
       <span class="title">{{ t('factory.title') }}</span>
+      <VButton size="small" severity="secondary" :outlined="!monitor" :label="t('factory.control.monitor')" data-testid="factory-show-monitor" @click="monitor = true" />
+      <VButton size="small" severity="secondary" :outlined="monitor" :label="t('factory.control.dashboard')" data-testid="factory-show-dashboard" @click="monitor = false" />
       <span class="spacer" />
-      <VButton v-if="dev" severity="secondary" size="small" :label="t('factory.preview.title')" data-testid="factory-open-preview" @click="previewActive = true" />
+      <VButton severity="secondary" size="small" :label="t('factory.preview.settings')" data-testid="factory-settings" @click="openSettings('factory')" />
+      <VButton severity="secondary" size="small" :label="t('factory.preview.title')" data-testid="factory-open-preview" @click="previewActive = true" />
       <span v-if="updatedAt" class="muted vr-wide-only" data-testid="factory-updated">{{ t('factory.updated', { time: formatTime(updatedAt) }) }}</span>
-      <VButton severity="secondary" size="small" :label="t('factory.refresh')" :loading="loading" data-testid="factory-refresh" @click="refresh()">
+      <VButton v-if="!monitor" severity="secondary" size="small" :label="t('factory.refresh')" :loading="loading" data-testid="factory-refresh" @click="refresh()">
         <template #icon><RefreshCw :size="13" /></template>
       </VButton>
     </div>
-    <div class="body">
-      <VMessage v-if="failure" severity="error" size="small" data-testid="factory-failed">{{ t('factory.failed', { message: failure }) }}</VMessage>
+    <VMessage v-if="failure" severity="error" size="small" data-testid="factory-failed">{{ t('factory.failed', { message: failure }) }}</VMessage>
+    <FactoryMonitor v-if="monitor" :items="items" @refresh="refresh" />
+    <div v-else class="body">
       <VMessage v-for="error in data?.errors ?? []" :key="error" severity="warn" size="small" data-testid="factory-hub-error">{{ error }}</VMessage>
       <p v-if="empty" class="muted pad" data-testid="factory-empty">{{ t('factory.empty') }}</p>
       <template v-if="data">
@@ -130,6 +137,7 @@ function why(item: FactoryItem): string {
 
 .toolbar {
   flex: none;
+  flex-wrap: wrap;
   gap: 10px;
   min-height: 44px;
   padding: 0 12px 0 var(--vr-space-4);

@@ -236,11 +236,13 @@ const edges = computed(() => {
     <template v-else>
       <nav>
         <VTag severity="secondary" :value="t('factory.preview.demo')" />
+        <small>{{ t('factory.preview.intro') }}</small>
         <VSelect v-model="selectedProject" :options="projects" option-label="name" option-value="id" :aria-label="t('factory.preview.projects')" data-testid="preview-project" />
         <ProjectActions v-if="addWorkspaceId" :workspace-id="addWorkspaceId" />
         <VButton v-for="name in pages" :key="name" :label="t(`factory.preview.${name}`)" severity="secondary" :aria-pressed="name === page" :data-testid="'preview-' + name" @click="go(name)" />
         <strong>v{{ showingRun ? run?.version : project.version }}</strong>
-        <VTag :severity="project.enabled ? 'success' : 'secondary'" :value="t(project.enabled ? 'factory.preview.ready' : 'factory.preview.disabled')" />
+        <VToggleSwitch v-model="project.enabled" :aria-label="t('factory.control.testIntake')" data-testid="preview-simulated-intake" />
+        <small>{{ t('factory.control.testIntake') }}</small>
         <template v-if="page === 'graph'">
           <VSelect v-model="draft.profile" :options="['Lite','Full']" :aria-label="t('factory.preview.profile')" data-testid="preview-profile" />
           <VButton size="small" severity="secondary" :label="t('factory.preview.revert')" :disabled="!dirty" @click="project.draft = copy(project.live)" />

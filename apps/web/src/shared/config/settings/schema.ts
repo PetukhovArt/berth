@@ -21,7 +21,7 @@ export const CATEGORIES = [
   { id: 'notifications', label: 'settings.category.notifications' },
   { id: 'providers', label: 'settings.category.providers' },
   { id: 'router', label: 'settings.category.router' },
-  ...(import.meta.env.DEV ? [{ id: 'factory', label: 'factory.title' } as const] : []),
+  { id: 'factory', label: 'factory.title' },
   { id: 'connectors', label: 'settings.category.connectors' },
   { id: 'chat', label: 'settings.category.chat' },
   { id: 'remote', label: 'remote.category' },
