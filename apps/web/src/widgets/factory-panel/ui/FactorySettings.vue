@@ -39,7 +39,7 @@ async function show(id: string, preview: boolean) {
       <div class="summary">
         <strong>{{ row.name }}</strong> · {{ row.workspace }}
         <template v-if="row.entry">
-          <small>{{ row.entry.source.tracker }} · {{ row.label }} · {{ row.entry.source.revision.slice(0, 8) }}</small>
+          <small>{{ [row.entry.source.tracker, row.label, row.entry.source.revision.slice(0, 8)].filter(Boolean).join(' · ') }}</small>
           <small>{{ [row.entry.coordinator.harness, row.entry.coordinator.model, row.entry.coordinator.effort, row.entry.coordinator.base].filter(Boolean).join(' · ') }}</small>
         </template>
         <small v-if="row.problem && row.problem !== t('factory.control.overlap')">{{ row.problem }}</small>

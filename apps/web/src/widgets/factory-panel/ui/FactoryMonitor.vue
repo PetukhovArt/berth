@@ -40,7 +40,7 @@ onScopeDispose(() => { unsubscribe(); clearTimeout(timer); });
 
 const graph = computed(() => {
   const stages = visibleRoles.value;
-  const paths = stages.flatMap(stage => stage.exits.flatMap(exit => exit.to
+  const paths = stages.flatMap(stage => (stage.exits ?? []).flatMap(exit => exit.to
     ? [{ source: stage.state, target: exit.to, condition: exit.when?.in?.join(' / ') ?? '' }]
     : []));
   const states = new Set(stages.map(stage => stage.state));
@@ -91,7 +91,7 @@ const graph = computed(() => {
         <VSelect v-if="installed.length" :model-value="project?.id" :options="installed" option-label="name" option-value="id" :aria-label="t('factory.preview.projects')" data-testid="factory-monitor-project" @update:model-value="selectedProject = $event" />
         <template v-if="entry && project">
           <VTag :severity="project.enabled ? 'success' : 'secondary'" :value="t(project.enabled ? 'factory.control.open' : 'factory.control.closed')" />
-          <span>{{ entry.source.tracker }} · {{ project.label }} · {{ entry.source.revision.slice(0, 8) }}</span>
+          <span>{{ [project.workspace, entry.source.tracker, project.label, entry.source.revision.slice(0, 8)].filter(Boolean).join(' · ') }}</span>
           <span>{{ [entry.coordinator.harness, entry.coordinator.model, entry.coordinator.effort, entry.coordinator.base].filter(Boolean).join(' · ') }}</span>
           <span v-if="hasLite">{{ t('factory.control.path') }}</span>
           <VButton v-if="hasLite" size="small" :severity="lite ? 'primary' : 'secondary'" :aria-pressed="lite" label="Lite" data-testid="factory-path-lite" @click="lite = true" />
@@ -109,12 +109,12 @@ const graph = computed(() => {
             <template #node-stage="{ id, data }">
               <div class="stage" :class="{ active: data.items.length, waiting: data.waiting }" :data-testid="'factory-stage-' + id">
                 <Handle type="target" id="in" :position="data.reverse ? Position.Right : Position.Left" />
-                <Handle type="target" id="back" :position="Position.Top" />
+                <Handle type="target" id="back" :position="Position.Bottom" />
                 <strong>{{ data.number }} · {{ id.replaceAll('_', ' ') }}</strong>
                 <small>{{ data.role || t('factory.control.transition') }}</small>
                 <VButton v-for="item in data.items.slice(0, 2)" :key="item.key" text size="small" :label="item.key" @click="openChannelFor(item.key)" />
                 <Handle type="source" id="out" :position="data.reverse ? Position.Left : Position.Right" />
-                <Handle type="source" id="return" :position="Position.Top" />
+                <Handle type="source" id="return" :position="Position.Bottom" />
               </div>
             </template>
           </VueFlow>

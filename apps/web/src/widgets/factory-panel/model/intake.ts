@@ -3,7 +3,7 @@ import { parseCanvases, type CanvasRule } from '../../../entities/rule';
 import { call, describeError, onRulesChanged, useBerth } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
 
-type Role = { state: string; role: string; exits: { to?: string; when?: { in?: string[] } }[] };
+type Role = { state: string; role: string; exits?: { to?: string; when?: { in?: string[] } }[] };
 type Coordinator = { project: string; harness?: string; model?: string; effort?: string; base?: string; follow_roles?: { roles: Role[] } };
 type Source = { workspace: string; tracker: string; revision: string };
 type IntakeAst = {
@@ -38,8 +38,12 @@ async function loadIntakes() {
   });
   const bindings = new Map<string, Binding | null>();
   await Promise.all([...new Set(entries.map(entry => entry.source.workspace))].map(async workspace => {
-    const raw = await hub({ Tracker: { workspace, agent: null, call_json: JSON.stringify({ op: 'binding' }) } });
-    bindings.set(workspace, JSON.parse(raw).binding);
+    try {
+      const raw = await hub({ Tracker: { workspace, agent: null, call_json: JSON.stringify({ op: 'binding' }) } });
+      bindings.set(workspace, JSON.parse(raw).binding);
+    } catch {
+      bindings.set(workspace, null);
+    }
   }));
   return { entries, bindings, legacy };
 }
@@ -55,24 +59,28 @@ export function useIntakes() {
     const snapshot = state.value;
     const entities = berth?.entities.value;
     if (!entities) return [];
-    return [...entities.projects.values()].map(project => {
-      const workspace = project.workspace_id;
-      const matches = snapshot?.entries.filter(entry => entry.source.workspace === workspace && entry.coordinator.project === project.name) ?? [];
+    const projects = [...entities.projects.values()];
+    return projects.map(project => {
+      const unique = projects.filter(other => other.name === project.name).length === 1;
+      const matches = snapshot?.entries.filter(entry => entry.coordinator.project === project.name
+        && (unique || entry.source.workspace === project.workspace_id)) ?? [];
       const entry = matches.length === 1 ? matches[0] : undefined;
+      const workspace = entry?.source.workspace ?? project.workspace_id;
       const binding = snapshot?.bindings.get(workspace);
       const enabled = entry?.rule.status === 'live';
       let problem = '';
       if (snapshot) {
-        if (matches.length > 1 || snapshot.legacy) problem = t('factory.control.overlap');
+        if (matches.length > 1 || snapshot.legacy || (!unique && entry)) problem = t('factory.control.overlap');
         else if (!entry) problem = t('factory.control.missing');
         else if (binding?.tracker.project !== entry.source.tracker) problem = t('factory.control.binding');
         else if (!['live', 'disabled'].includes(entry.rule.status)) problem = t('factory.control.pending');
       }
       return {
         id: project.id, name: project.name, workspace: entities.workspaces.get(workspace)?.name ?? workspace,
-        entry, enabled, problem, label: binding?.label ?? 'factory-inbox',
+        entry, enabled, problem, label: binding ? binding.label ?? 'factory-inbox' : '',
       };
-    }).sort((a, b) => Number(!!b.entry) - Number(!!a.entry));
+    }).sort((a, b) => Number(!!b.entry?.coordinator.follow_roles) - Number(!!a.entry?.coordinator.follow_roles)
+      || Number(!!b.entry) - Number(!!a.entry));
   });
 
   async function refresh() {
