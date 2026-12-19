@@ -247,7 +247,12 @@ pub enum TrackerCall {
     },
     Bind {
         binding: TrackerBinding,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<String>,
     },
-    Binding,
+    Binding {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<String>,
+    },
     Map,
 }

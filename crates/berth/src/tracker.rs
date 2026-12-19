@@ -64,9 +64,15 @@ pub enum TrackerCommand {
         kind: LinkArg,
     },
     #[command(
-        about = "Bind the Workspace to its tracker, forges, task link rule, mirror rights and allowlist"
+        about = "Bind the Workspace (or one Project in it) to its tracker, forges, task link rule, mirror rights and allowlist"
     )]
     Bind {
+        #[arg(
+            long,
+            value_name = "PROJECT",
+            help = "Bind one Project inside the Workspace instead of the Workspace default"
+        )]
+        project: Option<String>,
         #[arg(
             long,
             value_name = "github:OWNER/REPO|gitlab:HOST/GROUP/PROJECT|jira:HOST/KEY"
@@ -90,8 +96,15 @@ pub enum TrackerCommand {
         )]
         label: Option<String>,
     },
-    #[command(about = "Show the Workspace's tracker binding")]
-    Binding,
+    #[command(about = "Show the Workspace's tracker binding (and any per-Project bindings)")]
+    Binding {
+        #[arg(
+            long,
+            value_name = "PROJECT",
+            help = "Show one Project's binding inside the Workspace"
+        )]
+        project: Option<String>,
+    },
 }
 
 fn binding(
@@ -156,6 +169,7 @@ pub fn call_of(command: TrackerCommand) -> Result<TrackerCall> {
             },
         },
         TrackerCommand::Bind {
+            project,
             tracker,
             forges,
             link,
@@ -164,8 +178,9 @@ pub fn call_of(command: TrackerCommand) -> Result<TrackerCall> {
             label,
         } => TrackerCall::Bind {
             binding: binding(&tracker, &forges, link, &mirror, allow, label)?,
+            project,
         },
-        TrackerCommand::Binding => TrackerCall::Binding,
+        TrackerCommand::Binding { project } => TrackerCall::Binding { project },
     })
 }
 

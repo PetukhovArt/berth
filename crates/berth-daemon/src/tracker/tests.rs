@@ -111,3 +111,112 @@ async fn a_tracker_call_reads_and_links_issues_only_inside_the_workspace_binding
     let refused = run(&binding, &label, &hub).await.unwrap_err().to_string();
     assert!(refused.contains("labels are off"), "{refused}");
 }
+
+#[tokio::test]
+async fn multiple_projects_in_one_workspace_keep_separate_tracker_bindings() {
+    use berth_core::AgentId;
+
+    let store = crate::store::Store::open_in_memory().unwrap();
+    store
+        .conn()
+        .execute_batch(
+            "INSERT INTO projects (id, name, repo_path, sort_order, created_at, workspace_id)
+               VALUES ('p-berth', 'berth', '/tmp/berth', 0, 1, 'default'),
+                      ('p-front', 'frontend', '/tmp/frontend', 1, 1, 'default');
+             INSERT INTO worktrees (id, project_id, branch, path, is_main, created_at)
+               VALUES ('w-berth', 'p-berth', 'main', '/tmp/berth', 1, 1),
+                      ('w-front', 'p-front', 'develop', '/tmp/frontend', 1, 1);
+             INSERT INTO agents (id, worktree_id, kind, name, status, sort_order, created_at, status_changed_at)
+               VALUES ('a-berth', 'w-berth', 'codex', 'berth-agent', 'running', 0, 1, 1),
+                      ('a-front', 'w-front', 'codex', 'front-agent', 'running', 1, 1, 1);",
+        )
+        .unwrap();
+
+    let berth_binding = TrackerBinding {
+        tracker: TrackerProject::parse("github:org/berth").unwrap(),
+        forges: Vec::new(),
+        link: TaskLink::KeyInBranch,
+        mirror: Mirror::default(),
+        allow: Vec::new(),
+        label: None,
+    };
+    let front_binding = TrackerBinding {
+        tracker: TrackerProject::parse("gitlab:http://git.local/group/frontend").unwrap(),
+        forges: Vec::new(),
+        link: TaskLink::KeyInBranch,
+        mirror: Mirror::default(),
+        allow: Vec::new(),
+        label: Some("factory-inbox".into()),
+    };
+
+    super::bind(&store, "default", &berth_binding).unwrap();
+    super::bind_project(&store, "default", "frontend", &front_binding).unwrap();
+
+    let all: Value = serde_json::from_str(
+        &super::handle(
+            &store,
+            &serde_json::to_string(&TrackerCall::Binding { project: None }).unwrap(),
+            None,
+            Some("default".into()),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(all["binding"]["tracker"]["project"], "org/berth");
+    assert_eq!(
+        all["projects"]["frontend"]["tracker"]["project"],
+        "group/frontend"
+    );
+
+    let one: Value = serde_json::from_str(
+        &super::handle(
+            &store,
+            &serde_json::to_string(&TrackerCall::Binding {
+                project: Some("frontend".into()),
+            })
+            .unwrap(),
+            None,
+            Some("default".into()),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(one["binding"]["tracker"]["project"], "group/frontend");
+
+    let bare = TrackerCall::Get { key: "#833".into() };
+    let (_, front_ctx) = super::agent_context(&store, &AgentId("a-front".into()))
+        .unwrap()
+        .unwrap();
+    let (front_proj, resolved_front) =
+        super::resolve_binding(&store, "default", Some(&front_ctx), &bare)
+            .unwrap()
+            .unwrap();
+    assert_eq!(front_proj.as_deref(), Some("frontend"));
+    assert_eq!(resolved_front.tracker, front_binding.tracker);
+
+    let (_, berth_ctx) = super::agent_context(&store, &AgentId("a-berth".into()))
+        .unwrap()
+        .unwrap();
+    let (berth_proj, resolved_berth) =
+        super::resolve_binding(&store, "default", Some(&berth_ctx), &bare)
+            .unwrap()
+            .unwrap();
+    assert_eq!(berth_proj, None);
+    assert_eq!(resolved_berth.tracker, berth_binding.tracker);
+
+    let qualified = TrackerCall::Get {
+        key: "group/frontend#833".into(),
+    };
+    let (shell_proj, resolved_shell) = super::resolve_binding(&store, "default", None, &qualified)
+        .unwrap()
+        .unwrap();
+    assert_eq!(shell_proj.as_deref(), Some("frontend"));
+    assert_eq!(resolved_shell.tracker, front_binding.tracker);
+
+    let watched = super::watcher::bindings(&store).unwrap();
+    assert_eq!(watched.len(), 2);
+    assert!(super::binding_for(&store, "org/berth#1").is_some());
+    assert!(super::binding_for(&store, "group/frontend#833").is_some());
+}

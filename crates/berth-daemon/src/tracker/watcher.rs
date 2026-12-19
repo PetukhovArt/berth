@@ -76,14 +76,34 @@ async fn work_items(binding: &TrackerBinding) -> Vec<berth_hub::WorkItemView> {
 
 pub(crate) fn bindings(store: &Store) -> Result<Vec<(String, TrackerBinding)>> {
     let conn = store.conn();
-    let mut st = conn.prepare("SELECT workspace_id, binding FROM workspace_trackers")?;
-    let rows = st
-        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|(w, b)| Some((w, serde_json::from_str(&b).ok()?)))
-        .collect())
+    let mut rows = Vec::new();
+    {
+        let mut st = conn.prepare("SELECT workspace_id, binding FROM workspace_trackers")?;
+        let found = st
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows.extend(found);
+    }
+    {
+        let mut st = conn.prepare(
+            "SELECT workspace_id, binding FROM project_trackers ORDER BY workspace_id, project_name",
+        )?;
+        let found = st
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows.extend(found);
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for (workspace, raw) in rows {
+        let Ok(binding) = serde_json::from_str::<TrackerBinding>(&raw) else {
+            continue;
+        };
+        if seen.insert((workspace.clone(), binding.tracker.to_string())) {
+            out.push((workspace, binding));
+        }
+    }
+    Ok(out)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -160,7 +180,28 @@ fn keep(
     Ok(())
 }
 
-fn since(store: &Store, workspace: &str) -> Result<Option<String>> {
+pub(super) fn since(
+    store: &Store,
+    workspace: &str,
+    binding: &TrackerBinding,
+) -> Result<Option<String>> {
+    let tracker_key = binding.tracker.to_string();
+    let found: Option<String> = store
+        .conn()
+        .query_row(
+            "SELECT since FROM tracker_binding_polls WHERE workspace_id = ?1 AND tracker_key = ?2",
+            params![workspace, tracker_key],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if found.is_some() {
+        return Ok(found);
+    }
+    let matches_workspace_default =
+        super::binding(store, workspace)?.is_some_and(|default| default.tracker == binding.tracker);
+    if !matches_workspace_default {
+        return Ok(None);
+    }
     Ok(store
         .conn()
         .query_row(
@@ -171,11 +212,12 @@ fn since(store: &Store, workspace: &str) -> Result<Option<String>> {
         .optional()?)
 }
 
-fn set_since(store: &Store, workspace: &str, at: &str) -> Result<()> {
+fn set_since(store: &Store, workspace: &str, binding: &TrackerBinding, at: &str) -> Result<()> {
+    let tracker_key = binding.tracker.to_string();
     store.conn().execute(
-        "INSERT INTO tracker_polls (workspace_id, since) VALUES (?1, ?2)
-         ON CONFLICT (workspace_id) DO UPDATE SET since = MAX(since, ?2)",
-        params![workspace, at],
+        "INSERT INTO tracker_binding_polls (workspace_id, tracker_key, since) VALUES (?1, ?2, ?3)
+         ON CONFLICT (workspace_id, tracker_key) DO UPDATE SET since = MAX(since, ?3)",
+        params![workspace, tracker_key, at],
     )?;
     Ok(())
 }
@@ -280,8 +322,8 @@ pub(crate) async fn take(
     };
     emit_change(emit, workspace, &seen, Change::Taken, said).await;
     keep(store, workspace, &key, &now, &seen.updated_at)?;
-    if since(store, workspace)?.is_none() {
-        set_since(store, workspace, &seen.updated_at)?;
+    if since(store, workspace, binding)?.is_none() {
+        set_since(store, workspace, binding, &seen.updated_at)?;
     }
     Ok((true, key))
 }
@@ -298,7 +340,7 @@ pub(crate) async fn poll(
     let mut owner: Option<String> = None;
     let mut newest: Option<String> = None;
     let mut handed = hub.labeled(project, label).await?;
-    if let Some(since) = since(store, workspace)? {
+    if let Some(since) = since(store, workspace, binding)? {
         handed.extend(hub.changed_since(project, &since).await?);
     }
     let mut done = std::collections::HashSet::new();
@@ -387,7 +429,7 @@ pub(crate) async fn poll(
         keep(store, workspace, &seen.issue.key, &now, &seen.updated_at)?;
     }
     if let Some(newest) = newest {
-        set_since(store, workspace, &newest)?;
+        set_since(store, workspace, binding, &newest)?;
     }
     Ok(())
 }

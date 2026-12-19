@@ -171,6 +171,9 @@ pub(crate) async fn reconcile(
     let project = &binding.tracker.project;
     let mut wanted: BTreeMap<String, Option<Shown>> = mirrored_keys(store, workspace)?
         .into_iter()
+        .filter(|key| {
+            berth_core::tracker::split_issue_key(key).map(|(p, _)| p) == Some(project.as_str())
+        })
         .map(|key| (key, None))
         .collect();
     for item in items.iter().filter(|i| crate::coordinator::lives(i)) {

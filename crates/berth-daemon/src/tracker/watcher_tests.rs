@@ -261,3 +261,72 @@ async fn take_hands_over_an_issue_without_its_label_once_and_follows_it() {
     let kinds: Vec<_> = caught.take().into_iter().map(|(k, _)| k).collect();
     assert_eq!(kinds, ["tracker.issue_closed"]);
 }
+
+#[tokio::test]
+async fn two_trackers_in_one_workspace_keep_independent_poll_cursors() {
+    let (url, forge) = mock().await;
+    let hub = super::Driver::from(Github::new(&url, "token".into()).unwrap());
+    let first = binding();
+    let second = TrackerBinding {
+        tracker: TrackerProject::parse("github:org/other").unwrap(),
+        forges: Vec::new(),
+        link: TaskLink::KeyInBranch,
+        mirror: Mirror::default(),
+        allow: vec!["ann".into()],
+        label: None,
+    };
+    let caught = Arc::new(Caught::default());
+    let emit = Emitter::new(Source::new("tracker", ""), caught.clone());
+    let store = Store::open_in_memory().unwrap();
+
+    {
+        let mut f = forge.lock().unwrap();
+        f.issues = vec![issue(
+            1,
+            "open",
+            &["factory-inbox"],
+            "first",
+            0,
+            "2026-12-05T00:00:00Z",
+        )];
+        f.labeler.insert(1, "ann".into());
+    }
+    poll(&store, "w", &first, &hub, &emit).await.unwrap();
+    assert_eq!(
+        super::watcher::since(&store, "w", &first)
+            .unwrap()
+            .as_deref(),
+        Some("2026-12-05T00:00:00Z")
+    );
+    assert_eq!(
+        super::watcher::since(&store, "w", &second).unwrap(),
+        None,
+        "polling one tracker must not advance another tracker's cursor in the same workspace"
+    );
+
+    {
+        let mut f = forge.lock().unwrap();
+        f.issues = vec![issue(
+            2,
+            "open",
+            &["factory-inbox"],
+            "second",
+            0,
+            "2026-12-02T00:00:00Z",
+        )];
+        f.labeler.insert(2, "ann".into());
+    }
+    poll(&store, "w", &second, &hub, &emit).await.unwrap();
+    assert_eq!(
+        super::watcher::since(&store, "w", &second)
+            .unwrap()
+            .as_deref(),
+        Some("2026-12-02T00:00:00Z")
+    );
+    assert_eq!(
+        super::watcher::since(&store, "w", &first)
+            .unwrap()
+            .as_deref(),
+        Some("2026-12-05T00:00:00Z")
+    );
+}

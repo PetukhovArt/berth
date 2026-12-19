@@ -271,7 +271,7 @@ async fn a_jira_project_that_hides_labels_turns_labels_off_in_the_binding() {
     let refused = run(&bound(), &label, &jira).await.unwrap_err();
     let said = format!(
         "{:#}",
-        super::labels_off_when_hidden(&store, "default", bound(), refused)
+        super::labels_off_when_hidden(&store, "default", None, bound(), refused)
     );
     assert!(said.contains("labels are hidden"), "{said}");
     assert!(said.contains("labels are now off"), "{said}");

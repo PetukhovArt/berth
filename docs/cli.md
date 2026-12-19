@@ -432,14 +432,16 @@ shell, to `--workspace <id|name>` or the open Workspace. Every command prints JS
 GitHub, GitLab and Jira issues, self-hosted GitLab and Jira Server or Data Center included.
 
 ```sh
-berth tracker bind --tracker github:<owner>/<repo>|gitlab:<host>/<group>/<project>|jira:<host>/<KEY>
+berth tracker bind [--project <name>]
+                   --tracker github:<owner>/<repo>|gitlab:<host>/<group>/<project>|jira:<host>/<KEY>
                    [--forge github:<owner>/<repo>|gitlab:<host>/<group>/<project>]...
                    [--link branch|title|closes] [--mirror labels,comments] [--allow <login>]...
                    [--label <name>]
-                         # the Workspace's tracker, its forges, how a merge request names its task,
-                         # what the factory may write back, whose label counts, and the label that
-                         # hands an issue over (factory-inbox by default)
-berth tracker binding    # show the binding
+                         # the Workspace's default tracker (or one Project's tracker inside it), its forges,
+                         # how a merge request names its task, what the factory may write back, whose label
+                         # counts, and the label that hands an issue over (factory-inbox by default)
+berth tracker binding [--project <name>]
+                         # show the Workspace default binding and per-Project bindings (or one Project's)
 berth tracker get <key>  # one issue with its comments; a key is #12, <owner>/<repo>#12, <group>/<project>#12 or KEY-12
 berth tracker search <query> [--project <owner>/<repo>]
 berth tracker create <title> [--body <text>] [--project <owner>/<repo>] [--parent <key>] [--label <name>]...

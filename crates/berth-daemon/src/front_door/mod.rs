@@ -169,7 +169,11 @@ impl Door<'_> {
     }
 
     fn binding(&self) -> Result<Option<TrackerBinding>> {
-        crate::tracker::binding(self.store(), &self.workspace())
+        crate::tracker::binding_for_project(
+            self.store(),
+            &self.workspace(),
+            Some(&self.project.name),
+        )
     }
 
     async fn note(&self, text: &str) -> Result<()> {

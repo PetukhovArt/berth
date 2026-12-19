@@ -12,6 +12,7 @@ type IntakeAst = {
 };
 type Intake = { rule: CanvasRule; source: Source; coordinator: Coordinator };
 type Binding = { label?: string; tracker: { project: string } };
+type WorkspaceBindings = { binding: Binding | null; projects?: Record<string, Binding> };
 
 function readIntake(rule: CanvasRule): Intake | undefined {
   const ast = rule.ast as IntakeAst | null;
@@ -36,11 +37,11 @@ async function loadIntakes() {
     const ast = rule.ast as IntakeAst | null;
     return rule.status === 'live' && ast?.trigger?.on === 'tracker.issue_taken' && !ast.trigger.source?.blueprint;
   });
-  const bindings = new Map<string, Binding | null>();
+  const bindings = new Map<string, WorkspaceBindings | null>();
   await Promise.all([...new Set(entries.map(entry => entry.source.workspace))].map(async workspace => {
     try {
       const raw = await hub({ Tracker: { workspace, agent: null, call_json: JSON.stringify({ op: 'binding' }) } });
-      bindings.set(workspace, JSON.parse(raw).binding);
+      bindings.set(workspace, JSON.parse(raw) as WorkspaceBindings);
     } catch {
       bindings.set(workspace, null);
     }
@@ -66,7 +67,8 @@ export function useIntakes() {
         && (unique || entry.source.workspace === project.workspace_id)) ?? [];
       const entry = matches.length === 1 ? matches[0] : undefined;
       const workspace = entry?.source.workspace ?? project.workspace_id;
-      const binding = snapshot?.bindings.get(workspace);
+      const workspaceBindings = snapshot?.bindings.get(workspace);
+      const binding = workspaceBindings?.projects?.[project.name] ?? workspaceBindings?.binding ?? null;
       const enabled = entry?.rule.status === 'live';
       let problem = '';
       if (snapshot) {

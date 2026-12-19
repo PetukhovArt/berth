@@ -10,6 +10,8 @@ pub(crate) mod split;
 pub(crate) mod watcher;
 mod work_map;
 
+use std::collections::BTreeMap;
+
 use anyhow::{anyhow, bail, Context, Result};
 use berth_core::tracker::{TrackerBinding, TrackerCall, TrackerKind, TrackerProject};
 use berth_core::{AgentId, ServerEvent};
@@ -24,23 +26,26 @@ pub(crate) use jira::Jira;
 
 const GITHUB_HOST: &str = "github.com";
 
+fn agent_context(store: &Store, agent: &AgentId) -> Result<Option<(String, String)>> {
+    Ok(store
+        .conn()
+        .query_row(
+            "SELECT COALESCE(p.workspace_id, 'default'), p.name FROM agents a
+             JOIN worktrees w ON w.id = a.worktree_id JOIN projects p ON p.id = w.project_id
+             WHERE a.id = ?1",
+            [agent.as_str()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}
+
 pub(crate) fn workspace_of(
     store: &Store,
     agent: Option<&AgentId>,
     workspace: Option<&str>,
 ) -> Result<String> {
     if let Some(agent) = agent {
-        let found: Option<String> = store
-            .conn()
-            .query_row(
-                "SELECT COALESCE(p.workspace_id, 'default') FROM agents a
-                 JOIN worktrees w ON w.id = a.worktree_id JOIN projects p ON p.id = w.project_id
-                 WHERE a.id = ?1",
-                [agent.as_str()],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(found) = found {
+        if let Some((found, _)) = agent_context(store, agent)? {
             return Ok(found);
         }
     }
@@ -72,6 +77,58 @@ pub(crate) fn binding(store: &Store, workspace: &str) -> Result<Option<TrackerBi
         .transpose()
 }
 
+pub(crate) fn project_binding(
+    store: &Store,
+    workspace: &str,
+    project: &str,
+) -> Result<Option<TrackerBinding>> {
+    let text: Option<String> = store
+        .conn()
+        .query_row(
+            "SELECT binding FROM project_trackers WHERE workspace_id = ?1 AND project_name = ?2",
+            params![workspace, project],
+            |r| r.get(0),
+        )
+        .optional()?;
+    text.map(|t| serde_json::from_str(&t).context("the stored tracker binding is unreadable"))
+        .transpose()
+}
+
+pub(crate) fn project_bindings(
+    store: &Store,
+    workspace: &str,
+) -> Result<BTreeMap<String, TrackerBinding>> {
+    let conn = store.conn();
+    let mut st = conn.prepare(
+        "SELECT project_name, binding FROM project_trackers WHERE workspace_id = ?1 ORDER BY project_name",
+    )?;
+    let rows = st
+        .query_map([workspace], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut out = BTreeMap::new();
+    for (name, text) in rows {
+        let parsed: TrackerBinding =
+            serde_json::from_str(&text).context("the stored tracker binding is unreadable")?;
+        out.insert(name, parsed);
+    }
+    Ok(out)
+}
+
+pub(crate) fn binding_for_project(
+    store: &Store,
+    workspace: &str,
+    project: Option<&str>,
+) -> Result<Option<TrackerBinding>> {
+    if let Some(name) = project {
+        if let Some(found) = project_binding(store, workspace, name)? {
+            return Ok(Some(found));
+        }
+    }
+    binding(store, workspace)
+}
+
 fn bind(store: &Store, workspace: &str, binding: &TrackerBinding) -> Result<()> {
     store.conn().execute(
         "INSERT OR REPLACE INTO workspace_trackers (workspace_id, binding, updated_at)
@@ -79,6 +136,89 @@ fn bind(store: &Store, workspace: &str, binding: &TrackerBinding) -> Result<()> 
         params![workspace, serde_json::to_string(binding)?, now_ms()],
     )?;
     Ok(())
+}
+
+fn bind_project(
+    store: &Store,
+    workspace: &str,
+    project: &str,
+    binding: &TrackerBinding,
+) -> Result<()> {
+    store.conn().execute(
+        "INSERT OR REPLACE INTO project_trackers (workspace_id, project_name, binding, updated_at)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![
+            workspace,
+            project,
+            serde_json::to_string(binding)?,
+            now_ms()
+        ],
+    )?;
+    Ok(())
+}
+
+fn call_matches_binding(call: &TrackerCall, binding: &TrackerBinding) -> bool {
+    match call {
+        TrackerCall::Get { key }
+        | TrackerCall::Comment { key, .. }
+        | TrackerCall::Label { key, .. }
+        | TrackerCall::Link { key, .. } => {
+            berth_core::tracker::split_issue_key(key)
+                .is_some_and(|(project, _)| !project.is_empty())
+                && key_of(binding, key).is_ok()
+        }
+        TrackerCall::Search {
+            project: Some(project),
+            ..
+        }
+        | TrackerCall::Create {
+            project: Some(project),
+            ..
+        } => binding.covers(&binding.tracker.in_project(project)),
+        TrackerCall::Create {
+            project: None,
+            parent: Some(parent),
+            ..
+        } => {
+            berth_core::tracker::split_issue_key(parent)
+                .is_some_and(|(project, _)| !project.is_empty())
+                && key_of(binding, parent).is_ok()
+        }
+        _ => false,
+    }
+}
+
+fn resolve_binding(
+    store: &Store,
+    workspace: &str,
+    agent_project: Option<&str>,
+    call: &TrackerCall,
+) -> Result<Option<(Option<String>, TrackerBinding)>> {
+    if let Some(name) = agent_project {
+        if let Some(bound) = project_binding(store, workspace, name)? {
+            return Ok(Some((Some(name.to_owned()), bound)));
+        }
+    }
+    let workspace_default = binding(store, workspace)?;
+    let by_project = project_bindings(store, workspace)?;
+    if let Some(ref bound) = workspace_default {
+        if call_matches_binding(call, bound) {
+            return Ok(Some((None, bound.clone())));
+        }
+    }
+    for (name, bound) in &by_project {
+        if call_matches_binding(call, bound) {
+            return Ok(Some((Some(name.clone()), bound.clone())));
+        }
+    }
+    if let Some(bound) = workspace_default {
+        return Ok(Some((None, bound)));
+    }
+    if by_project.len() == 1 {
+        let (name, bound) = by_project.into_iter().next().unwrap();
+        return Ok(Some((Some(name), bound)));
+    }
+    Ok(None)
 }
 
 pub(crate) fn key_of(binding: &TrackerBinding, key: &str) -> Result<(TrackerProject, u64)> {
@@ -179,7 +319,7 @@ pub(crate) async fn run(
             .await?;
             json!({ "ok": true })
         }
-        TrackerCall::Bind { .. } | TrackerCall::Binding | TrackerCall::Map => {
+        TrackerCall::Bind { .. } | TrackerCall::Binding { .. } | TrackerCall::Map => {
             bail!("not a tracker call")
         }
     })
@@ -253,25 +393,57 @@ pub(crate) async fn handle(
     workspace: Option<String>,
 ) -> Result<String> {
     let call: TrackerCall = serde_json::from_str(call_json).context("not a tracker call")?;
+    let agent_project = match agent.as_ref() {
+        Some(id) => agent_context(store, id)?.map(|(_, project)| project),
+        None => None,
+    };
     let workspace = workspace_of(store, agent.as_ref(), workspace.as_deref())?;
     let reply = match call {
-        TrackerCall::Bind { binding } => {
-            bind(store, &workspace, &binding)?;
+        TrackerCall::Bind { binding, project } => {
+            if let Some(ref project) = project {
+                bind_project(store, &workspace, project, &binding)?;
+            } else {
+                bind(store, &workspace, &binding)?;
+            }
             let problems = match driver(&binding).await {
                 Ok(hub) => labels_in(&binding, &hub).await,
                 Err(e) => vec![format!("no intake label was checked: {e:#}")],
             };
-            json!({ "workspace": workspace, "binding": binding, "problems": problems })
+            match project {
+                Some(project) => json!({
+                    "workspace": workspace,
+                    "project": project,
+                    "binding": binding,
+                    "problems": problems,
+                }),
+                None => json!({
+                    "workspace": workspace,
+                    "binding": binding,
+                    "problems": problems,
+                }),
+            }
         }
-        TrackerCall::Binding => {
-            json!({ "workspace": workspace, "binding": binding(store, &workspace)? })
-        }
+        TrackerCall::Binding { project } => match project {
+            Some(project) => json!({
+                "workspace": workspace,
+                "project": project,
+                "binding": binding_for_project(store, &workspace, Some(&project))?,
+            }),
+            None => json!({
+                "workspace": workspace,
+                "binding": binding(store, &workspace)?,
+                "projects": project_bindings(store, &workspace)?,
+            }),
+        },
         call => {
-            let bound = binding(store, &workspace)?.ok_or_else(|| {
-                anyhow!(
+            let (bound_project, bound) =
+                resolve_binding(store, &workspace, agent_project.as_deref(), &call)?.ok_or_else(
+                    || {
+                        anyhow!(
                     "Workspace `{workspace}` has no tracker: bind one with `berth tracker bind`"
                 )
-            })?;
+                    },
+                )?;
             let hub = driver(&bound).await?;
             if call == TrackerCall::Map {
                 let github = hub
@@ -283,7 +455,15 @@ pub(crate) async fn handle(
             }
             let reply = match run(&bound, &call, &hub).await {
                 Ok(reply) => reply,
-                Err(e) => return Err(labels_off_when_hidden(store, &workspace, bound, e)),
+                Err(e) => {
+                    return Err(labels_off_when_hidden(
+                        store,
+                        &workspace,
+                        bound_project.as_deref(),
+                        bound,
+                        e,
+                    ))
+                }
             };
             log_own_write(store, &workspace, &bound, &call, &reply)?;
             reply
@@ -295,6 +475,7 @@ pub(crate) async fn handle(
 fn labels_off_when_hidden(
     store: &Store,
     workspace: &str,
+    project: Option<&str>,
     mut binding: TrackerBinding,
     e: anyhow::Error,
 ) -> anyhow::Error {
@@ -302,7 +483,11 @@ fn labels_off_when_hidden(
         return e;
     }
     binding.mirror.labels = false;
-    if let Err(stored) = bind(store, workspace, &binding) {
+    let stored = match project {
+        Some(project) => bind_project(store, workspace, project, &binding),
+        None => bind(store, workspace, &binding),
+    };
+    if let Err(stored) = stored {
         return e.context(format!("turning labels off failed: {stored:#}"));
     }
     e.context("labels are now off for this Workspace's tracker binding (mirror labels)")

@@ -672,6 +672,21 @@ const MIGRATIONS: &[&str] = &[
       submitted  INTEGER NOT NULL DEFAULT 0
     );
     ",
+    "
+    CREATE TABLE project_trackers (
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+      project_name TEXT NOT NULL,
+      binding      TEXT NOT NULL,
+      updated_at   INTEGER NOT NULL,
+      PRIMARY KEY (workspace_id, project_name)
+    );
+    CREATE TABLE tracker_binding_polls (
+      workspace_id TEXT NOT NULL,
+      tracker_key  TEXT NOT NULL,
+      since        TEXT NOT NULL,
+      PRIMARY KEY (workspace_id, tracker_key)
+    );
+    ",
 ];
 
 pub struct Store {
