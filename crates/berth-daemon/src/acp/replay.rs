@@ -566,3 +566,73 @@ async fn every_fixture_replays() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[tokio::test]
+async fn antigravity_resume_refusal_keeps_the_original_session_and_history() -> Result<()> {
+    use berth_core::acp::AcpItem;
+
+    let tmp = tempfile::tempdir()?;
+    let mut run = Run::new(tmp.path()).await?;
+    let agent = AgentId::generate();
+    let sid = "4ea1b496-f284-4a14-abb1-805e9c1940c1";
+    run.daemon.store.insert_acp_agent(
+        &agent,
+        &run.worktree,
+        "Original chat",
+        "antigravity",
+        false,
+        None,
+    )?;
+    run.daemon.store.set_agent_session_id(&agent, Some(sid))?;
+    let saved = AcpItem::Assistant {
+        text: "A saved answer".into(),
+    };
+    run.daemon
+        .store
+        .put_acp_item(&agent, 1, &serde_json::to_string(&saved)?, 5000)?;
+    run.agent = Some(agent.clone());
+    run.provider = Some(AcpProvider {
+        id: "antigravity".into(),
+        name: "Antigravity".into(),
+        command: "unused".into(),
+        args: vec![],
+        driver: ACP_DRIVER.into(),
+        enabled: true,
+    });
+
+    run.berth(Call::Resume).await?;
+    let live = run.daemon.acp.get(&agent).context("no running chat")?;
+    run.expect_outbound(&json!({"id": 1, "method": "initialize"}))
+        .await?;
+    run.emit_inbound(json!({"jsonrpc": "2.0", "id": 1, "result": {
+        "protocolVersion": 1,
+        "agentCapabilities": {"loadSession": true, "sessionCapabilities": {"resume": {}}}
+    }}))?;
+    for (id, method) in [(2, "session/resume"), (3, "session/load")] {
+        run.expect_outbound(&json!({"id": id, "method": method, "params": {"sessionId": sid}}))
+            .await?;
+        run.emit_inbound(json!({"jsonrpc": "2.0", "id": id, "error": {
+            "code": -32002, "message": "Session not found"
+        }}))?;
+    }
+    let peer = run.peer.as_mut().context("missing wire")?;
+    tokio::select! {
+        result = live.session_id() => assert!(result.is_err(), "resume must surface the failure"),
+        request = peer.from_berth.recv() => bail!("resume must not send another RPC: {request:?}"),
+    }
+    assert_eq!(
+        run.daemon
+            .store
+            .get_agent(&agent)?
+            .and_then(|a| a.session_id)
+            .as_deref(),
+        Some(sid)
+    );
+    let ServerEvent::AcpHistoryPage { items, .. } =
+        run.daemon.acp_history_page(1, agent, None, None, None)?
+    else {
+        bail!("expected the history page");
+    };
+    assert_eq!(items.first().map(|row| &row.item), Some(&saved));
+    Ok(())
+}
