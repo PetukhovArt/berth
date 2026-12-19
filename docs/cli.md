@@ -440,6 +440,8 @@ berth tracker bind [--project <name>]
                          # the Workspace's default tracker (or one Project's tracker inside it), its forges,
                          # how a merge request names its task, what the factory may write back, whose label
                          # counts, and the label that hands an issue over (factory-inbox by default)
+berth tracker unbind [--project <name>]
+                         # remove the Workspace default tracker binding (or one Project's binding)
 berth tracker binding [--project <name>]
                          # show the Workspace default binding and per-Project bindings (or one Project's)
 berth tracker get <key>  # one issue with its comments; a key is #12, <owner>/<repo>#12, <group>/<project>#12 or KEY-12

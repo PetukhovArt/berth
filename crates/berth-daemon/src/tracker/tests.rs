@@ -219,4 +219,38 @@ async fn multiple_projects_in_one_workspace_keep_separate_tracker_bindings() {
     assert_eq!(watched.len(), 2);
     assert!(super::binding_for(&store, "org/berth#1").is_some());
     assert!(super::binding_for(&store, "group/frontend#833").is_some());
+
+    let removed_front: Value = serde_json::from_str(
+        &super::handle(
+            &store,
+            &serde_json::to_string(&TrackerCall::Unbind {
+                project: Some("frontend".into()),
+            })
+            .unwrap(),
+            None,
+            Some("default".into()),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(removed_front["removed"], true);
+    assert!(super::project_binding(&store, "default", "frontend")
+        .unwrap()
+        .is_none());
+    assert!(super::binding(&store, "default").unwrap().is_some());
+
+    let removed_ws: Value = serde_json::from_str(
+        &super::handle(
+            &store,
+            &serde_json::to_string(&TrackerCall::Unbind { project: None }).unwrap(),
+            None,
+            Some("default".into()),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(removed_ws["removed"], true);
+    assert!(super::binding(&store, "default").unwrap().is_none());
 }

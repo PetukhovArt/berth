@@ -360,6 +360,7 @@ pub fn run() {
             berth_model_rates_write,
             factory_setup_read,
             factory_compile_project,
+            factory_remove_project,
             providers_read,
             claude_profile_list,
             subscription_profile_archive,

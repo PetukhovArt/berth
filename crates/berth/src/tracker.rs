@@ -96,6 +96,15 @@ pub enum TrackerCommand {
         )]
         label: Option<String>,
     },
+    #[command(about = "Remove the Workspace's default tracker binding (or one Project's binding)")]
+    Unbind {
+        #[arg(
+            long,
+            value_name = "PROJECT",
+            help = "Remove one Project's binding inside the Workspace instead of the Workspace default"
+        )]
+        project: Option<String>,
+    },
     #[command(about = "Show the Workspace's tracker binding (and any per-Project bindings)")]
     Binding {
         #[arg(
@@ -180,6 +189,7 @@ pub fn call_of(command: TrackerCommand) -> Result<TrackerCall> {
             binding: binding(&tracker, &forges, link, &mirror, allow, label)?,
             project,
         },
+        TrackerCommand::Unbind { project } => TrackerCall::Unbind { project },
         TrackerCommand::Binding { project } => TrackerCall::Binding { project },
     })
 }

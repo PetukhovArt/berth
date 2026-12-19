@@ -157,6 +157,22 @@ fn bind_project(
     Ok(())
 }
 
+fn unbind(store: &Store, workspace: &str) -> Result<bool> {
+    let deleted = store.conn().execute(
+        "DELETE FROM workspace_trackers WHERE workspace_id = ?1",
+        [workspace],
+    )?;
+    Ok(deleted > 0)
+}
+
+fn unbind_project(store: &Store, workspace: &str, project: &str) -> Result<bool> {
+    let deleted = store.conn().execute(
+        "DELETE FROM project_trackers WHERE workspace_id = ?1 AND project_name = ?2",
+        params![workspace, project],
+    )?;
+    Ok(deleted > 0)
+}
+
 fn call_matches_binding(call: &TrackerCall, binding: &TrackerBinding) -> bool {
     match call {
         TrackerCall::Get { key }
@@ -319,7 +335,10 @@ pub(crate) async fn run(
             .await?;
             json!({ "ok": true })
         }
-        TrackerCall::Bind { .. } | TrackerCall::Binding { .. } | TrackerCall::Map => {
+        TrackerCall::Bind { .. }
+        | TrackerCall::Unbind { .. }
+        | TrackerCall::Binding { .. }
+        | TrackerCall::Map => {
             bail!("not a tracker call")
         }
     })
@@ -423,6 +442,17 @@ pub(crate) async fn handle(
                 }),
             }
         }
+        TrackerCall::Unbind { project } => match project {
+            Some(project) => json!({
+                "workspace": workspace,
+                "project": project,
+                "removed": unbind_project(store, &workspace, &project)?,
+            }),
+            None => json!({
+                "workspace": workspace,
+                "removed": unbind(store, &workspace)?,
+            }),
+        },
         TrackerCall::Binding { project } => match project {
             Some(project) => json!({
                 "workspace": workspace,

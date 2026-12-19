@@ -243,6 +243,23 @@ pub async fn factory_compile_project(
         .map_err(|error| error.to_string())?
 }
 
+pub async fn factory_remove_project(project: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        let name = project.trim();
+        if name.is_empty() {
+            return Ok(());
+        }
+        let mut profiles = read_factory_profiles()?;
+        if profiles.remove(name).is_some() {
+            let value = serde_json::to_value(profiles).map_err(|error| error.to_string())?;
+            berth_config_write(FACTORY_PROFILE_KEY, value)?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 fn compile_project(input: FactoryProjectInput) -> Result<CompiledFactoryProject, String> {
     let tracker_text = input.tracker.trim();
     let tracker_project = TrackerProject::parse(tracker_text)

@@ -135,6 +135,8 @@ export function useIntakes() {
       const binding = workspaceBindings?.projects?.[project.name] ?? workspaceBindings?.binding ?? null;
       const ownBindings = snapshot?.bindings.get(project.workspace_id);
       const ownBinding = ownBindings?.projects?.[project.name] ?? ownBindings?.binding ?? null;
+      const hasProjectBinding = Boolean(ownBindings?.projects?.[project.name] || workspaceBindings?.projects?.[project.name]);
+      const inFactory = matches.length > 0 || hasProjectBinding;
       const enabled = entry?.rule.status === 'live';
       let problem = '';
       if (snapshot) {
@@ -153,6 +155,7 @@ export function useIntakes() {
         entry,
         binding: ownBinding ?? binding,
         detectedTracker: snapshot?.setup.detectedTrackers[project.id] ?? '',
+        inFactory,
         profile,
         enabled,
         problem,
@@ -162,6 +165,7 @@ export function useIntakes() {
       || Number(!!b.entry) - Number(!!a.entry));
   });
 
+  const loaded = computed(() => state.value !== undefined);
   const blueprints = computed(() => state.value?.setup.blueprints ?? []);
   const pendingRules = computed(() => state.value?.pendingRules ?? []);
 
@@ -293,6 +297,71 @@ export function useIntakes() {
     }
   }
 
+  async function removeFromFactory(id: string): Promise<boolean> {
+    if (busy.value) return false;
+    const target = rows.value.find(row => row.id === id);
+    if (!target) return false;
+    const existingSnapshot = state.value;
+    const entities = berth?.entities.value;
+    const allProjects = entities ? [...entities.projects.values()] : [];
+    const unique = allProjects.filter(other => other.name === target.name).length === 1;
+    const matches = existingSnapshot?.entries.filter(entry => entry.coordinator.project === target.name
+      && (unique || entry.source.workspace === target.workspaceId)) ?? [];
+    const matchSet = new Set(matches);
+    const otherScopes = new Set(
+      (existingSnapshot?.entries ?? [])
+        .filter(entry => !matchSet.has(entry))
+        .map(entry => `${entry.source.workspace}|${entry.source.tracker}`),
+    );
+    const revisions = new Set(matches.map(entry => entry.source.revision));
+    const scopes = new Set(matches.map(entry => `${entry.source.workspace}|${entry.source.tracker}`));
+    const workspacesToUnbind = new Set<string>();
+    if (existingSnapshot?.bindings.get(target.workspaceId)?.projects?.[target.name]) {
+      workspacesToUnbind.add(target.workspaceId);
+    }
+    for (const entry of matches) {
+      if (existingSnapshot?.bindings.get(entry.source.workspace)?.projects?.[target.name]) {
+        workspacesToUnbind.add(entry.source.workspace);
+      }
+    }
+    busy.value = true;
+    try {
+      const toDelete = (existingSnapshot?.rules ?? []).filter(rule => {
+        const scope = ruleBlueprint(rule);
+        if (!scope) return false;
+        if (revisions.has(scope.revision)) return true;
+        const key = `${scope.workspace}|${scope.tracker}`;
+        return scopes.has(key) && !otherScopes.has(key);
+      });
+      for (const rule of toDelete) {
+        await hub({ DeleteRule: { id: rule.id } });
+      }
+      for (const workspace of workspacesToUnbind) {
+        await hub({
+          Tracker: {
+            workspace,
+            agent: null,
+            call_json: JSON.stringify({
+              op: 'unbind',
+              project: target.name,
+            }),
+          },
+        });
+      }
+      if (hasBackend) {
+        await invoke('factory_remove_project', { project: target.name });
+      }
+      await refresh();
+      error.value = '';
+      return true;
+    } catch (reason) {
+      error.value = describeError(reason);
+      return false;
+    } finally {
+      busy.value = false;
+    }
+  }
+
   watch(() => berth?.connection.value.state, status => {
     if (status === 'connected') void refresh();
     else {
@@ -305,5 +374,5 @@ export function useIntakes() {
   const unsubscribe = onRulesChanged(() => { if (!busy.value) void refresh(); });
   onScopeDispose(() => { generation++; unsubscribe(); });
   const overlap = computed(() => !!state.value?.legacy || rows.value.some(row => row.problem === t('factory.control.overlap')));
-  return { rows, blueprints, pendingRules, busy, loading, error, overlap, refresh, toggle, approveAllPending, configureProject };
+  return { rows, loaded, blueprints, pendingRules, busy, loading, error, overlap, refresh, toggle, approveAllPending, configureProject, removeFromFactory };
 }

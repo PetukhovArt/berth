@@ -12,13 +12,27 @@ import { factoryMode, previewActive, selectedProject } from '../model/preview';
 const berth = useBerth();
 const current = useOpenWorkspace();
 const workspace = computed(() => current.value ?? berth?.tree.value[0]?.id);
-const { rows, blueprints, pendingRules, busy, loading, error, overlap, refresh, toggle, approveAllPending, configureProject } = useIntakes();
+const { rows, loaded, blueprints, pendingRules, busy, loading, error, overlap, refresh, toggle, approveAllPending, configureProject, removeFromFactory } = useIntakes();
+
+const factoryRows = computed(() => rows.value.filter(row => row.inFactory));
+const availableRows = computed(() => rows.value.filter(row => !row.inFactory));
+const availableOptions = computed(() => availableRows.value.map(row => ({
+  label: `${row.name} · ${row.ownWorkspaceName}`,
+  value: row.id,
+})));
 
 const editingId = ref<string | null>(null);
+const adding = ref(false);
+const removingId = ref<string | null>(null);
 const editingRow = computed(() => rows.value.find(row => row.id === editingId.value) ?? null);
 const dialogVisible = computed({
   get: () => editingId.value !== null,
-  set: (value: boolean) => { if (!value) editingId.value = null; },
+  set: (value: boolean) => {
+    if (!value) {
+      editingId.value = null;
+      adding.value = false;
+    }
+  },
 });
 
 const form = reactive<FactoryProjectConfig>({
@@ -61,9 +75,7 @@ const blueprintOptions = computed(() => [
   })),
 ]);
 
-function openConfigure(id: string) {
-  const row = rows.value.find(item => item.id === id);
-  if (!row) return;
+function fillForm(row: (typeof rows.value)[number]) {
   form.tracker = formatTrackerSpec(row.binding) || row.detectedTracker || '';
   form.label = row.binding?.label ?? 'factory-inbox';
   form.mirrorLabels = row.binding?.mirror?.labels ?? false;
@@ -75,13 +87,34 @@ function openConfigure(id: string) {
   form.effort = row.entry?.coordinator.effort ?? 'high';
   form.teamReview = Boolean(row.entry?.coordinator.base);
   form.base = row.entry?.coordinator.base ?? 'develop';
+}
+
+function openEditor(id: string, isAdding: boolean) {
+  const row = rows.value.find(item => item.id === id);
+  if (!row) return;
+  adding.value = isAdding;
+  removingId.value = null;
+  fillForm(row);
   editingId.value = id;
+}
+
+function openAddToFactory() {
+  const first = availableRows.value[0];
+  if (first) openEditor(first.id, true);
 }
 
 async function saveConfig() {
   if (!editingId.value) return;
   const ok = await configureProject(editingId.value, { ...form });
-  if (ok) editingId.value = null;
+  if (ok) {
+    editingId.value = null;
+    adding.value = false;
+  }
+}
+
+async function confirmRemove(id: string) {
+  const ok = await removeFromFactory(id);
+  if (ok) removingId.value = null;
 }
 
 async function show(id: string, preview: boolean) {
@@ -97,7 +130,8 @@ async function show(id: string, preview: boolean) {
   <section class="settings" data-testid="factory-settings-panel">
     <header>
       <h2>{{ t('factory.title') }}</h2>
-      <ProjectActions v-if="workspace" :workspace-id="workspace" />
+      <VButton v-if="availableRows.length" size="small" :label="t('factory.control.addProject')" :disabled="busy" data-testid="factory-add-project" @click="openAddToFactory" />
+      <ProjectActions v-if="workspace" :workspace-id="workspace" @added="refresh" />
       <VButton text severity="secondary" size="small" :label="t('factory.refresh')" :loading="loading" :disabled="busy" @click="refresh" />
     </header>
     <p>{{ t('factory.control.policy') }}</p>
@@ -107,7 +141,8 @@ async function show(id: string, preview: boolean) {
       <VButton size="small" :label="t('factory.control.approveAll', { count: pendingRules.length })" :loading="busy" data-testid="factory-approve-all" @click="approveAllPending" />
     </div>
     <VMessage v-if="overlap" severity="warn">{{ t('factory.control.overlap') }}</VMessage>
-    <div v-for="row in rows" :key="row.id" class="project" :data-testid="'factory-project-' + row.id">
+    <p v-if="loaded && !factoryRows.length" class="empty" data-testid="factory-settings-empty">{{ t('factory.control.emptyProjects') }}</p>
+    <div v-for="row in factoryRows" :key="row.id" class="project" :data-testid="'factory-project-' + row.id">
       <VToggleSwitch :model-value="row.enabled" :disabled="busy || loading || !row.entry || (!!row.problem && !row.enabled)"
         :aria-label="t('factory.control.switch', { name: row.name })" :data-testid="'factory-intake-' + row.id" @update:model-value="toggle(row.id, $event)" />
       <div class="summary">
@@ -118,20 +153,30 @@ async function show(id: string, preview: boolean) {
         </template>
         <small v-if="row.problem && row.problem !== t('factory.control.overlap')">{{ row.problem }}</small>
       </div>
-      <VButton size="small" severity="secondary" :label="t('factory.control.configure')" :disabled="busy" :data-testid="'factory-configure-' + row.id" @click="openConfigure(row.id)" />
+      <VButton size="small" severity="secondary" :label="t('factory.control.configure')" :disabled="busy" :data-testid="'factory-configure-' + row.id" @click="openEditor(row.id, false)" />
       <VButton v-if="row.entry" size="small" :label="t('factory.control.monitor')" :data-testid="'factory-monitor-' + row.id" @click="show(row.id, false)" />
       <VButton size="small" severity="secondary" :label="t('factory.preview.title')" :data-testid="'preview-edit-' + row.id" @click="show(row.id, true)" />
+      <VButton size="small" text severity="danger" :label="t('factory.control.remove')" :disabled="busy" :data-testid="'factory-remove-' + row.id" @click="removingId = row.id" />
+      <div v-if="removingId === row.id" class="confirm-remove" role="alertdialog" :aria-label="t('factory.control.removeConfirmTitle')" :data-testid="'factory-remove-confirm-' + row.id">
+        <span>{{ t('factory.control.removeConfirm', { name: row.name }) }}</span>
+        <VButton size="small" severity="danger" :label="t('factory.control.removeAction')" :loading="busy" :data-testid="'factory-remove-yes-' + row.id" @click="confirmRemove(row.id)" />
+        <VButton size="small" text severity="secondary" :label="t('factory.control.cancel')" :disabled="busy" @click="removingId = null" />
+      </div>
     </div>
 
     <VDialog
       v-model:visible="dialogVisible"
       modal
-      :header="editingRow ? t('factory.control.configureTitle', { name: editingRow.name }) : ''"
+      :header="adding ? t('factory.control.addProjectTitle') : (editingRow ? t('factory.control.configureTitle', { name: editingRow.name }) : '')"
       :style="{ width: 'min(36rem, 96vw)' }"
       :draggable="false"
       data-testid="factory-configure-dialog"
     >
       <form v-if="editingRow" class="config-form" @submit.prevent="saveConfig">
+        <label v-if="adding" class="field">
+          <span>{{ t('factory.preview.projects') }}</span>
+          <VSelect :model-value="editingId" :options="availableOptions" option-label="label" option-value="value" size="small" data-testid="factory-config-project" @update:model-value="openEditor($event, true)" />
+        </label>
         <p class="hint">{{ t('factory.control.configureHint', { workspace: editingRow.ownWorkspaceName }) }}</p>
         <label class="field">
           <span>{{ t('factory.control.tracker') }}</span>
@@ -202,6 +247,9 @@ h2 { font-size: var(--vr-font-size-lg); }
 p, small { color: var(--vr-color-text-muted); line-height: 1.5; }
 small { display: block; font-size: var(--vr-font-size-xs); }
 .project { padding: var(--vr-space-4) 0; border-top: 1px solid var(--vr-color-border); }
+.empty { padding: var(--vr-space-4) 0; border-top: 1px solid var(--vr-color-border); }
+.confirm-remove { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--vr-space-2); padding: var(--vr-space-2) var(--vr-space-3); border: 1px solid var(--vr-color-border); border-radius: var(--vr-radius-md); background: var(--vr-color-surface); font-size: var(--vr-font-size-xs); }
+.confirm-remove > span { flex: 1; min-width: 14em; color: var(--vr-color-text-muted); }
 .config-form { display: flex; flex-direction: column; gap: var(--vr-space-3); font-size: var(--vr-font-size-sm); }
 .hint { margin: 0; }
 .field { display: flex; flex-direction: column; gap: var(--vr-space-1); }

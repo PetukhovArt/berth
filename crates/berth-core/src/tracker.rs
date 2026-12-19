@@ -250,6 +250,10 @@ pub enum TrackerCall {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project: Option<String>,
     },
+    Unbind {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<String>,
+    },
     Binding {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project: Option<String>,
