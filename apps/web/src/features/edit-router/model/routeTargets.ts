@@ -25,6 +25,16 @@ export function readPreReview(raw: JsonObject): ChainEntry[] {
   return readChain(object(object(raw.factory).stages)[PRE_REVIEW]);
 }
 
+export function readFactoryMap(raw: JsonObject, section: 'stages' | 'roles'): Record<string, ChainEntry[]> {
+  const source = object(object(raw.factory)[section]);
+  const out: Record<string, ChainEntry[]> = {};
+  for (const [key, value] of Object.entries(source)) {
+    const chain = readChain(value);
+    if (chain.length) out[key] = chain;
+  }
+  return out;
+}
+
 export function readPreReviewExecutor(raw: JsonObject): PreReviewExecutor | undefined {
   const executor = object(raw.factory).pre_review_executor;
   if (executor === 'dot') return 'external';
@@ -43,17 +53,34 @@ export function readExternalReviewer(raw: JsonObject): ExternalReviewer {
   };
 }
 
-export function setPreReview(config: JsonObject, chain: ChainEntry[], executor?: PreReviewExecutor): JsonObject {
+function serializeMap(map: Record<string, ChainEntry[]>): JsonObject {
+  const out: JsonObject = {};
+  for (const [key, entries] of Object.entries(map)) {
+    const written = writeChain(entries);
+    if (written.length) out[key] = written;
+  }
+  return out;
+}
+
+export function setFactoryRouting(
+  config: JsonObject,
+  stages: Record<string, ChainEntry[]>,
+  roles: Record<string, ChainEntry[]>,
+  preReview: ChainEntry[],
+  executor?: PreReviewExecutor,
+): JsonObject {
   const factory = { ...object(config.factory) };
   if (executor !== undefined && !(executor === 'external' && factory.pre_review_executor === 'dot')) {
     factory.pre_review_executor = executor;
   }
-  const stages = { ...object(factory.stages) };
-  const preReview = writeChain(chain);
-  if (preReview.length) stages[PRE_REVIEW] = preReview;
-  else delete stages[PRE_REVIEW];
-  if (Object.keys(stages).length) factory.stages = stages;
+  const mergedStages: Record<string, ChainEntry[]> = { ...stages, [PRE_REVIEW]: preReview };
+  const writtenStages = serializeMap(mergedStages);
+  if (Object.keys(writtenStages).length) factory.stages = writtenStages;
   else delete factory.stages;
+
+  const writtenRoles = serializeMap(roles);
+  if (Object.keys(writtenRoles).length) factory.roles = writtenRoles;
+  else delete factory.roles;
 
   const out = { ...config };
   if (Object.keys(factory).length) out.factory = factory;

@@ -36,6 +36,7 @@ pub struct FactoryProjectInput {
     pub workspace: String,
     pub project: String,
     pub tracker: String,
+    pub forge: Option<String>,
     pub label: Option<String>,
     pub mirror_labels: bool,
     pub mirror_comments: bool,
@@ -264,6 +265,14 @@ fn compile_project(input: FactoryProjectInput) -> Result<CompiledFactoryProject,
     let tracker_text = input.tracker.trim();
     let tracker_project = TrackerProject::parse(tracker_text)
         .map_err(|reason| crate::host_text!("factoryInvalidTracker", reason = reason))?;
+    let forge_text = non_empty(input.forge);
+    let forge_project = forge_text
+        .as_deref()
+        .map(|text| {
+            TrackerProject::parse(text)
+                .map_err(|reason| crate::host_text!("factoryInvalidForge", reason = reason))
+        })
+        .transpose()?;
     let profile = if input.profile.eq_ignore_ascii_case("lite") {
         "lite"
     } else {
@@ -298,7 +307,7 @@ fn compile_project(input: FactoryProjectInput) -> Result<CompiledFactoryProject,
         project: input.project.trim().to_owned(),
         workspace: input.workspace.trim().to_owned(),
         tracker: tracker_text.to_owned(),
-        forge: None,
+        forge: forge_text,
         overlay: None,
         team_review: input.team_review,
         to: base,
@@ -374,7 +383,7 @@ fn compile_project(input: FactoryProjectInput) -> Result<CompiledFactoryProject,
 
     let tracker_binding = TrackerBinding {
         tracker: tracker_project,
-        forges: Vec::new(),
+        forges: forge_project.into_iter().collect(),
         link: TaskLink::KeyInBranch,
         mirror: Mirror {
             labels: input.mirror_labels,

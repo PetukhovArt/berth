@@ -236,6 +236,7 @@ export const host = {
   voiceStillLoading: 'the speech model is loading from disk',
   voiceLoadStopped: 'the speech model stopped loading',
   factoryInvalidTracker: 'invalid tracker: {reason}',
+  factoryInvalidForge: 'invalid forge: {reason}',
   factoryInvalidBinding: 'invalid factory binding: {reason}',
   factoryBlueprintMissing: 'no Blueprint file found on this machine',
   factoryBlueprintRead: 'could not read Blueprint {path}: {reason}',

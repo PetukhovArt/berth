@@ -2,10 +2,10 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import { BerthCallError, call } from '../../../entities/session';
 import { isDefaultName } from './builtInRules';
 import { fromConditionList, isObject, toConditionList, type ConditionList, type Json, type JsonObject } from './conditionRows';
-import { readExternalReviewer, readChain, readPreReview, readPreReviewExecutor, setPreReview, writeChain, type ChainEntry, type ExternalReviewer, type PreReviewExecutor } from './routeTargets';
+import { readExternalReviewer, readChain, readFactoryMap, readPreReview, readPreReviewExecutor, setFactoryRouting, writeChain, type ChainEntry, type ExternalReviewer, type PreReviewExecutor } from './routeTargets';
 
 export type RuleDraft = { raw: JsonObject; id: string; name: string; enabled: boolean; cooldownSecs: number | null; conditions: ConditionList; actions: Json[] };
-export type RouterDraft = { raw: JsonObject; mode: string; fallback: ChainEntry[]; preReview: ChainEntry[]; preReviewExecutor: PreReviewExecutor | undefined; externalReviewer: ExternalReviewer; rules: RuleDraft[] };
+export type RouterDraft = { raw: JsonObject; mode: string; fallback: ChainEntry[]; preReview: ChainEntry[]; stages: Record<string, ChainEntry[]>; roles: Record<string, ChainEntry[]>; preReviewExecutor: PreReviewExecutor | undefined; externalReviewer: ExternalReviewer; rules: RuleDraft[] };
 export type Loaded = { draft: RouterDraft; path: string };
 
 const ACTIONS_KEY = `then`;
@@ -27,11 +27,15 @@ function toRule(value: Json): RuleDraft {
 function toDraft(json: string): RouterDraft {
   const parsed = JSON.parse(json) as Json;
   const raw = isObject(parsed) ? parsed : {};
+  const stages = readFactoryMap(raw, 'stages');
+  const preReview = stages.pre_review ?? readPreReview(raw);
   return {
     raw,
     mode: text(raw.mode, 'suggest'),
     fallback: readChain(raw.fallback),
-    preReview: readPreReview(raw),
+    preReview,
+    stages,
+    roles: readFactoryMap(raw, 'roles'),
     preReviewExecutor: readPreReviewExecutor(raw),
     externalReviewer: readExternalReviewer(raw),
     rules: (Array.isArray(raw.rule) ? raw.rule : []).map(toRule),
@@ -46,9 +50,15 @@ function ruleJson(rule: RuleDraft): JsonObject {
   return out;
 }
 
+export function setStageChain(draft: RouterDraft, stage: string, chain: ChainEntry[]) {
+  if (chain.length) draft.stages[stage] = chain;
+  else delete draft.stages[stage];
+  if (stage === 'pre_review') draft.preReview = chain;
+}
+
 export function draftJson(draft: RouterDraft): string {
   const out: JsonObject = { ...draft.raw, mode: draft.mode, fallback: writeChain(draft.fallback), rule: draft.rules.map(ruleJson) };
-  return JSON.stringify(setPreReview(out, draft.preReview, draft.preReviewExecutor));
+  return JSON.stringify(setFactoryRouting(out, draft.stages, draft.roles, draft.preReview, draft.preReviewExecutor));
 }
 
 export function newRule(taken: string[]): RuleDraft {

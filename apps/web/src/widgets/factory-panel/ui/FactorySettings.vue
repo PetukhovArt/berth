@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useBerth, useOpenWorkspace } from '../../../entities/session';
 import { openFactory } from '../../../entities/factory';
 import { ProjectActions } from '../../../features/manage-workspace';
 import { leaveSettings } from '../../../shared/model/nav';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { VButton, VCheckbox, VDialog, VInputText, VMessage, VSelect, VToggleSwitch } from '../../../shared/ui/kit';
-import { formatTrackerSpec, useIntakes, type FactoryProjectConfig } from '../model/intake';
+import { VButton, VMessage, VToggleSwitch } from '../../../shared/ui/kit';
+import { useIntakes, type FactoryProjectConfig } from '../model/intake';
 import { factoryMode, previewActive, selectedProject } from '../model/preview';
+import FactoryProjectDialog from './FactoryProjectDialog.vue';
 
 const berth = useBerth();
 const current = useOpenWorkspace();
@@ -16,15 +17,10 @@ const { rows, loaded, blueprints, pendingRules, busy, loading, error, overlap, r
 
 const factoryRows = computed(() => rows.value.filter(row => row.inFactory));
 const availableRows = computed(() => rows.value.filter(row => !row.inFactory));
-const availableOptions = computed(() => availableRows.value.map(row => ({
-  label: `${row.name} · ${row.ownWorkspaceName}`,
-  value: row.id,
-})));
 
 const editingId = ref<string | null>(null);
 const adding = ref(false);
 const removingId = ref<string | null>(null);
-const editingRow = computed(() => rows.value.find(row => row.id === editingId.value) ?? null);
 const dialogVisible = computed({
   get: () => editingId.value !== null,
   set: (value: boolean) => {
@@ -35,66 +31,9 @@ const dialogVisible = computed({
   },
 });
 
-const form = reactive<FactoryProjectConfig>({
-  tracker: '',
-  label: 'factory-inbox',
-  mirrorLabels: false,
-  mirrorComments: false,
-  profile: 'lite',
-  blueprintPath: '',
-  harness: 'codex',
-  model: '',
-  effort: 'high',
-  teamReview: true,
-  base: 'develop',
-});
-
-const profileOptions = computed(() => [
-  { label: 'Lite', value: 'lite' },
-  { label: 'Full', value: 'full' },
-]);
-
-const harnessOptions = [
-  { label: 'Codex', value: 'codex' },
-  { label: 'Claude', value: 'claude' },
-  { label: 'Antigravity', value: 'antigravity' },
-  { label: 'Grok', value: 'grok' },
-];
-
-const effortOptions = [
-  { label: 'High', value: 'high' },
-  { label: 'Medium', value: 'medium' },
-  { label: 'Low', value: 'low' },
-];
-
-const blueprintOptions = computed(() => [
-  { label: t('factory.control.blueprintAuto'), value: '' },
-  ...blueprints.value.map(bp => ({
-    label: `${bp.name} (${bp.profile})${bp.snapshot ? ' · snapshot' : ''}`,
-    value: bp.path,
-  })),
-]);
-
-function fillForm(row: (typeof rows.value)[number]) {
-  form.tracker = formatTrackerSpec(row.binding) || row.detectedTracker || '';
-  form.label = row.binding?.label ?? 'factory-inbox';
-  form.mirrorLabels = row.binding?.mirror?.labels ?? false;
-  form.mirrorComments = row.binding?.mirror?.comments ?? false;
-  form.profile = row.profile;
-  form.blueprintPath = '';
-  form.harness = row.entry?.coordinator.harness ?? 'codex';
-  form.model = row.entry?.coordinator.model ?? '';
-  form.effort = row.entry?.coordinator.effort ?? 'high';
-  form.teamReview = Boolean(row.entry?.coordinator.base);
-  form.base = row.entry?.coordinator.base ?? 'develop';
-}
-
 function openEditor(id: string, isAdding: boolean) {
-  const row = rows.value.find(item => item.id === id);
-  if (!row) return;
   adding.value = isAdding;
   removingId.value = null;
-  fillForm(row);
   editingId.value = id;
 }
 
@@ -103,9 +42,8 @@ function openAddToFactory() {
   if (first) openEditor(first.id, true);
 }
 
-async function saveConfig() {
-  if (!editingId.value) return;
-  const ok = await configureProject(editingId.value, { ...form });
+async function saveConfig(id: string, config: FactoryProjectConfig) {
+  const ok = await configureProject(id, config);
   if (ok) {
     editingId.value = null;
     adding.value = false;
@@ -117,9 +55,9 @@ async function confirmRemove(id: string) {
   if (ok) removingId.value = null;
 }
 
-async function show(id: string, preview: boolean) {
+async function show(id: string) {
   selectedProject.value = id;
-  previewActive.value = preview;
+  previewActive.value = false;
   factoryMode.value = 'graph';
   await leaveSettings();
   openFactory();
@@ -154,8 +92,7 @@ async function show(id: string, preview: boolean) {
         <small v-if="row.problem && row.problem !== t('factory.control.overlap')">{{ row.problem }}</small>
       </div>
       <VButton size="small" severity="secondary" :label="t('factory.control.configure')" :disabled="busy" :data-testid="'factory-configure-' + row.id" @click="openEditor(row.id, false)" />
-      <VButton v-if="row.entry" size="small" :label="t('factory.control.monitor')" :data-testid="'factory-monitor-' + row.id" @click="show(row.id, false)" />
-      <VButton size="small" severity="secondary" :label="t('factory.preview.title')" :data-testid="'preview-edit-' + row.id" @click="show(row.id, true)" />
+      <VButton v-if="row.entry" size="small" :label="t('factory.control.monitor')" :data-testid="'factory-monitor-' + row.id" @click="show(row.id)" />
       <VButton size="small" text severity="danger" :label="t('factory.control.remove')" :disabled="busy" :data-testid="'factory-remove-' + row.id" @click="removingId = row.id" />
       <div v-if="removingId === row.id" class="confirm-remove" role="alertdialog" :aria-label="t('factory.control.removeConfirmTitle')" :data-testid="'factory-remove-confirm-' + row.id">
         <span>{{ t('factory.control.removeConfirm', { name: row.name }) }}</span>
@@ -164,77 +101,17 @@ async function show(id: string, preview: boolean) {
       </div>
     </div>
 
-    <VDialog
+    <FactoryProjectDialog
       v-model:visible="dialogVisible"
-      modal
-      :header="adding ? t('factory.control.addProjectTitle') : (editingRow ? t('factory.control.configureTitle', { name: editingRow.name }) : '')"
-      :style="{ width: 'min(36rem, 96vw)' }"
-      :draggable="false"
-      data-testid="factory-configure-dialog"
-    >
-      <form v-if="editingRow" class="config-form" @submit.prevent="saveConfig">
-        <label v-if="adding" class="field">
-          <span>{{ t('factory.preview.projects') }}</span>
-          <VSelect :model-value="editingId" :options="availableOptions" option-label="label" option-value="value" size="small" data-testid="factory-config-project" @update:model-value="openEditor($event, true)" />
-        </label>
-        <p class="hint">{{ t('factory.control.configureHint', { workspace: editingRow.ownWorkspaceName }) }}</p>
-        <label class="field">
-          <span>{{ t('factory.control.tracker') }}</span>
-          <VInputText v-model="form.tracker" class="vr-outline-field" size="small" :placeholder="t('factory.control.trackerPlaceholder')" data-testid="factory-config-tracker" />
-        </label>
-        <div class="grid-two">
-          <label class="field">
-            <span>{{ t('factory.control.intakeLabel') }}</span>
-            <VInputText v-model="form.label" class="vr-outline-field" size="small" data-testid="factory-config-label" />
-          </label>
-          <label class="field">
-            <span>{{ t('factory.preview.profile') }}</span>
-            <VSelect v-model="form.profile" :options="profileOptions" option-label="label" option-value="value" size="small" data-testid="factory-config-profile" />
-          </label>
-        </div>
-        <label class="field">
-          <span>{{ t('factory.preview.blueprint') }}</span>
-          <VSelect v-model="form.blueprintPath" :options="blueprintOptions" option-label="label" option-value="value" size="small" data-testid="factory-config-blueprint" />
-        </label>
-        <div class="grid-three">
-          <label class="field">
-            <span>{{ t('factory.control.harness') }}</span>
-            <VSelect v-model="form.harness" :options="harnessOptions" option-label="label" option-value="value" size="small" data-testid="factory-config-harness" />
-          </label>
-          <label class="field">
-            <span>{{ t('factory.control.effort') }}</span>
-            <VSelect v-model="form.effort" :options="effortOptions" option-label="label" option-value="value" size="small" data-testid="factory-config-effort" />
-          </label>
-          <label class="field">
-            <span>{{ t('factory.control.model') }}</span>
-            <VInputText v-model="form.model" class="vr-outline-field" size="small" :placeholder="t('factory.control.modelPlaceholder')" data-testid="factory-config-model" />
-          </label>
-        </div>
-        <div class="checks">
-          <label class="check">
-            <VCheckbox v-model="form.teamReview" binary input-id="factory-team-review" />
-            <span>{{ t('factory.control.teamReview') }}</span>
-          </label>
-          <label v-if="form.teamReview" class="field">
-            <span>{{ t('factory.control.targetBranch') }}</span>
-            <VInputText v-model="form.base" class="vr-outline-field" size="small" data-testid="factory-config-base" />
-          </label>
-          <label class="check">
-            <VCheckbox v-model="form.mirrorLabels" binary input-id="factory-mirror-labels" />
-            <span>{{ t('factory.control.mirrorLabels') }}</span>
-          </label>
-          <label class="check">
-            <VCheckbox v-model="form.mirrorComments" binary input-id="factory-mirror-comments" />
-            <span>{{ t('factory.control.mirrorComments') }}</span>
-          </label>
-        </div>
-        <VMessage v-if="error" severity="error">{{ error }}</VMessage>
-        <footer class="actions">
-          <VButton type="button" text severity="secondary" size="small" :label="t('factory.control.cancel')" :disabled="busy" @click="editingId = null" />
-          <VButton type="submit" size="small" :label="t('factory.control.saveApply')" :loading="busy" :disabled="!form.tracker.trim()" data-testid="factory-config-save" />
-        </footer>
-      </form>
-    </VDialog>
+      v-model:project-id="editingId"
+      :adding="adding"
+      :rows="rows"
+      :available-rows="availableRows"
+      :blueprints="blueprints"
+      :busy="busy"
+      :error="error"
+      @save="saveConfig"
+    />
   </section>
 </template>
 
@@ -250,13 +127,4 @@ small { display: block; font-size: var(--vr-font-size-xs); }
 .empty { padding: var(--vr-space-4) 0; border-top: 1px solid var(--vr-color-border); }
 .confirm-remove { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--vr-space-2); padding: var(--vr-space-2) var(--vr-space-3); border: 1px solid var(--vr-color-border); border-radius: var(--vr-radius-md); background: var(--vr-color-surface); font-size: var(--vr-font-size-xs); }
 .confirm-remove > span { flex: 1; min-width: 14em; color: var(--vr-color-text-muted); }
-.config-form { display: flex; flex-direction: column; gap: var(--vr-space-3); font-size: var(--vr-font-size-sm); }
-.hint { margin: 0; }
-.field { display: flex; flex-direction: column; gap: var(--vr-space-1); }
-.field > span { color: var(--vr-color-text-muted); font-size: var(--vr-font-size-xs); }
-.grid-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--vr-space-3); }
-.grid-three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--vr-space-3); }
-.checks { display: flex; flex-direction: column; gap: var(--vr-space-2); }
-.check { display: flex; align-items: center; gap: var(--vr-space-2); cursor: pointer; }
-.actions { display: flex; justify-content: flex-end; gap: var(--vr-space-2); padding-top: var(--vr-space-2); }
 </style>

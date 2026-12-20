@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added interactive stage routing configuration directly on the live factory Vue Flow (saving `[factory.stages]` and `pre_review_executor` to `router.toml`), intake toggle and project setup with Jira forge support.
 - Added adding and removing projects in Settings > Factory (cleaning up Blueprint rules, per-project tracker bindings and profiles without touching the Berth project) and `berth tracker unbind [--project <name>]`.
 - Added one-click project factory configuration and bulk rule approval in Settings > Factory, applying Blueprint rules directly as the owner without per-rule approval prompts.
 - Added per-project tracker bindings inside one Workspace with `berth tracker bind --project <name>`, so several factories and trackers can run in the same Workspace.

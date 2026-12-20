@@ -236,6 +236,7 @@ export const host = {
   voiceStillLoading: 'модель речи загружается с диска',
   voiceLoadStopped: 'загрузка модели речи прервана',
   factoryInvalidTracker: 'некорректный трекер: {reason}',
+  factoryInvalidForge: 'некорректный Git-форж: {reason}',
   factoryInvalidBinding: 'некорректная привязка фабрики: {reason}',
   factoryBlueprintMissing: 'файл Blueprint не найден на этой машине',
   factoryBlueprintRead: 'не удалось прочитать Blueprint {path}: {reason}',

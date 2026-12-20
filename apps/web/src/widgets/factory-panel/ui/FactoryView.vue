@@ -51,7 +51,7 @@ function why(item: FactoryItem): string {
       <VButton size="small" severity="secondary" :outlined="monitor" :label="t('factory.control.dashboard')" data-testid="factory-show-dashboard" @click="monitor = false" />
       <span class="spacer" />
       <VButton severity="secondary" size="small" :label="t('factory.preview.settings')" data-testid="factory-settings" @click="openSettings('factory')" />
-      <VButton severity="secondary" size="small" :label="t('factory.preview.title')" data-testid="factory-open-preview" @click="previewActive = true" />
+      <VButton text severity="secondary" size="small" :label="t('factory.preview.demo')" data-testid="factory-open-preview" @click="previewActive = true" />
       <span v-if="updatedAt" class="muted vr-wide-only" data-testid="factory-updated">{{ t('factory.updated', { time: formatTime(updatedAt) }) }}</span>
       <VButton v-if="!monitor" severity="secondary" size="small" :label="t('factory.refresh')" :loading="loading" data-testid="factory-refresh" @click="refresh()">
         <template #icon><RefreshCw :size="13" /></template>

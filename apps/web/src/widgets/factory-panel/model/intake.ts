@@ -6,21 +6,23 @@ import { t } from '../../../shared/lib/i18n/i18n';
 
 type Role = { state: string; role: string; exits?: { to?: string; when?: { in?: string[] } }[] };
 type Coordinator = { project: string; harness?: string; model?: string; effort?: string; base?: string; follow_roles?: { roles: Role[] } };
-type Source = { workspace: string; tracker: string; revision: string };
+type Source = { workspace: string; tracker: string; forge?: string; revision: string };
 type IntakeAst = {
   trigger?: { on?: string; source?: { blueprint?: Source } };
   reaction?: { steps?: { run_agent?: Coordinator }[] };
 };
 type Intake = { rule: CanvasRule; source: Source; coordinator: Coordinator };
 type Mirror = { labels?: boolean; comments?: boolean };
+type TrackerRef = { kind: 'github' | 'gitlab' | 'jira'; project: string; host?: string };
 type TrackerBindingInfo = {
   label?: string;
   mirror?: Mirror;
-  tracker: { kind: 'github' | 'gitlab' | 'jira'; project: string; host?: string };
+  tracker: TrackerRef;
+  forges?: TrackerRef[];
 };
 type WorkspaceBindings = { binding: TrackerBindingInfo | null; projects?: Record<string, TrackerBindingInfo> };
 
-type DiscoveredBlueprint = {
+export type DiscoveredBlueprint = {
   path: string;
   name: string;
   profile: string;
@@ -35,6 +37,7 @@ type FactorySetupInfo = {
 
 export type FactoryProjectConfig = {
   tracker: string;
+  forge: string;
   label: string;
   mirrorLabels: boolean;
   mirrorComments: boolean;
@@ -45,6 +48,22 @@ export type FactoryProjectConfig = {
   effort: string;
   teamReview: boolean;
   base: string;
+};
+
+export type FactoryRow = {
+  id: string;
+  name: string;
+  workspaceId: string;
+  workspace: string;
+  ownWorkspaceName: string;
+  entry: Intake | undefined;
+  binding: TrackerBindingInfo | null;
+  detectedTracker: string;
+  inFactory: boolean;
+  profile: 'lite' | 'full';
+  enabled: boolean;
+  problem: string;
+  label: string;
 };
 
 type CompiledFactoryProject = {
@@ -69,11 +88,15 @@ function ruleBlueprint(rule: CanvasRule): Source | undefined {
   return ast?.trigger?.source?.blueprint;
 }
 
-export function formatTrackerSpec(binding: TrackerBindingInfo | null | undefined): string {
-  if (!binding) return '';
-  const { kind, project, host } = binding.tracker;
+export function formatTrackerRef(ref: TrackerRef | null | undefined): string {
+  if (!ref) return '';
+  const { kind, project, host } = ref;
   if (kind === 'github') return `github:${project}`;
   return host ? `${kind}:${host}/${project}` : `${kind}:${project}`;
+}
+
+export function formatTrackerSpec(binding: TrackerBindingInfo | null | undefined): string {
+  return formatTrackerRef(binding?.tracker);
 }
 
 async function hub(request: Parameters<typeof call>[0]) {
@@ -242,6 +265,7 @@ export function useIntakes() {
           workspace: target.workspaceId,
           project: target.name,
           tracker: config.tracker.trim(),
+          forge: config.forge.trim() || null,
           label: config.label.trim() || null,
           mirrorLabels: config.mirrorLabels,
           mirrorComments: config.mirrorComments,
