@@ -20,6 +20,7 @@
 - Changed model labels to follow the shared family catalog. Astra now shows Max, Sol shows Pro and Terra shows Balanced.
 
 - Changed Antigravity chat controls to show the tightest limit from each group in one compact button
+- Fixed overlapping branch names in the Projects sidebar. Long names keep both ends when space permits, with the full branch and path available on hover.
 - Fixed cleanup refusing to remove Claude Code worktrees nested in the main checkout.
 - Fixed long chats losing their connection when opened. Recent messages load first and older messages stay available.
 - Fixed long-running `/compact` commands reporting a timeout and hiding the conversation.

@@ -22,7 +22,7 @@ export function workspaceProjectNodes(nodes: readonly WorkNode[], workspaces: re
         id: existing.get(worktree.id)?.id ?? `s|wt:${worktree.id}`,
         kind: 'worktree',
         label: worktree.branch,
-        title: worktree.path,
+        title: `${worktree.branch}\n${worktree.path}`,
         icon: worktree.main ? House : GitBranch,
         data: { worktree, projectName: project.name, worktreeMr: existing.get(worktree.id)?.data?.worktreeMr },
       }));

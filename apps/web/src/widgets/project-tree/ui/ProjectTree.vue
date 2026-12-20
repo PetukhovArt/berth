@@ -8,7 +8,7 @@ import { tabIcons } from '../model/tabIcons';
 import { tabBadgeSeverity } from '../model/tabBadge';
 import { sidebarSearchRequests } from '../../../shared/model/sidebar';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
-import { VBadge, VButton, VContextMenu, VSelect, VSelectButton, VTag, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { VBadge, VButton, VContextMenu, VMiddleTruncate, VSelect, VSelectButton, VTag, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import ArchivedExternalRow from './ArchivedExternalRow.vue';
 import ArchivedRow from './ArchivedRow.vue';
 import EndedRow from './EndedRow.vue';
@@ -306,7 +306,7 @@ const moreItems = computed(() => {
             <span class="key">{{ data.issue.key }}</span>
             <span class="title">{{ data.issue.summary }}</span>
           </span>
-          <span v-else-if="workspace && node.kind === 'worktree'" class="directory-branch">{{ node.label }}</span>
+          <VMiddleTruncate v-else-if="workspace && node.kind === 'worktree'" :text="node.label" />
           <span v-else class="line">
             <span class="title">{{ node.label }}</span>
           </span>
@@ -498,7 +498,6 @@ const moreItems = computed(() => {
   .tabs-select { --vr-segmented-pad: 1px; }
 }
 .view-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
-.directory-branch { min-width: 0; overflow-wrap: anywhere; }
 .directory-head { border-top: 1px solid var(--vr-color-border); }
 .scroll[data-workspace-scroll="sessions"], #workspace-projects { padding-block: 0; }
 [data-workspace-scroll="sessions"]::after, #workspace-projects::after { content: ''; display: block; height: var(--vr-space-2); }

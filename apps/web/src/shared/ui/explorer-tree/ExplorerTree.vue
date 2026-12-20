@@ -467,19 +467,25 @@ function onKey(event: KeyboardEvent) {
 
 .tree.directory {
   --indent: 13px;
+  --disclosure-size: 18px;
+  --icon-size: 15px;
   container: project-directory / inline-size;
+}
+
+.directory .node {
+  --row-inset: calc(var(--depth) * var(--indent) + 6px);
 }
 
 .directory .toggle {
   gap: var(--vr-space-1);
-  padding-inline-start: calc(var(--depth) * var(--indent) + 6px);
+  padding-inline-start: var(--row-inset);
 }
 
 .directory-disclosure, .directory-icon {
   display: grid;
   flex: none;
   place-items: center;
-  inline-size: 18px;
+  inline-size: var(--disclosure-size);
   color: var(--vr-color-text-muted);
 }
 
@@ -490,17 +496,21 @@ function onKey(event: KeyboardEvent) {
 }
 
 .directory-icon {
-  inline-size: 15px;
+  inline-size: var(--icon-size);
 }
 
 .directory .node-actions:empty, .directory .node-badges:empty {
   display: none;
 }
 
-@container project-directory (max-width: 195px) {
+@container project-directory (max-width: 17rem) {
   .directory .toggle {
     flex-basis: 100%;
     height: auto;
+  }
+
+  .directory .node-badges {
+    margin-inline-start: calc(var(--row-inset) + var(--disclosure-size) + var(--icon-size) + 2 * var(--vr-space-1));
   }
 
   .directory .node-actions {
