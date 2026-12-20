@@ -503,17 +503,28 @@ function onKey(event: KeyboardEvent) {
   display: none;
 }
 
-@container project-directory (max-width: 17rem) {
+@container project-directory (max-width: 195px) {
   .directory .toggle {
     flex-basis: 100%;
     height: auto;
   }
 
-  .directory .node-badges {
+  .directory .node-actions {
+    display: none;
+    margin-inline-start: auto;
+  }
+}
+
+@container project-directory (max-width: 17rem) {
+  .directory .node[data-kind='worktree'] > .toggle {
+    flex-basis: 100%;
+  }
+
+  .directory .node[data-kind='worktree'] > .node-badges {
     margin-inline-start: calc(var(--row-inset) + var(--disclosure-size) + var(--icon-size) + 2 * var(--vr-space-1));
   }
 
-  .directory .node-actions {
+  .directory .node[data-kind='worktree'] > .node-actions {
     display: none;
     margin-inline-start: auto;
   }
