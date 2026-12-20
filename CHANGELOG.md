@@ -11,6 +11,7 @@
 - Added skill descriptions to chat prompts for skills missing from the provider catalog, respecting manual-only settings
 - Windows: Added a default editor setting for opening local files in Notepad++
 
+- Changed the factory flow editor to unlock tier and effort editing on every step, hide subscription selection when only one profile exists and defer quota fallback to Settings > Router.
 - Changed `/skills` to show enabled and disabled skills in separate sections of a larger dialog with shortcuts to each section in the header.
 - Changed history tabs to keep the session name visible while viewing changes.
 - Changed long conversations and sidebar trees to render only nearby rows while scrolling.

@@ -6,6 +6,7 @@ import { useBerth, useOpenWorkspace } from '../../../entities/session';
 import { openFactory } from '../../../entities/factory';
 import { ProjectActions } from '../../../features/manage-workspace';
 import { leaveSettings, openSettings } from '../../../shared/model/nav';
+import { profileFamily, useProviders } from '../../../shared/api/providers';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { VButton, VInputText, VSelect, VTag, VToggleSwitch } from '../../../shared/ui/kit';
 import { acceptReport, assignmentFor, copy, defaults, factoryMode, graphFor, interrupt, manualRework, model, previewActive, previewProject, publish, retry, reworkTarget, selectedProject, start, type Failure } from '../model/preview';
@@ -62,7 +63,27 @@ const selectedEdge = ref<keyof Graph['next']>();
 const available = computed(() => [...roles.filter(id => !draftGraph.value.steps.includes(id)), 'custom' as const]
   .map(id => ({ id, name: t(`factory.preview.${id}`) })));
 const edit = computed(() => draft.value.assignments[step.value]);
-const locked = computed(() => ['plan', 'review', 'cross'].includes(step.value));
+const providers = useProviders();
+const profilesFor = (agent: 'Codex' | 'Claude') => {
+  const family = agent === 'Claude' ? 'claude' : 'codex';
+  return providers.value.filter(item => !item.archived && profileFamily(item.id) === family);
+};
+const accountOptions = computed(() => {
+  const agent = edit.value?.agent;
+  if (!agent) return [];
+  return profilesFor(agent).map(item => ({ id: item.id, name: item.name }));
+});
+const accountName = (id: string) => providers.value.find(item => item.id === id)?.name ?? id;
+watch([() => edit.value?.agent, accountOptions], () => {
+  const current = edit.value;
+  if (!current) return;
+  const list = accountOptions.value;
+  if (list.length <= 1) {
+    if (current.account) current.account = '';
+  } else if (!list.some(item => item.id === current.account)) {
+    current.account = list[0]?.id ?? '';
+  }
+}, { immediate: true });
 const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(project.value.live));
 const conflict = computed(() => draftGraph.value.steps.includes('cross') && draftGraph.value.steps.includes('implement')
   && draft.value.assignments.cross.agent === draft.value.assignments.implement.agent);
@@ -76,8 +97,23 @@ const machines = ['local', 'remote', 'cloud'] as const;
 const reviewers = ['session', 'external'] as const;
 const external = computed(() => step.value === 'review' && draft.value.reviewer === 'external');
 const stage = computed(() => external.value ? undefined : jigStage(draft.value.profile, step.value));
-const fallback = ['wait', 'alternate'] as const;
-const destinations = ['same', 'remote', 'cloud', 'alternate'] as const;
+const destinations = computed(() => {
+  const agent = last.value?.agent;
+  const hasAlternate = agent ? profilesFor(agent).length > 1 : false;
+  return hasAlternate ? (['same', 'remote', 'cloud', 'alternate'] as const) : (['same', 'remote', 'cloud'] as const);
+});
+function retryStep() {
+  if (!run.value || !last.value) return;
+  const target = last.value.receipt ? 'same' : destination.value;
+  const alternate = target === 'alternate'
+    ? profilesFor(last.value.agent).find(item => item.id !== last.value!.account)?.id
+    : undefined;
+  retry(run.value, target, alternate);
+}
+function openRouter() {
+  expanded.value = false;
+  openSettings('router');
+}
 const summary = computed(() => run.value?.history.reduce((sum, item) => {
   const minutes = item.status === 'accepted' ? 4 : 1;
   return { minutes: sum.minutes + minutes, tokens: sum.tokens + minutes * 740 };
@@ -327,13 +363,12 @@ const edges = computed(() => {
           <small>{{ t(changed ? 'factory.preview.override' : 'factory.preview.defaultRoute') }} · {{ model(edit) }}</small>
           <div class="fields">
             <label>{{ t('factory.preview.agent') }}<VSelect v-model="edit.agent" :options="['Codex','Claude']" data-testid="preview-agent" /></label>
-            <label>{{ t('factory.preview.tier') }}<VSelect v-model="edit.tier" :disabled="step === 'plan'" :options="['Pro','Balanced']" data-testid="preview-tier" /></label>
-            <label>Effort<VSelect v-model="edit.effort" :disabled="locked" :options="['medium','high']" data-testid="preview-effort" /></label>
-            <label>{{ t('factory.preview.account') }}<VSelect v-model="edit.account" :options="['A','B']" data-testid="preview-account" /></label>
+            <label>{{ t('factory.preview.tier') }}<VSelect v-model="edit.tier" :options="['Max','Pro','Balanced','Fast']" data-testid="preview-tier" /></label>
+            <label>Effort<VSelect v-model="edit.effort" :options="['low','medium','high']" data-testid="preview-effort" /></label>
+            <label v-if="accountOptions.length > 1">{{ t('factory.preview.account') }}<VSelect v-model="edit.account" :options="accountOptions" option-label="name" option-value="id" data-testid="preview-account" /></label>
           </div>
           <label>{{ t('factory.preview.machine') }}<VSelect v-model="edit.machine" :options="machines.map(id => ({ id, name:t(`factory.preview.${id}`) }))" option-label="name" option-value="id" data-testid="preview-machine" /></label>
-          <label>{{ t('factory.preview.fallback') }}<VSelect v-model="edit.fallback" :options="fallback.map(id => ({ id, name:t(`factory.preview.${id}`) }))" option-label="name" option-value="id" data-testid="preview-fallback" /></label>
-          <small v-if="locked">{{ t('factory.preview.locked') }}</small>
+          <VButton text severity="secondary" size="small" :label="t('factory.preview.quotaInRouter')" data-testid="preview-open-router" @click="openRouter" />
           <small v-if="step === 'cross' || step === 'review'">{{ t(step === 'cross' ? 'factory.preview.independent' : 'factory.preview.fresh') }}</small>
           <VButton v-if="changed" text severity="secondary" :label="t('factory.preview.inherit')" @click="draft.assignments[step] = assignmentFor(defaults(), step)" />
           </template>
@@ -352,7 +387,7 @@ const edges = computed(() => {
             <small>base 5db117e → HEAD {{ last.sha }}</small>
             <small>{{ t('factory.preview.transport') }}</small>
           </template>
-          <small v-else>{{ last.agent }} · {{ model(last) }} / {{ last.effort }} · {{ last.account }}<br>{{ t(`factory.preview.${last.machine}`) }} · {{ last.sha }}</small>
+          <small v-else>{{ [last.agent, `${model(last)} / ${last.effort}`, last.account ? accountName(last.account) : ''].filter(Boolean).join(' · ') }}<br>{{ t(`factory.preview.${last.machine}`) }} · {{ last.sha }}</small>
           <template v-if="run.done">
             <p>{{ t(project.merged ? 'factory.preview.merged' : 'factory.preview.done') }}</p>
             <VButton v-if="!project.merged" :label="t('factory.preview.confirm')" data-testid="preview-merge" @click="project.merged = true" />
@@ -371,7 +406,7 @@ const edges = computed(() => {
           <template v-else>
             <p class="warning">{{ t('factory.preview.reason') }} · {{ t(`factory.preview.${last.status}`) }}</p>
             <label v-if="!last.receipt">{{ t('factory.preview.assign') }}<VSelect v-model="destination" :options="destinations.map(id => ({id, name:t(`factory.preview.${id}`)}))" option-label="name" option-value="id" data-testid="preview-destination" /></label>
-            <VButton :label="t(last.receipt ? 'factory.preview.retrySame' : 'factory.preview.retry')" data-testid="preview-retry" @click="retry(run,last.receipt ? 'same' : destination)" />
+            <VButton :label="t(last.receipt ? 'factory.preview.retrySame' : 'factory.preview.retry')" data-testid="preview-retry" @click="retryStep" />
           </template>
           <VButton v-if="expired && !run.done" text severity="secondary" :label="t('factory.preview.late')" data-testid="preview-late" @click="acceptReport(run,expired)" />
           <small v-if="run.stale" role="status">{{ t('factory.preview.ignored') }}</small>
@@ -384,7 +419,7 @@ const edges = computed(() => {
           <strong>{{ stepTitle(a.step) }} #{{ a.number }}</strong>
           <span v-if="a.receipt">MCP · reviewer-a · {{ a.receipt === 'verified' ? t('factory.preview.verified') : a.receipt }} · {{ a.sha }}</span>
           <template v-else>
-            <span>{{ a.agent }} · {{ model(a) }} / {{ a.effort }} · {{ a.account }}</span>
+            <span>{{ [a.agent, `${model(a)} / ${a.effort}`, a.account ? accountName(a.account) : ''].filter(Boolean).join(' · ') }}</span>
             <small>{{ t(`factory.preview.${a.machine}`) }} · {{ a.sha }}</small>
           </template>
           <span>{{ t(`factory.preview.${a.status}`) }}</span>

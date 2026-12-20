@@ -5,10 +5,9 @@ export type Failure = 'expired' | 'quota' | 'invalid' | 'timeout' | 'paused' | '
 type Assignment = {
   agent: 'Codex' | 'Claude';
   machine: 'local' | 'remote' | 'cloud';
-  effort: 'medium' | 'high';
-  tier: 'Pro' | 'Balanced';
-  account: 'A' | 'B';
-  fallback: 'wait' | 'alternate';
+  effort: 'low' | 'medium' | 'high';
+  tier: 'Max' | 'Pro' | 'Balanced' | 'Fast';
+  account: string;
 };
 type Flow = {
   reviewer: 'session' | 'external';
@@ -38,13 +37,13 @@ const projects = reactive(new Map<string, Project>());
 
 export function defaults(): Flow {
   const role = (tier: Assignment['tier'] = 'Balanced'): Assignment =>
-    ({ agent: 'Codex', machine: 'local', effort: 'high', tier, account: 'A', fallback: 'wait' });
+    ({ agent: 'Codex', machine: 'local', effort: 'high', tier, account: '' });
   return {
     profile: 'Lite', reviewer: 'session', returns: 1, target: 'implement',
     graphs: { Lite: createGraph('Lite'), Full: createGraph('Full') },
     assignments: {
       triage: role(), plan: role('Pro'), examine: role(), implement: role('Pro'), review: role(),
-      cross: { ...role(), agent: 'Claude', machine: 'cloud', account: 'B' },
+      cross: { ...role(), agent: 'Claude', machine: 'cloud' },
       env: { ...role(), effort: 'medium' }, verify: role(),
     },
   };
@@ -74,8 +73,13 @@ export function reworkTarget(flow: Flow, step: Step) {
 }
 
 export function model(a: Assignment) {
-  if (a.agent === 'Claude') return a.tier === 'Pro' ? 'Opus' : 'Sonnet';
-  return a.tier === 'Pro' ? 'Sol' : 'Terra';
+  if (a.agent === 'Claude') {
+    if (a.tier === 'Max' || a.tier === 'Pro') return 'Opus';
+    return a.tier === 'Fast' ? 'Haiku' : 'Sonnet';
+  }
+  if (a.tier === 'Max') return 'Astra';
+  if (a.tier === 'Pro') return 'Sol';
+  return a.tier === 'Fast' ? 'Mini' : 'Terra';
 }
 
 export function publish(project: Project) {
@@ -136,8 +140,6 @@ export function interrupt(run: Run, reason: Failure) {
   if (reason === 'changes' && target && run.round < run.flow.returns) {
     run.round++;
     attempt(run, target);
-  } else if (!current.receipt && reason === 'quota' && current.fallback === 'alternate' && current.account === assignmentFor(run.flow, current.step).account) {
-    retry(run, 'alternate');
   }
 }
 
@@ -150,12 +152,12 @@ export function manualRework(run: Run) {
   attempt(run, target);
 }
 
-export function retry(run: Run, target: 'same' | 'alternate' | 'remote' | 'cloud') {
+export function retry(run: Run, target: 'same' | 'alternate' | 'remote' | 'cloud', alternateAccount?: string) {
   const current = run.history.at(-1);
   if (!current || run.done || current.status === 'running' || current.status === 'changes') return;
   const assignment = { ...current };
   if (current.receipt && target !== 'same') return;
-  if (target === 'alternate') assignment.account = current.account === 'A' ? 'B' : 'A';
+  if (target === 'alternate' && alternateAccount) assignment.account = alternateAccount;
   if (target === 'remote' || target === 'cloud') assignment.machine = target;
   attempt(run, current.step, assignment);
 }

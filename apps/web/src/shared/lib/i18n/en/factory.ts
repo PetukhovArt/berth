@@ -81,6 +81,7 @@ export const factory = {
     machine: 'Machine',
     agent: 'Agent',
     account: 'Subscription',
+    quotaInRouter: 'Quota & fallback → LLM Router',
     fallback: 'At quota',
     wait: 'Wait for recovery',
     alternate: 'Other subscription',

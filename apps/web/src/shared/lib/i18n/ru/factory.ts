@@ -81,6 +81,7 @@ export const factory = {
     machine: 'Машина',
     agent: 'Агент',
     account: 'Подписка',
+    quotaInRouter: 'Лимиты и переключение → LLM Router',
     fallback: 'При лимите',
     wait: 'Ждать восстановления',
     alternate: 'Запасная подписка',
