@@ -21,7 +21,9 @@ pub(crate) fn trust_in(file: &Path, dir: &Path) -> Result<()> {
     let Some(list) = trusted.as_array_mut() else {
         anyhow::bail!("`trustedWorkspaces` in Antigravity's settings.json is not an array");
     };
-    let entry = dir.to_string_lossy().into_owned();
+    let entry = dir
+        .to_string_lossy()
+        .replace('/', std::path::MAIN_SEPARATOR_STR);
     if list.iter().any(|v| v.as_str() == Some(entry.as_str())) {
         return Ok(());
     }
@@ -59,9 +61,11 @@ mod tests {
         trust_in(&file, Path::new("/work/tree")).unwrap();
         let config: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!(config["notifications"], true);
-        assert_eq!(
-            config["trustedWorkspaces"],
-            json!(["/existing", "/work/tree"])
-        );
+        let expected = if cfg!(windows) {
+            r"\work\tree"
+        } else {
+            "/work/tree"
+        };
+        assert_eq!(config["trustedWorkspaces"], json!(["/existing", expected]));
     }
 }
