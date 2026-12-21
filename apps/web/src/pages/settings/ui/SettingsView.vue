@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, shallowRef, watch, type Component } from 'vue';
-import { ArrowLeft, Bell, Bot, ExternalLink, FileJson, Keyboard, MessageSquare, Mic, Palette, Plug, RefreshCw, Search, SessionsIcon, SlidersHorizontal, Smartphone, SquareTerminal, Users, Waypoints, X } from '../../../shared/ui/icons';
-import { VButton, VDialog, VInputText, VListbox, VMessage, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { ArrowLeft, Bell, Bot, ChevronRight, ExternalLink, FileJson, Keyboard, MessageSquare, Mic, Palette, Plug, RefreshCw, Search, SessionsIcon, SlidersHorizontal, Smartphone, SquareTerminal, Users, Waypoints, X } from '../../../shared/ui/icons';
+import { VButton, VDialog, VInputText, VListbox, VMessage, VRowButton, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { ConnectorsPanel } from '../../../features/manage-connectors';
 import { RouterPanel } from '../../../features/edit-router';
 import { FactorySettings } from '../../../widgets/factory-panel';
@@ -191,9 +191,9 @@ function onShellVisibility(visible: boolean) {
         @click="leaveSettings()"
       >
         <ArrowLeft :size="14" />
-        <span class="back-label vr-truncate">{{ backLabel }}</span>
+        <span v-if="!phone" class="back-label vr-truncate">{{ backLabel }}</span>
       </VButton>
-      <span v-if="!dialogPreview" class="divider" role="separator" aria-orientation="vertical" />
+      <span v-if="!dialogPreview && !phone" class="divider" role="separator" aria-orientation="vertical" />
       <h1 class="vr-wide-only"><SlidersHorizontal :size="16" />{{ t('settings.title') }}</h1>
       <label class="search">
         <Search :size="16" aria-hidden="true" />
@@ -204,7 +204,8 @@ function onShellVisibility(visible: boolean) {
         <VButton type="button" size="small" severity="secondary" :outlined="dialogPreview" :text="!dialogPreview" :label="t('settings.layoutPreview.dialog')" :aria-pressed="dialogPreview" data-testid="settings-preview-dialog" @click="selectSettingsPreview('dialog')" />
       </div>
       <VButton
-        :label="rawMode ? t('settings.backToSettings') : t('settings.openJson')"
+        :aria-label="rawMode ? t('settings.backToSettings') : t('settings.openJson')"
+        :label="phone ? undefined : rawMode ? t('settings.backToSettings') : t('settings.openJson')"
         size="small"
         severity="secondary"
         data-testid="settings-open-json"
@@ -212,7 +213,7 @@ function onShellVisibility(visible: boolean) {
       >
         <template #icon><FileJson :size="14" /></template>
       </VButton>
-      <span v-tooltip="canOpenExternal ? t('settings.openExternalTitle') : t('settings.appOnly')" class="hint-host">
+      <span v-if="!phone || canOpenExternal" v-tooltip="canOpenExternal ? t('settings.openExternalTitle') : t('settings.appOnly')" class="hint-host">
         <VButton :label="preview ? undefined : t('settings.openExternal')" :aria-label="t('settings.openExternal')" :class="{ 'vr-compact-icon': preview }" size="small" severity="secondary" text :disabled="!canOpenExternal" data-testid="settings-open-external" @click="openExternal">
           <template #icon><ExternalLink :size="14" /></template>
         </VButton>
@@ -238,7 +239,16 @@ function onShellVisibility(visible: boolean) {
 
     <div class="body vr-master-detail" :data-detail="showDetail">
       <nav class="categories vr-master" :aria-label="t('settings.categoriesLabel')">
-        <VListbox flat fill :filter="false" :model-value="activeCategory" :options="categoryOptions" :label="t('settings.categoriesLabel')" test-id="settings-category" @update:model-value="pickCategory($event as CategoryId)">
+        <template v-if="phone">
+          <VRowButton v-for="option in categoryOptions" :key="option.value" class="category"
+            :class="{ 'group-start': option.value === 'providers' || option.value === 'remote' }"
+            :data-testid="`settings-category-${option.value}`" @click="pickCategory(option.value)">
+            <template #leading><component :is="CATEGORY_ICONS[option.value]" :size="20" /></template>
+            {{ option.label }}
+            <template #trailing><ChevronRight class="forward" :size="16" /></template>
+          </VRowButton>
+        </template>
+        <VListbox v-else flat fill :filter="false" :model-value="activeCategory" :options="categoryOptions" :label="t('settings.categoriesLabel')" test-id="settings-category" @update:model-value="pickCategory($event as CategoryId)">
           <template #option="{ option }">
             <component :is="CATEGORY_ICONS[option.value as CategoryId]" :size="14" />
             {{ option.label }}
@@ -450,6 +460,50 @@ h1 {
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 }
+
+:root[data-vr-viewport='phone'] .page {
+  --vr-size-control: var(--vr-size-touch);
+  --vr-size-row-touch: var(--vr-size-touch);
+}
+:root[data-vr-viewport='phone'] .header {
+  flex-wrap: nowrap;
+  padding: 4px var(--vr-space-4) var(--vr-space-3);
+  border: none;
+}
+:root[data-vr-viewport='phone'] .header > button {
+  flex: 0 0 var(--vr-size-touch);
+  height: var(--vr-size-touch);
+  padding: 0;
+  border-radius: 50%;
+  background: var(--vr-phone-control);
+  color: var(--vr-color-text);
+  border: none;
+}
+:root[data-vr-viewport='phone'] .header > button :deep(svg) { width: 20px; height: 20px; }
+:root[data-vr-viewport='phone'] .search { min-width: 0; }
+:root[data-vr-viewport='phone'] .search-input { min-width: 0; border-radius: var(--vr-radius-full); }
+:root[data-vr-viewport='phone'] .categories {
+  min-height: 0;
+  gap: 0;
+  overflow-y: auto;
+  padding: var(--vr-space-2) var(--vr-space-4);
+  border: none;
+}
+.categories .category {
+  flex: none;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 16px;
+  border-radius: 0;
+  background: var(--vr-phone-control);
+  font: 400 max(16px, 1.05rem)/1.4 system-ui, sans-serif;
+}
+.categories .category:active { background: var(--vr-color-nav-active); }
+.category + .category:not(.group-start) { border-top: 1px solid var(--vr-color-border); }
+.categories .category:is(:first-child, .group-start) { border-radius: 24px 24px 0 0; }
+.categories .group-start { margin-top: 16px; }
+.categories .category:is(:last-child, :has(+ .group-start)) { border-radius: 0 0 24px 24px; }
+.forward { color: var(--vr-color-text-muted); }
 
 .categories {
   display: flex;

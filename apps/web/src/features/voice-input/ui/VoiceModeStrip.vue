@@ -87,6 +87,26 @@ const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5,
   color: var(--vr-theme-muted-text, var(--vr-color-text-muted));
 }
 
+:root[data-vr-viewport='phone'] .strip:not([data-scope]) {
+  margin: 0;
+  padding: 5px 6px;
+  border-radius: var(--vr-radius-full);
+  background: transparent;
+}
+:root[data-vr-viewport='phone'] .strip:not([data-scope]) .voice-key {
+  padding: 0;
+  width: var(--vr-size-touch);
+  height: var(--vr-size-touch);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--vr-color-text) 9%, transparent);
+}
+:root[data-vr-viewport='phone'] .strip[data-mode='record']:not([data-scope]) .wave { visibility: visible; flex: 1; }
+:root[data-vr-viewport='phone'] .strip[data-mode='record']:not([data-scope]) .mode { display: none; }
+:root[data-vr-viewport='phone'] .strip[data-mode='record']:not([data-scope]) .voice-key:last-child {
+  color: var(--vr-color-surface);
+  background: var(--vr-color-text);
+}
+
 .strip[data-mode='record'] {
   --voice-indicator: var(--vr-color-danger);
 }

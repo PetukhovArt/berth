@@ -16,8 +16,9 @@ import AgentLogButton from './AgentLogButton.vue';
 import { OverlapChip } from '../../../features/overlaps';
 import { ShareButton } from '../../../features/share-session';
 import { VButton, VMenu, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
-import { ArrowLeftRight, Ellipsis, History, PanelLeftOpen, SquareTerminal } from '../../../shared/ui/icons';
-import { useDock } from '../../../shared/model/dock';
+import PhoneSheet from '../../../shared/ui/PhoneSheet.vue';
+import { ArrowLeftRight, Ellipsis, History, SquareTerminal } from '../../../shared/ui/icons';
+import PhoneMenuButton from '../../../shared/ui/PhoneMenuButton.vue';
 import type { MenuAction } from '../../../shared/lib/menuAction';
 import { isDesktop } from '../../../bridge';
 import { inspectorShown } from '../../../shared/model/inspector';
@@ -106,7 +107,6 @@ const meta = computed(() =>
 const definition = useDefinitionMark(() => agent.value?.definition);
 
 const phone = useIsPhone();
-const { drawerOpen } = useDock();
 const sessionDock = useSessionDock();
 const savedHistory = computed<MenuAction | undefined>(() => {
   const owner = agent.value;
@@ -145,6 +145,7 @@ async function openWorktreeTerminal() {
   }
 }
 const menu = useTemplateRef<InstanceType<typeof VMenu>>('menu');
+const sheetOpen = shallowRef(false);
 const more = useTemplateRef<ComponentPublicInstance>('more');
 const phoneMore = useTemplateRef<ComponentPublicInstance>('phoneMore');
 const continueAs = useTemplateRef<InstanceType<typeof ContinueAsAgentButton>>('continueAs');
@@ -164,6 +165,7 @@ const last = computed(() => phone.value || fit.value >= FIT_LAST);
 let menuAnchor: HTMLElement | null = null;
 
 function defer(entry: MenuAction, anchor: HTMLElement | null) {
+  sheetOpen.value = false;
   if (anchor) window.setTimeout(() => entry.run(anchor));
 }
 
@@ -203,7 +205,10 @@ const menuModel = computed(() =>
 
 function openMenu(event: Event) {
   if (event.currentTarget instanceof HTMLElement) menuAnchor = event.currentTarget;
-  menu.value?.toggle(event);
+  if (phone.value) {
+    menuAnchor?.focus({ preventScroll: true });
+    sheetOpen.value = true;
+  } else menu.value?.toggle(event);
 }
 
 watch(
@@ -218,16 +223,13 @@ watch(
 <template>
   <header v-if="node" ref="header" class="session-header" :data-fit="fit" data-testid="session-header">
     <div v-if="phone" class="phone-bar" data-testid="session-header-bar">
-      <VButton class="bar-button" text severity="secondary" :aria-label="t('mobile.navLabel')" aria-haspopup="dialog" :aria-expanded="drawerOpen" data-testid="mobile-menu" @click="drawerOpen = true">
-        <template #icon><PanelLeftOpen :size="21" /></template>
-      </VButton>
+      <PhoneMenuButton class="bar-button" />
       <span class="title" data-testid="session-header-title">{{ node.name }}</span>
       <span v-if="status" v-tooltip="statusLabel" class="pill" :data-tone="tone" :aria-label="statusLabel" data-testid="session-header-status">
         <StatusIcon class="icon-status" :status="status" :unseen="state?.unseen ?? node.unseen" />
         <span class="pill-label">{{ statusLabel }}</span>
       </span>
-      <SessionViewSwitch :panel="panel" :active="active" />
-      <VButton v-if="menuModel.length" ref="phoneMore" class="bar-button" text severity="secondary" :aria-label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-header-menu" @click="openMenu">
+      <VButton ref="phoneMore" class="bar-button" text severity="secondary" :aria-label="t('agents.session.actions')" aria-haspopup="dialog" :aria-expanded="sheetOpen" data-testid="session-header-menu" @pointerdown.prevent @click="openMenu">
         <template #icon><Ellipsis :size="20" /></template>
       </VButton>
     </div>
@@ -261,7 +263,11 @@ watch(
     <AgentLogButton v-if="agent && isChat(agent)" ref="agentLog" :agent-id="agent.id" :anchor="moreAnchor" />
     <ShareButton v-if="agent && isDesktop" ref="share" :agent-id="agent.id" :name="node.name" />
     <TaskNoteButton v-if="worktree && !inspectorShown" ref="taskNote" :worktree-id="worktree.id" :branch="worktree.branch" />
-    <VMenu ref="menu" :model="menuModel" :label="t('agents.session.actions')" />
+    <PhoneSheet v-if="phone" v-model="sheetOpen" :label="t('agents.session.actions')">
+      <SessionViewSwitch :panel="panel" :active="active" @select="sheetOpen = false" />
+      <VMenu v-if="menuModel.length" :popup="false" :model="menuModel" :label="t('agents.session.actions')" />
+    </PhoneSheet>
+    <VMenu v-else ref="menu" :model="menuModel" :label="t('agents.session.actions')" />
   </header>
 </template>
 
@@ -294,7 +300,8 @@ watch(
   flex-wrap: wrap;
   gap: var(--vr-space-1);
   min-height: 0;
-  padding: 0 var(--vr-space-3);
+  padding: 6px var(--vr-space-4);
+  border-bottom: 0;
 }
 
 :root[data-vr-viewport='phone'] .session-header :deep(.git-step > .error) {
@@ -323,40 +330,26 @@ watch(
 }
 
 .phone-bar .title {
-  display: -webkit-box;
-  flex: 1;
+  margin-inline-start: auto;
   min-width: 0;
-  max-height: var(--vr-size-touch);
+  white-space: nowrap;
+  text-overflow: ellipsis;
   overflow: hidden;
-  overflow-wrap: anywhere;
-  font-size: min(var(--vr-font-size-title), calc(var(--vr-size-touch) / 2.3));
-  line-height: 1.15;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  font: 600 max(16px, 1.05rem)/1.3 system-ui, sans-serif;
 }
-
-@container session-header (max-width: 480px) {
-  .phone-bar { gap: var(--vr-space-1); }
-  .phone-bar .pill { padding-inline: var(--vr-space-1); }
-  .phone-bar .pill-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-}
-
+.phone-bar .pill { padding-inline: 0; background: none; }
+.phone-bar .pill-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .phone-bar .bar-button {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  justify-content: center;
   width: var(--vr-size-touch);
   height: var(--vr-size-touch);
   padding: 0;
-}
-
-.phone-bar .bar-button:first-child {
-  margin-left: calc(var(--vr-space-2) * -1);
+  border-radius: 50%;
   color: var(--vr-color-text);
+  background: var(--vr-phone-control);
+  box-shadow: var(--vr-phone-shadow);
 }
-
+.phone-bar .bar-button:last-child { margin-inline-start: auto; }
 .phone-bar .icon-status {
   width: 14px;
   height: 14px;

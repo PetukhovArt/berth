@@ -197,10 +197,11 @@ async function confirmDelete() {
         @click="emit('open', primaryPressed($event))"
         @contextmenu.prevent="showMenu"
       >
-        <template #leading>
+        <template v-if="!phone || !workspace" #leading>
           <span class="session-marks"><StatusDot v-if="!phone && !workspace" :status="status" :unseen="unseen" :alive="alive" /><HarnessIcon v-if="providerMark" :harness="providerMark" :size="phone || workspace ? 16 : 12" /><TerminalSquare v-else-if="phone || workspace" :size="16" /></span>
         </template>
         <SessionLocation v-if="where && !phone" class="name" :name="shown ?? session.name" :where="where" :workspace="workspace" :running="workspace && !hollow && !stopped && status === 'running'" />
+        <template v-else-if="phone">{{ shown ?? session.name }}</template>
         <VMiddleTruncate v-else class="name" :text="shown ?? session.name" />
         <template v-if="phone" #trailing>
           <UserRound v-if="coordinator" :size="12" class="role" data-testid="session-row-coordinator" />
@@ -214,7 +215,11 @@ async function confirmDelete() {
         <template #icon><MessageSquare :size="14" /></template>
       </VIconButton>
       <VIconButton :tabindex="workspace && !cursor ? -1 : undefined" class="more vr-reveal" :label="menuLabel" aria-haspopup="menu" data-testid="session-menu" @focus="showStatusOnFocus" @blur="hideStatusOnBlur" @click="showMenu">
-        <template #icon><StatusDot v-if="phone" :status="status" :unseen="unseen" :alive="alive" /><Ellipsis v-else :size="14" /></template>
+        <template #icon>
+          <span v-if="phone && workspace && !hollow && status === 'running'" class="running-dot" aria-hidden="true" />
+          <StatusDot v-else-if="phone" :status="status" :unseen="unseen" :alive="alive" />
+          <Ellipsis v-else :size="14" />
+        </template>
       </VIconButton>
       <VButton
         :tabindex="workspace && !cursor ? -1 : undefined"
@@ -363,6 +368,8 @@ async function confirmDelete() {
 }
 
 .session[data-phone] .more :deep(.status-icon) { inline-size: 18px; block-size: 18px; }
+.running-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--vr-status-running); }
+.session[data-phone] .more:focus-visible .running-dot { outline: 2px solid var(--vr-color-focus); outline-offset: 4px; }
 .session[data-phone] .more:focus-visible { outline: none; }
 .session[data-phone] .more:focus-visible :deep(.status-dot) { outline: 1px solid var(--vr-color-focus); outline-offset: 3px; }
 

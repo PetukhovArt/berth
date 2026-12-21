@@ -17,7 +17,10 @@
 - Added skill descriptions to chat prompts for skills missing from the provider catalog, respecting manual-only settings
 - Windows: Added a default editor setting for opening local files in Notepad++
 
-- Changed phone navigation to a left drawer with session search, filters and a new session button, leaving more room for chat.
+- Changed phone navigation to a translucent drawer with search, filters, settings and new session at the bottom. It remembers the scroll position and closes on a tap outside or a swipe left.
+- Changed phone chat to show view switches in the session menu and model and effort controls when editing a message.
+- Changed phone dictation to show a compact recording bar with cancel, elapsed time and stop controls.
+- Changed phone settings to group related categories and hide unavailable desktop editor actions.
 - Changed the default Sessions view to include running sessions, sessions waiting for input and open tabs.
 - Changed Sessions to restore quick filters for the current view after a page refresh.
 - Changed the factory flow editor to unlock tier and effort editing on every step, hide subscription selection when only one profile exists and defer quota fallback to Settings > Router.
@@ -36,6 +39,7 @@
 - Changed Antigravity chat controls to show the tightest limit from each group in one compact button
 - Changed the session switcher to match the command palette and search in size, position, backdrop and animation.
 - Changed form labels, cards, popover buttons, icon buttons, empty states and truncated text to follow one shared style across Settings and session popovers.
+- Fixed both chat action menus disappearing when the phone keyboard closes.
 - Fixed My MRs and Reviews staying empty in the remote app on phones.
 - Fixed local HTML links in remote chat opening the desktop-only file launcher. Self-contained reports now open inside Berth.
 - Fixed Enter sending the message on a phone keyboard. It now inserts a line break.

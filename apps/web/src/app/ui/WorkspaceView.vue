@@ -104,7 +104,7 @@ watch(
           <WorkspaceSwitcher console compact @console="showWorkspaceConsole" />
         </template>
       </Sidebar>
-      <main class="pane vt-main" @touchstart.passive="beginSwipe" @touchend.passive="endSwipe">
+      <main class="pane vt-main" :inert="mobile && drawerOpen" @touchstart.passive="beginSwipe" @touchend.passive="endSwipe">
         <PhoneHeader v-if="mobile" />
         <KeepAlive include="AgentsView">
           <AgentsView v-if="visibleView.kind === 'agents'" />
@@ -157,6 +157,9 @@ watch(
 }
 
 .body[data-mobile='true'] {
+  --vr-phone-control: color-mix(in srgb, var(--vr-color-text) 8%, var(--vr-color-canvas));
+  --vr-phone-shadow: inset 0 0 0 1px var(--vr-color-border), inset 0 1px 2px var(--vr-color-border), var(--vr-shadow-card);
+  font-family: system-ui, sans-serif;
   grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
 }

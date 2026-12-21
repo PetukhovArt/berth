@@ -6,7 +6,7 @@ import { useBerth } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { pendingLeadsTo } from '../../../shared/lib/commands/dispatcher';
-import { VButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { VButton, vTooltip } from '../../../shared/ui/kit';
 import { ArrowLeft, FileDiff } from '../../../shared/ui/icons';
 import { discoverableViews, isAvailable, sessionViewModes, showView, talkViewOf, viewOf, worktreeOf, type SessionView } from '../model/sessionView';
 import { sessionViewIcon } from './sessionViewIcon';
@@ -14,6 +14,7 @@ import { changesSummary, lookupChanges } from '../model/worktreeChanged';
 
 const props = defineProps<{ panel: DockviewPanelApi; active: boolean; minimal?: boolean; history?: boolean }>();
 
+const emit = defineEmits<{ select: [] }>();
 const berth = useBerth();
 const worktree = computed(() => worktreeOf(props.panel.id));
 const current = computed(() => viewOf(props.panel.id));
@@ -62,6 +63,7 @@ function toggleTarget(view: 'mr' | 'diff'): SessionView {
 function select(view: SessionView) {
   props.panel.setActive();
   showView(props.panel.id, view);
+  emit('select');
 }
 </script>
 
@@ -80,11 +82,11 @@ function select(view: SessionView) {
   </template>
   <div v-else-if="modes.length" class="modes" role="group" :aria-label="t('agents.sessionView.switcher')" data-testid="tab-mr"
     @pointerdown.stop @dblclick.stop>
-    <VIconButton v-for="mode in modes" :key="mode.view" :tip="title(mode)" class="mode"
+    <VButton v-for="mode in modes" :key="mode.view" v-tooltip="title(mode)" text severity="secondary" class="mode"
       :label="t(mode.label)" :aria-pressed="mode.view === current" :data-testid="`tab-view-${mode.view}`"
       :data-pending="active && pendingLeadsTo(mode.action) || undefined" @click.stop="select(mode.view)">
       <template #icon><component :is="sessionViewIcon[mode.view]" :size="16" aria-hidden="true" /></template>
-    </VIconButton>
+    </VButton>
   </div>
 </template>
 
@@ -94,29 +96,17 @@ function select(view: SessionView) {
 .diff-stat { display: inline-flex; align-items: center; gap: 5px; font: 500 var(--vr-font-size-xs)/1 var(--vr-font-mono); }
 
 .modes {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 1px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vr-space-1);
+  margin-bottom: var(--vr-space-2);
 }
-
 .mode.p-button {
-  flex: none;
-  inline-size: 34px;
-  min-inline-size: 34px;
-  block-size: 40px;
-  min-block-size: 40px;
-  padding: 0;
+  flex: 1 1 auto;
+  border-radius: var(--vr-radius-full);
+  min-height: var(--vr-size-touch);
   color: var(--vr-color-text-muted);
 }
-
-@container session-header (width >= 360px) {
-  :root[data-vr-viewport='phone'] .mode.p-button {
-    min-inline-size: var(--vr-size-touch);
-    min-block-size: var(--vr-size-touch);
-  }
-}
-
 .mode.p-button[aria-pressed='true'] {
   color: var(--vr-color-text);
   background: var(--vr-color-nav-active);

@@ -107,7 +107,7 @@ function pick(value: unknown) {
 </script>
 
 <template>
-  <VButton ref="trigger" v-tooltip="title" type="button" :aria-label="title" :aria-disabled="unavailable || undefined" :aria-expanded="expanded" class="picker vr-picker-trigger" :class="[`picker-${kind}`, { loud: severity !== 'secondary' }]" text :severity="severity" size="small" aria-haspopup="dialog" :data-testid="`chat-${kind}`" :data-value="kind === 'mode' ? option.current : undefined" @click="!unavailable && popover?.toggle($event)">
+  <VButton ref="trigger" v-tooltip="title" type="button" :aria-label="title" :aria-disabled="unavailable || undefined" :aria-expanded="expanded" class="picker" :class="[`picker-${kind}`, { 'vr-picker-trigger': !isPhone || kind === 'mode', loud: severity !== 'secondary' }]" text :severity="severity" size="small" aria-haspopup="dialog" :data-testid="`chat-${kind}`" :data-value="kind === 'mode' ? option.current : undefined" @click="!unavailable && popover?.toggle($event)">
     <span class="picker-label" :data-has-narrow="phone && narrowLabel !== current || undefined">{{ current }}</span>
     <span v-if="phone && narrowLabel !== current" aria-hidden="true" class="picker-label picker-label-narrow">{{ narrowLabel }}</span>
     <ChevronDown :size="12" class="picker-chevron" aria-hidden="true" />

@@ -4,7 +4,7 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, shallo
 import { isDesktop } from '../../../bridge';
 import { hasReportedLimit, SubscriptionLimitChip, useSubscriptionLimits } from '../../../entities/subscription-limits';
 import { ArrowUp, ChevronDown, Ellipsis, Mic, Paperclip, Plus, Rows2, Layers, Square, X } from '../../../shared/ui/icons';
-import { VButton, VPopover, VTextarea, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { VButton, VTextarea, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import FilePicker from '../../../shared/ui/FilePicker.vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { PlainKey } from '../../../shared/lib/i18n/translate';
@@ -24,6 +24,7 @@ import { useMention } from '../model/useMention';
 import { useComposerResize } from '../model/useComposerResize';
 import { promptSkillAtCursor, promptSkillParts, type PromptPart } from '../model/promptSkills';
 import OptionPicker from './OptionPicker.vue';
+import ChatToolsOverlay from './ChatToolsOverlay.vue';
 import McpPicker from './McpPicker.vue';
 import ExtensionsPanel from './ExtensionsPanel.vue';
 import AgentConfigPanel from './AgentConfigPanel.vue';
@@ -48,7 +49,7 @@ const inlineMeters = computed(() => !phone.value && width.value >= (props.stop ?
 const attachInTools = computed(() => !phone.value && width.value > 0 && width.value < 300);
 const speechInTools = computed(() => !phone.value && width.value > 0 && width.value < 280);
 const more = useTemplateRef<{ $el: HTMLElement }>('more');
-const toolsPopover = useTemplateRef<InstanceType<typeof VPopover>>('toolsPopover');
+const toolsPopover = useTemplateRef<InstanceType<typeof ChatToolsOverlay>>('toolsPopover');
 const toolsPanel = useTemplateRef<HTMLElement>('toolsPanel');
 const toolsOpen = shallowRef(false);
 let focusOnToolsShow = false;
@@ -324,6 +325,7 @@ async function showToolsFor(action: SlashAction) {
 
 function toggleTools(event: MouseEvent) {
   focusOnToolsShow = !toolsOpen.value;
+  if (phone.value) more.value?.$el.focus({ preventScroll: true });
   toolsPopover.value?.toggle(event);
 }
 
@@ -858,7 +860,8 @@ const recordStrip = useTemplateRef<InstanceType<typeof VoiceModeStrip>>('recordS
 watch(recording, (active) => {
   if (!active) return;
   recordingFrom.value = Date.now();
-  focusDraft(selection?.[1]);
+  if (phone.value) void nextTick(() => recordStrip.value?.focusStop());
+  else focusDraft(selection?.[1]);
 });
 const composerActive = shallowRef(true);
 watch([() => props.panelId, composerActive], ([id, active], [previous], cleanup) => {
@@ -936,7 +939,7 @@ onDeactivated(() => {
         </span>
       </div>
       <pre v-if="quotePreview" :id="quotePreviewId" class="quote-preview" tabindex="0" role="region" :aria-label="t('agents.sessionView.chatQuotePreview', { label: quotePreview.label })" data-testid="chat-quote-preview" @keydown.esc.stop.prevent="closeQuotePreview">{{ quotePreview.text }}</pre>
-      <div class="composer-controls" :data-expanded="phoneExpanded || undefined">
+      <div v-show="!phone || !capturing" class="composer-controls" :data-expanded="phoneExpanded || undefined">
       <div class="field">
         <div v-if="!recording && showSkillMirror" ref="skillMirror" class="skill-mirror" :style="{ width: inputWidth ? inputWidth + 'px' : '100%' }" aria-hidden="true">
           <template v-for="(part, index) in promptParts" :key="index"><mark v-if="part.skill || part.command" :class="{ command: part.command }" :data-testid="part.command ? 'chat-prompt-command' : 'chat-prompt-skill'">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>{{ draft.endsWith('\n') ? '\u200b' : '' }}
@@ -1028,10 +1031,10 @@ onDeactivated(() => {
           </div>
           <div class="tail">
             <span v-if="draftPending" class="send-feedback" role="status" data-testid="chat-pending-send">{{ t('chat.sending') }}</span>
-            <VIconButton v-if="!textOnly && hasTools" v-show="!phone || phoneExpanded" ref="more" class="more vr-compact-icon" :label="toolsLabel" aria-haspopup="dialog" :aria-expanded="toolsOpen" data-testid="chat-quick-more" @click="toggleTools">
+            <VIconButton v-if="!textOnly && hasTools" v-show="!phone || phoneExpanded" ref="more" class="more vr-compact-icon" :label="toolsLabel" aria-haspopup="dialog" :aria-expanded="toolsOpen" data-testid="chat-quick-more" @pointerdown="phone && $event.preventDefault()" @click="toggleTools">
               <template #icon><Ellipsis :size="16" /></template>
             </VIconButton>
-            <VPopover ref="toolsPopover" :pt="{ content: { style: { padding: 'var(--vr-space-2)' } } }" :aria-label="t('chat.quick.controls')" @show="openedTools" @hide="closedTools">
+            <ChatToolsOverlay ref="toolsPopover" :label="t('chat.quick.controls')" @show="openedTools" @hide="closedTools">
               <div ref="toolsPanel" class="tools-panel" tabindex="-1" data-testid="chat-tools-panel" @keydown.esc.stop.prevent="closeTools">
                 <div v-if="!phone && devCompare && quotaPlacement === 'compact' && quotaChip?.hasData" class="limits-compare" role="group" :aria-label="t('chat.quick.compareLimits')" data-testid="quota-view-switch">
                   <VIconButton :tip="t(quotaChip?.matrixShown ? 'chat.quick.summaryView' : 'chat.quick.tableView')" class="vr-compact-icon"
@@ -1049,7 +1052,7 @@ onDeactivated(() => {
                   <VButton v-if="diffAvailable" text severity="secondary" size="small" :label="t('chat.quick.diff')" data-testid="chat-quick-diff" @click="showQuickDiff" />
                 </div>
               </div>
-            </VPopover>
+            </ChatToolsOverlay>
             <div class="voice-actions">
             <VButton v-if="stop && canSend && !draftPending" v-tooltip="t('agents.sessionView.chatStop')" class="stop-while-editing" text severity="danger"
               :aria-label="t('agents.sessionView.chatStop')" data-testid="chat-stop" @click="stopAgentTurn">
@@ -1103,11 +1106,34 @@ onDeactivated(() => {
 .composer[data-phone] {
   width: auto;
   margin-inline: 0;
-  padding: 4px clamp(8px, 2.5vw, 14px) 6px;
+  padding: 4px clamp(8px, 3vw, 16px) 12px;
   border-top: 0;
 }
 
-.composer[data-phone] .box { border-radius: 22px; }
+.composer[data-phone] .box {
+  border-radius: 29px;
+  background: color-mix(in srgb, var(--vr-color-text) 5%, var(--vr-theme-composer, var(--vr-color-surface)));
+  border-color: transparent;
+  box-shadow: var(--vr-phone-shadow);
+}
+.composer[data-phone] .box:has([data-expanded]) { border-radius: 23px; }
+.composer[data-phone] .box:focus-within { border-color: color-mix(in srgb, var(--vr-color-text) 15%, transparent); }
+.composer[data-phone] .composer-controls :is(.attach, .talk:not([data-testid='chat-voice-start']), .more):not(.blocked) { color: var(--vr-color-text); }
+.composer[data-phone] .composer-controls:not([data-expanded]) :is(.attach, .talk:not([data-testid='chat-voice-start'])) {
+  background: color-mix(in srgb, var(--vr-color-text) 7%, transparent);
+}
+.composer[data-phone] .composer-controls :is(.attach, .talk, .more, [data-testid='chat-send']) :deep(svg) {
+  width: 22px;
+  height: 22px;
+}
+.composer[data-phone] .composer-controls[data-expanded] .attach :deep(svg) { width: 25px; height: 25px; }
+.composer[data-phone] .composer-controls .inference { border: none; background: none; }
+.composer[data-phone] .inference .effort-slot { border: none; }
+.composer[data-phone] .inference :deep(.picker-label) { font: 500 max(14px, .94rem)/1.3 system-ui, sans-serif; }
+.composer[data-phone] .inference :deep(.picker-model .picker-label) { color: var(--vr-color-text); font-weight: 600; }
+.composer[data-phone] .inference :deep(.picker-effort .picker-label) { color: var(--vr-color-text-muted); }
+.composer[data-phone] .inference :deep(.picker-chevron) { display: none; }
+.composer[data-phone] .composer-controls .voice-actions { gap: 4px; }
 .composer[data-phone] .composer-controls {
   --phone-action: 40px;
   position: relative;
@@ -1116,7 +1142,7 @@ onDeactivated(() => {
   align-items: center;
   column-gap: 2px;
   min-width: 0;
-  padding: 3px 4px;
+  padding: 5px 6px;
 }
 .composer[data-phone] .composer-controls:not(:has(.attach)) { grid-template-columns: 0 minmax(0, 1fr) auto; }
 .composer[data-phone] .field { grid-area: 1 / 2; }
@@ -1179,8 +1205,9 @@ onDeactivated(() => {
 .composer[data-phone] .skill-mirror {
   min-height: var(--phone-action);
   max-height: min(calc(var(--vr-app-height, 100dvh) * .22), 7.5rem);
-  padding: 8px 7px;
-  font-size: max(16px, var(--vr-font-size-sm));
+  padding: 9px 10px;
+  font-family: system-ui, sans-serif;
+  font-size: max(16px, 1.0625rem);
   line-height: 1.5;
 }
 .composer[data-phone] .send-feedback { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -1580,6 +1607,13 @@ onDeactivated(() => {
   font-size: var(--vr-font-size-sm);
 }
 .tools-panel .session-tools { display: contents; }
+:root[data-vr-viewport='phone'] .tools-panel { width: auto; max-height: none; }
+:root[data-vr-viewport='phone'] .quick-actions > button {
+  flex: 1 1 auto;
+  background: var(--vr-color-surface-muted);
+  border-radius: var(--vr-radius-full);
+  color: var(--vr-color-text);
+}
 .tools-panel :deep([data-testid="chat-codex-profile"]) { grid-column: 1 / -1; grid-row: 1; max-width: 100%; }
 .tools-panel :deep(.quota) { grid-area: 2 / 1 / auto / -1; }
 .tools-panel .session-meta { grid-row: 4; grid-column: 1 / 3; justify-content: flex-start; }

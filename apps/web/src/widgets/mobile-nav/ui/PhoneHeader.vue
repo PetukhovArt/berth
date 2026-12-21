@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Command, PanelLeftOpen, Plus } from '../../../shared/ui/icons';
+import { Command, Plus } from '../../../shared/ui/icons';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { hostText } from '../../../shared/lib/i18n/hostText';
 import { paletteOpen } from '../../../shared/lib/commands/context';
+import PhoneMenuButton from '../../../shared/ui/PhoneMenuButton.vue';
 import { useDock } from '../../../shared/model/dock';
 import { view } from '../../../shared/model/nav';
 import { isRunning, useBerth, useChannelUnread, useOpenQuestions, useSessionDock, useSessionStates } from '../../../entities/session';
@@ -15,7 +16,7 @@ import { phoneSection } from '../model/section';
 
 const { t } = useI18n();
 const berth = useBerth();
-const { detail, activeTitle, drawerOpen } = useDock();
+const { detail, activeTitle } = useDock();
 const { activeSession } = useSessionDock();
 const { items } = useInbox();
 const { unread } = useChannelUnread();
@@ -63,9 +64,7 @@ const canCreate = computed(() => !inDetail.value && (phoneSection.value === 'inb
 
 <template>
   <header v-if="!session" class="phone-header" data-testid="phone-header">
-    <VButton class="icon back" text severity="secondary" :aria-label="t('mobile.navLabel')" aria-haspopup="dialog" :aria-expanded="drawerOpen" data-testid="mobile-menu" @click="drawerOpen = true">
-      <template #icon><PanelLeftOpen :size="21" /></template>
-    </VButton>
+    <PhoneMenuButton class="icon" />
     <div class="identity">
       <h1 class="title vr-truncate" data-testid="phone-header-title">{{ title }}</h1>
       <p v-if="offline" class="sub vr-truncate" data-tone="offline" role="status" data-testid="phone-header-connection">{{ offline }}</p>
@@ -90,7 +89,7 @@ const canCreate = computed(() => !inDetail.value && (phoneSection.value === 'inb
   min-height: 3.5rem;
   padding: var(--vr-space-2) var(--vr-page-gutter);
   background: var(--vr-color-canvas);
-  border-bottom: 1px solid var(--vr-color-border);
+  padding-inline: var(--vr-space-4);
 }
 
 .identity {
@@ -98,6 +97,7 @@ const canCreate = computed(() => !inDetail.value && (phoneSection.value === 'inb
   flex: 1;
   flex-direction: column;
   min-width: 0;
+  text-align: center;
 }
 
 .title {
@@ -117,7 +117,11 @@ const canCreate = computed(() => !inDetail.value && (phoneSection.value === 'inb
   color: var(--vr-status-limit);
 }
 
-.icon {
+.phone-header .icon {
+  border-radius: 50%;
+  color: var(--vr-color-text);
+  background: var(--vr-phone-control);
+  box-shadow: var(--vr-phone-shadow);
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -132,8 +136,4 @@ const canCreate = computed(() => !inDetail.value && (phoneSection.value === 'inb
   background: var(--vr-color-nav-active);
 }
 
-.back {
-  margin-left: calc(var(--vr-space-2) * -1);
-  color: var(--vr-color-text);
-}
 </style>

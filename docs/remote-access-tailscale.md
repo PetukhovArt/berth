@@ -70,20 +70,23 @@ opening another address.
 
 ## Working from the phone
 
-Tap the menu button at the top left to open the drawer. Search for a session, start a new one or
-open [Inbox](getting-started.md#4-answer-from-the-inbox), `Sessions`, `Reviews` or `Settings`.
+Tap the menu button at the top left or swipe right from the left edge to open the drawer.
+The top row opens [Inbox](getting-started.md#4-answer-from-the-inbox), `Sessions` and `Reviews`.
+Use the bottom row to open Settings, search or filter sessions, or tap the compose icon to start a new one.
+Tap outside the drawer or swipe left to close it. The list keeps its scroll position.
 Select a session to return to chat. The default `Active and waiting` view includes open tabs.
 Tap the filter button beside the search field to adjust the list. Berth automatically restores the
 current view's quick filters after a page refresh. Choose `Save as view` to reuse a named set of
 filters after switching views.
 
-In chat, Enter inserts a line break. Tap the up arrow to send. Berth stores unsent text in the
+In chat, use the top-right menu to switch views. Tap the input to show model and effort controls.
+Enter inserts a line break. Tap the up arrow to send. Berth stores unsent text in the
 browser tab's session storage so it survives a refresh at the same address. Reattach files after
 a refresh. To adjust text without changing desktop sizes, go to Settings > Appearance and use
 `Phone interface font size` and `Phone chat text size`.
 
-The chat composer has two voice modes besides typing. Hold to talk: hold the microphone button, speak,
-release to send what you said to the agent, or slide away to cancel. Hands-free: berth listens, a pause
+Tap the microphone to dictate. Tap stop to put the transcript into your draft or the cross to discard it.
+Tap the waveform for hands-free mode. Berth listens, a pause
 sends your turn, the agent's reply is read aloud without its code, and it listens again until you press
 `End voice`. Voice uses the speech recognition of the phone's browser, so it works only where the
 browser offers it, and the browser asks for the microphone only over HTTPS.
