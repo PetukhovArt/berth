@@ -13,9 +13,11 @@ type ViewStatus = (typeof VIEW_STATUSES)[number];
 export type SessionView = { id: string; name: string; group: (typeof VIEW_GROUPS)[number]; sort: (typeof VIEW_ORDERS)[number]; statuses: ViewStatus[]; includeOpenTabs: boolean; laterOnly: boolean; projects: string[]; agents: string[]; showRecent: boolean };
 
 const BASE: SessionView = { id: 'recent', name: '', group: 'layout', sort: 'recent', statuses: [], includeOpenTabs: false, laterOnly: false, projects: [], agents: [], showRecent: false };
-const BUILTINS: SessionView[] = [BASE, { ...BASE, id: 'projects', group: 'worktree' }, { ...BASE, id: 'active', group: 'status', statuses: ['running', 'replies'] }];
+const ACTIVE: SessionView = { ...BASE, id: 'active', group: 'status', statuses: ['running', 'replies'], includeOpenTabs: true };
+const BUILTINS: SessionView[] = [BASE, { ...BASE, id: 'projects', group: 'worktree' }, ACTIVE];
 const VIEWS_KEY = 'berth.tree.sessionViews';
 const VIEW_KEY = 'berth.tree.sessionView';
+const FILTERS_KEY = 'berth.tree.sessionQuickFilters';
 const LAYOUT_KEY = 'berth.tree.sessionLayout';
 const WORKSPACE_LAYOUT_KEY = 'berth.sidebar.sessionLayout';
 const text = (value: unknown) => typeof value === 'string';
@@ -35,13 +37,36 @@ function readViews(): SessionView[] {
 }
 
 const saved = shallowRef(readViews());
-export const activeSessionViewId = shallowRef(localStorage.getItem(VIEW_KEY) ?? BASE.id);
+export const activeSessionViewId = shallowRef(localStorage.getItem(VIEW_KEY) ?? ACTIVE.id);
 export const sessionLayout = shallowRef<'recent' | 'tree'>(localStorage.getItem(LAYOUT_KEY) === 'tree' ? 'tree' : 'recent');
 export const workspaceSessionLayout = shallowRef<'recent' | 'tree'>(localStorage.getItem(WORKSPACE_LAYOUT_KEY) === 'recent' ? 'recent' : 'tree');
 export type SessionFilters = Pick<SessionView, 'statuses' | 'includeOpenTabs' | 'laterOnly' | 'projects' | 'agents'>;
-export const sessionQuickFilters = shallowRef<Partial<SessionFilters>>({});
 export const sessionViews = computed(() => [...BUILTINS, ...saved.value]);
-export const activeSessionView = computed(() => sessionViews.value.find((view) => view.id === activeSessionViewId.value) ?? BASE);
+export const activeSessionView = computed(() => sessionViews.value.find((view) => view.id === activeSessionViewId.value) ?? ACTIVE);
+function readQuickFilters(): Partial<SessionFilters> {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(FILTERS_KEY) ?? 'null');
+    if (!raw || typeof raw !== 'object' || !('view' in raw) || raw.view !== activeSessionView.value.id) return {};
+    const filters: Partial<SessionFilters> = {};
+    if ('statuses' in raw && Array.isArray(raw.statuses) && raw.statuses.every(value => VIEW_STATUSES.includes(value))) filters.statuses = raw.statuses;
+    if ('projects' in raw && Array.isArray(raw.projects) && raw.projects.every(text)) filters.projects = raw.projects;
+    if ('agents' in raw && Array.isArray(raw.agents) && raw.agents.every(text)) filters.agents = raw.agents;
+    if ('includeOpenTabs' in raw && typeof raw.includeOpenTabs === 'boolean') filters.includeOpenTabs = raw.includeOpenTabs;
+    if ('laterOnly' in raw && typeof raw.laterOnly === 'boolean') filters.laterOnly = raw.laterOnly;
+    return filters;
+  } catch {
+    return {};
+  }
+}
+export const sessionQuickFilters = shallowRef(readQuickFilters());
+watch(sessionQuickFilters, (filters) => {
+  try {
+    if (Object.keys(filters).length) localStorage.setItem(FILTERS_KEY, JSON.stringify({ view: activeSessionView.value.id, ...filters }));
+    else localStorage.removeItem(FILTERS_KEY);
+  } catch {
+    return;
+  }
+});
 export const sessionFilters = computed<SessionFilters>(() => ({
   statuses: sessionQuickFilters.value.statuses ?? activeSessionView.value.statuses,
   includeOpenTabs: sessionQuickFilters.value.includeOpenTabs ?? activeSessionView.value.includeOpenTabs,
@@ -69,7 +94,10 @@ export function saveSessionView(input: SessionView) {
 
 export function removeSessionView(id: string) {
   saved.value = saved.value.filter((v) => v.id !== id);
-  if (activeSessionViewId.value === id) activeSessionViewId.value = BASE.id;
+  if (activeSessionViewId.value === id) {
+    activeSessionViewId.value = ACTIVE.id;
+    sessionQuickFilters.value = {};
+  }
 }
 
 type Row = { node: WorkNode; project: string; path: string; at: number; status: ViewStatus; agent: string };

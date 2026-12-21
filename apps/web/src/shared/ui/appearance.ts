@@ -1,5 +1,5 @@
 import { computed, shallowRef, watchEffect } from 'vue';
-import { DARK_CLASS } from './kit';
+import { DARK_CLASS, useIsPhone } from './kit';
 import { SETTINGS } from '../config/settings/schema';
 import { useSettings } from '../config/settings/store';
 import { hostWindow } from '../../bridge';
@@ -14,7 +14,8 @@ scheme.addEventListener('change', (event) => {
 
 export const isDark = computed(() => (values.value.theme === 'system' ? systemDark.value : values.value.theme === 'dark'));
 
-export const fontScale = computed(() => values.value['ui.font_size'] / SETTINGS['ui.font_size'].default);
+const phone = useIsPhone();
+export const fontScale = computed(() => values.value[phone.value ? 'ui.phone_font_size' : 'ui.font_size'] / SETTINGS['ui.font_size'].default);
 
 export function toggleTheme(): void {
   set('theme', isDark.value ? 'light' : 'dark');

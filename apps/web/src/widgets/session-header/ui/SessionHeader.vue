@@ -15,8 +15,8 @@ import ContinueAsAgentButton from './ContinueAsAgentButton.vue';
 import AgentLogButton from './AgentLogButton.vue';
 import { OverlapChip } from '../../../features/overlaps';
 import { ShareButton } from '../../../features/share-session';
-import { VButton, VMenu, VMiddleTruncate, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
-import { ArrowLeftRight, ChevronLeft, Ellipsis, History, SquareTerminal } from '../../../shared/ui/icons';
+import { VButton, VMenu, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { ArrowLeftRight, Ellipsis, History, PanelLeftOpen, SquareTerminal } from '../../../shared/ui/icons';
 import { useDock } from '../../../shared/model/dock';
 import type { MenuAction } from '../../../shared/lib/menuAction';
 import { isDesktop } from '../../../bridge';
@@ -106,7 +106,7 @@ const meta = computed(() =>
 const definition = useDefinitionMark(() => agent.value?.definition);
 
 const phone = useIsPhone();
-const { detail } = useDock();
+const { drawerOpen } = useDock();
 const sessionDock = useSessionDock();
 const savedHistory = computed<MenuAction | undefined>(() => {
   const owner = agent.value;
@@ -218,10 +218,10 @@ watch(
 <template>
   <header v-if="node" ref="header" class="session-header" :data-fit="fit" data-testid="session-header">
     <div v-if="phone" class="phone-bar" data-testid="session-header-bar">
-      <VButton class="bar-button" text severity="secondary" :aria-label="t('mobile.back')" data-testid="mobile-back" @click="detail = false">
-        <template #icon><ChevronLeft :size="20" /></template>
+      <VButton class="bar-button" text severity="secondary" :aria-label="t('mobile.navLabel')" aria-haspopup="dialog" :aria-expanded="drawerOpen" data-testid="mobile-menu" @click="drawerOpen = true">
+        <template #icon><PanelLeftOpen :size="21" /></template>
       </VButton>
-      <VMiddleTruncate class="title vr-truncate" :text="node.name" data-testid="session-header-title" />
+      <span class="title" data-testid="session-header-title">{{ node.name }}</span>
       <span v-if="status" v-tooltip="statusLabel" class="pill" :data-tone="tone" :aria-label="statusLabel" data-testid="session-header-status">
         <StatusIcon class="icon-status" :status="status" :unseen="state?.unseen ?? node.unseen" />
         <span class="pill-label">{{ statusLabel }}</span>
@@ -294,7 +294,7 @@ watch(
   flex-wrap: wrap;
   gap: var(--vr-space-1);
   min-height: 0;
-  padding: 0 var(--vr-space-3) var(--vr-space-2);
+  padding: 0 var(--vr-space-3);
 }
 
 :root[data-vr-viewport='phone'] .session-header :deep(.git-step > .error) {
@@ -319,15 +319,24 @@ watch(
   align-items: center;
   gap: var(--vr-space-2);
   min-width: 0;
-  min-height: 3rem;
+  min-height: var(--vr-size-touch);
 }
 
 .phone-bar .title {
+  display: -webkit-box;
   flex: 1;
   min-width: 0;
+  max-height: var(--vr-size-touch);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: min(var(--vr-font-size-title), calc(var(--vr-size-touch) / 2.3));
+  line-height: 1.15;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
-@container session-header (max-width: 406px) {
+@container session-header (max-width: 480px) {
   .phone-bar { gap: var(--vr-space-1); }
   .phone-bar .pill { padding-inline: var(--vr-space-1); }
   .phone-bar .pill-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

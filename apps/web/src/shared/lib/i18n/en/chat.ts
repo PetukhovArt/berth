@@ -120,6 +120,8 @@ export const chat = {
   fileCount: { one: '{count} file', other: '{count} files' },
   openInChanges: 'Open in Changes',
   attach: {
+    preparing: 'Preparing attachments…',
+    unreadableImage: 'Could not read {name}. Try a JPEG or PNG.',
     button: 'Attach files',
     remove: 'Remove {name}',
     noImages: 'This agent does not take images',

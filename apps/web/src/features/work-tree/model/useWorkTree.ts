@@ -54,7 +54,10 @@ function hostOf(url: string): string | null {
 export const treeTab = shallowRef<TreeTab>(TABS.find((tab) => tab === localStorage.getItem(TAB_KEY)) ?? 'sessions');
 
 const queries = shallowRef<Partial<Record<TreeTab, string>>>({});
-export const workspaceSessionQuery = computed(() => queries.value.sessions ?? '');
+export const workspaceSessionQuery = computed({
+  get: () => queries.value.sessions ?? '',
+  set: (value: string) => { queries.value = { ...queries.value, sessions: value }; },
+});
 export const treeQuery = computed({
   get: () => queries.value[treeTab.value] ?? '',
   set: (value: string) => { queries.value = { ...queries.value, [treeTab.value]: value }; },

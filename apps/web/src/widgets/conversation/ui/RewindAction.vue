@@ -56,6 +56,10 @@ async function rewind() {
   transition: opacity var(--vr-motion-slow) var(--vr-motion-ease-standard);
 }
 
+:root[data-vr-viewport='phone'] .rewind > .p-button {
+  min-height: var(--vr-size-touch);
+}
+
 .confirm {
   display: flex;
   flex-direction: column;

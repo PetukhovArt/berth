@@ -245,6 +245,15 @@ defineExpose({ reveal, hold, revealLatest, virtualized: active, openTool: (key: 
   max-width: 78%;
 }
 
+:root[data-vr-viewport='phone'] .block:is([data-block='prompt'], .queued) {
+  max-width: 88%;
+}
+
+:root[data-vr-viewport='phone'] .block {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .block[data-block='turn'] {
   padding-top: var(--vr-space-1);
 }

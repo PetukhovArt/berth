@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Berth</title>
+  <style>
+    :root { color-scheme: light dark; font: 16px/1.5 system-ui,sans-serif; }
+    body { margin: 0; min-height: 100dvh; display: grid; place-items: center; }
+    main { padding: 24px; width: min(360px, 85vw); box-sizing: border-box; }
+    h1 { margin: 0; font-size: 28px; letter-spacing: -.04em; }
+    p { margin: 12px 0 20px; }
+    small { display: block; opacity: .75; margin-top: 20px; }
+    strong { display: block; font: 600 32px monospace; letter-spacing: .12em; }
+    button { font: inherit; font-weight: 600; width: 100%; padding: 12px; border: 0;
+      border-radius: 12px; background: CanvasText; color: Canvas; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Berth</h1>
+    <div role="status"><p id="message"></p><strong id="code"></strong></div>
+    <button id="request" data-testid="remote-request"></button>
+    <small id="hint"></small>
+  </main>
+  <script>
+    const ru = navigator.language.startsWith('ru');
+    document.documentElement.lang = ru ? 'ru' : 'en';
+    const button = document.getElementById('request');
+    const message = document.getElementById('message');
+    const code = document.getElementById('code');
+    message.textContent = ru ? 'Подтвердите подключение в Berth на компьютере.' : 'Approve this connection in Berth on your computer.';
+    button.textContent = ru ? 'Запросить доступ' : 'Request access';
+    document.getElementById('hint').textContent = ru
+      ? 'Можно также открыть ссылку или отсканировать QR-код из настроек удалённого доступа.'
+      : 'You can also use the link or QR code in Remote access settings.';
+    const send = key => fetch('/__berth/access', { method: 'POST', headers: { 'X-Berth-Access': key } });
+    button.onclick = async () => {
+      button.hidden = true;
+      try {
+        const response = await send('start');
+        if (response.status === 429) {
+          message.textContent = ru ? 'Повторите запрос через 30 секунд.' : 'Try again in 30 seconds.';
+          return;
+        }
+        if (!response.ok) throw new Error();
+        const request = await response.json();
+        message.textContent = ru ? 'Сверьте код на компьютере и разрешите доступ в течение двух минут.' : 'Match this code on your computer and approve within two minutes.';
+        code.textContent = request.code;
+        for (;;) {
+          await new Promise(resolve => setTimeout(resolve, 1500));
+          const result = await send(request.secret);
+          if (result.status === 202) continue;
+          if (result.status === 200) {
+            location.replace('/');
+            return;
+          }
+          if (result.status === 403) message.textContent = ru ? 'Запрос отклонён.' : 'Request denied.';
+          else if (result.status === 410) message.textContent = ru ? 'Срок запроса истёк.' : 'Request expired.';
+          else throw new Error();
+          return;
+        }
+      } catch {
+        message.textContent = ru ? 'Не удалось подключиться. Повторите запрос.' : 'Could not connect. Try again.';
+      } finally {
+        code.textContent = '';
+        button.hidden = false;
+      }
+    };
+  </script>
+</body>
+</html>

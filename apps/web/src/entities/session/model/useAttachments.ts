@@ -21,9 +21,8 @@ export function useAttachments(images: () => boolean, notify: (text: string) => 
       if (file.size > limit) notify(t('chat.attach.tooLarge', { name: file.name, limit: limit / MB }));
       else if (image && !images()) notify(t('chat.attach.noImages'));
       else {
-        const result = await fileUpload(file, room()).catch(() => 'notText' as const);
-        if (result === 'overBudget') notify(t('chat.attach.overBudget', { name: file.name }));
-        else if (result === 'notText') notify(t('chat.attach.notText', { name: file.name }));
+        const result = await fileUpload(file, room()).catch(() => image ? 'unreadableImage' as const : 'notText' as const);
+        if (typeof result === 'string') notify(t(`chat.attach.${result}`, { name: file.name }));
         else push(result);
       }
     }

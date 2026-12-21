@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ChevronLeft, Command, Plus } from '../../../shared/ui/icons';
+import { Command, PanelLeftOpen, Plus } from '../../../shared/ui/icons';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { hostText } from '../../../shared/lib/i18n/hostText';
 import { paletteOpen } from '../../../shared/lib/commands/context';
@@ -11,12 +11,11 @@ import { useInbox } from '../../../features/attention';
 import { startNewSession } from '../../../features/new-session';
 import { ConnectorErrors, useWorkTree } from '../../../features/work-tree';
 import { VButton, vTooltip } from '../../../shared/ui/kit';
-import BrandMark from '../../../shared/ui/BrandMark.vue';
 import { phoneSection } from '../model/section';
 
 const { t } = useI18n();
 const berth = useBerth();
-const { detail, activeTitle } = useDock();
+const { detail, activeTitle, drawerOpen } = useDock();
 const { activeSession } = useSessionDock();
 const { items } = useInbox();
 const { unread } = useChannelUnread();
@@ -64,10 +63,9 @@ const canCreate = computed(() => !inDetail.value && (phoneSection.value === 'inb
 
 <template>
   <header v-if="!session" class="phone-header" data-testid="phone-header">
-    <VButton v-if="inDetail" v-tooltip="t('mobile.back')" class="icon back" text severity="secondary" :aria-label="t('mobile.back')" data-testid="mobile-back" @click="detail = false">
-      <template #icon><ChevronLeft :size="20" /></template>
+    <VButton class="icon back" text severity="secondary" :aria-label="t('mobile.navLabel')" aria-haspopup="dialog" :aria-expanded="drawerOpen" data-testid="mobile-menu" @click="drawerOpen = true">
+      <template #icon><PanelLeftOpen :size="21" /></template>
     </VButton>
-    <BrandMark v-else size="1.75rem" data-testid="phone-header-mark" />
     <div class="identity">
       <h1 class="title vr-truncate" data-testid="phone-header-title">{{ title }}</h1>
       <p v-if="offline" class="sub vr-truncate" data-tone="offline" role="status" data-testid="phone-header-connection">{{ offline }}</p>

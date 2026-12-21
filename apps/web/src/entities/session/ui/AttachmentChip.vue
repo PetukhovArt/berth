@@ -80,4 +80,13 @@ const previewOpen = ref(false);
   width: 16px;
   height: 16px;
 }
+
+:root[data-vr-viewport='phone'] .chip:has(button),
+:root[data-vr-viewport='phone'] .chip > .p-button {
+  min-height: var(--vr-size-touch);
+}
+
+:root[data-vr-viewport='phone'] .chip > .remove {
+  min-width: var(--vr-size-touch);
+}
 </style>

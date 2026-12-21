@@ -150,6 +150,16 @@ pub fn fs_unwatch(watches: State<'_, FileWatches>, id: u32) {
 }
 
 #[tauri::command]
+pub fn remote_access_request(remote: State<'_, Remote>) -> Option<crate::remote::AccessRequest> {
+    remote.access_request()
+}
+
+#[tauri::command]
+pub fn remote_decide_access(remote: State<'_, Remote>, id: String, allow: bool) {
+    remote.decide_access(&id, allow);
+}
+
+#[tauri::command]
 pub fn remote_status(remote: State<'_, Remote>) -> RemoteStatus {
     remote.status()
 }
@@ -458,6 +468,8 @@ pub fn run() {
             ai_key_remove,
             ai_env,
             remote_status,
+            remote_access_request,
+            remote_decide_access,
             remote_regenerate_token,
             remote_add_device,
             remote_revoke_device,

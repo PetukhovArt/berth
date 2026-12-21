@@ -5,6 +5,7 @@ import { isDesktop } from '../../../bridge';
 import { hasReportedLimit, SubscriptionLimitChip, useSubscriptionLimits } from '../../../entities/subscription-limits';
 import { ArrowUp, ChevronDown, Ellipsis, Mic, Paperclip, Plus, Rows2, Layers, Square, X } from '../../../shared/ui/icons';
 import { VButton, VPopover, VTextarea, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import FilePicker from '../../../shared/ui/FilePicker.vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { PlainKey } from '../../../shared/lib/i18n/translate';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
@@ -75,6 +76,23 @@ const draft = computed({
   set: (text: string) => { (props.draftState ?? localDraft).value = text; },
 });
 const draftPending = shallowRef<ReadonlySet<number> | null>(null);
+if (!isDesktop && props.panelId && !props.draftState) {
+  const key = `berth.chat.draft.${props.panelId}`;
+  try {
+    localDraft.value = sessionStorage.getItem(key) ?? '';
+  } catch {
+    localDraft.value = '';
+  }
+  watch([localDraft, draftPending], ([text, pending]) => {
+    if (pending && !text) return;
+    try {
+      if (text) sessionStorage.setItem(key, text);
+      else sessionStorage.removeItem(key);
+    } catch {
+      return;
+    }
+  }, { flush: 'sync' });
+}
 const caret = shallowRef<number | null>(null);
 const composingDraft = shallowRef(false);
 const nativeSkills = shallowRef(new Map<string, SlashCommand>());
@@ -145,7 +163,7 @@ function say(text: string, ms: number) {
 
 const attachments = useAttachments(
   () => props.caps?.images ?? false,
-  (text) => say(text, NOTICE_MS),
+  (text) => say(text, BLOCKED_NOTICE_MS),
 );
 const mention = useMention(draft, () => (props.caps ? props.worktreeId : null));
 const modelOption = computed(() => props.options.find((option) => option.category === 'Model'));
@@ -463,7 +481,7 @@ async function reload() {
 }
 
 async function sendDraft() {
-  if (capturing.value || draftPending.value) return;
+  if (capturing.value || draftPending.value || preparingFiles.value) return;
   const submittedDraft = draft.value;
   const text = promptText.value;
   const isSlashCommand = text.startsWith('/');
@@ -572,26 +590,25 @@ watch(() => phone.value && phoneEditing.value, (editing, _, cleanup) => {
   cleanup(() => document.removeEventListener('pointerdown', dismiss, true));
 });
 
-function attach(files: FileList | null | undefined) {
-  if (files?.length) void attachments.add(Array.from(files));
-}
-
-function pickFiles() {
-  const picker = document.createElement('input');
-  picker.type = 'file';
-  picker.multiple = true;
-  picker.onchange = () => attach(picker.files);
-  picker.click();
+const filePicker = useTemplateRef<InstanceType<typeof FilePicker>>('filePicker');
+const preparingFiles = shallowRef(0);
+async function attach(files: File[]) {
+  preparingFiles.value++;
+  try {
+    await attachments.add(files);
+  } finally {
+    preparingFiles.value--;
+  }
 }
 
 function onPaste(event: ClipboardEvent) {
   if (!props.caps || !event.clipboardData?.files.length) return;
   event.preventDefault();
-  attach(event.clipboardData.files);
+  void attach(Array.from(event.clipboardData.files));
 }
 
 function onDrop(event: DragEvent) {
-  if (props.caps) attach(event.dataTransfer?.files);
+  if (props.caps && event.dataTransfer?.files.length) void attach(Array.from(event.dataTransfer.files));
 }
 
 function acceptSuggestion() {
@@ -718,6 +735,10 @@ function onSlashKey(event: KeyboardEvent): boolean {
 }
 
 function onKey(event: KeyboardEvent) {
+  if (phone.value && event.key === 'Enter') {
+    event.stopPropagation();
+    return;
+  }
   if (capturing.value && event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
     event.stopPropagation();
@@ -898,8 +919,10 @@ onDeactivated(() => {
           <span v-if="item.description" v-tooltip="item.description" class="slash-description vr-truncate">{{ item.description }}</span>
         </li>
       </ul>
-      <div v-if="pendingAttachments.length" class="quotes" data-testid="chat-pending-attachments">
+      <FilePicker ref="filePicker" @pick="attach" />
+      <div v-if="pendingAttachments.length || preparingFiles" class="quotes" data-testid="chat-pending-attachments">
         <AttachmentChip v-for="entry in pendingAttachments" :key="entry.id" :label="uploadName(entry.upload)" :src="uploadSrc(entry.upload)" removable @remove="attachments.remove(entry.id)" />
+        <span v-if="preparingFiles" role="status">{{ t('chat.attach.preparing') }}</span>
       </div>
       <div v-if="quotes.length" class="quotes" data-testid="chat-quotes">
         <span v-for="quote in quotes" :key="quote.label" class="quote" data-testid="chat-quote">
@@ -921,6 +944,7 @@ onDeactivated(() => {
         <VTextarea
           :id="inputId"
           :readonly="capturing"
+          :enterkeyhint="phone ? 'enter' : undefined"
           ref="input"
           :model-value="presentedDraft"
           @update:model-value="editDraft"
@@ -955,12 +979,12 @@ onDeactivated(() => {
         <div v-if="!textOnly" class="foot-settings">
           <Teleport :to="toolsPanel ?? 'body'" :disabled="!attachInTools || !toolsPanel">
             <VButton v-if="caps" v-show="!attachInTools || toolsPanel" class="attach vr-compact-icon" text severity="secondary" size="small"
-              :label="attachInTools ? t('chat.attach.button') : undefined" :aria-label="t('chat.attach.button')" data-testid="chat-attach" @click="pickFiles">
+              :label="attachInTools ? t('chat.attach.button') : undefined" :aria-label="t('chat.attach.button')" data-testid="chat-attach" @pointerdown="phone && $event.preventDefault()" @click="filePicker?.open()">
               <template #icon><Plus :size="phone ? 18 : 14" /></template>
             </VButton>
           </Teleport>
           <div v-if="modelOption || modelChip || effortOption || optionsPending" v-show="!phone || phoneExpanded" class="inference" role="group"
-            :aria-label="t('chat.quick.inferenceSettings')" data-testid="chat-inference-controls">
+            :aria-label="t('chat.quick.inferenceSettings')" data-testid="chat-inference-controls" @pointerdown="phone && $event.preventDefault()">
             <div v-if="modelOption || modelChip || optionsPending" class="model-slot">
               <OptionPicker v-if="modelOption" ref="modelPicker" :option="modelOption" :phone="phone || width < 340" kind="model" @pick="(id, value) => emit('option', id, value)" />
               <VButton v-else type="button" class="unavailable-option" size="small" text severity="secondary" aria-disabled="true"
@@ -1048,7 +1072,7 @@ onDeactivated(() => {
             <VButton v-if="stop && !canSend && !draftPending" v-tooltip="t('agents.sessionView.chatStop')" class="send foot-stop" severity="danger" :aria-label="t('agents.sessionView.chatStop')" data-testid="chat-stop" @click="stopAgentTurn">
               <template #icon><Square :size="12" fill="currentColor" /></template>
             </VButton>
-            <VButton v-else-if="!phone || canSend || draftPending" class="send" type="submit" :disabled="!canSend || sending || capturing || draftPending !== null" :aria-busy="sending || draftPending !== null" :aria-label="t('agents.sessionView.chatSend')" data-testid="chat-send">
+            <VButton v-else-if="!phone || canSend || draftPending" class="send" type="submit" :disabled="!canSend || sending || capturing || !!preparingFiles || draftPending !== null" :aria-busy="sending || draftPending !== null" :aria-label="t('agents.sessionView.chatSend')" data-testid="chat-send">
               <template #icon><ArrowUp :size="14" /></template>
             </VButton>
             </div>
@@ -1079,7 +1103,7 @@ onDeactivated(() => {
 .composer[data-phone] {
   width: auto;
   margin-inline: 0;
-  padding: 6px clamp(8px, 2.5vw, 14px) 7px;
+  padding: 4px clamp(8px, 2.5vw, 14px) 6px;
   border-top: 0;
 }
 
@@ -1123,6 +1147,11 @@ onDeactivated(() => {
 }
 .composer[data-phone] .inference :deep(.picker),
 .composer[data-phone] .inference :deep(.unavailable-option) { min-height: 36px; padding-inline: 7px; border-radius: var(--vr-radius-full); }
+@container voice-composer (width >= 360px) {
+  .composer[data-phone] .composer-controls { --phone-action: var(--vr-size-touch); }
+  .composer[data-phone] .inference :deep(.picker),
+  .composer[data-phone] .inference :deep(.unavailable-option) { min-height: var(--phone-action); }
+}
 .composer[data-phone] .model-slot { flex: 1 1 0; min-width: 0; }
 .composer[data-phone] .effort-slot { max-width: min(58%, 8em); }
 .composer[data-phone] .more { grid-area: 1 / 3; justify-self: end; align-self: start; z-index: 1; }
@@ -1149,18 +1178,28 @@ onDeactivated(() => {
 .composer[data-phone] .input,
 .composer[data-phone] .skill-mirror {
   min-height: var(--phone-action);
-  max-height: min(28dvh, 7.5rem);
+  max-height: min(calc(var(--vr-app-height, 100dvh) * .22), 7.5rem);
   padding: 8px 7px;
   font-size: max(16px, var(--vr-font-size-sm));
   line-height: 1.5;
 }
 .composer[data-phone] .send-feedback { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.composer[data-phone] .slash { max-height: min(320px, calc(var(--vr-app-height, 100dvh) * .4)); }
+.composer[data-phone] .quote-preview { max-height: min(160px, calc(var(--vr-app-height, 100dvh) * .22)); }
+.composer[data-phone] .quotes {
+  max-height: min(calc(var(--vr-app-height, 100dvh) * .18), 6rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block-start: var(--vr-space-1);
+}
 .tools-context { display: flex; align-items: center; gap: var(--vr-space-1); color: var(--vr-color-text-muted); grid-column: 1 / -1; grid-row: 3; margin-top: var(--vr-space-1); }
 .tools-panel .permission { grid-column: 1 / -1; grid-row: 5; justify-self: start; }
 @container voice-composer (width < 340px) {
   .composer[data-phone] .composer-controls { --phone-action: 36px; }
+}
+@container voice-composer (width < 400px) {
   .composer[data-phone] .inference :deep(.picker) { gap: 2px; padding-inline: 3px; }
-  .composer[data-phone] .inference :deep(.picker-effort) { min-width: 42px; }
+  .composer[data-phone] .inference :deep(.picker-effort) { min-width: var(--vr-size-touch); }
   .composer[data-phone] .inference :deep(.picker-chevron) { width: 9px; height: 9px; }
 }
 

@@ -1,7 +1,6 @@
 import { Channel as TauriChannel, invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { listen as tauriListen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { recoverRoute, watchRoutes } from './remoteRoutes';
 
 export const isDesktop = '__TAURI_INTERNALS__' in window;
 const isRemote = !isDesktop && document.querySelector('meta[name="berth-remote"]') !== null;
@@ -12,7 +11,6 @@ export type BridgeChannel<T> = { onmessage: (message: T) => void };
 type Frame = { ready?: true; id?: number; ok?: unknown; err?: string; channel?: number; message?: unknown };
 type Pending = { resolve: (value: unknown) => void; reject: (reason: unknown) => void };
 
-const request = (url: string, init: RequestInit) => fetch(url, init);
 const WS_PATH = '/__berth/ws';
 const hostCode = (code: string) => `${String.fromCharCode(0x1e)}${JSON.stringify({ code, params: {} })}${String.fromCharCode(0x1f)}`;
 
@@ -29,8 +27,13 @@ class RemoteChannel<T> implements BridgeChannel<T> {
 
 const channels = new Map<number, RemoteChannel<unknown>>();
 const pending = new Map<number, Pending>();
+type Subscription = { cmd: string; args: Record<string, unknown>; fileId?: Promise<number> };
+const subscriptions = new Map<string, Subscription>();
+const awaitingConnection: Array<(ws: WebSocket | null) => void> = [];
 let nextId = 1;
 let socket: Promise<WebSocket> | null = null;
+let retry: ReturnType<typeof setTimeout> | undefined;
+let retryDelay = 1000;
 
 function receive(frame: Frame, onReady: () => void) {
   if (frame.ready) return onReady();
@@ -46,40 +49,181 @@ function receive(frame: Frame, onReady: () => void) {
   else call.resolve(frame.ok ?? null);
 }
 
+type Route = { kind: string; url: string; entry: string };
+
+const ROUTES_PATH = '/__berth/routes';
+const HEALTH_PATH = '__berth/health';
+const STORAGE_KEY = 'berth.remote.routes';
+const PROBE_TIMEOUT_MS = 3000;
+const RECHECK_MS = 15000;
+
+function stored(): Route[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
+    return Array.isArray(parsed) ? (parsed as Route[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function fetchRoutes(): Promise<Route[]> {
+  try {
+    const response = await fetch(ROUTES_PATH, { credentials: 'same-origin', cache: 'no-store' });
+    if (!response.ok) return stored();
+    const routes = (await response.json()) as Route[];
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(routes));
+    return routes;
+  } catch {
+    return stored();
+  }
+}
+
+async function answers(route: Route): Promise<boolean> {
+  try {
+    await fetch(`${route.url}${HEALTH_PATH}`, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isCurrent(route: Route): boolean {
+  return new URL(route.url).origin === location.origin;
+}
+
+function watchRoutes() {
+  let stopped = false;
+  const check = async () => {
+    for (const route of await fetchRoutes()) {
+      if (stopped || isCurrent(route)) return;
+      if (await answers(route)) {
+        if (!stopped && !hasDraft()) location.assign(route.entry);
+        return;
+      }
+    }
+  };
+  void check();
+  const timer = setInterval(() => void check(), RECHECK_MS);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+  };
+}
+
+function hasDraft() {
+  return Array.from(document.querySelectorAll('textarea')).some(field => field.value.length > 0)
+    || !!document.querySelector('[data-testid="chat-pending-attachments"], [data-testid="chat-pending-send"]');
+}
+
+async function recoverRoute() {
+  if (socket !== null || hasDraft()) return;
+  for (const route of stored()) {
+    if (!isCurrent(route) && await answers(route)) {
+      if (socket === null && !hasDraft()) location.assign(route.entry);
+      return;
+    }
+  }
+}
+
 function connect(): Promise<WebSocket> {
+  clearTimeout(retry);
   return new Promise((resolve, reject) => {
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
     const ws = new WebSocket(`${scheme}://${location.host}${WS_PATH}`);
-    let opened = false;
+    let stopRoutes: (() => void) | undefined;
+    const timeout = setTimeout(() => ws.close(), 15000);
     ws.onmessage = (event: MessageEvent<string>) => {
       receive(JSON.parse(event.data) as Frame, () => {
-        opened = true;
-        watchRoutes(request);
+        clearTimeout(timeout);
+        retryDelay = 1000;
+        stopRoutes = watchRoutes();
+        for (const subscription of subscriptions.values()) {
+          const { cmd, args } = subscription;
+          const restored = send<number>(ws, cmd, args);
+          if (cmd === 'fs_watch') subscription.fileId = restored;
+          void restored.catch(() => undefined);
+        }
+        for (const ready of awaitingConnection.splice(0)) ready(ws);
         resolve(ws);
       });
     };
-    ws.onclose = () => {
+    ws.onclose = (event) => {
+      clearTimeout(timeout);
+      stopRoutes?.();
       socket = null;
       for (const call of pending.values()) call.reject(hostCode('remoteConnectionClosed'));
       pending.clear();
-      if (opened) recoverRoute(request);
-      else reject(hostCode('remoteConnectionRefused'));
+      if (event.code === 4401 || !isRemote) {
+        for (const ready of awaitingConnection.splice(0)) ready(null);
+        if (!stopRoutes) reject(hostCode('remoteConnectionRefused'));
+        return;
+      }
+      if (!stopRoutes) reject(hostCode('remoteConnectionClosed'));
+      if (!stopRoutes) void recoverRoute();
+      retry = setTimeout(() => {
+        socket ??= connect();
+        void socket.catch(() => undefined);
+      }, retryDelay);
+      retryDelay = Math.min(15000, retryDelay * 2);
     };
   });
 }
 
-async function remoteInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  socket ??= connect();
-  const ws = await socket;
+function send<T>(ws: WebSocket, cmd: string, args: Record<string, unknown>): Promise<T> {
   const id = nextId++;
   return new Promise<T>((resolve, reject) => {
+    if (ws.readyState !== WebSocket.OPEN) return reject(hostCode('remoteConnectionClosed'));
+    ws.send(JSON.stringify({ id, cmd, args }));
     pending.set(id, { resolve: resolve as (value: unknown) => void, reject });
-    ws.send(JSON.stringify({ id, cmd, args: args ?? {} }));
   });
 }
 
+async function remoteInvoke(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {
+  if (cmd === 'berth_detach') subscriptions.delete(attachmentKey(args));
+  if (cmd === 'fs_unwatch') {
+    const key = `file:${args.id}`;
+    const watch = subscriptions.get(key);
+    subscriptions.delete(key);
+    if (watch?.fileId) args = { id: await watch.fileId };
+  }
+  socket ??= connect();
+  const key = subscriptionKey(cmd, args);
+  if (!key) return send(await socket, cmd, args);
+  const ws = await socket.catch((error: unknown) => {
+    if (error !== hostCode('remoteConnectionClosed')) throw error;
+    return new Promise<WebSocket>((resolve, reject) => {
+      awaitingConnection.push(ready => ready ? resolve(ready) : reject(hostCode('remoteConnectionRefused')));
+    });
+  });
+  const subscription: Subscription = { cmd, args };
+  subscriptions.set(key, subscription);
+  try {
+    if (cmd === 'fs_watch' && args.onEvent instanceof RemoteChannel) {
+      subscription.fileId = send<number>(ws, cmd, args);
+      await subscription.fileId;
+      return args.onEvent.id;
+    }
+    return await send(ws, cmd, args);
+  } catch (error) {
+    if (subscriptions.get(key) === subscription && (cmd === 'fs_watch' || ws.readyState === WebSocket.OPEN)) subscriptions.delete(key);
+    throw error;
+  }
+}
+
+function subscriptionKey(cmd: string, args: Record<string, unknown>) {
+  if (!(args.onEvent instanceof RemoteChannel)) return;
+  if (cmd === 'fs_watch') return `file:${args.onEvent.id}`;
+  if (cmd === 'berth_attach') return attachmentKey(args);
+  if (cmd === 'settings_watch') return `settings:${args.file}`;
+  if (cmd === 'berth_watch' || cmd === 'connectors_watch' || cmd === 'agent_session_watch') return cmd;
+}
+
+function attachmentKey(args: Record<string, unknown>) {
+  return `terminal:${JSON.stringify(args.session)}`;
+}
+
 export function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  const call = isDesktop ? tauriInvoke<T>(cmd, args) : remoteInvoke<T>(cmd, args);
+  const call = isDesktop ? tauriInvoke<T>(cmd, args) : remoteInvoke(cmd, args);
   return call.then((value) => decodeHost(value) as T, (error: unknown) => Promise.reject(decodeHost(error)));
 }
 

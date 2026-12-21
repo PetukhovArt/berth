@@ -110,6 +110,13 @@ function select(view: SessionView) {
   color: var(--vr-color-text-muted);
 }
 
+@container session-header (width >= 360px) {
+  :root[data-vr-viewport='phone'] .mode.p-button {
+    min-inline-size: var(--vr-size-touch);
+    min-block-size: var(--vr-size-touch);
+  }
+}
+
 .mode.p-button[aria-pressed='true'] {
   color: var(--vr-color-text);
   background: var(--vr-color-nav-active);

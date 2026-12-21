@@ -589,6 +589,8 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `theme` | `dark` | Appearance | color scheme: `dark`, `light`, or `system` to follow the OS |
 | `ui.language` | `en` | Appearance | interface language: `en` or `ru` |
 | `ui.font_size` | `14` | Appearance | base size of interface text in pixels, 12 to 20; the terminal has its own |
+| `ui.phone_font_size` | `16` | Appearance | phone interface text size in pixels, 12 to 20 |
+| `chat.phone_zoom` | `100` | Appearance | chat text size as a percentage of the phone interface font, 50 to 200 |
 | `chat.zoom` | `100` | Appearance | chat text size in percent of the interface font, 50 to 200; in the chat, `Ctrl` with the wheel, `mod-=`, `mod--` and `mod-0` change it too |
 | `app.externalEditor` | `system` | App | Windows editor for local links and files opened outside Berth. Choose `notepad++` to open a file at the line and column in its link. |
 | `ui.animations` | `true` | Appearance | smooth transitions between views and animated lists |

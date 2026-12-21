@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue';
 import { describeError, openUrl } from '../../api/connectors/api';
-import { fsOpenExternal, fsReadBinary } from '../../api/fs';
-import { VMessage } from '../kit';
+import { canOpenExternal, fsOpenExternal, fsReadBinary, fsReadText } from '../../api/fs';
+import { VDialog, VMessage } from '../kit';
 import { isAbsoluteLocalLink, isRelative, loadLocalImages, loadRemoteImages, LOCAL_LINK_FRAGMENT, localTarget, resolveAgainst } from '../../lib/content/assets';
 import { emojiLoaded, hasShortcode, loadEmoji } from '../../lib/content/emoji';
 import { renderMath } from '../../lib/content/math';
@@ -15,6 +15,7 @@ import { createStreamRenderer } from '../../lib/content/streamRender';
 type Diagram = { key: string; el: HTMLElement; source: string };
 
 const MARKDOWN_LINK = /\.(?:md|markdown|mdx)$/i;
+const PREVIEW_POLICY = "default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:";
 const IMAGE_LINK = /\.(?:png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i;
 const COPY_FEEDBACK_MS = 1500;
 
@@ -38,6 +39,7 @@ const body = useTemplateRef<HTMLElement>('body');
 const diagrams = shallowRef<Diagram[]>([]);
 const emojiTick = shallowRef(0);
 const viewing = shallowRef<{ src: string; alt: string; origin: string | null } | null>(null);
+const preview = shallowRef<{ title: string; doc: string } | null>(null);
 const linkFailure = shallowRef('');
 const streamRender = props.streaming ? createStreamRenderer(props.localLinks) : null;
 const rendered = computed(() => {
@@ -97,6 +99,14 @@ async function openLocal(raw: string): Promise<boolean> {
     return true;
   }
   try {
+    if (!canOpenExternal && /\.html?$/i.test(target.path)) {
+      const html = await fsReadText(target.path);
+      preview.value = {
+        title: target.path.split('/').pop() || target.path,
+        doc: `<!doctype html><base href="about:srcdoc"><meta http-equiv="Content-Security-Policy" content="${PREVIEW_POLICY}">${html}`,
+      };
+      return true;
+    }
     if (IMAGE_LINK.test(target.path)) {
       const file = await fsReadBinary(target.path).catch(() => null);
       if (file?.mime.startsWith('image/')) {
@@ -212,10 +222,21 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
       <MermaidView :source="diagram.source" />
     </Teleport>
     <ImageViewer v-if="viewing" :src="viewing.src" :alt="viewing.alt" :origin="viewing.origin" @close="viewing = null" @open-origin="openUrl" />
+    <VDialog v-if="preview" visible modal dismissable-mask :draggable="false" :header="preview.title" :style="{ width: '94vw', height: '92dvh' }" :content-style="{ flex: '1', padding: '0' }" data-testid="html-viewer" @update:visible="preview = null">
+      <iframe class="html-preview" sandbox="allow-scripts" referrerpolicy="no-referrer" :srcdoc="preview.doc" :title="preview.title" data-testid="html-preview" />
+    </VDialog>
   </div>
 </template>
 
 <style scoped>
+.html-preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--vr-color-surface);
+}
+
 .rich-content {
   --rc-link: var(--rc-chat-link, color-mix(in srgb, var(--vr-palette-blue-500) 75%, var(--vr-color-text)));
   --rc-zebra: color-mix(in srgb, var(--vr-color-text) 4%, transparent);

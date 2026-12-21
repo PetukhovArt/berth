@@ -28,6 +28,12 @@ export const remote = {
       refused: 'Not saved: an ssh destination cannot start with "-".',
     },
   },
+  access: {
+    title: 'Allow this device to connect?',
+    prompt: 'A device at {address} requests full access to sessions, files and terminals. Only allow access if you requested it and the codes match.',
+    allow: 'Allow full access',
+    deny: 'Deny',
+  },
   panel: {
     warningTitle: 'Remote access gives full terminal control',
     warning: 'A paired device can type into every session, run commands and read files in your worktrees. Traffic is plain HTTP: prefer Tailscale, which encrypts it, and never expose the port to the internet.',
@@ -36,7 +42,7 @@ export const remote = {
     running: 'Server is running',
     addresses: 'Addresses',
     pairing: 'Pairing link',
-    pairingHint: 'Scan the QR code with the phone camera or open the link in a browser. The device stays paired until the token is regenerated.',
+    pairingHint: 'Open an address above and approve the request here, or use the QR code or pairing link.',
     copy: 'Copy link',
     copied: 'Copied',
     regenerate: 'Regenerate token',

@@ -211,6 +211,14 @@ export const settings = {
       label: 'Interface font size',
       description: 'Base size of interface text in pixels. The terminal is configured separately.',
     },
+    phoneFontSize: {
+      label: 'Phone interface font size',
+      description: 'Base text size in pixels on phones.',
+    },
+    phoneChatZoom: {
+      label: 'Phone chat text size',
+      description: 'Chat text as a percentage of the phone interface font size.',
+    },
     chatZoom: {
       label: 'Chat text size',
       description: 'Size of chat text in percent of the interface font. Also changed with {key:ctrl}+wheel and {key:mod-=}, {key:mod--}, {key:mod-0} in the chat.',

@@ -34,32 +34,36 @@ function base64Of(file: Blob): Promise<string> {
   });
 }
 
-export type UploadFailure = 'notText' | 'overBudget';
+export type UploadFailure = 'notText' | 'overBudget' | 'unreadableImage';
 
 export const uploadWeight = (upload: AcpAttachmentUpload): number => ('Image' in upload ? upload.Image.data.length : 'File' in upload ? new TextEncoder().encode(upload.File.text).length : upload.WorktreeFile.path.length);
 
-async function shrunk(file: File, room: number): Promise<AcpAttachmentUpload | null> {
+async function shrunk(file: File, room: number): Promise<AcpAttachmentUpload | UploadFailure> {
   const bitmap = await createImageBitmap(file).catch(() => null);
-  if (!bitmap) return null;
+  if (!bitmap) return 'unreadableImage';
   const scale = Math.min(1, IMAGE_MAX_SIDE / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
   canvas.height = Math.max(1, Math.round(bitmap.height * scale));
   const context = canvas.getContext('2d');
-  if (!context) return null;
+  if (!context) {
+    bitmap.close();
+    return 'unreadableImage';
+  }
   context.fillStyle = '#fff';
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', IMAGE_QUALITY));
-  const data = blob ? await base64Of(blob) : '';
-  return data && data.length <= room ? { Image: { mime: 'image/jpeg', name: file.name.replace(/\.[^.]*$/, '') + '.jpg', data } } : null;
+  if (!blob) return 'unreadableImage';
+  const data = await base64Of(blob);
+  return data.length <= room ? { Image: { mime: 'image/jpeg', name: file.name.replace(/\.[^.]*$/, '') + '.jpg', data } } : 'overBudget';
 }
 
 export async function fileUpload(file: File, room: number): Promise<AcpAttachmentUpload | UploadFailure> {
   if (file.type.startsWith('image/')) {
-    if (4 * Math.ceil(file.size / 3) <= room) return { Image: { mime: file.type, name: file.name, data: await base64Of(file) } };
-    return (await shrunk(file, room)) ?? 'overBudget';
+    if (!/^image\/hei[cf]$/i.test(file.type) && 4 * Math.ceil(file.size / 3) <= room) return { Image: { mime: file.type, name: file.name, data: await base64Of(file) } };
+    return shrunk(file, room);
   }
   const text = await file.text();
   if (text.includes('\u0000')) return 'notText';

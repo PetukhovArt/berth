@@ -24,6 +24,8 @@ use crate::remote_devices::{self, Device, DeviceInfo, Pairing, Scope};
 use crate::rpc::{Client, Outbox};
 use crate::settings;
 
+mod approval;
+pub use approval::AccessRequest;
 mod routes;
 mod share;
 
@@ -134,6 +136,7 @@ struct Server {
 
 #[derive(Default)]
 struct Live {
+    approvals: approval::Queue,
     enabled: bool,
     server: Option<Server>,
     problem: Option<Problem>,
@@ -352,6 +355,13 @@ fn plain(status: StatusCode) -> Response {
     status.into_response()
 }
 
+fn session_cookie(token: &str, secure: bool) -> String {
+    format!(
+        "{COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={COOKIE_MAX_AGE}{}",
+        if secure { "; Secure" } else { "" }
+    )
+}
+
 fn denied() -> Response {
     let mut response = (StatusCode::UNAUTHORIZED, DENIED_PAGE).into_response();
     response.headers_mut().insert(
@@ -407,6 +417,24 @@ impl Shared {
         slot.as_mut()
             .map(work)
             .ok_or_else(|| crate::host_text!("deviceListUnavailable"))
+    }
+
+    fn issue_device(&self, name: &str, scope: Scope) -> Result<String, String> {
+        let token = fresh_token()?;
+        self.with_devices(|devices| {
+            devices.push(remote_devices::fresh(
+                devices,
+                name,
+                scope,
+                token.clone(),
+                now_ms(),
+            ));
+            if let Err(error) = remote_devices::save(devices) {
+                devices.pop();
+                return Err(error);
+            }
+            Ok(token)
+        })?
     }
 
     fn token(&self) -> Result<String, String> {
@@ -478,6 +506,7 @@ impl Shared {
     }
 
     fn stop(&self, live: &mut Live) {
+        live.approvals = approval::Queue::default();
         if let Some(server) = live.server.take() {
             server.task.abort();
             if server.serve {
@@ -613,6 +642,7 @@ impl Remote {
                     forwarded: serve,
                 };
                 let app = Router::new()
+                    .route("/__berth/access", axum::routing::post(approval::access))
                     .route(WS_PATH, get(socket))
                     .route(HEALTH_PATH, get(health))
                     .route(ROUTES_PATH, get(routes_api))
@@ -695,12 +725,7 @@ impl Remote {
             return Err(crate::host_text!("deviceNameRequired"));
         }
         let base = self.base_url()?;
-        let token = fresh_token()?;
-        self.0.with_devices(|devices| {
-            let device = remote_devices::fresh(devices, &name, scope, token.clone(), now_ms());
-            devices.push(device);
-            remote_devices::save(devices)
-        })??;
+        let token = self.0.issue_device(&name, scope)?;
         let url = format!("{base}?token={token}");
         Ok(Pairing {
             qr_svg: qr_svg(&url),
@@ -802,10 +827,7 @@ async fn page(
     if let Some(presented) = query_token(&uri) {
         return harden(match ctx.shared.check(ip, &presented) {
             Auth::Granted => {
-                let cookie = format!(
-                    "{COOKIE}={presented}; HttpOnly; SameSite=Strict; Path=/; Max-Age={COOKIE_MAX_AGE}{}",
-                    if ctx.forwarded { "; Secure" } else { "" }
-                );
+                let cookie = session_cookie(&presented, ctx.forwarded);
                 if ctx.shared.guest_of(&presented).is_some() {
                     share::first_page(serve(&ctx.shared, &uri, &headers, true).await, &cookie)
                 } else {
@@ -822,14 +844,14 @@ async fn page(
         });
     }
     let Some(presented) = cookie_token(&headers) else {
-        return harden(denied());
+        return approval::landing(&ctx, &uri, &headers);
     };
     harden(match ctx.shared.check(ip, &presented) {
         Auth::Granted => {
             let guest = ctx.shared.guest_of(&presented).is_some();
             serve(&ctx.shared, &uri, &headers, guest).await
         }
-        Auth::Denied => denied(),
+        Auth::Denied => return approval::landing(&ctx, &uri, &headers),
         Auth::Blocked => plain(StatusCode::TOO_MANY_REQUESTS),
     })
 }

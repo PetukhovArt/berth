@@ -3,10 +3,9 @@
 The desktop app can serve its web UI to a phone over the network. The daemon and its sessions stay on
 the PC; the phone opens them in a browser tab, in a layout of its own (see [Working from the phone](#working-from-the-phone)).
 
-A paired device can type into every session, run commands and read files in your worktrees, and the
-traffic is plain HTTP. Inside a Tailscale tailnet the transport is WireGuard-encrypted and the port is
-invisible to anyone outside your devices, which is why this page uses Tailscale. Never expose the port
-to the internet.
+A device with full access can type into every session, run commands and read files in your worktrees.
+Tailscale encrypts traffic between your devices even when the browser uses HTTP. Never expose the
+Berth port to the internet.
 
 ## One-time setup
 
@@ -38,10 +37,19 @@ http://127.0.0.1:<port>`; the pairing link is `https://<machine>.<tailnet>.ts.ne
 Serve must be enabled for the tailnet (first run prints a link to do it, shown in the panel as an
 error). Berth runs `tailscale serve --https=443 off` when the server stops.
 
-The panel shows the addresses the server answers on, a pairing link and its QR code. Scan the QR code
-with the phone's camera or open the link in the phone's browser. The phone stays paired until you press
-`Regenerate token`, which creates a new link and disconnects every paired device. The panel lists the
-devices connected right now.
+### Connect by address
+
+1. On the phone, open an address from `Addresses` in the desktop app and tap `Request access`.
+2. Compare the code on the phone with the code in the desktop prompt. The request expires after two minutes.
+3. If you made the request and the codes match, select `Allow full access`. Otherwise select `Deny`.
+
+The phone opens Berth automatically. Each approved browser gets a separate entry under `Paired devices`.
+Bookmark the plain address. The browser keeps an access cookie for up to 30 days. If you clear cookies
+or switch browsers, request access again.
+
+You can still scan the QR code or open the pairing link directly. Keep the link private because it
+grants access without a desktop prompt. `Regenerate token` creates a new link and disconnects every
+paired device. On a headless `berth-server`, use the link or QR code in the server log.
 
 ### A token per device
 
@@ -54,20 +62,25 @@ locks one device out without touching the others.
 
 ### Moving between networks
 
-The server tells the page every address it answers on. Every 15 seconds the page checks whether a
-faster route to the same machine answers, in the order local network, then Tailscale, then a public
-HTTPS address, and moves to it. When the current route drops, it reconnects over the first route that
-answers. A phone that leaves the office Wi-Fi keeps working over Tailscale, and comes back to the
-local address when it returns.
+If the WebSocket connection drops, Berth tries to reconnect at the same address without reloading
+the page. When multiple addresses are available, Berth checks for a preferred route every 15 seconds,
+in order of local network, Tailscale and public HTTPS. It waits to switch addresses while the composer
+contains text or attachments. If the current address stays unreachable, copy your draft before
+opening another address.
 
 ## Working from the phone
 
-The phone gets its own layout, with four tabs at the bottom: `Inbox`, `Sessions`, `Reviews` and
-`Settings`, and a header with the screen title and status. The Inbox lists what the desktop Inbox does
-([Answer from the Inbox](getting-started.md#4-answer-from-the-inbox)), with `Resume` and `Open` on the
-card of a crashed session. A session opens in its Chat view. Above it, the
-model, `Checkpoints` and `Task note` buttons sit in one row that scrolls sideways, over a switch
-between `Chat` and `Changes`.
+Tap the menu button at the top left to open the drawer. Search for a session, start a new one or
+open [Inbox](getting-started.md#4-answer-from-the-inbox), `Sessions`, `Reviews` or `Settings`.
+Select a session to return to chat. The default `Active and waiting` view includes open tabs.
+Tap the filter button beside the search field to adjust the list. Berth automatically restores the
+current view's quick filters after a page refresh. Choose `Save as view` to reuse a named set of
+filters after switching views.
+
+In chat, Enter inserts a line break. Tap the up arrow to send. Berth stores unsent text in the
+browser tab's session storage so it survives a refresh at the same address. Reattach files after
+a refresh. To adjust text without changing desktop sizes, go to Settings > Appearance and use
+`Phone interface font size` and `Phone chat text size`.
 
 The chat composer has two voice modes besides typing. Hold to talk: hold the microphone button, speak,
 release to send what you said to the agent, or slide away to cancel. Hands-free: berth listens, a pause

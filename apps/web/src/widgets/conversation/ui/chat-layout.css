@@ -29,3 +29,13 @@
   margin-left: var(--chat-column-left, var(--vr-space-4));
   margin-right: var(--vr-space-4);
 }
+
+:root[data-vr-viewport='phone'] .scroll {
+  padding-block: var(--vr-space-2);
+  scrollbar-gutter: auto;
+  overscroll-behavior: contain;
+}
+
+:root[data-vr-viewport='phone'] .column {
+  margin-inline: var(--vr-page-gutter);
+}

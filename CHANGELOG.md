@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a way to pair a browser by opening a Berth address and approving a matching code on the desktop.
+- Added separate phone settings for interface font size and chat text size.
 - Added a shared activity card for subagents and background commands in chat.
 - Added Antigravity plugin and skills.json discovery in chat.
 - Added interactive stage routing configuration directly on the live factory Vue Flow (saving `[factory.stages]` and `pre_review_executor` to `router.toml`), intake toggle and project setup with Jira forge support.
@@ -15,6 +17,9 @@
 - Added skill descriptions to chat prompts for skills missing from the provider catalog, respecting manual-only settings
 - Windows: Added a default editor setting for opening local files in Notepad++
 
+- Changed phone navigation to a left drawer with session search, filters and a new session button, leaving more room for chat.
+- Changed the default Sessions view to include running sessions, sessions waiting for input and open tabs.
+- Changed Sessions to restore quick filters for the current view after a page refresh.
 - Changed the factory flow editor to unlock tier and effort editing on every step, hide subscription selection when only one profile exists and defer quota fallback to Settings > Router.
 - Changed agent question cards to show complete options and confirm answers before sending.
 - Changed Switch Agent to select a configured profile before choosing a model and reasoning effort.
@@ -32,6 +37,12 @@
 - Changed the session switcher to match the command palette and search in size, position, backdrop and animation.
 - Changed form labels, cards, popover buttons, icon buttons, empty states and truncated text to follow one shared style across Settings and session popovers.
 - Fixed My MRs and Reviews staying empty in the remote app on phones.
+- Fixed local HTML links in remote chat opening the desktop-only file launcher. Self-contained reports now open inside Berth.
+- Fixed Enter sending the message on a phone keyboard. It now inserts a line break.
+- Fixed repeated page reloads when the remote connection drops. Berth reconnects in place and defers address changes while you have a draft.
+- Fixed losing unsent chat text on a page refresh in the same browser tab.
+- Fixed the phone composer collapsing before a tap on the model, effort or attachment button completes.
+- Fixed sending a message before attachments finish loading. Chat shows progress and converts supported HEIC and HEIF photos to JPEG.
 - Fixed the voice settings warning and the extensions panel heading missing their color and size.
 - Fixed long Jira reporter names overflowing, and Jira avatars that fail to load now show initials.
 - Fixed missing spacing between search error messages and the Retry button.

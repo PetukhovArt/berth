@@ -123,6 +123,8 @@ export const chat: Translation<typeof en> = {
   fileCount: { one: '{count} файл', few: '{count} файла', many: '{count} файлов', other: '{count} файла' },
   openInChanges: 'Открыть в изменениях',
   attach: {
+    preparing: 'Подготовка вложений…',
+    unreadableImage: 'Не удалось прочитать {name}. Попробуйте JPEG или PNG.',
     button: 'Прикрепить файлы',
     remove: 'Убрать {name}',
     noImages: 'Этот агент не принимает изображения',

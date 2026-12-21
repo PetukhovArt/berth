@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import families from '../../../shared/lib/model-catalog/families.json';
 import { computed, shallowRef, useTemplateRef } from 'vue';
-import { ChevronDown } from '../../../shared/ui/icons';
-import { VButton, VListbox, VPickerPopover, VTag, vTooltip } from '../../../shared/ui/kit';
+import { Check, ChevronDown } from '../../../shared/ui/icons';
+import { VButton, VListbox, VPickerPopover, VTag, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { PlainKey } from '../../../shared/lib/i18n/translate';
 import type { AcpConfigOption } from '../../../entities/session';
 
 const props = defineProps<{ option: AcpConfigOption; kind: 'model' | 'effort' | 'mode'; phone?: boolean }>();
 const emit = defineEmits<{ pick: [id: string, value: string] }>();
+const isPhone = useIsPhone();
 
 const MODE_NAMES: Readonly<Record<string, PlainKey>> = {
   default: 'chat.mode.default',
@@ -114,6 +115,7 @@ function pick(value: unknown) {
   <VPickerPopover ref="popover" @show="expanded = true" @hide="expanded = false">
       <VListbox flat focus-on-open :filter="kind === 'model' ? false : undefined" :model-value="option.current" :options="choices" :label="kind === 'mode' ? t('chat.mode.title') : option.name" :test-id="`chat-${kind}-choice`" @update:model-value="pick">
         <template #option="{ option: choice }">
+          <Check v-if="isPhone && kind !== 'mode'" class="choice-check" :class="{ selected: choice.value === option.current }" :size="18" aria-hidden="true" />
           <span v-if="kind === 'model' && (choice.description || choice.tierLabel)" class="choice-row" :class="{ 'choice-row-phone': phone }">
             <span class="choice-with-desc">
               <span class="choice-label">{{ choice.label }}</span>
@@ -158,6 +160,11 @@ function pick(value: unknown) {
 
 .picker-label-narrow { display: none; }
 
+@container voice-composer (340px <= width < 400px) {
+  :root[data-vr-viewport='phone'] .picker-effort .picker-label[data-has-narrow] { display: none; }
+  :root[data-vr-viewport='phone'] .picker-effort .picker-label-narrow { display: inline; }
+}
+
 @container voice-composer (width < 340px) {
   .picker-label[data-has-narrow] { display: none; }
   .picker-label-narrow { display: inline; }
@@ -168,6 +175,15 @@ function pick(value: unknown) {
   .picker-mode .picker-chevron {
     display: none;
   }
+}
+
+.choice-check {
+  flex: none;
+  visibility: hidden;
+}
+
+.choice-check.selected {
+  visibility: visible;
 }
 
 .choice-row {

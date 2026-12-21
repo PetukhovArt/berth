@@ -4,6 +4,7 @@ import { isFirstRun, useLaunch } from '../../widgets/first-run';
 import { useBerth } from '../../entities/session';
 import { AgentsView } from '../../pages/agents';
 import { CleanupDialog } from '../../features/cleanup';
+import { AccessDialog } from '../../features/remote-access';
 import { CommandPalette } from '../../widgets/command-palette';
 import { paletteOpen } from '../../shared/lib/commands/context';
 import { UnsavedDialog } from '../../features/unsaved-changes';
@@ -11,7 +12,7 @@ import { HotHost } from '../../widgets/hot';
 import { AttentionToasts } from '../../features/attention';
 import { MobileNav, PhoneHeader } from '../../widgets/mobile-nav';
 import { useIsPhone } from '../../shared/ui/kit';
-import { Sidebar } from '../../widgets/project-tree';
+import { DrawerSessions, Sidebar } from '../../widgets/project-tree';
 import { TitleBar, WorkspaceConsole } from '../../widgets/title-bar';
 import { ChangesDialog, ReleaseDialog, UpdateDialog } from '../../features/update';
 import { view, viewBeforeSettings, type View } from '../../shared/model/nav';
@@ -34,6 +35,21 @@ const ConfluenceView = defineAsyncComponent(() => import('../../pages/confluence
 const JiraView = defineAsyncComponent(() => import('../../pages/jira').then((m) => m.JiraView));
 
 const mobile = useIsPhone();
+const { drawerOpen } = useDock();
+let edgeTouch: Touch | undefined;
+function beginSwipe(event: TouchEvent) {
+  const touch = event.touches[0];
+  edgeTouch = mobile.value && event.touches.length === 1 && touch && touch.clientX < 32 ? touch : undefined;
+}
+
+function endSwipe(event: TouchEvent) {
+  const start = edgeTouch;
+  edgeTouch = undefined;
+  const end = event.changedTouches[0];
+  if (!start || !end || start.identifier !== end.identifier) return;
+  const dx = end.clientX - start.clientX;
+  if (dx > 60 && dx > 2 * Math.abs(end.clientY - start.clientY)) drawerOpen.value = true;
+}
 const visibleView = computed<View>(() => view.value.kind === 'settings' && !mobile.value && settingsPreview.value === 'dialog' ? viewBeforeSettings.value ?? { kind: 'agents' } : view.value);
 const berth = useBerth();
 const consoleVisible = ref(false);
@@ -88,7 +104,7 @@ watch(
           <WorkspaceSwitcher console compact @console="showWorkspaceConsole" />
         </template>
       </Sidebar>
-      <main class="pane vt-main">
+      <main class="pane vt-main" @touchstart.passive="beginSwipe" @touchend.passive="endSwipe">
         <PhoneHeader v-if="mobile" />
         <KeepAlive include="AgentsView">
           <AgentsView v-if="visibleView.kind === 'agents'" />
@@ -97,7 +113,9 @@ watch(
         </KeepAlive>
         <SettingsView v-if="view.kind === 'settings'" />
       </main>
-      <MobileNav v-if="mobile" class="mobile-nav" />
+      <MobileNav v-if="mobile" :ready="!launching && !firstRun">
+        <DrawerSessions />
+      </MobileNav>
       <AttentionToasts v-if="isDesktop" />
     </div>
     <WorkspaceConsole v-if="berth" v-model:visible="consoleVisible" @dismiss="restoreConsoleFocus" />
@@ -107,6 +125,7 @@ watch(
     <ReleaseDialog v-if="isDesktop" />
     <ChangesDialog v-if="isDesktop" />
     <CleanupDialog v-if="isDesktop" />
+    <AccessDialog v-if="isDesktop" />
     <HotHost />
     <VoiceIndicator />
     <Transition name="palette">
@@ -138,23 +157,12 @@ watch(
 }
 
 .body[data-mobile='true'] {
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
 }
 
-@media (orientation: landscape) {
-  .body[data-mobile='true'] {
-    grid-template-rows: minmax(0, 1fr);
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .body[data-mobile='true'] > .mobile-nav {
-    order: -1;
-  }
-
-  .body[data-mobile='true'] > .pane {
-    padding-bottom: var(--vr-safe-bottom);
-  }
+.body[data-mobile='true'] > .pane {
+  padding-bottom: clamp(0px, calc(var(--vr-app-height, 100dvh) + var(--vr-safe-bottom) - 100dvh), var(--vr-safe-bottom));
 }
 
 .body {
