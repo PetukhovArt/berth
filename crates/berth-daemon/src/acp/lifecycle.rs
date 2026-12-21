@@ -124,6 +124,7 @@ impl Daemon {
                     self.clear_feedback(&agent_id);
                 }
                 self.acp_apply_remembered(&agent_id, &live, &sid).await;
+                self.acp_restore_context(&agent_id, &live, &sid);
                 if let Err(error) = self.acp_load_native_skills(&live).await {
                     tracing::warn!(agent = %agent_id, %error, "could not load native skills");
                 }
@@ -165,9 +166,11 @@ impl Daemon {
         }
     }
 
-    fn acp_take_options(&self, live: &AcpLive, opened: &Value) {
+    fn acp_take_options(&self, live: &AcpLive, opened: &Value, sid: &str) {
         if let Some(options) = map::config_options(opened) {
-            live.state.lock().unwrap().options = options;
+            let mut state = live.state.lock().unwrap();
+            state.options = options;
+            live.context_observation.lock().unwrap().options_session = Some(sid.to_owned());
         }
     }
 
@@ -217,7 +220,7 @@ impl Daemon {
             if caps.resume {
                 match live.conn.request("session/resume", params(old)).await {
                     Ok(opened) => {
-                        self.acp_take_options(live, &opened);
+                        self.acp_take_options(live, &opened, old);
                         return Ok(Opened::Session(old.to_string()));
                     }
                     Err(e) if needs_sign_in(&e, &caps) => return Ok(Opened::NeedsSignIn),
@@ -234,7 +237,7 @@ impl Daemon {
                     .store(live.conn.notifications_seen(), Ordering::SeqCst);
                 match loaded {
                     Ok(opened) => {
-                        self.acp_take_options(live, &opened);
+                        self.acp_take_options(live, &opened, old);
                         return Ok(Opened::Session(old.to_string()));
                     }
                     Err(e) if needs_sign_in(&e, &caps) => return Ok(Opened::NeedsSignIn),
@@ -273,7 +276,6 @@ impl Daemon {
             Err(e) if needs_sign_in(&e, &caps) => return Ok(Opened::NeedsSignIn),
             Err(e) => return Err(e),
         };
-        self.acp_take_options(live, &created);
         let sid = created
             .get("sessionId")
             .and_then(Value::as_str)
@@ -282,6 +284,7 @@ impl Daemon {
                 code: 0,
                 message: "session/new returned no sessionId".into(),
             })?;
+        self.acp_take_options(live, &created, &sid);
         *live.new_codex_rollout.lock().unwrap() = created
             .pointer("/_meta/berth/codexRolloutPath")
             .and_then(Value::as_str)

@@ -417,6 +417,233 @@ async fn settled(daemon: &Arc<Daemon>, agent: &AgentId) {
         .unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn last_acp_context_is_restored_only_for_its_session_profile_and_model() {
+    use crate::{hooks::HookEnv, store::Store};
+    use berth_core::ContextFill;
+
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("context.sqlite");
+    let (daemon, worktree, path) =
+        super::replay::daemon_in_with_store(temp.path(), Store::open(&db).unwrap())
+            .await
+            .unwrap();
+    let agent = AgentId::generate();
+    let host = Arc::new(DaemonHost {
+        agent: agent.clone(),
+    });
+    let launch = |name: &str, script: serde_json::Value| {
+        let script_path = temp.path().join(name);
+        std::fs::write(&script_path, script.to_string()).unwrap();
+        AcpProvider {
+            id: "antigravity".into(),
+            name: "Synthetic ACP profile".into(),
+            command: std::env::current_exe().unwrap().display().to_string(),
+            args: mock_agent_args(&script_path),
+            driver: berth_core::acp::ACP_DRIVER.into(),
+            enabled: true,
+        }
+    };
+    let opts = json!([{
+        "id": "model", "category": "model", "type": "select", "currentValue": "observed-model",
+        "options": [{"value": "observed-model", "name": "Observed model"},
+                    {"value": "another-model", "name": "Another model"}]
+    }]);
+    let init = json!({"expect": "initialize", "result": {"protocolVersion": 1,
+        "agentCapabilities": {"loadSession": true}, "authMethods": []}});
+    let mut unrelated = update("usage_update", json!({"used": 812, "size": 1_000}));
+    unrelated["params"]["sessionId"] = json!("another-session");
+    let first = launch(
+        "initial.json",
+        json!([
+            init,
+            {"expect": "session/new", "result": {"sessionId": "mock-1", "configOptions": opts}},
+            {"expect": "session/prompt"},
+            {"send": update("usage_update", json!({"used": 182, "size": 1_000}))},
+            {"send": update("usage_update", json!({"used": 1, "size": 0}))},
+            {"send": unrelated},
+            {"reply_to": "session/prompt", "result": {"stopReason": "end_turn"}}
+        ]),
+    );
+    daemon
+        .create_acp_agent_with(
+            agent.clone(),
+            worktree,
+            "synthetic".into(),
+            first,
+            false,
+            None,
+            None,
+            host.clone(),
+        )
+        .unwrap();
+    assert_eq!(daemon.store.get_agent(&agent).unwrap().unwrap().model, None);
+    let mut events = daemon.events.subscribe();
+    daemon
+        .acp_prompt(&agent, "offline test input")
+        .await
+        .unwrap();
+    tokio::time::timeout(EVENT_WAIT, async {
+        while !matches!(events.recv().await.unwrap(), ServerEvent::StatusChanged {
+            agent: ref id, status: AgentStatus::Finished, .. } if id == &agent)
+        {}
+    })
+    .await
+    .unwrap();
+    let expected = Some(ContextFill {
+        used: 182,
+        size: 1_000,
+        ..ContextFill::default()
+    });
+
+    let replaced = daemon.acp.get(&agent).unwrap();
+    daemon.acp.kill(&agent);
+    drop(daemon);
+    let daemon = Daemon::new(
+        Arc::new(Store::open(&db).unwrap()),
+        HookEnv {
+            port: 0,
+            token: String::new(),
+        },
+    );
+    assert_eq!(daemon.acp_session(&agent).context, expected);
+
+    assert_eq!(daemon.store.get_agent(&agent).unwrap().unwrap().model, None);
+
+    let resumed = launch(
+        "resumed.json",
+        json!([
+            init,
+            {"expect": "session/load", "result": {"configOptions": opts}},
+            {"expect": super::driver::REWIND, "result": {"sessionId": "mock-1"}},
+            {"expect": "session/prompt"},
+            {"send": update("usage_update", json!({"used": 182, "size": 1_000}))},
+            {"reply_to": "session/prompt", "result": {"stopReason": "end_turn"}},
+            {"expect": "session/set_config_option", "result": {"configOptions": [{
+                "id": "model", "category": "model", "type": "select", "currentValue": "another-model",
+                "options": [{"value": "observed-model", "name": "Observed model"},
+                            {"value": "another-model", "name": "Another model"}]
+            }]}}
+        ]),
+    );
+    daemon
+        .acp_start(
+            &agent,
+            std::path::Path::new(&path),
+            &resumed,
+            Some("mock-1".into()),
+            host,
+        )
+        .unwrap();
+    settled(&daemon, &agent).await;
+    assert_eq!(daemon.acp_session(&agent).context, expected);
+
+    let stored = || {
+        daemon
+            .store
+            .acp_context(&agent, "antigravity", "mock-1", Some("observed-model"))
+            .unwrap()
+    };
+    {
+        let mut state = replaced.state.lock().unwrap();
+        daemon.acp_reset_context(&agent, &replaced, &mut state);
+        assert_eq!(
+            stored(),
+            expected,
+            "displaced model change cannot delete the replacement's cache"
+        );
+        state.options.clear();
+    }
+    daemon.acp_context_prompt(&agent, &replaced, "mock-1");
+    assert_eq!(
+        stored(),
+        expected,
+        "displaced prompt cannot delete the replacement's cache"
+    );
+
+    let live = daemon.acp.get(&agent).unwrap();
+    daemon
+        .acp_rewind_session(&agent, &live, None)
+        .await
+        .unwrap();
+    assert_eq!(daemon.acp_session(&agent).context, None);
+    assert_eq!(
+        stored(),
+        None,
+        "same-session rewind must invalidate the durable reading"
+    );
+    let mut events = daemon.events.subscribe();
+    daemon
+        .acp_prompt(&agent, "new turn after rewind")
+        .await
+        .unwrap();
+    tokio::time::timeout(EVENT_WAIT, async {
+        while !matches!(events.recv().await.unwrap(), ServerEvent::StatusChanged {
+            agent: ref id, status: AgentStatus::Finished, .. } if id == &agent)
+        {}
+    })
+    .await
+    .unwrap();
+    assert_eq!(stored(), expected);
+    daemon
+        .acp_set_option(&agent, "model", "another-model")
+        .await
+        .unwrap();
+    assert_eq!(daemon.acp_session(&agent).context, None);
+    assert_eq!(stored(), None);
+    daemon.acp.kill(&agent);
+
+    // Test storage's identity guard independently of a live config event:
+    // profile, session and explicit model changes must not revive an old
+    // default snapshot even after the setting is changed back.
+    daemon.store.set_agent_model(&agent, None).unwrap();
+    let seed = || {
+        daemon
+            .store
+            .remember_acp_context(
+                &agent,
+                "antigravity",
+                "mock-1",
+                "observed-model",
+                expected.unwrap(),
+            )
+            .unwrap()
+    };
+
+    seed();
+    daemon
+        .store
+        .set_agent_model(&agent, Some("another-model"))
+        .unwrap();
+    assert_eq!(daemon.acp_session(&agent).context, None);
+    daemon.store.set_agent_model(&agent, None).unwrap();
+    assert_eq!(daemon.acp_session(&agent).context, None);
+
+    seed();
+    daemon
+        .store
+        .update_acp_provider(&agent, "antigravity-other")
+        .unwrap();
+    assert_eq!(daemon.acp_session(&agent).context, None);
+    daemon
+        .store
+        .update_acp_provider(&agent, "antigravity")
+        .unwrap();
+    assert_eq!(daemon.acp_session(&agent).context, None);
+
+    seed();
+    daemon
+        .store
+        .set_agent_session_id(&agent, Some("another-session"))
+        .unwrap();
+    assert_eq!(daemon.acp_session(&agent).context, None);
+    daemon
+        .store
+        .set_agent_session_id(&agent, Some("mock-1"))
+        .unwrap();
+    assert_eq!(daemon.acp_session(&agent).context, None);
+}
+
 fn current(daemon: &Daemon, agent: &AgentId, id: &str) -> String {
     daemon
         .acp_session(agent)
@@ -582,6 +809,8 @@ async fn session_info_update_only_renames_when_auto_title_pending() {
         replay_until: AtomicU64::new(0),
         last_active: Mutex::new(Instant::now()),
         state: Default::default(),
+        context_observation: Default::default(),
+        changing_model: AtomicU64::new(0),
         runtime_commands: Default::default(),
         skills: Default::default(),
         native_skills: Default::default(),

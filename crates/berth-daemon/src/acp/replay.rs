@@ -225,6 +225,13 @@ fn item_seq(observed: &Value) -> Option<u64> {
 }
 
 pub(super) async fn daemon_in(tmp: &Path) -> Result<(Arc<Daemon>, WorktreeId, String)> {
+    daemon_in_with_store(tmp, Store::open_in_memory()?).await
+}
+
+pub(super) async fn daemon_in_with_store(
+    tmp: &Path,
+    store: Store,
+) -> Result<(Arc<Daemon>, WorktreeId, String)> {
     let repo = berth_core::paths::canonical_or_raw(tmp).join("repo");
     std::fs::create_dir_all(&repo)?;
     git(&repo, &["init", "-b", "main"]);
@@ -232,7 +239,7 @@ pub(super) async fn daemon_in(tmp: &Path) -> Result<(Arc<Daemon>, WorktreeId, St
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-m", "base"]);
     let daemon = Daemon::new(
-        Arc::new(Store::open_in_memory()?),
+        Arc::new(store),
         HookEnv {
             port: 0,
             token: String::new(),

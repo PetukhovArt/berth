@@ -464,8 +464,11 @@ impl Daemon {
         let Opened::Session(sid) = opened else {
             bail!("sign-in is required before starting a new session");
         };
-        live.ready.send_replace(Some(Ok(sid.clone())));
-        live.state.lock().unwrap().context = None;
+        {
+            let mut state = live.state.lock().unwrap();
+            self.acp_reset_context(agent_id, live, &mut state);
+            live.ready.send_replace(Some(Ok(sid.clone())));
+        }
         self.apply_hook_event(
             agent_id,
             HookEvent::SessionStart {

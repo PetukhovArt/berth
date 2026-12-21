@@ -39,6 +39,7 @@
 - Fixed switched conversations reopening away from their latest message
 - Fixed missing /usage command for opening the current account limits
 - Fixed the chat context meter taking up a separate row by making it compact beside the composer actions
+- Fixed Antigravity’s last measured chat context disappearing after restarting a session.
 - Fixed absolute local file and folder links in chat on desktop
 - Windows: Fixed local file links with a line or column suffix in chat
 - Fixed model and reasoning effort carrying over when switching agents in New Session

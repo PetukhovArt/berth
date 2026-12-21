@@ -89,7 +89,18 @@ impl Daemon {
             .and_then(Value::as_str)
             .context("the agent returned no session id")?
             .to_string();
-        live.ready.send_replace(Some(Ok(forked.clone())));
+        let had_context = if super::context::is_durable(&live.provider_id) {
+            let mut state = live.state.lock().unwrap();
+            let had_context = self.acp_reset_context(agent_id, live, &mut state);
+            live.ready.send_replace(Some(Ok(forked.clone())));
+            had_context
+        } else {
+            live.ready.send_replace(Some(Ok(forked.clone())));
+            false
+        };
+        if had_context {
+            self.acp_push_state(agent_id, live);
+        }
         self.apply_hook_event(
             agent_id,
             HookEvent::SessionStart {

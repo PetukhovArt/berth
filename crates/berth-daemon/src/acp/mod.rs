@@ -2,6 +2,7 @@ mod blobs;
 mod catalog;
 mod chat;
 pub mod conn;
+mod context;
 mod driver;
 use driver::codex_profile;
 mod extensions;
@@ -178,6 +179,8 @@ struct AcpLive {
     replay_until: AtomicU64,
     last_active: Mutex<Instant>,
     state: Mutex<AcpSessionState>,
+    context_observation: Mutex<context::Observation>,
+    changing_model: AtomicU64,
     runtime_commands: Mutex<Vec<AcpCommand>>,
     skills: Mutex<catalog::PromptSkills>,
     native_skills: Mutex<Option<Vec<catalog::DiscoveredSkill>>>,
@@ -492,6 +495,8 @@ impl Daemon {
             replay_until: AtomicU64::new(0),
             last_active: Mutex::new(Instant::now()),
             state: Default::default(),
+            context_observation: Default::default(),
+            changing_model: AtomicU64::new(0),
             runtime_commands: Default::default(),
             skills: Default::default(),
             native_skills: Mutex::new(driver.has_native_skill_catalog().then(Vec::new)),
@@ -545,11 +550,25 @@ impl Daemon {
                         *live.runtime_commands.lock().unwrap() = commands;
                         self.acp_refresh_catalog(&agent_id, &live);
                     }
-                    if let Some(options) = map::config_option_update(&params) {
+                    let session = params.get("sessionId").and_then(Value::as_str);
+                    if let Some(options) = map::config_option_update(&params).filter(|_| {
+                        !context::is_durable(&live.provider_id)
+                            || live
+                                .current_session_id()
+                                .is_none_or(|id| session == Some(id.as_str()))
+                    }) {
                         let moved = {
                             let mut state = live.state.lock().unwrap();
                             let moved = map::moved_mode(&state.options, &options);
+                            let before = context::model(&state).map(str::to_owned);
                             state.options = options;
+                            live.context_observation.lock().unwrap().options_session =
+                                session.map(str::to_owned);
+                            if context::is_durable(&live.provider_id)
+                                && before.as_deref() != context::model(&state)
+                            {
+                                self.acp_reset_context(&agent_id, &live, &mut state);
+                            }
                             moved
                         };
                         if let Some(mode) = moved.filter(|_| live.current_session_id().is_some()) {
@@ -562,12 +581,7 @@ impl Daemon {
                         self.acp_refresh_catalog(&agent_id, &live);
                     }
                     if let Some(fill) = map::usage_update(&params) {
-                        let changed =
-                            live.state.lock().unwrap().context.replace(fill) != Some(fill);
-                        if changed {
-                            self.acp_flush_tail(&agent_id, &live);
-                            self.acp_push_state(&agent_id, &live);
-                        }
+                        self.acp_record_context(&agent_id, &live, session, fill);
                     }
                     let n = live.notifications_handled.fetch_add(1, Ordering::SeqCst) + 1;
                     if n > live.replay_until.load(Ordering::SeqCst) {

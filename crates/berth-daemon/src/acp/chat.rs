@@ -1,7 +1,7 @@
 use super::conn::RpcError;
 use super::driver::{INCOMPATIBLE, STEER, STEER_REJECTED};
 use super::shared_hooks::Fired;
-use super::{files, map, prompt, AcpLive, AUTO_TITLE_CHARS};
+use super::{context, files, map, prompt, AcpLive, AUTO_TITLE_CHARS};
 use crate::not_found;
 use crate::registry::{sanitize_title, Daemon};
 use crate::status::HookEvent;
@@ -312,6 +312,7 @@ impl Daemon {
             }
             let params = prepared.params(&sid);
             tokio::spawn(async move {
+                daemon.acp_context_prompt(&agent_id, &live, &sid);
                 let outcome = live.conn.request("session/prompt", params).await;
                 daemon
                     .acp_turn_ended(&agent_id, &live, sid, &prompt, outcome, mode)
@@ -607,6 +608,7 @@ impl Daemon {
         id: &str,
         value: &str,
     ) -> Result<(), RpcError> {
+        let change = context::ModelChange::begin(live, id);
         let reply = live
             .conn
             .request(
@@ -616,15 +618,24 @@ impl Daemon {
             .await?;
         {
             let mut state = live.state.lock().unwrap();
+            let before = context::model(&state).map(str::to_owned);
             match map::config_options(&reply) {
-                Some(options) => state.options = options,
+                Some(options) => {
+                    state.options = options;
+                    live.context_observation.lock().unwrap().options_session = Some(sid.to_owned());
+                }
                 None => {
                     if let Some(option) = state.options.iter_mut().find(|o| o.id == id) {
                         option.current = value.into();
                     }
                 }
             }
+            if context::is_durable(&live.provider_id) && before.as_deref() != context::model(&state)
+            {
+                self.acp_reset_context(agent_id, live, &mut state);
+            }
         }
+        drop(change);
         self.acp_push_state(agent_id, live);
         Ok(())
     }
@@ -687,6 +698,7 @@ impl Daemon {
         if agent.backend != berth_core::Backend::Chat {
             return state;
         }
+        state.context = self.acp_context_offline(&agent);
         let Ok(Some(worktree)) = self.store.get_worktree(&agent.worktree_id) else {
             return state;
         };

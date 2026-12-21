@@ -5,9 +5,9 @@
 use anyhow::{Context, Result};
 use berth_core::{
     Agent, AgentId, AgentKind, AgentStatus, ArchivedExternalSession, AttentionState, Backend,
-    OrphanedSession, Project, ProjectId, PromptTrigger, StatusChange, TerminalId, TerminalTab,
-    TriggerId, TriggerTarget, TriggerWhen, Workspace, WorkspaceId, Worktree, WorktreeId,
-    DEFAULT_WORKSPACE_ID,
+    ContextFill, OrphanedSession, Project, ProjectId, PromptTrigger, StatusChange, TerminalId,
+    TerminalTab, TriggerId, TriggerTarget, TriggerWhen, Workspace, WorkspaceId, Worktree,
+    WorktreeId, DEFAULT_WORKSPACE_ID,
 };
 use rusqlite::OptionalExtension;
 use rusqlite::{params, Connection};
@@ -686,6 +686,24 @@ const MIGRATIONS: &[&str] = &[
       since        TEXT NOT NULL,
       PRIMARY KEY (workspace_id, tracker_key)
     );
+    ",
+    "
+    CREATE TABLE acp_context (
+      agent_id   TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+      provider   TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      model      TEXT NOT NULL,
+      fill       TEXT NOT NULL
+    );
+    CREATE TRIGGER acp_context_owner_changed
+      AFTER UPDATE OF acp_provider, claude_session_id, model, backend ON agents
+      WHEN OLD.acp_provider IS NOT NEW.acp_provider
+        OR OLD.claude_session_id IS NOT NEW.claude_session_id
+        OR OLD.model IS NOT NEW.model
+        OR OLD.backend IS NOT NEW.backend
+      BEGIN
+        DELETE FROM acp_context WHERE agent_id = NEW.id;
+      END;
     ",
 ];
 
@@ -1624,6 +1642,62 @@ impl Store {
         self.conn.lock().unwrap().execute(
             "UPDATE agents SET claude_session_id = ?2 WHERE id = ?1",
             params![id.as_str(), session_id],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn remember_acp_context(
+        &self,
+        id: &AgentId,
+        provider: &str,
+        session: &str,
+        model: &str,
+        fill: ContextFill,
+    ) -> Result<()> {
+        self.conn().execute(
+            "INSERT INTO acp_context (agent_id, provider, session_id, model, fill)
+             SELECT id, ?2, ?3, ?4, ?5 FROM agents
+              WHERE id = ?1 AND backend = 'chat' AND acp_provider = ?2 AND claude_session_id = ?3
+             ON CONFLICT(agent_id) DO UPDATE SET provider = excluded.provider,
+               session_id = excluded.session_id, model = excluded.model, fill = excluded.fill
+             WHERE provider != excluded.provider OR session_id != excluded.session_id
+                OR model != excluded.model OR fill != excluded.fill",
+            params![
+                id.as_str(),
+                provider,
+                session,
+                model,
+                serde_json::to_string(&fill)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn acp_context(
+        &self,
+        id: &AgentId,
+        provider: &str,
+        session: &str,
+        model: Option<&str>,
+    ) -> Result<Option<ContextFill>> {
+        let fill: Option<String> = self.conn().query_row(
+            "SELECT fill FROM acp_context WHERE agent_id = ?1 AND provider = ?2 AND session_id = ?3
+             AND (?4 IS NULL OR model = ?4)",
+            params![id.as_str(), provider, session, model],
+            |r| r.get(0),
+        ).optional()?;
+        Ok(fill.as_deref().map(serde_json::from_str).transpose()?)
+    }
+
+    pub(crate) fn forget_acp_context(
+        &self,
+        id: &AgentId,
+        provider: &str,
+        session: &str,
+    ) -> Result<()> {
+        self.conn().execute(
+            "DELETE FROM acp_context WHERE agent_id = ?1 AND provider = ?2 AND session_id = ?3",
+            params![id.as_str(), provider, session],
         )?;
         Ok(())
     }
