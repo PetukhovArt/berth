@@ -27,6 +27,12 @@ export const agents = {
   },
   route: {
     defaultAccount: 'Default account',
+    checkAccount: 'Check sign-in · {name}',
+    accountChecking: 'Checking {name} sign-in…',
+    accountSignedOut: 'Not signed in to {name}. Choose it again after signing in.',
+    accountCheckFailed: 'Could not verify {name} sign-in. Choose it again to retry.',
+    namedCheckFailed: 'Could not verify sign-in for some profiles.',
+    retryCheck: 'Retry check',
     openShort: 'Switch agent',
     profile: 'Profile',
     selectProfile: 'Select an agent profile',

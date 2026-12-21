@@ -30,6 +30,12 @@ export const agents: Translation<typeof en> = {
   },
   route: {
     defaultAccount: 'Основной аккаунт',
+    checkAccount: 'Проверить вход · {name}',
+    accountChecking: 'Проверяем вход в {name}…',
+    accountSignedOut: 'Вход в {name} не выполнен. Войди и выбери этот аккаунт снова.',
+    accountCheckFailed: 'Не удалось проверить вход в {name}. Выбери этот аккаунт снова.',
+    namedCheckFailed: 'Не удалось проверить вход для некоторых профилей.',
+    retryCheck: 'Повторить проверку',
     openShort: 'Сменить агента',
     profile: 'Профиль',
     selectProfile: 'Выбрать профиль агента',

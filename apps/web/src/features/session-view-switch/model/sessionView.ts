@@ -35,9 +35,22 @@ function acpAgentOf(panelId: string): string | null {
   return agent && isChat(agent) ? ref.Agent : null;
 }
 
+function closedClaudeHistory(panelId: string): string | null {
+  const berth = useBerth();
+  const session = berth?.sessions.value.get(panelId);
+  if (!session || !('Terminal' in session.ref)) return null;
+  const terminal = berth?.entities.value.terminals.get(session.ref.Terminal);
+  if (!terminal?.session_id) return null;
+  const linked = useExternalSessions()?.linked.value.get(panelId);
+  if (linked) return linked.harness === 'claude' && !linked.running && linked.id === terminal.session_id ? linked.id : null;
+  return terminal.alive ? null : terminal.session_id;
+}
+
 function chatOf(panelId: string): { harness: Harness | 'acp'; sessionId: string; terminal?: SessionRef } | null {
   const history = externalOfKey(panelId);
   if (history) return { harness: history.harness, sessionId: history.id };
+  const closed = closedClaudeHistory(panelId);
+  if (closed) return { harness: 'claude', sessionId: closed };
   const acp = acpAgentOf(panelId);
   if (acp) return { harness: 'acp', sessionId: acp, terminal: { Agent: acp } };
   const external = useExternalSessions();
@@ -90,7 +103,7 @@ const SESSION_VIEWS = {
     },
   },
   terminal: {
-    props: (panelId: string) => useBerth()?.sessions.value.has(panelId) && acpAgentOf(panelId) === null ? {} : null,
+    props: (panelId: string) => useBerth()?.sessions.value.has(panelId) && acpAgentOf(panelId) === null && !closedClaudeHistory(panelId) ? {} : null,
   },
 };
 
@@ -164,7 +177,9 @@ function homeView(panelId: string): SessionView {
 }
 
 export function viewOf(panelId: string): SessionView {
-  return chosen.value.get(panelId) ?? homeView(panelId);
+  const view = chosen.value.get(panelId);
+  if (view === 'terminal' && closedClaudeHistory(panelId)) return 'chat';
+  return view ?? homeView(panelId);
 }
 
 const talked = shallowRef<ReadonlyMap<string, 'terminal' | 'chat'>>(new Map([...chosen.value].filter((entry): entry is [string, 'terminal' | 'chat'] => entry[1] === 'terminal' || entry[1] === 'chat')));

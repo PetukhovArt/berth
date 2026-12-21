@@ -54,6 +54,11 @@ function title(mode: (typeof sessionViewModes)[number]): string {
 
 const mrLabel = computed(() => current.value === 'mr' ? t('agents.sessionView.history') : historyMr ? title(historyMr) : t('agents.sessionView.mr'));
 
+function toggleTarget(view: 'mr' | 'diff'): SessionView {
+  if (current.value !== view) return view;
+  return props.history ? 'chat' : talkViewOf(props.panel.id);
+}
+
 function select(view: SessionView) {
   props.panel.setActive();
   showView(props.panel.id, view);
@@ -62,13 +67,13 @@ function select(view: SessionView) {
 
 <template>
   <template v-if="minimal">
-    <VButton v-if="history && isAvailable(panel.id, 'mr')" v-tooltip="mrLabel" class="diff-button" text severity="secondary" size="small"
-      :aria-label="mrLabel" data-testid="tab-view-mr" @click="select(current === 'mr' ? 'chat' : 'mr')">
+    <VButton v-if="history && isAvailable(panel.id, toggleTarget('mr'))" v-tooltip="mrLabel" class="diff-button" text severity="secondary" size="small"
+      :aria-label="mrLabel" data-testid="tab-view-mr" @click="select(toggleTarget('mr'))">
       <ArrowLeft v-if="current === 'mr'" :size="15" /><component :is="sessionViewIcon.mr" v-else :size="15" />
       <span v-if="current === 'mr'">{{ t('agents.sessionView.history') }}</span>
     </VButton>
-    <VButton v-if="isAvailable(panel.id, 'diff')" v-tooltip="diffLabel" class="diff-button" text severity="secondary" size="small"
-      :aria-label="diffLabel" :aria-pressed="history ? undefined : current === 'diff'" data-testid="tab-view-diff" @click="select(current === 'diff' ? talkViewOf(panel.id) : 'diff')">
+    <VButton v-if="isAvailable(panel.id, history ? toggleTarget('diff') : 'diff')" v-tooltip="diffLabel" class="diff-button" text severity="secondary" size="small"
+      :aria-label="diffLabel" :aria-pressed="history ? undefined : current === 'diff'" data-testid="tab-view-diff" @click="select(toggleTarget('diff'))">
       <template v-if="history && current === 'diff'"><ArrowLeft :size="15" />{{ t('agents.sessionView.history') }}</template>
       <span v-else class="diff-stat" aria-hidden="true"><FileDiff :size="15" /><span v-if="summary?.files">{{ summary.files }}</span></span>
     </VButton>

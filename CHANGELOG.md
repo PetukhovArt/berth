@@ -70,6 +70,10 @@
 - Fixed Inbox and Channels selection resetting when reopening or resizing the sidebar
 - Fixed the voice status banner blocking taps in a narrow chat
 - Fixed Switch Agent leaving out eligible built-in subscription accounts
+- Fixed Open Tabs hiding saved Antigravity history when the original chat is closed
+- Fixed closed Claude history opening a writable chat or the previous Terminal
+- Fixed the return action disappearing when a history tab outlives its selected merge request or changes
+- Fixed Switch Agent relying on a stale sign-in result for a built-in subscription
 ## 0.29.0 (2026-12-16)
 
 - Added multiple Codex subscription accounts and account switching in an existing desktop chat

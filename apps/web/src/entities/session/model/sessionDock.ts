@@ -10,7 +10,7 @@ import { layoutLoaded, onLayoutText, saveLayout, savedLayout, startLayout } from
 import { externalKey, externalOfKey, externalTarget, isExternalPanel, useExternalSessions, type ExternalSession } from './external';
 import { reviveChannel } from './channels';
 import { reviveLocalChannel } from './localChannels';
-import { markSeen, onAgentSpawned, sessionKey, useBerth, type SessionNode, type SessionRef, type WorktreeNode } from './berth';
+import { isChat, markSeen, onAgentSpawned, sessionKey, useBerth, type SessionNode, type SessionRef, type WorktreeNode } from './berth';
 import { loadOpenTabs, saveOpenTabs } from './openTabs';
 import { sessionPaths } from '../lib/sessionPaths';
 
@@ -44,8 +44,16 @@ function createSessionDock() {
   const openSessionKeys = computed(() => {
     const aliases = useExternalSessions()?.terminalOf.value;
     const keys = new Set<string>();
+    const openHistory = new Set<string>();
     for (const id of dock.openPanelIds.value) {
       if (isSessionPanel(id) || isExternalPanel(id)) keys.add(aliases?.get(id) ?? id);
+      if (externalOfKey(id)?.harness === 'antigravity') openHistory.add(id);
+    }
+    if (openHistory.size) for (const agent of berth?.entities.value.agents.values() ?? []) {
+      if (agent.acp_provider === 'antigravity' && agent.session_id && isChat(agent)
+        && openHistory.has(externalKey({ harness: 'antigravity', id: agent.session_id }))) {
+        keys.add(sessionKey({ Agent: agent.id }));
+      }
     }
     return keys;
   });
