@@ -6,6 +6,7 @@ use std::time::Duration;
 use tokio::process::Command;
 
 const FAMILY: AgentKind = AgentKind::Antigravity;
+const DISABLE_AUTO_UPDATE_ENV: (&str, &str) = ("AGY_CLI_DISABLE_AUTO_UPDATE", "true");
 
 pub(crate) async fn read(profile: Option<&str>) -> Result<Vec<QuotaWindow>, String> {
     let binary = FAMILY
@@ -15,6 +16,7 @@ pub(crate) async fn read(profile: Option<&str>) -> Result<Vec<QuotaWindow>, Stri
     let mut command = Command::new(binary);
     command
         .args(["usage", "--json"])
+        .env(DISABLE_AUTO_UPDATE_ENV.0, DISABLE_AUTO_UPDATE_ENV.1)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

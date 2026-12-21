@@ -14,9 +14,18 @@ const TOKEN_TTL: Duration = Duration::from_secs(300);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub async fn capture(program: &str, args: &[&str]) -> Result<Output, String> {
+    capture_with_env(program, args, &[]).await
+}
+
+pub async fn capture_with_env(
+    program: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+) -> Result<Output, String> {
     let mut command = Command::new(program);
     command
         .args(args)
+        .envs(env.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

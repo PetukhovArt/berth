@@ -8,7 +8,7 @@ use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::cli::capture;
+use super::cli::{capture, capture_with_env};
 use super::http::{Api, ApiError, ApiResult};
 use super::types::Status;
 use super::{secrets, Connectors};
@@ -293,8 +293,14 @@ fn parse_version(text: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+const AGY_PROBE_ENV: &[(&str, &str)] = &[("AGY_CLI_DISABLE_AUTO_UPDATE", "true")];
+
 async fn version_of(program: &str) -> Option<String> {
-    let output = capture(program, &["--version"]).await.ok()?;
+    version_of_with_env(program, &[]).await
+}
+
+async fn version_of_with_env(program: &str, env: &[(&str, &str)]) -> Option<String> {
+    let output = capture_with_env(program, &["--version"], env).await.ok()?;
     parse_version(&String::from_utf8_lossy(&output.stdout))
 }
 
@@ -435,7 +441,7 @@ async fn probe_codex(program: &str) -> Probe {
 }
 
 async fn probe_antigravity(program: &str) -> Probe {
-    let output = match capture(program, &["login", "--status"]).await {
+    let output = match capture_with_env(program, &["login", "--status"], AGY_PROBE_ENV).await {
         Ok(output) => output,
         Err(message) => return Probe::error(message),
     };
@@ -591,7 +597,10 @@ async fn check_cli(kind: AiKind) -> AiView {
         AiKind::Claude => tokio::join!(version_of(&program), probe_claude(&program)),
         AiKind::Codex => tokio::join!(version_of(&program), probe_codex(&program)),
         AiKind::Opencode => tokio::join!(version_of(&program), probe_opencode(&program)),
-        AiKind::Antigravity => tokio::join!(version_of(&program), probe_antigravity(&program)),
+        AiKind::Antigravity => tokio::join!(
+            version_of_with_env(&program, AGY_PROBE_ENV),
+            probe_antigravity(&program)
+        ),
         AiKind::GrokBuild => (version_of(&program).await, probe_grok()),
         _ => return AiView::base(kind, AiStatus::Error),
     };
