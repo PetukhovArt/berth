@@ -74,7 +74,10 @@ const pinItems = computed<MenuAction[]>(() => {
 
 const menuItems = computed<MenuAction[]>(() => {
   const session = props.session.ref;
-  const summary = phone.value ? [{ key: 'status', label: phoneStatus.value, disabled: true }] : [];
+  const summary = phone.value ? [
+    { key: 'status', label: phoneStatus.value, disabled: true },
+    ...(props.where ? [{ key: 'location', label: props.where, disabled: true }] : []),
+  ] : [];
   const conversation = props.linked ? [{ key: 'conversation', label: t('workbench.external.open'), command: () => emit('open-conversation') }] : [];
   if ('Terminal' in session)
     return [

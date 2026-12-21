@@ -63,7 +63,7 @@ defineAction({ id: 'search.open', title: 'commands.action.searchOpen', category:
 defineAction({ id: 'inbox.nextWaiting', title: 'commands.action.inboxNextWaiting', category: NAVIGATION, run: openNextNeedingYou });
 defineAction({ id: 'agents.newSession', title: 'commands.action.agentsNewSession', category: NAVIGATION, run: startNewSession });
 for (const mode of sessionViewModes) {
-  defineAction({ id: mode.action, title: mode.commandLabel, category: VIEW, run: () => showViewInActivePanel(mode.view) });
+  defineAction({ id: mode.action, title: mode.commandLabel, category: VIEW, when: mode.view === 'terminal' ? '!phone' : undefined, run: () => showViewInActivePanel(mode.view) });
 }
 defineAction({ id: 'dock.toggleMaximize', title: 'commands.action.dockToggleMaximize', category: VIEW, run: toggleMaximizedGroup });
 defineAction({ id: 'dock.resetLayout', title: 'commands.action.dockResetLayout', category: VIEW, run: resetDockLayout });

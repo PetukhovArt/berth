@@ -74,6 +74,10 @@
 - Fixed closed Claude history opening a writable chat or the previous Terminal
 - Fixed the return action disappearing when a history tab outlives its selected merge request or changes
 - Fixed Switch Agent relying on a stale sign-in result for a built-in subscription
+- Fixed the phone command palette offering Terminal when the view is unavailable
+- Fixed active merge request and review searches disappearing on return
+- Fixed phone session actions not showing the worktree for sessions with the same name
+- Fixed keyboard focus staying outside the chat controls popup
 ## 0.29.0 (2026-12-16)
 
 - Added multiple Codex subscription accounts and account switching in an existing desktop chat

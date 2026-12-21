@@ -108,12 +108,16 @@ const filterInput = useTemplateRef<InstanceType<typeof UiInput>>('filterInput');
 
 function clearFilter() {
   if (props.embedded && !treeQuery.value) filterOpen.value = false;
-  else treeQuery.value = '';
+  else {
+    if (props.embedded) filterOpen.value = true;
+    treeQuery.value = '';
+  }
 }
 
 function clearFilterButton() {
   treeQuery.value = '';
-  filterInput.value?.focus();
+  if (props.embedded) void focusFilter();
+  else filterInput.value?.focus();
 }
 
 const filterOpen = ref(false);
@@ -145,7 +149,7 @@ const moreItems = computed(() => {
 
 <template>
   <section class="project-tree" data-testid="project-tree">
-    <div v-if="!embedded || filterOpen" class="filter-row">
+    <div v-if="!embedded || filterOpen || treeQuery.trim()" class="filter-row">
     <label class="filter">
       <Search :size="14" class="filter-glyph" aria-hidden="true" />
       <UiInput ref="filterInput" class="filter-field vr-outline-field" size="small" v-model="treeQuery" v-tooltip="filterTitle" :placeholder="activeTab === 'sessions' ? t('common.search') : searchLabel" :aria-label="searchLabel" data-testid="tree-filter" @keydown.esc="clearFilter" />

@@ -50,6 +50,7 @@ const more = useTemplateRef<{ $el: HTMLElement }>('more');
 const toolsPopover = useTemplateRef<InstanceType<typeof VPopover>>('toolsPopover');
 const toolsPanel = useTemplateRef<HTMLElement>('toolsPanel');
 const toolsOpen = shallowRef(false);
+let focusOnToolsShow = false;
 const devCompare = import.meta.env.DEV;
 const limitsView = shallowRef<'auto' | 'summary' | 'table'>('auto');
 watch(box, (element, _, onCleanup) => {
@@ -299,9 +300,32 @@ async function showToolsFor(action: SlashAction) {
   await nextTick();
 }
 
+function toggleTools(event: MouseEvent) {
+  focusOnToolsShow = !toolsOpen.value;
+  toolsPopover.value?.toggle(event);
+}
+
+async function openedTools() {
+  toolsOpen.value = true;
+  if (!focusOnToolsShow) return;
+  focusOnToolsShow = false;
+  await nextTick();
+  await nextTick();
+  const panel = toolsPanel.value;
+  if (!toolsOpen.value || !panel) return;
+  const first = [...panel.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]')]
+    .find(el => el.tabIndex >= 0 && !el.matches(':disabled, [aria-disabled=true]') && el.getClientRects().length > 0);
+  (first ?? panel).focus({ preventScroll: true });
+}
+
+function closedTools() {
+  toolsOpen.value = false;
+  focusOnToolsShow = false;
+}
+
 function closeTools() {
   toolsPopover.value?.hide();
-  more.value?.$el.focus();
+  more.value?.$el.focus({ preventScroll: true });
 }
 
 function showQuickDiff() {
@@ -962,11 +986,11 @@ onDeactivated(releaseCapture);
           </div>
           <div class="tail">
             <span v-if="draftPending" class="send-feedback" role="status" data-testid="chat-pending-send">{{ t('chat.sending') }}</span>
-            <VButton v-if="hasTools" v-show="!phone || phoneExpanded" ref="more" v-tooltip="toolsLabel" class="more vr-compact-icon" text severity="secondary" size="small" :aria-label="toolsLabel" aria-haspopup="dialog" :aria-expanded="toolsOpen" data-testid="chat-quick-more" @click="toolsPopover?.toggle($event)">
+            <VButton v-if="hasTools" v-show="!phone || phoneExpanded" ref="more" v-tooltip="toolsLabel" class="more vr-compact-icon" text severity="secondary" size="small" :aria-label="toolsLabel" aria-haspopup="dialog" :aria-expanded="toolsOpen" data-testid="chat-quick-more" @click="toggleTools">
               <template #icon><Ellipsis :size="16" /></template>
             </VButton>
-            <VPopover ref="toolsPopover" :pt="{ content: { style: { padding: 'var(--vr-space-2)' } } }" :aria-label="t('chat.quick.controls')" @show="toolsOpen = true" @hide="toolsOpen = false">
-              <div ref="toolsPanel" class="tools-panel" data-testid="chat-tools-panel" @keydown.esc.stop.prevent="closeTools">
+            <VPopover ref="toolsPopover" :pt="{ content: { style: { padding: 'var(--vr-space-2)' } } }" :aria-label="t('chat.quick.controls')" @show="openedTools" @hide="closedTools">
+              <div ref="toolsPanel" class="tools-panel" tabindex="-1" data-testid="chat-tools-panel" @keydown.esc.stop.prevent="closeTools">
                 <div v-if="!phone && devCompare && quotaPlacement === 'compact' && quotaChip?.hasData" class="limits-compare" role="group" :aria-label="t('chat.quick.compareLimits')" data-testid="quota-view-switch">
                   <VButton v-tooltip="t(quotaChip?.matrixShown ? 'chat.quick.summaryView' : 'chat.quick.tableView')" class="vr-compact-icon" text severity="secondary" size="small"
                     :aria-label="t('chat.quick.compareLimits') + ': ' + t(quotaChip?.matrixShown ? 'chat.quick.summaryView' : 'chat.quick.tableView')"
