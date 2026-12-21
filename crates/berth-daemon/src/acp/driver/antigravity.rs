@@ -1,8 +1,13 @@
 use super::{STEER, STEER_REJECTED};
 use crate::acp::wire::{Wire, WireIn};
+use berth_core::AgentKind;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use tokio::sync::mpsc;
+
+pub(in crate::acp) fn retains_context_on_reconnect(provider: &str) -> bool {
+    AgentKind::of_provider(provider) == AgentKind::Antigravity
+}
 
 pub(super) fn steering(mut native: Wire) -> Wire {
     let (to_chat, inbound) = mpsc::unbounded_channel();

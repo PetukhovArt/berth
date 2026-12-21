@@ -8,6 +8,7 @@ mod options;
 mod shape;
 mod translator;
 
+pub(super) use antigravity::retains_context_on_reconnect;
 pub use shape::elicitation_params;
 pub use translator::{
     COMPACT, INCOMPATIBLE, MCP_CONTROL, MCP_STATUS, REWIND, SKILLS_CONFIG_WRITE, SKILLS_LIST,

@@ -1,6 +1,7 @@
+pub(super) use super::driver::retains_context_on_reconnect as is_durable;
 use super::{AcpLive, Daemon};
 use berth_core::acp::{AcpSessionState, OptionCategory};
-use berth_core::{Agent, AgentId, AgentKind, ContextFill};
+use berth_core::{Agent, AgentId, ContextFill};
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -42,10 +43,6 @@ impl Drop for ModelChange<'_> {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::SeqCst);
     }
-}
-
-pub(super) fn is_durable(provider: &str) -> bool {
-    AgentKind::of_provider(provider) == AgentKind::Antigravity
 }
 
 pub(super) fn model(state: &AcpSessionState) -> Option<&str> {
