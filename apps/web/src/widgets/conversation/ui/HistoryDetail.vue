@@ -58,7 +58,7 @@ watch(() => props.requested, (requested) => {
     <VButton type="button" text severity="secondary" size="small" :aria-expanded="expanded" :aria-controls="controls" :label="t(expanded ? 'chat.history.hideFull' : 'chat.history.showFull')" data-testid="chat-full-detail" @click="toggle" />
     <div v-show="expanded" :id="controls" :aria-busy="loading">
       <span v-if="loading" role="status">{{ t('chat.history.loadingDetail') }}</span>
-      <VMessage v-else-if="error" severity="error" size="small" role="alert">
+      <VMessage v-else-if="error" severity="error" role="alert">
         {{ error }}
         <VButton size="small" text :label="t('chat.state.retry')" @click="read" />
       </VMessage>

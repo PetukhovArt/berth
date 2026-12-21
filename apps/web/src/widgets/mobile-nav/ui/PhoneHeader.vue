@@ -65,17 +65,17 @@ const canCreate = computed(() => !inDetail.value && (phoneSection.value === 'inb
 <template>
   <header v-if="!session" class="phone-header" data-testid="phone-header">
     <VButton v-if="inDetail" v-tooltip="t('mobile.back')" class="icon back" text severity="secondary" :aria-label="t('mobile.back')" data-testid="mobile-back" @click="detail = false">
-      <template #icon><ChevronLeft :size="22" /></template>
+      <template #icon><ChevronLeft :size="20" /></template>
     </VButton>
     <BrandMark v-else size="1.75rem" data-testid="phone-header-mark" />
     <div class="identity">
-      <h1 class="title" data-testid="phone-header-title">{{ title }}</h1>
-      <p v-if="offline" class="sub" data-tone="offline" role="status" data-testid="phone-header-connection">{{ offline }}</p>
-      <p v-else-if="summary" class="sub" data-testid="phone-header-summary">{{ summary }}</p>
+      <h1 class="title vr-truncate" data-testid="phone-header-title">{{ title }}</h1>
+      <p v-if="offline" class="sub vr-truncate" data-tone="offline" role="status" data-testid="phone-header-connection">{{ offline }}</p>
+      <p v-else-if="summary" class="sub vr-truncate" data-testid="phone-header-summary">{{ summary }}</p>
     </div>
     <ConnectorErrors />
     <VButton v-tooltip="t('mobile.commands')" class="icon" text severity="secondary" :aria-pressed="paletteOpen" :aria-label="t('mobile.commands')" data-testid="phone-header-commands" @click="paletteOpen = !paletteOpen">
-      <template #icon><Command :size="18" /></template>
+      <template #icon><Command :size="16" /></template>
     </VButton>
     <VButton v-if="canCreate" v-tooltip="t('agents.newSession.action')" class="icon" severity="secondary" :aria-label="t('agents.newSession.action')" data-testid="phone-header-new" @click="startNewSession()">
       <template #icon><Plus :size="20" /></template>
@@ -95,7 +95,6 @@ const canCreate = computed(() => !inDetail.value && (phoneSection.value === 'inb
   border-bottom: 1px solid var(--vr-color-border);
 }
 
-
 .identity {
   display: flex;
   flex: 1;
@@ -105,21 +104,15 @@ const canCreate = computed(() => !inDetail.value && (phoneSection.value === 'inb
 
 .title {
   margin: 0;
-  overflow: hidden;
   font-size: var(--vr-font-size-lg);
   font-weight: 600;
   line-height: 1.25;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .sub {
   margin: 0;
-  overflow: hidden;
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .sub[data-tone='offline'] {

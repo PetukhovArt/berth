@@ -44,7 +44,7 @@ async function submit() {
         data-testid="move-agent-worktree"
         @update:model-value="pick"
       />
-      <VMessage v-if="error" severity="error" size="small" data-testid="move-agent-error">{{ error }}</VMessage>
+      <VMessage v-if="error" severity="error" data-testid="move-agent-error">{{ error }}</VMessage>
       <DialogActions submit :confirm-label="t('agents.move.submit')" :busy="busy" :disabled="!target" focus="none" confirm-testid="move-agent-submit" @cancel="emit('close')" />
     </form>
     <DialogActions v-if="!options.length" class="actions" @cancel="emit('close')" />

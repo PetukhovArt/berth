@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, type Ref } from 'vue';
 import { ArrowDown, ArrowUp, Bot, ChevronRight, Factory, GitBranch, ListTree, Plus, SquareTerminal, Trash2 } from '../../../shared/ui/icons';
-import { VButton, VInputText, VMessage, VSelect, VToggleSwitch, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VInputText, VMessage, VSelect, VToggleSwitch, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { describeError, LaunchChoiceSelect } from '../../../entities/session';
 import ConditionRows from './ConditionRows.vue';
@@ -126,12 +126,12 @@ onMounted(() => void reload());
         <VButton size="small" :label="t('router.save')" :disabled="!dirty" :loading="busy" data-testid="router-save" @click="save" />
       </div>
     </header>
-    <VMessage v-if="error" severity="error" size="small" data-testid="router-error">{{ error }}</VMessage>
+    <VMessage v-if="error" severity="error" data-testid="router-error">{{ error }}</VMessage>
 
     <template v-if="draft">
       <section class="section factory" aria-labelledby="pre-review-heading" data-testid="router-factory-pre-review">
         <div class="section-head">
-          <div class="section-icon factory-icon"><Factory :size="18" aria-hidden="true" /></div>
+          <div class="section-icon factory-icon"><Factory :size="16" aria-hidden="true" /></div>
           <div>
             <p class="eyebrow">{{ t('router.factoryRoutes') }}</p>
             <h3 id="pre-review-heading">{{ t('router.preReview') }}</h3>
@@ -179,15 +179,15 @@ onMounted(() => void reload());
               <VSelect :model-value="entry.kind" :options="kindOptions" option-label="label" option-value="value" :aria-label="t('router.preReview')" data-testid="router-pre-review-kind" @update:model-value="draft.preReview[index] = newTarget($event)" />
               <LaunchChoiceSelect :model-value="entry.model" :harness="entry.kind" field="model" data-testid="router-pre-review-model" @update:model-value="entry.model = $event ?? ''" />
               <LaunchChoiceSelect :model-value="entry.effort" :harness="entry.kind" field="effort" data-testid="router-pre-review-effort" @update:model-value="entry.effort = $event ?? ''" />
-              <VButton size="small" text severity="secondary" :aria-label="t('router.moveUp')" :disabled="index === 0" @click="move(draft.preReview, index, -1)">
+              <VIconButton :label="t('router.moveUp')" :disabled="index === 0" @click="move(draft.preReview, index, -1)">
                 <template #icon><ArrowUp :size="14" /></template>
-              </VButton>
-              <VButton size="small" text severity="secondary" :aria-label="t('router.moveDown')" :disabled="index === draft.preReview.length - 1" @click="move(draft.preReview, index, 1)">
+              </VIconButton>
+              <VIconButton :label="t('router.moveDown')" :disabled="index === draft.preReview.length - 1" @click="move(draft.preReview, index, 1)">
                 <template #icon><ArrowDown :size="14" /></template>
-              </VButton>
-              <VButton size="small" text severity="secondary" :aria-label="t('router.remove')" @click="draft.preReview.splice(index, 1)">
+              </VIconButton>
+              <VIconButton :label="t('router.remove')" @click="draft.preReview.splice(index, 1)">
                 <template #icon><Trash2 :size="14" /></template>
-              </VButton>
+              </VIconButton>
             </li>
           </ol>
           <VButton size="small" severity="secondary" outlined class="add" :label="t('router.preReviewAdd')" data-testid="router-pre-review-add" @click="draft.preReview.push(newTarget())">
@@ -198,13 +198,13 @@ onMounted(() => void reload());
 
       <section class="section" aria-labelledby="fallback-heading" data-testid="router-chain">
         <div class="section-head">
-          <div class="section-icon"><GitBranch :size="17" aria-hidden="true" /></div>
+          <div class="section-icon"><GitBranch :size="16" aria-hidden="true" /></div>
           <div>
             <h3 id="fallback-heading">{{ t('router.chain') }}</h3>
             <p class="muted">{{ t('router.chainHint') }}</p>
           </div>
         </div>
-        <label class="field mode-field">
+        <label class="vr-form-field mode-field">
           <span>{{ t('router.mode') }}</span>
           <VSelect v-model="draft.mode" :options="modeOptions" option-label="label" option-value="value" data-testid="router-mode" />
         </label>
@@ -215,15 +215,15 @@ onMounted(() => void reload());
             <VSelect :model-value="entry.kind" :options="kindOptions" option-label="label" option-value="value" :aria-label="t('router.chain')" data-testid="router-chain-kind" @update:model-value="draft.fallback[index] = newTarget($event)" />
             <LaunchChoiceSelect :model-value="entry.model" :harness="entry.kind" field="model" data-testid="router-chain-model" @update:model-value="entry.model = $event ?? ''" />
             <LaunchChoiceSelect :model-value="entry.effort" :harness="entry.kind" field="effort" data-testid="router-chain-effort" @update:model-value="entry.effort = $event ?? ''" />
-            <VButton size="small" text severity="secondary" :aria-label="t('router.moveUp')" :disabled="index === 0" @click="move(draft.fallback, index, -1)">
+            <VIconButton :label="t('router.moveUp')" :disabled="index === 0" @click="move(draft.fallback, index, -1)">
               <template #icon><ArrowUp :size="14" /></template>
-            </VButton>
-            <VButton size="small" text severity="secondary" :aria-label="t('router.moveDown')" :disabled="index === draft.fallback.length - 1" @click="move(draft.fallback, index, 1)">
+            </VIconButton>
+            <VIconButton :label="t('router.moveDown')" :disabled="index === draft.fallback.length - 1" @click="move(draft.fallback, index, 1)">
               <template #icon><ArrowDown :size="14" /></template>
-            </VButton>
-            <VButton size="small" text severity="secondary" :aria-label="t('router.remove')" @click="draft.fallback.splice(index, 1)">
+            </VIconButton>
+            <VIconButton :label="t('router.remove')" @click="draft.fallback.splice(index, 1)">
               <template #icon><Trash2 :size="14" /></template>
-            </VButton>
+            </VIconButton>
           </li>
         </ol>
         <VButton size="small" severity="secondary" outlined class="add" :label="t('router.chainAdd')" data-testid="router-chain-add" @click="draft.fallback.push(newTarget())">
@@ -233,7 +233,7 @@ onMounted(() => void reload());
 
       <section class="section" aria-labelledby="rules-heading">
         <div class="section-head">
-          <div class="section-icon"><ListTree :size="18" aria-hidden="true" /></div>
+          <div class="section-icon"><ListTree :size="16" aria-hidden="true" /></div>
           <div>
             <h3 id="rules-heading">{{ t('router.rules') }}</h3>
             <p class="muted">{{ t('router.rulesHint') }}</p>
@@ -254,15 +254,15 @@ onMounted(() => void reload());
                 <span class="muted">{{ t('router.ruleId') }}</span>
                 <VInputText v-model="rule.id" :aria-label="t('router.ruleId')" class="id" data-testid="router-rule-id" />
               </label>
-              <VButton size="small" text severity="secondary" :aria-label="t('router.moveUp')" :disabled="index === 0" @click="move(draft.rules, index, -1)">
+              <VIconButton :label="t('router.moveUp')" :disabled="index === 0" @click="move(draft.rules, index, -1)">
                 <template #icon><ArrowUp :size="14" /></template>
-              </VButton>
-              <VButton size="small" text severity="secondary" :aria-label="t('router.moveDown')" :disabled="index === draft.rules.length - 1" @click="move(draft.rules, index, 1)">
+              </VIconButton>
+              <VIconButton :label="t('router.moveDown')" :disabled="index === draft.rules.length - 1" @click="move(draft.rules, index, 1)">
                 <template #icon><ArrowDown :size="14" /></template>
-              </VButton>
-              <VButton size="small" text severity="secondary" :aria-label="t('router.remove')" data-testid="router-rule-remove" @click="draft.rules.splice(index, 1)">
+              </VIconButton>
+              <VIconButton :label="t('router.remove')" data-testid="router-rule-remove" @click="draft.rules.splice(index, 1)">
                 <template #icon><Trash2 :size="14" /></template>
-              </VButton>
+              </VIconButton>
             </div>
             <h4>{{ t('router.when') }}</h4>
             <ConditionRows v-model="rule.conditions" />
@@ -274,9 +274,9 @@ onMounted(() => void reload());
                 <LaunchChoiceSelect v-if="actionKey(action) !== 'next_in_chain'" :model-value="str(actionBody(action).model)" :harness="actionKey(action) === 'continue_in' ? str(actionBody(action).kind) : null" field="model" data-testid="router-action-model" @update:model-value="setActionField(rule.actions, at, 'model', $event ?? '')" />
               </template>
               <code v-else v-tooltip="t('router.kept')" class="raw" data-testid="router-action-opaque">{{ JSON.stringify(action) }}</code>
-              <VButton size="small" text severity="secondary" :aria-label="t('router.remove')" @click="rule.actions.splice(at, 1)">
+              <VIconButton :label="t('router.remove')" @click="rule.actions.splice(at, 1)">
                 <template #icon><Trash2 :size="14" /></template>
-              </VButton>
+              </VIconButton>
             </div>
             <div class="rule-foot">
               <VButton size="small" severity="secondary" outlined class="add" :label="t('router.addAction')" data-testid="router-add-action" @click="rule.actions.push({ next_in_chain: {} })">
@@ -423,9 +423,7 @@ h4 { font-size: var(--vr-font-size-sm); color: var(--vr-color-text-muted); }
 .tag-active { color: var(--vr-color-text); }
 .tag-attention { color: var(--vr-color-text); border-style: dashed; }
 
-.field.inline { flex-direction: row; }
 .empty { color: var(--vr-color-text-muted); }
-.field { display: flex; flex-direction: column; gap: var(--vr-space-1); min-width: 0; }
 .mode-field { align-self: flex-start; max-width: 100%; }
 
 .chain { display: flex; flex-direction: column; gap: var(--vr-space-1); margin: 0; padding: 0; list-style: none; }

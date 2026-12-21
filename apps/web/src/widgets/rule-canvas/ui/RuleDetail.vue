@@ -5,7 +5,7 @@ import { copyText } from '../../../shared/lib/atlassian';
 import { highlightLines } from '../../../shared/lib/content/highlight';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { Copy, SkipForward, X } from '../../../shared/ui/icons';
-import { VButton, VRowButton, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VRowButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { RUN_COLOR, runStatusKey, STATE_COLOR, STATE_ICON } from '../lib/look';
 import { useWhen } from '../lib/when';
 import RuleControls from './RuleControls.vue';
@@ -65,11 +65,11 @@ function pick(run: RuleRun) {
   <section class="detail" data-testid="rule-detail">
     <header v-if="!runsOnly" class="head">
       <div class="title-row">
-        <h2 class="name">{{ rule.name }}</h2>
+        <h2 class="name vr-truncate">{{ rule.name }}</h2>
         <RuleSwitch v-if="toggle" :rule="rule" :busy="busy" @toggle="emit('toggle', $event)" />
-        <VButton v-tooltip="t('rules.detail.close')" text severity="secondary" size="small" :aria-label="t('rules.detail.close')" data-testid="rule-detail-close" @click="emit('close')">
+        <VIconButton :label="t('rules.detail.close')" data-testid="rule-detail-close" @click="emit('close')">
           <template #icon><X :size="14" /></template>
-        </VButton>
+        </VIconButton>
       </div>
       <div class="meta">
         <RuleStatus :badge="ruleStatus(rule)" />
@@ -84,7 +84,7 @@ function pick(run: RuleRun) {
       <div v-if="!runsOnly" class="section-head">
         <h3>{{ t('rules.detail.yaml') }}</h3>
         <VButton severity="secondary" size="small" :label="t('rules.detail.copy')" data-testid="rule-yaml-copy" @click="copyText(rule.yaml)">
-          <template #icon><Copy :size="13" /></template>
+          <template #icon><Copy :size="14" /></template>
         </VButton>
       </div>
       <pre v-if="!runsOnly" class="yaml" data-testid="rule-yaml"><code><span v-for="(line, index) in lines" :key="index" class="line"><span class="number">{{ index + 1 }}</span><span v-html="line" /></span></code></pre>
@@ -97,8 +97,8 @@ function pick(run: RuleRun) {
         <div v-if="skip && skipFirst" class="run skip-row" data-testid="rule-skip">
           <span class="run-line">
             <span class="time">{{ when(skip.at) }}</span>
-            <span class="run-status skipped"><SkipForward :size="11" />{{ t('rules.skip.label') }}</span>
-            <span v-tooltip="skip.reason" class="why">{{ skip.reason }}</span>
+            <span class="run-status skipped"><SkipForward :size="12" />{{ t('rules.skip.label') }}</span>
+            <span v-tooltip="skip.reason" class="why vr-truncate">{{ skip.reason }}</span>
           </span>
         </div>
         <VRowButton
@@ -116,7 +116,7 @@ function pick(run: RuleRun) {
           <span class="run-line">
             <span class="time">{{ when(item.created_at) }}</span>
             <span class="run-status" :style="{ color: RUN_COLOR[runTone(item)] }"><span class="dot" />{{ runLabel(item) }}</span>
-            <span class="why">{{ why(item) }}</span>
+            <span class="why vr-truncate">{{ why(item) }}</span>
             <span class="version">{{ shortVersion(item.version) }}</span>
           </span>
         </VRowButton>
@@ -160,13 +160,9 @@ function pick(run: RuleRun) {
 
 .name {
   flex: 1;
-  min-width: 0;
   margin: 0;
-  overflow: hidden;
   font-size: var(--vr-font-size-title);
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .meta {
@@ -315,11 +311,7 @@ h3 {
 
 .why {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
   color: var(--vr-color-text-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .version {

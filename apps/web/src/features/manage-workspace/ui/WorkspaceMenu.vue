@@ -68,15 +68,15 @@ async function retry() {
     <div v-for="row in rows" :key="row.id" class="row">
       <VRowButton class="pick" :active="current === row.id" :data-testid="`workspace-switch-${row.id}`" @click="choose(row.id)">
         <template #leading><Layers :size="14" /></template>
-        <span class="name">{{ row.name }}</span>
-        <template v-if="current === row.id" #trailing><Check :size="13" /></template>
+        <span class="name vr-truncate">{{ row.name }}</span>
+        <template v-if="current === row.id" #trailing><Check :size="14" /></template>
       </VRowButton>
       <div v-if="row.editable" class="row-actions">
         <WorkspaceActions :workspace-id="row.id" :inline="!phone" />
       </div>
     </div>
     <template v-if="team">
-      <h3 class="heading team" data-testid="workspace-group-team"><Users :size="13" />{{ t('titleBar.workspace.team', { host: team.host }) }}</h3>
+      <h3 class="heading team" data-testid="workspace-group-team"><Users :size="14" />{{ t('titleBar.workspace.team', { host: team.host }) }}</h3>
       <div v-if="team.error !== null" v-tooltip="team.error || undefined" class="down" role="status" data-testid="workspace-team-unreachable">
         <TriangleAlert class="alert" :size="14" />
         <span class="down-text">{{ t('titleBar.workspace.unreachable', { host: team.host }) }}</span>
@@ -86,14 +86,14 @@ async function retry() {
         <div v-for="workspace in team.workspaces" :key="workspace.id" class="row team-row">
           <VRowButton class="pick" :active="openTeam?.id === workspace.id" :data-testid="`workspace-switch-team-${workspace.id}`" @click="chooseTeam(workspace.id)">
             <template #leading><Users :size="14" /></template>
-            <span class="name">{{ workspace.name }}</span>
-            <span class="managed">{{ t('titleBar.workspace.managed') }}</span>
-            <template v-if="openTeam?.id === workspace.id" #trailing><Check :size="13" /></template>
+            <span class="name vr-truncate">{{ workspace.name }}</span>
+            <span class="managed vr-wide-only">{{ t('titleBar.workspace.managed') }}</span>
+            <template v-if="openTeam?.id === workspace.id" #trailing><Check :size="14" /></template>
           </VRowButton>
         </div>
       </template>
     </template>
-    <VMessage v-if="error" severity="error" size="small" data-testid="workspace-switch-error">{{ error }}</VMessage>
+    <VMessage v-if="error" severity="error" data-testid="workspace-switch-error">{{ error }}</VMessage>
     <div class="create"><WorkspaceActions /></div>
   </nav>
 </template>
@@ -137,9 +137,6 @@ async function retry() {
 
 .name {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .managed {
@@ -205,10 +202,6 @@ async function retry() {
 
 :root[data-vr-viewport='phone'] .row-actions {
   visibility: visible;
-}
-
-:root[data-vr-viewport='phone'] .team-row .managed {
-  display: none;
 }
 
 :root[data-vr-viewport='phone'] .heading {

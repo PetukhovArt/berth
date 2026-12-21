@@ -77,29 +77,29 @@ onMounted(load);
     <h2 class="title">{{ t('settings.chatBridge.title') }}</h2>
     <p class="hint">{{ t('settings.chatBridge.hint') }}</p>
     <form class="editor" @submit.prevent="save">
-      <label class="field">
+      <label class="vr-form-field">
         <span>{{ t('settings.chatBridge.telegramToken') }}</span>
         <VInputText v-model="token" type="password" autocomplete="off" :disabled="!loaded" data-testid="chat-bridge-token" />
       </label>
-      <label class="field">
+      <label class="vr-form-field">
         <span>{{ t('settings.chatBridge.telegramChat') }}</span>
         <VInputText v-model="chat" autocomplete="off" :disabled="!loaded" data-testid="chat-bridge-chat" />
       </label>
       <p class="hint">{{ t('settings.chatBridge.telegramHint') }}</p>
-      <label class="field">
+      <label class="vr-form-field">
         <span>{{ t('settings.chatBridge.telegramOwner') }}</span>
         <VInputText v-model="owner" inputmode="numeric" autocomplete="off" :invalid="ownerInvalid" :disabled="!loaded" data-testid="chat-bridge-owner" />
       </label>
       <p class="hint">{{ t('settings.chatBridge.ownerHint') }}</p>
-      <VMessage v-if="ownerInvalid" severity="warn" size="small" data-testid="chat-bridge-owner-invalid">{{ t('settings.chatBridge.ownerInvalid') }}</VMessage>
-      <label class="field">
+      <VMessage v-if="ownerInvalid" severity="warn" data-testid="chat-bridge-owner-invalid">{{ t('settings.chatBridge.ownerInvalid') }}</VMessage>
+      <label class="vr-form-field">
         <span>{{ t('settings.chatBridge.webhookUrl') }}</span>
         <VInputText v-model="url" type="url" autocomplete="off" placeholder="https://" :disabled="!loaded" data-testid="chat-bridge-webhook" />
       </label>
       <p class="hint">{{ t('settings.chatBridge.webhookHint') }}</p>
-      <VMessage v-if="telegramHalf" severity="warn" size="small" data-testid="chat-bridge-half">{{ t('settings.chatBridge.half') }}</VMessage>
-      <VMessage v-if="error" severity="error" size="small" data-testid="chat-bridge-error">{{ error }}</VMessage>
-      <VMessage v-if="sent" severity="success" size="small" data-testid="chat-bridge-sent">{{ t('settings.chatBridge.sent') }}</VMessage>
+      <VMessage v-if="telegramHalf" severity="warn" data-testid="chat-bridge-half">{{ t('settings.chatBridge.half') }}</VMessage>
+      <VMessage v-if="error" severity="error" data-testid="chat-bridge-error">{{ error }}</VMessage>
+      <VMessage v-if="sent" severity="success" data-testid="chat-bridge-sent">{{ t('settings.chatBridge.sent') }}</VMessage>
       <div class="row-actions">
         <VButton type="submit" :label="t('settings.chatBridge.save')" size="small" :loading="busy === 'save'" :disabled="!loaded || !dirty || ownerInvalid || busy !== null" data-testid="chat-bridge-save" />
         <VButton :label="t('settings.chatBridge.test')" size="small" severity="secondary" outlined :loading="busy === 'test'" :disabled="!loaded || !configured || busy !== null" data-testid="chat-bridge-test" @click="test" />
@@ -133,13 +133,6 @@ onMounted(load);
   gap: var(--vr-space-2);
   max-width: 32rem;
   padding: var(--vr-space-2) 0;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--vr-space-1);
-  font-size: var(--vr-font-size-xs);
 }
 
 .row-actions {

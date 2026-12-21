@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue';
 import { Check, ChevronRight, Link, MessageSquare } from '../../../shared/ui/icons';
-import { VButton, VInputText, VMessage, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VInputText, VMessage, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { describeError, forgeReply, forgeResolve, type ChangeRequestRef, type Discussion } from '../../../shared/api/connectors/api';
 import type { PromptQuote } from '../../../entities/session';
 import { copyText } from '../../../shared/lib/atlassian';
@@ -94,16 +94,16 @@ defineExpose({ expand });
     <template v-if="folded">
       <Check :size="14" class="resolved-icon" />
       <VButton class="fold" size="small" severity="secondary" text :aria-expanded="false" data-testid="thread-fold" @click="folded = false">
-        <span class="fold-text">{{ t('forge.thread.resolved') }}<template v-if="first"> · {{ first.author.name || first.author.username }}: {{ preview }}</template></span>
+        <span class="fold-text vr-truncate">{{ t('forge.thread.resolved') }}<template v-if="first"> · {{ first.author.name || first.author.username }}: {{ preview }}</template></span>
       </VButton>
       <VButton v-if="target && discussion.resolvable" size="small" severity="secondary" outlined :label="t('forge.thread.unresolve')" :loading="resolving" data-testid="thread-resolve" @click="toggleResolved" />
-      <VMessage v-if="resolveError" severity="error" size="small">{{ resolveError }}</VMessage>
+      <VMessage v-if="resolveError" severity="error">{{ resolveError }}</VMessage>
     </template>
     <template v-else>
       <VButton v-if="discussion.resolved" class="fold head" size="small" severity="secondary" text :aria-expanded="true" data-testid="thread-fold" @click="folded = true">
         <ChevronRight :size="14" class="vr-chevron" data-open="true" />
         <Check :size="14" class="resolved-icon" />
-        <span class="fold-text">{{ t('forge.thread.resolved') }}<template v-if="first"> · {{ first.author.name || first.author.username }}: {{ preview }}</template></span>
+        <span class="fold-text vr-truncate">{{ t('forge.thread.resolved') }}<template v-if="first"> · {{ first.author.name || first.author.username }}: {{ preview }}</template></span>
       </VButton>
       <VButton v-if="showPosition && position" v-tooltip="position" class="position" size="small" severity="secondary" text data-testid="thread-position" @click="emit('goto', discussion)">
         <MessageSquare :size="12" />{{ position }}
@@ -140,14 +140,14 @@ defineExpose({ expand });
               <template v-if="!discussion.resolved" #icon><Check :size="14" class="resolved-icon" /></template>
             </VButton>
           </div>
-          <VMessage v-if="resolveError" severity="error" size="small">{{ resolveError }}</VMessage>
+          <VMessage v-if="resolveError" severity="error">{{ resolveError }}</VMessage>
         </template>
         <div v-if="quotable || discussion.url" class="actions">
           <span class="spacer" />
           <VButton v-if="quotable" v-tooltip="t('forge.thread.addToPromptTitle')" size="small" severity="secondary" text :label="t('forge.thread.addToPrompt')" data-testid="thread-add-to-prompt" @click="quoteThread" />
-          <VButton v-if="discussion.url" v-tooltip="copied ? t('forge.thread.copied') : t('forge.thread.copyLink')" size="small" severity="secondary" text :aria-label="t('forge.thread.copyLink')" data-testid="thread-copy-link" @click="copyLink">
-            <template #icon><Check v-if="copied" :size="13" /><Link v-else :size="13" /></template>
-          </VButton>
+          <VIconButton v-if="discussion.url" :tip="copied ? t('forge.thread.copied') : t('forge.thread.copyLink')" :label="t('forge.thread.copyLink')" data-testid="thread-copy-link" @click="copyLink">
+            <template #icon><Check v-if="copied" :size="14" /><Link v-else :size="14" /></template>
+          </VIconButton>
         </div>
       </div>
     </template>
@@ -210,13 +210,6 @@ defineExpose({ expand });
   font-family: var(--vr-font-mono);
   background: var(--vr-color-surface-sunken);
   border-bottom: 1px solid var(--vr-color-border);
-}
-
-.fold-text {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .resolved-icon {

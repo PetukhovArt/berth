@@ -55,7 +55,7 @@ const menuItems = computed(() => [
         <a v-bind="itemProps.action" :data-testid="`external-menu-${item.key}`">{{ item.label }}</a>
       </template>
     </VContextMenu>
-    <VMessage v-if="action.error.value" class="row-error" severity="error" size="small" data-testid="external-error">{{ action.error.value }}</VMessage>
+    <VMessage v-if="action.error.value" class="row-error" severity="error" data-testid="external-error">{{ action.error.value }}</VMessage>
   </div>
 </template>
 

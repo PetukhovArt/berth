@@ -7,9 +7,11 @@ defineEmits<{ retry: [] }>();
 </script>
 
 <template>
-  <VMessage class="error" severity="error" size="small">
-    <span class="text">{{ message }}</span>
-    <VButton :label="t('common.retry')" size="small" severity="secondary" @click="$emit('retry')" />
+  <VMessage class="error" severity="error">
+    <span class="row">
+      <span class="text">{{ message }}</span>
+      <VButton :label="t('common.retry')" size="small" severity="secondary" @click="$emit('retry')" />
+    </span>
   </VMessage>
 </template>
 
@@ -18,8 +20,15 @@ defineEmits<{ retry: [] }>();
   margin: var(--vr-space-4);
 }
 
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vr-space-2) var(--vr-space-3);
+}
+
 .text {
-  flex: 1;
+  flex: 1 1 10rem;
   min-width: 0;
   overflow-wrap: anywhere;
 }

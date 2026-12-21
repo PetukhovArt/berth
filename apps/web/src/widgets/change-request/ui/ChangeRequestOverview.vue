@@ -81,7 +81,7 @@ const pipelineStatus = computed(() => (pipeline.value ? pipeline.value.status : 
           <h3 class="fact-title">{{ t('forge.request.reviewersHeading') }}</h3>
           <div v-for="r in props.request.reviewers" :key="r.username" class="reviewer">
             <PersonAvatar :person="r" small />
-            <span class="reviewer-name">{{ r.name || r.username }}</span>
+            <span class="reviewer-name vr-truncate">{{ r.name || r.username }}</span>
           </div>
         </section>
 
@@ -95,8 +95,8 @@ const pipelineStatus = computed(() => (pipeline.value ? pipeline.value.status : 
           <h3 class="fact-title">{{ t('forge.request.sessionHeading') }}</h3>
           <VButton v-if="session" v-tooltip="t('forge.request.openSession')" class="status-link session-link" size="small" severity="secondary" text data-testid="cr-fact-session-open" @click="dock.openWhenListed(session.ref)">
             <StatusIcon :status="statusOf(session)" :unseen="session.unseen" />
-            <span class="session-name">{{ session.name }}</span>
-            <span class="pipe-id session-status">{{ t(`agents.status.${statusOf(session)}`) }}</span>
+            <span class="session-name vr-truncate">{{ session.name }}</span>
+            <span class="pipe-id session-status vr-truncate">{{ t(`agents.status.${statusOf(session)}`) }}</span>
           </VButton>
           <span v-else class="pipe-id" data-testid="cr-fact-no-session">{{ t('forge.request.noSession') }}</span>
           <template v-if="request.state === 'open'">
@@ -258,18 +258,11 @@ const pipelineStatus = computed(() => (pipeline.value ? pipeline.value.status : 
 
 .session-name {
   flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .session-status {
   flex: none;
   max-width: 50%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .fact :deep(button[data-testid='cr-fact-watch']) {
@@ -285,9 +278,5 @@ const pipelineStatus = computed(() => (pipeline.value ? pipeline.value.status : 
 
 .reviewer-name {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 </style>

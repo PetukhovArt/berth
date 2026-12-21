@@ -41,7 +41,7 @@ An issue moves through four states: filed, triaged, fixed on `main`, released. L
 - An idea not yet built is an issue labelled `backlog` with its `area:` label: what is built, what is missing with `file:line`, where the idea comes from, and acceptance criteria. There is no backlog file in the repository.
 - `factory` marks an open issue that can be taken into work now: it is checked against the vision, nothing blocks it, and no settled direction will redo it. An issue that waits on another or on a platform layer carries a comment saying what it waits on, not `factory`.
 - `parked` marks an issue whose code is in place but needs hardware, an external service or a person to verify it.
-- Issues get no milestone. What comes next is the Now list in [VISION.md](../VISION.md); what the next release holds is `## Unreleased` in `CHANGELOG.md` and the issues labelled `fixed-on-main`.
+- Issues get no milestone. The [product vision](https://github.com/PetukhovArt/berth/wiki/VISION.md) guides priorities. Track planned work in GitHub issues and upcoming releases in `## Unreleased` and the issues labelled `fixed-on-main`.
 
 ## Release
 

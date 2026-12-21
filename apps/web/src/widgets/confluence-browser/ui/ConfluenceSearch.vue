@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { VButton, VInputText, VMessage, VRowButton, VTag, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VInputText, VRowButton, VTag, vTooltip } from '../../../shared/ui/kit';
+import ErrorInline from '../../../shared/ui/ErrorInline.vue';
 import { confluenceSearch, describeError, reloadWhenRecovered, type ConfluenceHit } from '../../../shared/api/connectors/api';
 import { t, useI18n } from '../../../shared/lib/i18n/i18n';
 import Skeleton from '../../../shared/ui/Skeleton.vue';
@@ -94,20 +95,15 @@ onBeforeUnmount(() => clearTimeout(timer));
       <VInputText ref="input" v-model="text" class="field" :placeholder="t('confluence.search.placeholder')" :aria-label="t('confluence.search.placeholder')" data-testid="confluence-query" @keydown="onKey" />
     </div>
     <div class="body">
-      <VMessage v-if="error" class="error" severity="error" size="small" data-testid="confluence-search-error">
-        <span class="error-row">
-          <span class="error-text">{{ error }}</span>
-          <VButton :label="t('common.retry')" size="small" severity="secondary" @click="run" />
-        </span>
-      </VMessage>
+      <ErrorInline v-if="error" :message="error" data-testid="confluence-search-error" @retry="run" />
       <Skeleton v-else-if="loading && !hits.length" :rows="8" :height="44" />
       <template v-else-if="searched">
-        <div v-if="!hits.length" class="empty">{{ t('confluence.search.noHits', { query: searched }) }}</div>
+        <div v-if="!hits.length" class="empty vr-empty">{{ t('confluence.search.noHits', { query: searched }) }}</div>
         <ul v-else v-auto-animate class="list">
           <li v-for="hit in hits" :key="hit.id">
             <VRowButton data-testid="confluence-hit" @click="openHit(hit)">
               <span class="hit">
-                <span class="title">{{ hit.title }}</span>
+                <span class="title vr-truncate">{{ hit.title }}</span>
                 <span class="meta">
                   <VTag :value="hit.space" severity="secondary" />
                   <span v-tooltip="formatDate(hit.updated)">{{ formatRelative(hit.updated) }}</span>
@@ -120,12 +116,12 @@ onBeforeUnmount(() => clearTimeout(timer));
       </template>
       <template v-else>
         <div class="group-title">{{ t('confluence.search.recent') }}</div>
-        <div v-if="!recent.length" class="empty">{{ t('confluence.search.prompt') }}</div>
+        <div v-if="!recent.length" class="empty vr-empty">{{ t('confluence.search.prompt') }}</div>
         <ul v-else v-auto-animate class="list">
           <li v-for="page in recent" :key="page.id">
             <VRowButton @click="openPage(page)">
               <span class="hit">
-                <span class="title">{{ page.title }}</span>
+                <span class="title vr-truncate">{{ page.title }}</span>
                 <span class="meta"><VTag :value="page.space" severity="secondary" /></span>
               </span>
             </VRowButton>
@@ -173,8 +169,6 @@ onBeforeUnmount(() => clearTimeout(timer));
 
 .empty {
   padding: var(--vr-space-6);
-  color: var(--vr-color-text-muted);
-  text-align: center;
 }
 
 .list {
@@ -192,10 +186,7 @@ onBeforeUnmount(() => clearTimeout(timer));
 }
 
 .title {
-  overflow: hidden;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .meta {
@@ -204,23 +195,6 @@ onBeforeUnmount(() => clearTimeout(timer));
   color: var(--vr-color-text-muted);
   font-size: var(--vr-font-size-xs);
   white-space: nowrap;
-}
-
-.error {
-  margin: var(--vr-space-4);
-}
-
-.error-row {
-  display: flex;
-  align-items: center;
-  gap: var(--vr-space-3);
-  width: 100%;
-}
-
-.error-text {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .excerpt {

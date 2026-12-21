@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { VBadge, VButton, VMessage, VRowButton, VTag, vTooltip } from '../../../shared/ui/kit';
+import { VBadge, VButton, VRowButton, VTag, vTooltip } from '../../../shared/ui/kit';
+import ErrorInline from '../../../shared/ui/ErrorInline.vue';
 import RichContent from '../../../shared/ui/rich-content/RichContent.vue';
 import { t, useI18n } from '../../../shared/lib/i18n/i18n';
 import { describeError, jiraIssue, openUrl, reloadWhenRecovered, type JiraIssue } from '../../../shared/api/connectors/api';
+import PersonLabel from '../../../shared/ui/PersonLabel.vue';
 import PersonName from '../../../shared/ui/PersonName.vue';
 import { PersonAvatar, PriorityMark, StatusChip, TypeIcon } from '../../../entities/jira-issue';
 import Skeleton from '../../../shared/ui/Skeleton.vue';
@@ -60,12 +62,7 @@ watch(() => [props.connector, props.issueKey], load, { immediate: true });
 
 <template>
   <div class="issue" data-testid="jira-issue">
-    <VMessage v-if="error" class="error" severity="error" size="small" data-testid="jira-issue-error">
-      <span class="error-row">
-        <span class="error-text">{{ error }}</span>
-        <VButton :label="t('common.retry')" size="small" severity="secondary" @click="load" />
-      </span>
-    </VMessage>
+    <ErrorInline v-if="error" :message="error" data-testid="jira-issue-error" @retry="load" />
     <Skeleton v-else-if="loading && !issue" :rows="12" />
     <template v-else-if="issue">
       <header class="head">
@@ -86,12 +83,12 @@ watch(() => [props.connector, props.issueKey], load, { immediate: true });
           <dd><PriorityMark :priority="issue.priority" /></dd>
           <dt>{{ t('jira.issue.assignee') }}</dt>
           <dd>
-            <span v-if="issue.assignee" class="person"><PersonAvatar :connector="issue.connector" :person="issue.assignee" small /><PersonName :person="issue.assignee" /></span>
+            <PersonLabel v-if="issue.assignee" :person="issue.assignee"><template #avatar><PersonAvatar :connector="issue.connector" :person="issue.assignee" small /></template></PersonLabel>
             <span v-else class="muted">{{ t('jira.issue.unassigned') }}</span>
           </dd>
           <dt>{{ t('jira.issue.reporter') }}</dt>
           <dd>
-            <span v-if="issue.reporter" class="person"><PersonAvatar :connector="issue.connector" :person="issue.reporter" small />{{ issue.reporter.name }}</span>
+            <PersonLabel v-if="issue.reporter" :person="issue.reporter"><template #avatar><PersonAvatar :connector="issue.connector" :person="issue.reporter" small /></template></PersonLabel>
             <span v-else class="muted">-</span>
           </dd>
           <dt>{{ t('jira.issue.updated') }}</dt>
@@ -202,23 +199,6 @@ watch(() => [props.connector, props.issueKey], load, { immediate: true });
   color: var(--vr-color-text-muted);
 }
 
-.error {
-  margin: var(--vr-space-4);
-}
-
-.error-row {
-  display: flex;
-  align-items: center;
-  gap: var(--vr-space-3);
-  width: 100%;
-}
-
-.error-text {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 .spacer {
   flex: 1;
 }
@@ -257,13 +237,6 @@ watch(() => [props.connector, props.issueKey], load, { immediate: true });
   min-width: 0;
   margin: 0;
   min-height: 24px;
-}
-
-.person {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--vr-space-2);
-  max-width: 100%;
 }
 
 .section h2 {

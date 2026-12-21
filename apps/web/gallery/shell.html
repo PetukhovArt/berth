@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Berth · UI</title>
+<style>
+body{color-scheme:dark;margin:0;background:Canvas;color:CanvasText;font:0.875rem system-ui}
+header{height:52px;display:flex;align-items:center;gap:12px;padding:0 12px}
+select{font:inherit;background:ButtonFace;color:inherit;padding:5px;border:1px solid ButtonBorder;border-radius:6px}
+iframe{display:block;margin:auto;height:calc(100dvh - 52px);width:100%;border:0}
+</style>
+<header><strong>Berth UI</strong><select aria-label="Ширина" onchange="document.querySelector('iframe').style.width=this.value">
+<option value="100%">По окну</option><option value="360px">360 px</option><option value="390px">390 px</option><option value="699px">699 px</option><option value="700px">700 px</option><option value="1024px">1024 px</option><option value="1440px">1440 px</option></select></header>
+<iframe title="Компоненты"></iframe>
+<template id="page"><style>STYLES</style><div id="app"></div><script type="module">BUNDLE</script></template>
+<script>document.querySelector('iframe').srcdoc='<!doctype html><html lang="ru">'+document.querySelector('#page').innerHTML</script></html>

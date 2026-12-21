@@ -100,7 +100,7 @@ function onVisible(visible: boolean) {
 
       <p v-else-if="phase === 'noRepo'">{{ t('update.noRepo') }}</p>
 
-      <VMessage v-else-if="phase === 'headError'" severity="error" size="small">{{ t('update.headError', { repo: info?.sourceRepo ?? '', error: info?.headError ?? '' }) }}</VMessage>
+      <VMessage v-else-if="phase === 'headError'" severity="error">{{ t('update.headError', { repo: info?.sourceRepo ?? '', error: info?.headError ?? '' }) }}</VMessage>
 
       <p v-else-if="phase === 'upToDate'" data-testid="update-up-to-date">{{ t('update.upToDate') }}</p>
 
@@ -141,11 +141,11 @@ function onVisible(visible: boolean) {
 
       <div v-if="daemonNotice" class="daemon" data-testid="update-daemon">
         <p>{{ daemonNotice }}</p>
-        <VMessage v-if="confirmDaemon" severity="warn" size="small">{{ t('update.daemonConfirm') }}</VMessage>
+        <VMessage v-if="confirmDaemon" severity="warn">{{ t('update.daemonConfirm') }}</VMessage>
       </div>
       <p v-if="daemonUpdated" data-testid="update-daemon-done">{{ t('update.daemonDone') }}</p>
 
-      <VMessage v-if="failure" severity="error" size="small" data-testid="update-error">{{ failure }}</VMessage>
+      <VMessage v-if="failure" severity="error" data-testid="update-error">{{ failure }}</VMessage>
     </div>
 
     <DialogActions

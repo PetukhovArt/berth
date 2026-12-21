@@ -2,7 +2,7 @@
 import SettingLabel from '../../../shared/ui/SettingLabel.vue';
 import { onMounted, shallowRef } from 'vue';
 import { Plus, X } from '../../../shared/ui/icons';
-import { VButton, VInputText, VMessage } from '../../../shared/ui/kit';
+import { VButton, VInputText, VMessage, VIconButton } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { invoke } from '../../../bridge';
 import { describeError, type ModelRate } from '../../../entities/session';
@@ -72,11 +72,11 @@ async function save() {
         <VInputText :model-value="row.prefix" class="prefix" :aria-label="t('access.settings.ratePrefix')" :placeholder="t('access.settings.ratePrefix')" @update:model-value="edit(index, { prefix: String($event ?? '') })" />
         <VInputText :model-value="row.input" class="num" inputmode="decimal" :aria-label="t('access.settings.rateInput')" :placeholder="t('access.settings.rateInput')" @update:model-value="edit(index, { input: String($event ?? '') })" />
         <VInputText :model-value="row.output" class="num" inputmode="decimal" :aria-label="t('access.settings.rateOutput')" :placeholder="t('access.settings.rateOutput')" @update:model-value="edit(index, { output: String($event ?? '') })" />
-        <VButton severity="secondary" text size="small" :aria-label="t('access.settings.rateRemove')" @click="remove(index)">
+        <VIconButton :label="t('access.settings.rateRemove')" @click="remove(index)">
           <template #icon><X :size="14" /></template>
-        </VButton>
+        </VIconButton>
       </div>
-      <VMessage v-if="failure" severity="error" size="small" data-testid="model-rates-error">{{ failure }}</VMessage>
+      <VMessage v-if="failure" severity="error" data-testid="model-rates-error">{{ failure }}</VMessage>
       <div class="actions">
         <VButton :label="t('access.settings.rateAdd')" size="small" severity="secondary" text :disabled="!loaded" data-testid="model-rates-add" @click="add">
           <template #icon><Plus :size="14" /></template>

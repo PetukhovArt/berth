@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { FileText, X } from '../../../shared/ui/icons';
-import { VButton, VDialog, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VDialog, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 
 defineProps<{ label: string; src?: string | null; removable?: boolean }>();
@@ -13,15 +13,15 @@ const previewOpen = ref(false);
   <span v-tooltip="label" class="chip" data-testid="chat-attachment">
     <VButton v-if="src" text severity="secondary" class="preview-trigger" aria-haspopup="dialog" data-testid="chat-attachment-preview-open" @click="previewOpen = true">
       <img class="thumb" :src="src" alt="" />
-      <span class="label">{{ label }}</span>
+      <span class="label vr-truncate">{{ label }}</span>
     </VButton>
     <template v-else>
       <FileText :size="14" class="icon" />
-      <span class="label">{{ label }}</span>
+      <span class="label vr-truncate">{{ label }}</span>
     </template>
-    <VButton v-if="removable" class="remove" text severity="secondary" size="small" :aria-label="t('chat.attach.remove', { name: label })" data-testid="chat-attachment-remove" @click="emit('remove')">
+    <VIconButton v-if="removable" class="remove" :label="t('chat.attach.remove', { name: label })" data-testid="chat-attachment-remove" @click="emit('remove')">
       <template #icon><X :size="12" /></template>
-    </VButton>
+    </VIconButton>
   </span>
   <VDialog v-if="src" v-model:visible="previewOpen" modal dismissable-mask :header="label" :draggable="false" :style="{ maxWidth: '94vw' }" data-testid="chat-attachment-preview">
     <img class="preview-image" :src="src" :alt="label" />
@@ -73,13 +73,6 @@ const previewOpen = ref(false);
 .icon {
   flex: none;
   color: var(--vr-color-text-muted);
-}
-
-.label {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .remove {

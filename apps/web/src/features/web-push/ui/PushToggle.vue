@@ -29,7 +29,7 @@ onMounted(() => void run(refreshPushState));
   <div class="push" data-testid="web-push">
     <h3>{{ t('push.title') }}</h3>
     <p class="muted">{{ t(`push.${pushState}`) }}</p>
-    <VMessage v-if="failure" severity="error" size="small">{{ failure }}</VMessage>
+    <VMessage v-if="failure" severity="error">{{ failure }}</VMessage>
     <VButton v-if="pushState === 'off'" size="small" :label="t('push.enable')" :disabled="busy" data-testid="web-push-enable" @click="run(enablePush)">
       <template #icon><Bell :size="14" /></template>
     </VButton>

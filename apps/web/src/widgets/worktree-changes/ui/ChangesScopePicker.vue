@@ -66,9 +66,9 @@ const groups = computed(() => [
   <VButton v-tooltip="t('agents.changes.scope.title')" class="scope vr-picker-trigger" size="small" severity="secondary" aria-haspopup="dialog" data-testid="changes-scope" @click="open">
     <template v-if="chosen">
       <code class="scope-sha">{{ chosen.short }}</code>
-      <span v-if="chosen.subject" class="scope-label">{{ chosen.subject }}</span>
+      <span v-if="chosen.subject" class="scope-label vr-truncate">{{ chosen.subject }}</span>
     </template>
-    <span v-else class="scope-label">{{ label }}</span>
+    <span v-else class="scope-label vr-truncate">{{ label }}</span>
     <ChevronDown :size="12" />
   </VButton>
   <VPickerPopover ref="popover" wide content-test-id="changes-scope-menu">
@@ -76,7 +76,7 @@ const groups = computed(() => [
       <template #option="{ option }">
         <span v-if="option.value.startsWith('commit:')" v-tooltip="option.label" class="commit">
           <code>{{ commitByValue.get(option.value)?.short }}</code>
-          <span class="subject">{{ option.label }}</span>
+          <span class="subject vr-truncate">{{ option.label }}</span>
           <span class="when">{{ relativeTime(commitByValue.get(option.value)?.date ?? '') }}</span>
         </span>
         <span v-else>{{ option.label }}</span>
@@ -97,13 +97,6 @@ const groups = computed(() => [
   font-family: var(--vr-font-mono);
 }
 
-.scope-label {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 .commit {
   display: flex;
   align-items: center;
@@ -120,10 +113,6 @@ const groups = computed(() => [
 
 .subject {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .when {

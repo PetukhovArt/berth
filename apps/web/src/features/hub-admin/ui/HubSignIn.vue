@@ -56,8 +56,8 @@ watch(state, (next, previous) => {
         </div>
       </template>
     </template>
-    <VMessage v-if="listError" severity="warn" size="small" data-testid="hub-sign-in-list-error">{{ t('hub.signIn.listFailed', { error: listError }) }}</VMessage>
-    <VMessage v-if="error" severity="error" size="small" data-testid="hub-sign-in-error">{{ t('hub.signIn.failed', { error }) }}</VMessage>
+    <VMessage v-if="listError" severity="warn" data-testid="hub-sign-in-list-error">{{ t('hub.signIn.listFailed', { error: listError }) }}</VMessage>
+    <VMessage v-if="error" severity="error" data-testid="hub-sign-in-error">{{ t('hub.signIn.failed', { error }) }}</VMessage>
   </div>
 </template>
 

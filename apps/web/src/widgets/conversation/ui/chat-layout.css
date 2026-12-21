@@ -1,0 +1,31 @@
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overflow-anchor: none;
+  padding: var(--vr-space-6) 0 var(--vr-space-4);
+}
+
+.scroll-box {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.column {
+  box-sizing: border-box;
+  width: var(--chat-column-width, auto);
+  margin-left: var(--chat-column-left, var(--vr-space-4));
+  margin-right: var(--vr-space-4);
+}

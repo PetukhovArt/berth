@@ -12,13 +12,20 @@ const emit = defineEmits<{ open: [callId: string] }>();
 const { t } = useI18n();
 const seconds = computed(() => subagentSeconds(props.agent, props.now));
 const ICONS = { running: LoaderCircle, done: CheckCircle2, failed: TriangleAlert, stopped: Square } as const;
+
+function openWithArrow(event: KeyboardEvent) {
+  if (!props.openable || event.defaultPrevented || event.isComposing || event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  event.stopPropagation();
+  emit('open', props.agent.callId);
+}
 </script>
 
 <template>
-  <VRowButton v-tooltip="openable ? t('chat.subagents.open', { name: agent.description }) : agent.description" class="row" :disabled="!openable" :data-state="agent.state" :data-call-id="agent.callId" data-testid="subagent-row" @click="emit('open', agent.callId)">
+  <VRowButton v-tooltip="openable ? t('chat.subagents.open', { name: agent.description }) : agent.description" class="row" :disabled="!openable" :data-state="agent.state" :data-call-id="agent.callId" data-testid="subagent-row" :aria-keyshortcuts="openable ? 'ArrowRight' : undefined" @keydown.right="openWithArrow" @click="emit('open', agent.callId)">
     <template #leading><component :is="ICONS[agent.state]" :size="14" class="mark" /></template>
     <span class="text">
-      <span class="name" data-testid="subagent-row-name">{{ agent.description }}</span>
+      <span class="name vr-truncate" data-testid="subagent-row-name">{{ agent.description }}</span>
       <span class="meta">
         <span class="kind">{{ agent.kind ?? t('chat.subagents.noType') }}</span>
         <span v-if="agent.model" class="model">{{ modelLabel(agent.model) }}</span>
@@ -73,10 +80,7 @@ const ICONS = { running: LoaderCircle, done: CheckCircle2, failed: TriangleAlert
 }
 
 .name {
-  overflow: hidden;
   font-size: var(--vr-font-size-label);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .meta {

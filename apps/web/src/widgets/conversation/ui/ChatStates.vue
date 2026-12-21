@@ -16,9 +16,9 @@ const emit = defineEmits<{ retry: []; showTerminal: []; showAgentLog: [] }>();
     <i class="bubble" />
     <i class="line mid" />
   </div>
-  <p v-else-if="state === 'empty'" class="empty" data-testid="chat-empty">{{ t('workbench.external.empty') }}</p>
+  <p v-else-if="state === 'empty'" class="empty vr-empty" data-testid="chat-empty">{{ t('workbench.external.empty') }}</p>
   <div v-else class="error" role="alert" data-testid="chat-error">
-    <TriangleAlert :size="22" class="icon" />
+    <TriangleAlert :size="20" class="icon" />
     <p class="title">{{ t('chat.state.errorTitle') }}</p>
     <p class="detail">{{ message }}</p>
     <div class="actions">
@@ -77,9 +77,6 @@ const emit = defineEmits<{ retry: []; showTerminal: []; showAgentLog: [] }>();
 
 .empty {
   margin: var(--vr-space-8) 0;
-  font-size: var(--vr-font-size-sm);
-  color: var(--vr-color-text-muted);
-  text-align: center;
 }
 
 .error {

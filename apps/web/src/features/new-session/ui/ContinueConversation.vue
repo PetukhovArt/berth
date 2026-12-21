@@ -35,15 +35,15 @@ const pickedKey = computed({
 <template>
   <div class="continue" data-testid="new-session-continue-list">
     <VInputText v-model="filter" class="filter" :placeholder="t('agents.newSession.continueFilter')" :aria-label="t('agents.newSession.continueFilter')" data-testid="new-session-continue-filter" />
-    <VMessage v-if="error" severity="error" size="small">{{ error }}</VMessage>
+    <VMessage v-if="error" severity="error">{{ error }}</VMessage>
     <p v-else-if="loading && !choices.length" class="state">{{ t('agents.newSession.continueLoading') }}</p>
     <p v-else-if="!choices.length" class="state">{{ t('agents.newSession.continueEmpty') }}</p>
     <p v-else-if="!shown.length" class="state">{{ t('agents.newSession.continueNoMatch') }}</p>
     <VListbox v-else v-model="pickedKey" flat allow-empty :filter="false" :options="options" :label="t('agents.newSession.continueMode')">
       <template #option="{ option }">
         <span v-tooltip="of(option.value).busy ?? of(option.value).title" class="item" :data-busy="!!of(option.value).busy" data-testid="new-session-continue-item" :data-session-id="of(option.value).id">
-          <HarnessIcon :harness="of(option.value).harness" :size="13" />
-          <span class="title">{{ option.label }}</span>
+          <HarnessIcon :harness="of(option.value).harness" :size="14" />
+          <span class="title vr-truncate">{{ option.label }}</span>
           <span class="meta">
             <span v-if="of(option.value).busy" class="busy">{{ of(option.value).busy }}</span>
             <template v-else>
@@ -83,10 +83,6 @@ const pickedKey = computed({
 
 .title {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .meta {

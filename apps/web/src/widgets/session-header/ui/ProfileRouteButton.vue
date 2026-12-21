@@ -204,9 +204,9 @@ watch(() => [props.agentId, props.currentProfile, props.repoPath], () => {
   <VPopover ref="popover" @show="opened" @hide="closed">
     <form class="form" data-testid="route-form" :aria-label="t('agents.route.openShort')" @submit.prevent="submit">
       <header class="heading">{{ t('agents.route.openShort') }}</header>
-      <VMessage v-if="errorText" severity="warn" size="small" data-testid="route-provider-error">{{ errorText }}</VMessage>
+      <VMessage v-if="errorText" severity="warn" data-testid="route-provider-error">{{ errorText }}</VMessage>
       <p class="hint">{{ t('agents.route.profileHandoffHint') }}</p>
-      <VMessage v-if="!canSwitch" severity="info" size="small">{{ t('agents.route.profileBusy') }}</VMessage>
+      <VMessage v-if="!canSwitch" severity="info">{{ t('agents.route.profileBusy') }}</VMessage>
       <div v-if="loading || profileOptions.length" class="field">
         <span v-if="selected">{{ t('agents.route.profile') }}</span>
         <VSelect :model-value="selected?.value ?? null" @update:model-value="chooseProfile" :options="profileOptions" option-label="label" option-value="value" :loading="loading || !!checkingDefault" :disabled="!canChoose" append-to="self" :placeholder="t('agents.route.selectProfile')" :aria-label="t('agents.route.selectProfile')" data-testid="route-profile">
@@ -215,9 +215,9 @@ watch(() => [props.agentId, props.currentProfile, props.repoPath], () => {
         </VSelect>
       </div>
       <p v-if="checkingName" class="hint" role="status" data-testid="route-auth-checking">{{ t('agents.route.accountChecking', { name: checkingName }) }}</p>
-      <VMessage v-else-if="signInNote" severity="warn" size="small" data-testid="route-auth-result">{{ signInNote }}</VMessage>
+      <VMessage v-else-if="signInNote" severity="warn" data-testid="route-auth-result">{{ signInNote }}</VMessage>
       <div v-if="!loading && retryNamedIds.length" class="empty">
-        <VMessage severity="warn" size="small" data-testid="route-named-auth-unknown">{{ t('agents.route.namedCheckFailed') }}</VMessage>
+        <VMessage severity="warn" data-testid="route-named-auth-unknown">{{ t('agents.route.namedCheckFailed') }}</VMessage>
         <VButton type="button" size="small" text :disabled="!canChoose" :label="t('agents.route.retryCheck')" @click="retryNamed" />
       </div>
       <div v-if="!loading && !hasAvailable" class="empty">
@@ -228,7 +228,7 @@ watch(() => [props.agentId, props.currentProfile, props.repoPath], () => {
         <div class="field"><span>{{ t('agents.launchChoice.model') }}</span><LaunchChoiceSelect v-model="model" :harness="profileId" :fallback-harness="family" field="model" :disabled="busy" append-to="self" data-testid="route-model" /></div>
         <div class="field"><span>{{ t('agents.launchChoice.effort') }}</span><LaunchChoiceSelect v-model="effort" :harness="profileId" :fallback-harness="family" field="effort" :model="model" :disabled="busy" append-to="self" data-testid="route-effort" /></div>
       </div>
-      <VMessage v-if="failure" severity="error" size="small" data-testid="route-failure">{{ failure }}</VMessage>
+      <VMessage v-if="failure" severity="error" data-testid="route-failure">{{ failure }}</VMessage>
       <footer class="actions">
         <VButton type="button" :label="t('agents.route.cancel')" text severity="secondary" size="small" :disabled="busy" @click="popover?.hide()" />
         <VButton v-if="loading || hasAvailable" type="submit" :label="t('agents.route.continueChat')" size="small" :loading="busy" :disabled="!canChoose || !selected || !canSwitch" data-testid="route-continue" />

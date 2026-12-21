@@ -3,7 +3,7 @@ defineProps<{ label: string; hint?: string; errors?: readonly string[]; inputId?
 </script>
 
 <template>
-  <div class="field" :data-invalid="errors?.length ? true : undefined">
+  <div class="vr-form-field field" :data-invalid="errors?.length ? true : undefined">
     <label class="label" :for="inputId">{{ label }}<span v-if="hint" class="hint">{{ hint }}</span></label>
     <div class="control"><slot /></div>
     <p v-for="(error, index) in errors" :key="index" class="error" role="alert" data-testid="rule-field-error">{{ error }}</p>
@@ -11,20 +11,10 @@ defineProps<{ label: string; hint?: string; errors?: readonly string[]; inputId?
 </template>
 
 <style scoped>
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
 .label {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  color: var(--vr-color-text-muted);
-  font-size: var(--vr-font-size-xs);
-  font-weight: 500;
 }
 
 .hint {

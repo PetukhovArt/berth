@@ -74,7 +74,7 @@ function onKey(event: KeyboardEvent) {
         <div class="bar">
           <div class="choices">
             <VButton v-for="chip in chips" :key="chip" v-tooltip="chip + ' · ' + t('workbench.startCard.options')" :label="chip" icon-pos="right" severity="secondary" size="small" data-testid="dock-start-chip" @click="openOptions">
-              <template #icon><ChevronDown :size="10" :stroke-width="1.8" /></template>
+              <template #icon><ChevronDown :size="12" :stroke-width="1.8" /></template>
             </VButton>
           </div>
           <div class="launch">

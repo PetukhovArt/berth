@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue';
 import { Plus, X } from '../../../shared/ui/icons';
-import { VButton, VInputText, VMessage, VSelectButton, VTag, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VInputText, VMessage, VSelectButton, VTag, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { AccountView, HubAccess, ModelChange, ModelRate } from '../../../entities/session';
 import type { ModelAccessState } from '../model/modelAccess';
@@ -109,7 +109,7 @@ async function remove(account: AccountView) {
     <ul v-else class="list">
       <li v-for="account in models.accounts" :key="account.id" class="account" :data-testid="`model-access-account-${account.name}`">
         <div class="line">
-          <span v-tooltip="account.name" class="name">{{ account.name }}</span>
+          <span v-tooltip="account.name" class="name vr-truncate">{{ account.name }}</span>
           <VTag :value="kindLabel(account.kind)" severity="secondary" rounded />
           <VTag :value="account.on ? t('access.settings.on') : t('access.settings.off')" :severity="account.on ? 'success' : 'secondary'" rounded />
           <span class="spacer" />
@@ -132,12 +132,12 @@ async function remove(account: AccountView) {
           {{ account.hasSecret ? t('access.settings.secretTail', { tail: account.secretTail ?? '' }) : t('access.settings.noSecret') }}
         </p>
         <p v-if="confirming === account.id" class="muted">{{ t('access.settings.deleteHint', { name: account.name }) }}</p>
-        <VMessage v-if="account.leasedToRevoked" severity="warn" size="small">{{ t('access.settings.rotate') }}</VMessage>
-        <VMessage v-if="access.errors.value.get(account.id)" severity="error" size="small">{{ access.errors.value.get(account.id) }}</VMessage>
+        <VMessage v-if="account.leasedToRevoked" severity="warn">{{ t('access.settings.rotate') }}</VMessage>
+        <VMessage v-if="access.errors.value.get(account.id)" severity="error">{{ access.errors.value.get(account.id) }}</VMessage>
       </li>
     </ul>
     <form v-if="draft" class="form" data-testid="model-access-account-form" @submit.prevent="save">
-      <label class="field">
+      <label class="vr-form-field">
         <span>{{ t('access.settings.name') }}</span>
         <VInputText :model-value="draft.name" class="mono" autocomplete="off" :disabled="saving || !!draft.id" data-testid="model-access-account-name" @update:model-value="update({ name: String($event ?? '') })" />
       </label>
@@ -145,11 +145,11 @@ async function remove(account: AccountView) {
         <span>{{ t('access.settings.kind') }}</span>
         <VSelectButton :model-value="draft.kind" :options="kindOptions" :label="t('access.settings.kind')" @update:model-value="update({ kind: $event === 'service_account' ? 'service_account' : 'gateway' })" />
       </div>
-      <label v-if="draft.kind === 'gateway'" class="field">
+      <label v-if="draft.kind === 'gateway'" class="vr-form-field">
         <span>{{ t('access.settings.baseUrl') }}</span>
         <VInputText :model-value="draft.baseUrl" class="mono" autocomplete="off" placeholder="https://" :disabled="saving" data-testid="model-access-account-url" @update:model-value="update({ baseUrl: String($event ?? '') })" />
       </label>
-      <label class="field">
+      <label class="vr-form-field">
         <span>{{ t('access.settings.secret') }}</span>
         <VInputText
           :model-value="draft?.secret ?? ''"
@@ -161,11 +161,11 @@ async function remove(account: AccountView) {
           @update:model-value="update({ secret: String($event ?? '') })"
         />
       </label>
-      <label class="field">
+      <label class="vr-form-field">
         <span>{{ t('access.settings.models') }} <span class="muted">{{ t('access.settings.modelsHint') }}</span></span>
         <VInputText :model-value="draft?.models ?? ''" class="mono" autocomplete="off" :disabled="saving" @update:model-value="update({ models: String($event ?? '') })" />
       </label>
-      <label class="field">
+      <label class="vr-form-field">
         <span>{{ t('access.settings.workspaces') }} <span class="muted">{{ t('access.settings.workspacesHint') }}</span></span>
         <VInputText :model-value="draft?.workspaces ?? ''" autocomplete="off" :disabled="saving" @update:model-value="update({ workspaces: String($event ?? '') })" />
       </label>
@@ -175,9 +175,9 @@ async function remove(account: AccountView) {
           <VInputText :model-value="row.prefix" class="mono" :aria-label="t('access.settings.ratePrefix')" :placeholder="t('access.settings.ratePrefix')" @update:model-value="updateRate(index, { prefix: String($event ?? '') })" />
           <VInputText :model-value="row.input" class="num" inputmode="decimal" :aria-label="t('access.settings.rateInput')" :placeholder="t('access.settings.rateInput')" @update:model-value="updateRate(index, { input: String($event ?? '') })" />
           <VInputText :model-value="row.output" class="num" inputmode="decimal" :aria-label="t('access.settings.rateOutput')" :placeholder="t('access.settings.rateOutput')" @update:model-value="updateRate(index, { output: String($event ?? '') })" />
-          <VButton severity="secondary" text size="small" :aria-label="t('access.settings.rateRemove')" @click="removeRate(index)">
+          <VIconButton :label="t('access.settings.rateRemove')" @click="removeRate(index)">
             <template #icon><X :size="14" /></template>
-          </VButton>
+          </VIconButton>
         </div>
         <div>
           <VButton :label="t('access.settings.rateAdd')" size="small" severity="secondary" text @click="addRate">
@@ -185,7 +185,7 @@ async function remove(account: AccountView) {
           </VButton>
         </div>
       </div>
-      <VMessage v-if="access.errors.value.get(FORM)" severity="error" size="small" data-testid="model-access-account-error">{{ access.errors.value.get(FORM) }}</VMessage>
+      <VMessage v-if="access.errors.value.get(FORM)" severity="error" data-testid="model-access-account-error">{{ access.errors.value.get(FORM) }}</VMessage>
       <div class="actions">
         <VButton type="submit" :label="t('access.settings.save')" size="small" :loading="saving" :disabled="!draft?.name.trim() || saving" data-testid="model-access-account-save" />
         <VButton :label="t('common.cancel')" size="small" severity="secondary" text :disabled="saving" @click="draft = null" />
@@ -236,10 +236,6 @@ async function remove(account: AccountView) {
 }
 
 .name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-family: var(--vr-font-mono);
   font-size: var(--vr-font-size-sm);
   font-weight: 600;
@@ -267,14 +263,6 @@ async function remove(account: AccountView) {
   padding: var(--vr-space-3);
   border: 1px solid var(--vr-color-border-strong);
   border-radius: var(--vr-radius-md);
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--vr-space-1);
-  font-size: var(--vr-font-size-xs);
-  color: var(--vr-color-text-muted);
 }
 
 .rate {

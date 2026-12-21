@@ -2,7 +2,7 @@
 import { computed, useTemplateRef } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { Mic, MicOff, Square, X } from '../../../shared/ui/icons';
-import { VButton, VProgressBar, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VProgressBar, vTooltip, VIconButton } from '../../../shared/ui/kit';
 
 const props = defineProps<{
   mode: 'record' | 'live' | 'prepare';
@@ -37,11 +37,11 @@ const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5,
     :data-testid="testId(mode === 'prepare' ? 'voice-preparing' : mode === 'record' ? 'recording' : 'voice')"
     @keydown.esc.stop.prevent="emit('discard')"
   >
-    <VButton
-      ref="dismiss" v-tooltip="dismissLabel" class="voice-key" severity="secondary" text size="small"
-      :aria-label="dismissLabel" :data-testid="testId(mode === 'record' ? 'record-discard' : mode === 'live' ? 'voice-end' : 'voice-cancel-preparation')"
+    <VIconButton
+      ref="dismiss" class="voice-key"
+      :label="dismissLabel" :data-testid="testId(mode === 'record' ? 'record-discard' : mode === 'live' ? 'voice-end' : 'voice-cancel-preparation')"
       @click="emit('discard')"
-    ><template #icon><X :size="14" /></template></VButton>
+    ><template #icon><X :size="14" /></template></VIconButton>
     <div class="state" role="status" :data-testid="mode === 'live' ? testId('voice-status') : undefined">
       <span class="dot" aria-hidden="true" />
       <span v-if="mode !== 'prepare'" class="mode">{{ modeLabel }}</span>
@@ -59,18 +59,18 @@ const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5,
       ><template #icon><Square :size="12" fill="currentColor" /></template></VButton>
     </template>
     <template v-else-if="mode === 'live'">
-      <VButton
-        v-if="phase === 'speak'" v-tooltip="t('chat.stopReading')" class="voice-key" severity="secondary" text size="small"
-        :aria-label="t('chat.stopReading')" :data-testid="testId('voice-stop-reading')" @click="emit('stop')"
-      ><template #icon><Square :size="12" fill="currentColor" /></template></VButton>
-      <VButton
-        class="voice-key" severity="secondary" text size="small" :aria-pressed="muted"
-        :aria-label="muted ? t('agents.sessionView.chatVoiceUnmute') : t('agents.sessionView.chatVoiceMute')"
+      <VIconButton
+        v-if="phase === 'speak'" class="voice-key"
+        :label="t('chat.stopReading')" :data-testid="testId('voice-stop-reading')" @click="emit('stop')"
+      ><template #icon><Square :size="12" fill="currentColor" /></template></VIconButton>
+      <VIconButton
+        class="voice-key" :aria-pressed="muted"
+        :label="muted ? t('agents.sessionView.chatVoiceUnmute') : t('agents.sessionView.chatVoiceMute')"
         :data-testid="testId('voice-mute')" @click="emit('mute')"
-      ><template #icon><MicOff v-if="muted" :size="14" /><Mic v-else :size="14" /></template></VButton>
+      ><template #icon><MicOff v-if="muted" :size="14" /><Mic v-else :size="14" /></template></VIconButton>
     </template>
   </div>
-  <div v-if="mode === 'live' && interim && !muted" class="interim" v-tooltip.top="interim">{{ interim }}</div>
+  <div v-if="mode === 'live' && interim && !muted" class="interim vr-truncate" v-tooltip.top="interim">{{ interim }}</div>
 </template>
 
 <style scoped>
@@ -113,13 +113,14 @@ const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5,
 }
 
 .mode,
-.status-text,
-.interim {
-  min-width: 0;
+.status-text {
   overflow: hidden;
-  color: var(--vr-theme-muted-text, var(--vr-color-text-muted));
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.interim {
+  color: var(--vr-theme-muted-text, var(--vr-color-text-muted));
 }
 
 .sr-only {

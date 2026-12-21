@@ -110,7 +110,7 @@ onMounted(() => {
 
 <template>
   <div class="remote" data-testid="remote-panel">
-    <VMessage severity="warn" size="small" data-testid="remote-warning">
+    <VMessage severity="warn" data-testid="remote-warning">
       <strong class="warning-title"><ShieldAlert :size="14" />{{ t('remote.panel.warningTitle') }}</strong>
       {{ t('remote.panel.warning') }}
     </VMessage>
@@ -118,7 +118,7 @@ onMounted(() => {
       <p class="muted">{{ t('remote.panel.desktopOnly') }}</p>
     </template>
     <template v-else-if="status">
-      <VMessage v-if="status.problem" severity="error" size="small" data-testid="remote-problem">{{ problemText(status.problem) }}</VMessage>
+      <VMessage v-if="status.problem" severity="error" data-testid="remote-problem">{{ problemText(status.problem) }}</VMessage>
       <div v-if="status.problem?.kind === 'tailscale_missing'" class="actions" data-testid="remote-tailscale-actions">
         <VButton size="small" :label="t('remote.panel.installTailscale')" data-testid="remote-install-tailscale" @click="openUrl(TAILSCALE_DOWNLOAD_URL)">
           <template #icon><Download :size="14" /></template>
@@ -127,7 +127,7 @@ onMounted(() => {
           <template #icon><Network :size="14" /></template>
         </VButton>
       </div>
-      <VMessage v-if="failure" severity="error" size="small">{{ failure }}</VMessage>
+      <VMessage v-if="failure" severity="error">{{ failure }}</VMessage>
       <p v-if="!status.enabled" class="muted" data-testid="remote-off">{{ t('remote.panel.off') }}</p>
       <p v-else-if="!status.running && !status.problem" class="muted">{{ t('remote.panel.starting') }}</p>
       <template v-if="status.running">
@@ -158,7 +158,7 @@ onMounted(() => {
         <ul class="clients" data-testid="remote-devices">
           <li v-for="device in status.devices" :key="device.id" :data-testid="`remote-device-${device.id}`">
             <Smartphone :size="14" />
-            <span class="agent">{{ device.name }}</span>
+            <span class="agent vr-truncate">{{ device.name }}</span>
             <span class="muted">{{ t(`remote.panel.scope.${typeof device.scope === 'string' ? device.scope : 'session'}`) }}</span>
             <VButton size="small" severity="danger" :label="t('remote.panel.revoke')" :disabled="busy" data-testid="remote-revoke" @click="revokeDevice(device.id)">
               <template #icon><Trash2 :size="14" /></template>
@@ -194,7 +194,7 @@ onMounted(() => {
             <Smartphone :size="14" />
             <span>{{ client.device }}</span>
             <code>{{ client.address }}</code>
-            <span v-tooltip="client.agent" class="muted agent">{{ client.agent }}</span>
+            <span v-tooltip="client.agent" class="muted agent vr-truncate">{{ client.agent }}</span>
             <span class="muted">{{ since(client.connected_at) }}</span>
           </li>
         </ul>
@@ -277,12 +277,6 @@ h3 {
   align-items: center;
   gap: var(--vr-space-2);
   min-width: 0;
-}
-
-.agent {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .link {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, shallowRef, useTemplateRef } from 'vue';
-import { VButton, VMessage, VSelect, VTag, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VMessage, VSelect, VTag, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { ChevronRight } from '../../../shared/ui/icons';
 import ConfirmPopover from '../../../shared/ui/ConfirmPopover.vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
@@ -61,22 +61,18 @@ async function confirmRevoke() {
     <p v-if="!rows.length" class="muted" data-testid="hub-admin-members-empty">{{ t('hub.members.empty') }}</p>
     <ul v-else class="list" data-testid="hub-admin-members-list">
       <li v-for="member in rows" :key="member.id" class="row" :data-status="member.status" :data-testid="`hub-admin-member-${member.id}`">
-        <VButton
+        <VIconButton
           v-if="hasDetails(member)"
-          v-tooltip="t('hub.members.details', { name: member.name })"
           class="toggle"
           :class="{ open: open.has(member.id) }"
-          size="small"
-          text
-          severity="secondary"
-          :aria-label="t('hub.members.details', { name: member.name })"
+          :label="t('hub.members.details', { name: member.name })"
           :aria-expanded="open.has(member.id)"
           :data-testid="`hub-admin-member-details-${member.id}`"
           @click="toggle(member)"
         >
           <template #icon><ChevronRight :size="14" /></template>
-        </VButton>
-        <span v-tooltip="member.name" class="name">{{ member.id === me ? t('hub.members.you', { name: member.name }) : member.name }}</span>
+        </VIconButton>
+        <span v-tooltip="member.name" class="name vr-truncate">{{ member.id === me ? t('hub.members.you', { name: member.name }) : member.name }}</span>
         <VTag :value="t(`hub.members.status.${member.status}`)" :severity="member.status === 'pending' ? 'warn' : 'secondary'" rounded :data-testid="`hub-admin-member-status-${member.id}`" />
         <span v-if="member.status === 'pending' || member.status === 'approved'" v-tooltip="member.id === me ? t('hub.members.self') : undefined" class="controls">
           <VSelect
@@ -102,7 +98,7 @@ async function confirmRevoke() {
             @click="askRevoke(member, $event)"
           />
         </span>
-        <VMessage v-if="errors.get(member.id)" class="error" severity="error" size="small" :data-testid="`hub-admin-member-error-${member.id}`">{{ errors.get(member.id) }}</VMessage>
+        <VMessage v-if="errors.get(member.id)" class="error" severity="error" :data-testid="`hub-admin-member-error-${member.id}`">{{ errors.get(member.id) }}</VMessage>
         <div v-if="open.has(member.id)" class="details" :data-testid="`hub-admin-member-detail-${member.id}`">
           <template v-if="member.identities?.length">
             <h4 class="sub">{{ t('hub.members.identities') }}</h4>
@@ -210,11 +206,7 @@ async function confirmRevoke() {
 
 .name {
   flex: 1 1 10rem;
-  min-width: 0;
-  overflow: hidden;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .controls {

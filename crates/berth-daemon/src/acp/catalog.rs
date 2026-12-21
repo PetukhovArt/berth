@@ -135,9 +135,13 @@ pub(super) fn build(
     }
 
     let plugins = if profile.setup.plugins {
-        user_dir
-            .map(|u| discover_plugins(u, cwd))
-            .unwrap_or_default()
+        if std::ptr::eq(profile, &crate::agent::antigravity::PROFILE) {
+            discover_antigravity_plugins(user_dir, cwd)
+        } else {
+            user_dir
+                .map(|u| discover_plugins(u, cwd))
+                .unwrap_or_default()
+        }
     } else {
         Vec::new()
     };
@@ -191,9 +195,14 @@ pub(super) fn build(
         } else {
             (None, None)
         };
+        let already_known_by_runtime = command_names.contains(&key)
+            || (skill.scope == AcpExtensionScope::Plugin
+                && key
+                    .split_once(':')
+                    .is_some_and(|(_, bare)| command_names.contains(bare)));
         if skill.enabled
             && skill.implicit
-            && !command_names.contains(&key)
+            && !already_known_by_runtime
             && !skill.description.is_empty()
         {
             prompt_skills.descriptions.push(serde_json::json!({
@@ -432,6 +441,9 @@ fn scan_catalog_skills(
     user_dir: Option<&Path>,
     plugins: &[DiscoveredPlugin],
 ) -> Vec<DiscoveredSkill> {
+    if std::ptr::eq(profile, &crate::agent::antigravity::PROFILE) {
+        return scan_antigravity_skills(cwd, user_dir, plugins);
+    }
     let mut skills = scan_skills(
         &cwd.join(profile.setup.skills),
         None,
@@ -456,6 +468,155 @@ fn scan_catalog_skills(
             }
         }
     }
+    for plugin in plugins.iter().filter(|plugin| plugin.enabled) {
+        skills.extend(scan_skills(
+            &plugin.install_path.join("skills"),
+            Some(&plugin.short_name),
+            AcpExtensionScope::Plugin,
+        ));
+    }
+    skills
+}
+
+fn expand_manifest_path(raw: &str, base: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed == "~" {
+        return home.map(Path::to_path_buf);
+    }
+    if let Some(rest) = trimmed
+        .strip_prefix("~/")
+        .or_else(|| trimmed.strip_prefix("~\\"))
+    {
+        return home.map(|h| h.join(rest));
+    }
+    let path = PathBuf::from(trimmed);
+    if path.is_absolute() {
+        Some(path)
+    } else {
+        Some(base.join(path))
+    }
+}
+
+fn manifest_string_set(value: Option<&Value>) -> HashSet<String> {
+    value
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn skill_matches_filter(skill: &DiscoveredSkill, set: &HashSet<String>) -> bool {
+    if set.contains(&skill.name.to_ascii_lowercase()) {
+        return true;
+    }
+    skill
+        .path
+        .parent()
+        .and_then(|p| p.file_name())
+        .map(|n| n.to_string_lossy().to_ascii_lowercase())
+        .is_some_and(|dir| set.contains(&dir))
+}
+
+fn scan_skills_manifest(
+    manifest_path: &Path,
+    base: &Path,
+    home: Option<&Path>,
+    scope: AcpExtensionScope,
+    global_excludes: &mut HashSet<String>,
+) -> Vec<DiscoveredSkill> {
+    let Some(doc) = read_json(manifest_path) else {
+        return Vec::new();
+    };
+    global_excludes.extend(manifest_string_set(doc.get("exclude")));
+    let Some(entries) = doc.get("entries").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries {
+        let Some(raw_path) = entry.get("path").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(resolved) = expand_manifest_path(raw_path, base, home) else {
+            continue;
+        };
+        let include_only = manifest_string_set(entry.get("include_only"));
+        let exclude = manifest_string_set(entry.get("exclude"));
+        let mut found = if resolved.join("SKILL.md").is_file() {
+            scan_skills_files(vec![resolved.join("SKILL.md")], None, scope)
+        } else {
+            scan_skills(&resolved, None, scope)
+        };
+        found.retain(|skill| {
+            (include_only.is_empty() || skill_matches_filter(skill, &include_only))
+                && !skill_matches_filter(skill, &exclude)
+        });
+        out.extend(found);
+    }
+    out
+}
+
+fn scan_antigravity_skills(
+    cwd: &Path,
+    user_dir: Option<&Path>,
+    plugins: &[DiscoveredPlugin],
+) -> Vec<DiscoveredSkill> {
+    let home = user_dir.and_then(home_from_user_dir);
+    let config_dir = user_dir.map(antigravity_config_dir);
+    let mut global_excludes = HashSet::new();
+
+    let mut skills = Vec::new();
+    if let Some(user) = user_dir {
+        skills.extend(scan_skills(
+            &user.join("skills"),
+            None,
+            AcpExtensionScope::User,
+        ));
+    }
+
+    let mut filtered = scan_skills(
+        &cwd.join(crate::agent::setup::AGENTS_SKILLS),
+        None,
+        AcpExtensionScope::Project,
+    );
+    filtered.extend(scan_skills_manifest(
+        &cwd.join(".agents").join("skills.json"),
+        cwd,
+        home,
+        AcpExtensionScope::Project,
+        &mut global_excludes,
+    ));
+    if let Some(ref cfg) = config_dir {
+        filtered.extend(scan_skills(
+            &cfg.join("skills"),
+            None,
+            AcpExtensionScope::User,
+        ));
+        filtered.extend(scan_skills_manifest(
+            &cfg.join("skills.json"),
+            cfg,
+            home,
+            AcpExtensionScope::User,
+            &mut global_excludes,
+        ));
+    }
+    if let Some(home) = home {
+        filtered.extend(scan_skills(
+            &home.join(crate::agent::setup::AGENTS_SKILLS),
+            None,
+            AcpExtensionScope::User,
+        ));
+    }
+    if !global_excludes.is_empty() {
+        filtered.retain(|skill| !skill_matches_filter(skill, &global_excludes));
+    }
+    skills.extend(filtered);
+
     for plugin in plugins.iter().filter(|plugin| plugin.enabled) {
         skills.extend(scan_skills(
             &plugin.install_path.join("skills"),
@@ -521,7 +682,15 @@ fn skill_files(dir: &Path, depth: usize) -> Vec<PathBuf> {
 }
 
 fn scan_skills(dir: &Path, plugin: Option<&str>, scope: AcpExtensionScope) -> Vec<DiscoveredSkill> {
-    let mut found: Vec<DiscoveredSkill> = skill_files(dir, COMMAND_DEPTH)
+    scan_skills_files(skill_files(dir, COMMAND_DEPTH), plugin, scope)
+}
+
+fn scan_skills_files(
+    files: Vec<PathBuf>,
+    plugin: Option<&str>,
+    scope: AcpExtensionScope,
+) -> Vec<DiscoveredSkill> {
+    let mut found: Vec<DiscoveredSkill> = files
         .into_iter()
         .filter_map(|skill_file| {
             let text = fs::read_to_string(&skill_file).ok()?;
@@ -724,6 +893,110 @@ fn discover_plugins(user_dir: &Path, cwd: &Path) -> Vec<DiscoveredPlugin> {
                 short_name,
                 description,
                 enabled: true,
+                install_path: dir,
+            });
+        }
+    }
+
+    out.sort_by(|a, b| a.short_name.cmp(&b.short_name));
+    out
+}
+
+fn antigravity_config_dir(user_dir: &Path) -> PathBuf {
+    if user_dir
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("antigravity-cli"))
+    {
+        if let Some(parent) = user_dir.parent() {
+            return parent.join("config");
+        }
+    }
+    user_dir.to_path_buf()
+}
+
+fn antigravity_plugin_manifest(install_path: &Path) -> Option<(Option<String>, String, bool)> {
+    let manifest = [
+        install_path.join(".antigravity-plugin").join("plugin.json"),
+        install_path.join(".gemini-plugin").join("plugin.json"),
+        install_path.join("plugin.json"),
+        install_path.join(".claude-plugin").join("plugin.json"),
+    ]
+    .into_iter()
+    .find_map(|path| read_json(&path))?;
+    let name = manifest
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let description = manifest
+        .get("description")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
+    let disabled = manifest
+        .get("disabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    Some((name, description, disabled))
+}
+
+fn discover_antigravity_plugins(user_dir: Option<&Path>, cwd: &Path) -> Vec<DiscoveredPlugin> {
+    let config_dir = user_dir.map(antigravity_config_dir);
+    let mut enabled_overrides: HashMap<String, bool> = HashMap::new();
+    if let Some(ref cfg) = config_dir {
+        if let Some(plugins) = read_json(&cfg.join("config.json"))
+            .and_then(|root| root.get("plugins").and_then(Value::as_object).cloned())
+        {
+            for (dir_name, entry) in plugins {
+                if let Some(flag) = entry.get("enabled").and_then(Value::as_bool) {
+                    enabled_overrides.insert(dir_name.to_ascii_lowercase(), flag);
+                }
+            }
+        }
+    }
+
+    let mut roots = vec![cwd.join(".agents").join("plugins")];
+    if let Some(cfg) = config_dir {
+        roots.push(cfg.join("plugins"));
+    }
+
+    let mut out: Vec<DiscoveredPlugin> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for root in roots {
+        let Ok(entries) = fs::read_dir(&root) else {
+            continue;
+        };
+        let mut dirs: Vec<PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.is_dir())
+            .collect();
+        dirs.sort();
+        for dir in dirs {
+            let Some((manifest_name, description, default_disabled)) =
+                antigravity_plugin_manifest(&dir)
+            else {
+                continue;
+            };
+            let dir_name = dir
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let short_name = manifest_name.unwrap_or_else(|| dir_name.clone());
+            if short_name.is_empty() || !seen.insert(short_name.to_ascii_lowercase()) {
+                continue;
+            }
+            let enabled = enabled_overrides
+                .get(&dir_name.to_ascii_lowercase())
+                .copied()
+                .unwrap_or(!default_disabled);
+            out.push(DiscoveredPlugin {
+                key: format!("{short_name}@local"),
+                short_name,
+                description,
+                enabled,
                 install_path: dir,
             });
         }
@@ -1389,5 +1662,183 @@ mod tests {
             .extensions
             .iter()
             .any(|e| e.kind == AcpExtensionKind::Plugin && e.id == "other@mp"));
+    }
+
+    #[test]
+    fn antigravity_discovers_plugins_and_registers_namespaced_skills() {
+        let home = tempdir().unwrap();
+        let cwd = tempdir().unwrap();
+        let user_dir = home.path().join(".gemini").join("antigravity-cli");
+        let config_dir = home.path().join(".gemini").join("config");
+        let jig_dir = config_dir.join("plugins").join("jig");
+        let disabled_dir = config_dir.join("plugins").join("off-plugin");
+        fs::create_dir_all(&user_dir).unwrap();
+        fs::create_dir_all(jig_dir.join("skills").join("grill")).unwrap();
+        fs::create_dir_all(jig_dir.join("skills").join("jig-review")).unwrap();
+        fs::create_dir_all(disabled_dir.join("skills").join("secret")).unwrap();
+
+        fs::write(
+            jig_dir.join("plugin.json"),
+            r#"{"name":"jig","description":"Guardrails for AI coding agents"}"#,
+        )
+        .unwrap();
+        fs::write(
+            jig_dir.join("skills").join("grill").join("SKILL.md"),
+            "---\nname: grill\ndescription: Interview the user\ndisable-model-invocation: true\n---\nGrill body",
+        )
+        .unwrap();
+        fs::write(
+            jig_dir.join("skills").join("jig-review").join("SKILL.md"),
+            "---\nname: jig-review\ndescription: Review a diff\n---\nReview body",
+        )
+        .unwrap();
+        fs::write(
+            disabled_dir.join("plugin.json"),
+            r#"{"name":"off-plugin","description":"Turned off"}"#,
+        )
+        .unwrap();
+        fs::write(
+            disabled_dir.join("skills").join("secret").join("SKILL.md"),
+            "---\nname: secret\ndescription: Hidden skill\n---\nBody",
+        )
+        .unwrap();
+        fs::write(
+            config_dir.join("config.json"),
+            r#"{"plugins":{"off-plugin":{"enabled":false}}}"#,
+        )
+        .unwrap();
+
+        let runtime = [
+            AcpCommand {
+                name: "grill".into(),
+                description: "Interview the user".into(),
+                action: None,
+                source: Some("runtime".into()),
+            },
+            AcpCommand {
+                name: "jig-review".into(),
+                description: "Review a diff".into(),
+                action: None,
+                source: Some("runtime".into()),
+            },
+        ];
+
+        let built = build_with_user_dir(
+            crate::agent::of(AgentKind::Antigravity),
+            cwd.path(),
+            Some(&user_dir),
+            &ChatCaps::default(),
+            &[],
+            &[],
+            &runtime,
+        );
+
+        assert!(built.commands.iter().any(|c| c.name == "jig:grill"));
+        assert!(built.skills.paths.contains_key("jig:grill"));
+        assert!(built.extensions.iter().any(|e| {
+            e.kind == AcpExtensionKind::Skill
+                && e.name == "jig:grill"
+                && e.scope == AcpExtensionScope::Plugin
+                && e.enabled
+        }));
+        assert!(built.extensions.iter().any(|e| {
+            e.kind == AcpExtensionKind::Plugin && e.name == "jig" && e.enabled && !e.writable
+        }));
+        assert!(built.extensions.iter().any(|e| {
+            e.kind == AcpExtensionKind::Plugin && e.name == "off-plugin" && !e.enabled
+        }));
+        assert!(!built.commands.iter().any(|c| c.name == "off-plugin:secret"));
+        assert!(!built.skills.paths.contains_key("off-plugin:secret"));
+        assert!(
+            built.skills.descriptions.is_empty(),
+            "plugin skills already present in runtime commands should not be duplicated into prompt descriptions"
+        );
+    }
+
+    #[test]
+    fn antigravity_reads_global_and_workspace_skills_manifests_with_filters() {
+        let home = tempdir().unwrap();
+        let cwd = tempdir().unwrap();
+        let shared = tempdir().unwrap();
+        let user_dir = home.path().join(".gemini").join("antigravity-cli");
+        let config_dir = home.path().join(".gemini").join("config");
+        fs::create_dir_all(&user_dir).unwrap();
+        fs::create_dir_all(config_dir.join("skills").join("direct-user")).unwrap();
+        fs::create_dir_all(shared.path().join("teach")).unwrap();
+        fs::create_dir_all(shared.path().join("hidden-by-entry")).unwrap();
+        fs::create_dir_all(shared.path().join("hidden-global")).unwrap();
+        fs::create_dir_all(cwd.path().join(".claude").join("skills").join("kept")).unwrap();
+        fs::create_dir_all(cwd.path().join(".claude").join("skills").join("skipped")).unwrap();
+        fs::create_dir_all(cwd.path().join(".agents")).unwrap();
+
+        fs::write(
+            config_dir
+                .join("skills")
+                .join("direct-user")
+                .join("SKILL.md"),
+            "---\nname: direct-user\ndescription: Direct user skill\n---\nBody",
+        )
+        .unwrap();
+        for (dir, name) in [
+            (shared.path().join("teach"), "teach"),
+            (shared.path().join("hidden-by-entry"), "hidden-by-entry"),
+            (shared.path().join("hidden-global"), "hidden-global"),
+            (
+                cwd.path().join(".claude").join("skills").join("kept"),
+                "kept",
+            ),
+            (
+                cwd.path().join(".claude").join("skills").join("skipped"),
+                "skipped",
+            ),
+        ] {
+            fs::write(
+                dir.join("SKILL.md"),
+                format!("---\nname: {name}\ndescription: Skill {name}\n---\nBody"),
+            )
+            .unwrap();
+        }
+        fs::write(
+            config_dir.join("skills.json"),
+            serde_json::json!({
+                "entries": [{
+                    "path": shared.path().to_string_lossy().replace('\\', "/"),
+                    "exclude": ["hidden-by-entry"]
+                }],
+                "exclude": ["hidden-global"]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(
+            cwd.path().join(".agents").join("skills.json"),
+            r#"{"entries":[{"path":".claude/skills","include_only":["kept"]}]}"#,
+        )
+        .unwrap();
+
+        let built = build_with_user_dir(
+            crate::agent::of(AgentKind::Antigravity),
+            cwd.path(),
+            Some(&user_dir),
+            &ChatCaps::default(),
+            &[],
+            &[],
+            &[],
+        );
+
+        let skill_names: Vec<&str> = built
+            .extensions
+            .iter()
+            .filter(|e| e.kind == AcpExtensionKind::Skill && e.enabled)
+            .map(|e| e.name.as_str())
+            .collect();
+        assert!(skill_names.contains(&"direct-user"));
+        assert!(skill_names.contains(&"teach"));
+        assert!(skill_names.contains(&"kept"));
+        assert!(!skill_names.contains(&"hidden-by-entry"));
+        assert!(!skill_names.contains(&"hidden-global"));
+        assert!(!skill_names.contains(&"skipped"));
+        assert!(built.skills.paths.contains_key("teach"));
+        assert!(built.skills.paths.contains_key("kept"));
     }
 }

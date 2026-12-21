@@ -5,6 +5,7 @@ import { VButton, VMessage, VPopover, VTextarea } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { toggleAt, type MenuAction } from '../../../shared/lib/menuAction';
 import { describeError, saveTaskNote, useTaskNote } from '../../../entities/session';
+import DialogActions from '../../../shared/ui/DialogActions.vue';
 
 const props = defineProps<{ worktreeId: string; branch: string }>();
 
@@ -48,12 +49,10 @@ watch(
       <span class="heading">{{ t('taskNote.title', { branch }) }}</span>
       <VTextarea v-model="draft" rows="5" auto-resize :placeholder="t('taskNote.placeholder')" data-testid="task-note-text" autofocus />
       <span class="hint">{{ t('taskNote.hint') }}</span>
-      <VMessage v-if="error" severity="error" size="small" data-testid="task-note-error">{{ error }}</VMessage>
-      <div class="actions">
-        <VButton :label="t('taskNote.clear')" text severity="secondary" size="small" :disabled="busy || !note" data-testid="task-note-clear" @click="save('')" />
-        <VButton :label="t('taskNote.cancel')" text severity="secondary" size="small" @click="popover?.hide()" />
-        <VButton :label="t('taskNote.save')" type="submit" size="small" :disabled="busy" data-testid="task-note-save" />
-      </div>
+      <VMessage v-if="error" severity="error" data-testid="task-note-error">{{ error }}</VMessage>
+      <DialogActions :cancel-label="t('taskNote.cancel')" :confirm-label="t('taskNote.save')" submit focus="none" :busy="busy" confirm-testid="task-note-save" @cancel="popover?.hide()">
+        <template #start="{ size }"><VButton :label="t('taskNote.clear')" text severity="secondary" :size="size" :disabled="busy || !note" data-testid="task-note-clear" @click="save('')" /></template>
+      </DialogActions>
     </form>
   </VPopover>
 </template>
@@ -76,9 +75,4 @@ watch(
   font-size: var(--vr-font-size-xs);
 }
 
-.actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--vr-space-2);
-}
 </style>

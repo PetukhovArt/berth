@@ -277,7 +277,7 @@ onBeforeUnmount(() => {
       <p class="hint">{{ t('voice.models.linkHint') }}</p>
     </div>
 
-    <VMessage v-if="actionError" class="msg" severity="error" size="small" data-testid="voice-model-error">{{ actionError }}</VMessage>
+    <VMessage v-if="actionError" class="msg" severity="error" data-testid="voice-model-error">{{ actionError }}</VMessage>
 
     <div class="cards" data-testid="voice-model-list">
       <div v-for="model in filteredModels" :key="model.id" class="card" :data-active="model.id === activeModelId || undefined" :data-testid="`voice-model-card-${model.id}`">
@@ -385,13 +385,13 @@ onBeforeUnmount(() => {
           <span class="hint">{{ model.verifying ? t('voice.models.verifying') : t('voice.models.downloading', { percent: percentOf(model) }) }}</span>
         </div>
 
-        <VMessage v-if="model.error" class="msg" severity="warn" size="small">{{ t('voice.models.failed', { error: model.error }) }}</VMessage>
+        <VMessage v-if="model.error" class="msg" severity="warn">{{ t('voice.models.failed', { error: model.error }) }}</VMessage>
 
         <div v-if="testingId === model.id" class="test-output" data-testid="voice-model-test-output">
           <p v-if="testState === 'loading'" class="hint">{{ t('voice.models.testLoading') }}</p>
           <p v-else-if="testState === 'listening'" class="hint">{{ t('voice.models.testing') }}</p>
           <p v-else-if="testState === 'processing'" class="hint">{{ t('voice.models.testProcessing') }}</p>
-          <VMessage v-if="testError" class="msg" severity="error" size="small">{{ testError }}</VMessage>
+          <VMessage v-if="testError" class="msg" severity="error">{{ testError }}</VMessage>
           <p v-else-if="testTranscript !== null" class="test-text">
             {{ testTranscript ? t('voice.models.testResult', { text: testTranscript }) : t('voice.models.testEmpty') }}
           </p>
@@ -401,8 +401,8 @@ onBeforeUnmount(() => {
       <p v-if="!filteredModels.length" class="hint">{{ t('voice.models.none') }}</p>
     </div>
 
-    <VMessage v-if="state?.wake.error" class="msg" severity="warn" size="small">{{ t('voice.models.wakeFailed', { error: state.wake.error }) }}</VMessage>
-    <VMessage v-if="state?.vad.error" class="msg" severity="warn" size="small">{{ t('voice.models.vadFailed', { error: state.vad.error }) }}</VMessage>
+    <VMessage v-if="state?.wake.error" class="msg" severity="warn">{{ t('voice.models.wakeFailed', { error: state.wake.error }) }}</VMessage>
+    <VMessage v-if="state?.vad.error" class="msg" severity="warn">{{ t('voice.models.vadFailed', { error: state.vad.error }) }}</VMessage>
 
     <div class="footer">
       <template v-if="state && !state.wake.ready">

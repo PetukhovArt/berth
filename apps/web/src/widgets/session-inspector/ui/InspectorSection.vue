@@ -5,7 +5,7 @@ defineProps<{ title: string; meta?: string; testid: string }>();
 <template>
   <section class="section" :aria-label="title" :data-testid="testid">
     <header class="head">
-      <h3 class="title">{{ title }}</h3>
+      <h3 class="title vr-truncate">{{ title }}</h3>
       <span v-if="meta" class="meta">{{ meta }}</span>
       <slot name="action" />
     </header>
@@ -31,14 +31,10 @@ defineProps<{ title: string; meta?: string; testid: string }>();
 
 .title {
   flex: 1;
-  min-width: 0;
   margin: 0;
-  overflow: hidden;
   font-size: var(--vr-font-size-xs);
   font-weight: 600;
   color: var(--vr-color-text-muted);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .meta {

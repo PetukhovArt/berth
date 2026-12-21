@@ -32,7 +32,7 @@ function chips(rule: ShownRule): string[] {
   <div class="list" data-testid="rule-list">
     <section v-for="group in groups" :key="group.id" class="group" :data-group="group.id" data-testid="rule-list-group">
       <header class="head">
-        <component :is="group.personal ? UserRound : Layers" :size="13" class="muted" />
+        <component :is="group.personal ? UserRound : Layers" :size="14" class="muted" />
         <span class="title">{{ group.personal ? t('rules.personal') : group.title }}</span>
         <span v-if="group.personal" class="note">{{ t('rules.onlyYou') }}</span>
         <span v-for="project in group.projects" v-else :key="project" class="chip">{{ project }}</span>
@@ -50,18 +50,18 @@ function chips(rule: ShownRule): string[] {
       >
         <span class="row-body">
           <span class="row-head">
-            <span class="name">{{ rule.name }}</span>
+            <span class="name vr-truncate">{{ rule.name }}</span>
             <RuleStatus :badge="ruleBadge(rule)" />
             <span v-if="live.has(rule.key)" class="live" data-testid="rule-list-live"><span class="dot" />{{ t('rules.live.lane') }}</span>
             <ChevronRight :size="12" class="subtle" />
           </span>
           <span v-if="live.has(rule.key) && liveStep(rule)" class="steps">
-            <span class="step current" :style="{ '--state': STATE_COLOR.waiting }" data-testid="rule-list-live-step"><component :is="STATE_ICON.waiting" :size="11" class="state-icon" />{{ liveStep(rule) }}</span>
+            <span class="step current" :style="{ '--state': STATE_COLOR.waiting }" data-testid="rule-list-live-step"><component :is="STATE_ICON.waiting" :size="12" class="state-icon" />{{ liveStep(rule) }}</span>
           </span>
           <span v-else class="steps">
-            <span class="step trigger"><Zap :size="11" class="muted" />{{ triggerOf(rule.ast).on }}</span>
+            <span class="step trigger"><Zap :size="12" class="muted" />{{ triggerOf(rule.ast).on }}</span>
             <template v-for="(chip, index) in chips(rule)" :key="index">
-              <ChevronRight :size="10" class="subtle" />
+              <ChevronRight :size="12" class="subtle" />
               <span class="step">{{ chip }}</span>
             </template>
           </span>
@@ -137,12 +137,8 @@ function chips(rule: ShownRule): string[] {
 
 .name {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
   font-size: var(--vr-font-size-sm);
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .steps {

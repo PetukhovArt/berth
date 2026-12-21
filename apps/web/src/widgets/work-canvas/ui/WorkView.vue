@@ -9,7 +9,7 @@ import type { Turn } from '../../../entities/work';
 import { openUrl, useConnectors } from '../../../shared/api/connectors/api';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { RefreshCw, Scan } from '../../../shared/ui/icons';
-import { VButton, VMessage, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VMessage, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { layoutWork, TURN_COLOR, type WorkNodeData } from '../lib/layout';
 import { useWorkMap } from '../model/workMap';
 import WorkNode from './WorkNode.vue';
@@ -58,14 +58,14 @@ function open(data: WorkNodeData) {
       </span>
       <span class="spacer" />
       <span v-if="updatedAt" class="subtle vr-wide-only" data-testid="work-updated">{{ t('work.updated', { time: formatTime(updatedAt) }) }}</span>
-      <VButton v-tooltip="t('work.fit')" text severity="secondary" size="small" :aria-label="t('work.fit')" data-testid="work-fit" @click="fitView(FIT)">
+      <VIconButton :label="t('work.fit')" data-testid="work-fit" @click="fitView(FIT)">
         <template #icon><Scan :size="14" /></template>
-      </VButton>
+      </VIconButton>
       <VButton severity="secondary" size="small" :label="t('work.refresh')" :aria-label="t('work.refresh')" :loading="loading" data-testid="work-refresh" @click="refresh()">
-        <template #icon><RefreshCw :size="13" /></template>
+        <template #icon><RefreshCw :size="14" /></template>
       </VButton>
     </div>
-    <VMessage v-if="failure" severity="error" size="small" data-testid="work-failed">{{ t('work.failed', { message: failure }) }}</VMessage>
+    <VMessage v-if="failure" severity="error" data-testid="work-failed">{{ t('work.failed', { message: failure }) }}</VMessage>
     <p v-if="empty" class="subtle empty" data-testid="work-empty">{{ t('work.empty') }}</p>
     <VueFlow
       :id="FLOW_ID"

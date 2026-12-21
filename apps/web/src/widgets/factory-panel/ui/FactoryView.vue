@@ -54,13 +54,13 @@ function why(item: FactoryItem): string {
       <VButton text severity="secondary" size="small" :label="t('factory.preview.demo')" data-testid="factory-open-preview" @click="previewActive = true" />
       <span v-if="updatedAt" class="muted vr-wide-only" data-testid="factory-updated">{{ t('factory.updated', { time: formatTime(updatedAt) }) }}</span>
       <VButton v-if="!monitor" severity="secondary" size="small" :label="t('factory.refresh')" :loading="loading" data-testid="factory-refresh" @click="refresh()">
-        <template #icon><RefreshCw :size="13" /></template>
+        <template #icon><RefreshCw :size="14" /></template>
       </VButton>
     </div>
-    <VMessage v-if="failure" severity="error" size="small" data-testid="factory-failed">{{ t('factory.failed', { message: failure }) }}</VMessage>
+    <VMessage v-if="failure" severity="error" data-testid="factory-failed">{{ t('factory.failed', { message: failure }) }}</VMessage>
     <FactoryMonitor v-if="monitor" :items="items" @refresh="refresh" />
     <div v-else class="body">
-      <VMessage v-for="error in data?.errors ?? []" :key="error" severity="warn" size="small" data-testid="factory-hub-error">{{ error }}</VMessage>
+      <VMessage v-for="error in data?.errors ?? []" :key="error" severity="warn" data-testid="factory-hub-error">{{ error }}</VMessage>
       <p v-if="empty" class="muted pad" data-testid="factory-empty">{{ t('factory.empty') }}</p>
       <template v-if="data">
         <section v-if="data.waiting.length" class="group" data-testid="factory-waiting">
@@ -68,9 +68,9 @@ function why(item: FactoryItem): string {
           <ul class="rows">
             <li v-for="item in data.waiting" :key="item.key">
               <VRowButton :data-key="item.key" data-testid="factory-item" @click="openChannelFor(item.key)">
-                <template #leading><CircleQuestionMark :size="13" class="ask" /></template>
+                <template #leading><CircleQuestionMark :size="14" class="ask" /></template>
                 <span class="key">{{ item.key }}</span>
-                <span class="why">{{ why(item) }}</span>
+                <span class="why vr-truncate">{{ why(item) }}</span>
                 <template #trailing><span class="meta">
                   <VTag :value="item.state" severity="secondary" rounded />
                   <span class="muted">{{ formatRelative(item.updated_at, 'short') }}</span>
@@ -97,7 +97,7 @@ function why(item: FactoryItem): string {
         <section v-if="data.roles.length" class="group" data-testid="factory-roles">
           <h3 class="heading">{{ t('factory.roles') }}</h3>
           <div v-for="role in data.roles" :key="role.role" class="role" :data-role="role.role">
-            <span class="name">{{ role.role }}</span>
+            <span class="name vr-truncate">{{ role.role }}</span>
             <span class="bar" aria-hidden="true"><span class="fill" :style="{ width: logShare(role.median_ms) }" /></span>
             <span class="muted">{{ minutes(role.median_ms) }}</span>
             <span class="muted">{{ tokenLabel(role.median_tokens) }}</span>
@@ -111,7 +111,7 @@ function why(item: FactoryItem): string {
             <li v-for="outlier in data.outliers" :key="`${outlier.run}-${outlier.at}`">
               <VRowButton v-tooltip="t('factory.openRun', { run: outlier.run })" :data-run="outlier.run" data-testid="factory-outlier" @click="openChannelFor(outlier.key)">
                 <span class="key">{{ outlier.key }}</span>
-                <span class="why">{{ outlier.stage ?? outlier.role }}</span>
+                <span class="why vr-truncate">{{ outlier.stage ?? outlier.role }}</span>
                 <template #trailing><span class="meta">
                   <span class="factor">{{ factor(outlier) }}</span>
                   <span class="muted">{{ minutes(outlier.duration_ms) }}</span>
@@ -194,11 +194,8 @@ function why(item: FactoryItem): string {
 }
 
 .why {
-  overflow: hidden;
   margin-left: var(--vr-space-2);
   color: var(--vr-color-text-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .ask {
@@ -244,10 +241,7 @@ function why(item: FactoryItem): string {
 
 .name {
   justify-self: start;
-  overflow: hidden;
   font-size: var(--vr-font-size-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .bar {

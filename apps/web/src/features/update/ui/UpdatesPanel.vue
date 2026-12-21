@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SettingLabel from '../../../shared/ui/SettingLabel.vue';
+import SettingField from '../../../shared/ui/SettingField.vue';
 import { computed, onMounted } from 'vue';
 import { RefreshCw, RotateCw } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
@@ -28,22 +28,12 @@ onMounted(() => void loadVersions());
 </script>
 
 <template>
-  <div class="row vr-field" data-testid="updates-current">
-    <div class="meta">
-      <SettingLabel :label="t('update.versions.current')" :details="t('update.versions.currentHint')" />
-    </div>
-    <div class="control">
-      <span class="value" data-testid="updates-current-version">{{ currentVersion ?? t(unmanagedDevBuild ? 'update.versions.devBuild' : 'update.versions.unknown') }}</span>
-    </div>
-  </div>
-  <div class="row vr-field" data-testid="updates-latest">
-    <div class="meta">
-      <SettingLabel :label="t('update.versions.latest')" :details="t('update.versions.latestHint')" />
-    </div>
-    <div class="control">
-      <span class="value" :class="{ danger: latestVersion.state === 'failed' }" :data-state="latestVersion.state" data-testid="updates-latest-version">{{ latestText }}</span>
-    </div>
-  </div>
+  <SettingField :label="t('update.versions.current')" :details="t('update.versions.currentHint')" data-testid="updates-current">
+    <span class="value" data-testid="updates-current-version">{{ currentVersion ?? t(unmanagedDevBuild ? 'update.versions.devBuild' : 'update.versions.unknown') }}</span>
+  </SettingField>
+  <SettingField :label="t('update.versions.latest')" :details="t('update.versions.latestHint')" data-testid="updates-latest">
+    <span class="value" :class="{ danger: latestVersion.state === 'failed' }" :data-state="latestVersion.state" data-testid="updates-latest-version">{{ latestText }}</span>
+  </SettingField>
   <div v-if="updateAction" class="row vr-field" data-testid="updates-action">
     <div class="meta">
       <p class="description">{{ t('update.chip.updateHint') }}</p>

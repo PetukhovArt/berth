@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue';
 import { Plus, Save, Trash2 } from '../../../shared/ui/icons';
-import { VButton, VInputText, VMessage } from '../../../shared/ui/kit';
+import { VButton, VInputText, VMessage, VIconButton } from '../../../shared/ui/kit';
 import { isDesktop } from '../../../bridge';
 import { describeError } from '../../../shared/api/connectors/api';
 import { useSettings } from '../../../shared/config/settings/store';
@@ -116,9 +116,9 @@ async function saveShared() {
         <div v-for="row in personalRows" :key="row.term" class="entry">
           <span class="entry-term">{{ row.term }}</span>
           <span class="entry-aliases">{{ row.aliases }}</span>
-          <VButton class="entry-remove" size="small" severity="secondary" text :aria-label="t('voice.dictionary.remove')" @click="removePersonal(row.term)">
+          <VIconButton class="entry-remove" :label="t('voice.dictionary.remove')" @click="removePersonal(row.term)">
             <template #icon><Trash2 :size="14" /></template>
-          </VButton>
+          </VIconButton>
         </div>
       </div>
       <p v-else class="hint">{{ t('voice.dictionary.empty') }}</p>
@@ -128,7 +128,7 @@ async function saveShared() {
       <h3>{{ t('voice.dictionary.sharedTitle') }}</h3>
       <template v-if="activeRepoDir">
         <p class="hint">{{ t('voice.dictionary.sharedHint', { path: sharedPath }) }}</p>
-        <VMessage v-if="sharedError" severity="warn" size="small">{{ sharedError }}</VMessage>
+        <VMessage v-if="sharedError" severity="warn">{{ sharedError }}</VMessage>
         <div class="add-row">
           <VInputText v-model="newSharedTerm" class="term-input" :placeholder="t('voice.dictionary.termPlaceholder')" data-testid="voice-shared-term" @keydown.enter="addShared" />
           <VInputText v-model="newSharedAliases" class="aliases-input" :placeholder="t('voice.dictionary.aliasesPlaceholder')" data-testid="voice-shared-aliases" @keydown.enter="addShared" />
@@ -140,9 +140,9 @@ async function saveShared() {
           <div v-for="entry in sharedEntries" :key="entry.term" class="entry">
             <span class="entry-term">{{ entry.term }}</span>
             <span class="entry-aliases">{{ entry.aliases.join(', ') }}</span>
-            <VButton class="entry-remove" size="small" severity="secondary" text :aria-label="t('voice.dictionary.remove')" @click="removeShared(entry.term)">
+            <VIconButton class="entry-remove" :label="t('voice.dictionary.remove')" @click="removeShared(entry.term)">
               <template #icon><Trash2 :size="14" /></template>
-            </VButton>
+            </VIconButton>
           </div>
         </div>
         <p v-else class="hint">{{ t('voice.dictionary.empty') }}</p>

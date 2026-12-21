@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { X } from '../../../shared/ui/icons';
-import { VButton, VInputText, VListbox, VMessage, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VInputText, VListbox, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import ErrorInline from '../../../shared/ui/ErrorInline.vue';
 import { describeError, jiraSearch, reloadWhenRecovered, type JiraIssueSummary } from '../../../shared/api/connectors/api';
 import { t, useI18n } from '../../../shared/lib/i18n/i18n';
 import { PersonAvatar, PriorityMark, StatusChip, TypeIcon } from '../../../entities/jira-issue';
@@ -270,12 +271,12 @@ onMounted(() => void load(false));
               @keydown.esc.prevent="editing = null"
               @blur="commitEdit"
             />
-            <span v-else class="filter-row">
+            <span v-else class="filter-row vr-reveal-host">
               <span v-tooltip="jqlOf(option.value)" class="filter-name" @dblclick="startRename(filterOf(option.value))">{{ option.label }}</span>
-              <VButton v-tooltip="t('common.rename')" class="reveal vr-reveal" size="small" text severity="secondary" label="✎" :aria-label="t('jira.list.renameFilter')" @click.stop="startRename(filterOf(option.value))" />
-              <VButton v-tooltip="t('common.delete')" class="reveal vr-reveal" size="small" text severity="secondary" :aria-label="t('jira.list.deleteFilter')" @click.stop="removeFilter(filterOf(option.value))">
+              <VButton v-tooltip="t('common.rename')" class="vr-reveal" size="small" text severity="secondary" label="✎" :aria-label="t('jira.list.renameFilter')" @click.stop="startRename(filterOf(option.value))" />
+              <VIconButton :tip="t('common.delete')" class="vr-reveal" :label="t('jira.list.deleteFilter')" @click.stop="removeFilter(filterOf(option.value))">
                 <template #icon><X :size="14" /></template>
-              </VButton>
+              </VIconButton>
             </span>
           </template>
         </VListbox>
@@ -328,14 +329,9 @@ onMounted(() => void load(false));
         </div>
 
         <div class="body">
-          <VMessage v-if="error" class="error" severity="error" size="small" data-testid="jira-error">
-            <span class="error-row">
-              <span class="error-text">{{ error }}</span>
-              <VButton :label="t('common.retry')" size="small" severity="secondary" @click="load(issues.length > 0)" />
-            </span>
-          </VMessage>
+          <ErrorInline v-if="error" :message="error" data-testid="jira-error" @retry="load(issues.length > 0)" />
           <Skeleton v-if="loading" :rows="10" />
-          <div v-else-if="!issues.length && !error" class="empty">{{ t('jira.list.empty') }}</div>
+          <div v-else-if="!issues.length && !error" class="empty vr-empty">{{ t('jira.list.empty') }}</div>
           <table v-else-if="issues.length" class="table">
             <colgroup>
               <col class="c-type" />
@@ -447,32 +443,6 @@ onMounted(() => void load(false));
   min-width: 0;
 }
 
-.filter-row .reveal {
-  opacity: 0;
-}
-
-.filter-row:hover .reveal,
-.filter-row:focus-within .reveal {
-  opacity: 1;
-}
-
-.error {
-  margin: var(--vr-space-4);
-}
-
-.error-row {
-  display: flex;
-  align-items: center;
-  gap: var(--vr-space-3);
-  width: 100%;
-}
-
-.error-text {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 .rename {
   width: 100%;
 }
@@ -548,8 +518,6 @@ onMounted(() => void load(false));
 
 .empty {
   padding: var(--vr-space-6);
-  color: var(--vr-color-text-muted);
-  text-align: center;
 }
 
 .table {

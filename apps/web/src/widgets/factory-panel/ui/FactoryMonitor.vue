@@ -7,7 +7,7 @@ import { loadRouter, newTarget, ROUTE_KINDS, saveRouter, setStageChain, type Cha
 import { openSettings } from '../../../shared/model/nav';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from '../../../shared/ui/icons';
-import { VButton, VMessage, VSelect, VTag, VToggleSwitch } from '../../../shared/ui/kit';
+import { VButton, VMessage, VSelect, VTag, VToggleSwitch, VIconButton } from '../../../shared/ui/kit';
 import { useIntakes, type FactoryProjectConfig } from '../model/intake';
 import { selectedProject } from '../model/preview';
 import type { FactoryItem } from '../model/factory';
@@ -281,7 +281,7 @@ function openRouterSettings() {
       </header>
       <p v-if="error || !entry || !roles.length" class="empty-msg">{{ error || t(entry ? 'factory.control.noRoles' : 'factory.control.missing') }}</p>
       <template v-else>
-        <VMessage v-if="project?.problem" severity="warn" size="small" class="banner">{{ project.problem }}</VMessage>
+        <VMessage v-if="project?.problem" severity="warn" class="banner">{{ project.problem }}</VMessage>
         <div class="workspace">
           <div class="board">
             <VueFlow :id="flowId" :nodes="graph.nodes" :edges="graph.edges" fit-view-on-init :min-zoom=".1" :nodes-draggable="false" :nodes-connectable="false" :delete-key-code="null" @nodes-initialized="fit" @pane-click="selectedStageId = null" @node-click="selectedStageId = $event.node.id">
@@ -314,40 +314,40 @@ function openRouterSettings() {
                 <small>{{ t(`factory.control.routeSource_${selectedStage.route.source}`) }}</small>
               </div>
 
-              <label v-if="selectedStage.isPreReview" class="field">
+              <label v-if="selectedStage.isPreReview" class="vr-form-field">
                 <span>{{ t('factory.preview.reviewer') }}</span>
-                <VSelect v-model="preReviewExecutor" :options="reviewerOptions" option-label="label" option-value="value" size="small" data-testid="factory-stage-executor" />
+                <VSelect v-model="preReviewExecutor" :options="reviewerOptions" option-label="label" option-value="value" data-testid="factory-stage-executor" />
               </label>
 
               <template v-if="!selectedStage.isPreReview || preReviewExecutor === 'cli'">
                 <div class="chain-head">
                   <span>{{ t('factory.control.stageChain') }}</span>
                   <VButton size="small" text :label="t('factory.control.addTarget')" data-testid="factory-stage-add-target" @click="stageChain.push(newTarget())">
-                    <template #icon><Plus :size="13" /></template>
+                    <template #icon><Plus :size="14" /></template>
                   </VButton>
                 </div>
                 <p v-if="!stageChain.length" class="muted">{{ t('factory.control.stageInherits') }}</p>
                 <div v-for="(target, index) in stageChain" :key="index" class="target-card" :data-testid="'factory-stage-target-' + index">
                   <div class="target-top">
                     <span class="muted">#{{ index + 1 }}</span>
-                    <VSelect :model-value="target.kind" :options="kindOptions" option-label="label" option-value="value" size="small" :aria-label="t('factory.preview.agent')" @update:model-value="stageChain[index] = newTarget($event)" />
-                    <VButton size="small" text severity="secondary" :disabled="index === 0" :aria-label="t('router.moveUp')" @click="moveTarget(index, -1)">
-                      <template #icon><ArrowUp :size="13" /></template>
-                    </VButton>
-                    <VButton size="small" text severity="secondary" :disabled="index === stageChain.length - 1" :aria-label="t('router.moveDown')" @click="moveTarget(index, 1)">
-                      <template #icon><ArrowDown :size="13" /></template>
-                    </VButton>
-                    <VButton size="small" text severity="secondary" :aria-label="t('router.remove')" @click="stageChain.splice(index, 1)">
-                      <template #icon><Trash2 :size="13" /></template>
-                    </VButton>
+                    <VSelect :model-value="target.kind" :options="kindOptions" option-label="label" option-value="value" :aria-label="t('factory.preview.agent')" @update:model-value="stageChain[index] = newTarget($event)" />
+                    <VIconButton :disabled="index === 0" :label="t('router.moveUp')" @click="moveTarget(index, -1)">
+                      <template #icon><ArrowUp :size="14" /></template>
+                    </VIconButton>
+                    <VIconButton :disabled="index === stageChain.length - 1" :label="t('router.moveDown')" @click="moveTarget(index, 1)">
+                      <template #icon><ArrowDown :size="14" /></template>
+                    </VIconButton>
+                    <VIconButton :label="t('router.remove')" @click="stageChain.splice(index, 1)">
+                      <template #icon><Trash2 :size="14" /></template>
+                    </VIconButton>
                   </div>
                   <LaunchChoiceSelect :model-value="target.model" :harness="target.kind" field="model" @update:model-value="target.model = $event ?? ''" />
                   <LaunchChoiceSelect :model-value="target.effort" :harness="target.kind" :model="target.model" field="effort" @update:model-value="target.effort = $event ?? ''" />
                 </div>
               </template>
 
-              <VMessage v-if="routerError" severity="error" size="small">{{ routerError }}</VMessage>
-              <VMessage v-if="routerSaved" severity="success" size="small">{{ t('factory.control.stageSaved') }}</VMessage>
+              <VMessage v-if="routerError" severity="error">{{ routerError }}</VMessage>
+              <VMessage v-if="routerSaved" severity="success">{{ t('factory.control.stageSaved') }}</VMessage>
               <div class="inspector-actions">
                 <VButton size="small" :label="t('common.save')" :loading="routerBusy" data-testid="factory-stage-save" @click="saveStageRoute" />
                 <VButton v-if="stageChain.length || (selectedStage.isPreReview && preReviewExecutor !== 'cli')" size="small" text severity="secondary" :label="t('factory.control.resetStage')" :disabled="routerBusy" data-testid="factory-stage-reset" @click="resetStageRoute" />
@@ -385,7 +385,7 @@ function openRouterSettings() {
 
 <style scoped>
 .monitor { display: flex; flex-direction: column; min-height: 0; flex: 1; background: var(--vr-color-canvas); color: var(--vr-color-text); font-size: var(--vr-font-size-sm); }
-.expanded { position: fixed; inset: 0; z-index: 900; }
+.expanded { position: fixed; inset: 0; z-index: var(--vr-z-panel); }
 header, footer { display: flex; align-items: center; flex-wrap: wrap; gap: var(--vr-space-3); padding: var(--vr-space-3); background: var(--vr-color-surface); border-bottom: 1px solid var(--vr-color-border); }
 footer { border-bottom: 0; border-top: 1px solid var(--vr-color-border); max-height: 20%; overflow: auto; }
 .spacer { flex: 1; }
@@ -409,8 +409,6 @@ footer { border-bottom: 0; border-top: 1px solid var(--vr-color-border); max-hei
 .current-route { display: grid; gap: var(--vr-space-1); padding: var(--vr-space-2) var(--vr-space-3); border: 1px solid var(--vr-color-border); border-radius: var(--vr-radius-sm); background: var(--vr-color-canvas); }
 .current-route > span { font-size: var(--vr-font-size-xs); color: var(--vr-color-text-muted); }
 .current-route > strong { font-family: var(--vr-font-mono); font-size: var(--vr-font-size-xs); }
-.field { display: flex; flex-direction: column; gap: var(--vr-space-1); }
-.field > span { font-size: var(--vr-font-size-xs); color: var(--vr-color-text-muted); }
 .chain-head { display: flex; align-items: center; justify-content: space-between; gap: var(--vr-space-2); font-size: var(--vr-font-size-xs); color: var(--vr-color-text-muted); }
 .target-card { display: flex; flex-direction: column; gap: var(--vr-space-2); padding: var(--vr-space-2); border: 1px solid var(--vr-color-border); border-radius: var(--vr-radius-sm); background: var(--vr-color-canvas); }
 .target-top { display: flex; align-items: center; gap: var(--vr-space-1); }

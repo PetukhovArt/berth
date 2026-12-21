@@ -4,7 +4,7 @@ import { AGENT_KIND_LABEL } from '../../../entities/session';
 import { activeSessionView, activeSessionViewId, removeSessionView, saveSessionView, sessionLayout, sessionFilters, sessionFilterCount as filterCount, sessionQuickFilters, sessionViews, treeQuery, workspaceSessionLayout, VIEW_AGENTS, VIEW_GROUPS, VIEW_ORDERS, VIEW_STATUSES, type SessionView } from '../../../features/work-tree';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { Pencil, SlidersHorizontal } from '../../../shared/ui/icons';
-import { VButton, VCheckbox, VInputText, VPopover, VSelect, VSelectButton, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VCheckbox, VInputText, VPopover, VSelect, VSelectButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 
 
 import MultiFilterSelect from '../../../shared/ui/MultiFilterSelect.vue';
@@ -88,11 +88,11 @@ function remove() {
   <div class="session-controls" data-testid="session-view-controls">
     <div class="controls-heading">
       <strong>{{ t('workbench.sessionView.filters') }}</strong>
-      <VButton v-if="activeSessionView.name" text severity="secondary" size="small" :aria-label="t('workbench.sessionView.settings')" :aria-expanded="!!draft" data-testid="session-view-settings" @click="edit">
+      <VIconButton v-if="activeSessionView.name" :label="t('workbench.sessionView.settings')" :aria-expanded="!!draft" data-testid="session-view-settings" @click="edit">
         <template #icon><Pencil :size="14" /></template>
-      </VButton>
+      </VIconButton>
     </div>
-    <VInputText v-if="workspace" ref="queryInput" v-model="treeQuery" class="filter-field" size="small" :placeholder="t('common.search')" :aria-label="t('workbench.viewSearch', { view: t('workbench.focus.all') })" data-testid="tree-filter" />
+    <VInputText v-if="workspace" ref="queryInput" v-model="treeQuery" class="filter-field" :placeholder="t('common.search')" :aria-label="t('workbench.viewSearch', { view: t('workbench.focus.all') })" data-testid="tree-filter" />
     <VSelect :model-value="activeSessionView.id" :options="views" class="filter-field" option-label="label" option-value="value" :aria-label="t('workbench.sessionView.savedViews')" data-testid="session-saved-view" @update:model-value="selectView" />
     <div class="filter-options">
       <MultiFilterSelect class="filter-field" :model-value="sessionFilters.statuses" @update:model-value="setFilter('statuses', $event)" :options="statusOptions" :placeholder="t('workbench.sessionView.allStatuses')" :aria-label="t('workbench.sessionView.status')" data-testid="session-quick-status" />

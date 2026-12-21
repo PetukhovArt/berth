@@ -38,8 +38,12 @@
     "$type": "dimension",
     "sidebar": { "$value": "300px" }, "meta": { "$value": "280px" }, "avatar": { "$value": "36px" }, "avatar-sm": { "$value": "24px" }, "row": { "$value": "32px" }, "control": { "$value": "28px" }, "column": { "$value": "780px" }, "touch": { "$value": "44px" }, "row-touch": { "$value": "40px" }, "icon-touch": { "$value": "40px" }
   },
+  "z": {
+    "$type": "number",
+    "panel": { "$value": 900 }, "overlay": { "$value": 1000 }, "toast": { "$value": 1100 }, "modal": { "$value": 2000 }
+  },
   "font": {
-    "scale": { "$type": "number", "$value": 1 },
+    "scale":{ "$type": "number", "$value": 1 },
     "family": { "$type": "fontFamily", "$value": "'Wix Madefor Text Variable', 'Wix Madefor Text', 'Segoe UI', sans-serif" },
     "mono": { "$type": "fontFamily", "$value": "'JetBrains Mono Variable', 'JetBrains Mono', Consolas, monospace" },
     "size": {

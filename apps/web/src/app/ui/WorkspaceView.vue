@@ -27,12 +27,12 @@ import { reviveFactory } from '../../entities/factory';
 import { reviveApp } from '../../entities/app';
 import { reviveIssue } from '../../entities/jira-issue';
 import { VoiceIndicator } from '../../features/voice-input';
+import { isDesktop } from '../../bridge';
 
 const SettingsView = defineAsyncComponent(() => import('../../pages/settings').then((m) => m.SettingsView));
 const ConfluenceView = defineAsyncComponent(() => import('../../pages/confluence').then((m) => m.ConfluenceView));
 const JiraView = defineAsyncComponent(() => import('../../pages/jira').then((m) => m.JiraView));
 
-const inTauri = '__TAURI_INTERNALS__' in window;
 const mobile = useIsPhone();
 const visibleView = computed<View>(() => view.value.kind === 'settings' && !mobile.value && settingsPreview.value === 'dialog' ? viewBeforeSettings.value ?? { kind: 'agents' } : view.value);
 const berth = useBerth();
@@ -81,10 +81,10 @@ watch(
 
 <template>
   <div class="shell">
-    <TitleBar v-if="inTauri" @console="showWorkspaceConsole" />
+    <TitleBar v-if="isDesktop" @console="showWorkspaceConsole" />
     <div class="body" :data-mobile="mobile" :data-first-run="firstRun || launching">
       <Sidebar v-if="!mobile && !firstRun && !launching">
-        <template v-if="!inTauri && berth" #console>
+        <template v-if="!isDesktop && berth" #console>
           <WorkspaceSwitcher console compact @console="showWorkspaceConsole" />
         </template>
       </Sidebar>
@@ -98,15 +98,15 @@ watch(
         <SettingsView v-if="view.kind === 'settings'" />
       </main>
       <MobileNav v-if="mobile" class="mobile-nav" />
-      <AttentionToasts v-if="inTauri" />
+      <AttentionToasts v-if="isDesktop" />
     </div>
     <WorkspaceConsole v-if="berth" v-model:visible="consoleVisible" @dismiss="restoreConsoleFocus" />
     <SearchPopup />
     <UnsavedDialog />
-    <UpdateDialog v-if="inTauri" />
-    <ReleaseDialog v-if="inTauri" />
-    <ChangesDialog v-if="inTauri" />
-    <CleanupDialog v-if="inTauri" />
+    <UpdateDialog v-if="isDesktop" />
+    <ReleaseDialog v-if="isDesktop" />
+    <ChangesDialog v-if="isDesktop" />
+    <CleanupDialog v-if="isDesktop" />
     <HotHost />
     <VoiceIndicator />
     <Transition name="palette">

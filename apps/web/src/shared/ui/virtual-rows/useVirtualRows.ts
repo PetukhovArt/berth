@@ -39,6 +39,7 @@ export function useVirtualRows<T>(opts: Options<T>) {
   const layout = computed(() => rowLayout(opts.items.value, opts.key, (key, row) => sizes.value.get(key) ?? opts.estimate(row), opts.gap ?? 0));
   const active = computed(() => opts.items.value.length > 40 && !selecting.value && !opts.all?.());
   const stickToEnd = () => !selecting.value && opts.stickToEnd?.();
+  const startsAtEnd = stickToEnd();
 
   function sync() {
     const root = opts.root.value;
@@ -54,7 +55,7 @@ export function useVirtualRows<T>(opts: Options<T>) {
     const indices = new Set<number>();
     const overscan = Math.max(160, height.value * 0.6);
     const endOffset = Math.max(0, total - height.value);
-    const offset = Math.min(top.value ?? (stickToEnd() ? endOffset : 0), endOffset);
+    const offset = Math.min(top.value ?? (startsAtEnd ? endOffset : 0), endOffset);
     const start = active.value ? at(offset - overscan) : 0;
     const end = active.value ? Math.min(items.length, at(offset + height.value + overscan) + 1) : items.length;
     for (let i = start; i < end; i++) indices.add(i);
@@ -75,7 +76,7 @@ export function useVirtualRows<T>(opts: Options<T>) {
 
   watch(layout, (next, prev) => {
     for (const key of sizes.value.keys()) if (!next.byKey.has(key)) sizes.value.delete(key);
-    if (!box || !box.clientHeight || target.value !== undefined) return;
+    if (!box || target.value !== undefined) return;
     const stick = stickToEnd();
     const anchor = reading && Math.abs(box.scrollTop - reading.scroll) <= 1 ? reading : undefined;
     const held = anchor && prev.byKey.get(anchor.key);
@@ -85,6 +86,7 @@ export function useVirtualRows<T>(opts: Options<T>) {
     const j = key !== undefined ? next.byKey.get(key) : undefined;
     const delta = j !== undefined ? next.starts[j]! - prev.starts[i]! : 0;
     if (!stick && ((anchor?.offset === undefined && !delta) || offset + height.value <= 0)) return;
+    if (!box.clientHeight) return;
     const origin = box.scrollTop;
     void nextTick(() => {
       if (!box || target.value !== undefined || Math.abs(box.scrollTop - origin) > 1) return;
@@ -157,6 +159,7 @@ export function useVirtualRows<T>(opts: Options<T>) {
         triggerRef(sizes);
       }
       if (w) width = w;
+      if (top.value === undefined && active.value && startsAtEnd && box?.clientHeight) box.scrollTop = box.scrollHeight;
       sync();
     });
     viewport.observe(root);
@@ -168,7 +171,7 @@ export function useVirtualRows<T>(opts: Options<T>) {
     };
   }, { flush: 'post', immediate: true });
 
-  async function reveal(key: string, align: ScrollLogicalPosition = 'nearest') {
+  async function reveal(key: string, align: ScrollLogicalPosition = 'nearest', followLayout = false) {
     const request = ++revealId;
     reading = undefined;
     if (align === 'nearest' && active.value && top.value !== undefined && elements.has(key)) {
@@ -185,6 +188,7 @@ export function useVirtualRows<T>(opts: Options<T>) {
     }
     target.value = key;
     await nextTick();
+    if (followLayout) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     if (request !== revealId) return false;
     const node = elements.get(key);
     if (node && box && box.clientHeight) {
@@ -192,8 +196,10 @@ export function useVirtualRows<T>(opts: Options<T>) {
       const start = rect.top - (box === document.scrollingElement ? 0 : box.getBoundingClientRect().top + box.clientTop);
       const end = start + rect.height - box.clientHeight;
       const delta = align === 'center' ? (start + end) / 2 : align === 'end' ? end : align === 'start' ? start : start < 0 && end < 0 ? Math.max(start, end) : start > 0 && end > 0 ? Math.min(start, end) : 0;
-      box.scrollTop += delta;
-      sync();
+      if (delta) {
+        box.scrollTop += delta;
+        sync();
+      }
     }
     target.value = undefined;
     return !!node;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue';
 import { RefreshCw } from '../../../shared/ui/icons';
-import { VButton, vTooltip } from '../../../shared/ui/kit';
+import { VButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { useBerth, type PromptQuote, type SessionRef, type SessionStatus } from '../../../entities/session';
 import { knownMr } from '../../../entities/merge-request';
 import { GitStepButton } from '../../../features/git-step';
@@ -108,9 +108,9 @@ watch(
         <VButton v-if="changes.kind === 'failed' || (changes.kind === 'ready' && !changes.files.length)" size="small" severity="secondary" :label="t('agents.changes.refresh')" :loading="refreshing" data-testid="worktree-changes-refresh" @click="load" />
       </template>
       <template #actions>
-        <VButton v-tooltip="t('agents.changes.refresh')" size="small" severity="secondary" text :loading="refreshing" :aria-label="t('agents.changes.refresh')" data-testid="worktree-changes-refresh" @click="load">
+        <VIconButton :loading="refreshing" :label="t('agents.changes.refresh')" data-testid="worktree-changes-refresh" @click="load">
           <template #icon><RefreshCw :size="14" /></template>
-        </VButton>
+        </VIconButton>
         <GitStepButton v-if="worktree?.branch" quiet block testid="changes-git-step" :path="worktree.path" :branch="worktree.branch" :has-request="!!request" :refresh-key="status" />
       </template>
     </DiffView>

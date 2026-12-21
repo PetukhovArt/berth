@@ -61,8 +61,8 @@ onUnmounted(() => stopResize?.());
       :aria-label="withShortcut(t('common.search'), 'agents.quickOpen')"
       @click="toggleQuickOpen()"
     >
-      <Search :size="13" :stroke-width="1.6" />
-      <span class="search-label">{{ t('common.search') }}</span>
+      <Search :size="14" :stroke-width="1.6" />
+      <span class="search-label vr-truncate">{{ t('common.search') }}</span>
       <kbd v-if="shortcutLabel('agents.quickOpen')">{{ shortcutLabel('agents.quickOpen') }}</kbd>
     </VButton>
     <div class="end" data-tauri-drag-region>
@@ -80,7 +80,7 @@ onUnmounted(() => stopResize?.());
           :aria-label="inspectorLabel"
           @update:model-value="runAction('inspector.toggle')"
         >
-          <PanelRight :size="15" :stroke-width="1.6" />
+          <PanelRight :size="16" :stroke-width="1.6" />
         </VToggleButton>
       </div>
       <div v-if="!nativeControls" class="controls">
@@ -98,7 +98,7 @@ onUnmounted(() => stopResize?.());
           @click="win.toggleMaximize()"
         >
           <template #icon>
-            <Copy v-if="maximized" :size="13" :stroke-width="1.5" />
+            <Copy v-if="maximized" :size="14" :stroke-width="1.5" />
             <Square v-else :size="12" :stroke-width="1.5" />
           </template>
         </VButton>
@@ -169,11 +169,7 @@ onUnmounted(() => stopResize?.());
 .search-label {
   flex: 1;
   font-weight: 400;
-  min-width: 0;
-  overflow: hidden;
   text-align: left;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .search kbd {

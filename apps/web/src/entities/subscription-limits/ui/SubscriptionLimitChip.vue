@@ -3,7 +3,7 @@ import { computed, nextTick, shallowRef, toRef, useId, useTemplateRef } from 'vu
 import { ChevronDown, X } from '../../../shared/ui/icons';
 import { getClaudeProfileStatus, isClaudeProfile } from '../../../shared/api/providers';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { VButton, VPopover, VProgressBar, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VPopover, VProgressBar, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { hasReportedLimit, useSubscriptionLimits, type LimitWindow } from '../model/limits';
 
 const { t, formatNumber, formatDate } = useI18n();
@@ -324,9 +324,9 @@ const source = computed(() => {
       <div ref="details" class="details" data-testid="quota-details" @keydown.esc.stop.prevent="closeQuota">
         <div class="quota-heading">
           <b :id="titleId">{{ t('chat.subscriptionLimits.title') }}</b>
-          <VButton ref="quotaClose" type="button" class="vr-compact-icon" severity="secondary" text size="small" :aria-label="t('common.close')" data-testid="quota-close" @click="closeQuota">
+          <VIconButton ref="quotaClose" type="button" class="vr-compact-icon" :label="t('common.close')" data-testid="quota-close" @click="closeQuota">
             <template #icon><X :size="14" aria-hidden="true" /></template>
-          </VButton>
+          </VIconButton>
         </div>
         <small v-if="contextMissing && !combinedUnknown" data-testid="quota-missing-context">{{ t('chat.quick.contextMissing') }}</small>
         <small v-if="missingDetail" data-testid="quota-unreported">{{ combinedUnknown ? t('chat.quick.bothMissing') : missingDetail }}</small>

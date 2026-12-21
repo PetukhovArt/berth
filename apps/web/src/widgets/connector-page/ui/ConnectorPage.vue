@@ -79,7 +79,7 @@ const selectedId = computed({
   <section class="page" :data-testid="testId" :aria-label="title">
     <header class="header">
       <h1>
-        <component :is="icon" :size="18" />
+        <component :is="icon" :size="16" />
         {{ title }}
       </h1>
       <VSelect

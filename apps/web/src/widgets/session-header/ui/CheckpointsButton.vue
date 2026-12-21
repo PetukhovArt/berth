@@ -5,6 +5,7 @@ import { VButton, VMessage, VPopover } from '../../../shared/ui/kit';
 import { t, useI18n } from '../../../shared/lib/i18n/i18n';
 import { toggleAt, type MenuAction } from '../../../shared/lib/menuAction';
 import { useCheckpoints, type AgentKind, type Checkpoint } from '../../../entities/session';
+import DialogActions from '../../../shared/ui/DialogActions.vue';
 
 const props = defineProps<{ agentId: string; name: string; kind: AgentKind; refreshKey?: unknown }>();
 
@@ -58,19 +59,16 @@ watch(
         <li v-for="item in items" :key="item.number" class="row" :data-testid="`checkpoint-${item.number}`">
           <div v-if="pending === item.number" class="confirm" role="alertdialog" data-testid="checkpoint-confirm">
             <span class="hint">{{ t('checkpoints.confirm', { number: item.number }) }}</span>
-            <div class="actions">
-              <VButton :label="t('checkpoints.cancel')" text severity="secondary" size="small" @click="pending = null" />
-              <VButton :label="t('checkpoints.confirmRestore')" size="small" :disabled="busy" data-testid="checkpoint-confirm-restore" @click="restore(item.number)" />
-            </div>
+            <DialogActions :cancel-label="t('checkpoints.cancel')" :confirm-label="t('checkpoints.confirmRestore')" :busy="busy" confirm-testid="checkpoint-confirm-restore" @cancel="pending = null" @confirm="restore(item.number)" />
           </div>
           <template v-else>
-            <span class="label">{{ label(item) }}</span>
+            <span class="label vr-truncate">{{ label(item) }}</span>
             <span class="time">{{ time(item) }}</span>
             <VButton :label="t('checkpoints.restore')" link size="small" :data-testid="`checkpoint-restore-${item.number}`" @click="pending = item.number" />
           </template>
         </li>
       </ul>
-      <VMessage v-if="error" severity="error" size="small" data-testid="checkpoints-error">{{ error }}</VMessage>
+      <VMessage v-if="error" severity="error" data-testid="checkpoints-error">{{ error }}</VMessage>
     </div>
   </VPopover>
 </template>
@@ -113,10 +111,6 @@ watch(
 
 .label {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .time {
@@ -131,9 +125,4 @@ watch(
   gap: var(--vr-space-2);
 }
 
-.actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--vr-space-2);
-}
 </style>

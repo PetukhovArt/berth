@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { LoaderCircle, TriangleAlert, X } from '../../../shared/ui/icons';
-import { VButton, VMessage, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VMessage, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { RepoRef } from '../../../entities/repo';
 import { useOpenInSession, type MrRun } from '../model/openInSession';
@@ -14,15 +14,15 @@ const { open, dismiss } = useOpenInSession();
 <template>
   <div class="notice" :data-state="run.busy ? 'busy' : run.error ? 'error' : run.needsProject ? 'project' : run.endedChoice ? 'choice' : 'warning'" role="status" data-testid="mr-session-notice">
     <div class="head">
-      <LoaderCircle v-if="run.busy" :size="12" class="spin" />
+      <LoaderCircle v-if="run.busy" :size="12" class="vr-spin" />
       <TriangleAlert v-else :size="12" />
-      <span v-tooltip="run.label" class="label">{{ run.label }}</span>
-      <VButton v-if="!run.busy" class="close" text severity="secondary" size="small" :aria-label="t('forge.openSession.dismiss')" data-testid="mr-session-dismiss" @click="dismiss(run.id)">
+      <span v-tooltip="run.label" class="label vr-truncate">{{ run.label }}</span>
+      <VIconButton v-if="!run.busy" class="close" :label="t('forge.openSession.dismiss')" data-testid="mr-session-dismiss" @click="dismiss(run.id)">
         <template #icon><X :size="12" /></template>
-      </VButton>
+      </VIconButton>
     </div>
     <p v-if="run.message" class="text" data-testid="mr-session-message">{{ run.message }}</p>
-    <VMessage v-if="run.error" severity="error" size="small" data-testid="mr-session-error">{{ run.error }}</VMessage>
+    <VMessage v-if="run.error" severity="error" data-testid="mr-session-error">{{ run.error }}</VMessage>
     <p v-if="run.warning" class="text warning" data-testid="mr-session-warning">{{ run.warning }}</p>
     <div v-if="!run.busy && run.endedChoice" class="actions">
       <VButton :label="t('forge.openSession.continueEnded')" size="small" severity="secondary" data-testid="mr-session-continue" @click="open(run.item, run.refs, 'continue')" />
@@ -54,11 +54,7 @@ const { open, dismiss } = useOpenInSession();
 
 .label {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
   font-weight: 500;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .close {
@@ -83,15 +79,5 @@ const { open, dismiss } = useOpenInSession();
   align-items: center;
   gap: var(--vr-space-1);
   margin-top: var(--vr-space-1);
-}
-
-.spin {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 </style>

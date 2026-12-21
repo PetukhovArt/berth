@@ -177,12 +177,11 @@ onMounted(() => void refresh());
       </div>
     </header>
 
-    <VMessage v-if="error" severity="error" size="small" data-testid="connectors-error">{{ error }}</VMessage>
-
+    <VMessage v-if="error" severity="error" data-testid="connectors-error">{{ error }}</VMessage>
 
     <h3 class="group-title">{{ t('connectors.panel.gitGroup') }}</h3>
 
-    <div v-if="detected.length" v-auto-animate class="block" data-testid="connectors-detected">
+    <div v-if="detected.length" v-auto-animate class="block vr-card" data-testid="connectors-detected">
       <h3>{{ t('connectors.panel.detectedTitle') }}</h3>
       <div v-for="d in detected" :key="detectKey(d)" class="detected" :data-testid="`detected-${d.kind}`">
         <component :is="kindMeta(d.kind).icon" :size="16" class="kind-icon" />
@@ -193,10 +192,10 @@ onMounted(() => void refresh());
         </span>
         <VButton size="small" :label="t('connectors.panel.connect')" :loading="detectBusy === detectKey(d)" :disabled="detectBusy !== null" data-testid="detected-connect" @click="connectDetected(d)" />
       </div>
-      <VMessage v-if="detectError" severity="error" size="small">{{ detectError }}</VMessage>
+      <VMessage v-if="detectError" severity="error">{{ detectError }}</VMessage>
     </div>
 
-    <form v-if="adding" class="block form" data-testid="connector-form" @submit.prevent="submit">
+    <form v-if="adding" class="block vr-card form" data-testid="connector-form" @submit.prevent="submit">
       <h3>{{ t('connectors.panel.newTitle') }}</h3>
       <VChipGroup v-model="formKind" class="kinds" :options="KINDS" :label="t('connectors.panel.typeLabel')" test-id="kind">
         <template #option="{ option }">
@@ -204,12 +203,12 @@ onMounted(() => void refresh());
         </template>
       </VChipGroup>
 
-      <label class="field">
+      <label class="vr-form-field field">
         <span>{{ t('connectors.panel.url') }}</span>
         <VInputText v-model="form.url" placeholder="https://host" autocomplete="off" data-testid="connector-url" />
       </label>
 
-      <div v-if="canCli" class="field">
+      <div v-if="canCli" class="vr-form-field field">
         <span>{{ t('connectors.panel.signIn') }}</span>
         <VSelect
           v-model="form.auth"
@@ -223,7 +222,7 @@ onMounted(() => void refresh());
         />
       </div>
 
-      <label v-if="form.auth === 'token'" class="field">
+      <label v-if="form.auth === 'token'" class="vr-form-field field">
         <span>{{ t('connectors.panel.token') }}</span>
         <VInputText v-model="form.token" type="password" autocomplete="new-password" :placeholder="t('connectors.panel.tokenPlaceholder')" data-testid="connector-token" />
         <a v-if="formTokenPage" class="link" :href="formTokenPage" data-testid="connector-token-help" @click.prevent="openUrl(formTokenPage)">
@@ -231,17 +230,17 @@ onMounted(() => void refresh());
         </a>
       </label>
 
-      <label v-if="formCloud" class="field">
+      <label v-if="formCloud" class="vr-form-field field">
         <span>{{ t('connectors.panel.atlassianEmail') }}</span>
         <VInputText v-model="form.email" type="email" autocomplete="off" placeholder="you@company.com" data-testid="connector-email" />
       </label>
 
-      <label class="field">
+      <label class="vr-form-field field">
         <span>{{ t('connectors.panel.name') }}</span>
         <VInputText v-model="form.label" :placeholder="hostOf(form.url) || t('connectors.panel.name')" autocomplete="off" data-testid="connector-label" />
       </label>
 
-      <VMessage v-if="formError" severity="error" size="small" data-testid="connector-form-error">{{ formError }}</VMessage>
+      <VMessage v-if="formError" severity="error" data-testid="connector-form-error">{{ formError }}</VMessage>
 
       <div class="form-actions">
         <VButton type="submit" size="small" :label="t('connectors.panel.connect')" :loading="formBusy" :disabled="!formValid" data-testid="connector-submit" />
@@ -250,11 +249,11 @@ onMounted(() => void refresh());
     </form>
 
     <p v-if="!connectors.length && !loading && !adding" class="empty" data-testid="connectors-empty">
-      <Plug :size="18" />{{ t('connectors.panel.empty') }}
+      <Plug :size="16" />{{ t('connectors.panel.empty') }}
     </p>
 
     <ul v-auto-animate class="cards">
-      <li v-for="c in connectors" :key="c.id" class="card" :data-testid="`connector-${c.id}`" :data-status="c.status">
+      <li v-for="c in connectors" :key="c.id" class="card vr-card" :data-testid="`connector-${c.id}`" :data-status="c.status">
         <div class="card-row">
           <component :is="kindMeta(c.kind).icon" :size="20" class="kind-icon" />
           <div class="card-main">
@@ -262,7 +261,7 @@ onMounted(() => void refresh());
               <b>{{ c.label }}</b>
               <span class="chip" :data-status="c.status" data-testid="connector-status">{{ statusText(c.status) }}</span>
             </div>
-            <div class="muted host">{{ hostOf(c.base_url) }} · {{ c.auth === 'cli' ? t('connectors.panel.authCli') : t('connectors.panel.authToken') }}</div>
+            <div class="muted host vr-truncate">{{ hostOf(c.base_url) }} · {{ c.auth === 'cli' ? t('connectors.panel.authCli') : t('connectors.panel.authToken') }}</div>
           </div>
           <div v-if="c.account" class="account">
             <PersonAvatar :person="c.account" small />
@@ -270,25 +269,25 @@ onMounted(() => void refresh());
           </div>
         </div>
 
-        <VMessage v-if="c.error && c.status !== 'ok'" class="card-error" severity="error" size="small" data-testid="connector-error">{{ c.error }}</VMessage>
+        <VMessage v-if="c.error && c.status !== 'ok'" class="card-error" severity="error" data-testid="connector-error">{{ c.error }}</VMessage>
 
         <form v-if="editingId === c.id" class="edit" @submit.prevent="saveEdit(c)">
-          <label class="field">
+          <label class="vr-form-field field">
             <span>{{ t('connectors.panel.name') }}</span>
             <VInputText v-model="editForm.label" autocomplete="off" />
           </label>
-          <label v-if="c.auth === 'token'" class="field">
+          <label v-if="c.auth === 'token'" class="vr-form-field field">
             <span>{{ t('connectors.panel.newToken') }}</span>
             <VInputText v-model="editForm.token" type="password" autocomplete="new-password" :placeholder="t('connectors.panel.keepEmpty')" />
             <a class="link" :href="tokenPage(c.kind, c.base_url)" @click.prevent="openUrl(tokenPage(c.kind, c.base_url))">
               {{ t('connectors.panel.howToGetToken') }} <ExternalLink :size="12" />
             </a>
           </label>
-          <label v-if="isCloud(c.kind, c.base_url)" class="field">
+          <label v-if="isCloud(c.kind, c.base_url)" class="vr-form-field field">
             <span>{{ t('connectors.panel.atlassianEmail') }}</span>
             <VInputText v-model="editForm.email" type="email" autocomplete="off" :placeholder="t('connectors.panel.keepEmpty')" />
           </label>
-          <VMessage v-if="editError" severity="error" size="small">{{ editError }}</VMessage>
+          <VMessage v-if="editError" severity="error">{{ editError }}</VMessage>
           <div class="form-actions">
             <VButton type="submit" size="small" :label="t('common.save')" :loading="editBusy" />
             <VButton type="button" size="small" :label="t('common.cancel')" severity="secondary" text @click="editingId = null" />
@@ -352,14 +351,6 @@ h3 {
   gap: var(--vr-space-1);
 }
 
-.block,
-.card {
-  padding: var(--vr-space-3);
-  background: var(--vr-color-surface-muted);
-  border: 1px solid var(--vr-color-border);
-  border-radius: var(--vr-radius-lg);
-}
-
 .detected {
   display: flex;
   align-items: center;
@@ -390,15 +381,7 @@ h3 {
 }
 
 .field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--vr-space-1);
   margin-bottom: var(--vr-space-2);
-}
-
-.field > span:first-child {
-  color: var(--vr-color-text-muted);
-  font-size: var(--vr-font-size-xs);
 }
 
 .link {
@@ -456,10 +439,7 @@ h3 {
 }
 
 .host {
-  overflow: hidden;
   font-size: var(--vr-font-size-xs);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .account {

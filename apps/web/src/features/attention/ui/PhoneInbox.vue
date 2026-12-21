@@ -22,7 +22,7 @@ const runningLine = computed(() => (running.value.length ? t('mobile.runningLine
   <section class="phone-inbox" data-testid="phone-inbox">
     <InboxSection />
     <VButton v-if="runningLine" class="running" text severity="secondary" size="small" :label="runningLine" data-testid="phone-inbox-running" @click="dock.openKey(running[0]!.key)" />
-    <p v-if="empty" class="empty" data-testid="phone-inbox-empty"><Inbox :size="22" />{{ t('mobile.inboxEmpty') }}</p>
+    <p v-if="empty" class="empty vr-empty" data-testid="phone-inbox-empty"><Inbox :size="20" />{{ t('mobile.inboxEmpty') }}</p>
   </section>
 </template>
 
@@ -51,8 +51,5 @@ const runningLine = computed(() => (running.value.length ? t('mobile.runningLine
   align-items: center;
   gap: var(--vr-space-2);
   margin: var(--vr-space-8) 0 0;
-  font-size: var(--vr-font-size-sm);
-  color: var(--vr-color-text-muted);
-  text-align: center;
 }
 </style>

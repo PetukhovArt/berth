@@ -8,7 +8,7 @@ const level = computed(() => priorityLevel(props.priority));
 </script>
 
 <template>
-  <span v-if="priority" class="priority" :data-level="level" v-tooltip="priority"><i class="dot" />{{ priority }}</span>
+  <span v-if="priority" class="priority vr-truncate" :data-level="level" v-tooltip="priority"><i class="dot" />{{ priority }}</span>
   <span v-else class="none">-</span>
 </template>
 
@@ -18,9 +18,6 @@ const level = computed(() => priorityLevel(props.priority));
   align-items: center;
   gap: var(--vr-space-1);
   max-width: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .dot {

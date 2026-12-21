@@ -4,7 +4,7 @@ import { armSize, lineDiff, ruleStatus, shortVersion, splitPath, stepOf, stepsOf
 import { highlightLines } from '../../../shared/lib/content/highlight';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { ChevronLeft, ChevronRight, Trash2, X } from '../../../shared/ui/icons';
-import { VButton, VSelectButton, VTabs, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VSelectButton, VTabs, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { KIND_ICON } from '../lib/look';
 import type { DraftCheck } from '../model/edit';
 import DiffLines from './DiffLines.vue';
@@ -104,11 +104,11 @@ defineExpose({ showChanges });
     <header class="head">
       <div class="title-row">
         <component :is="icon" v-if="icon" :size="14" class="icon" />
-        <h2 class="name">{{ title }}</h2>
+        <h2 class="name vr-truncate">{{ title }}</h2>
         <RuleSwitch v-if="toggle" :rule="rule" :busy="busy" @toggle="emit('toggle', $event)" />
-        <VButton v-tooltip="t('rules.detail.close')" text severity="secondary" size="small" :aria-label="t('rules.detail.close')" data-testid="rule-inspector-close" @click="emit('close')">
+        <VIconButton :label="t('rules.detail.close')" data-testid="rule-inspector-close" @click="emit('close')">
           <template #icon><X :size="14" /></template>
-        </VButton>
+        </VIconButton>
       </div>
       <div class="meta">
         <template v-if="arm">{{ arm }}</template>
@@ -159,14 +159,14 @@ defineExpose({ showChanges });
     </div>
     <footer v-if="tab === 'node' && step" class="foot">
       <VButton severity="secondary" size="small" :label="t('rules.edit.earlier')" :disabled="!canEarlier" data-testid="rule-inspector-earlier" @click="emit('move', -1)">
-        <template #icon><ChevronLeft :size="13" /></template>
+        <template #icon><ChevronLeft :size="14" /></template>
       </VButton>
       <VButton severity="secondary" size="small" :label="t('rules.edit.later')" :disabled="!canLater" data-testid="rule-inspector-later" @click="emit('move', 1)">
-        <template #icon><ChevronRight :size="13" /></template>
+        <template #icon><ChevronRight :size="14" /></template>
       </VButton>
       <span class="spacer" />
       <VButton text severity="danger" size="small" :label="t('rules.edit.deleteStep')" data-testid="rule-inspector-delete" @click="emit('remove', $event.currentTarget as HTMLElement)">
-        <template #icon><Trash2 :size="13" /></template>
+        <template #icon><Trash2 :size="14" /></template>
       </VButton>
     </footer>
   </section>
@@ -201,13 +201,9 @@ defineExpose({ showChanges });
 
 .name {
   flex: 1;
-  min-width: 0;
   margin: 0;
-  overflow: hidden;
   font-size: var(--vr-font-size-title);
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .meta {

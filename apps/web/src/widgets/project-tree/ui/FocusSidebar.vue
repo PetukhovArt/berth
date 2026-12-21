@@ -16,7 +16,7 @@ import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { navigate, view } from '../../../shared/model/nav';
 import { sidebarSearchRequests } from '../../../shared/model/sidebar';
 import { CircleQuestionMark, Hash, Hourglass, Inbox, List, MessageSquare, Plus, Search, Settings, ShieldAlert, TriangleAlert } from '../../../shared/ui/icons';
-import { VButton, VNavIconButton, VSelectButton, vTooltip } from '../../../shared/ui/kit';
+import { VNavIconButton, VSelectButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { tabBadgeSeverity } from '../model/tabBadge';
 import { tabIcons } from '../model/tabIcons';
 import ProjectTree from './ProjectTree.vue';
@@ -150,15 +150,15 @@ watch(sidebarSearchRequests, async () => {
     <InboxReturn />
     <div v-if="page !== 'channels' && page !== 'all'" class="heading" data-testid="focus-heading">
       <h2>{{ heading }}</h2>
-      <span v-if="page === 'inbox' && inboxPriority" class="priority" data-testid="focus-inbox-reason"><component :is="inboxPriority.icon" :size="13" :data-tone="inboxPriority.severity" />{{ inboxPriority.label }}</span>
-      <VButton v-if="page !== 'inbox'" class="new-session" v-tooltip="t('workbench.viewSearch', { view: heading })" :aria-label="t('workbench.viewSearch', { view: heading })" data-testid="focus-collection-filter" text severity="secondary" size="small" @click="detail?.focusFilter()"><template #icon><Search :size="14" /></template></VButton>
+      <span v-if="page === 'inbox' && inboxPriority" class="priority" data-testid="focus-inbox-reason"><component :is="inboxPriority.icon" :size="14" :data-tone="inboxPriority.severity" />{{ inboxPriority.label }}</span>
+      <VIconButton v-if="page !== 'inbox'" class="new-session" :label="t('workbench.viewSearch', { view: heading })" data-testid="focus-collection-filter" @click="detail?.focusFilter()"><template #icon><Search :size="14" /></template></VIconButton>
     </div>
     <template v-if="page === 'all'">
       <div class="all-toolbar" role="group" :aria-label="t('workbench.focus.all')" data-testid="focus-session-tools">
         <VSelectButton v-if="activeSessionView.group === 'layout'" class="layout" :model-value="workspaceSessionLayout" :options="layoutOptions" :label="t('workbench.sessionView.layoutLabel')" data-testid="focus-layout" @update:model-value="setLayout" />
         <div class="session-actions" data-testid="focus-session-actions">
           <SessionViewControls ref="filters" :projects="projectOptions" workspace />
-          <VButton v-tooltip="t('agents.newSession.action')" text severity="secondary" size="small" :aria-label="t('agents.newSession.action')" data-testid="focus-new" @click="startNewSession"><template #icon><Plus :size="16" /></template></VButton>
+          <VIconButton :label="t('agents.newSession.action')" data-testid="focus-new" @click="startNewSession"><template #icon><Plus :size="16" /></template></VIconButton>
         </div>
       </div>
       <div class="scroll" data-focus-scroll><WorkspaceSessions :focus="compactSessions" /></div>

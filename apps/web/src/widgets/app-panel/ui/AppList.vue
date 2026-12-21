@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, shallowRef } from 'vue';
 import { Copy, Layers, RefreshCw, Trash2 } from '../../../shared/ui/icons';
-import { VButton, VMessage, VRowButton, VTag, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VMessage, VRowButton, VTag, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { hostText } from '../../../shared/lib/i18n/hostText';
 import { describeError, onAppsChanged, useAction, useOpenWorkspace } from '../../../entities/session';
@@ -48,11 +48,11 @@ onBeforeUnmount(() => stopApps?.());
     <header class="bar">
       <Layers :size="14" class="glyph" />
       <span class="title">{{ t('apps.title') }}</span>
-      <VButton v-tooltip="t('apps.reload')" size="small" severity="secondary" text :aria-label="t('apps.reload')" data-testid="app-list-reload" @click="load">
+      <VIconButton :label="t('apps.reload')" data-testid="app-list-reload" @click="load">
         <template #icon><RefreshCw :size="14" /></template>
-      </VButton>
+      </VIconButton>
     </header>
-    <VMessage v-if="failure || deleting.error.value" class="pad" severity="error" size="small" data-testid="app-list-error">{{ failure ?? deleting.error.value }}</VMessage>
+    <VMessage v-if="failure || deleting.error.value" class="pad" severity="error" data-testid="app-list-error">{{ failure ?? deleting.error.value }}</VMessage>
     <div v-else-if="apps && !apps.length" class="empty" data-testid="app-list-empty">
       <p class="muted">{{ t('apps.empty.text') }}</p>
       <pre class="ask">{{ t('apps.empty.ask') }}</pre>
@@ -63,14 +63,14 @@ onBeforeUnmount(() => stopApps?.());
     <ul v-else-if="apps" class="rows">
       <li v-for="app in apps" :key="app.app_ref">
         <VRowButton :data-app="app.name" data-testid="app-list-item" @click="openApp(app.name)">
-          <template #leading><Layers :size="13" class="glyph" /></template>
-          <span class="name">{{ app.title ?? app.name }}</span>
+          <template #leading><Layers :size="14" class="glyph" /></template>
+          <span class="name vr-truncate">{{ app.title ?? app.name }}</span>
           <template #trailing>
             <span class="key">{{ app.name }}</span>
             <VTag :value="scopeLabel(app.scope)" severity="secondary" rounded />
-            <VButton v-if="app.scope !== 'default'" v-tooltip="t('apps.remove')" size="small" severity="danger" text :aria-label="t('apps.remove')" :disabled="deleting.busy.value" data-testid="app-list-delete" @click.stop="remove(app)">
-              <template #icon><Trash2 :size="13" /></template>
-            </VButton>
+            <VIconButton v-if="app.scope !== 'default'" :label="t('apps.remove')" severity="danger" :disabled="deleting.busy.value" data-testid="app-list-delete" @click.stop="remove(app)">
+              <template #icon><Trash2 :size="14" /></template>
+            </VIconButton>
           </template>
         </VRowButton>
         <p v-if="app.error" class="error">{{ hostText(app.error) }}</p>
@@ -150,9 +150,6 @@ onBeforeUnmount(() => stopApps?.());
 
 .name {
   display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .key {

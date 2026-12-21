@@ -18,18 +18,18 @@ const url = computed(() => `http://127.0.0.1:${props.hook.port}${props.hook.path
 <template>
   <VDialog v-model:visible="visible" modal :header="t('rules.hook.title', { name })" :style="{ width: '480px', maxWidth: '95vw' }" :draggable="false">
     <div class="body" data-testid="rule-hook-dialog">
-      <VMessage severity="warn" size="small">{{ t('rules.hook.once') }}</VMessage>
-      <VMessage v-if="!hook.listening" severity="warn" size="small" data-testid="rule-hook-off">{{ t('rules.hook.off') }}</VMessage>
+      <VMessage severity="warn">{{ t('rules.hook.once') }}</VMessage>
+      <VMessage v-if="!hook.listening" severity="warn" data-testid="rule-hook-off">{{ t('rules.hook.off') }}</VMessage>
       <FormField :label="t('rules.hook.url')" input-id="rule-hook-url">
         <VInputText id="rule-hook-url" class="mono" :model-value="url" readonly data-testid="rule-hook-url" />
         <VButton severity="secondary" size="small" :label="t('rules.detail.copy')" data-testid="rule-hook-url-copy" @click="copyText(url)">
-          <template #icon><Copy :size="13" /></template>
+          <template #icon><Copy :size="14" /></template>
         </VButton>
       </FormField>
       <FormField :label="t('rules.hook.secret')" input-id="rule-hook-secret">
         <VInputText id="rule-hook-secret" class="mono" :model-value="hook.secret" readonly data-testid="rule-hook-secret" />
         <VButton severity="secondary" size="small" :label="t('rules.detail.copy')" data-testid="rule-hook-secret-copy" @click="copyText(hook.secret)">
-          <template #icon><Copy :size="13" /></template>
+          <template #icon><Copy :size="14" /></template>
         </VButton>
       </FormField>
       <p class="muted">{{ t('rules.hook.port', { port: hook.port }) }}</p>

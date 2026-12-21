@@ -40,7 +40,7 @@ const status = computed(() => {
   position: fixed;
   bottom: var(--vr-space-6);
   left: 50%;
-  z-index: 1100;
+  z-index: var(--vr-z-toast);
   display: flex;
   flex-wrap: wrap;
   align-items: center;

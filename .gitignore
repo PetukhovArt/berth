@@ -4,11 +4,8 @@
 /.codex/
 /.cursor/
 
-# Everything under .claude is local — berth's generated settings, the
-# worktrees it makes for sessions, scratch files. The exceptions are the
-# project's own prompt hook and the settings file that registers it.
+# Keep local Claude state out of Git except for shared settings, rules and skills.
 /.claude/*
-!/.claude/hooks/
 !/.claude/settings.json
 !/.claude/rules/
 !/.claude/skills/
@@ -37,3 +34,4 @@ apps/desktop/src-tauri/tauri.version.conf.json
 !/.jig/config.jsonc
 .agent-view/
 .ui-council/
+/berth-ui.html

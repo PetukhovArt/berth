@@ -23,7 +23,7 @@ function open(file: ChangedFile) {
     </header>
     <ul class="files">
       <li v-for="file in files" :key="file.path" class="file" data-testid="chat-changed-file">
-        <span v-tooltip="file.path" class="path mono">{{ worktreeRelative(file.path, root) }}</span>
+        <span v-tooltip="file.path" class="path vr-truncate mono">{{ worktreeRelative(file.path, root) }}</span>
         <span v-if="file.additions" class="added mono">+{{ file.additions }}</span>
         <span v-if="file.deletions" class="removed mono">-{{ file.deletions }}</span>
         <VButton v-if="canOpen" class="open" :label="t('chat.openInChanges')" text size="small" data-testid="chat-changed-file-open" @click="open(file)" />
@@ -75,11 +75,7 @@ function open(file: ChangedFile) {
 
 .path {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
   font-size: var(--vr-font-size-xs);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .added,

@@ -7,7 +7,7 @@ import { useSessionDock, useBerth, worktreesOfProject, placeExternal, useExterna
 import { startCreate } from '../../../features/new-session';
 import DockTab from './DockTab.vue';
 import { FILE_PANEL_PREFIX, isFilePanel } from '../../../shared/lib/markdownFiles';
-import { VButton, vTooltip } from '../../../shared/ui/kit';
+import { vTooltip, VIconButton } from '../../../shared/ui/kit';
 
 const props = defineProps<{ api: DockviewApi | null }>();
 
@@ -102,14 +102,14 @@ function create(projectId: string) {
 <template>
   <div ref="rowsEl" class="rows" data-testid="project-tab-rows">
     <div v-for="row in rows" :key="row.key" class="row" :data-current="row.current" data-testid="project-tab-row">
-      <span v-tooltip="row.label" class="project">{{ row.label }}</span>
+      <span v-tooltip="row.label" class="project vr-truncate">{{ row.label }}</span>
       <div class="items" @wheel="scrollRow">
         <div v-for="panel in row.items" :key="panel.id" class="item" :data-active="panel.id === activeId" @click="panel.api.setActive()">
           <DockTab :panel="panel.api" :active="panel.id === activeId" />
         </div>
-        <VButton v-if="row.projectId" v-tooltip="t('agents.project.newSession')" class="add" text severity="secondary" size="small" :aria-label="t('agents.project.newSession')" data-testid="project-row-new-session" @click="create(row.projectId)">
+        <VIconButton v-if="row.projectId" class="add" :label="t('agents.project.newSession')" data-testid="project-row-new-session" @click="create(row.projectId)">
           <template #icon><Plus :size="12" /></template>
-        </VButton>
+        </VIconButton>
       </div>
     </div>
   </div>
@@ -140,10 +140,7 @@ function create(projectId: string) {
   align-items: center;
   width: 96px;
   padding: 0 var(--vr-space-3);
-  overflow: hidden;
   color: var(--vr-color-text-muted);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .row[data-current='true'] .project {

@@ -65,7 +65,7 @@ const columnTitle = computed(() => groupOptions.value.find((option) => option.va
       <VSelectButton v-if="!usage?.mine" :model-value="group" :options="groupOptions" :label="t('access.hubUsage.groupBy')" @update:model-value="pickGroup" />
       <VSelectButton :model-value="period" :options="periodOptions" :label="t('access.hubUsage.period')" @update:model-value="pickPeriod" />
     </div>
-    <VMessage v-if="failure" severity="error" size="small">{{ failure }}</VMessage>
+    <VMessage v-if="failure" severity="error">{{ failure }}</VMessage>
     <p v-else-if="usage && !usage.rows.length" class="muted" data-testid="model-access-usage-empty">{{ t('access.hubUsage.empty') }}</p>
     <table v-else-if="usage" class="table">
       <thead>

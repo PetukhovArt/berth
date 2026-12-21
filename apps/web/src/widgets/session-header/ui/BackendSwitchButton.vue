@@ -32,7 +32,7 @@ defineExpose({ item });
 </script>
 
 <template>
-  <VMessage v-if="action.error.value" class="error" severity="error" size="small" closable data-testid="session-header-switch-backend-error" @close="action.clear()">{{ action.error.value }}</VMessage>
+  <VMessage v-if="action.error.value" class="error" severity="error" closable data-testid="session-header-switch-backend-error" @close="action.clear()">{{ action.error.value }}</VMessage>
 </template>
 
 <style scoped>

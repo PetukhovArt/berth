@@ -9,6 +9,7 @@ import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { HarnessIcon, modelLabel, type AcpDetailContent, type AcpQueuedPrompt, type Checkpoint, type Subagent } from '../../../entities/session';
 import type { ChatBlock } from '../model/chatBlocks';
 import type { FeedNote } from '../model/feedNotes';
+import type { SessionActivity } from '../model/sessionActivities';
 import { durationLabel } from '../model/duration';
 import ToolGroup from './ToolGroup.vue';
 import TurnFiles from './TurnFiles.vue';
@@ -33,6 +34,7 @@ const props = withDefaults(
     rewind?: (seq: number, text: string) => Promise<void>;
     spoken?: ReadonlySet<string>;
     subagentOf: ReadonlyMap<string, Subagent>;
+    activities?: readonly SessionActivity[];
     now: number;
     subagentsOpenable?: boolean;
     found?: string | null;
@@ -82,7 +84,7 @@ function estimate(row: FeedRow): number {
   if (row.type === 'prompt' || row.type === 'message') return 40 + Math.min(Math.ceil(row.message.text.length / 80), 24) * 20;
   if (row.type === 'files') return 35 + row.files.length * 30;
   if (row.type === 'queued') return 70;
-  if (row.type === 'subagents' || row.type === 'tools') return 39;
+  if (row.type === 'subagents' || row.type === 'child-activities' || row.type === 'tools') return 39;
   return 23;
 }
 
@@ -136,7 +138,7 @@ async function revealLatest() {
   return true;
 }
 
-defineExpose({ reveal, hold, revealLatest, openTool: (key: string) => { expanded.value = toggleKey(expanded.value, key, true); } });
+defineExpose({ reveal, hold, revealLatest, virtualized: active, openTool: (key: string) => { expanded.value = toggleKey(expanded.value, key, true); } });
 </script>
 
 <template>
@@ -155,7 +157,7 @@ defineExpose({ reveal, hold, revealLatest, openTool: (key: string) => { expanded
         :data-found="key === found || undefined"
         :data-testid="block.type === 'note' ? 'conversation-note' : block.type === 'working' ? 'conversation-working' : block.type === 'queued' ? 'conversation-queued' : undefined"
       >
-        <div v-if="block.type === 'prompt'" v-tooltip="block.message.at ? formatDate(block.message.at) : undefined" class="message" data-role="user" data-testid="conversation-message">
+        <div v-if="block.type === 'prompt'" v-tooltip="block.message.at ? formatDate(block.message.at) : undefined" class="message vr-reveal-host" data-role="user" data-testid="conversation-message">
           <StoredAttachments v-if="block.message.attachments" :attachments="block.message.attachments" />
           <RichContent v-if="block.message.shell && block.message.markdown" class="shell" :data-shell="block.message.shell" :markdown="block.message.markdown" />
           <p v-else-if="block.message.text" class="user">{{ block.message.text }}</p>
@@ -170,20 +172,20 @@ defineExpose({ reveal, hold, revealLatest, openTool: (key: string) => { expanded
           <span v-if="block.seconds !== null" class="turn-time">· {{ durationLabel(block.seconds) }}</span>
         </div>
         <ToolGroup v-else-if="block.type === 'tools'" :calls="block.calls" :seconds="block.seconds" :root="root" :open="expanded.has(key)" :detail-text="detailText" :detail-focus="detailFocus" @update:open="expanded = toggleKey(expanded, key, $event)" @detail-ready="emit('detailReady')" />
-        <SubagentGroup v-else-if="block.type === 'subagents'" :agents="block.callIds.flatMap((callId) => subagentOf.get(callId) ?? [])" :now="now" :openable="subagentsOpenable" :open="expanded.has(key)" @update:open="expanded = toggleKey(expanded, key, $event)" @open="emit('openSubagent', $event)" />
+        <SubagentGroup v-else-if="block.type === 'subagents' || block.type === 'child-activities'" :agents="block.type === 'child-activities' ? [...subagentOf.values()] : block.callIds.flatMap((callId) => subagentOf.get(callId) ?? [])" :activities="block.type === 'child-activities' ? activities : undefined" :now="now" :openable="subagentsOpenable" :open="expanded.has(key)" @update:open="expanded = toggleKey(expanded, key, $event)" @open="emit('openSubagent', $event)" />
         <TurnFiles v-else-if="block.type === 'files'" :files="block.files" :root="root" :panel-id="panelId" />
         <template v-else-if="block.type === 'note'">
-          <Check :size="13" />
+          <Check :size="14" />
           <span>{{ block.note.text }}</span>
           <code v-if="block.note.code">{{ block.note.code }}</code>
         </template>
         <template v-else-if="block.type === 'working'">
-          <LoaderCircle :size="13" class="spin" />
+          <LoaderCircle :size="14" class="vr-spin" />
           <span>{{ t('chat.working', { time: working }) }}</span>
         </template>
         <QueuedBubble v-else-if="block.type === 'queued'" :item="block.prompt" :editing="editingQueued.has(key)" @update:editing="editingQueued = toggleKey(editingQueued, key, $event)" :agent-label="agentLabel" :can-send-now="canSendNow" @edit="(id, text) => emit('editQueued', id, text)" @remove="emit('removeQueued', $event)" @send-now="emit('sendQueuedNow', $event)" />
         <template v-else-if="block.message.diagnostic">
-          <VMessage :severity="block.message.diagnostic.kind === 'provider_retry' ? 'warn' : 'error'" size="small" :role="block.message.diagnostic.kind === 'provider_retry' ? 'status' : 'alert'" :aria-live="block.message.diagnostic.kind === 'provider_retry' ? 'polite' : 'assertive'" :data-diagnostic="block.message.diagnostic.kind" data-testid="conversation-provider-diagnostic">
+          <VMessage :severity="block.message.diagnostic.kind === 'provider_retry' ? 'warn' : 'error'" :role="block.message.diagnostic.kind === 'provider_retry' ? 'status' : 'alert'" :aria-live="block.message.diagnostic.kind === 'provider_retry' ? 'polite' : 'assertive'" :data-diagnostic="block.message.diagnostic.kind" data-testid="conversation-provider-diagnostic">
             <strong>{{ t(block.message.diagnostic.kind === 'provider_retry' ? 'chat.providerDiagnostic.retry' : 'chat.providerDiagnostic.failed') }}</strong>
             {{ t(`chat.providerDiagnostic.${block.message.diagnostic.code}`) }}
           </VMessage>
@@ -328,15 +330,5 @@ defineExpose({ reveal, hold, revealLatest, openTool: (key: string) => { expanded
 
 .working :deep(svg) {
   color: var(--vr-theme-success, var(--vr-status-running));
-}
-
-.spin {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 </style>

@@ -80,9 +80,9 @@ async function restart() {
     <div class="control">
       <VInputText v-model="draft" class="input" :invalid="refused" :placeholder="t('remote.def.ssh.placeholder')" :id="INPUT_ID" :data-testid="INPUT_ID" @change="commit" />
     </div>
-    <VMessage v-if="refused" severity="error" size="small" data-testid="remote-ssh-refused">{{ t('remote.def.ssh.refused') }}</VMessage>
-    <VMessage v-else-if="envValue !== null" severity="warn" size="small" data-testid="remote-ssh-overridden">{{ t('remote.def.ssh.overridden', { value: envValue }) }}</VMessage>
-    <VMessage v-else-if="pending" severity="info" size="small" data-testid="remote-ssh-pending">
+    <VMessage v-if="refused" severity="error" data-testid="remote-ssh-refused">{{ t('remote.def.ssh.refused') }}</VMessage>
+    <VMessage v-else-if="envValue !== null" severity="warn" data-testid="remote-ssh-overridden">{{ t('remote.def.ssh.overridden', { value: envValue }) }}</VMessage>
+    <VMessage v-else-if="pending" severity="info" data-testid="remote-ssh-pending">
       <span class="pending">
         {{ t('remote.def.ssh.pending') }}
         <VButton size="small" severity="secondary" :label="t('remote.def.ssh.restart')" :loading="restarting" data-testid="remote-ssh-restart" @click="restart">
@@ -90,7 +90,7 @@ async function restart() {
         </VButton>
       </span>
     </VMessage>
-    <VMessage v-if="failure" severity="error" size="small" data-testid="remote-ssh-error">{{ failure }}</VMessage>
+    <VMessage v-if="failure" severity="error" data-testid="remote-ssh-error">{{ failure }}</VMessage>
   </div>
 </template>
 

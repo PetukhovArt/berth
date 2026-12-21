@@ -11,7 +11,7 @@ import FocusSidebar from './FocusSidebar.vue';
 import { ConnectorErrors, treeTab, useWorkTree } from '../../../features/work-tree';
 import { tabIcons } from '../model/tabIcons';
 import { tabBadgeSeverity } from '../model/tabBadge';
-import { VButton, VListbox, VNavIconButton, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VListbox, VNavIconButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { isDesktop } from '../../../bridge';
 
 const { t } = useI18n();
@@ -218,13 +218,10 @@ onUnmounted(() => {
       </VButton>
       <ConnectorErrors v-if="!isDesktop" />
       <slot name="console" />
-      <VButton
-        v-tooltip="shortcutTitle(collapseLabel, 'sidebar.toggle')"
+      <VIconButton
+        :tip="shortcutTitle(collapseLabel, 'sidebar.toggle')"
         class="icon"
-        text
-        severity="secondary"
-        size="small"
-        :aria-label="collapseLabel"
+        :label="collapseLabel"
         :aria-expanded="!collapsed"
         data-testid="sidebar-collapse"
         @click="toggleSidebar"
@@ -233,7 +230,7 @@ onUnmounted(() => {
           <PanelLeftOpen v-if="collapsed" :size="16" />
           <PanelLeftClose v-else :size="16" />
         </template>
-      </VButton>
+      </VIconButton>
     </footer>
 
     <div

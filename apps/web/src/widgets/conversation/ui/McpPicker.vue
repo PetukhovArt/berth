@@ -98,7 +98,7 @@ function tone(status: string | null): string {
         <div class="group-title" data-testid="chat-mcp-active-heading">{{ t('chat.mcp.activeGroup') }}</div>
         <div v-for="server in activeServers" :key="server.name" class="item" data-testid="chat-mcp-server" :data-status="server.status ?? 'configured'">
           <span class="dot" :data-tone="tone(server.status)" />
-          <span class="name">{{ server.name }}</span>
+          <span class="name vr-truncate">{{ server.name }}</span>
           <span v-tooltip="server.error ?? undefined" class="state">{{ label(server.status) }}</span>
           <VButton v-for="action in actionsOf(server.status)" :key="action" class="act" :label="t(action === 'authenticate' ? 'chat.mcp.signIn' : `chat.mcp.${action}`)" severity="secondary" size="small" :disabled="busy === server.name" :data-testid="`chat-mcp-${action}`" @click="run(server, action)" />
         </div>
@@ -107,12 +107,12 @@ function tone(status: string | null): string {
         <div class="group-title" data-testid="chat-mcp-configured-heading">{{ t('chat.mcp.configuredGroup') }}</div>
         <div v-for="server in configuredServers" :key="server.name" class="item" data-testid="chat-mcp-server" data-status="configured">
           <span class="dot" data-tone="idle" />
-          <span class="name">{{ server.name }}</span>
+          <span class="name vr-truncate">{{ server.name }}</span>
           <span class="state">{{ label(null) }}</span>
         </div>
       </template>
       <VButton class="refresh" :label="t('chat.mcp.refresh')" text severity="secondary" size="small" :disabled="refreshing" :aria-busy="refreshing" data-testid="chat-mcp-refresh" @click="reload">
-        <template #icon><RefreshCw :size="13" /></template>
+        <template #icon><RefreshCw :size="14" /></template>
       </VButton>
     </div>
   </VPopover>
@@ -182,10 +182,6 @@ function tone(status: string | null): string {
 
 .name {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .state {

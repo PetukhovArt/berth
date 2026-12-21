@@ -111,7 +111,7 @@ const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find
   <section v-if="visible.length" :id="id" class="group" :class="{ inline }" :data-testid="inline ? undefined : 'ai-accounts'" :aria-label="t('connectors.ai.title')">
 
     <ul v-auto-animate class="cards">
-      <li v-for="a in visible" :key="a.kind" class="card" :data-testid="`ai-${a.kind}`" :data-status="a.status">
+      <li v-for="a in visible" :key="a.kind" class="card vr-card" :data-testid="`ai-${a.kind}`" :data-status="a.status">
         <div class="card-row">
           <HarnessIcon v-if="!inline && a.method === 'cli'" :harness="a.kind" :size="20" class="kind-icon" />
           <div class="card-main">
@@ -119,15 +119,15 @@ const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find
               <b v-if="!inline || inlineLabel" :class="{ 'inline-label': inlineLabel }" data-testid="ai-profile-label">{{ inlineLabel ?? a.label }}</b>
               <span class="chip" :data-state="chipState(a.status)" data-testid="ai-status">{{ statusText(a) }}</span>
             </div>
-            <div v-if="!inline" class="muted host">
+            <div v-if="!inline" class="muted host vr-truncate">
               {{ subtitle(a) }}<template v-if="expiry(a)"> · {{ t('connectors.ai.expiresUntil', { date: expiry(a) ?? '' }) }}</template>
             </div>
           </div>
-          <div v-if="identity(a)" class="account" data-testid="ai-account">{{ identity(a) }}</div>
+          <div v-if="identity(a)" class="account vr-truncate" data-testid="ai-account">{{ identity(a) }}</div>
         </div>
 
-        <VMessage v-if="a.detail && a.status !== 'signed_in'" class="card-error" severity="error" size="small" data-testid="ai-detail">{{ a.detail }}</VMessage>
-        <VMessage v-if="problems[a.kind]" class="card-error" severity="error" size="small" data-testid="ai-problem">{{ problems[a.kind] }}</VMessage>
+        <VMessage v-if="a.detail && a.status !== 'signed_in'" class="card-error" severity="error" data-testid="ai-detail">{{ a.detail }}</VMessage>
+        <VMessage v-if="problems[a.kind]" class="card-error" severity="error" data-testid="ai-problem">{{ problems[a.kind] }}</VMessage>
         <p v-if="a.status === 'not_installed'" class="hint">{{ t('connectors.ai.installBefore') }} <code>{{ BINARIES[a.kind] }}</code>{{ t('connectors.ai.installAfter') }}</p>
 
         <div v-if="pending[a.kind]" class="confirm" role="status" data-testid="ai-waiting">
@@ -136,12 +136,12 @@ const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find
         </div>
 
         <form v-else-if="keyKind === a.kind" class="edit" @submit.prevent="submitKey">
-          <label class="field">
+          <label class="vr-form-field field">
             <span>{{ t('connectors.ai.apiKey') }}</span>
             <VInputText v-model="keyValue" type="password" autocomplete="new-password" :placeholder="t('connectors.ai.keyPlaceholder')" data-testid="ai-key-input" />
             <a v-if="keyPage" class="link" :href="keyPage" @click.prevent="openUrl(keyPage)"> {{ t('connectors.ai.whereToGetKey') }} <ExternalLink :size="12" /> </a>
           </label>
-          <VMessage v-if="keyError" severity="error" size="small" data-testid="ai-key-error">{{ keyError }}</VMessage>
+          <VMessage v-if="keyError" severity="error" data-testid="ai-key-error">{{ keyError }}</VMessage>
           <div class="form-actions">
             <VButton type="submit" size="small" :label="t('connectors.ai.checkAndSave')" :loading="keyBusy" :disabled="!keyValue.trim()" data-testid="ai-key-save" />
             <VButton type="button" size="small" :label="t('common.cancel')" severity="secondary" text @click="keyKind = null" />
@@ -188,13 +188,6 @@ const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.card {
-  padding: var(--vr-space-3);
-  background: var(--vr-color-surface-muted);
-  border: 1px solid var(--vr-color-border);
-  border-radius: var(--vr-radius-lg);
 }
 
 .inline .card {
@@ -268,17 +261,7 @@ const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find
 }
 
 .host {
-  overflow: hidden;
   font-size: var(--vr-font-size-xs);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.account {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .chip {
@@ -313,15 +296,7 @@ const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find
 }
 
 .field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--vr-space-1);
   margin-bottom: var(--vr-space-2);
-}
-
-.field > span:first-child {
-  color: var(--vr-color-text-muted);
-  font-size: var(--vr-font-size-xs);
 }
 
 .link {

@@ -33,9 +33,9 @@ async function rewind() {
 </script>
 
 <template>
-  <div class="rewind">
+  <div class="rewind vr-reveal">
     <VButton :label="t('chat.rewind')" link size="small" data-testid="chat-rewind" @click="open">
-      <template #icon><History :size="11" /></template>
+      <template #icon><History :size="12" /></template>
     </VButton>
     <VDialog v-model:visible="confirming" modal :header="t('chat.rewindTitle')" :style="{ width: '480px', maxWidth: '95vw' }" :draggable="false">
       <div class="confirm" data-testid="chat-rewind-confirm">
@@ -53,19 +53,7 @@ async function rewind() {
   justify-content: flex-end;
   font-size: var(--vr-font-size-note);
   color: var(--vr-color-text-subtle);
-  opacity: 0;
   transition: opacity var(--vr-motion-slow) var(--vr-motion-ease-standard);
-}
-
-.message:hover .rewind,
-.rewind:focus-within {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .rewind {
-    opacity: 1;
-  }
 }
 
 .confirm {

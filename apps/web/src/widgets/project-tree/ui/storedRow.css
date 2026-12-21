@@ -1,0 +1,35 @@
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--vr-space-1);
+  height: max(28px, var(--vr-row-min));
+  padding: 0 4px 0 var(--vr-space-6);
+  font-size: var(--vr-font-size-label);
+}
+
+.open {
+  flex: 1;
+  color: var(--vr-color-text-muted);
+}
+
+.open:hover {
+  color: var(--vr-color-text);
+}
+
+.icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.icon.danger:not(:disabled):hover {
+  color: var(--vr-color-danger);
+}
+
+.icon:disabled {
+  opacity: 0.4;
+}
+
+.row-error {
+  margin: 0 var(--vr-space-2) var(--vr-space-1) var(--vr-space-5);
+}

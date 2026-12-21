@@ -5,14 +5,13 @@ defineProps<{ status: string; category?: 'todo' | 'in_progress' | 'done' }>();
 </script>
 
 <template>
-  <span class="chip" :data-category="category ?? 'todo'" v-tooltip="status">{{ status }}</span>
+  <span class="chip vr-truncate" :data-category="category ?? 'todo'" v-tooltip="status">{{ status }}</span>
 </template>
 
 <style scoped>
 .chip {
   display: inline-block;
   max-width: 100%;
-  overflow: hidden;
   padding: 1px var(--vr-space-2);
   border-radius: var(--vr-radius-sm);
   background: var(--vr-color-chip-bg);
@@ -20,9 +19,7 @@ defineProps<{ status: string; category?: 'todo' | 'in_progress' | 'done' }>();
   font-size: var(--vr-font-size-2xs);
   font-weight: 600;
   line-height: 1.45;
-  text-overflow: ellipsis;
   text-transform: uppercase;
-  white-space: nowrap;
   vertical-align: middle;
 }
 

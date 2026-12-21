@@ -53,7 +53,7 @@ visibleInterval(scope, REFRESH_MS, () => void refresh());
 <template>
   <InspectorSection :title="t('inspector.worktree.title')" testid="inspector-worktree">
     <div class="row">
-      <GitBranch class="icon" :size="13" />
+      <GitBranch class="icon" :size="14" />
       <span v-tooltip="branch" class="grow branch" data-testid="inspector-worktree-branch">{{ branch }}</span>
       <span v-if="base" class="end" data-testid="inspector-worktree-base">{{ t('inspector.worktree.from', { base }) }}</span>
     </div>
@@ -72,7 +72,7 @@ visibleInterval(scope, REFRESH_MS, () => void refresh());
       <span v-if="unpublished" class="end">{{ t('inspector.worktree.unpublished') }}</span>
     </div>
     <div class="row">
-      <Folder class="icon" :size="13" />
+      <Folder class="icon" :size="14" />
       <span v-tooltip="path" class="grow path" :aria-label="`${t('inspector.worktree.path')}: ${path}`" data-testid="inspector-worktree-path"><bdi>{{ path }}</bdi></span>
     </div>
   </InspectorSection>

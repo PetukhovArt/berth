@@ -30,9 +30,9 @@ defineExpose({ item });
       data-testid="session-header-continue-as-agent"
       @click="run"
     >
-      <template #icon><MessageSquare :size="13" /></template>
+      <template #icon><MessageSquare :size="14" /></template>
     </VButton>
-    <VMessage v-if="action.error.value" class="error" severity="error" size="small" data-testid="session-header-continue-error">{{ action.error.value }}</VMessage>
+    <VMessage v-if="action.error.value" class="error" severity="error" data-testid="session-header-continue-error">{{ action.error.value }}</VMessage>
   </div>
 </template>
 

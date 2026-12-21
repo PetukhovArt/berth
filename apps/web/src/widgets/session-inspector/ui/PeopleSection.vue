@@ -44,7 +44,7 @@ visibleInterval(scope, REFRESH_MS, () => void refresh());
       <VButton v-tooltip="`# ${channel}`" :label="t('inspector.people.channel')" text size="small" data-testid="inspector-people-channel" @click="openChannelFor(channel)" />
     </template>
     <div v-for="person in present" :key="person.member" class="row" data-testid="inspector-person">
-      <UserRound class="icon" :size="13" />
+      <UserRound class="icon" :size="14" />
       <span v-tooltip="person.name" class="grow">{{ person.name }}</span>
       <span v-if="person.agents.length" v-tooltip="person.agents.join(', ')" class="end agents">{{ t('inspector.people.agents', { agents: person.agents.join(', ') }) }}</span>
     </div>

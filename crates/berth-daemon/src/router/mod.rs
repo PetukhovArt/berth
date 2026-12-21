@@ -587,7 +587,7 @@ impl Daemon {
                     .await
                     .map(|_| None)
             } else {
-                self.continue_agent_in_with_effort(id, kind, model.clone(), picked.effort)
+                self.continue_agent_in_with_effort(id, kind, model.clone(), picked.effort, false)
                     .await
                     .map(|created| match created {
                         EntityId::Agent(new) => Some(new),
@@ -780,7 +780,7 @@ impl Daemon {
                     model: model.clone(),
                 },
             );
-            self.continue_agent_in_with_effort(id, agent.kind, model, effort)
+            self.continue_agent_in_with_effort(id, agent.kind, model, effort, false)
                 .await?;
             return Ok(());
         }
@@ -847,7 +847,7 @@ impl Daemon {
         } else {
             None
         };
-        self.continue_agent_in_with_effort(id, kind, model, effort)
+        self.continue_agent_in_with_effort(id, kind, model, effort, true)
             .await
     }
 
@@ -918,6 +918,7 @@ impl Daemon {
         kind: AgentKind,
         model: Option<String>,
         effort: Option<String>,
+        manual_switch: bool,
     ) -> Result<EntityId> {
         let old = self.store.get_agent(id)?.with_context(not_found::agent)?;
         let model = clean_model(model)?;
@@ -957,6 +958,18 @@ impl Daemon {
             None => handoff,
         };
         let mut spec = self.sibling_spec(id, Some(kind), &prompt, None)?;
+        if manual_switch && role.is_none() && old.backend == Backend::Terminal {
+            if let Some(terminal) = crate::agent::terminal(kind) {
+                let worktree = self
+                    .store
+                    .get_worktree(&spec.worktree)?
+                    .with_context(not_found::worktree)?;
+                let dir = crate::workspace_worktree::launch_dir(&self.store, &worktree);
+                if let Err(error) = (terminal.trust_dir)(&dir) {
+                    tracing::warn!(%error, cwd = %dir.display(), "trusting the handoff folder failed");
+                }
+            }
+        }
         if model.is_some() || role.is_some() {
             spec.model = model;
         }

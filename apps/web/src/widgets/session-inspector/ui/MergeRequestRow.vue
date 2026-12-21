@@ -40,10 +40,10 @@ visibleInterval(scope, POLL_MS, () => void lookupMr(props.path, props.branch, tr
     </div>
     <template v-if="mr">
       <div class="row">
-        <GitPullRequest class="icon" :size="13" />
+        <GitPullRequest class="icon" :size="14" />
         <span v-tooltip="mr.title" class="grow" data-testid="inspector-mrs-title">{{ mr.title }}</span>
         <VButton v-tooltip="mr.url" :label="numberLabel(mr)" icon-pos="right" link size="small" data-testid="inspector-mrs-browser" @click="openUrl(mr.url)">
-          <template #icon><ExternalLink :size="11" /></template>
+          <template #icon><ExternalLink :size="12" /></template>
         </VButton>
       </div>
       <div v-if="mr.pipeline !== 'none'" class="row" data-testid="inspector-mrs-pipeline">
@@ -52,7 +52,7 @@ visibleInterval(scope, POLL_MS, () => void lookupMr(props.path, props.branch, tr
       </div>
     </template>
     <div v-else-if="looked && !failed" class="row" data-testid="inspector-mrs-none">
-      <GitPullRequest class="icon" :size="13" />
+      <GitPullRequest class="icon" :size="14" />
       <span class="grow">{{ t('inspector.mr.none') }}</span>
       <VButton v-if="canCreate !== undefined" v-tooltip="canCreate ? t('inspector.mr.createTitle') : t('inspector.mr.createBlocked')" :label="t('inspector.mr.create')" text size="small" :disabled="!canCreate" data-testid="inspector-mrs-create" @click="requestCreate(path)" />
     </div>

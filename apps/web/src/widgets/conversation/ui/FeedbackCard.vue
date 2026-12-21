@@ -89,8 +89,8 @@ useDigitKeys(card, () => props.panelId, (index) => {
 <template>
   <section ref="card" class="card" :class="{ 'question-card': form }" data-testid="chat-feedback" :data-kind="request.kind" :data-request-id="request.request_id || undefined" :aria-label="form ? t('feedback.asks', { agent: agentLabel }) : feedbackText(request)">
     <h3 class="title">
-      <MessageSquare v-if="form" :size="15" class="icon" aria-hidden="true" />
-      <TriangleAlert v-else :size="15" class="icon" />
+      <MessageSquare v-if="form" :size="16" class="icon" aria-hidden="true" />
+      <TriangleAlert v-else :size="16" class="icon" />
       <span>{{ form ? t('feedback.asks', { agent: agentLabel }) : feedbackText(request) }}</span>
       <VTag v-if="pendingCount > 1" class="queue-count" :value="`1 / ${pendingCount}`" severity="secondary" data-testid="feedback-queue-count" />
     </h3>
@@ -103,7 +103,7 @@ useDigitKeys(card, () => props.panelId, (index) => {
         <code v-if="code" class="code mono" data-testid="feedback-detail">{{ code }}</code>
       </template>
       <template #status>
-        <VMessage v-if="delivery?.status === 'failed'" severity="error" size="small" role="alert" data-testid="question-error">{{ t('chat.question.sendError') }}</VMessage>
+        <VMessage v-if="delivery?.status === 'failed'" severity="error" role="alert" data-testid="question-error">{{ t('chat.question.sendError') }}</VMessage>
       </template>
     </QuestionForm>
     <div v-else class="actions">

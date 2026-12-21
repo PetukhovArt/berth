@@ -7,7 +7,7 @@
       "ignoreDependencies": ["vue-tsc"]
     },
     "apps/web": {
-      "entry": ["public/sw.js"],
+      "entry": ["public/sw.js", "gallery/build.mjs", "gallery/main.js"],
       "ignoreDependencies": ["@types/katex"]
     }
   }

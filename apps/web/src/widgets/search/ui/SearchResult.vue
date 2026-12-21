@@ -108,14 +108,14 @@ const channelText = computed(() => (props.row.kind === 'channels' ? props.row.me
         <Ticket v-else :size="14" />
         <HarnessIcon v-if="entity.harness" :harness="entity.harness" />
       </span>
-      <span class="line" :class="{ tallied: conversation !== null }">
+      <span class="line vr-truncate" :class="{ tallied: conversation !== null }">
         <span class="title" v-tooltip="entity.label"><Highlighted :segments="titleSegments(entity.label, query)" /></span>
         <span v-if="conversation" class="meta count" data-testid="search-matches">{{ conversation.matches }}</span>
       </span>
       <span v-if="entity.crumbs.length" class="sub">
         <span class="place">
           <template v-for="(crumb, at) in entity.crumbs" :key="at">
-            <ChevronRight v-if="at > 0" :size="11" class="sep" />
+            <ChevronRight v-if="at > 0" :size="12" class="sep" />
             <span class="crumb" :style="crumbStyle(crumb)" v-tooltip="crumb"><Highlighted :segments="wordSegments(crumb, query)" /></span>
           </template>
         </span>
@@ -128,23 +128,23 @@ const channelText = computed(() => (props.row.kind === 'channels' ? props.row.me
     </template>
     <template v-else-if="row.kind === 'files'">
       <span class="icons"><FileText :size="14" /></span>
-      <span class="line" v-tooltip="row.file.name"><Highlighted :segments="wordSegments(row.file.name, query)" /></span>
+      <span class="line vr-truncate" v-tooltip="row.file.name"><Highlighted :segments="wordSegments(row.file.name, query)" /></span>
       <span class="sub mono"><span class="crumb" v-tooltip="row.file.rel"><Highlighted :segments="wordSegments(row.file.rel, query)" /></span></span>
     </template>
     <template v-else-if="row.kind === 'actions'">
       <span class="icons"><Zap :size="14" /></span>
-      <span class="line" v-tooltip="row.action.label"><Highlighted :segments="wordSegments(row.action.label, query)" /></span>
+      <span class="line vr-truncate" v-tooltip="row.action.label"><Highlighted :segments="wordSegments(row.action.label, query)" /></span>
     </template>
     <template v-else-if="conversation && row.kind === 'messages'">
       <span class="icons"><HarnessIcon :harness="row.conversation.harness" :size="14" /></span>
-      <span class="line tallied">
+      <span class="line vr-truncate tallied">
         <span class="title" v-tooltip="heading">{{ heading }}</span>
         <span class="meta count" data-testid="search-matches">{{ conversation.matches }}</span>
       </span>
       <span class="sub">
         <span class="place">
           <template v-for="(crumb, at) in conversation.crumbs" :key="at">
-            <ChevronRight v-if="at > 0" :size="11" class="sep" />
+            <ChevronRight v-if="at > 0" :size="12" class="sep" />
             <span class="crumb" :style="crumbStyle(crumb)" v-tooltip="crumb">{{ crumb }}</span>
           </template>
         </span>
@@ -155,7 +155,7 @@ const channelText = computed(() => (props.row.kind === 'channels' ? props.row.me
     </template>
     <template v-else-if="channel && row.kind === 'channels'">
       <span class="icons"><MessageSquare :size="14" /></span>
-      <span class="line" v-tooltip="channelText"><Highlighted :segments="titleSegments(channelText, query)" /></span>
+      <span class="line vr-truncate" v-tooltip="channelText"><Highlighted :segments="titleSegments(channelText, query)" /></span>
       <span class="sub"><span class="crumb" v-tooltip="channel.where">{{ channel.where }}</span></span>
       <span class="aside">
         <span v-if="channel.age" class="meta age" v-tooltip="channel.age.full">{{ channel.age.text }}</span>
@@ -206,12 +206,8 @@ const channelText = computed(() => (props.row.kind === 'channels' ? props.row.me
 .line {
   grid-row: 1;
   grid-column: 2;
-  min-width: 0;
-  overflow: hidden;
   color: var(--vr-color-text);
   font-size: var(--vr-font-size-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .tallied {

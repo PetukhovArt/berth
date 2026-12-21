@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { X } from '../../../shared/ui/icons';
-import { VButton } from '../../../shared/ui/kit';
+import { VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { baseNotice, dismissBaseNotice } from '../model/baseNotice';
 </script>
@@ -8,9 +8,9 @@ import { baseNotice, dismissBaseNotice } from '../model/baseNotice';
 <template>
   <div v-if="baseNotice" class="notice" role="status" data-testid="new-session-base-notice">
     <span class="text">{{ baseNotice }}</span>
-    <VButton size="small" text severity="secondary" :aria-label="t('common.close')" data-testid="new-session-base-notice-close" @click="dismissBaseNotice">
+    <VIconButton :label="t('common.close')" data-testid="new-session-base-notice-close" @click="dismissBaseNotice">
       <template #icon><X :size="14" /></template>
-    </VButton>
+    </VIconButton>
   </div>
 </template>
 
@@ -19,7 +19,7 @@ import { baseNotice, dismissBaseNotice } from '../model/baseNotice';
   position: fixed;
   right: var(--vr-space-4);
   bottom: var(--vr-space-6);
-  z-index: 1100;
+  z-index: var(--vr-z-toast);
   display: flex;
   align-items: flex-start;
   gap: var(--vr-space-2);

@@ -49,7 +49,7 @@ function confirm() {
       <span v-else class="dot" />
       <span class="head">{{ view.mode === 'refused' ? t('rules.edit.bar.refused') : t('rules.edit.bar.unsaved') }}</span>
       <span v-if="view.message" class="text" data-testid="rule-draft-refusal">{{ view.message }}</span>
-      <span v-else class="where">{{ view.fresh ? t('rules.edit.bar.fresh', { name: view.name }) : t('rules.edit.bar.from', { name: view.name, version: view.base }) }}</span>
+      <span v-else class="where vr-truncate">{{ view.fresh ? t('rules.edit.bar.fresh', { name: view.name }) : t('rules.edit.bar.from', { name: view.name, version: view.base }) }}</span>
       <VTag v-if="view.problems" class="problems" :value="t('rules.edit.problems', { count: view.problems })" severity="danger" data-testid="rule-draft-problems" />
       <span v-if="!view.message" class="spacer" />
       <VButton text severity="secondary" size="small" :label="t('rules.edit.bar.discard')" data-testid="rule-draft-discard" @click="emit('discard')" />
@@ -132,11 +132,7 @@ function confirm() {
 
 .where {
   flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
   color: var(--vr-color-text-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .text {

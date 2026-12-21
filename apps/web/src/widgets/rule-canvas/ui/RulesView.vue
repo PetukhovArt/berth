@@ -40,7 +40,7 @@ import { useI18n } from '../../../shared/lib/i18n/i18n';
 import ConfirmPopover from '../../../shared/ui/ConfirmPopover.vue';
 import { Minus, Network, Plus, RefreshCw, Scan } from '../../../shared/ui/icons';
 import type { MintedHook } from '../model/edit';
-import { useIsPhone, VButton, VDialog, VMessage, VSelectButton, VTag, VToggleSwitch, vTooltip } from '../../../shared/ui/kit';
+import { useIsPhone, VButton, VDialog, VMessage, VSelectButton, VTag, VToggleSwitch, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { LEGEND, RUN_COLOR, runStatusKey, STATE_COLOR, STATE_ICON } from '../lib/look';
 import { problemCounts } from '../lib/problems';
 import { useRuleCanvas } from '../model/canvas';
@@ -499,10 +499,10 @@ const pickedStatus = computed(() => {
         data-testid="rules-proposals"
         @click="toggleProposals"
       >
-        <template #icon><Network :size="13" /></template>
+        <template #icon><Network :size="14" /></template>
       </VButton>
       <span class="spacer" />
-      <span v-if="updatedAt" class="subtle info vr-wide-only" data-testid="rules-updated">
+      <span v-if="updatedAt" class="subtle info vr-truncate vr-wide-only" data-testid="rules-updated">
         <template v-if="team">{{ t('rules.teamHub', { url: team.url }) }} · </template>{{ t('rules.updated', { time: formatTime(updatedAt) }) }}
       </span>
       <span v-tooltip="t('rules.live.follow')" class="follow">
@@ -510,29 +510,29 @@ const pickedStatus = computed(() => {
         <label class="vr-wide-only" for="rules-follow">{{ t('rules.live.follow') }}</label>
       </span>
       <div v-if="!phone" class="zoom">
-        <VButton v-tooltip="t('rules.zoomOut')" text severity="secondary" size="small" :aria-label="t('rules.zoomOut')" data-testid="rules-zoom-out" @click="canvas?.zoomOut()">
+        <VIconButton :label="t('rules.zoomOut')" data-testid="rules-zoom-out" @click="canvas?.zoomOut()">
           <template #icon><Minus :size="14" /></template>
-        </VButton>
+        </VIconButton>
         <span class="zoom-value" data-testid="rules-zoom">{{ canvas?.zoom ?? 100 }}%</span>
-        <VButton v-tooltip="t('rules.zoomIn')" text severity="secondary" size="small" :aria-label="t('rules.zoomIn')" data-testid="rules-zoom-in" @click="canvas?.zoomIn()">
+        <VIconButton :label="t('rules.zoomIn')" data-testid="rules-zoom-in" @click="canvas?.zoomIn()">
           <template #icon><Plus :size="14" /></template>
-        </VButton>
-        <VButton v-tooltip="t('rules.fit')" text severity="secondary" size="small" :aria-label="t('rules.fit')" data-testid="rules-fit" @click="canvas?.fit()">
+        </VIconButton>
+        <VIconButton :label="t('rules.fit')" data-testid="rules-fit" @click="canvas?.fit()">
           <template #icon><Scan :size="14" /></template>
-        </VButton>
+        </VIconButton>
       </div>
       <VButton severity="secondary" size="small" :label="phone ? undefined : t('rules.refresh')" :aria-label="t('rules.refresh')" :loading="loading" data-testid="rules-refresh" @click="refresh()">
-        <template #icon><RefreshCw :size="13" /></template>
+        <template #icon><RefreshCw :size="14" /></template>
       </VButton>
       <VButton v-if="!phone && canvases" size="small" :label="t('rules.create.button')" data-testid="rules-new" @click="creating = true">
-        <template #icon><Plus :size="13" /></template>
+        <template #icon><Plus :size="14" /></template>
       </VButton>
     </div>
     <div v-if="failure || actionError || teamError !== null || (canvases && !team) || (phone && behind && canvases)" class="notices">
-      <VMessage v-if="actionError" severity="error" size="small" closable data-testid="rules-action-failed" @close="actionError = null">{{ actionError }}</VMessage>
-      <VMessage v-if="failure" severity="error" size="small" data-testid="rules-failed">{{ t('rules.failed', { message: failure }) }}</VMessage>
-      <VMessage v-if="phone && behind && canvases" severity="warn" size="small" data-testid="rules-behind">{{ t('rules.live.behind') }}</VMessage>
-      <VMessage v-if="teamError !== null" severity="warn" size="small" data-testid="rules-team-error">{{ t('rules.empty.team', { message: teamError }) }}</VMessage>
+      <VMessage v-if="actionError" severity="error" closable data-testid="rules-action-failed" @close="actionError = null">{{ actionError }}</VMessage>
+      <VMessage v-if="failure" severity="error" data-testid="rules-failed">{{ t('rules.failed', { message: failure }) }}</VMessage>
+      <VMessage v-if="phone && behind && canvases" severity="warn" data-testid="rules-behind">{{ t('rules.live.behind') }}</VMessage>
+      <VMessage v-if="teamError !== null" severity="warn" data-testid="rules-team-error">{{ t('rules.empty.team', { message: teamError }) }}</VMessage>
       <p v-else-if="canvases && !team" class="subtle note" data-testid="rules-no-team">{{ t('rules.empty.noTeam') }}</p>
     </div>
     <DraftBar
@@ -549,7 +549,7 @@ const pickedStatus = computed(() => {
       <p class="empty-title">{{ allRules.length ? t('rules.empty.near') : t('rules.empty.title') }}</p>
       <p v-if="!allRules.length" class="subtle">{{ t('rules.empty.lead') }}</p>
       <VButton v-if="!phone" size="small" :label="t('rules.create.button')" data-testid="rules-empty-new" @click="creating = true">
-        <template #icon><Plus :size="13" /></template>
+        <template #icon><Plus :size="14" /></template>
       </VButton>
       <p v-if="!allRules.length" class="subtle">{{ t('rules.empty.hint') }}</p>
     </div>
@@ -582,7 +582,7 @@ const pickedStatus = computed(() => {
           @remove="remove"
         />
         <div v-if="behind" class="run-bar behind" role="status" data-testid="rules-behind">
-          <RefreshCw :size="13" />
+          <RefreshCw :size="14" />
           <span>{{ t('rules.live.behind') }}</span>
         </div>
         <div v-else-if="pickedRun && paint" class="run-bar" data-testid="rules-run-bar">
@@ -674,13 +674,6 @@ const pickedStatus = computed(() => {
 
 .spacer {
   flex: 1;
-}
-
-.info {
-  overflow: hidden;
-  min-width: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .follow {

@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="Value extends string">
 import { computed } from 'vue';
-import { VButton, VMultiSelect } from '@ui/kit';
+import { VButton, VMultiSelect } from './kit';
 import { t } from '../lib/i18n/i18n';
 
 const props = defineProps<{

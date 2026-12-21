@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef, useTemplateRef } from 'vue';
-import { ArrowRight, Search } from '../../../shared/ui/icons';
+import { ArrowRight } from '../../../shared/ui/icons';
 import { usePickerList } from '../../../shared/lib/usePickerList';
 import { listWorktreeMarkdown, type MarkdownEntry } from '../../../shared/lib/markdownFiles';
 import { isDesktop } from '../../../bridge';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import BackBar from '../../../shared/ui/BackBar.vue';
+import PalettePanel from '../../../shared/ui/PalettePanel.vue';
 import UiInput from '../../../shared/ui/UiInput.vue';
 import { useSessionDock } from '../../../entities/session';
 import { openSearch } from '../model/panel';
@@ -83,12 +83,9 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="overlay" data-testid="quick-switcher" @pointerdown.self="emit('close')">
-    <div class="panel vr-sheet" role="dialog" :aria-label="t('search.title')" @keydown.capture="onPanelKey">
-      <BackBar class="vr-phone-only" :title="t('search.title')" @back="emit('close')" />
-      <div class="search">
-        <Search :size="14" class="search-icon" />
-        <UiInput
+  <PalettePanel :label="t('search.title')" testid="quick-switcher" back-bar @close="emit('close')" @keydown.capture="onPanelKey">
+    <template #search>
+      <UiInput
           ref="input"
           v-model="query"
           class="query"
@@ -99,7 +96,7 @@ onMounted(() => {
           data-testid="quick-switcher-input"
           @keydown="onKey"
         />
-      </div>
+    </template>
       <SearchNotes
         :too-short="search.tooShort.value"
         :searching="search.searching.value"
@@ -139,70 +136,17 @@ onMounted(() => {
           <span>{{ t('search.allResults', { count: formatNumber(search.total.value) }) }}</span>
         </li>
       </ul>
-      <footer class="footer vr-wide-only" data-testid="quick-switcher-hint">{{ t('files.switcher.hint') }}</footer>
-    </div>
-  </div>
+    <template #footer><span data-testid="quick-switcher-hint">{{ t('files.switcher.hint') }}</span></template>
+  </PalettePanel>
 </template>
 
 <style scoped>
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  justify-content: center;
-  padding-top: 70px;
-  background: var(--vr-overlay);
-}
-
-.panel {
-  align-self: flex-start;
-  width: min(620px, 90%);
-  overflow: hidden;
-  background: var(--vr-color-surface-raised);
-  border: 1px solid var(--vr-color-border);
-  border-radius: var(--vr-radius-xl);
-  box-shadow: var(--vr-shadow-popover);
-}
-
-.search {
-  display: flex;
-  align-items: center;
-  gap: var(--vr-space-2);
-  height: 46px;
-  box-sizing: border-box;
-  padding: 0 var(--vr-space-4);
-  border-bottom: 1px solid var(--vr-color-border);
-}
-
-.search-icon {
-  flex: none;
-  color: var(--vr-color-text-subtle);
-}
-
-.query {
-  flex: 1;
-  min-width: 0;
-  box-sizing: border-box;
-  font: inherit;
-  padding: 0;
-  font-size: var(--vr-font-size-sm);
-  color: var(--vr-color-text);
-  background: none;
-  border: 0;
-  box-shadow: none;
-}
-
 .results {
   container: search-list / inline-size;
   --all-row: calc(var(--vr-size-row) + var(--vr-space-1));
   position: relative;
-  max-height: 50vh;
-  margin: 0;
-  padding: var(--vr-space-1) var(--vr-space-1) 0;
-  overflow-y: auto;
+  padding-bottom: 0;
   scroll-padding-bottom: var(--all-row);
-  list-style: none;
 }
 
 .group {
@@ -261,11 +205,4 @@ onMounted(() => {
   text-align: center;
 }
 
-.footer {
-  padding: var(--vr-space-2) var(--vr-space-3);
-  border-top: 1px solid var(--vr-color-border);
-  font-size: var(--vr-font-size-xs);
-  color: var(--vr-color-text-subtle);
-  text-align: center;
-}
 </style>

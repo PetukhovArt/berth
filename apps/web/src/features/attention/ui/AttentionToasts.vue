@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { X } from '../../../shared/ui/icons';
-import { VButton, VRowButton } from '../../../shared/ui/kit';
+import { VRowButton, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { attentionToasts, dismissAttention, openAttention } from '../model/attention';
 
@@ -12,11 +12,11 @@ const toasts = computed(() => [...attentionToasts.value].reverse());
   <ul v-if="toasts.length" class="toasts" data-testid="attention-toasts">
     <li v-for="toast in toasts" :key="toast.id" class="toast" :data-kind="toast.kind">
       <VRowButton class="open" data-testid="attention-toast" :title="toast.text" @click="openAttention(toast)">
-        <span class="message">{{ toast.text }}</span>
+        <span class="message vr-truncate">{{ toast.text }}</span>
       </VRowButton>
-      <VButton class="close" text severity="secondary" size="small" :aria-label="t('attention.dismiss')" @click="dismissAttention(toast.id)">
+      <VIconButton class="close" :label="t('attention.dismiss')" @click="dismissAttention(toast.id)">
         <template #icon><X :size="14" /></template>
-      </VButton>
+      </VIconButton>
     </li>
   </ul>
 </template>
@@ -57,13 +57,6 @@ const toasts = computed(() => [...attentionToasts.value].reverse());
 .open {
   min-width: 0;
   font-size: inherit;
-}
-
-.message {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .close {

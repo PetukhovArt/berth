@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, shallowRef, watch, type Component } from 'vue';
 import { ArrowLeft, Bell, Bot, ExternalLink, FileJson, Keyboard, MessageSquare, Mic, Palette, Plug, RefreshCw, Search, SessionsIcon, SlidersHorizontal, Smartphone, SquareTerminal, Users, Waypoints, X } from '../../../shared/ui/icons';
-import { VButton, VDialog, VInputText, VListbox, VMessage, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VDialog, VInputText, VListbox, VMessage, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { ConnectorsPanel } from '../../../features/manage-connectors';
 import { RouterPanel } from '../../../features/edit-router';
 import { FactorySettings } from '../../../widgets/factory-panel';
@@ -191,13 +191,13 @@ function onShellVisibility(visible: boolean) {
         @click="leaveSettings()"
       >
         <ArrowLeft :size="14" />
-        <span class="back-label">{{ backLabel }}</span>
+        <span class="back-label vr-truncate">{{ backLabel }}</span>
       </VButton>
       <span v-if="!dialogPreview" class="divider" role="separator" aria-orientation="vertical" />
-      <h1><SlidersHorizontal :size="18" />{{ t('settings.title') }}</h1>
+      <h1 class="vr-wide-only"><SlidersHorizontal :size="16" />{{ t('settings.title') }}</h1>
       <label class="search">
         <Search :size="16" aria-hidden="true" />
-        <VInputText v-model="query" class="search-input vr-outline-field" size="small" :placeholder="t('settings.search')" :aria-label="t('settings.search')" data-testid="settings-search" @keydown="onSearchKey" />
+        <VInputText v-model="query" class="search-input vr-outline-field" :placeholder="t('settings.search')" :aria-label="t('settings.search')" data-testid="settings-search" @keydown="onSearchKey" />
       </label>
       <div v-if="preview" class="preview-switch" role="group" :aria-label="t('settings.layoutPreview.label')">
         <VButton type="button" size="small" severity="secondary" :outlined="preview === 'column'" :text="preview !== 'column'" :label="t('settings.layoutPreview.column')" :aria-pressed="preview === 'column'" data-testid="settings-preview-column" @click="selectSettingsPreview('column')" />
@@ -217,27 +217,23 @@ function onShellVisibility(visible: boolean) {
           <template #icon><ExternalLink :size="14" /></template>
         </VButton>
       </span>
-      <VButton
+      <VIconButton
         v-if="dialogPreview"
-        v-tooltip="t('settings.backTo', { name: backLabel })"
         class="preview-close"
-        size="small"
-        text
-        severity="secondary"
-        :aria-label="t('settings.backTo', { name: backLabel })"
+        :label="t('settings.backTo', { name: backLabel })"
         data-testid="settings-back"
         @click="leaveSettings()"
       >
         <template #icon><X :size="14" /></template>
-      </VButton>
+      </VIconButton>
     </header>
 
     <div class="notices">
-      <VMessage v-if="parseError" severity="error" size="small" data-testid="settings-parse-error">
+      <VMessage v-if="parseError" severity="error" data-testid="settings-parse-error">
         {{ t('settings.parseError') }} {{ describeFailure(parseError) }}
       </VMessage>
-      <VMessage v-if="issues.length" severity="warn" size="small" data-testid="settings-issues">{{ t('settings.issues') }} {{ issues.join('; ') }}</VMessage>
-      <VMessage v-if="ioError" severity="error" size="small" data-testid="settings-io-error">{{ ioError }}</VMessage>
+      <VMessage v-if="issues.length" severity="warn" data-testid="settings-issues">{{ t('settings.issues') }} {{ issues.join('; ') }}</VMessage>
+      <VMessage v-if="ioError" severity="error" data-testid="settings-io-error">{{ ioError }}</VMessage>
     </div>
 
     <div class="body vr-master-detail" :data-detail="showDetail">
@@ -399,13 +395,6 @@ function onShellVisibility(visible: boolean) {
   display: inline-flex;
 }
 
-.back-label {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 .divider {
   flex: none;
   align-self: center;
@@ -422,10 +411,6 @@ h1 {
   margin: 0 var(--vr-space-4) 0 0;
   font-size: var(--vr-font-size-lg);
   font-weight: 600;
-}
-
-:root[data-vr-viewport='phone'] h1 {
-  display: none;
 }
 
 .search {

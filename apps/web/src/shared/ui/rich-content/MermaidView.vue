@@ -23,6 +23,7 @@ const loading = ref(true);
 const showSource = ref(false);
 const copyState = ref<'idle' | 'ok' | 'fail'>('idle');
 const scale = ref(1);
+let autoFit = true;
 const tx = ref(0);
 const ty = ref(0);
 const height = ref(240);
@@ -61,7 +62,8 @@ function naturalSize(el: SVGSVGElement): { w: number; h: number } {
 function fit() {
   const el = stage.value?.querySelector('svg');
   const host = viewport.value;
-  if (!el || !host) return;
+  if (!el || !host || !host.clientWidth) return;
+  autoFit = true;
   const { w, h } = naturalSize(el);
   natural = { w, h };
   el.setAttribute('width', String(w));
@@ -109,6 +111,7 @@ async function draw() {
 }
 
 function zoomAt(factor: number, x: number, y: number) {
+  autoFit = false;
   const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale.value * factor));
   const ratio = next / scale.value;
   tx.value = x - (x - tx.value) * ratio;
@@ -153,9 +156,17 @@ function onKeydown(event: KeyboardEvent) {
   closeFull();
 }
 
-function onResize() {
-  if (full.value) fit();
-}
+watch(viewport, (host, _, onCleanup) => {
+  if (!host) return;
+  let width = host.clientWidth;
+  const observer = new ResizeObserver(() => {
+    const changed = width !== host.clientWidth;
+    width = host.clientWidth;
+    if (autoFit && (changed || full.value)) fit();
+  });
+  observer.observe(host);
+  onCleanup(() => observer.disconnect());
+});
 
 async function openFull() {
   if (full.value) return;
@@ -163,7 +174,6 @@ async function openFull() {
   closing.value = false;
   full.value = true;
   window.addEventListener('keydown', onKeydown, true);
-  window.addEventListener('resize', onResize);
   await nextTick();
   fit();
   closeButton.value?.focus();
@@ -179,7 +189,6 @@ async function finishClose() {
   window.clearTimeout(closeTimer);
   if (!full.value) return;
   window.removeEventListener('keydown', onKeydown, true);
-  window.removeEventListener('resize', onResize);
   full.value = false;
   closing.value = false;
   await nextTick();
@@ -233,7 +242,6 @@ onBeforeUnmount(() => {
   window.clearTimeout(closeTimer);
   window.clearTimeout(errorTimer);
   window.removeEventListener('keydown', onKeydown, true);
-  window.removeEventListener('resize', onResize);
 });
 </script>
 
@@ -255,7 +263,7 @@ onBeforeUnmount(() => {
           <MoveHorizontal :size="14" />
         </button>
       </template>
-      <span class="hint" v-if="svg && !showSource">{{ t('content.mermaid.hint') }}</span>
+      <span class="hint vr-wide-only" v-if="svg && !showSource">{{ t('content.mermaid.hint') }}</span>
       <span class="spacer" />
       <button v-if="svg" type="button" class="btn" data-testid="mermaid-copy-svg" @click="copySvg">
         <component :is="copyState === 'ok' ? Check : Copy" :size="14" />
@@ -310,7 +318,7 @@ onBeforeUnmount(() => {
 .layer.full {
   position: fixed;
   inset: 0;
-  z-index: 2000;
+  z-index: var(--vr-z-modal);
   display: flex;
   padding: var(--vr-space-4);
   background: var(--vr-palette-black-a-50);
@@ -360,7 +368,9 @@ onBeforeUnmount(() => {
 }
 
 .bar {
+  container-type: inline-size;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--vr-space-1);
   padding: var(--vr-space-1) var(--vr-space-2);
@@ -378,12 +388,10 @@ onBeforeUnmount(() => {
   margin-left: var(--vr-space-2);
 }
 
-:root[data-vr-viewport='phone'] .hint {
-  display: none;
-}
-
-:root[data-vr-viewport='phone'] .bar {
-  flex-wrap: wrap;
+@container (max-width: 46rem) {
+  .hint {
+    display: none;
+  }
 }
 
 .percent {

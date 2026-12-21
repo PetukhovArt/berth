@@ -21,14 +21,14 @@ const size = computed(() => (phone.value ? undefined : 'small'));
 
 <template>
   <div v-if="off || waiting || rule.status === 'denied' || remove" class="controls" data-testid="rule-controls">
-    <VMessage v-if="off?.by === 'person'" severity="secondary" size="small" data-testid="rule-off">{{ t('rules.detail.offByPerson', { name: off.name }) }}</VMessage>
+    <VMessage v-if="off?.by === 'person'" severity="secondary" data-testid="rule-off">{{ t('rules.detail.offByPerson', { name: off.name }) }}</VMessage>
     <template v-else-if="off?.by === 'hub'">
-      <VMessage severity="error" size="small" data-testid="rule-off">{{ t('rules.detail.offByHub', { reason: off.reason }) }}</VMessage>
+      <VMessage severity="error" data-testid="rule-off">{{ t('rules.detail.offByHub', { reason: off.reason }) }}</VMessage>
       <p class="muted">{{ t('rules.toggle.fixFirst') }}</p>
     </template>
-    <VMessage v-if="rule.status === 'denied' && !waiting" severity="error" size="small" data-testid="rule-denied">{{ t('rules.approval.denied') }}</VMessage>
+    <VMessage v-if="rule.status === 'denied' && !waiting" severity="error" data-testid="rule-denied">{{ t('rules.approval.denied') }}</VMessage>
     <template v-if="waiting">
-      <VMessage severity="warn" size="small" data-testid="rule-waiting">
+      <VMessage severity="warn" data-testid="rule-waiting">
         {{ t(rule.status === 'live' ? 'rules.detail.waitingOverLive' : 'rules.detail.waitingNew', { agent: waiting.agent, version: shortVersion(waiting.version), time: when(waiting.created_at) }) }}
       </VMessage>
       <DiffLines v-if="diff.length" :lines="diff" test-id="rule-waiting-diff" />
@@ -40,7 +40,7 @@ const size = computed(() => (phone.value ? undefined : 'small'));
     </template>
     <div v-if="remove" class="remove">
       <VButton text severity="danger" size="small" :label="t('rules.remove.label')" :disabled="busy" data-testid="rule-delete" @click="emit('remove', $event.currentTarget as HTMLElement)">
-        <template #icon><Trash2 :size="13" /></template>
+        <template #icon><Trash2 :size="14" /></template>
       </VButton>
     </div>
   </div>

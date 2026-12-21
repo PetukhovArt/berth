@@ -4,6 +4,7 @@ import { VButton, VMessage, VTextarea } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { describeError, saveTaskNote, useTaskNote } from '../../../entities/session';
 import InspectorSection from './InspectorSection.vue';
+import DialogActions from '../../../shared/ui/DialogActions.vue';
 
 const props = defineProps<{ worktreeId: string }>();
 
@@ -48,12 +49,10 @@ watch(
     </template>
     <form v-if="editing" class="form" data-testid="inspector-task-note-form" @submit.prevent="save(draft)" @keydown.esc.stop="editing = false">
       <VTextarea v-model="draft" rows="4" auto-resize :placeholder="t('taskNote.placeholder')" :aria-label="t('inspector.taskNote.title')" data-testid="inspector-task-note-text" autofocus />
-      <VMessage v-if="error" severity="error" size="small" data-testid="inspector-task-note-error">{{ error }}</VMessage>
-      <div class="actions">
-        <VButton :label="t('taskNote.clear')" text severity="secondary" size="small" :disabled="busy || !note" data-testid="inspector-task-note-clear" @click="save('')" />
-        <VButton :label="t('taskNote.cancel')" text severity="secondary" size="small" @click="editing = false" />
-        <VButton type="submit" :label="t('taskNote.save')" size="small" :disabled="busy" data-testid="inspector-task-note-save" />
-      </div>
+      <VMessage v-if="error" severity="error" data-testid="inspector-task-note-error">{{ error }}</VMessage>
+      <DialogActions :cancel-label="t('taskNote.cancel')" :confirm-label="t('taskNote.save')" submit focus="none" :busy="busy" confirm-testid="inspector-task-note-save" @cancel="editing = false">
+        <template #start="{ size }"><VButton :label="t('taskNote.clear')" text severity="secondary" :size="size" :disabled="busy || !note" data-testid="inspector-task-note-clear" @click="save('')" /></template>
+      </DialogActions>
     </form>
     <p v-else-if="note" class="text" data-testid="inspector-task-note-text-view">{{ note }}</p>
     <p v-else class="note">{{ t('inspector.taskNote.empty') }}</p>
@@ -79,10 +78,4 @@ watch(
   gap: var(--vr-space-2);
 }
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--vr-space-2);
-}
 </style>

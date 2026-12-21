@@ -1,7 +1,19 @@
-# Agent instructions
+# Berth
 
-`CLAUDE.md` holds the project rules for every Agent: read it first.
+Berth runs coding agents on your own machines. Solo users get an embedded hub.
+Use the [product vision](https://github.com/PetukhovArt/berth/wiki/VISION.md) to guide design decisions.
 
-## Skills
+## Development
 
-- Filing a bug report or feature request: follow `.claude/skills/file-issue/SKILL.md`. Claude Code runs it as `/file-issue`; other Agents open the file and follow the steps.
+- Never connect a fresh build to the live daemon. Use `make dev` on Unix or `powershell -ExecutionPolicy Bypass -File scripts\dev.ps1` on Windows for a separate runtime directory and database.
+
+## Git and CI
+
+- Work on `main`. Once the user accepts the work, commit and push only your changes.
+- After pushing, run `gh run watch <id> --exit-status` in the background. Wait for CI and fix failures before starting another task.
+
+## Documentation and releases
+
+- Keep details in `docs/`. Document new commands in `docs/cli.md` and settings in `docs/configuration.md` in the same commit.
+- Add one line per user-visible change under `## Unreleased` in `CHANGELOG.md`. Sort by `Added`, `Changed`, `Fixed`, `Removed`. Prefix Windows-only entries with `Windows: `.
+- Bump the version manually only when the user explicitly requests an extra release.

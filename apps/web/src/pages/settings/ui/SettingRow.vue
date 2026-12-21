@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue';
 import { RotateCcw } from '../../../shared/ui/icons';
-import { VButton, VInputText, VSelect, VToggleSwitch, vTooltip } from '../../../shared/ui/kit';
+import { VInputText, VSelect, VToggleSwitch, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import LanguageSwitch from '../../../shared/ui/LanguageSwitch.vue';
-import SettingLabel from '../../../shared/ui/SettingLabel.vue';
+import SettingField from '../../../shared/ui/SettingField.vue';
 import { LaunchChoiceSelect } from '../../../entities/session';
 import { SETTINGS, type SettingKey } from '../../../shared/config/settings/schema';
 import { useSettings } from '../../../shared/config/settings/store';
@@ -53,95 +53,63 @@ function commit() {
 </script>
 
 <template>
-  <div class="row vr-field" :data-modified="modified" :data-testid="`setting-row-${settingKey}`">
-    <div class="meta">
-      <SettingLabel :label="t(def.label)" :details="t(def.description)" :field-id="testId" :setting-key="settingKey" />
-    </div>
-    <div class="control">
-      <VToggleSwitch v-if="def.type === 'boolean'" class="toggle" :input-id="testId" :model-value="value === true" :data-testid="testId" @update:model-value="set(settingKey, $event)" />
-      <LanguageSwitch v-else-if="settingKey === 'ui.language'" :input-id="testId" />
-      <LaunchChoiceSelect
-        v-else-if="settingKey === 'sessions.default_model' || settingKey === 'sessions.default_effort'"
-        :model-value="String(value)"
-        :harness="values['sessions.default_kind']"
-        :field="settingKey === 'sessions.default_model' ? 'model' : 'effort'"
-        :model="values['sessions.default_model']"
-        :input-id="testId"
-        :data-testid="testId"
-        @update:model-value="set(settingKey, $event ?? '')"
-      />
-      <VSelect
-        v-else-if="def.type === 'enum'"
-        :model-value="value"
-        :options="options"
-        option-label="label"
-        option-value="value"
-        :input-id="testId"
-        :aria-label="t(def.label)"
-        :data-testid="testId"
-        @update:model-value="set(settingKey, $event)"
-      />
-      <VInputText
-        v-else-if="def.type === 'number'"
-        v-model="draft"
-        type="number"
-        class="vr-outline-field"
-        size="small"
-        :min="def.min"
-        :max="def.max"
-        :step="def.step"
-        :id="testId"
-        :data-testid="testId"
-        @change="commit"
-      />
-      <VInputText v-else v-model="draft" class="vr-outline-field" size="small" :placeholder="placeholder" :id="testId" :data-testid="testId" @change="commit" />
-      <VButton
-        v-if="modified"
-        v-tooltip="t('settings.resetTitle')"
-        class="reset"
-        size="small"
-        text
-        severity="secondary"
-        :aria-label="t('settings.resetLabel')"
-        :data-testid="`setting-reset-${settingKey}`"
-        @click="reset(settingKey)"
-      >
-        <template #icon><RotateCcw :size="14" /></template>
-      </VButton>
-    </div>
-  </div>
+  <SettingField class="row" :label="t(def.label)" :details="t(def.description)" :field-id="testId" :setting-key="settingKey" :data-modified="modified" :data-testid="`setting-row-${settingKey}`">
+    <VToggleSwitch v-if="def.type === 'boolean'" class="toggle" :input-id="testId" :model-value="value === true" :data-testid="testId" @update:model-value="set(settingKey, $event)" />
+    <LanguageSwitch v-else-if="settingKey === 'ui.language'" :input-id="testId" />
+    <LaunchChoiceSelect
+      v-else-if="settingKey === 'sessions.default_model' || settingKey === 'sessions.default_effort'"
+      :model-value="String(value)"
+      :harness="values['sessions.default_kind']"
+      :field="settingKey === 'sessions.default_model' ? 'model' : 'effort'"
+      :model="values['sessions.default_model']"
+      :input-id="testId"
+      :data-testid="testId"
+      @update:model-value="set(settingKey, $event ?? '')"
+    />
+    <VSelect
+      v-else-if="def.type === 'enum'"
+      :model-value="value"
+      :options="options"
+      option-label="label"
+      option-value="value"
+      :input-id="testId"
+      :aria-label="t(def.label)"
+      :data-testid="testId"
+      @update:model-value="set(settingKey, $event)"
+    />
+    <VInputText
+      v-else-if="def.type === 'number'"
+      v-model="draft"
+      type="number"
+      class="vr-outline-field"
+      :min="def.min"
+      :max="def.max"
+      :step="def.step"
+      :id="testId"
+      :data-testid="testId"
+      @change="commit"
+    />
+    <VInputText v-else v-model="draft" class="vr-outline-field" :placeholder="placeholder" :id="testId" :data-testid="testId" @change="commit" />
+    <VIconButton
+      v-if="modified"
+      :tip="t('settings.resetTitle')"
+      class="reset"
+      :label="t('settings.resetLabel')"
+      :data-testid="`setting-reset-${settingKey}`"
+      @click="reset(settingKey)"
+    >
+      <template #icon><RotateCcw :size="14" /></template>
+    </VIconButton>
+  </SettingField>
 </template>
 
 <style scoped>
-.row {
-  align-items: center;
-  padding: var(--vr-space-2) 0;
-  border-bottom: 1px solid var(--vr-color-border);
-}
-
-.meta {
-  display: flex;
-  flex-direction: column;
-  gap: var(--vr-space-1);
-  min-width: 0;
-}
-
-.control {
-  display: flex;
-  align-items: center;
-  gap: var(--vr-space-2);
-  min-width: 0;
-}
-
-.control > :first-child {
+.row :deep(.control) > :first-child {
   flex: 1;
   min-width: 0;
 }
 
-.control > .toggle {
-  flex: none;
-}
-
+.row :deep(.control) > .toggle,
 .reset {
   flex: none;
 }

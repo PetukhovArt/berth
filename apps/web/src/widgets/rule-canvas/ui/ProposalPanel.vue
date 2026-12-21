@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import type { OrgChange, OrgNames, OrgProposal } from '../../../entities/rule';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { Network, X } from '../../../shared/ui/icons';
-import { VButton, VCheckbox, VMessage, VSelect, VTag, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VCheckbox, VMessage, VSelect, VTag, vTooltip, VIconButton } from '../../../shared/ui/kit';
 
 const props = defineProps<{
   proposal: OrgProposal;
@@ -66,10 +66,10 @@ const choices = computed(() =>
     <header class="head">
       <div class="title-row">
         <Network :size="14" class="icon" />
-        <h2 class="name">{{ t('rules.proposals.title') }}</h2>
-        <VButton v-if="!phone" v-tooltip="t('rules.proposals.close')" text severity="secondary" size="small" :aria-label="t('rules.proposals.close')" data-testid="org-proposal-close" @click="emit('close')">
+        <h2 class="name vr-truncate">{{ t('rules.proposals.title') }}</h2>
+        <VIconButton v-if="!phone" :label="t('rules.proposals.close')" data-testid="org-proposal-close" @click="emit('close')">
           <template #icon><X :size="14" /></template>
-        </VButton>
+        </VIconButton>
       </div>
       <div class="meta">
         <span>{{ t('rules.proposals.from', { author: author(proposal.author), date: formatDate(proposal.created_at, { dateStyle: 'medium' }) }) }}</span>
@@ -87,11 +87,11 @@ const choices = computed(() =>
       />
     </header>
     <div class="body">
-      <VMessage v-if="applied" severity="success" size="small" data-testid="org-proposal-applied">
+      <VMessage v-if="applied" severity="success" data-testid="org-proposal-applied">
         {{ t('rules.proposals.applied', { count: applied.count, total: proposal.changes.length, time: formatTime(applied.at) }) }}
       </VMessage>
-      <VMessage v-else-if="refusal" severity="secondary" size="small" data-testid="org-proposal-refusal">{{ refusal }}</VMessage>
-      <VMessage v-if="failure" severity="error" size="small" data-testid="org-proposal-failed">{{ t('rules.proposals.failed', { message: failure }) }}</VMessage>
+      <VMessage v-else-if="refusal" severity="secondary" data-testid="org-proposal-refusal">{{ refusal }}</VMessage>
+      <VMessage v-if="failure" severity="error" data-testid="org-proposal-failed">{{ t('rules.proposals.failed', { message: failure }) }}</VMessage>
       <ul class="changes">
         <li v-for="(line, index) in lines" :key="index" class="change" data-testid="org-proposal-change">
           <VCheckbox :model-value="ticked.has(index)" :label="line" :disabled="readOnly || busy" @update:model-value="emit('tick', index, $event === true)" />
@@ -152,11 +152,8 @@ const choices = computed(() =>
 .name {
   flex: 1;
   margin: 0;
-  overflow: hidden;
   font-size: var(--vr-font-size-label);
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .meta {

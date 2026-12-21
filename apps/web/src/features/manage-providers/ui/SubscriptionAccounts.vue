@@ -91,7 +91,7 @@ function state(id: string) {
 
 <template>
   <div class="profiles" :data-testid="`${family}-profiles`">
-    <VMessage v-if="error && !edit && !login" severity="error" size="small">{{ t('settings.subscriptionAccounts.error') }}</VMessage>
+    <VMessage v-if="error && !edit && !login" severity="error">{{ t('settings.subscriptionAccounts.error') }}</VMessage>
     <div v-for="profile in profiles" :key="profile.id" class="profile" :data-testid="`${family}-profile-row`">
       <b class="name">{{ profile.name }}</b>
       <span class="status" :data-active="!profile.archived && state(profile.id).active">{{ profile.archived ? t('settings.subscriptionAccounts.archived') : state(profile.id).label }}</span>
@@ -107,7 +107,7 @@ function state(id: string) {
       </div>
     </div>
     <VDialog :visible="!!edit" modal :header="t(edit?.id ? 'settings.claudeAccounts.edit' : 'settings.claudeAccounts.add')" @update:visible="visible => { if (!visible) edit = null; }">
-      <VMessage v-if="error" severity="error" size="small">{{ t('settings.subscriptionAccounts.error') }}</VMessage>
+      <VMessage v-if="error" severity="error">{{ t('settings.subscriptionAccounts.error') }}</VMessage>
       <form class="editor" @submit.prevent="save">
         <VInputText v-model="name" autofocus maxlength="60" :aria-label="t('settings.claudeAccounts.name')" :placeholder="t('settings.claudeAccounts.name')" :data-testid="`${family}-profile-name`" />
         <VButton type="submit" size="small" :label="t('settings.providers.save')" :disabled="busy || !name.trim()" :data-testid="`${family}-profile-save`" />
@@ -120,7 +120,7 @@ function state(id: string) {
       </div>
     </VDialog>
     <VDialog :visible="!!login" modal :header="t('settings.claudeAccounts.signIn')" @update:visible="visible => { if (!visible) login = null; }">
-      <VMessage v-if="error" severity="error" size="small">{{ t('settings.subscriptionAccounts.error') }}</VMessage>
+      <VMessage v-if="error" severity="error">{{ t('settings.subscriptionAccounts.error') }}</VMessage>
       <p>{{ t('settings.claudeAccounts.workspace') }}</p>
       <div class="editor">
         <VButton size="small" severity="secondary" outlined :label="t(copied ? 'settings.claudeAccounts.copied' : 'settings.claudeAccounts.copy')" :disabled="busy" :data-testid="`${family}-profile-copy`" @click="copy" />

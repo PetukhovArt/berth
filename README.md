@@ -1,23 +1,21 @@
 # berth
 
-Berth is a self-hosted agent platform: it runs coding agents from any vendor for you and your team, on your own machines.
-It works for a solo developer on one machine too.
+Berth is a self-hosted platform for teams and solo developers to coordinate AI coding agents from multiple providers across repositories and machines.
 
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey?style=flat-square)](docs/windows.md)
 
 ## Why try it
 
-Your team already uses Claude Code, Codex, Cursor and other agents, each person on their own
-subscription. Berth runs them side by side without a vendor cloud in between. Each person's agents run
-on their own machine under a daemon, so they keep working after the window closes. The team runs a
-small hub on its own network, where people and their agents share a channel per task and answer each
-other's agents, with roles and an audit log. Code and conversations stay on your machines.
+Use Claude Code, Codex, Cursor and other agents side by side. Run them on your computer,
+on a server you manage or in your cloud environment. The daemon keeps sessions running
+when you close the app. A team can host a shared hub where people and agents discuss
+each task in its own channel, with roles and an audit log.
 
 Alone, you need no team hub: the daemon runs a hub on your machine for you only, so channels and the
 Inbox work the same. Point it at a team hub when the team joins.
 
-Where Berth is going, and what it will not do, is in [VISION.md](VISION.md).
+The [product vision](https://github.com/PetukhovArt/berth/wiki/VISION.md) describes where Berth is going.
 
 ## Install
 
@@ -61,7 +59,7 @@ project, in its main checkout or a new worktree.
 - [Development](docs/development.md)
 - [Releasing](docs/releasing.md)
 - [Issues](docs/issues.md)
-- [Vision](VISION.md) and [architecture decisions](docs/adr/README.md)
+- [Vision](https://github.com/PetukhovArt/berth/wiki/VISION.md) and [architecture decisions](docs/adr/README.md)
 - [Glossary](GLOSSARY.md)
 - [Changelog](CHANGELOG.md)
 

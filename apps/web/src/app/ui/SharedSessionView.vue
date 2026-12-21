@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue';
 import { remoteFetch } from '../../bridge';
 import { Eye, FileText, GitBranch, Wrench, X } from '../../shared/ui/icons';
-import { VButton, VRowButton, vTooltip } from '../../shared/ui/kit';
+import { VRowButton, vTooltip, VIconButton } from '../../shared/ui/kit';
 import RichContent from '../../shared/ui/rich-content/RichContent.vue';
 import { t } from '../../shared/lib/i18n/i18n';
 import type { DiffFile } from '../../shared/api/connectors/api';
@@ -112,7 +112,7 @@ onBeforeUnmount(() => {
 <template>
   <main class="shared" data-testid="shared-session">
     <header class="head">
-      <h1 class="title" data-testid="shared-session-title">{{ feed?.name ?? 'Berth' }}</h1>
+      <h1 class="title vr-truncate" data-testid="shared-session-title">{{ feed?.name ?? 'Berth' }}</h1>
       <span v-if="feed" class="chip" data-testid="shared-session-status" :data-status="feed.status">{{ t(`agents.status.${feed.status}`) }}</span>
       <span v-if="feed?.branch" class="chip mono"><GitBranch :size="12" />{{ feed.branch }}</span>
       <span class="chip"><Eye :size="12" />{{ t('remote.share.readOnly') }}</span>
@@ -129,7 +129,7 @@ onBeforeUnmount(() => {
               <summary class="tool"><Wrench :size="12" />{{ t('remote.share.toolCalls', { count: block.tools.length }) }}</summary>
               <div v-for="tool in block.tools" :key="tool.key" class="tool">
                 <span class="tool-name">{{ tool.tool }}</span>
-                <span class="tool-arg mono">{{ tool.text }}</span>
+                <span class="tool-arg vr-truncate mono">{{ tool.text }}</span>
               </div>
             </details>
             <RichContent v-else-if="block.message.shell && block.message.markdown" class="shell" :data-shell="block.message.shell" :markdown="block.message.markdown" />
@@ -145,14 +145,14 @@ onBeforeUnmount(() => {
           <li v-for="change in feed.changes" :key="change.path" class="file" :data-status="change.status">
             <VRowButton v-if="feed.diffs" density="compact" :active="opened?.path === change.path" data-testid="shared-session-file" @click="openDiff(change.path)">
               <template #leading><FileText :size="12" /></template>
-              <span v-tooltip="change.path" class="path mono">{{ change.path }}</span>
+              <span v-tooltip="change.path" class="path vr-truncate mono">{{ change.path }}</span>
               <template #trailing>
                 <span class="counts"><span class="added">+{{ change.additions }}</span><span class="removed">-{{ change.deletions }}</span></span>
               </template>
             </VRowButton>
             <template v-else>
               <FileText :size="12" />
-              <span v-tooltip="change.path" class="path mono">{{ change.path }}</span>
+              <span v-tooltip="change.path" class="path vr-truncate mono">{{ change.path }}</span>
               <span class="added">+{{ change.additions }}</span>
               <span class="removed">-{{ change.deletions }}</span>
             </template>
@@ -163,10 +163,10 @@ onBeforeUnmount(() => {
     <div v-if="opened" class="diff-layer" data-testid="shared-session-diff">
       <header class="diff-head">
         <FileText :size="14" />
-        <span v-tooltip="opened.path" class="diff-path mono">{{ opened.path }}</span>
-        <VButton size="small" severity="secondary" text :aria-label="t('remote.share.diffClose')" data-testid="shared-session-diff-close" @click="opened = null">
+        <span v-tooltip="opened.path" class="diff-path vr-truncate mono">{{ opened.path }}</span>
+        <VIconButton :label="t('remote.share.diffClose')" data-testid="shared-session-diff-close" @click="opened = null">
           <template #icon><X :size="16" /></template>
-        </VButton>
+        </VIconButton>
       </header>
       <p v-if="opened.failed" class="state" role="alert" data-testid="shared-session-diff-failed">{{ t('remote.share.diffFailed') }}</p>
       <p v-else-if="!opened.file" class="state">{{ t('remote.share.diffLoading') }}</p>
@@ -199,13 +199,9 @@ onBeforeUnmount(() => {
 
 .title {
   flex: 1;
-  min-width: 0;
   margin: 0;
-  overflow: hidden;
   font-size: var(--vr-font-size-base);
   font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .chip {
@@ -299,11 +295,7 @@ onBeforeUnmount(() => {
 
 .diff-path {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
   font-size: var(--vr-font-size-sm);
-  white-space: nowrap;
-  text-overflow: ellipsis;
   direction: rtl;
   text-align: left;
 }
@@ -315,11 +307,7 @@ onBeforeUnmount(() => {
 
 .path {
   flex: 1;
-  min-width: 0;
   display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
   direction: rtl;
   text-align: left;
 }
@@ -396,9 +384,5 @@ onBeforeUnmount(() => {
 
 .tool-arg {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 </style>

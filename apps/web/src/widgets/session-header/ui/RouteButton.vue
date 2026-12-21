@@ -5,6 +5,7 @@ import { Waypoints } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { toggleAt, type MenuAction } from '../../../shared/lib/menuAction';
 import { continueAgentIn, describeError, entitySessionRef, LaunchChoiceSelect, switchAgentModel, useSessionDock, type AgentKind, type ProviderError } from '../../../entities/session';
+import DialogActions from '../../../shared/ui/DialogActions.vue';
 
 const props = defineProps<{ agentId: string; kind: AgentKind; model: string | null; resumable: boolean; error: ProviderError | null }>();
 
@@ -75,7 +76,7 @@ watch(
 <template>
   <VPopover ref="popover" @show="opened">
     <div class="form" data-testid="route-form">
-      <VMessage v-if="errorText" severity="warn" size="small" data-testid="route-provider-error">{{ errorText }}</VMessage>
+      <VMessage v-if="errorText" severity="warn" data-testid="route-provider-error">{{ errorText }}</VMessage>
       <form class="block" @submit.prevent="switchModel">
         <span class="heading">{{ t('agents.route.switchTitle') }}</span>
         <span class="hint">{{ resumable ? t('agents.route.switchHint') : t('agents.route.noSession') }}</span>
@@ -91,12 +92,9 @@ watch(
           <VSelect v-model="target" :options="KINDS" option-label="label" option-value="value" append-to="self" data-testid="route-kind" />
           <LaunchChoiceSelect v-model="targetModel" :harness="target" field="model" class="grow" append-to="self" data-testid="route-target-model" />
         </div>
-        <div class="actions">
-          <VButton :label="t('agents.route.cancel')" text severity="secondary" size="small" @click="popover?.hide()" />
-          <VButton type="submit" :label="t('agents.route.continueIn', { kind: targetLabel })" size="small" :disabled="busy" data-testid="route-continue" />
-        </div>
+        <DialogActions :cancel-label="t('agents.route.cancel')" :confirm-label="t('agents.route.continueIn', { kind: targetLabel })" submit focus="none" :busy="busy" confirm-testid="route-continue" @cancel="popover?.hide()" />
       </form>
-      <VMessage v-if="failure" severity="error" size="small" data-testid="route-failure">{{ failure }}</VMessage>
+      <VMessage v-if="failure" severity="error" data-testid="route-failure">{{ failure }}</VMessage>
     </div>
   </VPopover>
 </template>
@@ -136,9 +134,4 @@ watch(
   font-size: var(--vr-font-size-xs);
 }
 
-.actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--vr-space-2);
-}
 </style>

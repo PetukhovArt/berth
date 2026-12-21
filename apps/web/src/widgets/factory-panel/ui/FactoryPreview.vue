@@ -456,7 +456,7 @@ small { font-size: var(--vr-font-size-xs); }
 .project, .attempt { padding: 14px 0; border-top: 1px solid var(--vr-color-border); }
 .project strong { display: block; margin-bottom: 5px; }
 .preview.canvas { display: flex; flex-direction: column; padding: 0; overflow: hidden; min-height: 0; }
-.preview.expanded { position: fixed; inset: 0; z-index: 900; }
+.preview.expanded { position: fixed; inset: 0; z-index: var(--vr-z-panel); }
 .preview nav { flex: none; padding: 8px 12px; margin: 0; gap: 7px; background: var(--vr-color-surface); border-bottom: 1px solid var(--vr-color-border); }
 .preview nav > strong { flex: none; }
 .studio { display: flex; flex: 1; min-height: 0; overflow: hidden; }

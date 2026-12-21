@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
 import { Ellipsis, MessageSquare, SquareTerminal as TerminalSquare, UserRound } from '../../../shared/ui/icons';
-import { VButton, VContextMenu, VInputText, VMessage, VMiddleTruncate, VRowButton, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VContextMenu, VInputText, VMessage, VMiddleTruncate, VRowButton, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { primaryPressed } from '../../../shared/lib/platform';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
@@ -166,7 +166,7 @@ async function confirmDelete() {
 </script>
 
 <template>
-  <div ref="row" class="session" :data-busy="action.busy.value" :data-phone="phone || undefined">
+  <div ref="row" class="session vr-reveal-host" :data-busy="action.busy.value" :data-phone="phone || undefined">
     <VInputText
       v-if="mode === 'renaming'"
       v-model="draft"
@@ -210,12 +210,12 @@ async function confirmDelete() {
         <template v-else-if="focus && mr" #trailing><span class="mr" data-testid="session-row-mr">{{ numberLabel(mr) }}</span></template>
         <template v-else-if="!workspace" #trailing><UserRound v-if="coordinator" :size="12" class="role" data-testid="session-row-coordinator" /><span v-if="mr" class="mr" data-testid="session-row-mr">{{ numberLabel(mr) }}</span><span class="row-meta"><span class="label" data-testid="session-row-label">{{ label }}</span><span v-if="when" class="when">{{ when }}</span></span></template>
       </VRowButton>
-      <VButton :tabindex="workspace && !cursor ? -1 : undefined" v-if="linked && !phone" v-tooltip="t('workbench.external.open')" class="more conversation" text severity="secondary" size="small" :aria-label="t('workbench.external.open')" data-testid="session-open-conversation" @click="emit('open-conversation')">
+      <VIconButton :tabindex="workspace && !cursor ? -1 : undefined" v-if="linked && !phone" class="more conversation vr-reveal" :label="t('workbench.external.open')" data-testid="session-open-conversation" @click="emit('open-conversation')">
         <template #icon><MessageSquare :size="14" /></template>
-      </VButton>
-      <VButton :tabindex="workspace && !cursor ? -1 : undefined" v-tooltip="menuLabel" class="more" text severity="secondary" size="small" :aria-label="menuLabel" aria-haspopup="menu" data-testid="session-menu" @focus="showStatusOnFocus" @blur="hideStatusOnBlur" @click="showMenu">
+      </VIconButton>
+      <VIconButton :tabindex="workspace && !cursor ? -1 : undefined" class="more vr-reveal" :label="menuLabel" aria-haspopup="menu" data-testid="session-menu" @focus="showStatusOnFocus" @blur="hideStatusOnBlur" @click="showMenu">
         <template #icon><StatusDot v-if="phone" :status="status" :unseen="unseen" :alive="alive" /><Ellipsis v-else :size="14" /></template>
-      </VButton>
+      </VIconButton>
       <VButton
         :tabindex="workspace && !cursor ? -1 : undefined"
         v-if="session.suggestion"
@@ -238,7 +238,7 @@ async function confirmDelete() {
     </VContextMenu>
     <SessionDeleteConfirm v-if="mode === 'confirming-delete'" :name="session.name" :alive="alive !== false" :busy="action.busy.value" @confirm="confirmDelete" @cancel="cancel" />
     <MoveAgentDialog v-if="moving && movableAgent" :agent="movableAgent" @moved="moving = false" @close="moving = false" />
-    <VMessage v-if="action.error.value" class="row-error" severity="error" size="small" data-testid="session-error">{{ action.error.value }}</VMessage>
+    <VMessage v-if="action.error.value" class="row-error" severity="error" data-testid="session-error">{{ action.error.value }}</VMessage>
   </div>
 </template>
 
@@ -323,16 +323,10 @@ async function confirmDelete() {
   right: var(--vr-space-1);
   width: 22px;
   height: 28px;
-  opacity: 0;
 }
 
 .more.conversation {
   right: calc(var(--vr-space-1) + 22px);
-}
-
-.session:hover .more,
-.more:focus-visible {
-  opacity: 1;
 }
 
 .rename {

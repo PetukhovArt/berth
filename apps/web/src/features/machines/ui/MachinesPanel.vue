@@ -51,7 +51,7 @@ onMounted(load);
 <template>
   <section class="machines" data-testid="machines-panel">
     <h2 class="title">{{ t('hub.machines.title') }}</h2>
-    <VMessage v-if="failure" severity="warn" size="small" data-testid="machines-error">{{ t('hub.machines.failed', { error: failure }) }}</VMessage>
+    <VMessage v-if="failure" severity="warn" data-testid="machines-error">{{ t('hub.machines.failed', { error: failure }) }}</VMessage>
     <ul v-if="machines.length" class="list">
       <li v-for="m in machines" :key="m.id" class="item" :data-testid="`machine-${m.name}`">
         <VRowButton class="row" align="start" :active="open === m.id" :disabled="!m.team" :aria-expanded="m.team ? open === m.id : undefined" :aria-label="t('hub.machines.details', { name: m.name })" @click="open = open === m.id ? null : m.id">
@@ -78,8 +78,8 @@ onMounted(load);
           </template>
         </VRowButton>
         <div v-if="open === m.id" class="facts" :data-testid="`machine-facts-${m.name}`">
-          <VMessage v-if="m.sandbox?.error" severity="error" size="small" data-testid="machine-sandbox-error">{{ m.sandbox.error }}</VMessage>
-          <VMessage v-if="m.containerOff !== null" severity="warn" size="small">{{ t('hub.machines.containerOff', { why: m.containerOff }) }}</VMessage>
+          <VMessage v-if="m.sandbox?.error" severity="error" data-testid="machine-sandbox-error">{{ m.sandbox.error }}</VMessage>
+          <VMessage v-if="m.containerOff !== null" severity="warn">{{ t('hub.machines.containerOff', { why: m.containerOff }) }}</VMessage>
           <VMessage v-if="m.max && m.running >= m.max" severity="info" size="small">{{ t('hub.machines.full', { running: m.running, max: m.max }) }}</VMessage>
           <dl>
             <dt>{{ t('hub.machines.owner') }}</dt>

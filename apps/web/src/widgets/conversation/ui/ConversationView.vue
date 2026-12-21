@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch, type ShallowRef } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { Check, Copy, FolderOpen, GitBranch, Play, SquareTerminal, TriangleAlert } from '../../../shared/ui/icons';
 import { VButton, VMessage, VTag, useIsPhone, vTooltip } from '../../../shared/ui/kit';
@@ -12,7 +12,8 @@ import { useSettings } from '../../../shared/config/settings/store';
 import { agentLogFor } from '../../../shared/model/agentLog';
 import { useDock } from '../../../shared/model/dock';
 import { view } from '../../../shared/model/nav';
-import { chatBlocks } from '../model/chatBlocks';
+import { chatBlocks, type ChatBlock } from '../model/chatBlocks';
+import { sessionActivities } from '../model/sessionActivities';
 import { forwardSlashes } from '../../../shared/lib/homePath';
 import { COLUMN_EDGES, COLUMN_GUTTER, useChatColumn, type ColumnEdge } from '../model/chatColumn';
 import { useClock } from '../model/clock';
@@ -24,7 +25,7 @@ import ChatFindBar from './ChatFindBar.vue';
 import ChatStates from './ChatStates.vue';
 import FeedbackCard from './FeedbackCard.vue';
 import ChatComposer from './ChatComposer.vue';
-import SubagentStrip from './SubagentStrip.vue';
+import SubagentGroup from './SubagentGroup.vue';
 import SubagentView from './SubagentView.vue';
 import JumpToLatest from '../../../shared/ui/jump-to-latest/JumpToLatest.vue';
 import { useJumpToLatest } from '../../../shared/ui/jump-to-latest/useJumpToLatest';
@@ -143,9 +144,22 @@ const agentLabel = computed(() => {
   return harness.value ? t(`workbench.external.harness.${harness.value}`) : AGENT_KIND_LABEL.acp;
 });
 const feedHarness = computed(() => agent.value?.acp_provider ?? agent.value?.kind ?? harness.value);
-const blocks = computed(() => chatBlocks(messages.value));
-const promptCount = computed(() => blocks.value.filter((block) => block.type === 'prompt').length);
 const roster = computed(() => deriveSubagents(messages.value, live.value));
+const activities = computed(() => sessionActivities(messages.value, live.value));
+const hasChildActivities = computed(() => roster.value.all.length > 0 || activities.value.length > 0);
+const pinChildActivities = computed(() => column.phone.value && !!props.terminal && !retiredGemini.value && hasChildActivities.value);
+const pinnedActivityOpen = shallowRef(false);
+const blocks = computed(() => {
+  const ordered = chatBlocks(messages.value);
+  if (!hasChildActivities.value) return ordered;
+  const rows = ordered.filter((block) => block.type !== 'subagents');
+  if (pinChildActivities.value) return rows;
+  const agentGroup = ordered.findLastIndex((block) => block.type === 'subagents');
+  const at = agentGroup === -1 ? rows.length : ordered.slice(0, agentGroup).filter((block) => block.type !== 'subagents').length;
+  const card: ChatBlock = { type: 'child-activities', key: 'child-activities' };
+  return [...rows.slice(0, at), card, ...rows.slice(at)];
+});
+const promptCount = computed(() => blocks.value.filter((block) => block.type === 'prompt').length);
 const subagentOf = computed(() => new Map(roster.value.all.map((agent) => [agent.callId, agent])));
 const now = useClock((at) => turnRunning.value || stripVisible(roster.value.current, at));
 const workingSince = computed(() => (turnRunning.value ? (sessionState.value?.since ?? null) : null));
@@ -169,9 +183,17 @@ const find = useChatFind(scroller, () => blocks.value, () => panelVisible.value,
   change: () => acp.change.value,
 } : undefined);
 const findBar = useTemplateRef<InstanceType<typeof ChatFindBar>>('findBar');
-const stripAgents = computed(() => (stripVisible(roster.value.current, now.value) ? roster.value.current : []));
 const openedCall = shallowRef<string | null>(null);
+const childDrafts = new Map<string, ShallowRef<string>>();
+function childDraft(callId: string) {
+  const saved = childDrafts.get(callId);
+  if (saved) return saved;
+  const draft = shallowRef('');
+  childDrafts.set(callId, draft);
+  return draft;
+}
 const opened = computed(() => (openedCall.value ? subagentOf.value.get(openedCall.value) : undefined));
+let subagentTrigger: HTMLElement | null = null;
 let savedSubagentReading: ReturnType<typeof chatReading> | undefined;
 const checkpointOf = computed(() => new Map([...checkpointsByPrompt(messages.value, checkpoints.value)].filter(([, checkpoint]) => checkpoint.changed)));
 const composer = useTemplateRef<InstanceType<typeof ChatComposer>>('composer');
@@ -592,7 +614,7 @@ watch(
 
 onMounted(() => {
   drainRestored();
-  if (acp && !loading.value) void toBottom();
+  if (acp && !loading.value && !feed.value?.virtualized) void toBottom();
   const element = section.value;
   if (!element) return;
   visibility = props.panel?.onDidVisibilityChange(() => {
@@ -696,6 +718,7 @@ function retry() {
 }
 
 async function onKeydown(event: KeyboardEvent) {
+  if (opened.value) return;
   if (['ArrowUp', 'PageUp', 'Home'].includes(event.key) && event.target instanceof Node && scroller.value?.contains(event.target)) rememberScrollIntent();
   if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') {
     event.preventDefault();
@@ -714,9 +737,13 @@ async function stop() {
   }
 }
 
-function openSubagent(callId: string) {
+async function openSubagent(callId: string) {
+  if (!harness.value) return;
+  subagentTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   savedSubagentReading = chatReading();
   openedCall.value = callId;
+  await nextTick();
+  (section.value?.querySelector('[data-testid="subagent-view-back"]') as HTMLElement | null)?.focus({ preventScroll: true });
 }
 
 async function closeSubagent() {
@@ -725,11 +752,15 @@ async function closeSubagent() {
   const saved = savedSubagentReading;
   savedSubagentReading = undefined;
   if (saved) await restoreChatReading(saved, () => !openedCall.value);
+  const trigger = subagentTrigger;
+  subagentTrigger = null;
+  if (trigger?.isConnected && trigger.getClientRects().length) trigger.focus({ preventScroll: true });
+  else section.value?.focus({ preventScroll: true });
 }
 
-watch(messages, async () => {
-  if (acp && panelVisible.value && !latest.away.value && !historyPaging.value && !acp.hasNewer.value) await toBottom();
-});
+watch(messages, () => {
+  if (acp && panelVisible.value && !latest.away.value && !historyPaging.value && !acp.hasNewer.value && !feed.value?.virtualized) void toBottom();
+}, { flush: 'post' });
 
 watch(
   () => messages.value.at(-1)?.key,
@@ -760,71 +791,73 @@ onBeforeUnmount(() => {
   <section ref="section" class="conversation chat-view vr-font-scope" :style="{ '--vr-font-scale': chatFontScale }" tabindex="-1" data-testid="conversation-view" :data-session-id="sessionId" :data-harness="harness" @keydown="onKeydown" @wheel="onWheel">
     <header v-if="!terminal" class="head">
       <div class="meta">
-        <VTag v-if="harness" class="chip" severity="secondary" rounded :value="t(`workbench.external.harness.${harness}`)" />
-        <VTag v-if="session" v-tooltip="session.cwd" class="chip mono" severity="secondary" rounded :value="forwardSlashes(session.cwd)">
+        <VTag v-if="harness" class="chip vr-truncate" severity="secondary" rounded :value="t(`workbench.external.harness.${harness}`)" />
+        <VTag v-if="session" v-tooltip="session.cwd" class="chip vr-truncate mono" severity="secondary" rounded :value="forwardSlashes(session.cwd)">
           <template #icon><FolderOpen :size="12" /></template>
         </VTag>
-        <VTag v-if="session?.branch" class="chip mono" severity="secondary" rounded :value="session.branch">
+        <VTag v-if="session?.branch" class="chip vr-truncate mono" severity="secondary" rounded :value="session.branch">
           <template #icon><GitBranch :size="12" /></template>
         </VTag>
-        <VTag v-if="session" v-tooltip="formatDate(session.updated_at)" class="chip" severity="secondary" rounded :value="formatRelative(session.updated_at)" />
-        <VTag v-if="session" class="chip" severity="secondary" rounded :value="externalOrigin(session)" data-testid="conversation-origin">
+        <VTag v-if="session" v-tooltip="formatDate(session.updated_at)" class="chip vr-truncate" severity="secondary" rounded :value="formatRelative(session.updated_at)" />
+        <VTag v-if="session" class="chip vr-truncate" severity="secondary" rounded :value="externalOrigin(session)" data-testid="conversation-origin">
           <template #icon><SquareTerminal :size="12" /></template>
         </VTag>
       </div>
       <div v-if="!savedAntigravityHistory" class="actions">
         <VButton size="small" :disabled="!canContinue" :loading="action.busy.value" data-testid="conversation-continue" @click="continueHere">
-          <Play :size="13" />
+          <Play :size="14" />
           {{ t('workbench.external.continue') }}
         </VButton>
         <VButton v-tooltip="command" size="small" severity="secondary" outlined data-testid="conversation-copy" @click="copyCommand">
-          <Check v-if="copied" :size="13" />
-          <Copy v-else :size="13" />
+          <Check v-if="copied" :size="14" />
+          <Copy v-else :size="14" />
           {{ copied ? t('workbench.external.copied') : t('workbench.external.copyResume') }}
         </VButton>
         <code class="command mono">{{ command }}</code>
       </div>
       <p v-if="savedAntigravityHistory" class="hint" data-testid="conversation-saved-antigravity-history">{{ t('chat.savedAntigravityHistory') }}</p>
       <p v-else-if="running && session?.in_berth" class="hint" data-testid="conversation-in-terminal">{{ t('workbench.external.liveInTerminal') }}</p>
-      <p v-else-if="running" class="warning" role="alert" data-testid="conversation-running-warning"><TriangleAlert :size="13" />{{ t('workbench.external.stillOpen') }}</p>
+      <p v-else-if="running" class="warning" role="alert" data-testid="conversation-running-warning"><TriangleAlert :size="14" />{{ t('workbench.external.stillOpen') }}</p>
       <p v-else-if="session && !target" class="hint" data-testid="conversation-no-project">{{ t('workbench.external.noProject') }}</p>
       <p v-else-if="target" class="hint" data-testid="conversation-target">{{ t('workbench.external.continuesIn', { project: target.projectName, branch: target.branch }) }}</p>
-      <VMessage v-if="continueError" severity="error" size="small" data-testid="conversation-error">{{ continueError }}</VMessage>
+      <VMessage v-if="continueError" severity="error" data-testid="conversation-error">{{ continueError }}</VMessage>
     </header>
-    <PlanStrip :plan="todos" :phases="phases" />
-    <SubagentView v-if="opened && harness" :harness="harness" :session-id="sessionId" :agent="opened" :agent-label="agentLabel" :root="root" :panel-id="panelId" :now="now" @close="closeSubagent" />
-    <div v-show="!opened" class="body" :style="column.style.value" data-testid="chat-body">
+    <PlanStrip v-show="!opened" :plan="todos" :phases="phases" />
+    <SubagentView v-if="opened && harness" :key="sessionId + '/' + opened.callId" :harness="harness" :session-id="sessionId" :agent="opened" :agent-label="agentLabel" :root="root" :panel-id="panelId" :now="now" :draft-state="childDraft(opened.callId)" @close="closeSubagent" />
+    <div v-show="!opened" class="body" :data-subagents-pinned="pinChildActivities || undefined" :style="column.style.value" data-testid="chat-body">
       <div class="scroll-box">
         <div ref="scroller" class="scroll" data-testid="conversation-scroll" @scroll.passive="onScroll" @touchmove.passive="rememberScrollIntent">
           <ChatStates v-if="loading" class="column" state="loading" />
           <ChatStates v-else-if="shownError && !messages.length" class="column" state="error" :message="shownError" :can-show-terminal="!!panelId && !column.phone.value && isAvailable(panelId, 'terminal')" :can-show-agent-log="!!acp" @retry="retry" @show-terminal="showViewInActivePanel('terminal')" @show-agent-log="agentLogFor = sessionId" />
           <ChatStates v-else-if="!messages.length" class="column" state="empty" />
           <template v-else>
-            <VMessage v-if="shownError" class="column history-status" severity="error" size="small" role="alert">
+            <VMessage v-if="shownError" class="column history-status" severity="error" role="alert">
               {{ shownError }}
               <VButton size="small" text :label="t('chat.state.retry')" @click="retry" />
             </VMessage>
-            <VMessage v-if="seekError" class="column history-status" severity="warn" size="small" role="alert">{{ seekError }}</VMessage>
+            <VMessage v-if="seekError" class="column history-status" severity="warn" role="alert">{{ seekError }}</VMessage>
             <div v-if="acp && (acp.hasOlder.value || sawOlder)" class="column history-control" :aria-busy="historyPaging">
               <VButton v-if="acp.hasOlder.value" size="small" severity="secondary" text :label="t('chat.history.older')" :aria-disabled="historyPaging" data-testid="chat-older" @click="loadAdjacent('older', $event)" />
               <span v-else role="status">{{ t('chat.history.oldest') }}</span>
               <span v-if="historyPaging" class="history-sr" role="status">{{ t('chat.history.loading') }}</span>
-              <VMessage v-if="acp.pageError.value && !acp.hasNewer.value" severity="error" size="small" role="alert">{{ acp.pageError.value }}</VMessage>
+              <VMessage v-if="acp.pageError.value && !acp.hasNewer.value" severity="error" role="alert">{{ acp.pageError.value }}</VMessage>
             </div>
-            <ChatFeed ref="feed" class="column" :blocks="blocks" :render-all="find.open.value && !acp" :stick-to-end="!tabReading?.anchor && (jumpingToLatest || !latest.away.value) && !found && !seeking && !returning && !opened && !historyPaging && !acp?.hasNewer.value" :detail-text="acp?.detailText" :detail-focus="detailFocus" @detail-ready="detailReady" :harness="feedHarness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :now="now" :found="found" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
+            <ChatFeed ref="feed" class="column" :blocks="blocks" :render-all="find.open.value && !acp" :stick-to-end="!tabReading?.anchor && (jumpingToLatest || !latest.away.value) && !found && !seeking && !returning && !opened && !historyPaging && !acp?.hasNewer.value" :detail-text="acp?.detailText" :detail-focus="detailFocus" @detail-ready="detailReady" :harness="feedHarness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :activities="activities" :now="now" :found="found" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
             <div v-if="acp?.hasNewer.value" class="column history-control">
               <VButton size="small" severity="secondary" text :label="t('chat.history.newer')" :aria-disabled="historyPaging" data-testid="chat-newer" @click="loadAdjacent('newer', $event)" />
-              <VMessage v-if="acp.pageError.value" severity="error" size="small" role="alert">{{ acp.pageError.value }}</VMessage>
+              <VMessage v-if="acp.pageError.value" severity="error" role="alert">{{ acp.pageError.value }}</VMessage>
             </div>
           </template>
         </div>
         <JumpToLatest v-if="latest.away.value || acp?.hasNewer.value" :unseen="latest.unseen.value" @jump="jumpToLatest" />
       </div>
       <FeedbackCard v-if="terminal && request" class="column" :session="terminal" :request="request" :agent-label="agentLabel" :place="place" :questions="acp?.session.value?.caps.questions" :panel-id="panelId" @resolved="noteResolved" />
-      <SubagentStrip v-if="stripAgents.length" class="column" :agents="stripAgents" :now="now" @open="openSubagent" />
       <ChatFindBar v-if="find.open.value" ref="findBar" v-model="find.query.value" :index="find.index.value" :total="find.total.value" :searching="find.searching.value" :error="find.error.value" :matching-messages="!!acp" @step="find.step" @close="find.hide" />
-      <VMessage v-if="retiredGemini" class="column" severity="info" size="small" data-testid="retired-gemini-chat">{{ t('chat.retiredGemini') }}</VMessage>
-      <ChatComposer v-else-if="terminal" ref="composer" :panel-id="panelId" :messages="liveMessages" :suggestion="suggestion" :model-chip="modelChip" :sending="sending" :slash-source="slashSource" :stop="turnRunning ? stop : null" :send="submit" :quotes="quotes" :caps="acp?.session.value?.caps ?? null" :options="acp?.session.value?.options ?? []" :mcp="acp?.session.value?.mcp ?? []" :refresh-mcp="refreshMcp" :control-mcp="controlMcp" :worktree-id="agent?.worktree_id ?? null" :context="context" @unquote="(label) => terminal && removePromptQuote(terminal, label)" @option="(id, value) => acp?.setOption(id, value).catch(fail)" />
+      <VMessage v-if="retiredGemini" class="column" severity="info" data-testid="retired-gemini-chat">{{ t('chat.retiredGemini') }}</VMessage>
+      <template v-else-if="terminal">
+        <SubagentGroup v-if="pinChildActivities" v-model:open="pinnedActivityOpen" class="column pinned-subagents" :agents="roster.all" :activities="activities" :now="now" :openable="!!harness" pinned @open="openSubagent" />
+        <ChatComposer ref="composer" :panel-id="opened ? undefined : panelId" :messages="liveMessages" :suggestion="suggestion" :model-chip="modelChip" :sending="sending" :slash-source="slashSource" :stop="turnRunning ? stop : null" :send="submit" :quotes="quotes" :caps="acp?.session.value?.caps ?? null" :options="acp?.session.value?.options ?? []" :mcp="acp?.session.value?.mcp ?? []" :refresh-mcp="refreshMcp" :control-mcp="controlMcp" :worktree-id="agent?.worktree_id ?? null" :context="context" @unquote="(label) => terminal && removePromptQuote(terminal, label)" @option="(id, value) => acp?.setOption(id, value).catch(fail)" />
+      </template>
       <template v-if="column.box.value && !column.phone.value">
         <div
           v-for="edge in COLUMN_EDGES"
@@ -850,6 +883,8 @@ onBeforeUnmount(() => {
     </div>
   </section>
 </template>
+
+<style scoped src="./chat-layout.css"></style>
 
 <style scoped>
 .conversation {
@@ -885,9 +920,6 @@ onBeforeUnmount(() => {
 
 .chip {
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .mono {
@@ -917,36 +949,14 @@ onBeforeUnmount(() => {
   color: var(--vr-color-text-muted);
 }
 
-.scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  overflow-anchor: none;
-  padding: var(--vr-space-6) 0 var(--vr-space-4);
+.body[data-subagents-pinned] .scroll-box {
+  overflow: clip;
 }
 
-.scroll-box {
-  position: relative;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.body {
-  position: relative;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.column {
-  box-sizing: border-box;
-  width: var(--chat-column-width, auto);
-  margin-left: var(--chat-column-left, var(--vr-space-4));
-  margin-right: var(--vr-space-4);
+.pinned-subagents {
+  flex: 0 1 auto;
+  min-height: calc(max(36px, var(--vr-row-min)) + 2px);
+  margin-bottom: var(--vr-space-2);
 }
 
 .history-control {

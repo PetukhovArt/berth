@@ -9,7 +9,7 @@ import { CleanupBadge } from '../../../features/cleanup';
 import { channelKeyOf } from '../../../entities/jira-issue';
 import { WorktreeBadge, openReview, pipelineTone } from '../../../entities/merge-request';
 import { Plus } from '../../../shared/ui/icons';
-import { VButton, VMiddleTruncate, vTooltip } from '../../../shared/ui/kit';
+import { VMiddleTruncate, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useDock } from '../../../shared/model/dock';
 import ExplorerTree from '../../../shared/ui/explorer-tree/ExplorerTree.vue';
@@ -101,7 +101,7 @@ async function activate(node: WorkNode, split: boolean) {
       <template v-if="node.kind === 'worktree' && node.data?.worktree">
         <OpenChannelAction v-if="node.data.projectName" :channel-key="channelKeyOf(node.data.projectName, node.data.worktree.branch)" variant="icon" />
         <MarkdownPicker :root="node.data.worktree.path" @open="sessions.openFile($event, { worktreeId: node.data.worktree.id })" />
-        <VButton v-tooltip="t('agents.newSession.action')" text severity="secondary" size="small" :aria-label="t('agents.newSession.action')" data-testid="worktree-new-session" @click="startCreate(node.data.worktree.id, true)"><template #icon><Plus :size="14" /></template></VButton>
+        <VIconButton :label="t('agents.newSession.action')" data-testid="worktree-new-session" @click="startCreate(node.data.worktree.id, true)"><template #icon><Plus :size="14" /></template></VIconButton>
       </template>
       <WorkItemActions v-else-if="node.kind === 'work-item' && node.data?.group" :group="node.data.group" />
       <WorkspaceActions v-else-if="node.kind === 'workspace' && node.data?.workspaceId" :workspace-id="node.data.workspaceId" />

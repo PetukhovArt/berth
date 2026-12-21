@@ -99,8 +99,8 @@ const optional = (value: string | undefined) => (value?.trim() ? value.trim() : 
       <p v-if="nextRunAt !== null" class="muted">{{ t('rules.nextRun', { time: when(nextRunAt) }) }}</p>
     </template>
     <template v-else-if="source === 'webhook'">
-      <VMessage v-if="webhooks && !webhooks.enabled" severity="warn" size="small" data-testid="rule-trigger-webhooks-off">{{ t('rules.hook.off') }}</VMessage>
-      <VMessage severity="info" size="small" data-testid="rule-trigger-webhook">{{ t('rules.edit.trigger.webhookPersonal') }}</VMessage>
+      <VMessage v-if="webhooks && !webhooks.enabled" severity="warn" data-testid="rule-trigger-webhooks-off">{{ t('rules.hook.off') }}</VMessage>
+      <VMessage severity="info" data-testid="rule-trigger-webhook">{{ t('rules.edit.trigger.webhookPersonal') }}</VMessage>
     </template>
     <FormField v-else-if="source === 'forge'" :label="t('rules.edit.trigger.project')" :hint="t('rules.edit.optional')" :errors="placed.at('source.forge')" input-id="rule-trigger-project">
       <VInputText id="rule-trigger-project" class="mono" :model-value="text(sourceBody.project)" placeholder="org/app" data-testid="rule-trigger-project" @update:model-value="setSourceField('project', optional($event))" />

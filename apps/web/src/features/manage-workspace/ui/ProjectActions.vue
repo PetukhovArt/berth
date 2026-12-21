@@ -194,7 +194,7 @@ async function confirmRemove() {
     <form v-else-if="mode === 'jira'" class="inline" data-testid="project-jira-form" @submit.prevent="saveJira" @keydown.esc.stop="cancel">
       <VInputText ref="jiraInput" v-model="jiraDraft" :placeholder="t('settings.projectJira.placeholder')" :aria-label="t('settings.projectJira.action')" data-testid="project-jira-input" />
       <span class="hint">{{ t('settings.projectJira.hint') }}</span>
-      <VMessage v-if="jiraError" class="error" severity="error" size="small">{{ jiraError }}</VMessage>
+      <VMessage v-if="jiraError" class="error" severity="error">{{ jiraError }}</VMessage>
       <VButton type="submit" :label="t('common.save')" size="small" :disabled="!!parseError" data-testid="project-jira-save" />
       <VButton type="button" :label="t('common.cancel')" size="small" text severity="secondary" data-testid="project-jira-cancel" @click="cancel" />
     </form>
@@ -203,7 +203,7 @@ async function confirmRemove() {
       <VButton :label="t('common.remove')" size="small" severity="danger" :loading="busy" data-testid="confirm-remove" @click="confirmRemove" />
       <VButton :label="t('common.cancel')" size="small" text severity="secondary" @click="cancel" />
     </div>
-    <VMessage v-if="error" class="error" severity="error" size="small" data-testid="project-error">{{ error }}</VMessage>
+    <VMessage v-if="error" class="error" severity="error" data-testid="project-error">{{ error }}</VMessage>
     <OrphansDialog v-if="orphansOpen && projectId" :project="projectId" @resumed="emit('resumed', $event)" @close="orphansOpen = false" />
   </div>
 </template>

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a shared activity card for subagents and background commands in chat.
+- Added Antigravity plugin and skills.json discovery in chat.
 - Added interactive stage routing configuration directly on the live factory Vue Flow (saving `[factory.stages]` and `pre_review_executor` to `router.toml`), intake toggle and project setup with Jira forge support.
 - Added adding and removing projects in Settings > Factory (cleaning up Blueprint rules, per-project tracker bindings and profiles without touching the Berth project) and `berth tracker unbind [--project <name>]`.
 - Added one-click project factory configuration and bulk rule approval in Settings > Factory, applying Blueprint rules directly as the owner without per-rule approval prompts.
@@ -22,11 +24,17 @@
 - Changed New Session to offer dictation for the initial message without starting an agent.
 - Changed `/skills` to show enabled and disabled skills in separate sections of a larger dialog with shortcuts to each section in the header.
 - Changed history tabs to keep the session name visible while viewing changes.
-- Changed long conversations and sidebar trees to render only nearby rows while scrolling.
+- Changed long conversations and sidebar trees to render only nearby rows while scrolling and avoid unnecessary layout work when switching sessions.
 - Changed background chats to catch up on screen when opened without moving the reader away from the current message.
 - Changed model labels to follow the shared family catalog. Astra now shows Max, Sol shows Pro and Terra shows Balanced.
 
 - Changed Antigravity chat controls to show the tightest limit from each group in one compact button
+- Fixed missing spacing between search error messages and the Retry button.
+- Fixed taps on the right side of switches being ignored on phones.
+- Fixed small tap targets on checkbox labels on phones.
+- Fixed the Mermaid toolbar hint wrapping one letter per line in narrow panes.
+- Fixed Mermaid diagrams getting cropped when narrowing a pane in fit mode.
+- Fixed Antigravity asking to trust the current worktree when switching agents in a terminal.
 - Fixed overlapping branch names in the Projects sidebar. Long names keep both ends when space permits, with the full branch and path available on hover.
 - Fixed cleanup refusing to remove Claude Code worktrees nested in the main checkout.
 - Fixed long chats losing their connection when opened. Recent messages load first and older messages stay available.

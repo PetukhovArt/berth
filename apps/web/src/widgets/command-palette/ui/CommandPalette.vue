@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, shallowRef, useTemplateRef } from 'vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import BackBar from '../../../shared/ui/BackBar.vue';
-import { Search } from '../../../shared/ui/icons';
+import PalettePanel from '../../../shared/ui/PalettePanel.vue';
 import { paletteOpen, readContext } from '../../../shared/lib/commands/context';
 import { fuzzyScore } from '../../../shared/lib/fuzzy';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
@@ -51,12 +50,9 @@ onMounted(() => input.value?.focus());
 </script>
 
 <template>
-  <div class="overlay" data-testid="command-palette" @pointerdown.self="close(true)">
-    <div class="panel vr-sheet" role="dialog" :aria-label="t('commands.palette.label')">
-      <BackBar class="vr-phone-only" :title="t('commands.palette.label')" @back="close(true)" />
-      <div class="search">
-        <Search :size="14" class="search-icon" />
-        <UiInput
+  <PalettePanel :label="t('commands.palette.label')" testid="command-palette" back-bar @close="close(true)">
+    <template #search>
+      <UiInput
           ref="input"
           v-model="query"
           class="query"
@@ -66,7 +62,7 @@ onMounted(() => input.value?.focus());
           data-testid="command-palette-input"
           @keydown="onKey"
         />
-      </div>
+    </template>
       <ul ref="list" v-auto-animate class="results vr-sheet-body" role="listbox">
         <li
           v-for="(action, position) in results"
@@ -86,85 +82,11 @@ onMounted(() => input.value?.focus());
         </li>
         <li v-if="!results.length" class="none">{{ t('commands.palette.empty') }}</li>
       </ul>
-      <footer class="footer vr-wide-only" data-testid="command-palette-hint">{{ t('commands.palette.footer') }}</footer>
-    </div>
-  </div>
+    <template #footer><span data-testid="command-palette-hint">{{ t('commands.palette.footer') }}</span></template>
+  </PalettePanel>
 </template>
 
 <style scoped>
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  justify-content: center;
-  padding-top: 70px;
-  background: var(--vr-overlay);
-}
-
-.palette-enter-active {
-  animation: vr-fade-in var(--vr-motion-overlay-in) var(--vr-motion-ease-standard) both;
-}
-
-.palette-enter-active .panel {
-  animation: vr-overlay-in var(--vr-motion-overlay-in) var(--vr-motion-ease-standard) both;
-}
-
-.palette-leave-active {
-  pointer-events: none;
-  animation: vr-fade-out var(--vr-motion-overlay-out) var(--vr-motion-ease-accelerate) both;
-}
-
-.palette-leave-active .panel {
-  animation: vr-overlay-out var(--vr-motion-overlay-out) var(--vr-motion-ease-accelerate) both;
-}
-
-.panel {
-  align-self: flex-start;
-  width: min(620px, 90%);
-  overflow: hidden;
-  background: var(--vr-color-surface-raised);
-  border: 1px solid var(--vr-color-border);
-  border-radius: var(--vr-radius-xl);
-  box-shadow: var(--vr-shadow-popover);
-}
-
-.search {
-  display: flex;
-  align-items: center;
-  gap: var(--vr-space-2);
-  height: 46px;
-  box-sizing: border-box;
-  padding: 0 var(--vr-space-4);
-  border-bottom: 1px solid var(--vr-color-border);
-}
-
-.search-icon {
-  flex: none;
-  color: var(--vr-color-text-subtle);
-}
-
-.query {
-  flex: 1;
-  min-width: 0;
-  box-sizing: border-box;
-  font: inherit;
-  padding: 0;
-  font-size: var(--vr-font-size-sm);
-  color: var(--vr-color-text);
-  background: none;
-  border: 0;
-  box-shadow: none;
-}
-
-.results {
-  max-height: 50vh;
-  margin: 0;
-  padding: var(--vr-space-1);
-  overflow-y: auto;
-  list-style: none;
-}
-
 .item {
   display: flex;
   align-items: center;
@@ -211,11 +133,4 @@ onMounted(() => input.value?.focus());
   text-align: center;
 }
 
-.footer {
-  padding: var(--vr-space-2) var(--vr-space-3);
-  border-top: 1px solid var(--vr-color-border);
-  font-size: var(--vr-font-size-xs);
-  color: var(--vr-color-text-subtle);
-  text-align: center;
-}
 </style>

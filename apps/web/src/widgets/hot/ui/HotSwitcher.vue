@@ -3,6 +3,7 @@ import { computed, nextTick, useTemplateRef, watch } from 'vue';
 import { ChevronRight, SquareTerminal } from '../../../shared/ui/icons';
 import { HarnessIcon, StatusIcon } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
+import PalettePanel from '../../../shared/ui/PalettePanel.vue';
 import { useHot } from '../model/hot';
 import { chooseSwitcher, switcher } from '../model/hotkeys';
 
@@ -27,8 +28,7 @@ watch(
 </script>
 
 <template>
-  <div class="overlay" data-testid="hot-switcher" @pointerdown.self="switcher = null">
-    <div class="panel vr-sheet" role="dialog" :aria-label="t('hot.switcher.dialog')">
+  <PalettePanel :label="t('hot.switcher.dialog')" testid="hot-switcher" @close="switcher = null">
       <ul ref="list" class="results vr-sheet-body" role="listbox">
         <li
           v-for="(item, position) in rows"
@@ -51,59 +51,21 @@ watch(
               <span class="title">{{ item.title }}</span>
               <span v-if="item.project || item.branch" class="crumb">
                 <template v-if="item.project">{{ item.project }}</template>
-                <ChevronRight v-if="item.project && item.branch" :size="11" />
+                <ChevronRight v-if="item.project && item.branch" :size="12" />
                 <span v-if="item.branch" class="branch">{{ item.branch }}</span>
               </span>
             </span>
-            <span v-if="item.preview" class="preview">{{ item.preview }}</span>
+            <span v-if="item.preview" class="preview vr-truncate">{{ item.preview }}</span>
           </span>
         </li>
         <li v-if="!rows.length" class="none">{{ t('hot.switcher.empty') }}</li>
       </ul>
-    </div>
-  </div>
+  </PalettePanel>
 </template>
 
 <style scoped>
-.hs-enter-active {
-  transition: opacity var(--vr-motion-overlay-in) var(--vr-motion-ease-standard);
-}
-
-.hs-leave-active {
-  transition: opacity var(--vr-motion-overlay-out) var(--vr-motion-ease-accelerate);
-}
-
-.hs-enter-from,
-.hs-leave-to {
-  opacity: 0;
-}
-
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  justify-content: center;
-  padding-top: 14vh;
-  background: var(--vr-palette-black-a-40);
-}
-
-.panel {
-  align-self: flex-start;
-  width: min(640px, 90%);
-  overflow: hidden;
-  background: var(--vr-color-surface-raised);
-  border: 1px solid var(--vr-color-border);
-  border-radius: var(--vr-radius-lg);
-  box-shadow: var(--vr-shadow-popover);
-}
-
 .results {
   max-height: 60vh;
-  margin: 0;
-  padding: var(--vr-space-1);
-  overflow-y: auto;
-  list-style: none;
 }
 
 .item {
@@ -163,10 +125,7 @@ watch(
 }
 
 .preview {
-  overflow: hidden;
   font-size: var(--vr-font-size-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .none {

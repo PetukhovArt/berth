@@ -23,8 +23,8 @@ const place = computed(() => {
     <StatusIcon class="icon" status="needs_feedback" />
     <span class="text" data-testid="feedback-text">{{ text }}</span>
     <code v-if="request.detail" class="detail" data-testid="feedback-detail">{{ request.detail }}</code>
-    <span v-if="place" class="place vr-phone-only" data-testid="feedback-place">{{ t('feedback.place', { place }) }}</span>
-    <span class="hint vr-wide-only">{{ t('feedback.orTerminal') }}</span>
+    <span v-if="place" class="place vr-truncate vr-phone-only" data-testid="feedback-place">{{ t('feedback.place', { place }) }}</span>
+    <span class="hint vr-truncate vr-wide-only">{{ t('feedback.orTerminal') }}</span>
     <div class="actions">
       <template v-if="isYesNoPermission(request)">
         <VButton class="action" :label="t('feedback.allow')" size="small" data-testid="feedback-allow" @click="allowRequest(session)" />
@@ -78,12 +78,8 @@ const place = computed(() => {
 
 .hint {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .actions {
@@ -135,12 +131,8 @@ const place = computed(() => {
 
 .place {
   flex: 1 1 100%;
-  min-width: 0;
-  overflow: hidden;
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 :root[data-vr-viewport='phone'] .actions {

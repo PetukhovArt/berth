@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
-import { VButton, VMessage, VPopover, vTooltip } from '../../../shared/ui/kit';
+import { VMessage, VPopover, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { FileText } from '../../../shared/ui/icons';
 import { describeError } from '../../../shared/api/connectors/api';
 import { subsequenceScore } from '../../../shared/lib/fuzzy';
@@ -76,13 +76,13 @@ function onShow() {
 </script>
 
 <template>
-  <VButton v-tooltip="t('files.picker.open')" class="trigger" text severity="secondary" size="small" :aria-label="t('files.picker.open')" aria-haspopup="dialog" data-testid="worktree-markdown" @click="toggle">
+  <VIconButton class="trigger" :label="t('files.picker.open')" aria-haspopup="dialog" data-testid="worktree-markdown" @click="toggle">
     <template #icon><FileText :size="14" /></template>
-  </VButton>
+  </VIconButton>
   <VPopover ref="popover" @show="onShow">
     <div class="picker" role="dialog" :aria-label="t('files.picker.open')" data-testid="markdown-picker">
       <UiInput ref="input" v-model="query" class="query" type="text" :placeholder="t('files.picker.filter')" :aria-label="t('files.picker.filter')" autocomplete="off" data-testid="markdown-picker-input" @keydown="onKey" />
-      <VMessage v-if="failure" class="failure" severity="error" size="small">{{ failure }}</VMessage>
+      <VMessage v-if="failure" class="failure" severity="error">{{ failure }}</VMessage>
       <ul ref="list" class="results" role="listbox">
         <li
           v-for="(file, position) in results"
@@ -97,7 +97,7 @@ function onShow() {
           @click="choose(file)"
         >
           <span class="name">{{ file.name }}</span>
-          <span class="rel">{{ file.rel }}</span>
+          <span class="rel vr-truncate">{{ file.rel }}</span>
         </li>
         <li v-if="!loaded" class="note">{{ t('common.loading') }}</li>
         <li v-else-if="!results.length && !failure" class="note" data-testid="markdown-picker-empty">{{ files.length ? t('common.noResults') : t('files.picker.none') }}</li>
@@ -152,12 +152,9 @@ function onShow() {
 }
 
 .rel {
-  overflow: hidden;
   font-family: var(--vr-font-mono);
   font-size: var(--vr-font-size-2xs);
   color: var(--vr-color-text-muted);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .note {

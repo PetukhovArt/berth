@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import SettingLabel from '../../../shared/ui/SettingLabel.vue';
+import SettingField from '../../../shared/ui/SettingField.vue';
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue';
 import { Palette, RotateCcw } from '../../../shared/ui/icons';
-import { DARK_CLASS, VButton, VDialog, VInputText, VMessage, VSelect, VSelectButton } from '../../../shared/ui/kit';
+import { DARK_CLASS, VButton, VDialog, VIconButton, VInputText, VMessage, VSelect, VSelectButton } from '../../../shared/ui/kit';
 import { useI18n, type MessageKey } from '../../../shared/lib/i18n/i18n';
 import RichContent from '../../../shared/ui/rich-content/RichContent.vue';
 import { isDark } from '../../../shared/ui/appearance';
@@ -200,75 +200,71 @@ function download() {
 </script>
 
 <template>
-  <div class="row vr-field" data-testid="settings-theme-palette">
-    <div class="meta">
-      <SettingLabel :label="t('settings.palette.title')" :details="t('settings.palette.description')" field-id="settings-palette-select" />
-      <VMessage v-if="notice && !shown" size="small" :severity="notice === 'settings.palette.storageError' ? 'error' : 'success'">{{ t(notice) }}</VMessage>
-    </div>
-    <div class="control">
-      <VSelect :model-value="paletteKey(activePalette.name)" :options="paletteOptions" option-label="label" option-value="value" input-id="settings-palette-select" :aria-label="t('settings.palette.title')" data-testid="theme-palette-select" @update:model-value="select" />
-      <VButton :label="t('settings.palette.edit')" size="small" severity="secondary" data-testid="theme-palette-edit" @click="edit">
-        <template #icon><Palette :size="14" /></template>
-      </VButton>
-    </div>
-    <VDialog v-model:visible="shown" modal :header="t('settings.palette.editor')" :style="{ width: 'min(64rem, 96vw)' }" :draggable="false" data-testid="theme-palette-dialog">
-      <div class="editor">
-        <div class="selectors">
-          <VSelectButton :model-value="variant" :options="variantOptions" :label="t('settings.palette.variant')" @update:model-value="setVariant" />
-          <VSelectButton :model-value="mode" :options="modeOptions" :label="t('settings.palette.mode')" @update:model-value="formMode" />
-        </div>
-        <div class="layout">
-          <div class="fields">
-            <VInputText v-if="mode === 'advanced'" v-model="query" type="search" class="vr-outline-field" size="small" :placeholder="t('settings.palette.find')" :aria-label="t('settings.palette.find')" data-testid="theme-color-search" />
-            <template v-for="group in mode === 'quick' ? [{ group: 'chat', roles: quickRoles }] : visibleGroups" :key="group.group">
-              <h3 v-if="mode === 'advanced'" class="group-title">{{ groupLabel(group.group) }}</h3>
-              <div v-for="role in group.roles" :key="role" class="color-row">
-                <label :for="'theme-hex-' + role">{{ labelOf(role) }}</label>
-                <VInputText class="swatch" type="color" :model-value="valueOf(role)" :aria-label="labelOf(role)" @update:model-value="setColor(role, $event)" />
-                <VInputText :id="'theme-hex-' + role" class="hex vr-outline-field" size="small" maxlength="7" :model-value="updates[role] ?? valueOf(role)" :aria-invalid="updates[role] !== undefined && !hexColor(updates[role])" :data-testid="'theme-color-' + role" @update:model-value="setColor(role, $event)" />
-                <VButton text severity="secondary" size="small" :aria-label="t('settings.resetLabel') + ' ' + labelOf(role)" @click="resetRole(role)"><RotateCcw :size="13" /></VButton>
-              </div>
-            </template>
-            <p v-if="mode === 'advanced' && !visibleGroups.length">{{ t('settings.palette.empty') }}</p>
-            <VMessage v-if="invalid" severity="warn" size="small">{{ t('settings.palette.invalidColor') }}</VMessage>
+  <SettingField class="row" :label="t('settings.palette.title')" :details="t('settings.palette.description')" field-id="settings-palette-select" data-testid="settings-theme-palette">
+    <template #meta>
+      <VMessage v-if="notice && !shown" :severity="notice === 'settings.palette.storageError' ? 'error' : 'success'">{{ t(notice) }}</VMessage>
+    </template>
+    <VSelect :model-value="paletteKey(activePalette.name)" :options="paletteOptions" option-label="label" option-value="value" input-id="settings-palette-select" :aria-label="t('settings.palette.title')" data-testid="theme-palette-select" @update:model-value="select" />
+    <VButton :label="t('settings.palette.edit')" size="small" severity="secondary" data-testid="theme-palette-edit" @click="edit">
+      <template #icon><Palette :size="14" /></template>
+    </VButton>
+    <template #after>
+      <VDialog v-model:visible="shown" modal :header="t('settings.palette.editor')" :style="{ width: 'min(64rem, 96vw)' }" :draggable="false" data-testid="theme-palette-dialog">
+        <div class="editor">
+          <div class="selectors">
+            <VSelectButton :model-value="variant" :options="variantOptions" :label="t('settings.palette.variant')" @update:model-value="setVariant" />
+            <VSelectButton :model-value="mode" :options="modeOptions" :label="t('settings.palette.mode')" @update:model-value="formMode" />
           </div>
-          <div class="example">
-            <h3>{{ t('settings.palette.preview') }}</h3>
-            <div ref="preview" class="preview" :class="variant === 'dark' ? DARK_CLASS : 'vr-light'" :style="previewStyle" data-testid="theme-colors-preview">
-              <div class="mock-sidebar"><b>{{ t('settings.category.sessions') }}</b><span>berth</span><strong>web-client</strong><span class="mock-status">● <i>●</i> <em>●</em></span></div>
-              <div class="mock-chat">
-                <p class="mock-user">{{ t('settings.palette.previewUser') }}</p>
-                <RichContent class="mock-assistant" :markdown="t('settings.palette.previewAgent') + '\n\n[' + t('settings.palette.previewLink') + '](#preview)\n\n```ts\nconst theme = getActiveTheme();\n```'" />
-                <p class="mock-input">{{ t('settings.palette.previewComposer') }}</p>
+          <div class="layout">
+            <div class="fields">
+              <VInputText v-if="mode === 'advanced'" v-model="query" type="search" class="vr-outline-field" :placeholder="t('settings.palette.find')" :aria-label="t('settings.palette.find')" data-testid="theme-color-search" />
+              <template v-for="group in mode === 'quick' ? [{ group: 'chat', roles: quickRoles }] : visibleGroups" :key="group.group">
+                <h3 v-if="mode === 'advanced'" class="group-title">{{ groupLabel(group.group) }}</h3>
+                <div v-for="role in group.roles" :key="role" class="color-row">
+                  <label :for="'theme-hex-' + role">{{ labelOf(role) }}</label>
+                  <VInputText class="swatch" type="color" :model-value="valueOf(role)" :aria-label="labelOf(role)" @update:model-value="setColor(role, $event)" />
+                  <VInputText :id="'theme-hex-' + role" class="hex vr-outline-field" maxlength="7" :model-value="updates[role] ?? valueOf(role)" :aria-invalid="updates[role] !== undefined && !hexColor(updates[role])" :data-testid="'theme-color-' + role" @update:model-value="setColor(role, $event)" />
+                  <VIconButton :label="t('settings.resetLabel') + ' ' + labelOf(role)" @click="resetRole(role)"><template #icon><RotateCcw :size="14" /></template></VIconButton>
+                </div>
+              </template>
+              <p v-if="mode === 'advanced' && !visibleGroups.length">{{ t('settings.palette.empty') }}</p>
+              <VMessage v-if="invalid" severity="warn">{{ t('settings.palette.invalidColor') }}</VMessage>
+            </div>
+            <div class="example">
+              <h3>{{ t('settings.palette.preview') }}</h3>
+              <div ref="preview" class="preview" :class="variant === 'dark' ? DARK_CLASS : 'vr-light'" :style="previewStyle" data-testid="theme-colors-preview">
+                <div class="mock-sidebar"><b>{{ t('settings.category.sessions') }}</b><span>berth</span><strong>web-client</strong><span class="mock-status">● <i>●</i> <em>●</em></span></div>
+                <div class="mock-chat">
+                  <p class="mock-user">{{ t('settings.palette.previewUser') }}</p>
+                  <RichContent class="mock-assistant" :markdown="t('settings.palette.previewAgent') + '\n\n[' + t('settings.palette.previewLink') + '](#preview)\n\n```ts\nconst theme = getActiveTheme();\n```'" />
+                  <p class="mock-input">{{ t('settings.palette.previewComposer') }}</p>
+                </div>
+              </div>
+              <div class="checks" :aria-label="t('settings.palette.contrast')">
+                <span v-for="ratio in ratios" :key="ratio.text" :data-low="ratio.value < 4.5">{{ labelOf(ratio.text) }} {{ ratio.value.toFixed(1) }}:1<span v-if="ratio.value < 4.5"> · {{ t('settings.palette.low') }}</span></span>
               </div>
             </div>
-            <div class="checks" :aria-label="t('settings.palette.contrast')">
-              <span v-for="ratio in ratios" :key="ratio.text" :data-low="ratio.value < 4.5">{{ labelOf(ratio.text) }} {{ ratio.value.toFixed(1) }}:1<span v-if="ratio.value < 4.5"> · {{ t('settings.palette.low') }}</span></span>
-            </div>
+          </div>
+          <VMessage v-if="error" severity="error" data-testid="theme-palette-error">{{ t(error) }}</VMessage>
+          <VMessage v-if="notice && !error" severity="info">{{ t(notice) }}</VMessage>
+          <div class="footer">
+            <VInputText v-model="name" class="name" maxlength="40" :placeholder="t('settings.palette.name')" :aria-label="t('settings.palette.name')" data-testid="theme-palette-name" @keydown.enter="save" />
+            <VButton :label="t('settings.palette.save')" :disabled="!name.trim() || invalid" size="small" data-testid="theme-palette-save" @click="save" />
+          </div>
+          <div class="footer">
+            <VButton :label="t('settings.palette.restore')" text severity="secondary" size="small" @click="resetVariant" />
+            <label class="import"><span>{{ t('settings.palette.import') }}</span><VInputText type="file" accept=".json,application/json" :aria-label="t('settings.palette.import')" @change="importPalette" /></label>
+            <VButton :label="t('settings.palette.export')" :disabled="invalid" text severity="secondary" size="small" @click="download" />
           </div>
         </div>
-        <VMessage v-if="error" severity="error" size="small" data-testid="theme-palette-error">{{ t(error) }}</VMessage>
-        <VMessage v-if="notice && !error" severity="info" size="small">{{ t(notice) }}</VMessage>
-        <div class="footer">
-          <VInputText v-model="name" class="name" maxlength="40" :placeholder="t('settings.palette.name')" :aria-label="t('settings.palette.name')" data-testid="theme-palette-name" @keydown.enter="save" />
-          <VButton :label="t('settings.palette.save')" :disabled="!name.trim() || invalid" size="small" data-testid="theme-palette-save" @click="save" />
-        </div>
-        <div class="footer">
-          <VButton :label="t('settings.palette.restore')" text severity="secondary" size="small" @click="resetVariant" />
-          <label class="import"><span>{{ t('settings.palette.import') }}</span><VInputText type="file" accept=".json,application/json" :aria-label="t('settings.palette.import')" @change="importPalette" /></label>
-          <VButton :label="t('settings.palette.export')" :disabled="invalid" text severity="secondary" size="small" @click="download" />
-        </div>
-      </div>
-    </VDialog>
-  </div>
+      </VDialog>
+    </template>
+  </SettingField>
 </template>
 
 <style scoped>
-.row { padding-block: var(--vr-space-2); align-items: center; border-bottom: 1px solid var(--vr-color-border); }
-.label { color: var(--vr-color-text); font-weight: 600; }
-.description { margin: var(--vr-space-1) 0 0; color: var(--vr-color-text-muted); }
-.control, .selectors, .footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vr-space-2); }
-.control > :first-child, .name { flex: 1 1 8rem; min-width: 0; }
+.selectors, .footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vr-space-2); }
+.row :deep(.control) > :first-child, .name { flex: 1 1 8rem; min-width: 0; }
 .editor { display: grid; gap: var(--vr-space-3); }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--vr-space-3); }
 .fields { display: flex; flex-direction: column; min-width: 0; max-height: 47vh; gap: var(--vr-space-1); overflow-y: auto; padding: var(--vr-space-1); }

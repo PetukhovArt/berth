@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch, type ShallowRef } from 'vue';
 import { Check, ChevronDown, ChevronRight, ChevronUp, Columns2, Folder, FolderOpen, ListTree, Rows2, Search, WrapText, X } from '../../../shared/ui/icons';
-import { useIsPhone, VButton, VInputText, VRowButton, VRowList, VSelectButton, VTag, VToggleButton, vTooltip } from '../../../shared/ui/kit';
+import { useIsPhone, VButton, VInputText, VRowButton, VRowList, VSelectButton, VTag, VToggleButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import type { DiffFile, Discussion } from '../../../shared/api/connectors/api';
 import type { PromptQuote } from '../../../entities/session';
 import { t, compareText } from '../../../shared/lib/i18n/i18n';
@@ -532,9 +532,9 @@ defineExpose({ focusThread, focusFile, root });
       <div class="tree-filter">
         <Search :size="14" />
         <VInputText v-model="filter" class="tree-input" :placeholder="t('forge.diff.filter')" autocomplete="off" data-testid="diff-filter" />
-        <VButton class="vr-phone-only" size="small" severity="secondary" text :aria-label="t('mobile.back')" data-testid="diff-files-close" @click="filesOpen = false">
+        <VIconButton class="vr-phone-only" :label="t('mobile.back')" data-testid="diff-files-close" @click="filesOpen = false">
           <template #icon><X :size="16" /></template>
-        </VButton>
+        </VIconButton>
       </div>
       <VRowList v-auto-animate class="tree-list">
         <template v-for="row in treeRows" :key="row.key">
@@ -572,19 +572,19 @@ defineExpose({ focusThread, focusFile, root });
         <span v-if="scope && files.length" class="summary reviewed-count" data-testid="diff-reviewed-count">{{ t('forge.diff.reviewedCount', { done: reviewedCount, total: files.length }) }}</span>
         <span class="spacer" />
         <span v-if="unresolved.length" class="group">
-          <VButton v-tooltip="t('forge.diff.prevThreadTitle')" size="small" severity="secondary" text :aria-label="t('forge.diff.prevThread')" data-testid="diff-prev-thread" @click="stepThread(-1)">
+          <VIconButton :tip="t('forge.diff.prevThreadTitle')" :label="t('forge.diff.prevThread')" data-testid="diff-prev-thread" @click="stepThread(-1)">
             <template #icon><ChevronUp :size="14" /></template>
-          </VButton>
+          </VIconButton>
           <span class="nowrap">{{ t('forge.diff.unresolvedCount', { count: unresolved.length }) }}</span>
-          <VButton v-tooltip="t('forge.diff.nextThreadTitle')" size="small" severity="secondary" text :aria-label="t('forge.diff.nextThread')" data-testid="diff-next-thread" @click="stepThread(1)">
+          <VIconButton :tip="t('forge.diff.nextThreadTitle')" :label="t('forge.diff.nextThread')" data-testid="diff-next-thread" @click="stepThread(1)">
             <template #icon><ChevronDown :size="14" /></template>
-          </VButton>
+          </VIconButton>
         </span>
         <VToggleButton v-tooltip="t('forge.diff.wrap')" :model-value="wrap" size="small" :aria-label="t('forge.diff.wrap')" data-testid="diff-wrap" @update:model-value="toggleWrap">
-          <WrapText :size="14" /><span class="tool-label">{{ t('forge.diff.wrap') }}</span>
+          <WrapText :size="14" /><span class="tool-label vr-wide-only">{{ t('forge.diff.wrap') }}</span>
         </VToggleButton>
         <VSelectButton class="vr-wide-only" :model-value="shownMode" :options="modeOptions" :label="t('forge.diff.modeLabel')" @update:model-value="setMode($event as Mode)">
-          <template #option="{ option }"><component :is="option.value === 'split' ? Columns2 : Rows2" :size="14" /><span class="tool-label">{{ option.label }}</span></template>
+          <template #option="{ option }"><component :is="option.value === 'split' ? Columns2 : Rows2" :size="14" /><span class="tool-label vr-wide-only">{{ option.label }}</span></template>
         </VSelectButton>
         <slot name="actions" />
       </header>
@@ -604,7 +604,7 @@ defineExpose({ focusThread, focusFile, root });
         <section v-for="{ file, i } in entries" :key="`${file.old_path}>${file.new_path}`" :ref="(el) => (fileEls[i] = el as HTMLElement | null)" class="file" :data-index="i" data-testid="diff-file">
           <header class="file-head" @click="toggleCollapsed(i)">
             <ChevronRight :size="14" class="chev vr-chevron" :data-open="!collapsed.has(i)" />
-            <span v-tooltip="file.new_path" class="path">
+            <span v-tooltip="file.new_path" class="path vr-truncate">
               <template v-if="file.status === 'renamed' && file.old_path !== file.new_path">{{ file.old_path }} → </template>{{ file.new_path }}
             </span>
             <VTag class="pill" :severity="STATUS_SEVERITY[file.status]" rounded :value="t(STATUS_TITLE_KEY[file.status])" data-testid="diff-file-status" />
@@ -735,7 +735,7 @@ defineExpose({ focusThread, focusFile, root });
 }
 
 @container diff-toolbar (max-width: 760px) {
-  :root:not([data-vr-viewport='phone']) .toolbar .tool-label {
+  .toolbar .tool-label {
     display: none;
   }
 }
@@ -836,10 +836,6 @@ defineExpose({ focusThread, focusFile, root });
   padding-block: var(--vr-space-1);
 }
 
-:root[data-vr-viewport='phone'] .toolbar .tool-label {
-  display: none;
-}
-
 .spacer {
   flex: 1;
 }
@@ -917,12 +913,8 @@ defineExpose({ focusThread, focusFile, root });
 
 .path {
   flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
   font-family: var(--vr-font-mono);
   font-size: var(--vr-font-size-xs);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .file-note {

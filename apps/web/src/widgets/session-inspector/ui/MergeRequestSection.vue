@@ -44,7 +44,7 @@ visibleInterval(scope, POLL_MS, () => {
 <template>
   <InspectorSection v-if="!mr && hasForge && looked && !failed" :title="t('inspector.mr.title')" testid="inspector-mr">
     <div class="row" data-testid="inspector-mr-none">
-      <GitPullRequest class="icon" :size="13" />
+      <GitPullRequest class="icon" :size="14" />
       <span class="grow">{{ t('inspector.mr.none') }}</span>
       <VButton v-tooltip="canCreate ? t('inspector.mr.createTitle') : t('inspector.mr.createBlocked')" :label="t('inspector.mr.create')" text size="small" :disabled="!canCreate" data-testid="inspector-mr-create" @click="requestCreate(path)" />
     </div>
@@ -52,7 +52,7 @@ visibleInterval(scope, POLL_MS, () => {
 
   <InspectorSection v-else-if="mr" :title="t('inspector.mr.title')" :meta="numberLabel(mr)" testid="inspector-mr">
     <div class="row">
-      <GitPullRequest class="icon" :size="13" />
+      <GitPullRequest class="icon" :size="14" />
       <span v-tooltip="mr.title" class="grow" data-testid="inspector-mr-title">{{ mr.title }}</span>
       <VTag class="end" :severity="stateSeverity" rounded :value="t(`inspector.mr.state.${state}`)" data-testid="inspector-mr-state" />
     </div>
@@ -62,14 +62,14 @@ visibleInterval(scope, POLL_MS, () => {
       <span class="end">{{ pipelineLabel(mr.pipeline) }}</span>
     </div>
     <div v-if="mr.unresolved_threads !== null" class="row" data-testid="inspector-mr-threads">
-      <MessageSquare class="icon" :size="13" />
+      <MessageSquare class="icon" :size="14" />
       <span class="grow">{{ t('inspector.mr.threads') }}</span>
       <span class="end" :data-open="mr.unresolved_threads > 0">{{ mr.unresolved_threads > 0 ? t('inspector.mr.unresolved', { count: mr.unresolved_threads }) : t('inspector.mr.resolved') }}</span>
     </div>
     <div class="actions">
       <VButton :label="t('inspector.mr.open')" link size="small" data-testid="inspector-mr-open" @click="showViewInActivePanel('mr')" />
       <VButton v-tooltip="mr.url" :label="t('common.openInBrowser')" icon-pos="right" link size="small" data-testid="inspector-mr-browser" @click="openUrl(mr.url)">
-        <template #icon><ExternalLink :size="11" /></template>
+        <template #icon><ExternalLink :size="12" /></template>
       </VButton>
     </div>
   </InspectorSection>

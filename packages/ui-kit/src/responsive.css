@@ -229,6 +229,15 @@ body {
   font-size: max(16px, 1em) !important;
 }
 
+.vr-reveal {
+  opacity: 0;
+}
+
+.vr-reveal-host:is(:hover, :focus-within) .vr-reveal,
+.vr-reveal:focus-visible {
+  opacity: 1;
+}
+
 @media (hover: none) {
   .vr-reveal {
     opacity: 1 !important;
@@ -269,7 +278,13 @@ body {
     min-height: var(--vr-size-row-touch);
   }
 
-  :root[data-vr-viewport='phone'] :where(input:is([type='checkbox'], [type='radio'])) {
+  :root[data-vr-viewport='phone'] .vr-checkbox-label {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--vr-size-row-touch);
+  }
+
+  :root[data-vr-viewport='phone'] :where(input:is([type='checkbox'], [type='radio']):not([role='switch'])) {
     width: 1.125rem;
     height: 1.125rem;
   }

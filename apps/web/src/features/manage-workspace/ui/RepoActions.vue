@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
 import { FolderPlus, LoaderCircle } from '../../../shared/ui/icons';
-import { VButton, VMenu, VMessage, VRowButton, VTag, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VMenu, VMessage, VRowButton, VTag, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import ProjectActions from './ProjectActions.vue';
 import { addProject, useBerth, useAction } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
@@ -57,12 +57,12 @@ const menuItems = computed(() => [{ label: t('workbench.addToBerth'), testid: 'r
 
 <template>
   <div v-if="berth" class="repo-actions">
-    <VButton v-tooltip="t('workbench.addToBerth')" size="small" text severity="secondary" :aria-label="t('workbench.addToBerth')" :disabled="searching" data-testid="repo-add" @click="start">
+    <VIconButton :label="t('workbench.addToBerth')" :disabled="searching" data-testid="repo-add" @click="start">
       <template #icon>
-        <LoaderCircle v-if="searching" :size="14" class="spin" />
+        <LoaderCircle v-if="searching" :size="14" class="vr-spin" />
         <FolderPlus v-else :size="14" />
       </template>
-    </VButton>
+    </VIconButton>
     <VButton label="⋯" size="small" text severity="secondary" :aria-label="t('workbench.repoActions')" aria-haspopup="menu" data-testid="repo-menu" @click="menu?.toggle($event)" />
     <VMenu ref="menu" :model="menuItems" :label="t('workbench.repoActions')" />
     <div v-if="mode === 'picking'" class="inline" role="group" :aria-label="t('workbench.pickClone')" data-testid="repo-clones">
@@ -70,13 +70,13 @@ const menuItems = computed(() => [{ label: t('workbench.addToBerth'), testid: 'r
       <VRowButton v-for="clone in clones" :key="clone.path" v-tooltip="clone.path" class="pick" density="compact" :disabled="busy" data-testid="repo-clone" @click="add(clone)">
         <span class="clone">
           <b>{{ clone.name }}</b>
-          <span class="muted">{{ folder(clone.path) }}</span>
+          <span class="muted vr-truncate">{{ folder(clone.path) }}</span>
           <VTag v-if="clone.main" :value="t('workbench.mainCheckout')" severity="secondary" rounded />
         </span>
       </VRowButton>
       <VButton :label="t('common.cancel')" size="small" text severity="secondary" @click="cancel" />
     </div>
-    <VMessage v-if="error" class="error" severity="error" size="small" data-testid="repo-error">{{ error }}</VMessage>
+    <VMessage v-if="error" class="error" severity="error" data-testid="repo-error">{{ error }}</VMessage>
     <ProjectActions ref="manual" bare :workspace-id="fallbackWorkspace" :hint="t('workbench.cloneNotFound')" />
   </div>
 </template>
@@ -92,16 +92,6 @@ const menuItems = computed(() => [{ label: t('workbench.addToBerth'), testid: 'r
 
 .repo-actions:has(.inline, .error) {
   flex: 1 0 100%;
-}
-
-.spin {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .inline {
@@ -135,11 +125,7 @@ const menuItems = computed(() => [{ label: t('workbench.addToBerth'), testid: 'r
 
 .muted {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
   color: var(--vr-color-text-muted);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .error {

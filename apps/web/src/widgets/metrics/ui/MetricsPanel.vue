@@ -124,7 +124,7 @@ onBeforeUnmount(() => {
   <section class="metrics" :aria-label="t('agents.metrics.aria')" data-testid="metrics-panel">
     <p v-if="!berth" class="note">{{ t('agents.metrics.unavailable') }}</p>
     <template v-else>
-      <VMessage v-if="error" severity="error" size="small" data-testid="metrics-error">{{ error }}</VMessage>
+      <VMessage v-if="error" severity="error" data-testid="metrics-error">{{ error }}</VMessage>
       <p v-if="!snapshot && !error" class="note" role="status">{{ t('common.loading') }}</p>
       <template v-if="snapshot">
         <header class="summary">

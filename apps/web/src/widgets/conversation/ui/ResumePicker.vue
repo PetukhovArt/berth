@@ -273,7 +273,7 @@ defineExpose({ open });
   <VDialog v-model:visible="visible" modal :closable="busyId === null" :close-on-escape="busyId === null" :header="t('chat.resume.title')" :style="{ width: 'min(520px, 92vw)' }" data-testid="chat-resume-dialog">
     <div v-if="selected" ref="routePanel" class="panel" data-testid="chat-resume-route">
       <VMessage v-if="error" severity="error" :closable="false">{{ error }}</VMessage>
-      <span class="name">{{ displayName(selected) }}</span>
+      <span class="name vr-truncate">{{ displayName(selected) }}</span>
       <div class="route-fields">
         <label class="route-field">
           <span>{{ t('chat.resume.agent') }}</span>
@@ -293,18 +293,18 @@ defineExpose({ open });
     <VRowList v-else ref="resumeList" class="panel">
       <VMessage v-if="error" severity="error" :closable="false">{{ error }}</VMessage>
       <VInputText v-if="items.length" v-model="query" class="vr-outline-field" type="search" autofocus :aria-label="t('common.kit.filterPlaceholder')" :placeholder="t('common.kit.filterPlaceholder')" data-testid="chat-resume-filter" />
-      <div v-if="loading && !items.length" class="empty" data-testid="chat-resume-loading">
+      <div v-if="loading && !items.length" class="empty vr-empty" data-testid="chat-resume-loading">
         {{ t('common.loading') }}
       </div>
-      <div v-else-if="!loading && !error && !filtered.length" class="empty" data-testid="chat-resume-empty">
+      <div v-else-if="!loading && !error && !filtered.length" class="empty vr-empty" data-testid="chat-resume-empty">
         {{ items.length ? t('common.noResults') : t('chat.resume.empty') }}
       </div>
       <div v-else-if="filtered.length" class="list" data-testid="chat-resume-list">
         <div v-for="item in filtered" :key="item.key" class="entry" :data-session-id="item.sessionId" :data-resume-key="item.key">
           <VRowButton class="row" :disabled="busyId !== null" :aria-busy="busyId === item.key || undefined" data-testid="chat-resume-item" @click="choose(item)">
             <span class="info">
-              <span v-tooltip="displayName(item)" class="name">{{ displayName(item) }}</span>
-              <span v-tooltip="details(item)" class="meta"><HarnessIcon :harness="item.kind" :size="14" aria-hidden="true" /> {{ details(item) }}</span>
+              <span v-tooltip="displayName(item)" class="name vr-truncate">{{ displayName(item) }}</span>
+              <span v-tooltip="details(item)" class="meta vr-truncate"><HarnessIcon :harness="item.kind" :size="14" aria-hidden="true" /> {{ details(item) }}</span>
             </span>
             <template #trailing><ChevronRight class="chevron" :size="14" aria-hidden="true" /></template>
           </VRowButton>
@@ -381,18 +381,12 @@ defineExpose({ open });
 }
 
 .name {
-  overflow: hidden;
   font-size: var(--vr-font-size-sm);
   font-weight: 600;
   color: var(--vr-color-text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
 }
@@ -403,8 +397,5 @@ defineExpose({ open });
 
 .empty {
   padding: var(--vr-space-4);
-  font-size: var(--vr-font-size-sm);
-  color: var(--vr-color-text-muted);
-  text-align: center;
 }
 </style>

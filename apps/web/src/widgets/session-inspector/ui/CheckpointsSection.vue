@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue';
 import { RotateCcw } from '../../../shared/ui/icons';
-import { VButton, VMessage, VRowButton, vTooltip } from '../../../shared/ui/kit';
+import { VMessage, VRowButton, vTooltip } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { promptOfCheckpoint, useAgentMessages, useCheckpoints, type AgentKind, type Checkpoint } from '../../../entities/session';
 import InspectorSection from './InspectorSection.vue';
+import DialogActions from '../../../shared/ui/DialogActions.vue';
 
 const PROMPT_TAIL = 600;
 
@@ -57,10 +58,7 @@ watch(pending, async (number) => {
       <li v-for="item in chronological" :key="item.number" :data-testid="`inspector-checkpoint-${item.number}`">
         <div v-if="pending === item.number" class="confirm" role="alertdialog" data-testid="inspector-checkpoint-confirm">
           <p class="note">{{ t('checkpoints.confirm', { number: item.number }) }}</p>
-          <div class="actions">
-            <VButton :label="t('checkpoints.cancel')" text severity="secondary" size="small" @click="pending = null" />
-            <VButton :label="t('checkpoints.confirmRestore')" size="small" :disabled="busy" data-testid="inspector-checkpoint-confirm-restore" @click="confirm(item.number)" />
-          </div>
+          <DialogActions :cancel-label="t('checkpoints.cancel')" :confirm-label="t('checkpoints.confirmRestore')" :busy="busy" confirm-testid="inspector-checkpoint-confirm-restore" @cancel="pending = null" @confirm="confirm(item.number)" />
         </div>
         <VRowButton v-else v-tooltip="`${label(item)}\n${t('checkpoints.restore')}`" class="entry" :data-testid="`inspector-checkpoint-restore-${item.number}`" @click="pending = item.number">
           <template #leading><RotateCcw class="icon" :size="12" /></template>
@@ -71,7 +69,7 @@ watch(pending, async (number) => {
         </VRowButton>
       </li>
     </ul>
-    <VMessage v-if="error" severity="error" size="small" data-testid="inspector-checkpoints-error">{{ error }}</VMessage>
+    <VMessage v-if="error" severity="error" data-testid="inspector-checkpoints-error">{{ error }}</VMessage>
   </InspectorSection>
 </template>
 
@@ -115,9 +113,4 @@ watch(pending, async (number) => {
   padding: var(--vr-space-2) 6px;
 }
 
-.actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--vr-space-2);
-}
 </style>

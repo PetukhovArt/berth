@@ -5,7 +5,8 @@ import { acknowledged, describeError, useBerth } from '../../../entities/session
 import { useAiAccounts } from '../../../shared/api/connectors/ai';
 import { getSubscriptionProfileStatus, isCodexProfile, refreshSubscriptionProfile, useProviders } from '../../../shared/api/providers';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { VButton, VDialog, VMessage, VSelect } from '../../../shared/ui/kit';
+import { VDialog, VMessage, VSelect } from '../../../shared/ui/kit';
+import DialogActions from '../../../shared/ui/DialogActions.vue';
 
 const props = defineProps<{ agentId: string; sending: boolean }>();
 const berth = useBerth();
@@ -66,7 +67,6 @@ async function switchAccount() {
       option-value="id"
       option-disabled="disabled"
       :aria-label="t('settings.codexAccounts.account')"
-      size="small"
       :disabled="sending || busy"
       data-testid="chat-codex-profile"
       @update:model-value="select"
@@ -75,14 +75,10 @@ async function switchAccount() {
       <p>{{ t('settings.codexAccounts.switchHint') }}</p>
       <VMessage v-if="error" severity="error">{{ error }}</VMessage>
       <VMessage v-else-if="!targetAvailable" severity="warn">{{ t('agents.newSession.pickedProfileUnavailable') }}</VMessage>
-      <div class="actions">
-        <VButton type="button" size="small" severity="secondary" :label="t('common.cancel')" :disabled="busy" @click="chosen = null" />
-        <VButton type="button" size="small" :label="t('settings.codexAccounts.switch')" :disabled="busy || sending || !targetAvailable" data-testid="chat-codex-profile-confirm" @click="switchAccount" />
-      </div>
+      <DialogActions :confirm-label="t('settings.codexAccounts.switch')" :disabled="sending || !targetAvailable" :busy="busy" confirm-testid="chat-codex-profile-confirm" @cancel="chosen = null" @confirm="switchAccount" />
     </VDialog>
   </template>
 </template>
 
 <style scoped>
-.actions { display: flex; justify-content: flex-end; gap: var(--vr-space-2); }
 </style>

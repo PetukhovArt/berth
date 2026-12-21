@@ -2,10 +2,9 @@
 import { computed, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { ArrowRight, ExternalLink, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, RefreshCw } from '../../../shared/ui/icons';
-import { VBadge, VButton, VMessage, VSelectButton, VTag, VToggleButton, vTooltip } from '../../../shared/ui/kit';
+import { VBadge, VButton, VMessage, VSelectButton, VTag, VToggleButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { forgeChangeRequest, openUrl, useConnectors, type ChangeRequest, type Discussion } from '../../../shared/api/connectors/api';
-import PersonAvatar from '../../../shared/ui/PersonAvatar.vue';
-import PersonName from '../../../shared/ui/PersonName.vue';
+import PersonLabel from '../../../shared/ui/PersonLabel.vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useScope, visibleInterval } from '../../../shared/lib/scope';
 import { ArchitectureAction } from '../../../features/architecture';
@@ -133,9 +132,9 @@ onMounted(() => {
           <component :is="cr.state === 'merged' ? GitMerge : cr.state === 'closed' ? GitPullRequestClosed : cr.draft ? GitPullRequestDraft : GitPullRequest" :size="16" class="state-icon" :data-state="cr.state" />
           <h2 class="title">{{ cr.title }} <span class="num">{{ numberLabel(cr) }}</span></h2>
           <div class="actions">
-            <VButton v-tooltip="t('common.refresh')" size="small" severity="secondary" text :loading="loading" :aria-label="t('common.refresh')" data-testid="cr-refresh" @click="load">
+            <VIconButton :loading="loading" :label="t('common.refresh')" data-testid="cr-refresh" @click="load">
               <template #icon><RefreshCw :size="14" /></template>
-            </VButton>
+            </VIconButton>
             <VButton v-tooltip="t('forge.request.openInBrowserTitle')" size="small" severity="secondary" :label="t('common.openInBrowser')" data-testid="cr-open-browser" @click="openUrl(cr.url)">
               <template #icon><ExternalLink :size="14" /></template>
             </VButton>
@@ -154,7 +153,7 @@ onMounted(() => {
             <code>{{ cr.source_branch }}</code><ArrowRight :size="12" /><code>{{ cr.target_branch }}</code>
           </span>
           <span aria-hidden="true">·</span>
-          <span class="person"><PersonAvatar :person="cr.author" small /><PersonName :person="cr.author" /></span>
+          <PersonLabel :person="cr.author" />
           <span aria-hidden="true">·</span>
           <span v-tooltip="fullDate(cr.updated_at)">{{ t('forge.request.updated', { time: relativeTime(cr.updated_at) }) }}</span>
         </div>
@@ -162,7 +161,7 @@ onMounted(() => {
         <div class="meta">
           <span v-if="cr.reviewers.length" class="person reviewers" data-testid="cr-reviewers">
             <span>{{ t('forge.request.reviewers') }}</span>
-            <span v-for="r in cr.reviewers" :key="r.username" class="person" data-testid="cr-reviewer"><PersonAvatar :person="r" small /><PersonName :person="r" /></span>
+            <PersonLabel v-for="r in cr.reviewers" :key="r.username" :person="r" data-testid="cr-reviewer" />
           </span>
           <VTag v-for="label in cr.labels" :key="label" class="vr-tag-control" severity="secondary" rounded :value="label" />
           <VToggleButton v-if="pipeline" v-model="pipelineOpen" size="small" :aria-expanded="pipelineOpen" data-testid="cr-pipeline-chip">
@@ -176,8 +175,8 @@ onMounted(() => {
           <PipelineJobs compact />
         </div>
         <WatchStrip v-if="watching && cr.state === 'open'" :target="target" :url="cr.url" :session-name="session?.name" />
-        <VMessage v-if="discussionsFailure" v-tooltip="discussionsFailure" severity="warn" size="small" data-testid="cr-discussions-failure">{{ t('forge.request.discussionsFailed') }}</VMessage>
-        <VMessage v-if="pipelineFailure" v-tooltip="pipelineFailure" severity="warn" size="small" data-testid="cr-pipeline-failure">{{ t('forge.request.pipelineFailed') }}</VMessage>
+        <VMessage v-if="discussionsFailure" v-tooltip="discussionsFailure" severity="warn" data-testid="cr-discussions-failure">{{ t('forge.request.discussionsFailed') }}</VMessage>
+        <VMessage v-if="pipelineFailure" v-tooltip="pipelineFailure" severity="warn" data-testid="cr-pipeline-failure">{{ t('forge.request.pipelineFailed') }}</VMessage>
         <MrSessionNotice v-if="sessionRun" :run="sessionRun">
           <template #project="{ repo }"><RepoActions :repo="repo" /></template>
         </MrSessionNotice>
@@ -213,8 +212,8 @@ onMounted(() => {
             </p>
             <PipelineJobs />
           </template>
-          <p v-else-if="pipeline" class="empty">{{ t('forge.pipelineJobs.empty') }}</p>
-          <p v-else class="empty">{{ t('forge.request.noPipeline') }}</p>
+          <p v-else-if="pipeline" class="empty vr-empty">{{ t('forge.pipelineJobs.empty') }}</p>
+          <p v-else class="empty vr-empty">{{ t('forge.request.noPipeline') }}</p>
         </div>
       </div>
     </template>
@@ -378,13 +377,6 @@ code {
   color: inherit;
 }
 
-.person {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--vr-space-2);
-  max-width: 100%;
-}
-
 .reviewers {
   flex-wrap: wrap;
 }
@@ -454,10 +446,7 @@ code {
 }
 
 .empty {
-  margin: 0;
   padding: 40px 0;
-  color: var(--vr-color-text-muted);
-  text-align: center;
 }
 
 .pipeline-head {

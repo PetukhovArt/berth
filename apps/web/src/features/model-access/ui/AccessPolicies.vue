@@ -47,7 +47,7 @@ const allowedText = (row: Row) => (row.policy ? row.policy.kinds.map(kindLabel).
   <div class="policies" data-testid="model-access-policies">
     <h4 class="head">{{ manage ? t('access.settings.policies') : t('access.settings.applies') }}</h4>
     <div v-for="row in rows" :key="row.scope" class="row" :data-testid="`model-access-policy-${row.scope}`">
-      <span class="name">{{ row.name }}</span>
+      <span class="name vr-truncate">{{ row.name }}</span>
       <template v-if="!manage">
         <span class="muted">{{ allowedText(row) }}</span>
         <span v-if="row.policy?.default_account" class="mono">{{ row.policy.default_account }}</span>
@@ -80,7 +80,7 @@ const allowedText = (row: Row) => (row.policy ? row.policy.kinds.map(kindLabel).
         <span class="muted">{{ t('access.settings.inherits') }}</span>
         <VButton :label="t('access.settings.setHere')" size="small" severity="secondary" text :data-testid="`model-access-set-${row.scope}`" @click="save(row, orgKinds, null)" />
       </template>
-      <VMessage v-if="access.errors.value.get(row.scope)" class="error" severity="error" size="small">{{ access.errors.value.get(row.scope) }}</VMessage>
+      <VMessage v-if="access.errors.value.get(row.scope)" class="error" severity="error">{{ access.errors.value.get(row.scope) }}</VMessage>
     </div>
   </div>
 </template>
@@ -111,10 +111,6 @@ const allowedText = (row: Row) => (row.policy ? row.policy.kinds.map(kindLabel).
 
 .name {
   flex: 0 0 9rem;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--vr-font-size-sm);
 }
 

@@ -8,7 +8,7 @@ onBeforeUnmount(uninstall);
 </script>
 
 <template>
-  <Transition name="hs">
+  <Transition name="palette">
     <HotSwitcher v-if="switcher" />
   </Transition>
 </template>

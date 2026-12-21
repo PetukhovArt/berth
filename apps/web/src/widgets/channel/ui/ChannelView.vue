@@ -249,11 +249,11 @@ onBeforeUnmount(() => {
       <span v-else class="placed-text">{{ t('attention.channel.placedOn', { machine: placement.machine, isolation: placement.isolation === 'container' ? t('agents.newSession.where.container') : t('agents.newSession.where.host') }) }}</span>
       <VButton v-if="placedMachine?.webUrl" link size="small" :label="t('attention.channel.placedOpen', { machine: placement.machine })" data-testid="channel-placed-open" @click="openUrl(placedMachine.webUrl)" />
     </div>
-    <VMessage v-if="placedMachine && !placedMachine.live" class="banner" severity="warn" size="small" data-testid="channel-placed-offline">{{ t('attention.channel.placedOffline', { machine: placedMachine.name }) }}</VMessage>
-    <VMessage v-else-if="placedMachine && !placedMachine.webUrl" class="banner" severity="info" size="small" data-testid="channel-placed-no-route">{{ t('attention.channel.placedNoRoute', { machine: placedMachine.name }) }}</VMessage>
-    <VMessage v-if="sandboxGone" class="banner" severity="warn" size="small" data-testid="channel-sandbox-gone">{{ t('attention.channel.sandboxGone') }}</VMessage>
-    <VMessage v-if="placedSandbox" class="banner" severity="secondary" size="small" data-testid="channel-sandbox-no-terminal">{{ t('attention.channel.sandboxNoTerminal') }}</VMessage>
-    <VMessage v-if="local" class="banner" severity="secondary" size="small" data-testid="channel-local-banner">{{ t('attention.channels.local.banner') }}</VMessage>
+    <VMessage v-if="placedMachine && !placedMachine.live" class="banner" severity="warn" data-testid="channel-placed-offline">{{ t('attention.channel.placedOffline', { machine: placedMachine.name }) }}</VMessage>
+    <VMessage v-else-if="placedMachine && !placedMachine.webUrl" class="banner" severity="info" data-testid="channel-placed-no-route">{{ t('attention.channel.placedNoRoute', { machine: placedMachine.name }) }}</VMessage>
+    <VMessage v-if="sandboxGone" class="banner" severity="warn" data-testid="channel-sandbox-gone">{{ t('attention.channel.sandboxGone') }}</VMessage>
+    <VMessage v-if="placedSandbox" class="banner" severity="secondary" data-testid="channel-sandbox-no-terminal">{{ t('attention.channel.sandboxNoTerminal') }}</VMessage>
+    <VMessage v-if="local" class="banner" severity="secondary" data-testid="channel-local-banner">{{ t('attention.channels.local.banner') }}</VMessage>
     <p v-if="present.length" class="presence" data-testid="channel-presence">{{ t('attention.channel.present', { who: present.map((p) => (p.agents.length ? `${p.name} (${p.agents.join(', ')})` : p.name)).join('; ') }) }}</p>
     <p v-if="activeNote" class="note" data-testid="channel-note">
       <span class="note-text">{{ t('attention.channel.noteBy', { name: activeNote.authorName, text: activeNote.content }) }}</span>
@@ -294,7 +294,7 @@ onBeforeUnmount(() => {
       </ol>
       <JumpToLatest v-if="latest.away.value" :unseen="latest.unseen.value" @jump="latest.jump" />
     </div>
-    <VMessage v-if="error" class="error" severity="error" size="small" data-testid="channel-error">{{ error }}</VMessage>
+    <VMessage v-if="error" class="error" severity="error" data-testid="channel-error">{{ error }}</VMessage>
     <template v-if="!local">
       <p v-if="!posting.ok" class="denied" role="status" data-testid="channel-post-denied">{{ posting.reason }}</p>
       <p v-if="!noting.ok" class="denied" role="status" data-testid="channel-note-denied">{{ noting.reason }}</p>

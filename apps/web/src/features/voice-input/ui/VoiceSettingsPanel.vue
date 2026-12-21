@@ -202,8 +202,8 @@ onMounted(() => {
       </div>
       <ul class="setup-list" data-testid="voice-setup-items">
         <li v-for="item in setup.items" :key="item.id" class="setup-item" :data-ready="item.ready || undefined" :data-testid="`voice-setup-item-${item.id}`">
-          <CheckCircle2 v-if="item.ready" :size="15" class="setup-icon ready" />
-          <CircleDashed v-else :size="15" class="setup-icon missing" />
+          <CheckCircle2 v-if="item.ready" :size="16" class="setup-icon ready" />
+          <CircleDashed v-else :size="16" class="setup-icon missing" />
           <div class="setup-item-body">
             <span class="setup-item-name">{{ setupItemLabel(item.id) }}</span>
             <span v-if="item.detail" class="hint">{{ item.detail }}</span>
@@ -213,17 +213,17 @@ onMounted(() => {
       </ul>
       <div class="setup-actions">
         <VButton v-if="setup.canInstall" size="small" :label="setupBusy ? t('voice.settings.setup.installing') : t(hasMissingPrereqs ? 'voice.settings.setup.installButton' : 'voice.settings.setup.rebuildButton')" :disabled="setupBusy || setupChecking" data-testid="voice-setup-install" @click="installSetup">
-          <template #icon><Download :size="13" /></template>
+          <template #icon><Download :size="14" /></template>
         </VButton>
         <VButton size="small" severity="secondary" outlined :label="t('voice.settings.setup.recheckButton')" :disabled="setupBusy || setupChecking" data-testid="voice-setup-recheck" @click="recheckSetup">
-          <template #icon><RefreshCw :size="13" /></template>
+          <template #icon><RefreshCw :size="14" /></template>
         </VButton>
       </div>
       <p v-if="!setup.workingCopy" class="hint">{{ t('voice.settings.setup.releaseHint') }}</p>
-      <VMessage v-if="setupRebuilding" severity="success" size="small" data-testid="voice-setup-rebuilding">{{ t('voice.settings.setup.rebuilding') }}</VMessage>
-      <VMessage v-if="setupError" severity="error" size="small" data-testid="voice-setup-error">{{ setupError }}</VMessage>
+      <VMessage v-if="setupRebuilding" severity="success" data-testid="voice-setup-rebuilding">{{ t('voice.settings.setup.rebuilding') }}</VMessage>
+      <VMessage v-if="setupError" severity="error" data-testid="voice-setup-error">{{ setupError }}</VMessage>
     </section>
-    <VMessage v-else-if="!supported" severity="info" size="small" data-testid="voice-unsupported-banner">
+    <VMessage v-else-if="!supported" severity="info" data-testid="voice-unsupported-banner">
       {{ t('voice.settings.unsupportedBanner') }}
     </VMessage>
 
@@ -336,7 +336,7 @@ onMounted(() => {
             </VButton>
           </div>
         </div>
-        <VMessage v-if="unloadError" severity="error" size="small">{{ unloadError }}</VMessage>
+        <VMessage v-if="unloadError" severity="error">{{ unloadError }}</VMessage>
       </div>
     </section>
 
@@ -470,7 +470,7 @@ onMounted(() => {
 }
 
 .setup-icon.missing {
-  color: var(--vr-color-warning);
+  color: var(--vr-status-feedback);
 }
 
 .setup-item-body {
@@ -489,7 +489,7 @@ onMounted(() => {
 .setup-badge {
   flex: none;
   font-size: var(--vr-font-size-xs);
-  color: var(--vr-color-warning);
+  color: var(--vr-status-feedback);
 }
 
 .setup-badge[data-ready] {

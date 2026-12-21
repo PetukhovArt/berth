@@ -12,9 +12,9 @@ const { t } = useI18n();
 <template>
   <div class="bar">
     <VButton class="back" text severity="secondary" :label="t('mobile.back')" data-testid="mobile-back" @click="emit('back')">
-      <template #icon><ChevronLeft :size="18" /></template>
+      <template #icon><ChevronLeft :size="16" /></template>
     </VButton>
-    <span v-if="title" class="title">{{ title }}</span>
+    <span v-if="title" class="title vr-truncate">{{ title }}</span>
   </div>
 </template>
 
@@ -35,9 +35,6 @@ const { t } = useI18n();
 }
 
 .title {
-  overflow: hidden;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 </style>

@@ -40,7 +40,7 @@ onMounted(() => {
       :data-testid="`${testid}-input`"
       @keydown="onKey"
     />
-    <VMessage v-if="error" severity="error" size="small" :data-testid="`${testid}-error`">{{ error }}</VMessage>
+    <VMessage v-if="error" severity="error" :data-testid="`${testid}-error`">{{ error }}</VMessage>
     <div class="row">
       <VButton type="submit" size="small" :label="label" :loading="busy" :disabled="!canSend" :data-testid="`${testid}-send`" />
       <VButton v-if="cancellable" type="button" size="small" severity="secondary" text :label="t('common.cancel')" :disabled="busy" @click="emit('cancel')" />

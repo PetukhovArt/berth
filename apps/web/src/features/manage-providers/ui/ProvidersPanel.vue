@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef, useTemplateRef } from 'vue';
-import { VButton, VInputText, VMessage, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VInputText, VMessage, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { Pencil, Plus } from '../../../shared/ui/icons';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import AiAccounts from './AiAccounts.vue';
@@ -91,7 +91,7 @@ async function remove(provider: Provider) {
 
 <template>
   <div class="providers" data-testid="providers-panel">
-    <VMessage v-if="error" severity="error" size="small" data-testid="providers-error">{{ error }}</VMessage>
+    <VMessage v-if="error" severity="error" data-testid="providers-error">{{ error }}</VMessage>
     <p class="hint">{{ t('settings.providers.description') }}</p>
     <section v-for="group in groups" :key="group.id" class="agent-card" :class="{ 'multi-accounts': hasProfiles(group.id) }" :data-testid="`agent-settings-${group.id}`">
       <div class="agent-head">
@@ -99,20 +99,16 @@ async function remove(provider: Provider) {
           <HarnessIcon v-if="group.kinds.length" :harness="group.kinds[0] ?? group.id" :size="16" aria-hidden="true" />
           <span>{{ group.name }}</span>
         </h2>
-        <VButton
+        <VIconButton
           v-if="isDesktop && familyOf(group.id)"
-          v-tooltip="t('settings.claudeAccounts.add')"
           class="profile-add"
-          size="small"
-          severity="secondary"
-          text
-          :aria-label="t('settings.claudeAccounts.add')"
+          :label="t('settings.claudeAccounts.add')"
           :disabled="profileControl(group.id)?.busy"
           :data-testid="`${familyOf(group.id)}-profile-add`"
           @click="profileControl(group.id)?.addProfile()"
         >
           <template #icon><Plus :size="12" aria-hidden="true" /></template>
-        </VButton>
+        </VIconButton>
       </div>
       <AiAccounts v-if="group.kinds.length" class="agent-account" :kinds="group.kinds" :inline-label="hasProfiles(group.id) ? t('settings.claudeAccounts.personal') : undefined" inline />
       <ClaudeAccounts v-if="group.id === 'claude' && isDesktop" ref="claudeAccounts" />
@@ -123,9 +119,9 @@ async function remove(provider: Provider) {
         <template #icon><Pencil :size="14" aria-hidden="true" /></template>
       </VButton>
       <form v-if="group.custom && editing === group.custom.id" class="editor" :data-testid="`provider-editor-${group.custom.id}`" @submit.prevent="saveEdit">
-        <label class="field"><span>{{ t('settings.providers.name') }}</span><VInputText v-model="draftName" data-testid="provider-draft-name" /></label>
-        <label class="field"><span>{{ t('settings.providers.command') }}</span><VInputText v-model="draftCommand" data-testid="provider-draft-command" /></label>
-        <label class="field"><span>{{ t('settings.providers.args') }}</span><VInputText v-model="draftArgs" data-testid="provider-draft-args" /></label>
+        <label class="vr-form-field"><span>{{ t('settings.providers.name') }}</span><VInputText v-model="draftName" data-testid="provider-draft-name" /></label>
+        <label class="vr-form-field"><span>{{ t('settings.providers.command') }}</span><VInputText v-model="draftCommand" data-testid="provider-draft-command" /></label>
+        <label class="vr-form-field"><span>{{ t('settings.providers.args') }}</span><VInputText v-model="draftArgs" data-testid="provider-draft-args" /></label>
         <p class="hint">{{ t('settings.providers.argsHint') }}</p>
         <div class="row-actions">
           <VButton type="submit" :label="t('settings.providers.save')" size="small" :disabled="!draftCommand.trim()" data-testid="provider-draft-save" />
@@ -136,10 +132,10 @@ async function remove(provider: Provider) {
     </section>
     <section>
         <form v-if="editing === NEW" class="editor" data-testid="provider-editor-new" @submit.prevent="saveEdit">
-          <label class="field"><span>{{ t('settings.providers.id') }}</span><VInputText v-model="draftId" data-testid="provider-draft-id" /></label>
-          <label class="field"><span>{{ t('settings.providers.name') }}</span><VInputText v-model="draftName" data-testid="provider-draft-name" /></label>
-          <label class="field"><span>{{ t('settings.providers.command') }}</span><VInputText v-model="draftCommand" data-testid="provider-draft-command" /></label>
-          <label class="field"><span>{{ t('settings.providers.args') }}</span><VInputText v-model="draftArgs" data-testid="provider-draft-args" /></label>
+          <label class="vr-form-field"><span>{{ t('settings.providers.id') }}</span><VInputText v-model="draftId" data-testid="provider-draft-id" /></label>
+          <label class="vr-form-field"><span>{{ t('settings.providers.name') }}</span><VInputText v-model="draftName" data-testid="provider-draft-name" /></label>
+          <label class="vr-form-field"><span>{{ t('settings.providers.command') }}</span><VInputText v-model="draftCommand" data-testid="provider-draft-command" /></label>
+          <label class="vr-form-field"><span>{{ t('settings.providers.args') }}</span><VInputText v-model="draftArgs" data-testid="provider-draft-args" /></label>
           <p class="hint">{{ t('settings.providers.argsHint') }} {{ t('settings.providers.secretsHint') }}</p>
           <div class="row-actions">
             <VButton type="submit" :label="t('settings.providers.save')" size="small" :disabled="!draftId.trim() || !draftCommand.trim()" data-testid="provider-draft-save" />
@@ -238,13 +234,6 @@ async function remove(provider: Provider) {
   flex-direction: column;
   gap: var(--vr-space-2);
   padding: var(--vr-space-2) 0;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--vr-space-1);
-  font-size: var(--vr-font-size-xs);
 }
 
 .provider-footer { padding-inline: var(--vr-space-3); }

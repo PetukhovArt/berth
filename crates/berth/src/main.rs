@@ -32,7 +32,7 @@ use std::path::Path;
 #[command(
     name = "berth",
     version,
-    about = "Berth is a self-hosted agent platform: it runs coding agents from any vendor for you and your team, on your own machines. It works for a solo developer on one machine too."
+    about = "Berth is a self-hosted platform for teams and solo developers to coordinate AI coding agents from multiple providers across repositories and machines."
 )]
 struct Cli {
     #[command(subcommand)]

@@ -35,8 +35,8 @@ onBeforeUnmount(() => {
     <div class="layer" role="dialog" aria-modal="true" :aria-label="props.alt || t('content.image.title')" data-testid="image-viewer" @click.self="emit('close')">
       <div class="viewer">
         <div class="bar">
-          <span class="name">{{ props.alt || t('content.image.title') }}</span>
-          <span class="hint">{{ actual ? t('content.image.fitHint') : t('content.image.actualHint') }}</span>
+          <span class="name vr-truncate">{{ props.alt || t('content.image.title') }}</span>
+          <span class="hint vr-truncate">{{ actual ? t('content.image.fitHint') : t('content.image.actualHint') }}</span>
           <button v-if="props.origin" type="button" class="btn" data-testid="image-viewer-open" @click="emit('open-origin', props.origin)">
             <ExternalLink :size="14" />
             {{ t('content.image.openInBrowser') }}
@@ -57,7 +57,7 @@ onBeforeUnmount(() => {
 .layer {
   position: fixed;
   inset: 0;
-  z-index: 2000;
+  z-index: var(--vr-z-modal);
   display: flex;
   padding: var(--vr-space-4);
   background: var(--vr-palette-black-a-50);
@@ -90,19 +90,11 @@ onBeforeUnmount(() => {
 }
 
 .name {
-  min-width: 0;
-  overflow: hidden;
   color: var(--vr-color-text);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .hint {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .btn {

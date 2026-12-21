@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { X } from '../../../shared/ui/icons';
-import { VButton, vTooltip } from '../../../shared/ui/kit';
+import { vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useBerth } from '../../../entities/session';
 
@@ -22,9 +22,9 @@ watch(failure, () => {
 <template>
   <div v-if="failure && !dismissed" class="resume-notice" role="status" :data-failure="failure" data-testid="session-resume-notice">
     <span class="text">{{ t(`agents.resumeFailure.${failure}`) }}</span>
-    <VButton v-tooltip="t('common.close')" size="small" text severity="secondary" :aria-label="t('common.close')" data-testid="session-resume-notice-close" @click="dismissed = true">
+    <VIconButton :label="t('common.close')" data-testid="session-resume-notice-close" @click="dismissed = true">
       <template #icon><X :size="14" /></template>
-    </VButton>
+    </VIconButton>
   </div>
 </template>
 

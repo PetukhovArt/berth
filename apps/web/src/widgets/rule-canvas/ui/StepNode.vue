@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { Handle, Position } from '@vue-flow/core';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { ChevronLeft, ChevronRight, Funnel, SkipForward, Trash2 } from '../../../shared/ui/icons';
-import { VButton, vTooltip } from '../../../shared/ui/kit';
+import { vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { KIND_ICON, STATE_COLOR, STATE_ICON } from '../lib/look';
 import { NODE_H, NODE_W, type StepNodeData } from '../lib/layout';
 import { useCanvasActions } from '../lib/select-scope';
@@ -50,27 +50,27 @@ const tone = computed(() => (props.data.state ? { '--state': STATE_COLOR[props.d
     >
       <Handle type="target" :position="Position.Left" class="handle" :connectable="false" />
       <span class="top">
-        <component :is="KIND_ICON[data.kind]" :size="11" class="icon" />
+        <component :is="KIND_ICON[data.kind]" :size="12" class="icon" />
         <span class="caption">{{ data.caption }}</span>
         <RuleStatus :badge="data.badge" />
-        <span v-if="skipped" v-tooltip="skipped" class="mark skip" role="img" :aria-label="skipped" data-testid="rule-skip-mark"><SkipForward :size="11" /></span>
-        <span v-if="data.filtered" v-tooltip="t('rules.filtered')" class="mark"><Funnel :size="11" /></span>
+        <span v-if="skipped" v-tooltip="skipped" class="mark skip" role="img" :aria-label="skipped" data-testid="rule-skip-mark"><SkipForward :size="12" /></span>
+        <span v-if="data.filtered" v-tooltip="t('rules.filtered')" class="mark"><Funnel :size="12" /></span>
         <component :is="STATE_ICON[data.state]" v-if="data.state" :size="12" :stroke-width="2.2" class="state" />
       </span>
-      <span class="detail">{{ data.detail }}</span>
+      <span class="detail vr-truncate">{{ data.detail }}</span>
       <Handle type="source" :position="Position.Right" class="handle" :connectable="false" />
     </div>
     <span v-if="data.problems" class="count" aria-hidden="true" data-testid="rule-node-problems">{{ data.problems }}</span>
     <div v-if="data.actions" class="actions" role="toolbar" :aria-label="t('rules.edit.stepActions')" data-testid="rule-step-actions">
-      <VButton v-tooltip="t('rules.edit.earlier')" text severity="secondary" size="small" :aria-label="t('rules.edit.earlier')" :disabled="!data.actions.earlier" data-testid="rule-step-earlier" @click.stop="actions.move(data.ruleKey, data.path, -1)">
-        <template #icon><ChevronLeft :size="13" /></template>
-      </VButton>
-      <VButton v-tooltip="t('rules.edit.later')" text severity="secondary" size="small" :aria-label="t('rules.edit.later')" :disabled="!data.actions.later" data-testid="rule-step-later" @click.stop="actions.move(data.ruleKey, data.path, 1)">
-        <template #icon><ChevronRight :size="13" /></template>
-      </VButton>
-      <VButton v-tooltip="t('rules.edit.deleteStep')" text severity="danger" size="small" :aria-label="t('rules.edit.deleteStep')" data-testid="rule-step-delete" @click.stop="actions.remove($event.currentTarget as HTMLElement, data.ruleKey, data.path)">
-        <template #icon><Trash2 :size="13" /></template>
-      </VButton>
+      <VIconButton :label="t('rules.edit.earlier')" :disabled="!data.actions.earlier" data-testid="rule-step-earlier" @click.stop="actions.move(data.ruleKey, data.path, -1)">
+        <template #icon><ChevronLeft :size="14" /></template>
+      </VIconButton>
+      <VIconButton :label="t('rules.edit.later')" :disabled="!data.actions.later" data-testid="rule-step-later" @click.stop="actions.move(data.ruleKey, data.path, 1)">
+        <template #icon><ChevronRight :size="14" /></template>
+      </VIconButton>
+      <VIconButton :label="t('rules.edit.deleteStep')" severity="danger" data-testid="rule-step-delete" @click.stop="actions.remove($event.currentTarget as HTMLElement, data.ruleKey, data.path)">
+        <template #icon><Trash2 :size="14" /></template>
+      </VIconButton>
     </div>
   </div>
 </template>
@@ -211,10 +211,8 @@ const tone = computed(() => (props.data.state ? { '--state': STATE_COLOR[props.d
   color: var(--vr-status-idle);
 }
 
-.caption,
-.detail {
+.caption {
   overflow: hidden;
-  min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

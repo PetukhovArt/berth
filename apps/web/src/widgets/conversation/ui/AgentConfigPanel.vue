@@ -87,7 +87,7 @@ defineExpose({ open });
   <VDialog v-model:visible="visible" modal :header="t('chat.config.title')" :style="{ width: 'min(520px, 92vw)' }" data-testid="chat-config-dialog">
     <div class="panel" @keydown.escape="onPanelEscape">
       <VMessage v-if="error" severity="error" :closable="false">{{ error }}</VMessage>
-      <div v-if="loading && !config" class="empty" data-testid="chat-config-loading">{{ t('common.loading') }}</div>
+      <div v-if="loading && !config" class="empty vr-empty" data-testid="chat-config-loading">{{ t('common.loading') }}</div>
       <template v-else-if="config">
         <div v-if="config.options.length" class="section" data-testid="chat-config-options">
           <div v-for="opt in config.options" :key="opt.id" class="field">
@@ -111,7 +111,7 @@ defineExpose({ open });
             <span class="gap-reason">{{ gap.reason }}</span>
           </div>
         </div>
-        <div v-if="!config.options.length && !config.gaps.length" class="empty" data-testid="chat-config-empty">{{ t('common.noResults') }}</div>
+        <div v-if="!config.options.length && !config.gaps.length" class="empty vr-empty" data-testid="chat-config-empty">{{ t('common.noResults') }}</div>
         <p class="note">{{ t('chat.config.terminalNote') }}</p>
       </template>
     </div>
@@ -180,8 +180,5 @@ defineExpose({ open });
 
 .empty {
   padding: var(--vr-space-4);
-  font-size: var(--vr-font-size-sm);
-  color: var(--vr-color-text-muted);
-  text-align: center;
 }
 </style>

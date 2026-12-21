@@ -210,7 +210,7 @@ onUnmounted(() => {
                 <VCheckbox :model-value="selected.has(p.path)" :disabled="adding" :aria-label="p.name" data-testid="first-run-project-check" @update:model-value="toggle(p.path, $event === true)" />
                 <span class="info">
                   <span class="name">{{ p.name }}</span>
-                  <span v-tooltip="p.path" class="path">{{ withTilde(p.path) }}</span>
+                  <span v-tooltip="p.path" class="path vr-truncate">{{ withTilde(p.path) }}</span>
                 </span>
               </label>
               <span class="state">{{ t('workbench.firstRun.conversations', { count: p.conversations }) }} · {{ activityLabel(p.last_active) }}</span>
@@ -230,14 +230,14 @@ onUnmounted(() => {
             <li v-for="c in forges" :key="c.id" class="agent forge" :data-testid="`first-run-forge-${c.id}`">
               <span class="pick">
                 <VCheckbox :model-value="true" disabled :aria-label="hostOf(c.base_url)" />
-                <span class="name host">{{ hostOf(c.base_url) }}</span>
+                <span class="name host vr-truncate">{{ hostOf(c.base_url) }}</span>
               </span>
               <span class="state" data-tone="ok">{{ signedIn(c.account?.username) }}</span>
             </li>
             <li v-for="d in hosts" :key="hostKey(d)" class="agent forge" :data-testid="`first-run-host-${hostOf(d.base_url)}`">
               <label class="pick">
                 <VCheckbox :model-value="!skippedHosts.has(hostKey(d))" :disabled="adding" :aria-label="hostOf(d.base_url)" data-testid="first-run-host-check" @update:model-value="toggleHost(d, $event === true)" />
-                <span class="name host">{{ hostOf(d.base_url) }}</span>
+                <span class="name host vr-truncate">{{ hostOf(d.base_url) }}</span>
               </label>
               <span class="state">{{ hostVia(d) }}</span>
             </li>
@@ -253,12 +253,12 @@ onUnmounted(() => {
     </div>
     <footer class="footer">
       <VButton text severity="secondary" size="small" :disabled="adding" :label="t('workbench.firstRun.startWithoutAgent')" data-testid="first-run-start-without-agent" @click="start" />
-      <span class="spacer" />
-      <VMessage v-if="addError" severity="error" size="small" data-testid="first-run-add-error">{{ addError }}</VMessage>
+      <span class="spacer vr-wide-only" />
+      <VMessage v-if="addError" severity="error" data-testid="first-run-add-error">{{ addError }}</VMessage>
       <p v-if="!hasSignedIn" class="next" data-testid="first-run-next">{{ t('workbench.firstRun.nextStep') }}</p>
       <VButton severity="secondary" outlined :disabled="!hasSignedIn || adding || !workspaceId" data-testid="first-run-add-selected" @click="start">
         {{ primaryLabel }}
-        <kbd class="key">{{ startKey }}</kbd>
+        <kbd class="key vr-wide-only">{{ startKey }}</kbd>
       </VButton>
     </footer>
   </section>
@@ -376,12 +376,8 @@ onUnmounted(() => {
 }
 
 .host {
-  min-width: 0;
-  overflow: hidden;
   font-family: var(--vr-font-mono);
   font-size: var(--vr-font-size-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .title-link {
@@ -452,12 +448,9 @@ onUnmounted(() => {
 }
 
 .path {
-  overflow: hidden;
   font-family: var(--vr-font-mono);
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-subtle);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .add {
@@ -514,10 +507,5 @@ onUnmounted(() => {
   height: auto;
   min-height: 64px;
   padding: var(--vr-space-3) var(--vr-space-4);
-}
-
-:root[data-vr-viewport='phone'] .footer .spacer,
-:root[data-vr-viewport='phone'] .footer .key {
-  display: none;
 }
 </style>

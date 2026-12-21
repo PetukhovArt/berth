@@ -9,6 +9,15 @@ export type SubagentFacts = {
   background: boolean;
   report?: { status: string; waiting: boolean; at: string | null };
 };
+type ChildActivity = {
+  kind: 'command' | 'background' | 'schedule';
+  title: string;
+  state: 'running' | 'pending' | 'scheduled' | 'done' | 'failed' | 'stopped' | 'unknown';
+  detail?: string;
+  output?: string;
+  demo?: boolean;
+};
+
 export type ShellMessage = {
   key: string;
   role: 'user' | 'assistant';
@@ -21,6 +30,9 @@ export type ShellMessage = {
   model?: string | null;
   edits?: FileEdit[];
   toolKind?: string;
+  toolStatus?: string;
+  toolSubject?: string;
+  childActivity?: ChildActivity;
   callOf?: string;
   exit?: number;
   failed?: boolean;
@@ -59,9 +71,10 @@ export function withShellBlocks<T extends ShellMessage>(messages: T[]): T[] {
       out.push({ ...message, text: rest });
       continue;
     }
-    const command = fields.get('bash-input') ?? [fields.get('command-name'), fields.get('command-args')].filter(Boolean).join(' ');
+    const shellInput = fields.get('bash-input');
+    const command = shellInput ?? [fields.get('command-name'), fields.get('command-args')].filter(Boolean).join(' ');
     if (command) {
-      out.push({ ...message, text: command, shell: 'command', markdown: fenced(command.startsWith('/') ? command : `$ ${command}`, 'sh') });
+      out.push({ ...message, text: command, shell: 'command', toolSubject: shellInput, markdown: fenced(command.startsWith('/') ? command : `$ ${command}`, 'sh') });
       continue;
     }
     const output = ['bash-stdout', 'local-command-stdout', 'bash-stderr', 'local-command-stderr']

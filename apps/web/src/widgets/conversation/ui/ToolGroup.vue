@@ -27,8 +27,8 @@ const summary = computed(() => {
   <div class="group" :data-open="open" data-testid="chat-tool-group">
     <VRowButton v-tooltip="t('chat.tools.expand')" class="head" :aria-expanded="open" data-testid="chat-tool-group-toggle" @click="open = !open">
       <template #leading>
-        <ChevronDown v-if="open" :size="10" />
-        <ChevronRight v-else :size="10" />
+        <ChevronDown v-if="open" :size="12" />
+        <ChevronRight v-else :size="12" />
       </template>
       <span data-testid="chat-tool-group-summary">{{ summary }}</span>
       <template v-if="seconds !== null" #trailing>
@@ -39,7 +39,7 @@ const summary = computed(() => {
       <li v-for="call in calls" :key="call.message.key" class="call" :data-category="call.category" :data-message-key="call.message.key" data-testid="chat-tool-call">
         <div class="row">
           <span class="name">{{ call.message.tool }}</span>
-          <span v-tooltip="call.message.text" class="arg mono">{{ withinWorktree(call.message.text, root) }}</span>
+          <span v-tooltip="call.message.text" class="arg vr-truncate mono">{{ withinWorktree(call.message.text, root) }}</span>
           <span v-if="call.category === 'run' && call.message.exit !== undefined" class="exit mono" :data-failed="call.message.exit !== 0 || undefined" data-testid="chat-tool-exit">{{ t('chat.tools.exit', { code: call.message.exit }) }}</span>
         </div>
         <HistoryDetail v-if="detailText && call.message.acpDetail" class="detail" :seq="call.message.acpDetail.seq" :id="call.message.acpDetail.id" :load="detailText" :requested="detailFocus === call.message.key" @ready="emit('detailReady')">
@@ -105,12 +105,8 @@ const summary = computed(() => {
 
 .arg {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .exit {

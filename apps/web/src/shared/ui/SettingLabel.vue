@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, useId, useTemplateRef } from 'vue';
 import { Info } from './icons';
-import { VButton, VPopover, vTooltip } from './kit';
+import { VPopover, vTooltip, VIconButton } from './kit';
 import { useI18n } from '../lib/i18n/i18n';
 
 const props = defineProps<{ label: string; details?: string; fieldId?: string; settingKey?: string }>();
@@ -30,15 +30,12 @@ function close(event: KeyboardEvent) {
   <div class="setting-label">
     <label v-if="fieldId" :for="fieldId">{{ label }}</label>
     <span v-else>{{ label }}</span>
-    <VButton
+    <VIconButton
       v-if="hint"
-      v-tooltip="hint"
+      :tip="hint"
       type="button"
-      size="small"
-      text
-      severity="secondary"
       class="info"
-      :aria-label="t('settings.detailsFor', { label })"
+      :label="t('settings.detailsFor', { label })"
       aria-haspopup="dialog"
       :aria-expanded="shown"
       :aria-controls="shown ? detailsId : undefined"
@@ -49,7 +46,7 @@ function close(event: KeyboardEvent) {
       @click="panel?.toggle($event)"
     >
       <template #icon><Info :size="14" aria-hidden="true" /></template>
-    </VButton>
+    </VIconButton>
     <VPopover v-if="hint" ref="panel" :id="detailsId" :aria-label="t('settings.detailsFor', { label })" @show="shown = true" @hide="shown = false">
       <div class="details" data-testid="setting-info-details">
         <p>{{ hint.value }}</p>

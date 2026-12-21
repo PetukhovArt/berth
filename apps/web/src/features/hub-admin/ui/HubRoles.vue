@@ -70,7 +70,7 @@ const remove = (role: HubRole) => run(role.id, { DeleteRole: { id: role.id } });
     <ul v-else class="list" data-testid="hub-admin-roles-list">
       <li v-for="role in roles" :key="role.id" class="role" :data-builtin="role.builtin" :data-testid="`hub-admin-role-${role.id}`">
         <div class="line">
-          <span v-tooltip="role.name" class="name">{{ role.name }}</span>
+          <span v-tooltip="role.name" class="name vr-truncate">{{ role.name }}</span>
           <VTag v-if="role.builtin" :value="t('hub.roles.builtin')" severity="secondary" rounded />
           <span class="muted">{{ t('hub.roles.heldBy', { count: role.members }) }}</span>
           <template v-if="!role.builtin">
@@ -92,12 +92,12 @@ const remove = (role: HubRole) => run(role.id, { DeleteRole: { id: role.id } });
         </ul>
         <p v-else class="muted">{{ t('hub.roles.noPermissions') }}</p>
         <p v-if="!role.builtin && role.members > 0" class="muted" :data-testid="`hub-admin-role-delete-reason-${role.id}`">{{ t('hub.roles.deleteHeld', { count: role.members }) }}</p>
-        <VMessage v-if="errors.get(role.id)" severity="error" size="small" :data-testid="`hub-admin-role-error-${role.id}`">{{ errors.get(role.id) }}</VMessage>
+        <VMessage v-if="errors.get(role.id)" severity="error" :data-testid="`hub-admin-role-error-${role.id}`">{{ errors.get(role.id) }}</VMessage>
       </li>
     </ul>
     <form v-if="form" class="form" data-testid="hub-admin-role-form" @submit.prevent="save">
       <h4 class="form-title">{{ formTitle }}</h4>
-      <label class="field">
+      <label class="vr-form-field">
         <span>{{ t('hub.roles.name') }}</span>
         <VInputText v-model="name" autocomplete="off" :placeholder="t('hub.roles.namePlaceholder')" :disabled="saving" data-testid="hub-admin-role-name" />
       </label>
@@ -111,7 +111,7 @@ const remove = (role: HubRole) => run(role.id, { DeleteRole: { id: role.id } });
           </span>
         </label>
       </fieldset>
-      <VMessage v-if="errors.get(FORM)" severity="error" size="small" data-testid="hub-admin-role-form-error">{{ errors.get(FORM) }}</VMessage>
+      <VMessage v-if="errors.get(FORM)" severity="error" data-testid="hub-admin-role-form-error">{{ errors.get(FORM) }}</VMessage>
       <div class="actions">
         <VButton type="submit" :label="t('hub.roles.save')" size="small" :loading="saving" :disabled="!name.trim() || saving" data-testid="hub-admin-role-save" />
         <VButton :label="t('common.cancel')" size="small" severity="secondary" text :disabled="saving" data-testid="hub-admin-role-cancel" @click="form = null" />
@@ -178,11 +178,7 @@ const remove = (role: HubRole) => run(role.id, { DeleteRole: { id: role.id } });
 
 .name {
   flex: 1 1 10rem;
-  min-width: 0;
-  overflow: hidden;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .perms {
@@ -208,13 +204,6 @@ const remove = (role: HubRole) => run(role.id, { DeleteRole: { id: role.id } });
   margin: 0;
   font-size: var(--vr-font-size-sm);
   overflow-wrap: anywhere;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--vr-space-1);
-  font-size: var(--vr-font-size-xs);
 }
 
 .group {

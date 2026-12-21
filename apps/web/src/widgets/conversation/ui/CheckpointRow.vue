@@ -38,7 +38,7 @@ async function restore() {
 <template>
   <div class="checkpoint" :data-testid="`chat-checkpoint-${checkpoint.number}`">
     <span v-tooltip="t('chat.checkpointTitle', { number: checkpoint.number })" class="label">
-      <RotateCcw :size="11" />
+      <RotateCcw :size="12" />
       {{ t('chat.checkpoint') }}
       <span class="time">{{ formatTime(checkpoint.created_at * 1000) }}</span>
     </span>

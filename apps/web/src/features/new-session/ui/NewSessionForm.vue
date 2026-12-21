@@ -157,7 +157,6 @@ const accessWorktree = computed(() => {
 const paidBy = usePaidBy(accessWorktree);
 const paidByShown = computed(() => paidBy.shown.value && !kinds.value.some((entry) => isNamedProfile(acpProviderOf(entry) ?? entry)) && kind.value !== 'terminal' && !continuing.value && !chosenDefinition.value);
 
-
 const showPayer = computed(() => paidByShown.value && (expanded.value || !!paidBy.requested.value || paidBy.chosen.value !== PERSONAL_ACCESS));
 const profileOptions = computed(() => KINDS.value.filter((option) => option.value !== 'terminal' || expanded.value || kind.value === 'terminal'));
 
@@ -357,7 +356,7 @@ function onVisible(visible: boolean) {
     <template #header>
       <span class="p-dialog-title">{{ t('agents.newSession.title') }}</span>
       <VButton v-if="phone" class="close" text severity="secondary" :aria-label="t('common.close')" data-testid="new-session-close" @click="emit('close')">
-        <template #icon><X :size="18" /></template>
+        <template #icon><X :size="16" /></template>
       </VButton>
       <VButton v-else class="esc" size="small" outlined severity="secondary" label="Esc" :aria-label="t('common.close')" data-testid="new-session-close" @click="emit('close')" />
     </template>
@@ -367,7 +366,7 @@ function onVisible(visible: boolean) {
     </div>
     <form v-else class="form" data-testid="new-session-form" @submit.prevent="submit()" @keydown="onFormKey">
       <div class="body">
-        <VMessage v-if="expanded && movedPresets" severity="info" size="small" data-testid="new-session-presets-moved">
+        <VMessage v-if="expanded && movedPresets" severity="info" data-testid="new-session-presets-moved">
           <span class="moved">
             <span>{{ t('agents.newSession.presetsMoved', { count: movedPresets }) }}</span>
             <VButton link size="small" :label="t('agents.newSession.dismiss')" data-testid="new-session-presets-moved-dismiss" @click="dismissMovedPresets" />
@@ -411,7 +410,7 @@ function onVisible(visible: boolean) {
                         <SquareTerminal v-if="option.value === 'terminal'" class="kind-icon" :size="14" aria-hidden="true" />
                         <HarnessIcon v-else :harness="profileFamily(option.provider?.id ?? '') ?? option.value" :size="14" aria-hidden="true" />
                         <span class="kind-name">{{ option.label }}</span>
-                        <span v-if="option.value === 'terminal'" class="kind-sub">{{ t('agents.newSession.terminalHint') }}</span>
+                        <span v-if="option.value === 'terminal'" class="kind-sub vr-truncate">{{ t('agents.newSession.terminalHint') }}</span>
                       </span>
                       <span v-if="option.state === 'missing'" class="kind-badge">{{ t('agents.newSession.kindMissing') }}</span>
                       <template v-else-if="option.state === 'signedOut'">
@@ -426,7 +425,7 @@ function onVisible(visible: boolean) {
             </ChipField>
           </template>
         </NewSessionTarget>
-        <VMessage v-if="!continuing && !chosenDefinition && previouslyPickedUnavailable" severity="warn" size="small" data-testid="new-session-selected-profile-unavailable">{{ t('agents.newSession.pickedProfileUnavailable') }}</VMessage>
+        <VMessage v-if="!continuing && !chosenDefinition && previouslyPickedUnavailable" severity="warn" data-testid="new-session-selected-profile-unavailable">{{ t('agents.newSession.pickedProfileUnavailable') }}</VMessage>
         <div class="basic-actions">
           <VButton class="chips-action" size="small" severity="secondary" type="button" icon-pos="right" :label="continuing ? t('agents.newSession.newTask') : t('agents.newSession.continueMode')" :aria-pressed="continuing" data-testid="new-session-continue" @click="continuing = !continuing">
             <template #icon><component :is="continuing ? ChevronLeft : ChevronRight" :size="14" aria-hidden="true" /></template>
@@ -460,7 +459,7 @@ function onVisible(visible: boolean) {
                 <template #value>
                   <span class="definition-value">
                     <span class="definition-label">{{ t('agents.newSession.definition') }}</span>
-                    <span class="definition-name">{{ chosenDefinition?.title ?? t('agents.newSession.noDefinition') }}</span>
+                    <span class="definition-name vr-truncate">{{ chosenDefinition?.title ?? t('agents.newSession.noDefinition') }}</span>
                   </span>
                 </template>
                 <template #optiongroup="{ option }">
@@ -470,7 +469,7 @@ function onVisible(visible: boolean) {
                   <span class="definition-option" :data-disabled="option.disabled || undefined" :data-testid="`new-session-definition-${option.value || 'none'}`">
                     <span class="definition-text">
                       <span class="definition-title">{{ option.title }}</span>
-                      <span v-if="option.meta" class="definition-meta" :class="{ mono: !!option.definition }">{{ option.meta }}</span>
+                      <span v-if="option.meta" class="definition-meta vr-truncate" :class="{ mono: !!option.definition }">{{ option.meta }}</span>
                       <span v-if="option.reason" class="definition-reason">{{ option.reason }}</span>
                     </span>
                     <VTag v-if="option.scope" severity="secondary" class="definition-scope" :value="option.scope" />
@@ -490,7 +489,7 @@ function onVisible(visible: boolean) {
             <template #default="{ labelId, controlId }">
               <span v-if="paidBy.single.value" :id="controlId" class="chip paid-by-text" data-testid="new-session-paid-by">
                 <span class="definition-label">{{ t('access.paidBy.label') }}</span>
-                <span class="definition-name">{{ paidBy.chosenTitle.value }}</span>
+                <span class="definition-name vr-truncate">{{ paidBy.chosenTitle.value }}</span>
               </span>
               <VSelect
                 v-else
@@ -508,14 +507,14 @@ function onVisible(visible: boolean) {
                 <template #value>
                   <span class="definition-value">
                     <span class="definition-label">{{ t('access.paidBy.label') }}</span>
-                    <span class="definition-name">{{ paidBy.chosenTitle.value }}</span>
+                    <span class="definition-name vr-truncate">{{ paidBy.chosenTitle.value }}</span>
                   </span>
                 </template>
                 <template #option="{ option }">
                   <span class="definition-option" :data-disabled="option.disabled || undefined" :data-testid="`new-session-paid-by-${option.value}`">
                     <span class="definition-text">
                       <span class="definition-title">{{ option.title }}</span>
-                      <span class="definition-meta">{{ option.meta }}</span>
+                      <span class="definition-meta vr-truncate">{{ option.meta }}</span>
                       <span v-if="option.reason" class="definition-reason">{{ option.reason }}</span>
                     </span>
                     <VTag v-if="option.isDefault" severity="secondary" class="definition-scope" :value="t('access.paidBy.workspaceDefault')" />
@@ -548,12 +547,12 @@ function onVisible(visible: boolean) {
           <VInputText v-if="placing && where.chosen.value === ANY_WITH_LABELS" v-model="where.labels.value" class="mono" :aria-label="t('agents.newSession.where.labels')" placeholder="os:linux, gpu" data-testid="new-session-where-labels" />
           <VSelectButton v-if="placing && !where.sandbox.value" v-model="where.isolation.value" :options="where.isolations.value" :label="t('agents.newSession.where.isolation')" data-testid="new-session-where-isolation" />
         </div>
-        <VMessage v-if="placing && where.notice.value" :severity="where.notice.value.severity" size="small" data-testid="new-session-where-notice">{{ where.notice.value.text }}</VMessage>
+        <VMessage v-if="placing && where.notice.value" :severity="where.notice.value.severity" data-testid="new-session-where-notice">{{ where.notice.value.text }}</VMessage>
         <label v-if="expanded && location.plan.value.kind === 'create'" class="row">
-          <span class="row-label">{{ t('agents.newSession.setupCommand') }}</span>
+          <span class="row-label vr-truncate">{{ t('agents.newSession.setupCommand') }}</span>
           <VInputText v-model="location.setup.value" :placeholder="t('agents.newSession.setupPlaceholder')" class="row-input mono" data-testid="new-session-setup" />
         </label>
-        <VMessage v-if="blockedExtras.length" severity="warn" size="small">
+        <VMessage v-if="blockedExtras.length" severity="warn">
           {{ t('agents.newSession.extrasUnavailable') }}
           <VButton type="button" size="small" severity="secondary" :label="t('agents.newSession.removeUnavailableExtras')" @click="extras = extras.filter(value => !blockedExtras.includes(value))" />
         </VMessage>
@@ -575,18 +574,18 @@ function onVisible(visible: boolean) {
           <VInputText v-model="name" class="vr-outline-field" :placeholder="defaultName" data-testid="new-session-name" />
         </label>
         <div v-if="expanded && kind !== 'terminal' && !continuing && !chosenDefinition" class="pair">
-          <label class="field">
+          <label class="vr-form-field field">
             <span>{{ t('agents.newSession.before') }}</span>
             <VInputText v-model="before" data-testid="new-session-before" />
           </label>
-          <label class="field">
+          <label class="vr-form-field field">
             <span>{{ t('agents.newSession.after') }}</span>
             <VInputText v-model="after" data-testid="new-session-after" />
           </label>
         </div>
       </div>
-      <VMessage v-if="daemonDown" severity="error" size="small" data-testid="new-session-daemon-down">{{ t('agents.notices.offline') }}</VMessage>
-      <VMessage v-else-if="action.error.value" severity="error" size="small" data-testid="new-session-error">{{ action.error.value }}</VMessage>
+      <VMessage v-if="daemonDown" severity="error" data-testid="new-session-daemon-down">{{ t('agents.notices.offline') }}</VMessage>
+      <VMessage v-else-if="action.error.value" severity="error" data-testid="new-session-error">{{ action.error.value }}</VMessage>
       <p v-if="placed" class="started" role="status" data-testid="new-session-placed">
         <span>{{ t('agents.newSession.where.placed', { machine: placed.machine }) }}</span>
         <VButton v-if="placed.channel" link size="small" :label="t('agents.newSession.where.openChannel')" data-testid="new-session-placed-open" @click="openChannel(placed.channel); emit('close')" />
@@ -596,7 +595,7 @@ function onVisible(visible: boolean) {
         <VButton link size="small" :label="t('agents.newSession.startedOpen')" data-testid="new-session-started-open" @click="emit('created', started.session)" />
       </p>
       <div class="footer">
-        <span class="spacer" />
+        <span class="spacer vr-wide-only" />
         <DialogActions
           class="actions"
           submit
@@ -684,11 +683,8 @@ function onVisible(visible: boolean) {
 .row-label {
   width: 7.5rem;
   flex: none;
-  overflow: hidden;
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .row-input {
@@ -761,9 +757,7 @@ function onVisible(visible: boolean) {
   color: var(--vr-color-text-muted);
 }
 
-.kind-name,
-.kind-sub {
-  min-width: 0;
+.kind-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -848,12 +842,6 @@ function onVisible(visible: boolean) {
   font-size: var(--vr-font-size-sm);
 }
 
-.definition-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .definition-group {
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
@@ -880,8 +868,7 @@ function onVisible(visible: boolean) {
   opacity: 0.55;
 }
 
-.definition-title,
-.definition-meta {
+.definition-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -969,13 +956,7 @@ function onVisible(visible: boolean) {
 }
 
 .field {
-  display: flex;
   flex: 1;
-  flex-direction: column;
-  gap: var(--vr-space-1);
-  min-width: 0;
-  font-size: var(--vr-font-size-xs);
-  color: var(--vr-color-text-muted);
 }
 
 .footer {
@@ -1063,10 +1044,6 @@ function onVisible(visible: boolean) {
   flex: none;
   flex-wrap: wrap;
   padding-bottom: var(--vr-space-2);
-}
-
-:root[data-vr-viewport='phone'] .footer .spacer {
-  display: none;
 }
 
 :root[data-vr-viewport='phone'] .name {

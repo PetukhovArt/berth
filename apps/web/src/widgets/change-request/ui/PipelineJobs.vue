@@ -31,7 +31,7 @@ const stages = computed(() => {
       <h4>{{ stage.name }}</h4>
       <component :is="compact ? 'a' : 'div'" v-for="job in stage.jobs" :key="job.id" v-tooltip="job.status" class="job" :href="compact ? job.url : undefined" data-testid="pipeline-job" @click.prevent="compact && openUrl(job.url)">
         <StatusIcon :tone="pipelineTone(jobTone(job.status))" />
-        <span class="name">{{ job.name }}</span>
+        <span class="name vr-truncate">{{ job.name }}</span>
         <span class="status">{{ job.status }}</span>
         <template v-if="!compact">
           <span class="duration">{{ formatDuration(job.duration_s) || '—' }}</span>
@@ -47,11 +47,6 @@ const stages = computed(() => {
   display: flex;
   flex-direction: column;
   gap: var(--vr-space-3);
-}
-
-.empty {
-  margin: 0;
-  color: var(--vr-color-text-muted);
 }
 
 .stage {
@@ -94,12 +89,8 @@ h4 {
 
 .name {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
   font-family: var(--vr-font-mono);
   font-size: var(--vr-font-size-xs);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .status {
@@ -160,5 +151,10 @@ h4 {
 
 .jobs[data-compact='true'] .status {
   font-size: var(--vr-font-size-2xs);
+}
+
+.empty {
+  margin: 0;
+  color: var(--vr-color-text-muted);
 }
 </style>

@@ -135,11 +135,11 @@ onBeforeUnmount(cancel);
     </div>
 
     <div class="notices">
-      <VMessage v-if="keymapParseError" severity="error" size="small" data-testid="keymap-parse-error">
+      <VMessage v-if="keymapParseError" severity="error" data-testid="keymap-parse-error">
         {{ t('settings.keymap.parseError') }} {{ describeFailure(keymapParseError) }}
       </VMessage>
-      <VMessage v-if="keymapIssues.length" severity="warn" size="small" data-testid="keymap-issues">{{ t('settings.keymap.skipped') }} {{ keymapIssues.join('; ') }}</VMessage>
-      <VMessage v-if="keymapIoError" severity="error" size="small" data-testid="keymap-io-error">{{ keymapIoError }}</VMessage>
+      <VMessage v-if="keymapIssues.length" severity="warn" data-testid="keymap-issues">{{ t('settings.keymap.skipped') }} {{ keymapIssues.join('; ') }}</VMessage>
+      <VMessage v-if="keymapIoError" severity="error" data-testid="keymap-io-error">{{ keymapIoError }}</VMessage>
     </div>
 
     <SettingsJsonEditor v-if="jsonMode" name="keymap.json" :text="keymapText" :save="saveKeymapText" empty="[]&#10;" test-prefix="keymap" />
@@ -148,7 +148,7 @@ onBeforeUnmount(cancel);
         <h2>{{ t(group.category) }}</h2>
         <div v-for="action in group.actions" :key="action.id" class="row" :data-modified="isModified(action.id)" :data-testid="`keymap-row-${action.id}`">
           <div class="what">
-            <span class="title">{{ t(action.title) }}</span>
+            <span class="title vr-truncate">{{ t(action.title) }}</span>
             <span class="id">{{ action.id }}</span>
           </div>
           <div class="keys" :data-testid="`keymap-shortcuts-${action.id}`">
@@ -186,7 +186,7 @@ onBeforeUnmount(cancel);
             />
           </div>
           <div v-if="recording?.actionId === action.id && recording.conflicts.length" class="conflict" data-testid="keymap-conflict">
-            <VMessage severity="warn" size="small">
+            <VMessage severity="warn">
               {{ t('settings.keymap.conflict', { shortcut: sequenceLabel(recording.chords), actions: recording.conflicts.map((id) => `«${titleOf(id)}»`).join(', ') }) }}
             </VMessage>
             <VButton :label="t('settings.keymap.force')" size="small" data-testid="keymap-confirm" @click="confirm" />
@@ -295,10 +295,7 @@ onBeforeUnmount(cancel);
 }
 
 .title {
-  overflow: hidden;
   color: var(--vr-color-text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .id {

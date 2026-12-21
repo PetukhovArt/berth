@@ -4,7 +4,7 @@ import { isSpan, type RuleProblem, type StepKind } from '../../../entities/rule'
 import { useBerth } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { X } from '../../../shared/ui/icons';
-import { VButton, VInputText, VSelect, VSelectButton, VTag, VTextarea, vTooltip } from '../../../shared/ui/kit';
+import { VInputText, VSelect, VSelectButton, VTag, VTextarea, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { placeProblems } from '../lib/problems';
 import FilterEditor from './FilterEditor.vue';
 import FormField from './FormField.vue';
@@ -128,9 +128,9 @@ const eventOptions = computed(() => withMissing(props.eventKinds.map((kind) => (
       <FormField :label="t('rules.edit.ask.answers')" :errors="placed.at('options')" :input-id="id('answer')">
         <span v-for="(option, index) in options" :key="index" class="chip" data-testid="rule-ask-option">
           <VTag :value="option" severity="secondary" />
-          <VButton v-tooltip="t('rules.edit.ask.remove', { answer: option })" text severity="secondary" size="small" :aria-label="t('rules.edit.ask.remove', { answer: option })" data-testid="rule-ask-option-remove" @click="set('options', options.filter((_, at) => at !== index))">
+          <VIconButton :label="t('rules.edit.ask.remove', { answer: option })" data-testid="rule-ask-option-remove" @click="set('options', options.filter((_, at) => at !== index))">
             <template #icon><X :size="12" /></template>
-          </VButton>
+          </VIconButton>
         </span>
         <VInputText :id="id('answer')" v-model="answer" class="answer" :placeholder="t('rules.edit.ask.add')" data-testid="rule-ask-add" @keydown.enter.prevent="addAnswer" @blur="addAnswer" />
       </FormField>

@@ -1,17 +1,22 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Bot, ChevronDown, ChevronRight } from '../../../shared/ui/icons';
+import { Bot, ChevronDown, ChevronRight, Hourglass, SquareTerminal } from '../../../shared/ui/icons';
 import { VRowButton, vTooltip } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { subagentCounts, subagentsSeconds, type Subagent, type SubagentState } from '../../../entities/session';
 import { durationLabel } from '../model/duration';
+import type { SessionActivity } from '../model/sessionActivities';
 import SubagentRow from './SubagentRow.vue';
 
-const props = defineProps<{ agents: readonly Subagent[]; now: number; openable: boolean }>();
+const props = defineProps<{ agents: readonly Subagent[]; now: number; openable: boolean; pinned?: boolean; activities?: readonly SessionActivity[] }>();
 const emit = defineEmits<{ open: [callId: string] }>();
 
 const { t } = useI18n();
 const open = defineModel<boolean>('open', { default: false });
+const activityOrder = { schedule: 0, command: 1, background: 2 } as const;
+const activityRows = computed(() => [...props.activities ?? []].sort((a, b) => activityOrder[a.kind] - activityOrder[b.kind]));
+const kindLabel = (activity: SessionActivity) => t(`chat.childActivities.kind.${activity.kind}`);
+const stateLabel = (activity: SessionActivity) => t(`chat.childActivities.state.${activity.state}`);
 const STATES: readonly SubagentState[] = ['running', 'done', 'failed', 'stopped'];
 const LABELS: Record<SubagentState, (count: number) => string> = {
   running: (count) => t('chat.subagents.running', { count }),
@@ -21,21 +26,23 @@ const LABELS: Record<SubagentState, (count: number) => string> = {
 };
 const chips = computed(() => {
   const counts = subagentCounts(props.agents);
+  counts.running += activityRows.value.filter((activity) => !activity.demo && activity.state === 'running').length;
   return STATES.filter((state) => counts[state] > 0).map((state) => ({ state, count: counts[state] }));
 });
 const seconds = computed(() => subagentsSeconds(props.agents, props.now));
 </script>
 
 <template>
-  <div class="group" :data-open="open" data-testid="subagent-group">
-    <VRowButton v-tooltip="t('chat.subagents.expand')" class="head" :aria-expanded="open" data-testid="subagent-group-toggle" @click="open = !open">
+  <div class="group" :data-open="open" :data-pinned="pinned || undefined" data-testid="subagent-group">
+    <VRowButton v-tooltip="t(activityRows.length ? 'chat.childActivities.toggle' : 'chat.subagents.expand')" class="head" :aria-expanded="open" data-testid="subagent-group-toggle" @click="open = !open">
       <template #leading>
-        <ChevronDown v-if="open" :size="10" />
-        <ChevronRight v-else :size="10" />
+        <ChevronDown v-if="open" :size="12" />
+        <ChevronRight v-else :size="12" />
       </template>
       <span class="body">
-        <Bot :size="13" class="bot" />
-        <span class="summary" data-testid="subagent-group-summary">{{ t('chat.subagents.group', { count: agents.length }) }}</span>
+        <Bot v-if="agents.length" :size="13" class="bot" />
+        <SquareTerminal v-else :size="13" class="bot" />
+        <span class="summary" data-testid="subagent-group-summary">{{ activityRows.length ? t('chat.childActivities.group', { count: activityRows.length + agents.length }) : t('chat.subagents.group', { count: agents.length }) }}</span>
         <span class="chips">
           <span v-for="chip in chips" :key="chip.state" class="chip" :data-state="chip.state" data-testid="subagent-group-chip">
             <span class="dot" aria-hidden="true" />
@@ -47,20 +54,42 @@ const seconds = computed(() => subagentsSeconds(props.agents, props.now));
         <span class="time" data-testid="subagent-group-time">{{ durationLabel(seconds) }}</span>
       </template>
     </VRowButton>
-    <ul v-if="open" class="rows" data-testid="subagent-group-rows">
-      <li v-for="agent in agents" :key="agent.callId" class="item">
-        <SubagentRow :agent="agent" :now="now" :openable="openable" @open="emit('open', $event)" />
-      </li>
-    </ul>
+    <div v-if="open" class="rows" data-testid="subagent-group-rows">
+      <p v-if="agents.length && activityRows.length" class="part" data-testid="child-activities-agents">{{ t('chat.childActivities.subagents') }}</p>
+      <ul v-if="agents.length" class="list">
+        <li v-for="agent in agents" :key="agent.callId" class="item">
+          <SubagentRow class="agent-row" :agent="agent" :now="now" :openable="openable" @open="emit('open', $event)" />
+        </li>
+      </ul>
+      <p v-if="agents.length && activityRows.length" class="part" data-testid="child-activities-other">{{ t('chat.childActivities.other') }}</p>
+      <ul v-if="activityRows.length" class="list" data-testid="child-activities-list">
+        <li v-for="activity in activityRows" :key="activity.key" class="item activity-row" :data-kind="activity.kind" :data-demo="activity.demo || undefined" data-testid="child-activity">
+          <component :is="activity.kind === 'schedule' ? Hourglass : SquareTerminal" :size="14" class="activity-icon" aria-hidden="true" />
+          <span>
+            <span class="activity-title">{{ activity.title || kindLabel(activity) }}</span>
+            <span v-if="activity.kind !== 'command'" class="activity-meta">{{ kindLabel(activity) }}<span v-if="activity.detail"> · {{ activity.detail }}</span></span>
+          </span>
+          <span class="activity-status">
+            <span class="activity-state" :data-state="activity.state">{{ stateLabel(activity) }}</span>
+            <span v-if="activity.demo" class="demo">{{ t('chat.childActivities.demo') }}</span>
+          </span>
+        </li>
+      </ul>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .group {
+  --inner-radius: calc(var(--vr-radius-lg) - 1px);
   overflow: hidden;
   background: var(--vr-color-surface);
   border: 1px solid var(--vr-color-border);
   border-radius: var(--vr-radius-lg);
+}
+
+.group :is(.head, .agent-row) {
+  outline-offset: -2px;
 }
 
 .head {
@@ -68,7 +97,13 @@ const seconds = computed(() => subagentsSeconds(props.agents, props.now));
   min-height: max(36px, var(--vr-row-min));
   padding-inline: var(--vr-space-3);
   color: var(--vr-color-text-muted);
-  border-radius: 0;
+  border-radius: var(--inner-radius) var(--inner-radius) 0 0;
+}
+
+.group[data-open='false'] .head,
+.list:last-child > .item:last-child > .agent-row {
+  border-end-start-radius: var(--inner-radius);
+  border-end-end-radius: var(--inner-radius);
 }
 
 .body {
@@ -130,10 +165,84 @@ const seconds = computed(() => subagentsSeconds(props.agents, props.now));
   white-space: nowrap;
 }
 
-.rows {
+.list {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.part {
+  margin: 0;
+  padding: var(--vr-space-2) var(--vr-space-3);
+  border-top: 1px solid var(--vr-color-border);
+  color: var(--vr-color-text-muted);
+  font-size: var(--vr-font-size-2xs);
+}
+
+.activity-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: var(--vr-size-row);
+  gap: var(--vr-space-2);
+  padding: var(--vr-space-1) var(--vr-space-3);
+  font-size: var(--vr-font-size-label);
+  overflow-wrap: anywhere;
+}
+
+.activity-row[data-kind='command'] .activity-title {
+  font-family: var(--vr-font-mono);
+  white-space: pre-wrap;
+}
+
+.activity-title,
+.activity-meta {
+  display: block;
+}
+
+.activity-icon,
+.activity-meta,
+.activity-state {
+  color: var(--vr-color-text-muted);
+  font-size: var(--vr-font-size-2xs);
+}
+
+.activity-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.demo {
+  padding-inline: var(--vr-space-1);
+  border-radius: var(--vr-radius-sm);
+  background: var(--vr-color-chip-bg);
+  color: var(--vr-color-text-muted);
+  font-size: var(--vr-font-size-2xs);
+}
+
+.activity-state[data-state='failed'] {
+  color: var(--vr-color-danger);
+}
+
+.activity-state[data-state='running'] {
+  color: var(--vr-status-running);
+}
+
+.group[data-pinned] {
+  display: flex;
+  flex-direction: column;
+}
+
+.group[data-pinned] .head {
+  flex: none;
+}
+
+.group[data-pinned] .rows {
+  min-height: 0;
+  max-height: min(32dvh, calc(4 * var(--vr-size-touch)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .item {

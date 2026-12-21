@@ -13,7 +13,7 @@ const session = computed(() => external?.anyByKey.value.get(props.panel.id));
 <template>
   <header class="title-line" data-testid="history-header">
     <HarnessIcon :harness="harness" :size="14" />
-    <h2 class="title">{{ session?.title ?? sessionId }}</h2>
+    <h2 class="title vr-truncate">{{ session?.title ?? sessionId }}</h2>
     <span v-if="session" class="status" data-testid="conversation-status" :data-running="session.running" :data-status="session.status">
       <StatusIcon :status="session.status" :unseen="false" />
       {{ t(`agents.status.${session.status}`) }}
@@ -34,13 +34,9 @@ const session = computed(() => external?.anyByKey.value.get(props.panel.id));
 
 .title {
   flex: 1;
-  min-width: 0;
   margin: 0;
-  overflow: hidden;
   font-size: var(--vr-font-size-base);
   font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .status {

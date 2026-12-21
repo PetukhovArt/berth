@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue';
 import { Eye, GitBranch, RefreshCw } from '../../../shared/ui/icons';
-import { VButton, VMessage, VTag, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VMessage, VTag, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { describeError, folderOfWorktree, makeWritable, primaryWrite, refreshReadProjects, refreshWorkspaceWorktrees, useWorkspaceWorktrees, type RefreshedProject, type WorkspaceWorktreeEntry } from '../../../entities/session';
 import InspectorSection from './InspectorSection.vue';
@@ -78,14 +78,14 @@ async function refresh() {
 <template>
   <InspectorSection v-if="folder" :title="t('inspector.projects.title')" :meta="String(folder.entries.length)" testid="inspector-projects">
     <template v-if="hasRead" #action>
-      <VButton v-tooltip="t('inspector.projects.refresh')" text severity="secondary" size="small" :aria-label="t('inspector.projects.refresh')" :loading="refreshing" data-testid="inspector-projects-refresh" @click="refresh">
-        <template #icon><RefreshCw :size="13" /></template>
-      </VButton>
+      <VIconButton :label="t('inspector.projects.refresh')" :loading="refreshing" data-testid="inspector-projects-refresh" @click="refresh">
+        <template #icon><RefreshCw :size="14" /></template>
+      </VIconButton>
     </template>
     <div v-for="entry in folder.entries" :key="entry.project" class="entry" :data-mode="entry.mode" :data-testid="`inspector-project-${entry.name}`">
       <div class="row">
-        <GitBranch v-if="entry.mode === 'write'" class="icon" :size="13" />
-        <Eye v-else class="icon" :size="13" />
+        <GitBranch v-if="entry.mode === 'write'" class="icon" :size="14" />
+        <Eye v-else class="icon" :size="14" />
         <span v-tooltip="entry.path" class="grow name">{{ entry.name }}</span>
         <VButton
           v-if="entry.mode === 'read'"
@@ -99,13 +99,13 @@ async function refresh() {
         />
         <VTag class="end" severity="secondary" rounded :value="t(`inspector.projects.mode.${entry.mode}`)" data-testid="inspector-project-mode" />
       </div>
-      <p class="note at">
+      <p class="note at vr-truncate">
         <span class="head">{{ at(entry) }}</span>
         <span v-if="entry.dirty"> · {{ t('inspector.projects.dirty') }}</span>
       </p>
     </div>
-    <VMessage v-if="error" severity="error" size="small" data-testid="inspector-projects-error">{{ error }}</VMessage>
-    <VMessage v-else-if="done.length" severity="info" size="small" data-testid="inspector-projects-done">
+    <VMessage v-if="error" severity="error" data-testid="inspector-projects-error">{{ error }}</VMessage>
+    <VMessage v-else-if="done.length" severity="info" data-testid="inspector-projects-done">
       <span v-for="line in done" :key="line" class="line">{{ line }}</span>
     </VMessage>
   </InspectorSection>
@@ -123,9 +123,6 @@ async function refresh() {
 
 .at {
   padding-inline-start: 21px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .head {

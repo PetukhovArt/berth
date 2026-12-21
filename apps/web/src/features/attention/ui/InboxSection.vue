@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue';
 import { ArrowDown, ChevronRight, Ellipsis, MessageSquare } from '../../../shared/ui/icons';
-import { useIsPhone, VBadge, VButton, VContextMenu, VMessage, VRowButton, vTooltip } from '../../../shared/ui/kit';
+import { useIsPhone, VBadge, VButton, VContextMenu, VMessage, VRowButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { agentName, allowRequest, continueAfterLimit, alwaysAllowRequest, chooseOption, denyRequest, HarnessIcon, isYesNoPermission, offersAlways, openChannel, openQuestionChannel, restartAgent, StatusIcon, useAction, useHollow, useBerth, useChannelUnread, useOpenQuestions, type OpenQuestion, type SessionRef } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { shortAge } from '../../../shared/lib/shortAge';
@@ -216,7 +216,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
 
 <template>
   <section v-if="standalone || total > 0 || noMatches" ref="root" class="inbox" :class="{ 'pinned-inbox': pinned }" data-testid="inbox">
-    <div v-if="!standalone || asOf" class="head">
+    <div v-if="!standalone || asOf" class="head vr-wide-only">
       <div v-if="pinned" v-show="!standalone" class="toggle pinned">
         <span class="title">{{ t('attention.inbox.title') }}</span>
         <VBadge v-if="total" class="count" severity="secondary" size="small" :value="total" :max="999" data-testid="inbox-count" />
@@ -226,13 +226,13 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
         <span class="title">{{ t('attention.inbox.title') }}</span>
         <VBadge v-if="total" class="count" severity="secondary" size="small" :value="open ? total : t('attention.inbox.needYou', { count: total })" :max="999" data-testid="inbox-count" />
       </VButton>
-      <VButton v-if="!standalone && pinned && total && !bodyCollapsed" text severity="secondary" size="small" :aria-label="t('attention.inbox.next')" v-tooltip="t('attention.inbox.next')" data-testid="inbox-next" @click="nextItem"><template #icon><ArrowDown :size="14" /></template></VButton>
+      <VIconButton v-if="!standalone && pinned && total && !bodyCollapsed" :label="t('attention.inbox.next')" data-testid="inbox-next" @click="nextItem"><template #icon><ArrowDown :size="14" /></template></VIconButton>
       <span v-if="asOf" class="as-of" data-testid="inbox-as-of">{{ asOf }}</span>
     </div>
     <p v-if="standalone && !total && !noMatches" class="calm" role="status" data-testid="inbox-empty">{{ t('attention.inbox.nothing') }}</p>
     <p v-else-if="open && !bodyCollapsed && noMatches" class="calm" data-testid="inbox-empty">{{ t('attention.inbox.noMatches') }}</p>
     <div v-if="open && !bodyCollapsed && total" class="items" data-testid="inbox-items" @keydown="move">
-      <div v-for="entry in shown" :key="entry.key" :data-inbox-key="entry.key" class="item" data-testid="inbox-item" :data-kind="entry.kind" :data-hollow="!!hollow" :data-session-id="entry.node?.id">
+      <div v-for="entry in shown" :key="entry.key" :data-inbox-key="entry.key" class="item vr-reveal-host" data-testid="inbox-item" :data-kind="entry.kind" :data-hollow="!!hollow" :data-session-id="entry.node?.id">
         <VRowButton v-tooltip="{ value: [entry.state.name, entry.place].filter(Boolean).join(' · '), showDelay: 1000 }" class="row" align="start" :tabindex="tabKey === entry.key ? 0 : -1" @focus="cursor = entry.key" @click="visit(entry.key)" @contextmenu.prevent="showMenu($event, entry)" @keydown="rowMenu($event, entry)">
           <template #leading>
             <HarnessIcon v-if="provider(entry)" class="status-lead" :harness="provider(entry)!" :size="14" />
@@ -243,7 +243,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
               <span class="name" data-testid="inbox-item-title">{{ entry.state.name }}</span>
               <span class="age">{{ age(entry.since) }}</span>
             </span>
-            <span class="reason"><span class="kind">{{ reason(entry) }}</span><span v-if="entry.place && !pinned" class="place-context"> · {{ entry.place }}</span></span>
+            <span class="reason vr-truncate"><span class="kind">{{ reason(entry) }}</span><span v-if="entry.place && !pinned" class="place-context"> · {{ entry.place }}</span></span>
             <span v-if="entry.place && pinned" class="place">{{ entry.place }}</span>
           </span>
         </VRowButton>
@@ -264,17 +264,17 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
             <VButton v-tooltip="t('attention.inbox.resumeTitle')" class="action" :label="t('attention.inbox.resume')" :disabled="resuming.busy.value" data-testid="inbox-resume" @click="resume(entry)" />
             <VButton class="action" severity="secondary" :label="t('attention.inbox.open')" data-testid="inbox-open" @click="visit(entry.key)" />
           </div>
-          <VMessage v-if="resumeFailed === entry.key && resuming.error.value" severity="error" size="small" data-testid="inbox-resume-error">{{ resuming.error.value }}</VMessage>
+          <VMessage v-if="resumeFailed === entry.key && resuming.error.value" severity="error" data-testid="inbox-resume-error">{{ resuming.error.value }}</VMessage>
         </div>
         <div v-else-if="limitReset(entry) && agentRef(entry)" class="card" data-testid="inbox-limit-reset">
           <div class="actions">
             <VButton v-tooltip="t('attention.inbox.continueNowTitle')" :class="{ action: phone }" :size="phone ? undefined : 'small'" :severity="phone ? undefined : 'secondary'" :text="!phone" :label="t('attention.inbox.continueNow')" :disabled="continuing.busy.value" data-testid="inbox-continue-now" @click="continueNow(entry)" />
           </div>
-          <VMessage v-if="continueFailed === entry.key && continuing.error.value" severity="error" size="small" data-testid="inbox-continue-error">{{ continuing.error.value }}</VMessage>
+          <VMessage v-if="continueFailed === entry.key && continuing.error.value" severity="error" data-testid="inbox-continue-error">{{ continuing.error.value }}</VMessage>
         </div>
-        <VButton class="more" :tabindex="phone ? 0 : -1" text severity="secondary" size="small" :aria-label="t('attention.inbox.actions')" aria-haspopup="menu" data-testid="inbox-menu" @click="showMenu($event, entry)">
+        <VIconButton class="more vr-reveal" :tabindex="phone ? 0 : -1" :label="t('attention.inbox.actions')" aria-haspopup="menu" data-testid="inbox-menu" @click="showMenu($event, entry)">
           <template #icon><Ellipsis :size="14" /></template>
-        </VButton>
+        </VIconButton>
       </div>
       <div v-for="question in shownQuestions" :key="questionKey(question)" :data-inbox-key="questionKey(question)" class="item" data-testid="inbox-question" data-kind="question">
         <VRowButton v-tooltip="question.channel" class="row" align="start" :tabindex="tabKey === questionKey(question) ? 0 : -1" @focus="cursor = questionKey(question)" @click="visit(questionKey(question))">
@@ -284,7 +284,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
               <span class="name">{{ asker(question) }}</span>
               <span class="age">{{ age(question.message.createdAt) }}</span>
             </span>
-            <span class="reason"><span class="kind">{{ questionKind(question) }}</span> · {{ questionSummary(question) }}</span>
+            <span class="reason vr-truncate"><span class="kind">{{ questionKind(question) }}</span> · {{ questionSummary(question) }}</span>
           </span>
         </VRowButton>
       </div>
@@ -295,7 +295,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
             <span class="line">
               <span class="name"># {{ channel.key }}</span>
             </span>
-            <span class="reason">{{ t('attention.inbox.channelUnread', { count: channel.unread }) }}</span>
+            <span class="reason vr-truncate">{{ t('attention.inbox.channelUnread', { count: channel.unread }) }}</span>
           </span>
         </VRowButton>
       </div>
@@ -395,11 +395,10 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
   justify-content: space-between;
 }
 
-.name,
-.reason {
+.name {
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pinned-inbox .name,
@@ -490,12 +489,6 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
   right: var(--vr-space-1);
   width: 22px;
   height: 20px;
-  opacity: 0;
-}
-
-.item:hover .more,
-.more:focus-visible {
-  opacity: 1;
 }
 
 .item:hover .age,
@@ -593,10 +586,6 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
 :root[data-vr-viewport='phone'] .item:hover .age,
 :root[data-vr-viewport='phone'] .item:focus-within .age {
   visibility: visible;
-}
-
-:root[data-vr-viewport='phone'] .head {
-  display: none;
 }
 
 :root[data-vr-viewport='phone'] .inbox {

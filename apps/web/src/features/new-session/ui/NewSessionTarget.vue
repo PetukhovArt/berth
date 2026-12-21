@@ -129,7 +129,7 @@ const summary = computed(() => {
       <slot name="type" />
     </div>
     <label v-if="!creating && mode === 'existing'" class="row">
-      <span class="row-label">{{ t('agents.newSession.existingBranch') }}</span>
+      <span class="row-label vr-truncate">{{ t('agents.newSession.existingBranch') }}</span>
       <VSelect
         v-model="existing"
         :options="branchOptions"
@@ -144,20 +144,20 @@ const summary = computed(() => {
       />
     </label>
     <label v-if="creating || mode === 'new'" class="row">
-      <span class="row-label">{{ t('agents.newSession.newBranch') }}</span>
+      <span class="row-label vr-truncate">{{ t('agents.newSession.newBranch') }}</span>
       <VTextarea v-model="fresh" rows="1" auto-resize :placeholder="t('agents.newSession.typeBranch')" class="row-input mono branch" data-testid="new-session-new-branch" @keydown.enter="onBranchEnter" @paste="onBranchPaste" />
     </label>
     <div v-if="showEntries" class="entries" role="group" :aria-label="t('agents.newSession.entries')" data-testid="new-session-entries">
       <div class="entries-head">
-        <span class="row-label">{{ t('agents.newSession.entries') }}</span>
+        <span class="row-label vr-truncate">{{ t('agents.newSession.entries') }}</span>
         <span class="entries-hint">{{ t('agents.newSession.entriesHint') }}</span>
       </div>
       <div class="entry" data-testid="new-session-entry-primary">
-        <span class="entry-name">{{ projectLabel }}</span>
+        <span class="entry-name vr-truncate">{{ projectLabel }}</span>
         <VTag severity="secondary" :value="t('agents.newSession.entryPrimary')" />
       </div>
       <div v-for="candidate in entries.candidates.value" :key="candidate.id" class="entry" :data-testid="`new-session-entry-${candidate.label}`">
-        <span class="entry-name">{{ candidate.label }}</span>
+        <span class="entry-name vr-truncate">{{ candidate.label }}</span>
         <VSelectButton
           :model-value="entries.modes.value[candidate.id] ?? 'off'"
           :options="ENTRY_MODES"
@@ -166,7 +166,7 @@ const summary = computed(() => {
         />
       </div>
     </div>
-    <VMessage v-if="branchesError"severity="warn" size="small" data-testid="new-session-branches-error">{{ t('agents.newSession.branchesFailed', { error: branchesError }) }}</VMessage>
+    <VMessage v-if="branchesError"severity="warn" data-testid="new-session-branches-error">{{ t('agents.newSession.branchesFailed', { error: branchesError }) }}</VMessage>
     <div v-if="plan.kind !== 'use' || mode !== 'current' || resume" class="summary" :data-plan="plan.kind" data-testid="new-session-plan">
       <svg class="arrow" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
       <div>
@@ -213,9 +213,6 @@ const summary = computed(() => {
 .row-label {
   width: 7.5rem;
   flex: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
 }
@@ -279,10 +276,6 @@ const summary = computed(() => {
 
 .entry-name {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--vr-font-size-sm);
   color: var(--vr-color-text);
 }

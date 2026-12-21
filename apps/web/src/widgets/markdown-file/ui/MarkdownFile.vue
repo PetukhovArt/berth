@@ -321,7 +321,7 @@ onBeforeUnmount(() => {
 <template>
   <section class="md" data-testid="markdown-file" @keydown="onKeydown">
     <header class="toolbar">
-      <span v-tooltip="path" class="name" data-testid="markdown-name">{{ fileName }}</span>
+      <span v-tooltip="path" class="name vr-truncate" data-testid="markdown-name">{{ fileName }}</span>
       <span v-if="dirty" v-tooltip="t('files.editor.dirty')" class="dirty" :aria-label="t('files.editor.dirty')" data-testid="markdown-dirty" />
       <VSelectButton :model-value="mode" :options="modeOptions" :label="t('files.markdown.viewMode')" @update:model-value="setMode($event as Mode)">
         <template #option="{ option }"><component :is="modeIcons[option.value as Mode]" :size="14" />{{ option.label }}</template>
@@ -337,7 +337,7 @@ onBeforeUnmount(() => {
         <div class="toc" data-testid="markdown-toc-list">
           <VListbox flat focus-on-open :model-value="null" :options="headingOptions" :label="t('files.markdown.toc')" @update:model-value="pickHeading">
             <template #option="{ option }">
-              <span v-tooltip="option.label" class="toc-item" :style="{ paddingLeft: `${(headings[Number(option.value)]?.level ?? 1) * 12 - 12}px` }">{{ option.label }}</span>
+              <span v-tooltip="option.label" class="toc-item vr-truncate" :style="{ paddingLeft: `${(headings[Number(option.value)]?.level ?? 1) * 12 - 12}px` }">{{ option.label }}</span>
             </template>
           </VListbox>
         </div>
@@ -347,10 +347,10 @@ onBeforeUnmount(() => {
       </VButton>
     </header>
 
-    <VMessage v-if="conflict" class="bar" severity="warn" size="small" data-testid="markdown-conflict">
+    <VMessage v-if="conflict" class="bar" severity="warn" data-testid="markdown-conflict">
       <span class="bar-body">
         <strong>{{ t('files.editor.changed.title') }}</strong>
-        <span class="hint">{{ t('files.editor.changed.hint') }}</span>
+        <span class="hint vr-truncate">{{ t('files.editor.changed.hint') }}</span>
         <span class="spacer" />
         <VButton size="small" severity="secondary" :label="t('files.editor.changed.reload')" data-testid="markdown-conflict-reload" @click="onReload" />
         <VButton size="small" severity="secondary" :label="t('files.editor.changed.keep')" data-testid="markdown-conflict-keep" @click="onKeepMine" />
@@ -358,9 +358,9 @@ onBeforeUnmount(() => {
       </span>
     </VMessage>
 
-    <VMessage v-if="failure" class="note" severity="error" size="small" data-testid="markdown-failure">{{ failure }}</VMessage>
+    <VMessage v-if="failure" class="note" severity="error" data-testid="markdown-failure">{{ failure }}</VMessage>
     <p v-else-if="!loaded" class="status">{{ t('common.loading') }}</p>
-    <VMessage v-if="saveError" class="note" severity="error" size="small" data-testid="markdown-save-error">{{ saveError }}</VMessage>
+    <VMessage v-if="saveError" class="note" severity="error" data-testid="markdown-save-error">{{ saveError }}</VMessage>
 
     <CompareView v-if="comparing && conflict" class="compare" :disk="conflict.text" :mine="mineSnapshot" />
 
@@ -396,11 +396,7 @@ onBeforeUnmount(() => {
 }
 
 .name {
-  min-width: 0;
-  overflow: hidden;
   font-family: var(--vr-font-mono);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .dirty {
@@ -425,11 +421,7 @@ onBeforeUnmount(() => {
 }
 
 .hint {
-  min-width: 0;
-  overflow: hidden;
   color: var(--vr-color-text-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .compare {
@@ -448,10 +440,6 @@ onBeforeUnmount(() => {
 
 .toc-item {
   display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .status {

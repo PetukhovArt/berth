@@ -213,7 +213,7 @@ const codeOf = (line: PatchLine | null) => (line ? model.value.html[line.index] 
           <span class="code" v-html="codeOf(line)" />
         </div>
         <div v-if="quoted && endsPick(line)" class="pick-bar" data-testid="diff-pick-bar">
-          <span class="pick-label">{{ quoted.label }}</span>
+          <span class="pick-label vr-truncate">{{ quoted.label }}</span>
           <span class="spacer" />
           <VButton v-tooltip="t('forge.diff.addToPromptTitle')" class="pick-action" size="small" :label="t('forge.diff.addToPrompt')" data-testid="diff-add-to-prompt" @click="addToPrompt" />
           <VButton class="pick-action" size="small" severity="secondary" text :label="t('forge.diff.clearPick')" data-testid="diff-clear-pick" @click="emit('clear')" />
@@ -234,7 +234,7 @@ const codeOf = (line: PatchLine | null) => (line ? model.value.html[line.index] 
           <span class="code" data-side="new" :data-kind="row.right?.kind" :data-picked="isPicked(row.right)" v-html="codeOf(row.right)" />
         </div>
         <div v-if="quoted && (endsPick(row.right) || endsPick(row.left))" class="pick-bar" data-testid="diff-pick-bar">
-          <span class="pick-label">{{ quoted.label }}</span>
+          <span class="pick-label vr-truncate">{{ quoted.label }}</span>
           <span class="spacer" />
           <VButton v-tooltip="t('forge.diff.addToPromptTitle')" class="pick-action" size="small" :label="t('forge.diff.addToPrompt')" data-testid="diff-add-to-prompt" @click="addToPrompt" />
           <VButton class="pick-action" size="small" severity="secondary" text :label="t('forge.diff.clearPick')" data-testid="diff-clear-pick" @click="emit('clear')" />
@@ -412,13 +412,9 @@ const codeOf = (line: PatchLine | null) => (line ? model.value.html[line.index] 
 }
 
 .pick-label {
-  min-width: 0;
-  overflow: hidden;
   color: var(--vr-color-text-muted);
   font-family: var(--vr-font-mono);
   font-size: var(--vr-font-size-xs);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .spacer {

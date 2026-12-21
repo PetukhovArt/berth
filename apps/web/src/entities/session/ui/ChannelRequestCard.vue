@@ -77,7 +77,7 @@ function onFreeTextKeydown(event: KeyboardEvent) {
         <VButton type="submit" size="small" :disabled="blocked || !freeText.trim()" :label="t('attention.channel.request.answerSend')" data-testid="channel-request-text-send" />
       </form>
     </div>
-    <VMessage v-if="error" severity="error" size="small" data-testid="channel-request-error">{{ error }}</VMessage>
+    <VMessage v-if="error" severity="error" data-testid="channel-request-error">{{ error }}</VMessage>
   </div>
 </template>
 

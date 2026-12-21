@@ -39,7 +39,7 @@ function configure() {
     <VPopover ref="popover">
       <div class="panel" role="dialog" :aria-label="t('titleBar.connectors.title', { count })" data-testid="connector-errors-panel">
         <p class="title">{{ t('titleBar.connectors.title', { count }) }}</p>
-        <section v-for="failure in failures" :key="failure.id" class="card" data-testid="connector-error">
+        <section v-for="failure in failures" :key="failure.id" class="card vr-card" data-testid="connector-error">
           <h3 class="name"><span class="dot" />{{ failure.name }}</h3>
           <p class="message">{{ failure.message }}</p>
           <p class="since">{{ t('titleBar.connectors.since', { time: formatTime(failure.since) }) }}</p>
@@ -73,8 +73,6 @@ function configure() {
   flex-direction: column;
   gap: var(--vr-space-1);
   padding: var(--vr-space-2) var(--vr-space-3);
-  background: var(--vr-color-surface-muted);
-  border-radius: var(--vr-radius-lg);
 }
 
 .name {

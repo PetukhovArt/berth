@@ -12,8 +12,8 @@ const { t } = useI18n();
 <template>
   <section class="group" :class="{ proposed: data.group.proposed }" :style="{ width: `${data.width}px`, height: `${data.height}px` }" :data-group="data.group.id" data-testid="rule-group">
     <header class="head">
-      <component :is="data.group.personal ? UserRound : Layers" :size="13" class="icon" />
-      <span class="title">{{ data.group.personal ? t('rules.personal') : data.group.title }}</span>
+      <component :is="data.group.personal ? UserRound : Layers" :size="14" class="icon" />
+      <span class="title vr-truncate">{{ data.group.personal ? t('rules.personal') : data.group.title }}</span>
       <VTag v-if="data.group.proposed" :value="t('rules.proposals.proposed')" severity="info" data-testid="rule-group-proposed" />
       <span v-else class="count">{{ t('rules.count', { count: data.group.rules.length }) }}</span>
     </header>
@@ -59,11 +59,8 @@ const { t } = useI18n();
 }
 
 .title {
-  overflow: hidden;
   font-size: var(--vr-font-size-label);
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .count,

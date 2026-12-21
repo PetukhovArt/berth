@@ -174,8 +174,8 @@ defineExpose({ open });
           @click="reload"
         >
           <template #icon>
-            <Check v-if="reloaded" :size="13" />
-            <RefreshCw v-else :size="13" />
+            <Check v-if="reloaded" :size="14" />
+            <RefreshCw v-else :size="14" />
           </template>
         </VButton>
       </div>
@@ -183,17 +183,17 @@ defineExpose({ open });
     <div class="panel" :class="{ skills }">
       <span v-if="skills" class="sr-only" role="status">{{ announcement }}</span>
       <VMessage v-if="error" severity="error" :closable="false">{{ error }}</VMessage>
-      <div v-if="loading && !shown.length" class="empty" data-testid="chat-extensions-loading">
+      <div v-if="loading && !shown.length" class="empty vr-empty" data-testid="chat-extensions-loading">
         {{ t('common.loading') }}
       </div>
-      <div v-else-if="!loading && !error && !shown.length" class="empty" data-testid="chat-extensions-empty">
+      <div v-else-if="!loading && !error && !shown.length" class="empty vr-empty" data-testid="chat-extensions-empty">
         {{ t(filterKind === 'plugin' ? 'chat.extensions.emptyPlugins' : 'chat.extensions.emptySkills') }}
       </div>
       <template v-else-if="shown.length">
         <div ref="list" class="list" data-testid="chat-extensions-list" @scroll.passive="trackGroup">
           <section v-for="group in groups" :key="group.key" class="group" :aria-labelledby="skills ? prefix + group.key : undefined">
             <h3 v-if="skills" :id="prefix + group.key" tabindex="-1">{{ group.title }} <VTag :value="String(group.rows.length)" severity="secondary" /></h3>
-            <p v-if="!group.rows.length" class="empty">{{ t(group.key === 'enabled' ? 'chat.extensions.noneEnabled' : 'chat.extensions.noneDisabled') }}</p>
+            <p v-if="!group.rows.length" class="empty vr-empty">{{ t(group.key === 'enabled' ? 'chat.extensions.noneEnabled' : 'chat.extensions.noneDisabled') }}</p>
             <div v-for="item in group.rows" :key="item.id" class="row" :data-testid="`chat-extension-${item.name}`" :data-unavailable="item.unavailable_reason ? 'true' : 'false'">
               <div class="info">
                 <div class="head">
@@ -283,7 +283,7 @@ defineExpose({ open });
 }
 
 .dialog-title {
-  font-size: var(--vr-font-size-md);
+  font-size: var(--vr-font-size-title);
   font-weight: 600;
   color: var(--vr-color-text);
 }
@@ -405,8 +405,5 @@ defineExpose({ open });
 
 .empty {
   padding: var(--vr-space-4);
-  font-size: var(--vr-font-size-sm);
-  color: var(--vr-color-text-muted);
-  text-align: center;
 }
 </style>

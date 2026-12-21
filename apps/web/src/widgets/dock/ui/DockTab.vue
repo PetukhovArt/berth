@@ -5,7 +5,7 @@ import { Factory, FileText, GitPullRequest, Layers, Network, Search, Ticket, Way
 import { isDirtyPath, settleDirty } from '../../../entities/document';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { METRICS_PANEL, archiveAgent, archiveExternal, deleteAgent, endAgent, useAction, useBerth, isExternalPanel, useExternalSessions, useSessionDock, useSessionStates, StatusDot } from '../../../entities/session';
-import { VButton, VContextMenu, VDialog, VMessage, VMiddleTruncate, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VContextMenu, VDialog, VMessage, VMiddleTruncate, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import { useSettings } from '../../../shared/config/settings/store';
 import { FILE_PANEL_PREFIX, isFilePanel } from '../../../shared/lib/markdownFiles';
@@ -173,11 +173,11 @@ function onClose() {
     <template v-else-if="session(panel.id)">
       <StatusDot :status="states.get(panel.id)?.status ?? session(panel.id)?.status" :unseen="states.get(panel.id)?.unseen ?? session(panel.id)?.unseen" :alive="states.get(panel.id)?.alive ?? session(panel.id)?.alive" data-testid="session-tab-status" />
     </template>
-    <VMiddleTruncate v-tooltip="tabName()" class="name" :text="tabName()" />
+    <VMiddleTruncate v-tooltip="tabName()" class="name vr-truncate" :text="tabName()" />
     <span v-if="isFilePanel(panel.id) && isDirtyPath(panel.id.slice(FILE_PANEL_PREFIX.length))" v-tooltip="t('files.editor.dirty')" class="dirty" data-testid="file-tab-dirty" />
-    <VButton class="close" text severity="secondary" size="small" :aria-label="t('common.close')" data-testid="session-tab-close" @pointerdown.stop @click.stop="onClose">
+    <VIconButton class="close" :label="t('common.close')" data-testid="session-tab-close" @pointerdown.stop @click.stop="onClose">
       <template #icon><X :size="12" /></template>
-    </VButton>
+    </VIconButton>
     <VContextMenu ref="menu" :model="menuItems" @show="menuOpen = true" @hide="onMenuHide">
       <template #item="{ item, props: itemProps }">
         <a v-bind="itemProps.action" :class="{ danger: item.key === 'delete' }" :data-testid="item.layout ? `dock-tab-${item.key}` : `session-tab-close-${item.key}`">{{ item.label }}</a>
@@ -193,7 +193,7 @@ function onClose() {
     </VDialog>
     <VDialog v-if="confirmingDelete" :visible="true" modal dismissable-mask :header="t('agents.session.confirmDeleteLabel')" :style="{ width: '26rem', maxWidth: '95vw' }" data-testid="session-delete-confirm" @update:visible="cancelDelete">
       <p class="confirm">{{ t((states.get(panel.id)?.alive ?? session(panel.id)?.alive) === false ? 'agents.session.confirmDeleteStopped' : 'agents.session.confirmDelete', { name: session(panel.id)?.name ?? panel.title ?? panel.id }) }}</p>
-      <VMessage v-if="deleting.error.value" severity="error" size="small" data-testid="session-error">{{ deleting.error.value }}</VMessage>
+      <VMessage v-if="deleting.error.value" severity="error" data-testid="session-error">{{ deleting.error.value }}</VMessage>
       <DialogActions class="actions" :confirm-label="t('agents.session.delete')" danger focus="cancel" :busy="deleting.busy.value" cancel-testid="session-delete-no" confirm-testid="session-delete-yes" @cancel="cancelDelete" @confirm="confirmDelete" />
     </VDialog>
   </span>
@@ -262,10 +262,6 @@ function onClose() {
 
 .name {
   flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .dirty {

@@ -9,6 +9,7 @@ import { GitBranch } from '../../../shared/ui/icons';
 import { useSheet } from '../../../shared/lib/useSheet';
 import { createRequested } from '../model/createRequest';
 import { idleHintKey, nextStep, stepLabelKey, stepShortLabelKey } from '../model/nextStep';
+import DialogActions from '../../../shared/ui/DialogActions.vue';
 
 const props = withDefaults(defineProps<{ path: string; branch: string; hasRequest: boolean; refreshKey?: string; testid?: string; quiet?: boolean; block?: boolean }>(), { testid: 'git-step', refreshKey: undefined });
 
@@ -117,33 +118,30 @@ onBeforeUnmount(() => window.removeEventListener('focus', refresh));
 
 <template>
   <div v-if="step" class="git-step" :data-block="block || undefined" :data-testid="testid">
-    <span v-if="hint && !quiet" v-tooltip="hint" class="hint" :data-testid="`${testid}-hint`">{{ hint }}</span>
+    <span v-if="hint && !quiet" v-tooltip="hint" class="hint vr-truncate" :data-testid="`${testid}-hint`">{{ hint }}</span>
     <VButton v-tooltip="[label, hint].filter(Boolean).join('\n')" type="button" size="small" class="run" :disabled="!runnable || busy" :aria-busy="busy" :aria-label="busy ? t('gitStep.working') : label" :data-testid="`${testid}-run`" @click="click">
       <GitBranch class="glyph" :size="14" aria-hidden="true" />
       <span class="full">{{ busy ? t('gitStep.working') : label }}</span>
       <span class="short">{{ busy ? t('gitStep.working') : shortLabel }}</span>
     </VButton>
     <form v-if="open && step.kind === 'run'" ref="sheet" class="form vr-sheet" :data-testid="`${testid}-form`" @submit.prevent="valid && perform()">
-      <label v-if="step.commit" class="field">
+      <label v-if="step.commit" class="vr-form-field">
         <span>{{ t('gitStep.commitMessage') }}</span>
         <VInputText v-model="message" :data-testid="`${testid}-message`" autofocus />
       </label>
       <template v-if="step.create">
-        <label class="field">
+        <label class="vr-form-field">
           <span>{{ t('gitStep.requestTitle') }}</span>
           <VInputText v-model="title" :data-testid="`${testid}-title`" />
         </label>
-        <label class="field">
+        <label class="vr-form-field">
           <span>{{ t('gitStep.requestDescription') }}</span>
           <VTextarea v-model="description" rows="3" :data-testid="`${testid}-description`" />
         </label>
       </template>
-      <div class="actions">
-        <VButton type="button" size="small" severity="secondary" text :label="t('gitStep.cancel')" @click="open = false" />
-        <VButton type="submit" size="small" :label="label" :disabled="!valid || busy" :data-testid="`${testid}-submit`" />
-      </div>
+      <DialogActions :cancel-label="t('gitStep.cancel')" :confirm-label="label" submit focus="none" :disabled="!valid" :busy="busy" :confirm-testid="`${testid}-submit`" @cancel="open = false" />
     </form>
-    <VMessage v-if="error" class="error" severity="error" size="small" :data-testid="`${testid}-error`">{{ error }}</VMessage>
+    <VMessage v-if="error" class="error" severity="error" :data-testid="`${testid}-error`">{{ error }}</VMessage>
   </div>
 </template>
 
@@ -163,11 +161,7 @@ onBeforeUnmount(() => window.removeEventListener('focus', refresh));
 }
 
 .hint {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
   color: var(--vr-color-text-subtle);
-  text-overflow: ellipsis;
 }
 
 .error {
@@ -222,17 +216,4 @@ onBeforeUnmount(() => window.removeEventListener('focus', refresh));
   padding: calc(var(--vr-safe-top) + var(--vr-space-4)) calc(var(--vr-safe-right) + var(--vr-space-4)) calc(var(--vr-safe-bottom) + var(--vr-space-4)) calc(var(--vr-safe-left) + var(--vr-space-4));
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  color: var(--vr-color-text-muted);
-  font-size: var(--vr-font-size-xs);
-}
-
-.actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--vr-space-2);
-}
 </style>

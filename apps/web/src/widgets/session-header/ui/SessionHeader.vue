@@ -15,7 +15,7 @@ import ContinueAsAgentButton from './ContinueAsAgentButton.vue';
 import AgentLogButton from './AgentLogButton.vue';
 import { OverlapChip } from '../../../features/overlaps';
 import { ShareButton } from '../../../features/share-session';
-import { VButton, VMenu, VMiddleTruncate, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VMenu, VMiddleTruncate, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { ArrowLeftRight, ChevronLeft, Ellipsis, History, SquareTerminal } from '../../../shared/ui/icons';
 import { useDock } from '../../../shared/model/dock';
 import type { MenuAction } from '../../../shared/lib/menuAction';
@@ -219,9 +219,9 @@ watch(
   <header v-if="node" ref="header" class="session-header" :data-fit="fit" data-testid="session-header">
     <div v-if="phone" class="phone-bar" data-testid="session-header-bar">
       <VButton class="bar-button" text severity="secondary" :aria-label="t('mobile.back')" data-testid="mobile-back" @click="detail = false">
-        <template #icon><ChevronLeft :size="22" /></template>
+        <template #icon><ChevronLeft :size="20" /></template>
       </VButton>
-      <VMiddleTruncate class="title" :text="node.name" data-testid="session-header-title" />
+      <VMiddleTruncate class="title vr-truncate" :text="node.name" data-testid="session-header-title" />
       <span v-if="status" v-tooltip="statusLabel" class="pill" :data-tone="tone" :aria-label="statusLabel" data-testid="session-header-status">
         <StatusIcon class="icon-status" :status="status" :unseen="state?.unseen ?? node.unseen" />
         <span class="pill-label">{{ statusLabel }}</span>
@@ -233,7 +233,7 @@ watch(
     </div>
     <div v-else class="identity">
       <div class="title-row">
-        <span ref="titleEl" v-tooltip="node.name" class="title" data-testid="session-header-title">{{ node.name }}</span>
+        <span ref="titleEl" v-tooltip="node.name" class="title vr-truncate" data-testid="session-header-title">{{ node.name }}</span>
         <span v-if="status" v-tooltip="statusText" class="status" :data-tone="tone" data-testid="session-header-status">
           <StatusDot :status="status" :unseen="state?.unseen ?? node.unseen" />
           <span v-if="!last" class="status-text">{{ statusText }}</span>
@@ -245,15 +245,15 @@ watch(
       </div>
       <div v-if="agent || meta" class="meta" data-testid="session-header-meta">
         <span v-if="agent" v-tooltip="KIND_LABEL[agent.kind]" class="kind" data-testid="session-header-harness"><HarnessIcon :harness="agent.acp_provider ?? agent.kind" /></span>
-        <span v-if="meta" class="meta-text">{{ meta }}</span>
+        <span v-if="meta" class="meta-text vr-truncate">{{ meta }}</span>
       </div>
     </div>
     <SessionViewSwitch v-if="!phone" :panel="panel" :active="active" minimal />
     <ContinueAsAgentButton v-if="terminalId && lapsed" v-show="phone && !last" ref="continueAs" :terminal="terminalId" :terminal-key="panel.id" :conversation="lapsed" />
     <GitStepButton v-if="phone && worktree && worktree.branch" ref="gitStep" :path="worktree.path" :branch="worktree.branch" :has-request="!!mr" :refresh-key="status" quiet />
-    <VButton v-if="!phone" v-show="menuModel.length" ref="more" class="more vr-compact-icon" text severity="secondary" size="small" :aria-label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-header-menu" @click="openMenu">
+    <VIconButton v-if="!phone" v-show="menuModel.length" ref="more" class="more vr-compact-icon" :label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-header-menu" @click="openMenu">
       <template #icon><Ellipsis :size="16" /></template>
-    </VButton>
+    </VIconButton>
     <BackendSwitchButton v-if="agent" ref="backend" :agent-id="agent.id" @switched="showConfirmedBackend(panel.id, $event)" />
     <ProfileRouteButton v-if="agent && isDesktop && isChat(agent) && !agent.work_item && !agent.ended_at && !agent.archived" ref="route" :agent-id="agent.id" :current-profile="agent.acp_provider ?? agent.kind" :error="agent.provider_error ?? null" :repo-path="worktree ? entities?.projects.get(worktree.project_id)?.repo_path ?? null : null" :can-switch="agent.status !== 'running' && agent.status !== 'needs_feedback'" />
     <RouteButton v-else-if="agent && (!isChat(agent) || agent.work_item)" ref="route" :agent-id="agent.id" :kind="agent.kind" :model="agent.model" :resumable="!!agent.session_id" :error="agent.provider_error ?? null" />
@@ -376,11 +376,8 @@ watch(
 .title {
   flex: 0 1 auto;
   min-width: 4rem;
-  overflow: hidden;
   font-size: var(--vr-font-size-title);
   font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .pill {
@@ -486,10 +483,4 @@ watch(
   flex: none;
 }
 
-.meta-text {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 </style>

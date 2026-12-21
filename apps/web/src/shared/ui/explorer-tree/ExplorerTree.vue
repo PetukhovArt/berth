@@ -145,9 +145,9 @@ const activeDescendant = computed(() => {
   return id && entries.value.some((entry) => entry.key === id) ? domId(id) : undefined;
 });
 
-function setCursor(id: string) {
+function setCursor(id: string, followingSelection = false) {
   cursor.value = id;
-  void nextTick(() => { if (cursor.value === id) void reveal(id); });
+  void nextTick(() => { if (cursor.value === id) void reveal(id, 'nearest', followingSelection && !ownsFocus.value); });
 }
 
 function rememberInteraction(event: Event) {
@@ -178,7 +178,7 @@ watch(
       if (entry && !isExpanded(entry.node)) shut.push(parent);
     }
     if (shut.length && !props.revealAll) storeExpanded(Object.fromEntries(shut.map((parent) => [parent, true])));
-    setCursor(id);
+    setCursor(id, true);
   },
   { immediate: true },
 );
@@ -314,7 +314,7 @@ function onKey(event: KeyboardEvent) {
       <div
         :id="domId(row.id)"
         :ref="(element) => measure(key, element)"
-        class="node"
+        class="node vr-reveal-host"
         :class="[row.group ? 'group' : 'leaf', { custom: row.node.custom }]"
         :role="row.node.inert ? 'none' : 'treeitem'"
         :aria-level="row.node.inert ? undefined : row.depth + 1"
@@ -339,7 +339,7 @@ function onKey(event: KeyboardEvent) {
           </slot>
           <template v-if="row.group">
             <slot name="label" :node="row.node" :expanded="row.expanded">
-              <span class="label" :class="{ 'vr-section-label': row.node.kind === 'session-view' }" :data-kind="row.node.kind">
+              <span class="label vr-truncate" :class="{ 'vr-section-label': row.node.kind === 'session-view' }" :data-kind="row.node.kind">
                 <template v-if="row.node.detail">
                   <b class="name">{{ row.node.label }}</b>
                   <span class="detail">{{ row.node.detail }}</span>
@@ -352,7 +352,7 @@ function onKey(event: KeyboardEvent) {
             <slot v-if="!row.expanded" name="rollup" :node="row.node" />
           </template>
           <slot v-else name="leaf" :node="row.node" :data="row.node.data" :selected="row.id === selected">
-            <span class="label" :data-kind="row.node.kind">{{ row.node.label }}</span>
+            <span class="label vr-truncate" :data-kind="row.node.kind">{{ row.node.label }}</span>
           </slot>
         </button>
         <template v-if="!row.node.custom">
@@ -554,10 +554,6 @@ function onKey(event: KeyboardEvent) {
 
 .label {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .group > .toggle > .label {
@@ -588,12 +584,9 @@ function onKey(event: KeyboardEvent) {
   display: inline-flex;
   flex: none;
   align-items: center;
-  opacity: 0;
 }
 
-.node:hover .node-actions,
-.node[data-cursor='true'] .node-actions,
-.node-actions:focus-within {
+.node[data-cursor='true'] .node-actions {
   opacity: 1;
 }
 </style>

@@ -6,7 +6,7 @@ import { useBerth } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { pendingLeadsTo } from '../../../shared/lib/commands/dispatcher';
-import { VButton, vTooltip } from '../../../shared/ui/kit';
+import { VButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { ArrowLeft, FileDiff } from '../../../shared/ui/icons';
 import { discoverableViews, isAvailable, sessionViewModes, showView, talkViewOf, viewOf, worktreeOf, type SessionView } from '../model/sessionView';
 import { sessionViewIcon } from './sessionViewIcon';
@@ -69,22 +69,22 @@ function select(view: SessionView) {
   <template v-if="minimal">
     <VButton v-if="history && isAvailable(panel.id, toggleTarget('mr'))" v-tooltip="mrLabel" class="diff-button" text severity="secondary" size="small"
       :aria-label="mrLabel" data-testid="tab-view-mr" @click="select(toggleTarget('mr'))">
-      <ArrowLeft v-if="current === 'mr'" :size="15" /><component :is="sessionViewIcon.mr" v-else :size="15" />
+      <ArrowLeft v-if="current === 'mr'" :size="16" /><component :is="sessionViewIcon.mr" v-else :size="16" />
       <span v-if="current === 'mr'">{{ t('agents.sessionView.history') }}</span>
     </VButton>
     <VButton v-if="isAvailable(panel.id, history ? toggleTarget('diff') : 'diff')" v-tooltip="diffLabel" class="diff-button" text severity="secondary" size="small"
       :aria-label="diffLabel" :aria-pressed="history ? undefined : current === 'diff'" data-testid="tab-view-diff" @click="select(toggleTarget('diff'))">
-      <template v-if="history && current === 'diff'"><ArrowLeft :size="15" />{{ t('agents.sessionView.history') }}</template>
-      <span v-else class="diff-stat" aria-hidden="true"><FileDiff :size="15" /><span v-if="summary?.files">{{ summary.files }}</span></span>
+      <template v-if="history && current === 'diff'"><ArrowLeft :size="16" />{{ t('agents.sessionView.history') }}</template>
+      <span v-else class="diff-stat" aria-hidden="true"><FileDiff :size="16" /><span v-if="summary?.files">{{ summary.files }}</span></span>
     </VButton>
   </template>
   <div v-else-if="modes.length" class="modes" role="group" :aria-label="t('agents.sessionView.switcher')" data-testid="tab-mr"
     @pointerdown.stop @dblclick.stop>
-    <VButton v-for="mode in modes" :key="mode.view" v-tooltip="title(mode)" class="mode" text severity="secondary" size="small"
-      :aria-label="t(mode.label)" :aria-pressed="mode.view === current" :data-testid="`tab-view-${mode.view}`"
+    <VIconButton v-for="mode in modes" :key="mode.view" :tip="title(mode)" class="mode"
+      :label="t(mode.label)" :aria-pressed="mode.view === current" :data-testid="`tab-view-${mode.view}`"
       :data-pending="active && pendingLeadsTo(mode.action) || undefined" @click.stop="select(mode.view)">
       <template #icon><component :is="sessionViewIcon[mode.view]" :size="16" aria-hidden="true" /></template>
-    </VButton>
+    </VIconButton>
   </div>
 </template>
 

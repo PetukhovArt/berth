@@ -103,7 +103,7 @@ watch(
           <span class="hint">{{ t('remote.share.diffsHint') }}</span>
         </span>
       </VCheckbox>
-      <VMessage v-if="error" severity="error" size="small" data-testid="share-session-error">{{ error }}</VMessage>
+      <VMessage v-if="error" severity="error" data-testid="share-session-error">{{ error }}</VMessage>
       <div class="actions">
         <VButton v-if="shared" :label="t('remote.share.stop')" severity="secondary" size="small" :disabled="busy" data-testid="share-session-stop" @click="stop" />
         <VButton :label="copied ? t('remote.share.copied') : shared ? t('remote.share.copy') : t('remote.share.start')" size="small" :disabled="busy" data-testid="share-session-copy" @click="copy" />

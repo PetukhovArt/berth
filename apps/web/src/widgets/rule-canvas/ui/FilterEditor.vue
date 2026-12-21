@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { filterOf, FILTER_OPS, flatFilter, type FilterJoin, type FilterRow } from '../../../entities/rule';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { Plus, Trash2 } from '../../../shared/ui/icons';
-import { VButton, VCheckbox, VInputText, VSelect, VSelectButton, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VCheckbox, VInputText, VSelect, VSelectButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 
 const props = defineProps<{ filter: unknown; label: string; errors?: readonly string[]; required?: boolean; testId: string }>();
 const emit = defineEmits<{ change: [filter: unknown] }>();
@@ -69,9 +69,9 @@ const typed = (event: Event) => (event.target as HTMLInputElement).value;
         <VSelect :model-value="row.op" class="op" :options="ops" option-label="label" option-value="value" :aria-label="t('rules.edit.filter.op')" data-testid="rule-filter-op" @update:model-value="setRow(index, { op: $event })" />
         <VInputText v-if="row.op !== 'exists'" :model-value="row.value" class="mono value" :placeholder="t('rules.edit.filter.value')" :aria-label="t('rules.edit.filter.value')" data-testid="rule-filter-value" @change="setRow(index, { value: typed($event) })" />
         <VCheckbox :model-value="row.not" :label="t('rules.edit.filter.not')" data-testid="rule-filter-not" @update:model-value="setRow(index, { not: $event === true })" />
-        <VButton v-tooltip="t('rules.edit.filter.remove')" text severity="secondary" size="small" :aria-label="t('rules.edit.filter.remove')" data-testid="rule-filter-remove" @click="removeRow(index)">
-          <template #icon><Trash2 :size="13" /></template>
-        </VButton>
+        <VIconButton :label="t('rules.edit.filter.remove')" data-testid="rule-filter-remove" @click="removeRow(index)">
+          <template #icon><Trash2 :size="14" /></template>
+        </VIconButton>
       </div>
       <VButton class="add" text size="small" :label="t('rules.edit.filter.add')" data-testid="rule-filter-add" @click="addRow">
         <template #icon><Plus :size="12" /></template>

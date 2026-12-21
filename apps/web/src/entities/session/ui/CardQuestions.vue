@@ -135,7 +135,7 @@ onBeforeUnmount(clearTimer);
       <template #leading><component :is="collapsed ? ChevronRight : ChevronDown" :size="14" /></template>
       <span class="head-line">
         <span class="label">{{ onDecisions ? t('attention.channel.request.form.decisions') : t('attention.channel.request.form.question') }}</span>
-        <span v-if="collapsed && active" class="peek">{{ active.question }}</span>
+        <span v-if="collapsed && active" class="peek vr-truncate">{{ active.question }}</span>
       </span>
       <template v-if="total > 0" #trailing><span class="count" data-testid="card-questions-count">{{ Math.min(step + 1, total + 1) }}/{{ total + 1 }}</span></template>
     </VRowButton>
@@ -192,7 +192,6 @@ onBeforeUnmount(clearTimer);
           <p v-if="decision.why" class="why">{{ decision.why }}</p>
           <VInputText
             :model-value="overrides[index] ?? ''"
-            size="small"
             class="override"
             :disabled="disabled"
             :placeholder="t('attention.channel.request.form.overridePlaceholder')"
@@ -248,11 +247,7 @@ onBeforeUnmount(clearTimer);
 }
 
 .peek {
-  min-width: 0;
-  overflow: hidden;
   color: var(--vr-color-text-subtle);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .count {

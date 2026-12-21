@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { VButton, VListbox, VMessage, VTag, isMotionEnabled, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VListbox, VTag, isMotionEnabled, vTooltip } from '../../../shared/ui/kit';
+import ErrorInline from '../../../shared/ui/ErrorInline.vue';
 import RichContent from '../../../shared/ui/rich-content/RichContent.vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { confluencePage, describeError, openUrl, reloadWhenRecovered, type ConfluencePage } from '../../../shared/api/connectors/api';
@@ -97,12 +98,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="scroller" class="page" data-testid="confluence-page" @scroll.passive="spy">
-    <VMessage v-if="error" class="error" severity="error" size="small" data-testid="confluence-page-error">
-      <span class="error-row">
-        <span class="error-text">{{ error }}</span>
-        <VButton :label="t('common.retry')" size="small" severity="secondary" @click="load" />
-      </span>
-    </VMessage>
+    <ErrorInline v-if="error" :message="error" data-testid="confluence-page-error" @retry="load" />
     <Skeleton v-else-if="loading" :rows="12" />
     <template v-else-if="page">
       <header class="head">
@@ -128,7 +124,7 @@ onBeforeUnmount(() => {
           <div class="toc-title">{{ t('confluence.page.contents') }}</div>
           <VListbox flat :model-value="String(activeIndex)" :options="tocOptions" :label="t('confluence.page.contents')" :filter="false" test-id="confluence-toc" @update:model-value="jumpTo">
             <template #option="{ option }">
-              <span v-tooltip.left="option.label" class="toc-item" :style="{ paddingLeft: `${((headings[Number(option.value)]?.level ?? 1) - 1) * 12}px` }">{{ option.label }}</span>
+              <span v-tooltip.left="option.label" class="toc-item vr-truncate" :style="{ paddingLeft: `${((headings[Number(option.value)]?.level ?? 1) - 1) * 12}px` }">{{ option.label }}</span>
             </template>
           </VListbox>
         </nav>
@@ -160,23 +156,6 @@ onBeforeUnmount(() => {
   gap: var(--vr-space-1);
   margin-bottom: var(--vr-space-2);
   font-size: var(--vr-font-size-xs);
-}
-
-.error {
-  margin: var(--vr-space-4);
-}
-
-.error-row {
-  display: flex;
-  align-items: center;
-  gap: var(--vr-space-3);
-  width: 100%;
-}
-
-.error-text {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .sep {
@@ -237,10 +216,6 @@ onBeforeUnmount(() => {
 }
 
 .toc-item {
-  min-width: 0;
-  overflow: hidden;
   font-size: var(--vr-font-size-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 </style>

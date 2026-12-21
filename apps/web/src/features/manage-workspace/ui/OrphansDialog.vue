@@ -67,7 +67,7 @@ async function resumeSession(session: string) {
 
 <template>
   <VDialog v-if="berth" :visible="true" modal dismissable-mask :header="t('agents.orphans.title')" :style="{ width: '46rem', maxWidth: '95vw' }" data-testid="orphans-dialog" @update:visible="emit('close')">
-    <VMessage v-if="loadError" severity="error" size="small" data-testid="orphans-error">{{ loadError }}</VMessage>
+    <VMessage v-if="loadError" severity="error" data-testid="orphans-error">{{ loadError }}</VMessage>
     <p v-else-if="loading" class="state" role="status">{{ t('common.loading') }}</p>
     <p v-else-if="!orphans.length" class="state" role="status" data-testid="orphans-empty">{{ t('agents.orphans.empty') }}</p>
     <ul v-else class="list">
@@ -76,7 +76,7 @@ async function resumeSession(session: string) {
           <span v-tooltip="orphan.name" class="name">{{ orphan.name }}</span>
           <span class="meta">
             <span class="kind">{{ orphan.kind }}</span>
-            <span v-tooltip="orphan.branch" class="branch">{{ orphan.branch }}</span>
+            <span v-tooltip="orphan.branch" class="branch vr-truncate">{{ orphan.branch }}</span>
             <time v-if="startedAt(orphan)">{{ startedAt(orphan) }}</time>
           </span>
         </div>
@@ -98,7 +98,7 @@ async function resumeSession(session: string) {
           :disabled="!targetOf(orphan.session_id) || resume.busy.value"
           @click="resumeSession(orphan.session_id)"
         />
-        <VMessage v-if="resume.error.value && resuming === orphan.session_id" class="failure" severity="error" size="small" data-testid="orphan-error">{{ resume.error.value }}</VMessage>
+        <VMessage v-if="resume.error.value && resuming === orphan.session_id" class="failure" severity="error" data-testid="orphan-error">{{ resume.error.value }}</VMessage>
       </li>
     </ul>
     <DialogActions class="actions" @cancel="emit('close')" />
@@ -151,11 +151,10 @@ async function resumeSession(session: string) {
   min-width: 0;
 }
 
-.name,
-.branch {
+.name {
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .name {

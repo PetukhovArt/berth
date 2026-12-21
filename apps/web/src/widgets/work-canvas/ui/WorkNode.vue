@@ -39,7 +39,7 @@ const aria = computed(() => [label.value, title.value, status.value].filter(Bool
   >
     <Handle type="target" :position="Position.Left" class="handle" :connectable="false" />
     <span class="key">{{ label }}<template v-if="data.kind === 'epic'"> · {{ t('work.epic') }}</template></span>
-    <span class="title">{{ title }}</span>
+    <span class="title vr-truncate">{{ title }}</span>
     <span v-if="status" class="status"><span v-if="data.turn" class="dot" aria-hidden="true" />{{ status }}</span>
     <Handle type="source" :position="Position.Right" class="handle" :connectable="false" />
   </div>
@@ -80,10 +80,7 @@ const aria = computed(() => [label.value, title.value, status.value].filter(Bool
 }
 
 .title {
-  overflow: hidden;
   font-size: var(--vr-font-size-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .status {

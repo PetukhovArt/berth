@@ -26,7 +26,7 @@ const actions = useCanvasActions();
       :data-at="`${data.at.seq}:${data.at.index}`"
       @click.stop="actions.insert($event, data.ruleKey, data.at)"
     >
-      <template #icon><Plus :size="11" /></template>
+      <template #icon><Plus :size="12" /></template>
     </VButton>
     <Handle type="source" :position="Position.Right" class="handle" :connectable="false" />
   </div>

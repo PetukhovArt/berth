@@ -92,7 +92,7 @@ for (const [sha, base] of pushedShas()) {
     } else {
       const scan = spawnSync(gitleaks(cleanClone), ['git', '--redact', '--no-banner', `--log-opts=${base}..${sha}`, '.'], { cwd: cleanClone, stdio: 'inherit', env: envOutsideTheHookRepo });
       if (scan.status !== 0) {
-        console.error(`ci-fast: gitleaks found a secret in ${base.slice(0, 8)}..${sha.slice(0, 8)}; CI's secrets job runs the same scan. A test fixture builds its fake token at runtime (GOTCHAS, SECRET FIXTURES).`);
+        console.error(`ci-fast: gitleaks found a secret in ${base.slice(0, 8)}..${sha.slice(0, 8)}; CI's secrets job runs the same scan. Build fake tokens in test fixtures at runtime.`);
         failed = true;
       }
     }

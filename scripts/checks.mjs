@@ -161,6 +161,19 @@ const run = async (command, env = {}) => {
 };
 const quoted = (list) => list.map((file) => `"${file}"`).join(' ');
 const lintable = files.filter((file) => /\.(vue|[cm]?[jt]s)$/.test(file));
+async function lintFiles(command) {
+  const errors = [];
+  let batch = [];
+  for (const file of lintable) {
+    if (process.platform === 'win32' && quoted(batch).length + file.length > 7500) {
+      errors.push(...await run(command + ' ' + quoted(batch)));
+      batch = [];
+    }
+    batch.push(file);
+  }
+  if (batch.length) errors.push(...await run(command + ' ' + quoted(batch)));
+  return errors;
+}
 const rust = files.filter((file) => file.endsWith('.rs'));
 const tauriTouched = files.some((file) => /^apps\/desktop\/src-tauri\/.*(\.rs|Cargo\.toml)$/.test(file));
 
@@ -175,8 +188,8 @@ const checks = [
   ['raw-duration', 'длительность движения бери из var(--vr-motion-…), в JS спрашивай isMotionEnabled(): сырые s/ms и smooth не выключаются настройкой ui.animations; исключения: statusAnimation.css и бесконечные spin/pulse', async () => scan(() => true, rawDuration)],
   ['raw-locale', 'даты, время и числа форматируй через formatDate/formatTime/formatNumber/formatRelative из apps/web/src/shared/lib/i18n: toLocale*String и new Intl.* берут язык ОС, а не ui.language', async () => scan(() => true, rawLocale)],
   ['raw-host-text', 'текст для пользователя из Rust отдавай кодом через host_text!(...), перевод живёт в apps/web в host.<code>: сырая строка не следует ui.language; исключения: tray.rs, merge_watch.rs, remote.rs, platform/linux.rs и bin/', async () => scan(() => true, rawHostText)],
-  ['stratum', 'исправь нарушение слоёв: stratum-lint explain <rule> подскажет как, правило не глуши', async () => (lintable.some((file) => file.startsWith('apps/web/')) ? run(`stratum-lint lint --format agent --files ${quoted(lintable)}`) : [])],
-  ['oxlint', 'исправь предупреждения oxlint, не отключай правило', async () => (lintable.length ? run(`oxlint --deny-warnings ${quoted(lintable)}`) : [])],
+  ['stratum', 'исправь нарушение слоёв: stratum-lint explain <rule> подскажет как, правило не глуши', async () => (lintable.some((file) => file.startsWith('apps/web/')) ? lintFiles('stratum-lint lint --format agent --files') : [])],
+  ['oxlint', 'исправь предупреждения oxlint, не отключай правило', () => lintFiles('oxlint --deny-warnings')],
   ['knip', 'удали неиспользуемый export, файл или зависимость', () => run('knip')],
   ['types', 'исправь ошибки типов', async () => (existsSync(DIFF_VERIFY) ? run(`node "${DIFF_VERIFY}"`, { VERIFY_SKIP_LINT: '1', VERIFY_SKIP_TESTS: '1' }) : [...(await run('pnpm -r --filter "...[HEAD]" --filter "!berth-apps" --if-present typecheck')), ...(files.some((file) => file.startsWith('scripts/')) ? await run('tsc -p .') : [])])],
   ['rustfmt', 'отформатируй: cargo fmt -p berth-desktop', async () => (await Promise.all(Array.from({ length: Math.ceil(rust.length / 50) }, (_, i) => run(`rustfmt --check --edition 2021 ${quoted(rust.slice(i * 50, i * 50 + 50))}`)))).flat()],

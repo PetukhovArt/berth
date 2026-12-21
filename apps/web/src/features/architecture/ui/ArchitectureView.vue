@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue';
 import { ExternalLink, LoaderCircle, RefreshCw, TriangleAlert } from '../../../shared/ui/icons';
-import { VButton, vTooltip } from '../../../shared/ui/kit';
+import { VButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { describeError, openUrl } from '../../../shared/api/connectors/api';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { architectureProgress, architectureRelease, architectureStart, type ArchitectureParams, type Progress, type Visualizer } from '../model/stratum';
@@ -85,10 +85,10 @@ onBeforeUnmount(() => {
 <template>
   <section class="arch" data-testid="architecture-view">
     <header class="bar">
-      <span class="hint" data-testid="architecture-hint">{{ t('forge.stratum.hint') }}</span>
-      <VButton v-tooltip="t('forge.stratum.retry')" size="small" severity="secondary" text :loading="loading" :aria-label="t('forge.stratum.retry')" data-testid="architecture-reload" @click="start">
+      <span class="hint vr-truncate" data-testid="architecture-hint">{{ t('forge.stratum.hint') }}</span>
+      <VIconButton :loading="loading" :label="t('forge.stratum.retry')" data-testid="architecture-reload" @click="start">
         <template #icon><RefreshCw :size="14" /></template>
-      </VButton>
+      </VIconButton>
       <VButton v-if="running" size="small" severity="secondary" :label="t('common.openInBrowser')" data-testid="architecture-open-browser" @click="openUrl(running.url)">
         <template #icon><ExternalLink :size="14" /></template>
       </VButton>
@@ -98,7 +98,7 @@ onBeforeUnmount(() => {
 
     <div v-else class="state" :role="failure ? 'alert' : 'status'" data-testid="architecture-state">
       <p v-if="failure" class="failure"><TriangleAlert :size="16" />{{ t('forge.stratum.failed') }}</p>
-      <p v-else class="phase" data-testid="architecture-phase"><LoaderCircle :size="16" class="spin" />{{ phaseLabel }}</p>
+      <p v-else class="phase" data-testid="architecture-phase"><LoaderCircle :size="16" class="vr-spin" />{{ phaseLabel }}</p>
       <pre v-if="failure" class="log failure-text" data-testid="architecture-error">{{ failure }}</pre>
       <pre v-else-if="progress.lines.length" class="log" data-testid="architecture-log">{{ progress.lines.slice(-12).join('\n') }}</pre>
       <VButton v-if="failure" size="small" severity="secondary" :label="t('forge.stratum.retry')" data-testid="architecture-retry" @click="start" />
@@ -126,12 +126,8 @@ onBeforeUnmount(() => {
 
 .hint {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .frame {
@@ -178,15 +174,5 @@ onBeforeUnmount(() => {
 
 .failure-text {
   color: var(--vr-color-danger);
-}
-
-.spin {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 </style>

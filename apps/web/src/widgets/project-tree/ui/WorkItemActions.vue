@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from 'vue';
 import { Archive, Ellipsis, ExternalLink, MessageSquare, Pin, RotateCcw } from '../../../shared/ui/icons';
-import { VBadge, VButton, VContextMenu, VMessage, VTag, vTooltip } from '../../../shared/ui/kit';
+import { VBadge, VContextMenu, VMessage, VTag, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { openUrl } from '../../../bridge';
 import { archiveAgent, call, openChannelFor, useAction } from '../../../entities/session';
@@ -39,23 +39,23 @@ const items = computed(() => {
   <template v-if="badge">
     <VTag v-if="epicLabel" class="epic" :value="epicLabel" severity="secondary" rounded data-testid="work-item-epic" />
     <VBadge v-tooltip="t('factory.group.count', { count: group.count })" :value="group.count" severity="secondary" size="small" data-testid="work-item-count" />
-    <VButton v-if="group.pinned" v-tooltip="pinLabel" class="icon" text severity="secondary" size="small" :aria-label="pinLabel" aria-pressed="true" data-testid="work-item-pin" @click="toggleWorkItemPin(group.key)">
+    <VIconButton v-if="group.pinned" class="icon" :label="pinLabel" aria-pressed="true" data-testid="work-item-pin" @click="toggleWorkItemPin(group.key)">
       <template #icon><Pin :size="14" /></template>
-    </VButton>
+    </VIconButton>
   </template>
   <template v-else>
-    <VButton v-if="!group.pinned" v-tooltip="pinLabel" class="icon" text severity="secondary" size="small" :aria-label="pinLabel" aria-pressed="false" data-testid="work-item-pin" @click="toggleWorkItemPin(group.key)">
+    <VIconButton v-if="!group.pinned" class="icon" :label="pinLabel" aria-pressed="false" data-testid="work-item-pin" @click="toggleWorkItemPin(group.key)">
       <template #icon><Pin :size="14" /></template>
-    </VButton>
-    <VButton v-tooltip="t('factory.group.actions')" class="icon" text severity="secondary" size="small" :aria-label="t('factory.group.actions')" aria-haspopup="menu" :loading="action.busy.value" data-testid="work-item-menu" @click="showMenu">
+    </VIconButton>
+    <VIconButton class="icon" :label="t('factory.group.actions')" aria-haspopup="menu" :loading="action.busy.value" data-testid="work-item-menu" @click="showMenu">
       <template #icon><Ellipsis :size="14" /></template>
-    </VButton>
+    </VIconButton>
     <VContextMenu ref="menu" :model="items">
       <template #item="{ item, props: itemProps }">
         <a v-bind="itemProps.action" :data-testid="`work-item-menu-${item.key}`"><component :is="item.glyph" :size="14" />{{ item.label }}</a>
       </template>
     </VContextMenu>
-    <VMessage v-if="action.error.value" class="inline" severity="error" size="small" data-testid="work-item-error">{{ action.error.value }}</VMessage>
+    <VMessage v-if="action.error.value" class="inline" severity="error" data-testid="work-item-error">{{ action.error.value }}</VMessage>
   </template>
 </template>
 

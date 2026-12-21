@@ -189,7 +189,7 @@ function finishLogin() {
 
 <template>
   <div class="profiles" data-testid="claude-profiles">
-    <VMessage v-if="error && !edit" severity="error" size="small">{{ t(`settings.claudeAccounts.${error}`) }}</VMessage>
+    <VMessage v-if="error && !edit" severity="error">{{ t(`settings.claudeAccounts.${error}`) }}</VMessage>
     <div v-for="profile in profiles" :key="profile.id" class="profile" data-testid="claude-profile-row">
       <b class="name">{{ profile.name }}</b>
       <div class="profile-main">
@@ -217,7 +217,7 @@ function finishLogin() {
           <span>{{ t('settings.claudeAccounts.gitHosts') }}</span>
           <MultiFilterSelect v-model="gitHosts" :options="hostOptions" :filter="hostOptions.length > 6" append-to="body" grouped :placeholder="t(requiresUnrestrictedConsent && !confirmedAnyHost ? 'settings.claudeAccounts.noAllowedHosts' : 'settings.claudeAccounts.anyGitHost')" :aria-label="t('settings.claudeAccounts.gitHosts')" data-testid="claude-profile-git-hosts" />
           <span class="scope">{{ t('settings.claudeAccounts.gitHostsHint') }}</span>
-          <VMessage v-if="requiresUnrestrictedConsent" severity="warn" size="small">
+          <VMessage v-if="requiresUnrestrictedConsent" severity="warn">
             <VCheckbox v-model="confirmedAnyHost" :label="t('settings.claudeAccounts.allowAnyGitHost')" data-testid="claude-profile-allow-any-git" />
           </VMessage>
         </label>
@@ -245,7 +245,7 @@ function finishLogin() {
             </template>
           </div>
         </details>
-        <VMessage v-if="error" severity="error" size="small">{{ t(`settings.claudeAccounts.${error}`) }}</VMessage>
+        <VMessage v-if="error" severity="error">{{ t(`settings.claudeAccounts.${error}`) }}</VMessage>
         <div v-if="edit?.id" class="profile-archive">
           <VButton type="button" size="small" severity="secondary" text :label="t('settings.subscriptionAccounts.archive')" :disabled="busy" data-testid="claude-profile-archive" @click="archiveProfile(edit.id, true)">
             <template #icon><Archive :size="14" aria-hidden="true" /></template>

@@ -24,8 +24,8 @@ const toggleLabel = computed(() => {
       <div class="head">
         <ol v-if="phases.length" class="phases" :aria-label="t('chat.plan.phases')" data-testid="conversation-plan-phases">
           <template v-for="(phase, index) in phases" :key="index">
-            <ChevronRight v-if="index" :size="11" class="sep" />
-            <li v-tooltip="phase.text" class="phase" :data-state="phase.state">{{ phase.text }}</li>
+            <ChevronRight v-if="index" :size="12" class="sep" />
+            <li v-tooltip="phase.text" class="phase vr-truncate" :data-state="phase.state">{{ phase.text }}</li>
           </template>
         </ol>
         <VButton v-if="plan.length" class="plan-toggle" :label="toggleLabel" :icon-pos="phone ? 'left' : 'right'" text severity="secondary" size="small" :aria-expanded="open" data-testid="conversation-plan-toggle" @click="open = !open">
@@ -37,10 +37,10 @@ const toggleLabel = computed(() => {
       </div>
       <ul v-if="open && plan.length" class="plan-items">
         <li v-for="(item, index) in plan" :key="index" class="plan-item" :data-state="item.state" data-testid="conversation-plan-item">
-          <Check v-if="item.state === 'done'" :size="13" class="plan-icon" />
-          <LoaderCircle v-else-if="item.state === 'doing'" :size="13" class="plan-icon" />
+          <Check v-if="item.state === 'done'" :size="14" class="plan-icon" />
+          <LoaderCircle v-else-if="item.state === 'doing'" :size="14" class="plan-icon" />
           <span v-else class="plan-ring" />
-          <span class="plan-text">{{ item.text }}</span>
+          <span class="plan-text vr-truncate">{{ item.text }}</span>
         </li>
       </ul>
     </div>
@@ -89,15 +89,11 @@ const toggleLabel = computed(() => {
 
 .phase {
   flex: 0 1 auto;
-  min-width: 0;
   height: 22px;
   padding: 0 10px;
-  overflow: hidden;
   font-size: var(--vr-font-size-control);
   line-height: 1.75;
   color: var(--vr-color-text-subtle);
-  white-space: nowrap;
-  text-overflow: ellipsis;
   border-radius: var(--vr-radius-full);
 }
 
@@ -182,10 +178,4 @@ const toggleLabel = computed(() => {
   border-radius: var(--vr-radius-full);
 }
 
-.plan-text {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 </style>

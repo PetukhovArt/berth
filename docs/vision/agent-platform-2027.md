@@ -1,6 +1,6 @@
 # Agent platform 2027
 
-Background for [VISION.md](../../VISION.md): an outside essay about where agent platforms are going, with a glossary of its terms. It describes the industry, not Berth; the Berth decisions it led to are in [the ADRs](../adr/README.md).
+This essay explores the future of agent platforms and defines the industry terms it uses. It informed the [Berth product vision](https://github.com/PetukhovArt/berth/wiki/VISION.md) and [architecture decisions](../adr/README.md).
 
 ## Glossary
 

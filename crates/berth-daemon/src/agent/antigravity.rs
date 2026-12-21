@@ -45,7 +45,7 @@ pub static PROFILE: Profile = Profile {
         mcp_over_acp: true,
         hooks: None,
         imports_hooks_of: &[],
-        plugins: false,
+        plugins: true,
     },
     catalog: &CatalogProfile {
         project_commands_dir: None,

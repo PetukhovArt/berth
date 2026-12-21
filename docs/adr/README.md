@@ -1,6 +1,6 @@
 # Architecture decisions
 
-Decisions that are hard to reverse and came out of a real choice. Each record has its context, the decision, the alternatives it rejected and the consequences. The direction they serve is in [VISION.md](../../VISION.md); the terms they use are defined there until the code has them, then in [GLOSSARY.md](../../GLOSSARY.md).
+Decisions that are hard to reverse and came out of a real choice. Each record has its context, the decision, the alternatives it rejected and the consequences. See the [product vision](https://github.com/PetukhovArt/berth/wiki/VISION.md) for direction and the [glossary](../../GLOSSARY.md) for terms.
 
 A new record takes the next number, starts as `Proposed` and becomes `Accepted` when the owner accepts the decision, which may be before the code exists. A record that a later one replaces says `Superseded by NNNN`. The date is in git.
 

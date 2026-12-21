@@ -5,7 +5,7 @@ import { tabIcons } from '../model/tabIcons';
 import { tabBadgeSeverity } from '../model/tabBadge';
 import { sidebarSearchRequests } from '../../../shared/model/sidebar';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
-import { VBadge, VButton, VContextMenu, VSelect, VSelectButton, VTag, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { VBadge, VButton, VContextMenu, VSelect, VSelectButton, VTag, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import ArchivedExternalRow from './ArchivedExternalRow.vue';
 import ArchivedRow from './ArchivedRow.vue';
 import EndedRow from './EndedRow.vue';
@@ -153,9 +153,9 @@ const moreItems = computed(() => {
     <label class="filter">
       <Search :size="14" class="filter-glyph" aria-hidden="true" />
       <UiInput ref="filterInput" class="filter-field vr-outline-field" size="small" v-model="treeQuery" v-tooltip="filterTitle" :placeholder="activeTab === 'sessions' ? t('common.search') : searchLabel" :aria-label="searchLabel" data-testid="tree-filter" @keydown.esc="clearFilter" />
-      <VButton v-if="treeQuery" class="icon filter-clear" text severity="secondary" size="small" :aria-label="t('workbench.clearFilter')" data-testid="tree-filter-clear" @click="clearFilterButton">
+      <VIconButton v-if="treeQuery" class="icon filter-clear" :label="t('workbench.clearFilter')" data-testid="tree-filter-clear" @click="clearFilterButton">
         <template #icon><X :size="14" /></template>
-      </VButton>
+      </VIconButton>
     </label>
     <SessionViewControls v-if="!embedded && activeTab === 'sessions'" :projects="projectOptions" />
     </div>
@@ -165,7 +165,7 @@ const moreItems = computed(() => {
           <VSelect class="compact-view" :model-value="activeTab" :options="tabOptions" option-label="label" option-value="value" :aria-label="t('workbench.workspaceView')" data-testid="workspace-view" @update:model-value="selectTab" />
           <VSelectButton variant="navigation" class="tabs-select" :model-value="activeTab" :options="tabOptions" :label="t('workbench.workspaceView')" @update:model-value="selectTab">
             <template #option="{ option }">
-              <component :is="tabIcons[option.value as keyof typeof tabIcons]" :size="13" class="tab-icon" />
+              <component :is="tabIcons[option.value as keyof typeof tabIcons]" :size="14" class="tab-icon" />
               <span class="tab-label">{{ option.label }}</span>
               <VBadge v-if="tabCount(option.value)?.count" :value="tabCount(option.value)?.count" :severity="tabBadgeSeverity(tabCount(option.value)!.tone)" plain :data-testid="`tree-tab-count-${option.value}`" />
             </template>
@@ -176,12 +176,12 @@ const moreItems = computed(() => {
     <div v-if="activeTab === 'sessions'" class="section-head" data-testid="project-tree-head">
         <SectionToggle v-if="treeShown" :label="t('workbench.tree')" :expanded="projectsOpen" :disabled="filtering" data-testid="project-tree-toggle" @click="treeProjectsCollapsed = !treeProjectsCollapsed" />
         <span class="section-actions">
-          <VButton v-if="moreItems.length" class="icon more" text severity="secondary" size="small" :aria-label="t('workbench.more')" aria-haspopup="menu" data-testid="tree-more" @click="moreMenu?.show($event)">
+          <VIconButton v-if="moreItems.length" class="icon more" :label="t('workbench.more')" aria-haspopup="menu" data-testid="tree-more" @click="moreMenu?.show($event)">
             <template #icon><Ellipsis :size="14" /></template>
-          </VButton>
-          <VButton v-if="addWorkspaceId" v-tooltip="t('agents.project.add')" class="icon" text severity="secondary" size="small" :aria-label="t('agents.project.add')" data-testid="project-add" @click="projectAdd?.openAdd()">
+          </VIconButton>
+          <VIconButton v-if="addWorkspaceId" class="icon" :label="t('agents.project.add')" data-testid="project-add" @click="projectAdd?.openAdd()">
             <template #icon><FolderPlus :size="14" /></template>
-          </VButton>
+          </VIconButton>
         </span>
       </div>
       <ProjectActions v-if="activeTab === 'sessions' && addWorkspaceId" ref="projectAdd" :workspace-id="addWorkspaceId" bare @added="treeProjectsCollapsed = false" />
@@ -214,7 +214,7 @@ const moreItems = computed(() => {
               <span v-if="data.item.draft" v-tooltip="t('forge.draft')" class="draft" :aria-label="t('forge.draft')" data-testid="tree-mr-draft"><GitPullRequestDraft :size="14" /></span>
               <span class="key">{{ numberLabel(data.item) }}</span>
               <VTag v-if="jiraRefs(data.review)" class="refs" :value="jiraRefs(data.review)" rounded data-testid="tree-mr-refs" />
-              <span class="title">{{ shownTitle(data.item) }}</span>
+              <span class="title vr-truncate">{{ shownTitle(data.item) }}</span>
             </span>
             <span v-if="data.verdict || data.review?.note || data.item.unresolved_threads || data.item.pipeline !== 'none'" class="meta" data-testid="tree-mr-meta">
               <VTag v-if="data.verdict" v-tooltip="verdictTitle(data.verdict, data.review?.note)" class="verdict" :value="verdictText(data.verdict)" :severity="data.verdict === 'pending' ? 'secondary' : 'success'" rounded data-testid="tree-mr-verdict" />
@@ -226,10 +226,10 @@ const moreItems = computed(() => {
           <span v-else-if="data?.issue" class="line" data-testid="tree-issue-row">
             <TypeIcon :type="data.issue.issue_type" />
             <span class="key">{{ data.issue.key }}</span>
-            <span class="title">{{ data.issue.summary }}</span>
+            <span class="title vr-truncate">{{ data.issue.summary }}</span>
           </span>
           <span v-else class="line">
-            <span class="title">{{ node.label }}</span>
+            <span class="title vr-truncate">{{ node.label }}</span>
           </span>
         </template>
         <template #row="{ node }">
@@ -253,8 +253,8 @@ const moreItems = computed(() => {
           <ArchivedRow v-else-if="node.kind === 'archived' && node.data?.session" :session="node.data.session" :where="node.data.where" />
           <ArchivedExternalRow v-else-if="node.kind === 'archived-external' && node.data?.external" :session="node.data.external" @open="(split) => node.data?.external && sessions.openExternal(node.data.external, split)" />
           <div v-else-if="node.kind === 'review-state' && node.data?.reviewState" v-tooltip="node.data.reviewState.error ?? undefined" class="review-state" :data-error="!!node.data.reviewState.error" role="status" data-testid="review-state">
-            <template v-if="node.data.reviewState.error"><TriangleAlert :size="12" /><span class="review-text">{{ node.data.reviewState.error }}</span></template>
-            <template v-else><RefreshCw :size="12" class="spin" /><span class="review-text">{{ node.label }}</span></template>
+            <template v-if="node.data.reviewState.error"><TriangleAlert :size="12" /><span class="review-text vr-truncate">{{ node.data.reviewState.error }}</span></template>
+            <template v-else><RefreshCw :size="12" class="vr-spin" /><span class="review-text vr-truncate">{{ node.label }}</span></template>
           </div>
           <ul v-else-if="node.kind === 'review-notes' && node.data?.notes" class="review-notes" :aria-label="node.label" data-testid="review-notes">
             <li v-for="(note, index) in node.data.notes" :key="index" v-tooltip="note.text"><b v-if="note.refs.length">{{ note.refs.join(', ') }}</b> {{ note.text }}</li>
@@ -272,9 +272,9 @@ const moreItems = computed(() => {
           <template v-if="node.kind === 'worktree' && node.data?.worktree">
             <OpenChannelAction v-if="node.data.projectName" :channel-key="channelKeyOf(node.data.projectName, node.data.worktree.branch)" variant="icon" />
             <MarkdownPicker :root="node.data.worktree.path" @open="sessions.openFile($event, { worktreeId: node.data.worktree.id })" />
-            <VButton v-tooltip="t('agents.newSession.action')" class="icon" text severity="secondary" size="small" :aria-label="t('agents.newSession.action')" data-testid="worktree-new-session" @click="startCreate(node.data.worktree.id, true)">
+            <VIconButton class="icon" :label="t('agents.newSession.action')" data-testid="worktree-new-session" @click="startCreate(node.data.worktree.id, true)">
               <template #icon><Plus :size="14" /></template>
-            </VButton>
+            </VIconButton>
           </template>
           <WorkItemActions v-else-if="node.kind === 'work-item' && node.data?.group" :group="node.data.group" />
           <WorkspaceActions v-else-if="node.kind === 'workspace' && node.data?.workspaceId" :workspace-id="node.data.workspaceId" />
@@ -429,16 +429,6 @@ const moreItems = computed(() => {
   background: var(--vr-color-nav-active);
 }
 
-.spin {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .scroll {
   flex: 1;
   min-height: 0;
@@ -447,7 +437,6 @@ const moreItems = computed(() => {
   overscroll-behavior: contain;
   padding: 0 var(--vr-space-1) var(--vr-space-2);
 }
-
 
 .kind-icon {
   flex: none;
@@ -564,10 +553,6 @@ const moreItems = computed(() => {
 
 .title {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .draft {
@@ -613,13 +598,6 @@ const moreItems = computed(() => {
 
 .review-state[data-error='true'] {
   color: var(--vr-color-danger);
-}
-
-.review-text {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .review-notes {

@@ -27,7 +27,7 @@ onMounted(() => void refreshHub());
     </div>
     <p v-else-if="state === 'legacy'" class="muted" data-testid="hub-admin-state-legacy">{{ t('hub.state.legacy') }}</p>
     <div v-else-if="state === 'incompatible' && incompatible" class="block" data-testid="hub-admin-state-incompatible">
-      <VMessage severity="warn" size="small" data-testid="hub-admin-incompatible">{{
+      <VMessage severity="warn" data-testid="hub-admin-incompatible">{{
         t(`hub.state.incompatible.${incompatible.update}`, {
           ours: incompatible.ours.version,
           oursProtocol: incompatible.ours.protocol,
@@ -40,13 +40,13 @@ onMounted(() => void refreshHub());
       </div>
     </div>
     <div v-else-if="state === 'pending'" class="block" data-testid="hub-admin-state-pending">
-      <VMessage severity="info" size="small">{{ t('hub.state.pending') }}</VMessage>
+      <VMessage severity="info">{{ t('hub.state.pending') }}</VMessage>
       <div>
         <VButton :label="t('common.refresh')" size="small" severity="secondary" :loading="refreshing" :disabled="refreshing" data-testid="hub-admin-pending-refresh" @click="refreshHub" />
       </div>
     </div>
     <div v-else-if="state === 'unreachable'" class="block" data-testid="hub-admin-state-unreachable">
-      <VMessage severity="error" size="small" data-testid="hub-admin-error">{{ t('hub.state.unreachable', { error: failure ?? '' }) }}</VMessage>
+      <VMessage severity="error" data-testid="hub-admin-error">{{ t('hub.state.unreachable', { error: failure ?? '' }) }}</VMessage>
       <div>
         <VButton :label="t('common.retry')" size="small" severity="secondary" :loading="refreshing" :disabled="refreshing" data-testid="hub-admin-retry" @click="refreshHub" />
       </div>

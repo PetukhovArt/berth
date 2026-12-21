@@ -29,7 +29,7 @@ const text = computed(() => {
   <div :key="itemId(target)" class="strip" data-testid="cr-watch-strip">
     <Eye :size="14" class="eye" />
     <span class="label">{{ t('attention.watch.strip', { label: numberLabel({ url, number: target.number }) }) }}</span>
-    <span class="text">{{ text }}</span>
+    <span class="text vr-truncate">{{ text }}</span>
     <VButton link size="small" :label="t('attention.watch.stop')" data-testid="cr-watch-stop" @click="stopWatching(target)" />
   </div>
 </template>
@@ -56,10 +56,6 @@ const text = computed(() => {
 
 .text {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
   color: var(--vr-color-text-muted);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 </style>

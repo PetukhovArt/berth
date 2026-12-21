@@ -23,18 +23,18 @@ const minutes = (ms: number) => Math.max(1, Math.round(ms / 60000));
 <template>
   <section class="access" data-testid="model-access-panel">
     <h2 class="title">{{ t('access.settings.title') }}</h2>
-    <VMessage v-if="access.failure.value" severity="error" size="small" data-testid="model-access-error">{{ access.failure.value }}</VMessage>
+    <VMessage v-if="access.failure.value" severity="error" data-testid="model-access-error">{{ access.failure.value }}</VMessage>
     <p v-else-if="!access.hubs.value" class="muted" role="status">{{ t('access.settings.loading') }}</p>
     <div v-for="entry in hubs" :key="entry.hub" class="hub" :data-testid="`model-access-hub-${entry.hub}`">
       <h3 class="head">{{ entry.hub === TEAM ? t('access.settings.team', { host: org?.host ?? '' }) : t('access.settings.personal') }}</h3>
       <p v-if="entry.hub !== TEAM" class="muted">{{ t('access.settings.personalHint') }}</p>
       <template v-if="!entry.models">
-        <VMessage severity="info" size="small" :data-testid="`model-access-none-${entry.hub}`">{{ t('access.settings.noView') }}</VMessage>
+        <VMessage severity="info" :data-testid="`model-access-none-${entry.hub}`">{{ t('access.settings.noView') }}</VMessage>
         <div><VButton :label="t('common.retry')" size="small" severity="secondary" @click="access.refresh" /></div>
       </template>
       <template v-else>
         <VMessage v-if="entry.ageMs !== null && entry.ageMs > STALE_MS" severity="warn" size="small" :data-testid="`model-access-stale-${entry.hub}`">{{ t('access.settings.stale', { minutes: minutes(entry.ageMs) }) }}</VMessage>
-        <VMessage v-if="entry.hub === TEAM && !entry.models.keepsSecrets && manages(entry)" severity="warn" size="small" data-testid="model-access-no-key">{{ t('access.settings.noKey') }}</VMessage>
+        <VMessage v-if="entry.hub === TEAM && !entry.models.keepsSecrets && manages(entry)" severity="warn" data-testid="model-access-no-key">{{ t('access.settings.noKey') }}</VMessage>
         <AccessPolicies v-if="entry.hub === TEAM" :hub="entry.hub" :models="entry.models" :workspaces="org?.workspaces ?? []" :manage="manages(entry)" :access="access" />
         <AccessAccounts :hub="entry.hub" :models="entry.models" :manage="manages(entry)" :access="access" />
         <HubUsage v-if="entry.models.accounts.length" :hub="entry.hub" />

@@ -126,7 +126,7 @@ async function submit(createMissing = false) {
       </div>
       <span v-if="invalidPath" :id="validationId" class="hint" data-testid="project-path-validation">{{ t('agents.project.absolutePath') }}</span>
       <span v-else class="hint">{{ t('agents.project.addFolderHint') }}</span>
-      <VMessage v-if="error" severity="error" size="small" data-testid="project-error">{{ error }}</VMessage>
+      <VMessage v-if="error" severity="error" data-testid="project-error">{{ error }}</VMessage>
       <VButton v-if="canCreateMissing" type="button" :label="t('agents.project.createAndAdd')" size="small" severity="secondary" :disabled="busy" data-testid="project-create-missing" @click="submit(true)" />
     </form>
   </VDialog>

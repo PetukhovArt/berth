@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue';
 import { CheckCircle2, Minus, RefreshCw } from '../../../shared/ui/icons';
-import { VButton, VCheckbox, VDialog, VMessage, VMiddleTruncate, VTag, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VCheckbox, VDialog, VMessage, VMiddleTruncate, VTag, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { candidates, cleanupDiff, cleanupOpen, measureSizes, removeCandidates, removeResults as results, removing, scanError, scanned, scanNow, scanning, sizes, type Candidate } from '../model/state';
@@ -153,22 +153,22 @@ function removeSelected() {
   >
     <template #header>
       <span class="p-dialog-title">{{ t('cleanup.title') }}</span>
-      <VButton v-if="busy" class="hide" text size="small" severity="secondary" :aria-label="t('cleanup.hide')" data-testid="cleanup-hide" @mousedown.stop @click="cleanupOpen = false">
-        <template #icon><Minus :size="18" /></template>
-      </VButton>
+      <VIconButton v-if="busy" class="hide" :label="t('cleanup.hide')" data-testid="cleanup-hide" @mousedown.stop @click="cleanupOpen = false">
+        <template #icon><Minus :size="16" /></template>
+      </VIconButton>
     </template>
     <div class="top">
       <p v-if="hasList" class="intro">{{ t('cleanup.intro') }}</p>
       <span class="when">
         <span v-if="scanned">{{ t('cleanup.scannedAt', { when: formatRelative(scanned.at) }) }}</span>
-        <VButton v-tooltip="t('cleanup.rescan')" class="icon" text severity="secondary" size="small" :aria-label="t('cleanup.rescan')" :disabled="scanning || busy" data-testid="cleanup-rescan" @click="scanNow">
-          <template #icon><RefreshCw :size="14" :class="{ spin: scanning }" /></template>
-        </VButton>
+        <VIconButton class="icon" :label="t('cleanup.rescan')" :disabled="scanning || busy" data-testid="cleanup-rescan" @click="scanNow">
+          <template #icon><RefreshCw :size="14" :class="{ 'vr-spin': scanning }" /></template>
+        </VIconButton>
       </span>
     </div>
-    <VMessage v-if="scanError" severity="error" size="small" data-testid="cleanup-error">{{ scanError }}</VMessage>
+    <VMessage v-if="scanError" severity="error" data-testid="cleanup-error">{{ scanError }}</VMessage>
     <p v-if="scanning && !candidates.length" class="state" role="status">{{ t('cleanup.scanning') }}</p>
-    <div v-else-if="!hasList && !scanError" class="empty" role="status" data-testid="cleanup-empty">
+    <div v-else-if="!hasList && !scanError" class="empty vr-empty" role="status" data-testid="cleanup-empty">
       <CheckCircle2 :size="28" />
       <strong class="empty-title">{{ t('cleanup.empty') }}</strong>
       <span>{{ t('cleanup.emptyHint') }}</span>
@@ -190,7 +190,7 @@ function removeSelected() {
             />
             <VMiddleTruncate v-tooltip="candidate.path" class="name" :text="candidate.name" />
             <VTag class="chip" :value="t(`cleanup.category.${candidate.category}`)" :severity="chipSeverity(candidate.category)" rounded :data-category="candidate.category" />
-            <span v-tooltip="reasonOf(candidate)" class="reason" data-testid="cleanup-reason">{{ reasonOf(candidate) }}</span>
+            <span v-tooltip="reasonOf(candidate)" class="reason vr-truncate" data-testid="cleanup-reason">{{ reasonOf(candidate) }}</span>
             <span class="size" data-testid="cleanup-size">{{ sizeOf(candidate) }}</span>
             <span v-if="detailsOf(candidate).length" class="details">
               <span v-for="detail in detailsOf(candidate)" :key="detail" class="detail">{{ detail }}</span>
@@ -202,8 +202,8 @@ function removeSelected() {
         </li>
       </ul>
     </section>
-    <VMessage v-if="removedCount && !busy" severity="success" size="small" data-testid="cleanup-removed">{{ t('cleanup.removed', { count: removedCount }) }}</VMessage>
-    <VMessage v-for="failure in failures" :key="failure.key" severity="error" size="small" data-testid="cleanup-failure">{{ t('cleanup.failed', { name: failure.name, message: failure.error ?? '' }) }}</VMessage>
+    <VMessage v-if="removedCount && !busy" severity="success" data-testid="cleanup-removed">{{ t('cleanup.removed', { count: removedCount }) }}</VMessage>
+    <VMessage v-for="failure in failures" :key="failure.key" severity="error" data-testid="cleanup-failure">{{ t('cleanup.failed', { name: failure.name, message: failure.error ?? '' }) }}</VMessage>
     <template #footer>
       <DialogActions :confirm-label="hasList ? t('cleanup.removeSelected') : undefined" danger focus="cancel" :busy="busy" :disabled="!picked.length || scanning" cancel-testid="cleanup-cancel" confirm-testid="cleanup-remove" @cancel="cleanupOpen = false" @confirm="removeSelected">
         <template v-if="hasList" #start>
@@ -248,16 +248,6 @@ function removeSelected() {
   margin-left: auto;
 }
 
-.spin {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .state {
   margin: 0;
   color: var(--vr-color-text-muted);
@@ -269,9 +259,6 @@ function removeSelected() {
   align-items: center;
   gap: var(--vr-space-1);
   padding: var(--vr-space-6) 0;
-  font-size: var(--vr-font-size-sm);
-  color: var(--vr-color-text-muted);
-  text-align: center;
 }
 
 .empty-title {
@@ -348,11 +335,7 @@ function removeSelected() {
 
 .reason {
   grid-column: 4;
-  min-width: 0;
-  overflow: hidden;
   text-align: right;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .details {

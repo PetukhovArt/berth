@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { Plus, Trash2 } from '../../../shared/ui/icons';
-import { VButton, VInputText, VSelect, VSelectButton, VToggleButton, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VInputText, VSelect, VSelectButton, VToggleButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { ERROR_KINDS, ROUTE_KINDS, STATUSES, closeOf, conditionRow, depthOf, newCondition, groupRows, insertRows, removeRows, type Condition, type ConditionList, type ConditionType, type GroupOp, type Row } from '../model/conditionRows';
 
@@ -70,7 +70,7 @@ const models = (value: string | undefined) =>
           <span class="bracket">( {{ t('router.group') }}</span>
         </template>
         <template v-else-if="row.type === 'opaque'">
-          <code v-tooltip="t('router.kept')" class="raw" data-testid="router-opaque">{{ JSON.stringify(row.raw) }}</code>
+          <code v-tooltip="t('router.kept')" class="raw vr-truncate" data-testid="router-opaque">{{ JSON.stringify(row.raw) }}</code>
         </template>
         <template v-else>
           <VSelect :model-value="row.condition.type" :options="typeOptions" option-label="label" option-value="value" class="type" data-testid="router-condition-type" @update:model-value="changeType(index, row, $event)" />
@@ -98,9 +98,9 @@ const models = (value: string | undefined) =>
             @update:model-value="setCondition(index, row, { ...row.condition, values: $event as string[] })"
           />
         </template>
-        <VButton size="small" text severity="secondary" :aria-label="t('router.remove')" data-testid="router-row-remove" @click="remove(index)">
+        <VIconButton :label="t('router.remove')" data-testid="router-row-remove" @click="remove(index)">
           <template #icon><Trash2 :size="14" /></template>
-        </VButton>
+        </VIconButton>
       </template>
     </div>
     <div class="add">
@@ -145,9 +145,6 @@ const models = (value: string | undefined) =>
 
 .raw {
   max-width: 28rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .chips,

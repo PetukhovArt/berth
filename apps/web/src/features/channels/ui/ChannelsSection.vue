@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
 import { ChevronRight, Ellipsis, MessageSquare, Plus, SquareTerminal, Users } from '../../../shared/ui/icons';
-import { useIsPhone, VBadge, VButton, VCheckbox, VContextMenu, VInputText, VMessage, VRowButton, vTooltip } from '../../../shared/ui/kit';
+import { useIsPhone, VBadge, VButton, VCheckbox, VContextMenu, VInputText, VMessage, VRowButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import SectionToggle from '../../../shared/ui/SectionToggle.vue';
 import ConfirmPopover from '../../../shared/ui/ConfirmPopover.vue';
 import { createChannel, deleteChannel, describeError, dismissLocalChannelsNotice, isActive, leaveChannel, openChannel, openLocalChannel, useBerth, useChannels, useHubAdmin, useLocalChannels, useMay, useOpenQuestions, type ChannelSummary } from '../../../entities/session';
@@ -151,29 +151,29 @@ async function create() {
       <SectionToggle :label="t('attention.channels.title')" :expanded="open" :aria-disabled="filtering" :aria-label="t('attention.channels.toggle')" data-testid="channels-toggle" @click="toggle">
         <VBadge v-if="shown.length" :value="shown.length" severity="secondary" size="small" />
       </SectionToggle>
-      <VButton v-if="onHub" v-tooltip="t('attention.channels.add')" size="small" text severity="secondary" :aria-label="t('attention.channels.add')" data-testid="channels-add" @click="startForm">
+      <VIconButton v-if="onHub" :label="t('attention.channels.add')" data-testid="channels-add" @click="startForm">
         <template #icon><Plus :size="14" /></template>
-      </VButton>
+      </VIconButton>
     </div>
     <template v-if="open">
       <form v-if="form && onHub" class="form" data-testid="channels-form" @submit.prevent="create">
         <VInputText ref="nameInput" v-model="name" autocomplete="off" :aria-label="t('attention.channels.name')" :placeholder="t('attention.channels.namePlaceholder')" :disabled="saving" data-testid="channels-name" @keydown.esc="form = false" />
         <VCheckbox v-if="isAdmin" v-model="shared" v-tooltip="t('attention.channels.sharedHint')" :label="t('attention.channels.shared')" :disabled="saving" data-testid="channels-shared" />
-        <VMessage v-if="error" severity="error" size="small" data-testid="channels-error">{{ error }}</VMessage>
+        <VMessage v-if="error" severity="error" data-testid="channels-error">{{ error }}</VMessage>
         <div class="actions">
           <VButton type="submit" :label="t('attention.channels.create')" size="small" :loading="saving" :disabled="!name.trim() || saving" data-testid="channels-create" />
           <VButton :label="t('common.cancel')" size="small" severity="secondary" text :disabled="saving" data-testid="channels-cancel" @click="form = false" />
         </div>
       </form>
-      <VMessage v-if="notice && !filtering" class="notice" severity="info" size="small" data-testid="channels-local-notice">
+      <VMessage v-if="notice && !filtering" class="notice" severity="info" data-testid="channels-local-notice">
         <span>{{ t('attention.channels.local.notice', { hub: notice, count: localChannels.length }) }}</span>
         <span class="notice-actions">
           <VButton v-if="!phone" link size="small" :label="t('attention.channels.local.show')" data-testid="channels-local-notice-show" @click="showLocal" />
           <VButton text size="small" severity="secondary" :label="t('attention.channels.local.dismiss')" data-testid="channels-local-notice-dismiss" @click="dismissLocalChannelsNotice" />
         </span>
       </VMessage>
-      <VMessage v-if="rowError" class="row-error" severity="error" size="small" data-testid="channels-row-error">{{ rowError }}</VMessage>
-      <div v-for="channel in shown" :key="channel.key" class="item">
+      <VMessage v-if="rowError" class="row-error" severity="error" data-testid="channels-row-error">{{ rowError }}</VMessage>
+      <div v-for="channel in shown" :key="channel.key" class="item vr-reveal-host">
         <VRowButton v-tooltip="channel.shared ? `${channel.key} · ${t('attention.channels.sharedHint')}` : channel.key" :data-testid="`channel-row-${channel.key}`" @click="openChannel(channel.key)">
           <template #leading>
             <Users v-if="channel.shared" :size="14" class="row-icon" />
@@ -182,9 +182,9 @@ async function create() {
           <span :class="{ unread: channel.unread > 0 }"># {{ channel.key }}</span>
           <template v-if="channel.unread > 0" #trailing><VBadge class="badge" :value="channel.unread" severity="secondary" size="small" /></template>
         </VRowButton>
-        <VButton v-if="hasActions(channel)" class="more" size="small" text severity="secondary" :aria-label="t('attention.channels.actions')" aria-haspopup="menu" :data-testid="`channel-menu-${channel.key}`" @click="showMenu($event, channel)">
+        <VIconButton v-if="hasActions(channel)" class="more vr-reveal" :label="t('attention.channels.actions')" aria-haspopup="menu" :data-testid="`channel-menu-${channel.key}`" @click="showMenu($event, channel)">
           <template #icon><Ellipsis :size="14" /></template>
-        </VButton>
+        </VIconButton>
       </div>
       <VRowButton v-if="hidden > 0" class="rest" density="compact" :aria-expanded="all" data-testid="channels-rest" @click="all = !all">
         {{ all ? t('attention.channels.fewer') : t('attention.channels.more', { count: hidden }) }}
@@ -260,12 +260,6 @@ async function create() {
   position: absolute;
   top: 3px;
   right: var(--vr-space-1);
-  opacity: 0;
-}
-
-.item:hover .more,
-.more:focus-visible {
-  opacity: 1;
 }
 
 .item:hover .badge {

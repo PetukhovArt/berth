@@ -87,9 +87,9 @@ function finishAdding() {
       data-testid="titlebar-workspace"
       @click="toggle"
     >
-      <Layers v-if="props.compact" :size="15" />
+      <Layers v-if="props.compact" :size="16" />
       <Users v-else-if="openTeam" class="mark" :size="12" :stroke-width="1.8" data-testid="titlebar-workspace-team" />
-      <span v-if="!props.compact" class="name">{{ name }}</span>
+      <span v-if="!props.compact" class="name vr-truncate">{{ name }}</span>
       <ChevronDown v-if="!props.compact" :size="12" :stroke-width="1.8" />
     </VButton>
     <VPopover v-if="!phone" ref="popover">
@@ -120,10 +120,4 @@ function finishAdding() {
   color: var(--vr-color-text-muted);
 }
 
-.name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 </style>

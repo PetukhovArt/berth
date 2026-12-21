@@ -25,7 +25,7 @@ const label = computed(() => (props.data.end ? t('rules.edit.addAtEnd') : t('rul
     :data-at="`${data.at.seq}:${data.at.index}`"
     @click.stop="actions.insert($event, data.ruleKey, data.at)"
   >
-    <template #icon><Plus :size="10" :stroke-width="2.4" /></template>
+    <template #icon><Plus :size="12" :stroke-width="2.4" /></template>
   </VButton>
 </template>
 
