@@ -55,6 +55,7 @@ const status = computed(() => {
   border-radius: var(--vr-radius-lg);
   box-shadow: var(--vr-shadow-popover);
   transform: translateX(-50%);
+  pointer-events: none;
 }
 
 .mic {
@@ -83,5 +84,6 @@ const status = computed(() => {
 
 .off {
   flex: none;
+  pointer-events: auto;
 }
 </style>

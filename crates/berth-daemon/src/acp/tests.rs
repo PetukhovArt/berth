@@ -490,11 +490,12 @@ async fn last_acp_context_is_restored_only_for_its_session_profile_and_model() {
     })
     .await
     .unwrap();
-    let expected = Some(ContextFill {
+    let sample = ContextFill {
         used: 182,
         size: 1_000,
         ..ContextFill::default()
-    });
+    };
+    let expected = Some(sample);
 
     let replaced = daemon.acp.get(&agent).unwrap();
     daemon.acp.kill(&agent);
@@ -600,13 +601,7 @@ async fn last_acp_context_is_restored_only_for_its_session_profile_and_model() {
     let seed = || {
         daemon
             .store
-            .remember_acp_context(
-                &agent,
-                "antigravity",
-                "mock-1",
-                "observed-model",
-                expected.unwrap(),
-            )
+            .remember_acp_context(&agent, "antigravity", "mock-1", "observed-model", sample)
             .unwrap()
     };
 

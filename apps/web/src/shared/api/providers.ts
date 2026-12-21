@@ -1,5 +1,6 @@
 import { shallowRef, watch, type Ref, type ShallowRef } from 'vue';
 import { hasBackend, invoke, isDesktop } from '../../bridge';
+import type { AiKind } from './connectors/types';
 
 export type ProfileQuotaConfig = { source: 'none' | 'omnistat'; url: string; dailyLimitUsd?: number | null };
 
@@ -15,7 +16,10 @@ export const profileFamily = (id: string): 'claude' | SubscriptionFamily | null 
     : /^antigravity-profile-[0-9a-hjkmnp-tv-z]{26}$/.test(id) ? 'antigravity' : null;
 export const isNamedProfile = (id: string) => profileFamily(id) !== null;
 
-const OFFERED_AGENT_IDS: ReadonlySet<string> = new Set(['claude', 'codex', 'grok', 'antigravity']);
+const DEFAULT_SUBSCRIPTION_ACCOUNT = new Map<string, AiKind>([['claude', 'claude'], ['codex', 'codex'], ['grok', 'grok_build'], ['antigravity', 'antigravity']]);
+export const defaultSubscriptionAccountOf = (id: string) => DEFAULT_SUBSCRIPTION_ACCOUNT.get(id);
+export const isDefaultSubscriptionAccount = (kind: AiKind) => [...DEFAULT_SUBSCRIPTION_ACCOUNT.values()].includes(kind);
+const OFFERED_AGENT_IDS: ReadonlySet<string> = new Set(DEFAULT_SUBSCRIPTION_ACCOUNT.keys());
 
 export function isOfferedProvider(provider: Provider): boolean {
   return isNamedProfile(provider.id) || OFFERED_AGENT_IDS.has(provider.id) || (provider.acp && !provider.built_in);

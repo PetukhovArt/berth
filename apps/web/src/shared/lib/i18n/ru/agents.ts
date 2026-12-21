@@ -29,6 +29,7 @@ export const agents: Translation<typeof en> = {
     unreadReply: 'непрочитанный ответ',
   },
   route: {
+    defaultAccount: 'Основной аккаунт',
     openShort: 'Сменить агента',
     profile: 'Профиль',
     selectProfile: 'Выбрать профиль агента',

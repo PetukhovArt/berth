@@ -22,20 +22,16 @@ impl Daemon {
             .context("Another profile switch is already in progress")?;
         let source = self.switchable_chat(id)?;
         let config = Config::load().providers;
-        ensure!(
-            AgentKind::is_named_profile(provider)
-                && !config.archived_subscription_profiles.contains(provider)
-                && source.acp_provider.as_deref() != Some(provider),
-            host_text!(
-                "daemon.switchChatProfile",
-                "Choose another active agent profile"
-            )
-        );
-        let profile = providers::resolve_enabled(&config, provider)?;
+        let current = source
+            .acp_provider
+            .as_deref()
+            .unwrap_or(source.kind.as_str());
+        let profile = handoff_profile(&config, current, provider)?;
+        let target = AgentKind::of_provider(&profile.id);
         let model = clean_model(model)?;
         let effort = clean_model(effort)?;
         let prompt = self.handoff_context(&source, None).await?;
-        let spec = self.sibling_spec(id, Some(AgentKind::of_provider(provider)), &prompt, None)?;
+        let spec = self.sibling_spec(id, Some(target), &prompt, None)?;
         let created = self
             .create_acp_agent(
                 spec.worktree,
@@ -61,7 +57,7 @@ impl Daemon {
         .and_then(|result| result);
         let prepared = readiness
             .and_then(|_| self.switchable_chat(id))
-            .and_then(|_| self.store.set_routed_from(next, id).map_err(Into::into));
+            .and_then(|_| self.store.set_routed_from(next, id));
         if let Err(error) = prepared {
             let _ = self.delete_agent(next);
             return Err(error.context("Could not switch to the selected profile"));
@@ -98,5 +94,70 @@ impl Daemon {
             host_text!("daemon.waitForTurnEnd", "wait for the turn to end")
         );
         Ok(source)
+    }
+}
+
+fn handoff_profile(
+    config: &providers::ProvidersConfig,
+    current: &str,
+    requested: &str,
+) -> Result<providers::AcpProvider> {
+    let target = AgentKind::of_provider(requested);
+    let profile = if AgentKind::is_named_profile(requested) {
+        (!config.archived_subscription_profiles.contains(requested))
+            .then(|| providers::resolve_enabled(config, requested))
+            .transpose()?
+    } else {
+        providers::default_chat(config, target).filter(|profile| profile.id == requested)
+    };
+    profile
+        .filter(|profile| profile.id != current)
+        .with_context(|| {
+            host_text!(
+                "daemon.switchChatProfile",
+                "Choose another active agent profile"
+            )
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FIRST: &str = "claude-profile-00000000000000000000000001";
+    const SECOND: &str = "claude-profile-00000000000000000000000002";
+
+    #[test]
+    fn subscription_handoff_selects_exact_default_and_other_named_account() {
+        let mut config = providers::ProvidersConfig::default();
+        config.claude_profiles.insert(FIRST.into(), "First".into());
+        config
+            .claude_profiles
+            .insert(SECOND.into(), "Second".into());
+        for (current, requested) in [
+            ("claude", "codex"),
+            (FIRST, "claude"),
+            (FIRST, SECOND),
+            ("claude", SECOND),
+        ] {
+            assert_eq!(
+                handoff_profile(&config, current, requested).unwrap().id,
+                requested
+            );
+        }
+        assert!(handoff_profile(&config, FIRST, FIRST).is_err());
+        assert!(handoff_profile(&config, "claude", "claude").is_err());
+        assert!(handoff_profile(&config, "claude", "opencode").is_err());
+    }
+
+    #[test]
+    fn subscription_handoff_rejects_disabled_or_unconfigured_accounts() {
+        let mut config = providers::ProvidersConfig::default();
+        config.acp.entry("codex".into()).or_default().enabled = Some(false);
+        config.claude_profiles.insert(FIRST.into(), "First".into());
+        config.archived_subscription_profiles.insert(FIRST.into());
+        for requested in ["codex", FIRST, SECOND] {
+            assert!(handoff_profile(&config, "claude", requested).is_err());
+        }
     }
 }

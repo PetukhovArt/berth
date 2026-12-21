@@ -5,15 +5,18 @@ import { ArrowLeftRight } from '../../../shared/ui/icons';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { toggleAt, type MenuAction } from '../../../shared/lib/menuAction';
-import { isNamedProfile, loadedProviders, profileFamily, type Provider, useClaudeProjectOrigin, selectableChatProviders } from '../../../shared/api/providers';
+import { defaultSubscriptionAccountOf, getClaudeProfileStatus, getSubscriptionProfileStatus, isClaudeProfile, isNamedProfile, loadedProviders, profileFamily, refreshClaudeProfile, refreshSubscriptionProfile, selectableChatProviders, useClaudeProjectOrigin, type Provider } from '../../../shared/api/providers';
+import { useAiAccounts } from '../../../shared/api/connectors/ai';
 import { openSettings } from '../../../shared/model/nav';
-import { continueChatIn, describeError, entitySessionRef, LaunchChoiceSelect, useLaunchOptions, useSessionDock } from '../../../entities/session';
+import { continueChatIn, describeError, entitySessionRef, LaunchChoiceSelect, useLaunchOptions, useSessionDock, type ProviderError } from '../../../entities/session';
 
-const props = defineProps<{ agentId: string; currentProfile: string | null; repoPath: string | null; canSwitch: boolean }>();
+const props = defineProps<{ agentId: string; currentProfile: string; repoPath: string | null; canSwitch: boolean; error?: ProviderError | null }>();
 const dock = useSessionDock();
+const ai = useAiAccounts();
 const origin = useClaudeProjectOrigin(computed(() => props.repoPath));
 const profiles = ref<readonly Provider[]>([]);
 const profileId = ref<string | null>(null);
+const verifiedNamed = ref(new Set<string>());
 const loading = ref(false);
 const busy = ref(false);
 const failure = ref<string | null>(null);
@@ -21,44 +24,67 @@ const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
 const { family, model, effort } = useLaunchOptions(profileId);
 const byFamily = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity' } as const;
 
+function signedIn(id: string): boolean {
+  if (isClaudeProfile(id)) {
+    const status = getClaudeProfileStatus(id);
+    return status?.signed_in === true || status?.gateway_configured === true;
+  }
+  if (isNamedProfile(id)) return getSubscriptionProfileStatus(id)?.signed_in === true;
+  const account = defaultSubscriptionAccountOf(id);
+  return !!account && ai.accounts.value.some(({ kind, status }) => kind === account && status === 'signed_in');
+}
+
 const profileOptions = computed(() =>
-  selectableChatProviders(profiles.value, origin.value)
-    .filter(({ id }) => isNamedProfile(id))
-    .map((profile) => {
-      const kind = profileFamily(profile.id)!;
-      return {
-        label: `${byFamily[kind]} · ${profile.name}`,
-        value: profile.id,
-        kind,
-        disabled: profile.id === props.currentProfile || profile.found === false,
-      };
-    }),
+  selectableChatProviders(profiles.value, origin.value).flatMap((profile) => {
+    if (profile.id === props.currentProfile || profile.found === false || !signedIn(profile.id)) return [];
+    const namedFamily = profileFamily(profile.id);
+    const kind = namedFamily ?? (profile.built_in && profile.on_by_default ? profile.id as keyof typeof byFamily : null);
+    if (!kind || !Object.hasOwn(byFamily, kind) || (namedFamily ? !verifiedNamed.value.has(profile.id) : profile.found !== true)) return [];
+    const accountLabel = namedFamily ? profile.name : t('agents.route.defaultAccount');
+    const label = [byFamily[kind], accountLabel].join(' · ');
+    return [{ label, value: profile.id, kind }];
+  }),
 );
 
-const selected = computed(() => profileOptions.value.find(({ value, disabled }) => value === profileId.value && !disabled));
-const hasAvailable = computed(() => profileOptions.value.some(({ disabled }) => !disabled));
+const selected = computed(() => profileOptions.value.find(({ value }) => value === profileId.value));
+const hasAvailable = computed(() => profileOptions.value.length > 0);
+const errorText = computed(() => props.error ? [t(`agents.route.errorKind.${props.error.kind}`), props.error.message].join(': ') : null);
 const item = computed<MenuAction>(() => ({
   label: t('agents.route.openShort'),
+  hint: errorText.value ?? undefined,
   icon: ArrowLeftRight,
   testid: 'session-menu-route',
   run: (anchor) => toggleAt(popover.value, anchor),
 }));
 defineExpose({ item });
 
+let loadId = 0;
 async function opened() {
+  const request = ++loadId;
   profileId.value = null;
   failure.value = null;
+  profiles.value = [];
+  verifiedNamed.value = new Set();
   loading.value = true;
   try {
-    profiles.value = await loadedProviders();
+    const [available] = await Promise.all([loadedProviders(), ai.load()]);
+    const named = available.filter(({ id, found, enabled, archived }) => id !== props.currentProfile && isNamedProfile(id) && enabled && !archived && found !== false);
+    const checked = await Promise.allSettled(named.map(async ({ id }) => {
+      await (isClaudeProfile(id) ? refreshClaudeProfile : refreshSubscriptionProfile)(id);
+      return id;
+    }));
+    if (request === loadId) {
+      verifiedNamed.value = new Set(checked.flatMap(result => result.status === 'fulfilled' ? [result.value] : []));
+      profiles.value = available;
+    }
   } finally {
-    loading.value = false;
+    if (request === loadId) loading.value = false;
   }
 }
 
 async function submit() {
   const profile = selected.value;
-  if (busy.value || !profile || !props.canSwitch) return;
+  if (busy.value || loading.value || !profile || !props.canSwitch) return;
   busy.value = true;
   failure.value = null;
   try {
@@ -79,11 +105,12 @@ watch(() => props.agentId, () => popover.value?.hide());
   <VPopover ref="popover" @show="opened">
     <form class="form" data-testid="route-form" :aria-label="t('agents.route.openShort')" @submit.prevent="submit">
       <header class="heading">{{ t('agents.route.openShort') }}</header>
+      <VMessage v-if="errorText" severity="warn" size="small" data-testid="route-provider-error">{{ errorText }}</VMessage>
       <p class="hint">{{ t('agents.route.profileHandoffHint') }}</p>
       <VMessage v-if="!canSwitch" severity="info" size="small">{{ t('agents.route.profileBusy') }}</VMessage>
       <div v-if="loading || profileOptions.length" class="field">
         <span v-if="selected">{{ t('agents.route.profile') }}</span>
-        <VSelect v-model="profileId" :options="profileOptions" option-label="label" option-value="value" option-disabled="disabled" :loading="loading" :disabled="busy" append-to="self" :placeholder="t('agents.route.selectProfile')" :aria-label="t('agents.route.selectProfile')" data-testid="route-profile">
+        <VSelect v-model="profileId" :options="profileOptions" option-label="label" option-value="value" :loading="loading" :disabled="busy || loading" append-to="self" :placeholder="t('agents.route.selectProfile')" :aria-label="t('agents.route.selectProfile')" data-testid="route-profile">
           <template #option="{ option }"><span class="profile"><HarnessIcon :harness="option.kind" /><span>{{ option.label }}</span></span></template>
           <template #value="{ value, placeholder }"><span v-if="selected" class="profile"><HarnessIcon :harness="selected.kind" /><span>{{ selected.label }}</span></span><span v-else>{{ value ?? placeholder }}</span></template>
         </VSelect>

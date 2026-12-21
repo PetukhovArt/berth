@@ -26,6 +26,7 @@ export const agents = {
     unreadReply: 'unread reply',
   },
   route: {
+    defaultAccount: 'Default account',
     openShort: 'Switch agent',
     profile: 'Profile',
     selectProfile: 'Select an agent profile',
