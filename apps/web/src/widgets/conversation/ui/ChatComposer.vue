@@ -325,7 +325,6 @@ async function showToolsFor(action: SlashAction) {
 
 function toggleTools(event: MouseEvent) {
   focusOnToolsShow = !toolsOpen.value;
-  if (phone.value) more.value?.$el.focus({ preventScroll: true });
   toolsPopover.value?.toggle(event);
 }
 

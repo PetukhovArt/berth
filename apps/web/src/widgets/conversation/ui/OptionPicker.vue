@@ -2,7 +2,8 @@
 import families from '../../../shared/lib/model-catalog/families.json';
 import { computed, shallowRef, useTemplateRef } from 'vue';
 import { Check, ChevronDown } from '../../../shared/ui/icons';
-import { VButton, VListbox, VPickerPopover, VTag, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VListbox, VTag, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import ChatToolsOverlay from './ChatToolsOverlay.vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { PlainKey } from '../../../shared/lib/i18n/translate';
 import type { AcpConfigOption } from '../../../entities/session';
@@ -39,7 +40,7 @@ function tierOf(value: string, label: string, description?: string | null): Mode
 }
 
 const trigger = useTemplateRef<{ $el: HTMLElement }>('trigger');
-const popover = useTemplateRef<InstanceType<typeof VPickerPopover>>('popover');
+const popover = useTemplateRef<InstanceType<typeof ChatToolsOverlay>>('popover');
 defineExpose({ open: () => trigger.value?.$el.click() });
 const nameOf = (value: string, name: string) => {
   const key = props.kind === 'mode' ? MODE_NAMES[value] : undefined;
@@ -112,8 +113,8 @@ function pick(value: unknown) {
     <span v-if="phone && narrowLabel !== current" aria-hidden="true" class="picker-label picker-label-narrow">{{ narrowLabel }}</span>
     <ChevronDown :size="12" class="picker-chevron" aria-hidden="true" />
   </VButton>
-  <VPickerPopover ref="popover" @show="expanded = true" @hide="expanded = false">
-      <VListbox flat focus-on-open :filter="kind === 'model' ? false : undefined" :model-value="option.current" :options="choices" :label="kind === 'mode' ? t('chat.mode.title') : option.name" :test-id="`chat-${kind}-choice`" @update:model-value="pick">
+  <ChatToolsOverlay ref="popover" picker :label="option.name" @show="expanded = true" @hide="expanded = false">
+      <VListbox flat focus-on-open :filter="isPhone || kind === 'model' ? false : undefined" :model-value="option.current" :options="choices" :label="kind === 'mode' ? t('chat.mode.title') : option.name" :test-id="`chat-${kind}-choice`" @update:model-value="pick">
         <template #option="{ option: choice }">
           <Check v-if="isPhone && kind !== 'mode'" class="choice-check" :class="{ selected: choice.value === option.current }" :size="18" aria-hidden="true" />
           <span v-if="kind === 'model' && (choice.description || choice.tierLabel)" class="choice-row" :class="{ 'choice-row-phone': phone }">
@@ -126,7 +127,7 @@ function pick(value: unknown) {
           <span v-else :class="{ 'choice-label-phone': phone }" v-tooltip="choice.description ?? undefined">{{ choice.label }}</span>
         </template>
       </VListbox>
-  </VPickerPopover>
+  </ChatToolsOverlay>
 </template>
 
 <style scoped>

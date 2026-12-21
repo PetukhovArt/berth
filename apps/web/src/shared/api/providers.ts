@@ -1,4 +1,4 @@
-import { shallowRef, watch, type Ref, type ShallowRef } from 'vue';
+import { computed, shallowRef, watch, type Ref, type ShallowRef } from 'vue';
 import { hasBackend, invoke, isDesktop } from '../../bridge';
 import type { AiKind } from './connectors/types';
 
@@ -87,7 +87,27 @@ export const profileMatchesOrigin = (profile: Provider, origin: GitOriginScope |
     scope === origin.host || (!!origin.github_owner && scope === `${origin.host}/${origin.github_owner}/*`)));
 
 export function selectableChatProviders(rows: readonly Provider[], origin: GitOriginScope | null): Provider[] {
-  return rows.filter((provider) => provider.acp && provider.enabled && !provider.archived && isOfferedProvider(provider) && (isDesktop || !isNamedProfile(provider.id)) && profileMatchesOrigin(provider, origin));
+  return rows.filter((provider) => provider.acp && provider.enabled && !provider.archived && isOfferedProvider(provider) && profileMatchesOrigin(provider, origin));
+}
+
+export function useLaunchProviders(path: Readonly<Ref<string | null>>) {
+  const all = useProviders();
+  if (isDesktop || !hasBackend) return all;
+  const profiles = shallowRef<Provider[]>([]);
+  watch(path, (repo, _, onCleanup) => {
+    profiles.value = [];
+    if (!repo) return;
+    let current = true;
+    onCleanup(() => { current = false; });
+    void invoke<Pick<Provider, 'id' | 'name' | 'found'>[]>('claude_launch_profiles', { repo }).then(rows => {
+      if (!current) return;
+      profiles.value = rows.map(row => ({
+        ...row, acp: true, enabled: true, built_in: true, on_by_default: false,
+        command: null, program: null, args: null,
+      }));
+    }).catch(() => undefined);
+  }, { immediate: true });
+  return computed(() => [...all.value, ...profiles.value]);
 }
 
 export const claudeProfileGatewayPath = (id: string) => invoke<string>('claude_profile_gateway_path', { id });

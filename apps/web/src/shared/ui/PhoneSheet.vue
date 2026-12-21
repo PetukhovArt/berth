@@ -16,6 +16,7 @@ const visible = defineModel<boolean>({ required: true });
 :global(.p-dialog-mask .p-dialog.p-component.phone-sheet) {
   --vr-size-control: calc(var(--vr-size-touch) + var(--vr-space-1));
   --vr-size-row-touch: var(--vr-size-control);
+  --vr-size-row: var(--vr-size-control);
   height: auto !important;
   max-height: calc(var(--vr-app-height, 100dvh) - var(--vr-size-touch)) !important;
   border-radius: var(--vr-radius-2xl) var(--vr-radius-2xl) 0 0;

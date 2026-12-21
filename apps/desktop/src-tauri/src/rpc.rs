@@ -18,7 +18,8 @@ use crate::files::{self, FileWatches};
 use crate::settings::{self, ConfigFile, SettingsWatch};
 use crate::sink::{BoxSink, Sink};
 
-const GUARDED: [(&str, &str); 20] = [
+const GUARDED: [(&str, &str); 21] = [
+    ("claude_launch_profiles", "repo"),
     ("slash_commands", "cwd"),
     ("review_queue", "repo"),
     ("review_adapter", "repo"),
@@ -255,6 +256,14 @@ impl Client {
         let args = if args.is_null() { json!({}) } else { args };
         self.guard(cmd, &args)?;
         match cmd {
+            "claude_launch_profiles" => {
+                #[derive(Deserialize)]
+                struct Args {
+                    repo: String,
+                }
+                let Args { repo } = parse(args)?;
+                to_json(crate::claude_profiles::launch_profiles(repo).await)
+            }
             "berth_watch" => {
                 #[derive(Deserialize)]
                 #[serde(rename_all = "camelCase")]

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { isDesktop } from '../../../bridge';
 import { computed, onMounted, shallowRef, useTemplateRef, watch } from 'vue';
 import { VButton, VDialog, VInputText, VMessage, VSelect, VSelectButton, VTag, VTextarea, useIsPhone } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
@@ -10,7 +9,7 @@ import { useSettings } from '../../../shared/config/settings/store';
 import { onlyPrimaryPressed } from '../../../shared/lib/platform';
 import { stripSpeechFillers } from '../../../shared/lib/speechFillers';
 import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, openChannel, placeAgent, resolveLaunchChoice, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, PERSONAL_ACCESS, worktreesOfProject } from '../../../entities/session';
-import { SUBSCRIPTION_FAMILIES, isNamedProfile, profileFamily, selectableChatProviders, useClaudeProjectOrigin, useProviders, type Provider } from '../../../shared/api/providers';
+import { SUBSCRIPTION_FAMILIES, isNamedProfile, profileFamily, selectableChatProviders, useClaudeProjectOrigin, useLaunchProviders, type Provider } from '../../../shared/api/providers';
 import { useSessionTarget } from '../model/sessionTarget';
 import { useKindStates, type KindState } from '../model/kindStates';
 import { useProjectConversations } from '../model/conversations';
@@ -38,9 +37,10 @@ const ON_BEFORE_PROVIDERS_LOAD: { label: string; value: Kind }[] = [
   { label: 'Grok', value: 'grok' },
   { label: 'Antigravity', value: 'antigravity' },
 ];
-const providers = useProviders();
+const projectPath = computed(() => location.project.value ? useBerth()?.entities.value.projects.get(location.project.value)?.repo_path ?? null : null);
+const providers = useLaunchProviders(projectPath);
 const kindStates = useKindStates();
-const projectOrigin = useClaudeProjectOrigin(computed(() => location.project.value ? useBerth()?.entities.value.projects.get(location.project.value)?.repo_path ?? null : null));
+const projectOrigin = useClaudeProjectOrigin(projectPath);
 type KindOption = { label: string; value: Kind; state: KindState; disabled: boolean; provider: Provider | null };
 const KINDS = computed<KindOption[]>(() => {
   const enabled = selectableChatProviders(providers.value, projectOrigin.value);
@@ -992,6 +992,8 @@ function onVisible(visible: boolean) {
 }
 
 :root[data-vr-viewport='phone'] .form {
+  --vr-size-row-touch: calc(var(--vr-size-touch) + var(--vr-space-1));
+  --vr-size-control: var(--vr-size-row-touch);
   flex: 1 1 auto;
   min-height: 0;
 }

@@ -79,6 +79,10 @@ Tap the filter button beside the search field to adjust the list. Berth automati
 current view's quick filters after a page refresh. Choose `Save as view` to reuse a named set of
 filters after switching views.
 
+When creating a chat on this computer, a browser with full access can select a Claude profile
+configured on the desktop. Archived profiles and profiles restricted to a different Git origin
+stay hidden. Set up accounts and sign in on the computer.
+
 In chat, use the top-right menu to switch views. Tap the input to show model and effort controls.
 Enter inserts a line break. Tap the up arrow to send. Berth stores unsent text in the
 browser tab's session storage so it survives a refresh at the same address. Reattach files after

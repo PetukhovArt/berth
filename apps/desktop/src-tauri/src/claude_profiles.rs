@@ -49,6 +49,35 @@ pub async fn claude_profile_list() -> Result<Vec<Value>, String> {
     })).collect())
 }
 
+pub(crate) async fn launch_profiles(repo: String) -> Result<Vec<Value>, String> {
+    let providers = providers_object()?;
+    let profiles = names(&providers);
+    if profiles.is_empty() {
+        return Ok(Vec::new());
+    }
+    let archived = archived_profiles(&providers);
+    let scopes = git_scopes(&providers);
+    let origin = if scopes.is_empty() {
+        None
+    } else {
+        claude_profile_git_origin(repo).await?
+    };
+    let found = berth_core::platform::resolve_program("claude").is_some();
+    Ok(profiles
+        .into_iter()
+        .filter(|(id, _)| !archived.contains(id))
+        .filter(|(id, _)| {
+            scopes.get(id).is_none_or(|hosts| {
+                hosts.is_empty()
+                    || origin
+                        .as_ref()
+                        .is_some_and(|origin| hosts.iter().any(|scope| origin.matches(scope)))
+            })
+        })
+        .map(|(id, name)| serde_json::json!({ "id": id, "name": name, "found": found }))
+        .collect())
+}
+
 fn directory(id: &str) -> Result<PathBuf, String> {
     if !names(&providers_object()?).contains_key(id) {
         return Err(crate::host_text!("unknownProvider", id = id));
