@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { Check, Copy, FolderOpen, GitBranch, Play, SquareTerminal, TriangleAlert } from '../../../shared/ui/icons';
-import { VButton, VMessage, VTag, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VMessage, VTag, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { copyText } from '../../../shared/lib/atlassian';
 import { acpRewind, AGENT_KIND_LABEL, clearHandoff, clearMessageFocus, messageFocusOf, continueInBerth, handoffOf, externalKey, externalOrigin, isChat, externalTarget, checkpointsByPrompt, listCheckpoints, modelLabel, readTranscript, resumeCommand, useExternalSessions, type AcpMcpAction, type Checkpoint, type Harness, type TranscriptMessage, describeError, useBerth, useAction, useSessionDock, derivePhases, derivePlan, PlanStrip, deriveSubagents, stripVisible, sendInput, useFeedbackRequest, sessionKey, cancelAcpTurn, useChat, useContextFill, holdRestored, restoredCount, takeRestored, useSessionStates, consumePromptQuotes, promptQuotesOf, removePromptQuote, editQueuedPrompt, queuePrompt, queuedPromptsOf, removeQueuedPrompt, sendQueuedPromptNow, type AcpAttachmentUpload, type SessionRef, type SlashSource } from '../../../entities/session';
 import { inboxChatReturn, useInboxChatContext } from '../../../features/attention';
@@ -41,7 +41,8 @@ const { t, formatRelative, formatDate } = useI18n();
 const external = useExternalSessions();
 const berth = useBerth();
 const dock = useSessionDock();
-const { shown: shownPanels } = useDock();
+const { detail: dockDetail, shown: shownPanels } = useDock();
+const phone = useIsPhone();
 const action = useAction();
 const scroller = useTemplateRef<HTMLElement>('scroller');
 const feed = useTemplateRef<InstanceType<typeof ChatFeed>>('feed');
@@ -561,14 +562,21 @@ watch([visibilityRevision, feed], async ([revision], _, onCleanup) => {
   if (active && revision === visibilityRevision.value && tabReading.value === saved) tabReading.value = undefined;
 }, { flush: 'post' });
 
+function captureTabReading() {
+  const box = scroller.value;
+  if (!box?.clientHeight || tabReading.value?.input === scrollInputVersion) return;
+  const readingHistory = acp?.hasNewer.value || box.scrollHeight - box.clientHeight - box.scrollTop >= PIN_PX;
+  tabReading.value = { anchor: readingHistory ? chatReading() : undefined, input: scrollInputVersion };
+}
+
+watch(dockDetail, (open) => {
+  if (!open && phone.value && shown) captureTabReading();
+}, { flush: 'sync' });
+
 function syncVisibility() {
   const next = inView && (props.panel?.isVisible ?? true);
   if (next === shown) return;
-  if (!next && (!tabReading.value || tabReading.value.input !== scrollInputVersion)) {
-    const box = scroller.value;
-    const readingHistory = box?.clientHeight && (acp?.hasNewer.value || box.scrollHeight - box.clientHeight - box.scrollTop >= PIN_PX);
-    tabReading.value = { anchor: readingHistory ? chatReading() : undefined, input: scrollInputVersion };
-  }
+  if (!next) captureTabReading();
   shown = next;
   visibilityRevision.value++;
   if (shown) void resumeVisibleChat();

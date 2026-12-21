@@ -64,6 +64,12 @@
 - Fixed the LLM Router ignoring chats stopped by a provider usage limit
 - Fixed isolated Claude, Codex, Antigravity and Grok profiles not inheriting shared settings, MCP servers, hooks, rules, skills and plugins while keeping credentials private
 - Windows: Fixed Windows Terminal opening periodically when polling Antigravity usage or status
+- Fixed saved recent session views ignoring their sort order and truncating results
+- Fixed Back on phone resetting reading position when reopening the same chat
+- Fixed changing a pinned or deferred session in one browser tab overwriting a mark from another tab
+- Fixed Inbox and Channels selection resetting when reopening or resizing the sidebar
+- Fixed the voice status banner blocking taps in a narrow chat
+- Fixed Switch Agent leaving out eligible built-in subscription accounts
 ## 0.29.0 (2026-12-16)
 
 - Added multiple Codex subscription accounts and account switching in an existing desktop chat

@@ -1,5 +1,12 @@
+<script lang="ts">
+import { shallowRef } from 'vue';
+
+type LocalPage = 'all' | 'channels' | 'inbox';
+const local = shallowRef<LocalPage>('all');
+</script>
+
 <script setup lang="ts">
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, useTemplateRef, watch } from 'vue';
 import { InboxReturn, InboxSection, useInboxSummary, useInboxSidebarContext } from '../../../features/attention';
 import { ChannelsSection } from '../../../features/channels';
 import { startNewSession } from '../../../features/new-session';
@@ -16,7 +23,6 @@ import ProjectTree from './ProjectTree.vue';
 import SessionViewControls from './SessionViewControls.vue';
 import WorkspaceSessions from './WorkspaceSessions.vue';
 
-type LocalPage = 'all' | 'channels' | 'inbox';
 type Page = LocalPage | Exclude<TreeTab, 'sessions' | 'all'>;
 const emit = defineEmits<{ settings: [] }>();
 const { berth, tabs, activeTab, workspaceCounts, pinnedRows } = useWorkTree();
@@ -38,7 +44,6 @@ const inboxHint = computed(() => [
   ...(inbox.value.total ? [formatNumber(inbox.value.total), ...inbox.value.reasons.map(({ kind, count }) => `${t(`attention.inbox.summary.${kind}`)}: ${formatNumber(count)}`)] : [t('attention.inbox.nothing')]),
 ].join(' · '));
 const forgeTabs = computed(() => tabs.value.filter(tab => tab.id !== 'sessions' && tab.id !== 'all'));
-const local = ref<LocalPage>('all');
 const page = computed<Page>(() => activeTab.value === 'sessions' || activeTab.value === 'all' ? local.value : activeTab.value);
 const detail = useTemplateRef<InstanceType<typeof ProjectTree>>('detail');
 const filters = useTemplateRef<InstanceType<typeof SessionViewControls>>('filters');
@@ -60,7 +65,7 @@ const nav = computed(() => {
   ] as const;
 });
 const heading = computed(() => nav.value.find(item => item.key === page.value)?.label ?? forgeTabs.value.find(tab => tab.id === page.value)?.label ?? '');
-const compactSessions = computed(() => activeSessionView.value.group === 'layout' && workspaceSessionLayout.value === 'recent' && !treeQuery.value.trim() && !sessionFiltersActive.value);
+const compactSessions = computed(() => !activeSessionView.value.name && activeSessionView.value.group === 'layout' && workspaceSessionLayout.value === 'recent' && !treeQuery.value.trim() && !sessionFiltersActive.value);
 const layoutOptions = computed(() => [{ value: 'recent', label: t('workbench.sessionView.recent') }, { value: 'tree', label: t('workbench.sessionView.tree') }]);
 function setLayout(value: string | string[] | null) { if (value === 'recent' || value === 'tree') workspaceSessionLayout.value = value; }
 const root = useTemplateRef<HTMLElement>('root');
