@@ -123,7 +123,8 @@ const ITEMS = [
   font: 500 var(--vr-font-size-sm)/1.2 system-ui, sans-serif;
 }
 .item-label { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.item[aria-current] { color: var(--vr-color-text); background: var(--vr-color-nav-active); }
+.item[aria-current] { background: var(--vr-color-nav-active); }
+.item:is([aria-current], :hover, :focus-visible) :is(.item-label, svg) { color: var(--vr-color-text); }
 @media (max-height: 480px) {
   .nav .item :deep(svg) { display: none; }
 }
