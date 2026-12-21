@@ -29,6 +29,10 @@
 - Changed model labels to follow the shared family catalog. Astra now shows Max, Sol shows Pro and Terra shows Balanced.
 
 - Changed Antigravity chat controls to show the tightest limit from each group in one compact button
+- Changed the session switcher to match the command palette and search in size, position, backdrop and animation.
+- Changed form labels, cards, popover buttons, icon buttons, empty states and truncated text to follow one shared style across Settings and session popovers.
+- Fixed the voice settings warning and the extensions panel heading missing their color and size.
+- Fixed long Jira reporter names overflowing, and Jira avatars that fail to load now show initials.
 - Fixed missing spacing between search error messages and the Retry button.
 - Fixed taps on the right side of switches being ignored on phones.
 - Fixed small tap targets on checkbox labels on phones.
