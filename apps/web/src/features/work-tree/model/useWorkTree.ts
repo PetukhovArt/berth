@@ -78,8 +78,18 @@ function createWorkTree(scope: Scope) {
   const projection = computed(() => sessionFilters.value.includeOpenTabs ? { openSessionKeys: openSessionKeys.value } : {});
   const openWorkspace = useOpenWorkspace();
   const openTeamWorkspace = useOpenTeamWorkspace();
-  const { connectors } = useConnectors();
+  const { connectors, list: listConnectors } = useConnectors();
   const inbox = useForgeInbox();
+  if (berth) {
+    watch(
+      () => connectors.value.some((connector) => connector.kind === 'github' || connector.kind === 'gitlab'),
+      (available, _, onCleanup) => {
+        if (available) onCleanup(inbox.startPolling());
+      },
+      { immediate: true },
+    );
+    void listConnectors();
+  }
   const jira = createMyIssues(scope);
   const { values } = useSettings();
   pollReviews(scope);

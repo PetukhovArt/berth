@@ -2,7 +2,6 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vue';
 import { BookOpen, LayoutPanelLeft, PanelLeftClose, PanelLeftOpen, Settings, Ticket } from '../../../shared/ui/icons';
 import { useConnectors } from '../../../shared/api/connectors/api';
-import { useForgeInbox } from '../../../entities/merge-request';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { leaveSettings, navigate, view } from '../../../shared/model/nav';
@@ -91,11 +90,9 @@ function onHandleKey(event: KeyboardEvent) {
   else width.value = clampWidth(next);
 }
 
-const { connectors, list: listConnectors } = useConnectors();
-const { startPolling } = useForgeInbox();
+const { connectors } = useConnectors();
 const { tabs: workTabs, activeTab } = useWorkTree();
 
-const hasForge = computed(() => connectors.value.some((c) => c.kind === 'github' || c.kind === 'gitlab'));
 const hasJira = computed(() => connectors.value.some((c) => c.kind === 'jira'));
 const hasConfluence = computed(() => connectors.value.some((c) => c.kind === 'confluence'));
 
@@ -131,18 +128,10 @@ function toggleSettings() {
   void (view.value.kind === 'settings' ? leaveSettings() : navigate({ kind: 'settings' }));
 }
 
-let stopPolling: (() => void) | undefined;
-watch(hasForge, (on) => {
-  stopPolling?.();
-  stopPolling = on ? startPolling() : undefined;
-}, { immediate: true });
-
 onMounted(() => {
-  void listConnectors();
   window.addEventListener('resize', onWindowResize);
 });
 onUnmounted(() => {
-  stopPolling?.();
   window.removeEventListener('resize', onWindowResize);
 });
 </script>
