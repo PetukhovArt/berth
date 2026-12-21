@@ -226,16 +226,17 @@ function buildListenOptions(options: TakeOptions) {
   const s = values.value;
   const modelId = options.modelId || s['voice.model'] || voiceModels.value?.defaultModelId || 'handy-computer/parakeet-ultra-gguf';
   const unloadSecs = UNLOAD_SECONDS[s['voice.unloadAfter']] ?? 600;
-  const cleanupEnabled = !options.skipCleanup && s['voice.cleanup.enabled'];
+  const cleanupEnabled = !options.localOnly && !options.skipCleanup && s['voice.cleanup.enabled'];
   const sendContext = cleanupEnabled && s['voice.cleanup.sendDraftContext'];
   return {
     modelId,
     requireExactModel: Boolean(options.modelId),
+    localOnly: options.localOnly || undefined,
     language: s['voice.language'] || 'auto',
     wakePhrase: options.wakePhrase || null,
     handsFree: options.handsFree,
     streaming: s['voice.streaming'],
-    filterSilence: s['voice.filterSilence'],
+    filterSilence: s['voice.filterSilence'] && (!options.localOnly || voiceModels.value?.vad.ready === true),
     removeFillers: s['voice.removeFillers'],
     acceleration: s['voice.acceleration'] || 'auto',
     unloadAfterSecs: unloadSecs === Number.MAX_SAFE_INTEGER ? null : unloadSecs,

@@ -4,18 +4,19 @@ import type { DockviewPanelApi } from 'dockview-vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { ContextMeter, createTerminal, HarnessIcon, entitySessionRef, isChat, latestModel, modelLabel, sessionKey, sessionStateOf, StatusDot, StatusIcon, useAgentMessages, useBerth, useContextFill, useExternalSessions, useSessionDock, type AgentKind, type SessionStatus } from '../../../entities/session';
 import { knownMr, lookupMr, numberLabel } from '../../../entities/merge-request';
-import { isAvailable, SessionViewSwitch, showView, talkViewOf, viewOf } from '../../../features/session-view-switch';
+import { discoverableViews, SessionViewSwitch, sessionViewIcon, showConfirmedBackend, showView, viewOf } from '../../../features/session-view-switch';
 import { GitStepButton } from '../../../features/git-step';
 import TaskNoteButton from './TaskNoteButton.vue';
 import CheckpointsButton from './CheckpointsButton.vue';
 import RouteButton from './RouteButton.vue';
+import ProfileRouteButton from './ProfileRouteButton.vue';
 import BackendSwitchButton from './BackendSwitchButton.vue';
 import ContinueAsAgentButton from './ContinueAsAgentButton.vue';
 import AgentLogButton from './AgentLogButton.vue';
 import { OverlapChip } from '../../../features/overlaps';
 import { ShareButton } from '../../../features/share-session';
 import { VButton, VMenu, VMiddleTruncate, useIsPhone, vTooltip } from '../../../shared/ui/kit';
-import { ArrowLeftRight, ChevronLeft, Ellipsis, History, MessagesSquare, SquareTerminal } from '../../../shared/ui/icons';
+import { ArrowLeftRight, ChevronLeft, Ellipsis, History, SquareTerminal } from '../../../shared/ui/icons';
 import { useDock } from '../../../shared/model/dock';
 import type { MenuAction } from '../../../shared/lib/menuAction';
 import { isDesktop } from '../../../bridge';
@@ -148,7 +149,7 @@ const more = useTemplateRef<ComponentPublicInstance>('more');
 const phoneMore = useTemplateRef<ComponentPublicInstance>('phoneMore');
 const continueAs = useTemplateRef<InstanceType<typeof ContinueAsAgentButton>>('continueAs');
 const backend = useTemplateRef<InstanceType<typeof BackendSwitchButton>>('backend');
-const route = useTemplateRef<InstanceType<typeof RouteButton>>('route');
+const route = useTemplateRef<InstanceType<typeof RouteButton> | InstanceType<typeof ProfileRouteButton>>('route');
 const checkpoints = useTemplateRef<InstanceType<typeof CheckpointsButton>>('checkpoints');
 const share = useTemplateRef<InstanceType<typeof ShareButton>>('share');
 const taskNote = useTemplateRef<InstanceType<typeof TaskNoteButton>>('taskNote');
@@ -169,20 +170,21 @@ function defer(entry: MenuAction, anchor: HTMLElement | null) {
 const menuGroups = computed<MenuAction[][]>(() => {
   const present = (entries: (MenuAction | null | undefined | false)[]) => entries.filter((entry): entry is MenuAction => !!entry);
   if (!phone.value) {
-    const switchBackend = backend.value?.item;
-    const otherMode = switchBackend
-      ? { ...switchBackend, label: t(isChat(agent.value!) ? 'agents.sessionView.terminal' : 'agents.sessionView.chat') }
-      : continueAs.value?.item ? { ...continueAs.value.item, label: t('agents.sessionView.chat') } : undefined;
     const current = viewOf(props.panel.id);
-    const conversation = talkViewOf(props.panel.id);
-    const channel = isAvailable(props.panel.id, 'channel') ? {
-      label: t(current === 'channel' ? `agents.sessionView.${conversation}` : 'agents.sessionView.channel'),
-      icon: MessagesSquare,
-      testid: 'session-menu-channel',
-      run: () => showView(props.panel.id, current === 'channel' ? conversation : 'channel'),
-    } : undefined;
+    const navigation = discoverableViews(props.panel.id, false)
+      .filter(({ view }) => view !== current && view !== 'diff')
+      .map((mode): MenuAction => ({
+        label: t(mode.label),
+        icon: sessionViewIcon[mode.view],
+        testid: `session-menu-${mode.view}`,
+        run: () => showView(props.panel.id, mode.view),
+      }));
     const switchAgent = route.value?.item;
-    return [present([otherMode, channel, savedHistory.value, checkpoints.value?.item, switchAgent && { ...switchAgent, label: t('agents.route.openShort'), icon: ArrowLeftRight }])];
+    return [
+      navigation,
+      present([backend.value?.item, continueAs.value?.item, savedHistory.value, checkpoints.value?.item,
+        switchAgent && { ...switchAgent, label: t('agents.route.openShort'), icon: ArrowLeftRight }]),
+    ].filter((group) => group.length);
   }
   return [
     present([last.value && definition.item.value, !phone.value && last.value && overlap.value?.item]),
@@ -220,10 +222,11 @@ watch(
         <template #icon><ChevronLeft :size="22" /></template>
       </VButton>
       <VMiddleTruncate class="title" :text="node.name" data-testid="session-header-title" />
-      <span v-if="status" class="pill" :data-tone="tone" data-testid="session-header-status">
+      <span v-if="status" v-tooltip="statusLabel" class="pill" :data-tone="tone" :aria-label="statusLabel" data-testid="session-header-status">
         <StatusIcon class="icon-status" :status="status" :unseen="state?.unseen ?? node.unseen" />
-        {{ statusLabel }}
+        <span class="pill-label">{{ statusLabel }}</span>
       </span>
+      <SessionViewSwitch :panel="panel" :active="active" />
       <VButton v-if="menuModel.length" ref="phoneMore" class="bar-button" text severity="secondary" :aria-label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-header-menu" @click="openMenu">
         <template #icon><Ellipsis :size="20" /></template>
       </VButton>
@@ -245,14 +248,15 @@ watch(
         <span v-if="meta" class="meta-text">{{ meta }}</span>
       </div>
     </div>
-    <SessionViewSwitch :panel="panel" :active="active" :compact="fit >= FIT_VIEWS_ICONS" :minimal="!phone" />
+    <SessionViewSwitch v-if="!phone" :panel="panel" :active="active" minimal />
     <ContinueAsAgentButton v-if="terminalId && lapsed" v-show="phone && !last" ref="continueAs" :terminal="terminalId" :terminal-key="panel.id" :conversation="lapsed" />
     <GitStepButton v-if="phone && worktree && worktree.branch" ref="gitStep" :path="worktree.path" :branch="worktree.branch" :has-request="!!mr" :refresh-key="status" quiet />
     <VButton v-if="!phone" v-show="menuModel.length" ref="more" class="more vr-compact-icon" text severity="secondary" size="small" :aria-label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-header-menu" @click="openMenu">
       <template #icon><Ellipsis :size="16" /></template>
     </VButton>
-    <BackendSwitchButton v-if="agent" ref="backend" :agent-id="agent.id" />
-    <RouteButton v-if="agent" ref="route" :agent-id="agent.id" :kind="agent.kind" :model="agent.model" :resumable="!!agent.session_id" :error="agent.provider_error ?? null" />
+    <BackendSwitchButton v-if="agent" ref="backend" :agent-id="agent.id" @switched="showConfirmedBackend(panel.id, $event)" />
+    <ProfileRouteButton v-if="agent && isDesktop && isChat(agent) && !agent.work_item && !agent.ended_at && !agent.archived" ref="route" :agent-id="agent.id" :current-profile="agent.acp_provider ?? null" :repo-path="worktree ? entities?.projects.get(worktree.project_id)?.repo_path ?? null : null" :can-switch="agent.status !== 'running' && agent.status !== 'needs_feedback'" />
+    <RouteButton v-else-if="agent && (!isChat(agent) || agent.work_item)" ref="route" :agent-id="agent.id" :kind="agent.kind" :model="agent.model" :resumable="!!agent.session_id" :error="agent.provider_error ?? null" />
     <CheckpointsButton v-if="agent && !inspectorShown" ref="checkpoints" :agent-id="agent.id" :name="agent.name" :kind="agent.kind" :refresh-key="status" />
     <AgentLogButton v-if="agent && isChat(agent)" ref="agentLog" :agent-id="agent.id" :anchor="moreAnchor" />
     <ShareButton v-if="agent && isDesktop" ref="share" :agent-id="agent.id" :name="node.name" />
@@ -286,6 +290,7 @@ watch(
 }
 
 :root[data-vr-viewport='phone'] .session-header {
+  container: session-header / inline-size;
   flex-wrap: wrap;
   gap: var(--vr-space-1);
   min-height: 0;
@@ -319,6 +324,13 @@ watch(
 
 .phone-bar .title {
   flex: 1;
+  min-width: 0;
+}
+
+@container session-header (max-width: 406px) {
+  .phone-bar { gap: var(--vr-space-1); }
+  .phone-bar .pill { padding-inline: var(--vr-space-1); }
+  .phone-bar .pill-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
 .phone-bar .bar-button {

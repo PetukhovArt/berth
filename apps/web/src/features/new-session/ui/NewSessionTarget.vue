@@ -7,7 +7,7 @@ import type { BranchMode, SessionTarget } from '../model/sessionTarget';
 import type { EntryMode } from '../model/workspaceWorktree';
 import ChipField from './ChipField.vue';
 
-const props = defineProps<{ state: SessionTarget; projectLocked: boolean; resume: boolean }>();
+const props = defineProps<{ state: SessionTarget; projectLocked: boolean; resume: boolean; advanced: boolean }>();
 const emit = defineEmits<{ enter: [] }>();
 
 function onBranchEnter(event: KeyboardEvent) {
@@ -33,7 +33,7 @@ const ENTRY_MODES = computed<{ value: EntryMode; label: string; title?: string; 
   { value: 'write', label: t('agents.newSession.entryWrite'), title: t('agents.newSession.entryWriteHint'), testId: 'new-session-entry-write' },
 ]);
 
-const showEntries = computed(() => creating.value && entries.candidates.value.length > 0);
+const showEntries = computed(() => creating.value && entries.candidates.value.length > 0 && (props.advanced || entries.active.value));
 
 function setEntry(project: string, value: unknown) {
   if (value === 'off' || value === 'read' || value === 'write') entries.set(project, value);
@@ -91,7 +91,7 @@ const summary = computed(() => {
     <div class="chips">
       <ChipField v-if="!projectLocked" :label="t('agents.newSession.project')" data-testid="new-session-project-field">
         <template #default="{ labelId, controlId }">
-          <VSelect v-model="project" :options="projects" option-label="label" option-value="id" class="chip" :label-id="controlId" :aria-labelledby="labelId" data-testid="new-session-project" />
+          <VSelect v-model="project" :options="projects" option-label="label" option-value="id" class="chip new-session-hit-select" :label-id="controlId" :aria-labelledby="labelId" data-testid="new-session-project" />
         </template>
       </ChipField>
       <ChipField v-else fixed :label="t('agents.newSession.project')" data-testid="new-session-project-field">
@@ -101,7 +101,7 @@ const summary = computed(() => {
       </ChipField>
       <ChipField :label="t('agents.newSession.target')" data-testid="new-session-worktree-field">
         <template #default="{ labelId, controlId }">
-          <VSelect v-model="target" :options="targets" option-label="label" option-value="id" class="chip" :label-id="controlId" :aria-labelledby="labelId" data-testid="new-session-worktree" />
+          <VSelect v-model="target" :options="targets" option-label="label" option-value="id" class="chip new-session-hit-select" :label-id="controlId" :aria-labelledby="labelId" data-testid="new-session-worktree" />
         </template>
       </ChipField>
       <ChipField v-if="creating && baseOptions.length && !entries.active.value":label="t('agents.newSession.base')" data-testid="new-session-base-field">
@@ -112,7 +112,7 @@ const summary = computed(() => {
             option-label="label"
             option-value="id"
             filter
-            class="chip"
+            class="chip new-session-hit-select"
             :label-id="controlId"
             :aria-labelledby="labelId"
             data-testid="new-session-base"
@@ -123,7 +123,7 @@ const summary = computed(() => {
       </ChipField>
       <ChipField v-if="!creating" :label="t('agents.newSession.branch')" data-testid="new-session-branch-field">
         <template #default="{ labelId, controlId }">
-          <VSelect v-model="mode" :options="MODES" option-label="label" option-value="value" option-disabled="disabled" class="chip" :label-id="controlId" :aria-labelledby="labelId" data-testid="new-session-branch-mode" />
+          <VSelect v-model="mode" :options="MODES" option-label="label" option-value="value" option-disabled="disabled" class="chip new-session-hit-select" :label-id="controlId" :aria-labelledby="labelId" data-testid="new-session-branch-mode" />
         </template>
       </ChipField>
       <slot name="type" />
@@ -139,7 +139,7 @@ const summary = computed(() => {
         :loading="loading"
         :placeholder="t('agents.newSession.pickBranch')"
         :aria-label="t('agents.newSession.existingBranch')"
-        class="row-input"
+        class="row-input new-session-hit-select"
         data-testid="new-session-existing-branch"
       />
     </label>
@@ -167,7 +167,7 @@ const summary = computed(() => {
       </div>
     </div>
     <VMessage v-if="branchesError"severity="warn" size="small" data-testid="new-session-branches-error">{{ t('agents.newSession.branchesFailed', { error: branchesError }) }}</VMessage>
-    <div class="summary" :data-plan="plan.kind" data-testid="new-session-plan">
+    <div v-if="plan.kind !== 'use' || mode !== 'current' || resume" class="summary" :data-plan="plan.kind" data-testid="new-session-plan">
       <svg class="arrow" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
       <div>
         <span>{{ summary }}</span>

@@ -112,10 +112,26 @@ export function useInbox() {
   return inbox;
 }
 
-export function useHasInboxItems() {
+const SUMMARY_ORDER = ['approval', 'answer', 'failure', 'limit', 'reply'] as const;
+
+export function useInboxSummary() {
   const { items } = useInbox();
   const questions = useOpenQuestions();
-  return computed(() => items.value.length > 0 || questions.value.length > 0);
+  const berth = useBerth();
+  return computed(() => {
+    const counts = { approval: 0, answer: 0, failure: 0, limit: 0, reply: 0 };
+    for (const { kind, node } of items.value) {
+      if (kind === 'needs_feedback') {
+        const request = node && 'Agent' in node.ref ? berth?.feedback.value.get(node.ref.Agent) : undefined;
+        counts[request?.kind === 'Permission' ? 'approval' : 'answer']++;
+      } else counts[kind === 'crashed' ? 'failure' : kind === 'limit' ? 'limit' : 'reply']++;
+    }
+    for (const { request } of questions.value) counts[request.kind === 'question' && !request.card ? 'answer' : 'approval']++;
+    return {
+      total: items.value.length + questions.value.length,
+      reasons: SUMMARY_ORDER.flatMap(kind => counts[kind] ? [{ kind, count: counts[kind] }] : []),
+    };
+  });
 }
 
 let visibleNext: (() => void) | null = null;

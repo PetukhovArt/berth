@@ -26,6 +26,7 @@ const wakeHeard = shallowRef(false);
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 let wakePausedForTest = false;
 let captureCount = 0;
+let captureOwner: (() => void) | null = null;
 let suppressNextSentNotice = false;
 
 export const voiceNotice = shallowRef('');
@@ -135,7 +136,7 @@ function resumeWake() {
   if (!wakePausedForTest && captureCount === 0 && wakeKey.value && !wake.holding.value) wake.listen();
 }
 
-export function suspendWakeWord(): () => void {
+function suspendWakeWord(): () => void {
   captureCount += 1;
   wakeHeard.value = false;
   armedAt.value = 0;
@@ -143,6 +144,16 @@ export function suspendWakeWord(): () => void {
   return () => {
     captureCount -= 1;
     resumeWake();
+  };
+}
+
+export function claimVoiceMic(cancel: () => void): () => void {
+  const resume = suspendWakeWord();
+  captureOwner?.();
+  captureOwner = cancel;
+  return () => {
+    if (captureOwner === cancel) captureOwner = null;
+    resume();
   };
 }
 

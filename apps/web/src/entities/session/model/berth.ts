@@ -710,6 +710,10 @@ export function continueAgentIn(id: string, kind: AgentKind, model: string | nul
   return acknowledged({ ContinueAgentIn: { id, kind, model } });
 }
 
+export function continueChatIn(id: string, provider: string, model: string | null, effort: string | null): Promise<EntityId | null> {
+  return acknowledged({ ContinueChatIn: { id, provider, model, effort } });
+}
+
 export async function applyRouteSuggestion(id: string, action: RouteAction): Promise<EntityId | null> {
   if (action.type === 'switch_model') {
     await switchAgentModel(id, action.model);

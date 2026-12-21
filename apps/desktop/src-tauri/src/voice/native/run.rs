@@ -23,6 +23,7 @@ pub enum Signal {
 
 pub struct Request {
     pub model_id: String,
+    pub local_only: bool,
     pub language: Option<String>,
     pub wake_phrase: Option<String>,
     pub hands_free: bool,
@@ -111,16 +112,24 @@ async fn drive(
     sink: &Channel<RunEvent>,
     signal: &mut watch::Receiver<Signal>,
 ) -> Result<Outcome, Failure> {
-    let model_path = tokio::select! {
-        ready = inner.ensure_model(&request.model_id, || {
-            let _ = sink.send(RunEvent::Downloading {
-                model_id: request.model_id.clone(),
-                role: "dictation".to_owned(),
-            });
-        }) => ready?,
-        now = interrupted(signal) => return halted_downloading(now),
+    let model_path = if request.local_only {
+        inner
+            .store
+            .resolve_model_path(&request.model_id)?
+            .map(|(path, _)| path)
+            .ok_or_else(|| (Issue::Failed, crate::host_text!("voiceLocalModelRequired")))?
+    } else {
+        tokio::select! {
+            ready = inner.ensure_model(&request.model_id, || {
+                let _ = sink.send(RunEvent::Downloading {
+                    model_id: request.model_id.clone(),
+                    role: "dictation".to_owned(),
+                });
+            }) => ready?,
+            now = interrupted(signal) => return halted_downloading(now),
+        }
     };
-    if request.filter_silence && !inner.store.is_vad_ready() {
+    if !request.local_only && request.filter_silence && !inner.store.is_vad_ready() {
         inner.prefetch_vad();
     }
 

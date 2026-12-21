@@ -326,7 +326,7 @@ function workItemGroups(prefix: string, project: ProjectNode, links: Links, plac
   return grouping;
 }
 
-function worktreeNodes(prefix: string, project: ProjectNode, links: Links, placed: Placed, match: (text: string) => boolean, filtering: boolean, now: Date, grouping: Grouping): WorkNode[] {
+function worktreeNodes(prefix: string, project: ProjectNode, links: Links, placed: Placed, match: (text: string) => boolean, filtering: boolean, now: Date, grouping: Grouping, allWorktrees: boolean): WorkNode[] {
   return projectWorktrees(project, placed).flatMap((worktree) => {
     if (grouping.worktrees.has(worktree.id)) return [];
     const linkedText = (session: SessionNode) => {
@@ -339,7 +339,7 @@ function worktreeNodes(prefix: string, project: ProjectNode, links: Links, place
     const external = placedHere.filter((session) => match(`${externalText(session)} ${worktree.branch} ${project.name}`));
     const closed = worktree.ended.filter((session) => !grouping.sessions.has(session.key));
     const visibleClosed = closed.filter((session) => match(`${session.name} ${worktree.branch} ${project.name}`));
-    if (!worktree.main && !own.length && !placedHere.length && !closed.length) return [];
+    if (!allWorktrees && !worktree.main && !own.length && !placedHere.length && !closed.length) return [];
     if (filtering && !sessions.length && !external.length && !visibleClosed.length) return [];
     const children = orderedSessionRows([
       ...sessions.map(sessionLeaf(placed.linked)),
@@ -352,7 +352,7 @@ function worktreeNodes(prefix: string, project: ProjectNode, links: Links, place
         id: `${prefix}wt:${worktree.id}`,
         kind: 'worktree',
         label: worktree.branch,
-        title: worktree.path,
+        title: allWorktrees ? `${worktree.branch}\n${worktree.path}` : worktree.path,
         icon: worktree.main ? House : GitBranch,
         children,
         ...sessionsCount(rollup),
@@ -465,7 +465,7 @@ function liveSources(sources: Sources): Sources {
   };
 }
 
-export function buildTree(given: Sources, tab: TreeTab, query: string, liveOnly = false, now = new Date()): WorkNode[] {
+export function buildTree(given: Sources, tab: TreeTab, query: string, liveOnly = false, now = new Date(), allWorktrees = false): WorkNode[] {
   const sources = liveOnly ? liveSources(given) : given;
   const links = link(sources);
   const match = (text: string) => matchesWords(query, text);
@@ -492,7 +492,7 @@ export function buildTree(given: Sources, tab: TreeTab, query: string, liveOnly 
         const grouping = workItemGroups('s|', project, links, placed, match, pruned, { workspace: workspace.id, pins: sources.workItemPins, parents: sources.workItemParents });
         const pinnedGroups = grouping.nodes.filter((node) => node.data?.group?.pinned);
         const otherGroups = grouping.nodes.filter((node) => !node.data?.group?.pinned);
-        const worktrees = [...pinnedGroups, ...worktreeNodes('s|', project, links, placed, match, pruned, now, grouping), ...otherGroups, ...otherFolders('s|', project, placed, match), ...projectArchive('s|', project, placed, match)];
+        const worktrees = [...pinnedGroups, ...worktreeNodes('s|', project, links, placed, match, pruned, now, grouping, allWorktrees), ...otherGroups, ...otherFolders('s|', project, placed, match), ...projectArchive('s|', project, placed, match)];
         if (pruned && !worktrees.length) return [];
         const rollup = projectRollup(project);
         const pin = (sources.entities?.projects.get(project.id)?.pin_order ?? null) !== null;
@@ -595,7 +595,8 @@ export function quickItems(nodes: readonly WorkNode[], withArchived = false): Qu
         const extra = node.data?.item ? ` ${mrText(node.data.item)} ${node.data.review?.refs.join(' ') ?? ''}` : node.data?.external ? ` ${externalText(node.data.external)}` : node.data?.linked ? ` ${externalText(node.data.linked)}` : '';
         const walked = node.kind === 'archived' && node.data?.where ? [...crumbs, node.data.where] : crumbs;
         const branch = node.data?.external?.branch;
-        const where = branch && !walked.includes(branch) ? [...walked, branch] : walked;
+        const source = node.data?.item?.project ?? branch;
+        const where = source && !walked.includes(source) ? [...walked, source] : walked;
         out.push({ key: node.id, node, crumbs: where, search: `${where.join(' › ')} › ${node.label}${extra}`.toLowerCase(), ...quickAgent(node) });
       }
     }

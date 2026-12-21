@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, watch } from 'vue';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { isFirstRun, useLaunch } from '../../widgets/first-run';
 import { useBerth } from '../../entities/session';
 import { AgentsView } from '../../pages/agents';
@@ -12,12 +12,12 @@ import { AttentionToasts } from '../../features/attention';
 import { MobileNav, PhoneHeader } from '../../widgets/mobile-nav';
 import { useIsPhone } from '../../shared/ui/kit';
 import { Sidebar } from '../../widgets/project-tree';
-import { TitleBar } from '../../widgets/title-bar';
+import { TitleBar, WorkspaceConsole } from '../../widgets/title-bar';
 import { ChangesDialog, ReleaseDialog, UpdateDialog } from '../../features/update';
 import { view, viewBeforeSettings, type View } from '../../shared/model/nav';
 import { settingsPreview } from '../../shared/model/settingsPreview';
 import { firstRunActive } from '../../shared/model/firstRun';
-import { isDark, toggleTheme } from '../../shared/ui/appearance';
+import { WorkspaceSwitcher } from '../../features/manage-workspace';
 import { openReview, reviveReview } from '../../entities/merge-request';
 import { useDock } from '../../shared/model/dock';
 import { SearchPopup, reviveSearch } from '../../widgets/search';
@@ -36,6 +36,16 @@ const inTauri = '__TAURI_INTERNALS__' in window;
 const mobile = useIsPhone();
 const visibleView = computed<View>(() => view.value.kind === 'settings' && !mobile.value && settingsPreview.value === 'dialog' ? viewBeforeSettings.value ?? { kind: 'agents' } : view.value);
 const berth = useBerth();
+const consoleVisible = ref(false);
+let consoleTrigger: HTMLElement | undefined;
+function showWorkspaceConsole(trigger?: HTMLElement) {
+  consoleTrigger = trigger;
+  consoleVisible.value = true;
+}
+function restoreConsoleFocus() {
+  const trigger = consoleTrigger;
+  if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+}
 const launch = useLaunch(berth);
 const launching = computed(() => view.value.kind === 'agents' && launch.value.kind !== 'ready');
 const firstRun = computed(() => view.value.kind === 'agents' && (launch.value.kind === 'starting' || isFirstRun(berth?.entities.value)));
@@ -71,9 +81,13 @@ watch(
 
 <template>
   <div class="shell">
-    <TitleBar v-if="inTauri" />
+    <TitleBar v-if="inTauri" @console="showWorkspaceConsole" />
     <div class="body" :data-mobile="mobile" :data-first-run="firstRun || launching">
-      <Sidebar v-if="!mobile && !firstRun && !launching" :dark="isDark" @theme="toggleTheme" />
+      <Sidebar v-if="!mobile && !firstRun && !launching">
+        <template v-if="!inTauri && berth" #console>
+          <WorkspaceSwitcher console compact @console="showWorkspaceConsole" />
+        </template>
+      </Sidebar>
       <main class="pane vt-main">
         <PhoneHeader v-if="mobile" />
         <KeepAlive include="AgentsView">
@@ -86,6 +100,7 @@ watch(
       <MobileNav v-if="mobile" class="mobile-nav" />
       <AttentionToasts v-if="inTauri" />
     </div>
+    <WorkspaceConsole v-if="berth" v-model:visible="consoleVisible" @dismiss="restoreConsoleFocus" />
     <SearchPopup />
     <UnsavedDialog />
     <UpdateDialog v-if="inTauri" />

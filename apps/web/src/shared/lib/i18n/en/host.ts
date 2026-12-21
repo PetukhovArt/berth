@@ -204,6 +204,7 @@ export const host = {
   voiceNoDataDir: 'no app data directory is available for speech models',
   voiceModelUnknown: 'unknown speech model `{id}`',
   voiceCustomModelMissing: 'linked model file is missing: {path}',
+  voiceLocalModelRequired: 'Install the on-device speech model in Voice settings first.',
   voiceModelMissingAfterDownload: 'the speech model file is missing after download',
   voiceDownloadCancelled: 'model download cancelled',
   voiceDownloadStopped: 'the model download stopped',

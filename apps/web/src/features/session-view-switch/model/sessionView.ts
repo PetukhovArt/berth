@@ -5,8 +5,8 @@ import { knownMr } from '../../../entities/merge-request';
 import { useDock } from '../../../shared/model/dock';
 import { useSettings } from '../../../shared/config/settings/store';
 import { channelKeyOf } from '../../../entities/jira-issue';
-import { useIsPhone } from '../../../shared/ui/kit';
-import { useSessionDock, useBerth, useHubAdmin, sessionStateOf, useExternalSessions, externalKey, isChat, isHarness, type Harness, type SessionRef } from '../../../entities/session';
+import type { PlainKey } from '../../../shared/lib/i18n/translate';
+import { useSessionDock, useBerth, useHubAdmin, sessionStateOf, useExternalSessions, externalKey, externalOfKey, isChat, isHarness, type Harness, type SessionRef } from '../../../entities/session';
 
 export type SessionWorktree = { path: string; branch: string };
 
@@ -35,23 +35,23 @@ function acpAgentOf(panelId: string): string | null {
   return agent && isChat(agent) ? ref.Agent : null;
 }
 
-function chatOf(panelId: string): { harness: Harness | 'acp'; sessionId: string; terminal: SessionRef } | null {
+function chatOf(panelId: string): { harness: Harness | 'acp'; sessionId: string; terminal?: SessionRef } | null {
+  const history = externalOfKey(panelId);
+  if (history) return { harness: history.harness, sessionId: history.id };
   const acp = acpAgentOf(panelId);
   if (acp) return { harness: 'acp', sessionId: acp, terminal: { Agent: acp } };
   const external = useExternalSessions();
   const berth = useBerth();
   const session = berth?.sessions.value.get(panelId);
-  if (!session || ('Agent' in session.ref && !phone.value)) return null;
+  if (!session) return null;
   const linked = external?.linked.value.get(panelId);
-  if (linked?.running) return { harness: linked.harness, sessionId: linked.id, terminal: session.ref };
+  if (linked) return { harness: linked.harness, sessionId: linked.id, terminal: session.ref };
   if (!('Agent' in session.ref)) return null;
   const agent = berth?.entities.value.agents.get(session.ref.Agent);
   if (!agent?.session_id || !isHarness(agent.kind)) return null;
   const own = external?.anyByKey.value.get(externalKey({ harness: agent.kind, id: agent.session_id }));
   return own ? { harness: own.harness, sessionId: own.id, terminal: session.ref } : null;
 }
-
-const phone = useIsPhone();
 
 const CHANNEL_HUB_STATES: ReadonlySet<string> = new Set(['member', 'admin', 'local']);
 let hub: ReturnType<typeof useHubAdmin> | null = null;
@@ -70,42 +70,27 @@ function channelOf(panelId: string): string | null {
 }
 
 const SESSION_VIEWS = {
+  chat: { props: chatOf },
   channel: {
-    letter: 'L',
-    available: (panelId: string) => channelOf(panelId) !== null,
     props: (panelId: string) => {
       const channel = channelOf(panelId);
       return channel ? { channel } : null;
     },
   },
-  terminal: {
-    letter: 'T',
-    available: (panelId: string) => acpAgentOf(panelId) === null && !(phone.value && useBerth()?.sessions.value.has(panelId)),
-    props: () => ({}),
-  },
-  chat: {
-    letter: 'C',
-    available: (panelId: string) => chatOf(panelId) !== null,
-    props: (panelId: string) => chatOf(panelId),
+  diff: {
+    props: (panelId: string) => {
+      const path = worktreeOf(panelId)?.path;
+      return path ? { path, status: statusOf(panelId), session: useBerth()?.sessions.value.get(panelId)?.ref } : null;
+    },
   },
   mr: {
-    letter: 'M',
-    available: (panelId: string) => mrOf(panelId) !== null,
     props: (panelId: string) => {
       const mr = mrOf(panelId);
       return mr ? { mr } : null;
     },
   },
-  diff: {
-    letter: 'D',
-    available: (panelId: string) => {
-      const worktree = worktreeOf(panelId);
-      return worktree !== null && (!phone.value || hasChanges(worktree.path));
-    },
-    props: (panelId: string) => {
-      const path = worktreeOf(panelId)?.path;
-      return path ? { path, status: statusOf(panelId), session: useBerth()?.sessions.value.get(panelId)?.ref } : null;
-    },
+  terminal: {
+    props: (panelId: string) => useBerth()?.sessions.value.has(panelId) && acpAgentOf(panelId) === null ? {} : null,
   },
 };
 
@@ -113,9 +98,25 @@ export type SessionView = keyof typeof SESSION_VIEWS;
 export type SessionViewSlots = { [V in SessionView]: (props: NonNullable<ReturnType<(typeof SESSION_VIEWS)[V]['props']>>) => unknown };
 type Intersect<U> = (U extends unknown ? (value: U) => void : never) extends (value: infer I) => void ? I : never;
 export type SessionViewBinding = Intersect<NonNullable<ReturnType<(typeof SESSION_VIEWS)[SessionView]['props']>>>;
-export type SessionViewMode = { view: SessionView; letter: string; action: string };
+type SessionViewMode = { view: SessionView; label: PlainKey; action: string; commandLabel: PlainKey };
 
-export const sessionViewModes: readonly SessionViewMode[] = (Object.keys(SESSION_VIEWS) as SessionView[]).map((view) => ({ view, letter: SESSION_VIEWS[view].letter, action: `session.view.${view}` }));
+export const sessionViewModes: readonly SessionViewMode[] = (Object.keys(SESSION_VIEWS) as SessionView[]).map((view) => ({
+  view,
+  label: `agents.sessionView.${view}`,
+  action: `session.view.${view}`,
+  commandLabel: `agents.sessionView.action.${view}`,
+}));
+
+export function discoverableViews(panelId: string, phone: boolean): readonly SessionViewMode[] {
+  return sessionViewModes.filter(({ view }) => {
+    if (!isAvailable(panelId, view)) return false;
+    if (!phone) return true;
+    if (view === 'terminal') return false;
+    if (view !== 'diff' || viewOf(panelId) === 'diff') return true;
+    const worktree = worktreeOf(panelId);
+    return worktree !== null && hasChanges(worktree.path);
+  });
+}
 
 const VIEWS_KEY = 'berth.sessionViews';
 const KEPT_VIEWS = 300;
@@ -124,7 +125,9 @@ function readViews(): Map<string, SessionView> {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(VIEWS_KEY) ?? '{}');
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return new Map();
-    return new Map(Object.entries(parsed).filter((entry): entry is [string, SessionView] => typeof entry[1] === 'string' && entry[1] in SESSION_VIEWS));
+    const entries = Object.entries(parsed).filter((entry): entry is [string, SessionView] =>
+      typeof entry[1] === 'string' && Object.hasOwn(SESSION_VIEWS, entry[1]));
+    return new Map(entries.map(([id, view]) => [id, view === 'terminal' && externalOfKey(id) ? 'chat' : view]));
   } catch {
     return new Map();
   }
@@ -141,7 +144,7 @@ function writeViews(views: ReadonlyMap<string, SessionView>): void {
 const chosen = shallowRef<ReadonlyMap<string, SessionView>>(readViews());
 
 export function isAvailable(panelId: string, view: SessionView): boolean {
-  return SESSION_VIEWS[view].available(panelId);
+  return SESSION_VIEWS[view].props(panelId) !== null;
 }
 
 export function viewProps(panelId: string, view: SessionView): Record<string, unknown> | null {
@@ -151,30 +154,35 @@ export function viewProps(panelId: string, view: SessionView): Record<string, un
 const { values: settings } = useSettings();
 
 function agentHome(panelId: string): 'terminal' | 'chat' {
-  return acpAgentOf(panelId) === null && !(phone.value && chatOf(panelId)) ? 'terminal' : 'chat';
+  return isAvailable(panelId, 'chat') || !isAvailable(panelId, 'terminal') ? 'chat' : 'terminal';
 }
 
-export function homeView(panelId: string): SessionView {
+function homeView(panelId: string): SessionView {
   const first = settings.value['sessions.first_view'];
   if (first === 'channel' && isAvailable(panelId, 'channel')) return 'channel';
   return agentHome(panelId);
 }
 
 export function viewOf(panelId: string): SessionView {
-  const home = homeView(panelId);
-  const view = chosen.value.get(panelId) ?? home;
-  return isAvailable(panelId, view) ? view : home;
+  return chosen.value.get(panelId) ?? homeView(panelId);
 }
 
 const talked = shallowRef<ReadonlyMap<string, 'terminal' | 'chat'>>(new Map([...chosen.value].filter((entry): entry is [string, 'terminal' | 'chat'] => entry[1] === 'terminal' || entry[1] === 'chat')));
 
 export function talkViewOf(panelId: string): 'terminal' | 'chat' {
   const view = talked.value.get(panelId) ?? agentHome(panelId);
-  return view === 'chat' && isAvailable(panelId, 'chat') ? 'chat' : isAvailable(panelId, 'terminal') ? 'terminal' : 'chat';
+  return isAvailable(panelId, view) ? view : agentHome(panelId);
 }
 
 export function showView(panelId: string, view: SessionView): void {
-  if (!isAvailable(panelId, view)) return;
+  if (isAvailable(panelId, view)) rememberView(panelId, view);
+}
+
+export function showConfirmedBackend(panelId: string, view: 'terminal' | 'chat'): void {
+  rememberView(panelId, view);
+}
+
+function rememberView(panelId: string, view: SessionView): void {
   if (view === 'terminal' || view === 'chat') talked.value = new Map(talked.value).set(panelId, view);
   if (chosen.value.get(panelId) === view) return;
   const next = new Map(chosen.value);

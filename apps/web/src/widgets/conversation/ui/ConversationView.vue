@@ -6,7 +6,7 @@ import { VButton, VMessage, VTag, vTooltip } from '../../../shared/ui/kit';
 import { copyText } from '../../../shared/lib/atlassian';
 import { acpRewind, AGENT_KIND_LABEL, clearHandoff, clearMessageFocus, messageFocusOf, continueInBerth, handoffOf, externalKey, externalOrigin, isChat, externalTarget, checkpointsByPrompt, listCheckpoints, modelLabel, readTranscript, resumeCommand, useExternalSessions, type AcpMcpAction, type Checkpoint, type Harness, type TranscriptMessage, describeError, useBerth, useAction, useSessionDock, derivePhases, derivePlan, PlanStrip, deriveSubagents, stripVisible, sendInput, useFeedbackRequest, sessionKey, cancelAcpTurn, useChat, useContextFill, holdRestored, restoredCount, takeRestored, useSessionStates, consumePromptQuotes, promptQuotesOf, removePromptQuote, editQueuedPrompt, queuePrompt, queuedPromptsOf, removeQueuedPrompt, sendQueuedPromptNow, type AcpAttachmentUpload, type SessionRef, type SlashSource } from '../../../entities/session';
 import { inboxChatReturn, useInboxChatContext } from '../../../features/attention';
-import { showViewInActivePanel, worktreeOf } from '../../../features/session-view-switch';
+import { isAvailable, showViewInActivePanel, worktreeOf } from '../../../features/session-view-switch';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { agentLogFor } from '../../../shared/model/agentLog';
@@ -438,6 +438,8 @@ async function restoreChatReading(saved: ReturnType<typeof chatReading>, stillCu
 
 const historyPaging = shallowRef(false);
 const sawOlder = shallowRef(false);
+const tabReading = shallowRef<{ anchor?: ReturnType<typeof chatReading>; input: number }>();
+const visibilityRevision = shallowRef(0);
 let lastTop = 0;
 let scrollIntent = 0;
 let scrollInputVersion = 0;
@@ -513,7 +515,7 @@ watch([returning, loading, scroller, composer], restoreInboxReading, { flush: 'p
 async function toBottom() {
   await nextTick();
   const el = scroller.value;
-  if (!returning.value && shown && el?.clientHeight && !found.value && !seeking.value && !find.open.value && !acp?.hasNewer.value) el.scrollTop = el.scrollHeight;
+  if (!tabReading.value?.anchor && !returning.value && shown && el?.clientHeight && !found.value && !seeking.value && !find.open.value && !acp?.hasNewer.value) el.scrollTop = el.scrollHeight;
 }
 
 async function jumpToLatest() {
@@ -544,10 +546,31 @@ async function resumeVisibleChat() {
   void load();
 }
 
+watch([visibilityRevision, feed], async ([revision], _, onCleanup) => {
+  const saved = tabReading.value;
+  const box = scroller.value;
+  if (!saved || !shown || !feed.value || !box?.clientHeight) return;
+  let active = true;
+  onCleanup(() => { active = false; });
+  const current = () => active && revision === visibilityRevision.value && shown && saved.input === scrollInputVersion &&
+    !returning.value && !found.value && !seeking.value && !find.open.value && !opened.value;
+  if (current()) {
+    if (saved.anchor) await restoreChatReading(saved.anchor, current);
+    else if (!acp?.hasNewer.value) box.scrollTop = box.scrollHeight;
+  }
+  if (active && revision === visibilityRevision.value && tabReading.value === saved) tabReading.value = undefined;
+}, { flush: 'post' });
+
 function syncVisibility() {
   const next = inView && (props.panel?.isVisible ?? true);
   if (next === shown) return;
+  if (!next && (!tabReading.value || tabReading.value.input !== scrollInputVersion)) {
+    const box = scroller.value;
+    const readingHistory = box?.clientHeight && (acp?.hasNewer.value || box.scrollHeight - box.clientHeight - box.scrollTop >= PIN_PX);
+    tabReading.value = { anchor: readingHistory ? chatReading() : undefined, input: scrollInputVersion };
+  }
   shown = next;
+  visibilityRevision.value++;
   if (shown) void resumeVisibleChat();
 }
 
@@ -766,7 +789,7 @@ onBeforeUnmount(() => {
       <div class="scroll-box">
         <div ref="scroller" class="scroll" data-testid="conversation-scroll" @scroll.passive="onScroll" @touchmove.passive="rememberScrollIntent">
           <ChatStates v-if="loading" class="column" state="loading" />
-          <ChatStates v-else-if="shownError && !messages.length" class="column" state="error" :message="shownError" :can-show-terminal="!!terminal" :can-show-agent-log="!!acp" @retry="retry" @show-terminal="showViewInActivePanel('terminal')" @show-agent-log="agentLogFor = sessionId" />
+          <ChatStates v-else-if="shownError && !messages.length" class="column" state="error" :message="shownError" :can-show-terminal="!!panelId && !column.phone.value && isAvailable(panelId, 'terminal')" :can-show-agent-log="!!acp" @retry="retry" @show-terminal="showViewInActivePanel('terminal')" @show-agent-log="agentLogFor = sessionId" />
           <ChatStates v-else-if="!messages.length" class="column" state="empty" />
           <template v-else>
             <VMessage v-if="shownError" class="column history-status" severity="error" size="small" role="alert">
@@ -780,7 +803,7 @@ onBeforeUnmount(() => {
               <span v-if="historyPaging" class="history-sr" role="status">{{ t('chat.history.loading') }}</span>
               <VMessage v-if="acp.pageError.value && !acp.hasNewer.value" severity="error" size="small" role="alert">{{ acp.pageError.value }}</VMessage>
             </div>
-            <ChatFeed ref="feed" class="column" :blocks="blocks" :render-all="find.open.value && !acp" :stick-to-end="(jumpingToLatest || !latest.away.value) && !found && !seeking && !returning && !opened && !historyPaging && !acp?.hasNewer.value" :detail-text="acp?.detailText" :detail-focus="detailFocus" @detail-ready="detailReady" :harness="feedHarness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :now="now" :found="found" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
+            <ChatFeed ref="feed" class="column" :blocks="blocks" :render-all="find.open.value && !acp" :stick-to-end="!tabReading?.anchor && (jumpingToLatest || !latest.away.value) && !found && !seeking && !returning && !opened && !historyPaging && !acp?.hasNewer.value" :detail-text="acp?.detailText" :detail-focus="detailFocus" @detail-ready="detailReady" :harness="feedHarness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :now="now" :found="found" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
             <div v-if="acp?.hasNewer.value" class="column history-control">
               <VButton size="small" severity="secondary" text :label="t('chat.history.newer')" :aria-disabled="historyPaging" data-testid="chat-newer" @click="loadAdjacent('newer', $event)" />
               <VMessage v-if="acp.pageError.value" severity="error" size="small" role="alert">{{ acp.pageError.value }}</VMessage>

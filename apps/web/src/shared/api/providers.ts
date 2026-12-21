@@ -82,6 +82,10 @@ export const profileMatchesOrigin = (profile: Provider, origin: GitOriginScope |
   !profile.git_hosts?.length || (!!origin && profile.git_hosts.some((scope) =>
     scope === origin.host || (!!origin.github_owner && scope === `${origin.host}/${origin.github_owner}/*`)));
 
+export function selectableChatProviders(rows: readonly Provider[], origin: GitOriginScope | null): Provider[] {
+  return rows.filter((provider) => provider.acp && provider.enabled && !provider.archived && isOfferedProvider(provider) && (isDesktop || !isNamedProfile(provider.id)) && profileMatchesOrigin(provider, origin));
+}
+
 export const claudeProfileGatewayPath = (id: string) => invoke<string>('claude_profile_gateway_path', { id });
 
 export const claudeProfileLoginCommand = (id: string) => invoke<string>('claude_profile_login_command', { id });

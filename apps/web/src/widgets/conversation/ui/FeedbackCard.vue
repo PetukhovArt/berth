@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, useTemplateRef, watch } from 'vue';
-import { TriangleAlert } from '../../../shared/ui/icons';
-import { VButton, VTag, vTooltip } from '../../../shared/ui/kit';
+import { MessageSquare, TriangleAlert } from '../../../shared/ui/icons';
+import { VButton, VMessage, VTag, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { allowRequest, alwaysAllowRequest, answerFeedbackForm, chooseOption, denyRequest, feedbackText, isYesNoPermission, offersAlways, type AcpAnswers, type FeedbackRequest, type SessionRef } from '../../../entities/session';
 import type { FeedNote } from '../model/feedNotes';
@@ -15,26 +15,41 @@ const emit = defineEmits<{ resolved: [note: Omit<FeedNote, 'id' | 'afterKey'>] }
 
 const code = computed(() => props.request.detail);
 const form = computed(() => (props.questions !== 'none' && 'Agent' in props.session ? props.request.form : undefined));
+const introduction = computed(() => {
+  const title = props.request.title.trim();
+  if (!form.value || /^(?:The agent|\S+) has (?:a question|\d+ questions?)\.?$/i.test(title)) return '';
+  return form.value.questions.some((question) => question.text.trim() === title) ? '' : title;
+});
 const requestKey = computed(() => props.request.request_id || `${props.request.kind}:${props.request.title}:${props.request.detail ?? ''}`);
 const inFlight = shallowRef<string | null>(null);
 const locked = computed(() => inFlight.value === requestKey.value);
+const formKey = computed(() => JSON.stringify([props.session, requestKey.value]));
+const delivery = shallowRef<{ status: 'sending' | 'sent' | 'failed' }>();
+const formLocked = computed(() => delivery.value?.status === 'sending' || delivery.value?.status === 'sent');
 const pendingCount = computed(() => props.request.pending_count ?? 1);
 
 watch(requestKey, () => {
   inFlight.value = null;
 });
+watch(formKey, () => {
+  delivery.value = undefined;
+}, { flush: 'sync' });
 
 async function submitForm(answers: AcpAnswers) {
-  if (!form.value || !('Agent' in props.session) || locked.value) return;
-  const key = requestKey.value;
-  inFlight.value = key;
+  if (!form.value || !('Agent' in props.session) || formLocked.value) return;
+  const { Agent: agent } = props.session;
+  const attempt = { status: 'sending' } as const;
+  delivery.value = attempt;
+  const asked = form.value.questions.flatMap((question) => (answers[question.id] ?? []).map((value) => question.choices.find((choice) => choice.value === value)?.name ?? value));
   try {
-    const asked = form.value.questions.flatMap((question) => (answers[question.id] ?? []).map((value) => question.choices.find((choice) => choice.value === value)?.name ?? value));
-    await answerFeedbackForm(props.session.Agent, answers, props.request.request_id);
-    emit('resolved', { text: t('feedback.answered', { answer: asked.join(', ') }), code: null });
-  } finally {
-    if (inFlight.value === key) inFlight.value = null;
+    await answerFeedbackForm(agent, answers, props.request.request_id);
+  } catch {
+    if (delivery.value === attempt) delivery.value = { status: 'failed' };
+    return;
   }
+  if (delivery.value === attempt) delivery.value = { status: 'sent' };
+  if (!('Agent' in props.session) || props.session.Agent !== agent) return;
+  emit('resolved', { text: t('feedback.answered', { answer: asked.join(', ') }), code: null });
 }
 
 const choices = computed<Choice[]>(() => {
@@ -72,15 +87,25 @@ useDigitKeys(card, () => props.panelId, (index) => {
 </script>
 
 <template>
-  <section ref="card" class="card" data-testid="chat-feedback" :data-kind="request.kind" :data-request-id="request.request_id || undefined" :aria-label="feedbackText(request)">
+  <section ref="card" class="card" :class="{ 'question-card': form }" data-testid="chat-feedback" :data-kind="request.kind" :data-request-id="request.request_id || undefined" :aria-label="form ? t('feedback.asks', { agent: agentLabel }) : feedbackText(request)">
     <h3 class="title">
-      <TriangleAlert :size="15" class="icon" />
-      <span>{{ feedbackText(request) }}</span>
+      <MessageSquare v-if="form" :size="15" class="icon" aria-hidden="true" />
+      <TriangleAlert v-else :size="15" class="icon" />
+      <span>{{ form ? t('feedback.asks', { agent: agentLabel }) : feedbackText(request) }}</span>
       <VTag v-if="pendingCount > 1" class="queue-count" :value="`1 / ${pendingCount}`" severity="secondary" data-testid="feedback-queue-count" />
     </h3>
-    <code v-if="code" class="code mono" data-testid="feedback-detail">{{ code }}</code>
-    <p v-if="place || request.kind === 'Question'" class="sub">{{ [place ? t('feedback.place', { place }) : '', request.kind === 'Question' ? t('feedback.asks', { agent: agentLabel }) : ''].filter(Boolean).join(' · ') }}</p>
-    <QuestionForm v-if="form" :key="requestKey" :form="form" :typed="questions === 'typed'" :panel-id="panelId" @submit="submitForm" />
+    <p v-if="form && place" class="sub">{{ place }}</p>
+    <code v-if="!form && code" class="code mono" data-testid="feedback-detail">{{ code }}</code>
+    <p v-if="!form && (place || request.kind === 'Question')" class="sub">{{ [place ? t('feedback.place', { place }) : '', request.kind === 'Question' ? t('feedback.asks', { agent: agentLabel }) : ''].filter(Boolean).join(' · ') }}</p>
+    <QuestionForm v-if="form" :key="formKey" :form="form" :typed="questions === 'typed'" :locked="formLocked" :sending="delivery?.status === 'sending'" :sent="delivery?.status === 'sent'" :panel-id="panelId" @submit="submitForm">
+      <template #context>
+        <p v-if="introduction" class="introduction">{{ introduction }}</p>
+        <code v-if="code" class="code mono" data-testid="feedback-detail">{{ code }}</code>
+      </template>
+      <template #status>
+        <VMessage v-if="delivery?.status === 'failed'" severity="error" size="small" role="alert" data-testid="question-error">{{ t('chat.question.sendError') }}</VMessage>
+      </template>
+    </QuestionForm>
     <div v-else class="actions">
       <VButton v-for="(choice, index) in choices" :key="index" v-tooltip="choice.title" class="action" size="small" :severity="choice.primary ? undefined : 'secondary'" :disabled="locked" :data-testid="choice.testid" @click="pick(choice)">
         {{ choice.label }}
@@ -112,6 +137,36 @@ useDigitKeys(card, () => props.panelId, (index) => {
   margin: 0;
   font-size: var(--vr-font-size-sm);
   font-weight: 600;
+}
+
+.question-card {
+  container-type: inline-size;
+  flex: 0 1 auto;
+  min-block-size: 0;
+  max-block-size: min(80%, 80dvh);
+  gap: var(--vr-space-1);
+  padding-block: var(--vr-space-2);
+
+}
+
+:global([data-vr-viewport="phone"] .question-card) {
+  max-block-size: min(78%, 78dvh);
+}
+
+.question-card .title,
+.question-card .sub {
+  overflow-wrap: anywhere;
+  color: var(--vr-color-text-muted);
+}
+
+.question-card .icon {
+  color: inherit;
+}
+
+.introduction {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .icon {

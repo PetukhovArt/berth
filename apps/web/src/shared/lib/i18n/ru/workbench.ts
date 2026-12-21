@@ -2,6 +2,14 @@ import type { workbench as en } from '../en/workbench';
 import type { Translation } from '../types';
 
 export const workbench: Translation<typeof en> = {
+  focus: {
+    active: 'Активные',
+    pinned: 'Закреплённые',
+    all: 'Все сессии',
+    noChannels: 'В этой рабочей области нет доступных каналов',
+    back: 'К списку сессий',
+    backShort: 'Назад',
+  },
   workspaceView: 'Раздел',
   workspaceSearch: 'Поиск во входящих и сессиях',
   viewSearch: 'Поиск: {view}',
@@ -10,7 +18,7 @@ export const workbench: Translation<typeof en> = {
   inboxHeight: 'Высота входящих',
   sessionView: {
     saveAsView: 'Сохранить как вид',
-    saveAsHint: 'Вид запомнит выбранные статусы, проекты и агентов.',
+    saveAsHint: 'Вид запомнит выбранные фильтры.',
     filtersWithCount: 'Фильтры и виды сессий, активных фильтров: {count}',
     filters: 'Фильтры и виды сессий',
     background: 'В фоне',
@@ -19,6 +27,13 @@ export const workbench: Translation<typeof en> = {
     byProject: 'По проектам',
     active: 'Активные и ожидающие',
     status: 'Статус сессии',
+    laterOnly: 'Только отложенные',
+    pinSession: 'Закрепить сессию',
+    unpinSession: 'Открепить сессию',
+    moveToLater: 'В отложенные',
+    removeFromLater: 'Убрать из отложенных',
+    includeOpenTabs: 'Также открытые вкладки',
+    openTabsHint: 'Независимо от выбранных статусов. Если статусы не выбраны, будут видны только открытые вкладки.',
     allStatuses: 'Все статусы',
     running: 'В работе',
     replies: 'Ждёт ответа',

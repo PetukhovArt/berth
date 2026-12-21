@@ -8,11 +8,18 @@
 - Added per-project tracker bindings inside one Workspace with `berth tracker bind --project <name>`, so several factories and trackers can run in the same Workspace.
 - Added a live factory flow, project intake switches in Settings and a separate flow editor for local simulations.
 - Added project bindings for shared factory blueprints. Each ticket follows the version that started it.
-- Added a searchable workspace sidebar with an Inbox that fits its queue until resized, recent sessions and a separately resizable project directory.
+- Added a Focus sidebar on desktop: global Inbox, active and recent sessions, a project-grouped All sessions view, and separate views for channels, merge requests and reviews. Workspace Console is available from the Workspace switcher.
+- Added personal session pins under Inbox and a Later filter in Sessions, without moving sessions to the archive.
 - Added skill descriptions to chat prompts for skills missing from the provider catalog, respecting manual-only settings
 - Windows: Added a default editor setting for opening local files in Notepad++
 
 - Changed the factory flow editor to unlock tier and effort editing on every step, hide subscription selection when only one profile exists and defer quota fallback to Settings > Router.
+- Changed agent question cards to show complete options and confirm answers before sending.
+- Changed Switch Agent to select a configured profile before choosing a model and reasoning effort.
+- Changed desktop session rows to show project and branch in a tooltip instead of a subtitle.
+- Changed the chat composer to keep its primary controls on one row in narrow panes.
+- Changed chat usage controls to open quota details from one place.
+- Changed New Session to offer dictation for the initial message without starting an agent.
 - Changed `/skills` to show enabled and disabled skills in separate sections of a larger dialog with shortcuts to each section in the header.
 - Changed history tabs to keep the session name visible while viewing changes.
 - Changed long conversations and sidebar trees to render only nearby rows while scrolling.
@@ -46,6 +53,11 @@
 - Fixed opening session changes in a range that hid committed work shown in the header totals
 - Fixed disabled Channels still being created or receiving messages, including automatic turn summaries
 - Fixed missing conversation history when switching an agent from terminal to chat
+- Fixed switching agents from chat opening a terminal instead of another chat.
+- Fixed chat tabs losing their place after background updates or resizing.
+- Fixed resizing the app changing the selected session view.
+- Fixed dragging the desktop window from the empty space next to session search.
+- Fixed sidebar count badges being clipped or covering the navigation icons.
 
 - Fixed standalone `uh` and `э` fillers being sent in chat and voice prompts
 - Fixed the LLM Router ignoring chats stopped by a provider usage limit

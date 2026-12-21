@@ -1,4 +1,4 @@
-import { showViewInActivePanel } from '../features/session-view-switch';
+import { sessionViewModes, showViewInActivePanel } from '../features/session-view-switch';
 import { zoomTerminal } from '../widgets/terminal';
 import { toggleChatDictation, toggleChatVoice, zoomChat } from '../widgets/conversation';
 import { isDesktop } from '../bridge';
@@ -12,7 +12,7 @@ import { openUpdate } from '../features/update';
 import { resetDockLayout, toggleMaximizedGroup, toggleQuickOpen } from '../shared/model/dock';
 import { openLayoutExternal } from '../shared/model/layoutFile';
 import { movePanel, splitPanel } from '../shared/model/dockMoves';
-import { startNewSession } from '../features/new-session';
+import { creatingIn, startNewSession } from '../features/new-session';
 import { openNextNeedingYou } from '../features/attention';
 import { openSearch } from '../widgets/search';
 import { toggleWakeWord } from '../features/voice-input';
@@ -62,11 +62,9 @@ defineAction({ id: 'agents.quickOpen', title: 'commands.action.agentsQuickOpen',
 defineAction({ id: 'search.open', title: 'commands.action.searchOpen', category: NAVIGATION, run: () => openSearch() });
 defineAction({ id: 'inbox.nextWaiting', title: 'commands.action.inboxNextWaiting', category: NAVIGATION, run: openNextNeedingYou });
 defineAction({ id: 'agents.newSession', title: 'commands.action.agentsNewSession', category: NAVIGATION, run: startNewSession });
-defineAction({ id: 'session.view.channel', title: 'agents.sessionView.action.channel', category: VIEW, run: () => showViewInActivePanel('channel') });
-defineAction({ id: 'session.view.terminal', title: 'agents.sessionView.action.terminal', category: VIEW, run: () => showViewInActivePanel('terminal') });
-defineAction({ id: 'session.view.chat', title: 'agents.sessionView.action.chat', category: VIEW, run: () => showViewInActivePanel('chat') });
-defineAction({ id: 'session.view.mr', title: 'agents.sessionView.action.mr', category: VIEW, run: () => showViewInActivePanel('mr') });
-defineAction({ id: 'session.view.diff', title: 'agents.sessionView.action.diff', category: VIEW, run: () => showViewInActivePanel('diff') });
+for (const mode of sessionViewModes) {
+  defineAction({ id: mode.action, title: mode.commandLabel, category: VIEW, run: () => showViewInActivePanel(mode.view) });
+}
 defineAction({ id: 'dock.toggleMaximize', title: 'commands.action.dockToggleMaximize', category: VIEW, run: toggleMaximizedGroup });
 defineAction({ id: 'dock.resetLayout', title: 'commands.action.dockResetLayout', category: VIEW, run: resetDockLayout });
 defineAction({ id: 'layout.openFile', title: 'commands.action.layoutOpenFile', category: VIEW, run: () => openLayoutExternal() });
@@ -77,8 +75,8 @@ defineAction({ id: 'dock.moveRight', title: 'commands.action.dockMoveRight', cat
 defineAction({ id: 'dock.moveUp', title: 'commands.action.dockMoveUp', category: VIEW, run: () => movePanel('up') });
 defineAction({ id: 'dock.moveDown', title: 'commands.action.dockMoveDown', category: VIEW, run: () => movePanel('down') });
 
-defineAction({ id: 'voice.pushToTalk', title: 'voice.action.pushToTalk', category: 'voice.category', run: toggleChatDictation, when: 'view == agents' });
-defineAction({ id: 'voice.chatMode', title: 'voice.action.chatMode', category: 'voice.category', run: toggleChatVoice, when: 'view == agents' });
+defineAction({ id: 'voice.pushToTalk', title: 'voice.action.pushToTalk', category: 'voice.category', run: () => { if (!creatingIn.value) toggleChatDictation(); }, when: 'view == agents' });
+defineAction({ id: 'voice.chatMode', title: 'voice.action.chatMode', category: 'voice.category', run: () => { if (!creatingIn.value) toggleChatVoice(); }, when: 'view == agents' });
 defineAction({ id: 'voice.wakeWord', title: 'voice.action.wakeWord', category: 'voice.category', run: toggleWakeWord });
 
 defineAction({ id: 'keymap.openSettings', title: 'commands.action.keymapOpenSettings', category: KEYS, run: () => openSettings('keymap') });

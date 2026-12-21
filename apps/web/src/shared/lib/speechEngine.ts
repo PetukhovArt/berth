@@ -9,6 +9,7 @@ export type TakeOptions = {
   repoDir?: string;
   draftContext?: DraftContext;
   skipCleanup?: boolean;
+  localOnly?: boolean;
 };
 
 export type TakeEvents = {

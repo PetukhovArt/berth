@@ -1,18 +1,17 @@
 <script setup lang="ts">
 import { isDesktop } from '../../../bridge';
-import { computed, onMounted, shallowRef, watch } from 'vue';
+import { computed, onMounted, shallowRef, useTemplateRef, watch } from 'vue';
 import { VButton, VDialog, VInputText, VMessage, VSelect, VSelectButton, VTag, VTextarea, useIsPhone } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, SquareTerminal, X } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
-import { chordJoiner, modifierGlyphs, onlyPrimaryPressed, primaryModifier, primaryPressed } from '../../../shared/lib/platform';
+import { onlyPrimaryPressed } from '../../../shared/lib/platform';
 import { stripSpeechFillers } from '../../../shared/lib/speechFillers';
-import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, openChannel, placeAgent, resolveLaunchChoice, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices, LaunchChoiceSelect, worktreesOfProject } from '../../../entities/session';
-import { SUBSCRIPTION_FAMILIES, isNamedProfile, isOfferedProvider, profileFamily, profileMatchesOrigin, useClaudeProjectOrigin, useProviders, type Provider } from '../../../shared/api/providers';
+import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, openChannel, placeAgent, resolveLaunchChoice, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, PERSONAL_ACCESS, worktreesOfProject } from '../../../entities/session';
+import { SUBSCRIPTION_FAMILIES, isNamedProfile, profileFamily, selectableChatProviders, useClaudeProjectOrigin, useProviders, type Provider } from '../../../shared/api/providers';
 import { useSessionTarget } from '../model/sessionTarget';
-import { prefetchSubscriptionLimits, SubscriptionLimitChip } from '../../../entities/subscription-limits';
 import { useKindStates, type KindState } from '../model/kindStates';
 import { useProjectConversations } from '../model/conversations';
 import { dismissMovedPresets, movedPresets, withPromptFrame } from '../model/presets';
@@ -41,11 +40,10 @@ const ON_BEFORE_PROVIDERS_LOAD: { label: string; value: Kind }[] = [
 ];
 const providers = useProviders();
 const kindStates = useKindStates();
-prefetchSubscriptionLimits();
 const projectOrigin = useClaudeProjectOrigin(computed(() => location.project.value ? useBerth()?.entities.value.projects.get(location.project.value)?.repo_path ?? null : null));
 type KindOption = { label: string; value: Kind; state: KindState; disabled: boolean; provider: Provider | null };
 const KINDS = computed<KindOption[]>(() => {
-  const enabled = providers.value.filter((provider) => provider.acp && provider.enabled && !provider.archived && isOfferedProvider(provider) && (isDesktop || !isNamedProfile(provider.id)) && profileMatchesOrigin(provider, projectOrigin.value));
+  const enabled = selectableChatProviders(providers.value, projectOrigin.value);
   const ordered = enabled.filter(({ id }) => !isNamedProfile(id));
   for (const family of ['claude', ...SUBSCRIPTION_FAMILIES]) {
     const index = ordered.findIndex(({ id }) => id === family);
@@ -101,10 +99,24 @@ const kind = computed<Kind>(() => {
 });
 const previouslyPickedUnavailable = computed(() => picked.value != null && !KINDS.value.some(option => option.value === kind.value && !option.disabled));
 const name = shallowRef(generatedName(kind.value));
-const harness = computed(() => acpProviderOf(kind.value) ?? kind.value);
-const model = shallowRef<string | null>(null);
-const effort = shallowRef<string | null>(null);
 const prompt = shallowRef(props.prompt ?? '');
+const dictating = shallowRef(false);
+defineSlots<{
+  dictation?: (props: {
+    prompt: string;
+    active: boolean;
+    disabled: boolean;
+    updatePrompt: (value: string) => void;
+    updateActive: (value: boolean) => void;
+    edit: () => void;
+  }) => unknown;
+}>();
+const promptField = useTemplateRef<{ $el: HTMLTextAreaElement }>('promptField');
+function focusPrompt() {
+  const field = promptField.value?.$el;
+  field?.focus();
+  field?.setSelectionRange(field.value.length, field.value.length);
+}
 const before = shallowRef('');
 const after = shallowRef('');
 const action = useAction();
@@ -113,7 +125,6 @@ const berth = useBerth();
 const daemonDown = computed(() => berth?.connection.value.state === 'offline');
 const noProjects = computed(() => berth?.connection.value.state === 'connected' && !location.projects.value.length);
 const expanded = shallowRef(false);
-const backgroundKey = `${modifierGlyphs[primaryModifier]}${chordJoiner}Enter`;
 const takesLaunchOptions = (value: Kind) => value !== 'terminal' && (acpProviderOf(value) === null || !!providers.value.find((provider) => provider.acp && (provider.on_by_default || isNamedProfile(provider.id)) && `acp:${provider.id}` === value));
 function harnessOf(harness: string): HarnessInfo {
   if (!providers.value.length) return { label: harness, block: null };
@@ -136,9 +147,6 @@ const summaryOf = (option: DefinitionOption) => {
     ...(definition?.setup ? [{ key: 'setup', label: t('agents.newSession.definitionBundle'), value: definition.setup, mono: true }] : []),
   ];
 };
-const launchOptions = computed(() => takesLaunchOptions(kind.value) && !continuing.value && !chosenDefinition.value);
-const listedProvider = computed(() => harness.value === 'terminal' ? null : profileFamily(harness.value) ?? harness.value);
-const launchChoices = useLaunchChoices(listedProvider);
 const accessWorktree = computed(() => {
   const plan = location.plan.value;
   if (plan.kind === 'use') return plan.worktree.id;
@@ -148,19 +156,10 @@ const accessWorktree = computed(() => {
 });
 const paidBy = usePaidBy(accessWorktree);
 const paidByShown = computed(() => paidBy.shown.value && !kinds.value.some((entry) => isNamedProfile(acpProviderOf(entry) ?? entry)) && kind.value !== 'terminal' && !continuing.value && !chosenDefinition.value);
-const modelOptions = launchChoices.models;
 
-watch(harness, (id) => {
-  const useConfiguredDefaults = id === values.value['sessions.default_kind'];
-  model.value = useConfiguredDefaults ? values.value['sessions.default_model'] : null;
-  effort.value = useConfiguredDefaults ? values.value['sessions.default_effort'] : null;
-}, { immediate: true });
 
-watch(model, (next) => {
-  const wanted = optional(effort.value);
-  const chosen = modelOptions.value.find((option) => option.value === optional(next));
-  if (wanted && chosen?.efforts.length && !chosen.efforts.includes(wanted)) effort.value = null;
-});
+const showPayer = computed(() => paidByShown.value && (expanded.value || !!paidBy.requested.value || paidBy.chosen.value !== PERSONAL_ACCESS));
+const profileOptions = computed(() => KINDS.value.filter((option) => option.value !== 'terminal' || expanded.value || kind.value === 'terminal'));
 
 const defaultName = computed(() => (chosenDefinition.value?.definition ? numberedName(chosenDefinition.value.definition.name) : generatedName(kind.value)));
 
@@ -173,6 +172,7 @@ const kinds = computed<Kind[]>(() => (kind.value === 'terminal' || continuing.va
 const extraOptions = computed(() => KINDS.value.filter((option) => option.value !== 'terminal' && option.value !== kind.value && !option.disabled));
 const many = computed(() => kinds.value.length > 1);
 const blockedExtras = computed(() => kinds.value.slice(1).filter((value) => !KINDS.value.some((option) => option.value === value && !option.disabled)));
+const hasAdvancedEdits = computed(() => !!(chosenDefinition.value || extras.value.length || before.value.trim() || after.value.trim() || location.setup.value.trim() || placing.value || paidBy.requested.value || (name.value.trim() && name.value.trim() !== defaultName.value)));
 
 watch(
   kinds,
@@ -195,6 +195,16 @@ function pickKind(value: unknown): boolean {
 }
 
 const optional = (text: string | null) => text?.trim() || null;
+
+function launchDefaults(target: Kind) {
+  const profile = acpProviderOf(target) ?? target;
+  const settings = values.value;
+  const fromBerth = profile === settings['sessions.default_kind'] && takesLaunchOptions(target);
+  return {
+    model: fromBerth ? optional(settings['sessions.default_model']) : null,
+    effort: fromBerth ? optional(settings['sessions.default_effort']) : null,
+  };
+}
 
 async function continueConversation(background: boolean) {
   const conversation = chosenConversation.value;
@@ -245,8 +255,7 @@ async function place() {
       branch: plan.kind === 'use' ? plan.worktree.branch : plan.branch,
       base: plan.kind === 'create' ? plan.base : null,
       harness: acpProviderOf(kind.value) ?? kind.value,
-      model: optional(model.value),
-      effort: optional(effort.value),
+      ...launchDefaults(kind.value),
       prompt: withPromptFrame({ before: before.value, after: after.value }, stripSpeechFillers(prompt.value)) ?? '',
       on: where.target(),
       isolation: where.placedIsolation.value,
@@ -280,8 +289,7 @@ async function submit(background = false) {
           ? await createTerminal(worktree, sessionName)
           : acpProvider
             ? await createAcpAgent(worktree, sessionName, acpProvider, sessionName === defaults[index], {
-              model: takesLaunchOptions(chosenKind) ? optional(model.value) : null,
-              effort: takesLaunchOptions(chosenKind) ? optional(effort.value) : null,
+              ...launchDefaults(chosenKind),
               startingPrompt: uploads.length ? null : startingPrompt,
               access: paidByShown.value ? paidBy.requested.value : null,
             })
@@ -289,8 +297,7 @@ async function submit(background = false) {
               worktree,
               name: sessionName,
               kind: chosenKind as AgentKind,
-              model: optional(model.value),
-              effort: optional(effort.value),
+              ...launchDefaults(chosenKind),
               autoTitle: sessionName === defaults[index],
               startingPrompt,
               access: paidByShown.value ? paidBy.requested.value : null,
@@ -307,15 +314,9 @@ async function submit(background = false) {
 }
 
 function startable(): boolean {
-  if (blockedExtras.value.length) return false;
+  if (dictating.value || blockedExtras.value.length) return false;
   if (!continuing.value && !chosenDefinition.value && !KINDS.value.some((option) => option.value === kind.value && !option.disabled)) return false;
   return location.plan.value.kind !== 'incomplete' && !action.busy.value && (!continuing.value || !!chosenConversation.value) && !placeBlocked.value;
-}
-
-function onPromptKey(event: KeyboardEvent) {
-  if (phone.value || event.key !== 'Enter' || event.shiftKey || event.isComposing || primaryPressed(event)) return;
-  event.preventDefault();
-  void submit();
 }
 
 function onBranchEnter() {
@@ -366,36 +367,39 @@ function onVisible(visible: boolean) {
     </div>
     <form v-else class="form" data-testid="new-session-form" @submit.prevent="submit()" @keydown="onFormKey">
       <div class="body">
-        <VMessage v-if="movedPresets" severity="info" size="small" data-testid="new-session-presets-moved">
+        <VMessage v-if="expanded && movedPresets" severity="info" size="small" data-testid="new-session-presets-moved">
           <span class="moved">
             <span>{{ t('agents.newSession.presetsMoved', { count: movedPresets }) }}</span>
             <VButton link size="small" :label="t('agents.newSession.dismiss')" data-testid="new-session-presets-moved-dismiss" @click="dismissMovedPresets" />
           </span>
         </VMessage>
         <ContinueConversation v-if="continuing" v-model="pickedConversation" :conversations="conversations" />
-        <VTextarea
-          v-else-if="kind !== 'terminal' || chosenDefinition"
-          v-model="prompt"
-          rows="2"
-          auto-resize
-          class="prompt"
-          :autofocus="!phone"
-          :aria-label="t('agents.newSession.prompt')"
-          :placeholder="phone ? t('agents.newSession.promptPlaceholderPhone') : t('agents.newSession.promptPlaceholder')"
-          data-testid="new-session-prompt"
-          @keydown="onPromptKey"
-        />
-        <NewSessionTarget :state="location" :project-locked="projectLocked" :resume="continuing" @enter="onBranchEnter">
+        <div v-else-if="kind !== 'terminal' || chosenDefinition" class="prompt-area">
+          <VTextarea
+            ref="promptField"
+            v-model="prompt"
+            rows="2"
+            auto-resize
+            class="prompt"
+            :autofocus="!phone"
+            :aria-label="t('agents.newSession.prompt')"
+            :placeholder="t('agents.newSession.promptPlaceholderPhone')"
+            data-testid="new-session-prompt"
+          />
+          <slot name="dictation" :prompt="prompt" :active="dictating" :disabled="action.busy.value"
+            :update-prompt="(value: string) => { prompt = value; }" :update-active="(value: boolean) => { dictating = value; }" :edit="focusPrompt" />
+        </div>
+        <NewSessionTarget :state="location" :project-locked="projectLocked" :resume="continuing" :advanced="expanded" @enter="onBranchEnter">
           <template #type>
             <ChipField v-if="!continuing && !chosenDefinition" :label="t('agents.newSession.agent')" data-testid="new-session-kind-field">
               <template #default="{ labelId, controlId }">
                 <VSelect
                   :model-value="kind"
-                  :options="KINDS"
+                  :options="profileOptions"
                   option-label="label"
                   option-value="value"
                   option-disabled="disabled"
-                  class="chip"
+                  class="chip new-session-hit-select"
                   :label-id="controlId"
                   :aria-labelledby="labelId"
                   data-testid="new-session-kind"
@@ -415,7 +419,6 @@ function onVisible(visible: boolean) {
                         <VButton v-if="option.provider" link size="small" :label="t('agents.newSession.kindSignIn')" data-testid="new-session-kind-sign-in" @mousedown.stop @click.stop="kindStates.signIn(option.provider)" />
                       </template>
                       <span v-else-if="option.state === 'checking' || option.state === 'unverified'" class="kind-badge">{{ t(option.state === 'checking' ? 'agents.newSession.kindChecking' : 'agents.newSession.kindUnverified') }}</span>
-                      <SubscriptionLimitChip v-else-if="option.value !== 'terminal' && !placing" :provider="option.value" placement="option" />
                     </span>
                   </template>
                 </VSelect>
@@ -424,9 +427,18 @@ function onVisible(visible: boolean) {
           </template>
         </NewSessionTarget>
         <VMessage v-if="!continuing && !chosenDefinition && previouslyPickedUnavailable" severity="warn" size="small" data-testid="new-session-selected-profile-unavailable">{{ t('agents.newSession.pickedProfileUnavailable') }}</VMessage>
-        <SubscriptionLimitChip v-if="!continuing && !chosenDefinition && !placing && !previouslyPickedUnavailable" :provider="kind" :model="model ?? undefined" placement="selected" />
-        <div class="chips" data-testid="new-session-options">
-          <ChipField v-if="!continuing" class="field-input" :label="t('agents.newSession.definition')" data-testid="new-session-definition-field">
+        <div class="basic-actions">
+          <VButton class="chips-action" size="small" severity="secondary" type="button" icon-pos="right" :label="continuing ? t('agents.newSession.newTask') : t('agents.newSession.continueMode')" :aria-pressed="continuing" data-testid="new-session-continue" @click="continuing = !continuing">
+            <template #icon><component :is="continuing ? ChevronLeft : ChevronRight" :size="14" aria-hidden="true" /></template>
+          </VButton>
+          <VButton v-if="!continuing" class="chips-action" size="small" severity="secondary" text type="button" icon-pos="right"
+            :label="expanded ? t('agents.newSession.fewer') : t('agents.newSession.more')" :aria-expanded="expanded" :data-configured="hasAdvancedEdits || undefined" data-testid="new-session-more" @click="expanded = !expanded">
+            <template #icon><component :is="expanded ? ChevronUp : ChevronDown" :size="14" aria-hidden="true" /></template>
+          </VButton>
+        </div>
+        <p v-if="chosenDefinition && !expanded" class="started" data-testid="new-session-definition-active">{{ t('agents.newSession.definition') }}: {{ chosenDefinition.title }}</p>
+        <div v-if="!continuing && (expanded || showPayer)" class="chips advanced-options" data-testid="new-session-options">
+          <ChipField v-if="expanded" class="field-input" :label="t('agents.newSession.definition')" data-testid="new-session-definition-field">
             <template #default="{ labelId, controlId }">
               <VSelect
                 :model-value="definitions.chosen.value ?? NO_DEFINITION"
@@ -439,7 +451,7 @@ function onVisible(visible: boolean) {
                 filter
                 :filter-fields="['title', 'meta', 'scope']"
                 :filter-placeholder="t('agents.newSession.definitionFilter')"
-                class="chip definition-chip"
+                class="chip definition-chip new-session-hit-select"
                 :label-id="controlId"
                 :aria-labelledby="labelId"
                 data-testid="new-session-definition"
@@ -474,36 +486,7 @@ function onVisible(visible: boolean) {
               </VSelect>
             </template>
           </ChipField>
-          <template v-if="launchOptions">
-            <ChipField class="field-input" :label="t('agents.newSession.model')" data-testid="new-session-model-field">
-              <template #default="{ labelId, controlId }">
-                <LaunchChoiceSelect
-                  v-model="model"
-                  :harness="listedProvider"
-                  field="model"
-                  class="chip chip-input"
-                  :label-id="controlId"
-                  :aria-labelledby="labelId"
-                  data-testid="new-session-model"
-                />
-              </template>
-            </ChipField>
-            <ChipField class="field-input" :label="t('agents.newSession.effort')" data-testid="new-session-effort-field">
-              <template #default="{ labelId, controlId }">
-                <LaunchChoiceSelect
-                  v-model="effort"
-                  :harness="listedProvider"
-                  field="effort"
-                  :model="model"
-                  class="chip chip-input"
-                  :label-id="controlId"
-                  :aria-labelledby="labelId"
-                  data-testid="new-session-effort"
-                />
-              </template>
-            </ChipField>
-          </template>
-          <ChipField v-if="paidByShown" class="field-input" :label="t('access.paidBy.label')" :fixed="paidBy.single.value" data-testid="new-session-paid-by-field">
+          <ChipField v-if="showPayer" class="field-input" :label="t('access.paidBy.label')" :fixed="paidBy.single.value" data-testid="new-session-paid-by-field">
             <template #default="{ labelId, controlId }">
               <span v-if="paidBy.single.value" :id="controlId" class="chip paid-by-text" data-testid="new-session-paid-by">
                 <span class="definition-label">{{ t('access.paidBy.label') }}</span>
@@ -516,7 +499,7 @@ function onVisible(visible: boolean) {
                 option-label="title"
                 option-value="value"
                 option-disabled="disabled"
-                class="chip definition-chip"
+                class="chip definition-chip new-session-hit-select"
                 :label-id="controlId"
                 :aria-labelledby="labelId"
                 data-testid="new-session-paid-by"
@@ -541,15 +524,8 @@ function onVisible(visible: boolean) {
               </VSelect>
             </template>
           </ChipField>
-          <span class="spacer" />
-          <VButton class="chips-action" size="small" severity="secondary" icon-pos="right" :label="continuing ? t('agents.newSession.newTask') : t('agents.newSession.continueMode')" :aria-pressed="continuing" data-testid="new-session-continue" @click="continuing = !continuing">
-            <template #icon><component :is="continuing ? ChevronLeft : ChevronRight" :size="14" aria-hidden="true" /></template>
-          </VButton>
-          <VButton class="chips-action" size="small" severity="secondary" icon-pos="right" :label="expanded ? t('agents.newSession.fewer') : t('agents.newSession.more')" :aria-expanded="expanded" data-testid="new-session-more" @click="expanded = !expanded">
-            <template #icon><component :is="expanded ? ChevronUp : ChevronDown" :size="14" aria-hidden="true" /></template>
-          </VButton>
         </div>
-        <div v-if="chosenDefinition" class="summary" data-testid="new-session-definition-summary">
+        <div v-if="expanded && chosenDefinition" class="summary" data-testid="new-session-definition-summary">
           <div class="summary-head">
             <span class="summary-note">{{ t('agents.newSession.definitionReadOnly') }}</span>
             <VTag v-if="chosenDefinition.scope" severity="secondary" :value="chosenDefinition.scope" />
@@ -563,10 +539,10 @@ function onVisible(visible: boolean) {
           </dl>
           <span class="summary-note">{{ t('agents.newSession.definitionChange') }}</span>
         </div>
-        <div v-if="whereShown" class="where" data-testid="new-session-where">
+        <div v-if="whereShown && (expanded || placing)" class="where" data-testid="new-session-where">
           <ChipField class="field-input" :label="t('agents.newSession.where.label')" data-testid="new-session-where-field">
             <template #default="{ labelId, controlId }">
-              <VSelect v-model="where.chosen.value" :options="where.options.value" option-label="label" option-value="value" class="chip" :label-id="controlId" :aria-labelledby="labelId" data-testid="new-session-where-machine" />
+              <VSelect v-model="where.chosen.value" :options="where.options.value" option-label="label" option-value="value" class="chip new-session-hit-select" :label-id="controlId" :aria-labelledby="labelId" data-testid="new-session-where-machine" />
             </template>
           </ChipField>
           <VInputText v-if="placing && where.chosen.value === ANY_WITH_LABELS" v-model="where.labels.value" class="mono" :aria-label="t('agents.newSession.where.labels')" placeholder="os:linux, gpu" data-testid="new-session-where-labels" />
@@ -594,6 +570,10 @@ function onVisible(visible: boolean) {
             @click="toggleExtra(option.value)"
           />
         </div>
+        <label v-if="expanded && !many && !continuing" class="name">
+          <span>{{ t('agents.newSession.name') }}</span>
+          <VInputText v-model="name" class="vr-outline-field" :placeholder="defaultName" data-testid="new-session-name" />
+        </label>
         <div v-if="expanded && kind !== 'terminal' && !continuing && !chosenDefinition" class="pair">
           <label class="field">
             <span>{{ t('agents.newSession.before') }}</span>
@@ -616,12 +596,7 @@ function onVisible(visible: boolean) {
         <VButton link size="small" :label="t('agents.newSession.startedOpen')" data-testid="new-session-started-open" @click="emit('created', started.session)" />
       </p>
       <div class="footer">
-        <label v-if="!many && !continuing" class="name">
-          <span>{{ t('agents.newSession.name') }}</span>
-          <VInputText v-model="name" class="vr-outline-field" :placeholder="defaultName" data-testid="new-session-name" />
-        </label>
         <span class="spacer" />
-        <span v-if="!phone" class="hint" data-testid="new-session-background-hint">{{ t('agents.newSession.backgroundHint', { key: backgroundKey }) }}</span>
         <DialogActions
           class="actions"
           submit
@@ -665,8 +640,25 @@ function onVisible(visible: boolean) {
   gap: 6px;
 }
 
-.chip-input {
-  width: 10.5rem;
+.basic-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vr-space-2);
+}
+
+.chips-action[data-configured=true]::before {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--vr-color-focus);
+  content: '';
+}
+
+.advanced-options {
+  padding-top: var(--vr-space-2);
+  border-top: 1px solid var(--vr-color-border);
 }
 
 .chips-action {
@@ -707,11 +699,6 @@ function onVisible(visible: boolean) {
 .mono {
   font-family: var(--vr-font-mono);
   font-size: var(--vr-font-size-label);
-}
-
-.hint {
-  font-size: var(--vr-font-size-xs);
-  color: var(--vr-color-text-muted);
 }
 
 .empty {
@@ -794,9 +781,17 @@ function onVisible(visible: boolean) {
   white-space: nowrap;
 }
 
+.prompt-area {
+  position: relative;
+  container: voice-composer / inline-size;
+  min-width: 0;
+}
+
 .prompt {
+  display: block;
+  width: 100%;
   min-height: 64px;
-  padding: 8px 10px;
+  padding: 8px 50px 8px 10px;
   border: 1px solid var(--vr-color-border-control);
   border-radius: var(--vr-radius-md);
   background: var(--vr-color-surface-sunken);
@@ -1043,22 +1038,12 @@ function onVisible(visible: boolean) {
   grid-column: 1 / -1;
 }
 
-:root[data-vr-viewport='phone'] .chip-input {
-  width: 100%;
-}
-
 :root[data-vr-viewport='phone'] .chip {
   height: auto;
   min-height: var(--vr-size-row-touch);
 }
 
-:root[data-vr-viewport='phone'] .chips .spacer {
-  display: none;
-}
-
 :root[data-vr-viewport='phone'] .chips-action {
-  grid-column: 1 / -1;
-  justify-content: space-between;
   min-height: var(--vr-size-row-touch);
   padding: 0 var(--vr-space-3);
 }
@@ -1111,6 +1096,25 @@ function onVisible(visible: boolean) {
 
 :root[data-vr-viewport='phone'] .actions :deep(.action:not([type='submit'])) {
   background: var(--vr-color-surface-muted);
+}
+
+@media (pointer: coarse) {
+  .basic-actions > .chips-action.p-button,
+  .footer :deep(.action.p-button) {
+    overflow: visible;
+  }
+
+  .basic-actions > .chips-action.p-button::after,
+  .footer :deep(.action.p-button::after),
+  .form :deep(.new-session-hit-select::after) {
+    position: absolute;
+    inset: -2px 0;
+    content: '';
+  }
+
+  .form :deep(.new-session-hit-select::after) {
+    inset-block: -3px;
+  }
 }
 
 </style>

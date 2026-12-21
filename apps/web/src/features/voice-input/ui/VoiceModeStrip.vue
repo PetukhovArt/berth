@@ -6,6 +6,7 @@ import { VButton, VProgressBar, vTooltip } from '../../../shared/ui/kit';
 
 const props = defineProps<{
   mode: 'record' | 'live' | 'prepare';
+  scope?: string;
   progress?: number | null;
   status: string;
   phase?: 'listen' | 'wait' | 'speak';
@@ -17,6 +18,7 @@ const props = defineProps<{
 const modeLabel = computed(() => props.mode === 'record' ? t('chat.dictationBand') : t('chat.voiceBand'));
 const dismissLabel = computed(() => props.mode === 'record' ? t('chat.discardRecording')
   : props.mode === 'live' ? t('agents.sessionView.chatVoiceEnd') : t('common.cancel'));
+const testId = (suffix: string) => `${props.scope ?? 'chat'}-${suffix}`;
 const emit = defineEmits<{ stop: []; discard: []; mute: [] }>();
 const stop = useTemplateRef<{ $el: HTMLElement }>('stop');
 const dismiss = useTemplateRef<{ $el: HTMLElement }>('dismiss');
@@ -29,17 +31,18 @@ const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5,
   <div
     class="strip"
     :data-mode="mode"
+    :data-scope="scope"
     :data-phase="phase"
     :data-animated="mode === 'record' || listening || phase === 'speak' || undefined"
-    :data-testid="mode === 'prepare' ? 'chat-voice-preparing' : mode === 'record' ? 'chat-recording' : 'chat-voice'"
+    :data-testid="testId(mode === 'prepare' ? 'voice-preparing' : mode === 'record' ? 'recording' : 'voice')"
     @keydown.esc.stop.prevent="emit('discard')"
   >
     <VButton
       ref="dismiss" v-tooltip="dismissLabel" class="voice-key" severity="secondary" text size="small"
-      :aria-label="dismissLabel" :data-testid="mode === 'record' ? 'chat-record-discard' : mode === 'live' ? 'chat-voice-end' : 'chat-voice-cancel-preparation'"
+      :aria-label="dismissLabel" :data-testid="testId(mode === 'record' ? 'record-discard' : mode === 'live' ? 'voice-end' : 'voice-cancel-preparation')"
       @click="emit('discard')"
     ><template #icon><X :size="14" /></template></VButton>
-    <div class="state" role="status" :data-testid="mode === 'live' ? 'chat-voice-status' : undefined">
+    <div class="state" role="status" :data-testid="mode === 'live' ? testId('voice-status') : undefined">
       <span class="dot" aria-hidden="true" />
       <span v-if="mode !== 'prepare'" class="mode">{{ modeLabel }}</span>
       <span class="status-text" :class="{ 'sr-only': mode === 'record' }">{{ status }}</span>
@@ -49,21 +52,21 @@ const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5,
       <span v-for="(height, i) in BARS" :key="i" :style="{ '--bar': i, '--h': height + 'px' }" />
     </div>
     <template v-if="mode === 'record'">
-      <span class="elapsed" aria-hidden="true">{{ elapsed }}</span>
+      <span v-if="elapsed" class="elapsed" aria-hidden="true">{{ elapsed }}</span>
       <VButton
         ref="stop" v-tooltip="t('chat.finishRecording')" class="voice-key" severity="danger" text size="small"
-        :aria-label="t('chat.finishRecording')" data-testid="chat-record-stop" @click="emit('stop')"
+        :aria-label="t('chat.finishRecording')" :data-testid="testId('record-stop')" @click="emit('stop')"
       ><template #icon><Square :size="12" fill="currentColor" /></template></VButton>
     </template>
     <template v-else-if="mode === 'live'">
       <VButton
         v-if="phase === 'speak'" v-tooltip="t('chat.stopReading')" class="voice-key" severity="secondary" text size="small"
-        :aria-label="t('chat.stopReading')" data-testid="chat-voice-stop-reading" @click="emit('stop')"
+        :aria-label="t('chat.stopReading')" :data-testid="testId('voice-stop-reading')" @click="emit('stop')"
       ><template #icon><Square :size="12" fill="currentColor" /></template></VButton>
       <VButton
         class="voice-key" severity="secondary" text size="small" :aria-pressed="muted"
         :aria-label="muted ? t('agents.sessionView.chatVoiceUnmute') : t('agents.sessionView.chatVoiceMute')"
-        data-testid="chat-voice-mute" @click="emit('mute')"
+        :data-testid="testId('voice-mute')" @click="emit('mute')"
       ><template #icon><MicOff v-if="muted" :size="14" /><Mic v-else :size="14" /></template></VButton>
     </template>
   </div>
@@ -206,7 +209,8 @@ const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5,
 }
 
 @media (pointer: coarse) {
-  .voice-key {
+  .voice-key,
+  .strip[data-scope='new-session'] .voice-key.p-button {
     min-width: 44px;
     min-height: 44px;
   }

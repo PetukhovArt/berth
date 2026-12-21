@@ -36,6 +36,13 @@ export const attention = {
     needsApproval: 'Approval required',
     needsAnswer: 'Answer needed',
     title: 'Inbox',
+    summary: {
+      approval: 'Approvals',
+      answer: 'Need an answer',
+      failure: 'Failures',
+      limit: 'Usage limits',
+      reply: 'New replies',
+    },
     needs_feedback: 'waiting for you',
     unseen: 'finished, not seen yet',
     crashed: 'crashed',

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue';
-import { Check, Layers, TriangleAlert, Users } from '../../../shared/ui/icons';
+import { Check, ChevronRight, FolderPlus, Layers, SlidersHorizontal, TriangleAlert, Users } from '../../../shared/ui/icons';
 import { VButton, VMessage, VRowButton, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { compareText, t } from '../../../shared/lib/i18n/i18n';
 import { describeError, openTeamWorkspace, openWorkspace, refreshTeamOrg, useBerth, useOpenTeamWorkspace, useOpenWorkspace, useTeamOrg } from '../../../entities/session';
 import WorkspaceActions from './WorkspaceActions.vue';
 
-const emit = defineEmits<{ chosen: [] }>();
+const props = defineProps<{ console?: boolean }>();
+const emit = defineEmits<{ chosen: []; console: []; addProject: [] }>();
 
 const ALL = 'all';
 
@@ -53,6 +54,16 @@ async function retry() {
 
 <template>
   <nav class="menu" :aria-label="t('titleBar.workspace.menu')" data-testid="workspace-switcher-menu">
+    <div class="utility-rows">
+      <VRowButton v-if="props.console" data-testid="workspace-console-open" aria-haspopup="dialog" @click="emit('console')">
+        <template #leading><SlidersHorizontal :size="14" /></template>{{ t('titleBar.workspace.console') }}
+        <template #trailing><ChevronRight :size="14" /></template>
+      </VRowButton>
+      <VRowButton v-if="workspaces.length" data-testid="workspace-add-project" aria-haspopup="dialog" @click="emit('addProject')">
+        <template #leading><FolderPlus :size="14" /></template>{{ t('agents.project.add') }}
+        <template #trailing><ChevronRight :size="14" /></template>
+      </VRowButton>
+    </div>
     <h3 v-if="team" class="heading" data-testid="workspace-group-personal">{{ t('titleBar.workspace.personal') }}</h3>
     <div v-for="row in rows" :key="row.id" class="row">
       <VRowButton class="pick" :active="current === row.id" :data-testid="`workspace-switch-${row.id}`" @click="choose(row.id)">
@@ -94,6 +105,8 @@ async function retry() {
   min-width: 220px;
   max-width: 300px;
 }
+
+.utility-rows { margin-block-end: var(--vr-space-1); padding-block-end: var(--vr-space-1); border-block-end: 1px solid var(--vr-color-border); }
 
 .heading {
   display: flex;

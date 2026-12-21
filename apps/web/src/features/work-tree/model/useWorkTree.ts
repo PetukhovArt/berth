@@ -1,5 +1,5 @@
 import { computed, effectScope, shallowRef, watch } from 'vue';
-import { useExternalSessions, useBerth, useOpenTeamWorkspace, useOpenWorkspace, useSessionStates } from '../../../entities/session';
+import { useExternalSessions, useBerth, useOpenTeamWorkspace, useOpenWorkspace, useSessionDock, useSessionStates } from '../../../entities/session';
 import { createMyIssues } from '../../../entities/jira-issue';
 import { useConnectors, type ChangeRequestRef, type InboxItem } from '../../../shared/api/connectors/api';
 import { itemId, useForgeInbox } from '../../../entities/merge-request';
@@ -8,12 +8,13 @@ import { lookupRemotes, remotes } from '../../../entities/repo';
 import { fetchMissing, fetchedRows, parseMrUrl, pollReviews, reviewEntries, syncReviewRepos } from './reviewQueue';
 import { createScope, type Scope } from '../../../shared/lib/scope';
 import { t } from '../../../shared/lib/i18n/i18n';
+import { pinnedSessionKeys } from './sessionMarks';
 import { workItemPins } from './workItemPins';
 import { loadWorkItemParents, workItemParents } from './workItemLinks';
 import { buildTree, tabCounts, type ReviewMeta, type ReviewNoteView, type ReviewSource, type ReviewState, type Sources, type TreeTab } from './tree';
 
-import { countWorkspaceRows, workspaceSessionRows, workspaceProjectNodes } from './workspaceSessions';
-import { activeSessionView, projectSessionView, sessionLayout, sessionFilters } from './sessionViews';
+import { countWorkspaceRows, pinnedWorkspaceRows, workspaceSessionRows } from './workspaceSessions';
+import { activeSessionView, projectSessionView, sessionLayout, sessionFilters, workspaceSessionLayout, type SessionFilters, type SessionView } from './sessionViews';
 
 const DAY_CHECK_MS = 60_000;
 const TAB_KEY = 'berth.tree.tab';
@@ -73,6 +74,8 @@ function createWorkTree(scope: Scope) {
   const berth = useBerth();
   const external = useExternalSessions();
   const states = useSessionStates();
+  const { openSessionKeys } = useSessionDock();
+  const projection = computed(() => sessionFilters.value.includeOpenTabs ? { openSessionKeys: openSessionKeys.value } : {});
   const openWorkspace = useOpenWorkspace();
   const openTeamWorkspace = useOpenTeamWorkspace();
   const { connectors } = useConnectors();
@@ -247,16 +250,19 @@ function createWorkTree(scope: Scope) {
 
   const nodes = computed(() => {
     const tree = buildTree(sources.value, activeTab.value, treeQuery.value, false, today.value);
-    return activeTab.value === 'sessions' ? projectSessionView(tree, states.value, activeSessionView.value, sessionLayout.value, sessionFilters.value, today.value, !!treeQuery.value.trim()) : tree;
+    return activeTab.value === 'sessions' ? projectSessionView(tree, states.value, activeSessionView.value, sessionLayout.value, sessionFilters.value, today.value, !!treeQuery.value.trim(), projection.value) : tree;
   });
-  const workspaceTree = computed(() => buildTree(sources.value, 'sessions', '', false, today.value));
-  const workspaceRows = computed(() => workspaceSessionRows(workspaceTree.value, sources.value, workspaceSessionQuery.value, activeSessionView.value, sessionLayout.value, sessionFilters.value, today.value));
+  const workspaceTree = computed(() => buildTree(sources.value, 'sessions', '', false, today.value, true));
+  const focusFilters: SessionFilters = { agents: [], projects: [], statuses: [], includeOpenTabs: false, laterOnly: false };
+  const focusView: SessionView = { id: 'focus', group: 'flat', sort: 'recent', name: '', ...focusFilters, showRecent: false };
+  const focusRows = computed(() => workspaceSessionRows(workspaceTree.value, sources.value, '', focusView, 'recent', focusFilters, today.value, { focus: true }));
+  const pinnedRows = computed(() => pinnedWorkspaceRows(workspaceTree.value, sources.value, pinnedSessionKeys.value));
+  const workspaceRows = computed(() => workspaceSessionRows(workspaceTree.value, sources.value, workspaceSessionQuery.value, activeSessionView.value, workspaceSessionLayout.value, sessionFilters.value, today.value, projection.value));
   const workspaceTotal = computed(() => {
     const group = activeSessionView.value.group;
-    return countWorkspaceRows(workspaceTree.value, sessionFilters.value.statuses.includes('archived') || group === 'worktree' || (group === 'layout' && sessionLayout.value === 'tree'));
+    return countWorkspaceRows(workspaceTree.value, sessionFilters.value.statuses.includes('archived') || group === 'worktree' || (group === 'layout' && workspaceSessionLayout.value === 'tree'));
   });
   const workspaceCounts = computed(() => ({ shown: countWorkspaceRows(workspaceRows.value), total: workspaceTotal.value }));
-  const projectNodes = computed(() => workspaceProjectNodes(workspaceTree.value, scopedTree.value));
   const all = computed(() => buildTree(sources.value, 'all', '', false, today.value));
 
   const failureSince = new Map<string, number>();
@@ -282,7 +288,7 @@ function createWorkTree(scope: Scope) {
     else await inbox.load();
   }
 
-  return { berth, nodes, workspaceRows, workspaceCounts, projectNodes, all, tabs, activeTab, failures, retryConnector };
+  return { berth, nodes, focusRows, pinnedRows, workspaceRows, workspaceCounts, all, tabs, activeTab, failures, retryConnector };
 }
 
 type WorkTree = ReturnType<typeof createWorkTree>;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
 import { Ellipsis, MessageSquare, SquareTerminal as TerminalSquare, UserRound } from '../../../shared/ui/icons';
-import { VButton, VContextMenu, VInputText, VMessage, VMiddleTruncate, VRowButton, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VContextMenu, VInputText, VMessage, VMiddleTruncate, VRowButton, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { primaryPressed } from '../../../shared/lib/platform';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
@@ -10,12 +10,13 @@ import { useProviders } from '../../../shared/api/providers';
 import { MoveAgentDialog } from '../../../features/move-agent';
 import { routeRuleLabel } from '../../../features/edit-router';
 import { numberLabel } from '../../../entities/merge-request';
-import { toggleWorkItemPin, workItemPins } from '../../../features/work-tree';
+import { sessionMarkActions, toggleWorkItemPin, workItemPins } from '../../../features/work-tree';
 import type { InboxItem } from '../../../shared/api/connectors/api';
 import SessionLocation from './SessionLocation.vue';
 import SessionDeleteConfirm from './SessionDeleteConfirm.vue';
-const props = defineProps<{ session: SessionNode; active: boolean; workspace?: boolean; cursor?: boolean; mark?: string; linked?: ExternalSession; shown?: string; where?: string; when?: string; background?: boolean; mr?: InboxItem; workItem?: string; coordinator?: boolean }>();
+const props = defineProps<{ session: SessionNode; active: boolean; workspace?: boolean; focus?: boolean; cursor?: boolean; mark?: string; linked?: ExternalSession; shown?: string; where?: string; when?: string; background?: boolean; mr?: InboxItem; workItem?: string; coordinator?: boolean }>();
 const emit = defineEmits<{ 'return-focus': []; open: [split: boolean]; 'open-conversation': [] }>();
+const phone = useIsPhone();
 
 const state = computed(() => sessionStateOf(props.session.key));
 const status = computed(() => state.value?.status ?? props.session.status);
@@ -24,9 +25,17 @@ const alive = computed(() => state.value?.alive ?? props.session.alive);
 const stopped = computed(() => isStopped(status.value, unseen.value, alive.value));
 const hollow = useHollow();
 const label = computed(() => t(hollow.value ? `agents.status.${hollow.value}` : stopped.value ? 'agents.status.stopped' : props.background && status.value === 'running' ? 'workbench.sessionView.background' : `agents.status.${status.value}`));
+const phoneStatus = computed(() => [
+  label.value,
+  !hollow.value && status.value === 'finished' && alive.value && t('agents.status.agentConnected'),
+  !hollow.value && unseen.value && t('agents.status.unreadReply'),
+  props.when,
+].filter(Boolean).join(' · '));
+const rowHint = computed(() => [props.session.name, props.where, phone.value ? phoneStatus.value : label.value].filter(Boolean).join(' · '));
+const menuLabel = computed(() => phone.value ? `${t('agents.session.actions')} · ${phoneStatus.value}` : t('agents.session.actions'));
 
 type Mode = 'idle' | 'renaming' | 'confirming-delete';
-type MenuAction = { key: string; label: string; command: () => void; testid?: string };
+type MenuAction = { key: string; label: string; command?: () => void; disabled?: boolean; testid?: string };
 
 const menu = useTemplateRef<InstanceType<typeof VContextMenu>>('menu');
 const row = useTemplateRef<HTMLElement>('row');
@@ -65,16 +74,23 @@ const pinItems = computed<MenuAction[]>(() => {
 
 const menuItems = computed<MenuAction[]>(() => {
   const session = props.session.ref;
+  const summary = phone.value ? [{ key: 'status', label: phoneStatus.value, disabled: true }] : [];
+  const conversation = props.linked ? [{ key: 'conversation', label: t('workbench.external.open'), command: () => emit('open-conversation') }] : [];
   if ('Terminal' in session)
     return [
+      ...summary,
+      ...sessionMarkActions(props.session, props.linked),
       ...pinItems.value,
-      ...(props.linked ? [{ key: 'conversation', label: t('workbench.external.open'), command: () => emit('open-conversation') }] : []),
+      ...conversation,
       ...(canContinueAsAgent(props.linked) ? [{ key: 'continue-as-agent', label: t('workbench.external.continueAsAgent'), command: continueAsAgent, testid: 'session-continue-as-agent' }] : []),
       { key: 'rename', label: t('common.rename'), command: startRename },
       { key: 'close', label: t('common.close'), command: () => void action.run(() => closeTerminal(session.Terminal)) },
     ];
   return [
+    ...summary,
+    ...sessionMarkActions(props.session, props.linked),
     ...pinItems.value,
+    ...(phone.value ? conversation : []),
     { key: 'archive', label: t('agents.session.archive'), command: () => void action.run(() => archiveAgent(session.Agent)) },
     { key: 'rename', label: t('common.rename'), command: startRename },
     { key: 'restart', label: t('agents.session.restart'), command: () => void action.run(() => restartAgent(session.Agent)) },
@@ -94,7 +110,26 @@ function continueAsAgent() {
 }
 
 function showMenu(event: MouseEvent) {
+  if (phone.value && event.type === 'click' && event.currentTarget instanceof HTMLElement) {
+    const box = event.currentTarget.getBoundingClientRect();
+    menu.value?.show(new MouseEvent('click', { clientX: box.left, clientY: box.bottom }));
+    return;
+  }
   menu.value?.show(event);
+}
+
+function returnMenuFocus() {
+  if (props.workspace) emit('return-focus');
+  else if (phone.value) void nextTick(() => row.value?.querySelector<HTMLElement>('.more:not(.conversation)')?.focus());
+}
+
+function showStatusOnFocus(event: FocusEvent) {
+  const button = event.currentTarget;
+  if (phone.value && button instanceof HTMLElement && button.matches(':focus-visible')) button.dispatchEvent(new MouseEvent('mouseenter'));
+}
+
+function hideStatusOnBlur(event: FocusEvent) {
+  if (phone.value) event.currentTarget?.dispatchEvent(new MouseEvent('mouseleave'));
 }
 
 async function startRename() {
@@ -128,7 +163,7 @@ async function confirmDelete() {
 </script>
 
 <template>
-  <div ref="row" class="session" :data-busy="action.busy.value">
+  <div ref="row" class="session" :data-busy="action.busy.value" :data-phone="phone || undefined">
     <VInputText
       v-if="mode === 'renaming'"
       v-model="draft"
@@ -142,7 +177,8 @@ async function confirmDelete() {
     <template v-else>
       <VRowButton
         :tabindex="workspace ? -1 : undefined"
-        v-tooltip="[session.name, workspace ? where : null, label].filter(Boolean).join(' · ')"
+        v-tooltip="{ value: rowHint, showDelay: 1000 }"
+        :aria-label="phone ? rowHint : undefined"
         class="row status-host"
         :active="workspace && active"
         data-testid="session-row"
@@ -159,17 +195,23 @@ async function confirmDelete() {
         @contextmenu.prevent="showMenu"
       >
         <template #leading>
-          <span class="session-marks"><StatusDot v-if="!workspace" :status="status" :unseen="unseen" :alive="alive" /><HarnessIcon v-if="providerMark" :harness="providerMark" :size="workspace ? 16 : 12" /><TerminalSquare v-else-if="workspace" :size="16" /></span>
+          <span class="session-marks"><StatusDot v-if="!phone && !workspace" :status="status" :unseen="unseen" :alive="alive" /><HarnessIcon v-if="providerMark" :harness="providerMark" :size="phone || workspace ? 16 : 12" /><TerminalSquare v-else-if="phone || workspace" :size="16" /></span>
         </template>
-        <SessionLocation v-if="where" class="name" :name="shown ?? session.name" :where="where" :workspace="workspace" :running="workspace && !hollow && !stopped && status === 'running'" />
+        <SessionLocation v-if="where && !phone" class="name" :name="shown ?? session.name" :where="where" :workspace="workspace" :running="workspace && !hollow && !stopped && status === 'running'" />
         <VMiddleTruncate v-else class="name" :text="shown ?? session.name" />
-        <template v-if="!workspace" #trailing><UserRound v-if="coordinator" :size="12" class="role" data-testid="session-row-coordinator" /><span v-if="mr" class="mr" data-testid="session-row-mr">{{ numberLabel(mr) }}</span><span class="row-meta"><span class="label" data-testid="session-row-label">{{ label }}</span><span v-if="when" class="when">{{ when }}</span></span></template>
+        <template v-if="phone" #trailing>
+          <UserRound v-if="coordinator" :size="12" class="role" data-testid="session-row-coordinator" />
+          <span v-if="mr" class="mr" data-testid="session-row-mr">{{ numberLabel(mr) }}</span>
+          <span v-if="when" class="when">{{ when }}</span>
+        </template>
+        <template v-else-if="focus && mr" #trailing><span class="mr" data-testid="session-row-mr">{{ numberLabel(mr) }}</span></template>
+        <template v-else-if="!workspace" #trailing><UserRound v-if="coordinator" :size="12" class="role" data-testid="session-row-coordinator" /><span v-if="mr" class="mr" data-testid="session-row-mr">{{ numberLabel(mr) }}</span><span class="row-meta"><span class="label" data-testid="session-row-label">{{ label }}</span><span v-if="when" class="when">{{ when }}</span></span></template>
       </VRowButton>
-      <VButton :tabindex="workspace && !cursor ? -1 : undefined" v-if="linked" v-tooltip="t('workbench.external.open')" class="more conversation" text severity="secondary" size="small" :aria-label="t('workbench.external.open')" data-testid="session-open-conversation" @click="emit('open-conversation')">
+      <VButton :tabindex="workspace && !cursor ? -1 : undefined" v-if="linked && !phone" v-tooltip="t('workbench.external.open')" class="more conversation" text severity="secondary" size="small" :aria-label="t('workbench.external.open')" data-testid="session-open-conversation" @click="emit('open-conversation')">
         <template #icon><MessageSquare :size="14" /></template>
       </VButton>
-      <VButton :tabindex="workspace && !cursor ? -1 : undefined" v-tooltip="t('agents.session.actions')" class="more" text severity="secondary" size="small" :aria-label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-menu" @click="showMenu">
-        <template #icon><Ellipsis :size="14" /></template>
+      <VButton :tabindex="workspace && !cursor ? -1 : undefined" v-tooltip="menuLabel" class="more" text severity="secondary" size="small" :aria-label="menuLabel" aria-haspopup="menu" data-testid="session-menu" @focus="showStatusOnFocus" @blur="hideStatusOnBlur" @click="showMenu">
+        <template #icon><StatusDot v-if="phone" :status="status" :unseen="unseen" :alive="alive" /><Ellipsis v-else :size="14" /></template>
       </VButton>
       <VButton
         :tabindex="workspace && !cursor ? -1 : undefined"
@@ -185,9 +227,10 @@ async function confirmDelete() {
         @click="applySuggestion"
       />
     </template>
-    <VContextMenu ref="menu" :model="menuItems" @keydown.esc="workspace && emit('return-focus')">
+    <VContextMenu ref="menu" :model="menuItems" @keydown.esc="returnMenuFocus">
       <template #item="{ item, props: itemProps }">
-        <a v-bind="itemProps.action" :data-testid="item.testid ?? `session-menu-${item.key}`">{{ item.label }}</a>
+        <span v-if="item.key === 'status'" class="session-menu-status" data-testid="session-menu-status">{{ item.label }}</span>
+        <a v-else v-bind="itemProps.action" :data-testid="item.testid ?? `session-menu-${item.key}`">{{ item.label }}</a>
       </template>
     </VContextMenu>
     <SessionDeleteConfirm v-if="mode === 'confirming-delete'" :name="session.name" :alive="alive !== false" :busy="action.busy.value" @confirm="confirmDelete" @cancel="cancel" />
@@ -301,44 +344,38 @@ async function confirmDelete() {
   color: var(--vr-status-limit);
 }
 
-:root[data-vr-viewport='phone'] .session {
-  margin-bottom: var(--vr-space-1);
+.session[data-phone] .row {
+  gap: var(--vr-space-2);
+  min-height: 44px;
+  padding-block: 0;
+  padding-inline: var(--vr-space-2) 48px;
 }
 
-:root[data-vr-viewport='phone'] .row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 0 var(--vr-space-3);
-  align-items: center;
-  min-height: 56px;
-  line-height: 1.3;
+.session[data-phone] .when {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.session[data-phone] .more {
+  inset-inline: auto 0;
+  inline-size: 44px;
+  block-size: 44px;
+  min-inline-size: 0;
+  opacity: 1;
+}
+
+.session[data-phone] .more :deep(.status-icon) { inline-size: 18px; block-size: 18px; }
+.session[data-phone] .more:focus-visible { outline: none; }
+.session[data-phone] .more:focus-visible :deep(.status-dot) { outline: 1px solid var(--vr-color-focus); outline-offset: 3px; }
+
+.session-menu-status {
+  display: block;
   padding: var(--vr-space-2) var(--vr-space-3);
-  background: var(--vr-color-surface);
-  border: 1px solid var(--vr-color-border);
-  border-radius: var(--vr-radius-lg);
-}
-
-:root[data-vr-viewport='phone'] .row > :deep(.leading) {
-  grid-row: 1 / span 2;
-  align-self: center;
-}
-
-:root[data-vr-viewport='phone'] .row > :deep(.main),
-:root[data-vr-viewport='phone'] .row > :deep(.trailing) {
-  grid-column: 2;
-}
-
-:root[data-vr-viewport='phone'] .row .name {
-  font-size: var(--vr-font-size-title);
-  font-weight: 500;
-}
-
-:root[data-vr-viewport='phone'] .row[data-stopped='true'] {
-  opacity: 0.72;
-}
-
-:root[data-vr-viewport='phone'] .row[data-current] {
-  background: var(--vr-color-nav-active);
+  color: var(--vr-color-text-muted);
+  font-size: var(--vr-font-size-xs);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .row-error {

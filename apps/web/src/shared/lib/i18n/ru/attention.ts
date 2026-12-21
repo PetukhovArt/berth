@@ -36,6 +36,13 @@ export const attention = {
     needsApproval: 'Запрос разрешения',
     needsAnswer: 'Нужен ответ',
     title: 'Входящие',
+    summary: {
+      approval: 'Согласование',
+      answer: 'Нужен ответ',
+      failure: 'Сбои',
+      limit: 'Лимиты',
+      reply: 'Новые ответы',
+    },
     needs_feedback: 'ждёт вас',
     unseen: 'закончила, не просмотрено',
     crashed: 'упала',

@@ -174,6 +174,8 @@ pub struct ListenOptions {
     pub model_id: Option<String>,
     #[serde(default)]
     pub require_exact_model: bool,
+    #[serde(default)]
+    pub local_only: bool,
     pub language: Option<String>,
     pub wake_phrase: Option<String>,
     #[serde(default)]

@@ -9,7 +9,7 @@ use crate::pty::{PtyEvent, PtySession};
 use crate::registry::{CreateAgentSpec, Daemon};
 use anyhow::Result;
 use berth_core::codec::{encode_frame, read_frame};
-use berth_core::protocol::LEGACY_PROTOCOL_VERSION;
+use berth_core::protocol::{HISTORY_PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION};
 use berth_core::transport::{Authorizer, Listener, Stream};
 use berth_core::{ClientRequest, ServerEvent, SessionRef, WorkspaceId, PROTOCOL_VERSION};
 use std::collections::HashMap;
@@ -93,6 +93,7 @@ async fn handle_client(
     let mut attached: HashMap<SessionRef, tokio::task::JoinHandle<()>> = HashMap::new();
     let mut handshaken = false;
     let mut paged_history = false;
+    let mut profile_handoff = false;
     let mut subscription: Option<tokio::task::JoinHandle<()>> = None;
     // Which workspace THIS client is scoped to. Per-connection on purpose:
     // two berth instances are two independent views, so one switching
@@ -108,7 +109,8 @@ async fn handle_client(
         while let Some(req) = read_frame::<ClientRequest, _>(&mut reader).await? {
             match req {
                 ClientRequest::Hello { protocol_version } => {
-                    paged_history = protocol_version == PROTOCOL_VERSION;
+                    profile_handoff = protocol_version == PROTOCOL_VERSION;
+                    paged_history = profile_handoff || protocol_version == HISTORY_PROTOCOL_VERSION;
                     handshaken = protocol_version == LEGACY_PROTOCOL_VERSION || paged_history;
                     let reply = if handshaken {
                         ServerEvent::HelloOk {
@@ -1921,6 +1923,20 @@ async fn handle_client(
                     model,
                 } => {
                     let result = daemon.continue_agent_in(&id, kind, model).await;
+                    reply(&out_tx, req_id, result.map(Some)).await;
+                }
+                ClientRequest::ContinueChatIn {
+                    req_id,
+                    id,
+                    provider,
+                    model,
+                    effort,
+                } => {
+                    let result = if profile_handoff {
+                        daemon.continue_chat_in(&id, &provider, model, effort).await
+                    } else {
+                        Err(anyhow::anyhow!("Profile switching needs a newer protocol"))
+                    };
                     reply(&out_tx, req_id, result.map(Some)).await;
                 }
                 ClientRequest::ContinueAfterLimit { req_id, id } => {

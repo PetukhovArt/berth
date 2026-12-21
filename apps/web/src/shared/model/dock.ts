@@ -43,6 +43,7 @@ function createDock() {
   const activeTitle = computed(() => panelTitle(activeLabel.value.title, activeLabel.value.params));
   const visible = shallowRef(false);
   const shown = shallowRef<ReadonlySet<string>>(new Set());
+  const openPanelIds = shallowRef<ReadonlySet<string>>(new Set());
   const detail = shallowRef(false);
   const switching = shallowRef(false);
   const pending: ((api: DockviewApi) => void)[] = [];
@@ -157,7 +158,12 @@ function createDock() {
 
   watch(mobile, (phone) => {
     const dock = api.value;
-    if (phone || !phoneMaximized) return;
+    if (phone) {
+      if (dock?.activePanel && view.value.kind === 'agents') detail.value = true;
+      if (dock) oneStackOnPhone(dock);
+      return;
+    }
+    if (!phoneMaximized) return;
     phoneMaximized = false;
     if (dock?.hasMaximizedGroup()) dock.exitMaximizedGroup();
   });
@@ -176,20 +182,23 @@ function createDock() {
 
     function onReady({ api: dock }: DockviewReadyEvent) {
       api.value = dock;
+      const syncOpenPanels = () => { openPanelIds.value = new Set(dock.panels.map((panel) => panel.id)); };
+      syncOpenPanels();
       listeners = [
         dock.onDidActivePanelChange(({ panel }) => {
           activeKey.value = panel?.id ?? null;
           activeLabel.value = { title: panel?.title, params: panel?.params };
           changed(dock);
         }),
-        dock.onDidAddPanel(() => changed(dock)),
-        dock.onDidRemovePanel(() => changed(dock)),
+        dock.onDidAddPanel(() => { syncOpenPanels(); changed(dock); }),
+        dock.onDidRemovePanel(() => { syncOpenPanels(); changed(dock); }),
         dock.onDidLayoutChange(() => {
           shown.value = shownPanels(dock);
           oneStackOnPhone(dock);
           for (const each of hooks) each.layout?.(dock);
         }),
         dock.onDidLayoutFromJSON(() => {
+          syncOpenPanels();
           for (const each of hooks) each.layout?.(dock);
         }),
       ];
@@ -213,13 +222,14 @@ function createDock() {
       for (const listener of listeners) listener.dispose();
       api.value = null;
       shown.value = new Set();
+      openPanelIds.value = new Set();
       visible.value = false;
     });
 
     return { onReady };
   }
 
-  return { api, activeKey, activeTitle, visible, shown, detail, switching, hook, revivable, revive, withDock, openPanel, toggleMaximize, applyLayout, resetLayout, currentLayout, isLoading: () => loading, useHost };
+  return { api, activeKey, activeTitle, visible, shown, openPanelIds, detail, switching, hook, revivable, revive, withDock, openPanel, toggleMaximize, applyLayout, resetLayout, currentLayout, isLoading: () => loading, useHost };
 }
 
 export function resetDockLayout(): void {

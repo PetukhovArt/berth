@@ -12,6 +12,10 @@ export type LimitWindow = {
   usedUsd?: number | null;
   limitUsd?: number | null;
 };
+export function hasReportedLimit(row: LimitWindow): boolean {
+  return row.remainingPercent != null || row.usedUsd != null;
+}
+
 type WireWindow = Omit<LimitWindow, 'resetsAt'> & { resetAt: string | null; resetsAtMs: number | null };
 type Target = { config: string; attemptedAt: number };
 type Snapshot = { target: Target; windows: readonly LimitWindow[]; observedAt: number };
@@ -79,7 +83,7 @@ function drainQueue() {
   }
 }
 
-export function prefetchSubscriptionLimits() {
+function prefetchSubscriptionLimits() {
   if (!initialized) return;
   scheduleExpiration();
   const now = clock.value;

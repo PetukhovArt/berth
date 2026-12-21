@@ -6,10 +6,10 @@ import { useLaunchChoices } from '../model/launchChoices';
 
 const HARNESS_DEFAULT = 'berth:harness-default';
 
-const props = defineProps<{ harness: string | null; field: 'model' | 'effort'; model?: string | null }>();
+const props = defineProps<{ harness: string | null; fallbackHarness?: string | null; field: 'model' | 'effort'; model?: string | null }>();
 const value = defineModel<string | null>({ required: true });
 
-const choices = useLaunchChoices(() => props.harness ?? null);
+const choices = useLaunchChoices(() => props.harness, () => props.fallbackHarness ?? null);
 const chosenModel = computed(() => props.model?.trim() || null);
 const known = computed(() => (props.field === 'model' ? choices.defaultModel.value : choices.defaultEffortFor(chosenModel.value)));
 const options = computed(() => {

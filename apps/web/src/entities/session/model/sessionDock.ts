@@ -41,6 +41,14 @@ function createSessionDock() {
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   startLayout();
 
+  const openSessionKeys = computed(() => {
+    const aliases = useExternalSessions()?.terminalOf.value;
+    const keys = new Set<string>();
+    for (const id of dock.openPanelIds.value) {
+      if (isSessionPanel(id) || isExternalPanel(id)) keys.add(aliases?.get(id) ?? id);
+    }
+    return keys;
+  });
   const paths = computed(() => sessionPaths(berth?.tree.value ?? []));
   const activePath = computed(() => (activeKey.value ? paths.value.get(activeKey.value) : undefined));
   const activeSession = computed(() => (activeKey.value ? berth?.sessions.value.get(activeKey.value) : undefined));
@@ -332,6 +340,7 @@ function createSessionDock() {
 
   return {
     paths,
+    openSessionKeys,
     savedHistoryTabs: computed(() => savedHistoryTabs.value),
     activeSession,
     activeWorktree,

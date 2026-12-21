@@ -14,7 +14,8 @@ use std::path::PathBuf;
 
 /// Latest version of the daemon socket protocol. The daemon refuses unknown
 /// versions; additive changes can explicitly negotiate a previous version.
-pub const PROTOCOL_VERSION: u32 = 113;
+pub const PROTOCOL_VERSION: u32 = 114;
+pub const HISTORY_PROTOCOL_VERSION: u32 = 113;
 
 /// Additive chat-history capability is selected in Hello. The baseline remains usable by
 /// the CLI and older desktops, which do not understand history events.
@@ -347,6 +348,13 @@ pub enum ClientRequest {
         id: AgentId,
         kind: AgentKind,
         model: Option<String>,
+    },
+    ContinueChatIn {
+        req_id: u64,
+        id: AgentId,
+        provider: String,
+        model: Option<String>,
+        effort: Option<String>,
     },
     ContinueAfterLimit {
         req_id: u64,

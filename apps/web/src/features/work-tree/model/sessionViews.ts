@@ -1,6 +1,7 @@
 import { computed, shallowRef, watch } from 'vue';
 import { AGENT_KIND_LABEL, type SessionState } from '../../../entities/session';
 import { compareText, t, useI18n } from '../../../shared/lib/i18n/i18n';
+import { laterSessionKeys, workNodeMarkKeys } from './sessionMarks';
 import { bucketOf } from './dateGroups';
 import { sessionActivity, type WorkNode } from './tree';
 
@@ -9,23 +10,24 @@ export const VIEW_ORDERS = ['recent', 'oldest', 'name'] as const;
 export const VIEW_STATUSES = ['running', 'replies', 'finished', 'closed', 'archived'] as const;
 export const VIEW_AGENTS = Object.keys(AGENT_KIND_LABEL) as (keyof typeof AGENT_KIND_LABEL)[];
 type ViewStatus = (typeof VIEW_STATUSES)[number];
-export type SessionView = { id: string; name: string; group: (typeof VIEW_GROUPS)[number]; sort: (typeof VIEW_ORDERS)[number]; statuses: ViewStatus[]; projects: string[]; agents: string[]; showRecent: boolean };
+export type SessionView = { id: string; name: string; group: (typeof VIEW_GROUPS)[number]; sort: (typeof VIEW_ORDERS)[number]; statuses: ViewStatus[]; includeOpenTabs: boolean; laterOnly: boolean; projects: string[]; agents: string[]; showRecent: boolean };
 
-const BASE: SessionView = { id: 'recent', name: '', group: 'layout', sort: 'recent', statuses: [], projects: [], agents: [], showRecent: false };
+const BASE: SessionView = { id: 'recent', name: '', group: 'layout', sort: 'recent', statuses: [], includeOpenTabs: false, laterOnly: false, projects: [], agents: [], showRecent: false };
 const BUILTINS: SessionView[] = [BASE, { ...BASE, id: 'projects', group: 'worktree' }, { ...BASE, id: 'active', group: 'status', statuses: ['running', 'replies'] }];
 const VIEWS_KEY = 'berth.tree.sessionViews';
 const VIEW_KEY = 'berth.tree.sessionView';
 const LAYOUT_KEY = 'berth.tree.sessionLayout';
+const WORKSPACE_LAYOUT_KEY = 'berth.sidebar.sessionLayout';
 const text = (value: unknown) => typeof value === 'string';
 function readViews(): SessionView[] {
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(VIEWS_KEY) ?? '[]');
     if (!Array.isArray(raw)) return [];
     return raw.flatMap((v) => {
-      if (!v || !text(v.id) || !text(v.name) || !VIEW_GROUPS.includes(v.group) || !VIEW_ORDERS.includes(v.sort) || !Array.isArray(v.statuses) || !v.statuses.every((s: ViewStatus) => VIEW_STATUSES.includes(s)) || typeof v.showRecent !== 'boolean') return [];
+      if (!v || !text(v.id) || !text(v.name) || !VIEW_GROUPS.includes(v.group) || !VIEW_ORDERS.includes(v.sort) || !Array.isArray(v.statuses) || !v.statuses.every((value: ViewStatus) => VIEW_STATUSES.includes(value)) || typeof v.showRecent !== 'boolean') return [];
       const list = (values: unknown, legacy: unknown) => Array.isArray(values) ? values.filter((x): x is string => typeof x === 'string' && !!x) : typeof legacy === 'string' && legacy ? [legacy] : [];
-      const { project, agent, ...view } = v;
-      return [{ ...view, projects: list(v.projects, project), agents: list(v.agents, agent) }];
+      const { project, agent } = v;
+      return [{ id: v.id, name: v.name, sort: v.sort, group: v.group, showRecent: v.showRecent, statuses: v.statuses, includeOpenTabs: v.includeOpenTabs === true, laterOnly: v.laterOnly === true, projects: list(v.projects, project), agents: list(v.agents, agent) }];
     });
   } catch {
     return [];
@@ -35,19 +37,26 @@ function readViews(): SessionView[] {
 const saved = shallowRef(readViews());
 export const activeSessionViewId = shallowRef(localStorage.getItem(VIEW_KEY) ?? BASE.id);
 export const sessionLayout = shallowRef<'recent' | 'tree'>(localStorage.getItem(LAYOUT_KEY) === 'tree' ? 'tree' : 'recent');
-type SessionFilters = Pick<SessionView, 'statuses' | 'projects' | 'agents'>;
+export const workspaceSessionLayout = shallowRef<'recent' | 'tree'>(localStorage.getItem(WORKSPACE_LAYOUT_KEY) === 'recent' ? 'recent' : 'tree');
+export type SessionFilters = Pick<SessionView, 'statuses' | 'includeOpenTabs' | 'laterOnly' | 'projects' | 'agents'>;
 export const sessionQuickFilters = shallowRef<Partial<SessionFilters>>({});
 export const sessionViews = computed(() => [...BUILTINS, ...saved.value]);
 export const activeSessionView = computed(() => sessionViews.value.find((view) => view.id === activeSessionViewId.value) ?? BASE);
 export const sessionFilters = computed<SessionFilters>(() => ({
   statuses: sessionQuickFilters.value.statuses ?? activeSessionView.value.statuses,
+  includeOpenTabs: sessionQuickFilters.value.includeOpenTabs ?? activeSessionView.value.includeOpenTabs,
+  laterOnly: sessionQuickFilters.value.laterOnly ?? activeSessionView.value.laterOnly,
   projects: sessionQuickFilters.value.projects ?? activeSessionView.value.projects,
   agents: sessionQuickFilters.value.agents ?? activeSessionView.value.agents,
 }));
-export const sessionFiltersActive = computed(() => Object.values(sessionFilters.value).some((values) => values.length > 0));
+export const countSessionFilters = ({ statuses, includeOpenTabs, laterOnly, projects, agents }: SessionFilters) =>
+  Number(!!statuses.length) + Number(includeOpenTabs) + Number(laterOnly) + Number(!!projects.length) + Number(!!agents.length);
+export const sessionFilterCount = computed(() => countSessionFilters(sessionFilters.value));
+export const sessionFiltersActive = computed(() => sessionFilterCount.value > 0);
 watch(saved, (views) => localStorage.setItem(VIEWS_KEY, JSON.stringify(views)));
 watch(activeSessionViewId, (id) => localStorage.setItem(VIEW_KEY, id));
 watch(sessionLayout, (layout) => localStorage.setItem(LAYOUT_KEY, layout));
+watch(workspaceSessionLayout, (layout) => localStorage.setItem(WORKSPACE_LAYOUT_KEY, layout));
 
 export function saveSessionView(input: SessionView) {
   const name = input.name.trim();
@@ -73,11 +82,14 @@ const viewStatus = (node: WorkNode, status?: SessionState['status']): ViewStatus
   return 'finished';
 };
 
-export function projectSessionView(nodes: readonly WorkNode[], states: ReadonlyMap<string, SessionState>, view: SessionView, layout: 'recent' | 'tree', filters: SessionFilters, now: Date, pruned: boolean): WorkNode[] {
+export type ProjectionOptions = { focus?: boolean; openSessionKeys?: ReadonlySet<string> };
+
+export function projectSessionView(nodes: readonly WorkNode[], states: ReadonlyMap<string, SessionState>, view: SessionView, layout: 'recent' | 'tree', filters: SessionFilters, now: Date, pruned: boolean, { focus, openSessionKeys }: ProjectionOptions = {}): WorkNode[] {
   const joined = (a: string, b: string) => [a, b].filter(Boolean).join(' › ');
   const rows: Row[] = [];
-  const matches = (row: Row) => (!filters.projects.length || filters.projects.includes(row.project)) && (!filters.agents.length || filters.agents.includes(row.agent)) && (!filters.statuses.length || filters.statuses.includes(row.status));
-  const hasFilters = Object.values(filters).some((values) => values.length > 0);
+  const matchesActivity = (row: Row) => (!filters.statuses.length && !filters.includeOpenTabs) || filters.statuses.includes(row.status) || (filters.includeOpenTabs && openSessionKeys?.has(row.node.id));
+  const matches = (row: Row) => (!filters.projects.length || filters.projects.includes(row.project)) && (!filters.agents.length || filters.agents.includes(row.agent)) && matchesActivity(row) && (!filters.laterOnly || workNodeMarkKeys(row.node).some(key => laterSessionKeys.value.has(key)));
+  const hasFilters = countSessionFilters(filters) > 0;
   const order = (a: Row, b: Row) => (view.sort === 'name' ? 0 : Number(!a.at) - Number(!b.at) || (view.sort === 'oldest' ? a.at - b.at : b.at - a.at)) || compareText(a.node.label, b.node.label);
   const byId = new Map<string, Row>();
   const traverse = (list: readonly WorkNode[], project = '', itemPath = ''): WorkNode[] => {
@@ -115,6 +127,13 @@ export function projectSessionView(nodes: readonly WorkNode[], states: ReadonlyM
     data: { ...row.node.data, ...(row.node.data?.session ? { shown: row.node.data.shown ?? row.node.data.session.name } : {}), where: path, when: () => date(row.at) },
   });
   const visible = rows.filter((row) => row.status !== 'archived' || filters.statuses.includes('archived')).sort(order);
+  if (focus) {
+    const active = (row: Row) => row.status === 'running' || row.status === 'replies';
+    const running = visible.filter(active).map(row => leaf(row));
+    const recent = visible.filter(row => !active(row)).slice(0, 5).map(row => leaf(row));
+    const group: WorkNode = { id: 'focus:active', kind: 'session-view', label: t('workbench.focus.active'), children: running, defaultExpanded: true };
+    return running.length ? [group, ...recent] : recent;
+  }
   const groups = (keyer: (row: Row) => string, label: (key: string) => string): WorkNode[] => {
     const byKey = new Map<string, WorkNode[]>();
     for (const row of visible) {

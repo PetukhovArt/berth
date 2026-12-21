@@ -8,6 +8,7 @@ import { useProviders } from '../../../shared/api/providers';
 import { otherBackend, setAgentBackend, useAction, useBerth } from '../../../entities/session';
 
 const props = defineProps<{ agentId: string }>();
+const emit = defineEmits<{ switched: [view: 'terminal' | 'chat'] }>();
 
 const providers = useProviders();
 const action = useAction();
@@ -17,9 +18,9 @@ const target = computed(() => {
 });
 const label = computed(() => t(target.value === 'terminal' ? 'agents.session.openInTerminal' : 'agents.session.backToChat'));
 
-function run() {
+async function run() {
   const next = target.value;
-  if (next) void action.run(() => setAgentBackend(props.agentId, next));
+  if (next && await action.run(() => setAgentBackend(props.agentId, next))) emit('switched', next);
 }
 
 const item = computed<MenuAction | null>(() =>

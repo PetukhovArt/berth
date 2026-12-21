@@ -24,8 +24,8 @@ async function confirmDelete() {
 <template>
   <div class="archived" :class="{ workspace }" data-testid="archived-row" :data-session-id="session.id" :data-busy="action.busy.value">
     <div class="line">
-      <HarnessIcon v-if="workspace && mark" :harness="mark" :size="16" /><SessionLocation v-if="workspace && where" class="name" :name="session.name" :where="where" workspace />
-      <span v-else v-tooltip="where ? `${session.name} · ${where}` : session.name" class="name">{{ session.name }}<span v-if="where" class="where"> · {{ where }}</span></span>
+      <HarnessIcon v-if="workspace && mark" :harness="mark" :size="16" /><SessionLocation v-if="workspace && where" v-tooltip="{ value: `${session.name} · ${where}`, showDelay: 1000 }" class="name" :name="session.name" :where="where" workspace />
+      <span v-else v-tooltip="{ value: where ? `${session.name} · ${where}` : session.name, showDelay: 1000 }" class="name">{{ session.name }}<span v-if="where" class="where"> · {{ where }}</span></span>
       <template v-if="!confirming">
         <VButton :tabindex="workspace && !cursor ? -1 : undefined" v-tooltip="t('agents.session.restore')" class="icon vr-reveal" text severity="secondary" size="small" :aria-label="t('agents.session.restore')" :disabled="action.busy.value" data-testid="archived-restore" @click="restore">
           <template #icon><ArchiveRestore :size="14" /></template>
@@ -65,6 +65,8 @@ async function confirmDelete() {
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-subtle);
 }
+
+:root:not([data-vr-viewport='phone']) .where { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .icon {
   flex: none;

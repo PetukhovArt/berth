@@ -4,6 +4,7 @@ pub mod detect;
 pub mod handoff;
 pub mod limit_book;
 pub mod limit_continue;
+mod profile_handoff;
 pub mod rules;
 
 use crate::agent;
@@ -47,6 +48,7 @@ pub struct ProviderErrors {
     auto: auto::AutoRoutes,
     limits: limit_book::LimitBook,
     handoff_prompts: Mutex<HashMap<AgentId, String>>,
+    profile_handoff: tokio::sync::Mutex<()>,
     screen_quiet_since: Mutex<HashMap<AgentId, (u64, i64)>>,
 }
 
@@ -875,16 +877,8 @@ impl Daemon {
         .and_then(|picked| picked.effort)
     }
 
-    async fn continue_agent_in_with_effort(
-        self: &Arc<Self>,
-        id: &AgentId,
-        kind: AgentKind,
-        model: Option<String>,
-        effort: Option<String>,
-    ) -> Result<EntityId> {
-        let old = self.store.get_agent(id)?.with_context(not_found::agent)?;
-        let model = clean_model(model)?;
-        let error = self.provider_errors.get(id);
+    async fn handoff_context(&self, old: &Agent, error: Option<&ProviderError>) -> Result<String> {
+        let id = &old.id;
         let transcript = self.transcript_path(id);
         let chat = if old.backend == Backend::Chat {
             handoff::chat_conversation(self.acp_transcript(id, 0)?)
@@ -899,25 +893,36 @@ impl Daemon {
         } else {
             chat
         };
-        let worktree = self.store.get_worktree(&old.worktree_id)?;
-        let git = match &worktree {
+        let git = match self.store.get_worktree(&old.worktree_id)? {
             Some(w) => handoff::git_state(&w.path).await,
             None => None,
         };
         let task_note = self.store.task_note_for_agent(id).ok();
-        let reason = match &error {
-            Some(e) => kind_label(e.kind),
-            None => "the user moved it to another agent",
-        };
-        let handoff = handoff::handoff_prompt(&handoff::Handoff {
-            old: &old,
+        let reason = error.map_or("the user moved it to another agent", |error| {
+            kind_label(error.kind)
+        });
+        Ok(handoff::handoff_prompt(&handoff::Handoff {
+            old,
             task_note,
             conversation,
             git,
             transcript,
-            error: error.as_ref(),
+            error,
             reason,
-        });
+        }))
+    }
+
+    async fn continue_agent_in_with_effort(
+        self: &Arc<Self>,
+        id: &AgentId,
+        kind: AgentKind,
+        model: Option<String>,
+        effort: Option<String>,
+    ) -> Result<EntityId> {
+        let old = self.store.get_agent(id)?.with_context(not_found::agent)?;
+        let model = clean_model(model)?;
+        let error = self.provider_errors.get(id);
+        let handoff = self.handoff_context(&old, error.as_ref()).await?;
         let role = role_run::pending_launch(&self.store, id)?;
         if role.is_none() && role_run::has_launch(&self.store, id)? {
             bail!("this role has already reported or stopped");
@@ -977,7 +982,8 @@ impl Daemon {
         let created = if role.is_some() {
             self.create_agent_by_default(spec).await?
         } else {
-            self.create_agent(spec).await?
+            self.create_agent_with_backend(spec, Some(old.backend))
+                .await?
         };
         if let EntityId::Agent(new_id) = &created {
             if let Some((launch, provisional)) = role.as_ref().zip(provisional.as_deref()) {

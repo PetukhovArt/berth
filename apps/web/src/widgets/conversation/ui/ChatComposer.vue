@@ -2,9 +2,9 @@
 import type { InboxDraft } from '../../../features/attention';
 import { computed, nextTick, onBeforeUnmount, onDeactivated, shallowRef, useId, useTemplateRef, watch } from 'vue';
 import { isDesktop } from '../../../bridge';
-import { SubscriptionLimitChip } from '../../../entities/subscription-limits';
-import { ArrowUp, ChevronDown, Ellipsis, Mic, Paperclip, Radio, Square, X } from '../../../shared/ui/icons';
-import { VButton, VMenu, VTextarea, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { hasReportedLimit, SubscriptionLimitChip, useSubscriptionLimits } from '../../../entities/subscription-limits';
+import { ArrowUp, ChevronDown, Ellipsis, Mic, Paperclip, Plus, Rows2, Layers, Square, X } from '../../../shared/ui/icons';
+import { VButton, VPopover, VTextarea, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { PlainKey } from '../../../shared/lib/i18n/translate';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
@@ -16,11 +16,11 @@ import { useDock } from '../../../shared/model/dock';
 import { openSettings } from '../../../shared/model/nav';
 import { isAvailable, showViewInActivePanel } from '../../../features/session-view-switch';
 import { useClock } from '../model/clock';
-import { claimChatMic, registerChatVoice } from '../model/chatVoiceCommands';
-import ChatVoiceStrip from './ChatVoiceStrip.vue';
+import { registerChatVoice } from '../model/chatVoiceCommands';
+import { claimVoiceMic, SpeechActionButton, VoiceModeStrip } from '../../../features/voice-input';
+import { useVoiceLoop } from '../model/useVoiceLoop';
 import { useMention } from '../model/useMention';
 import { useComposerResize } from '../model/useComposerResize';
-import { useVoiceLoop } from '../model/useVoiceLoop';
 import { promptSkillAtCursor, promptSkillParts, type PromptPart } from '../model/promptSkills';
 import OptionPicker from './OptionPicker.vue';
 import McpPicker from './McpPicker.vue';
@@ -40,6 +40,34 @@ const props = defineProps<{ panelId?: string; messages: TranscriptMessage[]; sug
 const emit = defineEmits<{ unquote: [label: string]; option: [id: string, value: string] }>();
 
 const phone = useIsPhone();
+const phoneEditing = shallowRef(false);
+const box = useTemplateRef<HTMLElement>('box');
+const width = shallowRef(0);
+const inlineMeters = computed(() => !phone.value && width.value >= (props.stop ? 420 : 326));
+const attachInTools = computed(() => !phone.value && width.value > 0 && width.value < 300);
+const speechInTools = computed(() => !phone.value && width.value > 0 && width.value < 280);
+const more = useTemplateRef<{ $el: HTMLElement }>('more');
+const toolsPopover = useTemplateRef<InstanceType<typeof VPopover>>('toolsPopover');
+const toolsPanel = useTemplateRef<HTMLElement>('toolsPanel');
+const toolsOpen = shallowRef(false);
+const devCompare = import.meta.env.DEV;
+const limitsView = shallowRef<'auto' | 'summary' | 'table'>('auto');
+watch(box, (element, _, onCleanup) => {
+  if (!element) return;
+  const measure = () => { width.value = element.clientWidth; };
+  const resizeViewport = () => {
+    measure();
+    if (!phone.value) void handOffQuotaFocus();
+  };
+  const observer = new ResizeObserver(measure);
+  measure();
+  observer.observe(element);
+  window.addEventListener('resize', resizeViewport, true);
+  onCleanup(() => {
+    observer.disconnect();
+    window.removeEventListener('resize', resizeViewport, true);
+  });
+}, { flush: 'post' });
 const draft = shallowRef('');
 const draftPending = shallowRef<ReadonlySet<number> | null>(null);
 const caret = shallowRef<number | null>(null);
@@ -86,9 +114,12 @@ const extensionsPanel = useTemplateRef<InstanceType<typeof ExtensionsPanel>>('ex
 const agentConfigPanel = useTemplateRef<InstanceType<typeof AgentConfigPanel>>('agentConfigPanel');
 const resumePicker = useTemplateRef<InstanceType<typeof ResumePicker>>('resumePicker');
 const acpAgentId = computed(() => (props.slashSource && 'acpAgent' in props.slashSource ? props.slashSource.acpAgent : null));
+const quotaTelemetry = useTemplateRef<HTMLElement>('quotaTelemetry');
 const quotaChip = useTemplateRef<InstanceType<typeof SubscriptionLimitChip>>('quotaChip');
 const quotaAgent = computed(() => acpAgentId.value ? useBerth()?.entities.value.agents.get(acpAgentId.value) : undefined);
 const quotaProvider = computed(() => quotaAgent.value?.acp_provider ?? quotaAgent.value?.kind);
+const quotaWindows = useSubscriptionLimits(quotaProvider);
+const quotaPlacement = computed(() => inlineMeters.value && quotaWindows.value.some(hasReportedLimit) ? 'meter' : 'compact');
 const listId = useId();
 const commands = shallowRef<SlashCommand[]>([]);
 const dismissed = shallowRef(false);
@@ -113,7 +144,24 @@ const attachments = useAttachments(
 );
 const mention = useMention(draft, () => (props.caps ? props.worktreeId : null));
 const modelOption = computed(() => props.options.find((option) => option.category === 'Model'));
+const effectiveQuotaModel = computed(() => {
+  const option = modelOption.value;
+  return option?.choices.find(choice => choice.value === option.current)?.name || option?.current || quotaAgent.value?.model || props.modelChip;
+});
+async function handOffQuotaFocus() {
+  const previous = document.activeElement;
+  if (!quotaChip.value?.closeForHandoff()) return;
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  if (document.activeElement !== document.body && document.activeElement !== previous) return;
+  if ((quotaPlacement.value === 'meter' || toolsOpen.value) && quotaChip.value?.focusTrigger()) return;
+  const trigger = more.value?.$el;
+  if (trigger?.getClientRects().length) trigger.focus({ preventScroll: true });
+  else input.value?.$el.focus({ preventScroll: true });
+}
+watch([quotaPlacement, quotaProvider, effectiveQuotaModel], handOffQuotaFocus);
 const effortOption = computed(() => props.options.find((option) => option.category === 'ThoughtLevel'));
+const optionsPending = computed(() => !!acpAgentId.value && props.caps == null);
+const modelFallback = computed(() => [props.modelChip, t(optionsPending.value ? 'chat.quick.optionsPending' : 'chat.quick.modelUnavailable')].filter(Boolean).join(' · '));
 const modeOption = computed(() => props.options.find((option) => option.category === 'Mode'));
 const UNCYCLED_MODES: ReadonlySet<string> = new Set(['bypassPermissions', 'auto']);
 
@@ -233,15 +281,38 @@ const liveLabel = computed(() => {
 });
 const diffAvailable = computed(() => !!activeKey.value && isAvailable(activeKey.value, 'diff'));
 const quickSending = shallowRef(false);
-const quickMenu = useTemplateRef<InstanceType<typeof VMenu>>('quickMenu');
-const quickItems = computed(() => [
-  { label: t('chat.quick.tests'), testid: 'chat-quick-tests', disabled: quickSending.value, command: () => void sendQuick(t('chat.quick.tests')) },
-  ...(diffAvailable.value ? [{ label: t('chat.quick.diff'), testid: 'chat-quick-diff', command: () => showViewInActivePanel('diff') }] : []),
-]);
+const hasTools = computed(() => phone.value || !!acpAgentId.value || !!quotaProvider.value || !!props.mcp.length
+  || !!modeOption.value || (!!props.context && !inlineMeters.value) || (attachInTools.value && !!props.caps) || speechInTools.value);
+const toolsLabel = computed(() => !phone.value && !inlineMeters.value && (props.context || quotaProvider.value)
+  ? [t('chat.quick.controls'), t('chat.quick.sessionMeters')].join(' · ') : t('chat.quick.controls'));
+
+async function showToolsFor(action: SlashAction) {
+  if (phone.value && (action === 'usage' || action === 'mode' || action === 'mcp')) {
+    phoneEditing.value = true;
+    await nextTick();
+  }
+  const inTools = action === 'mcp' || action === 'mode' || (action === 'usage' && quotaPlacement.value !== 'meter');
+  if (!inTools || toolsPanel.value || !more.value) return;
+  const anchor = more.value.$el;
+  toolsPopover.value?.show(new Event('click'), anchor);
+  await nextTick();
+  await nextTick();
+}
+
+function closeTools() {
+  toolsPopover.value?.hide();
+  more.value?.$el.focus();
+}
+
+function showQuickDiff() {
+  toolsPopover.value?.hide();
+  showViewInActivePanel('diff');
+}
 
 async function sendQuick(text: string) {
   if (quickSending.value) return;
   quickSending.value = true;
+  toolsPopover.value?.hide();
   try {
     await props.send(text, false);
   } finally {
@@ -334,6 +405,7 @@ async function runAction(action: SlashAction) {
     return;
   }
   draft.value = '';
+  await showToolsFor(action);
   if (action === 'diff' && diffAvailable.value) showViewInActivePanel('diff');
   else if (action === 'mcp') mcpPicker.value?.open();
   else if (action === 'model') modelPicker.value?.open();
@@ -453,6 +525,24 @@ defineExpose({ fill, restore, snapshotDraft, returnToDraft, focus: () => input.v
 const pendingAttachments = computed(() => attachments.pending.value.filter((entry) => !draftPending.value?.has(entry.id)));
 const promptText = computed(() => stripSpeechFillers(draft.value).trim());
 const canSend = computed(() => !!promptText.value || pendingAttachments.value.length > 0);
+const phoneExpanded = computed(() => phone.value && (phoneEditing.value || canSend.value || toolsOpen.value));
+function keepPhoneEditing() { if (phone.value) phoneEditing.value = true; }
+function leavePhoneEditing(event: FocusEvent) {
+  if (!phone.value || !phoneEditing.value) return;
+  if (event.relatedTarget instanceof Node && box.value?.contains(event.relatedTarget)) return;
+  void nextTick(() => {
+    if (!box.value?.contains(document.activeElement) && !box.value?.querySelector('.inference [aria-expanded=true]') && !toolsOpen.value) phoneEditing.value = false;
+  });
+}
+watch(() => phone.value && phoneEditing.value, (editing, _, cleanup) => {
+  if (!editing) return;
+  const dismiss = (event: PointerEvent) => {
+    if (!(event.target instanceof Element) || box.value?.contains(event.target) || event.target.closest('.p-popover')) return;
+    if (!toolsOpen.value && !box.value?.querySelector('.inference [aria-expanded=true]')) phoneEditing.value = false;
+  };
+  document.addEventListener('pointerdown', dismiss, true);
+  cleanup(() => document.removeEventListener('pointerdown', dismiss, true));
+});
 
 function attach(files: FileList | null | undefined) {
   if (files?.length) void attachments.add(Array.from(files));
@@ -661,7 +751,7 @@ function toggleDictation() {
   const field = input.value?.$el;
   selection = field ? [field.selectionStart, field.selectionEnd] : null;
   notice.value = '';
-  releaseWake = claimChatMic(releaseCapture);
+  releaseWake = claimVoiceMic(releaseCapture);
   talk.hold();
 }
 
@@ -702,12 +792,12 @@ function toggleVoice() {
   }
   if (!showVoice.value || capturing.value) return;
   notice.value = '';
-  releaseWake = claimChatMic(releaseCapture);
+  releaseWake = claimVoiceMic(releaseCapture);
   voice.start();
   void nextTick(() => recordStrip.value?.focusStop());
 }
 
-const recordStrip = useTemplateRef<InstanceType<typeof ChatVoiceStrip>>('recordStrip');
+const recordStrip = useTemplateRef<InstanceType<typeof VoiceModeStrip>>('recordStrip');
 watch(recording, (active) => {
   if (!active) return;
   recordingFrom.value = Date.now();
@@ -717,7 +807,10 @@ watch(() => props.panelId, (id, _, cleanup) => {
   if (id) cleanup(registerChatVoice(id, { dictate: toggleDictation, converse: toggleVoice }));
 }, { immediate: true });
 watch(activeKey, (key) => {
-  if (props.panelId && key !== props.panelId && voice.active.value) endVoice();
+  if (!props.panelId || key === props.panelId) return;
+  toolsPopover.value?.hide();
+  phoneEditing.value = false;
+  if (voice.active.value) endVoice();
 });
 function releaseCapture() {
   if (voice.active.value) endVoice();
@@ -731,7 +824,7 @@ onDeactivated(releaseCapture);
 <template>
   <form class="composer" data-testid="chat-composer" :data-phone="phone || undefined" @submit.prevent="sendDraft">
     <p v-if="!preparingVoice && !capturing && talkNote" class="talk-note" data-testid="chat-talk-note" role="status">{{ talkNote }}</p>
-    <div class="box" :style="phone ? undefined : resize.style.value" @dragover.prevent @drop.prevent="onDrop">
+    <div ref="box" class="box" :style="phone ? undefined : resize.style.value" @focusout="leavePhoneEditing" @dragover.prevent @drop.prevent="onDrop">
         <div
           v-if="!phone"
           v-tooltip="t('chat.resize.hint')"
@@ -753,10 +846,10 @@ onDeactivated(releaseCapture);
           @dblclick.prevent="resize.reset"
           @keydown="resize.key"
         />
-      <ChatVoiceStrip v-if="preparingVoice" ref="recordStrip" mode="prepare" :status="preparationStatus" :progress="download && !download.verifying ? download.percent : null" @discard="cancelPreparation" />
-      <ChatVoiceStrip v-else-if="recording" ref="recordStrip" mode="record" :status="talkNote" :elapsed="elapsed" @stop="toggleDictation" @discard="discardRecording" />
-      <ChatVoiceStrip v-else-if="voice.active.value" ref="recordStrip" mode="live" :phase="voice.phase.value" :status="voiceStatus" :listening="listening" :muted="voice.muted.value" :interim="talk.transcript.value" @mute="voice.toggleMute" @discard="endVoiceToDraft" @stop="voice.skipSpeech" />
-      <ChatVoiceStrip v-else-if="talk.recognising.value" mode="prepare" :status="talkNote" @discard="discardRecording" />
+      <VoiceModeStrip v-if="preparingVoice" ref="recordStrip" mode="prepare" :status="preparationStatus" :progress="download && !download.verifying ? download.percent : null" @discard="cancelPreparation" />
+      <VoiceModeStrip v-else-if="recording" ref="recordStrip" mode="record" :status="talkNote" :elapsed="elapsed" @stop="toggleDictation" @discard="discardRecording" />
+      <VoiceModeStrip v-else-if="voice.active.value" ref="recordStrip" mode="live" :phase="voice.phase.value" :status="voiceStatus" :listening="listening" :muted="voice.muted.value" :interim="talk.transcript.value" @mute="voice.toggleMute" @discard="endVoiceToDraft" @stop="voice.skipSpeech" />
+      <VoiceModeStrip v-else-if="talk.recognising.value" mode="prepare" :status="talkNote" @discard="discardRecording" />
       <ul v-if="slashOpen && !capturing" :id="listId" ref="slashList" class="slash" role="listbox" :aria-label="t(popupKind === 'mention' ? 'chat.mention.list' : 'chat.slash.list')" :data-testid="popupKind === 'mention' ? 'chat-mention-list' : 'chat-slash-list'">
         <li v-for="(item, index) in popupItems" :id="`${listId}-${index}`" :key="item.key" class="slash-item" role="option" :aria-selected="index === active" :data-name="item.key" :data-testid="popupKind === 'mention' ? 'chat-mention-item' : 'chat-slash-item'" @pointerdown.prevent @click="pickItem(item)">
           <span class="slash-name">{{ item.label }}</span>
@@ -778,6 +871,7 @@ onDeactivated(releaseCapture);
         </span>
       </div>
       <pre v-if="quotePreview" :id="quotePreviewId" class="quote-preview" tabindex="0" role="region" :aria-label="t('agents.sessionView.chatQuotePreview', { label: quotePreview.label })" data-testid="chat-quote-preview" @keydown.esc.stop.prevent="closeQuotePreview">{{ quotePreview.text }}</pre>
+      <div class="composer-controls" :data-expanded="phoneExpanded || undefined">
       <div class="field">
         <div v-if="!recording && showSkillMirror" ref="skillMirror" class="skill-mirror" :style="{ width: inputWidth ? inputWidth + 'px' : '100%' }" aria-hidden="true">
           <template v-for="(part, index) in promptParts" :key="index"><mark v-if="part.skill || part.command" :class="{ command: part.command }" :data-testid="part.command ? 'chat-prompt-command' : 'chat-prompt-skill'">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>{{ draft.endsWith('\n') ? '\u200b' : '' }}
@@ -799,6 +893,7 @@ onDeactivated(releaseCapture);
           :aria-activedescendant="activeId"
           :data-skill-highlight="showSkillMirror || undefined"
           data-testid="chat-input"
+          @focus="keepPhoneEditing"
           @input="onDraftCursor"
           @click="onDraftCursor"
           @keyup="onDraftCursor"
@@ -815,47 +910,109 @@ onDeactivated(releaseCapture);
         </div>
       </div>
       <div class="foot">
-        <template v-if="caps">
-          <VButton class="attach vr-compact-icon" text severity="secondary" size="small" :aria-label="t('chat.attach.button')" data-testid="chat-attach" @click="pickFiles">
-            <template #icon><Paperclip :size="14" /></template>
-          </VButton>
-        </template>
-        <CodexProfilePicker v-if="acpAgentId" :key="acpAgentId" :agent-id="acpAgentId" :sending="sending" />
-        <OptionPicker v-if="modelOption" ref="modelPicker" :option="modelOption" kind="model" @pick="(id, value) => emit('option', id, value)" />
-        <span v-else-if="modelChip" v-tooltip="modelChip" class="model" data-testid="chat-model">{{ modelChip }}</span>
-        <SubscriptionLimitChip ref="quotaChip" :provider="quotaProvider" :model="quotaAgent?.model ?? modelChip" placement="inline" />
-        <OptionPicker v-if="effortOption" ref="effortPicker" :option="effortOption" kind="effort" @pick="(id, value) => emit('option', id, value)" />
-        <OptionPicker v-if="modeOption" ref="modePicker" :option="modeOption" kind="mode" @pick="(id, value) => emit('option', id, value)" />
-        <McpPicker v-if="mcp.length" ref="mcpPicker" :servers="mcp" :manage="caps?.mcp === 'toggle'" :refresh="refreshMcp" :control="controlMcp" />
+        <div class="foot-settings">
+          <Teleport :to="toolsPanel ?? 'body'" :disabled="!attachInTools || !toolsPanel">
+            <VButton v-if="caps" v-show="!attachInTools || toolsPanel" class="attach vr-compact-icon" text severity="secondary" size="small"
+              :label="attachInTools ? t('chat.attach.button') : undefined" :aria-label="t('chat.attach.button')" data-testid="chat-attach" @click="pickFiles">
+              <template #icon><Plus :size="phone ? 18 : 14" /></template>
+            </VButton>
+          </Teleport>
+          <div v-if="modelOption || modelChip || effortOption || optionsPending" v-show="!phone || phoneExpanded" class="inference" role="group"
+            :aria-label="t('chat.quick.inferenceSettings')" data-testid="chat-inference-controls">
+            <div v-if="modelOption || modelChip || optionsPending" class="model-slot">
+              <OptionPicker v-if="modelOption" ref="modelPicker" :option="modelOption" :phone="phone || width < 340" kind="model" @pick="(id, value) => emit('option', id, value)" />
+              <VButton v-else type="button" class="unavailable-option" size="small" text severity="secondary" aria-disabled="true"
+                v-tooltip="modelFallback" :aria-label="modelFallback" data-testid="chat-model">
+                <span>{{ modelChip || t('agents.launchChoice.model') }}</span>
+              </VButton>
+            </div>
+            <div v-if="effortOption || optionsPending" class="effort-slot">
+              <OptionPicker v-if="effortOption" ref="effortPicker" :option="effortOption" :phone="phone || width < 340" kind="effort" @pick="(id, value) => emit('option', id, value)" />
+              <VButton v-else type="button" class="unavailable-option" size="small" text severity="secondary" aria-disabled="true"
+                v-tooltip="t('chat.quick.optionsPending')" :aria-label="t('agents.launchChoice.effort') + ' · ' + t('chat.quick.optionsPending')" data-testid="chat-effort">
+                <span>{{ t('agents.launchChoice.effort') }}</span>
+              </VButton>
+            </div>
+          </div>
+          <Teleport :to="toolsPanel ?? 'body'" :disabled="!toolsPanel">
+            <div v-if="modeOption" v-show="toolsPanel" class="permission">
+              <OptionPicker ref="modePicker" :option="modeOption" kind="mode" @pick="(id, value) => emit('option', id, value)" />
+            </div>
+          </Teleport>
+        </div>
+        <Teleport :to="toolsPanel ?? 'body'" :disabled="!toolsPanel">
+          <div v-show="toolsPanel" class="session-tools">
+            <CodexProfilePicker v-if="acpAgentId" :key="acpAgentId" :agent-id="acpAgentId" :sending="sending" />
+            <Teleport :to="quotaTelemetry ?? 'body'" :disabled="quotaPlacement !== 'meter' || !quotaTelemetry">
+              <SubscriptionLimitChip ref="quotaChip" :provider="quotaProvider" :model="effectiveQuotaModel" :placement="quotaPlacement" :view="limitsView" />
+            </Teleport>
+            <div v-if="mcp.length" class="session-meta">
+              <McpPicker v-if="mcp.length" ref="mcpPicker" :servers="mcp" :manage="caps?.mcp === 'toggle'" :refresh="refreshMcp" :control="controlMcp" />
+            </div>
+          </div>
+        </Teleport>
         <ExtensionsPanel v-if="acpAgentId" ref="extensionsPanel" :agent-id="acpAgentId" />
         <AgentConfigPanel v-if="acpAgentId" ref="agentConfigPanel" :agent-id="acpAgentId" />
         <ResumePicker ref="resumePicker" :worktree-id="worktreeId" />
-        <div class="tail">
-          <span class="room"><span v-if="draftPending" class="send-feedback" role="status" data-testid="chat-pending-send">{{ t('chat.sending') }}</span></span>
-          <ContextMeter v-if="context" :fill="context" compact />
-          <VButton v-if="talkBlocked" v-tooltip="t(secure ? 'chat.talkUnavailable' : 'chat.talkNeedsHttps')" class="talk blocked vr-compact-icon" text severity="secondary" rounded size="small" aria-disabled="true" :aria-label="t('chat.talkMode')" data-testid="chat-talk-blocked" @click="explainBlocked">
-            <template #icon><Mic :size="14" /></template>
-          </VButton>
-          <VButton v-else-if="talkNeedsSetup" v-tooltip="t('voice.settings.setup.chatHint')" class="talk blocked vr-compact-icon" text severity="secondary" rounded size="small" :aria-label="t('voice.settings.setup.chatHint')" data-testid="chat-talk-setup" @click="openSettings('voice')">
-            <template #icon><Mic :size="14" /></template>
-          </VButton>
-          <VButton v-else-if="showTalk && !capturing && !voice.active.value" v-tooltip.top="dictateTooltip" class="talk vr-compact-icon" text severity="secondary" size="small" :disabled="capturing || voice.active.value" :aria-label="dictateLabel" data-testid="chat-talk" @click="toggleDictation">
-            <template #icon><Mic :size="14" /></template>
-          </VButton>
-          <VButton v-if="showVoice && !capturing && !voice.active.value" v-tooltip="liveLabel" class="talk vr-compact-icon" text severity="secondary" size="small" :disabled="capturing" :aria-pressed="voice.active.value" :aria-label="liveLabel" data-testid="chat-voice-start" @click="toggleVoice">
-            <template #icon><Radio :size="14" /></template>
-          </VButton>
-          <VButton v-if="phone" class="talk vr-compact-icon" text severity="secondary" size="small" :aria-label="t('chat.quick.more')" aria-haspopup="menu" data-testid="chat-quick-more" @click="quickMenu?.toggle($event)">
-            <template #icon><Ellipsis :size="16" /></template>
-          </VButton>
-          <VMenu v-if="phone" ref="quickMenu" :model="quickItems" :label="t('chat.quick.more')" />
-          <VButton v-if="stop && !canSend && !draftPending" v-tooltip="t('agents.sessionView.chatStop')" class="send foot-stop" severity="danger" :aria-label="t('agents.sessionView.chatStop')" data-testid="chat-stop" @click="stopAgentTurn">
-            <template #icon><Square :size="12" fill="currentColor" /></template>
-          </VButton>
-          <VButton v-else class="send" type="submit" :disabled="!canSend || sending || capturing || draftPending !== null" :aria-busy="sending || draftPending !== null" :aria-label="t('agents.sessionView.chatSend')" data-testid="chat-send">
-            <template #icon><ArrowUp :size="14" /></template>
-          </VButton>
+        <div class="foot-exec">
+          <div v-if="inlineMeters && (context || quotaPlacement === 'meter')" class="telemetry" :data-context="context ? true : undefined"
+            role="group" :aria-label="t('chat.quick.sessionMeters')" data-testid="composer-meters">
+            <ContextMeter v-if="context" :fill="context" interactive />
+            <div v-if="quotaPlacement === 'meter'" ref="quotaTelemetry" class="quota-slot"></div>
+          </div>
+          <div class="tail">
+            <span v-if="draftPending" class="send-feedback" role="status" data-testid="chat-pending-send">{{ t('chat.sending') }}</span>
+            <VButton v-if="hasTools" v-show="!phone || phoneExpanded" ref="more" v-tooltip="toolsLabel" class="more vr-compact-icon" text severity="secondary" size="small" :aria-label="toolsLabel" aria-haspopup="dialog" :aria-expanded="toolsOpen" data-testid="chat-quick-more" @click="toolsPopover?.toggle($event)">
+              <template #icon><Ellipsis :size="16" /></template>
+            </VButton>
+            <VPopover ref="toolsPopover" :pt="{ content: { style: { padding: 'var(--vr-space-2)' } } }" :aria-label="t('chat.quick.controls')" @show="toolsOpen = true" @hide="toolsOpen = false">
+              <div ref="toolsPanel" class="tools-panel" data-testid="chat-tools-panel" @keydown.esc.stop.prevent="closeTools">
+                <div v-if="!phone && devCompare && quotaPlacement === 'compact' && quotaChip?.hasData" class="limits-compare" role="group" :aria-label="t('chat.quick.compareLimits')" data-testid="quota-view-switch">
+                  <VButton v-tooltip="t(quotaChip?.matrixShown ? 'chat.quick.summaryView' : 'chat.quick.tableView')" class="vr-compact-icon" text severity="secondary" size="small"
+                    :aria-label="t('chat.quick.compareLimits') + ': ' + t(quotaChip?.matrixShown ? 'chat.quick.summaryView' : 'chat.quick.tableView')"
+                    :data-view="quotaChip?.matrixShown ? 'table' : 'summary'" data-testid="quota-view-toggle" @click="limitsView = quotaChip?.matrixShown ? 'summary' : 'table'">
+                    <template #icon><component :is="quotaChip?.matrixShown ? Layers : Rows2" :size="14" aria-hidden="true" /></template>
+                  </VButton>
+                </div>
+                <div v-if="!inlineMeters && context" class="tools-context">
+                  <span>{{ t('chat.quick.context') }}</span>
+                  <ContextMeter :fill="context" interactive />
+                </div>
+                <div v-if="phone" class="quick-actions">
+                  <VButton text severity="secondary" size="small" :label="t('chat.quick.tests')" :disabled="quickSending" data-testid="chat-quick-tests" @click="sendQuick(t('chat.quick.tests'))" />
+                  <VButton v-if="diffAvailable" text severity="secondary" size="small" :label="t('chat.quick.diff')" data-testid="chat-quick-diff" @click="showQuickDiff" />
+                </div>
+              </div>
+            </VPopover>
+            <div class="voice-actions">
+            <VButton v-if="stop && canSend && !draftPending" v-tooltip="t('agents.sessionView.chatStop')" class="stop-while-editing" text severity="danger"
+              :aria-label="t('agents.sessionView.chatStop')" data-testid="chat-stop" @click="stopAgentTurn">
+              <template #icon><Square :size="12" fill="currentColor" /></template>
+            </VButton>
+            <Teleport :to="toolsPanel ?? 'body'" :disabled="!speechInTools || !toolsPanel">
+            <div v-show="!speechInTools || toolsPanel" class="speech-actions">
+            <VButton v-if="talkBlocked" v-tooltip="t(secure ? 'chat.talkUnavailable' : 'chat.talkNeedsHttps')" class="talk blocked vr-compact-icon" text severity="secondary" rounded size="small" aria-disabled="true" :aria-label="t('chat.talkMode')" :label="speechInTools ? t('chat.dictate') : undefined" data-testid="chat-talk-blocked" @click="explainBlocked">
+              <template #icon><Mic :size="14" /></template>
+            </VButton>
+            <VButton v-else-if="talkNeedsSetup" v-tooltip="t('voice.settings.setup.chatHint')" class="talk blocked vr-compact-icon" text severity="secondary" rounded size="small" :aria-label="t('voice.settings.setup.chatHint')" :label="speechInTools ? t('chat.dictate') : undefined" data-testid="chat-talk-setup" @click="openSettings('voice')">
+              <template #icon><Mic :size="14" /></template>
+            </VButton>
+            <VButton v-else-if="showTalk && !capturing && !voice.active.value" v-tooltip.top="dictateTooltip" class="talk vr-compact-icon" text severity="secondary" size="small" :disabled="capturing || voice.active.value" :aria-label="dictateLabel" :label="speechInTools ? t('chat.dictate') : undefined" data-testid="chat-talk" @click="toggleDictation">
+              <template #icon><Mic :size="14" /></template>
+            </VButton>
+            <SpeechActionButton v-if="showVoice && !capturing && !voice.active.value" :label="liveLabel" :caption="speechInTools ? t('chat.voiceMode') : undefined" data-testid="chat-voice-start" @activate="toggleVoice" />
+            </div>
+            </Teleport>
+            <VButton v-if="stop && !canSend && !draftPending" v-tooltip="t('agents.sessionView.chatStop')" class="send foot-stop" severity="danger" :aria-label="t('agents.sessionView.chatStop')" data-testid="chat-stop" @click="stopAgentTurn">
+              <template #icon><Square :size="12" fill="currentColor" /></template>
+            </VButton>
+            <VButton v-else-if="!phone || canSend || draftPending" class="send" type="submit" :disabled="!canSend || sending || capturing || draftPending !== null" :aria-busy="sending || draftPending !== null" :aria-label="t('agents.sessionView.chatSend')" data-testid="chat-send">
+              <template #icon><ArrowUp :size="14" /></template>
+            </VButton>
+            </div>
+          </div>
         </div>
+      </div>
       </div>
     </div>
   </form>
@@ -875,13 +1032,96 @@ onDeactivated(releaseCapture);
   padding: 0 0 var(--vr-space-4);
 }
 
+.composer-controls, .voice-actions { display: contents; }
+
 .composer[data-phone] {
   width: auto;
-  margin-right: 0;
-  margin-left: 0;
-  padding: 10px 14px var(--vr-space-3);
-  border-top: 1px solid var(--vr-color-border);
+  margin-inline: 0;
+  padding: 6px clamp(8px, 2.5vw, 14px) 7px;
+  border-top: 0;
 }
+
+.composer[data-phone] .box { border-radius: 22px; }
+.composer[data-phone] .composer-controls {
+  --phone-action: 40px;
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--phone-action) minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 2px;
+  min-width: 0;
+  padding: 3px 4px;
+}
+.composer[data-phone] .composer-controls:not(:has(.attach)) { grid-template-columns: 0 minmax(0, 1fr) auto; }
+.composer[data-phone] .field { grid-area: 1 / 2; }
+.composer[data-phone] .foot,
+.composer[data-phone] .foot-settings,
+.composer[data-phone] .foot-exec,
+.composer[data-phone] .tail { display: contents; }
+.composer[data-phone] .attach { grid-area: 1 / 1; }
+.composer[data-phone] .voice-actions {
+  display: flex;
+  grid-area: 1 / 3;
+  gap: 0;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.composer[data-phone] .composer-controls[data-expanded] { row-gap: 1px; }
+.composer[data-phone] .composer-controls[data-expanded] .field { grid-area: 1 / 1 / 2 / -1; padding-inline-end: calc(var(--phone-action) + 2px); }
+.composer[data-phone] .composer-controls[data-expanded]:has(.stop-while-editing) .field { padding-inline-end: calc(2 * var(--phone-action) + 4px); }
+.composer[data-phone] .composer-controls[data-expanded] .attach { grid-area: 2 / 1; }
+.composer[data-phone] .composer-controls[data-expanded] .voice-actions { grid-area: 2 / 3; }
+.composer[data-phone] .inference {
+  grid-area: 2 / 2;
+  justify-self: start;
+  max-width: 100%;
+  min-width: 0;
+  border-radius: var(--vr-radius-full);
+}
+.composer[data-phone] .inference :deep(.picker),
+.composer[data-phone] .inference :deep(.unavailable-option) { min-height: 36px; padding-inline: 7px; border-radius: var(--vr-radius-full); }
+.composer[data-phone] .model-slot { flex: 1 1 0; min-width: 0; }
+.composer[data-phone] .effort-slot { max-width: min(58%, 8em); }
+.composer[data-phone] .more { grid-area: 1 / 3; justify-self: end; align-self: start; z-index: 1; }
+.composer[data-phone] .stop-while-editing { position: absolute; inset-block-start: 3px; inset-inline-end: calc(4px + var(--phone-action)); z-index: 1; }
+.composer[data-phone] .composer-controls :is(.attach, .talk, .more, .send, .stop-while-editing) {
+  flex: 0 0 var(--phone-action);
+  width: var(--phone-action);
+  min-width: var(--phone-action);
+  height: var(--phone-action);
+  min-height: var(--phone-action);
+  padding: 0;
+  border-radius: 50%;
+}
+.composer[data-phone] .composer-controls [data-testid='chat-voice-start'],
+.composer[data-phone] .composer-controls [data-testid='chat-send']:not(:disabled) {
+  color: var(--vr-color-surface);
+  background: var(--vr-color-text);
+  border-color: transparent;
+}
+.composer[data-phone] .voice-actions:has([data-testid='chat-send'], [data-testid='chat-stop']) [data-testid='chat-voice-start'] {
+  color: var(--vr-color-text-muted);
+  background: transparent;
+}
+.composer[data-phone] .input,
+.composer[data-phone] .skill-mirror {
+  min-height: var(--phone-action);
+  max-height: min(28dvh, 7.5rem);
+  padding: 8px 7px;
+  font-size: max(16px, var(--vr-font-size-sm));
+  line-height: 1.5;
+}
+.composer[data-phone] .send-feedback { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.tools-context { display: flex; align-items: center; gap: var(--vr-space-1); color: var(--vr-color-text-muted); grid-column: 1 / -1; grid-row: 3; margin-top: var(--vr-space-1); }
+.tools-panel .permission { grid-column: 1 / -1; grid-row: 5; justify-self: start; }
+@container voice-composer (width < 340px) {
+  .composer[data-phone] .composer-controls { --phone-action: 36px; }
+  .composer[data-phone] .inference :deep(.picker) { gap: 2px; padding-inline: 3px; }
+  .composer[data-phone] .inference :deep(.picker-effort) { min-width: 42px; }
+  .composer[data-phone] .inference :deep(.picker-chevron) { width: 9px; height: 9px; }
+}
+
 
 .box {
   container: voice-composer / inline-size;
@@ -1158,46 +1398,156 @@ onDeactivated(releaseCapture);
 
 .foot {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--vr-space-1) var(--vr-space-2);
+  gap: var(--vr-space-2);
   min-width: 0;
   padding: var(--vr-space-1) var(--vr-space-2) var(--vr-space-2) 10px;
 }
 
-.model {
+.composer:not([data-phone]) .foot {
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: center;
+  gap: var(--vr-space-1);
+  padding: var(--vr-space-1) var(--vr-space-2);
+}
+.composer:not([data-phone]) .foot-settings {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--vr-space-1);
+  min-width: 0;
+}
+.composer:not([data-phone]) .foot-exec { display: contents; }
+.composer:not([data-phone]) .inference { border-radius: var(--vr-radius-full); max-width: 100%; }
+.composer:not([data-phone]) .inference :deep(.picker),
+.composer:not([data-phone]) .inference :deep(.unavailable-option) { border-radius: var(--vr-radius-full); }
+.composer:not([data-phone]) .model-slot { flex: 1 1 0; min-width: 0; }
+.composer:not([data-phone]) .effort-slot { flex: 0 1 auto; max-width: min(60%, 8em); }
+.composer:not([data-phone]) .voice-actions,
+.composer:not([data-phone]) .speech-actions { display: flex; align-items: center; gap: var(--vr-space-1); }
+.composer:not([data-phone]) :is(.send, [data-testid='chat-voice-start']) { border-radius: var(--vr-radius-full); }
+.composer:not([data-phone]) :is([data-testid='chat-send']:not(:disabled), .voice-actions:not(:has(.foot-stop, [data-testid='chat-send']:not(:disabled))) [data-testid='chat-voice-start']) {
+  color: var(--vr-color-surface);
+  background: var(--vr-color-text);
+  border-color: transparent;
+}
+.composer[data-phone] .speech-actions { display: contents; }
+.tools-panel .attach, .tools-panel .speech-actions { grid-column: 1 / -1; justify-self: start; }
+.tools-panel .speech-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--vr-space-1); }
+
+@container voice-composer (width < 400px) {
+  .composer:not([data-phone]) .foot { padding-inline: var(--vr-space-1); }
+  .composer:not([data-phone]) .foot :is(.attach, .talk, .more, .stop-while-editing) {
+    width: 24px;
+    min-width: 24px;
+    height: 24px;
+    min-height: 24px;
+    padding: 0;
+  }
+  .composer:not([data-phone]) .inference :deep(.picker) { padding-inline: 5px; gap: 2px; }
+  .composer:not([data-phone]) .inference :deep(.picker-chevron) { width: 9px; height: 9px; }
+}
+
+.telemetry {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 0 var(--vr-space-1);
+  min-width: 0;
+  margin-inline-start: auto;
+}
+.telemetry .quota-slot { display: contents; }
+.telemetry[data-context] :deep(.quota) { padding-inline-start: var(--vr-space-1); border-inline-start: 1px solid var(--vr-color-border); }
+@container voice-composer (width < 420px) {
+  .telemetry :deep([data-testid='composer-context']) { gap: 0; padding-inline: 3px; }
+  .telemetry :deep([data-testid='composer-context'] > strong) { display: none; }
+}
+.telemetry + .tail { margin-inline-start: 0; }
+.telemetry :deep(.glance-values),
+.telemetry :deep(.glance-pool) { flex-wrap: nowrap; }
+.telemetry :deep(.glance-values:has(.glance-pool:nth-child(2), .glance-entry:nth-child(3), .window[data-tone='info'])) { display: none; }
+@container voice-composer (width < 570px) {
+  .telemetry :deep(.glance-values) { display: none; }
+}
+.inference {
   display: inline-flex;
   flex: 0 1 auto;
   align-items: center;
   min-width: 0;
-  max-width: 100%;
-  height: 26px;
-  padding: 0 var(--vr-space-2);
-  overflow: hidden;
-  font-size: var(--vr-font-size-control);
-  color: var(--vr-color-text-muted);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  max-width: min(100%, 22em);
   background: var(--vr-color-surface-muted);
+  border: 1px solid var(--vr-color-border);
   border-radius: var(--vr-radius-control);
+}
+.model-slot, .effort-slot { min-width: 0; }
+.model-slot { flex: 1 1 auto; }
+.model-slot + .effort-slot { border-inline-start: 1px solid var(--vr-color-border); }
+.effort-slot { flex: 0 0 auto; max-width: 8em; }
+.unavailable-option { max-width: 100%; color: var(--vr-color-text-muted); }
+.unavailable-option span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.foot-settings, .foot-exec { display: contents; }
+@container voice-composer (width < 840px) {
+  .foot { gap: var(--vr-space-1); }
+  .inference :deep(.picker) { gap: var(--vr-space-1); padding-inline: var(--vr-space-1); }
+}
+
+
+.permission {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.session-tools,
+.quick-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--vr-space-2);
+  min-width: 0;
+}
+
+.session-meta, .session-context { display: inline-flex; align-items: center; gap: var(--vr-space-2); min-width: 0; }
+
+.tools-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--vr-space-1) var(--vr-space-2);
+  width: min(270px, calc(100vw - 3rem));
+  max-height: min(64vh, 30rem);
+  overflow-y: auto;
+  font-size: var(--vr-font-size-sm);
+}
+.tools-panel .session-tools { display: contents; }
+.tools-panel :deep([data-testid="chat-codex-profile"]) { grid-column: 1 / -1; grid-row: 1; max-width: 100%; }
+.tools-panel :deep(.quota) { grid-area: 2 / 1 / auto / -1; }
+.tools-panel .session-meta { grid-row: 4; grid-column: 1 / 3; justify-content: flex-start; }
+.tools-panel .meta-label { font-size: var(--vr-font-size-xs); color: var(--vr-color-text-subtle); }
+.tools-panel .session-context { gap: var(--vr-space-1); }
+.tools-panel .limits-compare { grid-row: 4; grid-column: 3; display: flex; justify-content: flex-end; gap: var(--vr-space-1); }
+.tools-panel .limits-compare :deep(button) { font-size: var(--vr-font-size-xs); min-height: 1.65em; height: auto; padding: 0 var(--vr-space-2); color: var(--vr-color-text-muted); }
+.tools-panel .quick-actions { grid-row: 6; grid-column: 1 / -1; flex-wrap: wrap; }
+.more {
+  flex: none;
 }
 
 .tail {
   display: flex;
-  flex: 1 0 auto;
+  flex: none;
   align-items: center;
   gap: var(--vr-space-2);
+  margin-inline-start: auto;
 }
 
-.room {
-  flex: 1;
-  min-width: 0;
-}
 
 .send-feedback {
-  color: var(--vr-color-text-subtle);
-  font-size: var(--vr-font-size-key);
-  white-space: nowrap;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .attach,
@@ -1218,10 +1568,21 @@ onDeactivated(releaseCapture);
   background: var(--vr-color-nav-active);
 }
 
-.composer[data-phone] .talk {
-  width: 40px;
-  height: 40px;
+@container voice-composer (width < 430px) {
+  .foot,
+  .tail {
+    gap: var(--vr-space-1);
+  }
+
+  .foot {
+    padding-inline: var(--vr-space-1);
+  }
+
+  .permission {
+    flex-shrink: 1;
+  }
 }
+
 
 .talk-note {
   min-width: 0;

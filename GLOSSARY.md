@@ -5,7 +5,7 @@ It works for a solo developer on one machine too.
 
 A daemon owns the agents' sessions; the desktop app and its phone client attach and detach without losing work.
 
-This file holds the terms the code has today. Platform terms that are planned but not built yet live in `VISION.md`.
+This file defines the terms used in the code.
 
 ## The tree
 
@@ -52,6 +52,9 @@ _Avoid_: member, slot
 **Session**
 One row in the sessions list: an Agent or a Terminal Session, bound to a Worktree and backed by a PTY Session in the Daemon.
 _Avoid_: tab
+
+**Session mark**
+A personal way to find the same Session again. Pin puts it under Inbox; Later is a filter in Sessions. Both marks can coexist and neither changes the Session's status, Inbox events, or archive state.
 
 **Agent**
 A Session running an agent CLI: `claude`, `codex`, `grok` or `antigravity`, in a terminal or in chat (its Backend), or another CLI as an ACP Agent.
@@ -238,6 +241,9 @@ _Avoid_: model router (that is `apps/model-router`, a proxy), fallback
 **Trigger**
 The part of a rule that picks Events: the Event kind it is `on`, its source (`schedule`, `webhook`, `forge` or any), a filter and the least time between two starts; when it takes an Event, the hub starts the rule's Reaction. `berth schedule` and `berth webhook` are short forms that write a personal rule whose Trigger is `schedule.due` or `webhook.called` and whose one step is `send_prompt`; `berth triggers` lists and removes those rules. The stored prompts of older berth versions (`prompt_triggers`) turn into such rules at the first start and stop firing on their own.
 _Avoid_: cron job, automation, scheduled prompt (that is a rule with a schedule Trigger)
+
+**Reaction**
+The steps a rule runs when its Trigger matches an Event. The Reaction also specifies how to handle errors, restarts and concurrent runs.
 
 **Work Item**
 The hub's record of one task handed to rules, kept across runs (`crates/berth-hub/src/work_items.rs`): a key (the tracker issue key, the same as its Channel's, or a key the factory makes for a note with no issue), a state and a log. A Trigger names the key with `work_item`; the first Event with a new key makes the Work Item in state `new`. The state is the fold of the log (`created`, `moved`; a `refused` transition or a `run_refused` changes nothing), and the `transition` step appends a move only while the state is still the expected `from`. At most one run per key is live, across all rules.

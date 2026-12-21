@@ -11,6 +11,7 @@ import { openIssue } from '../../../entities/jira-issue';
 import { ProjectTree } from '../../../widgets/project-tree';
 import { FactoryPreview, previewActive } from '../../../widgets/factory-panel';
 import { BaseNotice, NewSessionForm, cancelCreate, creatingIn, onCreated } from '../../../features/new-session';
+import { NewSessionDictation } from '../../../features/voice-input';
 import { ArchitectureView } from '../../../features/architecture';
 import { SessionViews } from '../../../features/session-view-switch';
 import { DockArea } from '../../../widgets/dock';
@@ -51,7 +52,7 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
   <FirstRun v-else-if="isFirstRun(berth.entities.value)" />
   <div v-else class="workbench vr-master-detail" data-testid="workbench" :data-detail="detail">
     <PhoneInbox v-if="mobile && phoneSection === 'inbox'" class="vr-master" />
-    <ProjectTree v-else-if="mobile" class="vr-master" :tabs-shown="phoneSection === 'reviews' ? ['reviews'] : ['sessions', 'mrs', 'tasks']" :with-inbox="false" />
+    <ProjectTree v-else-if="mobile" class="vr-master" :tabs-shown="phoneSection === 'reviews' ? ['reviews'] : ['sessions', 'mrs', 'tasks']" />
     <DockArea class="vr-detail" :active-key="activeKey" @ready="onReady">
       <template #panel-session="{ params, api }">
         <div class="session">
@@ -87,7 +88,7 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
         <div v-if="isHarness(params.harness) && typeof params.id === 'string'" class="session">
           <HistoryHeader :panel="api" :active="activeKey === api.id" :harness="params.harness" :session-id="params.id" />
           <SessionViews class="body" :panel-id="api.id">
-            <template #terminal><ConversationView class="vr-fade-in" :harness="params.harness" :session-id="params.id" :panel-id="api.id" :panel="api" /></template>
+            <template #chat="{ harness, sessionId }"><ConversationView class="vr-fade-in" :harness="harness" :session-id="sessionId" :panel-id="api.id" :panel="api" /></template>
             <template #mr="{ mr }"><ChangeRequestView class="pane vr-fade-in" :connector="mr.connector" :project="mr.project" :number="mr.number" :panel="api" data-testid="session-mr-view" /></template>
             <template #diff="{ path, status, session }"><WorktreeChanges class="pane" :path="path" :status="status" :session="session" data-testid="session-diff-view" /></template>
           </SessionViews>
@@ -123,7 +124,12 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
       </template>
     </DockArea>
     <SessionInspector v-if="!mobile" />
-    <NewSessionForm v-if="creatingIn" :key="creatingIn.worktree ?? ''" :worktree="creatingIn.worktree" :project-locked="creatingIn.projectLocked" :prompt="creatingIn.prompt" :uploads="creatingIn.uploads" :auto-start="creatingIn.autoStart" @close="cancelCreate" @created="onCreated" />
+    <NewSessionForm v-if="creatingIn" :key="creatingIn.worktree ?? ''" :worktree="creatingIn.worktree" :project-locked="creatingIn.projectLocked" :prompt="creatingIn.prompt" :uploads="creatingIn.uploads" :auto-start="creatingIn.autoStart" @close="cancelCreate" @created="onCreated">
+      <template #dictation="dictation">
+        <NewSessionDictation :model-value="dictation.prompt" :active="dictation.active" :disabled="dictation.disabled"
+          @update:model-value="dictation.updatePrompt" @update:active="dictation.updateActive" @edit="dictation.edit" />
+      </template>
+    </NewSessionForm>
     <BaseNotice />
   </div>
 </template>

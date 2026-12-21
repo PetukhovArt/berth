@@ -17,6 +17,7 @@ import { ConnectorErrors } from '../../../features/work-tree';
 import { AttachedMark } from '../../../features/machines';
 import { VButton, VToggleButton, vTooltip } from '../../../shared/ui/kit';
 import BrandMark from '../../../shared/ui/BrandMark.vue';
+const emit = defineEmits<{ console: [trigger: HTMLElement | undefined] }>();
 const { t } = useI18n();
 const maximized = ref(false);
 const nativeControls = computed(() => hostPlatform.value.windowChrome.nativeDecorations);
@@ -48,23 +49,23 @@ onUnmounted(() => stopResize?.());
   <header class="titlebar" data-tauri-drag-region data-testid="titlebar" :data-native-controls="nativeControls">
     <div class="start" data-tauri-drag-region>
       <BrandMark size="18px" data-testid="titlebar-mark" />
-      <WorkspaceSwitcher v-if="!firstRunActive" />
+      <WorkspaceSwitcher v-if="!firstRunActive" console @console="trigger => emit('console', trigger)" />
     </div>
     <VButton
       v-if="!firstRunActive"
-      v-tooltip="t('common.search')"
+      v-tooltip="withShortcut(t('common.search'), 'agents.quickOpen')"
       class="search vr-wide-only"
       severity="secondary"
       size="small"
       data-testid="titlebar-search"
-      :aria-label="t('common.search')"
+      :aria-label="withShortcut(t('common.search'), 'agents.quickOpen')"
       @click="toggleQuickOpen()"
     >
       <Search :size="13" :stroke-width="1.6" />
-      <span class="search-label">{{ t('search.placeholder') }}</span>
+      <span class="search-label">{{ t('common.search') }}</span>
       <kbd v-if="shortcutLabel('agents.quickOpen')">{{ shortcutLabel('agents.quickOpen') }}</kbd>
     </VButton>
-    <div class="end">
+    <div class="end" data-tauri-drag-region>
       <div class="update" data-tauri-drag-region><UpdateChip /></div>
       <div v-if="!firstRunActive" class="tools">
         <AttachedMark />
@@ -167,6 +168,7 @@ onUnmounted(() => stopResize?.());
 
 .search-label {
   flex: 1;
+  font-weight: 400;
   min-width: 0;
   overflow: hidden;
   text-align: left;
@@ -176,6 +178,7 @@ onUnmounted(() => stopResize?.());
 
 .search kbd {
   flex: none;
+  white-space: nowrap;
   padding: 0 5px;
   font-family: var(--vr-font-mono);
   font-size: var(--vr-font-size-2xs);
@@ -184,7 +187,7 @@ onUnmounted(() => stopResize?.());
   border-radius: 4px;
 }
 
-@container titlebar-search (max-width: 22rem) {
+@container titlebar-search (max-width: 13rem) {
   .search kbd {
     display: none;
   }

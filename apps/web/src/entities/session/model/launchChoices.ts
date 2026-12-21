@@ -59,17 +59,17 @@ export function rememberLaunchChoices(provider: string, options: OfferedOption[]
   }
 }
 
-export function useLaunchChoices(provider: MaybeRefOrGetter<string | null>) {
+export function useLaunchChoices(provider: MaybeRefOrGetter<string | null>, fallback?: MaybeRefOrGetter<string | null>) {
   const known = computed(() => {
     const id = toValue(provider);
-    return id ? (live.value.get(id) ?? null) : null;
+    return id ? live.value.get(id) ?? null : null;
   });
   const models = computed<LaunchModel[]>(() => {
-    const id = toValue(provider);
+    const id = toValue(fallback) ?? toValue(provider);
     return known.value?.models ?? (id ? (STATIC_MODELS[id] ?? []) : []);
   });
   const fallbackEfforts = computed(() => {
-    const id = toValue(provider);
+    const id = toValue(fallback) ?? toValue(provider);
     return (id ? STATIC_EFFORTS[id] : undefined) ?? GENERIC_EFFORTS;
   });
   const defaultModel = computed(() => known.value?.defaultModel ?? null);
@@ -79,9 +79,9 @@ export function useLaunchChoices(provider: MaybeRefOrGetter<string | null>) {
     return listed.length ? listed : fallbackEfforts.value;
   }
   function defaultEffortFor(model: string | null): string | null {
-    const id = toValue(provider);
+    const id = toValue(fallback) ?? toValue(provider);
     if (!id || (model && !EFFORT_SAME_FOR_EVERY_MODEL.has(id))) return null;
-    return known.value?.defaultEffort ?? STATIC_DEFAULT_EFFORT[id] ?? null;
+    return known.value?.defaultEffort ?? (toValue(provider) === id ? STATIC_DEFAULT_EFFORT[id] : undefined) ?? null;
   }
   return { models, effortsFor, defaultModel, defaultEffortFor };
 }

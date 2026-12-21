@@ -206,6 +206,7 @@ export { setMotionEnabled, isMotionEnabled } from './motion';
 export { useIsPhone } from './viewport';
 
 export { VButton } from './Button';
+export { default as VNavIconButton } from './NavIconButton.vue';
 export const VInputText = withControlSize(InputText, 'VInputText');
 export const VTextarea = withControlSize(Textarea, 'VTextarea');
 export const VMultiSelect = withControlSize(MultiSelect, 'VMultiSelect');

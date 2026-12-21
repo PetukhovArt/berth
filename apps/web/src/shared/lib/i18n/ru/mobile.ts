@@ -20,5 +20,6 @@ export const mobile: Translation<typeof en> = {
   runningLine: 'работают: {count} · {names}',
   connected: 'Подключено к berth',
   inboxEmpty: 'Сейчас ничего не ждёт вас.',
+  terminalOnDesktop: 'Терминал остаётся открыт на компьютере. Чтобы продолжить здесь, переключитесь на чат.',
   noChat: 'У этой сессии нет чата. Откройте её на компьютере, чтобы работать в терминале.',
 };

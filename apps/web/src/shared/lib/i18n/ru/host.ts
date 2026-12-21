@@ -204,6 +204,7 @@ export const host = {
   voiceNoDataDir: 'нет каталога данных приложения для моделей речи',
   voiceModelUnknown: 'неизвестная модель речи `{id}`',
   voiceCustomModelMissing: 'подключённый файл модели не найден: {path}',
+  voiceLocalModelRequired: 'Сначала установите локальную модель распознавания в настройках голоса.',
   voiceModelMissingAfterDownload: 'файл модели речи отсутствует после скачивания',
   voiceDownloadCancelled: 'скачивание модели отменено',
   voiceDownloadStopped: 'скачивание модели прервано',

@@ -6,6 +6,7 @@ import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { primaryPressed } from '../../../shared/lib/platform';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import { archiveExternal, externalOrigin, resumeCommand, type ExternalSession, StatusDot, useAction } from '../../../entities/session';
+import { sessionMarkActions } from '../../../features/work-tree';
 import SessionLocation from './SessionLocation.vue';
 const props = defineProps<{ session: ExternalSession; active: boolean; workspace?: boolean; when?: string; where?: string }>();
 const emit = defineEmits<{ 'return-focus': []; open: [split: boolean] }>();
@@ -16,10 +17,11 @@ const action = useAction();
 
 const origin = computed(() => externalOrigin(props.session));
 const tooltip = computed(() =>
-  [props.session.title, `${t(`agents.status.${props.session.status}`)} · ${formatDate(props.session.updated_at)}`, props.session.branch ? `${props.session.cwd} · ${props.session.branch}` : props.session.cwd, origin.value].join('\n'),
+  [props.session.title, props.where, `${t(`agents.status.${props.session.status}`)} · ${formatDate(props.session.updated_at)}`, props.session.branch ? `${props.session.cwd} · ${props.session.branch}` : props.session.cwd, origin.value].filter(Boolean).join('\n'),
 );
 const menuItems = computed(() => [
   { key: 'open', label: t('workbench.external.open'), command: () => emit('open', false) },
+  ...sessionMarkActions(props.session),
   { key: 'copy', label: t('workbench.external.copyResume'), command: () => void copyText(resumeCommand(props.session)) },
   { key: 'archive', label: t('agents.session.archive'), command: () => void action.run(() => archiveExternal(props.session)) },
 ]);
@@ -29,7 +31,7 @@ const menuItems = computed(() => [
   <div class="external">
     <VRowButton
         :tabindex="workspace ? -1 : undefined"
-      v-tooltip="tooltip"
+      v-tooltip="{ value: tooltip, showDelay: 1000 }"
       class="row status-host"
       :active="workspace && active"
       data-testid="external-session-row"

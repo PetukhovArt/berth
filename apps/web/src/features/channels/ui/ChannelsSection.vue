@@ -11,7 +11,7 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import { matchesWords } from '../../../shared/lib/fuzzy';
 import { useSettings } from '../../../shared/config/settings/store';
 
-const props = withDefaults(defineProps<{ query?: string }>(), { query: '' });
+const props = withDefaults(defineProps<{ query?: string; standalone?: boolean }>(), { query: '' });
 
 const channels = useChannels();
 const { values: settings } = useSettings();
@@ -213,9 +213,11 @@ async function create() {
     </VContextMenu>
     <ConfirmPopover ref="confirm" :question="t('attention.channels.deleteQuestion', { key: target?.key ?? '' })" :busy="removing" testid="channel-delete-confirm" @confirm="remove" />
   </section>
+  <p v-else-if="standalone" role="status" class="channel-empty">{{ t('workbench.focus.noChannels') }}</p>
 </template>
 
 <style scoped>
+.channel-empty { margin: var(--vr-space-2); color: var(--vr-color-text-muted); }
 .channels {
   margin-bottom: var(--vr-space-2);
 }

@@ -47,6 +47,7 @@ type DictationOptions = {
   wakePhrase?: () => string;
   repoDir?: () => string | undefined;
   draftContext?: () => DraftContext | undefined;
+  localModel?: () => string | undefined;
 };
 
 export function speechLang(): string {
@@ -129,7 +130,9 @@ export function useHoldToTalk(options: DictationOptions) {
 }
 
 export function createDictation(options: DictationOptions) {
-  const isSupported = () => nativeEngine?.supported === true || browserEngine.supported;
+  const isSupported = () => options.localModel
+    ? nativeEngine?.supported === true && !!options.localModel()
+    : nativeEngine?.supported === true || browserEngine.supported;
   const holding = shallowRef(false);
   const loadingModel = shallowRef(false);
   const ready = shallowRef(false);
@@ -184,6 +187,8 @@ export function createDictation(options: DictationOptions) {
         wakePhrase: free ? (options.wakePhrase?.() ?? '') : '',
         repoDir: options.repoDir?.(),
         draftContext: options.draftContext?.(),
+        modelId: options.localModel?.(),
+        localOnly: !!options.localModel,
       },
       {
         downloading: (modelId, role) => {

@@ -141,11 +141,12 @@ impl Engine {
         let require_exact_model = options.require_exact_model;
         let mut request = run::Request {
             model_id,
+            local_only: options.local_only,
             language: options.language,
             wake_phrase: options
                 .wake_phrase
                 .map(|phrase| phrase.trim().to_owned())
-                .filter(|phrase| !phrase.is_empty()),
+                .filter(|phrase| !options.local_only && !phrase.is_empty()),
             hands_free: options.hands_free,
             streaming: options.streaming,
             filter_silence: options.filter_silence,
@@ -154,11 +155,14 @@ impl Engine {
             microphone: options.microphone,
             dictionary: options.dictionary,
             repo_dir: options.repo_dir,
-            cleanup: options.cleanup,
+            cleanup: options.cleanup.filter(|_| !options.local_only),
         };
         let inner = self.inner.clone();
         tauri::async_runtime::spawn(async move {
-            if !require_exact_model && request.model_id == catalog::DEFAULT_MODEL_ID {
+            if !request.local_only
+                && !require_exact_model
+                && request.model_id == catalog::DEFAULT_MODEL_ID
+            {
                 let store = inner.clone();
                 let effective = tokio::task::spawn_blocking(move || {
                     model_for_dictation(

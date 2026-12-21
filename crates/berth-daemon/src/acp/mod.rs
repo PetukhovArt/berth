@@ -260,7 +260,11 @@ impl Daemon {
         let provider = providers::resolve_enabled(&config.providers, provider_id)?;
         if berth_core::AgentKind::is_named_profile(provider_id) {
             anyhow::ensure!(
-                launch.access.is_none() && launch.role.is_none(),
+                launch
+                    .access
+                    .as_deref()
+                    .is_none_or(|access| access == "personal")
+                    && launch.role.is_none(),
                 "Named accounts are only available for personal chat sessions"
             );
         }

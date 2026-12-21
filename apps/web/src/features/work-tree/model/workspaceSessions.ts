@@ -1,37 +1,11 @@
-import { AGENT_KIND_LABEL, type AgentKind, type WorkspaceNode } from '../../../entities/session';
+import { AGENT_KIND_LABEL, type AgentKind } from '../../../entities/session';
 import type { Sources, WorkNode } from './tree';
-import { projectSessionView, type SessionView } from './sessionViews';
+import { countSessionFilters, projectSessionView, type ProjectionOptions, type SessionFilters, type SessionView } from './sessionViews';
 import { matchesWords } from '../../../shared/lib/fuzzy';
 import { profileFamily } from '../../../shared/api/providers';
+import { Pin } from '../../../shared/ui/icons';
+import { workNodeMarkKeys } from './sessionMarks';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { GitBranch, House } from '../../../shared/ui/icons';
-
-export function workspaceProjectNodes(nodes: readonly WorkNode[], workspaces: readonly WorkspaceNode[]): WorkNode[] {
-  const projects = new Map(workspaces.flatMap(workspace => workspace.projects.map(project => [project.id, project] as const)));
-  function directory(items: readonly WorkNode[]): WorkNode[] {
-    return items.flatMap((node): WorkNode[] => {
-      if (node.kind === 'workspace') {
-        return [{ id: node.id, kind: node.kind, label: node.label, icon: node.icon, children: directory(node.children ?? []), data: { workspaceId: node.data?.workspaceId } }];
-      }
-      const projectId = node.data?.projectId;
-      if (node.kind !== 'project' || !projectId) return [];
-      const project = projects.get(projectId);
-      if (!project) return [];
-      const existing = new Map(node.children?.flatMap(child => child.data?.worktree ? [[child.data.worktree.id, child] as const] : []));
-      const children = project.worktrees.map((worktree): WorkNode => ({
-        id: existing.get(worktree.id)?.id ?? `s|wt:${worktree.id}`,
-        kind: 'worktree',
-        label: worktree.branch,
-        title: `${worktree.branch}\n${worktree.path}`,
-        icon: worktree.main ? House : GitBranch,
-        data: { worktree, projectName: project.name, worktreeMr: existing.get(worktree.id)?.data?.worktreeMr },
-      }));
-      return [{ id: node.id, kind: node.kind, label: node.label, icon: node.icon, iconOpen: node.iconOpen, children: children.length ? children : undefined, data: { projectId } }];
-    });
-  }
-  return directory(nodes);
-}
-
 export function countWorkspaceRows(nodes: readonly WorkNode[], withArchived = true): number {
   const seen = new Set<string>();
   function visit(list: readonly WorkNode[]) {
@@ -45,12 +19,13 @@ export function countWorkspaceRows(nodes: readonly WorkNode[], withArchived = tr
   return seen.size;
 }
 
-export function workspaceSessionRows(nodes: readonly WorkNode[], sources: Sources, query: string, view: SessionView, layout: 'recent' | 'tree', filters: Pick<SessionView, 'agents' | 'projects' | 'statuses'>, now: Date) {
+function locatedSessions(nodes: readonly WorkNode[], sources: Sources, query: string, preserveBranches: boolean) {
+  const groupingNodes = new Set(['workspace', 'project', 'worktree']);
   function locate(list: readonly WorkNode[], project = '', branch = ''): WorkNode[] {
     return list.flatMap((node): WorkNode[] => {
       if (node.children) {
         const children = locate(node.children, node.kind === 'project' || node.kind === 'folder' ? node.label : project, node.data?.worktree?.branch ?? branch);
-        return children.length ? [{ ...node, children }] : [];
+        return children.length || (preserveBranches && groupingNodes.has(node.kind)) ? [{ ...node, children: children.length || node.kind !== 'worktree' ? children : undefined }] : [];
       }
       const { session, external, linked } = node.data ?? {};
       if (!session && !external) return [];
@@ -66,5 +41,25 @@ export function workspaceSessionRows(nodes: readonly WorkNode[], sources: Source
       return [{ ...node, label: title, data: { ...node.data, context, providerMark, shown: title } }];
     });
   }
-  return projectSessionView(locate(nodes), sources.states, view, layout, filters, now, true);
+  return locate(nodes);
+}
+
+export function workspaceSessionRows(nodes: readonly WorkNode[], sources: Sources, query: string, view: SessionView, layout: 'recent' | 'tree', filters: SessionFilters, now: Date, options: ProjectionOptions = {}) {
+  const preserveBranches = !options.focus && !query.trim() && (view.group === 'worktree' || (view.group === 'layout' && layout === 'tree')) && !countSessionFilters(filters);
+  return projectSessionView(locatedSessions(nodes, sources, query, preserveBranches), sources.states, view, layout, filters, now, !!query.trim(), options);
+}
+
+export function pinnedWorkspaceRows(nodes: readonly WorkNode[], sources: Sources, keys: ReadonlySet<string>): WorkNode[] {
+  if (!keys.size) return [];
+  const found = new Map<string, WorkNode>();
+  function visit(list: readonly WorkNode[]) {
+    for (const node of list) {
+      if (node.kind === 'archive' || node.kind === 'archived' || node.kind === 'archived-external') continue;
+      if (node.children) visit(node.children);
+      else for (const key of workNodeMarkKeys(node)) if (keys.has(key) && !found.has(key)) found.set(key, node);
+    }
+  }
+  visit(locatedSessions(nodes, sources, '', false));
+  const children = [...new Set([...keys].flatMap(key => found.get(key) ?? []))];
+  return children.length ? [{ id: 'focus:pinned', kind: 'session-view', label: t('workbench.focus.pinned'), icon: Pin, children, count: children.length, defaultExpanded: true }] : [];
 }

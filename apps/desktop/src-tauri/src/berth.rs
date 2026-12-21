@@ -10,8 +10,8 @@ use berth_core::transport::{self, Stream};
 use berth_core::{
     Agent, AgentId, AgentKind, AgentStatus, ArchivedExternalSession, ClientRequest, Entity,
     EntityId, FeedbackRequest, Project, ServerEvent, SessionRef, TerminalTab, Workspace,
-    WorkspaceId, Worktree, WorktreeId, LEGACY_PROTOCOL_VERSION, MAX_ACP_SEARCH_QUERY_BYTES,
-    PROTOCOL_VERSION,
+    WorkspaceId, Worktree, WorktreeId, HISTORY_PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION,
+    MAX_ACP_SEARCH_QUERY_BYTES, PROTOCOL_VERSION,
 };
 use serde::Serialize;
 use tokio::io::{BufReader, BufWriter, ReadHalf, WriteHalf};
@@ -51,7 +51,7 @@ struct ReadyLink {
 
 impl ReadyLink {
     fn has_history(self) -> bool {
-        self.protocol >= PROTOCOL_VERSION
+        self.protocol >= HISTORY_PROTOCOL_VERSION
     }
 }
 
@@ -647,6 +647,15 @@ impl Actor {
                 return;
             }
         }
+        if self.protocol != 0
+            && self.protocol < PROTOCOL_VERSION
+            && matches!(&request, ClientRequest::ContinueChatIn { .. })
+        {
+            let _ = reply.send(Err(CallError::Request(
+                "Switching agent profiles needs an updated Berth daemon.".into(),
+            )));
+            return;
+        }
         let Some(slot) = rpc_req_id(&mut request) else {
             let _ = reply.send(Err(CallError::Request(crate::host_text!(
                 "berthCallNeedsReqId"
@@ -1025,6 +1034,7 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::SetAgentBackend { req_id, .. }
         | ClientRequest::SwitchAgentModel { req_id, .. }
         | ClientRequest::ContinueAgentIn { req_id, .. }
+        | ClientRequest::ContinueChatIn { req_id, .. }
         | ClientRequest::ContinueAfterLimit { req_id, .. }
         | ClientRequest::GetRouterConfig { req_id }
         | ClientRequest::SaveRouterConfig { req_id, .. }
@@ -1142,8 +1152,10 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
 async fn handshake() -> Result<(Stream, u32), Failure> {
     DAEMON_PROTOCOL.store(0, Ordering::Relaxed);
     match handshake_protocol(PROTOCOL_VERSION).await {
-        Err(Failure::Incompatible(protocol)) if protocol == LEGACY_PROTOCOL_VERSION => {
-            handshake_protocol(LEGACY_PROTOCOL_VERSION).await
+        Err(Failure::Incompatible(protocol))
+            if matches!(protocol, HISTORY_PROTOCOL_VERSION | LEGACY_PROTOCOL_VERSION) =>
+        {
+            handshake_protocol(protocol).await
         }
         result => result,
     }

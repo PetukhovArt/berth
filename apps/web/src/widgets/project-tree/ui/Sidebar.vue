@@ -1,32 +1,20 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch, type Component } from 'vue';
-import { Activity, BookOpen, BrushCleaning, Ellipsis, Layers, LayoutPanelLeft, Moon, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, Factory, Ticket, Waypoints, Workflow } from '../../../shared/ui/icons';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vue';
+import { BookOpen, LayoutPanelLeft, PanelLeftClose, PanelLeftOpen, Settings, Ticket } from '../../../shared/ui/icons';
 import { useConnectors } from '../../../shared/api/connectors/api';
 import { useForgeInbox } from '../../../entities/merge-request';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { leaveSettings, navigate, view } from '../../../shared/model/nav';
 import { requestSidebarSearch, sidebarCollapsed, sidebarSearchRequests, toggleSidebar } from '../../../shared/model/sidebar';
-import ProjectTree from './ProjectTree.vue';
+import FocusSidebar from './FocusSidebar.vue';
 import { ConnectorErrors, treeTab, useWorkTree } from '../../../features/work-tree';
-import { toggleQuickOpen } from '../../../shared/model/dock';
 import { tabIcons } from '../model/tabIcons';
 import { tabBadgeSeverity } from '../model/tabBadge';
-import { VBadge, VButton, VMenu, VListbox, vTooltip } from '../../../shared/ui/kit';
-import { useBerth, useSessionDock } from '../../../entities/session';
-import { cleanupCount, openCleanup, removing as cleanupRemoving } from '../../../features/cleanup';
+import { VButton, VListbox, VNavIconButton, vTooltip } from '../../../shared/ui/kit';
 import { isDesktop } from '../../../bridge';
-import { openRules } from '../../../entities/rule';
-import { openWork } from '../../../entities/work';
-import { openFactory } from '../../../entities/factory';
-import { openApps } from '../../../entities/app';
 
-const props = defineProps<{ dark: boolean }>();
-const emit = defineEmits<{ theme: [] }>();
-
-const { t, locale, setLocale } = useI18n();
-const berth = useBerth();
-const sessions = useSessionDock();
+const { t } = useI18n();
 const sidebarEl = ref<HTMLElement | null>(null);
 
 const MIN_WIDTH = 180;
@@ -57,7 +45,6 @@ const collapsed = sidebarCollapsed;
 const dragging = ref(false);
 const currentWidth = computed(() => (collapsed.value ? RAIL_WIDTH : Math.min(width.value, maxWidth.value)));
 const collapseLabel = computed(() => (collapsed.value ? t('shell.expand') : t('shell.collapse')));
-const nextLocale = computed(() => (locale.value === 'en' ? 'ru' : 'en'));
 
 watch(width, (value) => localStorage.setItem(WIDTH_KEY, String(value)));
 
@@ -123,7 +110,7 @@ const navItems = computed<NavItem[]>(() => {
   return items;
 });
 
-const navOptions = computed(() => navItems.value.map((item) => ({ value: item.kind, label: item.label })));
+const navOptions = computed(() => shownNav.value.map((item) => ({ value: item.kind, label: item.label })));
 const navSelected = computed(() => (navItems.value.some((item) => item.kind === view.value.kind) ? view.value.kind : null));
 
 function selectNav(kind: string | string[] | null) {
@@ -131,8 +118,8 @@ function selectNav(kind: string | string[] | null) {
   if (item) void navigate({ kind: item.kind });
 }
 
-const shownNav = computed(() => (collapsed.value ? navItems.value.filter((item) => item.kind !== 'agents') : navItems.value));
-const showNav = computed(() => (collapsed.value ? shownNav.value.length > 0 : navItems.value.length > 1));
+const shownNav = computed(() => navItems.value.filter((item) => item.kind !== 'agents'));
+const showNav = computed(() => shownNav.value.length > 0);
 
 function openRailTab(id: (typeof workTabs.value)[number]['id']) {
   treeTab.value = id;
@@ -143,20 +130,6 @@ function openRailTab(id: (typeof workTabs.value)[number]['id']) {
 function toggleSettings() {
   void (view.value.kind === 'settings' ? leaveSettings() : navigate({ kind: 'settings' }));
 }
-
-const footerMenu = useTemplateRef<InstanceType<typeof VMenu>>('footerMenu');
-const footerItems = computed(() => [
-  ...(berth ? [
-    { testid: 'open-metrics', glyph: Activity, label: t('agents.metrics.title'), command: () => sessions.openMetrics() },
-    { testid: 'open-rules', glyph: Workflow, label: t('rules.title'), command: openRules },
-    { testid: 'open-work', glyph: Waypoints, label: t('work.title'), command: openWork },
-    { testid: 'open-factory', glyph: Factory, label: t('factory.title'), command: openFactory },
-    { testid: 'open-apps', glyph: Layers, label: t('apps.title'), command: openApps },
-  ] : []),
-  { testid: 'toggle-theme', glyph: props.dark ? Sun : Moon, label: props.dark ? t('shell.themeLight') : t('shell.themeDark'), command: () => emit('theme') },
-  { testid: 'toggle-language', glyph: BookOpen, label: t(`common.language.${nextLocale.value}`), command: () => setLocale(nextLocale.value) },
-  ...(berth && isDesktop && (cleanupCount.value || cleanupRemoving.value) ? [{ testid: 'open-cleanup', glyph: BrushCleaning, label: t('cleanup.buttonCount', { count: cleanupCount.value }), command: openCleanup }] : []),
-]);
 
 let stopPolling: (() => void) | undefined;
 watch(hasForge, (on) => {
@@ -186,47 +159,38 @@ onUnmounted(() => {
   >
     <slot name="head" />
     <div v-if="collapsed" class="top">
-      <VButton v-tooltip.right="t('agents.layouts.quickOpenTitle')" class="item rail-item" text severity="secondary" size="small" :aria-label="t('agents.layouts.quickOpen')" data-testid="sidebar-search-open" @click="toggleQuickOpen">
-        <template #icon><Search :size="16" /></template>
-      </VButton>
-      <span class="rail-divider" role="separator" />
-      <VButton
+      <VNavIconButton
         v-for="tab in workTabs"
         :key="tab.id"
         v-tooltip.right="tab.count ? `${tab.label} · ${tab.title}` : tab.label"
-        class="item rail-item"
-        text
-        severity="secondary"
-        size="small"
-        :data-active="view.kind === 'agents' && activeTab === tab.id"
-        :aria-label="tab.label"
+        :active="view.kind === 'agents' && activeTab === tab.id"
+        :label="tab.count ? `${tab.label} · ${tab.title}` : tab.label"
+        :count="tab.count"
+        :tone="tabBadgeSeverity(tab.tone)"
         :data-testid="`rail-tab-${tab.id}`"
         @click="openRailTab(tab.id)"
       >
-        <template #icon>
-          <component :is="tabIcons[tab.id]" :size="16" />
-          <VBadge v-if="tab.count" class="count" :value="tab.count" :severity="tabBadgeSeverity(tab.tone)" size="xs" :data-testid="`rail-tab-count-${tab.id}`" />
-        </template>
-      </VButton>
+        <component :is="tabIcons[tab.id]" :size="16" />
+      </VNavIconButton>
+    </div>
+
+    <div v-if="!collapsed" class="sections">
+      <FocusSidebar @settings="toggleSettings" />
     </div>
 
     <div v-if="showNav" class="primary">
       <template v-if="collapsed">
-        <VButton
+        <VNavIconButton
           v-for="item in shownNav"
           :key="item.kind"
           v-tooltip.right="item.label"
-          class="item rail-item"
-          text
-          severity="secondary"
-          size="small"
-          :data-active="view.kind === item.kind"
-          :aria-label="item.label"
+          :active="view.kind === item.kind"
+          :label="item.label"
           :data-testid="item.testId"
           @click="navigate({ kind: item.kind })"
         >
-          <template #icon><component :is="item.icon" :size="16" /></template>
-        </VButton>
+          <component :is="item.icon" :size="16" />
+        </VNavIconButton>
       </template>
       <VListbox v-else flat :model-value="navSelected" :options="navOptions" :label="t('shell.nav.label')" @update:model-value="selectNav">
         <template #option="{ option }">
@@ -236,12 +200,9 @@ onUnmounted(() => {
       </VListbox>
     </div>
 
-    <div v-if="!collapsed" class="sections">
-      <ProjectTree />
-    </div>
-
     <footer>
       <VButton
+        v-if="collapsed"
         v-tooltip="shortcutTitle(t('shell.settings'), 'nav.settings')"
         class="icon footer-action"
         :label="collapsed ? undefined : t('shell.settings')"
@@ -256,10 +217,7 @@ onUnmounted(() => {
         <template v-if="collapsed" #icon><Settings :size="16" /></template>
       </VButton>
       <ConnectorErrors v-if="!isDesktop" />
-      <VButton class="icon footer-action" :label="collapsed ? undefined : t('workbench.more')" text severity="secondary" size="small" :aria-label="t('workbench.more')" aria-haspopup="menu" data-testid="sidebar-more" @click="footerMenu?.toggle($event)">
-        <template v-if="collapsed" #icon><Ellipsis :size="16" /></template>
-      </VButton>
-      <VMenu ref="footerMenu" :model="footerItems" :label="t('workbench.more')" />
+      <slot name="console" />
       <VButton
         v-tooltip="shortcutTitle(collapseLabel, 'sidebar.toggle')"
         class="icon"
@@ -334,13 +292,6 @@ onUnmounted(() => {
 }
 
 
-.item.rail-item {
-  justify-content: center;
-  width: 100%;
-  height: 30px;
-  padding: 0;
-}
-
 .collapsed .primary {
   display: flex;
   flex-direction: column;
@@ -383,20 +334,6 @@ onUnmounted(() => {
 
 .resize-handle:focus-visible {
   outline: none;
-}
-
-.item {
-  position: relative;
-}
-
-.rail-item .count {
-  position: absolute;
-  top: 1px;
-  right: 0;
-}
-
-.item[data-active='true'] {
-  background: var(--vr-color-nav-active);
 }
 
 .sections {

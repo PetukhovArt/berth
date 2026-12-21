@@ -18,7 +18,7 @@ function restore() {
 <template>
   <div class="archived" :class="{ workspace }" data-testid="archived-external-row" :data-session-id="session.id" :data-harness="session.harness" :data-busy="action.busy.value">
     <div class="line">
-      <VRowButton :tabindex="workspace ? -1 : undefined" v-tooltip="`${session.title}\n${session.cwd}`" class="open" data-testid="archived-external-open" @click="emit('open', primaryPressed($event))">
+      <VRowButton :tabindex="workspace ? -1 : undefined" v-tooltip="{ value: [session.title, where, session.cwd, session.branch].filter(Boolean).join('\n'), showDelay: 1000 }" class="open" data-testid="archived-external-open" @click="emit('open', primaryPressed($event))">
         <template #leading><HarnessIcon :harness="session.harness" :size="workspace ? 16 : 12" /></template>
         <SessionLocation v-if="workspace && where" :where="where" :name="session.title" workspace /><VMiddleTruncate v-else :text="session.title" />
       </VRowButton>

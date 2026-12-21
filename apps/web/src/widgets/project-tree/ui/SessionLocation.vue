@@ -43,5 +43,14 @@ defineProps<{ name: string; where: string; workspace?: boolean; running?: boolea
   .running span { display: none; }
 }
 
+:root:not([data-vr-viewport='phone']) .session-location {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--vr-space-2);
+}
+:root:not([data-vr-viewport='phone']) .meta { display: contents; }
+:root:not([data-vr-viewport='phone']) .where { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:root:not([data-vr-viewport='phone']) .running { font-size: var(--vr-font-size-xs); }
+
 .running::before { content: ''; width: .45em; height: .45em; border-radius: 50%; background: currentColor; }
 </style>

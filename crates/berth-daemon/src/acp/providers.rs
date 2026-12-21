@@ -12,6 +12,7 @@ pub struct ProvidersConfig {
     pub claude_profiles: BTreeMap<String, String>,
     pub codex_profiles: BTreeMap<String, String>,
     pub claude_profile_git_hosts: BTreeMap<String, Vec<String>>,
+    pub archived_subscription_profiles: std::collections::BTreeSet<String>,
     #[serde(flatten)]
     pub native: BTreeMap<String, serde_json::Value>,
 }
