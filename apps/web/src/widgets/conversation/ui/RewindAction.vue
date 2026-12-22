@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { shallowRef } from 'vue';
 import { History } from '../../../shared/ui/icons';
-import { VButton, VDialog } from '../../../shared/ui/kit';
+import { VButton, VDialog, useIsPhone } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { describeError } from '../../../entities/session';
 
 const props = defineProps<{ seq: number; files: boolean; agentLabel: string; apply: (seq: number) => Promise<void> }>();
 
+const phone = useIsPhone();
 const confirming = shallowRef(false);
 const busy = shallowRef(false);
 const error = shallowRef<string | null>(null);
@@ -33,9 +34,9 @@ async function rewind() {
 </script>
 
 <template>
-  <div class="rewind vr-reveal">
-    <VButton :label="t('chat.rewind')" link size="small" data-testid="chat-rewind" @click="open">
-      <template #icon><History :size="12" /></template>
+  <div class="rewind" :class="{ 'vr-reveal': !phone }">
+    <VButton :label="phone ? undefined : t('chat.rewind')" :aria-label="t('chat.rewind')" :link="!phone" :text="phone" :severity="phone ? 'secondary' : undefined" size="small" data-testid="chat-rewind" @click="open">
+      <template #icon><History :size="phone ? 17 : 12" /></template>
     </VButton>
     <VDialog v-model:visible="confirming" modal :header="t('chat.rewindTitle')" :style="{ width: '480px', maxWidth: '95vw' }" :draggable="false">
       <div class="confirm" data-testid="chat-rewind-confirm">
@@ -57,7 +58,10 @@ async function rewind() {
 }
 
 :root[data-vr-viewport='phone'] .rewind > .p-button {
+  width: var(--vr-size-touch);
   min-height: var(--vr-size-touch);
+  border-radius: var(--vr-radius-full);
+  outline-offset: -2px;
 }
 
 .confirm {

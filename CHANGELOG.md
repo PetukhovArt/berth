@@ -43,6 +43,7 @@
 - Changed Antigravity chat controls to show the tightest limit from each group in one compact button
 - Changed the session switcher to match the command palette and search in size, position, backdrop and animation.
 - Changed form labels, cards, popover buttons, icon buttons, empty states and truncated text to follow one shared style across Settings and session popovers.
+- Fixed Rewind overlapping replies on phones by placing it beside the original prompt.
 - Fixed low contrast on navigation buttons in the dark phone drawer when hovered or focused.
 - Fixed model and effort selectors disappearing when the phone keyboard closes.
 - Fixed New Session omitting named Claude profiles for full-access remote browsers. The list respects the project's Git origin and archived profiles.

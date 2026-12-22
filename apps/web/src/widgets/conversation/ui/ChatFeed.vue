@@ -264,6 +264,23 @@ defineExpose({ reveal, hold, revealLatest, virtualized: active, openTool: (key: 
   align-items: flex-end;
 }
 
+:root[data-vr-viewport='phone'] .message[data-role='user']:has(> .rewind) {
+  display: grid;
+  grid-template-columns: var(--vr-size-touch) minmax(0, 1fr);
+  justify-items: end;
+  max-width: 100%;
+  overflow: clip;
+}
+
+:root[data-vr-viewport='phone'] .message[data-role='user']:has(> .rewind) > * {
+  grid-column: 2;
+}
+
+:root[data-vr-viewport='phone'] .message[data-role='user']:has(> .rewind) > .rewind {
+  grid-area: 1 / 1;
+  align-self: start;
+}
+
 .block > .message {
   border-radius: var(--vr-radius-lg);
   transition:
