@@ -57,7 +57,11 @@ const INLINE: [&str; 10] = [
     "fs_watch",
     "fs_unwatch",
 ];
-const REMOTE_MARKER: &str = "<head><meta name=\"berth-remote\" content=\"1\">";
+const HOME_SCREEN_HEAD: &str = concat!("<head>", include_str!("remote/home-screen.html"));
+const REMOTE_MARKER: &str = concat!(
+    "<head><meta name=\"berth-remote\" content=\"1\">",
+    include_str!("remote/home-screen.html")
+);
 const SHARE_MARKER: &str =
     "<head><meta name=\"berth-remote\" content=\"1\"><meta name=\"berth-share\" content=\"1\">";
 const DENIED_PAGE: &str = "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><title>Berth</title><body style=\"font-family:system-ui;padding:2rem;background:#111;color:#ddd\"><h1>Berth</h1><p>Open the pairing link or scan the QR code from Berth settings → Remote access.</p><p>Откройте ссылку подключения или отсканируйте QR-код в настройках Berth → Удалённый доступ.</p>";
@@ -644,6 +648,9 @@ impl Remote {
                     forwarded: serve,
                 };
                 let app = Router::new()
+                    .route("/__berth/berth.webmanifest", get(manifest))
+                    .route("/__berth/icon-256.png", get(icon_small))
+                    .route("/__berth/icon-512.png", get(icon_large))
                     .route("/__berth/access", axum::routing::post(approval::access))
                     .route(WS_PATH, get(socket))
                     .route(HEALTH_PATH, get(health))
@@ -812,6 +819,28 @@ async fn routes_api(
         Auth::Denied => denied(),
         Auth::Blocked => plain(StatusCode::TOO_MANY_REQUESTS),
     })
+}
+
+async fn manifest() -> Response {
+    harden(
+        (
+            [(header::CONTENT_TYPE, "application/manifest+json")],
+            include_str!("remote/berth.webmanifest"),
+        )
+            .into_response(),
+    )
+}
+
+async fn icon_small() -> Response {
+    icon(include_bytes!("../icons/128x128@2x.png"))
+}
+
+async fn icon_large() -> Response {
+    icon(include_bytes!("../icons/icon.png"))
+}
+
+fn icon(bytes: &'static [u8]) -> Response {
+    harden(([(header::CONTENT_TYPE, "image/png")], bytes).into_response())
 }
 
 async fn page(

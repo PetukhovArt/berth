@@ -68,14 +68,22 @@ in order of local network, Tailscale and public HTTPS. It waits to switch addres
 contains text or attachments. If the current address stays unreachable, copy your draft before
 opening another address.
 
+## Add Berth to the iPhone Home Screen
+
+Open the computer’s Tailscale HTTPS address in Safari. Use the plain address without a pairing token.
+Tap Share, choose Add to Home Screen, turn on Open as Web App if offered, and tap Add.
+Open Berth from its icon. If it asks for access, compare the code and approve the request on the computer.
+Keep Tailscale connected and Berth running on the computer. The app needs a live connection.
+
 ## Working from the phone
 
 Tap the menu button at the top left or swipe right from the left edge to open the drawer.
-The top row opens [Inbox](getting-started.md#4-answer-from-the-inbox), `Sessions` and `Reviews`.
-Use the bottom row to open Settings, search or filter sessions, or tap the compose icon to start a new one.
+Tap the list name at the top to switch between sessions, [Inbox](getting-started.md#4-answer-from-the-inbox),
+projects, merge requests, reviews and available tasks. Select an item to open it on the main screen.
+Use the bottom row to open Settings, search sessions or start a new one.
 Tap outside the drawer or swipe left to close it. The list keeps its scroll position.
 Select a session to return to chat. The default `Active and waiting` view includes open tabs.
-Tap the filter button beside the search field to adjust the list. Berth automatically restores the
+Tap the filter button at the top right of the drawer to adjust the list. Berth automatically restores the
 current view's quick filters after a page refresh. Choose `Save as view` to reuse a named set of
 filters after switching views.
 

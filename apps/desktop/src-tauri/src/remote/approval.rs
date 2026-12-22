@@ -84,7 +84,8 @@ pub(super) fn landing(ctx: &Ctx, uri: &Uri, headers: &HeaderMap) -> Response {
     if ctx.shared.pinned.is_some() || uri.path() != "/" || !known_host(ctx, headers) {
         return harden(denied());
     }
-    harden(axum::response::Html(include_str!("access.html")).into_response())
+    let page = include_str!("access.html").replacen("<head>", super::HOME_SCREEN_HEAD, 1);
+    harden(axum::response::Html(page).into_response())
 }
 
 fn known_host(ctx: &Ctx, headers: &HeaderMap) -> bool {
