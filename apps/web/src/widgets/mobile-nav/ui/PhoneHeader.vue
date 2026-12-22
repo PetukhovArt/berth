@@ -7,41 +7,16 @@ import { paletteOpen } from '../../../shared/lib/commands/context';
 import PhoneMenuButton from '../../../shared/ui/PhoneMenuButton.vue';
 import { useDock } from '../../../shared/model/dock';
 import { view } from '../../../shared/model/nav';
-import { isRunning, useBerth, useChannelUnread, useOpenQuestions, useSessionDock, useSessionStates } from '../../../entities/session';
-import { useInbox } from '../../../features/attention';
+import { useBerth, useSessionDock } from '../../../entities/session';
 import { startNewSession } from '../../../features/new-session';
-import { ConnectorErrors, treeTab, useWorkTree } from '../../../features/work-tree';
-import { VButton, VSelect, vTooltip } from '../../../shared/ui/kit';
-import { openPhoneSection, phoneSection } from '../model/section';
+import { ConnectorErrors } from '../../../features/work-tree';
+import { VButton, vTooltip } from '../../../shared/ui/kit';
 
 const { t } = useI18n();
 const berth = useBerth();
-const { detail, activeTitle } = useDock();
+const { activeKey, activeTitle } = useDock();
 const { activeSession } = useSessionDock();
-const { items } = useInbox();
-const { unread } = useChannelUnread();
-const questions = useOpenQuestions();
-const needYou = computed(() => items.value.length + questions.value.length + unread.value.length);
-const { tabs, activeTab } = useWorkTree();
-const lists = computed(() => [
-  { value: 'inbox', label: t('mobile.section.inbox') },
-  ...tabs.value.map(tab => ({ value: tab.id, label: tab.label })),
-]);
-
-function selectList(value: unknown) {
-  if (value === 'inbox') return openPhoneSection('inbox');
-  const tab = tabs.value.find(item => item.id === value);
-  if (!tab) return;
-  openPhoneSection(tab.id === 'reviews' ? 'reviews' : 'sessions');
-  treeTab.value = tab.id;
-}
-
-const inDetail = computed(() => view.value.kind === 'agents' && detail.value);
-const session = computed(() => (inDetail.value ? activeSession.value : undefined));
-const states = useSessionStates();
-const running = computed(() => [...states.value.values()].filter(isRunning).length);
-const reviews = computed(() => tabs.value.find((tab) => tab.id === 'reviews')?.count ?? 0);
-
+const session = computed(() => view.value.kind === 'agents' ? activeSession.value : undefined);
 const offline = computed(() => {
   const connection = berth?.connection.value;
   if (!connection || connection.state === 'connected') return null;
@@ -50,40 +25,20 @@ const offline = computed(() => {
 });
 
 const title = computed(() => {
-  if (inDetail.value) return session.value?.name ?? activeTitle.value;
-  if (phoneSection.value) return t(`mobile.section.${phoneSection.value}`);
-  return view.value.kind === 'jira' ? t('shell.nav.jira') : view.value.kind === 'confluence' ? t('shell.nav.confluence') : '';
+  if (view.value.kind === 'settings') return t('mobile.section.settings');
+  if (view.value.kind === 'jira') return t('shell.nav.jira');
+  if (view.value.kind === 'confluence') return t('shell.nav.confluence');
+  return activeKey.value ? activeTitle.value : 'Berth';
 });
-
-const summary = computed(() => {
-  if (inDetail.value || (phoneSection.value === 'sessions' && activeTab.value !== 'sessions')) return '';
-  switch (phoneSection.value) {
-    case 'inbox': {
-      const parts = [needYou.value ? t('mobile.summary.needYou', { count: needYou.value }) : '', running.value ? t('mobile.summary.running', { count: running.value }) : ''].filter(Boolean);
-      return parts.length ? parts.join(' · ') : t('mobile.summary.quiet');
-    }
-    case 'sessions':
-      return running.value ? t('mobile.summary.running', { count: running.value }) : '';
-    case 'reviews':
-      return reviews.value ? t('mobile.summary.reviews', { count: reviews.value }) : '';
-    default:
-      return '';
-  }
-});
-
-const canCreate = computed(() => !inDetail.value && (phoneSection.value === 'inbox' || phoneSection.value === 'sessions') && !!berth);
+const canCreate = computed(() => view.value.kind === 'agents' && !activeKey.value && !!berth);
 </script>
 
 <template>
   <header v-if="!session" class="phone-header" data-testid="phone-header">
     <PhoneMenuButton class="icon" />
     <div class="identity">
-      <VSelect v-if="!inDetail && view.kind === 'agents'" class="title vr-title-select" data-testid="phone-header-title"
-        :aria-label="t('workbench.workspaceView')" :model-value="phoneSection === 'inbox' ? 'inbox' : activeTab"
-        :options="lists" option-label="label" option-value="value" @update:model-value="selectList" />
-      <h1 v-else class="title vr-truncate" data-testid="phone-header-title">{{ title }}</h1>
+      <h1 class="title vr-truncate" data-testid="phone-header-title">{{ title }}</h1>
       <p v-if="offline" class="sub vr-truncate" data-tone="offline" role="status" data-testid="phone-header-connection">{{ offline }}</p>
-      <p v-else-if="summary" class="sub vr-truncate" data-testid="phone-header-summary">{{ summary }}</p>
     </div>
     <ConnectorErrors />
     <VButton v-tooltip="t('mobile.commands')" class="icon" text severity="secondary" :aria-pressed="paletteOpen" :aria-label="t('mobile.commands')" data-testid="phone-header-commands" @click="paletteOpen = !paletteOpen">

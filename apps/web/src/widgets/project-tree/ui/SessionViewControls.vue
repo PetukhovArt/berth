@@ -4,7 +4,7 @@ import { AGENT_KIND_LABEL } from '../../../entities/session';
 import { activeSessionView, activeSessionViewId, removeSessionView, saveSessionView, sessionLayout, sessionFilters, sessionFilterCount as filterCount, sessionQuickFilters, sessionViews, treeQuery, workspaceSessionLayout, VIEW_AGENTS, VIEW_GROUPS, VIEW_ORDERS, VIEW_STATUSES, type SessionView } from '../../../features/work-tree';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { Pencil, SlidersHorizontal } from '../../../shared/ui/icons';
-import { VButton, VCheckbox, VInputText, VPopover, VSelect, VSelectButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { VButton, VCheckbox, VInputText, VPopover, VSelect, VSelectButton, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 
 
 import MultiFilterSelect from '../../../shared/ui/MultiFilterSelect.vue';
@@ -29,13 +29,14 @@ const layoutModel = computed({
 
 const toolbar = useTemplateRef<{ $el?: HTMLElement }>('toolbar');
 const queryInput = useTemplateRef<{ $el: HTMLElement }>('queryInput');
+const phone = useIsPhone();
 function focusSearch() {
   if (!shown.value) toolbar.value?.$el?.click();
   else queryInput.value?.$el.focus();
 }
 function opened() {
   shown.value = true;
-  if (props.workspace) void nextTick(() => queryInput.value?.$el.focus());
+  if (props.workspace && !phone.value) void nextTick(() => queryInput.value?.$el.focus());
 }
 defineExpose({ focusSearch });
 
@@ -92,14 +93,14 @@ function remove() {
         <template #icon><Pencil :size="14" /></template>
       </VIconButton>
     </div>
-    <VInputText v-if="workspace" ref="queryInput" v-model="treeQuery" class="filter-field" :placeholder="t('common.search')" :aria-label="t('workbench.viewSearch', { view: t('workbench.focus.all') })" data-testid="tree-filter" />
-    <VSelect :model-value="activeSessionView.id" :options="views" class="filter-field" option-label="label" option-value="value" :aria-label="t('workbench.sessionView.savedViews')" data-testid="session-saved-view" @update:model-value="selectView" />
+    <VInputText v-if="workspace && !phone" ref="queryInput" v-model="treeQuery" class="filter-field" :placeholder="t('common.search')" :aria-label="t('workbench.viewSearch', { view: t('workbench.focus.all') })" data-testid="tree-filter" />
+    <VSelect :model-value="activeSessionView.id" :options="views" class="filter-field vr-wrap-select" option-label="label" option-value="value" :aria-label="t('workbench.sessionView.savedViews')" data-testid="session-saved-view" @update:model-value="selectView" />
     <div class="filter-options">
       <MultiFilterSelect class="filter-field" :model-value="sessionFilters.statuses" @update:model-value="setFilter('statuses', $event)" :options="statusOptions" :placeholder="t('workbench.sessionView.allStatuses')" :aria-label="t('workbench.sessionView.status')" data-testid="session-quick-status" />
       <VCheckbox :model-value="sessionFilters.includeOpenTabs" @update:model-value="sessionQuickFilters = { ...sessionQuickFilters, includeOpenTabs: $event === true }" :label="t('workbench.sessionView.includeOpenTabs')" v-tooltip="t('workbench.sessionView.openTabsHint')" :aria-description="t('workbench.sessionView.openTabsHint')" data-testid="session-include-open-tabs" />
       <VCheckbox :model-value="sessionFilters.laterOnly" @update:model-value="sessionQuickFilters = { ...sessionQuickFilters, laterOnly: $event === true }" :label="t('workbench.sessionView.laterOnly')" data-testid="session-later-only" />
-      <MultiFilterSelect class="filter-field" :model-value="sessionFilters.projects" @update:model-value="setFilter('projects', $event)" :options="projects" :placeholder="t('workbench.sessionView.allProjects')" :aria-label="t('workbench.sessionView.project')" filter data-testid="session-quick-projects" />
-      <MultiFilterSelect class="filter-field" :model-value="sessionFilters.agents" @update:model-value="setFilter('agents', $event)" :options="agents" :placeholder="t('workbench.sessionView.allAgents')" :aria-label="t('workbench.sessionView.agent')" filter data-testid="session-quick-agents" />
+      <MultiFilterSelect class="filter-field" :model-value="sessionFilters.projects" @update:model-value="setFilter('projects', $event)" :options="projects" :placeholder="t('workbench.sessionView.allProjects')" :aria-label="t('workbench.sessionView.project')" :filter="!phone" data-testid="session-quick-projects" />
+      <MultiFilterSelect class="filter-field" :model-value="sessionFilters.agents" @update:model-value="setFilter('agents', $event)" :options="agents" :placeholder="t('workbench.sessionView.allAgents')" :aria-label="t('workbench.sessionView.agent')" :filter="!phone" data-testid="session-quick-agents" />
     </div>
     <VButton v-if="!draft" text severity="secondary" size="small" class="save-view" :label="t('workbench.sessionView.saveAsView')" data-testid="session-save-as-view" @click="saveAs" />
     <form v-if="draft" class="view-editor" data-testid="session-view-editor" @submit.prevent="save" @keydown.esc.stop="draft = null">
@@ -189,6 +190,7 @@ function remove() {
   min-width: 0;
 }
 .save-view { justify-self: start; }
+:root[data-vr-viewport='phone'] .session-controls .save-view { min-height: var(--vr-size-touch); }
 .save {
   grid-template-columns: minmax(0, 1fr) auto;
 }

@@ -19,7 +19,8 @@
 - Added skill descriptions to chat prompts for skills missing from the provider catalog, respecting manual-only settings
 - Windows: Added a default editor setting for opening local files in Notepad++
 
-- Changed phone navigation to switch lists from the header and show sessions directly in the drawer.
+- Changed phone navigation to keep lists and their selector in a translucent drawer while the main screen shows the selected item.
+- Changed phone session filters to open from the top of the drawer without a duplicate search field.
 - Changed phone chat controls to hide missing limits and the test prompt and keep MCP under /mcp.
 - Changed the location of pre-review settings on phones from LLM Router to Factory.
 - Changed the chat model and effort controls to separate, borderless buttons.

@@ -277,13 +277,16 @@ body {
     white-space: normal;
   }
 
-  :root[data-vr-viewport='phone'] .p-select.vr-title-select:not(.p-disabled) {
+  :root[data-vr-viewport='phone'] .p-select.vr-title-select:not(.p-disabled, :disabled) {
+    --vr-button-outline-surface: transparent;
+    --vr-color-surface: transparent;
+    --vr-radius-md: var(--vr-radius-full);
     background: transparent;
     border: 0;
     border-radius: var(--vr-radius-full);
   }
 
-  :root[data-vr-viewport='phone'] .vr-title-select .p-select-label {
+  :root[data-vr-viewport='phone'] .p-select.vr-title-select .p-select-label {
     min-height: var(--vr-size-touch);
     min-width: var(--vr-size-touch);
     padding-block: 0;

@@ -1,24 +1,53 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, shallowRef } from 'vue';
+import { PhoneInbox } from '../../../features/attention';
 import { startNewSession } from '../../../features/new-session';
 import { useDock } from '../../../shared/model/dock';
 import { openSettings } from '../../../shared/model/nav';
 import { Settings, SquarePen } from '../../../shared/ui/icons';
-import { VIconButton } from '../../../shared/ui/kit';
-import { useWorkTree, workspaceSessionQuery } from '../../../features/work-tree';
+import { VIconButton, VSelect } from '../../../shared/ui/kit';
+import { treeTab, useWorkTree, workspaceSessionQuery } from '../../../features/work-tree';
 import { t } from '../../../shared/lib/i18n/i18n';
 import UiInput from '../../../shared/ui/UiInput.vue';
 import SessionViewControls from './SessionViewControls.vue';
 import WorkspaceSessions from './WorkspaceSessions.vue';
+import ProjectTree from './ProjectTree.vue';
 
-const { berth, workspaceCounts } = useWorkTree();
+const { berth, workspaceCounts, tabs, activeTab } = useWorkTree();
+const section = shallowRef<'sessions' | 'inbox' | 'tree'>('sessions');
+const lists = computed(() => [
+  { value: 'sessions', label: t('mobile.section.sessions') },
+  { value: 'inbox', label: t('mobile.section.inbox') },
+  ...tabs.value.map(tab => tab.id === 'sessions'
+    ? { value: 'projects', label: t('workbench.firstRun.projects') }
+    : { value: tab.id, label: tab.label }),
+]);
+const selected = computed(() => section.value !== 'tree' ? section.value : activeTab.value === 'sessions' ? 'projects' : activeTab.value);
+
+function selectList(value: unknown) {
+  if (value === 'sessions' || value === 'inbox') {
+    section.value = value;
+    return;
+  }
+  const tab = tabs.value.find(item => item.id === (value === 'projects' ? 'sessions' : value));
+  if (!tab) return;
+  treeTab.value = tab.id;
+  section.value = 'tree';
+}
 const { drawerOpen } = useDock();
 const projects = computed(() => [...(berth?.entities.value.projects.values() ?? [])]);
 const searchLabel = computed(() => t('workbench.viewSearch', { view: t('mobile.section.sessions') }));
 </script>
 
 <template>
-  <div class="sessions" data-focus-scroll>
+  <div class="lists">
+    <VSelect class="vr-title-select" :model-value="selected" :options="lists" option-label="label" option-value="value"
+      :aria-label="t('workbench.workspaceView')" data-testid="mobile-list" @update:model-value="selectList" />
+    <SessionViewControls v-if="section === 'sessions'" workspace :projects="projects" />
+  </div>
+  <PhoneInbox v-if="section === 'inbox'" />
+  <ProjectTree v-else-if="section === 'tree'" />
+  <div v-else class="sessions" data-focus-scroll>
     <WorkspaceSessions v-if="workspaceCounts.shown" />
     <p v-else class="empty" role="status">{{ t('common.noResults') }}</p>
   </div>
@@ -26,9 +55,8 @@ const searchLabel = computed(() => t('workbench.viewSearch', { view: t('mobile.s
     <VIconButton class="settings" :label="t('mobile.section.settings')" data-testid="mobile-nav-settings" @click="drawerOpen = false; openSettings()">
       <template #icon><Settings :size="22" /></template>
     </VIconButton>
-    <div class="search">
+    <div v-if="section === 'sessions'" class="search">
       <UiInput v-model="workspaceSessionQuery" class="query" type="search" :placeholder="t('common.search')" :aria-label="searchLabel" data-testid="mobile-session-search" />
-      <SessionViewControls workspace :projects="projects" />
     </div>
     <VIconButton class="create" :label="t('agents.newSession.action')" data-testid="mobile-new-session" @click="drawerOpen = false; startNewSession()">
       <template #icon><SquarePen :size="21" /></template>
@@ -37,7 +65,19 @@ const searchLabel = computed(() => t('workbench.viewSearch', { view: t('mobile.s
 </template>
 
 <style scoped>
-.tools, .search { display: flex; align-items: center; }
+.lists, .tools, .search { display: flex; align-items: center; justify-content: space-between; }
+.lists { flex: none; gap: var(--vr-space-2); }
+.lists .vr-title-select { min-width: 0; }
+.lists :deep(.filters-trigger) {
+  width: var(--vr-size-touch);
+  height: var(--vr-size-touch);
+  border-radius: var(--vr-radius-full);
+  background: color-mix(in srgb, var(--vr-color-text) 6%, transparent);
+  border: none;
+  box-shadow: var(--vr-phone-shadow);
+}
+.lists :deep(.filter-content svg) { width: 18px; height: 18px; }
+.lists :deep(.filter-dot) { inset-block-start: 7px; inset-inline-end: 8px; }
 .tools { gap: 10px; padding: 4px; }
 .search { min-width: 0; flex: 1; padding-inline-end: 3px; }
 .tools .settings, .tools .create, .search {
@@ -56,8 +96,6 @@ const searchLabel = computed(() => t('workbench.viewSearch', { view: t('mobile.s
   box-shadow: none;
 }
 .search:focus-within { outline: 1px solid var(--vr-color-focus); }
-.tools :deep(.filters-trigger) { border-radius: var(--vr-radius-full); border: none; background: transparent; }
-.tools :deep(.filter-content svg) { width: 18px; height: 18px; }
 .tools .settings, .tools .create { flex: 0 0 48px; color: var(--vr-color-text); }
 .tools .create {
   background: var(--vr-color-text);

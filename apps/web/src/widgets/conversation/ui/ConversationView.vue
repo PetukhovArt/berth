@@ -43,7 +43,7 @@ const { t, formatRelative, formatDate } = useI18n();
 const external = useExternalSessions();
 const berth = useBerth();
 const dock = useSessionDock();
-const { detail: dockDetail, shown: shownPanels } = useDock();
+const { shown: shownPanels } = useDock();
 const phone = useIsPhone();
 const action = useAction();
 const scroller = useTemplateRef<HTMLElement>('scroller');
@@ -595,10 +595,6 @@ function captureTabReading() {
   const readingHistory = acp?.hasNewer.value || box.scrollHeight - box.clientHeight - box.scrollTop >= PIN_PX;
   tabReading.value = { anchor: readingHistory ? chatReading() : undefined, input: scrollInputVersion };
 }
-
-watch(dockDetail, (open) => {
-  if (!open && phone.value && shown) captureTabReading();
-}, { flush: 'sync' });
 
 function syncVisibility() {
   const next = inView && (props.panel?.isVisible ?? true);

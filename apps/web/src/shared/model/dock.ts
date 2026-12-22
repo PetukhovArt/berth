@@ -44,7 +44,6 @@ function createDock() {
   const visible = shallowRef(false);
   const shown = shallowRef<ReadonlySet<string>>(new Set());
   const openPanelIds = shallowRef<ReadonlySet<string>>(new Set());
-  const detail = shallowRef(false);
   const drawerOpen = shallowRef(false);
   const switching = shallowRef(false);
   const pending: ((api: DockviewApi) => void)[] = [];
@@ -83,10 +82,7 @@ function createDock() {
 
   function withDock(run: (api: DockviewApi) => void, reveal = true) {
     if (view.value.kind !== 'agents') void navigate({ kind: 'agents' });
-    if (reveal && mobile.value) {
-      drawerOpen.value = false;
-      detail.value = true;
-    }
+    if (reveal && mobile.value) drawerOpen.value = false;
     pending.push(run);
     flush();
   }
@@ -164,7 +160,6 @@ function createDock() {
     drawerOpen.value = false;
     const dock = api.value;
     if (phone) {
-      if (dock?.activePanel && view.value.kind === 'agents') detail.value = true;
       if (dock) oneStackOnPhone(dock);
       return;
     }
@@ -234,7 +229,7 @@ function createDock() {
     return { onReady };
   }
 
-  return { api, activeKey, activeTitle, visible, shown, openPanelIds, detail, drawerOpen, switching, hook, revivable, revive, withDock, openPanel, toggleMaximize, applyLayout, resetLayout, currentLayout, isLoading: () => loading, useHost };
+  return { api, activeKey, activeTitle, visible, shown, openPanelIds, drawerOpen, switching, hook, revivable, revive, withDock, openPanel, toggleMaximize, applyLayout, resetLayout, currentLayout, isLoading: () => loading, useHost };
 }
 
 export function resetDockLayout(): void {

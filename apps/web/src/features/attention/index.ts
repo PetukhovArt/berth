@@ -6,5 +6,5 @@ export { default as OpenChannelAction } from './ui/OpenChannelAction.vue';
 export { default as PhoneInbox } from './ui/PhoneInbox.vue';
 export { default as InboxReturn } from './ui/InboxReturn.vue';
 export { useInboxSidebarContext, useInboxChatContext, inboxChatReturn, type InboxDraft } from './model/detour';
-export { useInbox, useInboxSummary } from './model/inbox';
+export { useInboxSummary } from './model/inbox';
 export { useMrChannelKey } from './model/channelKey';

@@ -1,14 +1,11 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { PhoneInbox } from '../../../features/attention';
-import { phoneSection } from '../../../widgets/mobile-nav';
 import { SessionPanel } from '../../../widgets/terminal';
 import { useIsPhone } from '../../../shared/ui/kit';
 import { useDock } from '../../../shared/model/dock';
 import { useSessionDock, isSessionRef, isHarness, useBerth } from '../../../entities/session';
 import { openIssue } from '../../../entities/jira-issue';
-import { ProjectTree } from '../../../widgets/project-tree';
 import { FactoryPreview, previewActive } from '../../../widgets/factory-panel';
 import { BaseNotice, NewSessionForm, cancelCreate, creatingIn, onCreated } from '../../../features/new-session';
 import { NewSessionDictation } from '../../../features/voice-input';
@@ -42,7 +39,7 @@ const dock = useDock();
 const sessions = useSessionDock();
 const { onReady } = dock.useHost();
 const mobile = useIsPhone();
-const { activeKey, detail } = dock;
+const { activeKey } = dock;
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
 </script>
 
@@ -50,10 +47,8 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
   <div v-if="!berth" class="unavailable" data-testid="berth-banner" data-state="unavailable">{{ t('agents.unavailable') }}</div>
   <LaunchScreen v-else-if="launch.kind !== 'ready'" :launch="launch" />
   <FirstRun v-else-if="isFirstRun(berth.entities.value)" />
-  <div v-else class="workbench vr-master-detail" data-testid="workbench" :data-detail="detail">
-    <PhoneInbox v-if="mobile && phoneSection === 'inbox'" class="vr-master" />
-    <ProjectTree v-else-if="mobile" class="vr-master" />
-    <DockArea class="vr-detail" :active-key="activeKey" @ready="onReady">
+  <div v-else class="workbench" data-testid="workbench">
+    <DockArea :active-key="activeKey" @ready="onReady">
       <template #panel-session="{ params, api }">
         <div class="session">
           <SessionHeader :panel="api" :active="activeKey === api.id" />
@@ -141,6 +136,9 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
 }
 
 .workbench {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
   flex: 1;
 }
 
