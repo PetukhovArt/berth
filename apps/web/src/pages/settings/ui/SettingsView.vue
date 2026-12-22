@@ -65,8 +65,9 @@ function panelShown(id: CategoryId, keywords: string) {
   if (!normalizedQuery.value) return category.value === id;
   return normalizedQuery.value.split(/\s+/).every((word) => keywords.includes(word));
 }
-const showRouter = computed(() => panelShown('router', `${t('settings.category.router').toLowerCase()} ${t('settings.routerKeywords')}`));
-const showFactory = computed(() => panelShown('factory', `${t('factory.title').toLowerCase()} factory blueprint`));
+const preReviewSearch = computed(() => t('router.preReview').toLowerCase());
+const showRouter = computed(() => panelShown('router', `${t('settings.category.router').toLowerCase()} ${t('settings.routerKeywords')} ${phone.value ? '' : preReviewSearch.value}`));
+const showFactory = computed(() => panelShown('factory', `${t('factory.title').toLowerCase()} factory blueprint ${phone.value ? preReviewSearch.value : ''}`));
 const showProviders = computed(() => panelShown('providers', `${t('settings.category.providers').toLowerCase()} ${t('settings.providerKeywords')}`));
 const showConnectors = computed(() => panelShown('connectors', t('settings.connectorKeywords')));
 const connectorAdvancedOpen = shallowRef(false);
@@ -272,9 +273,9 @@ function onShellVisibility(visible: boolean) {
             <h2 v-if="normalizedQuery">{{ t('settings.category.providers') }}</h2>
             <ProvidersPanel />
           </section>
-          <section v-if="showRouter" class="group" data-testid="settings-router">
-            <h2 v-if="normalizedQuery">{{ t('settings.category.router') }}</h2>
-            <RouterPanel />
+          <section v-if="showRouter || (phone && showFactory)" class="group" data-testid="settings-router">
+            <h2 v-if="phone && normalizedQuery && showRouter">{{ t('settings.category.router') }}</h2>
+            <RouterPanel :key="`${phone}-${showFactory}-${showRouter}`" :factory="!phone || showFactory" :routing="showRouter" />
           </section>
           <FactorySettings v-if="showFactory" />
           <section v-if="showChat" class="group" data-testid="settings-chat">

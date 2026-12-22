@@ -143,7 +143,8 @@ const quotaChip = useTemplateRef<InstanceType<typeof SubscriptionLimitChip>>('qu
 const quotaAgent = computed(() => acpAgentId.value ? useBerth()?.entities.value.agents.get(acpAgentId.value) : undefined);
 const quotaProvider = computed(() => quotaAgent.value?.acp_provider ?? quotaAgent.value?.kind);
 const quotaWindows = useSubscriptionLimits(quotaProvider);
-const quotaPlacement = computed(() => inlineMeters.value && quotaWindows.value.some(hasReportedLimit) ? 'meter' : 'compact');
+const reportedLimits = computed(() => quotaWindows.value.some(hasReportedLimit));
+const quotaPlacement = computed(() => inlineMeters.value && reportedLimits.value ? 'meter' : 'compact');
 const listId = useId();
 const commands = shallowRef<SlashCommand[]>([]);
 const dismissed = shallowRef(false);
@@ -304,13 +305,18 @@ const liveLabel = computed(() => {
   return key ? t('chat.voiceWithKey', { key }) : t('chat.voiceMode');
 });
 const diffAvailable = computed(() => !!activeKey.value && isAvailable(activeKey.value, 'diff'));
-const quickSending = shallowRef(false);
-const hasTools = computed(() => phone.value || !!acpAgentId.value || !!quotaProvider.value || !!props.mcp.length
-  || !!modeOption.value || (!!props.context && !inlineMeters.value) || (attachInTools.value && !!props.caps) || speechInTools.value);
+const showMcp = shallowRef(false);
+const hasTools = computed(() => {
+  if (modeOption.value || (props.context && !inlineMeters.value)) return true;
+  if (phone.value) return diffAvailable.value || reportedLimits.value || showMcp.value;
+  return !!acpAgentId.value || !!quotaProvider.value || !!props.mcp.length || (attachInTools.value && !!props.caps) || speechInTools.value;
+});
 const toolsLabel = computed(() => !phone.value && !inlineMeters.value && (props.context || quotaProvider.value)
   ? [t('chat.quick.controls'), t('chat.quick.sessionMeters')].join(' · ') : t('chat.quick.controls'));
 
 async function showToolsFor(action: SlashAction) {
+  if (phone.value && action === 'usage' && !reportedLimits.value) return;
+  showMcp.value = action === 'mcp';
   if (phone.value && (action === 'usage' || action === 'mode' || action === 'mcp')) {
     phoneEditing.value = true;
     await nextTick();
@@ -342,6 +348,7 @@ async function openedTools() {
 }
 
 function closedTools() {
+  showMcp.value = false;
   toolsOpen.value = false;
   focusOnToolsShow = false;
 }
@@ -356,16 +363,6 @@ function showQuickDiff() {
   showViewInActivePanel('diff');
 }
 
-async function sendQuick(text: string) {
-  if (quickSending.value) return;
-  quickSending.value = true;
-  toolsPopover.value?.hide();
-  try {
-    await props.send(text, false);
-  } finally {
-    quickSending.value = false;
-  }
-}
 const hiddenSuggestion = shallowRef<string | null>(null);
 const shownSuggestion = computed(() => (draftPending.value || draft.value || props.suggestion === hiddenSuggestion.value ? null : props.suggestion));
 const preparingVoice = computed(() => talk.holding.value && !talk.ready.value);
@@ -1012,10 +1009,10 @@ onDeactivated(() => {
           <div v-show="toolsPanel" class="session-tools">
             <CodexProfilePicker v-if="acpAgentId" :key="acpAgentId" :agent-id="acpAgentId" :sending="sending" />
             <Teleport :to="quotaTelemetry ?? 'body'" :disabled="quotaPlacement !== 'meter' || !quotaTelemetry">
-              <SubscriptionLimitChip ref="quotaChip" :provider="quotaProvider" :model="effectiveQuotaModel" :placement="quotaPlacement" :view="limitsView" />
+              <SubscriptionLimitChip v-if="!phone || reportedLimits" ref="quotaChip" :provider="quotaProvider" :model="effectiveQuotaModel" :placement="quotaPlacement" :view="limitsView" />
             </Teleport>
-            <div v-if="mcp.length" class="session-meta">
-              <McpPicker v-if="mcp.length" ref="mcpPicker" :servers="mcp" :manage="caps?.mcp === 'toggle'" :refresh="refreshMcp" :control="controlMcp" />
+            <div v-if="mcp.length && (!phone || showMcp)" class="session-meta">
+              <McpPicker ref="mcpPicker" :servers="mcp" :manage="caps?.mcp === 'toggle'" :refresh="refreshMcp" :control="controlMcp" />
             </div>
           </div>
         </Teleport>
@@ -1047,9 +1044,8 @@ onDeactivated(() => {
                   <span>{{ t('chat.quick.context') }}</span>
                   <ContextMeter :fill="context" interactive />
                 </div>
-                <div v-if="phone" class="quick-actions">
-                  <VButton text severity="secondary" size="small" :label="t('chat.quick.tests')" :disabled="quickSending" data-testid="chat-quick-tests" @click="sendQuick(t('chat.quick.tests'))" />
-                  <VButton v-if="diffAvailable" text severity="secondary" size="small" :label="t('chat.quick.diff')" data-testid="chat-quick-diff" @click="showQuickDiff" />
+                <div v-if="phone && diffAvailable" class="quick-actions">
+                  <VButton text severity="secondary" size="small" :label="t('chat.quick.diff')" data-testid="chat-quick-diff" @click="showQuickDiff" />
                 </div>
               </div>
             </ChatToolsOverlay>
@@ -1598,7 +1594,15 @@ onDeactivated(() => {
   font-size: var(--vr-font-size-sm);
 }
 .tools-panel .session-tools { display: contents; }
-:root[data-vr-viewport='phone'] .tools-panel { width: auto; max-height: none; }
+:root[data-vr-viewport='phone'] .tools-panel {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  width: auto;
+  max-height: none;
+}
+:root[data-vr-viewport='phone'] .tools-panel :deep(.quota) { order: -1; flex-basis: 100%; }
+:root[data-vr-viewport='phone'] .tools-panel .quick-actions { order: 1; flex-basis: 100%; }
 :root[data-vr-viewport='phone'] .quick-actions > button {
   flex: 1 1 auto;
   background: var(--vr-color-surface-muted);

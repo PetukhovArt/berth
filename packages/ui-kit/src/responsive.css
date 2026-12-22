@@ -270,6 +270,28 @@ body {
     min-height: var(--vr-size-row-touch);
   }
 
+  :root[data-vr-viewport='phone'] .p-select.vr-wrap-select .p-select-label {
+    display: flex;
+    align-items: center;
+    min-height: var(--vr-size-touch);
+    white-space: normal;
+  }
+
+  :root[data-vr-viewport='phone'] .p-select.vr-title-select:not(.p-disabled) {
+    background: transparent;
+    border: 0;
+    border-radius: var(--vr-radius-full);
+  }
+
+  :root[data-vr-viewport='phone'] .vr-title-select .p-select-label {
+    min-height: var(--vr-size-touch);
+    min-width: var(--vr-size-touch);
+    padding-block: 0;
+    font-size: var(--vr-font-size-lg);
+    line-height: var(--vr-size-touch);
+    font-weight: 600;
+  }
+
   :root[data-vr-viewport='phone'] .p-button-icon-only {
     min-width: var(--vr-size-row-touch);
   }

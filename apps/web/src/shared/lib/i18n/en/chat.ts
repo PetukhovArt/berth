@@ -219,7 +219,6 @@ export const chat = {
     compareLimits: 'Compare limit views',
     summaryView: 'Summary',
     tableView: 'Table',
-    tests: 'Run the tests',
     diff: 'Show the diff',
     controls: 'Chat controls and actions',
   },

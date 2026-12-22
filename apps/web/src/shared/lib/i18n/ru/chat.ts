@@ -222,7 +222,6 @@ export const chat: Translation<typeof en> = {
     compareLimits: 'Сравнить виды лимитов',
     summaryView: 'Сводка',
     tableView: 'Таблица',
-    tests: 'Запусти тесты',
     diff: 'Покажи изменения',
     controls: 'Настройки и действия чата',
   },

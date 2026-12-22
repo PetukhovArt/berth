@@ -121,6 +121,7 @@ header, .project, .pending-bar { display: flex; flex-wrap: wrap; align-items: ce
 .pending-bar { justify-content: space-between; padding: var(--vr-space-3); margin-bottom: var(--vr-space-3); border: 1px solid var(--vr-color-border); border-radius: var(--vr-radius-md); background: var(--vr-color-surface); }
 h2, .summary { flex: 1; margin: 0; min-width: 12em; overflow-wrap: anywhere; }
 h2 { font-size: var(--vr-font-size-lg); }
+:root[data-vr-viewport='phone'] h2 { display: none; }
 p, small { color: var(--vr-color-text-muted); line-height: 1.5; }
 small { display: block; font-size: var(--vr-font-size-xs); }
 .project { padding: var(--vr-space-4) 0; border-top: 1px solid var(--vr-color-border); }

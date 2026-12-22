@@ -52,7 +52,7 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
   <FirstRun v-else-if="isFirstRun(berth.entities.value)" />
   <div v-else class="workbench vr-master-detail" data-testid="workbench" :data-detail="detail">
     <PhoneInbox v-if="mobile && phoneSection === 'inbox'" class="vr-master" />
-    <ProjectTree v-else-if="mobile" class="vr-master" :tabs-shown="phoneSection === 'reviews' ? ['reviews'] : ['sessions', 'mrs', 'tasks']" />
+    <ProjectTree v-else-if="mobile" class="vr-master" />
     <DockArea class="vr-detail" :active-key="activeKey" @ready="onReady">
       <template #panel-session="{ params, api }">
         <div class="session">

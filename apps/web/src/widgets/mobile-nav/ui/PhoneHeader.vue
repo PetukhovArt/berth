@@ -10,9 +10,9 @@ import { view } from '../../../shared/model/nav';
 import { isRunning, useBerth, useChannelUnread, useOpenQuestions, useSessionDock, useSessionStates } from '../../../entities/session';
 import { useInbox } from '../../../features/attention';
 import { startNewSession } from '../../../features/new-session';
-import { ConnectorErrors, useWorkTree } from '../../../features/work-tree';
-import { VButton, vTooltip } from '../../../shared/ui/kit';
-import { phoneSection } from '../model/section';
+import { ConnectorErrors, treeTab, useWorkTree } from '../../../features/work-tree';
+import { VButton, VSelect, vTooltip } from '../../../shared/ui/kit';
+import { openPhoneSection, phoneSection } from '../model/section';
 
 const { t } = useI18n();
 const berth = useBerth();
@@ -22,7 +22,19 @@ const { items } = useInbox();
 const { unread } = useChannelUnread();
 const questions = useOpenQuestions();
 const needYou = computed(() => items.value.length + questions.value.length + unread.value.length);
-const { tabs } = useWorkTree();
+const { tabs, activeTab } = useWorkTree();
+const lists = computed(() => [
+  { value: 'inbox', label: t('mobile.section.inbox') },
+  ...tabs.value.map(tab => ({ value: tab.id, label: tab.label })),
+]);
+
+function selectList(value: unknown) {
+  if (value === 'inbox') return openPhoneSection('inbox');
+  const tab = tabs.value.find(item => item.id === value);
+  if (!tab) return;
+  openPhoneSection(tab.id === 'reviews' ? 'reviews' : 'sessions');
+  treeTab.value = tab.id;
+}
 
 const inDetail = computed(() => view.value.kind === 'agents' && detail.value);
 const session = computed(() => (inDetail.value ? activeSession.value : undefined));
@@ -44,7 +56,7 @@ const title = computed(() => {
 });
 
 const summary = computed(() => {
-  if (inDetail.value) return '';
+  if (inDetail.value || (phoneSection.value === 'sessions' && activeTab.value !== 'sessions')) return '';
   switch (phoneSection.value) {
     case 'inbox': {
       const parts = [needYou.value ? t('mobile.summary.needYou', { count: needYou.value }) : '', running.value ? t('mobile.summary.running', { count: running.value }) : ''].filter(Boolean);
@@ -66,7 +78,10 @@ const canCreate = computed(() => !inDetail.value && (phoneSection.value === 'inb
   <header v-if="!session" class="phone-header" data-testid="phone-header">
     <PhoneMenuButton class="icon" />
     <div class="identity">
-      <h1 class="title vr-truncate" data-testid="phone-header-title">{{ title }}</h1>
+      <VSelect v-if="!inDetail && view.kind === 'agents'" class="title vr-title-select" data-testid="phone-header-title"
+        :aria-label="t('workbench.workspaceView')" :model-value="phoneSection === 'inbox' ? 'inbox' : activeTab"
+        :options="lists" option-label="label" option-value="value" @update:model-value="selectList" />
+      <h1 v-else class="title vr-truncate" data-testid="phone-header-title">{{ title }}</h1>
       <p v-if="offline" class="sub vr-truncate" data-tone="offline" role="status" data-testid="phone-header-connection">{{ offline }}</p>
       <p v-else-if="summary" class="sub vr-truncate" data-testid="phone-header-summary">{{ summary }}</p>
     </div>
@@ -105,6 +120,11 @@ const canCreate = computed(() => !inDetail.value && (phoneSection.value === 'inb
   font-size: var(--vr-font-size-lg);
   font-weight: 600;
   line-height: 1.25;
+}
+
+.identity .title {
+  align-self: center;
+  max-width: 100%;
 }
 
 .sub {

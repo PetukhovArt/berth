@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, type Ref } from 'vue';
 import { ArrowDown, ArrowUp, Bot, ChevronRight, Factory, GitBranch, ListTree, Plus, SquareTerminal, Trash2 } from '../../../shared/ui/icons';
-import { VButton, VInputText, VMessage, VSelect, VToggleSwitch, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { VButton, VInputText, VMessage, VSelect, VToggleSwitch, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { describeError, LaunchChoiceSelect } from '../../../entities/session';
 import ConditionRows from './ConditionRows.vue';
@@ -10,6 +10,8 @@ import { draftJson, loadRouter, newRule, saveRouter, type RouterDraft } from '..
 import { newTarget, type PreReviewExecutor } from '../model/routeTargets';
 import { routeRuleLabel } from '../model/builtInRules';
 
+defineProps<{ factory: boolean; routing: boolean }>();
+const phone = useIsPhone();
 const draft = ref(null) as Ref<RouterDraft | null>;
 const path = shallowRef('');
 const saved = shallowRef('');
@@ -115,8 +117,8 @@ onMounted(() => void reload());
 
 <template>
   <section class="router" data-testid="router-panel">
-    <header class="head">
-      <div class="page-title">
+    <header v-if="!phone || dirty || justSaved" class="head">
+      <div v-if="!phone" class="page-title">
         <h2>{{ t('router.title') }}</h2>
         <p class="muted">{{ t('router.intro') }}</p>
       </div>
@@ -129,11 +131,11 @@ onMounted(() => void reload());
     <VMessage v-if="error" severity="error" data-testid="router-error">{{ error }}</VMessage>
 
     <template v-if="draft">
-      <section class="section factory" aria-labelledby="pre-review-heading" data-testid="router-factory-pre-review">
+      <section v-if="factory" class="section factory" aria-labelledby="pre-review-heading" data-testid="router-factory-pre-review">
         <div class="section-head">
           <div class="section-icon factory-icon"><Factory :size="16" aria-hidden="true" /></div>
           <div>
-            <p class="eyebrow">{{ t('router.factoryRoutes') }}</p>
+            <p v-if="routing" class="eyebrow">{{ t('router.factoryRoutes') }}</p>
             <h3 id="pre-review-heading">{{ t('router.preReview') }}</h3>
             <p class="muted">{{ t('router.preReviewChoose') }}</p>
           </div>
@@ -162,7 +164,7 @@ onMounted(() => void reload());
         </div>
 
         <template v-else>
-          <div class="route-summary" data-testid="router-cli-summary">
+          <div v-if="!phone" class="route-summary" data-testid="router-cli-summary">
             <div class="summary-label">{{ t('router.cliPrimary') }}</div>
             <div v-if="preferredReviewer" class="summary-content">
               <strong>{{ preferredReviewer.kind }}</strong>
@@ -196,7 +198,7 @@ onMounted(() => void reload());
         </template>
       </section>
 
-      <section class="section" aria-labelledby="fallback-heading" data-testid="router-chain">
+      <section v-if="routing" class="section" aria-labelledby="fallback-heading" data-testid="router-chain">
         <div class="section-head">
           <div class="section-icon"><GitBranch :size="16" aria-hidden="true" /></div>
           <div>
@@ -206,7 +208,7 @@ onMounted(() => void reload());
         </div>
         <label class="vr-form-field mode-field">
           <span>{{ t('router.mode') }}</span>
-          <VSelect v-model="draft.mode" :options="modeOptions" option-label="label" option-value="value" data-testid="router-mode" />
+          <VSelect v-model="draft.mode" class="vr-wrap-select" :options="modeOptions" option-label="label" option-value="value" data-testid="router-mode" />
         </label>
         <p v-if="!draft.fallback.length" class="empty" data-testid="router-chain-empty">{{ t('router.chainEmpty') }}</p>
         <ol v-else class="chain">
@@ -231,7 +233,7 @@ onMounted(() => void reload());
         </VButton>
       </section>
 
-      <section class="section" aria-labelledby="rules-heading">
+      <section v-if="routing" class="section" aria-labelledby="rules-heading">
         <div class="section-head">
           <div class="section-icon"><ListTree :size="16" aria-hidden="true" /></div>
           <div>
@@ -293,7 +295,7 @@ onMounted(() => void reload());
           <template #icon><Plus :size="14" /></template>
         </VButton>
       </section>
-      <p v-if="path" class="config-path muted">{{ t('router.configPath', { path }) }}</p>
+      <p v-if="routing && path" class="config-path muted">{{ t('router.configPath', { path }) }}</p>
     </template>
   </section>
 </template>
@@ -432,6 +434,7 @@ h4 { font-size: var(--vr-font-size-sm); color: var(--vr-color-text-muted); }
 .chain-row > :first-child { min-width: 1.25rem; text-align: center; font-variant-numeric: tabular-nums; }
 
 .add { align-self: flex-start; }
+:root[data-vr-viewport='phone'] .factory .add { color: var(--vr-color-text); }
 .grow { flex: 1 1 9rem; min-width: 0; }
 .id { width: 9rem; max-width: 100%; }
 .num { width: 6rem; }

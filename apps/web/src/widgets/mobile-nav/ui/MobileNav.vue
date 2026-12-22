@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, useTemplateRef, watch } from 'vue';
-import { Eye, Inbox, SessionsIcon } from '../../../shared/ui/icons';
+import { Eye, Inbox } from '../../../shared/ui/icons';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { VButton } from '../../../shared/ui/kit';
 import { useDock } from '../../../shared/model/dock';
@@ -37,7 +37,6 @@ function select(section: PhoneSection) {
 
 const ITEMS = [
   { section: 'inbox', icon: Inbox },
-  { section: 'sessions', icon: SessionsIcon },
   { section: 'reviews', icon: Eye },
 ] as const satisfies readonly { section: PhoneSection; icon: unknown }[];
 </script>
@@ -109,11 +108,10 @@ const ITEMS = [
 }
 .nav {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--vr-space-1);
 }
 .nav .item {
-  flex-direction: column;
   gap: 5px;
   min-width: 0;
   min-height: var(--vr-size-touch);

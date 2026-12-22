@@ -36,13 +36,13 @@ import { openLeaf, type ReviewMeta, type ReviewVerdict, activeSessionView, sessi
 import { reopenFirstRun } from '../../../shared/model/firstRun';
 import SectionToggle from '../../../shared/ui/SectionToggle.vue';
 import UiInput from '../../../shared/ui/UiInput.vue';
-const props = defineProps<{ tabsShown?: readonly string[]; embedded?: boolean }>();
+const props = defineProps<{ embedded?: boolean }>();
 const phone = useIsPhone();
 
 const dock = useDock();
 const sessions = useSessionDock();
 const { berth, nodes, tabs, activeTab } = useWorkTree();
-const shownTabs = computed(() => (props.tabsShown ? tabs.value.filter((tab) => props.tabsShown?.includes(tab.id)) : tabs.value));
+const shownTabs = computed(() => phone.value ? [] : tabs.value);
 
 const tabOptions = computed(() => shownTabs.value.map((tab) => ({ value: tab.id, label: tab.label, title: tab.count ? `${tab.label} · ${tab.title}` : tab.label, testId: `tree-tab-${tab.id}` })));
 const tabCount = (id: string) => tabs.value.find((tab) => tab.id === id);
