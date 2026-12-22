@@ -21,8 +21,18 @@ function hide() {
 }
 function toggle(event: Event) {
   if (phone.value) {
-    if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true });
-    visible.value = !visible.value;
+    const trigger = event.currentTarget;
+    if (event.type === 'touchend') {
+      const { touches, changedTouches } = event as TouchEvent;
+      if (touches.length || changedTouches.length !== 1 || !(trigger instanceof HTMLElement)) return;
+      event.preventDefault();
+      const touch = changedTouches[0]!;
+      const rect = trigger.getBoundingClientRect();
+      if (touch.clientX < rect.left || touch.clientX > rect.right || touch.clientY < rect.top || touch.clientY > rect.bottom) return;
+    }
+    if (visible.value) return;
+    visible.value = true;
+    if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
   } else if (options.value) options.value.toggle(event);
   else popup.value?.toggle(event);
 }

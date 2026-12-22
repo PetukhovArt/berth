@@ -323,7 +323,7 @@ async function showToolsFor(action: SlashAction) {
   await nextTick();
 }
 
-function toggleTools(event: MouseEvent) {
+function toggleTools(event: MouseEvent | TouchEvent) {
   focusOnToolsShow = !toolsOpen.value;
   toolsPopover.value?.toggle(event);
 }
@@ -986,7 +986,7 @@ onDeactivated(() => {
             </VButton>
           </Teleport>
           <div v-if="modelOption || modelChip || effortOption || optionsPending" v-show="!phone || phoneExpanded" class="inference" role="group"
-            :aria-label="t('chat.quick.inferenceSettings')" data-testid="chat-inference-controls" @pointerdown="phone && $event.preventDefault()">
+            :aria-label="t('chat.quick.inferenceSettings')" data-testid="chat-inference-controls">
             <div v-if="modelOption || modelChip || optionsPending" class="model-slot">
               <OptionPicker v-if="modelOption" ref="modelPicker" :option="modelOption" :phone="phone || width < 340" kind="model" @pick="(id, value) => emit('option', id, value)" />
               <VButton v-else type="button" class="unavailable-option" size="small" text severity="secondary" aria-disabled="true"
@@ -1030,7 +1030,8 @@ onDeactivated(() => {
           </div>
           <div class="tail">
             <span v-if="draftPending" class="send-feedback" role="status" data-testid="chat-pending-send">{{ t('chat.sending') }}</span>
-            <VIconButton v-if="!textOnly && hasTools" v-show="!phone || phoneExpanded" ref="more" class="more vr-compact-icon" :label="toolsLabel" aria-haspopup="dialog" :aria-expanded="toolsOpen" data-testid="chat-quick-more" @pointerdown="phone && $event.preventDefault()" @click="toggleTools">
+            <VIconButton v-if="!textOnly && hasTools" v-show="!phone || phoneExpanded" ref="more" class="more vr-compact-icon" :label="toolsLabel" aria-haspopup="dialog" :aria-expanded="toolsOpen" data-testid="chat-quick-more"
+              @touchstart="phone && $event.preventDefault()" @touchend="phone && toggleTools($event)" @mousedown="phone && $event.preventDefault()" @click="toggleTools">
               <template #icon><Ellipsis :size="16" /></template>
             </VIconButton>
             <ChatToolsOverlay ref="toolsPopover" :label="t('chat.quick.controls')" @show="openedTools" @hide="closedTools">
