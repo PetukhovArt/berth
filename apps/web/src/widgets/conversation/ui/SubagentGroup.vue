@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Bot, ChevronDown, ChevronRight, Hourglass, SquareTerminal } from '../../../shared/ui/icons';
+import { Bot, ChevronDown, ChevronRight, SquareTerminal } from '../../../shared/ui/icons';
 import { VRowButton, vTooltip } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { subagentCounts, subagentsSeconds, type Subagent, type SubagentState } from '../../../entities/session';
@@ -8,13 +8,12 @@ import { durationLabel } from '../model/duration';
 import type { SessionActivity } from '../model/sessionActivities';
 import SubagentRow from './SubagentRow.vue';
 
-const props = defineProps<{ agents: readonly Subagent[]; now: number; openable: boolean; pinned?: boolean; activities?: readonly SessionActivity[] }>();
+const props = defineProps<{ agents: readonly Subagent[]; now: number; openable: boolean; sheet?: boolean; activities?: readonly SessionActivity[] }>();
 const emit = defineEmits<{ open: [callId: string] }>();
 
 const { t } = useI18n();
 const open = defineModel<boolean>('open', { default: false });
-const activityOrder = { schedule: 0, command: 1, background: 2 } as const;
-const activityRows = computed(() => [...props.activities ?? []].sort((a, b) => activityOrder[a.kind] - activityOrder[b.kind]));
+const activityRows = computed(() => props.activities ?? []);
 const kindLabel = (activity: SessionActivity) => t(`chat.childActivities.kind.${activity.kind}`);
 const stateLabel = (activity: SessionActivity) => t(`chat.childActivities.state.${activity.state}`);
 const STATES: readonly SubagentState[] = ['running', 'done', 'failed', 'stopped'];
@@ -26,15 +25,15 @@ const LABELS: Record<SubagentState, (count: number) => string> = {
 };
 const chips = computed(() => {
   const counts = subagentCounts(props.agents);
-  counts.running += activityRows.value.filter((activity) => !activity.demo && activity.state === 'running').length;
+  counts.running += activityRows.value.length;
   return STATES.filter((state) => counts[state] > 0).map((state) => ({ state, count: counts[state] }));
 });
 const seconds = computed(() => subagentsSeconds(props.agents, props.now));
 </script>
 
 <template>
-  <div class="group" :data-open="open" :data-pinned="pinned || undefined" data-testid="subagent-group">
-    <VRowButton v-tooltip="t(activityRows.length ? 'chat.childActivities.toggle' : 'chat.subagents.expand')" class="head" :aria-expanded="open" data-testid="subagent-group-toggle" @click="open = !open">
+  <div class="group" :data-open="open" data-testid="subagent-group">
+    <VRowButton v-if="!sheet" v-tooltip="t(activityRows.length ? 'chat.childActivities.toggle' : 'chat.subagents.expand')" class="head" :aria-expanded="open" data-testid="subagent-group-toggle" @click="open = !open">
       <template #leading>
         <ChevronDown v-if="open" :size="12" />
         <ChevronRight v-else :size="12" />
@@ -54,7 +53,7 @@ const seconds = computed(() => subagentsSeconds(props.agents, props.now));
         <span class="time" data-testid="subagent-group-time">{{ durationLabel(seconds) }}</span>
       </template>
     </VRowButton>
-    <div v-if="open" class="rows" data-testid="subagent-group-rows">
+    <div v-if="sheet || open" class="rows" data-testid="subagent-group-rows">
       <p v-if="agents.length && activityRows.length" class="part" data-testid="child-activities-agents">{{ t('chat.childActivities.subagents') }}</p>
       <ul v-if="agents.length" class="list">
         <li v-for="agent in agents" :key="agent.callId" class="item">
@@ -63,15 +62,14 @@ const seconds = computed(() => subagentsSeconds(props.agents, props.now));
       </ul>
       <p v-if="agents.length && activityRows.length" class="part" data-testid="child-activities-other">{{ t('chat.childActivities.other') }}</p>
       <ul v-if="activityRows.length" class="list" data-testid="child-activities-list">
-        <li v-for="activity in activityRows" :key="activity.key" class="item activity-row" :data-kind="activity.kind" :data-demo="activity.demo || undefined" data-testid="child-activity">
-          <component :is="activity.kind === 'schedule' ? Hourglass : SquareTerminal" :size="14" class="activity-icon" aria-hidden="true" />
+        <li v-for="activity in activityRows" :key="activity.key" class="item activity-row" :data-kind="activity.kind" data-testid="child-activity">
+          <SquareTerminal :size="14" class="activity-icon" aria-hidden="true" />
           <span>
             <span class="activity-title">{{ activity.title || kindLabel(activity) }}</span>
-            <span v-if="activity.kind !== 'command'" class="activity-meta">{{ kindLabel(activity) }}<span v-if="activity.detail"> · {{ activity.detail }}</span></span>
+            <span class="activity-meta">{{ kindLabel(activity) }}<span v-if="activity.detail"> · {{ activity.detail }}</span></span>
           </span>
           <span class="activity-status">
             <span class="activity-state" :data-state="activity.state">{{ stateLabel(activity) }}</span>
-            <span v-if="activity.demo" class="demo">{{ t('chat.childActivities.demo') }}</span>
           </span>
         </li>
       </ul>
@@ -190,11 +188,6 @@ const seconds = computed(() => subagentsSeconds(props.agents, props.now));
   overflow-wrap: anywhere;
 }
 
-.activity-row[data-kind='command'] .activity-title {
-  font-family: var(--vr-font-mono);
-  white-space: pre-wrap;
-}
-
 .activity-title,
 .activity-meta {
   display: block;
@@ -213,36 +206,12 @@ const seconds = computed(() => subagentsSeconds(props.agents, props.now));
   align-items: flex-end;
 }
 
-.demo {
-  padding-inline: var(--vr-space-1);
-  border-radius: var(--vr-radius-sm);
-  background: var(--vr-color-chip-bg);
-  color: var(--vr-color-text-muted);
-  font-size: var(--vr-font-size-2xs);
-}
-
 .activity-state[data-state='failed'] {
   color: var(--vr-color-danger);
 }
 
 .activity-state[data-state='running'] {
   color: var(--vr-status-running);
-}
-
-.group[data-pinned] {
-  display: flex;
-  flex-direction: column;
-}
-
-.group[data-pinned] .head {
-  flex: none;
-}
-
-.group[data-pinned] .rows {
-  min-height: 0;
-  max-height: min(32dvh, calc(4 * var(--vr-size-touch)));
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 .item {

@@ -4,7 +4,7 @@
 
 - Added a way to pair a browser by opening a Berth address and approving a matching code on the desktop.
 - Added separate phone settings for interface font size and chat text size.
-- Added a shared activity card for subagents and background commands in chat.
+- Added a shared activity card for running subagents and background processes. On phones, tap the count in the chat header to see them.
 - Added Antigravity plugin and skills.json discovery in chat.
 - Added interactive stage routing configuration directly on the live factory Vue Flow (saving `[factory.stages]` and `pre_review_executor` to `router.toml`), intake toggle and project setup with Jira forge support.
 - Added adding and removing projects in Settings > Factory (cleaning up Blueprint rules, per-project tracker bindings and profiles without touching the Berth project) and `berth tracker unbind [--project <name>]`.

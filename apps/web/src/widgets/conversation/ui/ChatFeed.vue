@@ -172,7 +172,7 @@ defineExpose({ reveal, hold, revealLatest, virtualized: active, openTool: (key: 
           <span v-if="block.seconds !== null" class="turn-time">· {{ durationLabel(block.seconds) }}</span>
         </div>
         <ToolGroup v-else-if="block.type === 'tools'" :calls="block.calls" :seconds="block.seconds" :root="root" :open="expanded.has(key)" :detail-text="detailText" :detail-focus="detailFocus" @update:open="expanded = toggleKey(expanded, key, $event)" @detail-ready="emit('detailReady')" />
-        <SubagentGroup v-else-if="block.type === 'subagents' || block.type === 'child-activities'" :agents="block.type === 'child-activities' ? [...subagentOf.values()] : block.callIds.flatMap((callId) => subagentOf.get(callId) ?? [])" :activities="block.type === 'child-activities' ? activities : undefined" :now="now" :openable="subagentsOpenable" :open="expanded.has(key)" @update:open="expanded = toggleKey(expanded, key, $event)" @open="emit('openSubagent', $event)" />
+        <SubagentGroup v-else-if="block.type === 'subagents' || block.type === 'child-activities'" :agents="block.callIds.flatMap((callId) => subagentOf.get(callId) ?? [])" :activities="block.type === 'child-activities' ? activities : undefined" :now="now" :openable="subagentsOpenable" :open="expanded.has(key)" @update:open="expanded = toggleKey(expanded, key, $event)" @open="emit('openSubagent', $event)" />
         <TurnFiles v-else-if="block.type === 'files'" :files="block.files" :root="root" :panel-id="panelId" />
         <template v-else-if="block.type === 'note'">
           <Check :size="14" />

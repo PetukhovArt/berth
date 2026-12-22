@@ -33,6 +33,7 @@ export type ShellMessage = {
   toolStatus?: string;
   toolSubject?: string;
   childActivity?: ChildActivity;
+  background_task_id?: string;
   callOf?: string;
   exit?: number;
   failed?: boolean;

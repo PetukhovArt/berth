@@ -33,6 +33,7 @@ pub struct Report {
 }
 
 pub struct Settled {
+    pub background_task_id: Option<String>,
     pub call_id: Option<String>,
     pub agent_id: Option<String>,
     pub report: Report,
@@ -75,6 +76,7 @@ fn notification(text: &str, line: &Value) -> Option<Settled> {
         return None;
     }
     Some(Settled {
+        background_task_id: None,
         call_id,
         agent_id,
         report: Report {
@@ -115,6 +117,8 @@ fn results(line: &Value) -> Vec<Settled> {
             let status = owned(&outcome["status"])
                 .unwrap_or_else(|| if failed { "failed" } else { "completed" }.to_owned());
             Some(Settled {
+                background_task_id: owned(&outcome["backgroundTaskId"])
+                    .filter(|id| !failed && !id.is_empty()),
                 call_id: Some(owned(&block["tool_use_id"])?),
                 agent_id: owned(&outcome["agentId"]),
                 report: Report {

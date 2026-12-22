@@ -18,11 +18,13 @@ const session = computed(() => external?.anyByKey.value.get(props.panel.id));
       <StatusIcon :status="session.status" :unseen="false" />
       {{ t(`agents.status.${session.status}`) }}
     </span>
+    <span class="activity-slot" :data-activity-panel="encodeURIComponent(panel.id)" />
     <SessionViewSwitch :panel="panel" :active="active" minimal history />
   </header>
 </template>
 
 <style scoped>
+.activity-slot { display: contents; }
 .title-line {
   flex: none;
   padding: var(--vr-space-2) var(--vr-space-4);

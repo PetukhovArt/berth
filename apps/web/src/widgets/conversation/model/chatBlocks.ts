@@ -8,7 +8,7 @@ export type ChatBlock =
   | { type: 'turn'; key: string; seconds: number | null; model: string | null }
   | { type: 'tools'; key: string; calls: ToolCall[]; seconds: number | null }
   | { type: 'subagents'; key: string; callIds: string[] }
-  | { type: 'child-activities'; key: string }
+  | { type: 'child-activities'; key: string; callIds: string[] }
   | { type: 'message'; key: string; message: TranscriptMessage; sourceKeys?: string[] }
   | { type: 'files'; key: string; files: ChangedFile[] };
 

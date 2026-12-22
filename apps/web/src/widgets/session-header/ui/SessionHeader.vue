@@ -229,6 +229,7 @@ watch(
         <StatusIcon class="icon-status" :status="status" :unseen="state?.unseen ?? node.unseen" />
         <span class="pill-label">{{ statusLabel }}</span>
       </span>
+      <span class="activity-slot" :data-activity-panel="encodeURIComponent(panel.id)" />
       <VButton ref="phoneMore" class="bar-button" text severity="secondary" :aria-label="t('agents.session.actions')" aria-haspopup="dialog" :aria-expanded="sheetOpen" data-testid="session-header-menu" @pointerdown.prevent @click="openMenu">
         <template #icon><Ellipsis :size="20" /></template>
       </VButton>
@@ -272,6 +273,7 @@ watch(
 </template>
 
 <style scoped>
+.activity-slot { display: contents; }
 .session-header {
   position: relative;
   display: flex;

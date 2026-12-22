@@ -124,7 +124,7 @@ fn parse_window(harness: Harness, window: &Window, in_subagent: bool) -> Vec<Tra
     let mut messages: Vec<TranscriptMessage> = Vec::new();
     let mut model: Option<String> = None;
     let mut calls: HashMap<String, usize> = HashMap::new();
-    let mut agents: HashMap<String, usize> = HashMap::new();
+    let mut tasks: HashMap<String, usize> = HashMap::new();
     for (record, line) in records(&window.buffer, window.base) {
         if let Some(next) = line_model(harness, &line) {
             model = Some(next);
@@ -154,15 +154,20 @@ fn parse_window(harness: Harness, window: &Window, in_subagent: bool) -> Vec<Tra
         }
         for settled in subagents::settled(harness, &line) {
             let by_call = settled.call_id.as_ref().and_then(|id| calls.get(id));
-            let by_agent = settled.agent_id.as_ref().and_then(|id| agents.get(id));
-            let Some(&index) = by_call.or(by_agent) else {
+            let by_task = settled.agent_id.as_ref().and_then(|id| tasks.get(id));
+            let Some(&index) = by_call.or(by_task) else {
                 continue;
             };
             if let Some(id) = settled.agent_id {
-                agents.insert(id, index);
+                tasks.insert(id, index);
             }
             if let Some(subagent) = messages[index].subagent.as_mut() {
                 subagent.settle(settled.report);
+            } else {
+                if let Some(id) = &settled.background_task_id {
+                    tasks.insert(id.clone(), index);
+                }
+                messages[index].background_task_id = settled.background_task_id;
             }
         }
     }
@@ -498,6 +503,21 @@ pub fn read_transcript_slice(
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn background_task_lasts_until_its_notification() {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        let launch = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"c1","name":"Bash","input":{"command":"build"}}]}}
+{"type":"user","toolUseResult":{"backgroundTaskId":"b123"},"message":{"content":[{"type":"tool_result","tool_use_id":"c1"}]}}"#;
+        writeln!(file, "{launch}").unwrap();
+        let running = read_transcript_file(Harness::Claude, file.path(), None, None).unwrap();
+        assert_eq!(running[0].background_task_id.as_deref(), Some("b123"));
+        let done = r#"{"type":"user","message":{"content":"<task-notification><task-id>b123</task-id><status>completed</status></task-notification>"}}"#;
+        writeln!(file, "{done}").unwrap();
+        let finished = read_transcript_file(Harness::Claude, file.path(), None, None).unwrap();
+        assert!(finished[0].background_task_id.is_none());
+        assert_eq!(finished[0].text, running[0].text);
+    }
 
     fn write_claude_fixture(count: usize, body_pad: usize) -> tempfile::NamedTempFile {
         let mut file = tempfile::NamedTempFile::new().unwrap();

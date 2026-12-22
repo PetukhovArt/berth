@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch, type ShallowRef } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
-import { Check, Copy, FolderOpen, GitBranch, Play, SquareTerminal, TriangleAlert } from '../../../shared/ui/icons';
+import { Bot, Check, Copy, FolderOpen, GitBranch, Play, SquareTerminal, TriangleAlert } from '../../../shared/ui/icons';
 import { VButton, VMessage, VTag, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { copyText } from '../../../shared/lib/atlassian';
 import { acpRewind, AGENT_KIND_LABEL, clearHandoff, clearMessageFocus, messageFocusOf, continueInBerth, handoffOf, externalKey, externalOrigin, isChat, externalTarget, checkpointsByPrompt, listCheckpoints, modelLabel, readTranscript, resumeCommand, useExternalSessions, type AcpMcpAction, type Checkpoint, type Harness, type TranscriptMessage, describeError, useBerth, useAction, useSessionDock, derivePhases, derivePlan, PlanStrip, deriveSubagents, stripVisible, sendInput, useFeedbackRequest, sessionKey, cancelAcpTurn, useChat, useContextFill, holdRestored, restoredCount, takeRestored, useSessionStates, consumePromptQuotes, promptQuotesOf, removePromptQuote, editQueuedPrompt, queuePrompt, queuedPromptsOf, removeQueuedPrompt, sendQueuedPromptNow, type AcpAttachmentUpload, type SessionRef, type SlashSource } from '../../../entities/session';
@@ -25,6 +25,7 @@ import ChatFindBar from './ChatFindBar.vue';
 import ChatStates from './ChatStates.vue';
 import FeedbackCard from './FeedbackCard.vue';
 import ChatComposer from './ChatComposer.vue';
+import PhoneSheet from '../../../shared/ui/PhoneSheet.vue';
 import SubagentGroup from './SubagentGroup.vue';
 import SubagentView from './SubagentView.vue';
 import JumpToLatest from '../../../shared/ui/jump-to-latest/JumpToLatest.vue';
@@ -146,17 +147,21 @@ const agentLabel = computed(() => {
 const feedHarness = computed(() => agent.value?.acp_provider ?? agent.value?.kind ?? harness.value);
 const roster = computed(() => deriveSubagents(messages.value, live.value));
 const activities = computed(() => sessionActivities(messages.value, live.value));
-const hasChildActivities = computed(() => roster.value.all.length > 0 || activities.value.length > 0);
-const pinChildActivities = computed(() => column.phone.value && !!props.terminal && !retiredGemini.value && hasChildActivities.value);
-const pinnedActivityOpen = shallowRef(false);
+const runningAgents = computed(() => roster.value.all.filter((agent) => agent.state === 'running'));
+const activityCount = computed(() => runningAgents.value.length + activities.value.length);
+const activityTarget = computed(() => phone.value && props.panelId && activityCount.value > 0 && panelVisible.value
+  ? `[data-activity-panel="${encodeURIComponent(props.panelId)}"]` : null);
+const activityOpen = shallowRef(false);
+watch(activityTarget, (shown) => {
+  if (!shown) activityOpen.value = false;
+});
 const blocks = computed(() => {
   const ordered = chatBlocks(messages.value);
-  if (!hasChildActivities.value) return ordered;
   const rows = ordered.filter((block) => block.type !== 'subagents');
-  if (pinChildActivities.value) return rows;
+  if (!activityCount.value || activityTarget.value) return rows;
   const agentGroup = ordered.findLastIndex((block) => block.type === 'subagents');
   const at = agentGroup === -1 ? rows.length : ordered.slice(0, agentGroup).filter((block) => block.type !== 'subagents').length;
-  const card: ChatBlock = { type: 'child-activities', key: 'child-activities' };
+  const card: ChatBlock = { type: 'child-activities', key: 'child-activities', callIds: runningAgents.value.map((agent) => agent.callId) };
   return [...rows.slice(0, at), card, ...rows.slice(at)];
 });
 const promptCount = computed(() => blocks.value.filter((block) => block.type === 'prompt').length);
@@ -739,6 +744,7 @@ async function stop() {
 
 async function openSubagent(callId: string) {
   if (!harness.value) return;
+  activityOpen.value = false;
   subagentTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   savedSubagentReading = chatReading();
   openedCall.value = callId;
@@ -824,7 +830,7 @@ onBeforeUnmount(() => {
     </header>
     <PlanStrip v-show="!opened" :plan="todos" :phases="phases" />
     <SubagentView v-if="opened && harness" :key="sessionId + '/' + opened.callId" :harness="harness" :session-id="sessionId" :agent="opened" :agent-label="agentLabel" :root="root" :panel-id="panelId" :now="now" :draft-state="childDraft(opened.callId)" @close="closeSubagent" />
-    <div v-show="!opened" class="body" :data-subagents-pinned="pinChildActivities || undefined" :style="column.style.value" data-testid="chat-body">
+    <div v-show="!opened" class="body" :style="column.style.value" data-testid="chat-body">
       <div class="scroll-box">
         <div ref="scroller" class="scroll" data-testid="conversation-scroll" @scroll.passive="onScroll" @touchmove.passive="rememberScrollIntent">
           <ChatStates v-if="loading" class="column" state="loading" />
@@ -853,9 +859,16 @@ onBeforeUnmount(() => {
       </div>
       <FeedbackCard v-if="terminal && request" class="column" :session="terminal" :request="request" :agent-label="agentLabel" :place="place" :questions="acp?.session.value?.caps.questions" :panel-id="panelId" @resolved="noteResolved" />
       <ChatFindBar v-if="find.open.value" ref="findBar" v-model="find.query.value" :index="find.index.value" :total="find.total.value" :searching="find.searching.value" :error="find.error.value" :matching-messages="!!acp" @step="find.step" @close="find.hide" />
+      <Teleport v-if="activityTarget && !opened" defer :to="activityTarget">
+        <VButton class="activity-count" text severity="secondary" :aria-label="t('chat.childActivities.group', { count: activityCount })" aria-haspopup="dialog" :aria-expanded="activityOpen" data-testid="session-activity-count" @pointerdown.prevent @click="activityOpen = true">
+          <Bot :size="17" />{{ activityCount }}
+        </VButton>
+        <PhoneSheet v-model="activityOpen" :label="t('chat.childActivities.toggle')">
+          <SubagentGroup :agents="runningAgents" :activities="activities" :now="now" :openable="!!harness" sheet @open="openSubagent" />
+        </PhoneSheet>
+      </Teleport>
       <VMessage v-if="retiredGemini" class="column" severity="info" data-testid="retired-gemini-chat">{{ t('chat.retiredGemini') }}</VMessage>
       <template v-else-if="terminal">
-        <SubagentGroup v-if="pinChildActivities" v-model:open="pinnedActivityOpen" class="column pinned-subagents" :agents="roster.all" :activities="activities" :now="now" :openable="!!harness" pinned @open="openSubagent" />
         <ChatComposer ref="composer" :panel-id="opened ? undefined : panelId" :messages="liveMessages" :suggestion="suggestion" :model-chip="modelChip" :sending="sending" :slash-source="slashSource" :stop="turnRunning ? stop : null" :send="submit" :quotes="quotes" :caps="acp?.session.value?.caps ?? null" :options="acp?.session.value?.options ?? []" :mcp="acp?.session.value?.mcp ?? []" :refresh-mcp="refreshMcp" :control-mcp="controlMcp" :worktree-id="agent?.worktree_id ?? null" :context="context" @unquote="(label) => terminal && removePromptQuote(terminal, label)" @option="(id, value) => acp?.setOption(id, value).catch(fail)" />
       </template>
       <template v-if="column.box.value && !column.phone.value">
@@ -949,14 +962,14 @@ onBeforeUnmount(() => {
   color: var(--vr-color-text-muted);
 }
 
-.body[data-subagents-pinned] .scroll-box {
-  overflow: clip;
-}
-
-.pinned-subagents {
-  flex: 0 1 auto;
-  min-height: calc(max(36px, var(--vr-row-min)) + 2px);
-  margin-bottom: var(--vr-space-2);
+.activity-count {
+  flex: none;
+  min-width: var(--vr-size-touch);
+  min-height: var(--vr-size-touch);
+  gap: var(--vr-space-1);
+  padding-inline: var(--vr-space-2);
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
 }
 
 .history-control {

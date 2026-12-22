@@ -84,6 +84,8 @@ pub struct TranscriptMessage {
     pub(super) exit: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) subagent: Option<Subagent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) background_task_id: Option<String>,
 }
 
 const PLAN_TOOLS: [&str; 4] = ["TodoWrite", "TaskCreate", "TaskUpdate", "update_plan"];
@@ -189,6 +191,7 @@ pub fn claude_messages(
                     model: None,
                     edits: Vec::new(),
                     exit: None,
+                    background_task_id: None,
                     subagent: None,
                 });
             }
@@ -203,6 +206,7 @@ pub fn claude_messages(
                 model: None,
                 edits: file_edits(block["name"].as_str(), &block["input"]),
                 exit: None,
+                background_task_id: None,
                 subagent: subagents::launch(Harness::Claude, block),
             });
         }
@@ -253,6 +257,7 @@ pub fn codex_messages(line: &Value, record: u64, out: &mut Vec<TranscriptMessage
                 model: None,
                 edits: Vec::new(),
                 exit: None,
+                background_task_id: None,
                 subagent: None,
             }
         }
@@ -284,6 +289,7 @@ pub fn codex_messages(line: &Value, record: u64, out: &mut Vec<TranscriptMessage
                 },
             ),
             exit: None,
+            background_task_id: None,
             subagent: None,
         },
         "local_shell_call" => TranscriptMessage {
@@ -296,6 +302,7 @@ pub fn codex_messages(line: &Value, record: u64, out: &mut Vec<TranscriptMessage
             model: None,
             edits: file_edits(None, &payload["action"]),
             exit: None,
+            background_task_id: None,
             subagent: None,
         },
         _ => return,
@@ -314,6 +321,7 @@ pub fn grok_messages(line: &Value, record: u64, out: &mut Vec<TranscriptMessage>
         model: None,
         edits: Vec::new(),
         exit: None,
+        background_task_id: None,
         subagent: None,
     };
     match line["type"].as_str() {
@@ -354,6 +362,7 @@ pub fn antigravity_messages(line: &Value, record: u64, out: &mut Vec<TranscriptM
         model: None,
         edits: Vec::new(),
         exit: None,
+        background_task_id: None,
         subagent: None,
     };
     match line["type"].as_str() {
