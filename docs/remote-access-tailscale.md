@@ -37,6 +37,9 @@ http://127.0.0.1:<port>`; the pairing link is `https://<machine>.<tailnet>.ts.ne
 Serve must be enabled for the tailnet (first run prints a link to do it, shown in the panel as an
 error). Berth runs `tailscale serve --https=443 off` when the server stops.
 
+Debug builds use HTTPS port 8443 and a separate browser cookie so they can run alongside the
+installed app. Open `https://<machine>.<tailnet>.ts.net:8443/` for Dev and approve it separately.
+
 ### Connect by address
 
 1. On the phone, open an address from `Addresses` in the desktop app and tap `Request access`.

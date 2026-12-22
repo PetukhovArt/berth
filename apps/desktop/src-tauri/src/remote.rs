@@ -31,7 +31,11 @@ pub use approval::AccessRequest;
 mod routes;
 mod share;
 
-const COOKIE: &str = "berth_remote";
+const COOKIE: &str = if cfg!(debug_assertions) {
+    "berth_remote_dev"
+} else {
+    "berth_remote"
+};
 const COOKIE_MAX_AGE: u32 = 30 * 24 * 60 * 60;
 const WS_PATH: &str = "/__berth/ws";
 const HEALTH_PATH: &str = "/__berth/health";

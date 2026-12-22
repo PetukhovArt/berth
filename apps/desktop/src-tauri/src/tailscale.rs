@@ -4,20 +4,24 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::process::Command;
 
-const HTTPS_PORT: &str = "--https=443";
+const HTTPS_PORT: u16 = if cfg!(debug_assertions) { 8443 } else { 443 };
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 fn serve_on_args(port: u16) -> Vec<String> {
     vec![
         "serve".to_owned(),
         "--bg".to_owned(),
-        HTTPS_PORT.to_owned(),
+        format!("--https={HTTPS_PORT}"),
         format!("http://127.0.0.1:{port}"),
     ]
 }
 
 fn serve_off_args() -> Vec<String> {
-    vec!["serve".to_owned(), HTTPS_PORT.to_owned(), "off".to_owned()]
+    vec![
+        "serve".to_owned(),
+        format!("--https={HTTPS_PORT}"),
+        "off".to_owned(),
+    ]
 }
 
 fn dns_name(status_json: &str) -> Option<String> {
@@ -28,7 +32,11 @@ fn dns_name(status_json: &str) -> Option<String> {
 }
 
 fn public_url(dns_name: &str) -> String {
-    format!("https://{dns_name}/")
+    if HTTPS_PORT == 443 {
+        format!("https://{dns_name}/")
+    } else {
+        format!("https://{dns_name}:{HTTPS_PORT}/")
+    }
 }
 
 fn summary(stdout: &[u8], stderr: &[u8]) -> String {

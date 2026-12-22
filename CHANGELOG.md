@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a separate Tailscale HTTPS address on port 8443 for debug builds so Dev and the installed app can stay connected on the same phone.
+
 - Added a Berth Home Screen icon and standalone window for remote access on phones.
 
 - Added a light and dark theme switch next to Session details on desktop and in the session menu on the web.
