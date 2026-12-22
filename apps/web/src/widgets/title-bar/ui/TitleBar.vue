@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import { Copy, Minus, PanelRight, Search, Square, X } from '../../../shared/ui/icons';
+import { Copy, Minus, Moon, PanelRight, Search, Square, Sun, X } from '../../../shared/ui/icons';
+import { isDark } from '../../../shared/ui/appearance';
 import { hostWindow as win } from '../../../bridge';
 import { settleAll } from '../../../entities/document';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
@@ -22,6 +23,7 @@ const { t } = useI18n();
 const maximized = ref(false);
 const nativeControls = computed(() => hostPlatform.value.windowChrome.nativeDecorations);
 const inspectorLabel = computed(() => (inspectorOpen.value ? t('inspector.hide') : t('inspector.show')));
+const themeLabel = computed(() => t(isDark.value ? 'commands.action.themeLight' : 'commands.action.themeDark'));
 
 function withShortcut(label: string, actionId: string) {
   const shortcut = shortcutLabel(actionId);
@@ -70,6 +72,16 @@ onUnmounted(() => stopResize?.());
       <div v-if="!firstRunActive" class="tools">
         <AttachedMark />
         <ConnectorErrors />
+        <VButton
+          v-tooltip="withShortcut(themeLabel, 'theme.toggle')"
+          class="tool"
+          text severity="secondary" size="small"
+          data-testid="titlebar-theme"
+          :aria-label="themeLabel"
+          @click="runAction('theme.toggle')"
+        >
+          <template #icon><component :is="isDark ? Sun : Moon" :size="16" :stroke-width="1.6" /></template>
+        </VButton>
         <VToggleButton
           v-if="view.kind === 'agents'"
           v-tooltip="withShortcut(inspectorLabel, 'inspector.toggle')"

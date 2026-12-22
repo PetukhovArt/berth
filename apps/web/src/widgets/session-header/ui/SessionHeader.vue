@@ -17,7 +17,8 @@ import { OverlapChip } from '../../../features/overlaps';
 import { ShareButton } from '../../../features/share-session';
 import { VButton, VMenu, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import PhoneSheet from '../../../shared/ui/PhoneSheet.vue';
-import { ArrowLeftRight, Ellipsis, History, SquareTerminal } from '../../../shared/ui/icons';
+import { ArrowLeftRight, Ellipsis, History, Moon, SquareTerminal, Sun } from '../../../shared/ui/icons';
+import { isDark, toggleTheme } from '../../../shared/ui/appearance';
 import PhoneMenuButton from '../../../shared/ui/PhoneMenuButton.vue';
 import type { MenuAction } from '../../../shared/lib/menuAction';
 import { isDesktop } from '../../../bridge';
@@ -171,6 +172,12 @@ function defer(entry: MenuAction, anchor: HTMLElement | null) {
 
 const menuGroups = computed<MenuAction[][]>(() => {
   const present = (entries: (MenuAction | null | undefined | false)[]) => entries.filter((entry): entry is MenuAction => !!entry);
+  const theme: MenuAction = {
+    label: t(isDark.value ? 'commands.action.themeLight' : 'commands.action.themeDark'),
+    icon: isDark.value ? Sun : Moon,
+    testid: 'session-menu-theme',
+    run: toggleTheme,
+  };
   if (!phone.value) {
     const current = viewOf(props.panel.id);
     const navigation = discoverableViews(props.panel.id, false)
@@ -183,13 +190,13 @@ const menuGroups = computed<MenuAction[][]>(() => {
       }));
     const switchAgent = route.value?.item;
     return [
-      navigation,
+      isDesktop ? navigation : [...navigation, theme],
       present([backend.value?.item, continueAs.value?.item, savedHistory.value, checkpoints.value?.item,
         switchAgent && { ...switchAgent, label: t('agents.route.openShort'), icon: ArrowLeftRight }]),
     ].filter((group) => group.length);
   }
   return [
-    present([last.value && definition.item.value, !phone.value && last.value && overlap.value?.item]),
+    present([theme, last.value && definition.item.value]),
     present([last.value && continueAs.value?.item, backend.value?.item, route.value?.item]),
     present([savedHistory.value, checkpoints.value?.item, agentLog.value?.item]),
     present([share.value?.item, taskNote.value?.item]),

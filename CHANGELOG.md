@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added a light and dark theme switch next to Session details on desktop and in the session menu on the web.
 - Added live web updates for paired phones with full access to a local Berth development build.
 - Added a way to pair a browser by opening a Berth address and approving a matching code on the desktop.
 - Added separate phone settings for interface font size and chat text size.

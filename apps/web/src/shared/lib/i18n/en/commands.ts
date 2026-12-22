@@ -16,6 +16,8 @@ export const commands = {
     sidebarToggle: 'Collapse or expand the sidebar',
     sidebarSearch: 'Filter the sidebar',
     themeToggle: 'Toggle theme',
+    themeLight: 'Switch to light theme',
+    themeDark: 'Switch to dark theme',
     terminalZoomIn: 'Increase terminal font size',
     terminalZoomOut: 'Decrease terminal font size',
     terminalZoomReset: 'Reset terminal font size',

@@ -19,6 +19,8 @@ export const commands: Translation<typeof en> = {
     sidebarToggle: 'Свернуть или развернуть боковую панель',
     sidebarSearch: 'Фильтр боковой панели',
     themeToggle: 'Переключить тему',
+    themeLight: 'Включить светлую тему',
+    themeDark: 'Включить тёмную тему',
     terminalZoomIn: 'Увеличить шрифт терминала',
     terminalZoomOut: 'Уменьшить шрифт терминала',
     terminalZoomReset: 'Сбросить размер шрифта терминала',
