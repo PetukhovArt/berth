@@ -109,15 +109,8 @@ const searchLabel = computed(() => t('workbench.viewSearch', { view: t('mobile.s
   scrollbar-width: none;
 }
 .empty { text-align: center; color: var(--vr-color-text-muted); }
-.sessions :deep(.session .row-button) {
-  min-height: 48px;
-  padding-inline-start: 10px;
-  font: 400 max(16px, 1.0625rem)/1.4 system-ui, sans-serif;
-  border-radius: 16px;
-}
-.sessions :deep(.node[data-kind='session'][aria-level='2']) { padding-inline-start: 0; }
-.sessions :deep(.node[data-selected='true']) { box-shadow: none; border-radius: 16px; }
-.sessions :deep(.node[data-kind='session'] .guide) { display: none; }
-.sessions :deep(.session .more) { pointer-events: auto; top: 50%; transform: translateY(-50%); }
-.sessions :deep(.vr-section-toggle) { color: var(--vr-color-text-muted); }
+.sessions :deep(.guide) { display: none; }
+.sessions :deep(:is(.node, .toggle, .row-button)) { border-radius: 16px; }
+.sessions :deep(.node[data-selected='true']) { box-shadow: none; }
+.sessions :deep(.session .more) { pointer-events: auto; top: 50%; background: transparent; transform: translateY(-50%); }
 </style>

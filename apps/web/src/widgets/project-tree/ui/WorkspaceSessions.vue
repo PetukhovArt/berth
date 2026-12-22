@@ -9,7 +9,7 @@ import { CleanupBadge } from '../../../features/cleanup';
 import { channelKeyOf } from '../../../entities/jira-issue';
 import { WorktreeBadge, openReview, pipelineTone } from '../../../entities/merge-request';
 import { Plus } from '../../../shared/ui/icons';
-import { VMiddleTruncate, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { VMiddleTruncate, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useDock } from '../../../shared/model/dock';
 import ExplorerTree from '../../../shared/ui/explorer-tree/ExplorerTree.vue';
@@ -31,9 +31,11 @@ function leaveList(event: FocusEvent) {
   if (event.currentTarget instanceof HTMLElement && !event.currentTarget.contains(event.relatedTarget instanceof Node ? event.relatedTarget : null)) actionRow.value = null;
 }
 const props = defineProps<{ focus?: boolean; pinned?: boolean }>();
+const phone = useIsPhone();
 const { workspaceRows, focusRows, pinnedRows } = useWorkTree();
 const dock = useDock();
 const sessions = useSessionDock();
+const opened = sessions.openSessionKeys;
 const external = useExternalSessions();
 const selected = computed(() => {
   const key = dock.activeKey.value;
@@ -79,11 +81,11 @@ async function activate(node: WorkNode, split: boolean) {
 </script>
 
 <template>
-  <ExplorerTree ref="list" class="workspace-sessions" :class="{ compact: props.focus }" row-navigation :directory="!props.focus" :nodes="props.pinned ? pinnedRows : props.focus ? focusRows : workspaceRows" :selected="selected" :label="t(props.pinned ? 'workbench.focus.pinned' : 'workbench.tabSessions')" :reveal-all="!props.focus && (!!workspaceSessionQuery.trim() || sessionFiltersActive)" :storage-key="props.pinned ? 'berth.sidebar.pinned.groups' : props.focus ? 'berth.sidebar.focus.groups' : 'berth.workspace.sessions.groups'" :test-id="props.pinned ? 'pinned-sessions' : 'workspace-sessions'" @open="activate" @keydown="rowMenu" @focusin="trackFocus" @focusout="leaveList">
+  <ExplorerTree ref="list" class="workspace-sessions" :class="{ compact: props.focus }" row-navigation :directory="!props.focus && !phone" :nodes="props.pinned ? pinnedRows : props.focus ? focusRows : workspaceRows" :selected="selected" :label="t(props.pinned ? 'workbench.focus.pinned' : 'workbench.tabSessions')" :reveal-all="!props.focus && (!!workspaceSessionQuery.trim() || sessionFiltersActive)" :storage-key="props.pinned ? 'berth.sidebar.pinned.groups' : props.focus ? 'berth.sidebar.focus.groups' : 'berth.workspace.sessions.groups'" :test-id="props.pinned ? 'pinned-sessions' : 'workspace-sessions'" @open="activate" @keydown="rowMenu" @focusin="trackFocus" @focusout="leaveList">
     <template #row="{ node }">
-      <SessionRow v-if="node.kind === 'session' && node.data?.session" workspace :cursor="actionRow === node.id" :session="node.data.session" :linked="node.data.linked" :mark="node.data.providerMark" :mr="node.data.mr" :focus="props.focus" :work-item="node.data.workItem" :where="node.data.context" :active="node.data.session.key === selected" @return-focus="list?.focus()" @open="split => openLeaf(node, split)" @open-conversation="node.data.linked && sessions.openLinkedConversation(node.data.session, node.data.linked)" />
-      <ExternalSessionRow v-else-if="node.kind === 'external' && node.data?.external" workspace :session="node.data.external" :where="node.data.context" :active="node.id.replace(/^recent:/, '') === dock.activeKey.value" @return-focus="list?.focus()" @open="split => openLeaf(node, split)" />
-      <EndedRow v-else-if="node.kind === 'ended-session' && node.data?.session" workspace :cursor="actionRow === node.id" :session="node.data.session" :mark="node.data.providerMark" :where="node.data.context" />
+      <SessionRow v-if="node.kind === 'session' && node.data?.session" workspace :cursor="actionRow === node.id" :session="node.data.session" :linked="node.data.linked" :shown="node.data.shown" :mark="node.data.providerMark" :mr="node.data.mr" :focus="props.focus" :work-item="node.data.workItem" :coordinator="node.data.coordinator" :where="node.data.context" :when="node.data.when?.()" :background="!opened.has(node.data.session.key)" :active="node.data.session.key === selected" @return-focus="list?.focus()" @open="split => openLeaf(node, split)" @open-conversation="node.data.linked && sessions.openLinkedConversation(node.data.session, node.data.linked)" />
+      <ExternalSessionRow v-else-if="node.kind === 'external' && node.data?.external" workspace :session="node.data.external" :where="node.data.context" :when="node.data.when?.()" :active="node.id.replace(/^recent:/, '') === dock.activeKey.value" @return-focus="list?.focus()" @open="split => openLeaf(node, split)" />
+      <EndedRow v-else-if="node.kind === 'ended-session' && node.data?.session" workspace :cursor="actionRow === node.id" :session="node.data.session" :shown="node.data.shown" :mark="node.data.providerMark" :where="node.data.context" :when="phone ? node.data.when?.() : undefined" />
       <ArchivedRow v-else-if="node.kind === 'archived' && node.data?.session" workspace :cursor="actionRow === node.id" :session="node.data.session" :mark="node.data.providerMark" :where="node.data.context" />
       <ArchivedExternalRow v-else-if="node.kind === 'archived-external' && node.data?.external" workspace :cursor="actionRow === node.id" :session="node.data.external" :where="node.data.context" @open="split => openLeaf(node, split)" />
     </template>
@@ -121,6 +123,7 @@ async function activate(node: WorkNode, split: boolean) {
 .workspace-sessions.compact :deep(.session-location .where) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .workspace-sessions:not(:focus-within) :deep(.node[data-cursor='true']:not([data-selected='true'])) { background: transparent; }
 .workspace-sessions :deep(.node[data-selected='true']) { box-shadow: inset 2px 0 var(--vr-color-accent); }
+.workspace-sessions :deep(.node[data-selected='true'] .row-button[data-active]) { background: none; }
 .workspace-sessions :deep(.row-button[aria-current='true'] .title) { font-weight: 700; }
 .workspace-sessions:not(.compact):focus-visible :deep(.node[data-cursor='true'] .session-location :is(.title, .where)) {
   display: block;

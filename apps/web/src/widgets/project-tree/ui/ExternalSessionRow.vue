@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from 'vue';
-import { VContextMenu, VMessage, VMiddleTruncate, VRowButton, vTooltip } from '../../../shared/ui/kit';
+import { VContextMenu, VMessage, VMiddleTruncate, VRowButton, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { copyText } from '../../../shared/lib/atlassian';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { primaryPressed } from '../../../shared/lib/platform';
@@ -10,6 +10,7 @@ import { sessionMarkActions } from '../../../features/work-tree';
 import SessionLocation from './SessionLocation.vue';
 const props = defineProps<{ session: ExternalSession; active: boolean; workspace?: boolean; when?: string; where?: string }>();
 const emit = defineEmits<{ 'return-focus': []; open: [split: boolean] }>();
+const phone = useIsPhone();
 
 const { t, formatRelative, formatDate } = useI18n();
 const menu = useTemplateRef<InstanceType<typeof VContextMenu>>('menu');
@@ -44,11 +45,12 @@ const menuItems = computed(() => [
       @contextmenu.prevent="menu?.show($event)"
     >
       <template #leading>
-        <span class="session-marks"><StatusDot v-if="!workspace" :status="session.status" :unseen="false" /><HarnessIcon :harness="session.harness" :size="workspace ? 16 : 12" /></span>
+        <span class="session-marks"><StatusDot v-if="!phone && !workspace" :status="session.status" :unseen="false" /><HarnessIcon :harness="session.harness" :size="phone || workspace ? 16 : 12" /></span>
       </template>
-      <SessionLocation v-if="where" class="name" :name="session.title" :where="where" :workspace="workspace" :running="workspace && session.running && session.status === 'running'" />
+      <SessionLocation v-if="where && !phone" class="name" :name="session.title" :where="where" :workspace="workspace" :running="workspace && session.running && session.status === 'running'" />
+      <template v-else-if="phone">{{ session.title }}</template>
       <VMiddleTruncate v-else class="name" :text="session.title" />
-      <template v-if="!workspace" #trailing><span class="label">{{ session.running ? t(`agents.status.${session.status}`) : (when ?? formatRelative(session.updated_at)) }}</span></template>
+      <template v-if="phone || !workspace" #trailing><span class="label">{{ !phone && session.running ? t(`agents.status.${session.status}`) : (when ?? formatRelative(session.updated_at)) }}</span><StatusDot v-if="phone" :status="session.status" :unseen="false" /></template>
     </VRowButton>
     <VContextMenu ref="menu" :model="menuItems" @keydown.esc="workspace && emit('return-focus')">
       <template #item="{ item, props: itemProps }">
@@ -86,5 +88,26 @@ const menuItems = computed(() => [
 
 .row-error {
   margin: 0 var(--vr-space-2) var(--vr-space-1) var(--vr-space-5);
+}
+
+:root[data-vr-viewport='phone'] .row {
+  gap: var(--vr-space-2);
+  min-height: 44px;
+  padding-block: 0;
+  padding-inline: var(--vr-space-2) 13px;
+}
+
+:root[data-vr-viewport='phone'] .row :deep(.trailing) {
+  gap: 17px;
+}
+
+:root[data-vr-viewport='phone'] .row .label {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-vr-viewport='phone'] .row :deep(.status-icon) {
+  inline-size: 18px;
+  block-size: 18px;
 }
 </style>
