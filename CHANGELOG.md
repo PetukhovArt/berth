@@ -17,6 +17,8 @@
 - Added skill descriptions to chat prompts for skills missing from the provider catalog, respecting manual-only settings
 - Windows: Added a default editor setting for opening local files in Notepad++
 
+- Changed the chat model and effort controls to separate, borderless buttons.
+- Changed the idle Voice Mode button to match the microphone.
 - Changed phone navigation to a translucent drawer with search, filters, settings and new session at the bottom. It remembers the scroll position and closes on a tap outside or a swipe left.
 - Changed phone chat to show view switches in the session menu and model and effort controls when editing a message.
 - Changed phone dictation to show a compact recording bar with cancel, elapsed time and stop controls.

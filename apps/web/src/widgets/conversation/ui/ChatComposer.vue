@@ -1126,8 +1126,6 @@ onDeactivated(() => {
   height: 22px;
 }
 .composer[data-phone] .composer-controls[data-expanded] .attach :deep(svg) { width: 25px; height: 25px; }
-.composer[data-phone] .composer-controls .inference { border: none; background: none; }
-.composer[data-phone] .inference .effort-slot { border: none; }
 .composer[data-phone] .inference :deep(.picker-label) { font: 500 max(14px, .94rem)/1.3 system-ui, sans-serif; }
 .composer[data-phone] .inference :deep(.picker-model .picker-label) { color: var(--vr-color-text); font-weight: 600; }
 .composer[data-phone] .inference :deep(.picker-effort .picker-label) { color: var(--vr-color-text-muted); }
@@ -1190,15 +1188,10 @@ onDeactivated(() => {
   padding: 0;
   border-radius: 50%;
 }
-.composer[data-phone] .composer-controls [data-testid='chat-voice-start'],
 .composer[data-phone] .composer-controls [data-testid='chat-send']:not(:disabled) {
   color: var(--vr-color-surface);
   background: var(--vr-color-text);
   border-color: transparent;
-}
-.composer[data-phone] .voice-actions:has([data-testid='chat-send'], [data-testid='chat-stop']) [data-testid='chat-voice-start'] {
-  color: var(--vr-color-text-muted);
-  background: transparent;
 }
 .composer[data-phone] .input,
 .composer[data-phone] .skill-mirror {
@@ -1506,7 +1499,7 @@ onDeactivated(() => {
   min-width: 0;
 }
 .composer:not([data-phone]) .foot-exec { display: contents; }
-.composer:not([data-phone]) .inference { border-radius: var(--vr-radius-full); max-width: 100%; }
+.composer:not([data-phone]) .inference { max-width: 100%; }
 .composer:not([data-phone]) .inference :deep(.picker),
 .composer:not([data-phone]) .inference :deep(.unavailable-option) { border-radius: var(--vr-radius-full); }
 .composer:not([data-phone]) .model-slot { flex: 1 1 0; min-width: 0; }
@@ -1514,7 +1507,7 @@ onDeactivated(() => {
 .composer:not([data-phone]) .voice-actions,
 .composer:not([data-phone]) .speech-actions { display: flex; align-items: center; gap: var(--vr-space-1); }
 .composer:not([data-phone]) :is(.send, [data-testid='chat-voice-start']) { border-radius: var(--vr-radius-full); }
-.composer:not([data-phone]) :is([data-testid='chat-send']:not(:disabled), .voice-actions:not(:has(.foot-stop, [data-testid='chat-send']:not(:disabled))) [data-testid='chat-voice-start']) {
+.composer:not([data-phone]) [data-testid='chat-send']:not(:disabled) {
   color: var(--vr-color-surface);
   background: var(--vr-color-text);
   border-color: transparent;
@@ -1564,13 +1557,11 @@ onDeactivated(() => {
   align-items: center;
   min-width: 0;
   max-width: min(100%, 22em);
-  background: var(--vr-color-surface-muted);
-  border: 1px solid var(--vr-color-border);
-  border-radius: var(--vr-radius-control);
+  gap: var(--vr-space-2);
 }
+.inference :deep(.picker-chevron) { color: var(--vr-color-text-muted); }
 .model-slot, .effort-slot { min-width: 0; }
 .model-slot { flex: 1 1 auto; }
-.model-slot + .effort-slot { border-inline-start: 1px solid var(--vr-color-border); }
 .effort-slot { flex: 0 0 auto; max-width: 8em; }
 .unavailable-option { max-width: 100%; color: var(--vr-color-text-muted); }
 .unavailable-option span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
