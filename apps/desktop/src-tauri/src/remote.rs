@@ -25,6 +25,8 @@ use crate::rpc::{Client, Outbox};
 use crate::settings;
 
 mod approval;
+#[cfg(debug_assertions)]
+mod hmr;
 pub use approval::AccessRequest;
 mod routes;
 mod share;
@@ -649,8 +651,10 @@ impl Remote {
                     .route(PUSH_PATH, any(push_api))
                     .route(SHARE_PATH, get(share::feed_api))
                     .route(SHARE_DIFF_PATH, get(share::diff_api))
-                    .fallback(page)
-                    .with_state(ctx);
+                    .fallback(page);
+                #[cfg(debug_assertions)]
+                let app = app.route(hmr::PATH, get(hmr::updates));
+                let app = app.with_state(ctx);
                 let task = tokio::spawn(async move {
                     let _ = axum::serve(
                         listener,

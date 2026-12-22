@@ -13,5 +13,6 @@ export default defineConfig({
   plugins: [vue(), splashTokens()],
   server: {
     port: Number(process.env.PORT ?? 5173),
+    ws: { path: '/__berth/hmr' },
   },
 });
