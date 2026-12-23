@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Added `berth models` and `berth limits`, which print the models, reasoning efforts and subscription limit windows as JSON.
+- Added per-Agent Kind model and reasoning effort defaults in Settings > Agents with a unified launch defaults resolver.
+- Added a native desktop folder picker in Add Project and direct Add Project actions in empty New Session and Dock launch screens.
 
 - Added a separate Tailscale HTTPS address on port 8443 for debug builds so Dev and the installed app can stay connected on the same phone.
 - Added default hotkeys for voice mode (`Ctrl+Alt+Space`) and muting/unmuting the microphone in voice mode (`Ctrl+Alt+M`).
@@ -28,6 +30,8 @@
 - Windows: Added a default editor setting for opening local files in Notepad++
 
 - Changed desktop sidebar session rows to show canonical status icons, live connection dots, concise attention labels and clean hover menu swaps matching tabs and phone.
+- Changed desktop startup to connect to the Daemon earlier, restore cold-start window focus, and show explicit recovery actions.
+- Changed the Welcome page into a single-screen flow with explicit project selection, copyable agent install commands, manual recheck, partial import retry, high-contrast tiles, and desktop reopen.
 - Changed Search and Quick Open to find and run all available command actions (with category, shortcut and an `Actions` scope chip in Search), including sidebar and console navigation actions for Inbox, All sessions, Channels, Merge requests, Tasks and Metrics.
 - Changed Search and Quick Open to rank groups and items by match priority (exact match, title prefix, word-boundary match, substring, context), placing active sessions above archived ones at equal match strength.
 - Changed `diff` and `patch` code blocks in chat to wrap lines to the available width instead of scrolling horizontally.
