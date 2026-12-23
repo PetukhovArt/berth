@@ -3,14 +3,22 @@ import { computed, shallowRef } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { useSettings } from '../../../shared/config/settings/store';
-import { useProviders } from '../../../shared/api/providers';
-import { ArrowUp, ChevronDown } from '../../../shared/ui/icons';
-import { VButton, VTextarea, vTooltip } from '../../../shared/ui/kit';
-import { AttachmentChip, resolveLaunchChoice, uploadName, uploadSrc, useAttachments } from '../../../entities/session';
-import { defaultMainTarget, startCreate, startCreateInMain } from '../../../features/new-session';
+import { selectableChatProviders, useClaudeProjectOrigin, useLaunchProviders } from '../../../shared/api/providers';
+import { ArrowUp, ChevronDown, FolderPlus } from '../../../shared/ui/icons';
+import { VButton, VEmptyState, VTextarea, vTooltip } from '../../../shared/ui/kit';
+import { AttachmentChip, resolveLaunchChoice, resolveLaunchDefaults, uploadName, uploadSrc, useAttachments, useBerth, useLaunchChoices, useOpenWorkspace } from '../../../entities/session';
+import { creatingIn, defaultMainTarget, startCreate, useKindStates } from '../../../features/new-session';
+import { ProjectActions } from '../../../features/manage-workspace';
 
+const berth = useBerth();
+const noProjects = computed(() => berth?.connection.value.state === 'connected' && !berth.entities.value.projects.size);
+const openWorkspace = useOpenWorkspace();
+const addWorkspaceId = computed(() => openWorkspace.value ?? berth?.tree.value[0]?.id);
 const target = computed(() => defaultMainTarget());
-const providers = useProviders();
+const projectPath = computed(() => target.value?.project.repo_path ?? null);
+const providers = useLaunchProviders(projectPath);
+const origin = useClaudeProjectOrigin(projectPath);
+const kindStates = useKindStates();
 const { values } = useSettings();
 const prompt = shallowRef('');
 const notice = shallowRef('');
@@ -18,18 +26,37 @@ const attachments = useAttachments(
   () => true,
   (text) => (notice.value = text),
 );
-const launchChoice = computed(() => resolveLaunchChoice(values.value['sessions.default_kind'], providers.value));
+const launchChoice = computed(() => resolveLaunchChoice(values.value['sessions.default_kind'], selectableChatProviders(providers.value, origin.value)));
 const takesFiles = computed(() => launchChoice.value.mode === 'chat');
-
-const agent = computed(() => {
-  const resolved = launchChoice.value;
-  const native = providers.value.find((provider) => !provider.acp && provider.id === resolved.nativeKind)?.name;
-  const name = resolved.mode === 'chat' ? resolved.provider.name : (native ?? resolved.nativeKind);
-  const model = values.value['sessions.default_model'];
-  return model ? `${name} · ${model}` : name;
+const provider = computed(() => launchChoice.value.mode === 'chat' ? launchChoice.value.provider : null);
+const providerId = computed(() => provider.value?.id ?? null);
+const { knownEffortsFor } = useLaunchChoices(providerId);
+const defaults = computed(() => resolveLaunchDefaults({ mode: 'session', kind: providerId.value, settings: values.value }, { effortsForModel: knownEffortsFor }));
+const cliState = computed(() => provider.value?.found === true ? kindStates.stateOf(provider.value) : 'missing');
+const starting = computed(() => !!creatingIn.value?.autoStart);
+const canStart = computed(() => !!target.value && cliState.value === 'ready' && !starting.value);
+const cliMessage = computed(() => {
+  switch (cliState.value) {
+    case 'ready': return '';
+    case 'checking': return t('agents.newSession.kindChecking');
+    case 'signedOut': return t('agents.newSession.kindSignedOut');
+    case 'unverified': return t('agents.newSession.kindUnverified');
+    case 'missing': return t('workbench.startCard.cliUnavailable');
+  }
 });
 
-const chips = computed(() => [target.value?.project.name ?? '', target.value?.worktree.branch ?? '', agent.value].filter(Boolean));
+const agent = computed(() => {
+  if (!provider.value) return '';
+  const { model, effort } = defaults.value;
+  const effortLabel = effort?.toLowerCase() === 'xhigh' ? 'xHigh' : effort;
+  return [provider.value.name, model ?? t('agents.newSession.defaultModel'), effortLabel ?? t('agents.newSession.defaultEffort')].join(' · ');
+});
+
+const worktreeLabel = computed(() => {
+  const worktree = target.value?.worktree;
+  return worktree ? t(worktree.is_main ? 'agents.worktree.main' : 'workbench.startCard.worktree', { branch: worktree.branch }) : '';
+});
+const chips = computed(() => [target.value?.project.name ?? '', worktreeLabel.value, agent.value].filter(Boolean));
 const keys = computed(() => [
   shortcutLabel('sidebar.search') ? t('workbench.pickKeys.search', { key: shortcutLabel('sidebar.search') }) : '',
   shortcutLabel('agents.newSession') ? t('workbench.pickKeys.newSession', { key: shortcutLabel('agents.newSession') }) : '',
@@ -40,11 +67,11 @@ function launch(autoStart: boolean) {
 }
 
 function start() {
-  startCreateInMain(launch(true));
+  if (canStart.value && target.value) startCreate(target.value.worktree.id, false, launch(true));
 }
 
 function openOptions() {
-  startCreate(target.value?.worktree.id ?? null, false, launch(false));
+  if (!starting.value) startCreate(target.value?.worktree.id ?? null, false, launch(false));
 }
 
 function onDrop(event: DragEvent) {
@@ -64,7 +91,12 @@ function onKey(event: KeyboardEvent) {
 
 <template>
   <div class="start" data-testid="dock-start">
-    <div v-if="target" class="card-wrap" data-testid="dock-start-card">
+    <VEmptyState v-if="noProjects" :icon="FolderPlus" :title="t('agents.newSession.noProjectsTitle')" :description="t('agents.newSession.noProjectsText')" data-testid="dock-start-no-projects">
+      <template v-if="addWorkspaceId" #action>
+        <ProjectActions :workspace-id="addWorkspaceId" primary />
+      </template>
+    </VEmptyState>
+    <div v-else-if="target" class="card-wrap" data-testid="dock-start-card">
       <h2 class="title">{{ t('workbench.startCard.title') }}</h2>
       <div class="card" data-testid="dock-start-box" @dragover.prevent @drop.prevent="onDrop">
         <div v-if="attachments.pending.value.length" class="files" data-testid="dock-start-attachments">
@@ -73,20 +105,19 @@ function onKey(event: KeyboardEvent) {
         <VTextarea v-model="prompt" rows="3" auto-resize class="prompt" :aria-label="t('workbench.startCard.placeholder')" :placeholder="t('workbench.startCard.placeholder')" data-testid="dock-start-prompt" @keydown="onKey" />
         <div class="bar">
           <div class="choices">
-            <VButton v-for="chip in chips" :key="chip" v-tooltip="chip + ' · ' + t('workbench.startCard.options')" :label="chip" icon-pos="right" severity="secondary" size="small" data-testid="dock-start-chip" @click="openOptions">
+            <VButton v-for="chip in chips" :key="chip" v-tooltip="chip + ' · ' + t('workbench.startCard.options')" :label="chip" icon-pos="right" severity="secondary" size="small" :disabled="starting" data-testid="dock-start-chip" @click="openOptions">
               <template #icon><ChevronDown :size="12" :stroke-width="1.8" /></template>
             </VButton>
           </div>
           <div class="launch">
-            <span class="enter">{{ t('workbench.startCard.enter') }}</span>
-            <VButton v-tooltip="t('workbench.startCard.start')" size="small" :aria-label="t('workbench.startCard.start')" data-testid="dock-start-go" @click="start">
+            <span v-if="canStart" class="enter">{{ t('workbench.startCard.enter') }}</span>
+            <VButton v-tooltip="t('workbench.startCard.start')" size="small" :aria-label="t('workbench.startCard.start')" :loading="starting" :disabled="!canStart" data-testid="dock-start-go" @click="start">
               <template #icon><ArrowUp :size="14" :stroke-width="1.9" /></template>
             </VButton>
           </div>
         </div>
       </div>
-      <p v-if="notice" class="foot" role="status" data-testid="dock-start-notice">{{ notice }}</p>
-      <p v-else class="foot">{{ t('workbench.startCard.foot', { branch: target.worktree.branch }) }}</p>
+      <p v-if="notice || cliMessage" class="foot" role="status" data-testid="dock-start-notice">{{ notice || cliMessage }}</p>
     </div>
     <template v-else>
       <p class="hint">{{ t('workbench.pick') }}</p>

@@ -56,6 +56,22 @@ macro_rules! tauri_wrappers {
 plain_commands!(tauri_wrappers);
 
 #[tauri::command]
+async fn pick_project_folder(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    let folder = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .pick_folder()
+        .await;
+    folder
+        .map(|folder| {
+            let path = folder.path();
+            path.to_str()
+                .map(str::to_owned)
+                .ok_or_else(|| crate::host_text!("notUtf8", path = path.display()))
+        })
+        .transpose()
+}
+
+#[tauri::command]
 fn app_show_on_startup(window: tauri::WebviewWindow, dark: bool) -> Result<(), String> {
     if window.is_visible().map_err(|error| error.to_string())? {
         return Ok(());
@@ -365,6 +381,7 @@ pub fn run() {
         .on_window_event(tray::on_window_event)
         .invoke_handler(tauri::generate_handler![
             app_show_on_startup,
+            pick_project_folder,
             berth_watch,
             berth_attach,
             berth_input,

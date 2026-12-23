@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useId, useTemplateRef, watch } from 'vue';
+import { invoke, isDesktop } from '../../../bridge';
 import { addProject, useAction } from '../../../entities/session';
 import { fsListDirs } from '../../../shared/api/fs';
 import { t } from '../../../shared/lib/i18n/i18n';
@@ -9,6 +10,7 @@ import { VButton, VDialog, VInputText, VMessage, VRowButton } from '../../../sha
 const props = defineProps<{ workspaceId: string; hint?: string }>();
 const emit = defineEmits<{ close: []; added: [] }>();
 const path = shallowRef('~/');
+const browsing = shallowRef(false);
 const validationId = useId();
 const refusedPath = shallowRef<string | null>(null);
 const folders = shallowRef<string[]>([]);
@@ -86,6 +88,19 @@ async function goTo(folder: string) {
   focusPath();
 }
 
+async function browse() {
+  if (busy.value) return;
+  browsing.value = true;
+  try {
+    await run(async () => {
+      const folder = await invoke<string | null>('pick_project_folder');
+      if (folder !== null) await goTo(folder);
+    });
+  } finally {
+    browsing.value = false;
+  }
+}
+
 function focusFolder(event: KeyboardEvent, direction: 1 | -1) {
   const buttons = [...(folderList.value?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
   if (!buttons.length) return;
@@ -109,11 +124,12 @@ async function submit(createMissing = false) {
   <VDialog modal :visible="true" :header="t('agents.project.add')" :closable="!busy" :close-on-escape="!busy" data-testid="project-add-dialog" @show="focusPath" @update:visible="visible => { if (!visible && !busy) emit('close'); }">
     <form class="picker" @submit.prevent="submit()">
       <span v-if="hint" class="hint" data-testid="project-add-hint">{{ hint }}</span>
-      <label class="path">
+      <div class="path" :class="{ desktop: isDesktop }">
         <Search :size="16" aria-hidden="true" />
         <VInputText ref="pathInput" v-model="path" :placeholder="t('agents.project.path')" :aria-label="t('agents.project.pathAria')" :aria-invalid="invalidPath || undefined" :aria-describedby="invalidPath ? validationId : undefined" data-testid="project-path-input" @paste="pastePath" @keydown.down="focusFolder($event, 1)" />
-        <VButton type="submit" :label="t('agents.project.addSubmit')" size="small" :disabled="!canAdd" :loading="busy" data-testid="project-add-submit" />
-      </label>
+        <VButton v-if="isDesktop" type="button" :label="t('agents.project.browse')" size="small" severity="secondary" :disabled="busy" :loading="browsing" data-testid="project-browse" @click="browse" />
+        <VButton type="submit" :label="t('agents.project.addSubmit')" size="small" :disabled="!canAdd" :loading="busy && !browsing" data-testid="project-add-submit" />
+      </div>
       <div v-if="parent || suggestions.length" ref="folderList" class="folders" role="group" :aria-label="t('agents.project.folderSuggestions')" data-testid="project-folder-list" @keydown.down="focusFolder($event, 1)" @keydown.up="focusFolder($event, -1)">
         <VRowButton v-if="parent" density="compact" data-testid="project-folder-parent" @click="goTo(parent)">
           <template #leading><ArrowUp :size="14" aria-hidden="true" /></template>
@@ -142,6 +158,9 @@ async function submit(createMissing = false) {
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--vr-space-2);
+}
+.path.desktop {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
 }
 .path :deep(input) {
   min-width: 0;

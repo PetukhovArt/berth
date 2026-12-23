@@ -8,6 +8,7 @@ import { useSessionDock, isSessionRef, isHarness, useBerth } from '../../../enti
 import { openIssue } from '../../../entities/jira-issue';
 import { FactoryPreview, previewActive } from '../../../widgets/factory-panel';
 import { BaseNotice, NewSessionForm, cancelCreate, creatingIn, onCreated } from '../../../features/new-session';
+import { ProjectActions } from '../../../features/manage-workspace';
 import { NewSessionDictation } from '../../../features/voice-input';
 import { ArchitectureView } from '../../../features/architecture';
 import { SessionViews } from '../../../features/session-view-switch';
@@ -120,6 +121,9 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
     </DockArea>
     <SessionInspector v-if="!mobile" />
     <NewSessionForm v-if="creatingIn" :key="creatingIn.worktree ?? ''" :worktree="creatingIn.worktree" :project-locked="creatingIn.projectLocked" :prompt="creatingIn.prompt" :uploads="creatingIn.uploads" :auto-start="creatingIn.autoStart" @close="cancelCreate" @created="onCreated">
+      <template #addProject="{ workspaceId }">
+        <ProjectActions :workspace-id="workspaceId" primary />
+      </template>
       <template #dictation="dictation">
         <NewSessionDictation :model-value="dictation.prompt" :active="dictation.active" :disabled="dictation.disabled"
           @update:model-value="dictation.updatePrompt" @update:active="dictation.updateActive" @edit="dictation.edit" />

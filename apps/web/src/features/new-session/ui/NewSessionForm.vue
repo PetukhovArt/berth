@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef, useTemplateRef, watch } from 'vue';
-import { VButton, VDialog, VInputText, VMessage, VSelect, VSelectButton, VTag, VTextarea, useIsPhone } from '../../../shared/ui/kit';
+import { VButton, VDialog, VEmptyState, VInputText, VMessage, VSelect, VSelectButton, VTag, VTextarea, useIsPhone } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, SquareTerminal, X } from '../../../shared/ui/icons';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FolderPlus, SquareTerminal, X } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { onlyPrimaryPressed } from '../../../shared/lib/platform';
 import { stripSpeechFillers } from '../../../shared/lib/speechFillers';
-import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, openChannel, placeAgent, resolveLaunchChoice, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, PERSONAL_ACCESS, worktreesOfProject } from '../../../entities/session';
+import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, openChannel, placeAgent, resolveLaunchChoice, resolveLaunchDefaults, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices, useOpenWorkspace, PERSONAL_ACCESS, worktreesOfProject } from '../../../entities/session';
 import { SUBSCRIPTION_FAMILIES, isNamedProfile, profileFamily, selectableChatProviders, useClaudeProjectOrigin, useLaunchProviders, type Provider } from '../../../shared/api/providers';
 import { useSessionTarget } from '../model/sessionTarget';
 import { useKindStates, type KindState } from '../model/kindStates';
@@ -17,6 +17,7 @@ import { dismissMovedPresets, movedPresets, withPromptFrame } from '../model/pre
 import { NO_DEFINITION, useDefinitionChoice, type DefinitionOption, type HarnessInfo } from '../model/definitionChoice';
 import { usePaidBy } from '../model/paidBy';
 import { ANY_WITH_LABELS, useWhere } from '../model/where';
+import { creatingIn } from '../model/newSession';
 import NewSessionTarget from './NewSessionTarget.vue';
 import ContinueConversation from './ContinueConversation.vue';
 import ChipField from './ChipField.vue';
@@ -41,9 +42,10 @@ const projectPath = computed(() => location.project.value ? useBerth()?.entities
 const providers = useLaunchProviders(projectPath);
 const kindStates = useKindStates();
 const projectOrigin = useClaudeProjectOrigin(projectPath);
+const selectableProviders = computed(() => selectableChatProviders(providers.value, projectOrigin.value));
 type KindOption = { label: string; value: Kind; state: KindState; disabled: boolean; provider: Provider | null };
 const KINDS = computed<KindOption[]>(() => {
-  const enabled = selectableChatProviders(providers.value, projectOrigin.value);
+  const enabled = selectableProviders.value;
   const ordered = enabled.filter(({ id }) => !isNamedProfile(id));
   for (const family of ['claude', ...SUBSCRIPTION_FAMILIES]) {
     const index = ordered.findIndex(({ id }) => id === family);
@@ -82,10 +84,11 @@ const dialogPt = computed(() =>
 );
 
 const { values } = useSettings();
+const preferredLaunch = computed(() => resolveLaunchChoice(values.value['sessions.default_kind'], selectableProviders.value));
 const defaultKind = computed<Kind>(() => {
   const chosen = values.value['sessions.default_kind'];
   if (!providers.value.length) return ON_BEFORE_PROVIDERS_LOAD.find((option) => option.value === chosen)?.value ?? 'claude';
-  const resolved = resolveLaunchChoice(chosen, providers.value);
+  const resolved = preferredLaunch.value;
   const preferred: Kind = resolved.mode === 'chat' ? `acp:${resolved.provider.id}` : (resolved.nativeKind as Kind);
   const usable = KINDS.value.find((option) => option.value === preferred && !option.disabled) ?? KINDS.value.find((option) => option.value === 'acp:claude' && !option.disabled) ?? KINDS.value.find((option) => option.value !== 'terminal' && !option.disabled);
   return usable?.value ?? preferred;
@@ -102,6 +105,7 @@ const name = shallowRef(generatedName(kind.value));
 const prompt = shallowRef(props.prompt ?? '');
 const dictating = shallowRef(false);
 defineSlots<{
+  addProject?: (props: { workspaceId: string }) => unknown;
   dictation?: (props: {
     prompt: string;
     active: boolean;
@@ -124,8 +128,12 @@ const started = shallowRef<{ text: string; session: SessionRef } | null>(null);
 const berth = useBerth();
 const daemonDown = computed(() => berth?.connection.value.state === 'offline');
 const noProjects = computed(() => berth?.connection.value.state === 'connected' && !location.projects.value.length);
+const openWorkspace = useOpenWorkspace();
+const addWorkspaceId = computed(() => openWorkspace.value ?? berth?.tree.value[0]?.id);
+watch(location.projects, ([first]) => {
+  if (!location.project.value && first) location.project.value = first.id;
+});
 const expanded = shallowRef(false);
-const takesLaunchOptions = (value: Kind) => value !== 'terminal' && (acpProviderOf(value) === null || !!providers.value.find((provider) => provider.acp && (provider.on_by_default || isNamedProfile(provider.id)) && `acp:${provider.id}` === value));
 function harnessOf(harness: string): HarnessInfo {
   if (!providers.value.length) return { label: harness, block: null };
   const option = KINDS.value.find((item) => item.value === harness || item.value === `acp:${harness}`);
@@ -196,13 +204,10 @@ function pickKind(value: unknown): boolean {
 const optional = (text: string | null) => text?.trim() || null;
 
 function launchDefaults(target: Kind) {
-  const profile = acpProviderOf(target) ?? target;
-  const settings = values.value;
-  const fromBerth = profile === settings['sessions.default_kind'] && takesLaunchOptions(target);
-  return {
-    model: fromBerth ? optional(settings['sessions.default_model']) : null,
-    effort: fromBerth ? optional(settings['sessions.default_effort']) : null,
-  };
+  const kind = acpProviderOf(target) ?? target;
+  const { knownEffortsFor } = useLaunchChoices(kind);
+  const { model, effort } = resolveLaunchDefaults({ mode: 'session', kind, settings: values.value }, { effortsForModel: knownEffortsFor });
+  return { model, effort };
 }
 
 async function continueConversation(background: boolean) {
@@ -290,7 +295,7 @@ async function submit(background = false) {
             ? await createAcpAgent(worktree, sessionName, acpProvider, sessionName === defaults[index], {
               ...launchDefaults(chosenKind),
               startingPrompt: uploads.length ? null : startingPrompt,
-              access: paidByShown.value ? paidBy.requested.value : null,
+              access: isNamedProfile(acpProvider) ? PERSONAL_ACCESS : paidByShown.value ? paidBy.requested.value : null,
             })
             : await createAgent({
               worktree,
@@ -332,8 +337,14 @@ const starting = shallowRef(!!props.autoStart);
 
 onMounted(async () => {
   if (!props.autoStart) return;
-  await submit();
-  starting.value = false;
+  const request = creatingIn.value;
+  try {
+    const preferred = preferredLaunch.value;
+    if (preferred.mode === 'chat' && kind.value === `acp:${preferred.provider.id}`) await submit();
+  } finally {
+    if (request && creatingIn.value === request) creatingIn.value = { ...request, autoStart: false };
+    starting.value = false;
+  }
 });
 
 function onVisible(visible: boolean) {
@@ -360,10 +371,11 @@ function onVisible(visible: boolean) {
       </VButton>
       <VButton v-else class="esc" size="small" outlined severity="secondary" label="Esc" :aria-label="t('common.close')" data-testid="new-session-close" @click="emit('close')" />
     </template>
-    <div v-if="noProjects" class="empty" data-testid="new-session-no-projects">
-      <span class="empty-title">{{ t('agents.newSession.noProjectsTitle') }}</span>
-      <span class="empty-text">{{ t('agents.newSession.noProjectsText') }}</span>
-    </div>
+    <VEmptyState v-if="noProjects" :icon="FolderPlus" :title="t('agents.newSession.noProjectsTitle')" :description="t('agents.newSession.noProjectsText')" data-testid="new-session-no-projects">
+      <template v-if="addWorkspaceId" #action>
+        <slot name="addProject" :workspace-id="addWorkspaceId" />
+      </template>
+    </VEmptyState>
     <form v-else class="form" data-testid="new-session-form" @submit.prevent="submit()" @keydown="onFormKey">
       <div class="body">
         <VMessage v-if="expanded && movedPresets" severity="info" data-testid="new-session-presets-moved">
@@ -695,22 +707,6 @@ function onVisible(visible: boolean) {
 .mono {
   font-family: var(--vr-font-mono);
   font-size: var(--vr-font-size-label);
-}
-
-.empty {
-  display: flex;
-  flex-direction: column;
-  gap: var(--vr-space-3);
-  padding: var(--vr-space-3) 0;
-}
-
-.empty-title {
-  font-size: var(--vr-font-size-title);
-  font-weight: 600;
-}
-
-.empty-text {
-  color: var(--vr-color-text-muted);
 }
 
 .started {
