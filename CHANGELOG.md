@@ -6,6 +6,7 @@
 
 - Added a separate Tailscale HTTPS address on port 8443 for debug builds so Dev and the installed app can stay connected on the same phone.
 - Added default hotkeys for voice mode (`Ctrl+Alt+Space`) and muting/unmuting the microphone in voice mode (`Ctrl+Alt+M`).
+- Added Focus mode (enabled by default in Settings > Sessions and toggled with `/focus`) to hide model thinking in chat across all agents.
 
 - Added a Berth Home Screen icon and standalone window for remote access on phones.
 
@@ -58,7 +59,9 @@
 - Changed Antigravity chat controls to show the tightest limit from each group in one compact button
 - Changed the session switcher to match the command palette and search in size, position, backdrop and animation.
 - Changed form labels, cards, popover buttons, icon buttons, empty states and truncated text to follow one shared style across Settings and session popovers.
+- Fixed long agent answers being cut off in chat behind `Show full content`, which showed them as raw markdown.
 - Fixed Codex shells losing `BERTH_AGENT_ID` under a restrictive `shell_environment_policy`, which broke `berth spawn` and `berth end-session`.
+- Fixed large agent question cards blocking the chat view by allowing them to collapse without losing draft answers.
 - Fixed session rows in the phone drawer missing agent icons, timestamps and running status spinners and using oversized text.
 - Fixed Rewind overlapping replies on phones by placing it beside the original prompt.
 - Fixed low contrast on navigation buttons in the dark phone drawer when hovered or focused.

@@ -16,6 +16,22 @@ export function hasReportedLimit(row: LimitWindow): boolean {
   return row.remainingPercent != null || row.usedUsd != null;
 }
 
+export function limitDurationLabel(
+  row: LimitWindow,
+  t: (key: 'chat.subscriptionLimits.unknownPeriod' | 'chat.subscriptionLimits.fiveHours' | 'chat.subscriptionLimits.oneDay' | 'chat.subscriptionLimits.sevenDays' | 'chat.subscriptionLimits.month' | 'chat.subscriptionLimits.hours' | 'chat.subscriptionLimits.minutes', params?: { n: number }) => string,
+): string {
+  switch (row.durationMinutes) {
+    case 0: return t('chat.subscriptionLimits.unknownPeriod');
+    case 300: return t('chat.subscriptionLimits.fiveHours');
+    case 1440: return t('chat.subscriptionLimits.oneDay');
+    case 10080: return t('chat.subscriptionLimits.sevenDays');
+    case 43200: return t('chat.subscriptionLimits.month');
+    default: return row.durationMinutes % 60 === 0
+      ? t('chat.subscriptionLimits.hours', { n: row.durationMinutes / 60 })
+      : t('chat.subscriptionLimits.minutes', { n: row.durationMinutes });
+  }
+}
+
 type WireWindow = Omit<LimitWindow, 'resetsAt'> & { resetAt: string | null; resetsAtMs: number | null };
 type Target = { config: string; attemptedAt: number };
 type Snapshot = { target: Target; windows: readonly LimitWindow[]; observedAt: number };

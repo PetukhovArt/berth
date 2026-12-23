@@ -20,6 +20,7 @@ export const voice: Translation<typeof en> = {
   downloading: 'Скачиваю {name}: {percent}% из {total} МБ',
   verifying: 'Проверяю {name}…',
   loadingModel: 'Загружаю модель речи с диска…',
+  startingMic: 'Запускаю микрофон…',
   recognising: 'Распознаю речь…',
   cleanupSkipped: 'Очистка расшифровки пропущена ({reason}); оставлен исходный текст',
   issue: {

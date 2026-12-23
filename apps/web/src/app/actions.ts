@@ -1,6 +1,6 @@
 import { sessionViewModes, showViewInActivePanel } from '../features/session-view-switch';
 import { zoomTerminal } from '../widgets/terminal';
-import { toggleChatDictation, toggleChatVoice, toggleChatVoiceMute, zoomChat } from '../widgets/conversation';
+import { toggleChatDictation, toggleChatFocusMode, toggleChatVoice, toggleChatVoiceMute, zoomChat } from '../widgets/conversation';
 import { isDesktop } from '../bridge';
 import { openCleanup } from '../features/cleanup';
 import { navigate, openSettings, view } from '../shared/model/nav';
@@ -75,6 +75,7 @@ defineAction({ id: 'terminal.zoomReset', title: 'commands.action.terminalZoomRes
 defineAction({ id: 'chat.zoomIn', title: 'commands.action.chatZoomIn', category: VIEW, run: () => zoomChat(1) });
 defineAction({ id: 'chat.zoomOut', title: 'commands.action.chatZoomOut', category: VIEW, run: () => zoomChat(-1) });
 defineAction({ id: 'chat.zoomReset', title: 'commands.action.chatZoomReset', category: VIEW, run: () => zoomChat(0) });
+defineAction({ id: 'chat.toggleFocus', title: 'commands.action.chatToggleFocus', category: VIEW, run: toggleChatFocusMode });
 
 defineAction({ id: 'agents.quickOpen', title: 'commands.action.agentsQuickOpen', category: NAVIGATION, run: toggleQuickOpen });
 defineAction({ id: 'search.open', title: 'commands.action.searchOpen', category: NAVIGATION, run: () => openSearch() });

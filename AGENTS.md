@@ -17,3 +17,10 @@ Use the [product vision](https://github.com/PetukhovArt/berth/wiki/VISION.md) to
 - Keep details in `docs/`. Document new commands in `docs/cli.md` and settings in `docs/configuration.md` in the same commit.
 - Add one line per user-visible change under `## Unreleased` in `CHANGELOG.md`. Sort by `Added`, `Changed`, `Fixed`, `Removed`. Prefix Windows-only entries with `Windows: `.
 - Bump the version manually only when the user explicitly requests an extra release.
+
+## UI and motion
+
+- Source durations and easings from `packages/ui-tokens/tokens/motion.json` (`--vr-motion-*`) and animate `transform`/`opacity` only, so `prefers-reduced-motion` and the `ui.animations` toggle (`.vr-reduce-motion`) collapse transitions automatically.
+- Choose the existing primitive by change type: `v-auto-animate` for list/container reflows (`packages/ui-kit/src/motion.ts`), `withViewTransition` for view/detail swaps (`apps/web/src/shared/ui/motion/motion.ts`), and `packages/ui-kit/src/overlays.css` patterns for overlays; gate any JS-driven animation (e.g. WAAPI) on `isMotionEnabled()`.
+- Keep exits shorter than enters and commit target state directly so rapid interactions cancel prior motion safely (never gate state on `animationend`/`transitionend`).
+- Check every new animated state with both `ui.animations` on and off.

@@ -608,6 +608,7 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `sessions.default_kind` | `claude` | Sessions | default agent for Chat: `claude`, `codex`, `grok` or `antigravity`. Old `:terminal` suffixes are ignored. A former shell default selects Claude. |
 | `sessions.default_model` | empty | Sessions | model New Session fills in; empty lets the agent pick |
 | `sessions.default_effort` | empty | Sessions | effort New Session fills in; empty lets the agent pick |
+| `sessions.focusMode` | `true` | Sessions | hide model thinking in chat and show responses, questions and compact tool summaries; toggle anytime with `/focus` or `chat.toggleFocus` |
 | `sessions.first_view` | `chat` | Sessions | open the current agent backend or its `channel` when available. Legacy `agent` and `terminal` values select the current backend. |
 | `sessions.mrPrompt` | empty | Sessions | first prompt of a session opened from a merge request, with `{url}`, `{title}`, `{description}`, `{branch}`, `{target}`, `{issue}` and `{author}`; empty uses the built-in prompt in the interface language |
 | `sessions.mrEndedSession` | `ask` | Sessions | what Open in session does when the merge request's worktree has an ended session and no live one: `ask`, `continue` the ended one, or start a `new` one |

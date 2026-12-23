@@ -3,7 +3,7 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import { acpSessionState } from './berth';
 import type { Harness } from './external';
 
-export type SlashAction = 'reload' | 'diff' | 'mcp' | 'settings' | 'config' | 'skills' | 'plugins' | 'resume' | 'model' | 'effort' | 'mode' | 'usage';
+export type SlashAction = 'reload' | 'diff' | 'mcp' | 'settings' | 'config' | 'skills' | 'plugins' | 'resume' | 'model' | 'effort' | 'mode' | 'usage' | 'focus';
 export type SlashCommand = { name: string; description: string; action?: SlashAction; source?: string };
 export type SlashSource = { harness: Harness; cwd: string } | { acpAgent: string; harness?: Harness | null; cwd?: string | null };
 
@@ -48,7 +48,11 @@ const BUILT_IN_KEY = {
   usage: 'usage',
 } as const satisfies Record<BuiltIn, string>;
 
-const VALID_ACTIONS: ReadonlySet<string> = new Set(['reload', 'diff', 'mcp', 'settings', 'config', 'skills', 'plugins', 'resume', 'usage']);
+const VALID_ACTIONS: ReadonlySet<string> = new Set(['reload', 'diff', 'mcp', 'settings', 'config', 'skills', 'plugins', 'resume', 'usage', 'focus']);
+
+const clientCommands = (): SlashCommand[] => [
+  { name: 'focus', description: t('chat.slash.focus.description'), action: 'focus', source: 'shared' },
+];
 
 function builtIns(harness: Harness): SlashCommand[] {
   return BUILT_INS[harness].map((name) => ({ name, description: t(`chat.slash.builtIn.${BUILT_IN_KEY[name]}`) }));
@@ -72,13 +76,13 @@ async function acpCommands(source: { acpAgent: string }): Promise<SlashCommand[]
     action: command.action && VALID_ACTIONS.has(command.action) ? (command.action as SlashAction) : undefined,
     source: command.source ?? undefined,
   }));
-  return dedupeCommands(mapped);
+  return dedupeCommands([...clientCommands(), ...mapped]);
 }
 
 export async function listSlashCommands(source: SlashSource): Promise<SlashCommand[]> {
   if ('acpAgent' in source) return acpCommands(source);
   const found = await invoke<SlashCommand[]>('slash_commands', { harness: source.harness, cwd: source.cwd }).catch(() => []);
-  return dedupeCommands([...builtIns(source.harness), ...found]);
+  return dedupeCommands([...clientCommands(), ...builtIns(source.harness), ...found]);
 }
 
 export function matchSlashCommands(commands: readonly SlashCommand[], query: string): SlashCommand[] {

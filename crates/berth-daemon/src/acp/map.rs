@@ -122,7 +122,77 @@ pub fn moved_mode(before: &[ConfigOption], after: &[ConfigOption]) -> Option<Str
 
 pub fn config_options(holder: &Value) -> Option<Vec<ConfigOption>> {
     let options = holder.get("configOptions")?.as_array()?;
-    Some(options.iter().filter_map(config_option).collect())
+    let mut parsed: Vec<ConfigOption> = options.iter().filter_map(config_option).collect();
+    enrich_model_efforts(&mut parsed, holder);
+    Some(parsed)
+}
+
+pub fn preserve_model_efforts(next: &mut [ConfigOption], previous: &[ConfigOption]) {
+    for option in next
+        .iter_mut()
+        .filter(|o| o.category == OptionCategory::Model)
+    {
+        if let Some(prev) = previous
+            .iter()
+            .find(|o| o.id == option.id && o.category == OptionCategory::Model)
+        {
+            for choice in &mut option.choices {
+                if choice.efforts.is_empty() {
+                    if let Some(known) = prev.choices.iter().find(|c| c.value == choice.value) {
+                        choice.efforts = known.efforts.clone();
+                    }
+                }
+            }
+        }
+    }
+}
+
+const KNOWN_EFFORTS: [&str; 7] = [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+    "ultra",
+    "persistent",
+];
+
+fn enrich_model_efforts(options: &mut [ConfigOption], holder: &Value) {
+    let Some(available) = holder
+        .pointer("/models/availableModels")
+        .and_then(Value::as_array)
+    else {
+        return;
+    };
+    let ids: Vec<&str> = available
+        .iter()
+        .filter_map(|entry| str_at(entry, "modelId").or_else(|| str_at(entry, "id")))
+        .collect();
+    if ids.is_empty() {
+        return;
+    }
+    for option in options
+        .iter_mut()
+        .filter(|o| o.category == OptionCategory::Model)
+    {
+        for choice in &mut option.choices {
+            if !choice.efforts.is_empty() {
+                continue;
+            }
+            let prefix = format!("{}-", choice.value);
+            let mut found: Vec<String> = KNOWN_EFFORTS
+                .iter()
+                .filter(|effort| {
+                    let candidate = format!("{prefix}{effort}");
+                    ids.iter().any(|id| *id == candidate)
+                })
+                .map(|effort| (*effort).to_string())
+                .collect();
+            if !found.is_empty() {
+                choice.efforts.append(&mut found);
+            }
+        }
+    }
 }
 
 fn config_option(option: &Value) -> Option<ConfigOption> {
@@ -463,5 +533,68 @@ mod tests {
             permission(&p).request.detail.as_deref(),
             Some(command.as_str())
         );
+    }
+
+    #[test]
+    fn model_efforts_are_derived_from_available_models_when_absent() {
+        let opened = json!({
+            "models": {
+                "availableModels": [
+                    {"modelId": "gemini-4-neon-low"},
+                    {"modelId": "gemini-4-neon-high"},
+                    {"modelId": "gemini-4-neon-medium"},
+                    {"modelId": "gemini-4-neon-xhigh"},
+                    {"modelId": "gemini-4-carbon-low"},
+                    {"modelId": "gemini-4-carbon-medium"},
+                    {"modelId": "gemini-4-carbon-high"},
+                    {"modelId": "gemini-pro-orchestrator-neon"}
+                ]
+            },
+            "configOptions": [
+                {
+                    "id": "model",
+                    "name": "Model",
+                    "category": "model",
+                    "type": "select",
+                    "currentValue": "gemini-4-neon",
+                    "options": [
+                        {"value": "gemini-4-neon", "name": "Gemini Neon"},
+                        {"value": "gemini-4-carbon", "name": "Gemini Carbon"},
+                        {"value": "gemini-pro-orchestrator-neon", "name": "Orchestrator (Neon)"}
+                    ]
+                }
+            ]
+        });
+        let options = config_options(&opened).expect("configOptions parsed");
+        let choices = &options[0].choices;
+        assert_eq!(choices[0].efforts, ["low", "medium", "high", "xhigh"]);
+        assert_eq!(choices[1].efforts, ["low", "medium", "high"]);
+        assert!(choices[2].efforts.is_empty());
+
+        let follow_up = json!({
+            "configOptions": [
+                {
+                    "id": "model",
+                    "name": "Model",
+                    "category": "model",
+                    "type": "select",
+                    "currentValue": "gemini-4-carbon",
+                    "options": [
+                        {"value": "gemini-4-neon", "name": "Gemini Neon"},
+                        {"value": "gemini-4-carbon", "name": "Gemini Carbon"},
+                        {"value": "gemini-pro-orchestrator-neon", "name": "Orchestrator (Neon)"}
+                    ]
+                }
+            ]
+        });
+        let mut next = config_options(&follow_up).expect("follow-up parsed");
+        assert!(next[0].choices[0].efforts.is_empty());
+        preserve_model_efforts(&mut next, &options);
+        assert_eq!(
+            next[0].choices[0].efforts,
+            ["low", "medium", "high", "xhigh"]
+        );
+        assert_eq!(next[0].choices[1].efforts, ["low", "medium", "high"]);
+        assert!(next[0].choices[2].efforts.is_empty());
     }
 }

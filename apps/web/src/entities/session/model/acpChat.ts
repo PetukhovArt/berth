@@ -47,7 +47,7 @@ function toMessages(seq: number, item: AcpItem, detailId?: string | null): Trans
   const base = { key, at: null, tool: null, ...(detailId ? { acpDetail: { seq, id: detailId } } : {}) };
   if ('User' in item) return [{ ...base, role: 'user', text: item.User.text, ...(item.User.attachments?.length ? { attachments: item.User.attachments } : {}) }];
   if ('Assistant' in item) return item.Assistant.text ? [{ ...base, role: 'assistant', text: item.Assistant.text, acpAnswerFragment: true }] : [];
-  if ('Thought' in item) return item.Thought.text.trim() ? [{ ...base, role: 'assistant', text: quoted(item.Thought.text) }] : [];
+  if ('Thought' in item) return item.Thought.text.trim() ? [{ ...base, role: 'assistant', text: quoted(item.Thought.text), thought: true }] : [];
   if ('Notice' in item) {
     const { text, diagnostic } = item.Notice;
     return [{ ...base, role: 'assistant', text: diagnostic ? text : `_${text}_`, ...(diagnostic ? { diagnostic } : {}) }];

@@ -149,7 +149,7 @@ const moreItems = computed(() => {
 
 <template>
   <section class="project-tree" data-testid="project-tree">
-    <div v-if="!embedded || filterOpen || treeQuery.trim()" class="filter-row">
+    <div v-if="!phone && (!embedded || filterOpen || treeQuery.trim())" class="filter-row">
     <label class="filter">
       <Search :size="14" class="filter-glyph" aria-hidden="true" />
       <UiInput ref="filterInput" class="filter-field vr-outline-field" size="small" v-model="treeQuery" v-tooltip="filterTitle" :placeholder="activeTab === 'sessions' ? t('common.search') : searchLabel" :aria-label="searchLabel" data-testid="tree-filter" @keydown.esc="clearFilter" />

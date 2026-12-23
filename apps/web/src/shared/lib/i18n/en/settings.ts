@@ -347,6 +347,10 @@ export const settings = {
       description: 'Prefilled in the new session form. Empty: the agent picks the value.',
       placeholder: 'default',
     },
+    sessionsFocusMode: {
+      label: 'Focus mode',
+      description: 'Hide model thinking in chat and show only responses, questions and compact tool summaries. Toggle anytime with /focus.',
+    },
     sessionsWorktreeBase: {
       label: 'Base branch for new worktrees',
       description: 'The branch New worktree… and berth worktree start from, fetched from origin first. Pairs of project name and branch: my-app=develop. A project not listed starts from develop, main or master, the first one it has.',

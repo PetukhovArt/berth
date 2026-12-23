@@ -24,7 +24,7 @@ export type ExternalSession = {
   berth_pids: number[];
   messages: number;
 };
-export type TranscriptMessage = ShellMessage & { diagnostic?: AcpProviderDiagnostic; acpAnswerFragment?: true; acpDetail?: { seq: number; id: string } };
+export type TranscriptMessage = ShellMessage & { diagnostic?: AcpProviderDiagnostic; acpAnswerFragment?: true; thought?: true; acpDetail?: { seq: number; id: string } };
 export type ExternalTarget = { projectId: string; projectName: string; worktreeId: string; branch: string; exact: boolean };
 export type Placement = { kind: 'worktree'; projectId: string; worktreeId: string } | { kind: 'project'; projectId: string } | { kind: 'loose'; folder: string };
 

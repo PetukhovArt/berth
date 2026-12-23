@@ -30,6 +30,7 @@ export const commands = {
     chatZoomIn: 'Increase chat text size',
     chatZoomOut: 'Decrease chat text size',
     chatZoomReset: 'Reset chat text size',
+    chatToggleFocus: 'Toggle chat focus mode',
     agentsQuickOpen: 'Quick switch to a session, merge request or task',
     agentsNewSession: 'New session in the active worktree',
     inboxNextWaiting: 'Open the next session that needs you',

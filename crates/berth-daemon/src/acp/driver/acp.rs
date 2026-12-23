@@ -3,7 +3,7 @@ use crate::acp::providers::AcpProvider;
 use crate::acp::wire::{Host, LaunchSpec, ProfileLaunch, Wire};
 use anyhow::Result;
 use berth_core::{cli_profiles, AgentKind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub struct PassThrough;
@@ -29,6 +29,18 @@ impl Driver for PassThrough {
         if family == AgentKind::Antigravity {
             env.push(("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into()));
         }
+        let settings_path = if family == AgentKind::Antigravity {
+            home.as_deref()
+                .map(|dir| cli_profiles::antigravity_data_dir(dir).join("settings.json"))
+                .or_else(|| {
+                    berth_core::env::non_empty("GEMINI_HOME")
+                        .map(PathBuf::from)
+                        .or_else(|| berth_core::env::home_dir().map(|h| h.join(".gemini")))
+                        .map(|base| cli_profiles::antigravity_data_dir(&base).join("settings.json"))
+                })
+        } else {
+            None
+        };
         let wire = host.spawn(LaunchSpec {
             program: provider.command.clone(),
             args,
@@ -38,7 +50,7 @@ impl Driver for PassThrough {
             shell_env_args: None,
         })?;
         Ok(if family == AgentKind::Antigravity {
-            antigravity::steering(wire)
+            antigravity::steering(wire, settings_path)
         } else {
             wire
         })

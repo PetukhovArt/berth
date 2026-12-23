@@ -77,13 +77,15 @@ function changedFiles(messages: readonly TranscriptMessage[]): ChangedFile[] {
   return [...byPath.values()];
 }
 
-function turnBlocks(prompt: TranscriptMessage | null, messages: TranscriptMessage[]): ChatBlock[] {
+export type ChatBlocksOptions = { focusMode?: boolean };
+
+function turnBlocks(prompt: TranscriptMessage | null, messages: TranscriptMessage[], focusMode: boolean): ChatBlock[] {
   const out: ChatBlock[] = [];
   if (prompt) out.push({ type: 'prompt', key: prompt.key, message: prompt });
   if (!messages.length) return out;
   const first = messages[0]!;
   const model = messages.findLast((message) => message.model)?.model ?? null;
-  out.push({ type: 'turn', key: `${first.key}:turn`, seconds: secondsBetween(prompt ?? first, messages.at(-1)), model });
+  const body: ChatBlock[] = [];
   let group: ToolCall[] | null = null;
   let subagents: string[] | null = null;
   let answer: TranscriptMessage[] = [];
@@ -91,15 +93,19 @@ function turnBlocks(prompt: TranscriptMessage | null, messages: TranscriptMessag
     const first = answer[0];
     if (!first) return;
     const text = answer.map((part) => part.text).join('');
-    if (text.trim()) out.push({ type: 'message', key: first.key, message: { ...first, text }, sourceKeys: answer.map((part) => part.key) });
+    if (text.trim()) body.push({ type: 'message', key: first.key, message: { ...first, text }, sourceKeys: answer.map((part) => part.key) });
     answer = [];
   }
   for (const message of messages) {
     if (message.childActivity) continue;
+    if (message.thought && focusMode) {
+      flushAnswer();
+      continue;
+    }
     if (message.subagent) {
       if (!subagents) {
         subagents = [];
-        out.push({ type: 'subagents', key: `${message.key}:subagents`, callIds: subagents });
+        body.push({ type: 'subagents', key: `${message.key}:subagents`, callIds: subagents });
       }
       subagents.push(message.subagent.call_id);
       group = null;
@@ -116,7 +122,7 @@ function turnBlocks(prompt: TranscriptMessage | null, messages: TranscriptMessag
     if (message.tool) {
       if (!group) {
         group = [];
-        out.push({ type: 'tools', key: `${message.key}:tools`, calls: group, seconds: null });
+        body.push({ type: 'tools', key: `${message.key}:tools`, calls: group, seconds: null });
       }
       group.push({ message, category: categoryOf(message), details: [] });
       continue;
@@ -127,27 +133,32 @@ function turnBlocks(prompt: TranscriptMessage | null, messages: TranscriptMessag
       continue;
     }
     flushAnswer();
-    out.push({ type: 'message', key: message.key, message });
+    body.push({ type: 'message', key: message.key, message });
   }
   flushAnswer();
-  for (const block of out) if (block.type === 'tools') block.seconds = secondsBetween(block.calls[0]?.message, block.calls.at(-1)?.message);
+  for (const block of body) if (block.type === 'tools') block.seconds = secondsBetween(block.calls[0]?.message, block.calls.at(-1)?.message);
   const files = changedFiles(messages);
-  if (files.length) out.push({ type: 'files', key: `${first.key}:files`, files });
+  if (files.length) body.push({ type: 'files', key: `${first.key}:files`, files });
+  if (body.length) {
+    out.push({ type: 'turn', key: `${first.key}:turn`, seconds: secondsBetween(prompt ?? first, messages.at(-1)), model });
+    out.push(...body);
+  }
   return out;
 }
 
-export function chatBlocks(messages: readonly TranscriptMessage[]): ChatBlock[] {
+export function chatBlocks(messages: readonly TranscriptMessage[], options: ChatBlocksOptions = {}): ChatBlock[] {
+  const focusMode = !!options.focusMode;
   const out: ChatBlock[] = [];
   let prompt: TranscriptMessage | null = null;
   let turn: TranscriptMessage[] = [];
   for (const message of messages) {
     if (isPrompt(message)) {
-      out.push(...turnBlocks(prompt, turn));
+      out.push(...turnBlocks(prompt, turn, focusMode));
       prompt = message;
       turn = [];
     } else turn.push(message);
   }
-  out.push(...turnBlocks(prompt, turn));
+  out.push(...turnBlocks(prompt, turn, focusMode));
   return out;
 }
 

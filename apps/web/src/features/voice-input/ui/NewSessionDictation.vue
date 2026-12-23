@@ -85,7 +85,7 @@ onBeforeUnmount(end);
 
 <template>
   <VoiceModeStrip v-if="capturing" ref="strip" scope="new-session" :mode="recording ? 'record' : 'prepare'"
-    :status="t(recording ? 'chat.recording' : talk.recognising.value ? 'voice.recognising' : 'voice.loadingModel')"
+    :status="t(recording ? 'chat.recording' : talk.recognising.value ? 'voice.recognising' : talk.loadingModel.value ? 'voice.loadingModel' : 'voice.startingMic')"
     @discard="dismiss" @stop="talk.letGo" />
   <SpeechActionButton v-else dictation class="prompt-voice-action" :class="{ 'prompt-voice-unavailable': blocked }"
     :label="t('chat.dictate')" :disabled="disabled" :reason="blocked" data-testid="new-session-dictate" @activate="start" />

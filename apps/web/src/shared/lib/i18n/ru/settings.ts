@@ -350,6 +350,10 @@ export const settings: Translation<typeof en> = {
       description: 'Подставляется в форму новой сессии. Пусто — значение выбирает сам агент.',
       placeholder: 'по умолчанию',
     },
+    sessionsFocusMode: {
+      label: 'Режим фокуса',
+      description: 'Скрывать рассуждения модели в чате, оставляя ответы, вопросы и краткие сводки инструментов. Переключается командой /focus.',
+    },
     sessionsWorktreeBase: {
       label: 'Базовая ветка новых worktree',
       description: 'Ветка, от которой создаются New worktree… и berth worktree, предварительно полученная из origin. Пары имени проекта и ветки: my-app=develop. Проект, которого нет в списке, создаётся от первой найденной из develop, main и master.',

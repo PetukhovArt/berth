@@ -552,7 +552,7 @@ impl Daemon {
                         self.acp_refresh_catalog(&agent_id, &live);
                     }
                     let session = params.get("sessionId").and_then(Value::as_str);
-                    if let Some(options) = map::config_option_update(&params).filter(|_| {
+                    if let Some(mut options) = map::config_option_update(&params).filter(|_| {
                         !context::is_durable(&live.provider_id)
                             || live
                                 .current_session_id()
@@ -560,6 +560,7 @@ impl Daemon {
                     }) {
                         let moved = {
                             let mut state = live.state.lock().unwrap();
+                            map::preserve_model_efforts(&mut options, &state.options);
                             let moved = map::moved_mode(&state.options, &options);
                             let before = context::model(&state).map(str::to_owned);
                             state.options = options;

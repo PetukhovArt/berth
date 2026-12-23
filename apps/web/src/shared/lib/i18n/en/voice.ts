@@ -17,6 +17,7 @@ export const voice = {
   downloading: 'Downloading {name}: {percent}% of {total} MB',
   verifying: 'Verifying {name}…',
   loadingModel: 'Loading speech model from disk…',
+  startingMic: 'Starting microphone…',
   recognising: 'Recognising speech…',
   cleanupSkipped: 'Transcript cleanup skipped ({reason}); kept raw transcript',
   issue: {

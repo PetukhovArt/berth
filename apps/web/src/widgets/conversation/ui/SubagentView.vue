@@ -8,6 +8,7 @@ import ChatComposer from './ChatComposer.vue';
 import ChatStates from './ChatStates.vue';
 import { useChatColumn } from '../model/chatColumn';
 import { chatBlocks } from '../model/chatBlocks';
+import { chatFocusMode } from '../model/chatFocus';
 import { durationLabel } from '../model/duration';
 import ChatFeed from './ChatFeed.vue';
 
@@ -59,7 +60,7 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 const running = computed(() => props.agent.state === 'running');
-const blocks = computed(() => chatBlocks(messages.value));
+const blocks = computed(() => chatBlocks(messages.value, { focusMode: chatFocusMode.value }));
 const nested = computed(() => new Map(deriveSubagents(messages.value, running.value).all.map((entry) => [entry.callId, entry])));
 const seconds = computed(() => subagentSeconds(props.agent, props.now));
 let generation = 0;

@@ -416,15 +416,12 @@ function onKey(event: KeyboardEvent) {
   gap: var(--vr-space-1);
 }
 
-.node[data-cursor='true'] {
-  background: var(--vr-color-nav-hover);
-}
-
 .node[data-selected='true'] {
   background: var(--vr-color-nav-active);
 }
 
 .tree:focus-visible .node[data-cursor='true'] {
+  background: var(--vr-color-nav-hover);
   box-shadow: inset 0 0 0 1px var(--vr-color-accent);
 }
 
@@ -536,8 +533,10 @@ function onKey(event: KeyboardEvent) {
   }
 }
 
-.toggle:hover {
-  background: var(--vr-color-nav-hover);
+@media (hover: hover) {
+  .node:not(.custom):hover {
+    background: var(--vr-color-nav-hover);
+  }
 }
 
 .chevron {
@@ -586,7 +585,7 @@ function onKey(event: KeyboardEvent) {
   align-items: center;
 }
 
-.node[data-cursor='true'] .node-actions {
+.tree:focus-visible .node[data-cursor='true'] .node-actions {
   opacity: 1;
 }
 </style>

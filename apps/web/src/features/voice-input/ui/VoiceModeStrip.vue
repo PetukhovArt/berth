@@ -2,7 +2,7 @@
 import { computed, useTemplateRef } from 'vue';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { Mic, MicOff, Square, X } from '../../../shared/ui/icons';
+import { ArrowUp, Mic, MicOff, Square, X } from '../../../shared/ui/icons';
 import { VButton, VProgressBar, vTooltip, VIconButton } from '../../../shared/ui/kit';
 
 const props = defineProps<{
@@ -15,6 +15,7 @@ const props = defineProps<{
   listening?: boolean;
   muted?: boolean;
   interim?: string;
+  canSend?: boolean;
 }>();
 const modeLabel = computed(() => props.mode === 'record' ? t('chat.dictationBand') : t('chat.voiceBand'));
 const dismissLabel = computed(() => props.mode === 'record' ? t('chat.discardRecording')
@@ -25,7 +26,7 @@ const muteLabel = computed(() => {
   return key ? `${label} (${key})` : label;
 });
 const testId = (suffix: string) => `${props.scope ?? 'chat'}-${suffix}`;
-const emit = defineEmits<{ stop: []; discard: []; mute: [] }>();
+const emit = defineEmits<{ stop: []; send: []; discard: []; mute: [] }>();
 const stop = useTemplateRef<{ $el: HTMLElement }>('stop');
 const dismiss = useTemplateRef<{ $el: HTMLElement }>('dismiss');
 defineExpose({ focusStop: () => (stop.value ?? dismiss.value)?.$el.focus() });
@@ -63,6 +64,10 @@ const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5,
         ref="stop" v-tooltip="t('chat.finishRecording')" class="voice-key" severity="danger" text size="small"
         :aria-label="t('chat.finishRecording')" :data-testid="testId('record-stop')" @click="emit('stop')"
       ><template #icon><Square :size="12" fill="currentColor" /></template></VButton>
+      <VButton
+        v-if="canSend" v-tooltip="t('chat.sendRecording')" class="voice-key send-recorded" text size="small"
+        :aria-label="t('chat.sendRecording')" :data-testid="testId('record-send')" @click="emit('send')"
+      ><template #icon><ArrowUp :size="14" /></template></VButton>
     </template>
     <template v-else-if="mode === 'live'">
       <VIconButton
@@ -76,7 +81,7 @@ const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5,
       ><template #icon><MicOff v-if="muted" :size="14" /><Mic v-else :size="14" /></template></VIconButton>
     </template>
   </div>
-  <div v-if="mode === 'live' && interim && !muted" class="interim vr-truncate" v-tooltip.top="interim">{{ interim }}</div>
+  <div v-if="interim && (mode !== 'live' || !muted)" class="interim" :class="{ 'vr-truncate': mode === 'live', 'interim-record': mode !== 'live' }" v-tooltip.top="mode === 'live' ? interim : undefined" :data-testid="testId('voice-interim')">{{ interim }}</div>
 </template>
 
 <style scoped>
@@ -160,6 +165,16 @@ const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5,
   margin: var(--vr-space-1) var(--vr-space-3) 0;
   font-size: var(--vr-font-size-label);
   font-style: italic;
+}
+
+.interim-record {
+  margin: var(--vr-space-1) var(--vr-space-3) var(--vr-space-2);
+  font-style: normal;
+  color: var(--vr-theme-chat-text, var(--vr-color-text));
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  max-height: 4.2em;
+  overflow-y: auto;
 }
 
 .dot {

@@ -4,10 +4,11 @@ import { ChevronDown, X } from '../../../shared/ui/icons';
 import { getClaudeProfileStatus, isClaudeProfile } from '../../../shared/api/providers';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { VButton, VPopover, VProgressBar, vTooltip, VIconButton } from '../../../shared/ui/kit';
-import { hasReportedLimit, useSubscriptionLimits, type LimitWindow } from '../model/limits';
+import { hasReportedLimit, limitDurationLabel, useSubscriptionLimits, type LimitWindow } from '../model/limits';
 
 const { t, formatNumber, formatDate } = useI18n();
-const props = defineProps<{ provider: string | null | undefined; placement: 'inline' | 'option' | 'selected' | 'compact' | 'meter'; view?: 'auto' | 'summary' | 'table'; model?: string; contextMissing?: boolean }>();
+const props = defineProps<{ provider: string | null | undefined; placement: 'inline' | 'option' | 'selected' | 'compact' | 'meter'; view?: 'auto' | 'summary' | 'table'; model?: string; contextMissing?: boolean; iconOnly?: boolean; externalDetails?: boolean }>();
+const emit = defineEmits<{ openDetails: [] }>();
 const titleId = useId();
 const detailsOpen = shallowRef(false);
 const chip = useTemplateRef<HTMLElement>('quotaChip');
@@ -15,12 +16,21 @@ const details = useTemplateRef<HTMLElement>('details');
 const closeButton = useTemplateRef<{ $el: HTMLElement }>('quotaClose');
 let anchor: HTMLElement | null = null;
 function toggleQuota(event: MouseEvent) {
+  if (props.externalDetails) {
+    event.stopPropagation();
+    emit('openDetails');
+    return;
+  }
   const trigger = event.currentTarget as HTMLElement;
   popover.value?.toggle(event);
   anchor = trigger;
 }
 const triggerButton = () => chip.value?.querySelector<HTMLButtonElement>('.quota-number');
 function open() {
+  if (props.externalDetails) {
+    emit('openDetails');
+    return true;
+  }
   const trigger = triggerButton();
   if (!trigger?.getClientRects().length) return false;
   anchor = trigger;
@@ -94,18 +104,7 @@ const summaryRows = computed(() => groupRows.value.map(group => {
   });
   return { id: group.id, title: group.title, row };
 }));
-const duration = (row: LimitWindow) => {
-  switch (row.durationMinutes) {
-    case 0: return t('chat.subscriptionLimits.unknownPeriod');
-    case 300: return t('chat.subscriptionLimits.fiveHours');
-    case 1440: return t('chat.subscriptionLimits.oneDay');
-    case 10080: return t('chat.subscriptionLimits.sevenDays');
-    case 43200: return t('chat.subscriptionLimits.month');
-    default: return row.durationMinutes % 60 === 0
-      ? t('chat.subscriptionLimits.hours', { n: row.durationMinutes / 60 })
-      : t('chat.subscriptionLimits.minutes', { n: row.durationMinutes });
-  }
-};
+const duration = (row: LimitWindow) => limitDurationLabel(row, t);
 const shortDuration = (row: LimitWindow) => row.durationMinutes === 10080
   ? t('chat.subscriptionLimits.weekShort')
   : duration(row);
@@ -221,7 +220,7 @@ const source = computed(() => {
         </svg>
         <span v-if="combinedUnknown">{{ t('chat.quick.usageUnknown') }}</span>
         <span v-else-if="!glance.length" class="glance-empty">—</span>
-        <span v-else class="glance-values">
+        <span v-else-if="!(iconOnly && glanceRings.some(Boolean))" class="glance-values">
           <span v-for="pool in glance" :key="pool.group ?? ''" class="glance-pool">
             <span v-if="glance.length > 1" class="glance-name">{{ pool.label }}:</span>
             <span v-for="(entry,i) in pool.entries" :key="i" class="glance-entry"><span>{{ entry.label }}</span><b class="window" :data-tone="entry.tone">{{ entry.text }}</b></span>
@@ -320,7 +319,7 @@ const source = computed(() => {
         @click="toggleQuota"
       />
     </template>
-    <VPopover ref="popover" append-to="body" :aria-labelledby="titleId" @show="focusDetails" @hide="onDetailsHide">
+    <VPopover v-if="!externalDetails" ref="popover" append-to="body" :aria-labelledby="titleId" @show="focusDetails" @hide="onDetailsHide">
       <div ref="details" class="details" data-testid="quota-details" @keydown.esc.stop.prevent="closeQuota">
         <div class="quota-heading">
           <b :id="titleId">{{ t('chat.subscriptionLimits.title') }}</b>
@@ -344,7 +343,7 @@ const source = computed(() => {
 <style scoped>
 .quota { display: flex; flex-wrap: wrap; align-items: center; flex: 0 1 auto; min-width: 0; gap: var(--vr-space-1); }
 .quota[data-placement='meter'] { display: flex; max-width: 100%; }
-.quota .glance { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 24px; padding: 2px 3px; border: 0; border-radius: 4px; background: transparent; cursor: pointer; color: var(--vr-color-text-muted); font: inherit; font-size: var(--vr-font-size-xs); line-height: 1.3; text-align: start; font-variant-numeric: tabular-nums; }
+.quota .glance { display: inline-flex; align-items: center; justify-content: center; gap: 5px; max-width: 100%; min-width: 24px; min-height: 24px; padding: 2px 3px; border: 0; border-radius: 4px; background: transparent; cursor: pointer; color: var(--vr-color-text-muted); font: inherit; font-size: var(--vr-font-size-xs); line-height: 1.3; text-align: start; font-variant-numeric: tabular-nums; }
 .glance:hover, .glance:focus-visible { background: var(--vr-color-surface-muted); color: var(--vr-color-text); }
 .glance:focus-visible { outline: 1px solid var(--vr-color-focus); }
 .glance-ring { flex: 0 0 17px; width: 17px; height: 17px; }

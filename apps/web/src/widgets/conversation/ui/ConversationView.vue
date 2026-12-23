@@ -13,6 +13,7 @@ import { agentLogFor } from '../../../shared/model/agentLog';
 import { useDock } from '../../../shared/model/dock';
 import { view } from '../../../shared/model/nav';
 import { chatBlocks, type ChatBlock } from '../model/chatBlocks';
+import { chatFocusMode } from '../model/chatFocus';
 import { sessionActivities } from '../model/sessionActivities';
 import { forwardSlashes } from '../../../shared/lib/homePath';
 import { COLUMN_EDGES, COLUMN_GUTTER, useChatColumn, type ColumnEdge } from '../model/chatColumn';
@@ -156,7 +157,7 @@ watch(activityTarget, (shown) => {
   if (!shown) activityOpen.value = false;
 });
 const blocks = computed(() => {
-  const ordered = chatBlocks(messages.value);
+  const ordered = chatBlocks(messages.value, { focusMode: chatFocusMode.value });
   const rows = ordered.filter((block) => block.type !== 'subagents');
   if (!activityCount.value || activityTarget.value) return rows;
   const agentGroup = ordered.findLastIndex((block) => block.type === 'subagents');
@@ -178,14 +179,19 @@ const notes = shallowRef<FeedNote[]>([]);
 let noteId = 0;
 const find = useChatFind(scroller, () => blocks.value, () => panelVisible.value, acp ? {
   search: async (query, cancelled) => {
-    const matches = (await acp.search(query, cancelled)).map((seq) => `acp:${seq}`);
+    const hiddenThoughts = chatFocusMode.value
+      ? new Set(acp.items.value.filter((row) => 'Thought' in row.item).map((row) => row.seq))
+      : null;
+    const matches = (await acp.search(query, cancelled))
+      .filter((seq) => !hiddenThoughts?.has(seq))
+      .map((seq) => `acp:${seq}`);
     const term = query.toLocaleLowerCase();
     const terminalMatches = liveMessages.value.filter((message) => !message.key.startsWith('acp:') &&
       [message.text, message.tool, message.markdown].some((text) => text?.toLocaleLowerCase().includes(term)));
     return [...terminalMatches.map((message) => message.key), ...matches];
   },
   reveal: (key, query, cancelled) => key.startsWith('acp:') ? seekAcp(key, [query], cancelled) : reveal(key, [query], cancelled),
-  change: () => acp.change.value,
+  change: () => acp.change.value * 2 + (chatFocusMode.value ? 1 : 0),
 } : undefined);
 const findBar = useTemplateRef<InstanceType<typeof ChatFindBar>>('findBar');
 const openedCall = shallowRef<string | null>(null);

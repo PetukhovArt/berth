@@ -7,7 +7,7 @@ import type { ContextFill } from '../model/berth';
 const HIGH_PERCENT = 75;
 const FULL_PERCENT = 90;
 
-const props = defineProps<{ fill: ContextFill | null; interactive?: boolean; bar?: boolean; compact?: boolean }>();
+const props = defineProps<{ fill: ContextFill | null; interactive?: boolean; bar?: boolean; compact?: boolean; iconOnly?: boolean }>();
 const { t, formatNumber } = useI18n();
 
 const valid = computed(() => props.fill && Number.isFinite(props.fill.used) && props.fill.used >= 0 && Number.isFinite(props.fill.size) && props.fill.size > 0 ? props.fill : null);
@@ -35,10 +35,10 @@ const tooltip = computed(() => {
 
 <template>
   <template v-if="interactive">
-    <VButton ref="ctxButton" type="button" unstyled class="context-meter context-trigger" :data-tone="valid ? tone : undefined" :data-unknown="!valid || undefined"
+    <VButton ref="ctxButton" type="button" unstyled class="context-meter context-trigger" :class="{ 'icon-only': iconOnly }" :data-tone="valid ? tone : undefined" :data-unknown="!valid || undefined"
       v-tooltip="tooltip" aria-haspopup="dialog" :aria-label="tooltip" :aria-controls="detailOpen ? detailId : undefined" :aria-expanded="detailOpen" data-testid="composer-context" @click="popover?.toggle($event)" @keydown.esc="popover?.hide()">
       <span class="ring" :style="{ '--context-fill': percent + '%' }" aria-hidden="true" />
-      <strong>{{ valid ? share : '—' }}</strong>
+      <strong v-if="!iconOnly">{{ valid ? share : '—' }}</strong>
     </VButton>
     <VPopover ref="ctxDetails" :aria-label="t('chat.quick.context')" @show="didOpen" @hide="detailOpen = false">
       <div :id="detailId" ref="detail" class="context-details" tabindex="-1" data-testid="composer-context-detail" @keydown.esc.stop.prevent="closeDetail">{{ tooltip }}</div>
@@ -63,7 +63,9 @@ const tooltip = computed(() => {
   white-space: nowrap;
 }
 
-.context-trigger { box-sizing: border-box; padding: 2px 3px; margin: 0; min-height: 24px; color: var(--vr-color-text-muted); background: transparent; border: 0; font-family: inherit; border-radius: 4px; cursor: pointer; }
+.context-trigger { box-sizing: border-box; padding: 2px 3px; margin: 0; min-width: 24px; min-height: 24px; justify-content: center; color: var(--vr-color-text-muted); background: transparent; border: 0; font-family: inherit; border-radius: 4px; cursor: pointer; }
+.context-trigger.icon-only { gap: 0; padding: 2px; }
+.context-trigger.icon-only .ring { width: 16px; }
 .context-trigger:hover, .context-trigger:focus-visible { background: var(--vr-color-surface-muted); color: var(--vr-color-text); }
 .context-trigger:focus-visible { outline: 1px solid var(--vr-color-focus); }
 .context-trigger strong { color: var(--vr-color-text); font-weight: 600; }

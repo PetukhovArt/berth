@@ -33,6 +33,7 @@ export const commands: Translation<typeof en> = {
     chatZoomIn: 'Увеличить текст чата',
     chatZoomOut: 'Уменьшить текст чата',
     chatZoomReset: 'Сбросить размер текста чата',
+    chatToggleFocus: 'Переключить режим фокуса в чате',
     agentsQuickOpen: 'Быстрый переход к сессии, MR или задаче',
     agentsNewSession: 'Новая сессия в активном worktree',
     inboxNextWaiting: 'Открыть следующую сессию, где нужны вы',

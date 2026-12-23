@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, shallowRef, useTemplateRef, watch } from 'vue';
-import { MessageSquare, TriangleAlert } from '../../../shared/ui/icons';
-import { VButton, VMessage, VTag, vTooltip } from '../../../shared/ui/kit';
+import { computed, shallowRef, useId, useTemplateRef, watch } from 'vue';
+import { ChevronDown, ChevronUp, MessageSquare, TriangleAlert } from '../../../shared/ui/icons';
+import { VButton, VIconButton, VMessage, VTag, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { allowRequest, alwaysAllowRequest, answerFeedbackForm, chooseOption, denyRequest, feedbackText, isYesNoPermission, offersAlways, type AcpAnswers, type FeedbackRequest, type SessionRef } from '../../../entities/session';
 import type { FeedNote } from '../model/feedNotes';
@@ -25,6 +25,8 @@ const inFlight = shallowRef<string | null>(null);
 const locked = computed(() => inFlight.value === requestKey.value);
 const formKey = computed(() => JSON.stringify([props.session, requestKey.value]));
 const delivery = shallowRef<{ status: 'sending' | 'sent' | 'failed' }>();
+const collapsed = shallowRef(false);
+const formId = useId();
 const formLocked = computed(() => delivery.value?.status === 'sending' || delivery.value?.status === 'sent');
 const pendingCount = computed(() => props.request.pending_count ?? 1);
 
@@ -33,6 +35,7 @@ watch(requestKey, () => {
 });
 watch(formKey, () => {
   delivery.value = undefined;
+  collapsed.value = false;
 }, { flush: 'sync' });
 
 async function submitForm(answers: AcpAnswers) {
@@ -44,7 +47,10 @@ async function submitForm(answers: AcpAnswers) {
   try {
     await answerFeedbackForm(agent, answers, props.request.request_id);
   } catch {
-    if (delivery.value === attempt) delivery.value = { status: 'failed' };
+    if (delivery.value === attempt) {
+      delivery.value = { status: 'failed' };
+      collapsed.value = false;
+    }
     return;
   }
   if (delivery.value === attempt) delivery.value = { status: 'sent' };
@@ -93,11 +99,14 @@ useDigitKeys(card, () => props.panelId, (index) => {
       <TriangleAlert v-else :size="16" class="icon" />
       <span>{{ form ? t('feedback.asks', { agent: agentLabel }) : feedbackText(request) }}</span>
       <VTag v-if="pendingCount > 1" class="queue-count" :value="`1 / ${pendingCount}`" severity="secondary" data-testid="feedback-queue-count" />
+      <VIconButton v-if="form" class="question-toggle" :label="t(collapsed ? 'feedback.expandQuestions' : 'feedback.collapseQuestions')" :aria-expanded="!collapsed" :aria-controls="formId" data-testid="question-toggle" @click="collapsed = !collapsed">
+        <template #icon><component :is="collapsed ? ChevronDown : ChevronUp" :size="16" aria-hidden="true" /></template>
+      </VIconButton>
     </h3>
-    <p v-if="form && place" class="sub">{{ place }}</p>
+    <p v-if="form && place && !collapsed" class="sub">{{ place }}</p>
     <code v-if="!form && code" class="code mono" data-testid="feedback-detail">{{ code }}</code>
     <p v-if="!form && (place || request.kind === 'Question')" class="sub">{{ [place ? t('feedback.place', { place }) : '', request.kind === 'Question' ? t('feedback.asks', { agent: agentLabel }) : ''].filter(Boolean).join(' · ') }}</p>
-    <QuestionForm v-if="form" :key="formKey" :form="form" :typed="questions === 'typed'" :locked="formLocked" :sending="delivery?.status === 'sending'" :sent="delivery?.status === 'sent'" :panel-id="panelId" @submit="submitForm">
+    <QuestionForm v-if="form" v-show="!collapsed" :key="formKey" :id="formId" :form="form" :typed="questions === 'typed'" :locked="formLocked" :sending="delivery?.status === 'sending'" :sent="delivery?.status === 'sent'" :panel-id="panelId" @submit="submitForm">
       <template #context>
         <p v-if="introduction" class="introduction">{{ introduction }}</p>
         <code v-if="code" class="code mono" data-testid="feedback-detail">{{ code }}</code>
@@ -172,6 +181,11 @@ useDigitKeys(card, () => props.panelId, (index) => {
 .icon {
   flex: none;
   color: var(--vr-status-feedback);
+}
+
+.question-toggle {
+  flex: none;
+  margin-inline-start: auto;
 }
 
 .queue-count {

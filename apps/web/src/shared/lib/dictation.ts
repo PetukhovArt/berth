@@ -18,6 +18,7 @@ interface Recognition {
   continuous: boolean;
   interimResults: boolean;
   onstart: (() => void) | null;
+  onaudiostart?: (() => void) | null;
   onresult: ((event: RecognitionEvent) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
@@ -29,6 +30,8 @@ type RecognitionCtor = new () => Recognition;
 
 const MIN_HOLD_MS = 400;
 const PAUSE_MS = 1600;
+const START_TIMEOUT_MS = 8000;
+const STOP_TIMEOUT_MS = 1800;
 
 function recognitionCtor(): RecognitionCtor | null {
   const scope = window as unknown as { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor };
@@ -65,57 +68,136 @@ const browserEngine: DictationEngine = {
       return { stop: () => undefined, abort: () => undefined };
     }
     const recognition = new Ctor();
-    let finalText = '';
-    let interim = '';
+    let committedFinal = '';
+    let sessionFinal = '';
+    let sessionInterim = '';
+    let lastTranscript = '';
     let stopped = false;
+    let started = false;
+    let ended = false;
     let failure: HoldToTalkIssue | null = null;
+    let startTimer: ReturnType<typeof setTimeout> | undefined;
     let pauseTimer: ReturnType<typeof setTimeout> | undefined;
+    let stopTimer: ReturnType<typeof setTimeout> | undefined;
+    const combined = () => [committedFinal, sessionFinal, sessionInterim].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+    const markListening = () => {
+      if (ended || started) return;
+      started = true;
+      clearTimeout(startTimer);
+      events.listening?.();
+    };
+    const finishOnce = () => {
+      if (ended) return;
+      ended = true;
+      clearTimeout(startTimer);
+      clearTimeout(pauseTimer);
+      clearTimeout(stopTimer);
+      recognition.onstart = null;
+      recognition.onaudiostart = null;
+      recognition.onend = null;
+      recognition.onresult = null;
+      recognition.onerror = null;
+      events.end(combined() || lastTranscript, failure);
+    };
     recognition.lang = speechLang();
     recognition.continuous = true;
     recognition.interimResults = true;
-    recognition.onstart = () => events.listening?.();
+    recognition.onstart = markListening;
+    recognition.onaudiostart = markListening;
     recognition.onresult = (e) => {
+      markListening();
       events.speech();
-      let next = '';
-      for (let i = e.resultIndex; i < e.results.length; i += 1) {
-        const result = e.results[i]!;
-        if (result.isFinal) finalText = (finalText + ' ' + result[0].transcript).trim();
-        else next += result[0].transcript;
+      let nextFinal = '';
+      let nextInterim = '';
+      for (let i = 0; i < e.results.length; i += 1) {
+        const result = e.results[i];
+        const piece = result?.[0]?.transcript?.trim() ?? '';
+        if (!piece) continue;
+        if (result?.isFinal) nextFinal = (nextFinal + ' ' + piece).trim();
+        else nextInterim = (nextInterim + ' ' + piece).trim();
       }
-      interim = next;
-      events.interim((finalText + ' ' + interim).trim());
+      sessionFinal = nextFinal;
+      sessionInterim = nextInterim;
+      const text = combined();
+      if (text) lastTranscript = text;
+      events.interim(text || lastTranscript);
       if (!options.handsFree) return;
       clearTimeout(pauseTimer);
       pauseTimer = setTimeout(() => {
-        if (stopped || !(finalText || interim)) return;
+        if (stopped || !text) return;
         stopped = true;
-        recognition.stop();
+        try { recognition.stop(); } catch { finishOnce(); }
+        stopTimer = setTimeout(finishOnce, STOP_TIMEOUT_MS);
       }, PAUSE_MS);
     };
     recognition.onerror = (e) => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') failure = 'denied';
-      else if (e.error !== 'no-speech' && e.error !== 'aborted') failure = 'failed';
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        failure = 'denied';
+        finishOnce();
+      } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
+        failure = 'failed';
+      }
     };
     recognition.onend = () => {
-      if (!stopped && !failure) return recognition.start();
-      clearTimeout(pauseTimer);
-      events.end((finalText + ' ' + interim).trim(), failure);
+      if (!stopped && !failure && !ended) {
+        if (sessionFinal) committedFinal = (committedFinal + ' ' + sessionFinal).trim();
+        else if (sessionInterim) committedFinal = (committedFinal + ' ' + sessionInterim).trim();
+        sessionFinal = '';
+        sessionInterim = '';
+        try {
+          recognition.start();
+          return;
+        } catch {
+          finishOnce();
+          return;
+        }
+      }
+      finishOnce();
     };
+    startTimer = setTimeout(() => {
+      if (started || ended) return;
+      failure = 'failed';
+      try { recognition.abort(); } catch {}
+      finishOnce();
+    }, START_TIMEOUT_MS);
     try {
       recognition.start();
     } catch {
+      clearTimeout(startTimer);
       recognition.onend = null;
-      queueMicrotask(() => events.end('', 'failed'));
+      queueMicrotask(() => {
+        if (!ended) {
+          ended = true;
+          events.end('', 'failed');
+        }
+      });
     }
     return {
       stop: () => {
+        if (ended) return;
         stopped = true;
-        recognition.stop();
+        clearTimeout(startTimer);
+        clearTimeout(pauseTimer);
+        clearTimeout(stopTimer);
+        stopTimer = setTimeout(finishOnce, STOP_TIMEOUT_MS);
+        try {
+          recognition.stop();
+        } catch {
+          finishOnce();
+        }
       },
       abort: () => {
+        ended = true;
+        stopped = true;
+        clearTimeout(startTimer);
         clearTimeout(pauseTimer);
+        clearTimeout(stopTimer);
+        recognition.onstart = null;
+        recognition.onaudiostart = null;
         recognition.onend = null;
-        recognition.abort();
+        recognition.onresult = null;
+        recognition.onerror = null;
+        try { recognition.abort(); } catch {}
       },
     };
   },

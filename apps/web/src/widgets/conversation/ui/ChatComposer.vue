@@ -17,6 +17,7 @@ import { useDock } from '../../../shared/model/dock';
 import { openSettings } from '../../../shared/model/nav';
 import { isAvailable, showViewInActivePanel } from '../../../features/session-view-switch';
 import { useClock } from '../model/clock';
+import { parseFocusCommand, setChatFocusMode, toggleChatFocusMode, type FocusCommand } from '../model/chatFocus';
 import { registerChatVoice } from '../model/chatVoiceCommands';
 import { claimVoiceMic, SpeechActionButton, VoiceModeStrip } from '../../../features/voice-input';
 import { useVoiceLoop } from '../model/useVoiceLoop';
@@ -24,6 +25,7 @@ import { useMention } from '../model/useMention';
 import { useComposerResize } from '../model/useComposerResize';
 import { promptSkillAtCursor, promptSkillParts, type PromptPart } from '../model/promptSkills';
 import OptionPicker from './OptionPicker.vue';
+import ModelUsagePicker from './ModelUsagePicker.vue';
 import ChatToolsOverlay from './ChatToolsOverlay.vue';
 import McpPicker from './McpPicker.vue';
 import ExtensionsPanel from './ExtensionsPanel.vue';
@@ -130,7 +132,7 @@ const input = useTemplateRef<{ $el: HTMLTextAreaElement }>('input');
 const inputId = useId();
 const resize = useComposerResize(input);
 const slashList = useTemplateRef<HTMLElement>('slashList');
-const modelPicker = useTemplateRef<InstanceType<typeof OptionPicker>>('modelPicker');
+const modelPicker = useTemplateRef<InstanceType<typeof ModelUsagePicker>>('modelPicker');
 const effortPicker = useTemplateRef<InstanceType<typeof OptionPicker>>('effortPicker');
 const modePicker = useTemplateRef<InstanceType<typeof OptionPicker>>('modePicker');
 const mcpPicker = useTemplateRef<InstanceType<typeof McpPicker>>('mcpPicker');
@@ -185,6 +187,40 @@ async function handOffQuotaFocus() {
 }
 watch([quotaPlacement, quotaProvider, effectiveQuotaModel], handOffQuotaFocus);
 const effortOption = computed(() => props.options.find((option) => option.category === 'ThoughtLevel'));
+const orchestratorPlannerOption = computed(() => props.options.find((option) => option.id === 'orchestrator_planner'));
+const orchestratorExecutorOption = computed(() => props.options.find((option) => option.id === 'orchestrator_executor'));
+let pendingEffort: { model: string; effort: string; timer: ReturnType<typeof setTimeout> } | null = null;
+function clearPendingEffort() {
+  if (!pendingEffort) return;
+  clearTimeout(pendingEffort.timer);
+  pendingEffort = null;
+}
+onBeforeUnmount(clearPendingEffort);
+function onPickModelEffort(modelValue: string, effortValue?: string) {
+  const option = modelOption.value;
+  if (!option) return;
+  clearPendingEffort();
+  if (effortValue !== undefined) {
+    pendingEffort = {
+      model: modelValue,
+      effort: effortValue,
+      timer: setTimeout(clearPendingEffort, 5000),
+    };
+  }
+  emit('option', option.id, modelValue);
+}
+function onPickEffort(effortValue: string) {
+  const option = effortOption.value;
+  if (option) emit('option', option.id, effortValue);
+}
+watch([() => modelOption.value?.current, effortOption], ([currentModel, effOpt]) => {
+  if (!pendingEffort || !effOpt || currentModel !== pendingEffort.model) return;
+  const target = pendingEffort.effort;
+  clearPendingEffort();
+  if (effOpt.choices.some((c) => c.value === target) && effOpt.current !== target) {
+    emit('option', effOpt.id, target);
+  }
+});
 const optionsPending = computed(() => !!acpAgentId.value && props.caps == null);
 const modelFallback = computed(() => [props.modelChip, t(optionsPending.value ? 'chat.quick.optionsPending' : 'chat.quick.modelUnavailable')].filter(Boolean).join(' · '));
 const modeOption = computed(() => props.options.find((option) => option.category === 'Mode'));
@@ -237,8 +273,9 @@ const voice = useVoiceLoop({
 const talk = useHoldToTalk({
   onSend: async (text) => {
     if (!voice.active.value) {
+      const shouldSend = sendAfterDictation;
       insertDictated(text);
-      if (sendAfterDictation) void sendDraft();
+      if (shouldSend) void sendDraft();
       return;
     }
     voice.sent();
@@ -376,7 +413,7 @@ const download = computed(() => {
 const preparationStatus = computed(() => {
   const dl = download.value;
   if (dl) return dl.verifying ? t('voice.verifying', { name: dl.name }) : t('voice.downloading', { name: dl.name, percent: dl.percent, total: dl.totalMb });
-  return t(talk.downloadingModel.value ? 'voice.issue.downloading' : 'voice.loadingModel');
+  return t(talk.downloadingModel.value ? 'voice.issue.downloading' : talk.loadingModel.value ? 'voice.loadingModel' : 'voice.startingMic');
 });
 const listening = computed(() => voice.active.value && !voice.muted.value && voice.phase.value === 'listen' && talk.ready.value);
 const voiceStatus = computed(() => {
@@ -407,6 +444,7 @@ onBeforeUnmount(() => clearTimeout(noticeTimer));
 
 const reloading = shallowRef(false);
 const DIRECT_ACTIONS: Readonly<Record<string, SlashAction>> = {
+  focus: 'focus',
   diff: 'diff',
   mcp: 'mcp',
   settings: 'settings',
@@ -426,6 +464,7 @@ const DIRECT_ACTIONS: Readonly<Record<string, SlashAction>> = {
 function actionOf(name: string | undefined): SlashAction | undefined {
   const key = name?.trim().replace(/\s+/g, ' ').toLowerCase();
   if (!key) return undefined;
+  if (key === 'focus') return 'focus';
   const fromList = visibleCommands.value.find((command) => command.name.toLowerCase() === key)?.action;
   if (fromList) {
     if (fromList === 'mcp' && !props.mcp.length) return undefined;
@@ -443,7 +482,21 @@ function actionOf(name: string | undefined): SlashAction | undefined {
   return fallback;
 }
 
+function applyFocusCommand(command: FocusCommand) {
+  draft.value = '';
+  if (command.kind === 'invalid') {
+    say(t('chat.slash.focus.usage'), BLOCKED_NOTICE_MS);
+    return;
+  }
+  const enabled = command.kind === 'toggle' ? toggleChatFocusMode() : setChatFocusMode(command.enabled);
+  say(t(enabled ? 'chat.slash.focus.on' : 'chat.slash.focus.off'), NOTICE_MS);
+}
+
 async function runAction(action: SlashAction) {
+  if (action === 'focus') {
+    applyFocusCommand({ kind: 'toggle' });
+    return;
+  }
   if (action === 'reload') {
     await reload();
     return;
@@ -453,14 +506,17 @@ async function runAction(action: SlashAction) {
   if (action === 'diff' && diffAvailable.value) showViewInActivePanel('diff');
   else if (action === 'mcp') mcpPicker.value?.open();
   else if (action === 'model') modelPicker.value?.open();
-  else if (action === 'effort') effortPicker.value?.open();
+  else if (action === 'effort') {
+    if (modelPicker.value) modelPicker.value.openEffort();
+    else effortPicker.value?.open();
+  }
   else if (action === 'mode') modePicker.value?.open();
   else if (action === 'settings') openSettings();
   else if (action === 'config') void agentConfigPanel.value?.open();
   else if (action === 'skills') void extensionsPanel.value?.open('skill');
   else if (action === 'plugins') void extensionsPanel.value?.open('plugin');
   else if (action === 'resume') void resumePicker.value?.open();
-  else if (action === 'usage' && !quotaChip.value?.open()) say(t('chat.subscriptionLimits.notReported'), NOTICE_MS);
+  else if (action === 'usage' && !(modelPicker.value?.openUsage() || quotaChip.value?.open())) say(t('chat.subscriptionLimits.notReported'), NOTICE_MS);
 }
 
 async function reload() {
@@ -482,6 +538,11 @@ async function sendDraft() {
   if (capturing.value || draftPending.value || preparingFiles.value) return;
   const submittedDraft = draft.value;
   const text = promptText.value;
+  const focusCommand = parseFocusCommand(text);
+  if (focusCommand) {
+    applyFocusCommand(focusCommand);
+    return;
+  }
   const isSlashCommand = text.startsWith('/');
   const action = actionOf(isSlashCommand ? text.slice(1) : undefined);
   if (action) {
@@ -810,6 +871,12 @@ function toggleDictation() {
   talk.hold();
 }
 
+function stopAndSendDictation() {
+  if (!recording.value && !talk.recognising.value) return;
+  sendAfterDictation = true;
+  talk.letGo();
+}
+
 function cancelPreparation() {
   const model = talk.downloadingModel.value;
   if (voice.active.value) endVoice();
@@ -909,9 +976,9 @@ onDeactivated(() => {
           @keydown="resize.key"
         />
       <VoiceModeStrip v-if="preparingVoice" ref="recordStrip" mode="prepare" :status="preparationStatus" :progress="download && !download.verifying ? download.percent : null" @discard="cancelPreparation" />
-      <VoiceModeStrip v-else-if="recording" ref="recordStrip" mode="record" :status="talkNote" :elapsed="elapsed" @stop="toggleDictation" @discard="discardRecording" />
+      <VoiceModeStrip v-else-if="recording" ref="recordStrip" mode="record" :status="talkNote" :elapsed="elapsed" :can-send="!textOnly" :interim="phone ? talk.transcript.value : undefined" @stop="toggleDictation" @send="stopAndSendDictation" @discard="discardRecording" />
       <VoiceModeStrip v-else-if="voice.active.value" ref="recordStrip" mode="live" :phase="voice.phase.value" :status="voiceStatus" :listening="listening" :muted="voice.muted.value" :interim="talk.transcript.value" @mute="voice.toggleMute" @discard="endVoiceToDraft" @stop="voice.skipSpeech" />
-      <VoiceModeStrip v-else-if="talk.recognising.value" mode="prepare" :status="talkNote" @discard="discardRecording" />
+      <VoiceModeStrip v-else-if="talk.recognising.value" mode="prepare" :status="talkNote" :interim="phone ? talk.transcript.value : undefined" @discard="discardRecording" />
       <ul v-if="slashOpen && !capturing" :id="listId" ref="slashList" class="slash" role="listbox" :aria-label="t(popupKind === 'mention' ? 'chat.mention.list' : 'chat.slash.list')" :data-testid="popupKind === 'mention' ? 'chat-mention-list' : 'chat-slash-list'">
         <li v-for="(item, index) in popupItems" :id="`${listId}-${index}`" :key="item.key" class="slash-item" role="option" :aria-selected="index === active" :data-name="item.key" :data-testid="popupKind === 'mention' ? 'chat-mention-item' : 'chat-slash-item'" @pointerdown.prevent @click="pickItem(item)">
           <span class="slash-name vr-truncate">{{ item.label }}</span>
@@ -984,20 +1051,40 @@ onDeactivated(() => {
           </Teleport>
           <div v-if="modelOption || modelChip || effortOption || optionsPending" v-show="!phone || phoneExpanded" class="inference" role="group"
             :aria-label="t('chat.quick.inferenceSettings')" data-testid="chat-inference-controls">
-            <div v-if="modelOption || modelChip || optionsPending" class="model-slot">
-              <OptionPicker v-if="modelOption" ref="modelPicker" :option="modelOption" :phone="phone || width < 340" kind="model" @pick="(id, value) => emit('option', id, value)" />
-              <VButton v-else type="button" class="unavailable-option" size="small" text severity="secondary" aria-disabled="true"
-                v-tooltip="modelFallback" :aria-label="modelFallback" data-testid="chat-model">
-                <span>{{ modelChip || t('agents.launchChoice.model') }}</span>
-              </VButton>
-            </div>
-            <div v-if="effortOption || optionsPending" class="effort-slot">
-              <OptionPicker v-if="effortOption" ref="effortPicker" :option="effortOption" :phone="phone || width < 340" kind="effort" @pick="(id, value) => emit('option', id, value)" />
-              <VButton v-else type="button" class="unavailable-option" size="small" text severity="secondary" aria-disabled="true"
-                v-tooltip="t('chat.quick.optionsPending')" :aria-label="t('agents.launchChoice.effort') + ' · ' + t('chat.quick.optionsPending')" data-testid="chat-effort">
-                <span>{{ t('agents.launchChoice.effort') }}</span>
-              </VButton>
-            </div>
+            <template v-if="modelOption">
+              <div class="model-slot">
+                <ModelUsagePicker
+                  ref="modelPicker"
+                  :model-option="modelOption"
+                  :effort-option="effortOption"
+                  :orchestrator-planner-option="orchestratorPlannerOption"
+                  :orchestrator-executor-option="orchestratorExecutorOption"
+                  :provider="quotaProvider"
+                  :provider-label="quotaAgent?.acp_provider || quotaAgent?.kind"
+                  :limits="quotaWindows"
+                  :phone="phone"
+                  :narrow="width > 0 && width < 400"
+                  @pick-model-effort="onPickModelEffort"
+                  @pick-effort="onPickEffort"
+                  @pick-option="(id, value) => emit('option', id, value)"
+                />
+              </div>
+            </template>
+            <template v-else>
+              <div v-if="modelChip || optionsPending" class="model-slot">
+                <VButton type="button" class="unavailable-option" size="small" text severity="secondary" aria-disabled="true"
+                  v-tooltip="modelFallback" :aria-label="modelFallback" data-testid="chat-model">
+                  <span>{{ modelChip || t('agents.launchChoice.model') }}</span>
+                </VButton>
+              </div>
+              <div v-if="effortOption || optionsPending" class="effort-slot">
+                <OptionPicker v-if="effortOption" ref="effortPicker" :option="effortOption" :phone="phone || width < 340" kind="effort" @pick="(id, value) => emit('option', id, value)" />
+                <VButton v-else type="button" class="unavailable-option" size="small" text severity="secondary" aria-disabled="true"
+                  v-tooltip="t('chat.quick.optionsPending')" :aria-label="t('agents.launchChoice.effort') + ' · ' + t('chat.quick.optionsPending')" data-testid="chat-effort">
+                  <span>{{ t('agents.launchChoice.effort') }}</span>
+                </VButton>
+              </div>
+            </template>
           </div>
           <Teleport :to="toolsPanel ?? 'body'" :disabled="!toolsPanel">
             <div v-if="modeOption" v-show="toolsPanel" class="permission">
@@ -1009,7 +1096,17 @@ onDeactivated(() => {
           <div v-show="toolsPanel" class="session-tools">
             <CodexProfilePicker v-if="acpAgentId" :key="acpAgentId" :agent-id="acpAgentId" :sending="sending" />
             <Teleport :to="quotaTelemetry ?? 'body'" :disabled="quotaPlacement !== 'meter' || !quotaTelemetry">
-              <SubscriptionLimitChip v-if="!phone || reportedLimits" ref="quotaChip" :provider="quotaProvider" :model="effectiveQuotaModel" :placement="quotaPlacement" :view="limitsView" />
+              <SubscriptionLimitChip
+                v-if="!phone || reportedLimits"
+                ref="quotaChip"
+                :provider="quotaProvider"
+                :model="effectiveQuotaModel"
+                :placement="quotaPlacement"
+                :view="limitsView"
+                :icon-only="!!modelOption && quotaPlacement === 'meter'"
+                :external-details="!!modelOption && quotaPlacement === 'meter'"
+                @open-details="modelPicker?.openUsage()"
+              />
             </Teleport>
             <div v-if="mcp.length && (!phone || showMcp)" class="session-meta">
               <McpPicker ref="mcpPicker" :servers="mcp" :manage="caps?.mcp === 'toggle'" :refresh="refreshMcp" :control="controlMcp" />
@@ -1020,9 +1117,9 @@ onDeactivated(() => {
         <AgentConfigPanel v-if="acpAgentId" ref="agentConfigPanel" :agent-id="acpAgentId" />
         <ResumePicker v-if="!textOnly" ref="resumePicker" :worktree-id="worktreeId" />
         <div class="foot-exec">
-          <div v-if="inlineMeters && (context || quotaPlacement === 'meter')" class="telemetry" :data-context="context ? true : undefined"
+          <div v-if="inlineMeters && (context || modelOption || quotaPlacement === 'meter')" class="telemetry" :data-context="context || modelOption ? true : undefined"
             role="group" :aria-label="t('chat.quick.sessionMeters')" data-testid="composer-meters">
-            <ContextMeter v-if="context" :fill="context" interactive />
+            <ContextMeter v-if="context || modelOption" :fill="context" interactive :icon-only="!!modelOption" />
             <div v-if="quotaPlacement === 'meter'" ref="quotaTelemetry" class="quota-slot"></div>
           </div>
           <div class="tail">
@@ -1427,7 +1524,7 @@ onDeactivated(() => {
   padding: var(--vr-space-3) 14px;
   color: var(--vr-color-text);
   font: inherit;
-  font-size: var(--vr-font-size-sm);
+  font-size: var(--vr-font-size-control);
   line-height: 1.57;
   resize: none;
   background: none;
@@ -1446,7 +1543,7 @@ onDeactivated(() => {
   pointer-events: none;
   color: var(--vr-color-text);
   font: inherit;
-  font-size: var(--vr-font-size-sm);
+  font-size: var(--vr-font-size-control);
   line-height: 1.57;
   white-space: pre-wrap;
   overflow-wrap: break-word;

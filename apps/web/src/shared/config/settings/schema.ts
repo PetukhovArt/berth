@@ -334,6 +334,13 @@ export const SETTINGS = {
     category: 'sessions',
     placeholder: 'settings.def.sessionsDefaultEffort.placeholder',
   },
+  'sessions.focusMode': {
+    type: 'boolean',
+    default: true,
+    label: 'settings.def.sessionsFocusMode.label',
+    description: 'settings.def.sessionsFocusMode.description',
+    category: 'sessions',
+  },
   'sessions.first_view': {
     type: 'enum',
     default: 'chat',

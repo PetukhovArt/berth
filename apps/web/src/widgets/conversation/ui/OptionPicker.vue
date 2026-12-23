@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import families from '../../../shared/lib/model-catalog/families.json';
+import { tierOfModel, type ModelTier } from '../../../shared/lib/model-catalog/tier';
 import { computed, shallowRef, useTemplateRef } from 'vue';
 import { Check, ChevronDown } from '../../../shared/ui/icons';
 import { VButton, VListbox, VTag, useIsPhone, vTooltip } from '../../../shared/ui/kit';
@@ -21,23 +21,12 @@ const MODE_NAMES: Readonly<Record<string, PlainKey>> = {
 };
 const MODE_SEVERITY: Readonly<Record<string, 'info' | 'danger'>> = { plan: 'info', bypassPermissions: 'danger' };
 
-type ModelTier = 'max' | 'pro' | 'balanced' | 'fast';
 const TIER_SEVERITY: Readonly<Record<ModelTier, 'warn' | 'info' | 'secondary' | 'success'>> = {
   max: 'warn',
   pro: 'info',
   balanced: 'secondary',
   fast: 'success',
 };
-
-function tierOf(value: string, label: string, description?: string | null): ModelTier | null {
-  const source = value === 'default' ? description ?? label : `${value} ${label}`;
-  const words = source.toLowerCase().split(/[^a-z0-9]+/);
-  if (words.includes('orchestrator')) return null;
-  const key = words.find((word): word is keyof typeof families => Object.hasOwn(families, word));
-  if (key) return families[key].tier as ModelTier;
-  if (words.includes('grok')) return words.includes('heavy') ? 'max' : words.includes('fast') ? 'fast' : 'pro';
-  return null;
-}
 
 const trigger = useTemplateRef<{ $el: HTMLElement }>('trigger');
 const popover = useTemplateRef<InstanceType<typeof ChatToolsOverlay>>('popover');
@@ -90,7 +79,7 @@ const title = computed(() => {
 const choices = computed(() =>
   props.option.choices.map((choice) => {
     const label = choice.value === 'default' && defaultModelName.value ? `${choice.name} · ${defaultModelName.value}` : nameOf(choice.value, choice.name);
-    const tier = props.kind === 'model' ? tierOf(choice.value, label, choice.description) : null;
+    const tier = props.kind === 'model' ? tierOfModel(choice.value, label, choice.description) : null;
     return {
       value: choice.value,
       label,

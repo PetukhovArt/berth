@@ -204,6 +204,7 @@ const SETTINGS_WITHOUT_FREE_TEXT: &[(&str, SettingValue)] = &[
     ),
     ("sessions.archiveOnMerge", SettingValue::Bool),
     ("sessions.archiveOnClose", SettingValue::Bool),
+    ("sessions.focusMode", SettingValue::Bool),
     ("sessions.externalDays", SettingValue::Number),
     ("sessions.restoreOnRestart", SettingValue::Bool),
     (

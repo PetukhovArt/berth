@@ -620,7 +620,8 @@ impl Daemon {
             let mut state = live.state.lock().unwrap();
             let before = context::model(&state).map(str::to_owned);
             match map::config_options(&reply) {
-                Some(options) => {
+                Some(mut options) => {
+                    map::preserve_model_efforts(&mut options, &state.options);
                     state.options = options;
                     live.context_observation.lock().unwrap().options_session = Some(sid.to_owned());
                 }

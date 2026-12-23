@@ -6,7 +6,7 @@ import { useDock } from '../../../shared/model/dock';
 import { openSettings } from '../../../shared/model/nav';
 import { Settings, SquarePen } from '../../../shared/ui/icons';
 import { VIconButton, VSelect } from '../../../shared/ui/kit';
-import { treeTab, useWorkTree, workspaceSessionQuery } from '../../../features/work-tree';
+import { treeQuery, treeTab, useWorkTree, workspaceSessionQuery } from '../../../features/work-tree';
 import { t } from '../../../shared/lib/i18n/i18n';
 import UiInput from '../../../shared/ui/UiInput.vue';
 import SessionViewControls from './SessionViewControls.vue';
@@ -36,7 +36,15 @@ function selectList(value: unknown) {
 }
 const { drawerOpen } = useDock();
 const projects = computed(() => [...(berth?.entities.value.projects.values() ?? [])]);
-const searchLabel = computed(() => t('workbench.viewSearch', { view: t('mobile.section.sessions') }));
+const selectedLabel = computed(() => lists.value.find(item => item.value === selected.value)?.label ?? t('mobile.section.sessions'));
+const searchLabel = computed(() => t('workbench.viewSearch', { view: selectedLabel.value }));
+const searchQuery = computed({
+  get: () => section.value === 'tree' ? treeQuery.value : workspaceSessionQuery.value,
+  set: (value: string) => {
+    if (section.value === 'tree') treeQuery.value = value;
+    else workspaceSessionQuery.value = value;
+  },
+});
 </script>
 
 <template>
@@ -46,7 +54,7 @@ const searchLabel = computed(() => t('workbench.viewSearch', { view: t('mobile.s
     <SessionViewControls v-if="section === 'sessions'" workspace :projects="projects" />
   </div>
   <PhoneInbox v-if="section === 'inbox'" />
-  <ProjectTree v-else-if="section === 'tree'" />
+  <ProjectTree v-else-if="section === 'tree'" class="drawer-tree" />
   <div v-else class="sessions" data-focus-scroll>
     <WorkspaceSessions v-if="workspaceCounts.shown" />
     <p v-else class="empty" role="status">{{ t('common.noResults') }}</p>
@@ -55,8 +63,8 @@ const searchLabel = computed(() => t('workbench.viewSearch', { view: t('mobile.s
     <VIconButton class="settings" :label="t('mobile.section.settings')" data-testid="mobile-nav-settings" @click="drawerOpen = false; openSettings()">
       <template #icon><Settings :size="22" /></template>
     </VIconButton>
-    <div v-if="section === 'sessions'" class="search">
-      <UiInput v-model="workspaceSessionQuery" class="query" type="search" :placeholder="t('common.search')" :aria-label="searchLabel" data-testid="mobile-session-search" />
+    <div v-if="section === 'sessions' || section === 'tree'" class="search">
+      <UiInput v-model="searchQuery" class="query" type="search" :placeholder="t('common.search')" :aria-label="searchLabel" :data-testid="section === 'sessions' ? 'mobile-session-search' : 'tree-filter'" />
     </div>
     <VIconButton class="create" :label="t('agents.newSession.action')" data-testid="mobile-new-session" @click="drawerOpen = false; startNewSession()">
       <template #icon><SquarePen :size="21" /></template>
@@ -113,4 +121,9 @@ const searchLabel = computed(() => t('workbench.viewSearch', { view: t('mobile.s
 .sessions :deep(:is(.node, .toggle, .row-button)) { border-radius: 16px; }
 .sessions :deep(.node[data-selected='true']) { box-shadow: none; }
 .sessions :deep(.session .more) { pointer-events: auto; top: 50%; background: transparent; transform: translateY(-50%); }
+.drawer-tree :deep(.scroll) { padding-inline: 0; scrollbar-width: none; }
+.drawer-tree :deep(.guide) { display: none; }
+.drawer-tree :deep(.node),
+.drawer-tree :deep(.toggle) { border-radius: 16px; }
+.drawer-tree :deep(.node[data-kind='mr'] > .toggle:has(.meta)) { padding-block: 8px; }
 </style>

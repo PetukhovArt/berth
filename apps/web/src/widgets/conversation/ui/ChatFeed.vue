@@ -191,7 +191,7 @@ defineExpose({ reveal, hold, revealLatest, virtualized: active, openTool: (key: 
           </VMessage>
           <HistoryDetail v-if="detailText && block.message.acpDetail" :seq="block.message.acpDetail.seq" :id="block.message.acpDetail.id" :load="detailText" :requested="detailFocus === block.key" @ready="emit('detailReady')" />
         </template>
-        <div v-else v-tooltip="block.message.at ? formatDate(block.message.at) : undefined" class="message" :data-role="block.message.role" data-testid="conversation-message">
+        <div v-else v-tooltip="block.message.at ? formatDate(block.message.at) : undefined" class="message" :data-role="block.message.role" :data-thought="block.message.thought || undefined" data-testid="conversation-message">
           <RichContent v-if="block.message.shell && block.message.markdown" class="shell" :data-shell="block.message.shell" :markdown="block.message.markdown" />
           <p v-else-if="block.message.role === 'user'" class="user">{{ block.message.text }}</p>
           <RichContent v-else class="assistant" :markdown="block.message.text" :base-path="root ?? undefined" local-links streaming />
