@@ -48,6 +48,7 @@ use berth_core::host_text;
 use berth_core::WorktreeId;
 use berth_core::{AgentId, Backend, EntityId, FeedbackKind, FeedbackRequest, ServerEvent};
 use conn::{Conn, Inbound};
+pub(crate) use driver::builtin_models;
 pub(crate) use launch::ChatLaunch;
 use providers::AcpProvider;
 use serde_json::{json, Value};

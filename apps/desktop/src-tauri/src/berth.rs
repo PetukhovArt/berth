@@ -1090,6 +1090,7 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::AnswerFeedback { req_id, .. }
         | ClientRequest::AnswerInChannel { req_id, .. }
         | ClientRequest::GetUsageLimits { req_id }
+        | ClientRequest::GetModels { req_id }
         | ClientRequest::GetHub { req_id }
         | ClientRequest::ChangeHub { req_id, .. }
         | ClientRequest::SignInHub { req_id, .. }

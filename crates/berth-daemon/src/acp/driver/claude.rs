@@ -17,6 +17,7 @@ use crate::agent::claude::window::{claude_window, learn_claude_window};
 use crate::context_fill::claude_prompt_tokens;
 use anyhow::{anyhow, bail, ensure, Result};
 use berth_core::claude_store::new_session_id;
+pub use options::static_models;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

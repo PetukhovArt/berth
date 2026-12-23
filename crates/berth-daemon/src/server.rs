@@ -305,6 +305,13 @@ async fn handle_client(
                         .send(ServerEvent::UsageLimits { req_id, windows })
                         .await;
                 }
+                ClientRequest::GetModels { req_id } => {
+                    let providers = crate::config::Config::load().providers;
+                    let document = daemon.store.model_lists.document(&providers);
+                    let _ = out_tx
+                        .send(crate::hub_rules::reply(req_id, Ok(document.to_string())))
+                        .await;
+                }
                 ClientRequest::GetTaskNote { req_id, worktree } => {
                     let ev = match daemon.store.task_note(&worktree) {
                         Ok(text) => ServerEvent::TaskNote {

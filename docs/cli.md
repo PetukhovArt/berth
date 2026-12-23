@@ -710,10 +710,44 @@ berth search [query...] [--kind <claude|codex|grok|antigravity|acp>] [--cwd <dir
                          # search indexed conversations across all Agent Kinds, or list recent ones
 berth transcript <session> [--kind <kind>] [--limit <n>] [--reach <key> | --before <key>]
                          # read a bounded slice of messages from an indexed or live conversation
+berth models [--kind <claude|codex|grok|antigravity>]
+                         # the models and reasoning efforts to pass to `start --model/--effort`
+berth limits             # how much of each subscription limit window is used
 ```
 
 Each prints one JSON object on stdout. On success it holds `"ok": true`. On failure it is
 `{"ok": false, "error": "..."}` with exit code 1. Fields are only ever added, never renamed.
+
+`models` and `limits` are read-only and start no agent.
+
+`models` returns one row per enabled Claude Code, Codex, Grok and Antigravity, plus one per other
+enabled Provider that has had a chat session:
+
+```json
+{"ok": true, "providers": [{"provider": "codex", "kind": "codex", "source": "session",
+  "updated_at_ms": 1700000000000,
+  "models": [{"model": "<id>", "name": "<label>", "efforts": ["low", "high"]}]}]}
+```
+
+`source` says where the list comes from. `session` is what a chat session of that Provider last
+reported, kept across daemon restarts, with `updated_at_ms` the time the list last changed.
+`builtin` is the fixed Claude Code list used until a session has reported one. `none` means no chat
+session has reported yet, so `models` is empty. `updated_at_ms` is `null` for the last two. An empty
+`efforts` means the Provider has not listed any for that model: some list them only for the model in
+use.
+
+`limits` returns the windows of the subscriptions berth can read:
+
+```json
+{"ok": true, "limits": [{"kind": "claude", "window_minutes": 300, "used_percent": 72.0,
+  "resets_at_ms": 1700000000000}]}
+```
+
+`window_minutes` is 300 for the five-hour window and 10080 for the weekly one. The daemon caches a
+reading for 60 seconds. A kind or window that is missing is unknown, not unused: berth could not
+read it, the window has already reset, or reading is off in the config, as `claude_limits` and
+`grok_limits` are by default (see
+[configuration.md](configuration.md)).
 
 `sessions` and `attention` return `{"ok": true, "sessions": [...]}`. A session has `id`, `name`,
 `status` (`fresh`, `running`, `finished`, `needs_feedback`, `terminated`, `disconnected`),

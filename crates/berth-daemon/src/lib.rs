@@ -49,6 +49,7 @@ mod merge_request;
 pub mod messenger;
 pub mod metrics;
 mod model_access;
+mod model_lists;
 mod not_found;
 mod org_view;
 pub mod orphans;

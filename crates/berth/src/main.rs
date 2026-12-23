@@ -11,6 +11,7 @@ mod machines_add;
 mod mcp;
 mod org;
 mod resume;
+mod routing;
 mod rules;
 mod sessions;
 mod shared_setup;
@@ -404,6 +405,17 @@ enum Command {
         #[command(subcommand)]
         command: Option<AccessCommand>,
     },
+    #[command(
+        about = "List as JSON the models and reasoning efforts of each enabled harness, as its chat sessions last reported them"
+    )]
+    Models {
+        #[arg(long, value_name = "KIND", value_parser = parse_agent_kind, help = "Only this harness: claude, codex, grok or antigravity")]
+        kind: Option<berth_core::AgentKind>,
+    },
+    #[command(
+        about = "List the subscription limit windows as JSON: how much of each is used and when it resets"
+    )]
+    Limits,
     #[command(about = "List sessions as JSON (live ones; --all adds ended and archived)")]
     Sessions {
         #[arg(long, help = "Include ended and archived sessions")]
@@ -1230,6 +1242,8 @@ fn main() -> Result<()> {
         }) => shared_setup::run_sync(),
         Some(Command::Sessions { all }) => sessions::run_sessions(all),
         Some(Command::Attention) => sessions::run_attention(),
+        Some(Command::Models { kind }) => routing::run_models(kind),
+        Some(Command::Limits) => routing::run_limits(),
         Some(Command::Send {
             session,
             text,

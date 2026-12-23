@@ -9,6 +9,12 @@ mod shape;
 mod translator;
 
 pub(super) use antigravity::retains_context_on_reconnect;
+pub(crate) fn builtin_models(kind: berth_core::AgentKind) -> Vec<options::Model> {
+    match kind {
+        berth_core::AgentKind::Claude => claude::static_models(),
+        _ => Vec::new(),
+    }
+}
 pub use shape::elicitation_params;
 pub use translator::{
     COMPACT, INCOMPATIBLE, MCP_CONTROL, MCP_STATUS, REWIND, SKILLS_CONFIG_WRITE, SKILLS_LIST,

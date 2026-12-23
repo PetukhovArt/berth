@@ -709,6 +709,7 @@ const MIGRATIONS: &[&str] = &[
 
 pub struct Store {
     conn: Mutex<Connection>,
+    pub(crate) model_lists: crate::model_lists::ModelLists,
 }
 
 pub type TreeRows = (Vec<Project>, Vec<Worktree>, Vec<Agent>, Vec<TerminalTab>);
@@ -731,6 +732,7 @@ impl Store {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         let store = Self {
             conn: Mutex::new(conn),
+            model_lists: crate::model_lists::ModelLists::at(&path.with_file_name("models.json")),
         };
         store.migrate()?;
         Ok(store)
@@ -741,6 +743,7 @@ impl Store {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         let store = Self {
             conn: Mutex::new(conn),
+            model_lists: Default::default(),
         };
         store.migrate()?;
         Ok(store)

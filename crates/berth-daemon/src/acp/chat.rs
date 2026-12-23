@@ -681,6 +681,9 @@ impl Daemon {
 
     pub(super) fn acp_push_state(&self, agent_id: &AgentId, live: &AcpLive) {
         let state = live.state.lock().unwrap().clone();
+        self.store
+            .model_lists
+            .record(&live.provider_id, &state.options);
         self.broadcast(ServerEvent::AcpSessionChanged {
             agent: agent_id.clone(),
             state: Box::new(state),
