@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, shallowRef } from 'vue';
+import { computed, onMounted, onUnmounted, shallowRef, watch } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useAiAccounts, type AiKind, type AiStatus, type AiView } from '../../../shared/api/connectors/ai';
 import { ProjectActions } from '../../../features/manage-workspace';
@@ -64,10 +64,17 @@ const { accounts, checking, refresh, check, login } = useAiAccounts();
 const cli = computed(() => accounts.value.filter((a) => a.method === 'cli' && CLI_KINDS.has(a.kind)).sort((a, b) => RANK[a.status] - RANK[b.status]));
 const apiKeys = computed(() => accounts.value.filter((a) => a.method === 'key'));
 const apiKeyKinds = computed(() => apiKeys.value.map((a) => a.kind));
-const hasCliReady = computed(() => cli.value.some((a) => a.status === 'signed_in'));
-const showApiKeys = computed(() => apiKeyKinds.value.length > 0 && (!hasCliReady.value || apiKeys.value.some((a) => a.status !== 'signed_out')));
-const readyCount = computed(() => [...cli.value, ...apiKeys.value].filter((a) => a.status === 'signed_in').length);
+const readyCount = computed(() => cli.value.filter((a) => a.status === 'signed_in').length);
 const hasReadyAgent = computed(() => readyCount.value > 0);
+const hasSavedApiKey = computed(() => apiKeys.value.some((a) => a.status === 'signed_in'));
+const canContinue = computed(() => hasReadyAgent.value || hasSavedApiKey.value);
+const showApiKeys = computed(() => apiKeyKinds.value.length > 0 && (!hasReadyAgent.value || apiKeys.value.some((a) => a.status !== 'signed_out')));
+const agentsHint = computed(() => {
+  if (hasReadyAgent.value) return t('workbench.firstRun.agentsReady', { count: readyCount.value });
+  if (hasSavedApiKey.value) return t('workbench.firstRun.agentsApiKeyOnly');
+  return t('workbench.firstRun.agentsNone');
+});
+const nextHint = computed(() => (hasSavedApiKey.value ? t('workbench.firstRun.apiKeyNeedsCli') : t('workbench.firstRun.nextStep')));
 const workspaceId = computed(() => berth?.tree.value[0]?.id);
 
 const { connectors, detected, add: addConnector, list: listConnectors, detect: detectConnectors } = useConnectors();
@@ -79,7 +86,28 @@ const projectErrors = shallowRef<Map<string, string>>(new Map());
 const hostErrors = shallowRef<Map<string, string>>(new Map());
 
 const pathKey = (path: string) => path.replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase();
-const known = computed(() => new Set((berth?.tree.value ?? []).flatMap((w) => w.projects.flatMap((p) => p.worktrees.map((wt) => pathKey(wt.path))))));
+const known = computed(() => {
+  const keys = new Set<string>();
+  for (const project of berth?.entities.value.projects.values() ?? []) {
+    if (project.repo_path) keys.add(pathKey(project.repo_path));
+  }
+  for (const wt of berth?.entities.value.worktrees.values() ?? []) {
+    keys.add(pathKey(wt.path));
+  }
+  return keys;
+});
+watch(known, (keys) => {
+  if (!projectErrors.value.size) return;
+  let changed = false;
+  const next = new Map(projectErrors.value);
+  for (const path of next.keys()) {
+    if (keys.has(pathKey(path))) {
+      next.delete(path);
+      changed = true;
+    }
+  }
+  if (changed) projectErrors.value = next;
+});
 const projects = computed(() => found.value.filter((p) => !known.value.has(pathKey(p.path))));
 const picked = computed(() => projects.value.filter((p) => selected.value.has(p.path)));
 const failedProjects = computed(() => projects.value.filter((p) => projectErrors.value.has(p.path)));
@@ -120,11 +148,14 @@ function toggle(path: string, on: boolean) {
   selected.value = next;
 }
 
-async function importProjects(list: HistoryProject[]): Promise<number> {
+async function importProjects(list: HistoryProject[]): Promise<void> {
   const id = workspaceId.value;
-  if (!id || !list.length) return projectErrors.value.size;
+  if (!id || !list.length) return;
   const nextSelected = new Set(selected.value);
   const nextErrors = new Map(projectErrors.value);
+  for (const path of nextErrors.keys()) {
+    if (known.value.has(pathKey(path))) nextErrors.delete(path);
+  }
   for (const project of list) {
     nextErrors.delete(project.path);
     try {
@@ -136,7 +167,6 @@ async function importProjects(list: HistoryProject[]): Promise<number> {
   }
   selected.value = nextSelected;
   projectErrors.value = nextErrors;
-  return nextErrors.size;
 }
 
 async function retryFailed() {
@@ -151,10 +181,10 @@ async function retryFailed() {
 
 async function start() {
   const id = workspaceId.value;
-  if (!id || adding.value || !hasReadyAgent.value) return;
+  if (!id || adding.value || !canContinue.value) return;
   adding.value = true;
   try {
-    const remainingProjectErrors = await importProjects(picked.value);
+    await importProjects(picked.value);
     const nextHostErrors = new Map<string, string>();
     const nextSelectedHosts = new Set(selectedHosts.value);
     for (const host of hostsToAdd.value) {
@@ -168,7 +198,7 @@ async function start() {
     }
     selectedHosts.value = nextSelectedHosts;
     hostErrors.value = nextHostErrors;
-    if (remainingProjectErrors === 0 && nextHostErrors.size === 0) dismissFirstRun();
+    if (failedCount.value === 0 && nextHostErrors.size === 0) dismissFirstRun();
   } finally {
     adding.value = false;
   }
@@ -220,6 +250,9 @@ const firstHostError = computed(() => hostErrors.value.values().next().value ?? 
 
 const primaryLabel = computed(() => {
   if (adding.value) return t('workbench.firstRun.adding');
+  if (!hasReadyAgent.value && hasSavedApiKey.value) {
+    return picked.value.length ? t('workbench.firstRun.addAndContinue', { count: picked.value.length }) : t('workbench.firstRun.continue');
+  }
   return picked.value.length ? t('workbench.firstRun.addAndStart', { count: picked.value.length }) : t('workbench.firstRun.start');
 });
 const startKey = `${modifierGlyphs[primaryModifier]}${chordJoiner}Enter`;
@@ -227,7 +260,7 @@ const startKey = `${modifierGlyphs[primaryModifier]}${chordJoiner}Enter`;
 function onKey(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.isComposing || !onlyPrimaryPressed(event)) return;
   event.preventDefault();
-  if (hasReadyAgent.value && workspaceId.value) void start();
+  if (canContinue.value && workspaceId.value) void start();
 }
 
 onMounted(() => {
@@ -264,7 +297,7 @@ onUnmounted(() => {
           <div class="title-row">
             <h2 class="title">
               {{ hasReadyAgent ? t('workbench.firstRun.agents') : t('workbench.firstRun.agentsSetUp') }}
-              <span class="hint">{{ hasReadyAgent ? t('workbench.firstRun.agentsReady', { count: readyCount }) : t('workbench.firstRun.agentsNone') }}</span>
+              <span class="hint">{{ agentsHint }}</span>
             </h2>
             <VButton
               class="title-link"
@@ -321,6 +354,7 @@ onUnmounted(() => {
           </ul>
           <div v-if="showApiKeys" class="api-keys-box" data-testid="first-run-api-keys">
             <h3 class="sub-title">{{ t('workbench.firstRun.apiKeyFallback') }}</h3>
+            <p v-if="!hasReadyAgent" class="api-key-note" data-testid="first-run-api-key-note">{{ t('workbench.firstRun.apiKeyNeedsCli') }}</p>
             <AiAccounts :kinds="apiKeyKinds" inline show-labels class="api-keys" />
           </div>
         </div>
@@ -407,8 +441,8 @@ onUnmounted(() => {
         <VButton size="small" severity="secondary" outlined :disabled="adding" :label="t('workbench.firstRun.retryFailed', { count: failedCount })" data-testid="first-run-retry-failed" @click="retryFailed" />
       </div>
       <VMessage v-else-if="firstHostError" severity="error" role="alert" data-testid="first-run-add-error">{{ firstHostError }}</VMessage>
-      <p v-else-if="!hasReadyAgent" class="next" data-testid="first-run-next">{{ t('workbench.firstRun.nextStep') }}</p>
-      <VButton severity="contrast" :disabled="!hasReadyAgent || adding || !workspaceId" data-testid="first-run-add-selected" @click="start">
+      <p v-else-if="!hasReadyAgent" class="next" data-testid="first-run-next">{{ nextHint }}</p>
+      <VButton severity="contrast" :disabled="!canContinue || adding || !workspaceId" data-testid="first-run-add-selected" @click="start">
         {{ primaryLabel }}
         <kbd class="key vr-wide-only">{{ startKey }}</kbd>
       </VButton>
@@ -484,6 +518,12 @@ onUnmounted(() => {
   font-size: var(--vr-font-size-xs);
   font-weight: 600;
   color: var(--vr-color-text-muted);
+}
+
+.api-key-note {
+  margin: 0 0 var(--vr-space-2);
+  font-size: var(--vr-font-size-xs);
+  color: var(--vr-color-text-subtle);
 }
 
 .agents {

@@ -17,7 +17,7 @@ import { TitleBar, WorkspaceConsole } from '../../widgets/title-bar';
 import { ChangesDialog, ReleaseDialog, UpdateDialog } from '../../features/update';
 import { view, viewBeforeSettings, type View } from '../../shared/model/nav';
 import { settingsPreview } from '../../shared/model/settingsPreview';
-import { firstRunActive, openFirstRun } from '../../shared/model/firstRun';
+import { firstRunActive, firstRunOpen, openFirstRun } from '../../shared/model/firstRun';
 import { WorkspaceSwitcher } from '../../features/manage-workspace';
 import { openReview, reviveReview } from '../../entities/merge-request';
 import { useDock } from '../../shared/model/dock';
@@ -65,10 +65,14 @@ function restoreConsoleFocus() {
 const launch = useLaunch(berth);
 const launching = computed(() => view.value.kind === 'agents' && launch.value.kind !== 'ready');
 const firstRun = computed(() => view.value.kind === 'agents' && (launch.value.kind === 'starting' || isFirstRun(berth?.entities.value)));
-watch(firstRun, (value) => {
-  firstRunActive.value = value;
-  if (value && launch.value.kind === 'ready' && isFirstRun(berth?.entities.value)) openFirstRun();
-}, { immediate: true });
+watch(
+  [firstRun, () => launch.value.kind === 'ready'],
+  ([value, ready]) => {
+    firstRunActive.value = value;
+    if (value && ready && !firstRunOpen.value) openFirstRun();
+  },
+  { immediate: true },
+);
 const viewKey = 'berth.view.v2';
 
 useDock().revivable(reviveReview);
