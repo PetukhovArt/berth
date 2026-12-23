@@ -526,6 +526,11 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
   overflow-wrap: normal;
 }
 
+.rich-content[data-variant='compact'] .body :deep(.rc-code:is([data-lang='diff'], [data-lang='patch']) code) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .body :deep(.rc-lang) {
   position: absolute;
   top: var(--vr-space-1);
