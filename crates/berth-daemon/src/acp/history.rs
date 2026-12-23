@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 const PAGE_ROWS: usize = 64;
 const PAGE_BYTES: usize = 384 * 1024;
 const INLINE_BYTES: usize = 24 * 1024;
+const ANSWER_INLINE_BYTES: usize = 256 * 1024;
 const DETAIL_CHUNK_BYTES: usize = 32 * 1024;
 const SEARCH_ROWS: usize = 128;
 const DETAIL_CACHE_BYTES: usize = 8 * 1024 * 1024;
@@ -122,7 +123,12 @@ fn preview(seq: u64, mut item: AcpItem, json: &str, revision: u64) -> AcpHistory
         }
         _ => false,
     };
-    if json.len() <= INLINE_BYTES && !heavy_tool {
+    let inline = if matches!(item, AcpItem::Assistant { .. }) {
+        ANSWER_INLINE_BYTES
+    } else {
+        INLINE_BYTES
+    };
+    if json.len() <= inline && !heavy_tool {
         return AcpHistoryRow {
             seq,
             item,
