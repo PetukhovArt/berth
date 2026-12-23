@@ -32,6 +32,7 @@ const EXPLICIT_SECTION_CATEGORIES: Readonly<Record<string, string>> = {
   keymap: 'keymap',
 };
 
+const DESKTOP_ONLY_CATEGORIES = new Set<string>(['terminal', 'keymap']);
 const KNOWN_CATEGORIES = new Set<string>(CATEGORIES.map((entry) => entry.id));
 
 const SECTION_CATEGORIES = (() => {
@@ -65,7 +66,7 @@ export function categoryForSettingsSection(sectionId: string): string | null {
   return SECTION_CATEGORIES.get(sectionId) ?? null;
 }
 
-export function resolveSettingsHash(rawHash: string): { category: string; section: string | null } | null {
+export function resolveSettingsHash(rawHash: string, includeDesktopOnly = true): { category: string; section: string | null } | null {
   const stripped = decodeHashPart(rawHash.replace(/^#/, ''));
   if (!stripped || stripped === 'main-content') return null;
   const slash = stripped.indexOf('/');
@@ -73,11 +74,16 @@ export function resolveSettingsHash(rawHash: string): { category: string; sectio
     const catPart = decodeHashPart(stripped.slice(0, slash));
     const secPart = decodeHashPart(stripped.slice(slash + 1));
     if (!KNOWN_CATEGORIES.has(catPart)) return null;
+    if (!includeDesktopOnly && DESKTOP_ONLY_CATEGORIES.has(catPart)) return null;
     return { category: catPart, section: secPart || null };
   }
-  if (KNOWN_CATEGORIES.has(stripped)) return { category: stripped, section: stripped };
+  if (KNOWN_CATEGORIES.has(stripped)) {
+    if (!includeDesktopOnly && DESKTOP_ONLY_CATEGORIES.has(stripped)) return null;
+    return { category: stripped, section: stripped };
+  }
   const owner = SECTION_CATEGORIES.get(stripped);
   if (!owner) return null;
+  if (!includeDesktopOnly && DESKTOP_ONLY_CATEGORIES.has(owner)) return null;
   return { category: owner, section: stripped };
 }
 

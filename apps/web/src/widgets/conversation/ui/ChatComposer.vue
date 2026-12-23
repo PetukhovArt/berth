@@ -1290,9 +1290,6 @@ onDeactivated(() => {
 }
 .tools-context { display: flex; align-items: center; gap: var(--vr-space-1); color: var(--vr-color-text-muted); grid-column: 1 / -1; grid-row: 3; margin-top: var(--vr-space-1); }
 .tools-panel .permission { grid-column: 1 / -1; grid-row: 5; justify-self: start; }
-@container voice-composer (width < 340px) {
-  .composer[data-phone] .composer-controls { --phone-action: 36px; }
-}
 @container voice-composer (width < 400px) {
   .composer[data-phone] .inference :deep(.picker) { gap: 2px; padding-inline: 3px; }
   .composer[data-phone] .inference :deep(.picker-effort) { min-width: var(--vr-size-touch); }

@@ -101,7 +101,7 @@ try {
   view.value = { kind: 'agents' };
 }
 function applySettingsHash() {
-  const target = resolveSettingsHash(window.location.hash);
+  const target = resolveSettingsHash(window.location.hash, isDesktop && !mobile.value);
   if (!target) return;
   openSettings(target.category, target.section ?? undefined);
 }
