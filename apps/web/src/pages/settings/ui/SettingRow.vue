@@ -5,7 +5,6 @@ import { VInputText, VSelect, VToggleSwitch, vTooltip, VIconButton } from '../..
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import LanguageSwitch from '../../../shared/ui/LanguageSwitch.vue';
 import SettingField from '../../../shared/ui/SettingField.vue';
-import { LaunchChoiceSelect } from '../../../entities/session';
 import { SETTINGS, type SettingKey } from '../../../shared/config/settings/schema';
 import { useSettings } from '../../../shared/config/settings/store';
 
@@ -56,16 +55,6 @@ function commit() {
   <SettingField class="row" :label="t(def.label)" :details="t(def.description)" :field-id="testId" :setting-key="settingKey" :data-modified="modified" :data-testid="`setting-row-${settingKey}`">
     <VToggleSwitch v-if="def.type === 'boolean'" class="toggle" :input-id="testId" :model-value="value === true" :data-testid="testId" @update:model-value="set(settingKey, $event)" />
     <LanguageSwitch v-else-if="settingKey === 'ui.language'" :input-id="testId" />
-    <LaunchChoiceSelect
-      v-else-if="settingKey === 'sessions.default_model' || settingKey === 'sessions.default_effort'"
-      :model-value="String(value)"
-      :harness="values['sessions.default_kind']"
-      :field="settingKey === 'sessions.default_model' ? 'model' : 'effort'"
-      :model="values['sessions.default_model']"
-      :input-id="testId"
-      :data-testid="testId"
-      @update:model-value="set(settingKey, $event ?? '')"
-    />
     <VSelect
       v-else-if="def.type === 'enum'"
       :model-value="value"

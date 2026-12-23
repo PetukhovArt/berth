@@ -1,5 +1,5 @@
 import { shallowRef } from 'vue';
-import { acknowledged, createAcpAgent, createAgent, describeError, entitySessionRef, isActive, resolveLaunchChoice, unarchiveAgent, useBerth, worktreesOfProject, type AgentKind, type SessionRef, useSessionDock } from '../../../entities/session';
+import { acknowledged, createAcpAgent, createAgent, describeError, entitySessionRef, isActive, resolveLaunchChoice, resolveLaunchDefaults, unarchiveAgent, useBerth, useLaunchChoices, worktreesOfProject, type AgentKind, type SessionRef, useSessionDock } from '../../../entities/session';
 import { invoke } from '../../../bridge';
 import type { AiView } from '../../../shared/api/connectors/ai';
 import { forgeChangeRequest, forgeSource, mrFetchSource, useConnectors, type ChangeRequestRef, type ChangeRequestSummary, type FetchedSource } from '../../../shared/api/connectors/api';
@@ -173,8 +173,9 @@ export function useOpenInSession() {
         const chat = resolved.mode === 'chat' ? resolved.provider : null;
         const legacy = resolved.mode === 'chat' && resolved.legacy;
         const kind: AgentKind = resolved.nativeKind;
-        const model = values.value['sessions.default_model'].trim() || null;
-        const effort = values.value['sessions.default_effort'].trim() || null;
+        const target = legacy ? null : chat?.id ?? kind;
+        const { knownEffortsFor } = useLaunchChoices(target);
+        const { model, effort } = resolveLaunchDefaults({ mode: 'session', kind: target, settings: values.value }, { effortsForModel: knownEffortsFor });
         update({ message: t('forge.openSession.step.agent', { kind: chat?.name ?? KIND_LABEL[kind] }) });
         if (!legacy) await ensureCli(kind);
         const template = values.value['sessions.mrPrompt'].trim() || t('forge.openSession.prompt');
@@ -190,7 +191,7 @@ export function useOpenInSession() {
         const name = run.label.length > NAME_LIMIT ? `${run.label.slice(0, NAME_LIMIT - 1).trimEnd()}…` : run.label;
         const created = entitySessionRef(
           chat
-            ? await createAcpAgent(here, name, chat.id, false, { model: legacy ? null : model, effort: legacy ? null : effort, startingPrompt: prompt })
+            ? await createAcpAgent(here, name, chat.id, false, { model, effort, startingPrompt: prompt })
             : await createAgent({
                 worktree: here,
                 name,

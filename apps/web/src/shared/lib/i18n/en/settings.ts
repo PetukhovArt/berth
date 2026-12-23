@@ -26,7 +26,7 @@ export const settings = {
   },
   connectorKeywords: 'connectors connector github gitlab jira confluence token tokens connection account',
   routerKeywords: 'llm router routing route rule rules fallback chain limit error switch model provider',
-  providerKeywords: 'providers provider agents agent acp claude codex antigravity agy grok opencode command enable disable account sign in login api key terminal',
+  providerKeywords: 'providers provider agents agent kind default model effort acp claude codex antigravity agy grok opencode command enable disable account sign in login api key terminal',
   chatKeywords: 'chat bridge messenger telegram bot token webhook slack mattermost notification notify test message',
   category: {
     chat: 'Chat bridge',
@@ -168,6 +168,10 @@ export const settings = {
     "generic": "Could not update the Claude account."
   },
   providers: {
+    kindDefaults: 'Agent Kind defaults',
+    kindDefaultsDescription: 'Use Agent Kind keys with optional model and effort strings.',
+    kindDefaultSource: 'Agent Kind default',
+    cliDefaultSource: 'Agent CLI default',
     native: 'Agents with a terminal',
     nativeHint: 'Controls terminal launches. Chat providers are configured separately.',
     acp: 'Agents over ACP',
@@ -330,7 +334,7 @@ export const settings = {
       description: 'macOS: Option+key sends Esc+key, so Option+B, Option+F and Option+Backspace move and delete by word. Off: Option types accented characters.',
     },
     sessionsDefaultKind: {
-      label: 'Default agent',
+      label: 'Default Agent Kind',
       description: 'New agents start in Chat. Use the session menu to switch to Terminal.',
       claude: 'Claude',
       codex: 'Codex',

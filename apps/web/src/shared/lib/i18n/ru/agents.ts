@@ -8,6 +8,8 @@ export const agents: Translation<typeof en> = {
     effort: 'Усилие',
     default: 'По умолчанию',
     defaultIs: 'По умолчанию · {value}',
+    cliDefault: 'Использовать настройку CLI агента',
+    cliDefaultIs: 'Использовать настройку CLI агента · {value}',
   },
   sidePane: {
     resize: 'Ширина списка сессий',

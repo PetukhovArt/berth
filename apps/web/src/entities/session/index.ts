@@ -20,6 +20,8 @@ export { acpMessages, type AcpDetailContent } from './model/acpChat';
 export { acpHistoryPage } from './model/berth';
 export { useChat } from './model/chat';
 export { useLaunchOptions } from './model/launchOptions';
+export { useLaunchChoices } from './model/launchChoices';
+export { agentKindDefaults, resolveLaunchDefaults } from './model/launchDefaults';
 export { resolveLaunchChoice } from './model/launchPolicy';
 export { clearRestored, holdRestored, restoredPrompts } from './model/restoredPrompts';
 export { attachmentName, attachmentSrc, attachmentUpload, uploadName, uploadSrc } from './model/attachments';

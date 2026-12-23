@@ -83,13 +83,20 @@ function start(): void {
 }
 
 function set(key: SettingKey, value: unknown): void {
+  setMany({ [key]: value });
+}
+
+function setMany(patch: Partial<SettingValues>): void {
   if (parseError.value) return;
-  const def = SETTINGS[key];
-  const next = coerceValue(def, value);
-  if (next === undefined) return;
   const object = { ...fileObject.value };
-  if (same(next, def.default)) delete object[key];
-  else object[key] = next;
+  for (const [key, value] of Object.entries(patch)) {
+    if (!isSettingKey(key)) return;
+    const def = SETTINGS[key];
+    const next = coerceValue(def, value);
+    if (next === undefined) return;
+    if (same(next, def.default)) delete object[key];
+    else object[key] = next;
+  }
   if (!Object.keys(object).length && !text.value.trim()) return;
   commit(object);
 }
@@ -120,7 +127,7 @@ function saveText(candidate: string): string | null {
   return null;
 }
 
-const api = { loaded, values, text, parseError, issues, ioError, set, saved: file.saved, reset, isModified, checkText, saveText, openExternal: file.openExternal, canOpenExternal: file.canOpenExternal };
+const api = { loaded, values, text, parseError, issues, ioError, set, setMany, saved: file.saved, reset, isModified, checkText, saveText, openExternal: file.openExternal, canOpenExternal: file.canOpenExternal };
 
 export function useSettings(): typeof api {
   start();

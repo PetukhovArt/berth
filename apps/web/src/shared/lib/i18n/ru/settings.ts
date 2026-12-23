@@ -29,7 +29,7 @@ export const settings: Translation<typeof en> = {
   },
   connectorKeywords: 'коннекторы коннектор github gitlab jira confluence токен токены подключение аккаунт',
   routerKeywords: 'llm роутер маршрутизация правило правила цепочка замена лимит ошибка модель провайдер',
-  providerKeywords: 'провайдеры провайдер агенты агент acp claude codex antigravity agy grok opencode команда включить выключить аккаунт вход авторизация ключ терминал',
+  providerKeywords: 'провайдеры провайдер агенты агент вид по умолчанию модель усилие acp claude codex antigravity agy grok opencode команда включить выключить аккаунт вход авторизация ключ терминал',
   chatKeywords: 'мост чат мессенджер telegram телеграм бот токен вебхук webhook slack mattermost уведомления тестовое сообщение',
   category: {
     chat: 'Мост в чат',
@@ -171,6 +171,10 @@ export const settings: Translation<typeof en> = {
     "generic": "Не удалось обновить аккаунт Claude."
   },
   providers: {
+    kindDefaults: 'Настройки вида агента по умолчанию',
+    kindDefaultsDescription: 'Укажите виды агентов и необязательные строки model и effort для каждого.',
+    kindDefaultSource: 'Настройка вида агента',
+    cliDefaultSource: 'Настройка CLI агента',
     native: 'Агенты с терминалом',
     nativeHint: 'Управляет запуском в терминале. Провайдеры чата настраиваются отдельно.',
     acp: 'Агенты по ACP',
@@ -333,7 +337,7 @@ export const settings: Translation<typeof en> = {
       description: 'macOS: Option+клавиша отправляет Esc+клавишу, поэтому Option+B, Option+F и Option+Backspace двигают и удаляют по словам. Выкл.: Option набирает символы с диакритикой.',
     },
     sessionsDefaultKind: {
-      label: 'Агент по умолчанию',
+      label: 'Вид агента по умолчанию',
       description: 'Новые агенты запускаются в чате. Перейти в терминал можно в меню сессии.',
       claude: 'Claude',
       codex: 'Codex',

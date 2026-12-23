@@ -73,15 +73,18 @@ export function useLaunchChoices(provider: MaybeRefOrGetter<string | null>, fall
     return (id ? STATIC_EFFORTS[id] : undefined) ?? GENERIC_EFFORTS;
   });
   const defaultModel = computed(() => known.value?.defaultModel ?? null);
-  function effortsFor(model: string | null): string[] {
+  function knownEffortsFor(model: string | null): string[] | null {
     const chosen = model ? models.value.find((entry) => entry.value === model) : null;
-    const listed = chosen ? chosen.efforts : model ? [] : (known.value?.defaultEfforts ?? []);
-    return listed.length ? listed : fallbackEfforts.value;
+    const listed = model ? chosen?.efforts : known.value?.defaultEfforts;
+    return listed?.length ? listed : null;
+  }
+  function effortsFor(model: string | null): string[] {
+    return knownEffortsFor(model) ?? fallbackEfforts.value;
   }
   function defaultEffortFor(model: string | null): string | null {
     const id = toValue(fallback) ?? toValue(provider);
     if (!id || (model && !EFFORT_SAME_FOR_EVERY_MODEL.has(id))) return null;
     return known.value?.defaultEffort ?? (toValue(provider) === id ? STATIC_DEFAULT_EFFORT[id] : undefined) ?? null;
   }
-  return { models, effortsFor, defaultModel, defaultEffortFor };
+  return { models, effortsFor, knownEffortsFor, defaultModel, defaultEffortFor };
 }

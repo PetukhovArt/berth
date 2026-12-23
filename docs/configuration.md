@@ -605,9 +605,10 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `terminal.evictHiddenAfter` | `10` | Terminal | minutes a hidden session tab keeps its terminal; after that it frees it and reconnects with history when shown again. `0` keeps terminals |
 | `terminal.cursor_blink` | `true` | Terminal | blinking cursor |
 | `terminal.option_as_meta` | `true` on macOS, `false` elsewhere | Terminal | on macOS, Option+key sends Esc+key, so Option+B, Option+F and Option+Backspace work by word; off, Option types accented characters |
-| `sessions.default_kind` | `claude` | Sessions | default agent for Chat: `claude`, `codex`, `grok` or `antigravity`. Old `:terminal` suffixes are ignored. A former shell default selects Claude. |
-| `sessions.default_model` | empty | Sessions | model New Session fills in; empty lets the agent pick |
-| `sessions.default_effort` | empty | Sessions | effort New Session fills in; empty lets the agent pick |
+| `sessions.default_kind` | `claude` | Agents | default Agent Kind for Chat: `claude`, `codex`, `grok` or `antigravity`. Old `:terminal` suffixes are ignored. A former shell default selects Claude. Changing the Agent Kind in Settings saves any inherited legacy defaults under the previous Agent Kind. |
+| `sessions.agent_kind_defaults` | `{}` | Agents | defaults by Agent Kind, e.g. `{"claude":{"model":"sonnet","effort":"high"}}`. Each field is optional. Empty or omitted fields use the Agent CLI default. Reset clears both fields for that Agent Kind. |
+| `sessions.default_model` | empty | Legacy | model for `sessions.default_kind` when that Agent Kind has no entry in `sessions.agent_kind_defaults` |
+| `sessions.default_effort` | empty | Legacy | effort for `sessions.default_kind` when that Agent Kind has no entry in `sessions.agent_kind_defaults` |
 | `sessions.focusMode` | `true` | Sessions | hide model thinking in chat and show responses, questions and compact tool summaries; toggle anytime with `/focus` or `chat.toggleFocus` |
 | `sessions.first_view` | `chat` | Sessions | open the current agent backend or its `channel` when available. Legacy `agent` and `terminal` values select the current backend. |
 | `sessions.mrPrompt` | empty | Sessions | first prompt of a session opened from a merge request, with `{url}`, `{title}`, `{description}`, `{branch}`, `{target}`, `{issue}` and `{author}`; empty uses the built-in prompt in the interface language |

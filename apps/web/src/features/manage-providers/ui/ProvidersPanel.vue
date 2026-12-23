@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef, useTemplateRef } from 'vue';
-import { VButton, VInputText, VMessage, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { VButton, VInputText, VMessage, VSelect, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { Pencil, Plus } from '../../../shared/ui/icons';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
+import { agentKindDefaults } from '../../../entities/session';
+import { isDefaultAgentKind, SETTINGS } from '../../../shared/config/settings/schema';
+import { useSettings } from '../../../shared/config/settings/store';
+import AgentKindDefaults from './AgentKindDefaults.vue';
 import AiAccounts from './AiAccounts.vue';
 import ClaudeAccounts from './ClaudeAccounts.vue';
 import SubscriptionAccounts from './SubscriptionAccounts.vue';
@@ -12,6 +16,25 @@ import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { SUBSCRIPTION_FAMILIES, isNamedProfile, isOfferedProvider, profileFamily, reloadProviders, removeAcpProvider, saveAcpProvider, useProviders, type Provider, type SubscriptionFamily } from '../../../shared/api/providers';
 
 const { t } = useI18n();
+const { values, setMany } = useSettings();
+const kindOptions = computed(() => SETTINGS['sessions.default_kind'].options.map((option) => ({ value: option.value, label: t(option.label) })));
+
+function pickDefaultKind(next: unknown) {
+  const settings = values.value;
+  const previous = settings['sessions.default_kind'];
+  if (typeof next !== 'string' || !isDefaultAgentKind(next) || next === previous) return;
+  const defaults = { ...settings['sessions.agent_kind_defaults'] };
+  if (isDefaultAgentKind(previous) && !defaults[previous] && (settings['sessions.default_model'].trim() || settings['sessions.default_effort'].trim())) {
+    defaults[previous] = agentKindDefaults(settings, previous);
+  }
+  setMany({
+    'sessions.default_kind': next,
+    'sessions.agent_kind_defaults': defaults,
+    'sessions.default_model': '',
+    'sessions.default_effort': '',
+  });
+}
+
 const providers = useProviders();
 const claudeAccounts = useTemplateRef<InstanceType<typeof ClaudeAccounts>[]>('claudeAccounts');
 const subscriptionAccounts = useTemplateRef<InstanceType<typeof SubscriptionAccounts>[]>('subscriptionAccounts');
@@ -43,7 +66,14 @@ const groups = computed(() => {
   for (const account of accounts.value) {
     if (account.method === 'cli' && Object.values(CLI_NAMES).includes(account.kind) && !groups.has(account.kind)) groups.set(account.kind, { id: account.kind, name: account.label, kinds: [account.kind], custom: null });
   }
-  return [...groups.values()].map((group) => ({ ...group, name: accounts.value.find((account) => group.kinds.includes(account.kind))?.label ?? group.name }));
+  return [...groups.values()].map((group) => {
+    const id = group.id === 'grok_build' ? 'grok' : group.id;
+    return {
+      ...group,
+      name: accounts.value.find((account) => group.kinds.includes(account.kind))?.label ?? group.name,
+      agentKind: isDefaultAgentKind(id) ? id : null,
+    };
+  });
 });
 onMounted(() => {
   void reloadProviders();
@@ -93,6 +123,18 @@ async function remove(provider: Provider) {
   <div class="providers" data-testid="providers-panel">
     <VMessage v-if="error" severity="error" data-testid="providers-error">{{ error }}</VMessage>
     <p class="hint">{{ t('settings.providers.description') }}</p>
+    <div class="vr-form-field default-kind">
+      <label for="settings-default-agent-kind">{{ t('settings.def.sessionsDefaultKind.label') }}</label>
+      <VSelect
+        :model-value="values['sessions.default_kind']"
+        :options="kindOptions"
+        option-label="label"
+        option-value="value"
+        input-id="settings-default-agent-kind"
+        data-testid="settings-default-agent-kind"
+        @update:model-value="pickDefaultKind"
+      />
+    </div>
     <section v-for="group in groups" :key="group.id" class="agent-card" :class="{ 'multi-accounts': hasProfiles(group.id) }" :data-testid="`agent-settings-${group.id}`">
       <div class="agent-head">
         <h2 class="title">
@@ -115,6 +157,7 @@ async function remove(provider: Provider) {
       <template v-if="isDesktop">
         <SubscriptionAccounts v-for="family in SUBSCRIPTION_FAMILIES.filter((family) => family === subscriptionFamily(group.id))" :key="family" :family="family" ref="subscriptionAccounts" />
       </template>
+      <AgentKindDefaults v-if="group.agentKind" :kind="group.agentKind" class="kind-defaults" />
       <VButton v-if="group.custom && editing !== group.custom.id" v-tooltip="t('settings.providers.edit')" :aria-label="t('settings.providers.edit')" class="custom-edit vr-compact-icon" size="small" severity="secondary" outlined :data-testid="`provider-edit-${group.custom.id}`" @click="startEdit(group.custom)">
         <template #icon><Pencil :size="14" aria-hidden="true" /></template>
       </VButton>
@@ -169,6 +212,17 @@ async function remove(provider: Provider) {
   padding: var(--vr-space-1) var(--vr-space-3);
   border: 1px solid var(--vr-color-border);
   border-radius: var(--vr-radius-lg);
+}
+
+.default-kind {
+  align-self: flex-start;
+  min-width: min(100%, 12rem);
+}
+
+.kind-defaults {
+  flex-basis: 100%;
+  min-width: 0;
+  padding-block: var(--vr-space-1);
 }
 
 .agent-head {

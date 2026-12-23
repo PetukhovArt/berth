@@ -5,13 +5,25 @@ import { tr } from '../../lib/i18n/translate';
 
 type Category = 'factory' | 'appearance' | 'terminal' | 'sessions' | 'voice' | 'providers' | 'router' | 'internal' | 'connectors' | 'chat' | 'team' | 'remote' | 'app' | 'keymap' | 'notifications' | 'diagnostics';
 type Option = { readonly value: string; readonly label: MessageKey };
+const DEFAULT_AGENT_KIND_OPTIONS = [
+  { value: 'claude', label: 'settings.def.sessionsDefaultKind.claude' },
+  { value: 'codex', label: 'settings.def.sessionsDefaultKind.codex' },
+  { value: 'grok', label: 'settings.def.sessionsDefaultKind.grok' },
+  { value: 'antigravity', label: 'settings.def.sessionsDefaultKind.antigravity' },
+] as const satisfies readonly Option[];
+
+export type DefaultAgentKind = (typeof DEFAULT_AGENT_KIND_OPTIONS)[number]['value'];
+export type AgentKindDefault = Readonly<{ model?: string; effort?: string }>;
+type AgentKindDefaults = Readonly<Partial<Record<DefaultAgentKind, AgentKindDefault>>>;
+
 type Base = { readonly label: MessageKey; readonly description: MessageKey; readonly category: Category };
 type BooleanDef = Base & { readonly type: 'boolean'; readonly default: boolean };
 type NumberDef = Base & { readonly type: 'number'; readonly default: number; readonly min: number; readonly max: number; readonly step: number };
 type StringDef = Base & { readonly type: 'string'; readonly default: string; readonly placeholder?: MessageKey };
 type EnumDef = Base & { readonly type: 'enum'; readonly default: string; readonly options: readonly Option[] };
 type MapDef = Base & { readonly type: 'map'; readonly default: Readonly<Record<string, string>>; readonly placeholder?: MessageKey };
-export type SettingDef = BooleanDef | NumberDef | StringDef | EnumDef | MapDef;
+type AgentKindDefaultsDef = Base & { readonly type: 'agent-kind-defaults'; readonly default: AgentKindDefaults };
+export type SettingDef = BooleanDef | NumberDef | StringDef | EnumDef | MapDef | AgentKindDefaultsDef;
 
 export const CATEGORIES = [
   { id: 'appearance', label: 'settings.category.appearance' },
@@ -310,20 +322,15 @@ export const SETTINGS = {
     default: 'claude',
     label: 'settings.def.sessionsDefaultKind.label',
     description: 'settings.def.sessionsDefaultKind.description',
-    category: 'sessions',
-    options: [
-      { value: 'claude', label: 'settings.def.sessionsDefaultKind.claude' },
-      { value: 'codex', label: 'settings.def.sessionsDefaultKind.codex' },
-      { value: 'grok', label: 'settings.def.sessionsDefaultKind.grok' },
-      { value: 'antigravity', label: 'settings.def.sessionsDefaultKind.antigravity' },
-    ],
+    category: 'internal',
+    options: DEFAULT_AGENT_KIND_OPTIONS,
   },
   'sessions.default_model': {
     type: 'string',
     default: '',
     label: 'settings.def.sessionsDefaultModel.label',
     description: 'settings.def.sessionsDefaultModel.description',
-    category: 'sessions',
+    category: 'internal',
     placeholder: 'settings.def.sessionsDefaultModel.placeholder',
   },
   'sessions.default_effort': {
@@ -331,8 +338,15 @@ export const SETTINGS = {
     default: '',
     label: 'settings.def.sessionsDefaultEffort.label',
     description: 'settings.def.sessionsDefaultEffort.description',
-    category: 'sessions',
+    category: 'internal',
     placeholder: 'settings.def.sessionsDefaultEffort.placeholder',
+  },
+  'sessions.agent_kind_defaults': {
+    type: 'agent-kind-defaults',
+    default: {},
+    label: 'settings.providers.kindDefaults',
+    description: 'settings.providers.kindDefaultsDescription',
+    category: 'internal',
   },
   'sessions.focusMode': {
     type: 'boolean',
@@ -750,6 +764,9 @@ export const SETTINGS = {
 } as const satisfies Record<string, SettingDef>;
 
 export type SettingKey = keyof typeof SETTINGS;
+export function isDefaultAgentKind(value: string): value is DefaultAgentKind {
+  return DEFAULT_AGENT_KIND_OPTIONS.some((option) => option.value === value);
+}
 
 type ValueOf<D> = D extends { type: 'boolean' }
   ? boolean
@@ -759,7 +776,9 @@ type ValueOf<D> = D extends { type: 'boolean' }
       ? V
       : D extends { type: 'map' }
         ? Readonly<Record<string, string>>
-        : string;
+        : D extends AgentKindDefaultsDef
+          ? AgentKindDefaults
+          : string;
 export type SettingValues = { [K in SettingKey]: ValueOf<(typeof SETTINGS)[K]> };
 
 export const SETTING_KEYS = Object.keys(SETTINGS) as SettingKey[];
@@ -785,7 +804,15 @@ export function checkValue(def: SettingDef, raw: unknown): string | null {
       return typeof raw === 'string' && def.options.some((option) => option.value === raw) ? null : tr('settings.problem.oneOf', { values: def.options.map((option) => option.value).join(', ') });
     case 'map':
       return typeof raw === 'object' && raw !== null && !Array.isArray(raw) && Object.values(raw).every((value) => typeof value === 'string') ? null : tr('settings.problem.expectedMap');
+    case 'agent-kind-defaults':
+      return isRecord(raw) && Object.entries(raw).every(([kind, defaults]) =>
+        isDefaultAgentKind(kind) && isRecord(defaults) && Object.entries(defaults).every(([key, value]) => (key === 'model' || key === 'effort') && typeof value === 'string'),
+      ) ? null : tr('settings.providers.kindDefaultsDescription');
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function coerceValue(def: SettingDef, raw: unknown): SettingValues[SettingKey] | undefined {
