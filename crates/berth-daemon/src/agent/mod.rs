@@ -2,7 +2,7 @@ use crate::cli_title::TitleCache;
 use crate::config::Config;
 use crate::registry::Daemon;
 use anyhow::Result;
-use berth_core::{Agent, AgentKind, UsageWindow};
+use berth_core::{Agent, AgentId, AgentKind, UsageWindow};
 use std::path::Path;
 
 pub mod antigravity;
@@ -61,7 +61,7 @@ impl Hooks {
 pub struct Terminal {
     pub program: &'static str,
     pub args: fn(&Launch) -> Vec<String>,
-    pub leading_args: fn() -> Vec<String>,
+    pub leading_args: fn(&AgentId) -> Vec<String>,
     pub role_args: fn(&str) -> Vec<String>,
     pub allow_args: fn(&[&str]) -> Vec<String>,
     pub hooks: Hooks,
@@ -195,7 +195,7 @@ fn no_allow(_: &[&str]) -> Vec<String> {
     Vec::new()
 }
 
-fn no_args() -> Vec<String> {
+fn no_args(_: &AgentId) -> Vec<String> {
     Vec::new()
 }
 

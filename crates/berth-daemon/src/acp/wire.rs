@@ -48,6 +48,9 @@ pub struct LaunchSpec {
     pub cwd: PathBuf,
     pub env: Vec<(String, String)>,
     pub profile: Option<ProfileLaunch>,
+    /// Arguments that make the CLI hand the Agent's variables on to the shells
+    /// it runs, for a CLI that may not pass its own environment through.
+    pub shell_env_args: Option<fn(&AgentId) -> Vec<String>>,
 }
 
 pub enum ProfileLaunch {
@@ -152,6 +155,9 @@ impl Host for DaemonHost {
         let (program, lead) = super::shim::unwrap(program);
         let mut command = Command::new(&program);
         command.args(&lead).args(&spec.args).current_dir(&spec.cwd);
+        if let Some(shell_env_args) = spec.shell_env_args {
+            command.args(shell_env_args(&self.agent));
+        }
         for name in berth_core::env::AGENT_SESSION_VARS
             .iter()
             .chain(berth_core::env::HOST_AGENT_SESSION_VARS)
@@ -367,6 +373,40 @@ fn configure_cli_profile(
 mod tests {
     use super::*;
     use std::ffi::OsStr;
+
+    #[tokio::test]
+    async fn the_spawned_cli_gets_the_args_that_name_its_agent_to_its_shells() {
+        let cwd = tempfile::tempdir().unwrap();
+        let host = DaemonHost {
+            agent: AgentId("01SHELLENV".into()),
+        };
+        let mut wire = host
+            .spawn(LaunchSpec {
+                program: "node".into(),
+                args: vec![
+                    "-e".into(),
+                    "console.log(JSON.stringify(process.argv.slice(1)))".into(),
+                    "--".into(),
+                ],
+                cwd: cwd.path().to_path_buf(),
+                env: Vec::new(),
+                profile: None,
+                shell_env_args: Some(crate::codex_server::shell_env_args),
+            })
+            .unwrap();
+        let Some(WireIn::Line { text, .. }) = wire.inbound.recv().await else {
+            panic!("no argv line");
+        };
+        let argv: Vec<String> = serde_json::from_str(&text).unwrap();
+        assert!(
+            argv.windows(2).any(|pair| pair
+                == [
+                    "-c",
+                    "shell_environment_policy.set.BERTH_AGENT_ID='01SHELLENV'"
+                ]),
+            "{argv:?}"
+        );
+    }
 
     #[test]
     fn claude_account_and_gateway_profiles_both_inherit_shared_config_and_mcp_servers() {

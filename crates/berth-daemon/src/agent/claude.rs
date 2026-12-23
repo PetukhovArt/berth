@@ -7,6 +7,7 @@ use crate::cli_title::{self, TitleCache};
 use crate::hooks::{claude_mod, installer};
 use crate::messenger::answer;
 use anyhow::Result;
+use berth_core::AgentId;
 use berth_core::{env, AgentKind};
 use std::path::Path;
 
@@ -166,7 +167,7 @@ fn allow_without_prompt(commands: &[&str]) -> Vec<String> {
         .collect()
 }
 
-fn leading_args() -> Vec<String> {
+fn leading_args(_: &AgentId) -> Vec<String> {
     if reports_through_mod() {
         claude_mod::plugin_dir_args(&claude_mod::plugin_dir())
     } else {

@@ -35,6 +35,7 @@ impl Driver for PassThrough {
             cwd: cwd.to_path_buf(),
             env,
             profile: home.map(|home| ProfileLaunch::Cli(family, home)),
+            shell_env_args: None,
         })?;
         Ok(if family == AgentKind::Antigravity {
             antigravity::steering(wire)

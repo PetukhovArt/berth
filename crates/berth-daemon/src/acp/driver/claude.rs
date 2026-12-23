@@ -293,6 +293,7 @@ impl ClaudeTranslator {
             cwd: self.cwd.clone(),
             env: vec![("CLAUDE_CODE_ENABLE_TODO_TOOLS".into(), "true".into())],
             profile: self.profile_dir.clone().map(ProfileLaunch::Claude),
+            shell_env_args: None,
         }
     }
 

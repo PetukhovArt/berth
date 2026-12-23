@@ -7,7 +7,7 @@ use crate::cli_title::TitleCache;
 use crate::hooks::installer;
 use crate::messenger::answer;
 use anyhow::Result;
-use berth_core::env;
+use berth_core::{env, AgentId};
 use std::path::Path;
 
 mod limits;
@@ -109,12 +109,13 @@ fn install_hooks(worktree: &Path) -> Result<()> {
         .and_then(|()| installer::prune_codex_worktree_hooks(worktree))
 }
 
-fn leading_args() -> Vec<String> {
-    if env::var(env::AGENT_CMD).is_none() {
-        crate::codex_server::own_server_args()
-    } else {
-        Vec::new()
+fn leading_args(agent: &AgentId) -> Vec<String> {
+    if env::var(env::AGENT_CMD).is_some() {
+        return Vec::new();
     }
+    let mut args = crate::codex_server::own_server_args();
+    args.extend(crate::codex_server::shell_env_args(agent));
+    args
 }
 
 fn args(launch: &Launch) -> Vec<String> {

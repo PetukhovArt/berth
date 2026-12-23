@@ -1883,7 +1883,7 @@ impl Daemon {
             args
         } else {
             [
-                (terminal.leading_args)(),
+                (terminal.leading_args)(&agent.id),
                 role_args,
                 (terminal.allow_args)(allow),
                 args,

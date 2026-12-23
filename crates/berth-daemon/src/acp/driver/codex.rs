@@ -275,6 +275,7 @@ impl CodexTranslator {
             cwd: self.cwd.clone(),
             env: Vec::new(),
             profile: self.profile_home.clone().map(ProfileLaunch::Codex),
+            shell_env_args: Some(crate::codex_server::shell_env_args),
         })?;
         self.forget_native();
         let params = json!({

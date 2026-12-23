@@ -579,6 +579,7 @@ mod tests {
             cwd: checkout.clone(),
             env: vec![("CLAUDE_CODE_ENABLE_TODO_TOOLS".into(), "true".into())],
             profile: None,
+            shell_env_args: None,
         };
 
         let args = run_args(&line_for(&agent, &offer, &checkout, &home, &passed), &spec);
@@ -654,6 +655,7 @@ mod tests {
             cwd: checkout.clone(),
             env: Vec::new(),
             profile: None,
+            shell_env_args: None,
         };
         let mut line = line_for(&agent, &offer, &checkout, &home, &[]);
         line.network = NO_NETWORK;

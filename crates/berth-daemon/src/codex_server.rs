@@ -1,4 +1,5 @@
 use berth_core::platform::NoWindow;
+use berth_core::{env, AgentId};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -11,6 +12,31 @@ pub fn own_server_args() -> Vec<String> {
     } else {
         Vec::new()
     }
+}
+
+/// A user's `shell_environment_policy` (say `inherit = "core"`) drops berth's
+/// variables from the shells Codex runs, and the `berth` CLI there then has no
+/// agent, or reaches the wrong daemon from a dev runtime. `set` is applied
+/// after `inherit`, so it restores them.
+pub fn shell_env_args(agent: &AgentId) -> Vec<String> {
+    let dirs = [env::RUNTIME_DIR, env::DATA_DIR]
+        .into_iter()
+        .filter_map(|name| Some((name, env::non_empty(name)?)));
+    std::iter::once((env::AGENT_ID, agent.0.clone()))
+        .chain(dirs)
+        .flat_map(|(name, value)| {
+            // A TOML literal needs no `"`, which a Windows batch shim mangles.
+            let value = if value.contains('\'') {
+                serde_json::Value::from(value).to_string()
+            } else {
+                format!("'{value}'")
+            };
+            [
+                "-c".to_owned(),
+                format!("shell_environment_policy.set.{name}={value}"),
+            ]
+        })
+        .collect()
 }
 
 fn codex_knows_own_server_flag() -> bool {

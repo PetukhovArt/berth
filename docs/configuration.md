@@ -774,3 +774,6 @@ Empty the setting and restart, or unset the variable, to go back to the local Da
 Agent PTYs additionally carry `BERTH_AGENT_ID`, `BERTH_API_URL` and `BERTH_API_TOKEN` so hooks and
 `berth rename` / `worktree` / `enter` / `spawn` can find their own session. They are scrubbed from plain
 terminals. The process of a Claude chat carries `BERTH_AGENT_ID` alone, which is all those commands need.
+Codex can filter the environment of the shells it runs (`shell_environment_policy`), so berth passes
+`BERTH_AGENT_ID`, and `BERTH_RUNTIME_DIR` and `BERTH_DATA_DIR` when set, through its `set` table. An
+`include_only` list that omits them still removes them.
