@@ -5,8 +5,8 @@ export const agents = {
     effort: 'Effort',
     default: 'Default',
     defaultIs: 'Default · {value}',
-    cliDefault: 'Use Agent CLI default',
-    cliDefaultIs: 'Use Agent CLI default · {value}',
+    cliDefault: 'CLI default',
+    cliDefaultIs: 'CLI default · {value}',
   },
   sidePane: {
     resize: 'Session list width',

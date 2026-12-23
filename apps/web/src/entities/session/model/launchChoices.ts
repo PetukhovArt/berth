@@ -31,10 +31,11 @@ function readStored(): ReadonlyMap<string, Live> {
 
 const live = shallowRef<ReadonlyMap<string, Live>>(readStored());
 
-function modelName(choice: OfferedChoice | undefined): string | null {
+function modelName(choice: OfferedChoice | undefined, choices: OfferedChoice[]): string | null {
   if (!choice) return null;
   if (choice.value !== DEFAULT_MODEL) return choice.name;
-  return choice.description?.split(' · ')[0]?.trim() || choice.name;
+  const advertised = choice.description?.split(' · ', 1)[0]?.trim();
+  return advertised && choices.some((entry) => entry.value !== DEFAULT_MODEL && entry.name === advertised) ? advertised : null;
 }
 
 export function rememberLaunchChoices(provider: string, options: OfferedOption[], launched: Launched): void {
@@ -45,10 +46,13 @@ export function rememberLaunchChoices(provider: string, options: OfferedOption[]
   const entries = model.choices.map((choice) => ({ value: choice.value, label: choice.name, efforts: choice.efforts ?? (choice.value === model.current ? current : undefined) ?? [] }));
   const before = live.value.get(provider);
   const listedDefault = model.choices.find((choice) => choice.value === DEFAULT_MODEL);
+  const defaultModel = listedDefault
+    ? modelName(listedDefault, model.choices)
+    : modelName(launched.model ? undefined : model.choices.find((choice) => choice.value === model.current), model.choices) ?? before?.defaultModel ?? null;
   const next: Live = {
     models: entries.filter((entry) => entry.value !== DEFAULT_MODEL),
     defaultEfforts: entries.find((entry) => entry.value === DEFAULT_MODEL)?.efforts.filter(Boolean) ?? null,
-    defaultModel: modelName(listedDefault ?? (launched.model ? undefined : model.choices.find((choice) => choice.value === model.current))) ?? before?.defaultModel ?? null,
+    defaultModel,
     defaultEffort: (launched.effort ? null : effort?.current) || (before?.defaultEffort ?? null),
   };
   live.value = new Map(live.value).set(provider, next);
@@ -72,7 +76,11 @@ export function useLaunchChoices(provider: MaybeRefOrGetter<string | null>, fall
     const id = toValue(fallback) ?? toValue(provider);
     return (id ? STATIC_EFFORTS[id] : undefined) ?? GENERIC_EFFORTS;
   });
-  const defaultModel = computed(() => known.value?.defaultModel ?? null);
+  const defaultModel = computed(() => {
+    const name = known.value?.defaultModel?.trim();
+    if (!name) return null;
+    return models.value.some((entry) => entry.label === name || entry.value === name) ? name : null;
+  });
   function knownEffortsFor(model: string | null): string[] | null {
     const chosen = model ? models.value.find((entry) => entry.value === model) : null;
     const listed = model ? chosen?.efforts : known.value?.defaultEfforts;

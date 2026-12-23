@@ -85,7 +85,10 @@ const adding = shallowRef(false);
 const projectErrors = shallowRef<Map<string, string>>(new Map());
 const hostErrors = shallowRef<Map<string, string>>(new Map());
 
-const pathKey = (path: string) => path.replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase();
+function pathKey(path: string): string {
+  const normalized = path.replace(/\\/g, '/').replace(/\/+$/, '');
+  return /^[a-zA-Z]:(?:\/|$)/.test(normalized) ? normalized.toLowerCase() : normalized;
+}
 const known = computed(() => {
   const keys = new Set<string>();
   for (const project of berth?.entities.value.projects.values() ?? []) {
@@ -100,17 +103,36 @@ watch(known, (keys) => {
   if (!projectErrors.value.size) return;
   let changed = false;
   const next = new Map(projectErrors.value);
-  for (const path of next.keys()) {
-    if (keys.has(pathKey(path))) {
-      next.delete(path);
+  for (const key of next.keys()) {
+    if (keys.has(key)) {
+      next.delete(key);
       changed = true;
     }
   }
   if (changed) projectErrors.value = next;
 });
-const projects = computed(() => found.value.filter((p) => !known.value.has(pathKey(p.path))));
-const picked = computed(() => projects.value.filter((p) => selected.value.has(p.path)));
-const failedProjects = computed(() => projects.value.filter((p) => projectErrors.value.has(p.path)));
+const projects = computed(() => {
+  const byKey = new Map<string, HistoryProject>();
+  for (const project of found.value) {
+    const key = pathKey(project.path);
+    if (known.value.has(key)) continue;
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, project);
+      continue;
+    }
+    const preferred = project.last_active > existing.last_active ? project : existing;
+    byKey.set(key, {
+      ...preferred,
+      conversations: existing.conversations + project.conversations,
+      last_active: Math.max(existing.last_active, project.last_active),
+      harnesses: [...new Set([...existing.harnesses, ...project.harnesses])],
+    });
+  }
+  return [...byKey.values()].sort((a, b) => b.last_active - a.last_active);
+});
+const picked = computed(() => projects.value.filter((p) => selected.value.has(pathKey(p.path))));
+const failedProjects = computed(() => projects.value.filter((p) => projectErrors.value.has(pathKey(p.path))));
 const failedCount = computed(() => failedProjects.value.length);
 const expanded = shallowRef(false);
 const shown = computed(() => (expanded.value ? projects.value : projects.value.slice(0, PREVIEW)));
@@ -148,13 +170,14 @@ function toggleHost(d: Detected, on: boolean) {
 }
 
 function toggle(path: string, on: boolean) {
+  const key = pathKey(path);
   const next = new Set(selected.value);
-  if (on) next.add(path);
-  else next.delete(path);
+  if (on) next.add(key);
+  else next.delete(key);
   selected.value = next;
-  if (!on && projectErrors.value.has(path)) {
+  if (!on && projectErrors.value.has(key)) {
     const nextErrors = new Map(projectErrors.value);
-    nextErrors.delete(path);
+    nextErrors.delete(key);
     projectErrors.value = nextErrors;
   }
 }
@@ -164,16 +187,17 @@ async function importProjects(list: HistoryProject[]): Promise<void> {
   if (!id || !list.length) return;
   const nextSelected = new Set(selected.value);
   const nextErrors = new Map(projectErrors.value);
-  for (const path of nextErrors.keys()) {
-    if (known.value.has(pathKey(path))) nextErrors.delete(path);
+  for (const key of nextErrors.keys()) {
+    if (known.value.has(key)) nextErrors.delete(key);
   }
   for (const project of list) {
-    nextErrors.delete(project.path);
+    const key = pathKey(project.path);
+    nextErrors.delete(key);
     try {
       await addProject(id, { path: project.path, name: null, createMissing: false });
-      nextSelected.delete(project.path);
+      nextSelected.delete(key);
     } catch (e) {
-      nextErrors.set(project.path, describeError(e));
+      nextErrors.set(key, describeError(e));
     }
   }
   selected.value = nextSelected;
@@ -393,10 +417,10 @@ onUnmounted(() => {
             />
           </div>
           <ul class="agents" data-testid="first-run-projects">
-            <li v-for="p in shown" :key="p.path" class="agent project-item" :data-error="projectErrors.has(p.path) || undefined" :data-testid="`first-run-project-${p.name}`">
+            <li v-for="p in shown" :key="pathKey(p.path)" class="agent project-item" :data-error="projectErrors.has(pathKey(p.path)) || undefined" :data-testid="`first-run-project-${p.name}`">
               <div class="project-row">
                 <label class="pick">
-                  <VCheckbox :model-value="selected.has(p.path)" :disabled="adding" :aria-label="p.name" data-testid="first-run-project-check" @update:model-value="toggle(p.path, $event === true)" />
+                  <VCheckbox :model-value="selected.has(pathKey(p.path))" :disabled="adding" :aria-label="p.name" data-testid="first-run-project-check" @update:model-value="toggle(p.path, $event === true)" />
                   <span class="info">
                     <span class="name">{{ p.name }}</span>
                     <span v-tooltip="p.path" class="path vr-truncate">{{ withTilde(p.path) }}</span>
@@ -404,7 +428,7 @@ onUnmounted(() => {
                 </label>
                 <span class="state">{{ t('workbench.firstRun.conversations', { count: p.conversations }) }} · {{ activityLabel(p.last_active) }}</span>
               </div>
-              <VMessage v-if="projectErrors.has(p.path)" class="item-error" severity="error" role="alert" data-testid="first-run-project-error">{{ projectErrors.get(p.path) }}</VMessage>
+              <VMessage v-if="projectErrors.has(pathKey(p.path))" class="item-error" severity="error" role="alert" data-testid="first-run-project-error">{{ projectErrors.get(pathKey(p.path)) }}</VMessage>
             </li>
           </ul>
           <ProjectActions v-if="workspaceId" class="add" :workspace-id="workspaceId" />
@@ -444,7 +468,7 @@ onUnmounted(() => {
           <VButton v-tooltip="t('workbench.firstRun.phoneOpen')" class="phone-open" text severity="secondary" size="small" :label="t('workbench.firstRun.phone')" data-testid="first-run-phone-open" @click="openSettings('remote')">
             <template #icon><Smartphone :size="14" :stroke-width="1.6" /></template>
           </VButton>
-          <VButton link size="small" :label="t('workbench.firstRun.phoneLater')" data-testid="first-run-phone-later" @click="dismissPhoneRow" />
+          <VButton link size="small" class="title-link" :label="t('workbench.firstRun.phoneLater')" data-testid="first-run-phone-later" @click="dismissPhoneRow" />
         </div>
       </div>
     </div>
@@ -503,6 +527,7 @@ onUnmounted(() => {
 .heading {
   margin: 0;
   font-size: var(--vr-font-size-display);
+  line-height: 1.2;
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--vr-color-text);
@@ -646,8 +671,10 @@ onUnmounted(() => {
   font-size: var(--vr-font-size-sm);
 }
 
-.title-link {
+.first-run .title-link {
   flex: none;
+  min-height: var(--vr-size-control);
+  padding-inline: var(--vr-space-2);
   white-space: nowrap;
 }
 
@@ -759,6 +786,19 @@ onUnmounted(() => {
   font-family: var(--vr-font-mono);
   font-size: var(--vr-font-size-2xs);
   opacity: 0.72;
+}
+
+:root[data-vr-viewport='phone'] .first-run {
+  --vr-size-row-touch: var(--vr-size-touch);
+  --vr-size-control: var(--vr-size-touch);
+}
+
+:root[data-vr-viewport='phone'] .first-run :deep(button) {
+  min-height: var(--vr-size-touch);
+}
+
+:root[data-vr-viewport='phone'] .cmd-copy {
+  min-width: var(--vr-size-touch);
 }
 
 :root[data-vr-viewport='phone'] .content {
