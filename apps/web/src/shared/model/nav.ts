@@ -1,5 +1,6 @@
 import { ref } from 'vue';
 import type { ChangeRequestRef } from '../api/connectors/api';
+import { CATEGORIES, SETTINGS, SETTING_KEYS, sectionMetaFor } from '../config/settings/schema';
 import { withViewTransition } from '../ui/motion/motion';
 
 export type View =
@@ -15,7 +16,75 @@ export const requestedSettingsSection = ref<string | null>(null);
 
 export const viewBeforeSettings = ref<View | null>(null);
 
+const EXPLICIT_SECTION_CATEGORIES: Readonly<Record<string, string>> = {
+  'factory-pre-review': 'factory',
+  hub: 'team',
+  machines: 'team',
+  'model-access': 'team',
+  proposals: 'team',
+  startup: 'app',
+  welcome: 'app',
+  updates: 'app',
+  ssh: 'remote',
+  palette: 'appearance',
+  layout: 'appearance',
+  rates: 'sessions',
+  keymap: 'keymap',
+};
+
+const KNOWN_CATEGORIES = new Set<string>(CATEGORIES.map((entry) => entry.id));
+
+const SECTION_CATEGORIES = (() => {
+  const map = new Map<string, string>();
+  for (const entry of CATEGORIES) {
+    for (const section of sectionMetaFor(entry.id)) {
+      if (!map.has(section.id)) map.set(section.id, entry.id);
+    }
+  }
+  for (const key of SETTING_KEYS) {
+    const def = SETTINGS[key];
+    if (def.category === 'internal') continue;
+    if ('section' in def && def.section && !map.has(def.section)) map.set(def.section, def.category);
+  }
+  for (const [sectionId, owner] of Object.entries(EXPLICIT_SECTION_CATEGORIES)) {
+    map.set(sectionId, owner);
+  }
+  return map;
+})();
+
+function decodeHashPart(value: string): string {
+  try {
+    return decodeURIComponent(value).trim();
+  } catch {
+    return value.trim();
+  }
+}
+
+export function categoryForSettingsSection(sectionId: string): string | null {
+  if (KNOWN_CATEGORIES.has(sectionId)) return sectionId;
+  return SECTION_CATEGORIES.get(sectionId) ?? null;
+}
+
+export function resolveSettingsHash(rawHash: string): { category: string; section: string | null } | null {
+  const stripped = decodeHashPart(rawHash.replace(/^#/, ''));
+  if (!stripped || stripped === 'main-content') return null;
+  const slash = stripped.indexOf('/');
+  if (slash !== -1) {
+    const catPart = decodeHashPart(stripped.slice(0, slash));
+    const secPart = decodeHashPart(stripped.slice(slash + 1));
+    if (!KNOWN_CATEGORIES.has(catPart)) return null;
+    return { category: catPart, section: secPart || null };
+  }
+  if (KNOWN_CATEGORIES.has(stripped)) return { category: stripped, section: stripped };
+  const owner = SECTION_CATEGORIES.get(stripped);
+  if (!owner) return null;
+  return { category: owner, section: stripped };
+}
+
 export function navigate(next: View): Promise<void> {
+  if (view.value.kind === 'settings' && next.kind !== 'settings' && typeof window !== 'undefined' && resolveSettingsHash(window.location.hash)) {
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}`);
+  }
   return withViewTransition(() => {
     if (next.kind === 'settings' && view.value.kind !== 'settings') viewBeforeSettings.value = view.value;
     view.value = next;

@@ -13,7 +13,7 @@ import BackBar from '../../../shared/ui/BackBar.vue';
 import SettingField from '../../../shared/ui/SettingField.vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { withViewTransition } from '../../../shared/ui/motion/motion';
-import { leaveSettings, requestedSettingsCategory, requestedSettingsSection, viewBeforeSettings } from '../../../shared/model/nav';
+import { categoryForSettingsSection, leaveSettings, requestedSettingsCategory, requestedSettingsSection, viewBeforeSettings } from '../../../shared/model/nav';
 import { dismissFirstRun, reopenFirstRun } from '../../../shared/model/firstRun';
 import { selectSettingsPreview, settingsPreview } from '../../../shared/model/settingsPreview';
 import { useDock } from '../../../shared/model/dock';
@@ -253,76 +253,14 @@ function toggleRaw() {
 
 function openRulesView() {
   dismissFirstRun();
-  clearSettingsHashIfOwned();
   void leaveSettings().then(() => openRules());
 }
 
-const EXPLICIT_SECTION_CATEGORIES: Readonly<Record<string, CategoryId>> = {
-  'factory-pre-review': 'factory',
-  hub: 'team',
-  machines: 'team',
-  'model-access': 'team',
-  proposals: 'team',
-  startup: 'app',
-  welcome: 'app',
-  updates: 'app',
-  ssh: 'remote',
-  palette: 'appearance',
-  layout: 'appearance',
-  rates: 'sessions',
-  keymap: 'keymap',
-};
-
-const SECTION_CATEGORIES = (() => {
-  const map = new Map<string, CategoryId>();
-  for (const entry of CATEGORIES) {
-    for (const section of sectionMetaFor(entry.id)) {
-      if (!map.has(section.id)) map.set(section.id, entry.id);
-    }
-  }
-  for (const key of SETTING_KEYS) {
-    const def = SETTINGS[key];
-    if (def.category === 'internal') continue;
-    if ('section' in def && def.section && !map.has(def.section)) map.set(def.section, def.category);
-  }
-  for (const [sectionId, owner] of Object.entries(EXPLICIT_SECTION_CATEGORIES)) {
-    map.set(sectionId, owner);
-  }
-  return map;
-})();
-
-function decodeHashPart(value: string): string {
-  try {
-    return decodeURIComponent(value).trim();
-  } catch {
-    return value.trim();
-  }
-}
-
 function resolveCategoryForSection(sectionId: string): CategoryId | null {
-  const direct = visibleCategories.value.find((item) => item.id === sectionId);
-  if (direct) return direct.id;
-  const owner = SECTION_CATEGORIES.get(sectionId);
+  const owner = categoryForSettingsSection(sectionId);
   if (!owner) return null;
-  return visibleCategories.value.some((item) => item.id === owner) ? owner : null;
-}
-
-function resolveHashTarget(rawHash: string): { category: CategoryId; section: string | null } | null {
-  const stripped = decodeHashPart(rawHash.replace(/^#/, ''));
-  if (!stripped || stripped === 'main-content') return null;
-  const slash = stripped.indexOf('/');
-  if (slash !== -1) {
-    const catPart = decodeHashPart(stripped.slice(0, slash));
-    const secPart = decodeHashPart(stripped.slice(slash + 1));
-    const entry = visibleCategories.value.find((item) => item.id === catPart);
-    if (!entry) return null;
-    return { category: entry.id, section: secPart || null };
-  }
-  const direct = visibleCategories.value.find((item) => item.id === stripped);
-  if (direct) return { category: direct.id, section: direct.id };
-  const owner = resolveCategoryForSection(stripped);
-  if (!owner) return null;
-  return { category: owner, section: stripped };
+  const entry = visibleCategories.value.find((item) => item.id === owner);
+  return entry ? entry.id : null;
 }
 
 async function focusSection(sectionId: string) {
@@ -339,36 +277,10 @@ async function focusSection(sectionId: string) {
   target.focus({ preventScroll: true });
 }
 
-let consumedRequest = false;
-let matchedSettingsHash: string | null = null;
-
-function applyHash(): boolean {
-  const raw = window.location.hash;
-  const target = resolveHashTarget(raw);
-  if (!target) return false;
-  matchedSettingsHash = raw;
-  applyCategory(target.category);
-  if (target.section) void focusSection(target.section);
-  return true;
-}
-
-function clearSettingsHashIfOwned() {
-  if (matchedSettingsHash && window.location.hash === matchedSettingsHash) {
-    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
-  }
-  matchedSettingsHash = null;
-}
-
-function exitSettings() {
-  clearSettingsHashIfOwned();
-  void leaveSettings();
-}
-
 watch(
   [requestedSettingsCategory, requestedSettingsSection],
   ([id, section]) => {
     if (!id && !section) return;
-    consumedRequest = true;
     requestedSettingsCategory.value = null;
     requestedSettingsSection.value = null;
     const targetCategory = id
@@ -391,7 +303,7 @@ function onSearchKey(event: KeyboardEvent) {
     return;
   }
   if (event.target instanceof HTMLElement) event.target.blur();
-  exitSettings();
+  void leaveSettings();
 }
 
 const dock = useDock();
@@ -419,25 +331,14 @@ function onEscape(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
   if (event.target instanceof Element && event.target.closest(EDITABLE)) return;
   if (hasOpenOverlay()) return;
-  exitSettings();
+  void leaveSettings();
 }
 
-function onHashChange() {
-  applyHash();
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', onEscape);
-  window.addEventListener('hashchange', onHashChange);
-  if (!consumedRequest && window.location.hash) applyHash();
-});
-onUnmounted(() => {
-  window.removeEventListener('keydown', onEscape);
-  window.removeEventListener('hashchange', onHashChange);
-});
+onMounted(() => window.addEventListener('keydown', onEscape));
+onUnmounted(() => window.removeEventListener('keydown', onEscape));
 
 function onShellVisibility(visible: boolean) {
-  if (dialogPreview.value && !visible) exitSettings();
+  if (dialogPreview.value && !visible) void leaveSettings();
 }
 </script>
 
@@ -458,7 +359,7 @@ function onShellVisibility(visible: boolean) {
         severity="secondary"
         :aria-label="backAriaLabel"
         data-testid="settings-back"
-        @click="exitSettings()"
+        @click="leaveSettings()"
       >
         <ArrowLeft :size="14" />
         <span v-if="!phone" class="back-label vr-truncate">{{ backButtonText }}</span>
@@ -493,7 +394,7 @@ function onShellVisibility(visible: boolean) {
         class="preview-close"
         :label="backAriaLabel"
         data-testid="settings-back"
-        @click="exitSettings()"
+        @click="leaveSettings()"
       >
         <template #icon><X :size="14" /></template>
       </VIconButton>

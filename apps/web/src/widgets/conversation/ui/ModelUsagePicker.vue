@@ -2577,7 +2577,8 @@ function onDragEnd(event: PointerEvent) {
   font-weight: 600;
 }
 
-.sheet-model-row.selected .sheet-model-name {
+.sheet-model-row.selected .sheet-model-name,
+.sheet-model-row.selected .sheet-model-sub {
   color: var(--vr-color-text);
 }
 
