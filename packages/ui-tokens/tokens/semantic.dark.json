@@ -290,6 +290,12 @@
       "$value": "0 0 0 1px rgba(255, 255, 255, 0.09), 0 32px 80px -16px rgba(0, 0, 0, 0.75)"
     }
   },
+  "role": {
+    "$type": "color",
+    "ico": { "$value": "#b79cff" },
+    "fg": { "$value": "#d6c5ff" },
+    "bg": { "$value": "rgba(183, 156, 255, 0.18)" }
+  },
   "overlay": {
     "$type": "color",
     "$value": "rgba(0, 0, 0, 0.55)"

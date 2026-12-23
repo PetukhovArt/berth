@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, shallowRef, watch, type Component } from 'vue';
-import { ArrowLeft, Bell, Bot, ChevronRight, ExternalLink, FileJson, Keyboard, MessageSquare, Mic, Palette, Plug, RefreshCw, Search, SessionsIcon, SlidersHorizontal, Smartphone, SquareTerminal, Users, Waypoints, X } from '../../../shared/ui/icons';
+import { ArrowLeft, Bell, Bot, ChevronRight, ExternalLink, Factory, FileJson, Keyboard, MessageSquare, Mic, Palette, Plug, RefreshCw, Search, SessionsIcon, SlidersHorizontal, Smartphone, SquareTerminal, Users, Waypoints, X } from '../../../shared/ui/icons';
 import { VButton, VDialog, VInputText, VListbox, VMessage, VRowButton, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { ConnectorsPanel } from '../../../features/manage-connectors';
 import { RouterPanel } from '../../../features/edit-router';
@@ -41,7 +41,7 @@ const category = shallowRef<CategoryId>('appearance');
 const rawMode = shallowRef(false);
 const picked = shallowRef(false);
 
-const CATEGORY_ICONS: Record<CategoryId, Component> = { factory: Waypoints, appearance: Palette, terminal: SquareTerminal, sessions: SessionsIcon, voice: Mic, providers: Bot, router: Waypoints, connectors: Plug, chat: MessageSquare, team: Users, remote: Smartphone, app: RefreshCw, keymap: Keyboard, notifications: Bell };
+const CATEGORY_ICONS: Record<CategoryId, Component> = { factory: Factory, appearance: Palette, terminal: SquareTerminal, sessions: SessionsIcon, voice: Mic, providers: Bot, router: Waypoints, connectors: Plug, chat: MessageSquare, team: Users, remote: Smartphone, app: RefreshCw, keymap: Keyboard, notifications: Bell };
 
 const phone = useIsPhone();
 const preview = computed(() => phone.value ? null : settingsPreview.value);
@@ -66,8 +66,8 @@ function panelShown(id: CategoryId, keywords: string) {
   return normalizedQuery.value.split(/\s+/).every((word) => keywords.includes(word));
 }
 const preReviewSearch = computed(() => t('router.preReview').toLowerCase());
-const showRouter = computed(() => panelShown('router', `${t('settings.category.router').toLowerCase()} ${t('settings.routerKeywords')} ${phone.value ? '' : preReviewSearch.value}`));
-const showFactory = computed(() => panelShown('factory', `${t('factory.title').toLowerCase()} factory blueprint ${phone.value ? preReviewSearch.value : ''}`));
+const showRouter = computed(() => panelShown('router', `${t('settings.category.router').toLowerCase()} ${t('settings.routerKeywords')}`));
+const showFactory = computed(() => panelShown('factory', `${t('factory.title').toLowerCase()} factory blueprint ${preReviewSearch.value}`));
 const showProviders = computed(() => panelShown('providers', `${t('settings.category.providers').toLowerCase()} ${t('settings.providerKeywords')}`));
 const showConnectors = computed(() => panelShown('connectors', t('settings.connectorKeywords')));
 const connectorAdvancedOpen = shallowRef(false);
@@ -273,11 +273,14 @@ function onShellVisibility(visible: boolean) {
             <h2 v-if="normalizedQuery">{{ t('settings.category.providers') }}</h2>
             <ProvidersPanel />
           </section>
-          <section v-if="showRouter || (phone && showFactory)" class="group" data-testid="settings-router">
-            <h2 v-if="phone && normalizedQuery && showRouter">{{ t('settings.category.router') }}</h2>
-            <RouterPanel :key="`${phone}-${showFactory}-${showRouter}`" :factory="!phone || showFactory" :routing="showRouter" />
+          <section v-if="showRouter" class="group" data-testid="settings-router">
+            <h2 v-if="phone && normalizedQuery">{{ t('settings.category.router') }}</h2>
+            <RouterPanel :factory="false" :routing="true" />
           </section>
           <FactorySettings v-if="showFactory" />
+          <section v-if="showFactory" class="group factory-pre-review" data-testid="settings-factory-pre-review">
+            <RouterPanel :factory="true" :routing="false" />
+          </section>
           <section v-if="showChat" class="group" data-testid="settings-chat">
             <ChatBridgePanel />
           </section>
@@ -543,6 +546,10 @@ h1 {
   font-weight: 600;
   color: var(--vr-color-text-muted);
   text-transform: uppercase;
+}
+
+.factory-pre-review {
+  margin-top: var(--vr-space-3);
 }
 
 .empty {

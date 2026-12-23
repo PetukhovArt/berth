@@ -26,7 +26,7 @@
 - Changed phone navigation to keep lists and their selector in a translucent drawer while the main screen shows the selected item.
 - Changed phone session filters to open from the top of the drawer without a duplicate search field.
 - Changed phone chat controls to hide missing limits and the test prompt and keep MCP under /mcp.
-- Changed the location of pre-review settings on phones from LLM Router to Factory.
+- Changed pre-review settings to live in Factory instead of LLM Router on both desktop and phone, with a cleaner card layout and compact executor switch.
 - Changed the chat model and effort controls to separate, borderless buttons.
 - Changed the idle Voice Mode button to match the microphone.
 - Changed phone navigation to a translucent drawer with search, filters, settings and new session at the bottom. It remembers the scroll position and closes on a tap outside or a swipe left.

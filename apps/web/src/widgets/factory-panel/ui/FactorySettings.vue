@@ -116,7 +116,7 @@ async function show(id: string) {
 </template>
 
 <style scoped>
-.settings { padding: var(--vr-space-4); font-size: var(--vr-font-size-sm); }
+.settings { padding-block: var(--vr-space-4) 0; font-size: var(--vr-font-size-sm); }
 header, .project, .pending-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vr-space-3); }
 .pending-bar { justify-content: space-between; padding: var(--vr-space-3); margin-bottom: var(--vr-space-3); border: 1px solid var(--vr-color-border); border-radius: var(--vr-radius-md); background: var(--vr-color-surface); }
 h2, .summary { flex: 1; margin: 0; min-width: 12em; overflow-wrap: anywhere; }
