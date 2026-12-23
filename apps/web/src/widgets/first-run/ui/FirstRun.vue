@@ -135,10 +135,16 @@ const hostVia = (d: Detected) => {
 };
 
 function toggleHost(d: Detected, on: boolean) {
+  const key = hostKey(d);
   const next = new Set(selectedHosts.value);
-  if (on) next.add(hostKey(d));
-  else next.delete(hostKey(d));
+  if (on) next.add(key);
+  else next.delete(key);
   selectedHosts.value = next;
+  if (!on && hostErrors.value.has(key)) {
+    const nextErrors = new Map(hostErrors.value);
+    nextErrors.delete(key);
+    hostErrors.value = nextErrors;
+  }
 }
 
 function toggle(path: string, on: boolean) {
@@ -146,6 +152,11 @@ function toggle(path: string, on: boolean) {
   if (on) next.add(path);
   else next.delete(path);
   selected.value = next;
+  if (!on && projectErrors.value.has(path)) {
+    const nextErrors = new Map(projectErrors.value);
+    nextErrors.delete(path);
+    projectErrors.value = nextErrors;
+  }
 }
 
 async function importProjects(list: HistoryProject[]): Promise<void> {
@@ -179,9 +190,9 @@ async function retryFailed() {
   }
 }
 
-async function start() {
-  const id = workspaceId.value;
-  if (!id || adding.value || !canContinue.value) return;
+async function start(withoutAgent = false) {
+  if (adding.value || (!withoutAgent && (!workspaceId.value || !canContinue.value))) return;
+  if (picked.value.length > 0 && !workspaceId.value) return;
   adding.value = true;
   try {
     await importProjects(picked.value);
@@ -206,6 +217,15 @@ async function start() {
 
 function skip() {
   dismissFirstRun();
+}
+
+function continueWithoutAgent() {
+  if (adding.value) return;
+  if (picked.value.length > 0 || hostsToAdd.value.length > 0) {
+    void start(true);
+    return;
+  }
+  skip();
 }
 
 const tone = (status: AiStatus) => (status === 'signed_in' ? 'ok' : status === 'rejected' || status === 'error' ? 'error' : 'idle');
@@ -433,7 +453,7 @@ onUnmounted(() => {
         <VButton text severity="secondary" size="small" :disabled="adding" :label="t('workbench.firstRun.teamHub')" data-testid="first-run-team-hub" @click="openSettings('team')">
           <template #icon><Users :size="14" /></template>
         </VButton>
-        <VButton text severity="secondary" size="small" :disabled="adding" :label="t('workbench.firstRun.startWithoutAgent')" data-testid="first-run-start-without-agent" @click="skip" />
+        <VButton text severity="secondary" size="small" :disabled="adding" :label="t('workbench.firstRun.startWithoutAgent')" data-testid="first-run-start-without-agent" @click="continueWithoutAgent" />
       </div>
       <span class="spacer vr-wide-only" />
       <div v-if="failedCount > 0" class="retry-row">
@@ -442,7 +462,7 @@ onUnmounted(() => {
       </div>
       <VMessage v-else-if="firstHostError" severity="error" role="alert" data-testid="first-run-add-error">{{ firstHostError }}</VMessage>
       <p v-else-if="!hasReadyAgent" class="next" data-testid="first-run-next">{{ nextHint }}</p>
-      <VButton severity="contrast" :disabled="!canContinue || adding || !workspaceId" data-testid="first-run-add-selected" @click="start">
+      <VButton severity="contrast" :disabled="!canContinue || adding || !workspaceId" data-testid="first-run-add-selected" @click="start()">
         {{ primaryLabel }}
         <kbd class="key vr-wide-only">{{ startKey }}</kbd>
       </VButton>
