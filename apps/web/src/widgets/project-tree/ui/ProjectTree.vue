@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue';
-import { Check, Ellipsis, FolderPlus, GitPullRequestDraft, MessageSquare, Plus, RefreshCw, Search, TriangleAlert, X } from '../../../shared/ui/icons';
+import { Check, Ellipsis, FolderGit2, FolderPlus, GitPullRequestDraft, MessageSquare, Plus, RefreshCw, Search, TriangleAlert, X } from '../../../shared/ui/icons';
 import { tabIcons } from '../model/tabIcons';
 import { tabBadgeSeverity } from '../model/tabBadge';
 import { sidebarSearchRequests } from '../../../shared/model/sidebar';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
-import { VBadge, VButton, VContextMenu, VSelect, VSelectButton, VTag, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { VBadge, VButton, VContextMenu, VEmptyState, VSelect, VSelectButton, VTag, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import ArchivedExternalRow from './ArchivedExternalRow.vue';
 import ArchivedRow from './ArchivedRow.vue';
 import EndedRow from './EndedRow.vue';
@@ -291,14 +291,19 @@ const moreItems = computed(() => {
           />
         </template>
         <template #empty>
-          <div v-if="activeTab === 'sessions' && !filtering && noProjects" class="empty-card" data-testid="tree-empty">
-            <span class="empty-title">{{ t('workbench.emptyTree.title') }}</span>
-            <span class="empty-text">{{ t('workbench.emptyTree.text') }}</span>
-            <div class="empty-actions">
+          <VEmptyState
+            v-if="activeTab === 'sessions' && !filtering && noProjects"
+            compact
+            :icon="FolderGit2"
+            :title="t('workbench.emptyTree.title')"
+            :description="t('workbench.emptyTree.text')"
+            data-testid="tree-empty"
+          >
+            <template #action>
               <VButton size="small" :label="t('workbench.emptyTree.add')" data-testid="tree-empty-add" @click="projectAdd?.openAdd()" />
               <VButton size="small" severity="secondary" :label="t('workbench.emptyTree.welcome')" data-testid="tree-empty-welcome" @click="reopenFirstRun" />
-            </div>
-          </div>
+            </template>
+          </VEmptyState>
           <p v-else class="empty" data-testid="tree-empty">{{ filtering ? t('workbench.nothingFound') : t('workbench.empty') }}</p>
         </template>
       </ExplorerTree>
@@ -621,32 +626,5 @@ const moreItems = computed(() => {
   padding: var(--vr-space-2) var(--vr-space-3);
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-subtle);
-}
-
-.empty-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: var(--vr-space-2) 0;
-  padding: var(--vr-space-4);
-  border: 1px dashed var(--vr-color-border-strong);
-  border-radius: var(--vr-radius-lg);
-}
-
-.empty-title {
-  font-weight: 600;
-  color: var(--vr-color-text);
-}
-
-.empty-text {
-  font-size: var(--vr-font-size-xs);
-  line-height: 1.5;
-  color: var(--vr-color-text-muted);
-}
-
-.empty-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
 }
 </style>

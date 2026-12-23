@@ -68,3 +68,21 @@
   border-color: var(--vr-color-border);
   opacity: 1;
 }
+
+.p-button.p-button-contrast:not(.p-button-outlined, .p-button-text, .p-button-link) {
+  color: var(--vr-color-accent-contrast);
+  background: var(--vr-color-accent);
+  border-color: var(--vr-color-accent);
+}
+
+.p-button.p-button-contrast:not(.p-button-outlined, .p-button-text, .p-button-link):not(:disabled):hover {
+  background: color-mix(in srgb, var(--vr-color-accent) 88%, var(--vr-color-surface));
+  border-color: color-mix(in srgb, var(--vr-color-accent) 88%, var(--vr-color-surface));
+}
+
+.p-button.p-button-contrast:not(.p-button-outlined, .p-button-text, .p-button-link):disabled {
+  color: var(--vr-color-text-muted);
+  background: var(--vr-color-surface-muted);
+  border-color: var(--vr-color-border);
+  opacity: 1;
+}

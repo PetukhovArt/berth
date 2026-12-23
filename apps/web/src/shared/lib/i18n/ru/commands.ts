@@ -49,6 +49,7 @@ export const commands: Translation<typeof en> = {
     dockMoveDown: 'Перенести активную панель в стопку снизу',
     keymapOpenSettings: 'Настроить сочетания клавиш',
     keymapOpenFile: 'Открыть keymap.json в редакторе',
+    appWelcome: 'Открыть страницу приветствия',
   },
   palette: {
     label: 'Палитра команд',

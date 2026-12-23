@@ -12,6 +12,7 @@ import { startNewSession } from '../../../features/new-session';
 import { ConnectorErrors } from '../../../features/work-tree';
 import { VButton, vTooltip } from '../../../shared/ui/kit';
 
+const props = withDefaults(defineProps<{ ready?: boolean }>(), { ready: true });
 const { t } = useI18n();
 const berth = useBerth();
 const { activeKey, activeTitle } = useDock();
@@ -31,18 +32,18 @@ const title = computed(() => {
   if (view.value.kind === 'confluence') return t('shell.nav.confluence');
   return activeKey.value ? activeTitle.value : 'Berth';
 });
-const canCreate = computed(() => view.value.kind === 'agents' && !activeKey.value && !!berth);
+const canCreate = computed(() => props.ready && view.value.kind === 'agents' && !activeKey.value && !!berth);
 </script>
 
 <template>
   <header v-if="!session" class="phone-header" data-testid="phone-header">
-    <PhoneMenuButton class="icon" />
+    <PhoneMenuButton v-if="ready" class="icon" />
     <div class="identity">
       <h1 class="title vr-truncate" data-testid="phone-header-title">{{ title }}</h1>
       <p v-if="offline" class="sub vr-truncate" data-tone="offline" role="status" data-testid="phone-header-connection">{{ offline }}</p>
     </div>
-    <ConnectorErrors />
-    <VButton v-tooltip="t('mobile.commands')" class="icon" text severity="secondary" :aria-pressed="paletteOpen" :aria-label="t('mobile.commands')" data-testid="phone-header-commands" @click="paletteOpen = !paletteOpen">
+    <ConnectorErrors v-if="ready" />
+    <VButton v-if="ready" v-tooltip="t('mobile.commands')" class="icon" text severity="secondary" :aria-pressed="paletteOpen" :aria-label="t('mobile.commands')" data-testid="phone-header-commands" @click="paletteOpen = !paletteOpen">
       <template #icon><Command :size="16" /></template>
     </VButton>
     <VButton v-if="canCreate" v-tooltip="t('agents.newSession.action')" class="icon" severity="secondary" :aria-label="t('agents.newSession.action')" data-testid="phone-header-new" @click="startNewSession()">

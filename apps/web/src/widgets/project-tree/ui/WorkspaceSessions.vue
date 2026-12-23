@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, shallowRef, useTemplateRef } from 'vue';
-import { StatusIcon, useExternalSessions, useSessionDock } from '../../../entities/session';
+import { StatusIcon, useBerth, useExternalSessions, useSessionDock } from '../../../entities/session';
+import { isDesktop } from '../../../bridge';
+import { reopenFirstRun } from '../../../shared/model/firstRun';
 import { openLeaf, sessionFiltersActive, useWorkTree, workspaceSessionQuery, type WorkNode } from '../../../features/work-tree';
 import { OpenChannelAction } from '../../../features/attention';
 import { ProjectActions, WorkspaceActions } from '../../../features/manage-workspace';
@@ -8,8 +10,8 @@ import { startCreate } from '../../../features/new-session';
 import { CleanupBadge } from '../../../features/cleanup';
 import { channelKeyOf } from '../../../entities/jira-issue';
 import { WorktreeBadge, openReview, pipelineTone } from '../../../entities/merge-request';
-import { Plus } from '../../../shared/ui/icons';
-import { VMiddleTruncate, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { FolderGit2, Plus } from '../../../shared/ui/icons';
+import { VButton, VEmptyState, VMiddleTruncate, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useDock } from '../../../shared/model/dock';
 import ExplorerTree from '../../../shared/ui/explorer-tree/ExplorerTree.vue';
@@ -32,6 +34,9 @@ function leaveList(event: FocusEvent) {
 }
 const props = defineProps<{ focus?: boolean; pinned?: boolean }>();
 const phone = useIsPhone();
+const berth = useBerth();
+const noProjects = computed(() => !!berth && berth.entities.value.workspaces.size > 0 && berth.entities.value.projects.size === 0);
+const filtering = computed(() => !props.focus && (!!workspaceSessionQuery.value.trim() || sessionFiltersActive.value));
 const { workspaceRows, focusRows, pinnedRows } = useWorkTree();
 const dock = useDock();
 const sessions = useSessionDock();
@@ -110,7 +115,19 @@ async function activate(node: WorkNode, split: boolean) {
       <ProjectActions v-else-if="node.kind === 'project' && node.data?.projectId" :project-id="node.data.projectId" @resumed="sessions.openWhenListed({ Agent: $event })" @create="startCreate($event, true)" />
     </template>
     <template #empty>
-      <p class="empty" role="status" data-testid="workspace-sessions-empty">{{ !props.focus && (workspaceSessionQuery.trim() || sessionFiltersActive) ? t('workbench.nothingFound') : t('workbench.empty') }}</p>
+      <VEmptyState
+        v-if="!props.pinned && !filtering && isDesktop && noProjects"
+        compact
+        :icon="FolderGit2"
+        :title="t('workbench.emptyTree.title')"
+        :description="t('workbench.emptyTree.text')"
+        data-testid="workspace-sessions-empty"
+      >
+        <template #action>
+          <VButton size="small" :label="t('workbench.emptyTree.welcome')" data-testid="sidebar-empty-welcome" @click="reopenFirstRun" />
+        </template>
+      </VEmptyState>
+      <p v-else class="empty" role="status" data-testid="workspace-sessions-empty">{{ filtering ? t('workbench.nothingFound') : t('workbench.empty') }}</p>
     </template>
   </ExplorerTree>
 </template>

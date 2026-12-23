@@ -3,6 +3,7 @@ import { zoomTerminal } from '../widgets/terminal';
 import { toggleChatDictation, toggleChatFocusMode, toggleChatVoice, toggleChatVoiceMute, zoomChat } from '../widgets/conversation';
 import { isDesktop } from '../bridge';
 import { openCleanup } from '../features/cleanup';
+import { reopenFirstRun } from '../shared/model/firstRun';
 import { navigate, openSettings, view } from '../shared/model/nav';
 import { toggleTheme } from '../shared/ui/appearance';
 import { requestSidebarSearch, sidebarCollapsed, sidebarLocalPage, toggleSidebar, type SidebarLocalPage } from '../shared/model/sidebar';
@@ -101,6 +102,7 @@ defineAction({ id: 'voice.wakeWord', title: 'voice.action.wakeWord', category: '
 
 defineAction({ id: 'keymap.openSettings', title: 'commands.action.keymapOpenSettings', category: KEYS, run: () => openSettings('keymap') });
 if (isDesktop) {
+  defineAction({ id: 'app.welcome', title: 'commands.action.appWelcome', category: APP, run: reopenFirstRun });
   defineAction({ id: 'app.update', title: 'update.action.update', category: APP, run: () => openUpdate('update'), when: 'selfUpdate || releaseUpdate' });
   defineAction({ id: 'app.rollback', title: 'update.action.rollback', category: APP, run: () => openUpdate('rollback'), when: 'selfUpdate' });
   defineAction({ id: 'worktrees.cleanup', title: 'cleanup.action', category: APP, run: openCleanup });
