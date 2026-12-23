@@ -1,8 +1,21 @@
 import type { Component } from 'vue';
-import type { RunTone, StepKind, StepState } from '../../../entities/rule';
-import { Bot, Check, CircleDashed, CircleQuestionMark, Hourglass, MessageSquare, SkipForward, Split, X, Zap } from '../../../shared/ui/icons';
+import type { ReadOnlyStepKind, RunTone, StepKind, StepState } from '../../../entities/rule';
+import { ArrowRight, Bot, Check, CircleDashed, CircleQuestionMark, Cpu, FileCode, GitMerge, Hourglass, ListTodo, MessageSquare, SessionsIcon, SkipForward, Split, Ticket, X, Zap } from '../../../shared/ui/icons';
 
 export const KIND_ICON: Record<StepKind | 'trigger', Component> = { trigger: Zap, send_prompt: Bot, post: MessageSquare, ask: CircleQuestionMark, wait: Hourglass, if: Split };
+
+const READ_ONLY_ICON: Record<ReadOnlyStepKind, Component> = {
+  run_agent: Cpu,
+  transition: ArrowRight,
+  card: ListTodo,
+  deliver: GitMerge,
+  create_issues: Ticket,
+  reply_threads: SessionsIcon,
+};
+
+const ALL_ICONS: Readonly<Record<string, Component>> = { ...KIND_ICON, ...READ_ONLY_ICON };
+
+export const stepIcon = (kind: string): Component => ALL_ICONS[kind] ?? FileCode;
 
 export const STATE_ICON: Record<StepState, Component> = { done: Check, waiting: Hourglass, failed: X, skipped: SkipForward, not_reached: CircleDashed, pending: CircleDashed, unknown: CircleQuestionMark };
 

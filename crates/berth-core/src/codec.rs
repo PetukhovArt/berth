@@ -45,7 +45,14 @@ impl EncodedFrame {
 }
 
 pub fn encode_frame(msg: &impl Serialize) -> io::Result<EncodedFrame> {
-    let payload = rmp_serde::to_vec(msg).map_err(invalid_data)?;
+    frame(rmp_serde::to_vec(msg).map_err(invalid_data)?)
+}
+
+pub fn encode_named_frame(msg: &impl Serialize) -> io::Result<EncodedFrame> {
+    frame(rmp_serde::to_vec_named(msg).map_err(invalid_data)?)
+}
+
+fn frame(payload: Vec<u8>) -> io::Result<EncodedFrame> {
     let len = u32::try_from(payload.len()).map_err(invalid_data)?;
     check_len(len)?;
     Ok(EncodedFrame { payload, len })
@@ -83,6 +90,54 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::acp::Attachment;
+    use crate::{AgentId, ServerEvent};
+    use serde::Deserialize;
+
+    #[tokio::test]
+    async fn cleared_queue_attachments_are_compatible_with_text_only_clients() {
+        #[derive(Serialize, Deserialize)]
+        enum LegacyEvent {
+            AcpQueueCleared { agent: AgentId, texts: Vec<String> },
+        }
+
+        let agent = AgentId::generate();
+        let old_event = LegacyEvent::AcpQueueCleared {
+            agent: agent.clone(),
+            texts: vec!["queued".into()],
+        };
+        let mut old_wire = Vec::new();
+        write_frame(&mut old_wire, &old_event).await.unwrap();
+        let mut old_wire = std::io::Cursor::new(old_wire);
+        assert!(matches!(
+            read_frame::<ServerEvent, _>(&mut old_wire).await.unwrap(),
+            Some(ServerEvent::AcpQueueCleared { attachments, .. }) if attachments.is_empty()
+        ));
+
+        let new_event = ServerEvent::AcpQueueCleared {
+            agent: agent.clone(),
+            texts: vec!["queued".into()],
+            attachments: vec![Attachment::WorktreeFile {
+                path: "note.txt".into(),
+            }],
+        };
+        let mut new_wire = Vec::new();
+        encode_named_frame(&new_event)
+            .unwrap()
+            .write_to(&mut new_wire)
+            .await
+            .unwrap();
+        let mut new_wire = std::io::Cursor::new(new_wire);
+        let Some(LegacyEvent::AcpQueueCleared {
+            agent: actual,
+            texts,
+        }) = read_frame(&mut new_wire).await.unwrap()
+        else {
+            panic!("expected a queue-cleared event");
+        };
+        assert_eq!(actual, agent);
+        assert_eq!(texts, ["queued"]);
+    }
 
     #[tokio::test]
     async fn frames_round_trip() {

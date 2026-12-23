@@ -188,8 +188,8 @@ folder), `BERTH_BIN_DIR` (where `-UpdateDaemon` puts `berth.exe`), `BERTH_HOME`,
 
 The dev run (`scripts\dev.ps1` or `pnpm dev:desktop`) stays apart from it: the Tauri identifier
 `dev.berth.desktop.dev`, a window titled `Berth (dev)`, `BERTH_HOME` under `~\.berth-dev`, file secrets,
-a dev daemon and WebView2 debugging on port 9334. The installed app keeps WebView2 debugging on port
-9335, so `agent-view` can attach to it as well; `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` overrides it.
+a dev daemon and WebView2 debugging on port 9334. Use `scripts\dev.ps1 -CdpPort` to select another
+dev port. The installed app has WebView2 remote debugging disabled by default.
 
 The PTY e2e suite is marked as requiring a Unix host and is skipped on Windows; the rest of the suite,
 including the Windows transport, token and daemon-lock smoke tests, runs.

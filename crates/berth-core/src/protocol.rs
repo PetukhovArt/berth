@@ -1,6 +1,7 @@
 use crate::acp::{
     AcpAgentConfig, AcpExtension, AcpExtensionKind, AcpHistoryRow, AcpItem, AcpItemAt,
-    AcpSessionState, AttachmentUpload, FeedbackAnswer, McpAction, QuestionForm, QueueId,
+    AcpSessionState, Attachment, AttachmentUpload, FeedbackAnswer, McpAction, QuestionForm,
+    QueueId,
 };
 use crate::agent::{AgentKind, Backend};
 use crate::attention::Attention;
@@ -10,11 +11,14 @@ use crate::entities::{
 };
 use crate::ids::{AgentId, ProjectId, TerminalId, WorkspaceId, WorktreeId};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// Latest version of the daemon socket protocol. The daemon refuses unknown
 /// versions; additive changes can explicitly negotiate a previous version.
-pub const PROTOCOL_VERSION: u32 = 115;
+pub const PROTOCOL_VERSION: u32 = AGENT_CHANNEL_KEYS_PROTOCOL_VERSION;
+pub const AGENT_CHANNEL_KEYS_PROTOCOL_VERSION: u32 = 116;
+pub const PROFILE_HANDOFF_PROTOCOL_VERSION: u32 = 115;
 pub const HISTORY_PROTOCOL_VERSION: u32 = 113;
 
 /// Additive chat-history capability is selected in Hello. The baseline remains usable by
@@ -505,6 +509,11 @@ pub enum ClientRequest {
     GetChannelPresence {
         req_id: u64,
         channel: String,
+    },
+
+    GetAgentChannelKeys {
+        req_id: u64,
+        agents: Vec<AgentId>,
     },
 
     OpenChannel {
@@ -1404,6 +1413,11 @@ pub enum ServerEvent {
         here: Vec<ChannelPresent>,
     },
 
+    AgentChannelKeys {
+        req_id: u64,
+        keys: HashMap<AgentId, String>,
+    },
+
     ChannelOpened {
         req_id: u64,
         key: String,
@@ -1501,6 +1515,8 @@ pub enum ServerEvent {
     AcpQueueCleared {
         agent: AgentId,
         texts: Vec<String>,
+        #[serde(default)]
+        attachments: Vec<Attachment>,
     },
 
     AcpAttachment {
@@ -1555,6 +1571,7 @@ impl ServerEvent {
             | Self::Channels { req_id, .. }
             | Self::ChannelEvents { req_id, .. }
             | Self::ChannelPresence { req_id, .. }
+            | Self::AgentChannelKeys { req_id, .. }
             | Self::ChannelOpened { req_id, .. }
             | Self::ChannelTouched { req_id, .. }
             | Self::AcpExtensions { req_id, .. }

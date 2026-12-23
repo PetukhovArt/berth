@@ -319,6 +319,9 @@ export const agents: Translation<typeof en> = {
     connecting: 'Подключаюсь к berth…',
     offline: 'Демон berth не запущен',
     incompatible: 'несовместимая версия berth',
+    restartDaemon: 'Перезапустить демон',
+    daemonRestartWarning: 'Перезапуск демона завершит все активные сессии. Перезапустите его, когда их можно будет завершить.',
+    daemonRestartFailed: 'Не удалось перезапустить демон. {error}',
   },
   resumeFailure: {
     no_session_id: 'У Berth нет сохранённого ID разговора этой сессии, поэтому агент начал новый разговор. Если прежний разговор был, он остался в истории CLI.',

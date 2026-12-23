@@ -1,29 +1,34 @@
 use crate::registry::{relocation_prompt, Daemon};
 use anyhow::{ensure, Result};
-use berth_core::acp::AcpItem;
+use berth_core::acp::{AcpItem, QueuedPrompt};
 use berth_core::host_text;
 use berth_core::{Agent, AgentId, ServerEvent, Worktree};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 impl Daemon {
-    pub(crate) fn acp_take_queue(&self, id: &AgentId) -> Vec<String> {
+    pub(crate) fn acp_take_queue(&self, id: &AgentId) -> Vec<QueuedPrompt> {
         let Some(live) = self.acp.get(id) else {
             return Vec::new();
         };
-        let cleared = std::mem::take(&mut live.state.lock().unwrap().queue);
-        cleared
-            .into_iter()
-            .map(|queued| queued.prompt.text)
-            .filter(|text| !text.is_empty())
-            .collect()
+        let mut state = live.state.lock().unwrap();
+        std::mem::take(&mut state.queue)
     }
 
-    pub(crate) fn acp_announce_cleared(&self, id: &AgentId, texts: Vec<String>) {
-        if !texts.is_empty() {
+    pub(crate) fn acp_announce_cleared(&self, id: &AgentId, queue: Vec<QueuedPrompt>) {
+        let mut texts = Vec::new();
+        let mut attachments = Vec::new();
+        for queued in queue {
+            if !queued.prompt.text.is_empty() {
+                texts.push(queued.prompt.text);
+            }
+            attachments.extend(queued.prompt.attachments);
+        }
+        if !texts.is_empty() || !attachments.is_empty() {
             self.broadcast(ServerEvent::AcpQueueCleared {
                 agent: id.clone(),
                 texts,
+                attachments,
             });
         }
     }

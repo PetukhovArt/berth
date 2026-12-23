@@ -18,17 +18,25 @@ function draftOf(value: unknown): RuleDraft | null {
   return { key, hub, id, name: typeof name === 'string' ? name : (id ?? key), base, baseYaml: typeof baseYaml === 'string' ? baseYaml : '', ast, at: typeof at === 'number' ? at : 0 };
 }
 
-function read(): Drafts {
+function readStored(): Map<string, RuleDraft> | null {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(STORE_KEY) ?? '[]');
-    const drafts = (Array.isArray(parsed) ? parsed : []).map(draftOf).filter((draft): draft is RuleDraft => draft !== null);
-    return new Map(drafts.map((draft) => [draft.key, draft]));
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw === null) return new Map();
+    const parsed: unknown = JSON.parse(raw);
+    const entries = (Array.isArray(parsed) ? parsed : []).map(draftOf).filter((draft): draft is RuleDraft => draft !== null);
+    return new Map(entries.map((draft) => [draft.key, draft]));
   } catch {
-    return new Map();
+    return null;
   }
 }
 
-const drafts = shallowRef<Drafts>(read());
+const drafts = shallowRef<Drafts>(readStored() ?? new Map());
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === STORE_KEY || event.key === null) drafts.value = readStored() ?? new Map();
+  });
+}
 
 function write(next: Map<string, RuleDraft>): void {
   drafts.value = next;
@@ -45,18 +53,36 @@ export function useRuleDrafts(): Readonly<ShallowRef<Drafts>> {
 }
 
 export function editRule(rule: ShownRule, change: (ast: RuleAst) => RuleAst): void {
-  const current = drafts.value.get(rule.key);
-  const start = current ?? { key: rule.key, hub: rule.hub, id: rule.id, name: rule.name, base: rule.version, baseYaml: rule.yaml, ast: isRecord(rule.ast) ? rule.ast : {}, at: 0 };
-  const next = new Map(drafts.value);
-  next.set(rule.key, { ...start, ast: change(start.ast), at: Date.now() });
+  const stored = readStored();
+  const inMemory = drafts.value.get(rule.key);
+  const persisted = stored?.get(rule.key);
+  const current = stored === null ? inMemory : persisted && inMemory && inMemory.at > persisted.at ? inMemory : persisted;
+  const start = current ?? {
+    key: rule.key,
+    hub: rule.hub,
+    id: rule.status === DRAFT_STATUS ? null : rule.id,
+    name: rule.name,
+    base: rule.version,
+    baseYaml: rule.yaml,
+    ast: isRecord(rule.ast) ? rule.ast : {},
+    at: 0,
+  };
+  const next = stored ?? new Map(drafts.value);
+  next.set(rule.key, { ...start, ast: change(start.ast), at: Math.max(Date.now(), start.at + 1, (inMemory?.at ?? 0) + 1) });
   write(next);
 }
 
 export function startRule(hub: RuleHub, ast: RuleAst): string {
+  const next = readStored() ?? new Map(drafts.value);
   const name = typeof ast.name === 'string' ? ast.name : '';
-  const key = `${hub}:${NEW_PREFIX}${Date.now().toString(36)}`;
-  const next = new Map(drafts.value);
-  next.set(key, { key, hub, id: null, name, base: '', baseYaml: '', ast, at: Date.now() });
+  const now = Date.now();
+  let suffix = now;
+  let key = `${hub}:${NEW_PREFIX}${suffix.toString(36)}`;
+  while (next.has(key)) {
+    suffix += 1;
+    key = `${hub}:${NEW_PREFIX}${suffix.toString(36)}`;
+  }
+  next.set(key, { key, hub, id: null, name, base: '', baseYaml: '', ast, at: now });
   write(next);
   return key;
 }
@@ -98,9 +124,56 @@ export function withNewRules(canvases: RuleCanvases, all: Drafts, me: string | n
   };
 }
 
+type DraftSnapshot = { at: number; json: string };
+
+export function snapshotDraft(draft: RuleDraft): DraftSnapshot {
+  return { at: draft.at, json: JSON.stringify(draft.ast) };
+}
+
+function matchesSnapshot(draft: RuleDraft, sent: DraftSnapshot): boolean {
+  return draft.at === sent.at && JSON.stringify(draft.ast) === sent.json;
+}
+
+function newerEditedDraft(inMemory: RuleDraft | undefined, persisted: RuleDraft | undefined, sent: DraftSnapshot): RuleDraft | null {
+  const freshMemory = inMemory && !matchesSnapshot(inMemory, sent) ? inMemory : null;
+  const freshStored = persisted && !matchesSnapshot(persisted, sent) ? persisted : null;
+  if (freshMemory && freshStored) return freshStored.at >= freshMemory.at ? freshStored : freshMemory;
+  return freshStored ?? freshMemory;
+}
+
+export function settlePublishedDraft(key: string, sent: DraftSnapshot, published: { id: string; version: string }): boolean {
+  const stored = readStored();
+  const inMemory = drafts.value.get(key);
+  const persisted = stored?.get(key);
+  const next = stored ?? new Map(drafts.value);
+  const newer = newerEditedDraft(inMemory, persisted, sent);
+  if (!newer) {
+    if (next.delete(key)) write(next);
+    else drafts.value = next;
+    return true;
+  }
+  if (newer.id === null && published.id) {
+    const shownKey = `${newer.hub}:${published.id}`;
+    next.delete(key);
+    const existing = next.get(shownKey);
+    if (!existing || newer.at >= existing.at) {
+      next.set(shownKey, { ...newer, key: shownKey, id: published.id, base: published.version });
+    }
+    write(next);
+    return false;
+  }
+  if (persisted !== newer) {
+    next.set(key, newer);
+    write(next);
+  } else {
+    drafts.value = next;
+  }
+  return false;
+}
+
 export function discardDraft(key: string): void {
-  if (!drafts.value.has(key)) return;
-  const next = new Map(drafts.value);
+  const next = readStored() ?? new Map(drafts.value);
+  if (!next.has(key) && !drafts.value.has(key)) return;
   next.delete(key);
   write(next);
 }

@@ -8,9 +8,16 @@ import FormField from './FormField.vue';
 
 type Raw = Record<string, unknown>;
 
-const props = defineProps<{ ast: Raw; scopeName: string; problems: readonly RuleProblem[] }>();
+const props = defineProps<{ ast: Raw; scopeName: string; problems: readonly RuleProblem[]; disabled?: boolean }>();
 const emit = defineEmits<{ rule: [key: string, value: unknown]; reaction: [key: string, value: unknown] }>();
 const { t } = useI18n();
+
+const setRule = (key: string, value: unknown) => {
+  if (!props.disabled) emit('rule', key, value);
+};
+const setReaction = (key: string, value: unknown) => {
+  if (!props.disabled) emit('reaction', key, value);
+};
 
 const FIELDS = ['name', 'note', 'scope', 'reaction.on_error', 'reaction.on_restart', 'reaction.concurrency'];
 const placed = computed(() => placeProblems(props.problems, FIELDS));
@@ -35,24 +42,24 @@ const concurrency = computed(() => [
   <div class="form" data-testid="rule-rule-form">
     <p v-for="(error, index) in placed.rest" :key="index" class="error" role="alert" data-testid="rule-field-error">{{ error }}</p>
     <FormField :label="t('rules.edit.rule.name')" :hint="t('rules.edit.rule.nameHint')" :errors="placed.at('name')" input-id="rule-name">
-      <VInputText id="rule-name" :model-value="text(ast.name)" data-testid="rule-name" @update:model-value="emit('rule', 'name', $event ?? '')" />
+      <VInputText id="rule-name" :model-value="text(ast.name)" :disabled="disabled" data-testid="rule-name" @update:model-value="setRule('name', $event ?? '')" />
     </FormField>
     <FormField :label="t('rules.edit.note')" :errors="placed.at('note')" input-id="rule-note">
-      <VTextarea id="rule-note" :model-value="text(ast.note)" rows="2" auto-resize data-testid="rule-note" @update:model-value="emit('rule', 'note', $event?.trim() ? $event : undefined)" />
+      <VTextarea id="rule-note" :model-value="text(ast.note)" rows="2" auto-resize :disabled="disabled" data-testid="rule-note" @update:model-value="setRule('note', $event?.trim() ? $event : undefined)" />
     </FormField>
     <FormField :label="t('rules.edit.rule.scope')" :hint="t('rules.edit.rule.scopeHint')" :errors="placed.at('scope')" input-id="rule-scope">
       <VInputText id="rule-scope" :model-value="scopeName" disabled data-testid="rule-scope" />
     </FormField>
     <div class="pair">
       <FormField :label="t('rules.edit.rule.onError')" :errors="placed.at('reaction.on_error')" input-id="rule-on-error">
-        <VSelect data-field-grow :model-value="text(reaction.on_error) || 'notify_owner'" input-id="rule-on-error" :options="onError" option-label="label" option-value="value" data-testid="rule-on-error" @update:model-value="emit('reaction', 'on_error', $event)" />
+        <VSelect data-field-grow :model-value="text(reaction.on_error) || 'notify_owner'" input-id="rule-on-error" :options="onError" option-label="label" option-value="value" :disabled="disabled" data-testid="rule-on-error" @update:model-value="setReaction('on_error', $event)" />
       </FormField>
       <FormField :label="t('rules.edit.rule.onRestart')" :errors="placed.at('reaction.on_restart')" input-id="rule-on-restart">
-        <VSelect data-field-grow :model-value="text(reaction.on_restart) || 'resume'" input-id="rule-on-restart" :options="onRestart" option-label="label" option-value="value" data-testid="rule-on-restart" @update:model-value="emit('reaction', 'on_restart', $event)" />
+        <VSelect data-field-grow :model-value="text(reaction.on_restart) || 'resume'" input-id="rule-on-restart" :options="onRestart" option-label="label" option-value="value" :disabled="disabled" data-testid="rule-on-restart" @update:model-value="setReaction('on_restart', $event)" />
       </FormField>
     </div>
     <FormField :label="t('rules.edit.rule.concurrency')" :errors="placed.at('reaction.concurrency')" input-id="rule-concurrency">
-      <VSelect data-field-grow :model-value="text(reaction.concurrency) || 'single'" input-id="rule-concurrency" :options="concurrency" option-label="label" option-value="value" data-testid="rule-concurrency" @update:model-value="emit('reaction', 'concurrency', $event)" />
+      <VSelect data-field-grow :model-value="text(reaction.concurrency) || 'single'" input-id="rule-concurrency" :options="concurrency" option-label="label" option-value="value" :disabled="disabled" data-testid="rule-concurrency" @update:model-value="setReaction('concurrency', $event)" />
     </FormField>
   </div>
 </template>

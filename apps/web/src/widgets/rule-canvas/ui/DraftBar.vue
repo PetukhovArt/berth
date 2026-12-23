@@ -38,9 +38,9 @@ function confirm() {
       <span class="head">{{ t('rules.edit.bar.conflict') }}</span>
       <span class="text">{{ t('rules.edit.bar.conflictText', { name: view.name, base: view.base, theirs: view.theirs, time: view.time }) }}</span>
       <VButton severity="secondary" size="small" :label="view.opened ? t('rules.edit.bar.hideTheirs') : t('rules.edit.bar.showTheirs')" :aria-expanded="view.opened" data-testid="rule-draft-their-change" @click="emit('toggleTheirs')" />
-      <VButton text severity="danger" size="small" :label="t('rules.edit.bar.discardMine')" data-testid="rule-draft-discard" @click="emit('discard')" />
+      <VButton text severity="danger" size="small" :label="t('rules.edit.bar.discardMine')" :disabled="view.busy" data-testid="rule-draft-discard" @click="emit('discard')" />
       <span v-tooltip="view.opened ? undefined : t('rules.edit.bar.openFirst')">
-        <VButton size="small" :label="t('rules.edit.bar.publishOver')" :disabled="!view.opened" :loading="view.busy" data-testid="rule-draft-publish-over" @click="emit('publishOver')" />
+        <VButton size="small" :label="t('rules.edit.bar.publishOver')" :disabled="!view.opened || view.busy" :loading="view.busy" data-testid="rule-draft-publish-over" @click="emit('publishOver')" />
       </span>
       <DiffLines v-if="view.opened" class="theirs" :lines="changedOnly(view.theirChange)" test-id="rule-draft-their-diff" />
     </template>
@@ -52,10 +52,10 @@ function confirm() {
       <span v-else class="where vr-truncate">{{ view.fresh ? t('rules.edit.bar.fresh', { name: view.name }) : t('rules.edit.bar.from', { name: view.name, version: view.base }) }}</span>
       <VTag v-if="view.problems" class="problems" :value="t('rules.edit.problems', { count: view.problems })" severity="danger" data-testid="rule-draft-problems" />
       <span v-if="!view.message" class="spacer" />
-      <VButton text severity="secondary" size="small" :label="t('rules.edit.bar.discard')" data-testid="rule-draft-discard" @click="emit('discard')" />
+      <VButton text severity="secondary" size="small" :label="t('rules.edit.bar.discard')" :disabled="view.busy" data-testid="rule-draft-discard" @click="emit('discard')" />
       <VButton severity="secondary" size="small" :label="t('rules.edit.bar.showDiff')" data-testid="rule-draft-show-diff" @click="emit('showDiff')" />
       <span v-tooltip="view.blocked ?? undefined">
-        <VButton size="small" :label="t('rules.edit.bar.publish')" :disabled="view.blocked !== null" :loading="view.busy" data-testid="rule-draft-publish" @click="popover?.toggle($event)" />
+        <VButton size="small" :label="t('rules.edit.bar.publish')" :disabled="view.blocked !== null || view.busy" :loading="view.busy" data-testid="rule-draft-publish" @click="popover?.toggle($event)" />
       </span>
       <VPopover ref="popover">
         <div class="publish" role="dialog" :aria-label="t('rules.edit.publish.title', { name: view.name, version: view.version })" data-testid="rule-publish-popover">
@@ -64,7 +64,7 @@ function confirm() {
           <DiffLines :lines="diff" test-id="rule-publish-diff" />
           <div class="publish-buttons">
             <VButton text severity="secondary" size="small" :label="t('rules.edit.publish.cancel')" data-testid="rule-publish-cancel" @click="popover?.hide()" />
-            <VButton size="small" :label="t('rules.edit.publish.confirm', { version: view.version })" data-testid="rule-publish-confirm" @click="confirm" />
+            <VButton size="small" :label="t('rules.edit.publish.confirm', { version: view.version })" :disabled="view.busy" data-testid="rule-publish-confirm" @click="confirm" />
           </div>
         </div>
       </VPopover>

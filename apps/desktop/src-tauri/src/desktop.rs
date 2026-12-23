@@ -254,7 +254,7 @@ pub async fn app_rollback() -> Result<(), String> {
 #[tauri::command]
 pub async fn app_daemon_update() -> Result<(), String> {
     if crate::platform::RELEASE_UPDATE {
-        return crate::release_update::daemon_update().await;
+        return crate::release_update::restart_daemon().await;
     }
     working_copy::app_daemon_update().await
 }

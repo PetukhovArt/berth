@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../../shared/lib/i18n/i18n';
 import { copyText } from '../../../shared/lib/atlassian';
+import { RestartDaemonAction } from '../../../entities/session';
 import BrandMark from '../../../shared/ui/BrandMark.vue';
 import { VButton, VProgressBar } from '../../../shared/ui/kit';
 import type { Launch } from '../model/launch';
@@ -22,6 +23,7 @@ const copy = () => (props.launch.kind === 'starting' || !props.launch.detail ? P
       <h1 class="title" data-testid="launch-title">{{ launch.kind === 'offline' ? t('workbench.launch.offlineTitle') : t('workbench.launch.incompatibleTitle') }}</h1>
       <p class="body">{{ launch.kind === 'offline' ? t('workbench.launch.offlineBody') : t('workbench.launch.incompatibleBody') }}</p>
       <pre v-if="launch.detail" class="detail" data-testid="launch-detail">{{ launch.detail }}</pre>
+      <RestartDaemonAction :available="launch.canRestartDaemon" />
       <div v-if="launch.detail" class="actions">
         <VButton :label="t('workbench.launch.copyDetails')" severity="secondary" data-testid="launch-copy" @click="copy" />
       </div>

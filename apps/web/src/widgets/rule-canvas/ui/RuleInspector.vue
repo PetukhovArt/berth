@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue';
-import { armSize, lineDiff, ruleStatus, shortVersion, splitPath, stepOf, stepsOf, TRIGGER_PATH, withReactionField, withRuleField, withStepFields, withTrigger, type RuleAst, type RuleDraft, type LocalWebhooks, type RuleStep, type ShownRule } from '../../../entities/rule';
+import { armSize, canDelete, lineDiff, ruleStatus, shortVersion, splitPath, stepOf, stepsOf, TRIGGER_PATH, withReactionField, withRuleField, withStepFields, withTrigger, type LocalWebhooks, type MoveState, type RuleAst, type RuleDraft, type RuleStep, type ShownRule } from '../../../entities/rule';
 import { highlightLines } from '../../../shared/lib/content/highlight';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { ChevronLeft, ChevronRight, Trash2, X } from '../../../shared/ui/icons';
-import { VButton, VSelectButton, VTabs, vTooltip, VIconButton } from '../../../shared/ui/kit';
-import { KIND_ICON } from '../lib/look';
+import { VButton, VSelectButton, VTabs, VTag, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { KIND_ICON, stepIcon } from '../lib/look';
 import type { DraftCheck } from '../model/edit';
 import DiffLines from './DiffLines.vue';
 import RuleDetail from './RuleDetail.vue';
@@ -29,12 +29,13 @@ const props = defineProps<{
   eventKinds: readonly string[];
   run: string | null;
   followed: string | null;
-  canEarlier: boolean;
-  canLater: boolean;
+  earlier: MoveState;
+  later: MoveState;
   toggle: boolean;
   answer: boolean;
   removable: boolean;
   busy: boolean;
+  publishing: boolean;
   webhooks: LocalWebhooks | null;
 }>();
 const emit = defineEmits<{ close: []; edit: [change: (ast: RuleAst) => RuleAst]; move: [delta: -1 | 1]; remove: [target: HTMLElement]; pick: [run: string | null]; toggle: [enabled: boolean]; answer: [allow: boolean]; deleteRule: [target: HTMLElement] }>();
@@ -46,6 +47,7 @@ const problems = computed(() => props.check?.result?.problems ?? []);
 const problemsOf = (node: string) => problems.value.filter((problem) => problem.node === node);
 const trigger = computed(() => props.node === TRIGGER_PATH);
 const step = computed(() => (props.node && !trigger.value ? stepOf(props.ast, props.node) : null));
+const deletable = computed(() => props.node !== null && !trigger.value && canDelete(props.ast, props.node));
 
 function flatten(steps: RuleStep[]): string[] {
   return steps.flatMap((each) => [each.path, ...flatten(each.thenSteps), ...flatten(each.elseSteps)]);
@@ -62,7 +64,7 @@ const title = computed(() => {
   if (step.value) return t('rules.edit.stepTitle', { number: number.value, kind: step.value.kind });
   return props.rule.name;
 });
-const icon = computed(() => (trigger.value ? KIND_ICON.trigger : step.value ? KIND_ICON[step.value.kind] : null));
+const icon = computed(() => (trigger.value ? KIND_ICON.trigger : step.value ? stepIcon(step.value.kind) : null));
 
 const tabs = computed(() => [
   ...(props.node ? [{ value: 'node', label: trigger.value ? t('rules.trigger') : t('rules.edit.tabs.step'), count: problemsOf(props.node).length, tone: 'danger' as const }] : []),
@@ -105,7 +107,8 @@ defineExpose({ showChanges });
       <div class="title-row">
         <component :is="icon" v-if="icon" :size="14" class="icon" />
         <h2 class="name vr-truncate">{{ title }}</h2>
-        <RuleSwitch v-if="toggle" :rule="rule" :busy="busy" @toggle="emit('toggle', $event)" />
+        <VTag v-if="step && !step.editable" :value="t('rules.edit.readOnlyBadge')" severity="secondary" data-testid="rule-inspector-readonly" />
+        <RuleSwitch v-if="toggle" :rule="rule" :busy="busy || publishing" @toggle="emit('toggle', $event)" />
         <VIconButton :label="t('rules.detail.close')" data-testid="rule-inspector-close" @click="emit('close')">
           <template #icon><X :size="14" /></template>
         </VIconButton>
@@ -123,10 +126,11 @@ defineExpose({ showChanges });
     <VTabs v-model="tabValue" class="tabs" :options="tabs" :label="title" test-id="rule-inspector-tab" />
     <div class="body">
       <template v-if="tab === 'node' && trigger">
-        <TriggerForm :trigger="record(ast.trigger)" :problems="problemsOf(TRIGGER_PATH)" :event-kinds="eventKinds" :next-run-at="rule.next_run_at" :webhooks="webhooks" @change="(patch) => emit('edit', (current) => withTrigger(current, patch))" />
+        <TriggerForm :trigger="record(ast.trigger)" :problems="problemsOf(TRIGGER_PATH)" :event-kinds="eventKinds" :next-run-at="rule.next_run_at" :webhooks="webhooks" :disabled="publishing" @change="(patch) => emit('edit', (current) => withTrigger(current, patch))" />
       </template>
       <template v-else-if="tab === 'node' && step && node">
         <StepForm
+          v-if="step.editable"
           :key="node"
           :kind="step.kind"
           :body="step.body"
@@ -135,15 +139,23 @@ defineExpose({ showChanges });
           :event-kinds="eventKinds"
           :then-steps="armSize(ast, node, 'then')"
           :else-steps="armSize(ast, node, 'else')"
+          :deletable="deletable"
+          :disabled="publishing"
           @change="(patch) => emit('edit', (current) => withStepFields(current, node as string, patch))"
         />
+        <div v-else class="readonly-step" data-testid="rule-step-readonly-panel">
+          <p class="muted">{{ t('rules.edit.readOnlyNote') }}</p>
+          <p v-for="(error, index) in problemsOf(node)" :key="index" class="error" role="alert" data-testid="rule-field-error">{{ error.message }}</p>
+          <pre class="yaml readonly-code" data-testid="rule-step-readonly-code">{{ JSON.stringify(step.raw, null, 2) }}</pre>
+        </div>
       </template>
       <template v-else-if="tab === 'rule'">
-        <RuleControls :rule="rule" :answer="answer" :remove="removable" :busy="busy" @answer="emit('answer', $event)" @remove="emit('deleteRule', $event)" />
+        <RuleControls :rule="rule" :answer="answer" :remove="removable" :busy="busy" :disabled="publishing" @answer="emit('answer', $event)" @remove="emit('deleteRule', $event)" />
         <RuleForm
           :ast="ast"
           :scope-name="scopeName"
           :problems="problemsOf('rule')"
+          :disabled="publishing"
           @rule="(key, value) => emit('edit', (current) => withRuleField(current, key, value))"
           @reaction="(key, value) => emit('edit', (current) => withReactionField(current, key, value))"
         />
@@ -157,17 +169,48 @@ defineExpose({ showChanges });
       </template>
       <RuleDetail v-else class="runs" :rule="rule" :owner="owner" :run="run" :followed="followed" runs-only @close="emit('close')" @pick="emit('pick', $event)" />
     </div>
-    <footer v-if="tab === 'node' && step" class="foot">
-      <VButton severity="secondary" size="small" :label="t('rules.edit.earlier')" :disabled="!canEarlier" data-testid="rule-inspector-earlier" @click="emit('move', -1)">
-        <template #icon><ChevronLeft :size="14" /></template>
-      </VButton>
-      <VButton severity="secondary" size="small" :label="t('rules.edit.later')" :disabled="!canLater" data-testid="rule-inspector-later" @click="emit('move', 1)">
-        <template #icon><ChevronRight :size="14" /></template>
-      </VButton>
+    <footer v-if="tab === 'node' && step?.editable" class="foot">
+      <span v-tooltip="earlier === 'readonly' ? t('rules.edit.moveAcrossReadOnly') : undefined" class="action-slot">
+        <VButton
+          severity="secondary"
+          size="small"
+          :label="t('rules.edit.earlier')"
+          :aria-label="earlier === 'readonly' ? `${t('rules.edit.earlier')}: ${t('rules.edit.moveAcrossReadOnly')}` : undefined"
+          :disabled="publishing || earlier !== 'ok'"
+          data-testid="rule-inspector-earlier"
+          @click="emit('move', -1)"
+        >
+          <template #icon><ChevronLeft :size="14" /></template>
+        </VButton>
+      </span>
+      <span v-tooltip="later === 'readonly' ? t('rules.edit.moveAcrossReadOnly') : undefined" class="action-slot">
+        <VButton
+          severity="secondary"
+          size="small"
+          :label="t('rules.edit.later')"
+          :aria-label="later === 'readonly' ? `${t('rules.edit.later')}: ${t('rules.edit.moveAcrossReadOnly')}` : undefined"
+          :disabled="publishing || later !== 'ok'"
+          data-testid="rule-inspector-later"
+          @click="emit('move', 1)"
+        >
+          <template #icon><ChevronRight :size="14" /></template>
+        </VButton>
+      </span>
       <span class="spacer" />
-      <VButton text severity="danger" size="small" :label="t('rules.edit.deleteStep')" data-testid="rule-inspector-delete" @click="emit('remove', $event.currentTarget as HTMLElement)">
-        <template #icon><Trash2 :size="14" /></template>
-      </VButton>
+      <span v-tooltip="!deletable ? t('rules.edit.deleteHasReadOnly') : undefined" class="action-slot">
+        <VButton
+          text
+          severity="danger"
+          size="small"
+          :label="t('rules.edit.deleteStep')"
+          :aria-label="!deletable ? `${t('rules.edit.deleteStep')}: ${t('rules.edit.deleteHasReadOnly')}` : undefined"
+          :disabled="publishing || !deletable"
+          data-testid="rule-inspector-delete"
+          @click="emit('remove', $event.currentTarget as HTMLElement)"
+        >
+          <template #icon><Trash2 :size="14" /></template>
+        </VButton>
+      </span>
     </footer>
   </section>
 </template>
@@ -249,6 +292,23 @@ defineExpose({ showChanges });
   line-height: 1.4;
 }
 
+.error {
+  margin: 0;
+  color: var(--vr-status-crashed);
+  font-size: var(--vr-font-size-xs);
+  line-height: 1.4;
+}
+
+.readonly-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vr-space-2);
+}
+
+.action-slot {
+  display: inline-flex;
+}
+
 .yaml {
   flex: none;
   margin: 0;
@@ -260,6 +320,11 @@ defineExpose({ showChanges });
   font-family: var(--vr-font-mono);
   font-size: var(--vr-font-size-note);
   line-height: 1.5;
+}
+
+.readonly-code {
+  padding: 6px var(--vr-space-2);
+  white-space: pre-wrap;
 }
 
 .line {

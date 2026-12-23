@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, onScopeDispose, shallowRef, useTemplate
 import type { DockviewPanelApi } from 'dockview-vue';
 import {
   armSize,
+  canDelete,
   canMove,
   deleteStep,
   discardDraft,
@@ -13,11 +14,14 @@ import {
   isBehind,
   lineDiff,
   liveRun,
+  moveState,
   moveStep,
   orgNames,
   paintOf,
   runTone,
+  settlePublishedDraft,
   shortVersion,
+  snapshotDraft,
   startRule,
   stepAt,
   stepOf,
@@ -161,7 +165,7 @@ const mayToggle = (value: ShownRule) => isPublished(value) && (isMine(value) || 
 const mayAnswer = (value: ShownRule) => isPublished(value) && isMine(value) && value.waiting !== null;
 const teamWorkspaces = computed(() => canvases.value?.team?.canvas?.org.workspaces ?? []);
 const editable = computed(() => !phone.value && publishedRule.value !== null && isMine(publishedRule.value));
-const edit = computed(() => (editable.value && selected.value ? { key: selected.value, node: node.value } : null));
+const edit = computed(() => (editable.value && selected.value ? { key: selected.value, node: node.value, busy: publishing.value === selected.value } : null));
 const draftKeys = computed(() => new Set(drafts.value.keys()));
 const problems = computed(() => {
   const all = new Map<string, ReadonlyMap<string, number>>();
@@ -273,6 +277,7 @@ function ruleByKey(key: string): ShownRule | null {
 }
 
 function change(key: string, apply: (ast: RuleAst) => RuleAst) {
+  if (publishing.value === key) return;
   const target = ruleByKey(key);
   if (!target || !isMine(target) || phone.value) return;
   forget(key);
@@ -284,6 +289,7 @@ function applyEdit(apply: (ast: RuleAst) => RuleAst) {
 }
 
 function insert(key: string, at: InsertAt, kind: StepKind) {
+  if (publishing.value === key) return;
   let path = '';
   change(key, (ast) => {
     const inserted = insertStep(ast, at, kind);
@@ -294,6 +300,9 @@ function insert(key: string, at: InsertAt, kind: StepKind) {
 }
 
 function move(key: string, path: string, delta: -1 | 1) {
+  if (publishing.value === key) return;
+  const current = (drafts.value.get(key)?.ast ?? ruleByKey(key)?.ast) as RuleAst | undefined;
+  if (!current || !canMove(current, path, delta)) return;
   let moved = path;
   change(key, (ast) => {
     const next = moveStep(ast, path, delta);
@@ -304,6 +313,9 @@ function move(key: string, path: string, delta: -1 | 1) {
 }
 
 function removeNow(key: string, path: string) {
+  if (publishing.value === key) return;
+  const current = (drafts.value.get(key)?.ast ?? ruleByKey(key)?.ast) as RuleAst | undefined;
+  if (!current || !canDelete(current, path)) return;
   change(key, (ast) => deleteStep(ast, path));
   if (selected.value === key && node.value === path) {
     node.value = null;
@@ -312,9 +324,11 @@ function removeNow(key: string, path: string) {
 }
 
 function remove(target: HTMLElement, key: string, path: string) {
+  if (publishing.value === key) return;
   const ast = (drafts.value.get(key)?.ast ?? ruleByKey(key)?.ast) as RuleAst | undefined;
   const found = ast ? stepOf(ast, path) : null;
-  const count = ast && found?.kind === 'if' ? armSize(ast, path, 'then') + armSize(ast, path, 'else') : 0;
+  if (!ast || !found?.editable || !canDelete(ast, path)) return;
+  const count = found.kind === 'if' ? armSize(ast, path, 'then') + armSize(ast, path, 'else') : 0;
   if (!count) {
     removeNow(key, path);
     return;
@@ -331,6 +345,7 @@ function confirmRemove() {
 }
 
 function discard(key: string) {
+  if (publishing.value === key) return;
   discardDraft(key);
   forget(key);
   theirsOpen.value = null;
@@ -339,20 +354,27 @@ function discard(key: string) {
 async function publish(key: string, base: string) {
   const current = drafts.value.get(key);
   if (!current || publishing.value) return;
+  const sent = snapshotDraft(current);
+  if (pendingDelete.value?.key === key) {
+    pendingDelete.value = null;
+    confirmDelete.value?.hide();
+  }
   publishing.value = key;
   try {
-    const done = await publishDraft(current, base);
+    const done = await publishDraft(current, base, sent.json);
     const shownKey = current.id === null && done.id ? `${current.hub}:${done.id}` : key;
-    discardDraft(key);
-    remember(shownKey, { kind: 'published', version: done.version });
+    const settled = settlePublishedDraft(key, sent, done);
+    if (settled) remember(shownKey, { kind: 'published', version: done.version });
     theirsOpen.value = null;
     if (done.hook) minted.value = { name: typeof current.ast.name === 'string' ? current.ast.name : current.name, hook: done.hook };
     publishing.value = null;
     await refresh();
     if (shownKey !== key) {
       selected.value = shownKey;
-      node.value = null;
-      tab.value = 'runs';
+      if (settled) {
+        node.value = null;
+        tab.value = 'runs';
+      }
     }
   } catch (error) {
     remember(key, { kind: 'refused', message: describeError(error) });
@@ -370,7 +392,7 @@ function createRule(hub: RuleHub, ast: RuleAst) {
 }
 
 async function act(key: string, work: () => Promise<void>) {
-  if (acting.value) return;
+  if (acting.value || publishing.value === key) return;
   acting.value = key;
   actionError.value = null;
   try {
@@ -617,12 +639,13 @@ const pickedStatus = computed(() => {
         :event-kinds="canvases.eventKinds"
         :run="run"
         :followed="followed?.id ?? null"
-        :can-earlier="node !== null && canMove(rule.ast as RuleAst, node, -1)"
-        :can-later="node !== null && canMove(rule.ast as RuleAst, node, 1)"
+        :earlier="node !== null ? moveState(rule.ast as RuleAst, node, -1) : 'edge'"
+        :later="node !== null ? moveState(rule.ast as RuleAst, node, 1) : 'edge'"
         :toggle="mayToggle(publishedRule)"
         :answer="mayAnswer(publishedRule)"
         :removable="mayToggle(publishedRule)"
         :busy="acting === publishedRule.key"
+        :publishing="publishing === publishedRule.key"
         :webhooks="canvases.webhooks"
         @close="close"
         @toggle="toggle"
@@ -636,7 +659,7 @@ const pickedStatus = computed(() => {
       <ProposalPanel v-else-if="!publishedRule && proposalOpen && proposals.proposal.value" class="side" v-bind="proposalProps" @tick="proposals.tick" @pick="proposals.pick" @apply="proposals.apply" @close="proposals.close" />
       <RuleDetail v-else-if="publishedRule" class="side" :rule="publishedRule" :owner="ownerOf(publishedRule)" :run="run" :followed="followed?.id ?? null" :note="readOnlyNote" :toggle="mayToggle(publishedRule)" :answer="mayAnswer(publishedRule)" :remove="mayToggle(publishedRule)" :busy="acting === publishedRule.key" @close="close" @pick="run = $event" @toggle="toggle" @answer="answer" @remove="askDeleteRule" />
     </div>
-    <ConfirmPopover ref="confirmDelete" :question="t('rules.edit.deleteIf', { count: pendingDelete?.count ?? 0 })" :confirm-label="t('rules.edit.deleteStep')" testid="rule-delete-if-confirm" @confirm="confirmRemove" @cancel="pendingDelete = null" />
+    <ConfirmPopover ref="confirmDelete" :question="t('rules.edit.deleteIf', { count: pendingDelete?.count ?? 0 })" :confirm-label="t('rules.edit.deleteStep')" :busy="pendingDelete !== null && publishing === pendingDelete.key" testid="rule-delete-if-confirm" @confirm="confirmRemove" @cancel="pendingDelete = null" />
     <ConfirmPopover ref="confirmRuleDelete" :question="t('rules.remove.question', { name: deleting?.name ?? '' })" :confirm-label="t('rules.remove.confirm')" testid="rule-delete-confirm" @confirm="confirmDeleteRule" @cancel="deleting = null" />
     <NewRuleDialog v-model:visible="creating" :workspaces="team?.canvas ? teamWorkspaces : []" :may-team="mayTeam" @create="createRule" />
     <HookDialog v-if="minted" v-model:visible="mintedOpen" :name="minted.name" :hook="minted.hook" />

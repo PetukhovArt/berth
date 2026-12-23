@@ -4,7 +4,7 @@ import type { DockviewPanelApi } from 'dockview-vue';
 import { Bot, Check, Copy, FolderOpen, GitBranch, Play, SquareTerminal, TriangleAlert } from '../../../shared/ui/icons';
 import { VButton, VMessage, VTag, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { copyText } from '../../../shared/lib/atlassian';
-import { acpRewind, AGENT_KIND_LABEL, clearHandoff, clearMessageFocus, messageFocusOf, continueInBerth, handoffOf, externalKey, externalOrigin, isChat, externalTarget, checkpointsByPrompt, listCheckpoints, modelLabel, readTranscript, resumeCommand, useExternalSessions, type AcpMcpAction, type Checkpoint, type Harness, type TranscriptMessage, describeError, useBerth, useAction, useSessionDock, derivePhases, derivePlan, PlanStrip, deriveSubagents, stripVisible, sendInput, useFeedbackRequest, sessionKey, cancelAcpTurn, useChat, useContextFill, holdRestored, restoredCount, takeRestored, useSessionStates, consumePromptQuotes, promptQuotesOf, removePromptQuote, editQueuedPrompt, queuePrompt, queuedPromptsOf, removeQueuedPrompt, sendQueuedPromptNow, type AcpAttachmentUpload, type SessionRef, type SlashSource } from '../../../entities/session';
+import { acpRewind, AGENT_KIND_LABEL, clearHandoff, clearMessageFocus, messageFocusOf, continueInBerth, handoffOf, externalKey, externalOrigin, isChat, externalTarget, checkpointsByPrompt, listCheckpoints, modelLabel, readTranscript, resumeCommand, useExternalSessions, type AcpMcpAction, type Checkpoint, type Harness, type TranscriptMessage, describeError, useBerth, useAction, useSessionDock, derivePhases, derivePlan, PlanStrip, deriveSubagents, stripVisible, sendInput, useFeedbackRequest, sessionKey, cancelAcpTurn, useChat, useContextFill, clearRestored, holdRestored, restoredPrompts, useSessionStates, consumePromptQuotes, promptQuotesOf, removePromptQuote, editQueuedPrompt, queuePrompt, queuedPromptsOf, removeQueuedPrompt, sendQueuedPromptNow, type AcpAttachmentUpload, type SessionRef, type SlashSource } from '../../../entities/session';
 import { inboxChatReturn, useInboxChatContext } from '../../../features/attention';
 import { isAvailable, showViewInActivePanel, worktreeOf } from '../../../features/session-view-switch';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
@@ -13,6 +13,7 @@ import { agentLogFor } from '../../../shared/model/agentLog';
 import { useDock } from '../../../shared/model/dock';
 import { view } from '../../../shared/model/nav';
 import { chatBlocks, type ChatBlock } from '../model/chatBlocks';
+import { composerDraftFor } from '../model/composerDrafts';
 import { chatFocusMode } from '../model/chatFocus';
 import { sessionActivities } from '../model/sessionActivities';
 import { forwardSlashes } from '../../../shared/lib/homePath';
@@ -85,7 +86,8 @@ const error = shallowRef<string | null>(null);
 const shownError = computed(() => error.value ?? acp?.error.value ?? null);
 const copied = shallowRef(false);
 const request = props.terminal ? useFeedbackRequest(props.terminal) : null;
-const sending = shallowRef(false);
+const composerDraft = composerDraftFor(props.panelId);
+const { sending } = composerDraft;
 const plan = computed(() => acp?.plan.value ?? derivePlan(messages.value));
 const phases = computed(() => derivePhases(messages.value));
 const todos = computed(() => {
@@ -217,11 +219,12 @@ async function rewindTo(seq: number, text: string) {
   await acpRewind(props.sessionId, seq);
   holdRestored(props.sessionId, [original]);
 }
-const heldCount = computed(() => (acp && agent.value && isChat(agent.value) ? restoredCount(props.sessionId) : 0));
-function drainRestored() {
-  if (composer.value && heldCount.value) composer.value.restore(takeRestored(props.sessionId));
-}
-watch(heldCount, drainRestored, { flush: 'post' });
+const held = computed(() => (acp && agent.value && isChat(agent.value) ? restoredPrompts(props.sessionId) : undefined));
+watch([composer, held], ([input, restored]) => {
+  if (!input || !restored) return;
+  clearRestored(props.sessionId);
+  input.restore(restored.texts, restored.attachments);
+}, { flush: 'post' });
 const rewindOf = computed(() => (acp?.session.value?.caps.rewind && !turnRunning.value ? acp.rewinds.value : undefined));
 const slashSource = computed<SlashSource | null>(() => {
   if (acp) {
@@ -620,7 +623,6 @@ watch(
 );
 
 onMounted(() => {
-  drainRestored();
   if (acp && !loading.value && !feed.value?.virtualized) void toBottom();
   const element = section.value;
   if (!element) return;
@@ -658,7 +660,8 @@ async function continueHere() {
 async function submit(text: string, viaVoice: boolean, uploads: AcpAttachmentUpload[] = []): Promise<boolean> {
   if (retiredGemini.value) return false;
   const terminal = props.terminal;
-  if (!terminal || (!text && !uploads.length) || sending.value) return false;
+  if (!terminal || (!text && !uploads.length) || sending.value || (viaVoice && composerDraft.pending.value)) return false;
+  if (uploads.length && !acp) return false;
   sending.value = true;
   const submittedQuotes = quotes.value;
   const body = submittedQuotes.length ? `${submittedQuotes.map((quote) => quote.text.trimEnd()).join('\n\n')}\n\n${text}` : text;
@@ -871,7 +874,7 @@ onBeforeUnmount(() => {
       </Teleport>
       <VMessage v-if="retiredGemini" class="column" severity="info" data-testid="retired-gemini-chat">{{ t('chat.retiredGemini') }}</VMessage>
       <template v-else-if="terminal">
-        <ChatComposer ref="composer" :panel-id="opened ? undefined : panelId" :messages="liveMessages" :suggestion="suggestion" :model-chip="modelChip" :sending="sending" :slash-source="slashSource" :stop="turnRunning ? stop : null" :send="submit" :quotes="quotes" :caps="acp?.session.value?.caps ?? null" :options="acp?.session.value?.options ?? []" :mcp="acp?.session.value?.mcp ?? []" :refresh-mcp="refreshMcp" :control-mcp="controlMcp" :worktree-id="agent?.worktree_id ?? null" :context="context" @unquote="(label) => terminal && removePromptQuote(terminal, label)" @option="(id, value) => acp?.setOption(id, value).catch(fail)" />
+        <ChatComposer ref="composer" :panel-id="opened ? undefined : panelId" :composer-draft="composerDraft" :messages="liveMessages" :suggestion="suggestion" :model-chip="modelChip" :sending="sending" :slash-source="slashSource" :stop="turnRunning ? stop : null" :send="submit" :quotes="quotes" :caps="acp?.session.value?.caps ?? null" :options="acp?.session.value?.options ?? []" :mcp="acp?.session.value?.mcp ?? []" :refresh-mcp="refreshMcp" :control-mcp="controlMcp" :worktree-id="agent?.worktree_id ?? null" :context="context" @unquote="(label) => terminal && removePromptQuote(terminal, label)" @option="(id, value) => acp?.setOption(id, value).catch(fail)" />
       </template>
       <template v-if="column.box.value && !column.phone.value">
         <div

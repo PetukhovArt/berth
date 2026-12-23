@@ -2,9 +2,9 @@
 import { computed } from 'vue';
 import { Handle, Position } from '@vue-flow/core';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { ChevronLeft, ChevronRight, Funnel, SkipForward, Trash2 } from '../../../shared/ui/icons';
+import { ChevronLeft, ChevronRight, Eye, Funnel, SkipForward, Trash2 } from '../../../shared/ui/icons';
 import { vTooltip, VIconButton } from '../../../shared/ui/kit';
-import { KIND_ICON, STATE_COLOR, STATE_ICON } from '../lib/look';
+import { STATE_COLOR, STATE_ICON, stepIcon } from '../lib/look';
 import { NODE_H, NODE_W, type StepNodeData } from '../lib/layout';
 import { useCanvasActions } from '../lib/select-scope';
 import { useWhen } from '../lib/when';
@@ -19,10 +19,11 @@ const pick = () => actions.selectNode(props.data.ruleKey, props.data.path);
 const trigger = computed(() => props.data.kind === 'trigger');
 const skipped = computed(() => (props.data.skip ? t('rules.skip.line', { time: when(props.data.skip.at), reason: props.data.skip.reason }) : null));
 const label = computed(() => {
-  const head = trigger.value ? `${t('rules.trigger')} ${props.data.detail}` : `${props.data.kind} ${props.data.detail}`;
+  const head = trigger.value ? `${t('rules.trigger')} ${props.data.detail}` : `${props.data.kind} ${props.data.detail}`.trim();
+  const readOnly = props.data.editable ? '' : ` (${t('rules.edit.readOnlyBadge')})`;
   const next = props.data.nextRunAt === null ? '' : `, ${t('rules.nextRun', { time: when(props.data.nextRunAt) })}`;
   const problems = props.data.problems ? `, ${t('rules.edit.problems', { count: props.data.problems })}` : '';
-  return props.data.state ? `${head}${next}, ${t(`rules.state.${props.data.state}`)}${problems}` : `${head}${next}${problems}`;
+  return props.data.state ? `${head}${readOnly}${next}, ${t(`rules.state.${props.data.state}`)}${problems}` : `${head}${readOnly}${next}${problems}`;
 });
 const tone = computed(() => (props.data.state ? { '--state': STATE_COLOR[props.data.state] } : undefined));
 </script>
@@ -35,6 +36,7 @@ const tone = computed(() => (props.data.state ? { '--state': STATE_COLOR[props.d
       class="step"
       :style="tone"
       :data-kind="data.kind"
+      :data-readonly="!data.editable || undefined"
       :data-state="data.state ?? undefined"
       :data-ring="data.ring || undefined"
       :data-problems="data.problems || undefined"
@@ -50,8 +52,9 @@ const tone = computed(() => (props.data.state ? { '--state': STATE_COLOR[props.d
     >
       <Handle type="target" :position="Position.Left" class="handle" :connectable="false" />
       <span class="top">
-        <component :is="KIND_ICON[data.kind]" :size="12" class="icon" />
+        <component :is="stepIcon(data.kind)" :size="12" class="icon" />
         <span class="caption">{{ data.caption }}</span>
+        <span v-if="!data.editable" v-tooltip="t('rules.edit.readOnlyStep')" class="mark readonly" role="img" :aria-label="t('rules.edit.readOnlyStep')" data-testid="rule-step-readonly"><Eye :size="11" /></span>
         <RuleStatus :badge="data.badge" />
         <span v-if="skipped" v-tooltip="skipped" class="mark skip" role="img" :aria-label="skipped" data-testid="rule-skip-mark"><SkipForward :size="12" /></span>
         <span v-if="data.filtered" v-tooltip="t('rules.filtered')" class="mark"><Funnel :size="12" /></span>
@@ -62,15 +65,37 @@ const tone = computed(() => (props.data.state ? { '--state': STATE_COLOR[props.d
     </div>
     <span v-if="data.problems" class="count" aria-hidden="true" data-testid="rule-node-problems">{{ data.problems }}</span>
     <div v-if="data.actions" class="actions" role="toolbar" :aria-label="t('rules.edit.stepActions')" data-testid="rule-step-actions">
-      <VIconButton :label="t('rules.edit.earlier')" :disabled="!data.actions.earlier" data-testid="rule-step-earlier" @click.stop="actions.move(data.ruleKey, data.path, -1)">
-        <template #icon><ChevronLeft :size="14" /></template>
-      </VIconButton>
-      <VIconButton :label="t('rules.edit.later')" :disabled="!data.actions.later" data-testid="rule-step-later" @click.stop="actions.move(data.ruleKey, data.path, 1)">
-        <template #icon><ChevronRight :size="14" /></template>
-      </VIconButton>
-      <VIconButton :label="t('rules.edit.deleteStep')" severity="danger" data-testid="rule-step-delete" @click.stop="actions.remove($event.currentTarget as HTMLElement, data.ruleKey, data.path)">
-        <template #icon><Trash2 :size="14" /></template>
-      </VIconButton>
+      <span v-tooltip="data.actions.earlier === 'readonly' ? t('rules.edit.moveAcrossReadOnly') : undefined" class="action-slot">
+        <VIconButton
+          :label="data.actions.earlier === 'readonly' ? `${t('rules.edit.earlier')}: ${t('rules.edit.moveAcrossReadOnly')}` : t('rules.edit.earlier')"
+          :disabled="data.actions.busy || data.actions.earlier !== 'ok'"
+          data-testid="rule-step-earlier"
+          @click.stop="actions.move(data.ruleKey, data.path, -1)"
+        >
+          <template #icon><ChevronLeft :size="14" /></template>
+        </VIconButton>
+      </span>
+      <span v-tooltip="data.actions.later === 'readonly' ? t('rules.edit.moveAcrossReadOnly') : undefined" class="action-slot">
+        <VIconButton
+          :label="data.actions.later === 'readonly' ? `${t('rules.edit.later')}: ${t('rules.edit.moveAcrossReadOnly')}` : t('rules.edit.later')"
+          :disabled="data.actions.busy || data.actions.later !== 'ok'"
+          data-testid="rule-step-later"
+          @click.stop="actions.move(data.ruleKey, data.path, 1)"
+        >
+          <template #icon><ChevronRight :size="14" /></template>
+        </VIconButton>
+      </span>
+      <span v-tooltip="!data.actions.deletable ? t('rules.edit.deleteHasReadOnly') : undefined" class="action-slot">
+        <VIconButton
+          :label="!data.actions.deletable ? `${t('rules.edit.deleteStep')}: ${t('rules.edit.deleteHasReadOnly')}` : t('rules.edit.deleteStep')"
+          :disabled="data.actions.busy || !data.actions.deletable"
+          severity="danger"
+          data-testid="rule-step-delete"
+          @click.stop="actions.remove($event.currentTarget as HTMLElement, data.ruleKey, data.path)"
+        >
+          <template #icon><Trash2 :size="14" /></template>
+        </VIconButton>
+      </span>
     </div>
   </div>
 </template>
@@ -131,6 +156,18 @@ const tone = computed(() => (props.data.state ? { '--state': STATE_COLOR[props.d
 
 .step[data-kind='trigger'] {
   background: var(--vr-color-surface-muted);
+}
+
+.step[data-readonly] {
+  background: var(--vr-color-surface-sunken);
+}
+
+.action-slot {
+  display: inline-flex;
+}
+
+.readonly {
+  color: var(--vr-color-text-subtle);
 }
 
 .step:hover {

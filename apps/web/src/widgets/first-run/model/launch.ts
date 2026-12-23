@@ -6,7 +6,7 @@ type Berth = NonNullable<ReturnType<typeof useBerth>>;
 
 const GRACE_MS = 8000;
 
-export type Launch = { kind: 'ready' } | { kind: 'starting' } | { kind: 'offline' | 'incompatible'; detail: string | null };
+export type Launch = { kind: 'ready' } | { kind: 'starting' } | { kind: 'offline' | 'incompatible'; detail: string | null; canRestartDaemon: boolean };
 
 const settled = shallowRef(false);
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -22,6 +22,6 @@ export function useLaunch(berth: Berth | null) {
     const connection = berth.connection.value;
     if (connection.state === 'connected') return { kind: 'ready' };
     if (connection.state === 'connecting' || !settled.value) return { kind: 'starting' };
-    return { kind: connection.state, detail: hostText(connection.message) ?? null };
+    return { kind: connection.state, detail: hostText(connection.message) ?? null, canRestartDaemon: connection.canRestartDaemon };
   });
 }

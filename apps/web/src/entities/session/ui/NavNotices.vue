@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { hostText } from '../../../shared/lib/i18n/hostText';
 import { useBerth } from '../model/berth';
+import RestartDaemonAction from './RestartDaemonAction.vue';
 
 const berth = useBerth();
 
@@ -33,10 +34,13 @@ const detail = computed(() => {
 
 <template>
   <template v-if="berth">
-    <p v-if="banner" class="banner" role="status" data-testid="berth-banner" :data-state="berth.connection.value.state">
-      {{ banner }}
-      <span v-if="detail" class="detail" data-testid="berth-banner-detail">{{ detail }}</span>
-    </p>
+    <div v-if="banner" class="banner" data-testid="berth-banner" :data-state="berth.connection.value.state">
+      <div role="status">
+        {{ banner }}
+        <span v-if="detail" class="detail" data-testid="berth-banner-detail">{{ detail }}</span>
+      </div>
+      <RestartDaemonAction class="action" :available="berth.connection.value.canRestartDaemon" />
+    </div>
     <p v-if="berth.error.value" class="banner" role="alert" data-testid="berth-error">{{ hostText(berth.error.value) }}</p>
   </template>
 </template>
@@ -56,6 +60,10 @@ const detail = computed(() => {
   margin-top: var(--vr-space-1);
   color: var(--vr-color-text-muted);
   overflow-wrap: anywhere;
+}
+
+.action {
+  margin-top: var(--vr-space-2);
 }
 
 .banner[role='alert'],

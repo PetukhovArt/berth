@@ -7,7 +7,7 @@ import { useIsPhone, VButton, VMessage } from '../../../shared/ui/kit';
 import { useWhen } from '../lib/when';
 import DiffLines from './DiffLines.vue';
 
-const props = defineProps<{ rule: CanvasRule; answer: boolean; remove: boolean; busy: boolean }>();
+const props = defineProps<{ rule: CanvasRule; answer: boolean; remove: boolean; busy: boolean; disabled?: boolean }>();
 const emit = defineEmits<{ answer: [allow: boolean]; remove: [target: HTMLElement] }>();
 const { t } = useI18n();
 const when = useWhen();
@@ -33,13 +33,13 @@ const size = computed(() => (phone.value ? undefined : 'small'));
       </VMessage>
       <DiffLines v-if="diff.length" :lines="diff" test-id="rule-waiting-diff" />
       <div v-if="answer" class="answer">
-        <VButton :size="size" :label="t('rules.approval.approve')" :loading="busy" data-testid="rule-approve" @click="emit('answer', true)" />
-        <VButton :size="size" severity="secondary" :label="t('rules.approval.reject')" :disabled="busy" data-testid="rule-reject" @click="emit('answer', false)" />
+        <VButton :size="size" :label="t('rules.approval.approve')" :loading="busy" :disabled="disabled" data-testid="rule-approve" @click="emit('answer', true)" />
+        <VButton :size="size" severity="secondary" :label="t('rules.approval.reject')" :disabled="busy || disabled" data-testid="rule-reject" @click="emit('answer', false)" />
       </div>
       <p v-if="answer && !phone" class="muted">{{ t('rules.approval.supersede', { version: shortVersion(waiting.version) }) }}</p>
     </template>
     <div v-if="remove" class="remove">
-      <VButton text severity="danger" size="small" :label="t('rules.remove.label')" :disabled="busy" data-testid="rule-delete" @click="emit('remove', $event.currentTarget as HTMLElement)">
+      <VButton text severity="danger" size="small" :label="t('rules.remove.label')" :disabled="busy || disabled" data-testid="rule-delete" @click="emit('remove', $event.currentTarget as HTMLElement)">
         <template #icon><Trash2 :size="14" /></template>
       </VButton>
     </div>

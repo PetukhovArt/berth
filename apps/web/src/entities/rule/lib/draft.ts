@@ -9,6 +9,10 @@ export type FilterRow = { path: string; op: FilterOp; value: string; not: boolea
 export type FilterJoin = 'all' | 'any';
 export type FlatFilter = { join: FilterJoin; rows: FilterRow[] };
 export type StepArm = 'then' | 'else';
+export type MoveState = 'ok' | 'edge' | 'readonly';
+type DraftStep =
+  | { kind: StepKind; editable: true; body: Raw; raw: Raw }
+  | { kind: string; editable: false; body: Raw; raw: Raw };
 
 export const STEP_KINDS: readonly StepKind[] = ['send_prompt', 'post', 'ask', 'wait', 'if'];
 export const FILTER_OPS: readonly FilterOp[] = ['eq', 'in', 'glob', 'gt', 'lt', 'exists'];
@@ -79,10 +83,33 @@ function stepRaw(ast: RuleAst, path: string): Raw | null {
   return isRecord(step) ? step : null;
 }
 
-export function stepOf(ast: RuleAst, path: string): { kind: StepKind; body: Raw } | null {
+function nestedStepLists(kind: StepKind, body: Raw): unknown[] {
+  switch (kind) {
+    case 'if':
+      return [body.then, body.else];
+    case 'send_prompt':
+    case 'post':
+    case 'ask':
+    case 'wait':
+      return [];
+  }
+}
+
+function hasReadOnly(step: unknown): boolean {
+  if (!isRecord(step) || Object.keys(step).length !== 1) return true;
+  const kind = kindOf(step);
+  if (!kind) return true;
+  const body = record(step[kind]);
+  return nestedStepLists(kind, body).some((list) => list !== undefined && (!Array.isArray(list) || list.some(hasReadOnly)));
+}
+
+export function stepOf(ast: RuleAst, path: string): DraftStep | null {
   const step = stepRaw(ast, path);
-  const kind = step ? kindOf(step) : null;
-  return step && kind ? { kind, body: record(step[kind]) } : null;
+  if (!step) return null;
+  const editable = kindOf(step);
+  if (editable) return { kind: editable, editable: true, body: record(step[editable]), raw: step };
+  const kind = Object.keys(step)[0] ?? 'unknown';
+  return { kind, editable: false, body: record(step[kind]), raw: step };
 }
 
 function edited(ast: RuleAst, change: (next: RuleAst) => void): RuleAst {
@@ -135,18 +162,29 @@ export function insertStep(ast: RuleAst, at: InsertAt, kind: StepKind): { ast: R
   return { ast: next, path: pathOf(at.seq, index) };
 }
 
+export function canDelete(ast: RuleAst, path: string): boolean {
+  const step = stepRaw(ast, path);
+  return step !== null && !hasReadOnly(step);
+}
+
 export function deleteStep(ast: RuleAst, path: string): RuleAst {
+  if (!canDelete(ast, path)) return ast;
   const { seq, index } = splitPath(path);
   return edited(ast, (next) => {
     sequence(next, seq, false)?.splice(index, 1);
   });
 }
 
-export function canMove(ast: RuleAst, path: string, delta: -1 | 1): boolean {
+export function moveState(ast: RuleAst, path: string, delta: -1 | 1): MoveState {
   const { seq, index } = splitPath(path);
   const steps = sequence(ast, seq, false);
   const target = index + delta;
-  return !!steps && target >= 0 && target < steps.length;
+  if (!steps || index < 0 || index >= steps.length || target < 0 || target >= steps.length) return 'edge';
+  return hasReadOnly(steps[index]) || hasReadOnly(steps[target]) ? 'readonly' : 'ok';
+}
+
+export function canMove(ast: RuleAst, path: string, delta: -1 | 1): boolean {
+  return moveState(ast, path, delta) === 'ok';
 }
 
 export function moveStep(ast: RuleAst, path: string, delta: -1 | 1): { ast: RuleAst; path: string } {

@@ -66,6 +66,12 @@ onNodesInitialized(() => {
 
 const menu = useTemplateRef<InstanceType<typeof VMenu>>('menu');
 const inserting = shallowRef<{ key: string; at: InsertAt } | null>(null);
+watch(
+  () => props.edit?.busy,
+  (busy) => {
+    if (busy) menu.value?.hide();
+  },
+);
 const kinds = computed(() =>
   STEP_KINDS.map((kind) => ({
     label: kind,
@@ -74,7 +80,7 @@ const kinds = computed(() =>
     testid: `rule-add-${kind}`,
     command: () => {
       const target = inserting.value;
-      if (target) emit('insert', target.key, target.at, kind);
+      if (target && !(props.edit?.key === target.key && props.edit.busy)) emit('insert', target.key, target.at, kind);
     },
   })),
 );
@@ -83,6 +89,7 @@ provideCanvasActions({
   select: (key) => emit('select', key),
   selectNode: (key, path) => emit('selectNode', key, path),
   insert: (event, key, at) => {
+    if (props.edit?.key === key && props.edit.busy) return;
     inserting.value = { key, at };
     menu.value?.show(event);
   },

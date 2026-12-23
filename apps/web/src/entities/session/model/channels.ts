@@ -195,8 +195,24 @@ export function openChannel(key: string, split = false): void {
   useDock().openPanel(channelPanel(key), split);
 }
 
-export async function joinChannel(key: string): Promise<void> {
+async function joinChannel(key: string): Promise<void> {
   await call({ OpenChannel: { key, agent: null } }).catch(() => undefined);
+}
+
+export async function getAgentChannelKeys(agents: readonly string[]): Promise<Record<string, string>> {
+  const reply = await call({ GetAgentChannelKeys: { agents } });
+  if (!('AgentChannelKeys' in reply)) throw new BerthCallError(t('agents.errors.unexpectedReply', { reply: Object.keys(reply).join('') }));
+  return reply.AgentChannelKeys.keys;
+}
+
+export async function joinAgentChannel(agent: string): Promise<string | null> {
+  const reply = await call({ OpenChannel: { key: null, agent } }).catch(() => null);
+  if (reply && 'ChannelOpened' in reply) {
+    void refreshChannels();
+    return reply.ChannelOpened.key;
+  }
+  const keys = await getAgentChannelKeys([agent]);
+  return keys[agent] ?? null;
 }
 
 export async function openChannelFor(key: string): Promise<void> {

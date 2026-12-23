@@ -20,7 +20,7 @@
         "dragDropEnabled": false,
         "visible": false,
         "backgroundColor": "#2a2d1c",
-        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9335"
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection"
       }
     ],
     "security": {

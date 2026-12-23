@@ -8,8 +8,10 @@ use crate::acp::ChatLaunch;
 use crate::pty::{PtyEvent, PtySession};
 use crate::registry::{CreateAgentSpec, Daemon};
 use anyhow::Result;
-use berth_core::codec::{encode_frame, read_frame};
-use berth_core::protocol::{HISTORY_PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION};
+use berth_core::codec::{encode_frame, encode_named_frame, read_frame};
+use berth_core::protocol::{
+    HISTORY_PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION, PROFILE_HANDOFF_PROTOCOL_VERSION,
+};
 use berth_core::transport::{Authorizer, Listener, Stream};
 use berth_core::{ClientRequest, ServerEvent, SessionRef, WorkspaceId, PROTOCOL_VERSION};
 use std::collections::HashMap;
@@ -63,7 +65,11 @@ async fn handle_client(
     let writer_task = tokio::spawn(async move {
         let mut w = BufWriter::new(write_half);
         while let Some(ev) = out_rx.recv().await {
-            let frame = match encode_frame(&ev) {
+            let encoded = match ev {
+                ServerEvent::AcpQueueCleared { .. } => encode_named_frame(&ev),
+                _ => encode_frame(&ev),
+            };
+            let frame = match encoded {
                 Ok(frame) => frame,
                 Err(error) => {
                     let Some(req_id) = ev.request_id() else {
@@ -109,7 +115,10 @@ async fn handle_client(
         while let Some(req) = read_frame::<ClientRequest, _>(&mut reader).await? {
             match req {
                 ClientRequest::Hello { protocol_version } => {
-                    profile_handoff = protocol_version == PROTOCOL_VERSION;
+                    profile_handoff = matches!(
+                        protocol_version,
+                        PROTOCOL_VERSION | PROFILE_HANDOFF_PROTOCOL_VERSION
+                    );
                     paged_history = profile_handoff || protocol_version == HISTORY_PROTOCOL_VERSION;
                     handshaken = protocol_version == LEGACY_PROTOCOL_VERSION || paged_history;
                     let reply = if handshaken {
@@ -433,6 +442,18 @@ async fn handle_client(
                         };
                         let _ = out_tx.send(ev).await;
                     });
+                }
+                ClientRequest::GetAgentChannelKeys { req_id, agents } => {
+                    let keys = agents
+                        .into_iter()
+                        .filter_map(|agent| {
+                            let key = daemon.agent_channel_key(&agent).ok()?;
+                            Some((agent, key))
+                        })
+                        .collect();
+                    let _ = out_tx
+                        .send(ServerEvent::AgentChannelKeys { req_id, keys })
+                        .await;
                 }
                 ClientRequest::OpenChannel {
                     req_id,

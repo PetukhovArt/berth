@@ -98,6 +98,7 @@ export const host = {
   planPaid: 'paid',
   prNotFound: 'PR {project}#{number} not found on GitHub',
   protocolMismatch: 'berth daemon speaks protocol v{daemon}, Berth desktop speaks protocol v{desktop}',
+  olderDaemonRestart: 'The Daemon speaks protocol v{daemon} and this app speaks v{desktop}. Live Sessions may still be running. When it is safe to end them, run `berth kill` using the updated berth CLI.',
   providerKeyNotNeeded: '{provider} signs in through the CLI, no key is needed',
   providerKeyUnused: '{provider} does not use a key',
   providerUsesCli: 'this provider signs in through the CLI',

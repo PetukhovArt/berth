@@ -1,8 +1,9 @@
 import { createChannel, createHostChannel, hasBackend, invoke } from '../../../bridge';
 import { computed, shallowRef, type ComputedRef, type ShallowRef } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
+import type { AcpAttachment } from './acpAttachment';
 import { watchUsageLimits } from './limits';
-import { holdRestored } from './restoredPrompts';
+import { clearRestored, holdRestored } from './restoredPrompts';
 import { rememberLaunchChoices } from './launchChoices';
 
 export type AgentKind = 'claude' | 'codex' | 'cursor' | 'opencode' | 'grok' | 'antigravity' | 'acp';
@@ -14,7 +15,7 @@ const toMillis = (value: number) => (value < SECONDS_LIMIT ? value * 1000 : valu
 type AgentStatus = 'fresh' | 'running' | 'finished' | 'needs_feedback' | 'terminated' | 'disconnected';
 export type SessionRef = { Agent: string } | { Terminal: string };
 type ConnectionState = 'connecting' | 'connected' | 'offline' | 'incompatible';
-type Connection = { state: ConnectionState; message: string | null };
+type Connection = { state: ConnectionState; message: string | null; canRestartDaemon: boolean };
 
 type Workspace = { id: string; name: string };
 type Project = { id: string; name: string; workspace_id: string; repo_path: string; sort_order: number; pin_order: number | null };
@@ -67,7 +68,7 @@ export type FeedbackRequest = { kind: 'Permission' | 'Question'; title: string; 
 type ArchivedExternal = { kind: AgentKind; session_id: string; archived_at: number };
 
 type WatchEvent =
-  | ({ type: 'connection'; ready_epoch?: number | null; history_paging?: boolean } & Connection)
+  | { type: 'connection'; state: ConnectionState; message: string | null; can_restart_daemon?: boolean; ready_epoch?: number | null; history_paging?: boolean }
   | { type: 'snapshot'; workspaces: Workspace[]; projects: Project[]; worktrees: Worktree[]; agents: Agent[]; terminals: Terminal[]; archived_external: ArchivedExternal[] }
   | { type: 'upserted'; entity: Entity }
   | { type: 'external_archived'; session: ArchivedExternal }
@@ -81,7 +82,7 @@ type WatchEvent =
   | { type: 'acp_history_gap' }
   | { type: 'acp_session'; agent: string; state: AcpSessionState }
   | { type: 'acp_truncated'; agent: string; from_seq: number }
-  | { type: 'acp_queue_cleared'; agent: string; texts: string[] }
+  | { type: 'acp_queue_cleared'; agent: string; texts: string[]; attachments?: AcpAttachment[] }
   | { type: 'channel_appended'; channel: string; seq: number }
   | { type: 'hub_changed' }
   | { type: 'rule_run'; hub: string; rule: string; run_json: string }
@@ -91,7 +92,7 @@ type WatchEvent =
 
 type AcpTool = { id: string; title: string; kind: string; status: string; detail: string | null; diff: { path: string; old: string | null; new: string } | null; output: string | null };
 export type AcpPlanEntry = { content: string; priority: string; status: string };
-export type AcpAttachment = { Image: { blob: string; mime: string; name: string } } | { File: { blob: string; mime: string; name: string } } | { WorktreeFile: { path: string } };
+export type { AcpAttachment } from './acpAttachment';
 export type AcpAttachmentUpload = { Image: { mime: string; name: string; data: string } } | { File: { mime: string; name: string; text: string } } | { WorktreeFile: { path: string } };
 type AcpOptionCategory = 'Model' | 'ThoughtLevel' | 'Mode' | 'Other';
 export type AcpConfigOption = { id: string; name: string; category: AcpOptionCategory; current: string; choices: AcpChoice[]; applies: 'now' | 'next_start' };
@@ -343,7 +344,7 @@ function createStore(): BerthStore {
   const publish = (changed: boolean) => {
     if (changed) entities.value = { ...state };
   };
-  const connection = shallowRef<Connection>({ state: 'connecting', message: null });
+  const connection = shallowRef<Connection>({ state: 'connecting', message: null, canRestartDaemon: false });
   const lastConnectedAt = shallowRef<number | null>(null);
   const readiness = shallowRef<{ epoch: number | null; historyPaging: boolean }>({ epoch: null, historyPaging: false });
   const hasConnected = shallowRef(false);
@@ -357,7 +358,7 @@ function createStore(): BerthStore {
     switch (event.type) {
       case 'connection':
         if (connection.value.state === 'connected' && event.state !== 'connected') lastConnectedAt.value = Date.now();
-        connection.value ={ state: event.state, message: event.message };
+        connection.value = { state: event.state, message: event.message, canRestartDaemon: event.can_restart_daemon ?? false };
         if (event.state === 'connected') hasConnected.value = true;
         readiness.value = { epoch: event.ready_epoch ?? null, historyPaging: event.history_paging ?? false };
         return;
@@ -380,9 +381,11 @@ function createStore(): BerthStore {
         archivedExternal.value = drop(archivedExternal.value, externalArchiveKey(event.kind, event.session_id));
         return;
       case 'upserted':
+        if ('Agent' in event.entity && (event.entity.Agent.archived || event.entity.Agent.ended_at > 0)) clearRestored(event.entity.Agent.id);
         publish(upsert(state, event.entity));
         return;
       case 'removed':
+        if ('Agent' in event.id) clearRestored(event.id.Agent);
         publish(remove(state, event.id));
         return;
       case 'spawned':
@@ -407,7 +410,7 @@ function createStore(): BerthStore {
         for (const listener of acpTruncatedListeners) listener(event.agent, event.from_seq);
         return;
       case 'acp_queue_cleared':
-        holdRestored(event.agent, event.texts);
+        holdRestored(event.agent, event.texts, event.attachments);
         return;
       case 'acp_session': {
         const agent = state.agents.get(event.agent);
@@ -514,6 +517,7 @@ export type BerthReply =
   | { Channels: { req_id: number; channels: { key: string; head: number; unread: number; shared: boolean; mine: boolean; people_wrote: boolean }[] } }
   | { ChannelEvents: { req_id: number; events: { seq: number; kind: number; author: string; author_name: string; author_kind: string; channel: string; tags: string[][]; content: string; created_at: number; from_me: boolean; author_agent: string | null; mentioned_agents: string[] }[] } }
   | { ChannelPresence: { req_id: number; here: { member: string; name: string; agents: string[] }[] } }
+  | { AgentChannelKeys: { req_id: number; keys: Record<string, string> } }
   | { ChannelOpened: { req_id: number; key: string } }
   | { Overlaps: { req_id: number; overlaps: WorktreeOverlaps[] } }
   | { ChannelGrants: { req_id: number; grants: { channel: string; agent: string; member: string; member_name: string }[] } }
@@ -529,7 +533,7 @@ export type BerthReply =
 
 export class BerthCallError extends Error {}
 
-const REPLY_VARIANTS = new Set(['Ack', 'OrphanedSessions', 'Branches', 'WorktreeEntered', 'Metrics', 'UsageLimits', 'TaskNote', 'RouterConfig', 'ProjectSetup', 'Checkpoints', 'Channels', 'ChannelEvents', 'ChannelPresence', 'ChannelOpened', 'Overlaps', 'ChannelGrants', 'AcpHistoryPage', 'AcpHistoryDetail', 'AcpHistorySearch', 'AcpSessionState', 'AcpExtensions', 'AcpConfig', 'AcpAttachment', 'WorktreeFiles', 'Hub']);
+const REPLY_VARIANTS = new Set(['Ack', 'OrphanedSessions', 'Branches', 'WorktreeEntered', 'Metrics', 'UsageLimits', 'TaskNote', 'RouterConfig', 'ProjectSetup', 'Checkpoints', 'Channels', 'ChannelEvents', 'ChannelPresence', 'AgentChannelKeys', 'ChannelOpened', 'Overlaps', 'ChannelGrants', 'AcpHistoryPage', 'AcpHistoryDetail', 'AcpHistorySearch', 'AcpSessionState', 'AcpExtensions', 'AcpConfig', 'AcpAttachment', 'WorktreeFiles', 'Hub']);
 
 function isBerthReply(value: unknown): value is BerthReply {
   if (typeof value !== 'object' || value === null) return false;

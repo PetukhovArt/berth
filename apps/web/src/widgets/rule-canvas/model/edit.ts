@@ -31,8 +31,8 @@ function hookOf(value: unknown): MintedHook | null {
   return { path: raw.path, port: typeof raw.port === 'number' ? raw.port : 0, secret: raw.secret, listening: raw.listening === true };
 }
 
-export async function publishDraft(draft: RuleDraft, base: string): Promise<Published> {
-  const raw = hubJson(await call({ PublishRule: { hub: draft.hub, id: draft.id, base: draft.id === null ? null : base, rule_json: JSON.stringify(draft.ast) } }));
+export async function publishDraft(draft: RuleDraft, base: string, json = JSON.stringify(draft.ast)): Promise<Published> {
+  const raw = hubJson(await call({ PublishRule: { hub: draft.hub, id: draft.id, base: draft.id === null ? null : base, rule_json: json } }));
   const reply = recordOf(JSON.parse(raw));
   const rule = recordOf(reply?.rule);
   return { id: typeof rule?.id === 'string' ? rule.id : '', version: typeof rule?.version === 'string' ? rule.version : '', hook: hookOf(reply?.hook) };

@@ -167,6 +167,7 @@ const READ_ONLY_REQUESTS: &[&str] = &[
     "ListOpenQuestions",
     "ReadChannel",
     "GetChannelPresence",
+    "GetAgentChannelKeys",
     "GetChannelTouched",
     "GetOverlaps",
     "ListChannelGrants",

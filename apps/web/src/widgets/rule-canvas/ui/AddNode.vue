@@ -19,6 +19,7 @@ const label = computed(() => (props.data.end ? t('rules.edit.addAtEnd') : t('rul
     rounded
     size="small"
     severity="secondary"
+    :disabled="data.disabled"
     :aria-label="label"
     aria-haspopup="menu"
     data-testid="rule-add-step"

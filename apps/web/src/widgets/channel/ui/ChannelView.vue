@@ -7,13 +7,13 @@ import { openUrl } from '../../../bridge';
 import JumpToLatest from '../../../shared/ui/jump-to-latest/JumpToLatest.vue';
 import { useJumpToLatest } from '../../../shared/ui/jump-to-latest/useJumpToLatest';
 import { t, useI18n } from '../../../shared/lib/i18n/i18n';
-import { agentName, ChannelRequestCard, channelRequestOf, describeError, grantChannelAccess, isAgentMessage, isChannelReply, isNoteMessage, isOwnAgentRequest, onChannelAppended, ownAgentsFor, postKindOf, postNote, postToChannel, joinChannel, listOtherMachines, placedChannels, promoteChannelMessage, readChannel, readLocalChannel, readChannelGrants, readPresence, refreshChannels, revokeChannelGrant, settlementOf, useMay, useOpenQuestions, type ChannelGrant, type ChannelMessage, type ChannelPresent, type Machine } from '../../../entities/session';
+import { agentName, ChannelRequestCard, channelRequestOf, describeError, grantChannelAccess, isAgentMessage, isChannelReply, isNoteMessage, isOwnAgentRequest, onChannelAppended, ownAgentsFor, postKindOf, postNote, postToChannel, listOtherMachines, placedChannels, promoteChannelMessage, readChannel, readLocalChannel, readChannelGrants, readPresence, refreshChannels, revokeChannelGrant, settlementOf, useMay, useOpenQuestions, type ChannelGrant, type ChannelMessage, type ChannelPresent, type Machine } from '../../../entities/session';
 
 const POLL_MS = 4000;
 const PIN_PX = 48;
 const POST_KIND_LABEL = { summary: 'attention.channel.postKind.summary', result: 'attention.channel.postKind.result', question: 'attention.channel.postKind.question', approval: 'attention.channel.postKind.approval' } as const;
 
-const props = defineProps<{ channel: string; join?: boolean; local?: boolean; panel?: DockviewPanelApi }>();
+const props = defineProps<{ channel: string; local?: boolean; panel?: DockviewPanelApi }>();
 
 const { formatDate } = useI18n();
 const messages = shallowRef<ChannelMessage[]>([]);
@@ -221,10 +221,7 @@ watch(
   { immediate: true },
 );
 
-onMounted(async () => {
-  if (props.join) await joinChannel(props.channel);
-  if (!stopped) void poll();
-});
+onMounted(() => void poll());
 onBeforeUnmount(() => {
   stopped = true;
   clearTimeout(timer);

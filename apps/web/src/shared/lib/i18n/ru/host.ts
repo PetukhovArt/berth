@@ -98,6 +98,7 @@ export const host = {
   planPaid: 'платный',
   prNotFound: 'PR {project}#{number} не найден на GitHub',
   protocolMismatch: 'демон berth работает по протоколу v{daemon}, Berth desktop по протоколу v{desktop}',
+  olderDaemonRestart: 'Демон работает по протоколу v{daemon}, а приложение — по v{desktop}. Сессии могут ещё работать. Когда их можно будет завершить, выполните `berth kill` обновлённой версией CLI berth.',
   providerKeyNotNeeded: '{provider}: вход через CLI, ключ не нужен',
   providerKeyUnused: '{provider}: ключ не используется',
   providerUsesCli: 'этот провайдер входит через CLI',

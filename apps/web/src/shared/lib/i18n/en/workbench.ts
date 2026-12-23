@@ -135,7 +135,7 @@ export const workbench = {
     offlineTitle: 'berth could not start its background service',
     offlineBody: 'The Daemon did not answer. Nothing was running yet, so no work is lost. berth keeps trying.',
     incompatibleTitle: 'The background service runs another version',
-    incompatibleBody: 'The Daemon and this app speak different protocol versions. berth updates an older Daemon, and live terminals reconnect. A newer Daemon needs this app updated.',
+    incompatibleBody: 'The Daemon and this app speak different protocol versions. If the Daemon is newer, update this app.',
     copyDetails: 'Copy details',
   },
   startCard: {

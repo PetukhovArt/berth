@@ -12,7 +12,8 @@ import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { speechLang, useHoldToTalk, type HoldToTalkIssue } from '../../../shared/lib/dictation';
 import { cancelVoiceDownload, inlineVoiceDownload, voiceDownload, voiceSetup } from '../../../shared/lib/nativeVoice';
 import { stripSpeechFillers } from '../../../shared/lib/speechFillers';
-import { acpGetExtensions, acpReload, AttachmentChip, ContextMeter, describeError, listSlashCommands, matchSlashCommands, uploadName, uploadSrc, useBerth, type AcpAttachmentUpload, type AcpChatCaps, type AcpConfigOption, type AcpMcpAction, type AcpMcpServer, type ContextFill, type PromptQuote, type SlashAction, type SlashCommand, type SlashSource, type TranscriptMessage, useAttachments } from '../../../entities/session';
+import { acpGetExtensions, acpReload, AttachmentChip, attachmentName, attachmentUpload, ContextMeter, describeError, listSlashCommands, matchSlashCommands, uploadName, uploadSrc, useBerth, type AcpAttachment, type AcpAttachmentUpload, type AcpChatCaps, type AcpConfigOption, type AcpMcpAction, type AcpMcpServer, type ContextFill, type PromptQuote, type SlashAction, type SlashCommand, type SlashSource, type TranscriptMessage, useAttachments } from '../../../entities/session';
+import { createComposerDraft, type ComposerDraft } from '../model/composerDrafts';
 import { useDock } from '../../../shared/model/dock';
 import { openSettings } from '../../../shared/model/nav';
 import { isAvailable, showViewInActivePanel } from '../../../features/session-view-switch';
@@ -40,7 +41,7 @@ const SLASH_QUERY = /^\/(\S*)$/;
 
 type PopupItem = { key: string; label: string; description: string };
 
-const props = defineProps<{ panelId?: string; messages: TranscriptMessage[]; suggestion: string | null; modelChip: string; sending: boolean; slashSource: SlashSource | null; stop: (() => Promise<void>) | null; send: (text: string, spoken: boolean, uploads?: AcpAttachmentUpload[]) => Promise<boolean>; quotes: readonly PromptQuote[]; caps: AcpChatCaps | null; options: readonly AcpConfigOption[]; mcp: readonly AcpMcpServer[]; refreshMcp: () => Promise<void>; controlMcp: (server: string, action: AcpMcpAction) => Promise<void>; worktreeId: string | null; context: ContextFill | null; textOnly?: boolean; draftState?: Ref<string>; inputLabel?: string }>();
+const props = defineProps<{ panelId?: string; messages: TranscriptMessage[]; suggestion: string | null; modelChip: string; sending: boolean; slashSource: SlashSource | null; stop: (() => Promise<void>) | null; send: (text: string, spoken: boolean, uploads?: AcpAttachmentUpload[]) => Promise<boolean>; quotes: readonly PromptQuote[]; caps: AcpChatCaps | null; options: readonly AcpConfigOption[]; mcp: readonly AcpMcpServer[]; refreshMcp: () => Promise<void>; controlMcp: (server: string, action: AcpMcpAction) => Promise<void>; worktreeId: string | null; context: ContextFill | null; textOnly?: boolean; draftState?: Ref<string>; composerDraft?: ComposerDraft; inputLabel?: string }>();
 const emit = defineEmits<{ unquote: [label: string]; option: [id: string, value: string] }>();
 
 const phone = useIsPhone();
@@ -73,29 +74,8 @@ watch(box, (element, _, onCleanup) => {
     window.removeEventListener('resize', resizeViewport, true);
   });
 }, { flush: 'post' });
-const localDraft = shallowRef('');
-const draft = computed({
-  get: () => (props.draftState ?? localDraft).value,
-  set: (text: string) => { (props.draftState ?? localDraft).value = text; },
-});
-const draftPending = shallowRef<ReadonlySet<number> | null>(null);
-if (!isDesktop && props.panelId && !props.draftState) {
-  const key = `berth.chat.draft.${props.panelId}`;
-  try {
-    localDraft.value = sessionStorage.getItem(key) ?? '';
-  } catch {
-    localDraft.value = '';
-  }
-  watch([localDraft, draftPending], ([text, pending]) => {
-    if (pending && !text) return;
-    try {
-      if (text) sessionStorage.setItem(key, text);
-      else sessionStorage.removeItem(key);
-    } catch {
-      return;
-    }
-  }, { flush: 'sync' });
-}
+const composerDraft = props.composerDraft ?? createComposerDraft(props.draftState);
+const { text: draft, pending: draftPending, preparingFiles, restoredAttachments } = composerDraft;
 const caret = shallowRef<number | null>(null);
 const composingDraft = shallowRef(false);
 const nativeSkills = shallowRef(new Map<string, SlashCommand>());
@@ -168,6 +148,7 @@ function say(text: string, ms: number) {
 const attachments = useAttachments(
   () => props.caps?.images ?? false,
   (text) => say(text, BLOCKED_NOTICE_MS),
+  composerDraft.attachments,
 );
 const mention = useMention(draft, () => (props.caps ? props.worktreeId : null));
 const modelOption = computed(() => props.options.find((option) => option.category === 'Model'));
@@ -536,7 +517,6 @@ async function reload() {
 
 async function sendDraft() {
   if (capturing.value || draftPending.value || preparingFiles.value) return;
-  const submittedDraft = draft.value;
   const text = promptText.value;
   const focusCommand = parseFocusCommand(text);
   if (focusCommand) {
@@ -549,20 +529,27 @@ async function sendDraft() {
     await runAction(action);
     return;
   }
-  const uploads = attachments.uploads.value;
-  if ((!text && !uploads.length) || props.sending) return;
-  const submittedIds = new Set(attachments.pending.value.map((entry) => entry.id));
-  draftPending.value = submittedIds;
+  if ((!text && !attachments.pending.value.length && !restoredAttachments.value.length) || props.sending) return;
+  const submitted = {
+    text: draft.value,
+    attachments: attachments.pending.value,
+    restoredAttachments: restoredAttachments.value,
+  };
+  draftPending.value = submitted;
   draft.value = '';
   input.value?.$el.focus({ preventScroll: true });
   let accepted = false;
   try {
-    accepted = await props.send(text, false, uploads);
-    if (accepted) for (const id of submittedIds) attachments.remove(id);
+    const restored = await Promise.all(submitted.restoredAttachments.map(attachmentUpload));
+    accepted = await props.send(text, false, [...submitted.attachments.map((entry) => entry.upload), ...restored]);
+    if (accepted) {
+      for (const { id } of submitted.attachments) attachments.remove(id);
+      restoredAttachments.value = restoredAttachments.value.filter((attachment) => !submitted.restoredAttachments.includes(attachment));
+    }
   } catch (error) {
     say(describeError(error), BLOCKED_NOTICE_MS);
   } finally {
-    if (!accepted && submittedDraft) draft.value = [submittedDraft, draft.value].filter(Boolean).join('\n\n');
+    if (!accepted && submitted.text) draft.value = [submitted.text, draft.value].filter(Boolean).join('\n\n');
     draftPending.value = null;
   }
 }
@@ -603,9 +590,9 @@ function focusDraft(at?: number) {
   });
 }
 
-function restore(texts: string[]) {
-  const joined = texts.join('\n\n');
-  fill(draft.value.trim() ? `${draft.value.trimEnd()}\n\n${joined}` : joined);
+function restore(texts: readonly string[], restored: readonly AcpAttachment[]) {
+  if (texts.length) draft.value = [draft.value, ...texts].filter(Boolean).join('\n\n');
+  if (restored.length) restoredAttachments.value = [...restoredAttachments.value, ...restored];
 }
 
 function snapshotDraft(): InboxDraft | undefined {
@@ -627,9 +614,10 @@ function returnToDraft(saved: InboxDraft) {
 
 defineExpose({ fill, restore, snapshotDraft, returnToDraft, focus: () => input.value?.$el.focus(), notify: (text: string) => say(text, BLOCKED_NOTICE_MS) });
 
-const pendingAttachments = computed(() => attachments.pending.value.filter((entry) => !draftPending.value?.has(entry.id)));
+const pendingAttachments = computed(() => attachments.pending.value.filter((entry) => !draftPending.value?.attachments.includes(entry)));
+const pendingRestored = computed(() => restoredAttachments.value.filter((attachment) => !draftPending.value?.restoredAttachments.includes(attachment)));
 const promptText = computed(() => (props.textOnly ? draft.value : stripSpeechFillers(draft.value)).trim());
-const canSend = computed(() => !!promptText.value || pendingAttachments.value.length > 0);
+const canSend = computed(() => !!promptText.value || pendingAttachments.value.length > 0 || pendingRestored.value.length > 0);
 const phoneExpanded = computed(() => phone.value && (phoneEditing.value || canSend.value || toolsOpen.value));
 function keepPhoneEditing() { if (phone.value) phoneEditing.value = true; }
 function leavePhoneEditing(event: FocusEvent) {
@@ -650,7 +638,6 @@ watch(() => phone.value && phoneEditing.value, (editing, _, cleanup) => {
 });
 
 const filePicker = useTemplateRef<InstanceType<typeof FilePicker>>('filePicker');
-const preparingFiles = shallowRef(0);
 async function attach(files: File[]) {
   preparingFiles.value++;
   try {
@@ -986,8 +973,9 @@ onDeactivated(() => {
         </li>
       </ul>
       <FilePicker ref="filePicker" @pick="attach" />
-      <div v-if="pendingAttachments.length || preparingFiles" class="quotes" data-testid="chat-pending-attachments">
+      <div v-if="pendingAttachments.length || pendingRestored.length || preparingFiles" class="quotes" data-testid="chat-pending-attachments">
         <AttachmentChip v-for="entry in pendingAttachments" :key="entry.id" :label="uploadName(entry.upload)" :src="uploadSrc(entry.upload)" removable @remove="attachments.remove(entry.id)" />
+        <AttachmentChip v-for="(attachment, index) in pendingRestored" :key="'restored:' + index" :label="attachmentName(attachment)" removable @remove="restoredAttachments = restoredAttachments.filter((entry) => entry !== attachment)" />
         <span v-if="preparingFiles" role="status">{{ t('chat.attach.preparing') }}</span>
       </div>
       <div v-if="quotes.length" class="quotes" data-testid="chat-quotes">

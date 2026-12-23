@@ -42,6 +42,11 @@ export const access = {
     description: 'Per million tokens, by model id prefix, such as claude-opus. Used to show a cost for sessions on your own sign-in.',
     empty: 'No prices are built in. Without a rate a session shows tokens only.',
     saved: 'Saved',
+    prefixRequired: 'Enter a model prefix.',
+    prefixDuplicate: 'Duplicate model prefix: {prefix}.',
+    invalidInput: 'Enter a number 0 or greater for input.',
+    invalidOutput: 'Enter a number 0 or greater for output.',
+    invalidRates: 'Enter numbers 0 or greater for input and output.',
   },
   settings: {
     title: 'Model access',

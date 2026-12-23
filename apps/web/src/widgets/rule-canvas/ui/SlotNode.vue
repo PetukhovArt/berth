@@ -19,6 +19,7 @@ const actions = useCanvasActions();
       text
       severity="secondary"
       size="small"
+      :disabled="data.disabled"
       :label="t('rules.edit.addStep')"
       :aria-label="t('rules.edit.addTo', { arm: data.at.seq.endsWith('.else') ? 'else' : 'then' })"
       aria-haspopup="menu"

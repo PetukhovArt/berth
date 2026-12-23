@@ -25,6 +25,20 @@ export const uploadName = (upload: AcpAttachmentUpload): string => ('Image' in u
 
 export const attachmentName = (attachment: AcpAttachment): string => ('Image' in attachment ? attachment.Image.name : 'File' in attachment ? attachment.File.name : attachment.WorktreeFile.path);
 
+export async function attachmentUpload(attachment: AcpAttachment): Promise<AcpAttachmentUpload> {
+  if ('Image' in attachment) {
+    const { blob, mime, name } = attachment.Image;
+    return { Image: { mime, name, data: await acpAttachment(blob) } };
+  }
+  if ('File' in attachment) {
+    const { blob, mime, name } = attachment.File;
+    const data = await acpAttachment(blob);
+    const text = new TextDecoder().decode(Uint8Array.from(atob(data), (byte) => byte.charCodeAt(0)));
+    return { File: { mime, name, text } };
+  }
+  return attachment;
+}
+
 function base64Of(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

@@ -5,7 +5,7 @@ import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { Plus, Trash2 } from '../../../shared/ui/icons';
 import { VButton, VCheckbox, VInputText, VSelect, VSelectButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 
-const props = defineProps<{ filter: unknown; label: string; errors?: readonly string[]; required?: boolean; testId: string }>();
+const props = defineProps<{ filter: unknown; label: string; errors?: readonly string[]; required?: boolean; disabled?: boolean; testId: string }>();
 const emit = defineEmits<{ change: [filter: unknown] }>();
 const { t } = useI18n();
 
@@ -25,6 +25,7 @@ function flow(value: unknown): string {
 const deep = computed(() => (flat.value ? '' : flow(props.filter)));
 
 function write(join: FilterJoin, rows: FilterRow[]) {
+  if (props.disabled) return;
   const next = filterOf({ join, rows });
   emit('change', next ?? (props.required ? { all: [] } : undefined));
 }
@@ -61,19 +62,19 @@ const typed = (event: Event) => (event.target as HTMLInputElement).value;
     <div class="head">
       <span class="label">{{ label }}</span>
       <span class="spacer" />
-      <VSelectButton v-if="flat && flat.rows.length > 1" :model-value="flat.join" :options="joinOptions" :label="t('rules.edit.filter.join')" :data-testid="`${testId}-join`" @update:model-value="setJoin" />
+      <VSelectButton v-if="flat && flat.rows.length > 1" :model-value="flat.join" :options="joinOptions" :label="t('rules.edit.filter.join')" :disabled="disabled" :data-testid="`${testId}-join`" @update:model-value="setJoin" />
     </div>
     <template v-if="flat">
       <div v-for="(row, index) in flat.rows" :key="index" class="row" data-testid="rule-filter-row">
-        <VInputText :model-value="row.path" class="mono path" :placeholder="t('rules.edit.filter.path')" :aria-label="t('rules.edit.filter.path')" data-testid="rule-filter-path" @change="setRow(index, { path: typed($event) })" />
-        <VSelect :model-value="row.op" class="op" :options="ops" option-label="label" option-value="value" :aria-label="t('rules.edit.filter.op')" data-testid="rule-filter-op" @update:model-value="setRow(index, { op: $event })" />
-        <VInputText v-if="row.op !== 'exists'" :model-value="row.value" class="mono value" :placeholder="t('rules.edit.filter.value')" :aria-label="t('rules.edit.filter.value')" data-testid="rule-filter-value" @change="setRow(index, { value: typed($event) })" />
-        <VCheckbox :model-value="row.not" :label="t('rules.edit.filter.not')" data-testid="rule-filter-not" @update:model-value="setRow(index, { not: $event === true })" />
-        <VIconButton :label="t('rules.edit.filter.remove')" data-testid="rule-filter-remove" @click="removeRow(index)">
+        <VInputText :model-value="row.path" class="mono path" :placeholder="t('rules.edit.filter.path')" :aria-label="t('rules.edit.filter.path')" :disabled="disabled" data-testid="rule-filter-path" @change="setRow(index, { path: typed($event) })" />
+        <VSelect :model-value="row.op" class="op" :options="ops" option-label="label" option-value="value" :aria-label="t('rules.edit.filter.op')" :disabled="disabled" data-testid="rule-filter-op" @update:model-value="setRow(index, { op: $event })" />
+        <VInputText v-if="row.op !== 'exists'" :model-value="row.value" class="mono value" :placeholder="t('rules.edit.filter.value')" :aria-label="t('rules.edit.filter.value')" :disabled="disabled" data-testid="rule-filter-value" @change="setRow(index, { value: typed($event) })" />
+        <VCheckbox :model-value="row.not" :label="t('rules.edit.filter.not')" :disabled="disabled" data-testid="rule-filter-not" @update:model-value="setRow(index, { not: $event === true })" />
+        <VIconButton :label="t('rules.edit.filter.remove')" :disabled="disabled" data-testid="rule-filter-remove" @click="removeRow(index)">
           <template #icon><Trash2 :size="14" /></template>
         </VIconButton>
       </div>
-      <VButton class="add" text size="small" :label="t('rules.edit.filter.add')" data-testid="rule-filter-add" @click="addRow">
+      <VButton class="add" text size="small" :label="t('rules.edit.filter.add')" :disabled="disabled" data-testid="rule-filter-add" @click="addRow">
         <template #icon><Plus :size="12" /></template>
       </VButton>
     </template>

@@ -4,7 +4,6 @@ import { hasChanges } from './worktreeChanged';
 import { knownMr } from '../../../entities/merge-request';
 import { useDock } from '../../../shared/model/dock';
 import { useSettings } from '../../../shared/config/settings/store';
-import { channelKeyOf } from '../../../entities/jira-issue';
 import type { PlainKey } from '../../../shared/lib/i18n/translate';
 import { useSessionDock, useBerth, useHubAdmin, sessionStateOf, useExternalSessions, externalKey, externalOfKey, isChat, isHarness, type Harness, type SessionRef } from '../../../entities/session';
 
@@ -74,20 +73,17 @@ function channelsAvailable(): boolean {
   return hub !== null && CHANNEL_HUB_STATES.has(hub.state.value);
 }
 
-function channelOf(panelId: string): string | null {
+export function channelAgentOf(panelId: string): string | null {
   const ref = useBerth()?.sessions.value.get(panelId)?.ref;
-  if (!ref || !('Agent' in ref) || !channelsAvailable()) return null;
-  const branch = worktreeOf(panelId)?.branch;
-  const project = useSessionDock().paths.value.get(panelId)?.project.name;
-  return branch && project ? channelKeyOf(project, branch) : null;
+  return ref && 'Agent' in ref && channelsAvailable() ? ref.Agent : null;
 }
 
 const SESSION_VIEWS = {
   chat: { props: chatOf },
   channel: {
     props: (panelId: string) => {
-      const channel = channelOf(panelId);
-      return channel ? { channel } : null;
+      const agent = channelAgentOf(panelId);
+      return agent ? { agent } : null;
     },
   },
   diff: {
@@ -108,9 +104,9 @@ const SESSION_VIEWS = {
 };
 
 export type SessionView = keyof typeof SESSION_VIEWS;
-export type SessionViewSlots = { [V in SessionView]: (props: NonNullable<ReturnType<(typeof SESSION_VIEWS)[V]['props']>>) => unknown };
+export type SessionViewSlots = { [V in SessionView]: (props: V extends 'channel' ? { channel: string } : NonNullable<ReturnType<(typeof SESSION_VIEWS)[V]['props']>>) => unknown };
 type Intersect<U> = (U extends unknown ? (value: U) => void : never) extends (value: infer I) => void ? I : never;
-export type SessionViewBinding = Intersect<NonNullable<ReturnType<(typeof SESSION_VIEWS)[SessionView]['props']>>>;
+export type SessionViewBinding = Intersect<NonNullable<ReturnType<(typeof SESSION_VIEWS)[Exclude<SessionView, 'channel'>]['props']>>>;
 type SessionViewMode = { view: SessionView; label: PlainKey; action: string; commandLabel: PlainKey };
 
 export const sessionViewModes: readonly SessionViewMode[] = (Object.keys(SESSION_VIEWS) as SessionView[]).map((view) => ({

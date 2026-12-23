@@ -134,6 +134,11 @@
 - Fixed active merge request and review searches disappearing on return
 - Fixed phone session actions not showing the worktree for sessions with the same name
 - Fixed keyboard focus staying outside the chat controls popup
+- Windows: Fixed release builds enabling WebView2 remote debugging and preserved live sessions when the desktop app cannot verify Daemon state, offering an explicit Restart Daemon action instead
+- Fixed chat drafts, attachments, and queued prompts being lost when switching session views, when a send fails, or when cancelling a turn
+- Fixed Session Channels and the Channels sidebar using client-computed keys instead of Daemon-resolved keys for Foreman and Work Item roles (protocol v116 with older-daemon fallback)
+- Fixed the Rules canvas hiding non-editable AST steps and allowing reordering or deletion across read-only steps; publish now preserves concurrent draft edits
+- Fixed model rate settings silently dropping incomplete rows or overwriting duplicate model prefixes on save
 ## 0.29.0 (2026-12-16)
 
 - Added multiple Codex subscription accounts and account switching in an existing desktop chat

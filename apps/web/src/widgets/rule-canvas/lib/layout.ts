@@ -1,5 +1,5 @@
 import { MarkerType } from '@vue-flow/core';
-import { canMove, freshSkip, ruleBadge, splitPath, stepsOf, triggerOf, triggerSummary, TRIGGER_PATH, type GroupLink, type InsertAt, type RuleAst, type RuleBadge, type RuleGroup, type RuleSkip, type RuleStep, type ShownRule, type StepKind, type StepState } from '../../../entities/rule';
+import { canDelete, freshSkip, moveState, ruleBadge, splitPath, stepsOf, triggerOf, triggerSummary, TRIGGER_PATH, type GroupLink, type InsertAt, type MoveState, type RuleAst, type RuleBadge, type RuleGroup, type RuleSkip, type RuleStep, type ShownRule, type StepState } from '../../../entities/rule';
 
 export const NODE_W = 132;
 export const NODE_H = 44;
@@ -20,7 +20,8 @@ export const LINK_IN_Y = 100;
 export type StepNodeData = {
   ruleKey: string;
   path: string;
-  kind: StepKind | 'trigger';
+  kind: string;
+  editable: boolean;
   caption: string;
   detail: string;
   badge: RuleBadge | null;
@@ -31,12 +32,12 @@ export type StepNodeData = {
   ring: boolean;
   problems: number;
   selected: boolean;
-  actions: { earlier: boolean; later: boolean } | null;
+  actions: { earlier: MoveState; later: MoveState; deletable: boolean; busy: boolean } | null;
 };
 export type LaneNodeData = { ruleKey: string; name: string; selected: boolean; live: boolean; draft: boolean; problems: number; width: number; height: number };
 export type GroupNodeData = { group: RuleGroup; width: number; height: number };
-export type AddNodeData = { ruleKey: string; at: InsertAt; end: boolean };
-export type SlotNodeData = { ruleKey: string; at: InsertAt };
+export type AddNodeData = { ruleKey: string; at: InsertAt; end: boolean; disabled: boolean };
+export type SlotNodeData = { ruleKey: string; at: InsertAt; disabled: boolean };
 
 type Base = { id: string; position: { x: number; y: number }; parentNode?: string; zIndex: number; draggable: false; selectable: false; focusable: boolean };
 type FlowNode =
@@ -125,7 +126,7 @@ function blockOf(ruleKey: string, step: RuleStep, slots: boolean): Block {
   return branch(id, step, arm(step.thenSteps, 'then'), arm(step.elseSteps, 'else'));
 }
 
-export type CanvasEdit = { key: string; node: string | null };
+export type CanvasEdit = { key: string; node: string | null; busy: boolean };
 
 type Options = {
   selected: string | null;
@@ -147,7 +148,7 @@ function insertAfter(spot: Spot): InsertAt | null {
   return { seq, index: index + 1 };
 }
 
-function addNodes(ruleKey: string, groupId: string, top: number, placed: Placed): FlowNode[] {
+function addNodes(ruleKey: string, groupId: string, top: number, placed: Placed, disabled: boolean): FlowNode[] {
   const spots = new Map(placed.spots.map((spot) => [spot.id, spot]));
   const add = (id: string, x: number, y: number, at: InsertAt, end: boolean): FlowNode => ({
     id,
@@ -158,7 +159,7 @@ function addNodes(ruleKey: string, groupId: string, top: number, placed: Placed)
     draggable: false,
     selectable: false,
     focusable: false,
-    data: { ruleKey, at, end },
+    data: { ruleKey, at, end, disabled },
   });
   const nodes: FlowNode[] = [];
   placed.edges.forEach((edge, index) => {
@@ -184,6 +185,7 @@ function laneOf(rule: ShownRule, groupId: string, top: number, options: Options)
   const trigger = triggerOf(rule.ast);
   const triggerId = `${rule.key}/${TRIGGER_PATH}`;
   const editing = options.edit?.key === rule.key;
+  const busy = editing && Boolean(options.edit?.busy);
   const lane = sequence([single(triggerId, null), ...stepsOf(rule.ast).map((step) => blockOf(rule.key, step, editing))]);
   const placed = lane.place(0, 0);
   const paint = options.paints.get(rule.key) ?? null;
@@ -191,16 +193,16 @@ function laneOf(rule: ShownRule, groupId: string, top: number, options: Options)
   const problems = options.problems.get(rule.key);
   const node = editing ? (options.edit?.node ?? null) : null;
   const ast = rule.ast as RuleAst;
-  const actionsOf = (path: string) => (editing && node === path ? { earlier: canMove(ast, path, -1), later: canMove(ast, path, 1) } : null);
+  const actionsOf = (step: RuleStep) => (editing && step.editable && node === step.path ? { earlier: moveState(ast, step.path, -1), later: moveState(ast, step.path, 1), deletable: canDelete(ast, step.path), busy } : null);
   const nodes: FlowNode[] = placed.spots.map((spot): FlowNode => {
     const base = { id: spot.id, parentNode: groupId, position: { x: xOf(spot.col), y: yOf(top, spot.row) }, zIndex: 2, draggable: false as const, selectable: false as const, focusable: false };
-    if (spot.slot) return { ...base, type: 'slot', data: { ruleKey: rule.key, at: spot.slot } };
+    if (spot.slot) return { ...base, type: 'slot', data: { ruleKey: rule.key, at: spot.slot, disabled: busy } };
     const data: StepNodeData = spot.step
-      ? { ruleKey: rule.key, path: spot.step.path, kind: spot.step.kind, caption: spot.step.kind, detail: spot.step.detail, badge: null, skip: null, nextRunAt: null, filtered: false, state: paint?.get(spot.step.path) ?? null, ring: live && paint?.get(spot.step.path) === 'waiting', problems: problems?.get(spot.step.path) ?? 0, selected: node === spot.step.path, actions: actionsOf(spot.step.path) }
-      : { ruleKey: rule.key, path: TRIGGER_PATH, kind: 'trigger', caption: triggerSummary(trigger), detail: trigger.on, badge: ruleBadge(rule), skip: freshSkip(rule), nextRunAt: rule.next_run_at, filtered: trigger.filtered, state: paint?.get(TRIGGER_PATH) ?? null, ring: false, problems: problems?.get(TRIGGER_PATH) ?? 0, selected: node === TRIGGER_PATH, actions: null };
+      ? { ruleKey: rule.key, path: spot.step.path, kind: spot.step.kind, editable: spot.step.editable, caption: spot.step.kind, detail: spot.step.detail, badge: null, skip: null, nextRunAt: null, filtered: false, state: paint?.get(spot.step.path) ?? null, ring: live && paint?.get(spot.step.path) === 'waiting', problems: problems?.get(spot.step.path) ?? 0, selected: node === spot.step.path, actions: actionsOf(spot.step) }
+      : { ruleKey: rule.key, path: TRIGGER_PATH, kind: 'trigger', editable: true, caption: triggerSummary(trigger), detail: trigger.on, badge: ruleBadge(rule), skip: freshSkip(rule), nextRunAt: rule.next_run_at, filtered: trigger.filtered, state: paint?.get(TRIGGER_PATH) ?? null, ring: false, problems: problems?.get(TRIGGER_PATH) ?? 0, selected: node === TRIGGER_PATH, actions: null };
     return { ...base, type: 'step', data };
   });
-  if (editing) nodes.push(...addNodes(rule.key, groupId, top, placed));
+  if (editing) nodes.push(...addNodes(rule.key, groupId, top, placed, busy));
   const edges: FlowEdge[] = placed.edges.map((edge, index) => ({
     id: `${rule.key}#${index}`,
     source: edge.from.id,

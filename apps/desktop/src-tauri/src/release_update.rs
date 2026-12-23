@@ -89,7 +89,7 @@ pub fn adopt_bundled_cli() {
     }
 }
 
-pub async fn daemon_update() -> Result<(), String> {
+pub async fn restart_daemon() -> Result<(), String> {
     let cli = bundled_cli().ok_or_else(|| crate::host_text!("bundledCliMissing"))?;
     tauri::async_runtime::spawn_blocking(move || {
         let output = Command::new(&cli)

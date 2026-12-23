@@ -7,11 +7,15 @@ export type Pending = { id: number; upload: AcpAttachmentUpload };
 
 const MB = 1024 * 1024;
 
-export function useAttachments(images: () => boolean, notify: (text: string) => void) {
+export function createAttachmentDraft() {
   const pending = shallowRef<readonly Pending[]>([]);
   let nextId = 0;
-
   const push = (upload: AcpAttachmentUpload) => (pending.value = [...pending.value, { id: nextId++, upload }]);
+  return { pending, push };
+}
+
+export function useAttachments(images: () => boolean, notify: (text: string) => void, draft = createAttachmentDraft()) {
+  const { pending, push } = draft;
   const room = () => ATTACH_BUDGET - pending.value.reduce((sum, entry) => sum + uploadWeight(entry.upload), 0);
 
   async function add(files: readonly File[]) {

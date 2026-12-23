@@ -1,21 +1,26 @@
 import { shallowRef } from 'vue';
+import type { AcpAttachment } from './acpAttachment';
 
-const held = shallowRef<ReadonlyMap<string, readonly string[]>>(new Map());
+type RestoredPrompts = { texts: readonly string[]; attachments: readonly AcpAttachment[] };
 
-export function holdRestored(agent: string, texts: readonly string[]): void {
-  if (!texts.length) return;
-  held.value = new Map(held.value).set(agent, [...(held.value.get(agent) ?? []), ...texts]);
+const held = shallowRef<ReadonlyMap<string, RestoredPrompts>>(new Map());
+
+export function holdRestored(agent: string, texts: readonly string[], attachments: readonly AcpAttachment[] = []): void {
+  if (!texts.length && !attachments.length) return;
+  const previous = held.value.get(agent);
+  held.value = new Map(held.value).set(agent, {
+    texts: [...(previous?.texts ?? []), ...texts],
+    attachments: [...(previous?.attachments ?? []), ...attachments],
+  });
 }
 
-export function restoredCount(agent: string): number {
-  return held.value.get(agent)?.length ?? 0;
+export function restoredPrompts(agent: string): RestoredPrompts | undefined {
+  return held.value.get(agent);
 }
 
-export function takeRestored(agent: string): string[] {
-  const texts = held.value.get(agent);
-  if (!texts) return [];
+export function clearRestored(agent: string): void {
+  if (!held.value.has(agent)) return;
   const next = new Map(held.value);
   next.delete(agent);
   held.value = next;
-  return [...texts];
 }

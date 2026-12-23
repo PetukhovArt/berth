@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue';
 import { ChevronRight, Ellipsis, MessageSquare, Plus, SquareTerminal, Users } from '../../../shared/ui/icons';
 import { useIsPhone, VBadge, VButton, VCheckbox, VContextMenu, VInputText, VMessage, VRowButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import SectionToggle from '../../../shared/ui/SectionToggle.vue';
 import ConfirmPopover from '../../../shared/ui/ConfirmPopover.vue';
-import { createChannel, deleteChannel, describeError, dismissLocalChannelsNotice, isActive, leaveChannel, openChannel, openLocalChannel, useBerth, useChannels, useHubAdmin, useLocalChannels, useMay, useOpenQuestions, type ChannelSummary } from '../../../entities/session';
-import { channelFitsWorktree } from '../../../shared/lib/channelKey';
+import { createChannel, deleteChannel, describeError, dismissLocalChannelsNotice, getAgentChannelKeys, isActive, leaveChannel, openChannel, openLocalChannel, useBerth, useChannels, useHubAdmin, useLocalChannels, useMay, useOpenQuestions, type ChannelSummary } from '../../../entities/session';
 import { useDock } from '../../../shared/model/dock';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { matchesWords } from '../../../shared/lib/fuzzy';
@@ -19,22 +18,33 @@ const filtering = computed(() => props.query.trim().length > 0);
 const berth = useBerth();
 const questions = useOpenQuestions();
 const { shown: dockShown, activeKey } = useDock();
-const liveBranches = computed(() => {
-  const entities = berth?.entities.value;
-  if (!entities) return [];
-  return [...entities.agents.values()].filter(isActive).flatMap((agent) => {
-    const worktree = entities.worktrees.get(agent.worktree_id);
-    const project = worktree ? entities.projects.get(worktree.project_id) : undefined;
-    return worktree && project ? [{ project: project.name, branch: worktree.branch }] : [];
-  });
-});
-const CHANNEL_PANEL = 'channel:';
-const openKeys = computed(() => new Set([...dockShown.value, activeKey.value].flatMap((id) => (id?.startsWith(CHANNEL_PANEL) ? [id.slice(CHANNEL_PANEL.length)] : []))));
-const asking = computed(() => new Set(questions.value.map((question) => question.channel)));
-const listed = (channel: ChannelSummary) => channel.shared || channel.people_wrote || channel.unread > 0 || asking.value.has(channel.key) || openKeys.value.has(channel.key) || liveBranches.value.some((live) => channelFitsWorktree(channel.key, live.project, live.branch));
 const { state } = useHubAdmin();
 const onHub = computed(() => state.value === 'member' || state.value === 'admin' || state.value === 'local');
 const teamChannels = computed(() => (onHub.value ? channels.value : []));
+const activeAgents = computed<{ id: string; worktree_id: string }[]>((previous) => {
+  const agents = berth?.entities.value.agents;
+  const active = agents ? [...agents.values()].filter(isActive).map(({ id, worktree_id }) => ({ id, worktree_id })) : [];
+  return previous?.length === active.length && previous.every((agent, index) => {
+    const next = active[index];
+    return agent.id === next?.id && agent.worktree_id === next?.worktree_id;
+  }) ? previous : active;
+});
+const agentChannelKeys = shallowRef<Record<string, string>>({});
+watch([teamChannels, activeAgents], async ([listedChannels, agents], _, onCleanup) => {
+  if (!listedChannels.length || !agents.length) {
+    agentChannelKeys.value = {};
+    return;
+  }
+  let current = true;
+  onCleanup(() => { current = false; });
+  const keys = await getAgentChannelKeys(agents.map(({ id }) => id)).catch(() => ({}));
+  if (current) agentChannelKeys.value = keys;
+}, { immediate: true });
+const activeKeys = computed(() => new Set(activeAgents.value.map(({ id }) => agentChannelKeys.value[id])));
+const CHANNEL_PANEL = 'channel:';
+const openKeys = computed(() => new Set([...dockShown.value, activeKey.value].flatMap((id) => (id?.startsWith(CHANNEL_PANEL) ? [id.slice(CHANNEL_PANEL.length)] : []))));
+const asking = computed(() => new Set(questions.value.map((question) => question.channel)));
+const listed = (channel: ChannelSummary) => channel.shared || channel.people_wrote || channel.unread > 0 || asking.value.has(channel.key) || openKeys.value.has(channel.key) || activeKeys.value.has(channel.key);
 const all = shallowRef(false);
 const relevant = computed(() => teamChannels.value.filter(listed));
 const hidden = computed(() => (filtering.value ? 0 : teamChannels.value.length - relevant.value.length));

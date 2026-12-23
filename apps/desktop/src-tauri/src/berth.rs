@@ -10,8 +10,9 @@ use berth_core::transport::{self, Stream};
 use berth_core::{
     Agent, AgentId, AgentKind, AgentStatus, ArchivedExternalSession, ClientRequest, Entity,
     EntityId, FeedbackRequest, Project, ServerEvent, SessionRef, TerminalTab, Workspace,
-    WorkspaceId, Worktree, WorktreeId, HISTORY_PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION,
-    MAX_ACP_SEARCH_QUERY_BYTES, PROTOCOL_VERSION,
+    WorkspaceId, Worktree, WorktreeId, AGENT_CHANNEL_KEYS_PROTOCOL_VERSION,
+    HISTORY_PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION, MAX_ACP_SEARCH_QUERY_BYTES,
+    PROFILE_HANDOFF_PROTOCOL_VERSION, PROTOCOL_VERSION,
 };
 use serde::Serialize;
 use tokio::io::{BufReader, BufWriter, ReadHalf, WriteHalf};
@@ -25,6 +26,7 @@ const OFFLINE_RETRY: Duration = Duration::from_secs(1);
 const FLAPPING_WINDOW: Duration = Duration::from_secs(1);
 const INCOMPATIBLE_RETRY: Duration = Duration::from_secs(5);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+const DAEMON_START_GRACE: Duration = Duration::from_secs(5);
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 type CallResult = Result<serde_json::Value, CallError>;
@@ -57,20 +59,6 @@ impl ReadyLink {
 
 static DAEMON_PROTOCOL: AtomicU32 = AtomicU32::new(0);
 
-#[cfg(feature = "desktop")]
-async fn update_older_daemon() -> Result<(), String> {
-    if crate::platform::RELEASE_UPDATE {
-        crate::release_update::daemon_update().await
-    } else {
-        crate::working_copy::app_daemon_update().await
-    }
-}
-
-#[cfg(not(feature = "desktop"))]
-async fn update_older_daemon() -> Result<(), String> {
-    Err(crate::platform::unsupported())
-}
-
 pub fn daemon_protocol() -> Option<u32> {
     Some(DAEMON_PROTOCOL.load(Ordering::Relaxed)).filter(|version| *version != 0)
 }
@@ -90,6 +78,7 @@ pub enum WatchEvent {
     Connection {
         state: ConnectionState,
         message: Option<String>,
+        can_restart_daemon: bool,
         ready_epoch: Option<u64>,
         history_paging: bool,
     },
@@ -148,6 +137,7 @@ pub enum WatchEvent {
     AcpQueueCleared {
         agent: AgentId,
         texts: Vec<String>,
+        attachments: Vec<berth_core::acp::Attachment>,
     },
     AcpSession {
         agent: AgentId,
@@ -440,9 +430,20 @@ impl Failure {
         }
     }
 
-    fn message(self) -> String {
+    fn older_daemon(&self) -> bool {
+        matches!(self, Self::Incompatible(daemon) if *daemon < PROTOCOL_VERSION)
+    }
+
+    fn message(self, suggest_cli_restart: bool) -> String {
         match self {
             Self::Absent(message) | Self::Offline(message) => message,
+            Self::Incompatible(daemon) if suggest_cli_restart => {
+                crate::host_text!(
+                    "olderDaemonRestart",
+                    daemon = daemon,
+                    desktop = PROTOCOL_VERSION
+                )
+            }
             Self::Incompatible(daemon) => crate::host_text!(
                 "protocolMismatch",
                 daemon = daemon,
@@ -511,7 +512,7 @@ impl Attachment {
 struct Actor {
     inbox: UnboundedSender<Msg>,
     watcher: Option<BoxSink<WatchEvent>>,
-    shown: Option<(ConnectionState, Option<String>)>,
+    shown: Option<(ConnectionState, Option<String>, bool)>,
     attachments: HashMap<SessionRef, Attachment>,
     epoch: u64,
     tasks: Vec<AbortHandle>,
@@ -521,8 +522,7 @@ struct Actor {
     next_req_id: u64,
     pending: HashMap<u64, oneshot::Sender<CallResult>>,
     autostart: bool,
-    started_daemon: bool,
-    updating_daemon: bool,
+    next_daemon_start: Option<Instant>,
     up_since: Option<Instant>,
 }
 
@@ -534,8 +534,7 @@ impl Actor {
     ) -> Self {
         Self {
             autostart,
-            started_daemon: false,
-            updating_daemon: false,
+            next_daemon_start: None,
             up_since: None,
             inbox,
             watcher: None,
@@ -579,7 +578,7 @@ impl Actor {
                 self.watcher = Some(channel);
                 self.shown = None;
                 self.attachments.clear();
-                self.show(ConnectionState::Connecting, None);
+                self.show(ConnectionState::Connecting, None, false);
                 self.connect();
             }
             Command::Attach {
@@ -648,13 +647,23 @@ impl Actor {
             }
         }
         if self.protocol != 0
-            && self.protocol < PROTOCOL_VERSION
+            && self.protocol < PROFILE_HANDOFF_PROTOCOL_VERSION
             && matches!(&request, ClientRequest::ContinueChatIn { .. })
         {
             let _ = reply.send(Err(CallError::Request(
                 "Switching agent profiles needs an updated Berth daemon.".into(),
             )));
             return;
+        }
+        if self.protocol != 0 && self.protocol < AGENT_CHANNEL_KEYS_PROTOCOL_VERSION {
+            if let ClientRequest::GetAgentChannelKeys { req_id, .. } = &request {
+                let result = serde_json::to_value(ServerEvent::AgentChannelKeys {
+                    req_id: *req_id,
+                    keys: HashMap::new(),
+                });
+                let _ = reply.send(result.map_err(|error| CallError::Request(error.to_string())));
+                return;
+            }
         }
         let Some(slot) = rpc_req_id(&mut request) else {
             let _ = reply.send(Err(CallError::Request(crate::host_text!(
@@ -703,15 +712,18 @@ impl Actor {
                 let retry_after = failure.retry_after();
                 let state = failure.state();
                 let start_error = self.start_daemon(&failure);
+                let local_older_daemon = self.autostart
+                    && failure.older_daemon()
+                    && crate::ssh_remote::target().is_none();
+                let can_restart_daemon = local_older_daemon && crate::platform::UPDATE_MENU;
+                let reason = failure.message(local_older_daemon && !can_restart_daemon);
                 let message = match start_error {
-                    Some(error) => crate::host_text!(
-                        "daemonStartFailed",
-                        reason = failure.message(),
-                        error = error
-                    ),
-                    None => failure.message(),
+                    Some(error) => {
+                        crate::host_text!("daemonStartFailed", reason = reason, error = error)
+                    }
+                    None => reason,
                 };
-                self.show(state, Some(message));
+                self.show(state, Some(message), can_restart_daemon);
                 let inbox = self.inbox.clone();
                 let epoch = self.epoch;
                 self.spawn(async move {
@@ -725,7 +737,7 @@ impl Actor {
             LinkEvent::RetryDue => self.connect(),
             LinkEvent::Frame(event) if self.writer.is_some() => self.frame(*event),
             LinkEvent::Down if self.writer.is_some() => {
-                self.show(ConnectionState::Connecting, None);
+                self.show(ConnectionState::Connecting, None, false);
                 if self
                     .up_since
                     .is_some_and(|since| since.elapsed() < FLAPPING_WINDOW)
@@ -792,7 +804,7 @@ impl Actor {
         }
         self.writer = Some(writer_tx);
         self.up_since = Some(Instant::now());
-        self.started_daemon = false;
+        self.next_daemon_start = None;
     }
 
     fn frame(&mut self, event: ServerEvent) {
@@ -869,9 +881,15 @@ impl Actor {
             ServerEvent::AcpTruncated { agent, from_seq } => {
                 WatchEvent::AcpTruncated { agent, from_seq }
             }
-            ServerEvent::AcpQueueCleared { agent, texts } => {
-                WatchEvent::AcpQueueCleared { agent, texts }
-            }
+            ServerEvent::AcpQueueCleared {
+                agent,
+                texts,
+                attachments,
+            } => WatchEvent::AcpQueueCleared {
+                agent,
+                texts,
+                attachments,
+            },
             ServerEvent::ChannelAppended { channel, seq } => {
                 WatchEvent::ChannelAppended { channel, seq }
             }
@@ -919,7 +937,7 @@ impl Actor {
                 epoch: self.epoch,
                 protocol: self.protocol,
             }));
-            self.show(ConnectionState::Connected, None);
+            self.show(ConnectionState::Connected, None, false);
         }
     }
 
@@ -930,34 +948,26 @@ impl Actor {
     }
 
     fn start_daemon(&mut self, failure: &Failure) -> Option<io::Error> {
-        if crate::ssh_remote::target().is_some() {
+        if !self.autostart
+            || !matches!(failure, Failure::Absent(_))
+            || crate::ssh_remote::target().is_some()
+            || self
+                .next_daemon_start
+                .is_some_and(|next| Instant::now() < next)
+        {
             return None;
         }
-        if let Failure::Incompatible(daemon) = failure {
-            self.update_daemon(*daemon);
-            return None;
-        }
-        if !self.autostart || self.started_daemon || !matches!(failure, Failure::Absent(_)) {
-            return None;
-        }
-        self.started_daemon = true;
-        crate::daemon_start::start().err()
-    }
-
-    fn update_daemon(&mut self, daemon: u32) {
-        if !self.autostart || self.updating_daemon || daemon >= PROTOCOL_VERSION {
-            return;
-        }
-        self.updating_daemon = true;
-        tokio::spawn(async {
-            if let Err(error) = update_older_daemon().await {
-                eprintln!("berth: could not update the older berth daemon: {error}");
+        match crate::daemon_start::start() {
+            Ok(_) => {
+                self.next_daemon_start = Some(Instant::now() + DAEMON_START_GRACE);
+                None
             }
-        });
+            Err(error) => Some(error),
+        }
     }
 
-    fn show(&mut self, state: ConnectionState, message: Option<String>) {
-        let shown = Some((state, message.clone()));
+    fn show(&mut self, state: ConnectionState, message: Option<String>, can_restart_daemon: bool) {
+        let shown = Some((state, message.clone(), can_restart_daemon));
         if self.shown == shown {
             return;
         }
@@ -970,6 +980,7 @@ impl Actor {
         self.emit(WatchEvent::Connection {
             state,
             message,
+            can_restart_daemon,
             ready_epoch: ready.map(|link| link.epoch),
             history_paging: ready.is_some_and(ReadyLink::has_history),
         });
@@ -1057,6 +1068,7 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::PostToChannel { req_id, .. }
         | ClientRequest::PostEntry { req_id, .. }
         | ClientRequest::GetChannelPresence { req_id, .. }
+        | ClientRequest::GetAgentChannelKeys { req_id, .. }
         | ClientRequest::OpenChannel { req_id, .. }
         | ClientRequest::LeaveChannel { req_id, .. }
         | ClientRequest::DeleteChannel { req_id, .. }
@@ -1154,7 +1166,12 @@ async fn handshake() -> Result<(Stream, u32), Failure> {
     DAEMON_PROTOCOL.store(0, Ordering::Relaxed);
     match handshake_protocol(PROTOCOL_VERSION).await {
         Err(Failure::Incompatible(protocol))
-            if matches!(protocol, HISTORY_PROTOCOL_VERSION | LEGACY_PROTOCOL_VERSION) =>
+            if matches!(
+                protocol,
+                PROFILE_HANDOFF_PROTOCOL_VERSION
+                    | HISTORY_PROTOCOL_VERSION
+                    | LEGACY_PROTOCOL_VERSION
+            ) =>
         {
             handshake_protocol(protocol).await
         }

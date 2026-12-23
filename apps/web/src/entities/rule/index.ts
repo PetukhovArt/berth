@@ -1,12 +1,12 @@
 export type { CanvasRule, LocalWebhooks, OrgChange, OrgProposal, RuleCanvases, RuleCheck, RuleHub, RuleProblem, RuleRun, RuleSkip, ShownRule, StepState } from './model/types';
-export { armSize, canMove, deleteStep, filterOf, FILTER_OPS, flatFilter, insertStep, isSpan, moveStep, splitPath, STEP_KINDS, stepOf, withReactionField, withRuleField, withStepFields, withTrigger, type FilterJoin, type FilterRow, type InsertAt, type RuleAst } from './lib/draft';
-export { discardDraft, DRAFT_STATUS, editRule, isBehind, startRule, useRuleDrafts, withNewRules, type RuleDraft } from './model/drafts';
+export { armSize, canDelete, canMove, deleteStep, filterOf, FILTER_OPS, flatFilter, insertStep, isSpan, moveState, moveStep, splitPath, STEP_KINDS, stepOf, withReactionField, withRuleField, withStepFields, withTrigger, type FilterJoin, type FilterRow, type InsertAt, type MoveState, type RuleAst } from './lib/draft';
+export { discardDraft, DRAFT_STATUS, editRule, isBehind, settlePublishedDraft, snapshotDraft, startRule, useRuleDrafts, withNewRules, type RuleDraft } from './model/drafts';
 export { newRuleAst, RULE_TEMPLATES, type RuleTemplate } from './lib/templates';
 export { changedOnly, lineDiff, parseDiff, type DiffLine } from './lib/yamlDiff';
 export { freshSkip, ruleBadge, ruleStatus, turnedOff, type RuleBadge } from './lib/status';
 export { parseCanvases, parseCheck, parseRun } from './model/parse';
 export { liveRun, withRun } from './lib/live';
-export { stepAt, stepsOf, triggerOf, triggerSummary, type RuleStep, type StepKind } from './lib/steps';
+export { stepAt, stepsOf, triggerOf, triggerSummary, type ReadOnlyStepKind, type RuleStep, type StepKind } from './lib/steps';
 export { groupRules, type GroupLink, type RuleGroup } from './lib/groups';
 export { orgNames, withProposal, type OrgNames } from './lib/proposals';
 export { isPaintable, paintOf, runTone, shortVersion, stoppedAt, TRIGGER_PATH, type RunTone } from './lib/runs';
