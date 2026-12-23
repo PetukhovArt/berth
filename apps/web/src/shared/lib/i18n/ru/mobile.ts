@@ -4,6 +4,9 @@ import type { mobile as en } from '../en/mobile';
 export const mobile: Translation<typeof en> = {
   back: 'Назад',
   navLabel: 'Разделы',
+  navAttention: 'Разделы, элементов во входящих: {count}',
+  listCount: '{label} ({count})',
+  filteredCount: '{shown}/{total}',
   commands: 'Команды',
   section: {
     inbox: 'Входящие',

@@ -1,4 +1,4 @@
-import { createChannel, createHostChannel, hasBackend, invoke, isDesktop } from '../../../bridge';
+import { createChannel, createHostChannel, hasBackend, invoke, isDesktop, retryRemoteConnection } from '../../../bridge';
 import { computed, shallowRef, type ComputedRef, type ShallowRef } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { AcpAttachment } from './acpAttachment';
@@ -468,7 +468,10 @@ function createStore(): BerthStore {
 
   function retryConnection() {
     if (isDesktop) watchDaemon();
-    else location.reload();
+    else {
+      retryRemoteConnection();
+      if (connection.value.state === 'remote_unavailable') watchDaemon();
+    }
   }
 
   watchUsageLimits();

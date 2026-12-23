@@ -2,6 +2,7 @@
 import { onBeforeUnmount, useTemplateRef, watch } from 'vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { useDock } from '../../../shared/model/dock';
+import { WorkspaceSwitcher } from '../../../features/manage-workspace';
 
 const { t } = useI18n();
 defineProps<{ ready: boolean }>();
@@ -30,25 +31,28 @@ function endSwipe(event: TouchEvent) {
 </script>
 
 <template>
-  <div class="shade" :inert="!drawerOpen" @keydown.esc.stop.prevent="drawerOpen = false" @click.self="drawerOpen = false">
+  <div class="mobile-nav-shade" :inert="!drawerOpen" @keydown.esc.stop.prevent="drawerOpen = false" @click.self="drawerOpen = false">
     <section id="phone-navigation" ref="drawer" class="phone-drawer" role="dialog" aria-modal="true" :aria-label="t('mobile.navLabel')" tabindex="-1" data-testid="mobile-drawer"
       @touchstart.passive="swipe = $event.touches.length === 1 ? $event.touches[0] : undefined" @touchend.passive="endSwipe">
-      <slot v-if="ready" />
+      <template v-if="ready">
+        <WorkspaceSwitcher in-drawer />
+        <slot />
+      </template>
     </section>
   </div>
 </template>
 
 <style scoped>
-.shade {
+.mobile-nav-shade {
   position: absolute;
   inset: 0;
   z-index: 100;
   contain: strict;
   background: var(--vr-overlay);
-  transition: opacity var(--vr-motion-overlay-in) ease;
+  transition: opacity var(--vr-motion-overlay-in) var(--vr-motion-ease-standard);
 }
-.shade[inert] { opacity: 0; }
-.shade[inert] .phone-drawer { transform: translateX(-100%); }
+.mobile-nav-shade[inert] { opacity: 0; pointer-events: none; transition-duration: var(--vr-motion-overlay-out); }
+.mobile-nav-shade[inert] .phone-drawer { transform: translateX(-100%); transition-duration: var(--vr-motion-overlay-out); }
 .phone-drawer {
   --vr-size-row-touch: var(--vr-size-touch);
   --vr-size-icon-touch: var(--vr-size-touch);
@@ -59,11 +63,11 @@ function endSwipe(event: TouchEvent) {
   width: min(89vw, 400px);
   height: 100%;
   border-radius: 0 30px 30px 0;
-  border-right: 1px solid var(--vr-palette-white-a-16);
-  box-shadow: inset -1px 1px 1px var(--vr-palette-white-a-16), 8px 0 36px var(--vr-overlay);
+  border-inline-end: 1px solid var(--vr-color-border-strong);
+  box-shadow: 8px 0 36px var(--vr-overlay);
   outline: none;
   background: var(--vr-color-surface);
-  transition: transform var(--vr-motion-base) var(--vr-motion-ease-emphasized);
+  transition: transform var(--vr-motion-overlay-in) var(--vr-motion-ease-emphasized);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -75,13 +79,15 @@ function endSwipe(event: TouchEvent) {
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   .phone-drawer {
     background:
-      linear-gradient(145deg, var(--vr-palette-white-a-16), transparent 32%, transparent 76%, var(--vr-palette-white-a-4)),
+      linear-gradient(145deg, var(--vr-phone-control), transparent 32%, transparent 76%, var(--vr-phone-control)),
       color-mix(in srgb, var(--vr-color-surface) 48%, transparent);
     -webkit-backdrop-filter: blur(15px) saturate(175%);
     backdrop-filter: blur(15px) saturate(175%);
   }
 }
+:global(.vr-reduce-motion .mobile-nav-shade),
+:global(.vr-reduce-motion .mobile-nav-shade .phone-drawer) { transition-property: none; }
 @media (prefers-reduced-motion: reduce) {
-  .shade, .phone-drawer { transition: none; }
+  .mobile-nav-shade, .phone-drawer { transition-property: none; }
 }
 </style>

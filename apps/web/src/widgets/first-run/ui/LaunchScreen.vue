@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { invoke, isDesktop } from '../../../bridge';
+import { invoke, isDesktop, remoteConnection } from '../../../bridge';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { copyText } from '../../../shared/lib/atlassian';
 import { runAction } from '../../../shared/lib/commands/registry';
 import { hostPlatform } from '../../../shared/lib/platform';
 import { describeError, RestartDaemonAction } from '../../../entities/session';
 import BrandMark from '../../../shared/ui/BrandMark.vue';
+import RemoteConnectionStatus from '../../../shared/ui/RemoteConnectionStatus.vue';
 import { VButton, VDialog } from '../../../shared/ui/kit';
 import type { Launch } from '../model/launch';
 
@@ -55,7 +56,11 @@ async function openDiagnostics() {
     <div v-else class="card">
       <div role="alert">
         <h1 class="title" data-testid="launch-title">{{ t(titles[launch.kind]) }}</h1>
-        <p class="body">{{ (launch.kind === 'incompatible' && launch.detail) || t(descriptions[launch.kind]) }}</p>
+        <template v-if="launch.kind === 'remote_unavailable' && (remoteConnection === 'authRejected' || remoteConnection === 'deviceRevoked')">
+          <RemoteConnectionStatus hide-retry />
+          <p class="body">{{ t('remote.connection.pairingHint') }}</p>
+        </template>
+        <p v-else class="body">{{ (launch.kind === 'incompatible' && launch.detail) || t(descriptions[launch.kind]) }}</p>
         <template v-if="launch.kind === 'incompatible'">
           <p v-if="launch.canUpdateApp" class="body">{{ t('workbench.launch.olderDesktop') }}</p>
           <p v-else-if="launch.canRestartDaemon" class="body">{{ t('workbench.launch.olderDaemon') }}</p>
@@ -63,7 +68,7 @@ async function openDiagnostics() {
         </template>
       </div>
       <div class="actions">
-        <VButton :label="t('common.retry')" data-testid="launch-retry" @click="$emit('retry')" />
+        <VButton :label="t('common.retry')" :disabled="remoteConnection === 'connecting'" data-testid="launch-retry" @click="$emit('retry')" />
         <VButton
           v-if="launch.kind === 'incompatible' && launch.canUpdateApp && isDesktop && (hostPlatform.selfUpdate || hostPlatform.releaseUpdate)"
           :label="t('update.action.update')"

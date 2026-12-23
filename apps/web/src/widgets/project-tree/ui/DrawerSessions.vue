@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue';
 import { PhoneInbox } from '../../../features/attention';
+import { ChannelsSection } from '../../../features/channels';
 import { startNewSession } from '../../../features/new-session';
 import { useDock } from '../../../shared/model/dock';
+import { usePhoneAttentionCount } from '../../../shared/model/phone-navigation-scope';
 import { openSettings } from '../../../shared/model/nav';
 import { Settings, SquarePen } from '../../../shared/ui/icons';
 import { VIconButton, VSelect } from '../../../shared/ui/kit';
@@ -14,18 +16,25 @@ import WorkspaceSessions from './WorkspaceSessions.vue';
 import ProjectTree from './ProjectTree.vue';
 
 const { berth, workspaceCounts, tabs, activeTab } = useWorkTree();
-const section = shallowRef<'sessions' | 'inbox' | 'tree'>('sessions');
+const inbox = usePhoneAttentionCount();
+const section = shallowRef<'sessions' | 'inbox' | 'channels' | 'tree'>('sessions');
+const counted = (label: string, count: number | string) => t('mobile.listCount', { label, count });
+const sessionCount = computed(() => {
+  const { shown, total } = workspaceCounts.value;
+  return shown === total ? total : t('mobile.filteredCount', { shown, total });
+});
 const lists = computed(() => [
-  { value: 'sessions', label: t('mobile.section.sessions') },
-  { value: 'inbox', label: t('mobile.section.inbox') },
+  { value: 'sessions', label: t('mobile.section.sessions'), count: sessionCount.value },
+  { value: 'inbox', label: t('mobile.section.inbox'), count: inbox?.value ?? 0 },
+  { value: 'channels', label: t('attention.channels.title') },
   ...tabs.value.map(tab => tab.id === 'sessions'
-    ? { value: 'projects', label: t('workbench.firstRun.projects') }
-    : { value: tab.id, label: tab.label }),
-]);
+    ? { value: 'projects', label: t('workbench.firstRun.projects'), count: tab.count }
+    : { value: tab.id, label: tab.label, count: tab.count }),
+].map(item => ({ ...item, display: item.count === undefined ? item.label : counted(item.label, item.count) })));
 const selected = computed(() => section.value !== 'tree' ? section.value : activeTab.value === 'sessions' ? 'projects' : activeTab.value);
 
 function selectList(value: unknown) {
-  if (value === 'sessions' || value === 'inbox') {
+  if (value === 'sessions' || value === 'inbox' || value === 'channels') {
     section.value = value;
     return;
   }
@@ -49,12 +58,15 @@ const searchQuery = computed({
 
 <template>
   <div class="lists">
-    <VSelect class="vr-title-select" :model-value="selected" :options="lists" option-label="label" option-value="value"
+    <VSelect class="vr-title-select" :model-value="selected" :options="lists" option-label="display" option-value="value" append-to="self"
       :aria-label="t('workbench.workspaceView')" data-testid="mobile-list" @update:model-value="selectList" />
     <SessionViewControls v-if="section === 'sessions'" workspace :projects="projects" />
   </div>
   <PhoneInbox v-if="section === 'inbox'" />
-  <ProjectTree v-else-if="section === 'tree'" class="drawer-tree" />
+  <div v-else-if="section === 'channels'" class="sessions" data-focus-scroll>
+    <ChannelsSection standalone />
+  </div>
+  <ProjectTree v-else-if="section === 'tree'" class="drawer-tree" embedded />
   <div v-else class="sessions" data-focus-scroll>
     <WorkspaceSessions v-if="workspaceCounts.shown" />
     <p v-else class="empty" role="status">{{ t('common.noResults') }}</p>

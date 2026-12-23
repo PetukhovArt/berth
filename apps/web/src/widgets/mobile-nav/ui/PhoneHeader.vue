@@ -5,6 +5,8 @@ import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { hostText } from '../../../shared/lib/i18n/hostText';
 import { paletteOpen } from '../../../shared/lib/commands/context';
 import PhoneMenuButton from '../../../shared/ui/PhoneMenuButton.vue';
+import RemoteConnectionStatus from '../../../shared/ui/RemoteConnectionStatus.vue';
+import { remoteConnection } from '../../../bridge';
 import { useDock } from '../../../shared/model/dock';
 import { view } from '../../../shared/model/nav';
 import { isExternalPanel, useBerth, useSessionDock } from '../../../entities/session';
@@ -36,14 +38,15 @@ const canCreate = computed(() => props.ready && view.value.kind === 'agents' && 
 </script>
 
 <template>
-  <header v-if="!session && !history && view.kind !== 'settings'" class="phone-header" data-testid="phone-header">
-    <PhoneMenuButton v-if="ready" class="icon" />
+  <header v-if="ready && !session && !history && view.kind !== 'settings'" class="phone-bar" data-testid="phone-header">
+    <PhoneMenuButton class="icon" />
     <div class="identity">
       <h1 class="title vr-truncate" data-testid="phone-header-title">{{ title }}</h1>
-      <p v-if="offline" class="sub vr-truncate" data-tone="offline" role="status" data-testid="phone-header-connection">{{ offline }}</p>
+      <RemoteConnectionStatus v-if="remoteConnection && remoteConnection !== 'connected'" data-testid="phone-header-connection" />
+      <p v-else-if="offline" class="sub vr-truncate" data-tone="offline" role="status" data-testid="phone-header-connection">{{ offline }}</p>
     </div>
-    <ConnectorErrors v-if="ready" />
-    <VButton v-if="ready" v-tooltip="t('mobile.commands')" class="icon" text severity="secondary" :aria-pressed="paletteOpen" :aria-label="t('mobile.commands')" data-testid="phone-header-commands" @click="paletteOpen = !paletteOpen">
+    <ConnectorErrors />
+    <VButton v-tooltip="t('mobile.commands')" class="icon" text severity="secondary" :aria-pressed="paletteOpen" :aria-label="t('mobile.commands')" data-testid="phone-header-commands" @click="paletteOpen = !paletteOpen">
       <template #icon><Command :size="16" /></template>
     </VButton>
     <VButton v-if="canCreate" v-tooltip="t('agents.newSession.action')" class="icon" severity="secondary" :aria-label="t('agents.newSession.action')" data-testid="phone-header-new" @click="startNewSession()">
@@ -53,7 +56,7 @@ const canCreate = computed(() => props.ready && view.value.kind === 'agents' && 
 </template>
 
 <style scoped>
-.phone-header {
+.phone-bar {
   display: flex;
   flex: none;
   align-items: center;
@@ -94,7 +97,7 @@ const canCreate = computed(() => props.ready && view.value.kind === 'agents' && 
   color: var(--vr-status-limit);
 }
 
-.phone-header .icon {
+.phone-bar .icon {
   border-radius: 50%;
   color: var(--vr-color-text);
   background: var(--vr-phone-control);

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch, watchPostEffect } from 'vue';
 import { isFirstRun, useLaunch } from '../../widgets/first-run';
-import { useBerth } from '../../entities/session';
+import { useBerth, useChannelUnread } from '../../entities/session';
 import { AgentsView } from '../../pages/agents';
 import { CleanupDialog } from '../../features/cleanup';
 import { AccessDialog } from '../../features/remote-access';
@@ -9,7 +9,7 @@ import { CommandPalette } from '../../widgets/command-palette';
 import { paletteOpen } from '../../shared/lib/commands/context';
 import { UnsavedDialog } from '../../features/unsaved-changes';
 import { HotHost } from '../../widgets/hot';
-import { AttentionToasts } from '../../features/attention';
+import { AttentionToasts, useInboxSummary } from '../../features/attention';
 import { MobileNav, PhoneHeader } from '../../widgets/mobile-nav';
 import { useIsPhone } from '../../shared/ui/kit';
 import { DrawerSessions, Sidebar } from '../../widgets/project-tree';
@@ -21,6 +21,7 @@ import { firstRunActive, firstRunOpen, openFirstRun } from '../../shared/model/f
 import { WorkspaceSwitcher } from '../../features/manage-workspace';
 import { openReview, reviveReview } from '../../entities/merge-request';
 import { useDock } from '../../shared/model/dock';
+import { providePhoneAttentionCount } from '../../shared/model/phone-navigation-scope';
 import { SearchPopup, reviveSearch } from '../../widgets/search';
 import { reviveRules } from '../../entities/rule';
 import { reviveWork } from '../../entities/work';
@@ -28,6 +29,7 @@ import { reviveFactory } from '../../entities/factory';
 import { reviveApp } from '../../entities/app';
 import { reviveIssue } from '../../entities/jira-issue';
 import { VoiceIndicator } from '../../features/voice-input';
+import RemoteConnectionStatus from '../../shared/ui/RemoteConnectionStatus.vue';
 import { isDesktop } from '../../bridge';
 
 const SettingsView = defineAsyncComponent(() => import('../../pages/settings').then((m) => m.SettingsView));
@@ -36,6 +38,9 @@ const JiraView = defineAsyncComponent(() => import('../../pages/jira').then((m) 
 
 const mobile = useIsPhone();
 const { drawerOpen } = useDock();
+const inbox = useInboxSummary();
+const { unread } = useChannelUnread();
+providePhoneAttentionCount(computed(() => inbox.value.total + unread.value.length));
 let edgeTouch: Touch | undefined;
 function beginSwipe(event: TouchEvent) {
   const touch = event.touches[0];
@@ -118,6 +123,7 @@ watch(
       </Sidebar>
       <main class="pane vt-main" :inert="mobile && drawerOpen" @touchstart.passive="beginSwipe" @touchend.passive="endSwipe">
         <PhoneHeader v-if="mobile" :ready="!launching && !firstRun" />
+        <RemoteConnectionStatus v-if="!mobile && !launching && !firstRun" />
         <KeepAlive include="AgentsView">
           <AgentsView v-if="visibleView.kind === 'agents'" />
           <JiraView v-else-if="visibleView.kind === 'jira'" />

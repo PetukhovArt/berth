@@ -1,6 +1,9 @@
 export const mobile = {
   back: 'Back',
   navLabel: 'Sections',
+  navAttention: 'Sections, Inbox items: {count}',
+  listCount: '{label} ({count})',
+  filteredCount: '{shown}/{total}',
   commands: 'Commands',
   section: {
     inbox: 'Inbox',
