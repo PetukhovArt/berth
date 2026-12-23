@@ -7,6 +7,12 @@ export const workbench = {
     back: 'Back to the session list',
     backShort: 'Back',
   },
+  thoughts: {
+    label: 'Thinking',
+    expand: 'Show or hide thinking',
+    hidden: { one: '{count} thinking block hidden', other: '{count} thinking blocks hidden' },
+    show: 'Show',
+  },
   workspaceView: 'Workspace view',
   workspaceSearch: 'Search Inbox and Sessions',
   viewSearch: 'Search {view}',

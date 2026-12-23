@@ -105,10 +105,9 @@ watch(
       </template>
       <template #state-actions>
         <VButton v-if="changes.kind === 'failed'" size="small" severity="secondary" :label="t('agents.changes.retry')" :loading="refreshing" data-testid="worktree-changes-retry" @click="load" />
-        <VButton v-if="changes.kind === 'failed' || (changes.kind === 'ready' && !changes.files.length)" size="small" severity="secondary" :label="t('agents.changes.refresh')" :loading="refreshing" data-testid="worktree-changes-refresh" @click="load" />
       </template>
       <template #actions>
-        <VIconButton :loading="refreshing" :label="t('agents.changes.refresh')" data-testid="worktree-changes-refresh" @click="load">
+        <VIconButton v-if="changes.kind !== 'failed'" :loading="refreshing" :label="t('agents.changes.refresh')" data-testid="worktree-changes-refresh" @click="load">
           <template #icon><RefreshCw :size="14" /></template>
         </VIconButton>
         <GitStepButton v-if="worktree?.branch" quiet block testid="changes-git-step" :path="worktree.path" :branch="worktree.branch" :has-request="!!request" :refresh-key="status" />

@@ -125,18 +125,33 @@ export function shortcutLabel(actionId: string): string {
   return shortcutsOf(actionId)[0]?.label ?? '';
 }
 
-export function resolveSequence(context: Context, sequence: readonly Chord[]): { exact: string | null; longer: boolean } {
-  const table = new Map<string, string | null>();
+function activeBindings(context: Context): Map<string, Binding> {
+  const table = new Map<string, Binding>();
   for (const binding of all.value) {
-    if (!binding.condition || binding.condition(context)) table.set(binding.key, binding.action);
+    if (!binding.condition || binding.condition(context)) table.set(binding.key, binding);
   }
+  return table;
+}
+
+export function resolveSequence(context: Context, sequence: readonly Chord[]): { exact: string | null; longer: boolean } {
+  const table = activeBindings(context);
   const key = sequenceKey(sequence);
   const prefix = `${key} `;
   let longer = false;
-  for (const [candidate, action] of table) {
-    if (action !== null && candidate.startsWith(prefix)) longer = true;
+  for (const [candidate, binding] of table) {
+    if (binding.action !== null && candidate.startsWith(prefix)) longer = true;
   }
-  return { exact: table.get(key) ?? null, longer };
+  return { exact: table.get(key)?.action ?? null, longer };
+}
+
+export function pendingNextLabel(context: Context, prefix: readonly Chord[], actionId: string): string | null {
+  const head = `${sequenceKey(prefix)} `;
+  for (const [candidate, binding] of activeBindings(context)) {
+    if (binding.action === actionId && candidate.startsWith(head)) {
+      return sequenceLabel(binding.sequence.slice(prefix.length));
+    }
+  }
+  return null;
 }
 
 const defaultKeysOf = (actionId: string) => defaults.filter((binding) => binding.action === actionId).map((binding) => binding.key);

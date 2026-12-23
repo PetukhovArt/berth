@@ -142,7 +142,7 @@ function showTabMenu(event: MouseEvent) {
 }
 
 function onMenuHide() {
-  if (!confirmingDelete.value && !confirmingClose.value) tab.value?.querySelector<HTMLElement>('.close')?.focus();
+  if (!withLayout.value && !confirmingDelete.value && !confirmingClose.value) tab.value?.querySelector<HTMLElement>('.close')?.focus();
   menuOpen.value = false;
 }
 

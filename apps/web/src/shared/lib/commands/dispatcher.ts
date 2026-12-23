@@ -1,7 +1,7 @@
 import { shallowRef } from 'vue';
 import { readContext } from './context';
-import { chordFromEvent, isTypingChord, sequenceKey, type Chord } from './keys';
-import { resolveSequence, shortcutsOf, startKeymap } from './keymap';
+import { chordFromEvent, isTypingChord, type Chord } from './keys';
+import { pendingNextLabel, resolveSequence, startKeymap } from './keymap';
 import { getAction, isAvailable, runAction } from './registry';
 
 const SEQUENCE_TIMEOUT_MS = 1500;
@@ -20,10 +20,12 @@ export function captureChords(handler: Capture): () => void {
   };
 }
 
-export function pendingLeadsTo(actionId: string): boolean {
-  if (!pending.value.length) return false;
-  const prefix = `${sequenceKey(pending.value)} `;
-  return shortcutsOf(actionId).some((shortcut) => shortcut.key.startsWith(prefix));
+export function pendingKey(actionId: string): string | null {
+  if (!pending.value.length) return null;
+  const context = readContext(null);
+  const action = getAction(actionId);
+  if (!action || !isAvailable(action, context)) return null;
+  return pendingNextLabel(context, pending.value, actionId);
 }
 
 function swallow(event: KeyboardEvent): void {

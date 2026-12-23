@@ -52,7 +52,7 @@ visibleInterval(scope, REFRESH_MS, () => void refresh());
 
 <template>
   <InspectorSection :title="t('inspector.worktree.title')" testid="inspector-worktree">
-    <div class="row">
+    <div v-if="branch || base" class="row">
       <GitBranch class="icon" :size="14" />
       <span v-tooltip="branch" class="grow branch" data-testid="inspector-worktree-branch">{{ branch }}</span>
       <span v-if="base" class="end" data-testid="inspector-worktree-base">{{ t('inspector.worktree.from', { base }) }}</span>

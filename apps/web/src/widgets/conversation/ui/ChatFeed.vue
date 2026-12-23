@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, shallowRef, useTemplateRef } from 'vue';
-import { Check, LoaderCircle } from '../../../shared/ui/icons';
-import { VMessage, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { Check, ChevronDown, ChevronRight, LoaderCircle } from '../../../shared/ui/icons';
+import { VMessage, VRowButton, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { inspectorShown } from '../../../shared/model/inspector';
 import { useVirtualRows } from '../../../shared/ui/virtual-rows/useVirtualRows';
 import { worktreeOf } from '../../../features/session-view-switch';
 import RichContent from '../../../shared/ui/rich-content/RichContent.vue';
@@ -38,6 +39,7 @@ const props = withDefaults(
     now: number;
     subagentsOpenable?: boolean;
     found?: string | null;
+    findThought?: string | null;
     notes?: readonly FeedNote[];
     workingSince?: number | null;
     queued?: readonly AcpQueuedPrompt[];
@@ -47,13 +49,13 @@ const props = withDefaults(
     detailText?: (seq: number, id: string) => Promise<AcpDetailContent>;
     detailFocus?: string | null;
   }>(),
-  { place: '', panelId: undefined, agentId: null, checkpointOf: () => new Map(), rewindOf: () => new Map(), spoken: () => new Set(), subagentsOpenable: true, found: null, notes: () => [], workingSince: null, queued: () => [] },
+  { place: '', panelId: undefined, agentId: null, checkpointOf: () => new Map(), rewindOf: () => new Map(), spoken: () => new Set(), subagentsOpenable: true, found: null, findThought: null, notes: () => [], workingSince: null, queued: () => [] },
 );
 const emit = defineEmits<{ restored: []; detailReady: [];openSubagent: [callId: string]; editQueued: [id: number, text: string]; removeQueued: [id: number]; sendQueuedNow: [id: number] }>();
 
 const { t, formatDate } = useI18n();
 const phone = useIsPhone();
-const inlineFiles = computed(() => phone.value || !props.panelId || !worktreeOf(props.panelId));
+const inlineFiles = computed(() => phone.value || !inspectorShown.value || !props.panelId || !worktreeOf(props.panelId));
 const visibleBlocks = computed(() => inlineFiles.value ? props.blocks : props.blocks.filter((block) => block.type !== 'files'));
 const working = computed(() => (props.workingSince === null ? '' : durationLabel(Math.max(0, Math.round((props.now - props.workingSince) / 1000)))));
 
@@ -81,6 +83,7 @@ const rows = computed<readonly FeedRow[]>(() => {
 });
 
 function estimate(row: FeedRow): number {
+  if (row.type === 'message' && row.message.thought) return 36;
   if (row.type === 'prompt' || row.type === 'message') return 40 + Math.min(Math.ceil(row.message.text.length / 80), 24) * 20;
   if (row.type === 'files') return 35 + row.files.length * 30;
   if (row.type === 'queued') return 70;
@@ -100,6 +103,8 @@ function toggleKey(keys: ReadonlySet<string>, key: string, value: boolean) {
   else next.delete(key);
   return next;
 }
+
+const isThoughtOpen = (key: string) => expanded.value.has(key) || props.found === key || props.findThought === key || props.detailFocus === key;
 
 function trackInteraction(event: Event) {
   const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-feed-key]') : null;
@@ -127,7 +132,7 @@ const { entries, tail, measure, reveal, hold, active } = useVirtualRows({
   estimate,
   gap: GAP,
   all: () => !!props.renderAll || focusWithin.value,
-  pinned: () => [interactionKey.value, props.found, requestedDetail.value, ...editingQueued.value],
+  pinned: () => [interactionKey.value, props.found, props.findThought, requestedDetail.value, ...editingQueued.value],
   stickToEnd: () => !!props.stickToEnd && !props.renderAll && !focusWithin.value,
 });
 
@@ -191,7 +196,20 @@ defineExpose({ reveal, hold, revealLatest, virtualized: active, openTool: (key: 
           </VMessage>
           <HistoryDetail v-if="detailText && block.message.acpDetail" :seq="block.message.acpDetail.seq" :id="block.message.acpDetail.id" :load="detailText" :requested="detailFocus === block.key" @ready="emit('detailReady')" />
         </template>
-        <div v-else v-tooltip="block.message.at ? formatDate(block.message.at) : undefined" class="message" :data-role="block.message.role" :data-thought="block.message.thought || undefined" data-testid="conversation-message">
+        <div v-else-if="block.message.thought" v-tooltip="block.message.at ? formatDate(block.message.at) : undefined" class="message thought" data-role="assistant" data-thought="true" :data-open="isThoughtOpen(key) || undefined" data-testid="conversation-message">
+          <VRowButton v-tooltip="t('workbench.thoughts.expand')" class="thought-head" :aria-expanded="isThoughtOpen(key)" data-testid="chat-thought-toggle" @click="expanded = toggleKey(expanded, key, !expanded.has(key))">
+            <template #leading>
+              <ChevronDown v-if="isThoughtOpen(key)" :size="12" />
+              <ChevronRight v-else :size="12" />
+            </template>
+            <span>{{ t('workbench.thoughts.label') }}</span>
+          </VRowButton>
+          <div v-if="isThoughtOpen(key)" class="thought-body" data-testid="chat-thought-body">
+            <RichContent class="assistant" :markdown="block.message.text" :base-path="root ?? undefined" local-links streaming />
+            <HistoryDetail v-if="detailText && block.message.acpDetail" :seq="block.message.acpDetail.seq" :id="block.message.acpDetail.id" :load="detailText" :requested="detailFocus === block.key" @ready="emit('detailReady')" />
+          </div>
+        </div>
+        <div v-else v-tooltip="block.message.at ? formatDate(block.message.at) : undefined" class="message" :data-role="block.message.role" data-testid="conversation-message">
           <RichContent v-if="block.message.shell && block.message.markdown" class="shell" :data-shell="block.message.shell" :markdown="block.message.markdown" />
           <p v-else-if="block.message.role === 'user'" class="user">{{ block.message.text }}</p>
           <RichContent v-else class="assistant" :markdown="block.message.text" :base-path="root ?? undefined" local-links streaming />
@@ -335,6 +353,41 @@ defineExpose({ reveal, hold, revealLatest, virtualized: active, openTool: (key: 
   font-size: var(--vr-font-size-sm);
   line-height: 1.57;
   text-wrap: pretty;
+}
+
+.message[data-thought] {
+  overflow: hidden;
+  background: var(--vr-color-surface);
+  border: 1px solid var(--vr-color-border);
+  border-radius: var(--vr-radius-lg);
+  color: var(--vr-color-text-muted);
+}
+
+.thought-head {
+  gap: var(--vr-space-2);
+  min-height: max(32px, var(--vr-row-min));
+  padding-block: 0;
+  padding-inline: var(--vr-space-3);
+  font-size: var(--vr-font-size-xs);
+  color: var(--vr-color-text-muted);
+  border-radius: 0;
+}
+
+.thought-body {
+  padding: var(--vr-space-2) var(--vr-space-3);
+  border-top: 1px solid var(--vr-color-border);
+  --rc-chat-text: var(--vr-color-text-muted);
+}
+
+.thought-body :deep(.rich-content .body blockquote) {
+  margin: 0;
+  padding-inline-start: 0;
+  border-inline-start: 0;
+  color: var(--vr-color-text-muted);
+}
+
+.thought-body :deep(.assistant) {
+  font-size: var(--vr-font-size-xs);
 }
 
 .note {

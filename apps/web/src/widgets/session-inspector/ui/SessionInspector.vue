@@ -2,7 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watchEffect } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { INSPECTOR_MIN_WIDTH, inspectorOpen, inspectorShown, inspectorWidth } from '../../../shared/model/inspector';
-import { limitKind, useBerth, useSessionDock } from '../../../entities/session';
+import { isExternalPanel, limitKind, useBerth, useExternalSessions, useSessionDock } from '../../../entities/session';
+import { useDock } from '../../../shared/model/dock';
 import WorktreeSection from './WorktreeSection.vue';
 import MergeRequestSection from './MergeRequestSection.vue';
 import WorkspaceMergeRequestSection from './WorkspaceMergeRequestSection.vue';
@@ -19,6 +20,8 @@ const MAX_WIDTH = 520;
 const KEY_STEP = 16;
 
 const berth = useBerth();
+const dock = useDock();
+const externalSessions = useExternalSessions();
 const sessions = useSessionDock();
 const root = useTemplateRef<HTMLElement>('root');
 const hostWidth = shallowRef(0);
@@ -30,6 +33,10 @@ const fits = computed(() => hostWidth.value > 0 && hostWidth.value - INSPECTOR_M
 const shown = computed(() => inspectorOpen.value && fits.value);
 
 const session = computed(() => sessions.activeSession.value);
+const external = computed(() => {
+  const key = dock.activeKey.value;
+  return key && isExternalPanel(key) ? externalSessions?.anyByKey.value.get(key) : undefined;
+});
 const agent = computed(() => {
   const ref = session.value?.ref;
   return ref && 'Agent' in ref ? berth?.entities.value.agents.get(ref.Agent) : undefined;
@@ -39,7 +46,7 @@ const worktree = computed(() => {
   return id ? berth?.entities.value.worktrees.get(id) : undefined;
 });
 const projectName = computed(() => (worktree.value ? (berth?.entities.value.projects.get(worktree.value.project_id)?.name ?? '') : ''));
-const refreshKey = computed(() => session.value?.status);
+const refreshKey = computed(() => session.value?.status ?? external.value?.status);
 const writeWorktrees = useWriteWorktrees(() => worktree.value?.id, refreshKey);
 
 watchEffect(() => {
@@ -117,16 +124,20 @@ function onHandleKey(event: KeyboardEvent) {
       @keydown="onHandleKey"
     />
     <div v-if="shown" class="scroll">
-      <template v-if="session && worktree">
+      <template v-if="worktree">
         <WorktreeSection :path="worktree.path" :branch="worktree.branch" :refresh-key="refreshKey" />
         <ProjectsSection :worktree-id="worktree.id" :refresh-key="refreshKey" />
         <WorkspaceMergeRequestSection v-if="writeWorktrees.length > 1" :worktrees="writeWorktrees" :own="worktree" :refresh-key="refreshKey" />
         <MergeRequestSection v-else-if="worktree.branch" :path="worktree.path" :branch="worktree.branch" :refresh-key="refreshKey" />
-        <UsageSection v-if="agent" :panel-key="session.key" :kind="limitKind(agent)" />
+        <UsageSection v-if="agent && session" :panel-key="session.key" :kind="limitKind(agent)" />
         <CheckpointsSection v-if="agent" :agent-id="agent.id" :kind="agent.kind" :backend="agent.backend" :session-id="agent.session_id" :refresh-key="refreshKey" />
         <TaskNoteSection :worktree-id="worktree.id" />
         <OverlapsSection v-if="agent" :agent-id="agent.id" />
         <PeopleSection v-if="worktree.branch && projectName" :path="worktree.path" :branch="worktree.branch" :project="projectName" />
+      </template>
+      <template v-else-if="external">
+        <WorktreeSection :path="external.cwd" :branch="external.branch ?? ''" :refresh-key="refreshKey" />
+        <MergeRequestSection v-if="external.branch" :path="external.cwd" :branch="external.branch" :refresh-key="refreshKey" />
       </template>
       <p v-else class="empty" data-testid="session-inspector-empty">{{ t('inspector.empty') }}</p>
     </div>
