@@ -105,7 +105,6 @@ watch(
       </template>
       <template #state-actions>
         <VButton v-if="changes.kind === 'failed'" size="small" severity="secondary" :label="t('agents.changes.retry')" :loading="refreshing" data-testid="worktree-changes-retry" @click="load" />
-        <VButton v-if="changes.kind === 'failed' || (changes.kind === 'ready' && !changes.files.length)" size="small" severity="secondary" :label="t('agents.changes.refresh')" :loading="refreshing" data-testid="worktree-changes-refresh" @click="load" />
       </template>
       <template #actions>
         <VIconButton :loading="refreshing" :label="t('agents.changes.refresh')" data-testid="worktree-changes-refresh" @click="load">

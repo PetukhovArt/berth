@@ -19,9 +19,13 @@ const berth = useBerth();
 const worktree = computed(() => worktreeOf(props.panel.id));
 const current = computed(() => viewOf(props.panel.id));
 const summary = computed(() => worktree.value ? changesSummary(worktree.value.path) : undefined);
-const changesTitle = computed(() => summary.value
-  ? `${t('agents.sessionView.diff')} · ${t('forge.diff.fileCount', { count: summary.value.files })} · +${summary.value.additions} −${summary.value.deletions}`
-  : t('agents.sessionView.diff'));
+const changesTitle = computed(() => {
+  const base = summary.value
+    ? `${t('agents.sessionView.diff')} · ${t('forge.diff.fileCount', { count: summary.value.files })} · +${summary.value.additions} −${summary.value.deletions}`
+    : t('agents.sessionView.diff');
+  const shortcut = shortcutLabel('session.view.diff');
+  return shortcut ? t('agents.sessionView.withShortcut', { name: base, shortcut }) : base;
+});
 const diffLabel = computed(() => props.history && current.value === 'diff' ? t('agents.sessionView.history') : changesTitle.value);
 
 let refresh: number | undefined;
@@ -44,6 +48,18 @@ watch(
 
 const modes = computed(() => discoverableViews(props.panel.id, true));
 const historyMr = sessionViewModes.find((mode) => mode.view === 'mr');
+const menuModes = computed(() =>
+  discoverableViews(props.panel.id, false).filter(({ view }) => view !== 'diff' && !(props.history && view === 'mr')),
+);
+const pendingMenuModes = computed(() =>
+  props.active ? menuModes.value.filter((mode) => pendingLeadsTo(mode.action)) : [],
+);
+
+function pendingKey(actionId: string): string {
+  const label = shortcutLabel(actionId);
+  const at = label.lastIndexOf(' ');
+  return at >= 0 ? label.slice(at + 1) : label;
+}
 
 function title(mode: (typeof sessionViewModes)[number]): string {
   const name = t(mode.label);
@@ -69,15 +85,23 @@ function select(view: SessionView) {
 
 <template>
   <template v-if="minimal">
+    <span v-if="active && pendingMenuModes.length" class="chord-hint" role="status" data-testid="session-view-chord-hint">
+      <span v-for="mode in pendingMenuModes" :key="mode.view" class="chord-item">
+        <kbd class="chord-key">{{ pendingKey(mode.action) }}</kbd>
+        <span>{{ t(mode.label) }}</span>
+      </span>
+    </span>
     <VButton v-if="history && isAvailable(panel.id, toggleTarget('mr'))" v-tooltip="mrLabel" class="diff-button" text severity="secondary" size="small"
-      :aria-label="mrLabel" data-testid="tab-view-mr" @click="select(toggleTarget('mr'))">
+      :aria-label="mrLabel" :data-pending="active && pendingLeadsTo('session.view.mr') || undefined" data-testid="tab-view-mr" @click="select(toggleTarget('mr'))">
       <ArrowLeft v-if="current === 'mr'" :size="16" /><component :is="sessionViewIcon.mr" v-else :size="16" />
       <span v-if="current === 'mr'">{{ t('agents.sessionView.history') }}</span>
+      <kbd v-if="active && pendingLeadsTo('session.view.mr')" class="chord-key">{{ pendingKey('session.view.mr') }}</kbd>
     </VButton>
     <VButton v-if="isAvailable(panel.id, history ? toggleTarget('diff') : 'diff')" v-tooltip="diffLabel" class="diff-button" text severity="secondary" size="small"
-      :aria-label="diffLabel" :aria-pressed="history ? undefined : current === 'diff'" data-testid="tab-view-diff" @click="select(toggleTarget('diff'))">
+      :aria-label="diffLabel" :aria-pressed="history ? undefined : current === 'diff'" :data-pending="active && pendingLeadsTo('session.view.diff') || undefined" data-testid="tab-view-diff" @click="select(toggleTarget('diff'))">
       <template v-if="history && current === 'diff'"><ArrowLeft :size="16" />{{ t('agents.sessionView.history') }}</template>
       <span v-else class="diff-stat" aria-hidden="true"><FileDiff :size="16" /><span v-if="summary?.files">{{ summary.files }}</span></span>
+      <kbd v-if="active && pendingLeadsTo('session.view.diff')" class="chord-key">{{ pendingKey('session.view.diff') }}</kbd>
     </VButton>
   </template>
   <div v-else-if="modes.length" class="modes" role="group" :aria-label="t('agents.sessionView.switcher')" data-testid="tab-mr"
@@ -112,5 +136,40 @@ function select(view: SessionView) {
   background: var(--vr-color-nav-active);
 }
 
+.diff-button[data-pending='true'],
 .mode[data-pending='true'] { box-shadow: inset 0 0 0 1px var(--vr-color-accent); }
+
+.chord-hint {
+  position: absolute;
+  top: calc(100% + var(--vr-space-1));
+  right: var(--vr-space-3);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vr-space-2);
+  padding: var(--vr-space-1) var(--vr-space-2);
+  font-size: var(--vr-font-size-xs);
+  color: var(--vr-color-text-muted);
+  background: var(--vr-color-surface);
+  border: 1px solid var(--vr-color-border);
+  border-radius: var(--vr-radius-md);
+  box-shadow: var(--vr-shadow-card);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.chord-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vr-space-1);
+}
+
+.chord-key {
+  font: 600 var(--vr-font-size-2xs)/1.2 var(--vr-font-mono);
+  padding: 1px 4px;
+  color: var(--vr-color-accent);
+  background: var(--vr-color-surface-muted);
+  border: 1px solid var(--vr-color-border);
+  border-radius: var(--vr-radius-sm);
+}
 </style>

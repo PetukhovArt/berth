@@ -191,8 +191,10 @@ const menuGroups = computed<MenuAction[][]>(() => {
     const switchAgent = route.value?.item;
     return [
       isDesktop ? navigation : [...navigation, theme],
-      present([backend.value?.item, continueAs.value?.item, savedHistory.value, checkpoints.value?.item,
+      present([last.value && definition.item.value, last.value && overlap.value?.item]),
+      present([backend.value?.item, continueAs.value?.item, savedHistory.value, checkpoints.value?.item, agentLog.value?.item,
         switchAgent && { ...switchAgent, label: t('agents.route.openShort'), icon: ArrowLeftRight }]),
+      present([share.value?.item, taskNote.value?.item]),
     ].filter((group) => group.length);
   }
   return [
@@ -265,7 +267,7 @@ watch(
       <template #icon><Ellipsis :size="16" /></template>
     </VIconButton>
     <BackendSwitchButton v-if="agent" ref="backend" :agent-id="agent.id" @switched="showConfirmedBackend(panel.id, $event)" />
-    <ProfileRouteButton v-if="agent && isDesktop && isChat(agent) && !agent.work_item && !agent.ended_at && !agent.archived" ref="route" :agent-id="agent.id" :current-profile="agent.acp_provider ?? agent.kind" :error="agent.provider_error ?? null" :repo-path="worktree ? entities?.projects.get(worktree.project_id)?.repo_path ?? null : null" :can-switch="agent.status !== 'running' && agent.status !== 'needs_feedback'" />
+    <ProfileRouteButton v-if="agent && isChat(agent) && !agent.work_item && !agent.ended_at && !agent.archived" ref="route" :agent-id="agent.id" :current-profile="agent.acp_provider ?? agent.kind" :error="agent.provider_error ?? null" :repo-path="worktree ? entities?.projects.get(worktree.project_id)?.repo_path ?? null : null" :can-switch="agent.status !== 'running' && agent.status !== 'needs_feedback'" />
     <RouteButton v-else-if="agent && (!isChat(agent) || agent.work_item)" ref="route" :agent-id="agent.id" :kind="agent.kind" :model="agent.model" :resumable="!!agent.session_id" :error="agent.provider_error ?? null" />
     <CheckpointsButton v-if="agent && !inspectorShown" ref="checkpoints" :agent-id="agent.id" :name="agent.name" :kind="agent.kind" :refresh-key="status" />
     <AgentLogButton v-if="agent && isChat(agent)" ref="agentLog" :agent-id="agent.id" :anchor="moreAnchor" />

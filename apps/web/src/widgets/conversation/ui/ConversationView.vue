@@ -14,7 +14,7 @@ import { useDock } from '../../../shared/model/dock';
 import { view } from '../../../shared/model/nav';
 import { chatBlocks, type ChatBlock } from '../model/chatBlocks';
 import { composerDraftFor } from '../model/composerDrafts';
-import { chatFocusMode } from '../model/chatFocus';
+import { chatFocusMode, setChatFocusMode } from '../model/chatFocus';
 import { sessionActivities } from '../model/sessionActivities';
 import { forwardSlashes } from '../../../shared/lib/homePath';
 import { COLUMN_EDGES, COLUMN_GUTTER, useChatColumn, type ColumnEdge } from '../model/chatColumn';
@@ -168,6 +168,9 @@ const blocks = computed(() => {
   return [...rows.slice(0, at), card, ...rows.slice(at)];
 });
 const promptCount = computed(() => blocks.value.filter((block) => block.type === 'prompt').length);
+const hiddenThoughtCount = computed(() =>
+  chatFocusMode.value ? messages.value.filter((message) => message.thought).length : 0,
+);
 const subagentOf = computed(() => new Map(roster.value.all.map((agent) => [agent.callId, agent])));
 const now = useClock((at) => turnRunning.value || stripVisible(roster.value.current, at));
 const workingSince = computed(() => (turnRunning.value ? (sessionState.value?.since ?? null) : null));
@@ -834,6 +837,10 @@ onBeforeUnmount(() => {
       <VMessage v-if="continueError" severity="error" data-testid="conversation-error">{{ continueError }}</VMessage>
     </header>
     <PlanStrip v-show="!opened" :plan="todos" :phases="phases" />
+    <div v-if="!opened && hiddenThoughtCount" class="focus-hint" data-testid="chat-focus-hint">
+      <span>{{ t('workbench.thoughts.hidden', { count: hiddenThoughtCount }) }}</span>
+      <VButton text size="small" severity="secondary" :label="t('workbench.thoughts.show')" data-testid="chat-focus-show" @click="setChatFocusMode(false)" />
+    </div>
     <SubagentView v-if="opened && harness" :key="sessionId + '/' + opened.callId" :harness="harness" :session-id="sessionId" :agent="opened" :agent-label="agentLabel" :root="root" :panel-id="panelId" :now="now" :draft-state="childDraft(opened.callId)" @close="closeSubagent" />
     <div v-show="!opened" class="body" :style="column.style.value" data-testid="chat-body">
       <div class="scroll-box">
@@ -853,7 +860,7 @@ onBeforeUnmount(() => {
               <span v-if="historyPaging" class="history-sr" role="status">{{ t('chat.history.loading') }}</span>
               <VMessage v-if="acp.pageError.value && !acp.hasNewer.value" severity="error" role="alert">{{ acp.pageError.value }}</VMessage>
             </div>
-            <ChatFeed ref="feed" class="column" :blocks="blocks" :render-all="find.open.value && !acp" :stick-to-end="!tabReading?.anchor && (jumpingToLatest || !latest.away.value) && !found && !seeking && !returning && !opened && !historyPaging && !acp?.hasNewer.value" :detail-text="acp?.detailText" :detail-focus="detailFocus" @detail-ready="detailReady" :harness="feedHarness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :activities="activities" :now="now" :found="found" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
+            <ChatFeed ref="feed" class="column" :blocks="blocks" :render-all="find.open.value && !acp" :stick-to-end="!tabReading?.anchor && (jumpingToLatest || !latest.away.value) && !found && !seeking && !returning && !opened && !historyPaging && !acp?.hasNewer.value" :detail-text="acp?.detailText" :detail-focus="detailFocus" @detail-ready="detailReady" :harness="feedHarness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :activities="activities" :now="now" :subagents-openable="!!harness" :found="found" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
             <div v-if="acp?.hasNewer.value" class="column history-control">
               <VButton size="small" severity="secondary" text :label="t('chat.history.newer')" :aria-disabled="historyPaging" data-testid="chat-newer" @click="loadAdjacent('newer', $event)" />
               <VMessage v-if="acp.pageError.value" severity="error" role="alert">{{ acp.pageError.value }}</VMessage>
@@ -996,6 +1003,18 @@ onBeforeUnmount(() => {
 
 .history-status {
   margin-bottom: var(--vr-space-2);
+}
+
+.focus-hint {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--vr-space-1);
+  padding: 2px var(--vr-space-4);
+  font-size: var(--vr-font-size-xs);
+  color: var(--vr-color-text-muted);
+  border-bottom: 1px solid var(--vr-color-border);
 }
 
 .column-handle {

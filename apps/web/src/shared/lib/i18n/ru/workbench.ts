@@ -10,6 +10,12 @@ export const workbench: Translation<typeof en> = {
     back: 'К списку сессий',
     backShort: 'Назад',
   },
+  thoughts: {
+    label: 'Рассуждения',
+    expand: 'Показать или скрыть рассуждения',
+    hidden: { one: 'Скрыт {count} блок рассуждений', few: 'Скрыто {count} блока рассуждений', many: 'Скрыто {count} блоков рассуждений', other: 'Скрыто {count} блока рассуждений' },
+    show: 'Показать',
+  },
   workspaceView: 'Раздел',
   workspaceSearch: 'Поиск во входящих и сессиях',
   viewSearch: 'Поиск: {view}',

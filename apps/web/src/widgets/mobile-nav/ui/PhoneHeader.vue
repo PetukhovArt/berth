@@ -7,7 +7,7 @@ import { paletteOpen } from '../../../shared/lib/commands/context';
 import PhoneMenuButton from '../../../shared/ui/PhoneMenuButton.vue';
 import { useDock } from '../../../shared/model/dock';
 import { view } from '../../../shared/model/nav';
-import { useBerth, useSessionDock } from '../../../entities/session';
+import { isExternalPanel, useBerth, useSessionDock } from '../../../entities/session';
 import { startNewSession } from '../../../features/new-session';
 import { ConnectorErrors } from '../../../features/work-tree';
 import { VButton, vTooltip } from '../../../shared/ui/kit';
@@ -18,6 +18,7 @@ const berth = useBerth();
 const { activeKey, activeTitle } = useDock();
 const { activeSession } = useSessionDock();
 const session = computed(() => view.value.kind === 'agents' ? activeSession.value : undefined);
+const history = computed(() => view.value.kind === 'agents' && !!activeKey.value && isExternalPanel(activeKey.value));
 const offline = computed(() => {
   const connection = berth?.connection.value;
   if (!connection || connection.state === 'connected') return null;
@@ -36,7 +37,7 @@ const canCreate = computed(() => props.ready && view.value.kind === 'agents' && 
 </script>
 
 <template>
-  <header v-if="!session" class="phone-header" data-testid="phone-header">
+  <header v-if="!session && !history" class="phone-header" data-testid="phone-header">
     <PhoneMenuButton v-if="ready" class="icon" />
     <div class="identity">
       <h1 class="title vr-truncate" data-testid="phone-header-title">{{ title }}</h1>
