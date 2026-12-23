@@ -7,7 +7,7 @@ import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { toggleAt, type MenuAction } from '../../../shared/lib/menuAction';
 import { defaultSubscriptionAccountOf, getClaudeProfileStatus, getSubscriptionProfileStatus, isClaudeProfile, isNamedProfile, loadedProviders, profileFamily, refreshClaudeProfile, refreshSubscriptionProfile, selectableChatProviders, useClaudeProjectOrigin, type Provider } from '../../../shared/api/providers';
-import { useAiAccounts, type AiView } from '../../../shared/api/connectors/ai';
+import { useAiAccounts, type AiKind, type AiView } from '../../../shared/api/connectors/ai';
 import { openSettings } from '../../../shared/model/nav';
 import { continueChatIn, describeError, entitySessionRef, LaunchChoiceSelect, useLaunchOptions, useSessionDock, type ProviderError } from '../../../entities/session';
 
@@ -22,6 +22,7 @@ const failedNamed = ref(new Set<string>());
 type SignInCheck = 'signed_in' | 'signed_out' | 'unknown';
 const defaultChecks = ref(new Map<string, SignInCheck>());
 const checkingDefault = ref<string | null>(null);
+const checkingAccounts = ref(false);
 const lastChecked = ref<string | null>(null);
 const loading = ref(false);
 const busy = ref(false);
@@ -86,6 +87,7 @@ let loadId = 0;
 function closed() {
   loadId++;
   checkingDefault.value = null;
+  checkingAccounts.value = false;
 }
 onBeforeUnmount(closed);
 
@@ -111,6 +113,18 @@ async function checkNamed(ids: string[], request: number) {
   failedNamed.value = failed;
 }
 
+function staleBuiltInAccounts(available: readonly Provider[]): AiKind[] {
+  const kinds = new Set<AiKind>();
+  for (const profile of selectableChatProviders(available, origin.value)) {
+    if (profile.id === props.currentProfile || profile.found !== true || !profile.built_in || !profile.on_by_default) continue;
+    const account = defaultSubscriptionAccountOf(profile.id);
+    if (!account) continue;
+    const status = ai.accounts.value.find((view) => view.kind === account)?.status;
+    if (!status || status === 'unchecked' || status === 'unreachable' || status === 'error') kinds.add(account);
+  }
+  return [...kinds];
+}
+
 async function opened() {
   const request = ++loadId;
   profileId.value = null;
@@ -120,6 +134,7 @@ async function opened() {
   failedNamed.value = new Set();
   defaultChecks.value = new Map();
   checkingDefault.value = null;
+  checkingAccounts.value = false;
   lastChecked.value = null;
   loading.value = true;
   try {
@@ -128,7 +143,20 @@ async function opened() {
     const named = available.flatMap(({ id, found, enabled, archived }) =>
       id !== props.currentProfile && isNamedProfile(id) && enabled && !archived && found !== false ? [id] : []);
     await checkNamed(named, request);
-    if (request === loadId) profiles.value = available;
+    if (request !== loadId) return;
+    profiles.value = available;
+    if (!isDesktop) {
+      const stale = staleBuiltInAccounts(available);
+      if (stale.length) {
+        checkingAccounts.value = true;
+        loading.value = false;
+        try {
+          await Promise.allSettled(stale.map((kind) => ai.recheck(kind)));
+        } finally {
+          if (request === loadId) checkingAccounts.value = false;
+        }
+      }
+    }
   } finally {
     if (request === loadId) loading.value = false;
   }
@@ -207,20 +235,21 @@ watch(() => [props.agentId, props.currentProfile, props.repoPath], () => {
       <VMessage v-if="errorText" severity="warn" data-testid="route-provider-error">{{ errorText }}</VMessage>
       <p class="hint">{{ t('agents.route.profileHandoffHint') }}</p>
       <VMessage v-if="!canSwitch" severity="info">{{ t('agents.route.profileBusy') }}</VMessage>
-      <div v-if="loading || profileOptions.length" class="field">
+      <div v-if="loading || checkingAccounts || profileOptions.length" class="field">
         <span v-if="selected">{{ t('agents.route.profile') }}</span>
-        <VSelect :model-value="selected?.value ?? null" @update:model-value="chooseProfile" :options="profileOptions" option-label="label" option-value="value" :loading="loading || !!checkingDefault" :disabled="!canChoose" append-to="self" :placeholder="t('agents.route.selectProfile')" :aria-label="t('agents.route.selectProfile')" data-testid="route-profile">
+        <VSelect :model-value="selected?.value ?? null" @update:model-value="chooseProfile" :options="profileOptions" option-label="label" option-value="value" :loading="loading || checkingAccounts || !!checkingDefault" :disabled="!canChoose || (checkingAccounts && !profileOptions.length)" append-to="self" :placeholder="t('agents.route.selectProfile')" :aria-label="t('agents.route.selectProfile')" data-testid="route-profile">
           <template #option="{ option }"><span class="profile"><HarnessIcon :harness="option.kind" /><span>{{ option.label }}</span></span></template>
           <template #value="{ placeholder }"><span v-if="selected" class="profile"><HarnessIcon :harness="selected.kind" /><span>{{ selected.label }}</span></span><span v-else>{{ placeholder }}</span></template>
         </VSelect>
       </div>
       <p v-if="checkingName" class="hint" role="status" data-testid="route-auth-checking">{{ t('agents.route.accountChecking', { name: checkingName }) }}</p>
+      <p v-else-if="checkingAccounts" class="hint" role="status" data-testid="route-accounts-checking">{{ t('agents.route.accountsChecking') }}</p>
       <VMessage v-else-if="signInNote" severity="warn" data-testid="route-auth-result">{{ signInNote }}</VMessage>
       <div v-if="!loading && retryNamedIds.length" class="empty">
         <VMessage severity="warn" data-testid="route-named-auth-unknown">{{ t('agents.route.namedCheckFailed') }}</VMessage>
         <VButton type="button" size="small" text :disabled="!canChoose" :label="t('agents.route.retryCheck')" @click="retryNamed" />
       </div>
-      <div v-if="!loading && !hasAvailable" class="empty">
+      <div v-if="!loading && !checkingAccounts && !hasAvailable" class="empty">
         <span v-if="!retryNamedIds.length">{{ t('agents.route.noProfiles') }}</span>
         <VButton type="button" size="small" text :label="t('agents.route.profileSettings')" @click="popover?.hide(); openSettings('providers')" />
       </div>
@@ -231,7 +260,7 @@ watch(() => [props.agentId, props.currentProfile, props.repoPath], () => {
       <VMessage v-if="failure" severity="error" data-testid="route-failure">{{ failure }}</VMessage>
       <footer class="actions">
         <VButton type="button" :label="t('agents.route.cancel')" text severity="secondary" size="small" :disabled="busy" @click="popover?.hide()" />
-        <VButton v-if="loading || hasAvailable" type="submit" :label="t('agents.route.continueChat')" size="small" :loading="busy" :disabled="!canChoose || !selected || !canSwitch" data-testid="route-continue" />
+        <VButton v-if="loading || checkingAccounts || hasAvailable" type="submit" :label="t('agents.route.continueChat')" size="small" :loading="busy" :disabled="!canChoose || !selected || !canSwitch" data-testid="route-continue" />
       </footer>
     </form>
   </VPopover>

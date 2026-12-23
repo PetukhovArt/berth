@@ -39,6 +39,7 @@ const props = withDefaults(
     now: number;
     subagentsOpenable?: boolean;
     found?: string | null;
+    findThought?: string | null;
     notes?: readonly FeedNote[];
     workingSince?: number | null;
     queued?: readonly AcpQueuedPrompt[];
@@ -48,7 +49,7 @@ const props = withDefaults(
     detailText?: (seq: number, id: string) => Promise<AcpDetailContent>;
     detailFocus?: string | null;
   }>(),
-  { place: '', panelId: undefined, agentId: null, checkpointOf: () => new Map(), rewindOf: () => new Map(), spoken: () => new Set(), subagentsOpenable: true, found: null, notes: () => [], workingSince: null, queued: () => [] },
+  { place: '', panelId: undefined, agentId: null, checkpointOf: () => new Map(), rewindOf: () => new Map(), spoken: () => new Set(), subagentsOpenable: true, found: null, findThought: null, notes: () => [], workingSince: null, queued: () => [] },
 );
 const emit = defineEmits<{ restored: []; detailReady: [];openSubagent: [callId: string]; editQueued: [id: number, text: string]; removeQueued: [id: number]; sendQueuedNow: [id: number] }>();
 
@@ -103,7 +104,7 @@ function toggleKey(keys: ReadonlySet<string>, key: string, value: boolean) {
   return next;
 }
 
-const isThoughtOpen = (key: string) => expanded.value.has(key) || props.found === key || props.detailFocus === key;
+const isThoughtOpen = (key: string) => expanded.value.has(key) || props.found === key || props.findThought === key || props.detailFocus === key;
 
 function trackInteraction(event: Event) {
   const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-feed-key]') : null;
@@ -131,7 +132,7 @@ const { entries, tail, measure, reveal, hold, active } = useVirtualRows({
   estimate,
   gap: GAP,
   all: () => !!props.renderAll || focusWithin.value,
-  pinned: () => [interactionKey.value, props.found, requestedDetail.value, ...editingQueued.value],
+  pinned: () => [interactionKey.value, props.found, props.findThought, requestedDetail.value, ...editingQueued.value],
   stickToEnd: () => !!props.stickToEnd && !props.renderAll && !focusWithin.value,
 });
 

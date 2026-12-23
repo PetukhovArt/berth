@@ -102,6 +102,7 @@ const reached = shallowRef<string | null>(null);
 const seeking = shallowRef<string | null>(null);
 let seekWords: readonly string[] = [];
 const found = shallowRef<string | null>(null);
+const findThought = shallowRef<string | null>(null);
 const detailFocus = shallowRef<string | null>(null);
 const seekError = shallowRef<string | null>(null);
 let foundTimer: ReturnType<typeof setTimeout> | undefined;
@@ -325,16 +326,22 @@ async function reveal(key: string, words: readonly string[], cancelled: () => bo
   const current = ++revealRequest;
   const blockKey = resolveBlockKey(key);
   const targetKey = key.replace(/:(?:output|diff)$/, '');
+  const isThought = blocks.value.some((block) => block.key === blockKey && block.type === 'message' && block.message.thought);
   found.value = blockKey;
+  findThought.value = find.open.value && isThought ? blockKey : null;
   detailFocus.value = null;
   clearTimeout(foundTimer);
   if (blocks.value.some((block) => block.key === blockKey && block.type === 'tools')) feed.value.openTool(blockKey);
   if (!chatRow(box, blockKey)) await feed.value.reveal(blockKey, 'start');
   await nextTick();
-  if (current !== revealRequest || cancelled()) return;
+  if (current !== revealRequest || cancelled()) {
+    if (!find.open.value) findThought.value = null;
+    return;
+  }
   const row = matchRow(box, blockKey, targetKey);
   if (!row) {
     found.value = null;
+    findThought.value = null;
     return;
   }
   const match = positionMatch(box, row, words);
@@ -381,7 +388,15 @@ async function detailReady() {
 }
 
 let seekVersion = 0;
+watch(find.open, (isOpen) => {
+  if (isOpen) return;
+  const thought = findThought.value;
+  findThought.value = null;
+  if (thought && found.value === thought) found.value = null;
+});
+
 watch(find.query, () => {
+  findThought.value = null;
   if (!acp) return;
   seekVersion++;
   seeking.value = null;
@@ -568,6 +583,7 @@ async function jumpToLatest() {
   await nextTick();
   clearTimeout(foundTimer);
   found.value = null;
+  findThought.value = null;
   seeking.value = null;
   try {
     const virtual = await feed.value?.revealLatest();
@@ -860,7 +876,7 @@ onBeforeUnmount(() => {
               <span v-if="historyPaging" class="history-sr" role="status">{{ t('chat.history.loading') }}</span>
               <VMessage v-if="acp.pageError.value && !acp.hasNewer.value" severity="error" role="alert">{{ acp.pageError.value }}</VMessage>
             </div>
-            <ChatFeed ref="feed" class="column" :blocks="blocks" :render-all="find.open.value && !acp" :stick-to-end="!tabReading?.anchor && (jumpingToLatest || !latest.away.value) && !found && !seeking && !returning && !opened && !historyPaging && !acp?.hasNewer.value" :detail-text="acp?.detailText" :detail-focus="detailFocus" @detail-ready="detailReady" :harness="feedHarness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :activities="activities" :now="now" :subagents-openable="!!harness" :found="found" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
+            <ChatFeed ref="feed" class="column" :blocks="blocks" :render-all="find.open.value && !acp" :stick-to-end="!tabReading?.anchor && (jumpingToLatest || !latest.away.value) && !found && !seeking && !returning && !opened && !historyPaging && !acp?.hasNewer.value" :detail-text="acp?.detailText" :detail-focus="detailFocus" @detail-ready="detailReady" :harness="feedHarness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :activities="activities" :now="now" :subagents-openable="!!harness" :found="found" :find-thought="findThought" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
             <div v-if="acp?.hasNewer.value" class="column history-control">
               <VButton size="small" severity="secondary" text :label="t('chat.history.newer')" :aria-disabled="historyPaging" data-testid="chat-newer" @click="loadAdjacent('newer', $event)" />
               <VMessage v-if="acp.pageError.value" severity="error" role="alert">{{ acp.pageError.value }}</VMessage>

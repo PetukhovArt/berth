@@ -261,6 +261,7 @@ watch(
       </div>
     </div>
     <SessionViewSwitch v-if="!phone" :panel="panel" :active="active" minimal />
+    <SessionViewSwitch v-else-if="isDesktop && !sheetOpen" :panel="panel" :active="active" chord-only />
     <ContinueAsAgentButton v-if="terminalId && lapsed" v-show="phone && !last" ref="continueAs" :terminal="terminalId" :terminal-key="panel.id" :conversation="lapsed" />
     <GitStepButton v-if="phone && worktree && worktree.branch" ref="gitStep" :path="worktree.path" :branch="worktree.branch" :has-request="!!mr" :refresh-key="status" quiet />
     <VIconButton v-if="!phone" v-show="menuModel.length" ref="more" class="more vr-compact-icon" :label="t('agents.session.actions')" aria-haspopup="menu" data-testid="session-header-menu" @click="openMenu">

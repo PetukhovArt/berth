@@ -12,7 +12,7 @@ import { discoverableViews, isAvailable, sessionViewModes, showView, talkViewOf,
 import { sessionViewIcon } from './sessionViewIcon';
 import { changesSummary, lookupChanges } from '../model/worktreeChanged';
 
-const props = defineProps<{ panel: DockviewPanelApi; active: boolean; minimal?: boolean; history?: boolean }>();
+const props = defineProps<{ panel: DockviewPanelApi; active: boolean; minimal?: boolean; history?: boolean; chordOnly?: boolean }>();
 
 const emit = defineEmits<{ select: [] }>();
 const berth = useBerth();
@@ -30,6 +30,7 @@ const diffLabel = computed(() => props.history && current.value === 'diff' ? t('
 
 let refresh: number | undefined;
 onMounted(() => {
+  if (props.chordOnly) return;
   refresh = window.setInterval(() => {
     if (props.active && !document.hidden && worktree.value) lookupChanges(worktree.value.path);
   }, 5_000);
@@ -39,7 +40,7 @@ onUnmounted(() => window.clearInterval(refresh));
 watch(
   () => [worktree.value?.path, worktree.value?.branch, berth?.sessions.value.get(props.panel.id)?.status, props.active] as const,
   ([path, branch]) => {
-    if (!path || !branch) return;
+    if (props.chordOnly || !path || !branch) return;
     void lookupMr(path, branch);
     lookupChanges(path);
   },
@@ -48,11 +49,11 @@ watch(
 
 const modes = computed(() => discoverableViews(props.panel.id, true));
 const historyMr = sessionViewModes.find((mode) => mode.view === 'mr');
-const menuModes = computed(() =>
-  discoverableViews(props.panel.id, false).filter(({ view }) => view !== 'diff' && !(props.history && view === 'mr')),
-);
 const pendingMenuModes = computed(() =>
-  props.active ? menuModes.value.filter((mode) => pendingLeadsTo(mode.action)) : [],
+  props.active
+    ? discoverableViews(props.panel.id, false)
+        .filter((mode) => (props.chordOnly || (mode.view !== 'diff' && !(props.history && mode.view === 'mr'))) && pendingLeadsTo(mode.action))
+    : [],
 );
 
 function pendingKey(actionId: string): string {
@@ -84,25 +85,27 @@ function select(view: SessionView) {
 </script>
 
 <template>
-  <template v-if="minimal">
+  <template v-if="minimal || chordOnly">
     <span v-if="active && pendingMenuModes.length" class="chord-hint" role="status" data-testid="session-view-chord-hint">
       <span v-for="mode in pendingMenuModes" :key="mode.view" class="chord-item">
         <kbd class="chord-key">{{ pendingKey(mode.action) }}</kbd>
         <span>{{ t(mode.label) }}</span>
       </span>
     </span>
-    <VButton v-if="history && isAvailable(panel.id, toggleTarget('mr'))" v-tooltip="mrLabel" class="diff-button" text severity="secondary" size="small"
-      :aria-label="mrLabel" :data-pending="active && pendingLeadsTo('session.view.mr') || undefined" data-testid="tab-view-mr" @click="select(toggleTarget('mr'))">
-      <ArrowLeft v-if="current === 'mr'" :size="16" /><component :is="sessionViewIcon.mr" v-else :size="16" />
-      <span v-if="current === 'mr'">{{ t('agents.sessionView.history') }}</span>
-      <kbd v-if="active && pendingLeadsTo('session.view.mr')" class="chord-key">{{ pendingKey('session.view.mr') }}</kbd>
-    </VButton>
-    <VButton v-if="isAvailable(panel.id, history ? toggleTarget('diff') : 'diff')" v-tooltip="diffLabel" class="diff-button" text severity="secondary" size="small"
-      :aria-label="diffLabel" :aria-pressed="history ? undefined : current === 'diff'" :data-pending="active && pendingLeadsTo('session.view.diff') || undefined" data-testid="tab-view-diff" @click="select(toggleTarget('diff'))">
-      <template v-if="history && current === 'diff'"><ArrowLeft :size="16" />{{ t('agents.sessionView.history') }}</template>
-      <span v-else class="diff-stat" aria-hidden="true"><FileDiff :size="16" /><span v-if="summary?.files">{{ summary.files }}</span></span>
-      <kbd v-if="active && pendingLeadsTo('session.view.diff')" class="chord-key">{{ pendingKey('session.view.diff') }}</kbd>
-    </VButton>
+    <template v-if="minimal">
+      <VButton v-if="history && isAvailable(panel.id, toggleTarget('mr'))" v-tooltip="mrLabel" class="diff-button" text severity="secondary" size="small"
+        :aria-label="mrLabel" :data-pending="active && pendingLeadsTo('session.view.mr') || undefined" data-testid="tab-view-mr" @click="select(toggleTarget('mr'))">
+        <ArrowLeft v-if="current === 'mr'" :size="16" /><component :is="sessionViewIcon.mr" v-else :size="16" />
+        <span v-if="current === 'mr'">{{ t('agents.sessionView.history') }}</span>
+        <kbd v-if="active && pendingLeadsTo('session.view.mr')" class="chord-key">{{ pendingKey('session.view.mr') }}</kbd>
+      </VButton>
+      <VButton v-if="isAvailable(panel.id, history ? toggleTarget('diff') : 'diff')" v-tooltip="diffLabel" class="diff-button" text severity="secondary" size="small"
+        :aria-label="diffLabel" :aria-pressed="history ? undefined : current === 'diff'" :data-pending="active && pendingLeadsTo('session.view.diff') || undefined" data-testid="tab-view-diff" @click="select(toggleTarget('diff'))">
+        <template v-if="history && current === 'diff'"><ArrowLeft :size="16" />{{ t('agents.sessionView.history') }}</template>
+        <span v-else class="diff-stat" aria-hidden="true"><FileDiff :size="16" /><span v-if="summary?.files">{{ summary.files }}</span></span>
+        <kbd v-if="active && pendingLeadsTo('session.view.diff')" class="chord-key">{{ pendingKey('session.view.diff') }}</kbd>
+      </VButton>
+    </template>
   </template>
   <div v-else-if="modes.length" class="modes" role="group" :aria-label="t('agents.sessionView.switcher')" data-testid="tab-mr"
     @pointerdown.stop @dblclick.stop>
@@ -145,8 +148,10 @@ function select(view: SessionView) {
   right: var(--vr-space-3);
   z-index: 6;
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--vr-space-2);
+  max-width: calc(100% - var(--vr-space-6));
   padding: var(--vr-space-1) var(--vr-space-2);
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);

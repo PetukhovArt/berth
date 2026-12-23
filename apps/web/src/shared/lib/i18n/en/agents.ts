@@ -32,6 +32,7 @@ export const agents = {
     defaultAccount: 'Default account',
     checkAccount: 'Check sign-in · {name}',
     accountChecking: 'Checking {name} sign-in…',
+    accountsChecking: 'Checking available accounts…',
     accountSignedOut: 'Not signed in to {name}. Choose it again after signing in.',
     accountCheckFailed: 'Could not verify {name} sign-in. Choose it again to retry.',
     namedCheckFailed: 'Could not verify sign-in for some profiles.',
