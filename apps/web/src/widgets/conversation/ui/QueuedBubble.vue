@@ -111,7 +111,7 @@ function onKey(event: KeyboardEvent) {
 .hint {
   margin: 0;
   font-size: var(--vr-font-size-xs);
-  color: var(--vr-color-text-subtle);
+  color: var(--vr-theme-subtle-text, var(--vr-color-text-subtle));
 }
 
 .actions {

@@ -158,15 +158,14 @@ function create(projectId: string) {
 
 .item {
   flex: none;
+  max-width: 240px;
+  color: var(--vr-color-text-muted);
+  cursor: pointer;
 }
 
 .item:focus-visible {
   outline: 2px solid var(--vr-color-focus);
   outline-offset: -2px;
-}
-  max-width: 240px;
-  color: var(--vr-color-text-muted);
-  cursor: pointer;
 }
 
 .item:hover {

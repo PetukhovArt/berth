@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, useTemplateRef } from 'vue';
+import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
 import BackBar from './BackBar.vue';
-import { trapFocus } from './focusTrap';
+import { pushFocusTrap, trapFocus } from './focusTrap';
 import { Search } from './icons';
 
 defineOptions({ inheritAttrs: false });
@@ -9,12 +9,18 @@ defineProps<{ label: string; testid: string; backBar?: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 const panel = useTemplateRef<HTMLElement>('panel');
 const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+let releaseTrap = () => {};
 
 function onKeydown(event: KeyboardEvent) {
   trapFocus(panel.value, event);
 }
 
+onMounted(() => {
+  releaseTrap = pushFocusTrap(panel.value);
+});
+
 onBeforeUnmount(() => {
+  releaseTrap();
   if (opener?.isConnected) opener.focus();
 });
 </script>

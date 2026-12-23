@@ -5,7 +5,7 @@ import { Check, Code, Copy, Maximize2, MoveHorizontal, X, ZoomIn, ZoomOut } from
 import { t } from '../../lib/i18n/i18n';
 import { renderDiagram } from '../../lib/content/mermaid';
 import { useDarkTheme } from '../../lib/content/theme';
-import { trapFocus } from '../focusTrap';
+import { pushFocusTrap, trapFocus } from '../focusTrap';
 
 const props = defineProps<{ source: string }>();
 
@@ -36,6 +36,7 @@ const dialogEl = ref<HTMLElement>();
 const full = ref(false);
 const slotHeight = ref(0);
 let opener: HTMLElement | null = null;
+let releaseTrap = () => {};
 
 let run = 0;
 let copyTimer = 0;
@@ -177,6 +178,7 @@ async function openFull() {
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   slotHeight.value = slotEl.value?.offsetHeight ?? 0;
   full.value = true;
+  releaseTrap = pushFocusTrap(dialogEl.value);
   window.addEventListener('keydown', onKeydown, true);
   await nextTick();
   fit();
@@ -186,6 +188,8 @@ async function openFull() {
 async function closeFull() {
   if (!full.value) return;
   window.removeEventListener('keydown', onKeydown, true);
+  releaseTrap();
+  releaseTrap = () => {};
   full.value = false;
   await nextTick();
   fit();
@@ -235,6 +239,7 @@ onBeforeUnmount(() => {
   window.clearTimeout(copyTimer);
   window.clearTimeout(errorTimer);
   window.removeEventListener('keydown', onKeydown, true);
+  releaseTrap();
 });
 </script>
 

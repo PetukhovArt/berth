@@ -60,6 +60,20 @@
   --p-progressbar-value-background: var(--vr-status-running);
 }
 
+:root .p-progressbar-determinate .p-progressbar-value {
+  transition: width var(--vr-motion-slow) var(--vr-motion-ease-standard);
+}
+
+:root.vr-reduce-motion .p-progressbar-determinate .p-progressbar-value {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root .p-progressbar-determinate .p-progressbar-value {
+    transition: none;
+  }
+}
+
 :root .vr-menu-danger .p-menu-item-label,
 :root .vr-menu-danger .p-menu-item-icon {
   color: var(--vr-color-danger);

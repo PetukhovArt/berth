@@ -53,7 +53,7 @@ async function rewind() {
   display: flex;
   justify-content: flex-end;
   font-size: var(--vr-font-size-note);
-  color: var(--vr-color-text-subtle);
+  color: var(--vr-theme-subtle-text, var(--vr-color-text-subtle));
   transition: opacity var(--vr-motion-slow) var(--vr-motion-ease-standard);
 }
 

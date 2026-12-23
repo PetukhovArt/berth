@@ -313,7 +313,7 @@ defineExpose({ reveal, hold, revealLatest, virtualized: active, openTool: (key: 
 
 .spoken {
   font-size: var(--vr-font-size-2xs);
-  color: var(--vr-color-text-subtle);
+  color: var(--vr-theme-subtle-text, var(--vr-color-text-subtle));
 }
 
 .turn {
@@ -325,7 +325,7 @@ defineExpose({ reveal, hold, revealLatest, virtualized: active, openTool: (key: 
 }
 
 .turn-time {
-  color: var(--vr-color-text-subtle);
+  color: var(--vr-theme-subtle-text, var(--vr-color-text-subtle));
 }
 
 .user {

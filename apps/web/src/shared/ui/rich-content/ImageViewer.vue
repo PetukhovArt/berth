@@ -3,7 +3,7 @@ import { vTooltip } from '../kit';
 import { nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
 import { ExternalLink, X } from '../icons';
 import { t } from '../../lib/i18n/i18n';
-import { trapFocus } from '../focusTrap';
+import { pushFocusTrap, trapFocus } from '../focusTrap';
 
 const props = defineProps<{ src: string; alt: string; origin: string | null }>();
 const emit = defineEmits<{ close: []; 'open-origin': [url: string] }>();
@@ -24,14 +24,17 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+let releaseTrap = () => {};
 
 onMounted(async () => {
+  releaseTrap = pushFocusTrap(layer.value);
   window.addEventListener('keydown', onKeydown, true);
   await nextTick();
   closeButton.value?.focus();
 });
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown, true);
+  releaseTrap();
   if (opener?.isConnected) opener.focus();
 });
 </script>
