@@ -1,10 +1,25 @@
 <script setup lang="ts">
 import { computed, shallowRef, useId, useTemplateRef } from 'vue';
 import { Info } from './icons';
-import { VPopover, vTooltip, VIconButton } from './kit';
+import { VPopover, VTag, VIconButton } from './kit';
 import { useI18n } from '../lib/i18n/i18n';
+import { hasBackend } from '../../bridge';
+import type { SettingScope } from '../config/settings/schema';
 
-const props = defineProps<{ label: string; details?: string; fieldId?: string; settingKey?: string }>();
+const props = defineProps<{ label: string; details?: string; fieldId?: string; settingKey?: string; scope?: SettingScope; restart?: boolean }>();
+const SCOPE_SEVERITY: Record<SettingScope, 'secondary' | 'info' | 'contrast'> = {
+  client: 'secondary',
+  host: 'info',
+  daemon: 'info',
+  agentKind: 'contrast',
+  workspace: 'info',
+  org: 'contrast',
+  orgWorkspace: 'contrast',
+};
+const resolvedScope = computed<SettingScope | undefined>(() => {
+  if (props.scope === 'client' && props.settingKey && hasBackend) return 'host';
+  return props.scope;
+});
 const { t } = useI18n();
 const panel = useTemplateRef<InstanceType<typeof VPopover>>('panel');
 const shown = shallowRef(false);
@@ -30,6 +45,8 @@ function close(event: KeyboardEvent) {
   <div class="setting-label">
     <label v-if="fieldId" :for="fieldId">{{ label }}</label>
     <span v-else>{{ label }}</span>
+    <VTag v-if="resolvedScope" class="badge" :value="t(`settings.scope.${resolvedScope}`)" :severity="SCOPE_SEVERITY[resolvedScope]" rounded :data-testid="settingKey ? `setting-scope-${settingKey}` : 'setting-scope'" />
+    <VTag v-if="restart" class="badge" :value="t('settings.restartRequired')" severity="warn" rounded :data-testid="settingKey ? `setting-restart-${settingKey}` : 'setting-restart'" />
     <VIconButton
       v-if="hint"
       :tip="hint"
@@ -59,10 +76,17 @@ function close(event: KeyboardEvent) {
 <style scoped>
 .setting-label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--vr-space-1);
   min-width: 0;
   font-weight: 600;
+}
+
+.badge {
+  flex: none;
+  font-size: var(--vr-font-size-2xs);
+  font-weight: 500;
 }
 
 .setting-label > :is(label, span) {

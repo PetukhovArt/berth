@@ -2,8 +2,9 @@
 import SettingLabel from '../../../shared/ui/SettingLabel.vue';
 import { computed, onMounted, shallowRef, watch } from 'vue';
 import { CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Cpu, Download, RefreshCw } from '../../../shared/ui/icons';
-import { VButton, VInputText, VMessage, VSelect, VToggleSwitch } from '../../../shared/ui/kit';
+import { VButton, VInputText, VMessage, VSelect, VToggleSwitch, useIsPhone } from '../../../shared/ui/kit';
 import { describeError } from '../../../shared/api/connectors/api';
+import { isDesktop } from '../../../bridge';
 import { useSettings } from '../../../shared/config/settings/store';
 import { runAction } from '../../../shared/lib/commands/registry';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
@@ -15,6 +16,8 @@ import VoiceModelBrowser from './VoiceModelBrowser.vue';
 
 const { t } = useI18n();
 const { values, set } = useSettings();
+const phone = useIsPhone();
+const desktopClient = computed(() => isDesktop && !phone.value);
 
 const advancedOpen = shallowRef(false);
 const unloading = shallowRef(false);
@@ -188,6 +191,7 @@ async function installSetup() {
 }
 
 onMounted(() => {
+  if (!isDesktop) return;
   void refreshVoiceModels().catch(() => undefined);
   void refreshVoiceSetup().catch(() => undefined);
 });
@@ -195,7 +199,7 @@ onMounted(() => {
 
 <template>
   <div class="voice-panel" data-testid="voice-settings-panel">
-    <section v-if="!supported && setup?.platformSupported" class="setup-card" data-testid="voice-setup-card">
+    <section v-if="desktopClient && !supported && setup?.platformSupported" class="setup-card" data-testid="voice-setup-card">
       <div class="setup-head">
         <h2>{{ t('voice.settings.setup.title') }}</h2>
         <p class="hint">{{ t('voice.settings.setup.description') }}</p>
@@ -223,11 +227,11 @@ onMounted(() => {
       <VMessage v-if="setupRebuilding" severity="success" data-testid="voice-setup-rebuilding">{{ t('voice.settings.setup.rebuilding') }}</VMessage>
       <VMessage v-if="setupError" severity="error" data-testid="voice-setup-error">{{ setupError }}</VMessage>
     </section>
-    <VMessage v-else-if="!supported" severity="info" data-testid="voice-unsupported-banner">
+    <VMessage v-else-if="desktopClient && !supported" severity="info" data-testid="voice-unsupported-banner">
       {{ t('voice.settings.unsupportedBanner') }}
     </VMessage>
 
-    <section class="section" data-testid="voice-section-audio">
+    <section v-if="desktopClient" class="section" data-testid="voice-section-audio">
       <h2>{{ t('voice.settings.sectionAudio') }}</h2>
 
       <div v-if="supported" class="row vr-field">
@@ -283,12 +287,12 @@ onMounted(() => {
       </div>
     </section>
 
-    <section v-if="supported" class="section" data-testid="voice-section-models">
+    <section v-if="desktopClient && supported" class="section" data-testid="voice-section-models">
       <h2>{{ t('voice.settings.sectionModels') }}</h2>
       <VoiceModelBrowser />
     </section>
 
-    <section v-if="supported" class="section" data-testid="voice-section-advanced">
+    <section v-if="desktopClient && supported" class="section" data-testid="voice-section-advanced">
       <VButton class="fold-trigger" text severity="secondary" size="small" :label="t('voice.settings.sectionAdvanced')" data-testid="voice-advanced-toggle" @click="advancedOpen = !advancedOpen">
         <template #icon>
           <ChevronDown v-if="advancedOpen" :size="14" />
@@ -340,7 +344,7 @@ onMounted(() => {
       </div>
     </section>
 
-    <section class="section" data-testid="voice-section-dictionaries">
+    <section v-if="desktopClient" class="section" data-testid="voice-section-dictionaries">
       <h2>{{ t('voice.settings.sectionDictionaries') }}</h2>
       <VoiceDictionarySection />
     </section>

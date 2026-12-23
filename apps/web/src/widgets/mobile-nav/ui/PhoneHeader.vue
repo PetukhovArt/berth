@@ -28,7 +28,6 @@ const offline = computed(() => {
 });
 
 const title = computed(() => {
-  if (view.value.kind === 'settings') return t('mobile.section.settings');
   if (view.value.kind === 'jira') return t('shell.nav.jira');
   if (view.value.kind === 'confluence') return t('shell.nav.confluence');
   return activeKey.value ? activeTitle.value : 'Berth';
@@ -37,7 +36,7 @@ const canCreate = computed(() => props.ready && view.value.kind === 'agents' && 
 </script>
 
 <template>
-  <header v-if="!session && !history" class="phone-header" data-testid="phone-header">
+  <header v-if="!session && !history && view.kind !== 'settings'" class="phone-header" data-testid="phone-header">
     <PhoneMenuButton v-if="ready" class="icon" />
     <div class="identity">
       <h1 class="title vr-truncate" data-testid="phone-header-title">{{ title }}</h1>

@@ -8,6 +8,7 @@ import { settleAll } from '../../../entities/document';
 import { describeError } from '../../../shared/api/connectors/api';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
+import { SETTINGS } from '../../../shared/config/settings/schema';
 import { useScope } from '../../../shared/lib/scope';
 
 type TargetSource = 'env' | 'setting';
@@ -75,7 +76,7 @@ async function restart() {
 <template>
   <div class="row vr-field" data-testid="setting-row-remote.ssh">
     <div class="meta">
-      <SettingLabel :label="t('remote.def.ssh.label')" :details="t('remote.def.ssh.description')" :field-id="INPUT_ID" :setting-key="KEY" />
+      <SettingLabel :label="t('remote.def.ssh.label')" :details="t('remote.def.ssh.description')" :field-id="INPUT_ID" :setting-key="KEY" :scope="SETTINGS[KEY].scope" :restart="SETTINGS[KEY].restart" />
     </div>
     <div class="control">
       <VInputText v-model="draft" class="input" :invalid="refused" :placeholder="t('remote.def.ssh.placeholder')" :id="INPUT_ID" :data-testid="INPUT_ID" @change="commit" />

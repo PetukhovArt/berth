@@ -587,7 +587,7 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | Key | Default | Page | What it does |
 |---|---|---|---|
 | `theme` | `dark` | Appearance | color scheme: `dark`, `light`, or `system` to follow the OS |
-| `ui.language` | `en` | Appearance | interface language: `en` or `ru` |
+| `ui.language` | `en` | App | interface language: `en` or `ru` (moved from Appearance) |
 | `ui.font_size` | `14` | Appearance | base size of interface text in pixels, 12 to 20; the terminal has its own |
 | `ui.phone_font_size` | `16` | Appearance | phone interface text size in pixels, 12 to 20 |
 | `chat.phone_zoom` | `100` | Appearance | chat text size as a percentage of the phone interface font, 50 to 200 |
@@ -596,8 +596,8 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `ui.animations` | `true` | Appearance | smooth transitions between views and animated lists |
 | `ui.statusAnimation` | `ripple` | Appearance | how a session shows its status in the tree and on its tab: `ripple`, `blink` or `row`; needs `ui.animations` |
 | `workbench.tabs` | `scroll` | Appearance | `scroll` keeps one line of tabs per panel that scrolls sideways, `wrap` uses several lines, `projects` one compact line per project |
-| `window.closeToTray` | `false` | Appearance | closing the window hides Berth to the tray instead of quitting |
-| `app.launchAtLogin` | `false` | Appearance | start the app hidden when you sign in (see below) |
+| `window.closeToTray` | `false` | App | closing the window hides Berth to the tray instead of quitting |
+| `app.launchAtLogin` | `false` | App | start the app hidden when you sign in (see below) |
 | `terminal.font_family` | the app's monospace font | Terminal | comma-separated font families, as in CSS `font-family` |
 | `terminal.font_size` | `13` | Terminal | terminal text size in pixels, 8 to 32; `Ctrl` with the wheel, `mod-=`, `mod--` and `mod-0` change it too |
 | `terminal.line_height` | `1` | Terminal | line height as a multiple of the font size, 1 to 2 |
@@ -621,16 +621,16 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `sessions.restoreOnRestart` | `true` | Sessions | reopens the session tabs that were open after a restart, and writes `restore_sessions` |
 | `daemon.gitInitOnCreate` | `true` | Sessions | writes `git_init_on_create` |
 | `daemon.prewarm` | `true` | Sessions | writes `prewarm` |
-| `daemon.claudeLimits` | `false` | Sessions | writes `claude_limits` |
-| `daemon.grokLimits` | `false` | Sessions | writes `grok_limits` |
-| `daemon.checkpointsClaude` | `false` | Sessions | writes `checkpoints_claude` |
-| `daemon.turnSummary` | `true` | Sessions | writes `turn_summary` |
-| `daemon.channels` | `true` | Sessions | writes `channels` |
-| `daemon.continueAfterLimit` | `true` | Sessions | writes `continue_after_limit` |
+| `daemon.claudeLimits` | `false` | Agents | writes `claude_limits` (moved from Sessions) |
+| `daemon.grokLimits` | `false` | Agents | writes `grok_limits` (moved from Sessions) |
+| `daemon.checkpointsClaude` | `false` | Agents | writes `checkpoints_claude` (moved from Sessions) |
+| `daemon.turnSummary` | `true` | Chat bridge | writes `turn_summary` (moved from Sessions) |
+| `daemon.channels` | `true` | Chat bridge | writes `channels` (moved from Sessions) |
+| `daemon.continueAfterLimit` | `true` | LLM Router | writes `continue_after_limit` (moved from Sessions) |
 | `daemon.suggestedPrompts` | `false` | Sessions | writes `suggested_prompts` |
 | `sessions.unloadIdleAfter` | `5m` | Sessions | writes `session_idle_timeout`: `off`, `1m`, `5m`, `15m`, `30m` or `1h` |
 | `sessions.archiveEndedAfter` | `7d` | Sessions | writes `session_archive_after`: `off`, `1d`, `3d`, `7d`, `14d` or `30d` |
-| `workbench.hot` | `titlebar` | Sessions | session keys: `Alt+1` to `Alt+9` focus the Nth live session and `Ctrl+Tab` switches between recent ones; `off` turns them off |
+| `workbench.hot` | `titlebar` | Appearance | session keys: `Alt+1` to `Alt+9` focus the Nth live session and `Ctrl+Tab` switches between recent ones; `off` turns them off (moved from Sessions) |
 | `voice.model` | `handy-computer/parakeet-ultra-gguf` | Voice | local dictation model id (see [Voice](#voice)) |
 | `voice.language` | `auto` | Voice | recognition language: `auto` where supported or an ISO language code |
 | `voice.microphone` | `""` | Voice | preferred input device name; empty uses the system default |
@@ -660,7 +660,7 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `notifications.taskAssigned` | `true` | Notifications | the same when an unresolved Jira task has been assigned to you for 3 minutes; the desktop app checks every 2 minutes, also while its window is hidden. Tasks already assigned when the app starts stay quiet; clicking it opens the task |
 | `notifications.taskStatus` | `true` | Notifications | the same when a task assigned to you has been in a new status for 3 minutes |
 | `notifications.taskMention` | `true` | Notifications | the same when someone mentions you in a comment on a Jira task updated in the last 7 days; mentions within one minute come as one notification with their count |
-| `files.autoSave` | `off` | Files | `off` saves with `mod-s`, `onBlur` saves when the editor loses focus, `afterDelay` one second after the last edit |
+| `files.autoSave` | `off` | App | `off` saves with `mod-s`, `onBlur` saves when the editor loses focus, `afterDelay` one second after the last edit |
 | `tree.jiraProjects` | `{}` | Connectors | Jira key to project name, like `{"APP": "my-app"}`, so a Jira issue links to a project when no branch of it names the issue |
 | `connectors.trackerWriteBack` | `false` | Connectors | when an Agent finishes, post its status and branch as a comment on the Jira issue whose key is in the branch name, or the GitLab issue whose number starts it |
 | `connectors.autoReconnect` | `true` | Connectors | while the network is up, retry unreachable connectors every 15 seconds for up to 5 minutes and re-check working ones every 5 minutes; a rejected token is not retried |
@@ -676,7 +676,7 @@ Internal keys, read from neither file: `worktree_default_bases`.
 It is the built-in list of branches a new worktree falls back to (`develop`, `main`, `master`), kept
 in the daemon defaults that the daemon and the desktop app share.
 
-`app.launchAtLogin` (Settings > Appearance, off by default) starts the app when you sign in to the
+`app.launchAtLogin` (Settings > App, off by default) starts the app when you sign in to the
 computer. It opens hidden, so the tray or menu bar icon is the only sign of it, and it never takes
 focus. The setting follows the real login item: remove the item in the system's startup settings and
 the switch shows off. The item is a `Berth` value in
@@ -690,6 +690,11 @@ The Settings page no longer includes Diagnostics or an option to send reports to
 Existing `diagnostics.send` values in `settings.json` remain readable for compatibility but
 no longer have any effect. The native local report APIs remain available and do not send
 the report anywhere.
+
+The App settings page also includes a desktop-only button to reopen the Welcome page.
+Settings are organized into four navigation groups (Workspace, Agents & Automation,
+Integrations & Access, and Team & System) while preserving all existing category IDs and
+configuration key names.
 
 ### Voice
 

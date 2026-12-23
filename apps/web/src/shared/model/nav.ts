@@ -11,6 +11,7 @@ export type View =
 
 export const view = ref<View>({ kind: 'agents' });
 export const requestedSettingsCategory = ref<string | null>(null);
+export const requestedSettingsSection = ref<string | null>(null);
 
 export const viewBeforeSettings = ref<View | null>(null);
 
@@ -27,7 +28,14 @@ export function leaveSettings(): Promise<void> {
   return navigate(back && back.kind !== 'settings' ? back : { kind: 'agents' });
 }
 
-export function openSettings(category?: string): void {
-  requestedSettingsCategory.value = category ?? null;
+export function openSettings(category?: string, sectionId?: string): void {
+  if (category) {
+    const [targetCategory, hash] = category.split('#');
+    requestedSettingsCategory.value = targetCategory || null;
+    requestedSettingsSection.value = (sectionId ?? hash)?.replace(/^#/, '') || null;
+  } else {
+    requestedSettingsCategory.value = null;
+    requestedSettingsSection.value = sectionId?.replace(/^#/, '') || null;
+  }
   if (view.value.kind !== 'settings') void navigate({ kind: 'settings' });
 }

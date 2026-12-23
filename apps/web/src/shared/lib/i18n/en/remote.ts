@@ -37,7 +37,7 @@ export const remote = {
   panel: {
     warningTitle: 'Remote access gives full terminal control',
     warning: 'A paired device can type into every session, run commands and read files in your worktrees. Traffic is plain HTTP: prefer Tailscale, which encrypts it, and never expose the port to the internet.',
-    off: 'Remote access is off. Turn it on below to get a pairing link.',
+    off: 'Remote access is off. Turn it on above to get a pairing link.',
     starting: 'Starting the server…',
     running: 'Server is running',
     addresses: 'Addresses',
