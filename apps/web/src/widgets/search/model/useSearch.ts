@@ -1,12 +1,14 @@
 import { computed, shallowRef, watch, type Ref } from 'vue';
-import { isSearchableMessageQuery, useLoadedChannelMessages, type ConversationHit } from '../../../entities/session';
+import { isSearchableMessageQuery, useBerth, useLoadedChannelMessages, useOpenWorkspace, useSessionDock, type ConversationHit, type WorktreeNode } from '../../../entities/session';
 import { quickItems, useWorkTree, type QuickItem } from '../../../features/work-tree';
 import { readContext } from '../../../shared/lib/commands/context';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { isAvailable, listActions, recentActionIds } from '../../../shared/lib/commands/registry';
 import type { Context } from '../../../shared/lib/commands/when';
 import { t } from '../../../shared/lib/i18n/i18n';
-import type { MarkdownEntry } from '../../../shared/lib/markdownFiles';
+import { listWorktreeMarkdown, type MarkdownEntry } from '../../../shared/lib/markdownFiles';
+import { useDock } from '../../../shared/model/dock';
+import { searchFocus } from './panel';
 import { rank, tierOf, wordsOf, type MatchTier } from './rank';
 import { KINDS, SCOPE_KINDS, entityKindOf, type ConversationRow, type SearchAction, type SearchGroup, type SearchKind, type SearchRow, type SearchScope } from './rows';
 import { useOpener } from './useOpener';
@@ -17,14 +19,15 @@ type SearchOptions = {
   scope: Ref<SearchScope>;
   limit: (kind: SearchKind) => number;
   browse?: boolean;
-  files?: Ref<readonly MarkdownEntry[]>;
   context?: Context;
   excludeActions?: readonly string[];
 };
 
 const ARCHIVED_KINDS = new Set(['archived', 'archived-external']);
+const SCOPES: readonly SearchScope[] = ['all', ...SCOPE_KINDS];
 const GROUP_PRIORITY: readonly SearchKind[] = ['actions', 'sessions', 'mr', 'tasks', 'files', 'messages', 'channels'];
 const SESSION_PRIORITY: Readonly<Record<string, number>> = { session: 3, external: 2, 'ended-session': 1, archived: 0, 'archived-external': 0 };
+const lastWorktreeId = shallowRef<string | null>(null);
 
 const groupPriorityOf = (kind: SearchKind): number => GROUP_PRIORITY.indexOf(kind);
 
@@ -54,11 +57,72 @@ const conversationKeyOf = (conversation: ConversationHit): string => `${conversa
 
 export function useSearch(options: SearchOptions) {
   const { query, scope } = options;
+  const berth = useBerth();
+  const dock = useDock();
+  const sessionDock = useSessionDock();
+  const openWorkspace = useOpenWorkspace();
   const { all } = useWorkTree();
   const loadedChannels = useLoadedChannelMessages();
+  const loadedFiles = shallowRef<readonly MarkdownEntry[]>([]);
   const actionContext = computed<Context>(() => options.context ?? readContext(null));
   const excludedActions = computed(() => new Set(options.excludeActions ?? []));
-  const opener = useOpener(() => words.value, () => actionContext.value);
+
+  watch(
+    sessionDock.activeWorktree,
+    (worktree) => {
+      if (worktree) lastWorktreeId.value = worktree.id;
+    },
+    { immediate: true },
+  );
+
+  const findTreeWorktree = (id: string | null | undefined): WorktreeNode | null => {
+    if (!id) return null;
+    for (const workspace of berth?.tree.value ?? []) {
+      for (const project of workspace.projects) {
+        for (const worktree of project.worktrees) {
+          if (worktree.id === id) return worktree;
+        }
+      }
+    }
+    return null;
+  };
+
+  const targetWorktree = computed<WorktreeNode | null>(() => {
+    if (sessionDock.activeWorktree.value) return sessionDock.activeWorktree.value;
+    const remembered = findTreeWorktree(lastWorktreeId.value);
+    if (remembered) return remembered;
+    for (const panelId of [...dock.shown.value, ...dock.openPanelIds.value]) {
+      const fromPanel = findTreeWorktree(sessionDock.paths.value.get(panelId)?.worktree.id);
+      if (fromPanel) return fromPanel;
+    }
+    const tree = berth?.tree.value ?? [];
+    const workspace = tree.find((entry) => entry.id === openWorkspace.value) ?? tree[0];
+    const project = workspace?.projects[0];
+    return project?.worktrees.find((entry) => entry.main) ?? project?.worktrees[0] ?? null;
+  });
+
+  watch(
+    [() => targetWorktree.value?.path ?? null, searchFocus],
+    async ([path]) => {
+      if (!path) {
+        loadedFiles.value = [];
+        return;
+      }
+      try {
+        const next = await listWorktreeMarkdown(path);
+        if (targetWorktree.value?.path === path) loadedFiles.value = next;
+      } catch {
+        if (targetWorktree.value?.path === path) loadedFiles.value = [];
+      }
+    },
+    { immediate: true },
+  );
+
+  const opener = useOpener(
+    () => words.value,
+    () => actionContext.value,
+    () => targetWorktree.value?.id,
+  );
   const expanded = shallowRef<ReadonlySet<SearchKind>>(new Set());
 
   const text = computed(() => query.value.trim());
@@ -66,6 +130,7 @@ export function useSearch(options: SearchOptions) {
   const normalizedQuery = computed(() => words.value.join(' '));
   watch([text, scope], () => (expanded.value = new Set()));
   const wantsMessages = computed(() => scope.value === 'all' || scope.value === 'sessions' || scope.value === 'messages');
+  const openChannelsOnly = computed(() => scope.value === 'channels');
   const transcripts = useTranscriptSearch(query);
   const items = computed(() => withoutPlaceholder(quickItems(all.value, true)));
   const hasText = computed(() => text.value.length > 0);
@@ -89,8 +154,8 @@ export function useSearch(options: SearchOptions) {
   });
 
   const fileRows = computed<SearchRow[]>(() => {
-    if (!hasText.value || scope.value !== 'all') return [];
-    return rank(words.value, options.files?.value ?? [], (file) => ({ text: file.rel, title: file.name, at: 0 })).map(({ item: file }) => ({ id: `file:${file.path}`, kind: 'files', file }));
+    if (!hasText.value && !(options.browse && scope.value === 'files')) return [];
+    return rank(words.value, loadedFiles.value, (file) => ({ text: file.rel, title: file.name, at: 0 })).map(({ item: file }) => ({ id: `file:${file.path}`, kind: 'files', file }));
   });
 
   const actions = computed<readonly SearchAction[]>(() => {
@@ -107,7 +172,7 @@ export function useSearch(options: SearchOptions) {
   });
 
   const actionRows = computed<SearchRow[]>(() => {
-    if (!hasText.value || (scope.value !== 'all' && scope.value !== 'actions')) return [];
+    if (!hasText.value && !(options.browse && scope.value === 'actions')) return [];
     const recent = recentActionIds.value;
     const recency = (id: string) => {
       const at = recent.indexOf(id);
@@ -122,7 +187,7 @@ export function useSearch(options: SearchOptions) {
   });
 
   const channelRows = computed<SearchRow[]>(() => {
-    if (!hasText.value) return [];
+    if (!hasText.value && !(options.browse && scope.value === 'channels')) return [];
     return rank(words.value, loadedChannels.value, (message) => ({ text: `${message.content} ${message.authorName} ${message.channel}`, title: message.channel, at: message.createdAt })).map(({ item: message }) => ({
       id: `channel:${message.channel}:${message.seq}`,
       kind: 'channels',
@@ -151,6 +216,22 @@ export function useSearch(options: SearchOptions) {
     if (id === 'messages' && transcripts.result.value === null) return undefined;
     return counts.value[id];
   }
+
+  const scopeOptions = computed(() =>
+    SCOPES.map((id) => ({
+      value: id,
+      label: t(`search.scope.${id}`),
+      count: chipCount(id),
+      title: id === 'channels' ? t('search.openChannelsOnly') : undefined,
+    })).filter((option) => option.count !== 0 || option.value === 'all' || option.value === scope.value),
+  );
+
+  const scopeModel = computed<string>({
+    get: () => scope.value,
+    set: (value: string) => {
+      scope.value = SCOPES.find((id) => id === value) ?? 'all';
+    },
+  });
 
   const capped = (kind: SearchKind, rows: readonly SearchRow[]) => (expanded.value.has(kind) ? rows : rows.slice(0, options.limit(kind)));
 
@@ -226,18 +307,24 @@ export function useSearch(options: SearchOptions) {
 
   return {
     text,
-    chipCount,
+    scopeOptions,
+    scopeModel,
     total,
     groups,
     rows,
     tooShort,
+    openChannelsOnly,
     searching: waiting,
     nothing,
     progress,
     messageError,
     retryMessages: transcripts.retry,
     showAll,
-    groupLabel: (group: SearchGroup): string => (group.folded ? t('search.otherConversations') : t(`search.scope.${group.kind}`)),
+    groupLabel: (group: SearchGroup): string => {
+      if (group.folded) return t('search.otherConversations');
+      if (group.kind === 'channels') return t('search.channelsGroup');
+      return t(`search.scope.${group.kind}`);
+    },
     foldedInto: (row: SearchRow): ConversationRow | undefined => (scope.value === 'messages' ? undefined : folds.value.into.get(row.id)),
     choose,
     hitTitle: opener.hitTitle,

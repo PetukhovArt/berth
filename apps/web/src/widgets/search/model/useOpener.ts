@@ -15,7 +15,7 @@ const conversationKeyOfAgent = (agent: { id: string; kind: AgentKind; backend?: 
   return agent.session_id ? `${agent.kind}:${agent.session_id}` : null;
 };
 
-export function useOpener(words: () => readonly string[], context?: () => Context) {
+export function useOpener(words: () => readonly string[], context?: () => Context, fallbackWorktreeId?: () => string | undefined) {
   const berth = useBerth();
   const external = useExternalSessions();
   const dock = useSessionDock();
@@ -78,7 +78,7 @@ export function useOpener(words: () => readonly string[], context?: () => Contex
   function open(row: SearchRow, messageKey?: string) {
     if (row.kind === 'channels') openChannel(row.message.channel);
     else if (row.kind === 'messages') openConversation(row.conversation, messageKey);
-    else if (row.kind === 'files') dock.openFile(row.file.path, { worktreeId: dock.activeWorktree.value?.id });
+    else if (row.kind === 'files') dock.openFile(row.file.path, { worktreeId: dock.activeWorktree.value?.id ?? fallbackWorktreeId?.() });
     else if (row.kind === 'actions') runAction(row.action.id, context?.());
     else if (row.entry.node.kind === 'archived') {
       const conversation = conversationOfArchived(row.entry.node);

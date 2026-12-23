@@ -1,14 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, shallowRef, useTemplateRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue';
 import { ArrowRight } from '../../../shared/ui/icons';
+import { VChipGroup } from '../../../shared/ui/kit';
 import { readContext } from '../../../shared/lib/commands/context';
 import { runAction } from '../../../shared/lib/commands/registry';
 import { usePickerList } from '../../../shared/lib/usePickerList';
-import { listWorktreeMarkdown, type MarkdownEntry } from '../../../shared/lib/markdownFiles';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import PalettePanel from '../../../shared/ui/PalettePanel.vue';
 import UiInput from '../../../shared/ui/UiInput.vue';
-import { useSessionDock } from '../../../entities/session';
 import { openSearch } from '../model/panel';
 import type { SearchKind, SearchRow, SearchScope } from '../model/rows';
 import { useSearch } from '../model/useSearch';
@@ -21,25 +20,42 @@ type PaletteItem = SearchRow | { id: string; kind: 'all' };
 const SESSION_LIMIT = 8;
 const GROUP_LIMIT = 5;
 const ALL: PaletteItem = { id: 'all', kind: 'all' };
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 const TESTIDS = { sessions: 'quick-switcher-item', mr: 'quick-switcher-item', tasks: 'quick-switcher-item', files: 'quick-switcher-file', actions: 'quick-switcher-action', channels: 'quick-switcher-message', messages: 'quick-switcher-transcript' } as const;
 
 const emit = defineEmits<{ close: [] }>();
 
 const { t, formatNumber } = useI18n();
-const { activeWorktree } = useSessionDock();
-const input = useTemplateRef<HTMLInputElement>('input');
+const input = useTemplateRef<{ focus: () => void }>('input');
 const list = useTemplateRef<HTMLElement>('list');
 const query = shallowRef('');
 const scope = shallowRef<SearchScope>('all');
-const files = shallowRef<readonly MarkdownEntry[]>([]);
-const context = readContext(document.activeElement);
+const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+const context = readContext(previousFocus);
+let shouldRestoreFocus = true;
 
-const search = useSearch({ query, scope, files, context, excludeActions: ['agents.quickOpen'], browse: true, limit: (kind: SearchKind) => (kind === 'sessions' ? SESSION_LIMIT : GROUP_LIMIT) });
-const { text, groups, rows } = search;
+const search = useSearch({ query, scope, context, excludeActions: ['agents.quickOpen'], browse: true, limit: (kind: SearchKind) => (kind === 'sessions' ? SESSION_LIMIT : GROUP_LIMIT) });
+const { text, groups, rows, scopeOptions, scopeModel } = search;
 
 const showAll = computed(() => text.value.length > 0 && search.total.value > 0);
 const results = computed<readonly PaletteItem[]>(() => (showAll.value ? [...rows.value, ALL] : rows.value));
 const positions = computed(() => new Map(results.value.map((item, at) => [item.id, at])));
+
+function restoreFocus() {
+  if (!shouldRestoreFocus) return;
+  shouldRestoreFocus = false;
+  if (previousFocus && previousFocus.isConnected) {
+    void nextTick(() => {
+      if (previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
+    });
+  }
+}
+
+function close(restore: boolean) {
+  if (!restore) shouldRestoreFocus = false;
+  else restoreFocus();
+  emit('close');
+}
 
 function clear() {
   query.value = '';
@@ -48,7 +64,7 @@ function clear() {
 
 function openAll() {
   const typed = text.value;
-  emit('close');
+  close(false);
   openSearch(typed);
 }
 
@@ -59,40 +75,81 @@ function choose(item: PaletteItem | undefined, messageKey?: string) {
     return;
   }
   if (item.kind === 'actions') {
-    emit('close');
+    close(false);
     void nextTick(() => runAction(item.action.id, context));
     return;
   }
-  if (search.choose(item, messageKey)) emit('close');
+  if (search.choose(item, messageKey)) close(false);
+}
+
+function dialogElement(): HTMLElement | null {
+  return list.value?.closest<HTMLElement>('[role="dialog"]') ?? null;
+}
+
+function focusableElements(dialog: HTMLElement): HTMLElement[] {
+  return [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (element) => element.getClientRects().length > 0 && !element.hasAttribute('inert') && !element.closest('[inert]'),
+  );
+}
+
+function trapFocusIn(event: FocusEvent) {
+  const dialog = dialogElement();
+  if (!dialog || !(event.target instanceof Node) || dialog.contains(event.target)) return;
+  const first = focusableElements(dialog)[0];
+  if (first) first.focus({ preventScroll: true });
+  else input.value?.focus();
 }
 
 function onPanelKey(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    close(true);
+    return;
+  }
+  if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    const dialog = dialogElement();
+    if (!dialog) return;
+    const focusables = focusableElements(dialog);
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (!first || !last) {
+      event.preventDefault();
+      return;
+    }
+    const current = document.activeElement;
+    if (event.shiftKey) {
+      if (current === first || !dialog.contains(current)) {
+        event.preventDefault();
+        last.focus({ preventScroll: true });
+      }
+    } else if (current === last || !dialog.contains(current)) {
+      event.preventDefault();
+      first.focus({ preventScroll: true });
+    }
+    return;
+  }
   if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
   event.preventDefault();
   event.stopPropagation();
   if (text.value) openAll();
 }
 
-const { index, onKey } = usePickerList({ results, query, scope, idOf: (item) => item.id, list, choose, close: () => emit('close') });
-
-async function loadFiles() {
-  const worktree = activeWorktree.value;
-  if (!worktree) return;
-  try {
-    files.value = await listWorktreeMarkdown(worktree.path);
-  } catch {
-    files.value = [];
-  }
-}
+const { index, onKey } = usePickerList({ results, query, scope, idOf: (item) => item.id, list, choose, close: () => close(true) });
 
 onMounted(() => {
   input.value?.focus();
-  void loadFiles();
+  document.addEventListener('focusin', trapFocusIn);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener('focusin', trapFocusIn);
+  restoreFocus();
 });
 </script>
 
 <template>
-  <PalettePanel :label="t('search.title')" testid="quick-switcher" back-bar @close="emit('close')" @keydown.capture="onPanelKey">
+  <PalettePanel :label="t('search.title')" testid="quick-switcher" aria-modal="true" back-bar @close="close(true)" @keydown.capture="onPanelKey">
     <template #search>
       <UiInput
           ref="input"
@@ -106,8 +163,12 @@ onMounted(() => {
           @keydown="onKey"
         />
     </template>
+      <div class="scopes">
+        <VChipGroup v-model="scopeModel" :options="scopeOptions" :label="t('search.scopeLabel')" test-id="quick-switcher-scope" />
+      </div>
       <SearchNotes
         :too-short="search.tooShort.value"
+        :open-channels-only="search.openChannelsOnly.value"
         :searching="search.searching.value"
         :progress="search.progress.value"
         :error="search.messageError.value"
@@ -150,6 +211,11 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.scopes {
+  padding: var(--vr-space-2) var(--vr-space-3);
+  border-bottom: 1px solid var(--vr-color-border);
+}
+
 .results {
   container: search-list / inline-size;
   --all-row: calc(var(--vr-size-row) + var(--vr-space-1));

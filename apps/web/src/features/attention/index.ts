@@ -1,4 +1,4 @@
-export { initAttention, onAttention } from './model/attention';
+export { attentionToasts, initAttention, onAttention } from './model/attention';
 export { openNextNeedingYou } from './model/inbox';
 export { default as InboxSection } from './ui/InboxSection.vue';
 export { default as AttentionToasts } from './ui/AttentionToasts.vue';

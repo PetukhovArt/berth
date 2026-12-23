@@ -248,4 +248,60 @@ export const workbench = {
       closePlain: 'Close',
     },
   },
+  hints: {
+    dismiss: 'Dismiss hint',
+    worktree: {
+      title: 'Isolate parallel work in a New Worktree',
+      body: 'Start parallel tasks in a New Worktree ({key}) so two Agents in the same Project never overwrite each other’s files.',
+      bodyNoKey: 'Start parallel tasks in a New Worktree from New Session so two Agents in the same Project never overwrite each other’s files.',
+    },
+    permission: {
+      title: 'Answer permission requests from Inbox',
+      body: 'Approve or deny Agent tool requests right in Inbox, or press {key} to jump to the next Session waiting on you.',
+      bodyNoKey: 'Approve or deny Agent tool requests right in Inbox, or jump to the next Session waiting on you.',
+    },
+    changes: {
+      title: 'Review Diff and restore Checkpoints',
+      body: 'Open Diff ({key}) to inspect file edits, or use Checkpoints to restore Worktree files from any prompt without touching the branch. A Checkpoint can be skipped on error.',
+      bodyNoKey: 'Open Diff to inspect file edits, or use Checkpoints to restore Worktree files from any prompt without touching the branch. A Checkpoint can be skipped on error.',
+    },
+  },
+  gettingStarted: {
+    title: 'Getting Started',
+    lead: 'How Berth organizes parallel Agents, conversations, search, voice, phone access and team work.',
+    keys: {
+      newSession: 'New Session',
+      diff: 'Diff',
+      inboxNext: 'Next in Inbox',
+      quickOpen: 'Quick Open',
+      treeFilter: 'Tree filter',
+      dictate: 'Dictate',
+      voiceChat: 'Voice chat',
+      mute: 'Mute',
+    },
+    worktrees: {
+      title: 'Worktrees',
+      body: 'Every Session runs in a Worktree: your Project’s Root Worktree or an isolated New Worktree so parallel Agents stay off each other’s files. Prompt Checkpoints let you restore files (skipped on git error).',
+    },
+    views: {
+      title: 'Chat vs Channel vs Terminal',
+      body: 'Chat shows structured turns, file diffs and attachments. Channel is the shared stream for people, Agents, questions and approvals. Terminal attaches directly to the live PTY shell or agent CLI.',
+    },
+    search: {
+      title: 'Search & Quick Open',
+      body: 'Quick Open jumps to top matches across Sessions, merge requests, tasks, files, actions, open channels and conversation text. Search opens the full dock panel with scope chips; Tree filter narrows the sidebar in place.',
+    },
+    voice: {
+      title: 'Voice',
+      body: 'Hold to dictate into a draft, start hands-free voice conversation, or enable a wake phrase backed by local speech models in Voice settings.',
+    },
+    phone: {
+      title: 'Phone',
+      body: 'Pair your phone or browser over Tailscale or LAN in Remote access settings to check Sessions, answer Inbox prompts and send tasks while the Daemon keeps running.',
+    },
+    teamHub: {
+      title: 'Team Hub',
+      body: 'Connect a Team Hub in Settings to share Workspaces, Channels, Agent Definitions, rules, Machines and Model Access across your Organization. Solo installs run an embedded hub automatically.',
+    },
+  },
 } as const;
