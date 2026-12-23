@@ -266,8 +266,9 @@ body {
     min-height: var(--vr-size-icon-touch);
   }
 
-  :root[data-vr-viewport='phone'] :where(button, [role='button'], [role='tab'], select, .p-inputtext, .p-select, .p-multiselect, label:has(> input:is([type='checkbox'], [type='radio']))) {
-    min-height: var(--vr-size-row-touch);
+  :root[data-vr-viewport='phone'] :where(button, [role='button'], [role='combobox'], [role='tab'], select, .p-inputtext, .p-select, .p-multiselect, .p-textarea, .p-button, a.skip-link, label:has(> input:is([type='checkbox'], [type='radio']))) {
+    box-sizing: border-box;
+    min-height: var(--vr-size-touch);
   }
 
   :root[data-vr-viewport='phone'] .p-select.vr-wrap-select .p-select-label {
@@ -296,7 +297,9 @@ body {
   }
 
   :root[data-vr-viewport='phone'] .p-button-icon-only {
-    min-width: var(--vr-size-row-touch);
+    box-sizing: border-box;
+    min-width: var(--vr-size-touch);
+    min-height: var(--vr-size-touch);
   }
 
   :root[data-vr-viewport='phone'] :where(.p-menu-item-link, .p-tieredmenu-item-link, .p-contextmenu-item-link) {

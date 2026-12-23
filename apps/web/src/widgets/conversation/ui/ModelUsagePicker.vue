@@ -1825,12 +1825,12 @@ function onDragEnd(event: PointerEvent) {
 
 .tier-max {
   background: color-mix(in srgb, var(--vr-status-feedback) 16%, transparent);
-  color: var(--vr-status-feedback);
+  color: var(--vr-color-text);
 }
 
 .tier-pro {
-  background: color-mix(in srgb, var(--vr-color-accent) 16%, transparent);
-  color: var(--vr-color-link);
+  background: color-mix(in srgb, var(--vr-color-accent) 12%, transparent);
+  color: var(--vr-color-text);
 }
 
 .tier-balanced {
@@ -1840,7 +1840,7 @@ function onDragEnd(event: PointerEvent) {
 
 .tier-fast {
   background: color-mix(in srgb, var(--vr-color-success) 16%, transparent);
-  color: var(--vr-color-success);
+  color: var(--vr-color-text);
 }
 
 .tier-role {
@@ -2577,8 +2577,9 @@ function onDragEnd(event: PointerEvent) {
   font-weight: 600;
 }
 
-.sheet-model-row.selected .sheet-model-name {
-  color: var(--vr-color-link);
+.sheet-model-row.selected .sheet-model-name,
+.sheet-model-row.selected .sheet-model-sub {
+  color: var(--vr-color-text);
 }
 
 .sheet-model-sub {
@@ -2638,9 +2639,9 @@ function onDragEnd(event: PointerEvent) {
 }
 
 .sheet-seg-btn[aria-pressed='true'] {
-  border-color: var(--vr-color-focus);
-  background: color-mix(in srgb, var(--vr-color-accent) 14%, transparent);
-  color: var(--vr-color-link);
+  border-color: var(--vr-color-accent);
+  background: var(--vr-color-accent);
+  color: var(--vr-color-accent-contrast);
 }
 
 .sheet-foot {

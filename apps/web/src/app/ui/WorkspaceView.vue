@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch, watchPostEffect } from 'vue';
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch, watchPostEffect } from 'vue';
 import { isFirstRun, useLaunch } from '../../widgets/first-run';
 import { t } from '../../shared/lib/i18n/i18n';
 import { useBerth, useChannelUnread } from '../../entities/session';
@@ -16,7 +16,7 @@ import { useIsPhone } from '../../shared/ui/kit';
 import { DrawerSessions, Sidebar } from '../../widgets/project-tree';
 import { TitleBar, WorkspaceConsole } from '../../widgets/title-bar';
 import { ChangesDialog, ReleaseDialog, UpdateDialog } from '../../features/update';
-import { view, viewBeforeSettings, type View } from '../../shared/model/nav';
+import { openSettings, resolveSettingsHash, view, viewBeforeSettings, type View } from '../../shared/model/nav';
 import { settingsPreview } from '../../shared/model/settingsPreview';
 import { firstRunActive, firstRunOpen, openFirstRun } from '../../shared/model/firstRun';
 import { WorkspaceSwitcher } from '../../features/manage-workspace';
@@ -100,6 +100,14 @@ try {
 } catch {
   view.value = { kind: 'agents' };
 }
+function applySettingsHash() {
+  const target = resolveSettingsHash(window.location.hash, isDesktop && !mobile.value);
+  if (!target) return;
+  openSettings(target.category, target.section ?? undefined);
+}
+applySettingsHash();
+onMounted(() => window.addEventListener('hashchange', applySettingsHash));
+onUnmounted(() => window.removeEventListener('hashchange', applySettingsHash));
 watch(
   view,
   (value) => {
@@ -170,6 +178,9 @@ watch(
   top: var(--vr-space-2);
   left: var(--vr-space-2);
   z-index: var(--vr-z-modal);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--vr-size-control);
   padding: var(--vr-space-2) var(--vr-space-3);
   border-radius: var(--vr-radius-md);
   background: var(--vr-color-surface-raised);

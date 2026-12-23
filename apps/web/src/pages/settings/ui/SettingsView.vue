@@ -13,7 +13,7 @@ import BackBar from '../../../shared/ui/BackBar.vue';
 import SettingField from '../../../shared/ui/SettingField.vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { withViewTransition } from '../../../shared/ui/motion/motion';
-import { leaveSettings, requestedSettingsCategory, requestedSettingsSection, viewBeforeSettings } from '../../../shared/model/nav';
+import { categoryForSettingsSection, leaveSettings, requestedSettingsCategory, requestedSettingsSection, viewBeforeSettings } from '../../../shared/model/nav';
 import { dismissFirstRun, reopenFirstRun } from '../../../shared/model/firstRun';
 import { selectSettingsPreview, settingsPreview } from '../../../shared/model/settingsPreview';
 import { useDock } from '../../../shared/model/dock';
@@ -256,11 +256,21 @@ function openRulesView() {
   void leaveSettings().then(() => openRules());
 }
 
+function resolveCategoryForSection(sectionId: string): CategoryId | null {
+  const owner = categoryForSettingsSection(sectionId);
+  if (!owner) return null;
+  const entry = visibleCategories.value.find((item) => item.id === owner);
+  return entry ? entry.id : null;
+}
+
 async function focusSection(sectionId: string) {
   await nextTick();
   const root = contentEl.value;
   if (!root) return;
-  const target = root.querySelector<HTMLElement>(`[id="settings-section-${sectionId}"], [data-section="${sectionId}"]`);
+  const byId = document.getElementById(`settings-section-${sectionId}`);
+  const target = byId && root.contains(byId)
+    ? byId
+    : [...root.querySelectorAll<HTMLElement>('[data-section]')].find((el) => el.dataset.section === sectionId) ?? null;
   if (!target) return;
   if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
   target.scrollIntoView({ behavior: isMotionEnabled() ? 'smooth' : 'auto', block: 'start' });
@@ -273,35 +283,54 @@ watch(
     if (!id && !section) return;
     requestedSettingsCategory.value = null;
     requestedSettingsSection.value = null;
-    if (id) {
-      const entry = visibleCategories.value.find((item) => item.id === id);
-      if (entry) applyCategory(entry.id);
-    }
+    const targetCategory = id
+      ? (visibleCategories.value.find((item) => item.id === id)?.id ?? null)
+      : section
+        ? resolveCategoryForSection(section)
+        : null;
+    if (targetCategory) applyCategory(targetCategory);
     if (section) void focusSection(section);
   },
   { immediate: true },
 );
 
 function onSearchKey(event: KeyboardEvent) {
-  if (event.key === 'Escape') query.value = '';
+  if (event.key !== 'Escape' || event.isComposing) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (query.value) {
+    query.value = '';
+    return;
+  }
+  if (event.target instanceof HTMLElement) event.target.blur();
+  void leaveSettings();
 }
 
 const dock = useDock();
-const backLabel = computed(() => {
+const backTarget = computed(() => {
   const back = viewBeforeSettings.value;
   if (back?.kind === 'jira') return t('shell.nav.jira');
   if (back?.kind === 'confluence') return t('shell.nav.confluence');
-  return dock.activeTitle.value || t('common.back');
+  return dock.activeTitle.value || '';
 });
+const backButtonText = computed(() => backTarget.value || t('common.back'));
+const backAriaLabel = computed(() => (backTarget.value ? t('settings.backTo', { name: backTarget.value }) : t('common.back')));
 
 const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .cm-editor';
 const OPEN_OVERLAY = '[role="dialog"], [role="menu"], .p-overlay-mask, .p-popover, .p-select-overlay, .p-multiselect-overlay, .p-contextmenu';
+
+function hasOpenOverlay(): boolean {
+  return [...document.querySelectorAll(OPEN_OVERLAY)].some((overlay) => {
+    if (overlay.closest('[inert], [aria-hidden="true"]')) return false;
+    return overlay.getClientRects().length > 0 && getComputedStyle(overlay).visibility !== 'hidden';
+  });
+}
 
 function onEscape(event: KeyboardEvent) {
   if (dialogPreview.value) return;
   if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
   if (event.target instanceof Element && event.target.closest(EDITABLE)) return;
-  if ([...document.querySelectorAll(OPEN_OVERLAY)].some((overlay) => overlay.getClientRects().length > 0)) return;
+  if (hasOpenOverlay()) return;
   void leaveSettings();
 }
 
@@ -323,17 +352,17 @@ function onShellVisibility(visible: boolean) {
     <header class="header vr-toolbar vr-master-only">
       <VButton
         v-if="!dialogPreview"
-        v-tooltip="t('settings.backTo', { name: backLabel })"
+        v-tooltip="backAriaLabel"
         class="back"
         size="small"
         text
         severity="secondary"
-        :aria-label="t('settings.backTo', { name: backLabel })"
+        :aria-label="backAriaLabel"
         data-testid="settings-back"
         @click="leaveSettings()"
       >
         <ArrowLeft :size="14" />
-        <span v-if="!phone" class="back-label vr-truncate">{{ backLabel }}</span>
+        <span v-if="!phone" class="back-label vr-truncate">{{ backButtonText }}</span>
       </VButton>
       <span v-if="!dialogPreview && !phone" class="divider" role="separator" aria-orientation="vertical" />
       <h1 class="vr-wide-only"><SlidersHorizontal :size="16" />{{ t('settings.title') }}</h1>
@@ -363,7 +392,7 @@ function onShellVisibility(visible: boolean) {
       <VIconButton
         v-if="dialogPreview"
         class="preview-close"
-        :label="t('settings.backTo', { name: backLabel })"
+        :label="backAriaLabel"
         data-testid="settings-back"
         @click="leaveSettings()"
       >
@@ -717,7 +746,7 @@ h1 {
   padding: 0 16px;
   border-radius: 0;
   background: transparent;
-  font: 400 max(16px, 1.05rem)/1.4 system-ui, sans-serif;
+  font: 400 max(16px, 1.05rem)/1.4 var(--vr-font-family);
 }
 .categories .category:active { background: var(--vr-color-nav-active); }
 .category + .category { border-top: 1px solid var(--vr-color-border); }

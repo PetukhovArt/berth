@@ -1214,7 +1214,7 @@ onDeactivated(() => {
 .composer[data-phone] .inference :deep(.picker-chevron) { display: none; }
 .composer[data-phone] .composer-controls .voice-actions { gap: 4px; }
 .composer[data-phone] .composer-controls {
-  --phone-action: 40px;
+  --phone-action: var(--vr-size-touch);
   position: relative;
   display: grid;
   grid-template-columns: var(--phone-action) minmax(0, 1fr) auto;
@@ -1251,12 +1251,7 @@ onDeactivated(() => {
   border-radius: var(--vr-radius-full);
 }
 .composer[data-phone] .inference :deep(.picker),
-.composer[data-phone] .inference :deep(.unavailable-option) { min-height: 36px; padding-inline: 7px; border-radius: var(--vr-radius-full); }
-@container voice-composer (width >= 360px) {
-  .composer[data-phone] .composer-controls { --phone-action: var(--vr-size-touch); }
-  .composer[data-phone] .inference :deep(.picker),
-  .composer[data-phone] .inference :deep(.unavailable-option) { min-height: var(--phone-action); }
-}
+.composer[data-phone] .inference :deep(.unavailable-option) { min-height: var(--phone-action); padding-inline: 7px; border-radius: var(--vr-radius-full); }
 .composer[data-phone] .model-slot { flex: 1 1 0; min-width: 0; }
 .composer[data-phone] .effort-slot { max-width: min(58%, 8em); }
 .composer[data-phone] .more { grid-area: 1 / 3; justify-self: end; align-self: start; z-index: 1; }
@@ -1295,9 +1290,6 @@ onDeactivated(() => {
 }
 .tools-context { display: flex; align-items: center; gap: var(--vr-space-1); color: var(--vr-color-text-muted); grid-column: 1 / -1; grid-row: 3; margin-top: var(--vr-space-1); }
 .tools-panel .permission { grid-column: 1 / -1; grid-row: 5; justify-self: start; }
-@container voice-composer (width < 340px) {
-  .composer[data-phone] .composer-controls { --phone-action: 36px; }
-}
 @container voice-composer (width < 400px) {
   .composer[data-phone] .inference :deep(.picker) { gap: 2px; padding-inline: 3px; }
   .composer[data-phone] .inference :deep(.picker-effort) { min-width: var(--vr-size-touch); }

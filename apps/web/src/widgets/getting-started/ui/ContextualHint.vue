@@ -49,8 +49,7 @@ function preventFocusSteal(event: MouseEvent) {
           size="small"
           :label="t('workbench.gettingStarted.title')"
           data-testid="contextual-hint-guide"
-          @mousedown="preventFocusSteal"
-          @click="openGettingStarted"
+          @click="openGettingStarted($event.currentTarget)"
         />
       </div>
     </aside>
@@ -82,6 +81,15 @@ function preventFocusSteal(event: MouseEvent) {
   inset-block-start: calc(var(--vr-size-row) + var(--vr-space-2));
   inset-inline-end: var(--vr-space-3);
   width: calc(100% - 2 * var(--vr-space-3));
+}
+
+.hint.phone .dismiss {
+  min-width: var(--vr-size-touch);
+  min-height: var(--vr-size-touch);
+}
+
+.hint.phone .guide {
+  min-height: var(--vr-size-touch);
 }
 
 .top {

@@ -74,7 +74,7 @@ function endSwipe(event: TouchEvent) {
   min-height: 0;
   gap: var(--vr-space-2);
   padding: 12px 12px calc(var(--vr-safe-bottom) + 12px);
-  font-family: system-ui, sans-serif;
+  font-family: var(--vr-font-family);
 }
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   .phone-drawer {

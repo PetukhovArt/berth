@@ -124,6 +124,12 @@ function finishAdding() {
   align-self: flex-start;
   min-height: var(--vr-size-touch);
   max-width: 100%;
+  color: var(--vr-color-text);
+}
+
+.switcher.drawer-switcher .name,
+.switcher.drawer-switcher .mark {
+  color: var(--vr-color-text);
 }
 
 .drawer-menu {
