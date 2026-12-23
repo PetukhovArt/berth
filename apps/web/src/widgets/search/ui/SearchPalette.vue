@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue';
 import { ArrowRight } from '../../../shared/ui/icons';
 import { VChipGroup } from '../../../shared/ui/kit';
-import { paletteOpen, palettePreviousFocus, readContext } from '../../../shared/lib/commands/context';
+import { paletteOpen, palettePreviousFocus, readContext, resolvePaletteOpener } from '../../../shared/lib/commands/context';
 import { runAction } from '../../../shared/lib/commands/registry';
 import { usePickerList } from '../../../shared/lib/usePickerList';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
@@ -30,9 +30,10 @@ const input = useTemplateRef<{ focus: () => void }>('input');
 const list = useTemplateRef<HTMLElement>('list');
 const query = shallowRef('');
 const scope = shallowRef<SearchScope>('all');
-const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+const previousFocus = resolvePaletteOpener(document.activeElement);
 const context = readContext(previousFocus);
 let shouldRestoreFocus = true;
+if (!paletteOpen.value && previousFocus) palettePreviousFocus.value = previousFocus;
 
 const search = useSearch({ query, scope, context, excludeActions: ['agents.quickOpen'], browse: true, limit: (kind: SearchKind) => (kind === 'sessions' ? SESSION_LIMIT : GROUP_LIMIT) });
 const { text, groups, rows, scopeOptions, scopeModel } = search;
@@ -44,6 +45,7 @@ const positions = computed(() => new Map(results.value.map((item, at) => [item.i
 function restoreFocus() {
   if (!shouldRestoreFocus) return;
   shouldRestoreFocus = false;
+  if (!paletteOpen.value && palettePreviousFocus.value === previousFocus) palettePreviousFocus.value = null;
   if (previousFocus && previousFocus.isConnected) {
     void nextTick(() => {
       if (previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
@@ -51,9 +53,12 @@ function restoreFocus() {
   }
 }
 
-function close(restore: boolean) {
+function close(restore: boolean, keepOpener = false) {
   if (!restore) shouldRestoreFocus = false;
   else restoreFocus();
+  if (!keepOpener && !paletteOpen.value && palettePreviousFocus.value === previousFocus) {
+    palettePreviousFocus.value = null;
+  }
   emit('close');
 }
 
@@ -76,7 +81,7 @@ function choose(item: PaletteItem | undefined, messageKey?: string) {
   }
   if (item.kind === 'actions') {
     palettePreviousFocus.value = previousFocus;
-    close(false);
+    close(false, true);
     void nextTick(() => {
       try {
         runAction(item.action.id, context);
@@ -110,7 +115,7 @@ function trapFocusIn(event: FocusEvent) {
 }
 
 watch(paletteOpen, (open) => {
-  if (open) close(false);
+  if (open) close(false, true);
 });
 
 function onPanelKey(event: KeyboardEvent) {
@@ -152,7 +157,7 @@ const { index, onKey } = usePickerList({ results, query, scope, idOf: (item) => 
 
 onMounted(() => {
   if (paletteOpen.value) {
-    close(false);
+    close(false, true);
     return;
   }
   input.value?.focus();

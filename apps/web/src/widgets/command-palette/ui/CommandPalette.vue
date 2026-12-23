@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, shallowRef, useTemplateRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import PalettePanel from '../../../shared/ui/PalettePanel.vue';
-import { paletteOpen, palettePreviousFocus, readContext } from '../../../shared/lib/commands/context';
+import { paletteOpen, palettePreviousFocus, readContext, resolvePaletteOpener } from '../../../shared/lib/commands/context';
 import { fuzzyScore } from '../../../shared/lib/fuzzy';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { usePickerList } from '../../../shared/lib/usePickerList';
@@ -13,8 +13,10 @@ const { t } = useI18n();
 const input = useTemplateRef<HTMLInputElement>('input');
 const list = useTemplateRef<HTMLElement>('list');
 const query = shallowRef('');
-const previousFocus = document.activeElement;
+const previousFocus = resolvePaletteOpener(document.activeElement);
 const context = readContext(previousFocus);
+let handingOff = false;
+if (previousFocus) palettePreviousFocus.value = previousFocus;
 
 const available = computed(() => listActions().filter((action) => isAvailable(action, context)));
 
@@ -35,19 +37,19 @@ const results = computed<readonly Action[]>(() => {
 
 function close(restoreFocus: boolean) {
   paletteOpen.value = false;
-  if (restoreFocus && previousFocus instanceof HTMLElement && previousFocus.isConnected) void nextTick(() => previousFocus.focus());
+  if (restoreFocus && previousFocus?.isConnected) void nextTick(() => previousFocus.focus({ preventScroll: true }));
 }
 
 function choose(action: Action | undefined) {
   if (!action) return;
-  const opener = previousFocus instanceof HTMLElement ? previousFocus : null;
-  palettePreviousFocus.value = opener;
+  handingOff = true;
+  palettePreviousFocus.value = previousFocus;
   close(false);
   void nextTick(() => {
     try {
       runAction(action.id);
     } finally {
-      if (palettePreviousFocus.value === opener) palettePreviousFocus.value = null;
+      if (palettePreviousFocus.value === previousFocus) palettePreviousFocus.value = null;
     }
   });
 }
@@ -55,6 +57,9 @@ function choose(action: Action | undefined) {
 const { index, onKey } = usePickerList({ results, query, list, choose, close: () => close(true) });
 
 onMounted(() => input.value?.focus());
+onBeforeUnmount(() => {
+  if (!handingOff && palettePreviousFocus.value === previousFocus) palettePreviousFocus.value = null;
+});
 </script>
 
 <template>

@@ -1,5 +1,5 @@
 export { attentionToasts, initAttention, onAttention } from './model/attention';
-export { openNextNeedingYou } from './model/inbox';
+export { openNextNeedingYou, useInbox } from './model/inbox';
 export { default as InboxSection } from './ui/InboxSection.vue';
 export { default as AttentionToasts } from './ui/AttentionToasts.vue';
 export { default as OpenChannelAction } from './ui/OpenChannelAction.vue';

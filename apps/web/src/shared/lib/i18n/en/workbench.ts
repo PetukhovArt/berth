@@ -262,8 +262,8 @@ export const workbench = {
     },
     changes: {
       title: 'Review Diff and restore Checkpoints',
-      body: 'Open Diff ({key}) to inspect file edits. When Checkpoints are enabled for this Session, you can restore earlier Worktree states from Diff unless Git cannot save a snapshot.',
-      bodyNoKey: 'Open Diff to inspect file edits. When Checkpoints are enabled for this Session, you can restore earlier Worktree states from Diff unless Git cannot save a snapshot.',
+      body: 'Open Diff ({key}) to inspect file edits. When Checkpoints are enabled for this Session, restore earlier Worktree states from Checkpoints in the Session header menu or Rewind in Chat.',
+      bodyNoKey: 'Open Diff to inspect file edits. When Checkpoints are enabled for this Session, restore earlier Worktree states from Checkpoints in the Session header menu or Rewind in Chat.',
     },
   },
   gettingStarted: {
@@ -281,7 +281,7 @@ export const workbench = {
     },
     worktrees: {
       title: 'Worktrees',
-      body: 'Every Session runs in a Worktree: your Project’s Root Worktree or an isolated New Worktree so parallel Agents stay off each other’s files. When Checkpoints are enabled for a Session, you can restore earlier states from Diff unless Git cannot save a snapshot.',
+      body: 'Every Session runs in a Worktree: your Project’s Root Worktree or an isolated New Worktree so parallel Agents stay off each other’s files. When Checkpoints are enabled for a Session, you can view changes in Diff and restore earlier turns from Checkpoints in the Session header menu or Rewind in Chat.',
     },
     views: {
       title: 'Chat vs Channel vs Terminal',

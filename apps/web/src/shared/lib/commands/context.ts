@@ -21,6 +21,22 @@ export type KeyContext = {
 export const paletteOpen = shallowRef(false);
 export const palettePreviousFocus = shallowRef<HTMLElement | null>(null);
 
+const OVERLAY_SELECTOR = '[data-testid="command-palette"], [data-testid="quick-switcher"]';
+
+function isOverlayElement(element: Element | null | undefined): boolean {
+  return Boolean(element?.closest(OVERLAY_SELECTOR));
+}
+
+function isLiveOpener(element: HTMLElement | null): element is HTMLElement {
+  return Boolean(element && element.isConnected && element !== document.body && !isOverlayElement(element));
+}
+
+export function resolvePaletteOpener(candidate: Element | null = document.activeElement): HTMLElement | null {
+  const element = candidate instanceof HTMLElement ? candidate : null;
+  if (isLiveOpener(element)) return element;
+  return isLiveOpener(palettePreviousFocus.value) ? palettePreviousFocus.value : null;
+}
+
 const phone = useIsPhone();
 const INPUT_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 
