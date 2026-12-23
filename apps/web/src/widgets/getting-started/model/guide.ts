@@ -1,12 +1,13 @@
 import { shallowRef } from 'vue';
-import { resolvePaletteOpener } from '../../../shared/lib/commands/context';
+import { consumePaletteOpener } from '../../../shared/lib/commands/context';
 
 export const gettingStartedOpen = shallowRef(false);
 
 let previousFocus: HTMLElement | null = null;
 
-export function openGettingStarted(): void {
-  previousFocus = resolvePaletteOpener(document.activeElement);
+export function openGettingStarted(opener?: EventTarget | null): void {
+  const explicit = opener instanceof HTMLElement && opener.isConnected && opener !== document.body ? opener : null;
+  previousFocus = consumePaletteOpener(explicit ?? document.activeElement);
   gettingStartedOpen.value = true;
 }
 

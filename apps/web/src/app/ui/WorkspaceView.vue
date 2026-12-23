@@ -170,6 +170,9 @@ watch(
   top: var(--vr-space-2);
   left: var(--vr-space-2);
   z-index: var(--vr-z-modal);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--vr-size-control);
   padding: var(--vr-space-2) var(--vr-space-3);
   border-radius: var(--vr-radius-md);
   background: var(--vr-color-surface-raised);

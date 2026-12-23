@@ -37,6 +37,14 @@ export function resolvePaletteOpener(candidate: Element | null = document.active
   return isLiveOpener(palettePreviousFocus.value) ? palettePreviousFocus.value : null;
 }
 
+export function consumePaletteOpener(candidate: Element | null = document.activeElement): HTMLElement | null {
+  const element = candidate instanceof HTMLElement ? candidate : null;
+  const stored = isLiveOpener(palettePreviousFocus.value) ? palettePreviousFocus.value : null;
+  palettePreviousFocus.value = null;
+  if (isLiveOpener(element)) return element;
+  return stored;
+}
+
 const phone = useIsPhone();
 const INPUT_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 
