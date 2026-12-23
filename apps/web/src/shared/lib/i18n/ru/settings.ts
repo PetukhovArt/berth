@@ -43,10 +43,12 @@ export const settings: Translation<typeof en> = {
   },
   scope: {
     client: 'Клиент',
+    host: 'Хост / общий',
     daemon: 'Демон',
     agentKind: 'Вид агента',
     workspace: 'Рабочее пространство',
     org: 'Организация',
+    orgWorkspace: 'Организация и рабочее пространство',
   },
   restartRequired: 'Нужен перезапуск',
   sections: {

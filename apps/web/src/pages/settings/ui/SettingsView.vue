@@ -14,7 +14,7 @@ import SettingField from '../../../shared/ui/SettingField.vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { withViewTransition } from '../../../shared/ui/motion/motion';
 import { leaveSettings, requestedSettingsCategory, requestedSettingsSection, viewBeforeSettings } from '../../../shared/model/nav';
-import { reopenFirstRun } from '../../../shared/model/firstRun';
+import { dismissFirstRun, reopenFirstRun } from '../../../shared/model/firstRun';
 import { selectSettingsPreview, settingsPreview } from '../../../shared/model/settingsPreview';
 import { useDock } from '../../../shared/model/dock';
 import { openRules } from '../../../entities/rule';
@@ -151,6 +151,21 @@ const remoteKeywords = computed(() => {
     for (const key of ['remote.enabled', 'remote.bind', 'remote.port', 'remote.ssh'] as const) {
       parts.push(key, t(SETTINGS[key].label), t(SETTINGS[key].description), valueTextOf(key));
     }
+    for (const key of [
+      'remote.panel.copy',
+      'remote.panel.regenerate',
+      'remote.panel.regenerateHint',
+      'remote.panel.revoke',
+      'remote.panel.addDevice',
+      'remote.panel.devices',
+      'remote.panel.clients',
+      'remote.panel.pairing',
+      'remote.panel.addresses',
+      'remote.panel.installTailscale',
+      'remote.panel.useLan',
+    ] as const) {
+      parts.push(t(key));
+    }
   }
   return parts.join(' ');
 });
@@ -176,7 +191,7 @@ const showSshMachine = computed(() => desktopClient.value && panelShown('remote'
 const showThemePalette = computed(() => panelShown('appearance', `${t('settings.category.appearance')} ${t('settings.palette.keywords')}`));
 const showDockLayout = computed(() => panelShown('appearance', `${t('settings.category.appearance')} ${t('settings.layout.keywords')}`));
 const voiceSettingKeywords = computed(() =>
-  SETTING_KEYS.filter((key) => SETTINGS[key].category === 'voice' && (isDesktop || !LOCAL_VOICE_KEYS.has(key)))
+  SETTING_KEYS.filter((key) => SETTINGS[key].category === 'voice' && (desktopClient.value || !LOCAL_VOICE_KEYS.has(key)))
     .map((key) => `${key} ${t(SETTINGS[key].label)} ${t(SETTINGS[key].description)} ${valueTextOf(key)}`)
     .join(' '),
 );
@@ -237,6 +252,7 @@ function toggleRaw() {
 }
 
 function openRulesView() {
+  dismissFirstRun();
   void leaveSettings().then(() => openRules());
 }
 
@@ -436,7 +452,7 @@ function onShellVisibility(visible: boolean) {
             <div id="settings-section-model-access" data-section="model-access" tabindex="-1" class="subsection">
               <h2 class="section-heading">
                 <span>{{ t('settings.sections.team.modelAccess') }}</span>
-                <VTag class="section-badge" :value="t('settings.scope.workspace')" severity="info" rounded />
+                <VTag class="section-badge" :value="t('settings.scope.orgWorkspace')" severity="contrast" rounded />
               </h2>
               <ModelAccessPanel />
             </div>

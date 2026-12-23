@@ -3,16 +3,23 @@ import { computed, shallowRef, useId, useTemplateRef } from 'vue';
 import { Info } from './icons';
 import { VPopover, VTag, VIconButton } from './kit';
 import { useI18n } from '../lib/i18n/i18n';
+import { hasBackend } from '../../bridge';
 import type { SettingScope } from '../config/settings/schema';
 
 const props = defineProps<{ label: string; details?: string; fieldId?: string; settingKey?: string; scope?: SettingScope; restart?: boolean }>();
 const SCOPE_SEVERITY: Record<SettingScope, 'secondary' | 'info' | 'contrast'> = {
   client: 'secondary',
+  host: 'info',
   daemon: 'info',
   agentKind: 'contrast',
   workspace: 'info',
   org: 'contrast',
+  orgWorkspace: 'contrast',
 };
+const resolvedScope = computed<SettingScope | undefined>(() => {
+  if (props.scope === 'client' && props.settingKey && hasBackend) return 'host';
+  return props.scope;
+});
 const { t } = useI18n();
 const panel = useTemplateRef<InstanceType<typeof VPopover>>('panel');
 const shown = shallowRef(false);
@@ -38,7 +45,7 @@ function close(event: KeyboardEvent) {
   <div class="setting-label">
     <label v-if="fieldId" :for="fieldId">{{ label }}</label>
     <span v-else>{{ label }}</span>
-    <VTag v-if="scope" class="badge" :value="t(`settings.scope.${scope}`)" :severity="SCOPE_SEVERITY[scope]" rounded :data-testid="settingKey ? `setting-scope-${settingKey}` : 'setting-scope'" />
+    <VTag v-if="resolvedScope" class="badge" :value="t(`settings.scope.${resolvedScope}`)" :severity="SCOPE_SEVERITY[resolvedScope]" rounded :data-testid="settingKey ? `setting-scope-${settingKey}` : 'setting-scope'" />
     <VTag v-if="restart" class="badge" :value="t('settings.restartRequired')" severity="warn" rounded :data-testid="settingKey ? `setting-restart-${settingKey}` : 'setting-restart'" />
     <VIconButton
       v-if="hint"

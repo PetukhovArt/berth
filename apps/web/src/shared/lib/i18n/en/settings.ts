@@ -40,10 +40,12 @@ export const settings = {
   },
   scope: {
     client: 'Client',
+    host: 'Host / Shared',
     daemon: 'Daemon',
     agentKind: 'Agent Kind',
     workspace: 'Workspace',
     org: 'Org',
+    orgWorkspace: 'Org & Workspace',
   },
   restartRequired: 'Restart required',
   sections: {

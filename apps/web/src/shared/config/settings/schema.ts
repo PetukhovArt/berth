@@ -5,7 +5,7 @@ import { tr, type PlainKey } from '../../lib/i18n/translate';
 
 type Category = 'factory' | 'appearance' | 'terminal' | 'sessions' | 'voice' | 'providers' | 'router' | 'internal' | 'connectors' | 'chat' | 'team' | 'remote' | 'app' | 'keymap' | 'notifications';
 export type SettingsGroupId = 'workspace' | 'agents' | 'integrations' | 'system';
-export type SettingScope = 'client' | 'daemon' | 'agentKind' | 'workspace' | 'org';
+export type SettingScope = 'client' | 'host' | 'daemon' | 'agentKind' | 'workspace' | 'org' | 'orgWorkspace';
 export type SettingSectionId = 'chat' | 'worktrees' | 'merge-requests' | 'lifecycle' | 'agents' | 'channels' | 'tasks';
 type Option = { readonly value: string; readonly label: MessageKey };
 const DEFAULT_AGENT_KIND_OPTIONS = [
