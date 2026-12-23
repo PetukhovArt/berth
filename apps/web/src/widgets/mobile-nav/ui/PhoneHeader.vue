@@ -42,7 +42,7 @@ const canCreate = computed(() => props.ready && view.value.kind === 'agents' && 
     <PhoneMenuButton class="icon" />
     <div class="identity">
       <h1 class="title vr-truncate" data-testid="phone-header-title">{{ title }}</h1>
-      <RemoteConnectionStatus v-if="remoteConnection" data-testid="phone-header-connection" />
+      <RemoteConnectionStatus v-if="remoteConnection && remoteConnection !== 'connected'" data-testid="phone-header-connection" />
       <p v-else-if="offline" class="sub vr-truncate" data-tone="offline" role="status" data-testid="phone-header-connection">{{ offline }}</p>
     </div>
     <ConnectorErrors />
