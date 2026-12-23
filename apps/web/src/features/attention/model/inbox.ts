@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
-import { attentionOf, externalTarget, urgencyOf, useBerth, useExternalSessions, useSessionDock, useSessionStates, useOpenQuestions, useOpenTeamWorkspace, useOpenWorkspace, type AttentionKind, type SessionNode, type SessionState } from '../../../entities/session';
+import { attentionOf, externalTarget, openQuestionChannel, questionChannelPanelId, urgencyOf, useBerth, useExternalSessions, useSessionDock, useSessionStates, useOpenQuestions, useOpenTeamWorkspace, useOpenWorkspace, type AttentionKind, type SessionNode, type SessionState } from '../../../entities/session';
 import { openFromInbox } from './detour';
 import { useDock } from '../../../shared/model/dock';
 
@@ -134,20 +134,32 @@ export function useInboxSummary() {
   });
 }
 
-let visibleNext: (() => void) | null = null;
-export function useVisibleInboxNext(next: () => void) {
+let visibleNext: (() => boolean) | null = null;
+export function useVisibleInboxNext(next: () => boolean) {
   visibleNext = next;
   onScopeDispose(() => { if (visibleNext === next) visibleNext = null; });
 }
 
 export function openNextNeedingYou(): void {
-  if (visibleNext) return visibleNext();
+  if (visibleNext?.()) return;
   const active = useDock().activeKey.value;
   const current = active ? (useExternalSessions()?.terminalOf.value.get(active) ?? active) : null;
-  const next = useInbox()
-    .items.value.filter((entry) => entry.key !== current)
-    .sort((a, b) => urgencyOf(b.state) - urgencyOf(a.state) || (a.since ?? 0) - (b.since ?? 0))[0];
-  if (!next) return;
+  const entries = [...useInbox().items.value].sort((a, b) => urgencyOf(b.state) - urgencyOf(a.state) || (a.since ?? 0) - (b.since ?? 0));
+  const targets = new Map<string, () => void>();
+  const addEntries = (unread: boolean) => {
+    for (const entry of entries) {
+      if ((entry.kind === 'unseen') === unread) targets.set(entry.key, () => openInboxEntry(entry));
+    }
+  };
+  addEntries(false);
+  for (const question of useOpenQuestions().value) {
+    targets.set(questionChannelPanelId(question), () => openFromInbox(() => openQuestionChannel(question)));
+  }
+  addEntries(true);
+  const keys = [...targets.keys()];
+  if (!keys.length) return;
+  const next = keys[(keys.indexOf(current ?? '') + 1) % keys.length];
+  if (!next || next === current) return;
   inboxCollapsed.value = false;
-  openInboxEntry(next);
+  targets.get(next)?.();
 }

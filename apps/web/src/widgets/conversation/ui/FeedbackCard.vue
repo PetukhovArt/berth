@@ -3,10 +3,8 @@ import { computed, shallowRef, useId, useTemplateRef, watch } from 'vue';
 import { ChevronDown, ChevronUp, MessageSquare, TriangleAlert } from '../../../shared/ui/icons';
 import { VButton, VIconButton, VMessage, VTag, vTooltip } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { allowRequest, alwaysAllowRequest, answerFeedbackForm, chooseOption, denyRequest, feedbackText, isYesNoPermission, offersAlways, type AcpAnswers, type FeedbackRequest, type SessionRef } from '../../../entities/session';
+import { allowRequest, alwaysAllowRequest, answerFeedbackForm, chooseOption, denyRequest, feedbackText, isYesNoPermission, offersAlways, QuestionForm, useDigitKeys, type AcpAnswers, type FeedbackRequest, type SessionRef } from '../../../entities/session';
 import type { FeedNote } from '../model/feedNotes';
-import { useDigitKeys } from '../model/digitKey';
-import QuestionForm from './QuestionForm.vue';
 
 type Choice = { label: string; title?: string; primary: boolean; testid: string; run: () => Promise<void>; note: Omit<FeedNote, 'id' | 'afterKey'> };
 

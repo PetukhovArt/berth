@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, useTemplateRef, watch } from 'vue';
+import { NavNotices, useChannelUnread } from '../../../entities/session';
 import { InboxReturn, InboxSection, useInboxSummary, useInboxSidebarContext } from '../../../features/attention';
 import { ChannelsSection } from '../../../features/channels';
 import { startNewSession } from '../../../features/new-session';
@@ -7,7 +8,7 @@ import { activeSessionView, activeSessionViewId, sessionFiltersActive, sessionQu
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { navigate, view } from '../../../shared/model/nav';
-import { sidebarLocalPage as local, sidebarSearchRequests, type SidebarLocalPage } from '../../../shared/model/sidebar';
+import { sidebarCollapsed, sidebarLocalPage as local, sidebarSearchRequests, type SidebarLocalPage } from '../../../shared/model/sidebar';
 import { CircleQuestionMark, Hash, Hourglass, Inbox, List, MessageSquare, Plus, Search, Settings, ShieldAlert, TriangleAlert } from '../../../shared/ui/icons';
 import { VNavIconButton, VSelectButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { tabBadgeSeverity } from '../model/tabBadge';
@@ -20,6 +21,8 @@ const emit = defineEmits<{ settings: [] }>();
 const { berth, tabs, activeTab, workspaceCounts, pinnedRows } = useWorkTree();
 const { t, formatNumber } = useI18n();
 const inbox = useInboxSummary();
+const { unread } = useChannelUnread();
+const channelCount = computed(() => unread.value.reduce((count, channel) => count + channel.unread, 0));
 const inboxAppearance = {
   approval: { icon: ShieldAlert, severity: 'warn' },
   answer: { icon: CircleQuestionMark, severity: 'warn' },
@@ -48,15 +51,17 @@ const nav = computed(() => {
   };
   const settings = t('shell.settings');
   const settingsShortcut = shortcutLabel('nav.settings');
+  const channels = t('attention.channels.title');
   return [
     { key: 'inbox', label: t('attention.inbox.title'), icon: Inbox, badge: inbox.value.total, severity: inboxPriority.value?.severity, title: inboxHint.value },
     { key: 'all', label: t('workbench.focus.all'), icon: List, title: compactSessions.value ? t('workbench.focus.all') : `${t('workbench.focus.all')} · ${t('workbench.sessionCount', { count: allCount.value })}` },
-    { key: 'channels', label: t('attention.channels.title'), icon: Hash, title: t('attention.channels.title') },
+    { key: 'channels', label: channels, icon: Hash, badge: channelCount.value, title: channelCount.value ? t('attention.channels.unreadTitle', { count: channelCount.value }) : channels },
     forge('mrs'),
     forge('reviews'),
     { key: 'settings', label: settings, icon: Settings, title: settingsShortcut ? `${settings} · ${settingsShortcut}` : settings },
   ] as const;
 });
+const shownNav = computed(() => sidebarCollapsed.value ? nav.value.filter(({ key }) => key === 'inbox' || key === 'channels') : nav.value);
 const heading = computed(() => nav.value.find(item => item.key === page.value)?.label ?? forgeTabs.value.find(tab => tab.id === page.value)?.label ?? '');
 const compactSessions = computed(() => !activeSessionView.value.name && activeSessionView.value.group === 'layout' && workspaceSessionLayout.value === 'recent' && !treeQuery.value.trim() && !sessionFiltersActive.value);
 const layoutOptions = computed(() => [{ value: 'recent', label: t('workbench.sessionView.recent') }, { value: 'tree', label: t('workbench.sessionView.tree') }]);
@@ -90,6 +95,7 @@ function select(target: SidebarPage | 'settings') {
   if (target === 'settings') emit('settings');
   else {
     openPage(target);
+    sidebarCollapsed.value = false;
     if (view.value.kind !== 'agents') void navigate({ kind: 'agents' });
   }
 }
@@ -121,10 +127,10 @@ watch(sidebarSearchRequests, async () => {
 </script>
 
 <template>
-  <div ref="root" class="focus" data-testid="focus-sidebar">
+  <div ref="root" class="focus" :class="{ collapsed: sidebarCollapsed }" data-testid="focus-sidebar">
     <div class="rail" role="group" :aria-label="t('shell.nav.label')" data-testid="focus-icon-strip">
       <VNavIconButton
-        v-for="item in nav"
+        v-for="item in shownNav"
         :key="item.key"
         v-tooltip="item.title"
         class="nav-icon"
@@ -140,6 +146,8 @@ watch(sidebarSearchRequests, async () => {
         <component :is="item.icon" :size="16" />
       </VNavIconButton>
     </div>
+    <template v-if="!sidebarCollapsed">
+    <NavNotices />
     <InboxReturn />
     <div v-if="page !== 'channels' && page !== 'all'" class="heading" data-testid="focus-heading">
       <h2>{{ heading }}</h2>
@@ -162,12 +170,14 @@ watch(sidebarSearchRequests, async () => {
     </div>
     <div v-else-if="page === 'channels'" class="scroll" data-focus-scroll><ChannelsSection standalone /></div>
     <ProjectTree v-else ref="detail" embedded />
+    </template>
   </div>
 </template>
 
 <style scoped>
 .focus { container: focus-sidebar / inline-size; display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; padding: 0 var(--vr-space-1); font-size: var(--vr-font-size-label); }
 .rail { display: grid; grid-template-columns: repeat(6, minmax(0, 50px)); justify-content: start; align-items: center; flex: none; gap: var(--vr-space-1); padding-block: var(--vr-space-1); border-block-end: 1px solid var(--vr-color-border); }
+.collapsed .rail { display: flex; flex-direction: column; border-block-end: 0; gap: var(--vr-space-1); }
 @container focus-sidebar (max-width: 260px) { .rail { grid-template-columns: repeat(6, minmax(0, 36px)); } }
 @container focus-sidebar (max-width: 205px) { .rail { gap: 0; } }
 @container focus-sidebar (min-width: 225px) {

@@ -33,6 +33,11 @@ function parseMachine(item: unknown): Machine[] {
   return [{ id, name, live: raw.live === true, labels: list(detail.labels).filter((label): label is string => typeof label === 'string'), webUrl: text(record(detail.facts).web_url) }];
 }
 
+export async function daemonMachineName(): Promise<string | null> {
+  const listed = await hubJson({ ListMachines: {} });
+  return text(record(listed.this).name);
+}
+
 export async function listOtherMachines(): Promise<Machine[]> {
   const listed = await hubJson({ ListMachines: {} });
   const hubs = list(listed.hubs).map(record);

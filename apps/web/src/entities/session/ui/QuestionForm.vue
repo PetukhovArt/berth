@@ -3,10 +3,10 @@ import { computed, nextTick, reactive, useId, useTemplateRef } from 'vue';
 import { Check, Pencil } from '../../../shared/ui/icons';
 import { VButton, VTag, VTextarea } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
-import type { AcpAnswers, AcpQuestion, AcpQuestionForm } from '../../../entities/session';
+import type { AcpAnswers, AcpQuestion, AcpQuestionForm } from '../model/berth';
 import { useDigitKeys } from '../model/digitKey';
 
-const props = defineProps<{ form: AcpQuestionForm; typed: boolean; locked: boolean; sending: boolean; sent: boolean; panelId?: string }>();
+const props = withDefaults(defineProps<{ form: AcpQuestionForm; typed: boolean; locked: boolean; sending: boolean; sent: boolean; panelId?: string; shortcuts?: boolean }>(), { shortcuts: true });
 const emit = defineEmits<{ submit: [answers: AcpAnswers] }>();
 
 const picked = reactive<Record<string, string[]>>({});
@@ -16,7 +16,7 @@ const recommendedMarker = /^\s*\(Recommended\)\s+|\s+\(Recommended\)\s*$/i;
 const optionalFollowUp = /^Optional free-form answer to: /i;
 const keyboardQuestion = computed(() => {
   const [question] = props.form.questions;
-  return props.form.questions.length === 1 && !question?.multi_select ? question : undefined;
+  return props.shortcuts && props.form.questions.length === 1 && !question?.multi_select ? question : undefined;
 });
 
 function canWrite(question: AcpQuestion) {
@@ -69,7 +69,7 @@ function submit() {
 }
 
 const root = useTemplateRef<HTMLElement>('root');
-useDigitKeys(root, () => props.panelId, (index) => {
+if (props.shortcuts) useDigitKeys(root, () => props.panelId, (index) => {
   const question = keyboardQuestion.value;
   const choice = question?.choices[index];
   if (!question || !choice || props.locked) return false;

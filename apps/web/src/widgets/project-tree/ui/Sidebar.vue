@@ -147,6 +147,9 @@ onUnmounted(() => {
     :data-collapsed="collapsed"
   >
     <slot name="head" />
+    <div class="sections">
+      <FocusSidebar @settings="toggleSettings" />
+    </div>
     <div v-if="collapsed" class="top">
       <VNavIconButton
         v-for="tab in workTabs"
@@ -161,10 +164,6 @@ onUnmounted(() => {
       >
         <component :is="tabIcons[tab.id]" :size="16" />
       </VNavIconButton>
-    </div>
-
-    <div v-if="!collapsed" class="sections">
-      <FocusSidebar @settings="toggleSettings" />
     </div>
 
     <div v-if="showNav" class="primary">
@@ -329,6 +328,10 @@ onUnmounted(() => {
   min-height: 0;
   margin: var(--vr-space-2) calc(-1 * var(--vr-space-1)) 0;
   overflow: hidden;
+}
+
+.collapsed .sections {
+  flex: none;
 }
 
 .icon.lang {
