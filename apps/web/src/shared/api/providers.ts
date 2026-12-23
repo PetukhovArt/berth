@@ -69,45 +69,55 @@ export async function saveClaudeProfile(id: string | null, name: string, gitHost
 type GitOriginScope = { host: string; github_owner: string | null };
 
 export function useClaudeProjectOrigin(path: Readonly<Ref<string | null>>) {
-  const origin = shallowRef<GitOriginScope | null>(null);
+  const origin = shallowRef<GitOriginScope | null | undefined>(null);
   watch(path, (repo, _, onCleanup) => {
-    origin.value = null;
-    if (!isDesktop || !repo) return;
+    if (!isDesktop || !repo) {
+      origin.value = null;
+      return;
+    }
+    origin.value = undefined;
     let active = true;
     onCleanup(() => { active = false; });
-    void invoke<GitOriginScope | null>('claude_profile_git_origin', { repo }).then((result) => {
+    void invoke<GitOriginScope | null>('claude_profile_git_origin', { repo }).catch(() => null).then((result) => {
       if (active) origin.value = result;
-    }).catch(() => undefined);
+    });
   }, { immediate: true });
   return origin;
 }
 
-export const profileMatchesOrigin = (profile: Provider, origin: GitOriginScope | null) =>
+export const profileMatchesOrigin = (profile: Provider, origin: GitOriginScope | null | undefined) =>
   !profile.git_hosts?.length || (!!origin && profile.git_hosts.some((scope) =>
     scope === origin.host || (!!origin.github_owner && scope === `${origin.host}/${origin.github_owner}/*`)));
 
-export function selectableChatProviders(rows: readonly Provider[], origin: GitOriginScope | null): Provider[] {
+export function selectableChatProviders(rows: readonly Provider[], origin: GitOriginScope | null | undefined): Provider[] {
   return rows.filter((provider) => provider.acp && provider.enabled && !provider.archived && isOfferedProvider(provider) && profileMatchesOrigin(provider, origin));
 }
 
 export function useLaunchProviders(path: Readonly<Ref<string | null>>) {
   const all = useProviders();
-  if (isDesktop || !hasBackend) return all;
-  const profiles = shallowRef<Provider[]>([]);
+  const origin = useClaudeProjectOrigin(path);
+  const profiles = shallowRef<Provider[] | null>([]);
   watch(path, (repo, _, onCleanup) => {
-    profiles.value = [];
-    if (!repo) return;
+    if (isDesktop || !hasBackend || !repo) {
+      profiles.value = [];
+      return;
+    }
+    profiles.value = null;
     let current = true;
     onCleanup(() => { current = false; });
-    void invoke<Pick<Provider, 'id' | 'name' | 'found'>[]>('claude_launch_profiles', { repo }).then(rows => {
+    void invoke<Pick<Provider, 'id' | 'name' | 'found'>[]>('claude_launch_profiles', { repo }).catch(() => []).then(rows => {
       if (!current) return;
       profiles.value = rows.map(row => ({
         ...row, acp: true, enabled: true, built_in: true, on_by_default: false,
         command: null, program: null, args: null,
       }));
-    }).catch(() => undefined);
+    });
   }, { immediate: true });
-  return computed(() => [...all.value, ...profiles.value]);
+  const providers = computed(() => profiles.value?.length ? [...all.value, ...profiles.value] : all.value);
+  const selectableProviders = computed(() => selectableChatProviders(providers.value, origin.value));
+  const loading = computed(() => origin.value === undefined || profiles.value === null);
+  const autoStartProvider = (preferred: string) => loading.value ? undefined : selectableProviders.value.find((provider) => provider.id === preferred && provider.found === true);
+  return { providers, selectableProviders, loading, autoStartProvider };
 }
 
 export const claudeProfileGatewayPath = (id: string) => invoke<string>('claude_profile_gateway_path', { id });

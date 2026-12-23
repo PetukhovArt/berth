@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, shallowRef, useTemplateRef, watch } from 'vue';
+import { computed, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue';
 import { VButton, VDialog, VEmptyState, VInputText, VMessage, VSelect, VSelectButton, VTag, VTextarea, useIsPhone } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
@@ -9,7 +9,7 @@ import { useSettings } from '../../../shared/config/settings/store';
 import { onlyPrimaryPressed } from '../../../shared/lib/platform';
 import { stripSpeechFillers } from '../../../shared/lib/speechFillers';
 import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, openChannel, placeAgent, resolveLaunchChoice, resolveLaunchDefaults, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices, useOpenWorkspace, PERSONAL_ACCESS, worktreesOfProject } from '../../../entities/session';
-import { SUBSCRIPTION_FAMILIES, isNamedProfile, profileFamily, selectableChatProviders, useClaudeProjectOrigin, useLaunchProviders, type Provider } from '../../../shared/api/providers';
+import { SUBSCRIPTION_FAMILIES, isNamedProfile, profileFamily, useLaunchProviders, type Provider } from '../../../shared/api/providers';
 import { useSessionTarget } from '../model/sessionTarget';
 import { useKindStates, type KindState } from '../model/kindStates';
 import { useProjectConversations } from '../model/conversations';
@@ -22,7 +22,7 @@ import NewSessionTarget from './NewSessionTarget.vue';
 import ContinueConversation from './ContinueConversation.vue';
 import ChipField from './ChipField.vue';
 
-const props = defineProps<{ worktree: string | null; projectLocked: boolean; prompt?: string; uploads?: AcpAttachmentUpload[]; autoStart?: boolean }>();
+const props = defineProps<{ worktree: string | null; projectLocked: boolean; prompt?: string; uploads?: AcpAttachmentUpload[]; autoStartProvider?: string }>();
 const emit = defineEmits<{ close: []; created: [session: SessionRef] }>();
 const location = useSessionTarget(props.worktree);
 const continuing = shallowRef(false);
@@ -39,10 +39,8 @@ const ON_BEFORE_PROVIDERS_LOAD: { label: string; value: Kind }[] = [
   { label: 'Antigravity', value: 'antigravity' },
 ];
 const projectPath = computed(() => location.project.value ? useBerth()?.entities.value.projects.get(location.project.value)?.repo_path ?? null : null);
-const providers = useLaunchProviders(projectPath);
+const { providers, selectableProviders, loading: providersLoading, autoStartProvider } = useLaunchProviders(projectPath);
 const kindStates = useKindStates();
-const projectOrigin = useClaudeProjectOrigin(projectPath);
-const selectableProviders = computed(() => selectableChatProviders(providers.value, projectOrigin.value));
 type KindOption = { label: string; value: Kind; state: KindState; disabled: boolean; provider: Provider | null };
 const KINDS = computed<KindOption[]>(() => {
   const enabled = selectableProviders.value;
@@ -268,7 +266,7 @@ async function place() {
   });
 }
 
-async function submit(background = false) {
+async function submit(background = false, autoStartWorktree?: string) {
   if (!startable()) return;
   started.value = null;
   placed.value = null;
@@ -279,7 +277,7 @@ async function submit(background = false) {
   const defaults = chosen.map(generatedName);
   const names = chosen.length > 1 ? defaults : [name.value.trim() || defaults[0]];
   await action.run(async () => {
-    const worktrees = await location.resolve(chosen.length > 1 ? chosen : ['']);
+    const worktrees = autoStartWorktree ? [autoStartWorktree] : await location.resolve(chosen.length > 1 ? chosen : ['']);
     let first: SessionRef | null = null;
     for (const [index, chosenKind] of chosen.entries()) {
       const sessionName = names[index];
@@ -333,19 +331,39 @@ function onFormKey(event: KeyboardEvent) {
   void submit(true);
 }
 
-const starting = shallowRef(!!props.autoStart);
-
-onMounted(async () => {
-  if (!props.autoStart) return;
+const starting = shallowRef(!!props.autoStartProvider);
+if (props.autoStartProvider) {
   const request = creatingIn.value;
-  try {
-    const preferred = preferredLaunch.value;
-    if (preferred.mode === 'chat' && kind.value === `acp:${preferred.provider.id}`) await submit();
-  } finally {
-    if (request && creatingIn.value === request) creatingIn.value = { ...request, autoStart: false };
+  const initialProject = location.project.value;
+  const initialPath = projectPath.value;
+  const sameProject = computed(() => creatingIn.value === request && location.project.value === initialProject && projectPath.value === initialPath);
+  const expected = computed(() => {
+    const provider = autoStartProvider(values.value['sessions.default_kind']);
+    return provider?.id === request?.autoStartProvider ? provider : undefined;
+  });
+  const pending = computed(() => {
+    const provider = expected.value;
+    return sameProject.value && (providersLoading.value || (!!provider && kindStates.stateOf(provider) === 'checking'));
+  });
+
+  function finish() {
+    if (request && creatingIn.value === request) creatingIn.value = { ...request, autoStartProvider: undefined };
     starting.value = false;
   }
-});
+
+  onBeforeUnmount(finish);
+  watch(pending, async (waiting) => {
+    if (waiting || !starting.value) return;
+    try {
+      const provider = expected.value;
+      const plan = location.plan.value;
+      if (sameProject.value && request && provider && kind.value === `acp:${provider.id}`
+        && plan.kind === 'use' && plan.worktree.id === request.worktree) await submit(false, plan.worktree.id);
+    } finally {
+      finish();
+    }
+  }, { immediate: true });
+}
 
 function onVisible(visible: boolean) {
   if (!visible) emit('close');

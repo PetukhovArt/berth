@@ -3,10 +3,10 @@ import { computed, shallowRef } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { useSettings } from '../../../shared/config/settings/store';
-import { selectableChatProviders, useClaudeProjectOrigin, useLaunchProviders } from '../../../shared/api/providers';
+import { useLaunchProviders } from '../../../shared/api/providers';
 import { ArrowUp, ChevronDown, FolderPlus } from '../../../shared/ui/icons';
 import { VButton, VEmptyState, VTextarea, vTooltip } from '../../../shared/ui/kit';
-import { AttachmentChip, resolveLaunchChoice, resolveLaunchDefaults, uploadName, uploadSrc, useAttachments, useBerth, useLaunchChoices, useOpenWorkspace } from '../../../entities/session';
+import { AttachmentChip, resolveLaunchDefaults, uploadName, uploadSrc, useAttachments, useBerth, useLaunchChoices, useOpenWorkspace } from '../../../entities/session';
 import { creatingIn, defaultMainTarget, startCreate, useKindStates } from '../../../features/new-session';
 import { ProjectActions } from '../../../features/manage-workspace';
 
@@ -16,24 +16,25 @@ const openWorkspace = useOpenWorkspace();
 const addWorkspaceId = computed(() => openWorkspace.value ?? berth?.tree.value[0]?.id);
 const target = computed(() => defaultMainTarget());
 const projectPath = computed(() => target.value?.project.repo_path ?? null);
-const providers = useLaunchProviders(projectPath);
-const origin = useClaudeProjectOrigin(projectPath);
+const { loading, autoStartProvider } = useLaunchProviders(projectPath);
 const kindStates = useKindStates();
-const { values } = useSettings();
+const { loaded, ioError, values } = useSettings();
 const prompt = shallowRef('');
 const notice = shallowRef('');
 const attachments = useAttachments(
   () => true,
   (text) => (notice.value = text),
 );
-const launchChoice = computed(() => resolveLaunchChoice(values.value['sessions.default_kind'], selectableChatProviders(providers.value, origin.value)));
-const takesFiles = computed(() => launchChoice.value.mode === 'chat');
-const provider = computed(() => launchChoice.value.mode === 'chat' ? launchChoice.value.provider : null);
+const provider = computed(() => loaded.value ? autoStartProvider(values.value['sessions.default_kind']) : undefined);
+const takesFiles = computed(() => !!provider.value);
 const providerId = computed(() => provider.value?.id ?? null);
 const { knownEffortsFor } = useLaunchChoices(providerId);
 const defaults = computed(() => resolveLaunchDefaults({ mode: 'session', kind: providerId.value, settings: values.value }, { effortsForModel: knownEffortsFor }));
-const cliState = computed(() => provider.value?.found === true ? kindStates.stateOf(provider.value) : 'missing');
-const starting = computed(() => !!creatingIn.value?.autoStart);
+const cliState = computed(() => {
+  if ((!loaded.value && !ioError.value) || loading.value) return 'checking';
+  return provider.value ? kindStates.stateOf(provider.value) : 'missing';
+});
+const starting = computed(() => !!creatingIn.value?.autoStartProvider);
 const canStart = computed(() => !!target.value && cliState.value === 'ready' && !starting.value);
 const cliMessage = computed(() => {
   switch (cliState.value) {
@@ -62,16 +63,16 @@ const keys = computed(() => [
   shortcutLabel('agents.newSession') ? t('workbench.pickKeys.newSession', { key: shortcutLabel('agents.newSession') }) : '',
 ].filter(Boolean));
 
-function launch(autoStart: boolean) {
-  return { prompt: prompt.value.trim() || undefined, uploads: attachments.uploads.value, autoStart };
+function launch(autoStartProvider?: string) {
+  return { prompt: prompt.value.trim() || undefined, uploads: attachments.uploads.value, autoStartProvider };
 }
 
 function start() {
-  if (canStart.value && target.value) startCreate(target.value.worktree.id, false, launch(true));
+  if (canStart.value && target.value && provider.value) startCreate(target.value.worktree.id, false, launch(provider.value.id));
 }
 
 function openOptions() {
-  if (!starting.value) startCreate(target.value?.worktree.id ?? null, false, launch(false));
+  if (!starting.value) startCreate(target.value?.worktree.id ?? null, false, launch());
 }
 
 function onDrop(event: DragEvent) {

@@ -2,7 +2,7 @@ import { shallowRef } from 'vue';
 import { navigate, view } from '../../../shared/model/nav';
 import { useBerth, worktreesOfProject, type AcpAttachmentUpload, type SessionRef, useSessionDock } from '../../../entities/session';
 
-export type Launch = { prompt?: string; uploads?: AcpAttachmentUpload[]; autoStart?: boolean };
+export type Launch = { prompt?: string; uploads?: AcpAttachmentUpload[]; autoStartProvider?: string };
 
 export const creatingIn = shallowRef<({ worktree: string | null; projectLocked: boolean } & Launch) | null>(null);
 
