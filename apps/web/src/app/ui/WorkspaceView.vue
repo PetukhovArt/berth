@@ -24,6 +24,7 @@ import { openReview, reviveReview } from '../../entities/merge-request';
 import { useDock } from '../../shared/model/dock';
 import { providePhoneAttentionCount } from '../../shared/model/phone-navigation-scope';
 import { SearchPopup, reviveSearch } from '../../widgets/search';
+import { GettingStartedDialog } from '../../widgets/getting-started';
 import { reviveRules } from '../../entities/rule';
 import { reviveWork } from '../../entities/work';
 import { reviveFactory } from '../../entities/factory';
@@ -139,6 +140,7 @@ watch(
       <AttentionToasts v-if="isDesktop" />
     </div>
     <WorkspaceConsole v-if="berth" v-model:visible="consoleVisible" @dismiss="restoreConsoleFocus" />
+    <GettingStartedDialog />
     <SearchPopup />
     <UnsavedDialog />
     <UpdateDialog v-if="isDesktop" />

@@ -3,7 +3,7 @@ import { MIN_MESSAGE_QUERY, type ConversationSearch } from '../../../entities/se
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import ErrorInline from '../../../shared/ui/ErrorInline.vue';
 
-defineProps<{ tooShort: boolean; searching: boolean; progress: ConversationSearch | null; error: string | null; compact?: boolean }>();
+defineProps<{ tooShort: boolean; openChannelsOnly?: boolean; searching: boolean; progress: ConversationSearch | null; error: string | null; compact?: boolean }>();
 const emit = defineEmits<{ retry: [] }>();
 
 const { t, formatNumber } = useI18n();
@@ -11,6 +11,7 @@ const { t, formatNumber } = useI18n();
 
 <template>
   <div class="notes" :class="{ compact }">
+    <p v-if="openChannelsOnly" class="note" role="status" data-testid="search-open-channels">{{ t('search.openChannelsOnly') }}</p>
     <p v-if="tooShort" class="note" data-testid="search-min-chars">{{ t('search.minChars', { count: MIN_MESSAGE_QUERY }) }}</p>
     <p v-if="searching" class="note" role="status" data-testid="search-searching">{{ t('search.searching') }}</p>
     <p v-if="progress?.remote" class="note" role="status" data-testid="search-remote">{{ t('search.remote') }}</p>

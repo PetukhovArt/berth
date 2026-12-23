@@ -15,6 +15,7 @@ import { SessionViews } from '../../../features/session-view-switch';
 import { DockArea } from '../../../widgets/dock';
 import { HistoryHeader, ResumeNotice, SessionHeader } from '../../../widgets/session-header';
 import { SessionInspector } from '../../../widgets/session-inspector';
+import { ContextualHint } from '../../../widgets/getting-started';
 import { FirstRun, LaunchScreen, isFirstRun, useLaunch } from '../../../widgets/first-run';
 
 const ChangeRequestView = defineAsyncComponent(() => import('../../../widgets/change-request').then((m) => m.ChangeRequestView));
@@ -130,6 +131,7 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
           @update:model-value="dictation.updatePrompt" @update:active="dictation.updateActive" @edit="dictation.edit" />
       </template>
     </NewSessionForm>
+    <ContextualHint />
     <BaseNotice />
   </div>
 </template>
@@ -141,6 +143,7 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
 }
 
 .workbench {
+  position: relative;
   display: flex;
   min-width: 0;
   min-height: 0;

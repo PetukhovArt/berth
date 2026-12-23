@@ -6,18 +6,16 @@ import { VButton, VChipGroup } from '../../../shared/ui/kit';
 import { usePickerList } from '../../../shared/lib/usePickerList';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { searchFocus, searchQuery, searchScope } from '../model/panel';
-import { SCOPE_KINDS, type SearchScope } from '../model/rows';
 import { useSearch } from '../model/useSearch';
 import SearchEmpty from './SearchEmpty.vue';
 import SearchNotes from './SearchNotes.vue';
 import SearchResult from './SearchResult.vue';
 
-const SCOPES: readonly SearchScope[] = ['all', ...SCOPE_KINDS];
 const GROUP_CAP = 50;
 
 const { t, formatNumber } = useI18n();
 const search = useSearch({ query: searchQuery, scope: searchScope, limit: () => GROUP_CAP });
-const { text, groups, rows } = search;
+const { text, groups, rows, scopeOptions, scopeModel } = search;
 const input = useTemplateRef<{ focus: () => void }>('input');
 const list = useTemplateRef<HTMLElement>('list');
 
@@ -34,10 +32,6 @@ const { index, onKey } = usePickerList({
 });
 
 const positions = computed(() => new Map(rows.value.map((row, at) => [row.id, at])));
-const scopeOptions = computed(() =>
-  SCOPES.map((id) => ({ value: id, label: t(`search.scope.${id}`), count: search.chipCount(id) })).filter((option) => option.count !== 0 || option.value === 'all' || option.value === searchScope.value),
-);
-const scope = computed({ get: () => searchScope.value, set: (value: string) => (searchScope.value = SCOPES.find((id) => id === value) ?? 'all') });
 
 function clearQuery() {
   searchQuery.value = '';
@@ -55,9 +49,9 @@ onMounted(() => input.value?.focus());
         <Search :size="14" class="field-icon" />
         <UiInput ref="input" v-model="searchQuery" class="query" type="text" autocomplete="off" :placeholder="t('search.placeholder')" :aria-label="t('search.query')" data-testid="search-input" @keydown="onKey" />
       </div>
-      <VChipGroup v-model="scope" :options="scopeOptions" :label="t('search.scopeLabel')" test-id="search-scope" />
+      <VChipGroup v-model="scopeModel" :options="scopeOptions" :label="t('search.scopeLabel')" test-id="search-scope" />
     </header>
-    <SearchNotes :too-short="search.tooShort.value" :searching="search.searching.value" :progress="search.progress.value" :error="search.messageError.value" @retry="search.retryMessages" />
+    <SearchNotes :too-short="search.tooShort.value" :open-channels-only="search.openChannelsOnly.value" :searching="search.searching.value" :progress="search.progress.value" :error="search.messageError.value" @retry="search.retryMessages" />
     <p v-if="!text" class="empty" data-testid="search-hint">{{ t('search.hint') }}</p>
     <SearchEmpty v-else-if="search.nothing.value" :query="text" :can-widen="searchScope !== 'all'" @widen="searchScope = 'all'" @clear="clearQuery" />
     <ul v-show="rows.length" ref="list" class="results" role="listbox" :aria-label="t('search.title')">

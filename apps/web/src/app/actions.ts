@@ -17,6 +17,7 @@ import { movePanel, splitPanel } from '../shared/model/dockMoves';
 import { creatingIn, startNewSession } from '../features/new-session';
 import { openNextNeedingYou } from '../features/attention';
 import { openSearch } from '../widgets/search';
+import { openGettingStarted } from '../widgets/getting-started';
 import { toggleWakeWord } from '../features/voice-input';
 import { openRules } from '../entities/rule';
 import { openWork } from '../entities/work';
@@ -101,6 +102,7 @@ defineAction({ id: 'voice.mute', title: 'voice.action.mute', category: 'voice.ca
 defineAction({ id: 'voice.wakeWord', title: 'voice.action.wakeWord', category: 'voice.category', run: toggleWakeWord });
 
 defineAction({ id: 'keymap.openSettings', title: 'commands.action.keymapOpenSettings', category: KEYS, run: () => openSettings('keymap') });
+defineAction({ id: 'app.gettingStarted', title: 'commands.action.gettingStarted', category: APP, run: openGettingStarted });
 if (isDesktop) {
   defineAction({ id: 'app.welcome', title: 'commands.action.appWelcome', category: APP, run: reopenFirstRun });
   defineAction({ id: 'app.update', title: 'update.action.update', category: APP, run: () => openUpdate('update'), when: 'selfUpdate || releaseUpdate' });

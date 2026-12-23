@@ -2,7 +2,7 @@ import { computed, shallowRef } from 'vue';
 import { channelFitsWorktree } from '../../../shared/lib/channelKey';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useDock, type PanelSpec } from '../../../shared/model/dock';
-import { acknowledged, BerthCallError, call, isActive, onChannelAppended, useBerth } from './berth';
+import { acknowledged, BerthCallError, call, isActive, onChannelAppended, onHubChanged, useBerth } from './berth';
 
 export const agentName = (agent: string) => useBerth()?.entities.value.agents.get(agent)?.name ?? agent;
 
@@ -111,6 +111,14 @@ export function channelMessages(reply: Awaited<ReturnType<typeof call>>): Channe
 
 const SEARCH_CACHE_PER_CHANNEL = 200;
 const loaded = shallowRef<ReadonlyMap<string, readonly ChannelMessage[]>>(new Map());
+const channels = shallowRef<ChannelSummary[]>([]);
+const channelsLoaded = shallowRef(false);
+const channelKeys = computed(() => new Set(channels.value.map((channel) => channel.key)));
+const openQuestions = shallowRef<OpenQuestion[]>([]);
+let refreshGeneration = 0;
+let started = false;
+let inflight: symbol | null = null;
+let questionsLoaded = false;
 
 function remember(channel: string, fresh: ChannelMessage[]): ChannelMessage[] {
   if (!fresh.length) return fresh;
@@ -121,10 +129,36 @@ function remember(channel: string, fresh: ChannelMessage[]): ChannelMessage[] {
   return fresh;
 }
 
+function dropLoadedChannel(key: string): void {
+  if (!loaded.value.has(key)) return;
+  const next = new Map(loaded.value);
+  next.delete(key);
+  loaded.value = next;
+}
+
+function pruneLoadedChannels(list: readonly ChannelSummary[]): void {
+  if (!loaded.value.size) return;
+  const allowed = new Set(list.map((channel) => channel.key));
+  let changed = false;
+  const next = new Map<string, readonly ChannelMessage[]>();
+  for (const [key, messages] of loaded.value) {
+    if (allowed.has(key)) next.set(key, messages);
+    else changed = true;
+  }
+  if (changed) loaded.value = next;
+}
+
 export type LoadedChannelMessage = ChannelMessage & { channel: string };
 
 export function useLoadedChannelMessages() {
-  return computed<LoadedChannelMessage[]>(() => [...loaded.value].flatMap(([channel, list]) => list.filter((message) => !isChannelReply(message)).map((message) => ({ ...message, channel }))));
+  startChannelPolling();
+  return computed<LoadedChannelMessage[]>(() => {
+    const allowed = channelsLoaded.value ? channelKeys.value : null;
+    return [...loaded.value].flatMap(([channel, list]) => {
+      if (allowed && !allowed.has(channel)) return [];
+      return list.filter((message) => !isChannelReply(message)).map((message) => ({ ...message, channel }));
+    });
+  });
 }
 
 export async function readChannel(channel: string, after: number): Promise<ChannelMessage[]> {
@@ -217,6 +251,7 @@ export async function joinAgentChannel(agent: string): Promise<string | null> {
 
 export async function openChannelFor(key: string): Promise<void> {
   await joinChannel(key);
+  void refreshChannels();
   openChannel(key);
 }
 
@@ -232,23 +267,27 @@ async function listOpenQuestions(): Promise<OpenQuestion[]> {
   });
 }
 
-const channels = shallowRef<ChannelSummary[]>([]);
-const openQuestions = shallowRef<OpenQuestion[]>([]);
-let started = false;
-let inflight = false;
-let questionsLoaded = false;
-
 export async function refreshChannels(): Promise<void> {
   if (inflight) return;
-  inflight = true;
+  const mine = ++refreshGeneration;
+  const token = Symbol();
+  inflight = token;
   try {
-    const [list, questions] = await Promise.all([listChannels().catch(() => []), listOpenQuestions().catch(() => [])]);
-    channels.value = list;
+    const [listResult, questions] = await Promise.all([
+      listChannels().then((list) => ({ ok: true as const, list }), () => ({ ok: false as const })),
+      listOpenQuestions().catch(() => []),
+    ]);
+    if (mine !== refreshGeneration) return;
+    if (listResult.ok) {
+      channels.value = listResult.list;
+      channelsLoaded.value = true;
+      pruneLoadedChannels(listResult.list);
+    }
     const known = new Map(openQuestions.value.map((question) => [`${question.channel}:${question.message.seq}`, question]));
     questionsLoaded = true;
     openQuestions.value = questions.map((question) => known.get(`${question.channel}:${question.message.seq}`) ?? question);
   } finally {
-    inflight = false;
+    if (inflight === token) inflight = null;
   }
 }
 
@@ -258,6 +297,7 @@ function startChannelPolling(): void {
   void refreshChannels();
   setInterval(() => void refreshChannels(), SUMMARY_POLL_MS);
   onChannelAppended(() => void refreshChannels());
+  onHubChanged(() => void refreshChannels());
 }
 
 export function useChannelUnread() {
@@ -282,8 +322,14 @@ export function useChannels() {
 }
 
 async function gone(key: string): Promise<void> {
+  dropLoadedChannel(key);
   useDock().withDock((dock) => dock.getPanel(channelPanelId(key))?.api.close(), false);
-  channels.value = await listChannels();
+  const mine = ++refreshGeneration;
+  const list = await listChannels();
+  if (mine !== refreshGeneration) return;
+  channels.value = list;
+  channelsLoaded.value = true;
+  pruneLoadedChannels(list);
 }
 
 export async function leaveChannel(key: string): Promise<void> {
@@ -299,6 +345,12 @@ export async function deleteChannel(key: string): Promise<void> {
 export async function createChannel(key: string, shared: boolean): Promise<void> {
   const reply = await call({ OpenChannel: { key, agent: null, shared } });
   if (!('ChannelOpened' in reply)) throw new BerthCallError(t('agents.errors.unexpectedReply', { reply: Object.keys(reply).join('') }));
-  channels.value = await listChannels();
+  const mine = ++refreshGeneration;
+  const list = await listChannels();
+  if (mine === refreshGeneration) {
+    channels.value = list;
+    channelsLoaded.value = true;
+    pruneLoadedChannels(list);
+  }
   openChannel(reply.ChannelOpened.key);
 }
