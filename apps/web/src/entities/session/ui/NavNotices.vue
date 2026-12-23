@@ -17,6 +17,8 @@ const banner = computed(() => {
       return t('agents.notices.connecting');
     case 'offline':
       return t('agents.notices.offline');
+    case 'remote_unavailable':
+      return t('workbench.launch.remoteTitle');
     case 'incompatible':
       return hostText(connection.message) ?? t('agents.notices.incompatible');
     default: {
@@ -28,7 +30,7 @@ const banner = computed(() => {
 
 const detail = computed(() => {
   const connection = berth?.connection.value;
-  return connection?.state === 'offline' ? (hostText(connection.message) ?? null) : null;
+  return connection?.state === 'offline' || connection?.state === 'remote_unavailable' ? (hostText(connection.message) ?? null) : null;
 });
 </script>
 
@@ -68,6 +70,7 @@ const detail = computed(() => {
 
 .banner[role='alert'],
 .banner[data-state='offline'],
+.banner[data-state='remote_unavailable'],
 .banner[data-state='incompatible'] {
   color: var(--vr-color-danger);
 }

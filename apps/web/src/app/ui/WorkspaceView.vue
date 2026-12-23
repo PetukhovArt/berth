@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, ref, watch, watchPostEffect } from 'vue';
 import { isFirstRun, useLaunch } from '../../widgets/first-run';
 import { useBerth } from '../../entities/session';
 import { AgentsView } from '../../pages/agents';
@@ -63,6 +63,11 @@ function restoreConsoleFocus() {
   if (trigger?.isConnected) trigger.focus({ preventScroll: true });
 }
 const launch = useLaunch(berth);
+watchPostEffect(() => {
+  if (launch.value.kind === 'ready' && !performance.getEntriesByName('startup:ready', 'mark').length) {
+    performance.mark('startup:ready');
+  }
+});
 const launching = computed(() => view.value.kind === 'agents' && launch.value.kind !== 'ready');
 const firstRun = computed(() => view.value.kind === 'agents' && (launch.value.kind === 'starting' || isFirstRun(berth?.entities.value)));
 watch(firstRun, (value) => (firstRunActive.value = value), { immediate: true });

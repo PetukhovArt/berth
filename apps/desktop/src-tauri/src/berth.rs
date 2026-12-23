@@ -23,6 +23,7 @@ use tokio::task::AbortHandle;
 use crate::sink::BoxSink;
 
 const OFFLINE_RETRY: Duration = Duration::from_secs(1);
+const DAEMON_START_RETRY: Duration = Duration::from_millis(50);
 const FLAPPING_WINDOW: Duration = Duration::from_secs(1);
 const INCOMPATIBLE_RETRY: Duration = Duration::from_secs(5);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -70,6 +71,7 @@ pub enum ConnectionState {
     Connected,
     Offline,
     Incompatible,
+    RemoteUnavailable,
 }
 
 #[derive(Debug, Serialize)]
@@ -79,6 +81,7 @@ pub enum WatchEvent {
         state: ConnectionState,
         message: Option<String>,
         can_restart_daemon: bool,
+        can_update_app: bool,
         ready_epoch: Option<u64>,
         history_paging: bool,
     },
@@ -416,8 +419,9 @@ impl Failure {
         }
     }
 
-    fn state(&self) -> ConnectionState {
+    fn state(&self, remote: bool) -> ConnectionState {
         match self {
+            Self::Absent(_) | Self::Offline(_) if remote => ConnectionState::RemoteUnavailable,
             Self::Absent(_) | Self::Offline(_) => ConnectionState::Offline,
             Self::Incompatible(_) => ConnectionState::Incompatible,
         }
@@ -512,7 +516,7 @@ impl Attachment {
 struct Actor {
     inbox: UnboundedSender<Msg>,
     watcher: Option<BoxSink<WatchEvent>>,
-    shown: Option<(ConnectionState, Option<String>, bool)>,
+    shown: Option<(ConnectionState, Option<String>, bool, bool)>,
     attachments: HashMap<SessionRef, Attachment>,
     epoch: u64,
     tasks: Vec<AbortHandle>,
@@ -522,7 +526,7 @@ struct Actor {
     next_req_id: u64,
     pending: HashMap<u64, oneshot::Sender<CallResult>>,
     autostart: bool,
-    next_daemon_start: Option<Instant>,
+    daemon_started_at: Option<Instant>,
     up_since: Option<Instant>,
 }
 
@@ -534,7 +538,7 @@ impl Actor {
     ) -> Self {
         Self {
             autostart,
-            next_daemon_start: None,
+            daemon_started_at: None,
             up_since: None,
             inbox,
             watcher: None,
@@ -551,6 +555,10 @@ impl Actor {
     }
 
     async fn run(mut self, mut rx: UnboundedReceiver<Msg>) {
+        if self.autostart && crate::ssh_remote::target().is_none() {
+            self.show(ConnectionState::Connecting, None, false, false);
+            self.connect();
+        }
         while let Some(msg) = rx.recv().await {
             match msg {
                 Msg::Command(command) => self.command(command),
@@ -575,10 +583,18 @@ impl Actor {
     fn command(&mut self, command: Command) {
         match command {
             Command::Watch(channel) => {
-                self.watcher = Some(channel);
+                let first_watch = self.watcher.replace(channel).is_none();
+                if first_watch && self.shown.is_some() {
+                    self.emit_connection();
+                    self.write(ClientRequest::Subscribe);
+                    return;
+                }
+                if !self.daemon_starting() {
+                    self.daemon_started_at = None;
+                }
                 self.shown = None;
                 self.attachments.clear();
-                self.show(ConnectionState::Connecting, None, false);
+                self.show(ConnectionState::Connecting, None, false, false);
                 self.connect();
             }
             Command::Attach {
@@ -709,13 +725,29 @@ impl Actor {
             LinkEvent::Up(stream, protocol) => self.up(stream, protocol),
             LinkEvent::Failed(failure) => {
                 self.tasks.clear();
-                let retry_after = failure.retry_after();
-                let state = failure.state();
-                let start_error = self.start_daemon(&failure);
-                let local_older_daemon = self.autostart
-                    && failure.older_daemon()
-                    && crate::ssh_remote::target().is_none();
+                let remote = crate::ssh_remote::target().is_some();
+                let absent = matches!(failure, Failure::Absent(_));
+                let start_error = if self.autostart && absent && !remote && self.daemon_started_at.is_none() {
+                    match crate::daemon_start::start() {
+                        Ok(_) => {
+                            self.daemon_started_at = Some(Instant::now());
+                            self.connect();
+                            return;
+                        }
+                        Err(error) => Some(error),
+                    }
+                } else {
+                    None
+                };
+                let retry_after = if absent && self.daemon_starting() {
+                    DAEMON_START_RETRY
+                } else {
+                    failure.retry_after()
+                };
+                let state = failure.state(remote);
+                let local_older_daemon = self.autostart && failure.older_daemon() && !remote;
                 let can_restart_daemon = local_older_daemon && crate::platform::UPDATE_MENU;
+                let can_update_app = matches!(failure, Failure::Incompatible(daemon) if daemon > PROTOCOL_VERSION);
                 let reason = failure.message(local_older_daemon && !can_restart_daemon);
                 let message = match start_error {
                     Some(error) => {
@@ -723,7 +755,7 @@ impl Actor {
                     }
                     None => reason,
                 };
-                self.show(state, Some(message), can_restart_daemon);
+                self.show(state, Some(message), can_restart_daemon, can_update_app);
                 let inbox = self.inbox.clone();
                 let epoch = self.epoch;
                 self.spawn(async move {
@@ -737,7 +769,7 @@ impl Actor {
             LinkEvent::RetryDue => self.connect(),
             LinkEvent::Frame(event) if self.writer.is_some() => self.frame(*event),
             LinkEvent::Down if self.writer.is_some() => {
-                self.show(ConnectionState::Connecting, None, false);
+                self.show(ConnectionState::Connecting, None, false, false);
                 if self
                     .up_since
                     .is_some_and(|since| since.elapsed() < FLAPPING_WINDOW)
@@ -798,13 +830,15 @@ impl Actor {
             self.epoch,
             self.inbox.clone(),
         ));
-        let _ = writer_tx.send(ClientRequest::Subscribe);
+        if self.watcher.is_some() {
+            let _ = writer_tx.send(ClientRequest::Subscribe);
+        }
         for (session, attachment) in &mut self.attachments {
             let _ = writer_tx.send(attachment.attach_request(session.clone()));
         }
         self.writer = Some(writer_tx);
         self.up_since = Some(Instant::now());
-        self.next_daemon_start = None;
+        self.daemon_started_at = None;
     }
 
     fn frame(&mut self, event: ServerEvent) {
@@ -937,7 +971,7 @@ impl Actor {
                 epoch: self.epoch,
                 protocol: self.protocol,
             }));
-            self.show(ConnectionState::Connected, None, false);
+            self.show(ConnectionState::Connected, None, false, false);
         }
     }
 
@@ -947,40 +981,40 @@ impl Actor {
         }
     }
 
-    fn start_daemon(&mut self, failure: &Failure) -> Option<io::Error> {
-        if !self.autostart
-            || !matches!(failure, Failure::Absent(_))
-            || crate::ssh_remote::target().is_some()
-            || self
-                .next_daemon_start
-                .is_some_and(|next| Instant::now() < next)
-        {
-            return None;
-        }
-        match crate::daemon_start::start() {
-            Ok(_) => {
-                self.next_daemon_start = Some(Instant::now() + DAEMON_START_GRACE);
-                None
-            }
-            Err(error) => Some(error),
-        }
+    fn daemon_starting(&self) -> bool {
+        self.daemon_started_at
+            .is_some_and(|started| started.elapsed() < DAEMON_START_GRACE)
     }
 
-    fn show(&mut self, state: ConnectionState, message: Option<String>, can_restart_daemon: bool) {
-        let shown = Some((state, message.clone(), can_restart_daemon));
+    fn show(
+        &mut self,
+        state: ConnectionState,
+        message: Option<String>,
+        can_restart_daemon: bool,
+        can_update_app: bool,
+    ) {
+        let shown = Some((state, message, can_restart_daemon, can_update_app));
         if self.shown == shown {
             return;
         }
         self.shown = shown;
-        let ready = if state == ConnectionState::Connected {
+        self.emit_connection();
+    }
+
+    fn emit_connection(&self) {
+        let Some((state, message, can_restart_daemon, can_update_app)) = &self.shown else {
+            return;
+        };
+        let ready = if *state == ConnectionState::Connected {
             *self.ready.borrow()
         } else {
             None
         };
         self.emit(WatchEvent::Connection {
-            state,
-            message,
-            can_restart_daemon,
+            state: *state,
+            message: message.clone(),
+            can_restart_daemon: *can_restart_daemon,
+            can_update_app: *can_update_app,
             ready_epoch: ready.map(|link| link.epoch),
             history_paging: ready.is_some_and(ReadyLink::has_history),
         });

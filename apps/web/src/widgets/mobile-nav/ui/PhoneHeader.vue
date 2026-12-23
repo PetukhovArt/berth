@@ -21,6 +21,7 @@ const offline = computed(() => {
   const connection = berth?.connection.value;
   if (!connection || connection.state === 'connected') return null;
   if (connection.state === 'incompatible') return hostText(connection.message) ?? t('agents.notices.incompatible');
+  if (connection.state === 'remote_unavailable') return t('workbench.launch.remoteTitle');
   return t(`agents.notices.${connection.state}`);
 });
 

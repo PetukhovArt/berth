@@ -56,6 +56,27 @@ macro_rules! tauri_wrappers {
 plain_commands!(tauri_wrappers);
 
 #[tauri::command]
+fn app_show_on_startup(window: tauri::WebviewWindow, dark: bool) -> Result<(), String> {
+    if window.is_visible().map_err(|error| error.to_string())? {
+        return Ok(());
+    }
+    let backdrop = if dark {
+        tauri::window::Color(74, 70, 22, 255)
+    } else {
+        tauri::window::Color(230, 230, 182, 255)
+    };
+    let _ = window.set_background_color(Some(backdrop));
+    window.show().map_err(|error| error.to_string())?;
+    if cfg!(any(target_os = "windows", target_os = "linux"))
+        && !tauri::is_dev()
+        && window.app_handle().config().identifier == crate::IDENTIFIER
+    {
+        window.set_focus().map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub fn berth_watch(berth: State<'_, Berth>, on_event: Channel<WatchEvent>) {
     berth::berth_watch(&berth, sink(on_event));
 }
@@ -301,8 +322,8 @@ pub fn run() {
             ));
         }
     }
-    let connectors = Arc::new(Connectors::load());
     let berth = tauri::async_runtime::block_on(async { Berth::spawn_starting_daemon() });
+    let connectors = Arc::new(Connectors::load());
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             tray::show_main(app)
@@ -343,6 +364,7 @@ pub fn run() {
         })
         .on_window_event(tray::on_window_event)
         .invoke_handler(tauri::generate_handler![
+            app_show_on_startup,
             berth_watch,
             berth_attach,
             berth_input,

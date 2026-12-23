@@ -1,4 +1,4 @@
-import { createChannel, createHostChannel, hasBackend, invoke } from '../../../bridge';
+import { createChannel, createHostChannel, hasBackend, invoke, isDesktop } from '../../../bridge';
 import { computed, shallowRef, type ComputedRef, type ShallowRef } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { AcpAttachment } from './acpAttachment';
@@ -14,8 +14,8 @@ const SECONDS_LIMIT = 1e11;
 const toMillis = (value: number) => (value < SECONDS_LIMIT ? value * 1000 : value);
 type AgentStatus = 'fresh' | 'running' | 'finished' | 'needs_feedback' | 'terminated' | 'disconnected';
 export type SessionRef = { Agent: string } | { Terminal: string };
-type ConnectionState = 'connecting' | 'connected' | 'offline' | 'incompatible';
-type Connection = { state: ConnectionState; message: string | null; canRestartDaemon: boolean };
+type ConnectionState = 'connecting' | 'connected' | 'offline' | 'incompatible' | 'remote_unavailable';
+type Connection = { state: ConnectionState; message: string | null; canRestartDaemon: boolean; canUpdateApp: boolean };
 
 type Workspace = { id: string; name: string };
 type Project = { id: string; name: string; workspace_id: string; repo_path: string; sort_order: number; pin_order: number | null };
@@ -68,7 +68,7 @@ export type FeedbackRequest = { kind: 'Permission' | 'Question'; title: string; 
 type ArchivedExternal = { kind: AgentKind; session_id: string; archived_at: number };
 
 type WatchEvent =
-  | { type: 'connection'; state: ConnectionState; message: string | null; can_restart_daemon?: boolean; ready_epoch?: number | null; history_paging?: boolean }
+  | { type: 'connection'; state: ConnectionState; message: string | null; can_restart_daemon?: boolean; can_update_app?: boolean; ready_epoch?: number | null; history_paging?: boolean }
   | { type: 'snapshot'; workspaces: Workspace[]; projects: Project[]; worktrees: Worktree[]; agents: Agent[]; terminals: Terminal[]; archived_external: ArchivedExternal[] }
   | { type: 'upserted'; entity: Entity }
   | { type: 'external_archived'; session: ArchivedExternal }
@@ -199,6 +199,7 @@ type BerthStore = {
   readyEpoch: ComputedRef<number | null>;
   historyPaging: ComputedRef<boolean>;
   hasConnected: ShallowRef<boolean>;
+  retryConnection: () => void;
   error: ShallowRef<string | null>;
   tree: ComputedRef<WorkspaceNode[]>;
   sessions: ComputedRef<ReadonlyMap<string, SessionNode>>;
@@ -344,7 +345,7 @@ function createStore(): BerthStore {
   const publish = (changed: boolean) => {
     if (changed) entities.value = { ...state };
   };
-  const connection = shallowRef<Connection>({ state: 'connecting', message: null, canRestartDaemon: false });
+  const connection = shallowRef<Connection>({ state: 'connecting', message: null, canRestartDaemon: false, canUpdateApp: false });
   const lastConnectedAt = shallowRef<number | null>(null);
   const readiness = shallowRef<{ epoch: number | null; historyPaging: boolean }>({ epoch: null, historyPaging: false });
   const hasConnected = shallowRef(false);
@@ -358,8 +359,16 @@ function createStore(): BerthStore {
     switch (event.type) {
       case 'connection':
         if (connection.value.state === 'connected' && event.state !== 'connected') lastConnectedAt.value = Date.now();
-        connection.value = { state: event.state, message: event.message, canRestartDaemon: event.can_restart_daemon ?? false };
-        if (event.state === 'connected') hasConnected.value = true;
+        if (event.state === 'connected' && !hasConnected.value) {
+          performance.mark('startup:connected');
+          hasConnected.value = true;
+        }
+        connection.value = {
+          state: event.state,
+          message: event.message,
+          canRestartDaemon: event.can_restart_daemon ?? false,
+          canUpdateApp: event.can_update_app ?? false,
+        };
         readiness.value = { epoch: event.ready_epoch ?? null, historyPaging: event.history_paging ?? false };
         return;
       case 'snapshot':
@@ -443,14 +452,31 @@ function createStore(): BerthStore {
     }
   }
 
+  let watchGeneration = 0;
+  function watchDaemon() {
+    const generation = ++watchGeneration;
+    const onEvent = createHostChannel<WatchEvent>((event) => {
+      if (generation === watchGeneration) receive(event);
+    });
+    watching = invoke<void>('berth_watch', { onEvent }).catch((e: unknown) => {
+      if (generation !== watchGeneration) return;
+      const message = describeError(e);
+      error.value = message;
+      connection.value = { state: isDesktop ? 'offline' : 'remote_unavailable', message, canRestartDaemon: false, canUpdateApp: false };
+    });
+  }
+
+  function retryConnection() {
+    if (isDesktop) watchDaemon();
+    else location.reload();
+  }
+
   watchUsageLimits();
-  watching = invoke<void>('berth_watch', { onEvent: createHostChannel<WatchEvent>(receive) }).catch((e: unknown) => {
-    error.value = describeError(e);
-  });
+  watchDaemon();
 
   const tree = computed(() => buildTree(entities.value));
   const sessions = computed(() => new Map(tree.value.flatMap((w) => w.projects.flatMap((p) => p.worktrees.flatMap((t) => t.sessions.map((s) => [s.key, s] as const))))));
-  return { entities: computed(() => entities.value), connection, lastConnectedAt, readyEpoch: computed(() => readiness.value.epoch), historyPaging: computed(() => readiness.value.historyPaging), hasConnected, error, tree, sessions, archivedExternal: computed(() => archivedExternal.value), feedback: computed(() => feedback.value), taskNotes: computed(() => taskNotes.value) };
+  return { entities: computed(() => entities.value), connection, lastConnectedAt, readyEpoch: computed(() => readiness.value.epoch), historyPaging: computed(() => readiness.value.historyPaging), hasConnected, retryConnection, error, tree, sessions, archivedExternal: computed(() => archivedExternal.value), feedback: computed(() => feedback.value), taskNotes: computed(() => taskNotes.value) };
 }
 
 export function useBerth(): BerthStore | null {
