@@ -175,6 +175,7 @@ export const settings: Translation<typeof en> = {
     kindDefaultsDescription: 'Укажите виды агентов и необязательные строки model и effort для каждого.',
     kindDefaultSource: 'Настройка вида агента',
     cliDefaultSource: 'Настройка CLI агента',
+    resetKindDefaults: 'Сбросить настройки по умолчанию для {kind}',
     native: 'Агенты с терминалом',
     nativeHint: 'Управляет запуском в терминале. Провайдеры чата настраиваются отдельно.',
     acp: 'Агенты по ACP',

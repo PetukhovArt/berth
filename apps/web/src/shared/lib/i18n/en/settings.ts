@@ -172,6 +172,7 @@ export const settings = {
     kindDefaultsDescription: 'Use Agent Kind keys with optional model and effort strings.',
     kindDefaultSource: 'Agent Kind default',
     cliDefaultSource: 'Agent CLI default',
+    resetKindDefaults: 'Reset defaults for {kind}',
     native: 'Agents with a terminal',
     nativeHint: 'Controls terminal launches. Chat providers are configured separately.',
     acp: 'Agents over ACP',

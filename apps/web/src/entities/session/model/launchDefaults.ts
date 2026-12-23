@@ -30,8 +30,21 @@ export function resolveLaunchDefaults(request: LaunchDefaultsRequest, constraint
 export function resolveLaunchDefaults(request: LaunchDefaultsRequest, constraints: LaunchDefaultsConstraints = {}): ResolvedDefaults | null {
   const resolved = request.mode === 'session'
     ? sessionDefaults(request, constraints)
-    : { model: optional(request.values.model), effort: optional(request.values.effort), modelSource: request.mode, effortSource: request.mode };
+    : fixedDefaults(request, constraints);
   return constraints.allows?.({ model: resolved.model, effort: resolved.effort }) === false ? null : resolved;
+}
+
+function fixedDefaults(request: Extract<LaunchDefaultsRequest, { mode: FixedMode }>, constraints: LaunchDefaultsConstraints): ResolvedDefaults {
+  const model = optional(request.values.model);
+  let effort = optional(request.values.effort);
+  const efforts = model ? constraints.effortsForModel?.(model) : null;
+  if (effort && efforts?.length && !efforts.includes(effort)) effort = null;
+  return {
+    model,
+    effort,
+    modelSource: model ? request.mode : 'cli',
+    effortSource: effort ? request.mode : 'cli',
+  };
 }
 
 function sessionDefaults(request: Extract<LaunchDefaultsRequest, { mode: 'session' }>, constraints: LaunchDefaultsConstraints): ResolvedDefaults {
