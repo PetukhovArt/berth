@@ -359,7 +359,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
             <span class="reason vr-truncate"><span class="kind">{{ questionKind(question) }}</span> · {{ questionSummary(question) }}</span>
           </span>
         </VRowButton>
-        <ChannelRequestCard v-if="!phone && question.request.form" :channel="question.channel" :message="question.message" :request="question.request" :settled="null" :own="true" />
+        <ChannelRequestCard v-if="!phone && question.request.form" class="inline-request" :channel="question.channel" :message="question.message" :request="question.request" :settled="null" :own="true" />
       </div>
       <div v-for="channel in group.channels" :key="channel.key" :data-inbox-key="channelKey(channel.key)" class="item" data-testid="inbox-channel" data-kind="channel">
         <VRowButton v-tooltip="channel.key" class="row" align="start" :tabindex="tabKey === channelKey(channel.key) ? 0 : -1" @focus="cursor = channelKey(channel.key)" @click="visit(channelKey(channel.key))">
@@ -617,6 +617,11 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
   white-space: pre-wrap;
   background: var(--vr-color-surface-sunken);
   border-radius: var(--vr-radius-md);
+}
+
+.inline-request :deep(.detail) {
+  max-height: min(30dvh, 10em);
+  overflow-y: auto;
 }
 
 .actions {

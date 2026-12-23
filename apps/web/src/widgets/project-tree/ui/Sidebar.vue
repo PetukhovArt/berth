@@ -5,7 +5,7 @@ import { useConnectors } from '../../../shared/api/connectors/api';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { leaveSettings, navigate, view } from '../../../shared/model/nav';
-import { requestSidebarSearch, sidebarCollapsed, sidebarSearchRequests, toggleSidebar } from '../../../shared/model/sidebar';
+import { requestSidebarSearch, sidebarCollapsed, sidebarLocalPage, sidebarSearchRequests, toggleSidebar } from '../../../shared/model/sidebar';
 import FocusSidebar from './FocusSidebar.vue';
 import { ConnectorErrors, treeTab, useWorkTree } from '../../../features/work-tree';
 import { tabIcons } from '../model/tabIcons';
@@ -119,6 +119,7 @@ const shownNav = computed(() => navItems.value.filter((item) => item.kind !== 'a
 const showNav = computed(() => shownNav.value.length > 0);
 
 function openRailTab(id: (typeof workTabs.value)[number]['id']) {
+  if (id === 'sessions') sidebarLocalPage.value = 'all';
   treeTab.value = id;
   collapsed.value = false;
   if (view.value.kind !== 'agents') void navigate({ kind: 'agents' });
@@ -155,7 +156,7 @@ onUnmounted(() => {
         v-for="tab in workTabs"
         :key="tab.id"
         v-tooltip.right="tab.count ? `${tab.label} · ${tab.title}` : tab.label"
-        :active="view.kind === 'agents' && activeTab === tab.id"
+        :active="view.kind === 'agents' && (tab.id === 'sessions' ? treeTab === 'sessions' && sidebarLocalPage === 'all' : activeTab === tab.id)"
         :label="tab.count ? `${tab.label} · ${tab.title}` : tab.label"
         :count="tab.count"
         :tone="tabBadgeSeverity(tab.tone)"
