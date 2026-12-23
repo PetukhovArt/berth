@@ -3,7 +3,7 @@ import { vTooltip } from '../kit';
 import { nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
 import { ExternalLink, X } from '../icons';
 import { t } from '../../lib/i18n/i18n';
-import { pushFocusTrap, trapFocus } from '../focusTrap';
+import { isTopDialog, pushFocusTrap, trapFocus } from '../focusTrap';
 
 const props = defineProps<{ src: string; alt: string; origin: string | null }>();
 const emit = defineEmits<{ close: []; 'open-origin': [url: string] }>();
@@ -13,11 +13,12 @@ const layer = useTemplateRef<HTMLElement>('layer');
 const closeButton = useTemplateRef<HTMLButtonElement>('closeButton');
 
 function onKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Tab' && event.key !== 'Escape') return;
+  if (!isTopDialog(layer.value)) return;
   if (event.key === 'Tab') {
     trapFocus(layer.value, event);
     return;
   }
-  if (event.key !== 'Escape') return;
   event.preventDefault();
   event.stopPropagation();
   emit('close');

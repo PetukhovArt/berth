@@ -5,7 +5,7 @@ import { Check, Code, Copy, Maximize2, MoveHorizontal, X, ZoomIn, ZoomOut } from
 import { t } from '../../lib/i18n/i18n';
 import { renderDiagram } from '../../lib/content/mermaid';
 import { useDarkTheme } from '../../lib/content/theme';
-import { pushFocusTrap, trapFocus } from '../focusTrap';
+import { isTopDialog, pushFocusTrap, trapFocus } from '../focusTrap';
 
 const props = defineProps<{ source: string }>();
 
@@ -151,11 +151,12 @@ function onWheel(event: WheelEvent) {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Tab' && event.key !== 'Escape') return;
+  if (!isTopDialog(dialogEl.value)) return;
   if (event.key === 'Tab') {
     trapFocus(dialogEl.value, event);
     return;
   }
-  if (event.key !== 'Escape') return;
   event.preventDefault();
   event.stopPropagation();
   closeFull();

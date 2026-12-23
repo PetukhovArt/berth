@@ -60,10 +60,6 @@
   --p-progressbar-value-background: var(--vr-status-running);
 }
 
-:root .p-progressbar-determinate .p-progressbar-value {
-  transition: width var(--vr-motion-slow) var(--vr-motion-ease-standard);
-}
-
 :root.vr-reduce-motion .p-progressbar-determinate .p-progressbar-value {
   transition: none;
 }

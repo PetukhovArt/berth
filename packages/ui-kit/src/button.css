@@ -62,6 +62,15 @@
   color: var(--vr-color-text-muted);
 }
 
+:root .p-button.vr-button-subtle:not(:disabled) {
+  color: var(--vr-theme-subtle-text, var(--vr-color-text-subtle));
+}
+
+:root .p-button.vr-button-subtle:not(:disabled):hover,
+:root .p-button.vr-button-subtle:not(:disabled):active {
+  color: var(--vr-color-text);
+}
+
 .p-button:disabled:not(.p-button-secondary, .p-button-success, .p-button-info, .p-button-warn, .p-button-help, .p-button-danger, .p-button-contrast, .p-button-outlined, .p-button-text, .p-button-link) {
   color: var(--vr-color-text-muted);
   background: var(--vr-color-surface-muted);
