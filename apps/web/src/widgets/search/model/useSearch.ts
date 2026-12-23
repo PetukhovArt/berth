@@ -7,7 +7,7 @@ import { isAvailable, listActions, recentActionIds } from '../../../shared/lib/c
 import type { Context } from '../../../shared/lib/commands/when';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { MarkdownEntry } from '../../../shared/lib/markdownFiles';
-import { rank, titleMatches, wordsOf } from './rank';
+import { rank, tierOf, wordsOf, type MatchTier } from './rank';
 import { KINDS, SCOPE_KINDS, entityKindOf, type ConversationRow, type SearchAction, type SearchGroup, type SearchKind, type SearchRow, type SearchScope } from './rows';
 import { useOpener } from './useOpener';
 import { useTranscriptSearch } from './useTranscriptSearch';
@@ -23,6 +23,16 @@ type SearchOptions = {
 };
 
 const ARCHIVED_KINDS = new Set(['archived', 'archived-external']);
+const GROUP_PRIORITY: readonly SearchKind[] = ['actions', 'sessions', 'mr', 'tasks', 'files', 'messages', 'channels'];
+const SESSION_PRIORITY: Readonly<Record<string, number>> = { session: 3, external: 2, 'ended-session': 1, archived: 0, 'archived-external': 0 };
+
+const groupPriorityOf = (kind: SearchKind): number => GROUP_PRIORITY.indexOf(kind);
+
+const entryKeyOf = (entry: QuickItem): string | undefined => {
+  if (entry.node.data?.issue) return entry.node.data.issue.key;
+  if (entry.node.data?.item) return String(entry.node.data.item.number);
+  return undefined;
+};
 
 const timeOf = (value: number | string | null | undefined): number => {
   if (value === null || value === undefined) return 0;
@@ -53,6 +63,7 @@ export function useSearch(options: SearchOptions) {
 
   const text = computed(() => query.value.trim());
   const words = computed(() => wordsOf(text.value));
+  const normalizedQuery = computed(() => words.value.join(' '));
   watch([text, scope], () => (expanded.value = new Set()));
   const wantsMessages = computed(() => scope.value === 'all' || scope.value === 'sessions' || scope.value === 'messages');
   const transcripts = useTranscriptSearch(query);
@@ -64,7 +75,13 @@ export function useSearch(options: SearchOptions) {
     const out: Record<'sessions' | 'mr' | 'tasks', SearchRow[]> = { sessions: [], mr: [], tasks: [] };
     if (!listing.value) return out;
     const pool = hasText.value ? items.value : items.value.filter((entry) => !ARCHIVED_KINDS.has(entry.node.kind));
-    for (const entry of rank(words.value, pool, (item) => ({ text: item.search, title: item.node.label, at: entryTime(item) }))) {
+    for (const { item: entry } of rank(words.value, pool, (item) => ({
+      text: item.search,
+      title: item.node.label,
+      at: entryTime(item),
+      priority: SESSION_PRIORITY[item.node.kind] ?? 0,
+      key: entryKeyOf(item),
+    }))) {
       const kind = entityKindOf(entry.node.kind);
       out[kind].push({ id: entry.key, kind, entry });
     }
@@ -73,7 +90,7 @@ export function useSearch(options: SearchOptions) {
 
   const fileRows = computed<SearchRow[]>(() => {
     if (!hasText.value || scope.value !== 'all') return [];
-    return rank(words.value, options.files?.value ?? [], (file) => ({ text: file.rel, title: file.name, at: 0 })).map((file) => ({ id: `file:${file.path}`, kind: 'files', file }));
+    return rank(words.value, options.files?.value ?? [], (file) => ({ text: file.rel, title: file.name, at: 0 })).map(({ item: file }) => ({ id: `file:${file.path}`, kind: 'files', file }));
   });
 
   const actions = computed<readonly SearchAction[]>(() => {
@@ -100,12 +117,13 @@ export function useSearch(options: SearchOptions) {
       text: `${action.label} ${action.category} ${action.id}`,
       title: action.label,
       at: recency(action.id),
-    })).map((action) => ({ id: `action:${action.id}`, kind: 'actions', action }));
+      key: action.id,
+    })).map(({ item: action }) => ({ id: `action:${action.id}`, kind: 'actions', action }));
   });
 
   const channelRows = computed<SearchRow[]>(() => {
     if (!hasText.value) return [];
-    return rank(words.value, loadedChannels.value, (message) => ({ text: `${message.content} ${message.authorName} ${message.channel}`, title: message.channel, at: message.createdAt })).map((message) => ({
+    return rank(words.value, loadedChannels.value, (message) => ({ text: `${message.content} ${message.authorName} ${message.channel}`, title: message.channel, at: message.createdAt })).map(({ item: message }) => ({
       id: `channel:${message.channel}:${message.seq}`,
       kind: 'channels',
       message,
@@ -114,9 +132,13 @@ export function useSearch(options: SearchOptions) {
 
   const messageRows = computed<ConversationRow[]>(() => {
     const conversations = transcripts.result.value?.conversations ?? [];
-    const named = conversations.filter((conversation) => titleMatches(words.value, opener.hitTitle(conversation)));
-    const rest = conversations.filter((conversation) => !named.includes(conversation));
-    return [...named, ...rest].map((conversation) => ({ id: `message:${conversationKeyOf(conversation)}`, kind: 'messages', conversation }));
+    const tiered = conversations.map((conversation) => ({
+      conversation,
+      tier: tierOf(words.value, normalizedQuery.value, opener.hitTitle(conversation)),
+    }));
+    return tiered
+      .sort((a, b) => b.tier - a.tier)
+      .map(({ conversation }) => ({ id: `message:${conversationKeyOf(conversation)}`, kind: 'messages', conversation }));
   });
 
   const allRows = computed<Record<SearchKind, readonly SearchRow[]>>(() => ({ ...entityRows.value, files: fileRows.value, actions: actionRows.value, messages: messageRows.value, channels: channelRows.value }));
@@ -149,36 +171,37 @@ export function useSearch(options: SearchOptions) {
 
   const total = computed(() => SCOPE_KINDS.reduce((sum, kind) => sum + counts.value[kind], 0) - folds.value.claimed.size);
 
-  const leadOf = (group: SearchGroup | undefined): [number, number] | null => {
-    const row = group?.rows[0];
-    if (row?.kind === 'sessions') return [titleMatches(words.value, row.entry.node.label) ? 1 : 0, entryTime(row.entry)];
-    if (row?.kind === 'messages') return [titleMatches(words.value, opener.hitTitle(row.conversation)) ? 1 : 0, timeOf(row.conversation.at)];
-    return null;
+  const rowTier = (row: SearchRow | undefined): MatchTier => {
+    if (!row || !words.value.length) return 0;
+    const query = normalizedQuery.value;
+    switch (row.kind) {
+      case 'actions':
+        return tierOf(words.value, query, row.action.label, row.action.id);
+      case 'files':
+        return tierOf(words.value, query, row.file.name);
+      case 'messages':
+        return tierOf(words.value, query, opener.hitTitle(row.conversation));
+      case 'channels':
+        return tierOf(words.value, query, row.message.channel);
+      case 'sessions':
+      case 'mr':
+      case 'tasks':
+        return tierOf(words.value, query, row.entry.node.label, entryKeyOf(row.entry));
+    }
   };
 
-  function newestFirst(list: SearchGroup[]): SearchGroup[] {
-    const sessions = list.findIndex((group) => group.kind === 'sessions');
-    const messages = list.findIndex((group) => group.kind === 'messages');
-    const moved = list[messages];
-    const a = leadOf(list[sessions]);
-    const b = leadOf(moved);
-    if (!moved || !a || !b || b[0] < a[0] || (b[0] === a[0] && b[1] <= a[1])) return list;
-    const out = list.filter((_, at) => at !== messages);
-    out.splice(sessions, 0, moved);
-    return out;
-  }
-
   const groups = computed<SearchGroup[]>(() =>
-    newestFirst(
-      KINDS.filter((kind) => scope.value === 'all' || scope.value === kind).flatMap((kind) => {
+    GROUP_PRIORITY.filter((kind) => scope.value === 'all' || scope.value === kind)
+      .flatMap((kind) => {
         const unfolded = kind === 'messages' && scope.value !== 'messages';
         const rows = unfolded ? messageRows.value.filter((row) => !folds.value.claimed.has(row.id)) : allRows.value[kind];
         if (!rows.length) return [];
         const shown = capped(kind, rows);
         const total = kind === 'messages' ? counts.value.messages - (unfolded ? folds.value.claimed.size : 0) : rows.length;
-        return [{ kind, total, rows: shown, hidden: rows.length - shown.length, folded: unfolded && folds.value.claimed.size > 0 }];
-      }),
-    ),
+        return [{ group: { kind, total, rows: shown, hidden: rows.length - shown.length, folded: unfolded && folds.value.claimed.size > 0 }, tier: rowTier(rows[0]) }];
+      })
+      .sort((a, b) => b.tier - a.tier || groupPriorityOf(a.group.kind) - groupPriorityOf(b.group.kind))
+      .map((entry) => entry.group),
   );
 
   const rows = computed(() => groups.value.flatMap((group) => group.rows));

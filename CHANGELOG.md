@@ -24,6 +24,7 @@
 - Windows: Added a default editor setting for opening local files in Notepad++
 
 - Changed Search and Quick Open to find and run all available command actions (with category, shortcut and an `Actions` scope chip in Search), including sidebar and console navigation actions for Inbox, All sessions, Channels, Merge requests, Tasks and Metrics.
+- Changed Search and Quick Open to rank groups and items by match priority (exact match, title prefix, word-boundary match, substring, context), placing active sessions above archived ones at equal match strength.
 - Changed phone navigation to keep lists and their selector in a translucent drawer while the main screen shows the selected item.
 - Changed phone session filters to open from the top of the drawer without a duplicate search field.
 - Changed phone chat controls to hide missing limits and the test prompt and keep MCP under /mcp.

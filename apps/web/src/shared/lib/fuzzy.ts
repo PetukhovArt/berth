@@ -15,7 +15,7 @@ export function subsequenceScore(word: string, text: string): number | null {
 }
 
 const SUBSEQUENCE_MAX_WORD = 3;
-const PREFIX_SCORE = 200;
+export const PREFIX_SCORE = 200;
 const SUBSTRING_SCORE = 100;
 
 export function wordScore(word: string, text: string): number | null {
