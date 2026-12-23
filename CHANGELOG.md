@@ -5,6 +5,9 @@
 - Added `berth models` and `berth limits`, which print the models, reasoning efforts and subscription limit windows as JSON.
 - Added per-Agent Kind model and reasoning effort defaults in Settings > Agents with a unified launch defaults resolver.
 - Added a native desktop folder picker in Add Project and direct Add Project actions in empty New Session and Dock launch screens.
+- Added desktop Inbox inline actions with request context and error reporting, Channel question navigation with Alt+J, unread Channels badges, and the Daemon disconnect banner in FocusSidebar.
+- Added Channels and the Workspace switcher to the phone drawer, remote auth/network reconnect with Retry, and pairing safeguards.
+- Added contextual workbench hints, a reopenable Getting Started guide in the command palette, and file and loaded Hub channel scopes in Search and Quick Open.
 
 - Added a separate Tailscale HTTPS address on port 8443 for debug builds so Dev and the installed app can stay connected on the same phone.
 - Added default hotkeys for voice mode (`Ctrl+Alt+Space`) and muting/unmuting the microphone in voice mode (`Ctrl+Alt+M`).
@@ -32,6 +35,7 @@
 - Changed desktop sidebar session rows to show canonical status icons, live connection dots, concise attention labels and clean hover menu swaps matching tabs and phone.
 - Changed desktop startup to connect to the Daemon earlier, restore cold-start window focus, and show explicit recovery actions.
 - Changed the Welcome page into a single-screen flow with explicit project selection, copyable agent install commands, manual recheck, partial import retry, high-contrast tiles, and desktop reopen.
+- Changed Settings into 4 groups with subheadings, scope and restart badges, full search, deep-links, phone filtering, and a single mobile header.
 - Changed Search and Quick Open to find and run all available command actions (with category, shortcut and an `Actions` scope chip in Search), including sidebar and console navigation actions for Inbox, All sessions, Channels, Merge requests, Tasks and Metrics.
 - Changed Search and Quick Open to rank groups and items by match priority (exact match, title prefix, word-boundary match, substring, context), placing active sessions above archived ones at equal match strength.
 - Changed `diff` and `patch` code blocks in chat to wrap lines to the available width instead of scrolling horizontally.
@@ -64,6 +68,9 @@
 - Changed the session switcher to match the command palette and search in size, position, backdrop and animation.
 - Changed form labels, cards, popover buttons, icon buttons, empty states and truncated text to follow one shared style across Settings and session popovers.
 - Fixed long agent answers being cut off in chat behind `Show full content`, which showed them as raw markdown.
+- Fixed Claude Default model labels to show the resolved model name, unified xHigh casing across pickers, and fixed mobile effort picker accessibility.
+- Fixed session header actions across desktop and narrow layouts, collapsible thinking blocks, desktop Ctrl+Space chord hints, inline TurnFiles, history header/inspector, duplicate WorktreeChanges controls, and DockTab focus.
+- Fixed contrast (#138), reduced-motion guards, keyboard and focus traps, touch targets, phone font stack, and avatar fallback.
 - Fixed Codex shells losing `BERTH_AGENT_ID` under a restrictive `shell_environment_policy`, which broke `berth spawn` and `berth end-session`.
 - Fixed large agent question cards blocking the chat view by allowing them to collapse without losing draft answers.
 - Fixed session rows in the phone drawer missing agent icons, timestamps and running status spinners and using oversized text.
