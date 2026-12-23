@@ -25,14 +25,35 @@ const alive = computed(() => state.value?.alive ?? props.session.alive);
 const stopped = computed(() => isStopped(status.value, unseen.value, alive.value));
 const hollow = useHollow();
 const label = computed(() => t(hollow.value ? `agents.status.${hollow.value}` : stopped.value ? 'agents.status.stopped' : props.background && status.value === 'running' ? 'workbench.sessionView.background' : `agents.status.${status.value}`));
-const phoneStatus = computed(() => [
+const statusSummary = computed(() => [
   label.value,
   !hollow.value && status.value === 'finished' && alive.value && t('agents.status.agentConnected'),
   !hollow.value && unseen.value && t('agents.status.unreadReply'),
-  props.when,
+  phone.value ? props.when : undefined,
 ].filter(Boolean).join(' · '));
-const rowHint = computed(() => [props.session.name, props.where, phone.value ? phoneStatus.value : label.value].filter(Boolean).join(' · '));
-const menuLabel = computed(() => phone.value ? `${t('agents.session.actions')} · ${phoneStatus.value}` : t('agents.session.actions'));
+const rowHint = computed(() => [props.session.name, props.where, statusSummary.value].filter(Boolean).join(' · '));
+const menuLabel = computed(() => phone.value ? `${t('agents.session.actions')} · ${statusSummary.value}` : t('agents.session.actions'));
+
+type WorkspaceStatusTone = 'running' | 'feedback' | 'unseen' | 'limit' | 'crashed' | 'neutral';
+const workspaceTone = computed<WorkspaceStatusTone>(() => {
+  if (hollow.value || stopped.value) return 'neutral';
+  if (status.value === 'running') return 'running';
+  if (status.value === 'needs_feedback') return 'feedback';
+  if (status.value === 'finished' && unseen.value) return 'unseen';
+  if (status.value === 'limit') return 'limit';
+  if (status.value === 'terminated') return 'crashed';
+  return 'neutral';
+});
+const workspaceLabel = computed(() => {
+  switch (workspaceTone.value) {
+    case 'running': return t('agents.status.running');
+    case 'feedback': return t('agents.status.needs_feedback');
+    case 'unseen': return t('agents.status.unseen');
+    case 'limit': return t('agents.status.limit');
+    case 'crashed': return t('agents.status.terminated');
+    default: return '';
+  }
+});
 
 type Mode = 'idle' | 'renaming' | 'confirming-delete';
 type MenuAction = { key: string; label: string; command?: () => void; disabled?: boolean; testid?: string };
@@ -75,7 +96,7 @@ const pinItems = computed<MenuAction[]>(() => {
 const menuItems = computed<MenuAction[]>(() => {
   const session = props.session.ref;
   const summary = phone.value ? [
-    { key: 'status', label: phoneStatus.value, disabled: true },
+    { key: 'status', label: statusSummary.value, disabled: true },
     ...(props.where ? [{ key: 'location', label: props.where, disabled: true }] : []),
   ] : [];
   const conversation = props.linked ? [{ key: 'conversation', label: t('workbench.external.open'), command: () => emit('open-conversation') }] : [];
@@ -178,45 +199,55 @@ async function confirmDelete() {
       @keydown.esc.prevent="cancel"
     />
     <template v-else>
-      <VRowButton
-        :tabindex="workspace ? -1 : undefined"
-        v-tooltip="{ value: rowHint, showDelay: 1000 }"
-        :aria-label="phone ? rowHint : undefined"
-        class="row status-host"
-        :active="workspace && active"
-        data-testid="session-row"
-        :data-session-id="session.id"
-        :data-status="hollow ? 'disconnected' : status"
-        :data-unseen="!hollow && unseen"
-        :data-alive="alive"
-        :data-stopped="!hollow && stopped"
-        :data-current="active || undefined"
-        :data-linked-harness="linked?.harness"
-        :data-linked-session-id="linked?.id"
-        :data-linked-status="linked?.status"
-        @click="emit('open', primaryPressed($event))"
-        @contextmenu.prevent="showMenu"
-      >
-        <template #leading>
-          <span class="session-marks"><StatusDot v-if="!phone && !workspace" :status="status" :unseen="unseen" :alive="alive" /><HarnessIcon v-if="providerMark" :harness="providerMark" :size="phone || workspace ? 16 : 12" /><TerminalSquare v-else-if="phone || workspace" :size="16" /></span>
-        </template>
-        <SessionLocation v-if="where && !phone" class="name" :name="shown ?? session.name" :where="where" :workspace="workspace" :running="workspace && !hollow && !stopped && status === 'running'" />
-        <template v-else-if="phone">{{ shown ?? session.name }}</template>
-        <VMiddleTruncate v-else class="name" :text="shown ?? session.name" />
-        <template v-if="phone" #trailing>
-          <UserRound v-if="coordinator" :size="12" class="role" data-testid="session-row-coordinator" />
-          <span v-if="mr" class="mr" data-testid="session-row-mr">{{ numberLabel(mr) }}</span>
-          <span v-if="when" class="when">{{ when }}</span>
-        </template>
-        <template v-else-if="focus && mr" #trailing><span class="mr" data-testid="session-row-mr">{{ numberLabel(mr) }}</span></template>
-        <template v-else-if="!workspace" #trailing><UserRound v-if="coordinator" :size="12" class="role" data-testid="session-row-coordinator" /><span v-if="mr" class="mr" data-testid="session-row-mr">{{ numberLabel(mr) }}</span><span class="row-meta"><span class="label" data-testid="session-row-label">{{ label }}</span><span v-if="when" class="when">{{ when }}</span></span></template>
-      </VRowButton>
-      <VIconButton :tabindex="workspace && !cursor ? -1 : undefined" v-if="linked && !phone" class="more conversation vr-reveal" :label="t('workbench.external.open')" data-testid="session-open-conversation" @click="emit('open-conversation')">
-        <template #icon><MessageSquare :size="14" /></template>
-      </VIconButton>
-      <VIconButton :tabindex="workspace && !cursor ? -1 : undefined" class="more vr-reveal" :label="menuLabel" aria-haspopup="menu" data-testid="session-menu" @focus="showStatusOnFocus" @blur="hideStatusOnBlur" @click="showMenu">
-        <template #icon><StatusDot v-if="phone" :status="status" :unseen="unseen" :alive="alive" /><Ellipsis v-else :size="14" /></template>
-      </VIconButton>
+      <div class="row-line">
+        <VRowButton
+          :tabindex="workspace ? -1 : undefined"
+          v-tooltip="{ value: rowHint, showDelay: 1000 }"
+          :aria-label="phone ? rowHint : undefined"
+          class="row status-host"
+          :active="workspace && active"
+          data-testid="session-row"
+          :data-session-id="session.id"
+          :data-status="hollow ? 'disconnected' : status"
+          :data-unseen="!hollow && unseen"
+          :data-alive="alive"
+          :data-stopped="!hollow && stopped"
+          :data-current="active || undefined"
+          :data-linked-harness="linked?.harness"
+          :data-linked-session-id="linked?.id"
+          :data-linked-status="linked?.status"
+          @click="emit('open', primaryPressed($event))"
+          @contextmenu.prevent="showMenu"
+        >
+          <template #leading>
+            <span class="session-marks"><StatusDot v-if="!phone && !workspace" :status="status" :unseen="unseen" :alive="alive" /><HarnessIcon v-if="providerMark" :harness="providerMark" :size="phone || workspace ? 16 : 12" /><TerminalSquare v-else-if="phone || workspace" :size="16" /></span>
+          </template>
+          <SessionLocation v-if="where && !phone" class="name" :name="shown ?? session.name" :where="where" :workspace="workspace" />
+          <template v-else-if="phone">{{ shown ?? session.name }}</template>
+          <VMiddleTruncate v-else class="name" :text="shown ?? session.name" />
+          <template v-if="phone" #trailing>
+            <UserRound v-if="coordinator" :size="12" class="role" data-testid="session-row-coordinator" />
+            <span v-if="mr" class="mr" data-testid="session-row-mr">{{ numberLabel(mr) }}</span>
+            <span v-if="when" class="when">{{ when }}</span>
+          </template>
+          <template v-else-if="workspace" #trailing>
+            <UserRound v-if="coordinator" :size="12" class="role" data-testid="session-row-coordinator" />
+            <span v-if="focus && mr" class="mr" data-testid="session-row-mr">{{ numberLabel(mr) }}</span>
+            <span class="workspace-status" :data-tone="workspaceTone" data-testid="session-row-status">
+              <span v-if="workspaceLabel" class="workspace-status-label" data-testid="session-row-status-label">{{ workspaceLabel }}</span>
+              <StatusDot :status="status" :unseen="unseen" :alive="alive" />
+              <span v-if="!workspaceLabel" class="sr-only">{{ statusSummary }}</span>
+            </span>
+          </template>
+          <template v-else #trailing><UserRound v-if="coordinator" :size="12" class="role" data-testid="session-row-coordinator" /><span v-if="mr" class="mr" data-testid="session-row-mr">{{ numberLabel(mr) }}</span><span class="row-meta"><span class="label" data-testid="session-row-label">{{ label }}</span><span v-if="when" class="when">{{ when }}</span></span></template>
+        </VRowButton>
+        <VIconButton :tabindex="workspace && !cursor ? -1 : undefined" v-if="linked && !phone" class="more conversation vr-reveal" :label="t('workbench.external.open')" data-testid="session-open-conversation" @click="emit('open-conversation')">
+          <template #icon><MessageSquare :size="14" /></template>
+        </VIconButton>
+        <VIconButton :tabindex="workspace && !cursor ? -1 : undefined" class="more vr-reveal" :label="menuLabel" aria-haspopup="menu" data-testid="session-menu" @focus="showStatusOnFocus" @blur="hideStatusOnBlur" @click="showMenu">
+          <template #icon><StatusDot v-if="phone" :status="status" :unseen="unseen" :alive="alive" /><Ellipsis v-else :size="14" /></template>
+        </VIconButton>
+      </div>
       <VButton
         :tabindex="workspace && !cursor ? -1 : undefined"
         v-if="session.suggestion"
@@ -254,6 +285,10 @@ async function confirmDelete() {
   position: relative;
 }
 
+.row-line {
+  position: relative;
+}
+
 .session[data-busy='true'] .row {
   opacity: 0.6;
 }
@@ -285,9 +320,61 @@ async function confirmDelete() {
   color: var(--vr-color-text-subtle);
 }
 
-.session:hover .label,
-.session:focus-within .label {
+.session:not([data-phone]):is(:hover, :focus-within) .label,
+.session:not([data-phone]):is(:hover, :focus-within) .workspace-status {
   visibility: hidden;
+}
+
+.workspace-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--vr-space-1);
+  font-size: var(--vr-font-size-xs);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.workspace-status[data-tone='running'] {
+  color: var(--vr-status-running);
+}
+
+.workspace-status[data-tone='feedback'] {
+  color: var(--vr-status-feedback);
+}
+
+.workspace-status[data-tone='unseen'] {
+  color: var(--vr-status-unseen);
+}
+
+.workspace-status[data-tone='limit'] {
+  color: var(--vr-status-limit);
+}
+
+.workspace-status[data-tone='crashed'] {
+  color: var(--vr-status-crashed);
+}
+
+@container workspace-sessions (max-width: 220px) {
+  .workspace-status-label {
+    display: none;
+  }
+}
+
+.row[data-unseen='true']:not([data-current]) :deep(.title) {
+  font-weight: 600;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 .row[data-stopped='true']:not([data-current]) .name {
@@ -320,10 +407,11 @@ async function confirmDelete() {
 
 .more {
   position: absolute;
-  top: 0;
+  top: 50%;
   right: var(--vr-space-1);
   width: 22px;
   height: 28px;
+  transform: translateY(-50%);
 }
 
 .more.conversation {

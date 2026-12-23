@@ -131,7 +131,8 @@ async function activate(node: WorkNode, split: boolean) {
   overflow-wrap: anywhere;
 }
 .workspace-sessions :deep(.session .more) { pointer-events: none; }
-.workspace-sessions :deep(.session:is(:hover, :focus-within) .more) { background: var(--vr-color-surface); pointer-events: auto; }
+.workspace-sessions :deep(.session:is(:hover, :focus-within) .more) { pointer-events: auto; }
+.workspace-sessions :deep(.session:is(:hover, :focus-within) .more.conversation) { background: var(--vr-color-surface); }
 .workspace-sessions:not(.compact) :deep(.node.group > .toggle > .label) { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .workspace-sessions :deep(.node[data-kind='worktree'] .label) { font-family: var(--vr-font-mono); font-size: var(--vr-font-size-xs); }
 .empty { padding: var(--vr-space-2); margin: 0; font-size: var(--vr-font-size-label); color: var(--vr-color-text-muted); }

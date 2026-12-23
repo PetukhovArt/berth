@@ -27,6 +27,7 @@ export const agents: Translation<typeof en> = {
     unknown: 'неизвестно',
     agentConnected: 'агент подключён',
     unreadReply: 'непрочитанный ответ',
+    unseen: 'новый ответ',
   },
   route: {
     defaultAccount: 'Основной аккаунт',

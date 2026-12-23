@@ -45,12 +45,19 @@ const menuItems = computed(() => [
       @contextmenu.prevent="menu?.show($event)"
     >
       <template #leading>
-        <span class="session-marks"><StatusDot v-if="!phone && !workspace" :status="session.status" :unseen="false" /><HarnessIcon :harness="session.harness" :size="phone || workspace ? 16 : 12" /></span>
+        <span class="session-marks"><StatusDot v-if="!phone && !workspace" :status="session.status" :unseen="false" :alive="session.running" /><HarnessIcon :harness="session.harness" :size="phone || workspace ? 16 : 12" /></span>
       </template>
-      <SessionLocation v-if="where && !phone" class="name" :name="session.title" :where="where" :workspace="workspace" :running="workspace && session.running && session.status === 'running'" />
+      <SessionLocation v-if="where && !phone" class="name" :name="session.title" :where="where" :workspace="workspace" />
       <template v-else-if="phone">{{ session.title }}</template>
       <VMiddleTruncate v-else class="name" :text="session.title" />
-      <template v-if="phone || !workspace" #trailing><span class="label">{{ !phone && session.running ? t(`agents.status.${session.status}`) : (when ?? formatRelative(session.updated_at)) }}</span><StatusDot v-if="phone" :status="session.status" :unseen="false" /></template>
+      <template v-if="phone || !workspace" #trailing><span class="label">{{ !phone && session.running ? t(`agents.status.${session.status}`) : (when ?? formatRelative(session.updated_at)) }}</span><StatusDot v-if="phone" :status="session.status" :unseen="false" :alive="session.running" /></template>
+      <template v-else #trailing>
+        <span class="workspace-status" :data-tone="session.running && session.status === 'running' ? 'running' : 'neutral'" data-testid="external-row-status">
+          <span v-if="session.running && session.status === 'running'" class="workspace-status-label">{{ t('agents.status.running') }}</span>
+          <StatusDot :status="session.status" :unseen="false" :alive="session.running" />
+          <span v-if="!(session.running && session.status === 'running')" class="sr-only">{{ t(`agents.status.${session.status}`) }}</span>
+        </span>
+      </template>
     </VRowButton>
     <VContextMenu ref="menu" :model="menuItems" @keydown.esc="workspace && emit('return-focus')">
       <template #item="{ item, props: itemProps }">
@@ -82,8 +89,36 @@ const menuItems = computed(() => [
   color: var(--vr-color-text-muted);
 }
 
-.row[data-running='true'][data-status='waiting'] .label {
-  color: var(--vr-status-feedback);
+.workspace-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--vr-space-1);
+  font-size: var(--vr-font-size-xs);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.workspace-status[data-tone='running'] {
+  color: var(--vr-status-running);
+}
+
+@container workspace-sessions (max-width: 220px) {
+  .workspace-status-label {
+    display: none;
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 .row-error {

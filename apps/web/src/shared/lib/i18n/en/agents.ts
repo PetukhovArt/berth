@@ -24,6 +24,7 @@ export const agents = {
     unknown: 'unknown',
     agentConnected: 'agent connected',
     unreadReply: 'unread reply',
+    unseen: 'new reply',
   },
   route: {
     defaultAccount: 'Default account',
