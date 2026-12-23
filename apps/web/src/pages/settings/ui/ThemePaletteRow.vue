@@ -16,6 +16,10 @@ const contrastPairs = [
   ['message-text', 'message-bg'],
   ['code-text', 'code-bg'],
   ['link', 'chat-bg'],
+  ['muted-text', 'chat-bg'],
+  ['subtle-text', 'chat-bg'],
+  ['sidebar-text', 'sidebar'],
+  ['chat-text', 'composer'],
 ] as const;
 const preview = useTemplateRef<HTMLElement>('preview');
 const shown = shallowRef(false);

@@ -390,18 +390,16 @@ function onKey(event: KeyboardEvent) {
   content-visibility: visible;
 }
 
-.tree[data-animate] .node {
-  transition: opacity var(--vr-motion-base) var(--vr-motion-ease-standard);
-}
-
-@starting-style {
-  .tree[data-animate] .node {
-    opacity: 0;
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.vr-reduce-motion) .tree[data-animate] .node {
+    transition: opacity var(--vr-motion-base) var(--vr-motion-ease-standard);
   }
-}
 
-:root.vr-reduce-motion .tree .node {
-  transition: none;
+  @starting-style {
+    :root:not(.vr-reduce-motion) .tree[data-animate] .node {
+      opacity: 0;
+    }
+  }
 }
 
 .node.custom {

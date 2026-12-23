@@ -7,6 +7,7 @@ export const shell = {
     confluence: 'Confluence',
   },
   collapse: 'Collapse sidebar',
+  skipToMain: 'Skip to main content',
   expand: 'Expand sidebar',
   resize: 'Resize sidebar',
   settings: 'Settings',

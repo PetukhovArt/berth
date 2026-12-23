@@ -17,6 +17,7 @@ export const content = {
     unavailable: 'The image could not be loaded here. Click to open it in the browser',
   },
   mermaid: {
+    dialogLabel: 'Diagram viewer',
     copied: 'Copied',
     copyFailed: 'Copy failed',
     copySvg: 'Copy SVG',

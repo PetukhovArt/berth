@@ -217,7 +217,7 @@ const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5,
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .strip[data-animated] .wave span {
+  :root:not(.vr-reduce-motion) .strip[data-animated] .wave span {
     animation: voice-wave calc(var(--vr-motion-slow) * 2) ease-in-out infinite alternate;
     animation-delay: calc(var(--bar) * var(--vr-motion-fast) * -0.15);
   }

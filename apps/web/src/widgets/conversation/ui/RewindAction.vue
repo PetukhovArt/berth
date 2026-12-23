@@ -35,7 +35,7 @@ async function rewind() {
 
 <template>
   <div class="rewind" :class="{ 'vr-reveal': !phone }">
-    <VButton :label="phone ? undefined : t('chat.rewind')" :aria-label="t('chat.rewind')" :link="!phone" :text="phone" :severity="phone ? 'secondary' : undefined" size="small" data-testid="chat-rewind" @click="open">
+    <VButton class="vr-button-subtle" :label="phone ? undefined : t('chat.rewind')" :aria-label="t('chat.rewind')" :link="!phone" :text="phone" :severity="phone ? 'secondary' : undefined" size="small" data-testid="chat-rewind" @click="open">
       <template #icon><History :size="phone ? 17 : 12" /></template>
     </VButton>
     <VDialog v-model:visible="confirming" modal :header="t('chat.rewindTitle')" :style="{ width: '480px', maxWidth: '95vw' }" :draggable="false">
@@ -53,7 +53,7 @@ async function rewind() {
   display: flex;
   justify-content: flex-end;
   font-size: var(--vr-font-size-note);
-  color: var(--vr-color-text-subtle);
+  color: var(--vr-theme-subtle-text, var(--vr-color-text-subtle));
   transition: opacity var(--vr-motion-slow) var(--vr-motion-ease-standard);
 }
 

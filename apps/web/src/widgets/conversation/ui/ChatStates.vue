@@ -8,7 +8,7 @@ const emit = defineEmits<{ retry: []; showTerminal: []; showAgentLog: [] }>();
 </script>
 
 <template>
-  <div v-if="state === 'loading'" class="loading" aria-busy="true" data-testid="chat-loading">
+  <div v-if="state === 'loading'" class="loading" role="status" aria-busy="true" data-testid="chat-loading">
     <p class="hint">{{ t('workbench.external.loading') }}</p>
     <i class="bubble wide" />
     <i class="line" />
@@ -46,7 +46,13 @@ const emit = defineEmits<{ retry: []; showTerminal: []; showAgentLog: [] }>();
 .line {
   display: block;
   background: var(--vr-color-surface-muted);
-  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.vr-reduce-motion) .bubble,
+  :root:not(.vr-reduce-motion) .line {
+    animation: pulse 1.2s ease-in-out infinite;
+  }
 }
 
 .bubble {

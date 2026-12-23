@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch, watchPostEffect } from 'vue';
 import { isFirstRun, useLaunch } from '../../widgets/first-run';
+import { t } from '../../shared/lib/i18n/i18n';
 import { useBerth, useChannelUnread } from '../../entities/session';
 import { AgentsView } from '../../pages/agents';
 import { CleanupDialog } from '../../features/cleanup';
@@ -114,6 +115,7 @@ watch(
 
 <template>
   <div class="shell">
+    <a class="skip-link" href="#main-content">{{ t('shell.skipToMain') }}</a>
     <TitleBar v-if="isDesktop" @console="showWorkspaceConsole" />
     <div class="body" :data-mobile="mobile" :data-first-run="firstRun || launching">
       <Sidebar v-if="!mobile && !firstRun && !launching">
@@ -121,7 +123,7 @@ watch(
           <WorkspaceSwitcher console compact @console="showWorkspaceConsole" />
         </template>
       </Sidebar>
-      <main class="pane vt-main" :inert="mobile && drawerOpen" @touchstart.passive="beginSwipe" @touchend.passive="endSwipe">
+      <main id="main-content" tabindex="-1" class="pane vt-main" :inert="mobile && drawerOpen" @touchstart.passive="beginSwipe" @touchend.passive="endSwipe">
         <PhoneHeader v-if="mobile" :ready="!launching && !firstRun" />
         <RemoteConnectionStatus v-if="!mobile && !launching && !firstRun" />
         <KeepAlive include="AgentsView">
@@ -161,6 +163,27 @@ watch(
   overflow: hidden;
 }
 
+.skip-link {
+  position: fixed;
+  top: var(--vr-space-2);
+  left: var(--vr-space-2);
+  z-index: var(--vr-z-modal);
+  padding: var(--vr-space-2) var(--vr-space-3);
+  border-radius: var(--vr-radius-md);
+  background: var(--vr-color-surface-raised);
+  color: var(--vr-color-text);
+  font-size: var(--vr-font-size-sm);
+  text-decoration: none;
+  box-shadow: var(--vr-shadow-popover);
+  transform: translateY(-200%);
+}
+
+.skip-link:focus-visible {
+  transform: translateY(0);
+  outline: 2px solid var(--vr-color-focus);
+  outline-offset: 2px;
+}
+
 .body {
   position: relative;
   display: grid;
@@ -177,7 +200,7 @@ watch(
 .body[data-mobile='true'] {
   --vr-phone-control: color-mix(in srgb, var(--vr-color-text) 8%, var(--vr-color-canvas));
   --vr-phone-shadow: inset 0 0 0 1px var(--vr-color-border), inset 0 1px 2px var(--vr-color-border), var(--vr-shadow-card);
-  font-family: system-ui, sans-serif;
+  font-family: var(--vr-font-family);
   grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
 }

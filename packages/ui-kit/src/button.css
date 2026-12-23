@@ -17,7 +17,7 @@
 }
 
 :root .p-button:not(.p-button-link):focus-visible {
-  outline: 1px solid var(--vr-color-text-muted);
+  outline: 2px solid var(--vr-color-focus);
   outline-offset: 1px;
 }
 
@@ -60,6 +60,15 @@
 
 .p-button.p-button-link:disabled {
   color: var(--vr-color-text-muted);
+}
+
+:root .p-button.vr-button-subtle:not(:disabled) {
+  color: var(--vr-theme-subtle-text, var(--vr-color-text-subtle));
+}
+
+:root .p-button.vr-button-subtle:not(:disabled):hover,
+:root .p-button.vr-button-subtle:not(:disabled):active {
+  color: var(--vr-color-text);
 }
 
 .p-button:disabled:not(.p-button-secondary, .p-button-success, .p-button-info, .p-button-warn, .p-button-help, .p-button-danger, .p-button-contrast, .p-button-outlined, .p-button-text, .p-button-link) {

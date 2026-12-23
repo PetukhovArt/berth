@@ -7,6 +7,7 @@ export const COLOR_ROLES = {
   'message-bg': ['chat', 'surface-muted'],
   'message-text': ['chat', 'text'],
   'muted-text': ['chat', 'text-muted'],
+  'subtle-text': ['chat', 'text-subtle'],
   link: ['chat', 'link'],
   composer: ['chat', 'surface'],
   'code-bg': ['chat', 'surface-muted'],

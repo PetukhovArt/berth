@@ -330,7 +330,7 @@ onMounted(() => void load(false));
 
         <div class="body">
           <ErrorInline v-if="error" :message="error" data-testid="jira-error" @retry="load(issues.length > 0)" />
-          <Skeleton v-if="loading" :rows="10" />
+          <Skeleton v-if="loading" role="status" :aria-label="t('common.loading')" :rows="10" />
           <div v-else-if="!issues.length && !error" class="empty vr-empty">{{ t('jira.list.empty') }}</div>
           <table v-else-if="issues.length" class="table">
             <colgroup>

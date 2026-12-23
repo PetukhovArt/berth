@@ -105,9 +105,12 @@ function resizeByKey(event: KeyboardEvent) {
   touch-action: none;
 }
 
-.resize-handle:hover,
+.resize-handle:hover {
+  background: var(--vr-color-nav-active);
+}
+
 .resize-handle:focus-visible {
   outline: none;
-  background: var(--vr-color-nav-active);
+  background: var(--vr-color-accent);
 }
 </style>

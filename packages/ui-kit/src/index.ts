@@ -4,7 +4,6 @@ import Aura from '@primeuix/themes/aura';
 import { definePreset } from '@primeuix/themes';
 import { inkScale } from '@ui/tokens';
 import '@fontsource-variable/wix-madefor-text';
-import '@fontsource/jetbrains-mono/400.css';
 import './fonts.css';
 import '@ui/tokens/light.css';
 import '@ui/tokens/dark.css';
@@ -190,7 +189,10 @@ export type KitLocale = Partial<Omit<PrimeVueLocaleOptions, 'aria'>> & { aria?: 
 export function installUiKit(app: App, locale: () => KitLocale): void {
   app.use(PrimeVue, { theme: { preset: BerthPreset, options: { darkModeSelector: `.${DARK_CLASS}` } } });
   const { config } = app.runWithContext(usePrimeVue);
-  if (config.zIndex) config.zIndex.tooltip = 2100;
+  if (config.zIndex) {
+    config.zIndex.modal = 2000;
+    config.zIndex.tooltip = 2100;
+  }
   const defaults = config.locale;
   if (defaults)
     watchEffect(() => {

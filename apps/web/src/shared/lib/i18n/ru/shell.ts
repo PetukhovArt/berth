@@ -10,6 +10,7 @@ export const shell: Translation<typeof en> = {
     confluence: 'Confluence',
   },
   collapse: 'Свернуть панель',
+  skipToMain: 'Перейти к основному содержимому',
   expand: 'Развернуть панель',
   resize: 'Изменить ширину панели',
   settings: 'Настройки',

@@ -161,6 +161,12 @@ function onKey(event: KeyboardEvent) {
   border-radius: var(--vr-radius-2xl);
 }
 
+.card:focus-within {
+  border-color: var(--vr-color-focus);
+  outline: 2px solid var(--vr-color-focus);
+  outline-offset: -1px;
+}
+
 .files {
   display: flex;
   flex-wrap: wrap;

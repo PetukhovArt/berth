@@ -370,6 +370,12 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
   color: var(--rc-link);
 }
 
+@media (hover: none) {
+  .body :deep(.rc-anchor) {
+    opacity: 1;
+  }
+}
+
 .body :deep(ul),
 .body :deep(ol) {
   padding-left: 2em;
@@ -569,6 +575,12 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
 
 .body :deep(.rc-copy:hover) {
   color: var(--vr-color-text);
+}
+
+@media (hover: none) {
+  .body :deep(.rc-copy) {
+    opacity: 1;
+  }
 }
 
 .body :deep(.rc-copy-idle) {

@@ -67,7 +67,7 @@ const tooltip = computed(() => {
 .context-trigger.icon-only { gap: 0; padding: 2px; }
 .context-trigger.icon-only .ring { width: 16px; }
 .context-trigger:hover, .context-trigger:focus-visible { background: var(--vr-color-surface-muted); color: var(--vr-color-text); }
-.context-trigger:focus-visible { outline: 1px solid var(--vr-color-focus); }
+.context-trigger:focus-visible { outline: 2px solid var(--vr-color-focus); }
 .context-trigger strong { color: var(--vr-color-text); font-weight: 600; }
 .context-trigger .ring {
   width: 14px;

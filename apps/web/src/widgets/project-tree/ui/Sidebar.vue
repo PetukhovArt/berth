@@ -253,7 +253,6 @@ onUnmounted(() => {
   padding: var(--vr-space-2) var(--vr-space-2) 0;
   overflow: hidden;
   color: var(--vr-color-text);
-  transition: width var(--vr-motion-base) ease;
 }
 
 .sidebar.dragging {
@@ -308,14 +307,15 @@ onUnmounted(() => {
   right: 0;
   bottom: 0;
   width: 2px;
-  background: transparent;
-  transition: background var(--vr-motion-fast) ease;
+  background: var(--vr-color-accent);
+  opacity: 0;
+  transition: opacity var(--vr-motion-fast) var(--vr-motion-ease-standard);
 }
 
 .resize-handle:hover::after,
 .resize-handle:focus-visible::after,
 .dragging .resize-handle::after {
-  background: var(--vr-color-accent);
+  opacity: 1;
 }
 
 .resize-handle:focus-visible {

@@ -37,7 +37,7 @@ function onKeydown(event: KeyboardEvent) {
 
 function onClick(event: MouseEvent, value: string) {
   model.value = value;
-  if (event.currentTarget instanceof HTMLElement) revealChip(event.currentTarget, 'smooth');
+  if (event.currentTarget instanceof HTMLElement) revealChip(event.currentTarget, isMotionEnabled() ? 'smooth' : 'auto');
 }
 
 const group = useTemplateRef<HTMLElement>('group');

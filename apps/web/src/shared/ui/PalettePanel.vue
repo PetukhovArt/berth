@@ -1,15 +1,33 @@
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
 import BackBar from './BackBar.vue';
+import { pushFocusTrap, trapFocus } from './focusTrap';
 import { Search } from './icons';
 
 defineOptions({ inheritAttrs: false });
 defineProps<{ label: string; testid: string; backBar?: boolean }>();
 const emit = defineEmits<{ close: [] }>();
+const panel = useTemplateRef<HTMLElement>('panel');
+const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+let releaseTrap = () => {};
+
+function onKeydown(event: KeyboardEvent) {
+  trapFocus(panel.value, event);
+}
+
+onMounted(() => {
+  releaseTrap = pushFocusTrap(panel.value);
+});
+
+onBeforeUnmount(() => {
+  releaseTrap();
+  if (opener?.isConnected) opener.focus();
+});
 </script>
 
 <template>
-  <div class="overlay" :data-testid="testid" @pointerdown.self="emit('close')">
-    <div class="panel vr-sheet" role="dialog" :aria-label="label" v-bind="$attrs">
+  <div class="overlay" :data-testid="testid" @pointerdown.self="emit('close')" @keydown="onKeydown">
+    <div ref="panel" class="panel vr-sheet" role="dialog" aria-modal="true" :aria-label="label" v-bind="$attrs">
       <BackBar v-if="backBar" class="vr-phone-only" :title="label" @back="emit('close')" />
       <div v-if="$slots.search" class="search">
         <Search :size="14" class="search-icon" />

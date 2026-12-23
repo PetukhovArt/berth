@@ -453,7 +453,7 @@ async function confirmDelete() {
 
 .session[data-phone] .more :deep(.status-icon) { inline-size: 18px; block-size: 18px; }
 .session[data-phone] .more:focus-visible { outline: none; }
-.session[data-phone] .more:focus-visible :deep(.status-dot) { outline: 1px solid var(--vr-color-focus); outline-offset: 3px; }
+.session[data-phone] .more:focus-visible :deep(.status-dot) { outline: 2px solid var(--vr-color-focus); outline-offset: 3px; }
 
 .session-menu-status {
   display: block;

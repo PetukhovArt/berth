@@ -345,7 +345,7 @@ const source = computed(() => {
 .quota[data-placement='meter'] { display: flex; max-width: 100%; }
 .quota .glance { display: inline-flex; align-items: center; justify-content: center; gap: 5px; max-width: 100%; min-width: 24px; min-height: 24px; padding: 2px 3px; border: 0; border-radius: 4px; background: transparent; cursor: pointer; color: var(--vr-color-text-muted); font: inherit; font-size: var(--vr-font-size-xs); line-height: 1.3; text-align: start; font-variant-numeric: tabular-nums; }
 .glance:hover, .glance:focus-visible { background: var(--vr-color-surface-muted); color: var(--vr-color-text); }
-.glance:focus-visible { outline: 1px solid var(--vr-color-focus); }
+.glance:focus-visible { outline: 2px solid var(--vr-color-focus); }
 .glance-ring { flex: 0 0 17px; width: 17px; height: 17px; }
 .glance-ring .track { stroke: var(--vr-color-border-strong); }
 .glance-values { min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 9px; }

@@ -261,7 +261,7 @@ body {
     -webkit-touch-callout: none;
   }
 
-  :where(button:has(> svg:only-child)) {
+  :where(button:has(> svg:only-child), button:has(> span:only-child > svg:only-child)) {
     min-width: var(--vr-size-icon-touch);
     min-height: var(--vr-size-icon-touch);
   }

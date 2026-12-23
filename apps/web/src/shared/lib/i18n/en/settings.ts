@@ -135,6 +135,7 @@ export const settings = {
       "message-bg": "Your message background",
       "message-text": "Your message text",
       "muted-text": "Muted text",
+      "subtle-text": "Subtle text",
       "link": "Links",
       "composer": "Composer background",
       "code-bg": "Code background",

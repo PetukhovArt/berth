@@ -103,8 +103,8 @@ function create(projectId: string) {
   <div ref="rowsEl" class="rows" data-testid="project-tab-rows">
     <div v-for="row in rows" :key="row.key" class="row" :data-current="row.current" data-testid="project-tab-row">
       <span v-tooltip="row.label" class="project vr-truncate">{{ row.label }}</span>
-      <div class="items" @wheel="scrollRow">
-        <div v-for="panel in row.items" :key="panel.id" class="item" :data-active="panel.id === activeId" @click="panel.api.setActive()">
+      <div class="items" role="tablist" @wheel="scrollRow">
+        <div v-for="panel in row.items" :key="panel.id" class="item" role="tab" tabindex="0" :aria-selected="panel.id === activeId" :data-active="panel.id === activeId" @click="panel.api.setActive()" @keydown.enter.self.prevent="panel.api.setActive()" @keydown.space.self.prevent="panel.api.setActive()">
           <DockTab :panel="panel.api" :active="panel.id === activeId" />
         </div>
         <VIconButton v-if="row.projectId" class="add" :label="t('agents.project.newSession')" data-testid="project-row-new-session" @click="create(row.projectId)">
@@ -161,6 +161,11 @@ function create(projectId: string) {
   max-width: 240px;
   color: var(--vr-color-text-muted);
   cursor: pointer;
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--vr-color-focus);
+  outline-offset: -2px;
 }
 
 .item:hover {

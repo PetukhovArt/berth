@@ -138,6 +138,7 @@ export const settings: Translation<typeof en> = {
       "message-bg": "Фон вашего сообщения",
       "message-text": "Текст вашего сообщения",
       "muted-text": "Второстепенный текст",
+      "subtle-text": "Приглушённый текст",
       "link": "Ссылки",
       "composer": "Фон поля ввода",
       "code-bg": "Фон кода",

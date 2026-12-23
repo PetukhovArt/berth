@@ -79,11 +79,11 @@
     pointer-events: none;
     animation: status-alarm 1s ease-in-out infinite;
   }
+}
 
-  :root[data-status-animation='row'] .status-host:has(.status-dot[data-status='needs_feedback']) .name {
-    font-weight: 600;
-    color: var(--vr-status-feedback);
-  }
+:root[data-status-animation='row'] .status-host:has(.status-dot[data-status='needs_feedback']) .name {
+  font-weight: 600;
+  color: var(--vr-status-feedback);
 }
 
 @keyframes status-spin {

@@ -1044,11 +1044,14 @@ onBeforeUnmount(() => {
   touch-action: none;
 }
 
-.column-handle:hover,
+.column-handle:hover {
+  background: var(--vr-color-nav-active);
+}
+
 .column-handle:focus-visible,
 .column-handle[data-dragging] {
   outline: none;
-  background: var(--vr-color-nav-active);
+  background: var(--vr-color-accent);
 }
 
 </style>

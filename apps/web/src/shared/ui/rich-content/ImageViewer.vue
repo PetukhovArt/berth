@@ -3,36 +3,46 @@ import { vTooltip } from '../kit';
 import { nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
 import { ExternalLink, X } from '../icons';
 import { t } from '../../lib/i18n/i18n';
+import { isTopDialog, pushFocusTrap, trapFocus } from '../focusTrap';
 
 const props = defineProps<{ src: string; alt: string; origin: string | null }>();
 const emit = defineEmits<{ close: []; 'open-origin': [url: string] }>();
 
 const actual = ref(false);
+const layer = useTemplateRef<HTMLElement>('layer');
 const closeButton = useTemplateRef<HTMLButtonElement>('closeButton');
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape') return;
+  if (event.key !== 'Tab' && event.key !== 'Escape') return;
+  if (!isTopDialog(layer.value)) return;
+  if (event.key === 'Tab') {
+    trapFocus(layer.value, event);
+    return;
+  }
   event.preventDefault();
   event.stopPropagation();
   emit('close');
 }
 
 const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+let releaseTrap = () => {};
 
 onMounted(async () => {
+  releaseTrap = pushFocusTrap(layer.value);
   window.addEventListener('keydown', onKeydown, true);
   await nextTick();
   closeButton.value?.focus();
 });
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown, true);
-  opener?.focus();
+  releaseTrap();
+  if (opener?.isConnected) opener.focus();
 });
 </script>
 
 <template>
   <Teleport to="body">
-    <div class="layer" role="dialog" aria-modal="true" :aria-label="props.alt || t('content.image.title')" data-testid="image-viewer" @click.self="emit('close')">
+    <div ref="layer" class="layer" role="dialog" aria-modal="true" :aria-label="props.alt || t('content.image.title')" data-testid="image-viewer" @click.self="emit('close')">
       <div class="viewer">
         <div class="bar">
           <span class="name vr-truncate">{{ props.alt || t('content.image.title') }}</span>
@@ -46,7 +56,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <div class="stage" :class="{ actual }" @click.self="emit('close')">
-          <img :src="props.src" :alt="props.alt" data-testid="image-viewer-img" @click="actual = !actual" />
+          <img :src="props.src" :alt="props.alt" role="button" tabindex="0" :aria-pressed="actual" data-testid="image-viewer-img" @click="actual = !actual" @keydown.enter.prevent="actual = !actual" @keydown.space.prevent="actual = !actual" />
         </div>
       </div>
     </div>
@@ -137,6 +147,11 @@ onBeforeUnmount(() => {
   max-height: 100%;
   object-fit: contain;
   cursor: zoom-in;
+}
+
+.stage img:focus-visible {
+  outline: 2px solid var(--vr-color-focus);
+  outline-offset: 2px;
 }
 
 .stage.actual {

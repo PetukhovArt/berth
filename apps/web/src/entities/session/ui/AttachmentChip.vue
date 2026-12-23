@@ -77,8 +77,8 @@ const previewOpen = ref(false);
 
 .remove {
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
 }
 
 :root[data-vr-viewport='phone'] .chip:has(button),
