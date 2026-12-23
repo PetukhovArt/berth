@@ -142,8 +142,8 @@ function harnessOf(harness: string): HarnessInfo {
   if (option.state === 'checking' || option.state === 'unverified') return { label, block: t(option.state === 'checking' ? 'agents.newSession.kindChecking' : 'agents.newSession.kindUnverified') };
   return { label, block: null };
 }
-const definitions = useDefinitionChoice(location.project, harnessOf);
-const chosenDefinition = computed<DefinitionOption | null>(() => (continuing.value ? null : definitions.picked.value));
+const definitions = useDefinitionChoice(location.project, harnessOf, () => !props.autoStartProvider);
+const chosenDefinition = computed<DefinitionOption | null>(() => (continuing.value || props.autoStartProvider ? null : definitions.picked.value));
 const summaryOf = (option: DefinitionOption) => {
   const definition = option.definition;
   return [

@@ -38,7 +38,7 @@ function writeLast(project: string, chosen: string | null): void {
   }
 }
 
-export function useDefinitionChoice(project: ShallowRef<string | null>, harnessOf: (harness: string) => HarnessInfo) {
+export function useDefinitionChoice(project: ShallowRef<string | null>, harnessOf: (harness: string) => HarnessInfo, shouldRestore: () => boolean) {
   const listed = shallowRef<AgentDefinition[]>([]);
   const loaded = shallowRef(false);
   const chosen = shallowRef<string | null>(null);
@@ -100,7 +100,7 @@ export function useDefinitionChoice(project: ShallowRef<string | null>, harnessO
       listed.value = [];
     }
     loaded.value = true;
-    if (id) restore(id);
+    if (id && shouldRestore()) restore(id);
   }
 
   function choose(value: string | null) {
@@ -108,7 +108,7 @@ export function useDefinitionChoice(project: ShallowRef<string | null>, harnessO
     if (project.value) writeLast(project.value, chosen.value);
   }
 
-  watch(project, () => void load(), { immediate: true });
+  watch([project, shouldRestore], () => void load(), { immediate: true });
   onBeforeUnmount(onHubChanged(() => void load()));
 
   return { groups, picked, chosen, loaded, empty: computed(() => loaded.value && !listed.value.length), choose };
