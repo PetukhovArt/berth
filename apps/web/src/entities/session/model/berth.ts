@@ -452,9 +452,14 @@ function createStore(): BerthStore {
     }
   }
 
-  const onEvent = createHostChannel<WatchEvent>(receive);
+  let watchGeneration = 0;
   function watchDaemon() {
+    const generation = ++watchGeneration;
+    const onEvent = createHostChannel<WatchEvent>((event) => {
+      if (generation === watchGeneration) receive(event);
+    });
     watching = invoke<void>('berth_watch', { onEvent }).catch((e: unknown) => {
+      if (generation !== watchGeneration) return;
       const message = describeError(e);
       error.value = message;
       connection.value = { state: isDesktop ? 'offline' : 'remote_unavailable', message, canRestartDaemon: false, canUpdateApp: false };

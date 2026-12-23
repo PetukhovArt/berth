@@ -55,7 +55,12 @@ async function openDiagnostics() {
     <div v-else class="card">
       <div role="alert">
         <h1 class="title" data-testid="launch-title">{{ t(titles[launch.kind]) }}</h1>
-        <p class="body">{{ t(descriptions[launch.kind]) }}</p>
+        <p class="body">{{ (launch.kind === 'incompatible' && launch.detail) || t(descriptions[launch.kind]) }}</p>
+        <template v-if="launch.kind === 'incompatible'">
+          <p v-if="launch.canUpdateApp" class="body">{{ t('workbench.launch.olderDesktop') }}</p>
+          <p v-else-if="launch.canRestartDaemon" class="body">{{ t('workbench.launch.olderDaemon') }}</p>
+          <p v-else class="body">{{ t('workbench.launch.olderDaemonManualRestart') }}</p>
+        </template>
       </div>
       <div class="actions">
         <VButton :label="t('common.retry')" data-testid="launch-retry" @click="$emit('retry')" />
@@ -114,6 +119,7 @@ async function openDiagnostics() {
   margin: var(--vr-space-2) 0 0;
   font-size: var(--vr-font-size-label);
   line-height: 1.5;
+  overflow-wrap: anywhere;
   color: var(--vr-color-text-muted);
 }
 
