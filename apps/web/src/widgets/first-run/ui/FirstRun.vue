@@ -88,7 +88,7 @@ const hostErrors = shallowRef<Map<string, string>>(new Map());
 function pathKey(path: string): string {
   if (!path) return '';
   const trimmed = path.trim();
-  if (/^[a-zA-Z]:[\\/]/.test(trimmed) || trimmed.startsWith('\\\\')) {
+  if (/^[a-zA-Z]:[\\/]/.test(trimmed) || trimmed.startsWith('\\\\') || /^\/\/[^/]+\/[^/]+/.test(trimmed)) {
     const normalized = trimmed.replace(/\\/g, '/').toLowerCase();
     if (/^[a-z]:\/+$/.test(normalized)) return `${normalized.slice(0, 2)}/`;
     return normalized.replace(/\/+$/, '') || '//';
