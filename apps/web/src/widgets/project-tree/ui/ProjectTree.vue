@@ -186,7 +186,7 @@ const moreItems = computed(() => {
       </div>
       <ProjectActions v-if="activeTab === 'sessions' && addWorkspaceId" ref="projectAdd" :workspace-id="addWorkspaceId" bare @added="treeProjectsCollapsed = false" />
       <div class="scroll" :data-focus-scroll="embedded ? true : undefined" data-workspace-scroll="directory">
-      <NavNotices />
+      <NavNotices v-if="!embedded" />
       <MrSessionNotice v-for="run in mrSession.runs.value.values()" :key="run.id" :run="run">
         <template #project="{ repo }"><RepoActions :repo="repo" /></template>
       </MrSessionNotice>

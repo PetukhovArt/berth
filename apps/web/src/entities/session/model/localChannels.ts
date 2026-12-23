@@ -2,12 +2,14 @@ import { computed, shallowRef } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useDock, type PanelSpec } from '../../../shared/model/dock';
 import { BerthCallError, call, onHubChanged } from './berth';
-import { channelMessages, openChannel, type ChannelMessage, type ChannelSummary, type OpenQuestion } from './channels';
+import { channelMessages, channelPanelId, openChannel, type ChannelMessage, type ChannelSummary, type OpenQuestion } from './channels';
 
 const LOCAL_PREFIX = 'channel-local:';
 const DISMISSED_KEY = 'berth.channels.localNoticeDismissed';
 
 const localChannelPanelId = (key: string) => `${LOCAL_PREFIX}${key}`;
+
+export const questionChannelPanelId = (question: OpenQuestion) => question.personal ? localChannelPanelId(question.channel) : channelPanelId(question.channel);
 
 const localChannelPanel = (key: string): PanelSpec => ({ id: localChannelPanelId(key), component: 'channel', title: `# ${key} · ${t('attention.channels.local.tag')}`, params: { key, local: true }, renderer: 'always' });
 

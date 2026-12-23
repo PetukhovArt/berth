@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, reactive, shallowRef, useTemplateRef, watch } from 'vue';
 import { ArrowDown, ChevronRight, Ellipsis, MessageSquare } from '../../../shared/ui/icons';
 import { useIsPhone, VBadge, VButton, VContextMenu, VMessage, VRowButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
-import { agentName, allowRequest, continueAfterLimit, alwaysAllowRequest, chooseOption, denyRequest, HarnessIcon, isYesNoPermission, offersAlways, openChannel, openQuestionChannel, restartAgent, StatusIcon, useAction, useHollow, useBerth, useChannelUnread, useOpenQuestions, type OpenQuestion, type SessionRef } from '../../../entities/session';
+import { agentName, allowRequest, answerFeedbackForm, continueAfterLimit, alwaysAllowRequest, ChannelRequestCard, chooseOption, daemonMachineName, denyRequest, describeError, feedbackText, HarnessIcon, isYesNoPermission, offersAlways, openChannel, openQuestionChannel, QuestionForm, restartAgent, StatusIcon, useAction, useHollow, useBerth, useChannelUnread, useOpenQuestions, type OpenQuestion } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { shortAge } from '../../../shared/lib/shortAge';
 import { matchesWords } from '../../../shared/lib/fuzzy';
@@ -26,11 +26,21 @@ const { unread: channels } = useChannelUnread();
 const emit = defineEmits<{ focusSearch: [] }>();
 const berth = useBerth();
 const hollow = useHollow();
+const machine = shallowRef<string | null>(null);
+watch(() => phone.value ? null : berth?.readyEpoch.value, async (epoch, _, onCleanup) => {
+  if (epoch == null) return;
+  let current = true;
+  onCleanup(() => { current = false; });
+  const name = await daemonMachineName().catch(() => null);
+  if (current) machine.value = name;
+}, { immediate: true });
 const agentRef = (entry: InboxEntry): { Agent: string } | null => (entry.node && 'Agent' in entry.node.ref ? entry.node.ref : null);
 const requestOf = (entry: InboxEntry) => {
+  if (entry.kind !== 'needs_feedback') return;
   const ref = agentRef(entry);
   return ref ? berth?.feedback.value.get(ref.Agent) : undefined;
 };
+const hasContext = (entry: InboxEntry) => !phone.value && Boolean(requestOf(entry) || (entry.kind === 'crashed' && agentRef(entry)));
 const isApproval = (entry: InboxEntry) => entry.kind === 'needs_feedback' && requestOf(entry)?.kind === 'Permission';
 const reason = (entry: InboxEntry) => {
   if (entry.kind === 'needs_feedback') return t(isApproval(entry) ? 'attention.inbox.needsApproval' : 'attention.inbox.needsAnswer');
@@ -44,7 +54,10 @@ const provider = (entry: InboxEntry) => {
   const agent = entry.node && 'Agent' in entry.node.ref ? berth?.entities.value.agents.get(entry.node.ref.Agent) : null;
   return agent?.acp_provider ?? entry.node?.limitKind ?? entry.state.kind;
 };
-const shown = computed(() => items.value.filter((entry) => matchesWords(props.query, [entry.state.name, entry.place, provider(entry), reason(entry)].join(' '))));
+const shown = computed(() => items.value.filter((entry) => {
+  const request = requestOf(entry);
+  return matchesWords(props.query, [entry.state.name, entry.place, provider(entry), reason(entry), request?.title, request?.detail].join(' '));
+}));
 const questions = useOpenQuestions();
 const asking = computed(() => new Set(questions.value.map((question) => question.channel)));
 const shownChannels = computed(() => channels.value.filter((channel) => phone.value && !asking.value.has(channel.key) && matchesWords(props.query, channel.key)));
@@ -57,7 +70,8 @@ const questionProvider = (question: OpenQuestion) => {
   return agent?.acp_provider ?? agent?.kind;
 };
 const questionKind = (question: OpenQuestion) => {
-  if (question.request.card) return t('attention.inbox.planCard');
+  if (question.request.card && question.request.title.startsWith('The merge request of ')) return t('attention.inbox.mergeRequestCard');
+  if (question.request.card && (question.request.form || question.request.title.startsWith('Plan for '))) return t('attention.inbox.planCard');
   return t(question.request.kind !== 'question' ? 'attention.inbox.approval' : 'attention.inbox.question');
 };
 const CARD_HEADLINE = /^(?:Goal|Summary): (.+)$/m;
@@ -68,6 +82,10 @@ const questionSummary = (question: OpenQuestion) => {
   return [count ? t('attention.inbox.planQuestions', { count }) : '', headline].filter(Boolean).join(' · ');
 };
 const shownQuestions = computed(() => questions.value.filter((question) => matchesWords(props.query, [asker(question), question.channel, question.request.title, questionProvider(question), questionKind(question)].join(' '))));
+const groups = computed(() => [
+  { kind: 'urgent' as const, entries: shown.value.filter((entry) => entry.kind !== 'unseen'), questions: shownQuestions.value, channels: [] },
+  { kind: 'unread' as const, entries: shown.value.filter((entry) => entry.kind === 'unseen'), questions: [], channels: shownChannels.value },
+].filter(({ entries, questions, channels }) => entries.length || questions.length || channels.length));
 const total = computed(() => shown.value.length + shownQuestions.value.length + shownChannels.value.length);
 const noMatches = computed(() => filtering.value && total.value === 0 && (items.value.length > 0 || questions.value.length > 0));
 const root = useTemplateRef<HTMLElement>('root');
@@ -75,11 +93,11 @@ const cursor = shallowRef('');
 const opened = shallowRef('');
 const questionKey = (q: OpenQuestion) => `q:${q.personal}:${q.channel}:${q.message.seq}`;
 const channelKey = (key: string) => `c:${key}`;
-const queue = computed(() => [
-  ...shown.value.map((entry) => ({ key: entry.key, run: () => openInboxEntry(entry) })),
-  ...shownQuestions.value.map((q) => ({ key: questionKey(q), run: () => openFromInbox(() => openQuestionChannel(q)) })),
-  ...shownChannels.value.map((c) => ({ key: channelKey(c.key), run: () => openFromInbox(() => openChannel(c.key)) })),
-]);
+const queue = computed(() => groups.value.flatMap(({ entries, questions, channels }) => [
+  ...entries.map((entry) => ({ key: entry.key, run: () => openInboxEntry(entry) })),
+  ...questions.map((q) => ({ key: questionKey(q), run: () => openFromInbox(() => openQuestionChannel(q)) })),
+  ...channels.map((c) => ({ key: channelKey(c.key), run: () => openFromInbox(() => openChannel(c.key)) })),
+]));
 const keys = computed(() => queue.value.map(({ key }) => key));
 const tabKey = computed(() => keys.value.includes(cursor.value) ? cursor.value : keys.value[0]);
 function focusKey(key?: string) {
@@ -94,8 +112,11 @@ function visit(key: string) {
 }
 function nextItem() {
   const list = keys.value;
+  if (!open.value || props.bodyCollapsed || !list.length) return false;
   const key = list[(list.indexOf(opened.value) + 1) % list.length];
-  if (key) visit(key);
+  if (!key) return false;
+  visit(key);
+  return true;
 }
 useVisibleInboxNext(nextItem);
 function move(event: KeyboardEvent) {
@@ -120,22 +141,40 @@ const asOf = computed(() => {
   const at = berth?.lastConnectedAt.value;
   return hollow.value && at ? t('attention.inbox.asOf', { time: formatTime(at) }) : '';
 });
-const answering = shallowRef<string | null>(null);
-const answerKeyOf = (entry: InboxEntry) => `${entry.key}:${requestOf(entry)?.request_id ?? ''}`;
-const isAnswering = (entry: InboxEntry) => answering.value === answerKeyOf(entry);
+type Answer = { state: 'sending' | 'sent' } | { state: 'failed'; error: string };
+const answers = reactive(new Map<string, Answer>());
+const answerKeyOf = (entry: InboxEntry) => {
+  const request = requestOf(entry);
+  return JSON.stringify([entry.key, request?.request_id || [request?.title, request?.detail, request?.options]]);
+};
+const answerOf = (entry: InboxEntry) => answers.get(answerKeyOf(entry));
+const answerError = (entry: InboxEntry) => {
+  const answer = answerOf(entry);
+  return answer?.state === 'failed' ? answer.error : '';
+};
+const isAnswering = (entry: InboxEntry) => answerOf(entry)?.state === 'sending';
+const answerBlocked = (entry: InboxEntry) => !!hollow.value || isAnswering(entry);
+watch(() => items.value.filter(requestOf).map(answerKeyOf), (keys) => {
+  for (const key of answers.keys()) {
+    if (!keys.includes(key)) answers.delete(key);
+  }
+});
 
-function act(entry: InboxEntry, run: (ref: SessionRef, requestId?: string) => Promise<unknown>) {
+async function act(entry: InboxEntry, run: (ref: { Agent: string }, requestId?: string) => Promise<void>) {
   const ref = agentRef(entry);
   const request = requestOf(entry);
-  if (!ref || !request) return;
-  const key = `${entry.key}:${request.request_id ?? ''}`;
-  if (answering.value === key) return;
-  answering.value = key;
-  void run(ref, request.request_id)
-    .catch(() => undefined)
-    .finally(() => {
-      if (answering.value === key) answering.value = null;
-    });
+  if (!ref || !request || answerBlocked(entry) || answerOf(entry)?.state === 'sent') return;
+  const key = answerKeyOf(entry);
+  answers.set(key, { state: 'sending' });
+  try {
+    await run(ref, request.request_id);
+    if (answers.has(key)) {
+      if (request.form) answers.set(key, { state: 'sent' });
+      else answers.delete(key);
+    }
+  } catch (error) {
+    if (answers.has(key)) answers.set(key, { state: 'failed', error: describeError(error) });
+  }
 }
 const yesNo = (entry: InboxEntry) => {
   const request = requestOf(entry);
@@ -144,6 +183,15 @@ const yesNo = (entry: InboxEntry) => {
 const always = (entry: InboxEntry) => {
   const request = requestOf(entry);
   return request ? offersAlways(request) : false;
+};
+const alwaysOption = (entry: InboxEntry, option: string) => isApproval(entry) && /^always allow$/i.test(option.trim());
+const showsAlways = (entry: InboxEntry) => always(entry) || requestOf(entry)?.options.some((option) => alwaysOption(entry, option));
+const optionLabel = (entry: InboxEntry, option: string) => {
+  if (!isApproval(entry)) return option;
+  if (alwaysOption(entry, option)) return t('feedback.always');
+  if (/^allow(?: once)?$/i.test(option.trim())) return t('feedback.allow');
+  if (/^(?:deny|reject)(?: once)?$/i.test(option.trim())) return t('feedback.deny');
+  return option;
 };
 const resuming = useAction();
 const resumeFailed = shallowRef<string | null>(null);
@@ -232,7 +280,9 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
     <p v-if="standalone && !total && !noMatches" class="calm" role="status" data-testid="inbox-empty">{{ t('attention.inbox.nothing') }}</p>
     <p v-else-if="open && !bodyCollapsed && noMatches" class="calm" data-testid="inbox-empty">{{ t('attention.inbox.noMatches') }}</p>
     <div v-if="open && !bodyCollapsed && total" class="items" data-testid="inbox-items" @keydown="move">
-      <div v-for="entry in shown" :key="entry.key" :data-inbox-key="entry.key" class="item vr-reveal-host" data-testid="inbox-item" :data-kind="entry.kind" :data-hollow="!!hollow" :data-session-id="entry.node?.id">
+      <div v-for="group in groups" :key="group.kind" class="group" :data-testid="`inbox-${group.kind}`">
+      <h3 class="group-heading">{{ t(`attention.inbox.${group.kind}`) }}</h3>
+      <div v-for="entry in group.entries" :key="entry.key" :data-inbox-key="entry.key" class="item vr-reveal-host" data-testid="inbox-item" :data-kind="entry.kind" :data-hollow="!!hollow" :data-session-id="entry.node?.id">
         <VRowButton v-tooltip="{ value: [entry.state.name, entry.place].filter(Boolean).join(' · '), showDelay: 1000 }" class="row" align="start" :tabindex="tabKey === entry.key ? 0 : -1" @focus="cursor = entry.key" @click="visit(entry.key)" @contextmenu.prevent="showMenu($event, entry)" @keydown="rowMenu($event, entry)">
           <template #leading>
             <HarnessIcon v-if="provider(entry)" class="status-lead" :harness="provider(entry)!" :size="14" />
@@ -240,29 +290,51 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
           </template>
           <span class="body">
             <span class="line">
-              <span class="name" data-testid="inbox-item-title">{{ entry.state.name }}</span>
+              <span class="name"><span v-if="hasContext(entry)" class="context-label">{{ t('attention.inbox.agent') }} </span><span data-testid="inbox-item-title">{{ entry.state.name }}</span></span>
               <span class="age">{{ age(entry.since) }}</span>
             </span>
-            <span class="reason vr-truncate"><span class="kind">{{ reason(entry) }}</span><span v-if="entry.place && !pinned" class="place-context"> · {{ entry.place }}</span></span>
-            <span v-if="entry.place && pinned" class="place">{{ entry.place }}</span>
+            <span class="reason vr-truncate"><span class="kind">{{ reason(entry) }}</span></span>
+            <span v-if="entry.place && !hasContext(entry)" class="place">{{ entry.place }}</span>
           </span>
         </VRowButton>
-        <div v-if="requestOf(entry)" class="card vr-phone-only" data-testid="inbox-request">
+        <div v-if="hasContext(entry)" class="card context">
+          <dl>
+            <dt>{{ t('attention.inbox.project') }}</dt><dd>{{ entry.place || t('attention.inbox.unknown') }}</dd>
+            <dt>{{ t('attention.inbox.machine') }}</dt><dd>{{ machine || t('attention.inbox.unknown') }}</dd>
+          </dl>
+        </div>
+        <div v-if="requestOf(entry)" class="card" data-testid="inbox-request">
+          <p class="request-text">{{ feedbackText(requestOf(entry)!) }}</p>
           <code v-if="requestOf(entry)?.detail" class="detail">{{ requestOf(entry)?.detail }}</code>
+          <QuestionForm
+            v-if="requestOf(entry)?.form"
+            :key="answerKeyOf(entry)"
+            :form="requestOf(entry)!.form!"
+            typed
+            :shortcuts="false"
+            :locked="answerBlocked(entry) || answerOf(entry)?.state === 'sent'"
+            :sending="isAnswering(entry)"
+            :sent="answerOf(entry)?.state === 'sent'"
+            @submit="answers => act(entry, (ref, requestId) => answerFeedbackForm(ref.Agent, answers, requestId))"
+          />
+          <template v-else>
+          <p v-if="showsAlways(entry)" class="request-text always-scope" :id="`inbox-always-${entry.key}`">{{ t('attention.inbox.alwaysScope') }}</p>
           <div class="actions">
             <template v-if="yesNo(entry)">
-              <VButton class="action" :label="t('feedback.allow')" :disabled="isAnswering(entry)" data-testid="inbox-allow" @click="act(entry, allowRequest)" />
-              <VButton v-if="always(entry)" v-tooltip="t('feedback.alwaysTitle')" class="action" severity="secondary" :label="t('feedback.always')" :disabled="isAnswering(entry)" data-testid="inbox-always" @click="act(entry, alwaysAllowRequest)" />
-              <VButton class="action" severity="secondary" :label="t('feedback.deny')" :disabled="isAnswering(entry)" data-testid="inbox-deny" @click="act(entry, denyRequest)" />
+              <VButton class="action" :size="phone ? undefined : 'small'" :label="t('feedback.allow')" :disabled="answerBlocked(entry)" data-testid="inbox-allow" @click="act(entry, allowRequest)" />
+              <VButton class="action" :size="phone ? undefined : 'small'" severity="secondary" :label="t('feedback.deny')" :disabled="answerBlocked(entry)" data-testid="inbox-deny" @click="act(entry, denyRequest)" />
+              <VButton v-if="always(entry)" class="action" :size="phone ? undefined : 'small'" severity="secondary" :label="t('feedback.always')" :aria-describedby="`inbox-always-${entry.key}`" :disabled="answerBlocked(entry)" data-testid="inbox-always" @click="act(entry, alwaysAllowRequest)" />
             </template>
-            <VButton v-for="(option, index) in requestOf(entry)?.options" v-else :key="index" class="action" :severity="index === 0 ? undefined : 'secondary'" :label="option" :disabled="isAnswering(entry)" data-testid="inbox-option" @click="act(entry, (ref, requestId) => chooseOption(ref, index, requestId))" />
+            <VButton v-for="(option, index) in requestOf(entry)?.options" v-else :key="index" class="action" :size="phone ? undefined : 'small'" :severity="index === 0 ? undefined : 'secondary'" :label="optionLabel(entry, option)" :aria-describedby="alwaysOption(entry, option) ? `inbox-always-${entry.key}` : undefined" :disabled="answerBlocked(entry)" data-testid="inbox-option" @click="act(entry, (ref, requestId) => chooseOption(ref, index, requestId))" />
           </div>
+          </template>
+          <VMessage v-if="answerError(entry)" severity="error" role="alert" data-testid="inbox-answer-error">{{ t('attention.inbox.answerFailed') }} {{ answerError(entry) }}</VMessage>
         </div>
-        <div v-else-if="entry.kind === 'crashed' && agentRef(entry)" class="card vr-phone-only" data-testid="inbox-crashed">
+        <div v-else-if="entry.kind === 'crashed' && agentRef(entry)" class="card" data-testid="inbox-crashed">
           <code class="detail" data-testid="inbox-crashed-detail">{{ t('attention.inbox.crashedDetail') }}</code>
           <div class="actions">
-            <VButton v-tooltip="t('attention.inbox.resumeTitle')" class="action" :label="t('attention.inbox.resume')" :disabled="resuming.busy.value" data-testid="inbox-resume" @click="resume(entry)" />
-            <VButton class="action" severity="secondary" :label="t('attention.inbox.open')" data-testid="inbox-open" @click="visit(entry.key)" />
+            <VButton v-tooltip="t('attention.inbox.resumeTitle')" class="action" :size="phone ? undefined : 'small'" :label="t('attention.inbox.resume')" :disabled="!!hollow || resuming.busy.value" data-testid="inbox-resume" @click="resume(entry)" />
+            <VButton v-if="phone" class="action" severity="secondary" :label="t('attention.inbox.open')" data-testid="inbox-open" @click="visit(entry.key)" />
           </div>
           <VMessage v-if="resumeFailed === entry.key && resuming.error.value" severity="error" data-testid="inbox-resume-error">{{ resuming.error.value }}</VMessage>
         </div>
@@ -276,7 +348,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
           <template #icon><Ellipsis :size="14" /></template>
         </VIconButton>
       </div>
-      <div v-for="question in shownQuestions" :key="questionKey(question)" :data-inbox-key="questionKey(question)" class="item" data-testid="inbox-question" data-kind="question">
+      <div v-for="question in group.questions" :key="questionKey(question)" :data-inbox-key="questionKey(question)" class="item" data-testid="inbox-question" data-kind="question">
         <VRowButton v-tooltip="question.channel" class="row" align="start" :tabindex="tabKey === questionKey(question) ? 0 : -1" @focus="cursor = questionKey(question)" @click="visit(questionKey(question))">
           <template #leading><HarnessIcon v-if="questionProvider(question)" :harness="questionProvider(question)!" :size="14" /><MessageSquare v-else :size="14" class="channel-icon" /></template>
           <span class="body">
@@ -287,8 +359,9 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
             <span class="reason vr-truncate"><span class="kind">{{ questionKind(question) }}</span> · {{ questionSummary(question) }}</span>
           </span>
         </VRowButton>
+        <ChannelRequestCard v-if="!phone && question.request.form" class="inline-request" :channel="question.channel" :message="question.message" :request="question.request" :settled="null" :own="true" />
       </div>
-      <div v-for="channel in shownChannels" :key="channel.key" :data-inbox-key="channelKey(channel.key)" class="item" data-testid="inbox-channel" data-kind="channel">
+      <div v-for="channel in group.channels" :key="channel.key" :data-inbox-key="channelKey(channel.key)" class="item" data-testid="inbox-channel" data-kind="channel">
         <VRowButton v-tooltip="channel.key" class="row" align="start" :tabindex="tabKey === channelKey(channel.key) ? 0 : -1" @focus="cursor = channelKey(channel.key)" @click="visit(channelKey(channel.key))">
           <template #leading><MessageSquare :size="14" class="channel-icon" /></template>
           <span class="body">
@@ -298,6 +371,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
             <span class="reason vr-truncate">{{ t('attention.inbox.channelUnread', { count: channel.unread }) }}</span>
           </span>
         </VRowButton>
+      </div>
       </div>
     </div>
     <VContextMenu ref="menu" :model="menuItems" @hide="menuClosed">
@@ -367,6 +441,19 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+}
+
+.group + .group {
+  margin-block-start: var(--vr-space-2);
+  border-block-start: 1px solid var(--vr-color-border);
+}
+
+.group-heading {
+  margin: 0;
+  padding: var(--vr-space-2);
+  font-size: var(--vr-font-size-xs);
+  font-weight: 600;
+  color: var(--vr-color-text-muted);
 }
 
 .item {
@@ -445,11 +532,6 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
   }
 }
 
-:root:not([data-vr-viewport='phone']) :is(.place, .place-context) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@container sidebar-inbox (max-width: 195px) {
-  :root:not([data-vr-viewport='phone']) .pinned-inbox .body { grid-template-areas: 'title title' 'reason age'; }
-}
-
 .item[data-kind='needs_feedback'] .kind,
 .item[data-kind='question'] .kind,
 .item[data-kind='question'] .channel-icon {
@@ -503,6 +585,27 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
   padding: 0 var(--vr-space-2) var(--vr-space-2) 26px;
 }
 
+.context dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--vr-space-1) var(--vr-space-2);
+  margin: 0;
+  font-size: var(--vr-font-size-xs);
+}
+
+.context dt,
+.context-label,
+.always-scope {
+  color: var(--vr-color-text-muted);
+}
+
+.context dd,
+.request-text {
+  margin: 0;
+  font-size: var(--vr-font-size-xs);
+  overflow-wrap: anywhere;
+}
+
 .detail {
   max-height: min(30dvh, 10em);
   padding: 6px 8px;
@@ -516,13 +619,18 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
   border-radius: var(--vr-radius-md);
 }
 
+.inline-request :deep(.detail) {
+  max-height: min(30dvh, 10em);
+  overflow-y: auto;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--vr-space-2);
 }
 
-.action {
+:root[data-vr-viewport='phone'] .action {
   flex: 0 1 auto;
   min-width: 5.5em;
   min-height: var(--vr-size-touch);
