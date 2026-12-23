@@ -99,7 +99,7 @@ onBeforeUnmount(() => {
 <template>
   <div ref="scroller" class="page" data-testid="confluence-page" @scroll.passive="spy">
     <ErrorInline v-if="error" :message="error" data-testid="confluence-page-error" @retry="load" />
-    <Skeleton v-else-if="loading" :rows="12" />
+    <Skeleton v-else-if="loading" role="status" :aria-label="t('common.loading')" :rows="12" />
     <template v-else-if="page">
       <header class="head">
         <nav v-if="page.ancestors.length" class="crumbs" :aria-label="t('confluence.page.path')">

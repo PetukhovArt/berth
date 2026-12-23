@@ -20,6 +20,7 @@ export const content: Translation<typeof en> = {
     unavailable: 'Картинку не удалось загрузить здесь. Щелчок откроет её в браузере',
   },
   mermaid: {
+    dialogLabel: 'Просмотр диаграммы',
     copied: 'Скопировано',
     copyFailed: 'Не удалось',
     copySvg: 'Копировать SVG',

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { VDialog } from '../../../shared/ui/kit';
+import { VDialog, VProgressBar } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { checkRelease, closeRelease, installRelease, releaseFailure, releaseOpen, releaseStatus } from '../model/release';
@@ -39,9 +39,7 @@ function onVisible(visible: boolean) {
 
       <template v-else-if="status.state === 'downloading'">
         <p data-testid="release-downloading">{{ t('update.release.downloading', { version: status.version }) }}</p>
-        <div v-if="progress !== null" class="bar" role="progressbar" :aria-valuenow="progress" aria-valuemin="0" aria-valuemax="100">
-          <div class="fill" :style="{ width: `${progress}%` }" />
-        </div>
+        <VProgressBar v-if="progress !== null" :value="progress" :label="t('update.release.downloading', { version: status.version })" />
       </template>
 
       <template v-else-if="status.state === 'ready'">
@@ -99,19 +97,5 @@ function onVisible(visible: boolean) {
   white-space: pre-wrap;
   background: var(--vr-color-surface-muted);
   border-radius: var(--vr-radius-md);
-}
-
-.bar {
-  height: 6px;
-  overflow: hidden;
-  background: var(--vr-color-surface-muted);
-  border-radius: var(--vr-radius-md);
-}
-
-.fill {
-  height: 100%;
-  background: var(--vr-color-accent);
-  border-radius: inherit;
-  transition: width var(--vr-motion-slow) var(--vr-motion-ease-standard);
 }
 </style>

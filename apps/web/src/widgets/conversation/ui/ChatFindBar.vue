@@ -59,6 +59,12 @@ defineExpose({ focus: () => input.value?.$el.focus() });
   box-shadow: var(--vr-shadow-popover);
 }
 
+.find:focus-within {
+  border-color: var(--vr-color-focus);
+  outline: 2px solid var(--vr-color-focus);
+  outline-offset: -1px;
+}
+
 .field {
   width: 14em;
   min-width: 0;

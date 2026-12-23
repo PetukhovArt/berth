@@ -5,6 +5,7 @@ import { Check, Code, Copy, Maximize2, MoveHorizontal, X, ZoomIn, ZoomOut } from
 import { t } from '../../lib/i18n/i18n';
 import { renderDiagram } from '../../lib/content/mermaid';
 import { useDarkTheme } from '../../lib/content/theme';
+import { trapFocus } from '../focusTrap';
 
 const props = defineProps<{ source: string }>();
 
@@ -13,7 +14,6 @@ const MAX_SCALE = 6;
 const PADDING = 16;
 const INLINE_MAX_VH = 0.8;
 const LINE_HEIGHT_PX = 16;
-const CLOSE_FALLBACK_MS = 400;
 const ERROR_DELAY_MS = 600;
 
 const dark = useDarkTheme();
@@ -32,13 +32,13 @@ const stage = ref<HTMLElement>();
 const slotEl = ref<HTMLElement>();
 const expandButton = ref<HTMLButtonElement>();
 const closeButton = ref<HTMLButtonElement>();
+const dialogEl = ref<HTMLElement>();
 const full = ref(false);
-const closing = ref(false);
 const slotHeight = ref(0);
+let opener: HTMLElement | null = null;
 
 let run = 0;
 let copyTimer = 0;
-let closeTimer = 0;
 let errorTimer = 0;
 let natural: { w: number; h: number } | null = null;
 let drag: { id: number; x: number; y: number } | null = null;
@@ -150,6 +150,10 @@ function onWheel(event: WheelEvent) {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Tab') {
+    trapFocus(dialogEl.value, event);
+    return;
+  }
   if (event.key !== 'Escape') return;
   event.preventDefault();
   event.stopPropagation();
@@ -170,8 +174,8 @@ watch(viewport, (host, _, onCleanup) => {
 
 async function openFull() {
   if (full.value) return;
+  opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   slotHeight.value = slotEl.value?.offsetHeight ?? 0;
-  closing.value = false;
   full.value = true;
   window.addEventListener('keydown', onKeydown, true);
   await nextTick();
@@ -179,25 +183,15 @@ async function openFull() {
   closeButton.value?.focus();
 }
 
-function closeFull() {
-  if (!full.value || closing.value) return;
-  closing.value = true;
-  closeTimer = window.setTimeout(finishClose, CLOSE_FALLBACK_MS);
-}
-
-async function finishClose() {
-  window.clearTimeout(closeTimer);
+async function closeFull() {
   if (!full.value) return;
   window.removeEventListener('keydown', onKeydown, true);
   full.value = false;
-  closing.value = false;
   await nextTick();
   fit();
-  expandButton.value?.focus();
-}
-
-function onLayerAnimationEnd(event: AnimationEvent) {
-  if (closing.value && event.target === event.currentTarget) finishClose();
+  const target = opener?.isConnected ? opener : expandButton.value;
+  opener = null;
+  target?.focus();
 }
 
 function onPointerDown(event: PointerEvent) {
@@ -239,7 +233,6 @@ watch(showSource, async (shown) => {
 onBeforeUnmount(() => {
   run++;
   window.clearTimeout(copyTimer);
-  window.clearTimeout(closeTimer);
   window.clearTimeout(errorTimer);
   window.removeEventListener('keydown', onKeydown, true);
 });
@@ -248,8 +241,8 @@ onBeforeUnmount(() => {
 <template>
   <div ref="slotEl" class="slot" :style="full ? { height: `${slotHeight}px` } : undefined">
   <Teleport to="body" :disabled="!full">
-  <div class="layer" :class="{ full, closing }" @animationend="onLayerAnimationEnd">
-  <div class="mermaid-view" :class="{ full }" data-testid="mermaid-view" :role="full ? 'dialog' : undefined" :aria-modal="full ? 'true' : undefined">
+  <div class="layer" :class="{ full }">
+  <div ref="dialogEl" class="mermaid-view" :class="{ full }" data-testid="mermaid-view" :role="full ? 'dialog' : undefined" :aria-modal="full ? 'true' : undefined" :aria-label="full ? t('content.mermaid.dialogLabel') : undefined">
     <div class="bar">
       <template v-if="svg && !showSource">
         <button type="button" class="btn icon" v-tooltip="t('content.mermaid.zoomOut')" :aria-label="t('content.mermaid.zoomOut')" data-testid="mermaid-zoom-out" @click="zoomCenter(1 / 1.25)">
@@ -327,15 +320,6 @@ onBeforeUnmount(() => {
 
 .layer.full .mermaid-view {
   animation: vr-overlay-in var(--vr-motion-overlay-in) var(--vr-motion-ease-standard) both;
-}
-
-.layer.full.closing {
-  pointer-events: none;
-  animation: vr-fade-out var(--vr-motion-overlay-out) var(--vr-motion-ease-accelerate) both;
-}
-
-.layer.full.closing .mermaid-view {
-  animation: vr-overlay-out var(--vr-motion-overlay-out) var(--vr-motion-ease-accelerate) both;
 }
 
 .mermaid-view.full {

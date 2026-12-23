@@ -98,12 +98,12 @@ const searchQuery = computed({
   min-width: 0;
   flex: 1;
   padding-inline: 16px 0;
-  font: 400 max(16px, 1.05rem)/1.4 system-ui, sans-serif;
+  font: 400 max(16px, 1.05rem)/1.4 var(--vr-font-family);
   background: transparent;
   border: none;
   box-shadow: none;
 }
-.search:focus-within { outline: 1px solid var(--vr-color-focus); }
+.search:focus-within { outline: 2px solid var(--vr-color-focus); }
 .tools .settings, .tools .create { flex: 0 0 48px; color: var(--vr-color-text); }
 .tools .create {
   background: var(--vr-color-text);

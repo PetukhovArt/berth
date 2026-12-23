@@ -96,7 +96,7 @@ onBeforeUnmount(() => clearTimeout(timer));
     </div>
     <div class="body">
       <ErrorInline v-if="error" :message="error" data-testid="confluence-search-error" @retry="run" />
-      <Skeleton v-else-if="loading && !hits.length" :rows="8" :height="44" />
+      <Skeleton v-else-if="loading && !hits.length" role="status" :aria-label="t('common.loading')" :rows="8" :height="44" />
       <template v-else-if="searched">
         <div v-if="!hits.length" class="empty vr-empty">{{ t('confluence.search.noHits', { query: searched }) }}</div>
         <ul v-else v-auto-animate class="list">

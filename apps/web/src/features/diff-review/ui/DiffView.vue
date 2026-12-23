@@ -602,7 +602,7 @@ defineExpose({ focusThread, focusFile, root });
           <div class="state-actions"><VButton size="small" severity="secondary" :label="t('forge.diff.clearFilter')" @click="filter = ''" /></div>
         </div>
         <section v-for="{ file, i } in entries" :key="`${file.old_path}>${file.new_path}`" :ref="(el) => (fileEls[i] = el as HTMLElement | null)" class="file" :data-index="i" data-testid="diff-file">
-          <header class="file-head" @click="toggleCollapsed(i)">
+          <header class="file-head" role="button" tabindex="0" :aria-expanded="!collapsed.has(i)" @click="toggleCollapsed(i)" @keydown.enter.self.prevent="toggleCollapsed(i)" @keydown.space.self.prevent="toggleCollapsed(i)">
             <ChevronRight :size="14" class="chev vr-chevron" :data-open="!collapsed.has(i)" />
             <span v-tooltip="file.new_path" class="path vr-truncate">
               <template v-if="file.status === 'renamed' && file.old_path !== file.new_path">{{ file.old_path }} → </template>{{ file.new_path }}
@@ -900,6 +900,11 @@ defineExpose({ focusThread, focusFile, root });
   border-bottom: 1px solid var(--vr-color-border);
   cursor: pointer;
   user-select: none;
+}
+
+.file-head:focus-visible {
+  outline: 2px solid var(--vr-color-focus);
+  outline-offset: -2px;
 }
 
 .chev {

@@ -20,7 +20,12 @@ withDefaults(defineProps<{ rows?: number; height?: number }>(), { rows: 6, heigh
   display: block;
   border-radius: var(--vr-radius-sm);
   background: var(--vr-color-surface-muted);
-  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.vr-reduce-motion) .line {
+    animation: pulse 1.2s ease-in-out infinite;
+  }
 }
 
 @keyframes pulse {

@@ -181,7 +181,7 @@ onBeforeUnmount(() => {
 .shared {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: 100dvh;
   min-height: 0;
   color: var(--vr-color-text);
   background: var(--vr-color-surface);

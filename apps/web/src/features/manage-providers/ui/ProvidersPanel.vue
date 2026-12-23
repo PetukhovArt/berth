@@ -235,9 +235,7 @@ async function remove(provider: Provider) {
 .profile-add {
   flex: none;
   width: 24px;
-  min-width: 24px;
   height: 24px;
-  min-height: 24px;
   padding: 0;
 }
 

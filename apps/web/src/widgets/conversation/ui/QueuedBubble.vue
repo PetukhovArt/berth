@@ -76,6 +76,12 @@ function onKey(event: KeyboardEvent) {
   border-radius: var(--vr-radius-bubble) var(--vr-radius-bubble) var(--vr-radius-chip) var(--vr-radius-bubble);
 }
 
+.bubble:focus-within {
+  border-color: var(--vr-color-focus);
+  outline: 2px solid var(--vr-color-focus);
+  outline-offset: -1px;
+}
+
 .text {
   margin: 0;
   font-size: var(--vr-font-size-sm);

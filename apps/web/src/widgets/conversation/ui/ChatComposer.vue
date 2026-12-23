@@ -1208,7 +1208,7 @@ onDeactivated(() => {
   height: 22px;
 }
 .composer[data-phone] .composer-controls[data-expanded] .attach :deep(svg) { width: 25px; height: 25px; }
-.composer[data-phone] .inference :deep(.picker-label) { font: 500 max(14px, .94rem)/1.3 system-ui, sans-serif; }
+.composer[data-phone] .inference :deep(.picker-label) { font: 500 max(14px, .94rem)/1.3 var(--vr-font-family); }
 .composer[data-phone] .inference :deep(.picker-model .picker-label) { color: var(--vr-color-text); font-weight: 600; }
 .composer[data-phone] .inference :deep(.picker-effort .picker-label) { color: var(--vr-color-text-muted); }
 .composer[data-phone] .inference :deep(.picker-chevron) { display: none; }
@@ -1280,7 +1280,7 @@ onDeactivated(() => {
   min-height: var(--phone-action);
   max-height: min(calc(var(--vr-app-height, 100dvh) * .22), 7.5rem);
   padding: 9px 10px;
-  font-family: system-ui, sans-serif;
+  font-family: var(--vr-font-family);
   font-size: max(16px, 1.0625rem);
   line-height: 1.5;
 }

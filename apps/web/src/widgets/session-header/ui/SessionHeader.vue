@@ -347,7 +347,7 @@ watch(
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
-  font: 600 max(16px, 1.05rem)/1.3 system-ui, sans-serif;
+  font: 600 max(16px, 1.05rem)/1.3 var(--vr-font-family);
 }
 .phone-bar .pill { padding-inline: 0; background: none; }
 .phone-bar .pill-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

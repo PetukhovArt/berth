@@ -63,7 +63,7 @@ watch(() => [props.connector, props.issueKey], load, { immediate: true });
 <template>
   <div class="issue" data-testid="jira-issue">
     <ErrorInline v-if="error" :message="error" data-testid="jira-issue-error" @retry="load" />
-    <Skeleton v-else-if="loading && !issue" :rows="12" />
+    <Skeleton v-else-if="loading && !issue" role="status" :aria-label="t('common.loading')" :rows="12" />
     <template v-else-if="issue">
       <header class="head">
         <div class="line">

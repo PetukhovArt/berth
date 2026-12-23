@@ -1,14 +1,20 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 const props = defineProps<{ id: string; name: string; agent?: boolean; small?: boolean; picture?: string | null }>();
+
+const failed = ref(false);
+watch(() => props.picture, () => (failed.value = false));
+
+const grapheme = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+const firstGrapheme = (value: string) => (grapheme ? grapheme.segment(value)[Symbol.iterator]().next().value?.segment ?? '' : [...value][0] ?? '');
 
 const initials = computed(() =>
   props.name
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean)
     .slice(0, 2)
-    .map((part) => part[0]!.toUpperCase())
+    .map((part) => firstGrapheme(part).toUpperCase())
     .join(''),
 );
 
@@ -16,7 +22,7 @@ const tone = computed(() => ([...props.id].reduce((sum, char) => sum + char.char
 </script>
 
 <template>
-  <img v-if="picture" class="avatar" :class="{ agent, small }" :src="picture" alt="" />
+  <img v-if="picture && !failed" class="avatar" :class="{ agent, small }" :src="picture" alt="" @error="failed = true" />
   <span v-else class="avatar" :class="{ agent, small }" :data-tone="tone" aria-hidden="true">{{ initials }}</span>
 </template>
 

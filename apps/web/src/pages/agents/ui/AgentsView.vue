@@ -49,6 +49,7 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
   <LaunchScreen v-else-if="launch.kind !== 'ready'" :launch="launch" @retry="berth.retryConnection" />
   <FirstRun v-else-if="isFirstRun(berth.entities.value)" />
   <div v-else class="workbench" data-testid="workbench">
+    <h1 v-if="!mobile" class="sr-only">{{ t('shell.nav.agents') }}</h1>
     <DockArea :active-key="activeKey" @ready="onReady">
       <template #panel-session="{ params, api }">
         <div class="session">
@@ -156,5 +157,13 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
 .body {
   flex: 1;
   min-height: 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 </style>

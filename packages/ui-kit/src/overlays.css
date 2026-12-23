@@ -117,7 +117,7 @@
 }
 
 :root .p-dialog-close-button.p-button-sm:focus-visible {
-  outline: 1px solid var(--vr-color-text-muted);
+  outline: 2px solid var(--vr-color-focus);
   outline-offset: 1px;
 }
 

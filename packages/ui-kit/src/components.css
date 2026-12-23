@@ -32,8 +32,10 @@
   white-space: nowrap;
 }
 
-.vr-spin {
-  animation: spin 1s linear infinite;
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.vr-reduce-motion) .vr-spin {
+    animation: spin 1s linear infinite;
+  }
 }
 
 @keyframes spin {
@@ -399,8 +401,8 @@
 }
 
 :root :is(.p-select, .p-multiselect, .p-button[aria-haspopup='dialog'].vr-picker-trigger.p-button-secondary):is(.p-focus, :focus-visible, :has(:focus-visible)):not(.p-disabled, :disabled) {
-  border-color: var(--vr-color-text-muted);
-  outline: 1px solid var(--vr-color-text-muted);
+  border-color: var(--vr-color-focus);
+  outline: 2px solid var(--vr-color-focus);
   outline-offset: 1px;
 }
 

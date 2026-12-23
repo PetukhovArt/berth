@@ -31,7 +31,7 @@ const busy = computed(() => runs.value.get(itemId(props.item))?.busy ?? false);
 <style scoped>
 .icon {
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
 }
 </style>
