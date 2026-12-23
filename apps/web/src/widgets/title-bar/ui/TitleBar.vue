@@ -8,7 +8,7 @@ import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { runAction } from '../../../shared/lib/commands/registry';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { hostPlatform } from '../../../shared/lib/platform';
-import { toggleQuickOpen } from '../../../shared/model/dock';
+import { toggleQuickOpen, useDock } from '../../../shared/model/dock';
 import { inspectorOpen } from '../../../shared/model/inspector';
 import { view } from '../../../shared/model/nav';
 import { firstRunActive } from '../../../shared/model/firstRun';
@@ -20,6 +20,7 @@ import { VButton, VToggleButton, vTooltip } from '../../../shared/ui/kit';
 import BrandMark from '../../../shared/ui/BrandMark.vue';
 const emit = defineEmits<{ console: [trigger: HTMLElement | undefined] }>();
 const { t } = useI18n();
+const { drawerOpen } = useDock();
 const maximized = ref(false);
 const nativeControls = computed(() => hostPlatform.value.windowChrome.nativeDecorations);
 const inspectorLabel = computed(() => (inspectorOpen.value ? t('inspector.hide') : t('inspector.show')));
@@ -48,7 +49,7 @@ onUnmounted(() => stopResize?.());
 </script>
 
 <template>
-  <header class="titlebar" data-tauri-drag-region data-testid="titlebar" :data-native-controls="nativeControls">
+  <header class="titlebar" data-tauri-drag-region data-testid="titlebar" :data-native-controls="nativeControls" :inert="drawerOpen">
     <div class="start" data-tauri-drag-region>
       <BrandMark size="18px" data-testid="titlebar-mark" />
       <WorkspaceSwitcher v-if="!firstRunActive" console @console="trigger => emit('console', trigger)" />

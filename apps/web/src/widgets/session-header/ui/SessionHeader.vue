@@ -20,6 +20,7 @@ import PhoneSheet from '../../../shared/ui/PhoneSheet.vue';
 import { ArrowLeftRight, Ellipsis, History, Moon, SquareTerminal, Sun } from '../../../shared/ui/icons';
 import { isDark, toggleTheme } from '../../../shared/ui/appearance';
 import PhoneMenuButton from '../../../shared/ui/PhoneMenuButton.vue';
+import RemoteConnectionStatus from '../../../shared/ui/RemoteConnectionStatus.vue';
 import type { MenuAction } from '../../../shared/lib/menuAction';
 import { isDesktop } from '../../../bridge';
 import { inspectorShown } from '../../../shared/model/inspector';
@@ -233,7 +234,10 @@ watch(
   <header v-if="node" ref="header" class="session-header" :data-fit="fit" data-testid="session-header">
     <div v-if="phone" class="phone-bar" data-testid="session-header-bar">
       <PhoneMenuButton class="bar-button" />
-      <span class="title" data-testid="session-header-title">{{ node.name }}</span>
+      <div class="phone-identity">
+        <span class="title" data-testid="session-header-title">{{ node.name }}</span>
+        <RemoteConnectionStatus />
+      </div>
       <span v-if="status" v-tooltip="statusLabel" class="pill" :data-tone="tone" :aria-label="statusLabel" data-testid="session-header-status">
         <StatusIcon class="icon-status" :status="status" :unseen="state?.unseen ?? node.unseen" />
         <span class="pill-label">{{ statusLabel }}</span>
@@ -341,9 +345,13 @@ watch(
   min-height: var(--vr-size-touch);
 }
 
-.phone-bar .title {
+.phone-identity {
+  display: grid;
   margin-inline-start: auto;
   min-width: 0;
+}
+
+.phone-bar .title {
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;

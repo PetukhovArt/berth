@@ -1,6 +1,7 @@
+import { readonly, shallowRef } from 'vue';
 import { Channel as TauriChannel, invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { listen as tauriListen } from '@tauri-apps/api/event';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { getCurrentWindow, UserAttentionType } from '@tauri-apps/api/window';
 
 export const isDesktop = '__TAURI_INTERNALS__' in window;
 const isRemote = !isDesktop && document.querySelector('meta[name="berth-remote"]') !== null;
@@ -12,7 +13,12 @@ type Frame = { ready?: true; id?: number; ok?: unknown; err?: string; channel?: 
 type Pending = { resolve: (value: unknown) => void; reject: (reason: unknown) => void };
 
 const WS_PATH = '/__berth/ws';
+const AUTH_REJECTED = 4401;
+const DEVICE_REVOKED = 4403;
 const hostCode = (code: string) => `${String.fromCharCode(0x1e)}${JSON.stringify({ code, params: {} })}${String.fromCharCode(0x1f)}`;
+type RemoteConnection = 'connecting' | 'connected' | 'offline' | 'authRejected' | 'deviceRevoked';
+const connection = shallowRef<RemoteConnection | null>(null);
+export const remoteConnection = readonly(connection);
 
 class RemoteChannel<T> implements BridgeChannel<T> {
   constructor(
@@ -29,7 +35,7 @@ const channels = new Map<number, RemoteChannel<unknown>>();
 const pending = new Map<number, Pending>();
 type Subscription = { cmd: string; args: Record<string, unknown>; fileId?: Promise<number> };
 const subscriptions = new Map<string, Subscription>();
-const awaitingConnection: Array<(ws: WebSocket | null) => void> = [];
+const awaitingConnection: Array<{ resolve: (ws: WebSocket) => void; reject: (reason: unknown) => void }> = [];
 let nextId = 1;
 let socket: Promise<WebSocket> | null = null;
 let retry: ReturnType<typeof setTimeout> | undefined;
@@ -116,10 +122,10 @@ function hasDraft() {
 }
 
 async function recoverRoute() {
-  if (socket !== null || hasDraft()) return;
+  if (connection.value !== 'offline' || hasDraft()) return;
   for (const route of stored()) {
     if (!isCurrent(route) && await answers(route)) {
-      if (socket === null && !hasDraft()) location.assign(route.entry);
+      if (connection.value === 'offline' && !hasDraft()) location.assign(route.entry);
       return;
     }
   }
@@ -127,6 +133,7 @@ async function recoverRoute() {
 
 function connect(): Promise<WebSocket> {
   clearTimeout(retry);
+  connection.value = 'connecting';
   return new Promise((resolve, reject) => {
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
     const ws = new WebSocket(`${scheme}://${location.host}${WS_PATH}`);
@@ -136,6 +143,7 @@ function connect(): Promise<WebSocket> {
       receive(JSON.parse(event.data) as Frame, () => {
         clearTimeout(timeout);
         retryDelay = 1000;
+        connection.value = 'connected';
         stopRoutes = watchRoutes();
         for (const subscription of subscriptions.values()) {
           const { cmd, args } = subscription;
@@ -143,7 +151,7 @@ function connect(): Promise<WebSocket> {
           if (cmd === 'fs_watch') subscription.fileId = restored;
           void restored.catch(() => undefined);
         }
-        for (const ready of awaitingConnection.splice(0)) ready(ws);
+        for (const ready of awaitingConnection.splice(0)) ready.resolve(ws);
         resolve(ws);
       });
     };
@@ -151,21 +159,40 @@ function connect(): Promise<WebSocket> {
       clearTimeout(timeout);
       stopRoutes?.();
       socket = null;
-      for (const call of pending.values()) call.reject(hostCode('remoteConnectionClosed'));
+      const state = event.code === AUTH_REJECTED ? 'authRejected' : event.code === DEVICE_REVOKED ? 'deviceRevoked' : 'offline';
+      connection.value = state;
+      const error = hostCode(state === 'offline' ? 'remoteConnectionClosed' : 'remoteConnectionRefused');
+      for (const call of pending.values()) call.reject(error);
       pending.clear();
-      if (event.code === 4401 || !isRemote) {
-        for (const ready of awaitingConnection.splice(0)) ready(null);
-        if (!stopRoutes) reject(hostCode('remoteConnectionRefused'));
+      if (!stopRoutes) reject(error);
+      if (state !== 'offline' || !isRemote) {
+        for (const ready of awaitingConnection.splice(0)) ready.reject(error);
         return;
       }
-      if (!stopRoutes) reject(hostCode('remoteConnectionClosed'));
-      if (!stopRoutes) void recoverRoute();
-      retry = setTimeout(() => {
-        socket ??= connect();
-        void socket.catch(() => undefined);
-      }, retryDelay);
+      if (!stopRoutes && navigator.onLine) void recoverRoute();
+      retry = setTimeout(reconnectIfOffline, retryDelay);
       retryDelay = Math.min(15000, retryDelay * 2);
     };
+  });
+}
+
+export function retryRemoteConnection(): void {
+  if (!isRemote || socket) return;
+  retryDelay = 1000;
+  socket = connect();
+  void socket.catch(() => undefined);
+}
+
+function reconnectIfOffline() {
+  if (connection.value !== 'offline' || !navigator.onLine || socket) return;
+  socket = connect();
+  void socket.catch(() => undefined);
+}
+
+if (isRemote) {
+  window.addEventListener('online', reconnectIfOffline);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') reconnectIfOffline();
   });
 }
 
@@ -186,15 +213,18 @@ async function remoteInvoke(cmd: string, args: Record<string, unknown> = {}): Pr
     subscriptions.delete(key);
     if (watch?.fileId) args = { id: await watch.fileId };
   }
-  socket ??= connect();
   const key = subscriptionKey(cmd, args);
-  if (!key) return send(await socket, cmd, args);
-  const ws = await socket.catch((error: unknown) => {
-    if (error !== hostCode('remoteConnectionClosed')) throw error;
-    return new Promise<WebSocket>((resolve, reject) => {
-      awaitingConnection.push(ready => ready ? resolve(ready) : reject(hostCode('remoteConnectionRefused')));
-    });
-  });
+  if (connection.value === 'authRejected' || connection.value === 'deviceRevoked') throw hostCode('remoteConnectionRefused');
+  if (connection.value === null) socket = connect();
+  const waitForConnection = () => new Promise<WebSocket>((resolve, reject) => awaitingConnection.push({ resolve, reject }));
+  if (!key) {
+    if (!socket) throw hostCode('remoteConnectionClosed');
+    return send(await socket, cmd, args);
+  }
+  const ws = await (socket?.catch((error: unknown) => {
+    if (error !== hostCode('remoteConnectionClosed') || !isRemote) throw error;
+    return waitForConnection();
+  }) ?? waitForConnection());
   const subscription: Subscription = { cmd, args };
   subscriptions.set(key, subscription);
   try {
@@ -270,6 +300,9 @@ export async function listen<T>(event: string, handler: (event: HostEvent<T>) =>
 }
 
 export const hostWindow = {
+  requestAttention: async (): Promise<void> => {
+    if (isDesktop) await getCurrentWindow().requestUserAttention(UserAttentionType.Informational);
+  },
   minimize: async (): Promise<void> => {
     if (isDesktop) await getCurrentWindow().minimize();
   },

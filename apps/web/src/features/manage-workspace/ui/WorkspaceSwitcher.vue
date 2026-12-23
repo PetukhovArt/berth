@@ -7,7 +7,7 @@ import { refreshTeamOrg, useBerth, useOpenTeamWorkspace, useOpenWorkspace } from
 import WorkspaceMenu from './WorkspaceMenu.vue';
 import AddProjectDialog from './AddProjectDialog.vue';
 
-const props = defineProps<{ console?: boolean; compact?: boolean }>();
+const props = defineProps<{ console?: boolean; compact?: boolean; inDrawer?: boolean }>();
 const emit = defineEmits<{ console: [trigger: HTMLElement | undefined] }>();
 const berth = useBerth();
 const phone = useIsPhone();
@@ -31,7 +31,8 @@ const label = computed(() => (openTeam.value ? t('titleBar.workspace.teamLabel',
 
 function toggle(event: Event) {
   void refreshTeamOrg();
-  if (phone.value) page.value = true;
+  if (props.inDrawer) page.value = !page.value;
+  else if (phone.value) page.value = true;
   else popover.value?.toggle(event);
 }
 
@@ -77,14 +78,15 @@ function finishAdding() {
     <VButton
       ref="trigger"
       v-tooltip="label"
-      class="switcher" :class="{ compact: props.compact }"
+      class="switcher" :class="{ compact: props.compact, 'drawer-switcher': props.inDrawer }"
       size="small"
       text
       severity="secondary"
       :aria-label="label"
-      :aria-haspopup="phone ? 'dialog' : 'menu'"
+      :aria-haspopup="props.inDrawer ? undefined : phone ? 'dialog' : 'menu'"
+      :aria-expanded="props.inDrawer ? page : undefined"
       :data-team="openTeam ? 'true' : undefined"
-      data-testid="titlebar-workspace"
+      :data-testid="props.inDrawer ? 'mobile-workspace' : 'titlebar-workspace'"
       @click="toggle"
     >
       <Layers v-if="props.compact" :size="16" />
@@ -92,10 +94,13 @@ function finishAdding() {
       <span v-if="!props.compact" class="name vr-truncate">{{ name }}</span>
       <ChevronDown v-if="!props.compact" :size="12" :stroke-width="1.8" />
     </VButton>
-    <VPopover v-if="!phone" ref="popover">
+    <div v-if="props.inDrawer && page" class="drawer-menu" data-focus-scroll>
+      <WorkspaceMenu :console="props.console" @chosen="close(); focusTrigger()" @console="showConsole" @add-project="showAddProject" />
+    </div>
+    <VPopover v-else-if="!props.inDrawer && !phone" ref="popover">
       <WorkspaceMenu :console="props.console" @chosen="close" @console="showConsole" @add-project="showAddProject" />
     </VPopover>
-    <VDialog v-else v-model:visible="page" modal :header="t('titleBar.workspace.page')" :draggable="false" data-testid="workspace-page">
+    <VDialog v-else-if="!props.inDrawer" v-model:visible="page" modal :header="t('titleBar.workspace.page')" :draggable="false" data-testid="workspace-page">
       <WorkspaceMenu :console="props.console" @chosen="close" @console="showConsole" @add-project="showAddProject" />
     </VDialog>
     <VDialog v-model:visible="choosingProjectWorkspace" modal :header="t('titleBar.workspace.projectDestination')" :draggable="false" :style="{ width: 'min(24rem, 94vw)' }" data-testid="workspace-add-project-target" @after-hide="finishChoosing">
@@ -114,6 +119,18 @@ function finishAdding() {
 }
 
 .switcher.compact { padding-inline: var(--vr-space-1); min-width: 28px; justify-content: center; }
+
+.switcher.drawer-switcher {
+  align-self: flex-start;
+  min-height: var(--vr-size-touch);
+  max-width: 100%;
+}
+
+.drawer-menu {
+  max-height: 36%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
 
 .mark {
   flex: none;

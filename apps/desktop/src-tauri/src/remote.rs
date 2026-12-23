@@ -15,7 +15,7 @@ use axum::Router;
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 use tokio::task::JoinHandle;
 
 use crate::connectors::Connectors;
@@ -46,6 +46,9 @@ const SHARE_DIFF_PATH: &str = "/__berth/share/diff";
 const PUSH_BODY_LIMIT: usize = 4096;
 const POLL: Duration = Duration::from_secs(1);
 const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+const AUTH_REJECTED: u16 = 4401;
+const DEVICE_REVOKED: u16 = 4403;
 const FAIL_WINDOW: Duration = Duration::from_secs(60);
 const FAIL_LIMIT: u32 = 5;
 const DEFAULT_PORT: u16 = 4477;
@@ -1048,7 +1051,15 @@ async fn socket(
         Some(presented) => match ctx.shared.check(ip, &presented) {
             Auth::Granted => Some(presented),
             Auth::Denied => None,
-            Auth::Blocked => return plain(StatusCode::TOO_MANY_REQUESTS),
+            Auth::Blocked => {
+                return upgrade
+                    .on_upgrade(|mut socket| async move {
+                        let _ = socket
+                            .send(close_frame(AUTH_REJECTED, "unauthorized"))
+                            .await;
+                    })
+                    .into_response();
+            }
         },
         None => None,
     };
@@ -1087,6 +1098,13 @@ async fn authenticate(ctx: &Ctx, socket: &mut WebSocket, ip: IpAddr) -> Option<S
     presented.filter(|token| matches!(ctx.shared.check(ip, token), Auth::Granted))
 }
 
+fn close_frame(code: u16, reason: &'static str) -> Message {
+    Message::Close(Some(CloseFrame {
+        code,
+        reason: reason.into(),
+    }))
+}
+
 async fn session(
     ctx: Ctx,
     mut socket: WebSocket,
@@ -1104,10 +1122,7 @@ async fn session(
         .filter(|device| !matches!(device.scope, Scope::Session(_)))
     else {
         let _ = socket
-            .send(Message::Close(Some(CloseFrame {
-                code: 4401,
-                reason: "unauthorized".into(),
-            })))
+            .send(close_frame(AUTH_REJECTED, "unauthorized"))
             .await;
         return;
     };
@@ -1117,16 +1132,21 @@ async fn session(
     let id = ctx.shared.register(ip, agent, device.name.clone());
     out.push(json!({ "ready": true }).to_string());
     let overflow = out.clone();
+    let (close, mut closing) = oneshot::channel::<Message>();
     let mut writer = tokio::spawn(async move {
         loop {
             tokio::select! {
                 biased;
+                Ok(frame) = &mut closing => {
+                    let _ = tokio::time::timeout(CLOSE_TIMEOUT, sink.send(frame)).await;
+                    break;
+                }
                 () = overflow.overflowed() => {
                     let close = Message::Close(Some(CloseFrame {
                         code: 1013,
                         reason: "output backlog overflow, reconnect".into(),
                     }));
-                    let _ = tokio::time::timeout(Duration::from_secs(2), sink.send(close)).await;
+                    let _ = tokio::time::timeout(CLOSE_TIMEOUT, sink.send(close)).await;
                     break;
                 }
                 text = outgoing.recv() => {
@@ -1139,17 +1159,18 @@ async fn session(
         }
     });
     let mut epoch = ctx.shared.epoch.subscribe();
-    loop {
+    let revoked = loop {
         tokio::select! {
-            _ = &mut writer => break,
-            changed = epoch.changed() => {
-                if changed.is_err() || *epoch.borrow() != ctx.epoch {
-                    break;
+            biased;
+            _ = &mut writer => break false,
+            _ = revoked.changed() => {
+                if ctx.shared.identify(&device.token).is_none() {
+                    break true;
                 }
             }
-            _ = revoked.changed() => {
-                if !ctx.shared.has_device(device.id) {
-                    break;
+            changed = epoch.changed() => {
+                if changed.is_err() || *epoch.borrow() != ctx.epoch {
+                    break ctx.shared.identify(&device.token).is_none();
                 }
             }
             message = stream.next() => match message {
@@ -1169,11 +1190,18 @@ async fn session(
                         });
                     }
                 }
-                Some(Ok(Message::Close(_)) | Err(_)) | None => break,
+                Some(Ok(Message::Close(_)) | Err(_)) | None => break false,
                 Some(Ok(_)) => {}
             }
         }
-    }
+    };
     ctx.shared.unregister(id);
+    if revoked
+        && close
+            .send(close_frame(DEVICE_REVOKED, "device revoked"))
+            .is_ok()
+    {
+        let _ = tokio::time::timeout(CLOSE_TIMEOUT, &mut writer).await;
+    }
     writer.abort();
 }
