@@ -1,6 +1,6 @@
 export const search = {
   title: 'Search',
-  placeholder: 'Search sessions, merge requests, tasks and conversations',
+  placeholder: 'Search sessions, merge requests, tasks, actions and conversations',
   query: 'Search query',
   scopeLabel: 'Search in',
   scope: {
@@ -14,7 +14,7 @@ export const search = {
     actions: 'Actions',
   },
   allResults: 'All results ({count})',
-  hint: 'Type to search sessions, merge requests, tasks, channels and the text of Claude and Codex conversations.',
+  hint: 'Type to search sessions, merge requests, tasks, actions, channels and the text of Claude and Codex conversations.',
   minChars: 'Add a word of at least {count} characters to search conversation text.',
   searching: 'Searching conversations…',
   indexing: 'Indexed {indexed} of {total} conversations. Results may be incomplete.',
@@ -22,7 +22,7 @@ export const search = {
   failed: 'Could not search conversation text: {message}',
   empty: {
     title: 'No results for “{query}”',
-    hint: 'Searches sessions, merge requests, tasks, channels and conversation text (words of {count} characters or more).',
+    hint: 'Searches sessions, merge requests, tasks, actions, channels and conversation text (words of {count} characters or more).',
     everywhere: 'Search everywhere',
     clear: 'Clear',
   },

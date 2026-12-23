@@ -1,10 +1,3 @@
-<script lang="ts">
-import { shallowRef } from 'vue';
-
-type LocalPage = 'all' | 'channels' | 'inbox';
-const local = shallowRef<LocalPage>('all');
-</script>
-
 <script setup lang="ts">
 import { computed, nextTick, useTemplateRef, watch } from 'vue';
 import { InboxReturn, InboxSection, useInboxSummary, useInboxSidebarContext } from '../../../features/attention';
@@ -14,7 +7,7 @@ import { activeSessionView, activeSessionViewId, sessionFiltersActive, sessionQu
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { navigate, view } from '../../../shared/model/nav';
-import { sidebarSearchRequests } from '../../../shared/model/sidebar';
+import { sidebarLocalPage as local, sidebarSearchRequests, type SidebarLocalPage } from '../../../shared/model/sidebar';
 import { CircleQuestionMark, Hash, Hourglass, Inbox, List, MessageSquare, Plus, Search, Settings, ShieldAlert, TriangleAlert } from '../../../shared/ui/icons';
 import { VNavIconButton, VSelectButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { tabBadgeSeverity } from '../model/tabBadge';
@@ -23,7 +16,6 @@ import ProjectTree from './ProjectTree.vue';
 import SessionViewControls from './SessionViewControls.vue';
 import WorkspaceSessions from './WorkspaceSessions.vue';
 
-type Page = LocalPage | Exclude<TreeTab, 'sessions' | 'all'>;
 const emit = defineEmits<{ settings: [] }>();
 const { berth, tabs, activeTab, workspaceCounts, pinnedRows } = useWorkTree();
 const { t, formatNumber } = useI18n();
@@ -44,7 +36,8 @@ const inboxHint = computed(() => [
   ...(inbox.value.total ? [formatNumber(inbox.value.total), ...inbox.value.reasons.map(({ kind, count }) => `${t(`attention.inbox.summary.${kind}`)}: ${formatNumber(count)}`)] : [t('attention.inbox.nothing')]),
 ].join(' · '));
 const forgeTabs = computed(() => tabs.value.filter(tab => tab.id !== 'sessions' && tab.id !== 'all'));
-const page = computed<Page>(() => activeTab.value === 'sessions' || activeTab.value === 'all' ? local.value : activeTab.value);
+type SidebarPage = SidebarLocalPage | Exclude<TreeTab, 'sessions' | 'all'>;
+const page = computed<SidebarPage>(() => activeTab.value === 'sessions' || activeTab.value === 'all' ? local.value : activeTab.value);
 const detail = useTemplateRef<InstanceType<typeof ProjectTree>>('detail');
 const filters = useTemplateRef<InstanceType<typeof SessionViewControls>>('filters');
 const nav = computed(() => {
@@ -70,7 +63,7 @@ const layoutOptions = computed(() => [{ value: 'recent', label: t('workbench.ses
 function setLayout(value: string | string[] | null) { if (value === 'recent' || value === 'tree') workspaceSessionLayout.value = value; }
 const root = useTemplateRef<HTMLElement>('root');
 type Position = { top: number; anchor?: { id: string; offset: number } };
-const scrolls = new Map<Page, Position>();
+const scrolls = new Map<SidebarPage, Position>();
 const scrollBody = () => root.value?.querySelector<HTMLElement>('[data-focus-scroll]');
 function capturePosition(): Position | undefined {
   const box = scrollBody();
@@ -89,11 +82,11 @@ function restorePosition(position?: Position) {
 }
 const projectOptions = computed(() => [...(berth?.entities.value.projects.values() ?? [])]);
 const allCount = computed(() => workspaceCounts.value.shown === workspaceCounts.value.total ? String(workspaceCounts.value.shown) : `${workspaceCounts.value.shown}/${workspaceCounts.value.total}`);
-function openPage(target: Page) {
+function openPage(target: SidebarPage) {
   if (target === 'mrs' || target === 'reviews' || target === 'tasks') { local.value = 'all'; treeTab.value = target; }
   else { local.value = target; treeTab.value = 'sessions'; }
 }
-function select(target: Page | 'settings') {
+function select(target: SidebarPage | 'settings') {
   if (target === 'settings') emit('settings');
   else {
     openPage(target);

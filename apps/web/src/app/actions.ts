@@ -3,10 +3,11 @@ import { zoomTerminal } from '../widgets/terminal';
 import { toggleChatDictation, toggleChatVoice, zoomChat } from '../widgets/conversation';
 import { isDesktop } from '../bridge';
 import { openCleanup } from '../features/cleanup';
-import { navigate, openSettings } from '../shared/model/nav';
+import { navigate, openSettings, view } from '../shared/model/nav';
 import { toggleTheme } from '../shared/ui/appearance';
-import { requestSidebarSearch, sidebarCollapsed, toggleSidebar } from '../shared/model/sidebar';
+import { requestSidebarSearch, sidebarCollapsed, sidebarLocalPage, toggleSidebar, type SidebarLocalPage } from '../shared/model/sidebar';
 import { treeTab } from '../features/work-tree';
+import { useSessionDock } from '../entities/session';
 import { toggleInspector } from '../shared/model/inspector';
 import { openUpdate } from '../features/update';
 import { resetDockLayout, toggleMaximizedGroup, toggleQuickOpen } from '../shared/model/dock';
@@ -32,11 +33,28 @@ const APP = 'commands.category.app';
 
 defineAction({ id: 'palette.open', title: 'commands.action.paletteOpen', category: VIEW, run: () => (paletteOpen.value = !paletteOpen.value) });
 
-defineAction({ id: 'nav.agents', title: 'commands.action.navAgents', category: NAVIGATION, run: () => navigate({ kind: 'agents' }) });
-defineAction({ id: 'nav.reviews', title: 'commands.action.navReviews', category: NAVIGATION, run: () => {
-  treeTab.value = 'reviews';
+const openSidebarPage = (target: SidebarLocalPage | 'mrs' | 'reviews' | 'tasks') => {
+  if (target === 'mrs' || target === 'reviews' || target === 'tasks') {
+    sidebarLocalPage.value = 'all';
+    treeTab.value = target;
+  } else {
+    sidebarLocalPage.value = target;
+    treeTab.value = 'sessions';
+  }
   sidebarCollapsed.value = false;
-  void navigate({ kind: 'agents' });
+  if (view.value.kind !== 'agents') void navigate({ kind: 'agents' });
+};
+
+defineAction({ id: 'nav.agents', title: 'commands.action.navAgents', category: NAVIGATION, run: () => navigate({ kind: 'agents' }) });
+defineAction({ id: 'nav.inbox', title: 'commands.action.navInbox', category: NAVIGATION, run: () => openSidebarPage('inbox') });
+defineAction({ id: 'nav.sessions', title: 'commands.action.navSessions', category: NAVIGATION, run: () => openSidebarPage('all') });
+defineAction({ id: 'nav.channels', title: 'commands.action.navChannels', category: NAVIGATION, run: () => openSidebarPage('channels') });
+defineAction({ id: 'nav.mrs', title: 'commands.action.navMrs', category: NAVIGATION, run: () => openSidebarPage('mrs') });
+defineAction({ id: 'nav.reviews', title: 'commands.action.navReviews', category: NAVIGATION, run: () => openSidebarPage('reviews') });
+defineAction({ id: 'nav.tasks', title: 'commands.action.navTasks', category: NAVIGATION, run: () => openSidebarPage('tasks') });
+defineAction({ id: 'nav.metrics', title: 'commands.action.navMetrics', category: NAVIGATION, run: () => {
+  if (view.value.kind !== 'agents') void navigate({ kind: 'agents' }).then(() => useSessionDock().openMetrics());
+  else useSessionDock().openMetrics();
 } });
 defineAction({ id: 'nav.jira', title: 'commands.action.navJira', category: NAVIGATION, run: () => navigate({ kind: 'jira' }) });
 defineAction({ id: 'nav.rules', title: 'rules.action.open', category: NAVIGATION, run: openRules });

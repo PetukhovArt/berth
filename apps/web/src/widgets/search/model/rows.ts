@@ -2,12 +2,12 @@ import type { ConversationHit, LoadedChannelMessage } from '../../../entities/se
 import type { QuickItem } from '../../../features/work-tree';
 import type { MarkdownEntry } from '../../../shared/lib/markdownFiles';
 
-export const SCOPE_KINDS = ['sessions', 'mr', 'tasks', 'messages', 'channels'] as const;
+export const SCOPE_KINDS = ['sessions', 'mr', 'tasks', 'messages', 'channels', 'actions'] as const;
 export const KINDS = ['sessions', 'mr', 'tasks', 'files', 'actions', 'messages', 'channels'] as const;
 
 export type SearchKind = (typeof KINDS)[number];
 export type SearchScope = 'all' | (typeof SCOPE_KINDS)[number];
-export type SearchAction = { key: string; label: string };
+export type SearchAction = { id: string; label: string; category: string; shortcut: string };
 
 export type ConversationRow = { id: string; kind: 'messages'; conversation: ConversationHit };
 

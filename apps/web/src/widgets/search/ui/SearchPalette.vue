@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, shallowRef, useTemplateRef } from 'vue';
+import { computed, nextTick, onMounted, shallowRef, useTemplateRef } from 'vue';
 import { ArrowRight } from '../../../shared/ui/icons';
+import { readContext } from '../../../shared/lib/commands/context';
+import { runAction } from '../../../shared/lib/commands/registry';
 import { usePickerList } from '../../../shared/lib/usePickerList';
 import { listWorktreeMarkdown, type MarkdownEntry } from '../../../shared/lib/markdownFiles';
-import { isDesktop } from '../../../bridge';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import PalettePanel from '../../../shared/ui/PalettePanel.vue';
 import UiInput from '../../../shared/ui/UiInput.vue';
 import { useSessionDock } from '../../../entities/session';
 import { openSearch } from '../model/panel';
-import type { SearchAction, SearchKind, SearchRow, SearchScope } from '../model/rows';
+import type { SearchKind, SearchRow, SearchScope } from '../model/rows';
 import { useSearch } from '../model/useSearch';
 import SearchEmpty from './SearchEmpty.vue';
 import SearchNotes from './SearchNotes.vue';
@@ -31,9 +32,9 @@ const list = useTemplateRef<HTMLElement>('list');
 const query = shallowRef('');
 const scope = shallowRef<SearchScope>('all');
 const files = shallowRef<readonly MarkdownEntry[]>([]);
-const actions = computed<readonly SearchAction[]>(() => (isDesktop ? [{ key: 'cleanup', label: t('cleanup.action') }] : []));
+const context = readContext(document.activeElement);
 
-const search = useSearch({ query, scope, files, actions, browse: true, limit: (kind: SearchKind) => (kind === 'sessions' ? SESSION_LIMIT : GROUP_LIMIT) });
+const search = useSearch({ query, scope, files, context, excludeActions: ['agents.quickOpen'], browse: true, limit: (kind: SearchKind) => (kind === 'sessions' ? SESSION_LIMIT : GROUP_LIMIT) });
 const { text, groups, rows } = search;
 
 const showAll = computed(() => text.value.length > 0 && search.total.value > 0);
@@ -53,8 +54,16 @@ function openAll() {
 
 function choose(item: PaletteItem | undefined, messageKey?: string) {
   if (!item) return;
-  if (item.kind === 'all') openAll();
-  else if (search.choose(item, messageKey)) emit('close');
+  if (item.kind === 'all') {
+    openAll();
+    return;
+  }
+  if (item.kind === 'actions') {
+    emit('close');
+    void nextTick(() => runAction(item.action.id, context));
+    return;
+  }
+  if (search.choose(item, messageKey)) emit('close');
 }
 
 function onPanelKey(event: KeyboardEvent) {

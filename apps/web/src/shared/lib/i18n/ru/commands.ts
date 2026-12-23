@@ -12,7 +12,13 @@ export const commands: Translation<typeof en> = {
   action: {
     paletteOpen: 'Палитра команд',
     navAgents: 'Перейти в рабочую область',
+    navInbox: 'Перейти во входящие',
+    navSessions: 'Перейти ко всем сессиям',
+    navChannels: 'Перейти к каналам',
+    navMrs: 'Перейти к merge request',
     navReviews: 'Перейти к ревью',
+    navTasks: 'Перейти к задачам',
+    navMetrics: 'Открыть метрики',
     navJira: 'Перейти к Jira',
     navConfluence: 'Перейти к Confluence',
     navSettings: 'Открыть настройки',

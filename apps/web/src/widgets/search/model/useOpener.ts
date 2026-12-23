@@ -1,7 +1,8 @@
 import { computed } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { externalKey, focusMessage, isChat, isHarness, openChannel, sessionKey, useBerth, useExternalSessions, useSessionDock, type AgentKind, type ConversationHit, type ExternalSession } from '../../../entities/session';
-import { openCleanup } from '../../../features/cleanup';
+import { runAction } from '../../../shared/lib/commands/registry';
+import type { Context } from '../../../shared/lib/commands/when';
 import { openLeaf, type WorkNode } from '../../../features/work-tree';
 import type { SearchRow } from './rows';
 
@@ -14,9 +15,7 @@ const conversationKeyOfAgent = (agent: { id: string; kind: AgentKind; backend?: 
   return agent.session_id ? `${agent.kind}:${agent.session_id}` : null;
 };
 
-const ACTIONS: Readonly<Record<string, () => void>> = { cleanup: openCleanup };
-
-export function useOpener(words: () => readonly string[]) {
+export function useOpener(words: () => readonly string[], context?: () => Context) {
   const berth = useBerth();
   const external = useExternalSessions();
   const dock = useSessionDock();
@@ -80,7 +79,7 @@ export function useOpener(words: () => readonly string[]) {
     if (row.kind === 'channels') openChannel(row.message.channel);
     else if (row.kind === 'messages') openConversation(row.conversation, messageKey);
     else if (row.kind === 'files') dock.openFile(row.file.path, { worktreeId: dock.activeWorktree.value?.id });
-    else if (row.kind === 'actions') ACTIONS[row.action.key]?.();
+    else if (row.kind === 'actions') runAction(row.action.id, context?.());
     else if (row.entry.node.kind === 'archived') {
       const conversation = conversationOfArchived(row.entry.node);
       if (conversation) dock.openExternal(conversation);

@@ -1,6 +1,10 @@
 import { computed, shallowRef, watch, type Ref } from 'vue';
 import { isSearchableMessageQuery, useLoadedChannelMessages, type ConversationHit } from '../../../entities/session';
 import { quickItems, useWorkTree, type QuickItem } from '../../../features/work-tree';
+import { readContext } from '../../../shared/lib/commands/context';
+import { shortcutLabel } from '../../../shared/lib/commands/keymap';
+import { isAvailable, listActions, recentActionIds } from '../../../shared/lib/commands/registry';
+import type { Context } from '../../../shared/lib/commands/when';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { MarkdownEntry } from '../../../shared/lib/markdownFiles';
 import { rank, titleMatches, wordsOf } from './rank';
@@ -14,7 +18,8 @@ type SearchOptions = {
   limit: (kind: SearchKind) => number;
   browse?: boolean;
   files?: Ref<readonly MarkdownEntry[]>;
-  actions?: Ref<readonly SearchAction[]>;
+  context?: Context;
+  excludeActions?: readonly string[];
 };
 
 const ARCHIVED_KINDS = new Set(['archived', 'archived-external']);
@@ -41,7 +46,9 @@ export function useSearch(options: SearchOptions) {
   const { query, scope } = options;
   const { all } = useWorkTree();
   const loadedChannels = useLoadedChannelMessages();
-  const opener = useOpener(() => words.value);
+  const actionContext = computed<Context>(() => options.context ?? readContext(null));
+  const excludedActions = computed(() => new Set(options.excludeActions ?? []));
+  const opener = useOpener(() => words.value, () => actionContext.value);
   const expanded = shallowRef<ReadonlySet<SearchKind>>(new Set());
 
   const text = computed(() => query.value.trim());
@@ -69,9 +76,31 @@ export function useSearch(options: SearchOptions) {
     return rank(words.value, options.files?.value ?? [], (file) => ({ text: file.rel, title: file.name, at: 0 })).map((file) => ({ id: `file:${file.path}`, kind: 'files', file }));
   });
 
+  const actions = computed<readonly SearchAction[]>(() => {
+    const context = actionContext.value;
+    const excluded = excludedActions.value;
+    return listActions()
+      .filter((action) => !excluded.has(action.id) && isAvailable(action, context))
+      .map((action) => ({
+        id: action.id,
+        label: t(action.title),
+        category: t(action.category),
+        shortcut: shortcutLabel(action.id),
+      }));
+  });
+
   const actionRows = computed<SearchRow[]>(() => {
-    if (!hasText.value || scope.value !== 'all') return [];
-    return rank(words.value, options.actions?.value ?? [], (action) => ({ text: action.label, title: action.label, at: 0 })).map((action) => ({ id: `action:${action.key}`, kind: 'actions', action }));
+    if (!hasText.value || (scope.value !== 'all' && scope.value !== 'actions')) return [];
+    const recent = recentActionIds.value;
+    const recency = (id: string) => {
+      const at = recent.indexOf(id);
+      return at === -1 ? 0 : recent.length - at;
+    };
+    return rank(words.value, actions.value, (action) => ({
+      text: `${action.label} ${action.category} ${action.id}`,
+      title: action.label,
+      at: recency(action.id),
+    })).map((action) => ({ id: `action:${action.id}`, kind: 'actions', action }));
   });
 
   const channelRows = computed<SearchRow[]>(() => {

@@ -92,6 +92,7 @@ const channelText = computed(() => (props.row.kind === 'channels' ? props.row.me
     :class="{ compact, counted: conversation !== null }"
     :data-kind="row.kind"
     :data-session-id="row.kind === 'sessions' ? row.entry.node.data?.session?.id : undefined"
+    :data-action-id="row.kind === 'actions' ? row.action.id : undefined"
     :aria-selected="current"
     :aria-disabled="blocked !== null"
     :data-current="current"
@@ -134,6 +135,8 @@ const channelText = computed(() => (props.row.kind === 'channels' ? props.row.me
     <template v-else-if="row.kind === 'actions'">
       <span class="icons"><Zap :size="14" /></span>
       <span class="line vr-truncate" v-tooltip="row.action.label"><Highlighted :segments="wordSegments(row.action.label, query)" /></span>
+      <span class="sub"><span class="crumb" v-tooltip="row.action.category"><Highlighted :segments="wordSegments(row.action.category, query)" /></span></span>
+      <span class="aside"><kbd v-if="row.action.shortcut" class="shortcut vr-key-hint">{{ row.action.shortcut }}</kbd></span>
     </template>
     <template v-else-if="conversation && row.kind === 'messages'">
       <span class="icons"><HarnessIcon :harness="row.conversation.harness" :size="14" /></span>
@@ -279,6 +282,16 @@ const channelText = computed(() => (props.row.kind === 'channels' ? props.row.me
 .meta {
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-subtle);
+}
+
+.shortcut {
+  flex: none;
+  padding: 0 5px;
+  font-family: var(--vr-font-mono);
+  font-size: var(--vr-font-size-2xs);
+  color: var(--vr-color-text-muted);
+  border: 1px solid var(--vr-color-border-strong);
+  border-radius: 4px;
 }
 
 .age {

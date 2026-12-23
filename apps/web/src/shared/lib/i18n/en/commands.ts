@@ -9,7 +9,13 @@ export const commands = {
   action: {
     paletteOpen: 'Command palette',
     navAgents: 'Go to the workbench',
+    navInbox: 'Go to inbox',
+    navSessions: 'Go to all sessions',
+    navChannels: 'Go to channels',
+    navMrs: 'Go to merge requests',
     navReviews: 'Go to reviews',
+    navTasks: 'Go to tasks',
+    navMetrics: 'Open metrics',
     navJira: 'Go to Jira',
     navConfluence: 'Go to Confluence',
     navSettings: 'Open settings',

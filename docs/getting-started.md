@@ -184,11 +184,11 @@ because Claude Code has its own `/rewind`; `daemon.checkpointsClaude` turns them
 ## Find things
 
 `Ctrl+P` opens Quick Open. It searches sessions, merge requests, Jira tasks, the Markdown files of
-the active worktree, channel messages and the text of conversations, and in the desktop app it also
-offers `Clean up worktrees`. `Ctrl+Enter` anywhere in it, or `Enter` on its `All results` row, opens
-the Search view on the same query. `Ctrl+Shift+F` opens the Search view
-directly: it also finds archived sessions and the full text of Claude, Codex and Grok conversations,
-and opening a match scrolls the Chat view to that message. `Ctrl+K` focuses the filter above the
+the active worktree, available command actions (including `Clean up worktrees` in the desktop app),
+channel messages and the text of conversations. `Ctrl+Enter` anywhere in it, or `Enter` on its
+`All results` row, opens the Search view on the same query. `Ctrl+Shift+F` opens the Search view
+directly: it also finds archived sessions, actions (with an `Actions` scope chip) and the full text
+of Claude, Codex and Grok conversations, and opening a match scrolls the Chat view to that message. `Ctrl+K` focuses the filter above the
 sidebar, which filters the Inbox and the tree.
 
 ## Moving around
