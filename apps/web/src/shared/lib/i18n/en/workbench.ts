@@ -281,7 +281,7 @@ export const workbench = {
     },
     worktrees: {
       title: 'Worktrees',
-      body: 'Every Session runs in a Worktree: your Project’s Root Worktree or an isolated New Worktree so parallel Agents stay off each other’s files. When Checkpoints are enabled for a Session, you can view changes in Diff and restore earlier turns from Checkpoints in the Session header menu or Rewind in Chat.',
+      body: 'Every Session runs in a Worktree: your Project’s Root Worktree or an isolated New Worktree so parallel Agents stay off each other’s files. When Checkpoints are enabled for a Session, you can view changes in Diff, restore Worktree files from Checkpoints in the Session header menu, or use Rewind in Chat.',
     },
     views: {
       title: 'Chat vs Channel vs Terminal',

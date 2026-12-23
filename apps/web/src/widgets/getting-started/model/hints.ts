@@ -36,16 +36,23 @@ function parseIdList(value: unknown): HintId[] {
   return [...seen];
 }
 
-function readStoredHints(): StoredHints {
+function parseStoredHints(raw: string | null): StoredHints {
+  if (!raw) return { unlocked: [], dismissed: [] };
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { unlocked: [], dismissed: [] };
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { unlocked: [], dismissed: [] };
     return {
       unlocked: 'unlocked' in parsed ? parseIdList(parsed.unlocked) : [],
       dismissed: 'dismissed' in parsed ? parseIdList(parsed.dismissed) : [],
     };
+  } catch {
+    return { unlocked: [], dismissed: [] };
+  }
+}
+
+function readStoredHints(): StoredHints {
+  try {
+    return parseStoredHints(localStorage.getItem(STORAGE_KEY));
   } catch {
     return { unlocked: [], dismissed: [] };
   }
@@ -152,7 +159,12 @@ function startHintWatchers(): void {
     const onStorage = (event: StorageEvent) => {
       if (event.key !== STORAGE_KEY && event.key !== null) return;
       const latest = readStoredHints();
-      const merged = mergeStoredHints(latest);
+      const incoming = event.key === STORAGE_KEY ? parseStoredHints(event.newValue) : { unlocked: [], dismissed: [] };
+      const merged = mergeStoredHints(
+        latest,
+        mergeIds(unlocked.value, incoming.unlocked),
+        new Set(mergeIds(dismissed.value, incoming.dismissed)),
+      );
       applyMergedHints(merged);
       const latestDismissed = new Set(latest.dismissed);
       const latestUnlocked = latest.unlocked.filter((id) => !latestDismissed.has(id));
