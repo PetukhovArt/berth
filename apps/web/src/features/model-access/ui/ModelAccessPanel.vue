@@ -22,7 +22,6 @@ const minutes = (ms: number) => Math.max(1, Math.round(ms / 60000));
 
 <template>
   <section class="access" data-testid="model-access-panel">
-    <h2 class="title">{{ t('access.settings.title') }}</h2>
     <VMessage v-if="access.failure.value" severity="error" data-testid="model-access-error">{{ access.failure.value }}</VMessage>
     <p v-else-if="!access.hubs.value" class="muted" role="status">{{ t('access.settings.loading') }}</p>
     <div v-for="entry in hubs" :key="entry.hub" class="hub" :data-testid="`model-access-hub-${entry.hub}`">

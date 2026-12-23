@@ -15,7 +15,6 @@ onMounted(() => void refreshHub());
 
 <template>
   <div class="hub" data-testid="hub-admin-panel" :data-state="state">
-    <h2 class="title">{{ t('hub.title') }}</h2>
     <p v-if="state === 'loading'" class="muted" role="status" data-testid="hub-admin-state-loading">{{ t('hub.state.loading') }}</p>
     <div v-else-if="state === 'off'" class="block" data-testid="hub-admin-state-off">
       <p class="muted">{{ t('hub.state.off') }}</p>

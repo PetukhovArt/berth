@@ -13,6 +13,7 @@ const props = defineProps<{ settingKey: SettingKey }>();
 const { t } = useI18n();
 const { values, set, reset, isModified } = useSettings();
 const def = computed(() => SETTINGS[props.settingKey]);
+const restart = computed(() => 'restart' in def.value && def.value.restart === true);
 const value = computed(() => values.value[props.settingKey]);
 const modified = computed(() => isModified(props.settingKey));
 const display = (next: unknown) =>
@@ -52,7 +53,7 @@ function commit() {
 </script>
 
 <template>
-  <SettingField class="row" :label="t(def.label)" :details="t(def.description)" :field-id="testId" :setting-key="settingKey" :data-modified="modified" :data-testid="`setting-row-${settingKey}`">
+  <SettingField class="row" :label="t(def.label)" :details="t(def.description)" :field-id="testId" :setting-key="settingKey" :scope="def.scope" :restart="restart" :data-modified="modified" :data-testid="`setting-row-${settingKey}`">
     <VToggleSwitch v-if="def.type === 'boolean'" class="toggle" :input-id="testId" :model-value="value === true" :data-testid="testId" @update:model-value="set(settingKey, $event)" />
     <LanguageSwitch v-else-if="settingKey === 'ui.language'" :input-id="testId" />
     <VSelect

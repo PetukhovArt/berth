@@ -86,7 +86,7 @@ visibleInterval(scope, REFRESH_MS, () => void refreshTokens());
       </div>
       <p v-else class="note" data-testid="inspector-usage-no-rates">
         {{ t('access.usage.noRates') }}
-        <VButton v-if="!teamPaid" link size="small" :label="t('access.usage.addRates')" @click="openSettings('sessions')" />
+        <VButton v-if="!teamPaid" link size="small" :label="t('access.usage.addRates')" @click="openSettings('sessions', 'rates')" />
       </p>
     </template>
     <div v-else-if="tokens !== null" class="row" data-testid="inspector-usage-tokens">

@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import SettingLabel from './SettingLabel.vue';
+import type { SettingScope } from '../config/settings/schema';
 
-defineProps<{ label: string; details?: string; fieldId?: string; settingKey?: string }>();
+defineProps<{ label: string; details?: string; fieldId?: string; settingKey?: string; scope?: SettingScope; restart?: boolean }>();
 </script>
 
 <template>
   <div class="field vr-field">
     <div class="meta">
-      <SettingLabel :label="label" :details="details" :field-id="fieldId" :setting-key="settingKey" />
+      <SettingLabel :label="label" :details="details" :field-id="fieldId" :setting-key="settingKey" :scope="scope" :restart="restart" />
       <slot name="meta" />
     </div>
     <div class="control"><slot /></div>

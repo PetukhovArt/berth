@@ -28,6 +28,7 @@ import SettingsJsonEditor from '../../../shared/ui/SettingsJsonEditor.vue';
 
 const RECORD_IDLE_MS = 700;
 
+const props = defineProps<{ embedded?: boolean; searchQuery?: string }>();
 const { t } = useI18n();
 
 type Recording = { actionId: string; chords: Chord[]; conflicts: string[] };
@@ -38,8 +39,10 @@ const recording = shallowRef<Recording | null>(null);
 let stopCapture = () => {};
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 
+const effectiveQuery = computed(() => (props.searchQuery !== undefined ? props.searchQuery : query.value).trim());
+
 const groups = computed(() => {
-  const text = query.value.trim();
+  const text = effectiveQuery.value;
   const matches = listActions().filter((action) => {
     if (!text) return true;
     const shortcuts = shortcutsOf(action.id)
@@ -118,8 +121,8 @@ onBeforeUnmount(cancel);
 </script>
 
 <template>
-  <div class="keymap" data-testid="keymap-panel">
-    <div class="toolbar vr-toolbar">
+  <div class="keymap" :class="{ embedded }" data-testid="keymap-panel">
+    <div v-if="!embedded" class="toolbar vr-toolbar">
       <label class="search">
         <Search :size="16" />
         <VInputText v-model="query" class="search-input" :placeholder="t('settings.keymap.search')" :aria-label="t('settings.keymap.search')" data-testid="keymap-search" />
@@ -142,7 +145,7 @@ onBeforeUnmount(cancel);
       <VMessage v-if="keymapIoError" severity="error" data-testid="keymap-io-error">{{ keymapIoError }}</VMessage>
     </div>
 
-    <SettingsJsonEditor v-if="jsonMode" name="keymap.json" :text="keymapText" :save="saveKeymapText" empty="[]&#10;" test-prefix="keymap" />
+    <SettingsJsonEditor v-if="!embedded && jsonMode" name="keymap.json" :text="keymapText" :save="saveKeymapText" empty="[]&#10;" test-prefix="keymap" />
     <div v-else class="list" :class="{ locked: keymapParseError }" data-testid="keymap-list">
       <section v-for="group in groups" :key="group.category" v-auto-animate class="group">
         <h2>{{ t(group.category) }}</h2>
@@ -264,6 +267,16 @@ onBeforeUnmount(cancel);
     grid-row: 1;
     grid-column: 2;
   }
+}
+
+.keymap.embedded .list {
+  flex: none;
+  padding: 0;
+  overflow: visible;
+}
+
+.keymap.embedded .notices:not(:empty) {
+  padding: 0 0 var(--vr-space-2);
 }
 
 .list.locked {

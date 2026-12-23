@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, shallowRef, watch, type Component } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, shallowRef, useTemplateRef, watch, type Component } from 'vue';
 import { ArrowLeft, Bell, Bot, ChevronRight, ExternalLink, Factory, FileJson, Keyboard, MessageSquare, Mic, Palette, Plug, RefreshCw, Search, SessionsIcon, SlidersHorizontal, Smartphone, SquareTerminal, Users, Waypoints, X } from '../../../shared/ui/icons';
-import { VButton, VDialog, VInputText, VListbox, VMessage, VRowButton, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { VButton, VDialog, VInputText, VListbox, VMessage, VRowButton, VTag, isMotionEnabled, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { ConnectorsPanel } from '../../../features/manage-connectors';
 import { RouterPanel } from '../../../features/edit-router';
 import { FactorySettings } from '../../../widgets/factory-panel';
@@ -10,11 +10,17 @@ import { HubAdminPanel } from '../../../features/hub-admin';
 import { MachinesPanel } from '../../../features/machines';
 import { ModelAccessPanel, ModelRatesRow } from '../../../features/model-access';
 import BackBar from '../../../shared/ui/BackBar.vue';
+import SettingField from '../../../shared/ui/SettingField.vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { withViewTransition } from '../../../shared/ui/motion/motion';
-import { leaveSettings, requestedSettingsCategory, viewBeforeSettings } from '../../../shared/model/nav';
+import { leaveSettings, requestedSettingsCategory, requestedSettingsSection, viewBeforeSettings } from '../../../shared/model/nav';
+import { reopenFirstRun } from '../../../shared/model/firstRun';
 import { selectSettingsPreview, settingsPreview } from '../../../shared/model/settingsPreview';
 import { useDock } from '../../../shared/model/dock';
+import { openRules } from '../../../entities/rule';
+import { listActions } from '../../../shared/lib/commands/registry';
+import { shortcutsOf } from '../../../shared/lib/commands/keymap';
+import { fuzzyScore } from '../../../shared/lib/fuzzy';
 import SettingRow from './SettingRow.vue';
 import SectionToggle from '../../../shared/ui/SectionToggle.vue';
 import ThemePaletteRow from './ThemePaletteRow.vue';
@@ -27,26 +33,45 @@ import { UpdatesPanel } from '../../../features/update';
 import { DockLayoutRow } from '../../../features/dock-layout';
 import { hasBackend, isDesktop } from '../../../bridge';
 import SettingsJsonEditor from '../../../shared/ui/SettingsJsonEditor.vue';
-import { CATEGORIES, SETTINGS, SETTING_KEYS } from '../../../shared/config/settings/schema';
+import { CATEGORIES, CATEGORY_GROUPS, SETTINGS, SETTING_KEYS, sectionMetaFor, type SettingKey } from '../../../shared/config/settings/schema';
 import { useSettings } from '../../../shared/config/settings/store';
 import { describeFailure } from '../../../shared/lib/config-file/parse';
 import { hostPlatform } from '../../../shared/lib/platform';
 
+const DESKTOP_ONLY_CATEGORIES = new Set<string>(['terminal', 'keymap']);
+const DESKTOP_ONLY_KEYS = new Set<SettingKey>(['app.sourceRepo', 'app.autoUpdate', 'app.launchAtLogin', 'window.closeToTray', 'remote.enabled', 'remote.bind', 'remote.port', 'remote.ssh']);
+const LOCAL_VOICE_KEYS = new Set<SettingKey>(['voice.model', 'voice.language', 'voice.microphone', 'voice.wakePhrase', 'voice.filterSilence', 'voice.removeFillers', 'voice.streaming', 'voice.acceleration', 'voice.unloadAfter', 'voice.dictionary']);
+
 const { t } = useI18n();
-const { parseError, issues, ioError, text, saveText, openExternal, canOpenExternal } = useSettings();
+const { values, parseError, issues, ioError, text, saveText, openExternal, canOpenExternal } = useSettings();
 
 const query = shallowRef('');
 type CategoryId = (typeof CATEGORIES)[number]['id'];
 const category = shallowRef<CategoryId>('appearance');
 const rawMode = shallowRef(false);
 const picked = shallowRef(false);
+const contentEl = useTemplateRef<HTMLElement>('contentEl');
 
 const CATEGORY_ICONS: Record<CategoryId, Component> = { factory: Factory, appearance: Palette, terminal: SquareTerminal, sessions: SessionsIcon, voice: Mic, providers: Bot, router: Waypoints, connectors: Plug, chat: MessageSquare, team: Users, remote: Smartphone, app: RefreshCw, keymap: Keyboard, notifications: Bell };
 
 const phone = useIsPhone();
-const preview = computed(() => phone.value ? null : settingsPreview.value);
+const desktopClient = computed(() => isDesktop && !phone.value);
+const preview = computed(() => (phone.value ? null : settingsPreview.value));
 const dialogPreview = computed(() => preview.value === 'dialog');
-const categoryOptions = computed(() => CATEGORIES.map((entry) => ({ value: entry.id, label: t(entry.label) })));
+const visibleCategories = computed(() => CATEGORIES.filter((entry) => desktopClient.value || !DESKTOP_ONLY_CATEGORIES.has(entry.id)));
+const categoryGroups = computed(() =>
+  CATEGORY_GROUPS.map((group) => ({
+    id: group.id,
+    label: t(group.label),
+    options: visibleCategories.value
+      .filter((entry) => entry.group === group.id)
+      .map((entry) => ({ value: entry.id, label: t(entry.label) })),
+  })).filter((group) => group.options.length > 0),
+);
+watch(visibleCategories, (list) => {
+  if (!list.some((entry) => entry.id === category.value)) category.value = 'appearance';
+});
+
 const normalizedQuery = computed(() => query.value.trim().toLowerCase());
 const activeCategory = computed(() => (rawMode.value || normalizedQuery.value || (phone.value && !picked.value) ? null : category.value));
 const showDetail = computed(() => picked.value || rawMode.value || Boolean(normalizedQuery.value));
@@ -59,52 +84,133 @@ const detailTitle = computed(() => {
 watch(normalizedQuery, (value) => {
   if (value) rawMode.value = false;
 });
-const showKeymap = computed(() => !normalizedQuery.value && category.value === 'keymap');
-const showRemote = computed(() => !normalizedQuery.value && category.value === 'remote');
-function panelShown(id: CategoryId, keywords: string) {
-  if (!normalizedQuery.value) return category.value === id;
-  return normalizedQuery.value.split(/\s+/).every((word) => keywords.includes(word));
+
+function matchesWords(haystack: string): boolean {
+  const q = normalizedQuery.value;
+  if (!q) return true;
+  const lower = haystack.toLowerCase();
+  return q.split(/\s+/).every((word) => lower.includes(word));
 }
+
+function valueTextOf(key: SettingKey): string {
+  const def = SETTINGS[key];
+  const val = values.value[key];
+  if (def.type === 'boolean') return val ? 'true on enabled вкл включено' : 'false off disabled выкл выключено';
+  if (def.type === 'enum') {
+    const matched = def.options.find((opt) => opt.value === val);
+    return `${String(val)} ${matched ? t(matched.label) : ''}`;
+  }
+  if (typeof val === 'object' && val !== null) {
+    return Object.entries(val)
+      .map(([k, v]) => `${k}=${String(v)}`)
+      .join(' ');
+  }
+  return String(val);
+}
+
+function settingVisible(key: SettingKey): boolean {
+  const def = SETTINGS[key];
+  if (!desktopClient.value && (DESKTOP_ONLY_KEYS.has(key) || DESKTOP_ONLY_CATEGORIES.has(def.category))) return false;
+  if (key === 'app.externalEditor' && (!desktopClient.value || hostPlatform.value.os !== 'windows')) return false;
+  return true;
+}
+
+function settingMatches(key: SettingKey): boolean {
+  if (!settingVisible(key)) return false;
+  const def = SETTINGS[key];
+  const cat = CATEGORIES.find((entry) => entry.id === def.category);
+  const legacy = 'legacyCategory' in def && def.legacyCategory ? t(def.legacyCategory) : '';
+  const synonyms = 'synonyms' in def && def.synonyms ? def.synonyms : '';
+  const haystack = `${key} ${t(def.label)} ${t(def.description)} ${cat ? t(cat.label) : ''} ${legacy} ${synonyms} ${valueTextOf(key)}`;
+  return matchesWords(haystack);
+}
+
+function panelShown(id: CategoryId, keywords: string) {
+  if (!visibleCategories.value.some((entry) => entry.id === id)) return false;
+  if (!normalizedQuery.value) return category.value === id;
+  return matchesWords(keywords);
+}
+
+const keymapCategoryMatches = computed(() => Boolean(normalizedQuery.value) && desktopClient.value && matchesWords(`${t('settings.category.keymap')} ${t('settings.keymapKeywords')}`));
+const keymapActionMatches = computed(() => {
+  const text = query.value.trim();
+  if (!text || !desktopClient.value) return false;
+  return listActions().some((action) => {
+    const shortcuts = shortcutsOf(action.id)
+      .map((shortcut) => shortcut.label)
+      .join(' ');
+    return fuzzyScore(text, `${t(action.category)} ${t(action.title)} ${action.id} ${shortcuts}`) !== null;
+  });
+});
+const showKeymap = computed(() => !normalizedQuery.value && desktopClient.value && category.value === 'keymap');
+const showKeymapInSearch = computed(() => Boolean(normalizedQuery.value) && desktopClient.value && (keymapCategoryMatches.value || keymapActionMatches.value));
+
+const remoteKeywords = computed(() => {
+  const parts = [t('remote.category'), t('settings.remoteKeywords')];
+  if (desktopClient.value) {
+    for (const key of ['remote.enabled', 'remote.bind', 'remote.port', 'remote.ssh'] as const) {
+      parts.push(key, t(SETTINGS[key].label), t(SETTINGS[key].description), valueTextOf(key));
+    }
+  }
+  return parts.join(' ');
+});
+const showRemote = computed(() => panelShown('remote', remoteKeywords.value));
+const showRemoteEnabledAbove = computed(() => desktopClient.value && showRemote.value && (!normalizedQuery.value || settingMatches('remote.enabled')));
+
 const preReviewSearch = computed(() => t('router.preReview').toLowerCase());
-const showRouter = computed(() => panelShown('router', `${t('settings.category.router').toLowerCase()} ${t('settings.routerKeywords')}`));
-const showFactory = computed(() => panelShown('factory', `${t('factory.title').toLowerCase()} factory blueprint ${preReviewSearch.value}`));
-const showProviders = computed(() => panelShown('providers', `${t('settings.category.providers').toLowerCase()} ${t('settings.providerKeywords')}`));
-const showConnectors = computed(() => panelShown('connectors', t('settings.connectorKeywords')));
+const showRouter = computed(() => panelShown('router', `${t('settings.category.router')} ${t('settings.routerKeywords')}`));
+const showFactory = computed(() => panelShown('factory', `${t('factory.title')} factory blueprint ${preReviewSearch.value}`));
+const showProviders = computed(() => panelShown('providers', `${t('settings.category.providers')} ${t('settings.providerKeywords')}`));
+const showConnectors = computed(() => panelShown('connectors', `${t('settings.category.connectors')} ${t('settings.connectorKeywords')}`));
 const connectorAdvancedOpen = shallowRef(false);
 const showConnectorReconnect = computed(() => {
-  const def = SETTINGS['connectors.autoReconnect'];
   if (!normalizedQuery.value) return category.value === 'connectors' && connectorAdvancedOpen.value;
-  return [t(def.label), t(def.description), 'connectors.autoReconnect'].some((field) => field.toLowerCase().includes(normalizedQuery.value));
+  return settingMatches('connectors.autoReconnect');
 });
-const showChat = computed(() => panelShown('chat', `${t('settings.category.chat').toLowerCase()} ${t('settings.chatKeywords')}`));
-const showTeam = computed(() => panelShown('team', `${t('hub.category').toLowerCase()} ${t('hub.keywords')} ${t('access.settings.keywords')}`));
-const showAppBehavior = computed(() => isDesktop && category.value === 'app' && !normalizedQuery.value);
-const showUpdates = computed(() => isDesktop && panelShown('app', `${t('update.category').toLowerCase()} ${t('update.versions.keywords')}`));
-const showSshMachine = computed(() => isDesktop && panelShown('remote', `${t('remote.category').toLowerCase()} ${t('remote.def.ssh.label').toLowerCase()} ${t('remote.def.ssh.keywords')} remote.ssh`));
-const showThemePalette = computed(() => panelShown('appearance', t('settings.palette.keywords')));
-const showDockLayout = computed(() => panelShown('appearance', `${t('settings.category.appearance').toLowerCase()} ${t('settings.layout.keywords')}`));
+const showChat = computed(() => panelShown('chat', `${t('settings.category.chat')} ${t('settings.chatKeywords')}`));
+const showTeam = computed(() => panelShown('team', `${t('hub.category')} ${t('hub.keywords')} ${t('access.settings.keywords')} ${t('settings.sections.team.proposals')}`));
+const showAppBehavior = computed(() => desktopClient.value && category.value === 'app' && !normalizedQuery.value);
+const showWelcomeRow = computed(() => desktopClient.value && panelShown('app', `${t('settings.category.app')} ${t('settings.welcome.label')} ${t('settings.welcome.description')} ${t('settings.welcomeKeywords')}`));
+const showUpdates = computed(() => desktopClient.value && panelShown('app', `${t('update.category')} ${t('update.versions.keywords')} ${t('settings.appKeywords')}`));
+const showSshMachine = computed(() => desktopClient.value && panelShown('remote', `${t('remote.category')} ${t('remote.def.ssh.label')} ${t('remote.def.ssh.keywords')} remote.ssh ${valueTextOf('remote.ssh')}`));
+const showThemePalette = computed(() => panelShown('appearance', `${t('settings.category.appearance')} ${t('settings.palette.keywords')}`));
+const showDockLayout = computed(() => panelShown('appearance', `${t('settings.category.appearance')} ${t('settings.layout.keywords')}`));
 const voiceSettingKeywords = computed(() =>
-  SETTING_KEYS.filter((key) => SETTINGS[key].category === 'voice')
-    .map((key) => `${key} ${t(SETTINGS[key].label).toLowerCase()} ${t(SETTINGS[key].description).toLowerCase()}`)
+  SETTING_KEYS.filter((key) => SETTINGS[key].category === 'voice' && (isDesktop || !LOCAL_VOICE_KEYS.has(key)))
+    .map((key) => `${key} ${t(SETTINGS[key].label)} ${t(SETTINGS[key].description)} ${valueTextOf(key)}`)
     .join(' '),
 );
-const showVoice = computed(() => panelShown('voice', `${t('voice.category').toLowerCase()} ${t('voice.keywords')} ${voiceSettingKeywords.value}`));
-const showModelRates = computed(() => hasBackend && panelShown('sessions', `${t('access.rates.label').toLowerCase()} ${t('access.rates.keywords')} model_rates`));
+const showVoice = computed(() => panelShown('voice', `${t('voice.category')} ${t('voice.keywords')} ${voiceSettingKeywords.value}`));
+const showModelRates = computed(() => hasBackend && panelShown('sessions', `${t('settings.category.sessions')} ${t('access.rates.label')} ${t('access.rates.keywords')} model_rates rates`));
+
 const groups = computed(() =>
-  CATEGORIES.map((entry) => ({
-    ...entry,
-    keys: SETTING_KEYS.filter((key) => {
-      const def = SETTINGS[key];
-      if (def.category !== entry.id || key === 'remote.ssh' || def.category === 'voice') return false;
-      if (key === 'app.externalEditor' && (!isDesktop || hostPlatform.value.os !== 'windows')) return false;
-      if (!isDesktop && (key === 'app.launchAtLogin' || key === 'window.closeToTray')) return false;
-      if (!normalizedQuery.value) {
-        if (key === 'app.launchAtLogin' || key === 'window.closeToTray') return false;
-        return entry.id === category.value;
-      }
-      return [t(def.label), key, t(def.description)].some((field) => field.toLowerCase().includes(normalizedQuery.value));
-    }),
-  })).filter((group) => group.keys.length),
+  visibleCategories.value
+    .map((entry) => {
+      const keys = SETTING_KEYS.filter((key) => {
+        const def = SETTINGS[key];
+        if (def.category !== entry.id || key === 'remote.ssh' || key === 'remote.enabled' || def.category === 'voice') return false;
+        if (!settingVisible(key)) return false;
+        if (!normalizedQuery.value) {
+          if (key === 'app.launchAtLogin' || key === 'window.closeToTray') return false;
+          return entry.id === category.value;
+        }
+        return settingMatches(key);
+      });
+      const sectionMeta = sectionMetaFor(entry.id);
+      const sections = sectionMeta.length
+        ? sectionMeta
+            .map((meta) => ({
+              ...meta,
+              keys: keys.filter((key) => {
+                const def = SETTINGS[key];
+                return 'section' in def && def.section === meta.id;
+              }),
+            }))
+            .filter((section) => section.keys.length > 0)
+        : [];
+      return { ...entry, keys, sections };
+    })
+    .filter((group) => group.keys.length > 0),
 );
 
 function applyCategory(id: CategoryId) {
@@ -130,13 +236,32 @@ function toggleRaw() {
   });
 }
 
+function openRulesView() {
+  void leaveSettings().then(() => openRules());
+}
+
+async function focusSection(sectionId: string) {
+  await nextTick();
+  const root = contentEl.value;
+  if (!root) return;
+  const target = root.querySelector<HTMLElement>(`[id="settings-section-${sectionId}"], [data-section="${sectionId}"]`);
+  if (!target) return;
+  if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+  target.scrollIntoView({ behavior: isMotionEnabled() ? 'smooth' : 'auto', block: 'start' });
+  target.focus({ preventScroll: true });
+}
+
 watch(
-  requestedSettingsCategory,
-  (id) => {
-    if (!id) return;
+  [requestedSettingsCategory, requestedSettingsSection],
+  ([id, section]) => {
+    if (!id && !section) return;
     requestedSettingsCategory.value = null;
-    const entry = CATEGORIES.find((item) => item.id === id);
-    if (entry) applyCategory(entry.id);
+    requestedSettingsSection.value = null;
+    if (id) {
+      const entry = visibleCategories.value.find((item) => item.id === id);
+      if (entry) applyCategory(entry.id);
+    }
+    if (section) void focusSection(section);
   },
   { immediate: true },
 );
@@ -241,15 +366,24 @@ function onShellVisibility(visible: boolean) {
     <div class="body vr-master-detail" :data-detail="showDetail">
       <nav class="categories vr-master" :aria-label="t('settings.categoriesLabel')">
         <template v-if="phone">
-          <VRowButton v-for="option in categoryOptions" :key="option.value" class="category"
-            :class="{ 'group-start': option.value === 'providers' || option.value === 'remote' }"
-            :data-testid="`settings-category-${option.value}`" @click="pickCategory(option.value)">
-            <template #leading><component :is="CATEGORY_ICONS[option.value]" :size="20" /></template>
-            {{ option.label }}
-            <template #trailing><ChevronRight class="forward" :size="16" /></template>
-          </VRowButton>
+          <div v-for="group in categoryGroups" :key="group.id" class="nav-group">
+            <h2 class="nav-group-label">{{ group.label }}</h2>
+            <div class="category-card">
+              <VRowButton
+                v-for="option in group.options"
+                :key="option.value"
+                class="category"
+                :data-testid="`settings-category-${option.value}`"
+                @click="pickCategory(option.value)"
+              >
+                <template #leading><component :is="CATEGORY_ICONS[option.value]" :size="20" /></template>
+                {{ option.label }}
+                <template #trailing><ChevronRight class="forward" :size="16" /></template>
+              </VRowButton>
+            </div>
+          </div>
         </template>
-        <VListbox v-else flat fill :filter="false" :model-value="activeCategory" :options="categoryOptions" :label="t('settings.categoriesLabel')" test-id="settings-category" @update:model-value="pickCategory($event as CategoryId)">
+        <VListbox v-else flat fill :filter="false" :model-value="activeCategory" :groups="categoryGroups" :label="t('settings.categoriesLabel')" test-id="settings-category" @update:model-value="pickCategory($event as CategoryId)">
           <template #option="{ option }">
             <component :is="CATEGORY_ICONS[option.value as CategoryId]" :size="14" />
             {{ option.label }}
@@ -257,75 +391,122 @@ function onShellVisibility(visible: boolean) {
         </VListbox>
       </nav>
 
-      <div class="content vr-detail vt-detail">
-        <BackBar class="vr-phone-only" :title="detailTitle" @back="backToCategories" />
+      <div ref="contentEl" class="content vr-detail vt-detail">
+        <BackBar v-if="!normalizedQuery" class="vr-phone-only" :title="detailTitle" @back="backToCategories" />
         <SettingsJsonEditor v-if="rawMode" name="settings.json" :text="text" :save="saveText" />
         <KeymapPanel v-else-if="showKeymap" />
         <div v-else class="list" :class="{ locked: parseError }" data-testid="settings-list">
-          <section v-if="showConnectors || showConnectorReconnect" class="group" data-testid="settings-connectors">
+          <section v-if="showConnectors || showConnectorReconnect" id="settings-section-connectors" data-section="connectors" class="group" data-testid="settings-connectors">
             <ConnectorsPanel v-if="showConnectors" />
             <SectionToggle v-if="!normalizedQuery" :label="t('settings.connectorAdvanced')" :expanded="connectorAdvancedOpen" aria-controls="connectors-advanced-settings" data-testid="connectors-advanced" @click="connectorAdvancedOpen = !connectorAdvancedOpen" />
             <div v-if="showConnectorReconnect" id="connectors-advanced-settings" data-testid="connectors-reconnect-setting">
               <SettingRow setting-key="connectors.autoReconnect" />
             </div>
           </section>
-          <section v-if="showProviders" class="group" data-testid="settings-providers">
+          <section v-if="showProviders" id="settings-section-providers" data-section="providers" class="group" data-testid="settings-providers">
             <h2 v-if="normalizedQuery">{{ t('settings.category.providers') }}</h2>
             <ProvidersPanel />
           </section>
-          <section v-if="showRouter" class="group" data-testid="settings-router">
+          <section v-if="showRouter" id="settings-section-router" data-section="router" class="group" data-testid="settings-router">
             <h2 v-if="phone && normalizedQuery">{{ t('settings.category.router') }}</h2>
             <RouterPanel :factory="false" :routing="true" />
           </section>
           <FactorySettings v-if="showFactory" />
-          <section v-if="showFactory" class="group factory-pre-review" data-testid="settings-factory-pre-review">
+          <section v-if="showFactory" id="settings-section-factory-pre-review" data-section="factory-pre-review" class="group factory-pre-review" data-testid="settings-factory-pre-review">
             <RouterPanel :factory="true" :routing="false" />
           </section>
-          <section v-if="showChat" class="group" data-testid="settings-chat">
+          <section v-if="showChat" id="settings-section-chat" data-section="chat" class="group" data-testid="settings-chat">
             <ChatBridgePanel />
           </section>
-          <section v-if="showTeam" class="group" data-testid="settings-team">
-            <HubAdminPanel />
-            <MachinesPanel v-if="hasBackend" />
-            <ModelAccessPanel />
+          <section v-if="showTeam" id="settings-section-team" data-section="team" class="group team-sections" data-testid="settings-team">
+            <div id="settings-section-hub" data-section="hub" tabindex="-1" class="subsection">
+              <h2 class="section-heading">
+                <span>{{ t('settings.sections.team.hub') }}</span>
+                <VTag class="section-badge" :value="t('settings.scope.org')" severity="contrast" rounded />
+              </h2>
+              <HubAdminPanel />
+            </div>
+            <div v-if="hasBackend" id="settings-section-machines" data-section="machines" tabindex="-1" class="subsection">
+              <h2 class="section-heading">
+                <span>{{ t('settings.sections.team.machines') }}</span>
+                <VTag class="section-badge" :value="t('settings.scope.org')" severity="contrast" rounded />
+              </h2>
+              <MachinesPanel />
+            </div>
+            <div id="settings-section-model-access" data-section="model-access" tabindex="-1" class="subsection">
+              <h2 class="section-heading">
+                <span>{{ t('settings.sections.team.modelAccess') }}</span>
+                <VTag class="section-badge" :value="t('settings.scope.workspace')" severity="info" rounded />
+              </h2>
+              <ModelAccessPanel />
+            </div>
+            <div id="settings-section-proposals" data-section="proposals" tabindex="-1" class="subsection">
+              <h2 class="section-heading">
+                <span>{{ t('settings.sections.team.proposals') }}</span>
+                <VTag class="section-badge" :value="t('settings.scope.org')" severity="contrast" rounded />
+              </h2>
+              <SettingField :label="t('settings.sections.team.proposals')" :details="t('settings.proposals.description')" scope="org" data-testid="settings-org-proposals">
+                <VButton size="small" severity="secondary" :label="t('settings.proposals.action')" data-testid="settings-open-rules" @click="openRulesView" />
+              </SettingField>
+            </div>
           </section>
-          <section v-if="showRemote" class="group" data-testid="settings-remote">
+          <section v-if="showRemote" id="settings-section-remote" data-section="remote" class="group" data-testid="settings-remote">
+            <h2 v-if="normalizedQuery">{{ t('remote.category') }}</h2>
+            <SettingRow v-if="showRemoteEnabledAbove" setting-key="remote.enabled" />
             <RemotePanel />
             <PushToggle v-if="!isDesktop" />
           </section>
-          <section v-if="showAppBehavior" class="group" data-testid="settings-app-behavior">
+          <section v-if="showAppBehavior" id="settings-section-startup" data-section="startup" class="group" data-testid="settings-app-behavior">
             <h2>{{ t('settings.startupAndWindow') }}</h2>
             <SettingRow setting-key="app.launchAtLogin" />
             <SettingRow setting-key="window.closeToTray" />
           </section>
-          <section v-if="showUpdates" class="group" data-testid="settings-updates">
+          <section v-if="showWelcomeRow" id="settings-section-welcome" data-section="welcome" class="group" data-testid="settings-welcome">
+            <h2 v-if="normalizedQuery">{{ t('settings.category.app') }}</h2>
+            <SettingField :label="t('settings.welcome.label')" :details="t('settings.welcome.description')" scope="client">
+              <VButton size="small" severity="secondary" :label="t('settings.welcome.action')" data-testid="settings-open-welcome" @click="reopenFirstRun" />
+            </SettingField>
+          </section>
+          <section v-if="showUpdates" id="settings-section-updates" data-section="updates" class="group" data-testid="settings-updates">
             <h2>{{ t('update.category') }}</h2>
             <UpdatesPanel />
           </section>
-          <section v-for="group in groups" :key="group.id" v-auto-animate class="group">
+          <section v-for="group in groups" :key="group.id" v-auto-animate :id="`settings-section-group-${group.id}`" :data-section="group.id" class="group">
             <h2 v-if="normalizedQuery">{{ t(group.label) }}</h2>
-            <template v-for="key in group.keys" :key="key">
-              <SettingRow :setting-key="key" />
-              <ThemePaletteRow v-if="key === 'theme' && showThemePalette" />
+            <template v-if="group.sections.length">
+              <section v-for="section in group.sections" :key="section.id" :id="`settings-section-${section.id}`" :data-section="section.id" tabindex="-1" class="subsection">
+                <h3>{{ t(section.label) }}</h3>
+                <SettingRow v-for="key in section.keys" :key="key" :setting-key="key" />
+              </section>
             </template>
-            <ThemePaletteRow v-if="group.id === 'appearance' && !group.keys.includes('theme') && showThemePalette" />
+            <template v-else>
+              <template v-for="key in group.keys" :key="key">
+                <SettingRow :setting-key="key" />
+                <ThemePaletteRow v-if="key === 'theme' && showThemePalette" />
+              </template>
+              <ThemePaletteRow v-if="group.id === 'appearance' && !group.keys.includes('theme') && showThemePalette" />
+            </template>
           </section>
-          <section v-if="showThemePalette && !groups.some((group) => group.id === 'appearance')" class="group"><ThemePaletteRow /></section>
-          <section v-if="showSshMachine" class="group" data-testid="settings-ssh-machine">
+          <section v-if="showThemePalette && !groups.some((group) => group.id === 'appearance')" id="settings-section-palette" data-section="palette" class="group"><ThemePaletteRow /></section>
+          <section v-if="showSshMachine" id="settings-section-ssh" data-section="ssh" class="group" data-testid="settings-ssh-machine">
             <h2 v-if="normalizedQuery">{{ t('remote.category') }}</h2>
             <SshMachineRow />
           </section>
-          <section v-if="showDockLayout" class="group" data-testid="settings-dock-layout">
+          <section v-if="showDockLayout" id="settings-section-layout" data-section="layout" class="group" data-testid="settings-dock-layout">
             <DockLayoutRow />
           </section>
-          <section v-if="showVoice" class="group" data-testid="settings-voice">
+          <section v-if="showVoice" id="settings-section-voice" data-section="voice" class="group" data-testid="settings-voice">
             <h2 v-if="normalizedQuery">{{ t('voice.category') }}</h2>
             <VoiceSettingsPanel />
           </section>
-          <section v-if="showModelRates" class="group" data-testid="settings-model-rates">
+          <section v-if="showModelRates" id="settings-section-rates" data-section="rates" tabindex="-1" class="group" data-testid="settings-model-rates">
             <ModelRatesRow />
           </section>
-          <p v-if="!groups.length && !showFactory && !showConnectors && !showConnectorReconnect && !showProviders && !showRouter && !showChat && !showTeam && !showVoice && !showModelRates && !showAppBehavior && !showUpdates && !showDockLayout && !showSshMachine && !showThemePalette" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
+          <section v-if="showKeymapInSearch" id="settings-section-keymap" data-section="keymap" class="group" data-testid="settings-keymap-search">
+            <h2>{{ t('settings.category.keymap') }}</h2>
+            <KeymapPanel embedded :search-query="keymapCategoryMatches ? '' : query" />
+          </section>
+          <p v-if="!groups.length && !showFactory && !showConnectors && !showConnectorReconnect && !showProviders && !showRouter && !showChat && !showTeam && !showRemote && !showKeymapInSearch && !showVoice && !showModelRates && !showAppBehavior && !showWelcomeRow && !showUpdates && !showDockLayout && !showSshMachine && !showThemePalette" class="empty" data-testid="settings-empty">{{ t('settings.empty') }}</p>
         </div>
       </div>
     </div>
@@ -488,10 +669,30 @@ h1 {
 :root[data-vr-viewport='phone'] .search-input { min-width: 0; border-radius: var(--vr-radius-full); }
 :root[data-vr-viewport='phone'] .categories {
   min-height: 0;
-  gap: 0;
+  gap: var(--vr-space-3);
   overflow-y: auto;
-  padding: var(--vr-space-2) var(--vr-space-4);
+  padding: var(--vr-space-2) var(--vr-space-4) var(--vr-space-6);
   border: none;
+}
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vr-space-1);
+}
+.nav-group-label {
+  margin: 0;
+  padding-inline: var(--vr-space-4);
+  font-size: var(--vr-font-size-xs);
+  font-weight: 600;
+  color: var(--vr-color-text-muted);
+  text-transform: uppercase;
+}
+.category-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--vr-phone-control);
 }
 .categories .category {
   flex: none;
@@ -499,14 +700,11 @@ h1 {
   min-height: 52px;
   padding: 0 16px;
   border-radius: 0;
-  background: var(--vr-phone-control);
+  background: transparent;
   font: 400 max(16px, 1.05rem)/1.4 system-ui, sans-serif;
 }
 .categories .category:active { background: var(--vr-color-nav-active); }
-.category + .category:not(.group-start) { border-top: 1px solid var(--vr-color-border); }
-.categories .category:is(:first-child, .group-start) { border-radius: 24px 24px 0 0; }
-.categories .group-start { margin-top: 16px; }
-.categories .category:is(:last-child, :has(+ .group-start)) { border-radius: 0 0 24px 24px; }
+.category + .category { border-top: 1px solid var(--vr-color-border); }
 .forward { color: var(--vr-color-text-muted); }
 
 .categories {
@@ -515,6 +713,7 @@ h1 {
   gap: var(--vr-space-1);
   padding: var(--vr-space-4) var(--vr-space-3);
   border-right: 1px solid var(--vr-color-border);
+  overflow-y: auto;
 }
 
 .content {
@@ -540,12 +739,44 @@ h1 {
   pointer-events: none;
 }
 
-.group h2 {
+.group h2,
+.subsection h3 {
   margin: var(--vr-space-4) 0 0;
   font-size: var(--vr-font-size-xs);
   font-weight: 600;
   color: var(--vr-color-text-muted);
   text-transform: uppercase;
+}
+
+.subsection:focus {
+  outline: none;
+}
+
+.subsection:focus-visible,
+[data-section]:focus-visible {
+  outline: 2px solid var(--vr-color-focus);
+  outline-offset: 4px;
+  border-radius: var(--vr-radius-sm);
+}
+
+.section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vr-space-2);
+}
+
+.section-badge {
+  flex: none;
+  font-size: var(--vr-font-size-2xs);
+  font-weight: 500;
+  text-transform: none;
+}
+
+.team-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vr-space-3);
 }
 
 .factory-pre-review {

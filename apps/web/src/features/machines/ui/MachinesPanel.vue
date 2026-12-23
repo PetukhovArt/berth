@@ -50,7 +50,6 @@ onMounted(load);
 
 <template>
   <section class="machines" data-testid="machines-panel">
-    <h2 class="title">{{ t('hub.machines.title') }}</h2>
     <VMessage v-if="failure" severity="warn" data-testid="machines-error">{{ t('hub.machines.failed', { error: failure }) }}</VMessage>
     <ul v-if="machines.length" class="list">
       <li v-for="m in machines" :key="m.id" class="item" :data-testid="`machine-${m.name}`">

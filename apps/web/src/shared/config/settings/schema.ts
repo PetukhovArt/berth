@@ -1,9 +1,12 @@
 import DAEMON_DEFAULTS from '../../../../../../crates/berth-core/daemon-defaults.json';
 import type { MessageKey } from '../../lib/i18n/i18n';
 import { isMac } from '../../lib/platform';
-import { tr } from '../../lib/i18n/translate';
+import { tr, type PlainKey } from '../../lib/i18n/translate';
 
-type Category = 'factory' | 'appearance' | 'terminal' | 'sessions' | 'voice' | 'providers' | 'router' | 'internal' | 'connectors' | 'chat' | 'team' | 'remote' | 'app' | 'keymap' | 'notifications' | 'diagnostics';
+type Category = 'factory' | 'appearance' | 'terminal' | 'sessions' | 'voice' | 'providers' | 'router' | 'internal' | 'connectors' | 'chat' | 'team' | 'remote' | 'app' | 'keymap' | 'notifications';
+export type SettingsGroupId = 'workspace' | 'agents' | 'integrations' | 'system';
+export type SettingScope = 'client' | 'daemon' | 'agentKind' | 'workspace' | 'org';
+export type SettingSectionId = 'chat' | 'worktrees' | 'merge-requests' | 'lifecycle' | 'agents' | 'channels' | 'tasks';
 type Option = { readonly value: string; readonly label: MessageKey };
 const DEFAULT_AGENT_KIND_OPTIONS = [
   { value: 'claude', label: 'settings.def.sessionsDefaultKind.claude' },
@@ -16,7 +19,16 @@ export type DefaultAgentKind = (typeof DEFAULT_AGENT_KIND_OPTIONS)[number]['valu
 export type AgentKindDefault = Readonly<{ model?: string; effort?: string }>;
 type AgentKindDefaults = Readonly<Partial<Record<DefaultAgentKind, AgentKindDefault>>>;
 
-type Base = { readonly label: MessageKey; readonly description: MessageKey; readonly category: Category };
+type Base = {
+  readonly label: MessageKey;
+  readonly description: MessageKey;
+  readonly category: Category;
+  readonly scope: SettingScope;
+  readonly restart?: true;
+  readonly section?: SettingSectionId;
+  readonly legacyCategory?: MessageKey;
+  readonly synonyms?: string;
+};
 type BooleanDef = Base & { readonly type: 'boolean'; readonly default: boolean };
 type NumberDef = Base & { readonly type: 'number'; readonly default: number; readonly min: number; readonly max: number; readonly step: number };
 type StringDef = Base & { readonly type: 'string'; readonly default: string; readonly placeholder?: MessageKey };
@@ -25,22 +37,29 @@ type MapDef = Base & { readonly type: 'map'; readonly default: Readonly<Record<s
 type AgentKindDefaultsDef = Base & { readonly type: 'agent-kind-defaults'; readonly default: AgentKindDefaults };
 export type SettingDef = BooleanDef | NumberDef | StringDef | EnumDef | MapDef | AgentKindDefaultsDef;
 
+export const CATEGORY_GROUPS = [
+  { id: 'workspace', label: 'settings.group.workspace' },
+  { id: 'agents', label: 'settings.group.agents' },
+  { id: 'integrations', label: 'settings.group.integrations' },
+  { id: 'system', label: 'settings.group.system' },
+] as const satisfies readonly { readonly id: SettingsGroupId; readonly label: MessageKey }[];
+
 export const CATEGORIES = [
-  { id: 'appearance', label: 'settings.category.appearance' },
-  { id: 'terminal', label: 'settings.category.terminal' },
-  { id: 'sessions', label: 'settings.category.sessions' },
-  { id: 'voice', label: 'voice.category' },
-  { id: 'notifications', label: 'settings.category.notifications' },
-  { id: 'providers', label: 'settings.category.providers' },
-  { id: 'router', label: 'settings.category.router' },
-  { id: 'factory', label: 'factory.title' },
-  { id: 'connectors', label: 'settings.category.connectors' },
-  { id: 'chat', label: 'settings.category.chat' },
-  { id: 'remote', label: 'remote.category' },
-  { id: 'app', label: 'settings.category.app' },
-  { id: 'keymap', label: 'settings.category.keymap' },
-  { id: 'team', label: 'hub.category' },
-] as const satisfies readonly { readonly id: Category; readonly label: MessageKey }[];
+  { id: 'appearance', label: 'settings.category.appearance', group: 'workspace' },
+  { id: 'sessions', label: 'settings.category.sessions', group: 'workspace' },
+  { id: 'terminal', label: 'settings.category.terminal', group: 'workspace' },
+  { id: 'voice', label: 'voice.category', group: 'workspace' },
+  { id: 'notifications', label: 'settings.category.notifications', group: 'workspace' },
+  { id: 'providers', label: 'settings.category.providers', group: 'agents' },
+  { id: 'router', label: 'settings.category.router', group: 'agents' },
+  { id: 'factory', label: 'factory.title', group: 'agents' },
+  { id: 'connectors', label: 'settings.category.connectors', group: 'integrations' },
+  { id: 'chat', label: 'settings.category.chat', group: 'integrations' },
+  { id: 'remote', label: 'remote.category', group: 'integrations' },
+  { id: 'team', label: 'hub.category', group: 'system' },
+  { id: 'keymap', label: 'settings.category.keymap', group: 'system' },
+  { id: 'app', label: 'settings.category.app', group: 'system' },
+] as const satisfies readonly { readonly id: Category; readonly label: MessageKey; readonly group: SettingsGroupId }[];
 
 const FALLBACK_MONO = "'JetBrains Mono Variable', 'JetBrains Mono', Consolas, monospace";
 const monoFont = getComputedStyle(document.documentElement).getPropertyValue('--vr-font-mono').trim() || FALLBACK_MONO;
@@ -52,6 +71,8 @@ export const SETTINGS = {
     label: 'settings.def.theme.label',
     description: 'settings.def.theme.description',
     category: 'appearance',
+    scope: 'client',
+    synonyms: 'dark light system color scheme тема палитра',
     options: [
       { value: 'dark', label: 'settings.def.theme.dark' },
       { value: 'light', label: 'settings.def.theme.light' },
@@ -63,7 +84,10 @@ export const SETTINGS = {
     default: 'en',
     label: 'settings.def.language.label',
     description: 'settings.def.language.description',
-    category: 'appearance',
+    category: 'app',
+    scope: 'client',
+    legacyCategory: 'settings.category.appearance',
+    synonyms: 'locale lang translation язык локаль',
     options: [
       { value: 'en', label: 'common.language.en' },
       { value: 'ru', label: 'common.language.ru' },
@@ -75,6 +99,8 @@ export const SETTINGS = {
     label: 'settings.def.fontSize.label',
     description: 'settings.def.fontSize.description',
     category: 'appearance',
+    scope: 'client',
+    synonyms: 'text size font шрифт размер',
     min: 12,
     max: 20,
     step: 1,
@@ -85,6 +111,8 @@ export const SETTINGS = {
     label: 'settings.def.phoneFontSize.label',
     description: 'settings.def.phoneFontSize.description',
     category: 'appearance',
+    scope: 'client',
+    synonyms: 'mobile text size font телефон шрифт',
     min: 12,
     max: 20,
     step: 1,
@@ -95,6 +123,8 @@ export const SETTINGS = {
     label: 'settings.def.phoneChatZoom.label',
     description: 'settings.def.phoneChatZoom.description',
     category: 'appearance',
+    scope: 'client',
+    synonyms: 'mobile zoom scale text телефон масштаб',
     min: 50,
     max: 200,
     step: 10,
@@ -105,6 +135,8 @@ export const SETTINGS = {
     label: 'settings.def.chatZoom.label',
     description: 'settings.def.chatZoom.description',
     category: 'appearance',
+    scope: 'client',
+    synonyms: 'zoom scale text размер масштаб',
     min: 50,
     max: 200,
     step: 10,
@@ -115,6 +147,8 @@ export const SETTINGS = {
     label: 'settings.def.animations.label',
     description: 'settings.def.animations.description',
     category: 'appearance',
+    scope: 'client',
+    synonyms: 'motion transitions reduce анимация движение',
   },
   'ui.statusAnimation': {
     type: 'enum',
@@ -122,6 +156,8 @@ export const SETTINGS = {
     label: 'settings.def.statusAnimation.label',
     description: 'settings.def.statusAnimation.description',
     category: 'appearance',
+    scope: 'client',
+    synonyms: 'spinner blink ripple анимация статус',
     options: [
       { value: 'ripple', label: 'settings.def.statusAnimation.ripple' },
       { value: 'blink', label: 'settings.def.statusAnimation.blink' },
@@ -134,6 +170,8 @@ export const SETTINGS = {
     label: 'settings.def.tabs.label',
     description: 'settings.def.tabs.description',
     category: 'appearance',
+    scope: 'client',
+    synonyms: 'tab bar layout scroll wrap вкладки',
     options: [
       { value: 'scroll', label: 'settings.def.tabs.scroll' },
       { value: 'wrap', label: 'settings.def.tabs.wrap' },
@@ -146,6 +184,8 @@ export const SETTINGS = {
     label: 'settings.def.closeToTray.label',
     description: 'settings.def.closeToTray.description',
     category: 'app',
+    scope: 'client',
+    synonyms: 'minimize tray background close трей сворачивать',
   },
   'app.launchAtLogin': {
     type: 'boolean',
@@ -153,6 +193,8 @@ export const SETTINGS = {
     label: 'settings.def.launchAtLogin.label',
     description: 'settings.def.launchAtLogin.description',
     category: 'app',
+    scope: 'client',
+    synonyms: 'startup autostart boot login автозапуск старт',
   },
   'app.externalEditor': {
     type: 'enum',
@@ -160,6 +202,8 @@ export const SETTINGS = {
     label: 'settings.def.externalEditor.label',
     description: 'settings.def.externalEditor.description',
     category: 'app',
+    scope: 'client',
+    synonyms: 'notepad editor open file редактор',
     options: [
       { value: 'system', label: 'settings.def.externalEditor.system' },
       { value: 'notepad++', label: 'settings.def.externalEditor.notepadPlusPlus' },
@@ -171,6 +215,9 @@ export const SETTINGS = {
     label: 'settings.def.notifyNeedsFeedback.label',
     description: 'settings.def.notifyNeedsFeedback.description',
     category: 'notifications',
+    scope: 'client',
+    section: 'agents',
+    synonyms: 'alert toast push permission question уведомление',
   },
   'notifications.finished': {
     type: 'boolean',
@@ -178,6 +225,9 @@ export const SETTINGS = {
     label: 'settings.def.notifyFinished.label',
     description: 'settings.def.notifyFinished.description',
     category: 'notifications',
+    scope: 'client',
+    section: 'agents',
+    synonyms: 'alert toast push done completed уведомление',
   },
   'notifications.crashed': {
     type: 'boolean',
@@ -185,6 +235,9 @@ export const SETTINGS = {
     label: 'settings.def.notifyCrashed.label',
     description: 'settings.def.notifyCrashed.description',
     category: 'notifications',
+    scope: 'client',
+    section: 'agents',
+    synonyms: 'alert toast push error fail уведомление',
   },
   'notifications.limit': {
     type: 'boolean',
@@ -192,6 +245,9 @@ export const SETTINGS = {
     label: 'settings.def.notifyLimit.label',
     description: 'settings.def.notifyLimit.description',
     category: 'notifications',
+    scope: 'client',
+    section: 'agents',
+    synonyms: 'alert toast push quota usage лимит уведомление',
   },
   'notifications.channelQuestion': {
     type: 'boolean',
@@ -199,6 +255,9 @@ export const SETTINGS = {
     label: 'settings.def.notifyChannelQuestion.label',
     description: 'settings.def.notifyChannelQuestion.description',
     category: 'notifications',
+    scope: 'client',
+    section: 'channels',
+    synonyms: 'alert toast push approval channel канал вопрос',
   },
   'notifications.reviewRequested': {
     type: 'boolean',
@@ -206,6 +265,9 @@ export const SETTINGS = {
     label: 'settings.def.notifyReviewRequested.label',
     description: 'settings.def.notifyReviewRequested.description',
     category: 'notifications',
+    scope: 'client',
+    section: 'merge-requests',
+    synonyms: 'mr pr review alert push ревью',
   },
   'notifications.reviewQueued': {
     type: 'boolean',
@@ -213,6 +275,9 @@ export const SETTINGS = {
     label: 'settings.def.notifyReviewQueued.label',
     description: 'settings.def.notifyReviewQueued.description',
     category: 'notifications',
+    scope: 'client',
+    section: 'merge-requests',
+    synonyms: 'mr pr assigned alert push ревью',
   },
   'notifications.ownMrDiscussion': {
     type: 'boolean',
@@ -220,6 +285,9 @@ export const SETTINGS = {
     label: 'settings.def.notifyOwnMrDiscussion.label',
     description: 'settings.def.notifyOwnMrDiscussion.description',
     category: 'notifications',
+    scope: 'client',
+    section: 'merge-requests',
+    synonyms: 'mr pr thread comment alert push тред',
   },
   'notifications.ownMrChangesRequested': {
     type: 'boolean',
@@ -227,6 +295,9 @@ export const SETTINGS = {
     label: 'settings.def.notifyOwnMrChangesRequested.label',
     description: 'settings.def.notifyOwnMrChangesRequested.description',
     category: 'notifications',
+    scope: 'client',
+    section: 'merge-requests',
+    synonyms: 'mr pr changes alert push доработка',
   },
   'notifications.channelUnread': {
     type: 'boolean',
@@ -234,6 +305,9 @@ export const SETTINGS = {
     label: 'settings.def.notifyChannelUnread.label',
     description: 'settings.def.notifyChannelUnread.description',
     category: 'notifications',
+    scope: 'client',
+    section: 'channels',
+    synonyms: 'chat message alert push канал сообщение',
   },
   'notifications.taskAssigned': {
     type: 'boolean',
@@ -241,6 +315,9 @@ export const SETTINGS = {
     label: 'settings.def.notifyTaskAssigned.label',
     description: 'settings.def.notifyTaskAssigned.description',
     category: 'notifications',
+    scope: 'client',
+    section: 'tasks',
+    synonyms: 'jira issue ticket alert push задача',
   },
   'notifications.taskStatus': {
     type: 'boolean',
@@ -248,6 +325,9 @@ export const SETTINGS = {
     label: 'settings.def.notifyTaskStatus.label',
     description: 'settings.def.notifyTaskStatus.description',
     category: 'notifications',
+    scope: 'client',
+    section: 'tasks',
+    synonyms: 'jira issue ticket state alert push задача статус',
   },
   'notifications.taskMention': {
     type: 'boolean',
@@ -255,6 +335,9 @@ export const SETTINGS = {
     label: 'settings.def.notifyTaskMention.label',
     description: 'settings.def.notifyTaskMention.description',
     category: 'notifications',
+    scope: 'client',
+    section: 'tasks',
+    synonyms: 'jira issue ticket comment alert push упоминание',
   },
   'terminal.font_family': {
     type: 'string',
@@ -262,6 +345,8 @@ export const SETTINGS = {
     label: 'settings.def.terminalFontFamily.label',
     description: 'settings.def.terminalFontFamily.description',
     category: 'terminal',
+    scope: 'client',
+    synonyms: 'mono monospace typeface шрифт',
   },
   'terminal.font_size': {
     type: 'number',
@@ -269,6 +354,8 @@ export const SETTINGS = {
     label: 'settings.def.terminalFontSize.label',
     description: 'settings.def.terminalFontSize.description',
     category: 'terminal',
+    scope: 'client',
+    synonyms: 'zoom text size шрифт размер',
     min: 8,
     max: 32,
     step: 1,
@@ -279,6 +366,7 @@ export const SETTINGS = {
     label: 'settings.def.terminalLineHeight.label',
     description: 'settings.def.terminalLineHeight.description',
     category: 'terminal',
+    scope: 'client',
     min: 1,
     max: 2,
     step: 0.05,
@@ -289,6 +377,8 @@ export const SETTINGS = {
     label: 'settings.def.terminalScrollback.label',
     description: 'settings.def.terminalScrollback.description',
     category: 'terminal',
+    scope: 'client',
+    synonyms: 'buffer history lines история буфер',
     min: 0,
     max: 100000,
     step: 1000,
@@ -299,6 +389,8 @@ export const SETTINGS = {
     label: 'settings.def.terminalEvictHiddenAfter.label',
     description: 'settings.def.terminalEvictHiddenAfter.description',
     category: 'terminal',
+    scope: 'client',
+    synonyms: 'memory release free idle память',
     min: 0,
     max: 1440,
     step: 1,
@@ -309,6 +401,7 @@ export const SETTINGS = {
     label: 'settings.def.terminalCursorBlink.label',
     description: 'settings.def.terminalCursorBlink.description',
     category: 'terminal',
+    scope: 'client',
   },
   'terminal.option_as_meta': {
     type: 'boolean',
@@ -316,6 +409,8 @@ export const SETTINGS = {
     label: 'settings.def.terminalOptionAsMeta.label',
     description: 'settings.def.terminalOptionAsMeta.description',
     category: 'terminal',
+    scope: 'client',
+    synonyms: 'alt macos meta keyboard клавиша',
   },
   'sessions.default_kind': {
     type: 'enum',
@@ -323,6 +418,7 @@ export const SETTINGS = {
     label: 'settings.def.sessionsDefaultKind.label',
     description: 'settings.def.sessionsDefaultKind.description',
     category: 'internal',
+    scope: 'agentKind',
     options: DEFAULT_AGENT_KIND_OPTIONS,
   },
   'sessions.default_model': {
@@ -331,6 +427,7 @@ export const SETTINGS = {
     label: 'settings.def.sessionsDefaultModel.label',
     description: 'settings.def.sessionsDefaultModel.description',
     category: 'internal',
+    scope: 'agentKind',
     placeholder: 'settings.def.sessionsDefaultModel.placeholder',
   },
   'sessions.default_effort': {
@@ -339,6 +436,7 @@ export const SETTINGS = {
     label: 'settings.def.sessionsDefaultEffort.label',
     description: 'settings.def.sessionsDefaultEffort.description',
     category: 'internal',
+    scope: 'agentKind',
     placeholder: 'settings.def.sessionsDefaultEffort.placeholder',
   },
   'sessions.agent_kind_defaults': {
@@ -347,6 +445,7 @@ export const SETTINGS = {
     label: 'settings.providers.kindDefaults',
     description: 'settings.providers.kindDefaultsDescription',
     category: 'internal',
+    scope: 'agentKind',
   },
   'sessions.focusMode': {
     type: 'boolean',
@@ -354,6 +453,9 @@ export const SETTINGS = {
     label: 'settings.def.sessionsFocusMode.label',
     description: 'settings.def.sessionsFocusMode.description',
     category: 'sessions',
+    scope: 'client',
+    section: 'chat',
+    synonyms: 'thinking hide compact focus фокус рассуждения',
   },
   'sessions.first_view': {
     type: 'enum',
@@ -361,6 +463,9 @@ export const SETTINGS = {
     label: 'settings.def.sessionsFirstView.label',
     description: 'settings.def.sessionsFirstView.description',
     category: 'sessions',
+    scope: 'client',
+    section: 'chat',
+    synonyms: 'default open tab channel chat первый экран',
     options: [
       { value: 'chat', label: 'settings.def.sessionsFirstView.chat' },
       { value: 'channel', label: 'settings.def.sessionsFirstView.channel' },
@@ -372,6 +477,9 @@ export const SETTINGS = {
     label: 'settings.def.sessionsMrPrompt.label',
     description: 'settings.def.sessionsMrPrompt.description',
     category: 'sessions',
+    scope: 'client',
+    section: 'merge-requests',
+    synonyms: 'pr merge request template prompt промпт шаблон',
     placeholder: 'forge.openSession.prompt',
   },
   'sessions.mrEndedSession': {
@@ -380,6 +488,9 @@ export const SETTINGS = {
     label: 'settings.def.sessionsMrEndedSession.label',
     description: 'settings.def.sessionsMrEndedSession.description',
     category: 'sessions',
+    scope: 'client',
+    section: 'merge-requests',
+    synonyms: 'pr merge request reopen continue завершённая',
     options: [
       { value: 'ask', label: 'settings.def.sessionsMrEndedSession.ask' },
       { value: 'continue', label: 'settings.def.sessionsMrEndedSession.continue' },
@@ -392,6 +503,9 @@ export const SETTINGS = {
     label: 'settings.def.sessionsWorktreeBase.label',
     description: 'settings.def.sessionsWorktreeBase.description',
     category: 'sessions',
+    scope: 'daemon',
+    section: 'worktrees',
+    synonyms: 'git branch base main develop master ветка',
     placeholder: 'settings.def.sessionsWorktreeBase.placeholder',
   },
   'sessions.archiveOnMerge': {
@@ -400,6 +514,9 @@ export const SETTINGS = {
     label: 'settings.def.sessionsArchiveOnMerge.label',
     description: 'settings.def.sessionsArchiveOnMerge.description',
     category: 'sessions',
+    scope: 'client',
+    section: 'merge-requests',
+    synonyms: 'pr mr close end merge завершать',
   },
   'sessions.archiveOnClose': {
     type: 'boolean',
@@ -407,6 +524,9 @@ export const SETTINGS = {
     label: 'settings.def.sessionsArchiveOnClose.label',
     description: 'settings.def.sessionsArchiveOnClose.description',
     category: 'sessions',
+    scope: 'client',
+    section: 'lifecycle',
+    synonyms: 'tab close end archive вкладка закрыть',
   },
   'sessions.externalDays': {
     type: 'number',
@@ -414,6 +534,9 @@ export const SETTINGS = {
     label: 'settings.def.sessionsExternalDays.label',
     description: 'settings.def.sessionsExternalDays.description',
     category: 'sessions',
+    scope: 'client',
+    section: 'lifecycle',
+    synonyms: 'ide cli outside external внешние',
     min: 0,
     max: 365,
     step: 1,
@@ -424,6 +547,9 @@ export const SETTINGS = {
     label: 'cleanup.setting.label',
     description: 'cleanup.setting.description',
     category: 'sessions',
+    scope: 'client',
+    section: 'worktrees',
+    synonyms: 'prune delete old cleanup очистка устаревшие',
     min: 1,
     max: 365,
     step: 1,
@@ -434,6 +560,9 @@ export const SETTINGS = {
     label: 'settings.def.sessionsRestoreOnRestart.label',
     description: 'settings.def.sessionsRestoreOnRestart.description',
     category: 'sessions',
+    scope: 'daemon',
+    section: 'lifecycle',
+    synonyms: 'reopen resume reboot restart восстановить перезапуск',
   },
   'daemon.gitInitOnCreate': {
     type: 'boolean',
@@ -441,6 +570,9 @@ export const SETTINGS = {
     label: 'settings.def.daemonGitInitOnCreate.label',
     description: 'settings.def.daemonGitInitOnCreate.description',
     category: 'sessions',
+    scope: 'daemon',
+    section: 'worktrees',
+    synonyms: 'repository folder init git репозиторий',
   },
   'daemon.prewarm': {
     type: 'boolean',
@@ -448,48 +580,69 @@ export const SETTINGS = {
     label: 'settings.def.daemonPrewarm.label',
     description: 'settings.def.daemonPrewarm.description',
     category: 'sessions',
+    scope: 'daemon',
+    section: 'lifecycle',
+    synonyms: 'preload warm fast memory предзапуск прогрев',
   },
   'daemon.claudeLimits': {
     type: 'boolean',
     default: DAEMON_DEFAULTS.claude_limits,
     label: 'settings.def.daemonClaudeLimits.label',
     description: 'settings.def.daemonClaudeLimits.description',
-    category: 'sessions',
+    category: 'providers',
+    scope: 'daemon',
+    legacyCategory: 'settings.category.sessions',
+    synonyms: 'quota usage subscription anthropic лимиты подписка',
   },
   'daemon.grokLimits': {
     type: 'boolean',
     default: DAEMON_DEFAULTS.grok_limits,
     label: 'settings.def.daemonGrokLimits.label',
     description: 'settings.def.daemonGrokLimits.description',
-    category: 'sessions',
+    category: 'providers',
+    scope: 'daemon',
+    legacyCategory: 'settings.category.sessions',
+    synonyms: 'quota usage subscription xai лимиты подписка',
   },
   'daemon.checkpointsClaude': {
     type: 'boolean',
     default: DAEMON_DEFAULTS.checkpoints_claude,
     label: 'settings.def.daemonCheckpointsClaude.label',
     description: 'settings.def.daemonCheckpointsClaude.description',
-    category: 'sessions',
+    category: 'providers',
+    scope: 'daemon',
+    legacyCategory: 'settings.category.sessions',
+    synonyms: 'rewind snapshot undo контрольные точки',
   },
   'daemon.turnSummary': {
     type: 'boolean',
     default: DAEMON_DEFAULTS.turn_summary,
     label: 'settings.def.daemonTurnSummary.label',
     description: 'settings.def.daemonTurnSummary.description',
-    category: 'sessions',
+    category: 'chat',
+    scope: 'daemon',
+    legacyCategory: 'settings.category.sessions',
+    synonyms: 'channel post digest summary сводка канал',
   },
   'daemon.channels': {
     type: 'boolean',
     default: DAEMON_DEFAULTS.channels,
     label: 'settings.def.daemonChannels.label',
     description: 'settings.def.daemonChannels.description',
-    category: 'sessions',
+    category: 'chat',
+    scope: 'daemon',
+    legacyCategory: 'settings.category.sessions',
+    synonyms: 'channel messaging posts каналы',
   },
   'daemon.continueAfterLimit': {
     type: 'boolean',
     default: DAEMON_DEFAULTS.continue_after_limit,
     label: 'settings.def.daemonContinueAfterLimit.label',
     description: 'settings.def.daemonContinueAfterLimit.description',
-    category: 'sessions',
+    category: 'router',
+    scope: 'daemon',
+    legacyCategory: 'settings.category.sessions',
+    synonyms: 'resume retry quota reset лимит продолжить',
   },
   'daemon.suggestedPrompts': {
     type: 'boolean',
@@ -497,6 +650,9 @@ export const SETTINGS = {
     label: 'settings.def.daemonSuggestedPrompts.label',
     description: 'settings.def.daemonSuggestedPrompts.description',
     category: 'sessions',
+    scope: 'daemon',
+    section: 'chat',
+    synonyms: 'autocomplete next guess tab подсказка промпт',
   },
   'sessions.unloadIdleAfter': {
     type: 'enum',
@@ -504,6 +660,9 @@ export const SETTINGS = {
     label: 'settings.def.sessionsUnloadIdleAfter.label',
     description: 'settings.def.sessionsUnloadIdleAfter.description',
     category: 'sessions',
+    scope: 'daemon',
+    section: 'lifecycle',
+    synonyms: 'memory sleep timeout idle выгрузка память',
     options: [
       { value: 'off', label: 'settings.def.sessionsUnloadIdleAfter.off' },
       { value: '1m', label: 'settings.def.sessionsUnloadIdleAfter.m1' },
@@ -519,6 +678,9 @@ export const SETTINGS = {
     label: 'settings.def.sessionsArchiveEndedAfter.label',
     description: 'settings.def.sessionsArchiveEndedAfter.description',
     category: 'sessions',
+    scope: 'daemon',
+    section: 'lifecycle',
+    synonyms: 'cleanup auto archive timeout архив',
     options: [
       { value: 'off', label: 'settings.def.sessionsArchiveEndedAfter.off' },
       { value: '1d', label: 'settings.def.sessionsArchiveEndedAfter.d1' },
@@ -533,7 +695,10 @@ export const SETTINGS = {
     default: 'titlebar',
     label: 'hot.setting.label',
     description: 'hot.setting.description',
-    category: 'sessions',
+    category: 'appearance',
+    scope: 'client',
+    legacyCategory: 'settings.category.sessions',
+    synonyms: 'alt ctrl+tab switcher titlebar hot переключение сессии',
     options: [
       { value: 'titlebar', label: 'hot.mode.titlebar' },
       { value: 'off', label: 'hot.mode.off' },
@@ -545,6 +710,7 @@ export const SETTINGS = {
     label: 'voice.settings.model.label',
     description: 'voice.settings.model.description',
     category: 'voice',
+    scope: 'client',
   },
   'voice.language': {
     type: 'string',
@@ -552,6 +718,7 @@ export const SETTINGS = {
     label: 'voice.settings.language.label',
     description: 'voice.settings.language.description',
     category: 'voice',
+    scope: 'client',
   },
   'voice.microphone': {
     type: 'string',
@@ -559,6 +726,7 @@ export const SETTINGS = {
     label: 'voice.settings.microphone.label',
     description: 'voice.settings.microphone.description',
     category: 'voice',
+    scope: 'client',
   },
   'voice.wakePhrase': {
     type: 'string',
@@ -566,6 +734,7 @@ export const SETTINGS = {
     label: 'voice.setting.label',
     description: 'voice.setting.description',
     category: 'voice',
+    scope: 'client',
   },
   'voice.filterSilence': {
     type: 'boolean',
@@ -573,6 +742,7 @@ export const SETTINGS = {
     label: 'voice.settings.filterSilence.label',
     description: 'voice.settings.filterSilence.description',
     category: 'voice',
+    scope: 'client',
   },
   'voice.removeFillers': {
     type: 'boolean',
@@ -580,6 +750,7 @@ export const SETTINGS = {
     label: 'voice.settings.removeFillers.label',
     description: 'voice.settings.removeFillers.description',
     category: 'voice',
+    scope: 'client',
   },
   'voice.streaming': {
     type: 'boolean',
@@ -587,6 +758,7 @@ export const SETTINGS = {
     label: 'voice.settings.streaming.label',
     description: 'voice.settings.streaming.description',
     category: 'voice',
+    scope: 'client',
   },
   'voice.acceleration': {
     type: 'string',
@@ -594,6 +766,7 @@ export const SETTINGS = {
     label: 'voice.settings.acceleration.label',
     description: 'voice.settings.acceleration.description',
     category: 'voice',
+    scope: 'client',
   },
   'voice.unloadAfter': {
     type: 'enum',
@@ -601,6 +774,7 @@ export const SETTINGS = {
     label: 'voice.settings.unloadAfter.label',
     description: 'voice.settings.unloadAfter.description',
     category: 'voice',
+    scope: 'client',
     options: [
       { value: 'never', label: 'voice.settings.unloadAfter.never' },
       { value: 'immediately', label: 'voice.settings.unloadAfter.immediately' },
@@ -617,6 +791,7 @@ export const SETTINGS = {
     label: 'voice.settings.dictionary.label',
     description: 'voice.settings.dictionary.description',
     category: 'voice',
+    scope: 'client',
   },
   'voice.cleanup.enabled': {
     type: 'boolean',
@@ -624,6 +799,7 @@ export const SETTINGS = {
     label: 'voice.cleanup.enabled.label',
     description: 'voice.cleanup.enabled.description',
     category: 'voice',
+    scope: 'client',
   },
   'voice.cleanup.provider': {
     type: 'enum',
@@ -631,6 +807,7 @@ export const SETTINGS = {
     label: 'voice.cleanup.provider.label',
     description: 'voice.cleanup.provider.description',
     category: 'voice',
+    scope: 'client',
     options: [
       { value: 'anthropic_api', label: 'voice.cleanup.provider.anthropic' },
       { value: 'openai_api', label: 'voice.cleanup.provider.openai' },
@@ -645,6 +822,7 @@ export const SETTINGS = {
     label: 'voice.cleanup.model.label',
     description: 'voice.cleanup.model.description',
     category: 'voice',
+    scope: 'client',
   },
   'voice.cleanup.customUrl': {
     type: 'string',
@@ -652,6 +830,7 @@ export const SETTINGS = {
     label: 'voice.cleanup.customUrl.label',
     description: 'voice.cleanup.customUrl.description',
     category: 'voice',
+    scope: 'client',
   },
   'voice.cleanup.sendDraftContext': {
     type: 'boolean',
@@ -659,6 +838,7 @@ export const SETTINGS = {
     label: 'voice.cleanup.sendDraftContext.label',
     description: 'voice.cleanup.sendDraftContext.description',
     category: 'voice',
+    scope: 'client',
   },
   'voice.cleanup.prompt': {
     type: 'string',
@@ -666,13 +846,17 @@ export const SETTINGS = {
     label: 'voice.cleanup.prompt.label',
     description: 'voice.cleanup.prompt.description',
     category: 'voice',
+    scope: 'client',
   },
   'files.autoSave': {
     type: 'enum',
     default: 'off',
     label: 'files.settings.autoSave.label',
     description: 'files.settings.autoSave.description',
-    category: 'internal',
+    category: 'app',
+    scope: 'client',
+    legacyCategory: 'settings.legacyCategory.files',
+    synonyms: 'save editor blur delay автосохранение сохранение файлы',
     options: [
       { value: 'off', label: 'files.settings.autoSave.off' },
       { value: 'onBlur', label: 'files.settings.autoSave.onBlur' },
@@ -685,6 +869,7 @@ export const SETTINGS = {
     label: 'settings.def.treeJiraProjects.label',
     description: 'settings.def.treeJiraProjects.description',
     category: 'internal',
+    scope: 'workspace',
     placeholder: 'settings.def.treeJiraProjects.placeholder',
   },
   'connectors.trackerWriteBack': {
@@ -692,7 +877,10 @@ export const SETTINGS = {
     default: false,
     label: 'settings.def.trackerWriteBack.label',
     description: 'settings.def.trackerWriteBack.description',
-    category: 'sessions',
+    category: 'connectors',
+    scope: 'client',
+    legacyCategory: 'settings.category.sessions',
+    synonyms: 'jira gitlab comment issue tracker комментарий трекер',
   },
   'connectors.autoReconnect': {
     type: 'boolean',
@@ -700,6 +888,7 @@ export const SETTINGS = {
     label: 'settings.def.connectorsAutoReconnect.label',
     description: 'settings.def.connectorsAutoReconnect.description',
     category: 'internal',
+    scope: 'client',
   },
   'remote.enabled': {
     type: 'boolean',
@@ -707,6 +896,8 @@ export const SETTINGS = {
     label: 'remote.def.enabled.label',
     description: 'remote.def.enabled.description',
     category: 'remote',
+    scope: 'client',
+    synonyms: 'phone mobile server pair access удалённый телефон',
   },
   'remote.bind': {
     type: 'enum',
@@ -714,6 +905,8 @@ export const SETTINGS = {
     label: 'remote.def.bind.label',
     description: 'remote.def.bind.description',
     category: 'remote',
+    scope: 'client',
+    synonyms: 'listen interface ip tailscale lan localhost адрес',
     options: [
       { value: 'localhost', label: 'remote.def.bind.localhost' },
       { value: 'lan', label: 'remote.def.bind.lan' },
@@ -727,6 +920,8 @@ export const SETTINGS = {
     label: 'update.setting.label',
     description: 'update.setting.description',
     category: 'app',
+    scope: 'client',
+    synonyms: 'git checkout build update repo исходники обновление',
     placeholder: 'update.setting.placeholder',
   },
   'app.autoUpdate': {
@@ -735,13 +930,16 @@ export const SETTINGS = {
     label: 'update.autoSetting.label',
     description: 'update.autoSetting.description',
     category: 'app',
+    scope: 'client',
+    synonyms: 'upgrade release check auto update обновление',
   },
   'diagnostics.send': {
     type: 'boolean',
     default: false,
     label: 'diagnostics.sendSetting.label',
     description: 'diagnostics.sendSetting.description',
-    category: 'diagnostics',
+    category: 'internal',
+    scope: 'client',
   },
   'remote.ssh': {
     type: 'string',
@@ -749,6 +947,9 @@ export const SETTINGS = {
     label: 'remote.def.ssh.label',
     description: 'remote.def.ssh.description',
     category: 'remote',
+    scope: 'client',
+    restart: true,
+    synonyms: 'ssh machine host daemon remote удалённая машина',
     placeholder: 'remote.def.ssh.placeholder',
   },
   'remote.port': {
@@ -757,6 +958,8 @@ export const SETTINGS = {
     label: 'remote.def.port.label',
     description: 'remote.def.port.description',
     category: 'remote',
+    scope: 'client',
+    synonyms: 'tcp number server порт',
     min: 1024,
     max: 65535,
     step: 1,
@@ -764,6 +967,26 @@ export const SETTINGS = {
 } as const satisfies Record<string, SettingDef>;
 
 export type SettingKey = keyof typeof SETTINGS;
+
+const SESSIONS_SECTIONS = [
+  { id: 'chat', label: 'settings.sections.sessions.chat' },
+  { id: 'worktrees', label: 'settings.sections.sessions.worktrees' },
+  { id: 'merge-requests', label: 'settings.sections.sessions.mergeRequests' },
+  { id: 'lifecycle', label: 'settings.sections.sessions.lifecycle' },
+] as const satisfies readonly { readonly id: SettingSectionId; readonly label: PlainKey }[];
+
+const NOTIFICATION_SECTIONS = [
+  { id: 'agents', label: 'settings.sections.notifications.agents' },
+  { id: 'channels', label: 'settings.sections.notifications.channels' },
+  { id: 'merge-requests', label: 'settings.sections.notifications.mergeRequests' },
+  { id: 'tasks', label: 'settings.sections.notifications.tasks' },
+] as const satisfies readonly { readonly id: SettingSectionId; readonly label: PlainKey }[];
+
+export function sectionMetaFor(categoryId: Category): readonly { readonly id: SettingSectionId; readonly label: PlainKey }[] {
+  if (categoryId === 'sessions') return SESSIONS_SECTIONS;
+  if (categoryId === 'notifications') return NOTIFICATION_SECTIONS;
+  return [];
+}
 export function isDefaultAgentKind(value: string): value is DefaultAgentKind {
   return DEFAULT_AGENT_KIND_OPTIONS.some((option) => option.value === value);
 }
