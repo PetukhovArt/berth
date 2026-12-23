@@ -45,7 +45,7 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
 
 <template>
   <div v-if="!berth" class="unavailable" data-testid="berth-banner" data-state="unavailable">{{ t('agents.unavailable') }}</div>
-  <LaunchScreen v-else-if="launch.kind !== 'ready'" :launch="launch" />
+  <LaunchScreen v-else-if="launch.kind !== 'ready'" :launch="launch" @retry="berth.retryConnection" />
   <FirstRun v-else-if="isFirstRun(berth.entities.value)" />
   <div v-else class="workbench" data-testid="workbench">
     <DockArea :active-key="activeKey" @ready="onReady">
