@@ -170,7 +170,7 @@ const remoteKeywords = computed(() => {
   return parts.join(' ');
 });
 const showRemote = computed(() => panelShown('remote', remoteKeywords.value));
-const showRemoteEnabledAbove = computed(() => desktopClient.value && showRemote.value && (!normalizedQuery.value || settingMatches('remote.enabled')));
+const showRemoteEnabledAbove = computed(() => desktopClient.value && showRemote.value);
 
 const preReviewSearch = computed(() => t('router.preReview').toLowerCase());
 const showRouter = computed(() => panelShown('router', `${t('settings.category.router')} ${t('settings.routerKeywords')}`));
