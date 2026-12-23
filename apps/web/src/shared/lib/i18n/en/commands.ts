@@ -46,6 +46,7 @@ export const commands = {
     dockMoveDown: 'Move the active panel to the stack below',
     keymapOpenSettings: 'Customize keyboard shortcuts',
     keymapOpenFile: 'Open keymap.json in the editor',
+    appWelcome: 'Open the Welcome page',
   },
   palette: {
     label: 'Command palette',

@@ -17,7 +17,7 @@ import { TitleBar, WorkspaceConsole } from '../../widgets/title-bar';
 import { ChangesDialog, ReleaseDialog, UpdateDialog } from '../../features/update';
 import { view, viewBeforeSettings, type View } from '../../shared/model/nav';
 import { settingsPreview } from '../../shared/model/settingsPreview';
-import { firstRunActive } from '../../shared/model/firstRun';
+import { firstRunActive, openFirstRun } from '../../shared/model/firstRun';
 import { WorkspaceSwitcher } from '../../features/manage-workspace';
 import { openReview, reviveReview } from '../../entities/merge-request';
 import { useDock } from '../../shared/model/dock';
@@ -39,7 +39,7 @@ const { drawerOpen } = useDock();
 let edgeTouch: Touch | undefined;
 function beginSwipe(event: TouchEvent) {
   const touch = event.touches[0];
-  edgeTouch = mobile.value && event.touches.length === 1 && touch && touch.clientX < 32 ? touch : undefined;
+  edgeTouch = mobile.value && !launching.value && !firstRun.value && event.touches.length === 1 && touch && touch.clientX < 32 ? touch : undefined;
 }
 
 function endSwipe(event: TouchEvent) {
@@ -65,7 +65,10 @@ function restoreConsoleFocus() {
 const launch = useLaunch(berth);
 const launching = computed(() => view.value.kind === 'agents' && launch.value.kind !== 'ready');
 const firstRun = computed(() => view.value.kind === 'agents' && (launch.value.kind === 'starting' || isFirstRun(berth?.entities.value)));
-watch(firstRun, (value) => (firstRunActive.value = value), { immediate: true });
+watch(firstRun, (value) => {
+  firstRunActive.value = value;
+  if (value && launch.value.kind === 'ready' && isFirstRun(berth?.entities.value)) openFirstRun();
+}, { immediate: true });
 const viewKey = 'berth.view.v2';
 
 useDock().revivable(reviveReview);
@@ -105,7 +108,7 @@ watch(
         </template>
       </Sidebar>
       <main class="pane vt-main" :inert="mobile && drawerOpen" @touchstart.passive="beginSwipe" @touchend.passive="endSwipe">
-        <PhoneHeader v-if="mobile" />
+        <PhoneHeader v-if="mobile" :ready="!launching && !firstRun" />
         <KeepAlive include="AgentsView">
           <AgentsView v-if="visibleView.kind === 'agents'" />
           <JiraView v-else-if="visibleView.kind === 'jira'" />
@@ -113,7 +116,7 @@ watch(
         </KeepAlive>
         <SettingsView v-if="view.kind === 'settings'" />
       </main>
-      <MobileNav v-if="mobile" :ready="!launching && !firstRun">
+      <MobileNav v-if="mobile && !launching && !firstRun" ready>
         <DrawerSessions />
       </MobileNav>
       <AttentionToasts v-if="isDesktop" />

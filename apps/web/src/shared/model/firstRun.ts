@@ -3,32 +3,41 @@ import { navigate } from './nav';
 
 const KEY = 'berth.firstRun.dismissed';
 
-function read(): boolean {
+function readState(): string | null {
   try {
-    return localStorage.getItem(KEY) === '1';
+    return localStorage.getItem(KEY);
   } catch {
-    return false;
+    return null;
   }
 }
 
+function writeState(value: '0' | '1'): void {
+  try {
+    localStorage.setItem(KEY, value);
+  } catch {
+    return;
+  }
+}
+
+const initial = readState();
+
 export const firstRunActive = shallowRef(false);
-export const firstRunDismissed = shallowRef(read());
+export const firstRunDismissed = shallowRef(initial === '1');
+export const firstRunOpen = shallowRef(initial === '0');
+
+export function openFirstRun(): void {
+  firstRunDismissed.value = false;
+  firstRunOpen.value = true;
+  writeState('0');
+}
 
 export function dismissFirstRun(): void {
   firstRunDismissed.value = true;
-  try {
-    localStorage.setItem(KEY, '1');
-  } catch {
-    return;
-  }
+  firstRunOpen.value = false;
+  writeState('1');
 }
 
 export function reopenFirstRun(): void {
+  openFirstRun();
   void navigate({ kind: 'agents' });
-  firstRunDismissed.value = false;
-  try {
-    localStorage.removeItem(KEY);
-  } catch {
-    return;
-  }
 }
