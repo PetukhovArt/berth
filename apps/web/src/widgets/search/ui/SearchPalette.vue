@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue';
 import { ArrowRight } from '../../../shared/ui/icons';
 import { VChipGroup } from '../../../shared/ui/kit';
-import { readContext } from '../../../shared/lib/commands/context';
+import { paletteOpen, palettePreviousFocus, readContext } from '../../../shared/lib/commands/context';
 import { runAction } from '../../../shared/lib/commands/registry';
 import { usePickerList } from '../../../shared/lib/usePickerList';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
@@ -20,7 +20,7 @@ type PaletteItem = SearchRow | { id: string; kind: 'all' };
 const SESSION_LIMIT = 8;
 const GROUP_LIMIT = 5;
 const ALL: PaletteItem = { id: 'all', kind: 'all' };
-const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'a[href]:not([tabindex="-1"]), button:not(:disabled):not([tabindex="-1"]), input:not(:disabled):not([tabindex="-1"]), select:not(:disabled):not([tabindex="-1"]), textarea:not(:disabled):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])';
 const TESTIDS = { sessions: 'quick-switcher-item', mr: 'quick-switcher-item', tasks: 'quick-switcher-item', files: 'quick-switcher-file', actions: 'quick-switcher-action', channels: 'quick-switcher-message', messages: 'quick-switcher-transcript' } as const;
 
 const emit = defineEmits<{ close: [] }>();
@@ -75,8 +75,15 @@ function choose(item: PaletteItem | undefined, messageKey?: string) {
     return;
   }
   if (item.kind === 'actions') {
+    palettePreviousFocus.value = previousFocus;
     close(false);
-    void nextTick(() => runAction(item.action.id, context));
+    void nextTick(() => {
+      try {
+        runAction(item.action.id, context);
+      } finally {
+        if (palettePreviousFocus.value === previousFocus) palettePreviousFocus.value = null;
+      }
+    });
     return;
   }
   if (search.choose(item, messageKey)) close(false);
@@ -93,12 +100,18 @@ function focusableElements(dialog: HTMLElement): HTMLElement[] {
 }
 
 function trapFocusIn(event: FocusEvent) {
+  if (paletteOpen.value) return;
   const dialog = dialogElement();
   if (!dialog || !(event.target instanceof Node) || dialog.contains(event.target)) return;
+  if (event.target instanceof Element && event.target.closest('[role="dialog"]')) return;
   const first = focusableElements(dialog)[0];
   if (first) first.focus({ preventScroll: true });
   else input.value?.focus();
 }
+
+watch(paletteOpen, (open) => {
+  if (open) close(false);
+});
 
 function onPanelKey(event: KeyboardEvent) {
   if (event.key === 'Escape') {
@@ -138,6 +151,10 @@ function onPanelKey(event: KeyboardEvent) {
 const { index, onKey } = usePickerList({ results, query, scope, idOf: (item) => item.id, list, choose, close: () => close(true) });
 
 onMounted(() => {
+  if (paletteOpen.value) {
+    close(false);
+    return;
+  }
   input.value?.focus();
   document.addEventListener('focusin', trapFocusIn);
 });

@@ -11,9 +11,11 @@ export type SearchAction = { id: string; label: string; category: string; shortc
 
 export type ConversationRow = { id: string; kind: 'messages'; conversation: ConversationHit };
 
+export type ScopedMarkdownEntry = MarkdownEntry & { worktreeId: string; rootPath: string };
+
 export type SearchRow =
   | { id: string; kind: 'sessions' | 'mr' | 'tasks'; entry: QuickItem }
-  | { id: string; kind: 'files'; file: MarkdownEntry }
+  | { id: string; kind: 'files'; file: ScopedMarkdownEntry }
   | { id: string; kind: 'actions'; action: SearchAction }
   | ConversationRow
   | { id: string; kind: 'channels'; message: LoadedChannelMessage };

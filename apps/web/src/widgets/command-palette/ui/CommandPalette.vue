@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, shallowRef, useTemplateRef } from 'vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import PalettePanel from '../../../shared/ui/PalettePanel.vue';
-import { paletteOpen, readContext } from '../../../shared/lib/commands/context';
+import { paletteOpen, palettePreviousFocus, readContext } from '../../../shared/lib/commands/context';
 import { fuzzyScore } from '../../../shared/lib/fuzzy';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { usePickerList } from '../../../shared/lib/usePickerList';
@@ -40,8 +40,16 @@ function close(restoreFocus: boolean) {
 
 function choose(action: Action | undefined) {
   if (!action) return;
+  const opener = previousFocus instanceof HTMLElement ? previousFocus : null;
+  palettePreviousFocus.value = opener;
   close(false);
-  void nextTick(() => runAction(action.id));
+  void nextTick(() => {
+    try {
+      runAction(action.id);
+    } finally {
+      if (palettePreviousFocus.value === opener) palettePreviousFocus.value = null;
+    }
+  });
 }
 
 const { index, onKey } = usePickerList({ results, query, list, choose, close: () => close(true) });

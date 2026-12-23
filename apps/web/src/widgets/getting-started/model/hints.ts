@@ -1,9 +1,10 @@
-import { computed, effectScope, shallowRef, watch } from 'vue';
+import { computed, effectScope, onScopeDispose, shallowRef, watch, type ComputedRef } from 'vue';
 import { attentionToasts } from '../../../features/attention';
-import { hasChanges, lookupChanges } from '../../../features/session-view-switch';
+import { hasChanges, isAvailable, lookupChanges } from '../../../features/session-view-switch';
 import { onAcpItem, useBerth, useOpenQuestions, useSessionDock } from '../../../entities/session';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { t } from '../../../shared/lib/i18n/i18n';
+import { useDock } from '../../../shared/model/dock';
 import { firstRunActive } from '../../../shared/model/firstRun';
 
 const HINT_IDS = ['worktree', 'permission', 'changes'] as const;
@@ -62,23 +63,38 @@ const unlocked = shallowRef<readonly HintId[]>(initial.unlocked);
 const dismissed = shallowRef<ReadonlySet<HintId>>(new Set(initial.dismissed));
 const sawToolDiff = shallowRef(false);
 
-function persist(): void {
+function mergeIds(first: readonly HintId[], second: Iterable<HintId>): HintId[] {
+  const merged = new Set<HintId>(first);
+  for (const id of second) merged.add(id);
+  return [...merged];
+}
+
+function applyStoredHints(stored: StoredHints): void {
+  const nextDismissed = new Set(stored.dismissed);
+  dismissed.value = nextDismissed;
+  unlocked.value = stored.unlocked.filter((id) => !nextDismissed.has(id));
+}
+
+function persistMerged(nextUnlocked: readonly HintId[], nextDismissed: ReadonlySet<HintId>): void {
+  const latest = readStoredHints();
+  const mergedDismissed = new Set(mergeIds(latest.dismissed, nextDismissed));
+  const mergedUnlocked = mergeIds(latest.unlocked, nextUnlocked).filter((id) => !mergedDismissed.has(id));
+  dismissed.value = mergedDismissed;
+  unlocked.value = mergedUnlocked;
   writeStoredHints({
-    unlocked: [...unlocked.value],
-    dismissed: [...dismissed.value],
+    unlocked: mergedUnlocked,
+    dismissed: [...mergedDismissed],
   });
 }
 
 function unlockHint(id: HintId): void {
   if (dismissed.value.has(id) || unlocked.value.includes(id)) return;
-  unlocked.value = [...unlocked.value, id];
-  persist();
+  persistMerged([...unlocked.value, id], dismissed.value);
 }
 
 export function dismissHint(id: HintId): void {
   if (dismissed.value.has(id)) return;
-  dismissed.value = new Set(dismissed.value).add(id);
-  persist();
+  persistMerged(unlocked.value, new Set(dismissed.value).add(id));
 }
 
 function describeHint(id: HintId): ActiveHint {
@@ -114,14 +130,23 @@ function describeHint(id: HintId): ActiveHint {
 }
 
 let started = false;
+let activeEligibility: ComputedRef<Readonly<Record<HintId, boolean>>> | null = null;
 
 function startHintWatchers(): void {
   if (started) return;
   started = true;
   effectScope(true).run(() => {
     const berth = useBerth();
+    const dock = useDock();
     const sessionDock = useSessionDock();
     const openQuestions = useOpenQuestions();
+
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== STORAGE_KEY && event.key !== null) return;
+      applyStoredHints(readStoredHints());
+    };
+    window.addEventListener('storage', onStorage);
+    onScopeDispose(() => window.removeEventListener('storage', onStorage));
 
     onAcpItem((_agent, entry) => {
       if ('Tool' in entry.item && entry.item.Tool.diff !== null) sawToolDiff.value = true;
@@ -175,6 +200,19 @@ function startHintWatchers(): void {
       return false;
     });
 
+    const activeDiffEligible = computed(() => {
+      if (!ready.value || !dock.visible.value) return false;
+      const panelId = dock.activeKey.value;
+      if (!panelId || !dock.shown.value.has(panelId)) return false;
+      return isAvailable(panelId, 'diff');
+    });
+
+    activeEligibility = computed<Readonly<Record<HintId, boolean>>>(() => ({
+      worktree: hasProjectSession.value,
+      permission: hasPermissionRequest.value,
+      changes: activeDiffEligible.value && hasFileChange.value,
+    }));
+
     watch(hasProjectSession, (triggered) => { if (triggered) unlockHint('worktree'); }, { immediate: true });
     watch(hasPermissionRequest, (triggered) => { if (triggered) unlockHint('permission'); }, { immediate: true });
     watch(hasFileChange, (triggered) => { if (triggered) unlockHint('changes'); }, { immediate: true });
@@ -185,7 +223,9 @@ export function useContextualHint() {
   startHintWatchers();
   return computed<ActiveHint | null>(() => {
     if (firstRunActive.value || attentionToasts.value.length > 0) return null;
-    const next = unlocked.value.find((id) => !dismissed.value.has(id));
+    const current = activeEligibility?.value;
+    if (!current) return null;
+    const next = unlocked.value.find((id) => !dismissed.value.has(id) && current[id]);
     return next ? describeHint(next) : null;
   });
 }

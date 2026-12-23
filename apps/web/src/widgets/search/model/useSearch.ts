@@ -6,11 +6,11 @@ import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { isAvailable, listActions, recentActionIds } from '../../../shared/lib/commands/registry';
 import type { Context } from '../../../shared/lib/commands/when';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { listWorktreeMarkdown, type MarkdownEntry } from '../../../shared/lib/markdownFiles';
+import { listWorktreeMarkdown } from '../../../shared/lib/markdownFiles';
 import { useDock } from '../../../shared/model/dock';
 import { searchFocus } from './panel';
 import { rank, tierOf, wordsOf, type MatchTier } from './rank';
-import { KINDS, SCOPE_KINDS, entityKindOf, type ConversationRow, type SearchAction, type SearchGroup, type SearchKind, type SearchRow, type SearchScope } from './rows';
+import { KINDS, SCOPE_KINDS, entityKindOf, type ConversationRow, type ScopedMarkdownEntry, type SearchAction, type SearchGroup, type SearchKind, type SearchRow, type SearchScope } from './rows';
 import { useOpener } from './useOpener';
 import { useTranscriptSearch } from './useTranscriptSearch';
 
@@ -63,7 +63,9 @@ export function useSearch(options: SearchOptions) {
   const openWorkspace = useOpenWorkspace();
   const { all } = useWorkTree();
   const loadedChannels = useLoadedChannelMessages();
-  const loadedFiles = shallowRef<readonly MarkdownEntry[]>([]);
+  const loadedFiles = shallowRef<readonly ScopedMarkdownEntry[]>([]);
+  let filesRequestId = 0;
+  let loadedForKey: string | null = null;
   const actionContext = computed<Context>(() => options.context ?? readContext(null));
   const excludedActions = computed(() => new Set(options.excludeActions ?? []));
 
@@ -102,17 +104,22 @@ export function useSearch(options: SearchOptions) {
   });
 
   watch(
-    [() => targetWorktree.value?.path ?? null, searchFocus],
-    async ([path]) => {
-      if (!path) {
+    [() => targetWorktree.value?.id ?? null, () => targetWorktree.value?.path ?? null, searchFocus],
+    async ([worktreeId, path]) => {
+      const requestId = ++filesRequestId;
+      const key = worktreeId && path ? `${worktreeId}\0${path}` : null;
+      if (loadedForKey !== key) {
         loadedFiles.value = [];
-        return;
+        loadedForKey = key;
       }
+      if (!worktreeId || !path) return;
       try {
         const next = await listWorktreeMarkdown(path);
-        if (targetWorktree.value?.path === path) loadedFiles.value = next;
+        if (requestId === filesRequestId) {
+          loadedFiles.value = next.map((file) => ({ ...file, worktreeId, rootPath: path }));
+        }
       } catch {
-        if (targetWorktree.value?.path === path) loadedFiles.value = [];
+        if (requestId === filesRequestId) loadedFiles.value = [];
       }
     },
     { immediate: true },
@@ -121,7 +128,6 @@ export function useSearch(options: SearchOptions) {
   const opener = useOpener(
     () => words.value,
     () => actionContext.value,
-    () => targetWorktree.value?.id,
   );
   const expanded = shallowRef<ReadonlySet<SearchKind>>(new Set());
 

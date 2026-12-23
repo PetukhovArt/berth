@@ -19,6 +19,7 @@ export type KeyContext = {
 };
 
 export const paletteOpen = shallowRef(false);
+export const palettePreviousFocus = shallowRef<HTMLElement | null>(null);
 
 const phone = useIsPhone();
 const INPUT_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);

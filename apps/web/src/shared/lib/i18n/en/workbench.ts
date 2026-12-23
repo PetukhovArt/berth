@@ -252,8 +252,8 @@ export const workbench = {
     dismiss: 'Dismiss hint',
     worktree: {
       title: 'Isolate parallel work in a New Worktree',
-      body: 'Start parallel tasks in a New Worktree ({key}) so two Agents in the same Project never overwrite each other’s files.',
-      bodyNoKey: 'Start parallel tasks in a New Worktree from New Session so two Agents in the same Project never overwrite each other’s files.',
+      body: 'Start parallel work in a New Worktree ({key}) so two Agents in the same Project never overwrite each other’s files.',
+      bodyNoKey: 'Start parallel work in a New Worktree from New Session so two Agents in the same Project never overwrite each other’s files.',
     },
     permission: {
       title: 'Answer permission requests from Inbox',
@@ -262,8 +262,8 @@ export const workbench = {
     },
     changes: {
       title: 'Review Diff and restore Checkpoints',
-      body: 'Open Diff ({key}) to inspect file edits, or use Checkpoints to restore Worktree files from any prompt without touching the branch. A Checkpoint can be skipped on error.',
-      bodyNoKey: 'Open Diff to inspect file edits, or use Checkpoints to restore Worktree files from any prompt without touching the branch. A Checkpoint can be skipped on error.',
+      body: 'Open Diff ({key}) to inspect file edits. When Checkpoints are enabled for this Session, you can restore earlier Worktree states from Diff unless Git cannot save a snapshot.',
+      bodyNoKey: 'Open Diff to inspect file edits. When Checkpoints are enabled for this Session, you can restore earlier Worktree states from Diff unless Git cannot save a snapshot.',
     },
   },
   gettingStarted: {
@@ -281,7 +281,7 @@ export const workbench = {
     },
     worktrees: {
       title: 'Worktrees',
-      body: 'Every Session runs in a Worktree: your Project’s Root Worktree or an isolated New Worktree so parallel Agents stay off each other’s files. Prompt Checkpoints let you restore files (skipped on git error).',
+      body: 'Every Session runs in a Worktree: your Project’s Root Worktree or an isolated New Worktree so parallel Agents stay off each other’s files. When Checkpoints are enabled for a Session, you can restore earlier states from Diff unless Git cannot save a snapshot.',
     },
     views: {
       title: 'Chat vs Channel vs Terminal',
@@ -289,15 +289,15 @@ export const workbench = {
     },
     search: {
       title: 'Search & Quick Open',
-      body: 'Quick Open jumps to top matches across Sessions, merge requests, tasks, files, actions, open channels and conversation text. Search opens the full dock panel with scope chips; Tree filter narrows the sidebar in place.',
+      body: 'Quick Open jumps to top matches across Sessions, merge requests, issues, files, actions, loaded Hub channels and conversation text. Search opens the full dock panel with scope chips; Tree filter narrows the sidebar in place.',
     },
     voice: {
       title: 'Voice',
-      body: 'Hold to dictate into a draft, start hands-free voice conversation, or enable a wake phrase backed by local speech models in Voice settings.',
+      body: 'Toggle dictation into a draft in an eligible Chat, start hands-free voice conversation, or enable a wake phrase backed by local speech models in Voice settings.',
     },
     phone: {
       title: 'Phone',
-      body: 'Pair your phone or browser over Tailscale or LAN in Remote access settings to check Sessions, answer Inbox prompts and send tasks while the Daemon keeps running.',
+      body: 'Pair your phone or browser over Tailscale or LAN in Remote access settings to check Sessions, answer Inbox prompts and send prompts while the Daemon keeps running.',
     },
     teamHub: {
       title: 'Team Hub',

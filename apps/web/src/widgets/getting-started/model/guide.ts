@@ -1,11 +1,14 @@
 import { shallowRef } from 'vue';
+import { palettePreviousFocus } from '../../../shared/lib/commands/context';
 
 export const gettingStartedOpen = shallowRef(false);
 
 let previousFocus: HTMLElement | null = null;
 
 export function openGettingStarted(): void {
-  previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const insidePalette = Boolean(active?.closest('[data-testid="command-palette"], [data-testid="quick-switcher"]'));
+  previousFocus = !active || active === document.body || insidePalette ? palettePreviousFocus.value : active;
   gettingStartedOpen.value = true;
 }
 
