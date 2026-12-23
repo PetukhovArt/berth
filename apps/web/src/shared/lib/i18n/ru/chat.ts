@@ -207,7 +207,7 @@ export const chat: Translation<typeof en> = {
   talkNeedsHttps: 'Для голоса нужен HTTPS. На компьютере выберите «Слушать» Tailscale (HTTPS) в Настройки > Удалённый доступ и откройте новую ссылку.',
   talkUnavailable: 'В этом браузере нет распознавания речи. Откройте Berth в Safari или Chrome.',
   quick: {
-    effortShort: { extraHigh: 'XHigh', low: 'Низк.', medium: 'Сред.', high: 'Выс.', max: 'Макс' },
+    effortShort: { extraHigh: 'xHigh', low: 'Низк.', medium: 'Сред.', high: 'Выс.', max: 'Макс' },
     inferenceSettings: 'Модель и уровень размышлений',
     optionsPending: 'Станет доступно, когда агент пришлёт список вариантов',
     modelUnavailable: 'Эта сессия не поддерживает переключение модели',

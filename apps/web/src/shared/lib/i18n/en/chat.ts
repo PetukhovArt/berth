@@ -204,7 +204,7 @@ export const chat = {
   talkNeedsHttps: 'Voice needs HTTPS. On the computer, set Listen on to Tailscale (HTTPS) in Settings > Remote access and open the new link.',
   talkUnavailable: 'This browser has no speech recognition. Open Berth in Safari or Chrome.',
   quick: {
-    effortShort: { extraHigh: 'XHigh', low: 'Low', medium: 'Med', high: 'High', max: 'Max' },
+    effortShort: { extraHigh: 'xHigh', low: 'Low', medium: 'Med', high: 'High', max: 'Max' },
     inferenceSettings: 'Model and effort',
     optionsPending: 'Available once the agent reports its choices',
     modelUnavailable: 'Model switching is unavailable in this session',

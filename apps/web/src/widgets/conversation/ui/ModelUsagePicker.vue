@@ -127,6 +127,7 @@ function compactModelName(name: string): string {
 }
 
 function effortLabelOf(value: string, short = false): string {
+  if (value.toLowerCase() === 'xhigh') return t('chat.quick.effortShort.extraHigh');
   if (short) {
     const k = EFFORT_SHORT[value.toLowerCase()];
     if (k) return t(k);
@@ -141,10 +142,30 @@ function effortDescOf(value: string): string {
   return key ? t(key) : '';
 }
 
+function claudeModelName(text?: string | null): string | undefined {
+  const match = text?.trim().match(/^(?:Claude[\s-]+)?(Opus|Sonnet|Haiku|Fable|Mythos)\b(?:[\s-]+(\d+(?:[.-]\d{1,2}\b)*))?/i);
+  if (!match) return;
+  const family = match[1]!;
+  const name = family.charAt(0).toUpperCase() + family.slice(1).toLowerCase();
+  return match[2] ? `${name} ${match[2].replaceAll('-', '.')}` : name;
+}
+
 const defaultModelName = computed(() => {
   const defaultChoice = props.modelOption.choices.find((choice) => choice.value === 'default');
   const advertised = defaultChoice?.description?.split(' · ', 1)[0]?.trim();
-  return advertised && props.modelOption.choices.find((choice) => choice.value !== 'default' && choice.name === advertised)?.name;
+  if (!advertised) return;
+  const name = claudeModelName(advertised);
+  if (!name || name.includes(' ')) {
+    return name ?? props.modelOption.choices.find((choice) => choice.value !== 'default' && choice.name === advertised)?.name;
+  }
+  for (const choice of props.modelOption.choices) {
+    if (choice.value === 'default') continue;
+    for (const text of [choice.name, choice.description, choice.value]) {
+      const variant = claudeModelName(text);
+      if (variant?.startsWith(`${name} `)) return variant;
+    }
+  }
+  return name;
 });
 
 type EnrichedChoice = {
@@ -1141,7 +1162,7 @@ function onDragEnd(event: PointerEvent) {
             type="button"
             unstyled
             class="effort-option phone"
-            :aria-selected="sheetEffortModel.value === modelOption.current && effort === currentEffort"
+            :aria-pressed="sheetEffortModel.value === modelOption.current && effort === currentEffort"
             data-testid="chat-effort-choice"
             @click="onSheetEffortPick(sheetEffortModel, effort)"
           >
@@ -2240,11 +2261,11 @@ function onDragEnd(event: PointerEvent) {
   background: color-mix(in srgb, var(--vr-color-text) 6%, transparent);
 }
 
-.effort-option[aria-selected='true'] {
+.effort-option:is([aria-selected='true'], [aria-pressed='true']) {
   background: color-mix(in srgb, var(--vr-color-accent) 14%, transparent);
 }
 
-.effort-option[aria-selected='true'] .effort-opt-name {
+.effort-option:is([aria-selected='true'], [aria-pressed='true']) .effort-opt-name {
   color: var(--vr-color-link);
 }
 
@@ -2276,7 +2297,7 @@ function onDragEnd(event: PointerEvent) {
   transition: opacity var(--vr-motion-overlay-in) var(--vr-motion-ease-emphasized), transform var(--vr-motion-overlay-in) var(--vr-motion-ease-emphasized);
 }
 
-.effort-option[aria-selected='true'] .effort-check {
+.effort-option:is([aria-selected='true'], [aria-pressed='true']) .effort-check {
   opacity: 1;
   transform: scale(1);
 }

@@ -207,12 +207,10 @@ impl ClaudeTranslator {
             return;
         }
         self.resolved = Some(model.to_string());
-        if self.model.is_some() {
-            out.update(
-                &self.session,
-                json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
-            );
-        }
+        out.update(
+            &self.session,
+            json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
+        );
     }
 
     fn forget_context(&mut self) {

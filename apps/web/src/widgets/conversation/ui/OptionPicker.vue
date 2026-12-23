@@ -32,6 +32,7 @@ const trigger = useTemplateRef<{ $el: HTMLElement }>('trigger');
 const popover = useTemplateRef<InstanceType<typeof ChatToolsOverlay>>('popover');
 defineExpose({ open: () => trigger.value?.$el.click() });
 const nameOf = (value: string, name: string) => {
+  if (props.kind === 'effort' && value.toLowerCase() === 'xhigh') return t('chat.quick.effortShort.extraHigh');
   const key = props.kind === 'mode' ? MODE_NAMES[value] : undefined;
   return key ? t(key) : name;
 };

@@ -63,15 +63,24 @@ pub fn config_options(
     resolved: Option<&str>,
 ) -> Value {
     let current = model.unwrap_or(DEFAULT_MODEL);
-    let label = resolved
-        .filter(|_| current != DEFAULT_MODEL)
-        .and_then(model_label);
+    let label = resolved.and_then(model_label);
     let mut named: Vec<Model> = models
         .iter()
         .cloned()
         .map(|mut choice| {
             if let (true, Some(label)) = (choice.value == current, &label) {
-                choice.name = label.clone();
+                if current == DEFAULT_MODEL {
+                    let description = choice
+                        .description
+                        .as_deref()
+                        .map(|text| text.split_once(" · ").map_or(text, |(_, detail)| detail));
+                    choice.description = Some(match description {
+                        Some(detail) => format!("{label} · {detail}"),
+                        None => label.clone(),
+                    });
+                } else {
+                    choice.name = label.clone();
+                }
             }
             choice
         })
