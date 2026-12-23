@@ -86,8 +86,14 @@ const projectErrors = shallowRef<Map<string, string>>(new Map());
 const hostErrors = shallowRef<Map<string, string>>(new Map());
 
 function pathKey(path: string): string {
-  const normalized = path.replace(/\\/g, '/').replace(/\/+$/, '');
-  return /^[a-zA-Z]:(?:\/|$)/.test(normalized) ? normalized.toLowerCase() : normalized;
+  if (!path) return '';
+  const trimmed = path.trim();
+  if (/^[a-zA-Z]:[\\/]/.test(trimmed) || trimmed.startsWith('\\\\')) {
+    const normalized = trimmed.replace(/\\/g, '/').toLowerCase();
+    if (/^[a-z]:\/+$/.test(normalized)) return `${normalized.slice(0, 2)}/`;
+    return normalized.replace(/\/+$/, '') || '//';
+  }
+  return path.replace(/\/+$/, '') || '/';
 }
 const known = computed(() => {
   const keys = new Set<string>();
