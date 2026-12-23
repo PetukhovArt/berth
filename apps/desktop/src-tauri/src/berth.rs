@@ -727,18 +727,19 @@ impl Actor {
                 self.tasks.clear();
                 let remote = crate::ssh_remote::target().is_some();
                 let absent = matches!(failure, Failure::Absent(_));
-                let start_error = if self.autostart && absent && !remote && self.daemon_started_at.is_none() {
-                    match crate::daemon_start::start() {
-                        Ok(_) => {
-                            self.daemon_started_at = Some(Instant::now());
-                            self.connect();
-                            return;
+                let start_error =
+                    if self.autostart && absent && !remote && self.daemon_started_at.is_none() {
+                        match crate::daemon_start::start() {
+                            Ok(_) => {
+                                self.daemon_started_at = Some(Instant::now());
+                                self.connect();
+                                return;
+                            }
+                            Err(error) => Some(error),
                         }
-                        Err(error) => Some(error),
-                    }
-                } else {
-                    None
-                };
+                    } else {
+                        None
+                    };
                 let retry_after = if absent && self.daemon_starting() {
                     DAEMON_START_RETRY
                 } else {
@@ -747,7 +748,8 @@ impl Actor {
                 let state = failure.state(remote);
                 let local_older_daemon = self.autostart && failure.older_daemon() && !remote;
                 let can_restart_daemon = local_older_daemon && crate::platform::UPDATE_MENU;
-                let can_update_app = matches!(failure, Failure::Incompatible(daemon) if daemon > PROTOCOL_VERSION);
+                let can_update_app =
+                    matches!(failure, Failure::Incompatible(daemon) if daemon > PROTOCOL_VERSION);
                 let reason = failure.message(local_older_daemon && !can_restart_daemon);
                 let message = match start_error {
                     Some(error) => {
