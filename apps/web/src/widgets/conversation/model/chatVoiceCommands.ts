@@ -1,6 +1,6 @@
 import { useDock } from '../../../shared/model/dock';
 
-type Controls = { dictate: () => void; converse: () => void };
+type Controls = { dictate: () => void; converse: () => void; toggleMute: () => void };
 const controls = new Map<string, Controls>();
 
 export function registerChatVoice(panelId: string, value: Controls): () => void {
@@ -21,4 +21,8 @@ export function toggleChatDictation(): void {
 
 export function toggleChatVoice(): void {
   activeChat()?.converse();
+}
+
+export function toggleChatVoiceMute(): void {
+  activeChat()?.toggleMute();
 }

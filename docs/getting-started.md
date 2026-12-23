@@ -207,6 +207,8 @@ sidebar, which filters the Inbox and the tree.
 | `Ctrl+Space` then an arrow key | move the active panel to the next stack in that direction |
 | `Ctrl+Shift+M` | maximize the active stack, or restore it |
 | `Ctrl+Shift+Space` | hold to dictate a prompt to the session in view |
+| `Ctrl+Alt+Space` | start or end voice mode for the active chat |
+| `Ctrl+Alt+M` | mute or unmute the microphone while voice mode is active |
 | `Shift+Tab` | in a chat's prompt box, the next permission mode |
 | `Ctrl+=`, `Ctrl+-`, `Ctrl+0` | in a terminal, zoom in, zoom out, reset |
 | `Ctrl+K` | focus the sidebar filter, outside a terminal or an editor |

@@ -1,6 +1,6 @@
 import { sessionViewModes, showViewInActivePanel } from '../features/session-view-switch';
 import { zoomTerminal } from '../widgets/terminal';
-import { toggleChatDictation, toggleChatVoice, zoomChat } from '../widgets/conversation';
+import { toggleChatDictation, toggleChatVoice, toggleChatVoiceMute, zoomChat } from '../widgets/conversation';
 import { isDesktop } from '../bridge';
 import { openCleanup } from '../features/cleanup';
 import { navigate, openSettings, view } from '../shared/model/nav';
@@ -95,6 +95,7 @@ defineAction({ id: 'dock.moveDown', title: 'commands.action.dockMoveDown', categ
 
 defineAction({ id: 'voice.pushToTalk', title: 'voice.action.pushToTalk', category: 'voice.category', run: () => { if (!creatingIn.value) toggleChatDictation(); }, when: 'view == agents' });
 defineAction({ id: 'voice.chatMode', title: 'voice.action.chatMode', category: 'voice.category', run: () => { if (!creatingIn.value) toggleChatVoice(); }, when: 'view == agents' });
+defineAction({ id: 'voice.mute', title: 'voice.action.mute', category: 'voice.category', run: () => { if (!creatingIn.value) toggleChatVoiceMute(); }, when: 'view == agents' });
 defineAction({ id: 'voice.wakeWord', title: 'voice.action.wakeWord', category: 'voice.category', run: toggleWakeWord });
 
 defineAction({ id: 'keymap.openSettings', title: 'commands.action.keymapOpenSettings', category: KEYS, run: () => openSettings('keymap') });

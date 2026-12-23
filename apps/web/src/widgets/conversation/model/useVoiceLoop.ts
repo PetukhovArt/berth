@@ -127,6 +127,7 @@ export function useVoiceLoop(options: { messages: () => TranscriptMessage[]; lan
   }
 
   function toggleMute() {
+    if (!active.value) return;
     muted.value = !muted.value;
     if (muted.value) options.stop();
     else if (phase.value === 'listen') listenAgain();

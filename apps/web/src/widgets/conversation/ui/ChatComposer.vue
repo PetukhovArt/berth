@@ -862,7 +862,7 @@ watch(recording, (active) => {
 const composerActive = shallowRef(true);
 watch([() => props.panelId, composerActive], ([id, active], [previous], cleanup) => {
   if (previous && !id) releaseCapture();
-  if (id && active && !props.textOnly) cleanup(registerChatVoice(id, { dictate: toggleDictation, converse: toggleVoice }));
+  if (id && active && !props.textOnly) cleanup(registerChatVoice(id, { dictate: toggleDictation, converse: toggleVoice, toggleMute: voice.toggleMute }));
 }, { immediate: true, flush: 'sync' });
 watch(activeKey, (key) => {
   if (!props.panelId || key === props.panelId) return;

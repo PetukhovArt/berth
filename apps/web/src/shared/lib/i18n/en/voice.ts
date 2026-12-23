@@ -4,6 +4,7 @@ export const voice = {
   action: {
     pushToTalk: 'Dictation: start or stop recording into the draft',
     chatMode: 'Voice conversation: start or end',
+    mute: 'Voice conversation: mute or unmute microphone',
     wakeWord: 'Wake word: listen for the wake phrase for the Session in view',
   },
   wake: 'Wake word on: say "{phrase}" to talk to {name}',

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added a separate Tailscale HTTPS address on port 8443 for debug builds so Dev and the installed app can stay connected on the same phone.
+- Added default hotkeys for voice mode (`Ctrl+Alt+Space`) and muting/unmuting the microphone in voice mode (`Ctrl+Alt+M`).
 
 - Added a Berth Home Screen icon and standalone window for remote access on phones.
 

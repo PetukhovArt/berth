@@ -22,6 +22,8 @@ export const DEFAULT_KEYMAP: readonly KeymapEntry[] = [
       'ctrl-space up': 'dock.moveUp',
       'ctrl-space down': 'dock.moveDown',
       'mod-shift-space': 'voice.pushToTalk',
+      'mod-alt-space': 'voice.chatMode',
+      'mod-alt-m': 'voice.mute',
     },
   },
   {

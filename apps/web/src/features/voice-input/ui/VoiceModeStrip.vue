@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from 'vue';
+import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { Mic, MicOff, Square, X } from '../../../shared/ui/icons';
 import { VButton, VProgressBar, vTooltip, VIconButton } from '../../../shared/ui/kit';
@@ -18,6 +19,11 @@ const props = defineProps<{
 const modeLabel = computed(() => props.mode === 'record' ? t('chat.dictationBand') : t('chat.voiceBand'));
 const dismissLabel = computed(() => props.mode === 'record' ? t('chat.discardRecording')
   : props.mode === 'live' ? t('agents.sessionView.chatVoiceEnd') : t('common.cancel'));
+const muteLabel = computed(() => {
+  const label = props.muted ? t('agents.sessionView.chatVoiceUnmute') : t('agents.sessionView.chatVoiceMute');
+  const key = shortcutLabel('voice.mute');
+  return key ? `${label} (${key})` : label;
+});
 const testId = (suffix: string) => `${props.scope ?? 'chat'}-${suffix}`;
 const emit = defineEmits<{ stop: []; discard: []; mute: [] }>();
 const stop = useTemplateRef<{ $el: HTMLElement }>('stop');
@@ -65,7 +71,7 @@ const BARS = [4, 5, 9, 15, 11, 6, 4, 7, 17, 12, 8, 6, 4, 4, 7, 13, 19, 13, 7, 5,
       ><template #icon><Square :size="12" fill="currentColor" /></template></VIconButton>
       <VIconButton
         class="voice-key" :aria-pressed="muted"
-        :label="muted ? t('agents.sessionView.chatVoiceUnmute') : t('agents.sessionView.chatVoiceMute')"
+        :label="muteLabel"
         :data-testid="testId('voice-mute')" @click="emit('mute')"
       ><template #icon><MicOff v-if="muted" :size="14" /><Mic v-else :size="14" /></template></VIconButton>
     </template>
