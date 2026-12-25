@@ -94,7 +94,7 @@ The state of an Agent whose PTY is released and whose row is moved to the ARCHIV
 _Avoid_: deletion (Archive is reversible)
 
 **Orphaned Session**
-A Session whose Worktree was deleted. The row is gone from the tree, but its CLI session id is kept, so the conversation can be Resumed in a Worktree that still exists. Different from Archive (the Worktree is still there, and the row comes back where it was) and from Disconnected (the PTY died, the row did not). The `OrphanedSession` type also carries live rows — conversations whose checkout still exists, marked `live`, resumable in any other Worktree the same way.
+A Session whose Worktree was deleted. The row is gone from the tree, but its CLI session id, Provider, Backend and chat transcript are kept, so the conversation can be Resumed in a Worktree that still exists, in the same Provider and Backend. Different from Archive (the Worktree is still there, and the row comes back where it was) and from Disconnected (the PTY died, the row did not). The `OrphanedSession` type also carries live rows — conversations whose checkout still exists, marked `live`, resumable in any other Worktree the same way.
 _Avoid_: archived session, lost session, dead session
 
 **External Session**

@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use berth_core::cli_profiles::{antigravity_data_dir, named_homes};
+use berth_core::AgentKind;
 use berth_transcripts::transcript::{
     head_of, id_of, owned, read_subagent_transcript_file, read_tail_facts, read_transcript_file,
     title_of, valid_id, Head, Last, ReadFailed, Tail,
@@ -202,8 +204,15 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-fn claude_root() -> Option<PathBuf> {
-    claude_dir().map(|dir| dir.join("projects"))
+fn claude_roots() -> Vec<PathBuf> {
+    let homes = named_homes(AgentKind::Claude)
+        .into_iter()
+        .map(|(_, home)| home);
+    claude_dir()
+        .into_iter()
+        .chain(homes)
+        .map(|home| home.join("projects"))
+        .collect()
 }
 
 fn claude_live_id(pid: Pid, started: u64) -> Option<String> {
@@ -220,12 +229,27 @@ fn codex_root() -> Option<PathBuf> {
     codex_home().map(|dir| dir.join("sessions"))
 }
 
-fn grok_root() -> Option<PathBuf> {
-    grok_home().map(|dir| dir.join("sessions"))
+fn grok_roots() -> Vec<PathBuf> {
+    let homes = named_homes(AgentKind::Grok)
+        .into_iter()
+        .map(|(_, home)| home);
+    grok_home()
+        .into_iter()
+        .chain(homes)
+        .map(|home| home.join("sessions"))
+        .collect()
 }
 
-fn antigravity_root() -> Option<PathBuf> {
-    berth_core::env::home_dir().map(|dir| dir.join(".gemini").join("antigravity-cli").join("brain"))
+fn antigravity_roots() -> Vec<PathBuf> {
+    let homes = named_homes(AgentKind::Antigravity)
+        .into_iter()
+        .map(|(_, home)| home);
+    berth_core::env::home_dir()
+        .map(|dir| dir.join(".gemini"))
+        .into_iter()
+        .chain(homes)
+        .map(|home| antigravity_data_dir(&home).join("brain"))
+        .collect()
 }
 
 fn antigravity_transcript(dir: &Path) -> Option<PathBuf> {
@@ -348,7 +372,7 @@ fn codex_days(root: &Path, since_day: i64) -> Vec<PathBuf> {
 
 fn scan(since: u64) -> Vec<Found> {
     let mut found = Vec::new();
-    if let Some(root) = claude_root() {
+    for root in claude_roots() {
         for (_, dir) in subdirs(&root) {
             jsonl_files(&dir, Harness::Claude, since, &mut found);
         }
@@ -359,10 +383,10 @@ fn scan(since: u64) -> Vec<Found> {
             jsonl_files(&dir, Harness::Codex, since, &mut found);
         }
     }
-    if let Some(root) = grok_root() {
+    for root in grok_roots() {
         grok_files(&root, since, &mut found);
     }
-    if let Some(root) = antigravity_root() {
+    for root in antigravity_roots() {
         antigravity_files(&root, since, &mut found);
     }
     found
@@ -751,14 +775,12 @@ fn locate(harness: Harness, id: &str) -> Result<PathBuf, String> {
     }
     let missing = || crate::host_text!("conversationNotFound", id = id);
     match harness {
-        Harness::Claude => {
-            let root = claude_root().ok_or_else(missing)?;
-            subdirs(&root)
-                .into_iter()
-                .map(|(_, dir)| dir.join(format!("{id}.jsonl")))
-                .find(|path| path.is_file())
-                .ok_or_else(missing)
-        }
+        Harness::Claude => claude_roots()
+            .iter()
+            .flat_map(|root| subdirs(root))
+            .map(|(_, dir)| dir.join(format!("{id}.jsonl")))
+            .find(|path| path.is_file())
+            .ok_or_else(missing),
         Harness::Codex => {
             let root = codex_root().ok_or_else(missing)?;
             let suffix = format!("{id}.jsonl");
@@ -773,18 +795,16 @@ fn locate(harness: Harness, id: &str) -> Result<PathBuf, String> {
                 })
                 .ok_or_else(missing)
         }
-        Harness::Grok => {
-            let root = grok_root().ok_or_else(missing)?;
-            subdirs(&root)
-                .into_iter()
-                .map(|(_, dir)| dir.join(id).join(GROK_TRANSCRIPT))
-                .find(|path| path.is_file())
-                .ok_or_else(missing)
-        }
-        Harness::Antigravity => {
-            let root = antigravity_root().ok_or_else(missing)?;
-            antigravity_transcript(&root.join(id)).ok_or_else(missing)
-        }
+        Harness::Grok => grok_roots()
+            .iter()
+            .flat_map(|root| subdirs(root))
+            .map(|(_, dir)| dir.join(id).join(GROK_TRANSCRIPT))
+            .find(|path| path.is_file())
+            .ok_or_else(missing),
+        Harness::Antigravity => antigravity_roots()
+            .iter()
+            .find_map(|root| antigravity_transcript(&root.join(id)))
+            .ok_or_else(missing),
     }
 }
 

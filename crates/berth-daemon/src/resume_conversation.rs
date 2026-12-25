@@ -1,14 +1,15 @@
 use crate::not_found;
 use berth_core::host_text;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{bail, Context, Result};
 use berth_core::{
-    Agent, AgentId, AgentKind, AgentStatus, Backend, Entity, EntityId, ServerEvent, SessionRef,
-    TerminalId, Worktree, WorktreeId,
+    Agent, AgentId, AgentKind, AgentStatus, Backend, Entity, EntityId, OrphanedSession,
+    ServerEvent, SessionRef, TerminalId, Worktree, WorktreeId,
 };
 
+use crate::acp::{profile_copy, providers};
 use crate::agent;
 use crate::pty::{DEFAULT_COLS, DEFAULT_ROWS};
 use crate::registry::{cli_missing_message, epoch_ms, sanitize_title, Daemon};
@@ -35,27 +36,22 @@ impl Daemon {
                     "that session is not on record any more"
                 )
             })?;
-        self.refuse_unresumable(orphan.kind, &orphan.session_id)
-            .await?;
-        let transcripts = agent::transcripts(orphan.kind);
-        let claude_only_notice = transcripts
-            .then(|| crate::orphans::resume_notice(&orphan, &worktree))
-            .flatten();
-        if transcripts {
-            carry_transcript_into_reach(&self.store, &orphan.session_id, &live, &worktree);
+        if let Some(id) = self
+            .reopen_owner(orphan.kind, session_id, &worktree)
+            .await?
+        {
+            return Ok(id);
         }
-        let id = self.spawn_resumed(
+        let name = orphan.name.clone();
+        self.resume_as_it_ran(
             &worktree,
+            &live,
             orphan.kind,
-            &orphan.session_id,
-            orphan.name.clone(),
-            claude_only_notice.as_deref(),
-        )?;
-        if let Err(e) = self.store.set_orphan_resumed(&orphan.session_id) {
-            tracing::warn!(error = %e, "stamping the resumed orphan failed");
-        }
-        self.retire_idle_host_terminals(&orphan.session_id).await;
-        Ok(EntityId::Agent(id))
+            session_id,
+            name,
+            Some(&orphan),
+        )
+        .await
     }
 
     pub async fn resume_conversation(
@@ -82,35 +78,82 @@ impl Daemon {
             .store
             .get_worktree(worktree_id)?
             .with_context(not_found::worktree)?;
-        self.refuse_unresumable(kind, session_id).await?;
-        if let Some(owner) = self.owning_agent(session_id)? {
-            let id = self.resume_in_owner_row(owner, &worktree)?;
-            self.retire_idle_host_terminals(session_id).await;
-            return Ok(EntityId::Agent(id));
+        if let Some(id) = self.reopen_owner(kind, session_id, &worktree).await? {
+            return Ok(id);
         }
         let (project, live) = self.project_with_worktrees(&worktree.project_id)?;
-        let transcripts = agent::transcripts(kind);
-        let orphan_record = if transcripts {
-            crate::orphans::list(&self.store, &project, &live, true)?
-                .into_iter()
-                .find(|o| o.session_id == session_id)
-        } else {
-            None
-        };
-        let notice = orphan_record
-            .as_ref()
-            .and_then(|o| crate::orphans::resume_notice(o, &worktree));
+        let orphan_record = crate::orphans::list(&self.store, &project, &live, true)?
+            .into_iter()
+            .find(|o| o.session_id == session_id)
+            .or(self.store.get_orphaned_session(session_id)?);
         let given = sanitize_title(name);
         let name = match &orphan_record {
             Some(o) if !o.live || given.is_empty() => o.name.clone(),
             _ if given.is_empty() => session_id.chars().take(8).collect(),
             _ => given,
         };
-        if transcripts {
-            carry_transcript_into_reach(&self.store, session_id, &live, &worktree);
-        }
-        let id = self.spawn_resumed(&worktree, kind, session_id, name, notice.as_deref())?;
-        if orphan_record.is_some() {
+        self.resume_as_it_ran(
+            &worktree,
+            &live,
+            kind,
+            session_id,
+            name,
+            orphan_record.as_ref(),
+        )
+        .await
+    }
+
+    async fn reopen_owner(
+        self: &Arc<Self>,
+        kind: AgentKind,
+        session_id: &str,
+        worktree: &Worktree,
+    ) -> Result<Option<EntityId>> {
+        self.refuse_unresumable(kind, session_id).await?;
+        let Some(owner) = self.owning_agent(session_id)? else {
+            return Ok(None);
+        };
+        let id = self.resume_in_owner_row(owner, worktree)?;
+        self.retire_idle_host_terminals(session_id).await;
+        Ok(Some(EntityId::Agent(id)))
+    }
+
+    async fn resume_as_it_ran(
+        self: &Arc<Self>,
+        worktree: &Worktree,
+        live: &[Worktree],
+        kind: AgentKind,
+        session_id: &str,
+        name: String,
+        record: Option<&OrphanedSession>,
+    ) -> Result<EntityId> {
+        let (provider, backend) = crate::orphans::origin(record, kind, session_id);
+        let notice = record.and_then(|o| crate::orphans::resume_notice(o, worktree));
+        let id = match backend {
+            Backend::Chat => {
+                let provider = provider.unwrap_or_else(|| kind.as_str().into());
+                self.resume_in_chat(worktree, live, &provider, session_id, &name, notice)?
+            }
+            Backend::Terminal => {
+                let transcripts = agent::transcripts(kind);
+                if let Some(projects) =
+                    crate::orphans::claude_projects_dir().filter(|_| transcripts)
+                {
+                    if let Err(e) = carry_transcript_into_reach(
+                        &self.store,
+                        &projects,
+                        session_id,
+                        live,
+                        worktree,
+                    ) {
+                        tracing::warn!(error = %e, "transcript carry failed");
+                    }
+                }
+                let notice = notice.filter(|_| transcripts);
+                self.spawn_resumed(worktree, kind, session_id, name, notice.as_deref())?
+            }
+        };
+        if record.is_some() {
             if let Err(e) = self.store.set_orphan_resumed(session_id) {
                 tracing::warn!(error = %e, "stamping the resumed orphan failed");
             }
@@ -119,8 +162,58 @@ impl Daemon {
         Ok(EntityId::Agent(id))
     }
 
+    fn resume_in_chat(
+        self: &Arc<Self>,
+        worktree: &Worktree,
+        live: &[Worktree],
+        provider: &str,
+        session_id: &str,
+        name: &str,
+        notice: Option<String>,
+    ) -> Result<AgentId> {
+        let config = crate::config::Config::load().providers;
+        if providers::resolve(&config, provider).is_none() {
+            bail!(host_text!(
+                "daemon.sessionProfileGone",
+                "the profile this session ran in (`{id}`) is no longer set up in Berth, so the session was not resumed",
+                id = provider
+            ));
+        }
+        providers::ensure_git_scope(&config, provider, &worktree.path)?;
+        let _gate = ONE_CLI_PER_TRANSCRIPT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        self.refuse_if_an_agent_runs(session_id)?;
+        let mut history = self.orphaned_history(session_id)?;
+        if AgentKind::of_provider(provider) == AgentKind::Claude {
+            let missing = || {
+                host_text!(
+                    "daemon.sessionHistoryMissing",
+                    "Claude has no saved conversation for this session, so there is nothing to resume"
+                )
+            };
+            let projects = crate::orphans::projects_dir(Some(provider)).with_context(missing)?;
+            carry_transcript_into_reach(&self.store, &projects, session_id, live, worktree)?;
+            let transcript = crate::orphans::find_transcript_under(&projects, session_id)
+                .with_context(missing)?;
+            if history.is_empty() {
+                history = profile_copy::legacy_history(&transcript);
+            }
+        }
+        let id = self.open_chat_on(&worktree.id, name, provider, session_id, history)?;
+        if let Some(notice) = notice {
+            let (daemon, id) = (self.clone(), id.clone());
+            tokio::spawn(async move {
+                if let Err(error) = daemon.acp_instruct(&id, &notice).await {
+                    tracing::warn!(agent = %id, %error, "the resume notice failed");
+                }
+            });
+        }
+        Ok(id)
+    }
+
     async fn refuse_unresumable(&self, kind: AgentKind, session_id: &str) -> Result<()> {
-        if !self.cli_available_for_create(kind).await {
+        if kind != AgentKind::Acp && !self.cli_available_for_create(kind).await {
             bail!(cli_missing_message(kind));
         }
         self.refuse_if_an_agent_runs(session_id)?;
@@ -329,14 +422,13 @@ impl Daemon {
 
 fn carry_transcript_into_reach(
     store: &crate::store::Store,
+    projects: &Path,
     session_id: &str,
     live: &[Worktree],
     worktree: &Worktree,
-) {
+) -> std::io::Result<()> {
     let checkouts: Vec<PathBuf> = live.iter().map(|w| w.path.clone()).collect();
     let (checkouts, target) =
         crate::workspace_worktree::transcript_reach(store, worktree, checkouts);
-    if let Err(e) = crate::orphans::carry_transcript(session_id, &checkouts, &target) {
-        tracing::warn!(error = %e, "transcript carry failed");
-    }
+    crate::orphans::carry_transcript(projects, session_id, &checkouts, &target)
 }

@@ -523,6 +523,7 @@ type OrphanedSession = {
   transcript_bytes: number | null;
   live: boolean;
   from_transcript?: boolean;
+  acp_provider?: string | null;
 };
 type PrewarmInfo = { worktree: string; kind: AgentKind; model: string | null };
 type ModelTokens = { model: string; input: number; output: number; cache_read: number; cache_write_5m: number; cache_write_1h: number };

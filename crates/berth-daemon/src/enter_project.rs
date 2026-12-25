@@ -100,7 +100,10 @@ impl Daemon {
         };
         let (checkouts, to) =
             crate::workspace_worktree::transcript_reach(&self.store, target, checkouts);
-        if let Err(e) = crate::orphans::carry_transcript(session_id, &checkouts, &to) {
+        let Some(projects) = crate::orphans::projects_dir(agent.acp_provider.as_deref()) else {
+            return;
+        };
+        if let Err(e) = crate::orphans::carry_transcript(&projects, session_id, &checkouts, &to) {
             tracing::warn!(agent = %agent.id, error = %e, "transcript carry failed");
         }
     }

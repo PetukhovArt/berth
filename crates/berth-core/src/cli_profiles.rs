@@ -42,6 +42,18 @@ pub fn home(id: &str) -> Option<PathBuf> {
     })
 }
 
+pub fn named_homes(family: AgentKind) -> Vec<(String, PathBuf)> {
+    let root = crate::paths::data_dir().join(format!("{}-profiles", family.as_str()));
+    let Ok(entries) = fs::read_dir(root) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| Some((entry.file_name().into_string().ok()?, entry.path())))
+        .filter(|(id, _)| AgentKind::is_named_profile(id) && AgentKind::of_provider(id) == family)
+        .collect()
+}
+
 pub fn antigravity_data_dir(home: &Path) -> PathBuf {
     home.join(ANTIGRAVITY_DATA_DIR)
 }

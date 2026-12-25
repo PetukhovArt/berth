@@ -152,18 +152,21 @@ pub(crate) fn conversation_target(
             .with_context(|| format!("project `{query}` has no worktree"))?;
         return Ok((kind, worktree));
     }
+    let recorded = fallback
+        .berth_cwd
+        .and_then(|cwd| worktree_for_dir(worktrees, Path::new(cwd)));
     if let Some(cwd) = conversation.cwd.as_deref() {
-        let worktree = worktree_for_dir(worktrees, Path::new(cwd)).with_context(|| {
-            format!(
-                "conversation {} ran in {cwd}, which is in no Berth worktree; add its repo with `berth add <dir>`",
-                conversation.session
-            )
-        })?;
+        let worktree = worktree_for_dir(worktrees, Path::new(cwd))
+            .or(recorded)
+            .with_context(|| {
+                format!(
+                    "conversation {} ran in {cwd}, which is in no Berth worktree; pass --dir <dir> or --project <project>, or add its repo with `berth add <dir>`",
+                    conversation.session
+                )
+            })?;
         return Ok((kind, worktree.id.clone()));
     }
-    let worktree = fallback
-        .berth_cwd
-        .and_then(|cwd| worktree_for_dir(worktrees, Path::new(cwd)))
+    let worktree = recorded
         .map(|w| w.id.clone())
         .or_else(|| {
             fallback
@@ -199,11 +202,7 @@ async fn resume_conversation(
     let dir_path = dir.map(local_dir).transpose()?;
     let project_dir = project.and_then(|p| local_dir(p).ok());
     let conversation = pick_conversation(query, indexed_conversations(query)?)?;
-    let berth_cwd = conversation
-        .cwd
-        .is_none()
-        .then(|| berth_cwd_for_session(&conversation.session))
-        .flatten();
+    let berth_cwd = berth_cwd_for_session(&conversation.session);
     let caller_worktree = calling_session_worktree(&snapshot.agents);
     let current_dir = std::env::current_dir().ok();
     let fallback = FallbackContext {
@@ -314,11 +313,12 @@ pub(crate) async fn resume(
                 }
             }
         }
-        None => (
-            resume_conversation(&mut conn, query, &s, dir, project).await?,
-            Backend::Terminal,
-            true,
-        ),
+        None => {
+            let id = resume_conversation(&mut conn, query, &s, dir, project).await?;
+            let agents = snapshot(&mut connect_or_spawn().await?).await?.agents;
+            let backend = agents.iter().find(|a| a.id == id).map(|a| a.backend);
+            (id, backend.unwrap_or_default(), true)
+        }
     };
     let sent = match prompt {
         Some(prompt) => Some(deliver(&mut conn, &id, backend, booted, prompt).await?),
@@ -476,6 +476,19 @@ mod tests {
             target(&conversation("claude", Some("/no/such/repo")), &empty)
                 .unwrap()
                 .1,
+            WorktreeId("root".into())
+        );
+        let main_of_a_deleted_worktree = FallbackContext {
+            berth_cwd: Some("/no/such/repo"),
+            ..Default::default()
+        };
+        assert_eq!(
+            target(
+                &conversation("claude", Some("/no/such/repo-worktrees/gone")),
+                &main_of_a_deleted_worktree,
+            )
+            .unwrap()
+            .1,
             WorktreeId("root".into())
         );
         let err = target(&conversation("claude", Some("/elsewhere")), &empty)

@@ -56,7 +56,7 @@ export function projectResumeRows(projectId: string, entities: Entities, orphans
       title: item.from_transcript ? externalTitle || orphanTitle : orphanTitle || externalTitle,
       branch: branchOf(item.branch, item.worktree_path), model: null,
       updatedAt: Math.max(item.orphaned_at || item.created_at, session?.updated_at ?? 0), openAgent: null,
-      ownerWorktree: former?.ownerWorktree,
+      ownerWorktree: former?.ownerWorktree, provider: item.acp_provider ?? undefined,
     });
   }
   for (const agent of entities.agents.values()) {

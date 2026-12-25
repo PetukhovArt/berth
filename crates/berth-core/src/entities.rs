@@ -286,4 +286,8 @@ pub struct OrphanedSession {
     /// Whether this row was discovered on disk without a stored Berth name.
     #[serde(default)]
     pub from_transcript: bool,
+    #[serde(default)]
+    pub acp_provider: Option<String>,
+    #[serde(default)]
+    pub backend: Option<Backend>,
 }

@@ -17,7 +17,7 @@ mod mcp;
 #[cfg(test)]
 mod mock;
 mod persist;
-mod profile_copy;
+pub(crate) mod profile_copy;
 mod prompt;
 mod provider_notice;
 pub mod providers;

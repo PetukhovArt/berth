@@ -705,6 +705,16 @@ const MIGRATIONS: &[&str] = &[
         DELETE FROM acp_context WHERE agent_id = NEW.id;
       END;
     ",
+    "
+    ALTER TABLE orphaned_sessions ADD COLUMN acp_provider TEXT;
+    ALTER TABLE orphaned_sessions ADD COLUMN backend TEXT;
+    CREATE TABLE orphaned_acp_items (
+      session_id TEXT NOT NULL REFERENCES orphaned_sessions(session_id) ON DELETE CASCADE,
+      seq        INTEGER NOT NULL,
+      item       TEXT NOT NULL,
+      PRIMARY KEY (session_id, seq)
+    );
+    ",
 ];
 
 pub struct Store {
@@ -1779,17 +1789,48 @@ impl Store {
     /// reported cannot be resumed, so a row for it would only be a tombstone
     /// the user could click and get nothing from. Returns how many were kept.
     pub fn orphan_sessions_in_worktree(&self, worktree_id: &WorktreeId) -> Result<usize> {
-        let kept = self.conn.lock().unwrap().execute(
-            "INSERT OR REPLACE INTO orphaned_sessions
-               (session_id, project_id, kind, name, branch, worktree_path,
-                created_at, orphaned_at, resumed_at)
-             SELECT a.claude_session_id, w.project_id, a.kind, a.name, w.branch,
-                    w.path, a.created_at, ?2, 0
-             FROM agents a JOIN worktrees w ON w.id = a.worktree_id
-             WHERE a.worktree_id = ?1 AND a.claude_session_id IS NOT NULL",
-            params![worktree_id.as_str(), now_ms()],
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let live_row_last = tx
+            .prepare(
+                "SELECT id FROM agents WHERE worktree_id = ?1 AND claude_session_id IS NOT NULL
+                 ORDER BY archived DESC, status_changed_at",
+            )?
+            .query_map([worktree_id.as_str()], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for id in &live_row_last {
+            tx.execute(
+                "INSERT OR REPLACE INTO orphaned_sessions
+                   (session_id, project_id, kind, name, branch, worktree_path,
+                    created_at, orphaned_at, resumed_at, acp_provider, backend)
+                 SELECT a.claude_session_id, w.project_id, a.kind, a.name, w.branch,
+                        w.path, a.created_at, ?2, 0, a.acp_provider,
+                        COALESCE(a.backend, CASE a.kind WHEN 'acp' THEN 'chat' ELSE 'terminal' END)
+                 FROM agents a JOIN worktrees w ON w.id = a.worktree_id
+                 WHERE a.id = ?1",
+                params![id, now_ms()],
+            )?;
+            tx.execute(
+                "INSERT INTO orphaned_acp_items (session_id, seq, item)
+                 SELECT a.claude_session_id, i.seq, i.item
+                 FROM acp_items i JOIN agents a ON a.id = i.agent_id
+                 WHERE a.id = ?1",
+                [id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(live_row_last.len())
+    }
+
+    pub fn orphaned_acp_items(&self, session_id: &str) -> Result<Vec<(u64, String)>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT seq, item FROM orphaned_acp_items WHERE session_id = ?1 ORDER BY seq",
         )?;
-        Ok(kept)
+        let rows = stmt.query_map([session_id], |r| {
+            Ok((r.get::<_, i64>(0)? as u64, r.get(1)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The project's ORPHANED SESSIONS, newest first. `transcript_bytes` is
@@ -1821,9 +1862,14 @@ impl Store {
     /// the conversation and fall back to a cold start, and a row already
     /// deleted by then would make that loss permanent and unrepeatable.
     pub fn set_orphan_resumed(&self, session_id: &str) -> Result<()> {
-        self.conn.lock().unwrap().execute(
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
             "UPDATE orphaned_sessions SET resumed_at = ?2 WHERE session_id = ?1",
             params![session_id, now_ms()],
+        )?;
+        conn.execute(
+            "DELETE FROM orphaned_acp_items WHERE session_id = ?1",
+            [session_id],
         )?;
         Ok(())
     }
@@ -2071,7 +2117,8 @@ const AGENT_COLUMNS: &str = "id, worktree_id, name, status, archived, kind, \
                              (SELECT stage FROM agent_roles WHERE agent_id = agents.id)";
 const TERMINAL_COLUMNS: &str = "id, worktree_id, name, sort_order, session_id";
 const ORPHAN_COLUMNS: &str =
-    "session_id, project_id, kind, name, branch, worktree_path,      created_at, orphaned_at";
+    "session_id, project_id, kind, name, branch, worktree_path, created_at, orphaned_at, \
+     acp_provider, backend";
 
 fn row_to_workspace(r: &rusqlite::Row) -> rusqlite::Result<Workspace> {
     Ok(Workspace {
@@ -2153,10 +2200,13 @@ fn row_to_terminal(r: &rusqlite::Row) -> rusqlite::Result<TerminalTab> {
 /// the conversation is disk state, filled in by the orphan scan after the
 /// read, the way the registry fills in an Agent's `alive`.
 fn row_to_orphan(r: &rusqlite::Row) -> rusqlite::Result<OrphanedSession> {
+    let column_kind = AgentKind::parse(&r.get::<_, String>(2)?).unwrap_or_default();
+    let acp_provider: Option<String> = r.get(8)?;
+    let backend: Option<String> = r.get(9)?;
     Ok(OrphanedSession {
         session_id: r.get(0)?,
         project_id: ProjectId(r.get(1)?),
-        kind: AgentKind::parse(&r.get::<_, String>(2)?).unwrap_or_default(),
+        kind: column_kind.of_chat_row(acp_provider.as_deref()),
         name: r.get(3)?,
         branch: r.get(4)?,
         worktree_path: PathBuf::from(r.get::<_, String>(5)?),
@@ -2165,6 +2215,8 @@ fn row_to_orphan(r: &rusqlite::Row) -> rusqlite::Result<OrphanedSession> {
         transcript_bytes: None,
         live: false,
         from_transcript: false,
+        acp_provider,
+        backend: backend.as_deref().and_then(Backend::parse),
     })
 }
 
@@ -3225,6 +3277,60 @@ mod tests {
             .load_orphaned_sessions(&project_id)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn migration_orphan_profile_keeps_old_rows_and_records_new_ones() {
+        const PROFILE: &str = "claude-profile-01arz3ndektsv4rrffq69g5fav";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("berth.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            let before = MIGRATIONS
+                .iter()
+                .position(|m| m.contains("orphaned_acp_items"))
+                .unwrap();
+            for (i, migration) in MIGRATIONS.iter().take(before).enumerate() {
+                conn.execute_batch(&format!(
+                    "BEGIN; {migration}; PRAGMA user_version = {}; COMMIT;",
+                    i + 1
+                ))
+                .unwrap();
+            }
+            conn.execute_batch(
+                "INSERT INTO projects (id, name, repo_path, sort_order, created_at, workspace_id)
+                   VALUES ('p1', 'p', '/tmp/p', 0, 0, 'default');
+                 INSERT INTO worktrees (id, project_id, path, branch, is_main, sort_order, created_at, pinned)
+                   VALUES ('w1', 'p1', '/tmp/p-worktrees/feat', 'feat', 0, 0, 0, 0);
+                 INSERT INTO orphaned_sessions
+                   (session_id, project_id, kind, name, branch, worktree_path, created_at, orphaned_at)
+                   VALUES ('old', 'p1', 'claude', 'before', 'b', '/tmp/gone', 0, 1);",
+            )
+            .unwrap();
+        }
+
+        let store = Store::open(&path).unwrap();
+        let old = store.get_orphaned_session("old").unwrap().unwrap();
+        assert_eq!((old.acp_provider, old.backend), (None, None));
+
+        let (agent, worktree) = (AgentId("a1".into()), WorktreeId("w1".into()));
+        store
+            .insert_acp_agent(&agent, &worktree, "chat", PROFILE, false, None)
+            .unwrap();
+        store.set_agent_session_id(&agent, Some("new")).unwrap();
+        store.put_acp_item(&agent, 1, "\"first\"", 10).unwrap();
+        store.orphan_sessions_in_worktree(&worktree).unwrap();
+        store.put_acp_item(&agent, 2, "\"second\"", 10).unwrap();
+        store.orphan_sessions_in_worktree(&worktree).unwrap();
+        store.delete_worktree(&worktree).unwrap();
+
+        let new = store.get_orphaned_session("new").unwrap().unwrap();
+        assert_eq!(new.acp_provider.as_deref(), Some(PROFILE));
+        assert_eq!(new.backend, Some(Backend::Chat));
+        assert_eq!(
+            store.orphaned_acp_items("new").unwrap(),
+            [(1, "\"first\"".to_string()), (2, "\"second\"".to_string())]
+        );
     }
 
     /// Resuming stamps the row instead of removing it: the spawn can still

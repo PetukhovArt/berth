@@ -13,7 +13,9 @@
 //! by CLI session id, with the store row winning any field both can answer.
 
 use anyhow::Result;
-use berth_core::{paths, OrphanedSession, Project, Worktree};
+use berth_core::{
+    claude_profiles, cli_profiles, paths, AgentKind, Backend, OrphanedSession, Project, Worktree,
+};
 use berth_transcripts::transcript::{head_of, read_tail_facts, title_of, Harness};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -35,10 +37,18 @@ pub fn list(
     include_live: bool,
 ) -> Result<Vec<OrphanedSession>> {
     let stored = store.load_orphaned_sessions(&project.id)?;
-    let scanned = match claude_projects_dir() {
+    let mut scanned = match claude_projects_dir() {
         Some(root) => scan_claude_transcripts(&root, project, live_worktrees),
         None => Vec::new(),
     };
+    for (profile, home) in cli_profiles::named_homes(AgentKind::Claude) {
+        let found = scan_claude_transcripts(&home.join("projects"), project, live_worktrees);
+        scanned.extend(found.into_iter().map(|session| OrphanedSession {
+            acp_provider: Some(profile.clone()),
+            backend: Some(Backend::Chat),
+            ..session
+        }));
+    }
     let mut merged = merge(stored, scanned);
     if !include_live {
         merged.retain(|s| !s.live);
@@ -65,6 +75,10 @@ fn merge(mut stored: Vec<OrphanedSession>, scanned: Vec<OrphanedSession>) -> Vec
             // checkout can exist again by now (a worktree re-created at the
             // same path), and the scan is the side that looked.
             Some(&i) => {
+                if stored[i].backend.is_none() && stored[i].transcript_bytes.is_none() {
+                    stored[i].acp_provider = found.acp_provider;
+                    stored[i].backend = found.backend;
+                }
                 stored[i].transcript_bytes = found.transcript_bytes;
                 stored[i].live = found.live;
             }
@@ -129,6 +143,52 @@ pub(crate) fn claude_projects_dir() -> Option<PathBuf> {
     }
 }
 
+pub(crate) fn projects_dir(provider: Option<&str>) -> Option<PathBuf> {
+    provider
+        .and_then(claude_profiles::config_dir)
+        .map(|home| home.join("projects"))
+        .or_else(claude_projects_dir)
+}
+
+pub(crate) fn origin(
+    record: Option<&OrphanedSession>,
+    kind: AgentKind,
+    session_id: &str,
+) -> (Option<String>, Backend) {
+    if let Some((record, backend)) = record.and_then(|r| Some((r, r.backend?))) {
+        return (record.acp_provider.clone(), backend);
+    }
+    match named_profile_holding(kind, session_id) {
+        Some(profile) => (Some(profile), Backend::Chat),
+        None => (None, Backend::Terminal),
+    }
+}
+
+fn named_profile_holding(kind: AgentKind, session_id: &str) -> Option<String> {
+    if !names_one_file(session_id)
+        || (kind == AgentKind::Claude && find_transcript(session_id).is_some())
+    {
+        return None;
+    }
+    let holds = |home: &Path| match kind {
+        AgentKind::Claude => find_transcript_under(&home.join("projects"), session_id).is_some(),
+        AgentKind::Grok => std::fs::read_dir(home.join("sessions")).is_ok_and(|folders| {
+            folders
+                .flatten()
+                .any(|folder| folder.path().join(session_id).is_dir())
+        }),
+        AgentKind::Antigravity => {
+            let data = cli_profiles::antigravity_data_dir(home);
+            crate::agent::antigravity::session::find_in(&data, session_id).is_some()
+        }
+        _ => false,
+    };
+    cli_profiles::named_homes(kind)
+        .into_iter()
+        .find(|(_, home)| holds(home))
+        .map(|(profile, _)| profile)
+}
+
 /// Claude Code's name for the directory of a given working directory: every
 /// character that is not a letter, a digit or a dash becomes a dash, so
 /// `D:\repo\wt` becomes `D--repo-wt`.
@@ -183,11 +243,12 @@ pub(crate) fn find_transcript_under(root: &Path, session_id: &str) -> Option<Pat
 /// never in another repo's, so a session relocated across projects has to
 /// bring its conversation along. Only call this with the CLI stopped.
 pub(crate) fn carry_transcript(
+    projects: &Path,
     session_id: &str,
     checkouts: &[PathBuf],
     target: &Path,
 ) -> std::io::Result<()> {
-    let Some(source) = find_transcript(session_id) else {
+    let Some(source) = find_transcript_under(projects, session_id) else {
         return Ok(());
     };
     let Some(source_dir) = source.parent() else {
@@ -199,10 +260,7 @@ pub(crate) fn carry_transcript(
     if reachable {
         return Ok(());
     }
-    let Some(root) = claude_projects_dir() else {
-        return Ok(());
-    };
-    let target_dir = root.join(slug(&paths::canonical_or_raw(target)));
+    let target_dir = projects.join(slug(&paths::canonical_or_raw(target)));
     std::fs::create_dir_all(&target_dir)?;
     std::fs::rename(&source, target_dir.join(format!("{session_id}.jsonl")))?;
     let extras = source_dir.join(session_id);
@@ -324,6 +382,8 @@ fn scan_claude_transcripts(
                 orphaned_at: modified_ms(&meta),
                 transcript_bytes: Some(meta.len()),
                 live: is_live,
+                acp_provider: None,
+                backend: None,
             });
         }
     }
@@ -666,6 +726,8 @@ mod tests {
             orphaned_at,
             transcript_bytes: None,
             live: false,
+            acp_provider: None,
+            backend: None,
         }
     }
 

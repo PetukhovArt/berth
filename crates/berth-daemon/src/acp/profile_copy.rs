@@ -2,7 +2,9 @@ use super::providers;
 use crate::{not_found, orphans, registry::Daemon};
 use anyhow::{ensure, Context, Result};
 use berth_core::acp::{AcpItem, AcpItemAt};
-use berth_core::{claude_profiles, claude_store, host_text, paths, AgentId, EntityId, WorktreeId};
+use berth_core::{
+    claude_profiles, claude_store, host_text, paths, AgentId, AgentKind, EntityId, WorktreeId,
+};
 use berth_transcripts::transcript::{read_transcript_file, Harness, Role};
 use serde_json::Value;
 use std::fs::{self, File};
@@ -44,7 +46,7 @@ impl Daemon {
         let mut source = None;
         for id in self.store.agent_ids_by_session_id(session)? {
             if let Some(agent) = self.store.get_agent(&id)? {
-                if agent.kind == berth_core::AgentKind::of_provider(PERSONAL) {
+                if agent.kind == AgentKind::Claude {
                     source = Some(agent);
                     break;
                 }
@@ -77,12 +79,9 @@ impl Daemon {
             (profile, origin, self.acp_transcript(&source.id, 0)?)
         } else {
             let (project, worktrees) = self.project_with_worktrees(&worktree.project_id)?;
-            let found = orphans::list(&self.store, &project, &worktrees, false)?
+            let found = orphans::list(&self.store, &project, &worktrees, true)?
                 .into_iter()
-                .find(|row| {
-                    row.session_id == session
-                        && row.kind == berth_core::AgentKind::of_provider(PERSONAL)
-                })
+                .find(|row| row.session_id == session && row.kind == AgentKind::Claude)
                 .context(host_text!(
                     "daemon.claudeCopyHistoryMissing",
                     "no Claude history found to copy"
@@ -91,7 +90,9 @@ impl Daemon {
                 .into_iter()
                 .find(|row| row.path == found.worktree_path)
                 .unwrap_or(worktree);
-            (PERSONAL.into(), origin, Vec::new())
+            let (profile, _) = orphans::origin(Some(&found), found.kind, session);
+            let profile = profile.unwrap_or_else(|| PERSONAL.into());
+            (profile, origin, self.orphaned_history(session)?)
         };
         ensure!(
             source_profile != target
@@ -102,8 +103,15 @@ impl Daemon {
             )
         );
         providers::ensure_git_scope(&config.providers, target, &destination.path)?;
-        let source_root = project_history(&source_profile)?;
-        let target_root = project_history(target)?;
+        let history_missing = || {
+            host_text!(
+                "daemon.claudeCopyHistoryMissing",
+                "no Claude history found to copy"
+            )
+        };
+        let source_root =
+            orphans::projects_dir(Some(&source_profile)).with_context(history_missing)?;
+        let target_root = orphans::projects_dir(Some(target)).with_context(history_missing)?;
         let cwd = crate::workspace_worktree::launch_dir(&self.store, &destination);
         let copied_session = claude_store::new_session_id();
         let from = session.to_owned();
@@ -116,18 +124,45 @@ impl Daemon {
         if history.is_empty() {
             history = legacy_history(&copied);
         }
-        let id = AgentId::generate();
         let name = crate::registry::sanitize_title(title);
         let name = if name.is_empty() {
             provider.name
         } else {
             format!("{name} · {}", provider.name)
         };
+        self.open_chat_on(&destination.id, &name, target, &copied_session, history)
+            .map(EntityId::Agent)
+            .inspect_err(|_| {
+                let _ = fs::remove_file(copied);
+            })
+    }
+
+    pub(crate) fn orphaned_history(&self, session: &str) -> Result<Vec<AcpItemAt>> {
+        self.store
+            .orphaned_acp_items(session)?
+            .into_iter()
+            .map(|(seq, item)| {
+                Ok(AcpItemAt {
+                    seq,
+                    item: serde_json::from_str(&item)?,
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) fn open_chat_on(
+        self: &Arc<Self>,
+        worktree: &WorktreeId,
+        name: &str,
+        provider: &str,
+        session: &str,
+        history: Vec<AcpItemAt>,
+    ) -> Result<AgentId> {
+        let id = AgentId::generate();
         let result = (|| {
             self.store
-                .insert_acp_agent(&id, &destination.id, &name, target, false, None)?;
-            self.store
-                .set_agent_session_id(&id, Some(&copied_session))?;
+                .insert_acp_agent(&id, worktree, name, provider, false, None)?;
+            self.store.set_agent_session_id(&id, Some(session))?;
             for mut row in history {
                 if let AcpItem::User {
                     rewind: Some(point),
@@ -143,20 +178,15 @@ impl Daemon {
                     u64::MAX,
                 )?;
             }
-            self.restore_acp_agent(&id)?;
-            Ok(EntityId::Agent(id.clone()))
+            self.restore_acp_agent(&id)
         })();
-        if result.is_err() {
-            let _ = self.store.delete_acp_items_from(&id, 0);
-            let _ = self.store.delete_agent(&id);
-            let _ = fs::remove_file(copied);
-        }
-        result
+        self.rollback_agent_on_spawn_error(&id, result)?;
+        Ok(id)
     }
 }
 
-fn legacy_history(path: &Path) -> Vec<AcpItemAt> {
-    read_transcript_file(Harness::Claude, path, None, None)
+pub(crate) fn legacy_history(path: &Path) -> Vec<AcpItemAt> {
+    read_transcript_file(Harness::Claude, path, Some(u32::MAX), None)
         .unwrap_or_default()
         .into_iter()
         .filter(|message| message.tool.is_none() && !message.text.is_empty())
@@ -173,16 +203,6 @@ fn legacy_history(path: &Path) -> Vec<AcpItemAt> {
             },
         })
         .collect()
-}
-
-fn project_history(profile: &str) -> Result<PathBuf> {
-    claude_profiles::config_dir(profile)
-        .map(|dir| dir.join("projects"))
-        .or_else(orphans::claude_projects_dir)
-        .context(host_text!(
-            "daemon.claudeCopyHistoryMissing",
-            "no Claude history found to copy"
-        ))
 }
 
 fn copy_history(

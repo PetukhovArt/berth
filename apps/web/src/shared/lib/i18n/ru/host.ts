@@ -344,6 +344,8 @@ export const host = {
     ruleNeedsTeamHub: 'team hub не задан: сначала войдите в него через `berth hub`',
     ruleNotWaiting: 'у правила {rule} нет версии, которая ждёт подтверждения',
     sessionGone: 'этой сессии больше нет в записях',
+    sessionHistoryMissing: 'у Claude нет сохранённого разговора этой сессии, возобновлять нечего',
+    sessionProfileGone: 'профиль этой сессии (`{id}`) больше не настроен в Berth, поэтому сессия не возобновлена',
     setupOneLine: 'команда настройки должна быть в одну строку',
     setupTooLong: 'команда настройки длиннее {max} байт',
     severalCalled: 'с именем {who} несколько участников, укажите одного по id: {ids}',

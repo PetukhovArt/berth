@@ -782,6 +782,9 @@ Search has indexed, comes back as a new session in the worktree that holds the f
 Continue in Berth does; when the index has no folder for it, `resume` looks up the session in
 Berth's database, then falls back to the calling session's worktree or the current directory, or
 uses `--dir <dir>` or `--project <project>` when given. With no matching worktree the command fails.
+A session whose worktree was deleted comes back in the project's main checkout, or in the worktree
+that `--dir` names, as the chat or terminal it was and in the same named profile. When that profile is
+no longer set up or not allowed for the repository, the command fails instead of using another one.
 A name or prefix that matches several sessions or conversations fails and lists them. A running
 session is not restarted. With a prompt, `resume` types it into the session as its next prompt, a
 few seconds after a restart so the agent is ready for it. It returns

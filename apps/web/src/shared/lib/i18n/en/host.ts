@@ -344,6 +344,8 @@ export const host = {
     ruleNeedsTeamHub: 'no team hub is set: sign in to one with `berth hub` first',
     ruleNotWaiting: 'no version of rule {rule} waits for approval',
     sessionGone: 'that session is not on record any more',
+    sessionHistoryMissing: 'Claude has no saved conversation for this session, so there is nothing to resume',
+    sessionProfileGone: 'the profile this session ran in (`{id}`) is no longer set up in Berth, so the session was not resumed',
     setupOneLine: 'Setup command must be one line',
     setupTooLong: 'Setup command is longer than {max} bytes',
     severalCalled: 'several members are called {who}, name one by id: {ids}',

@@ -67,6 +67,7 @@
 - Changed Antigravity chat controls to show the tightest limit from each group in one compact button
 - Changed the session switcher to match the command palette and search in size, position, backdrop and animation.
 - Changed form labels, cards, popover buttons, icon buttons, empty states and truncated text to follow one shared style across Settings and session popovers.
+- Fixed sessions of named Claude, Codex, Grok and Antigravity profiles losing their profile, chat view and history when resumed or copied after their Worktree was deleted, and added conversations of named profiles to Search.
 - Fixed long agent answers being cut off in chat behind `Show full content`, which showed them as raw markdown.
 - Fixed Claude Default model labels to show the resolved model name, unified xHigh casing across pickers, and fixed mobile effort picker accessibility.
 - Fixed session header actions across desktop and narrow layouts, collapsible thinking blocks, desktop Ctrl+Space chord hints, inline TurnFiles, history header/inspector, duplicate WorktreeChanges controls, and DockTab focus.
