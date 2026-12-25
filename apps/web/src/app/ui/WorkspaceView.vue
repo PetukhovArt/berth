@@ -218,27 +218,38 @@ watch(
   grid-template-columns: minmax(0, 1fr);
 }
 
+.body > .pane {
+  --vr-glow-1: 48% 48%;
+  --vr-glow-2: 50% 52%;
+  --vr-glow-3: 48% 48%;
+  --vr-glow-4: 44% 44%;
+}
+
 .body[data-mobile='true'] > .pane {
+  --vr-glow-1: 340px 320px;
+  --vr-glow-2: 360px 340px;
+  --vr-glow-3: 340px 320px;
+  --vr-glow-4: 300px 280px;
   padding-bottom: clamp(0px, calc(var(--vr-app-height, 100dvh) + var(--vr-safe-bottom) - 100dvh), var(--vr-safe-bottom));
   transition: filter var(--vr-motion-slow) var(--vr-motion-ease-emphasized), transform var(--vr-motion-slow) var(--vr-motion-ease-emphasized);
 }
 
-:root:not([data-custom-palette]):not([data-vr-mobile-gradient='off']) .body[data-mobile='true'] > .pane {
+:root:not([data-vr-mobile-gradient='off']) .body > .pane {
   background:
-    radial-gradient(340px 320px at 82% 18%, var(--vr-mobile-glow-cyan), transparent 72%),
-    radial-gradient(360px 340px at 16% 44%, var(--vr-mobile-glow-emerald), transparent 72%),
-    radial-gradient(340px 320px at 78% 72%, var(--vr-mobile-glow-indigo), transparent 72%),
-    radial-gradient(300px 280px at 24% 86%, var(--vr-mobile-glow-amber), transparent 72%),
-    var(--vr-mobile-canvas);
+    radial-gradient(var(--vr-glow-1) at 82% 18%, var(--vr-mobile-glow-cyan), transparent 72%),
+    radial-gradient(var(--vr-glow-2) at 16% 44%, var(--vr-mobile-glow-emerald), transparent 72%),
+    radial-gradient(var(--vr-glow-3) at 78% 72%, var(--vr-mobile-glow-indigo), transparent 72%),
+    radial-gradient(var(--vr-glow-4) at 24% 86%, var(--vr-mobile-glow-amber), transparent 72%),
+    var(--vr-theme-chat-bg, var(--vr-mobile-canvas));
 }
 
-:root:not([data-custom-palette])[data-vr-mobile-gradient='vivid'] .body[data-mobile='true'] > .pane {
+:root[data-vr-mobile-gradient='vivid'] .body > .pane {
   background:
-    radial-gradient(340px 320px at 82% 18%, var(--vr-mobile-glow-cyan-vivid), transparent 72%),
-    radial-gradient(360px 340px at 16% 44%, var(--vr-mobile-glow-emerald-vivid), transparent 72%),
-    radial-gradient(340px 320px at 78% 72%, var(--vr-mobile-glow-indigo-vivid), transparent 72%),
-    radial-gradient(300px 280px at 24% 86%, var(--vr-mobile-glow-amber-vivid), transparent 72%),
-    var(--vr-mobile-canvas);
+    radial-gradient(var(--vr-glow-1) at 82% 18%, var(--vr-mobile-glow-cyan-vivid), transparent 72%),
+    radial-gradient(var(--vr-glow-2) at 16% 44%, var(--vr-mobile-glow-emerald-vivid), transparent 72%),
+    radial-gradient(var(--vr-glow-3) at 78% 72%, var(--vr-mobile-glow-indigo-vivid), transparent 72%),
+    radial-gradient(var(--vr-glow-4) at 24% 86%, var(--vr-mobile-glow-amber-vivid), transparent 72%),
+    var(--vr-theme-chat-bg, var(--vr-mobile-canvas));
 }
 
 :root.vr-dark .body[data-mobile='true'][data-drawer-open] > .pane {

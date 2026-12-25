@@ -199,8 +199,12 @@ export function useLaunchChoices(provider: MaybeRefOrGetter<string | null>, fall
     return (id ? STATIC_EFFORTS[id] : undefined) ?? GENERIC_EFFORTS;
   });
   const defaultModel = computed(() => known.value?.defaultModel?.trim() || null);
+  function isOrchestratorModel(value: string, label?: string): boolean {
+    return `${value} ${label ?? ''}`.toLowerCase().split(/[^a-z0-9]+/).includes('orchestrator');
+  }
   function knownEffortsFor(model: string | null): string[] | null {
     const chosen = model ? models.value.find((entry) => entry.value === model) : null;
+    if (chosen && isOrchestratorModel(chosen.value, chosen.label) && !chosen.efforts.length) return [];
     const listed = model ? chosen?.efforts : known.value?.defaultEfforts;
     return listed?.length ? listed : null;
   }

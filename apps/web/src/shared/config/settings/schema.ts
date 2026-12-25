@@ -174,7 +174,7 @@ export const SETTINGS = {
     description: 'settings.def.mobileGradient.description',
     category: 'appearance',
     scope: 'client',
-    synonyms: 'gradient glow background mobile blur градиент фон свечение мобильный',
+    synonyms: 'gradient glow background desktop mobile blur градиент фон свечение десктоп мобильный',
     options: [
       { value: 'soft', label: 'settings.def.mobileGradient.soft' },
       { value: 'vivid', label: 'settings.def.mobileGradient.vivid' },

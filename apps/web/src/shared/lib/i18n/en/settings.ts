@@ -331,8 +331,8 @@ export const settings = {
       description: 'Smooth transitions between views and animated lists. Turn off to reduce motion.',
     },
     mobileGradient: {
-      label: 'Mobile background gradient',
-      description: 'Ambient color glow behind mobile chats and the frosted navigation drawer. Disabled automatically when a custom palette is active.',
+      label: 'Background gradient',
+      description: 'Ambient color glow behind chats and the workspace area (plus the frosted navigation drawer on mobile), layered over the active theme.',
       soft: 'Soft',
       vivid: 'Vivid',
       off: 'Off',

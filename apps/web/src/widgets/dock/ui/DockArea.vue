@@ -128,7 +128,8 @@ onBeforeUnmount(() => {
   align-items: center;
 }
 
-:root[data-vr-viewport='phone'] .dock :deep(.dockview-theme-light) {
+:root[data-vr-viewport='phone'] .dock :deep(.dockview-theme-light),
+:root:not([data-vr-mobile-gradient='off']) .dock :deep(.dockview-theme-light) {
   --dv-group-view-background-color: transparent;
 }
 

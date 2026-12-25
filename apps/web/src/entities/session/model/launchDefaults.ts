@@ -20,7 +20,9 @@ const optional = (value: string | null | undefined) => value?.trim() || null;
 
 function compatibleEffort(value: string | null | undefined, choices: readonly string[] | null | undefined): string | null {
   const effort = optional(value);
-  if (!effort || !choices?.length || choices.includes(effort)) return effort;
+  if (!effort || !choices) return effort;
+  if (!choices.length) return null;
+  if (choices.includes(effort)) return effort;
   const matches = [...new Set(choices.filter((choice) => choice.toLowerCase() === effort.toLowerCase()))];
   return matches.length === 1 ? matches[0] ?? null : null;
 }

@@ -603,7 +603,7 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `app.externalEditor` | `system` | App | Windows editor for local links and files opened outside Berth. Choose `notepad++` to open a file at the line and column in its link. |
 | `app.openLinks` | `berth` | App | where local Markdown and HTML links from chats open: `berth` shows them in a Berth panel (HTML loads its sibling styles, scripts and images), `system` sends every local file to the system app or `app.externalEditor`. The phone and remote web clients always use Berth for these files. |
 | `ui.animations` | `true` | Appearance | smooth transitions between views and animated lists |
-| `ui.mobile_gradient` | `soft` | Appearance | ambient background gradient behind mobile chats and frosted drawer: `soft`, `vivid` or `off` (disabled when a custom palette is active) |
+| `ui.mobile_gradient` | `soft` | Appearance | ambient background gradient behind chats and the workspace area (and the frosted navigation drawer on mobile), layered over the active theme: `soft`, `vivid` or `off` |
 | `ui.statusAnimation` | `ripple` | Appearance | how a session shows its status in the tree and on its tab: `ripple`, `blink` or `row`; needs `ui.animations` |
 | `workbench.tabs` | `scroll` | Appearance | `scroll` keeps one line of tabs per panel that scrolls sideways, `wrap` uses several lines, `projects` one compact line per project |
 | `window.closeToTray` | `false` | App | closing the window hides Berth to the tray instead of quitting |

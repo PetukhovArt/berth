@@ -997,7 +997,7 @@ onBeforeUnmount(() => {
   --rc-chat-code-text: var(--vr-theme-code-text);
 }
 
-:root[data-vr-viewport='phone']:not([data-custom-palette]) .conversation {
+:root:not([data-vr-mobile-gradient='off']) .conversation {
   background: transparent;
 }
 

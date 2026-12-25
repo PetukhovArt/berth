@@ -72,7 +72,7 @@ const tooltip = computed(() => {
 .context-trigger .ring {
   width: 14px;
   color: var(--vr-color-focus);
-  background: conic-gradient(currentColor var(--context-fill), color-mix(in srgb, currentColor 30%, var(--vr-color-border-strong)) 0);
+  background: conic-gradient(currentColor var(--context-fill), color-mix(in srgb, currentColor 55%, var(--vr-color-text-muted)) 0);
 }
 .context-trigger[data-tone] .ring { color: inherit; }
 .context-trigger[data-unknown] .ring { background: none; mask: none; border: 1px dashed var(--vr-color-text-subtle); box-sizing: border-box; }

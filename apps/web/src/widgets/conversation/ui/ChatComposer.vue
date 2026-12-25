@@ -1420,9 +1420,16 @@ onDeactivated(() => {
   display: flex;
   flex-direction: column;
   --vr-composer-foreground: var(--vr-theme-chat-text, var(--vr-color-text));
+  --p-button-text-secondary-color: var(--vr-theme-muted-text, var(--vr-color-text-muted));
+  --p-button-text-secondary-hover-background: color-mix(in srgb, var(--vr-composer-foreground) 10%, transparent);
+  --p-button-text-secondary-active-background: color-mix(in srgb, var(--vr-composer-foreground) 16%, transparent);
   background: var(--vr-theme-composer, var(--vr-color-surface));
   border: 1px solid var(--vr-theme-border, var(--vr-color-border-strong));
   border-radius: var(--vr-radius-2xl);
+}
+
+.box :is(.attach, .talk, .more):not(:disabled):is(:hover, :active) {
+  --p-button-text-secondary-color: var(--vr-composer-foreground);
 }
 
 .resize-edge {
@@ -1727,6 +1734,12 @@ onDeactivated(() => {
   background: var(--vr-color-text);
   border-color: transparent;
 }
+.composer:not([data-phone]) [data-testid='chat-send']:disabled {
+  color: var(--vr-theme-muted-text, var(--vr-color-text-muted));
+  background: color-mix(in srgb, var(--vr-composer-foreground) 10%, var(--vr-theme-composer, var(--vr-color-surface)));
+  border-color: color-mix(in srgb, var(--vr-composer-foreground) 24%, transparent);
+  opacity: 1;
+}
 .composer[data-phone] .speech-actions { display: contents; }
 .tools-panel .attach, .tools-panel .speech-actions { grid-column: 1 / -1; justify-self: start; }
 .tools-panel .speech-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--vr-space-1); }
@@ -1754,7 +1767,7 @@ onDeactivated(() => {
   margin-inline-start: auto;
 }
 .telemetry .quota-slot { display: contents; }
-.telemetry[data-context] :deep(.quota) { padding-inline-start: var(--vr-space-1); border-inline-start: 1px solid var(--vr-color-border); }
+.telemetry[data-context] :deep(.quota) { padding-inline-start: var(--vr-space-1); border-inline-start: 1px solid color-mix(in srgb, var(--vr-composer-foreground) 24%, transparent); }
 @container voice-composer (width < 420px) {
   .telemetry :deep([data-testid='composer-context']) { gap: 0; padding-inline: 3px; }
   .telemetry :deep([data-testid='composer-context'] > strong) { display: none; }
@@ -1865,7 +1878,7 @@ onDeactivated(() => {
 }
 
 .talk.blocked {
-  opacity: 0.5;
+  opacity: 0.78;
 }
 
 .talk[aria-pressed='true'] {

@@ -43,6 +43,12 @@ impl Daemon {
                 ("effort", OptionCategory::ThoughtLevel, launch.effort),
             ] {
                 let Some(value) = value else { continue };
+                if !strict
+                    && category == OptionCategory::ThoughtLevel
+                    && daemon.skips_thought_level(&id).await
+                {
+                    continue;
+                }
                 if daemon
                     .acp_set_category(&id, category, &value)
                     .await
@@ -71,6 +77,27 @@ impl Daemon {
                 }
             }
         });
+    }
+
+    async fn skips_thought_level(self: &Arc<Self>, id: &AgentId) -> bool {
+        let Ok(live) = self.acp_ensure(id) else {
+            return false;
+        };
+        if live.session_id().await.is_err() {
+            return false;
+        }
+        let guard = live.state.lock().unwrap();
+        if guard
+            .options
+            .iter()
+            .any(|option| option.category == OptionCategory::ThoughtLevel)
+        {
+            return false;
+        }
+        guard.options.iter().any(|option| {
+            option.category == OptionCategory::Model
+                && option.current.to_ascii_lowercase().contains("orchestrator")
+        })
     }
 
     async fn acp_set_category(
