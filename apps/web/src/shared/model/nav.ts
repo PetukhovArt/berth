@@ -87,9 +87,31 @@ export function resolveSettingsHash(rawHash: string, includeDesktopOnly = true):
   return { category: owner, section: stripped };
 }
 
-export function navigate(next: View): Promise<void> {
-  if (view.value.kind === 'settings' && next.kind !== 'settings' && typeof window !== 'undefined' && resolveSettingsHash(window.location.hash)) {
-    window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}`);
+const SETTINGS_HISTORY_KEY = 'berthView';
+let historyBound = false;
+
+function ensureHistoryListener(): void {
+  if (historyBound || typeof window === 'undefined') return;
+  historyBound = true;
+  window.addEventListener('popstate', (event) => {
+    if (view.value.kind !== 'settings') return;
+    if ((event.state as Record<string, unknown> | null)?.[SETTINGS_HISTORY_KEY] === 'settings') return;
+    void leaveSettings(true);
+  });
+}
+
+export function navigate(next: View, fromPopstate = false): Promise<void> {
+  if (typeof window !== 'undefined') {
+    ensureHistoryListener();
+    if (next.kind === 'settings' && view.value.kind !== 'settings' && !fromPopstate) {
+      const current = (window.history.state && typeof window.history.state === 'object') ? window.history.state : {};
+      window.history.pushState({ ...current, [SETTINGS_HISTORY_KEY]: 'settings' }, '', window.location.href);
+    } else if (view.value.kind === 'settings' && next.kind !== 'settings') {
+      const current = (window.history.state && typeof window.history.state === 'object') ? { ...window.history.state } : {};
+      delete (current as Record<string, unknown>)[SETTINGS_HISTORY_KEY];
+      const url = resolveSettingsHash(window.location.hash) ? `${window.location.pathname}${window.location.search}` : window.location.href;
+      window.history.replaceState(current, '', url);
+    }
   }
   return withViewTransition(() => {
     if (next.kind === 'settings' && view.value.kind !== 'settings') viewBeforeSettings.value = view.value;
@@ -97,10 +119,14 @@ export function navigate(next: View): Promise<void> {
   });
 }
 
-export function leaveSettings(): Promise<void> {
+export function leaveSettings(fromPopstate = false): Promise<void> {
+  if (!fromPopstate && typeof window !== 'undefined' && (window.history.state as Record<string, unknown> | null)?.[SETTINGS_HISTORY_KEY] === 'settings') {
+    window.history.back();
+    return Promise.resolve();
+  }
   const back = viewBeforeSettings.value;
   viewBeforeSettings.value = null;
-  return navigate(back && back.kind !== 'settings' ? back : { kind: 'agents' });
+  return navigate(back && back.kind !== 'settings' ? back : { kind: 'agents' }, fromPopstate);
 }
 
 function parseSettingsTarget(target?: string, sectionId?: string): { category: string | null; section: string | null } {

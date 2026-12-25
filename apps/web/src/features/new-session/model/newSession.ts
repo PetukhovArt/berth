@@ -29,7 +29,7 @@ export function startCreateInMain(launch: Launch = {}): void {
 
 export function onCreated(session: SessionRef): void {
   creatingIn.value = null;
-  useSessionDock().openWhenListed(session);
+  useSessionDock().openCreated(session);
 }
 
 export function cancelCreate(): void {

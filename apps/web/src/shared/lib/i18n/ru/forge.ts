@@ -125,6 +125,8 @@ export const forge: Translation<typeof en> = {
     retry: 'Повторить',
     dismiss: 'Скрыть',
     endedAsk: 'В этом worktree есть завершённая сессия {name}. Продолжить её или начать новую?',
+    chooseProfile: 'Выберите профиль',
+    startWithProfile: 'Запустить с профилем',
     continueEnded: 'Продолжить завершённую',
     newSession: 'Новая сессия',
     noProject: 'Ни один проект Berth не использует {repo}. Добавьте его локальный клон в Berth и повторите.',

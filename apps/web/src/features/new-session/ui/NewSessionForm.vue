@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue';
 import { VButton, VDialog, VEmptyState, VInputText, VMessage, VSelect, VSelectButton, VTag, VTextarea, useIsPhone } from '../../../shared/ui/kit';
+import PhoneSheet from '../../../shared/ui/PhoneSheet.vue';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FolderPlus, SquareTerminal, X } from '../../../shared/ui/icons';
@@ -8,7 +9,7 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { onlyPrimaryPressed } from '../../../shared/lib/platform';
 import { stripSpeechFillers } from '../../../shared/lib/speechFillers';
-import { acpPrompt, createAcpAgent, createAgent, createTerminal, entitySessionRef, openChannel, placeAgent, resolveLaunchChoice, resolveLaunchDefaults, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type AgentKind, type SessionRef, useAction, useBerth, useLaunchChoices, useOpenWorkspace, PERSONAL_ACCESS, worktreesOfProject } from '../../../entities/session';
+import { acpPrompt, createAcpAgent, createTerminal, entitySessionRef, openChannel, placeAgent, describeLaunchUnavailability, preferredProfileId, resolveLaunchChoice, resolveLaunchDefaults, resumeConversation, shortDefinitionVersion, startFromDefinition, type AcpAttachmentUpload, type SessionRef, useAction, useBerth, useLaunchChoices, useOpenWorkspace, PERSONAL_ACCESS, worktreesOfProject } from '../../../entities/session';
 import { SUBSCRIPTION_FAMILIES, isNamedProfile, profileFamily, useLaunchProviders, type Provider } from '../../../shared/api/providers';
 import { useSessionTarget } from '../model/sessionTarget';
 import { useKindStates, type KindState } from '../model/kindStates';
@@ -27,21 +28,28 @@ const emit = defineEmits<{ close: []; created: [session: SessionRef] }>();
 const location = useSessionTarget(props.worktree);
 const continuing = shallowRef(false);
 const pickedConversation = shallowRef<string | null>(null);
+watch(location.project, () => {
+  pickedConversation.value = null;
+});
 const conversations = useProjectConversations(location.project, continuing);
 const chosenConversation = computed(() => conversations.choices.value.find((choice) => choice.key === pickedConversation.value && !choice.busy) ?? null);
 
 type AcpKind = `acp:${string}`;
-type Kind = Exclude<AgentKind, 'acp' | 'cursor' | 'opencode'> | AcpKind | 'terminal';
+type Kind = AcpKind | 'terminal';
 const ON_BEFORE_PROVIDERS_LOAD: { label: string; value: Kind }[] = [
-  { label: 'Claude', value: 'claude' },
-  { label: 'Codex', value: 'codex' },
-  { label: 'Grok', value: 'grok' },
-  { label: 'Antigravity', value: 'antigravity' },
+  { label: 'Claude', value: 'acp:claude' },
+  { label: 'Codex', value: 'acp:codex' },
+  { label: 'Grok', value: 'acp:grok' },
+  { label: 'Antigravity', value: 'acp:antigravity' },
 ];
-const projectPath = computed(() => location.project.value ? useBerth()?.entities.value.projects.get(location.project.value)?.repo_path ?? null : null);
+const projectPath = computed(() => {
+  const plan = location.plan.value;
+  if (plan.kind === 'use') return plan.worktree.path;
+  return location.project.value ? useBerth()?.entities.value.projects.get(location.project.value)?.repo_path ?? null : null;
+});
 const { providers, selectableProviders, loading: providersLoading, autoStartProvider } = useLaunchProviders(projectPath);
 const kindStates = useKindStates();
-type KindOption = { label: string; value: Kind; state: KindState; disabled: boolean; provider: Provider | null };
+type KindOption = { label: string; value: Kind; state: KindState | 'unavailable'; disabled: boolean; provider: Provider | null };
 const KINDS = computed<KindOption[]>(() => {
   const enabled = selectableProviders.value;
   const ordered = enabled.filter(({ id }) => !isNamedProfile(id));
@@ -53,10 +61,10 @@ const KINDS = computed<KindOption[]>(() => {
     ? ordered.map((provider) => {
         const state = kindStates.stateOf(provider);
         const family = profileFamily(provider.id);
-        const label = family === 'claude' ? 'Claude Code' : ON_BEFORE_PROVIDERS_LOAD.find(({ value }) => value === family)?.label;
+        const label = family === 'claude' ? 'Claude Code' : ON_BEFORE_PROVIDERS_LOAD.find(({ value }) => value === `acp:${family}`)?.label;
         return { label: label ? `${label} · ${provider.name}` : provider.name, value: `acp:${provider.id}` as AcpKind, state, disabled: state !== 'ready', provider };
       })
-    : ON_BEFORE_PROVIDERS_LOAD.map((option) => ({ ...option, state: 'ready' as const, disabled: false, provider: null }));
+    : ON_BEFORE_PROVIDERS_LOAD.map((option) => ({ ...option, state: providersLoading.value ? 'checking' : 'missing', disabled: true, provider: null }));
   return [...agents, { label: t('agents.newSession.terminal'), value: 'terminal', state: 'ready', disabled: false, provider: null }];
 });
 
@@ -75,30 +83,46 @@ function numberedName(base: string): string {
 }
 
 const phone = useIsPhone();
-const dialogPt = computed(() =>
+const dialogPt = computed(() => ({
+  mask: { style: { background: 'var(--vr-overlay)', alignItems: 'flex-start', paddingTop: '12vh' } },
+  root: { style: { borderRadius: '14px', boxShadow: 'var(--vr-shadow-dialog)' } },
+}));
+const shellProps = computed(() =>
   phone.value
-    ? { mask: { style: { background: 'var(--vr-overlay)' } }, root: { style: { boxShadow: 'none' } }, content: { style: { display: 'flex', flexDirection: 'column', overflow: 'hidden' } } }
-    : { mask: { style: { background: 'var(--vr-overlay)', alignItems: 'flex-start', paddingTop: '12vh' } }, root: { style: { borderRadius: '14px', boxShadow: 'var(--vr-shadow-dialog)' } } },
+    ? {
+        modelValue: !starting.value,
+        class: 'new-session-sheet',
+        label: t('agents.newSession.title'),
+        title: t('agents.newSession.title'),
+        closeTestid: 'new-session-close',
+      }
+    : {
+        visible: !starting.value,
+        modal: true,
+        position: 'top' as const,
+        closable: false,
+        'aria-label': t('agents.newSession.title'),
+        style: { width: '720px', maxWidth: '95vw' },
+        pt: dialogPt.value,
+        draggable: false,
+      },
 );
 
-const { values } = useSettings();
-const preferredLaunch = computed(() => resolveLaunchChoice(values.value['sessions.default_kind'], selectableProviders.value));
-const defaultKind = computed<Kind>(() => {
-  const chosen = values.value['sessions.default_kind'];
-  if (!providers.value.length) return ON_BEFORE_PROVIDERS_LOAD.find((option) => option.value === chosen)?.value ?? 'claude';
-  const resolved = preferredLaunch.value;
-  const preferred: Kind = resolved.mode === 'chat' ? `acp:${resolved.provider.id}` : (resolved.nativeKind as Kind);
-  const usable = KINDS.value.find((option) => option.value === preferred && !option.disabled) ?? KINDS.value.find((option) => option.value === 'acp:claude' && !option.disabled) ?? KINDS.value.find((option) => option.value !== 'terminal' && !option.disabled);
-  return usable?.value ?? preferred;
-});
+const { values, loaded, launchSettingsReady, ioError } = useSettings();
 const picked = shallowRef<Kind | null>(null);
-const kind = computed<Kind>(() => {
-  const selected = picked.value;
-  if (!selected) return defaultKind.value;
-  if (selected !== 'terminal' && !acpProviderOf(selected) && providers.value.length) return `acp:${selected}`;
-  return selected;
+const kind = computed<Kind>(() => picked.value ?? `acp:${preferredProfileId(values.value)}`);
+const selectedLaunch = computed(() => resolveLaunchChoice(acpProviderOf(kind.value) ?? kind.value, providers.value, selectableProviders.value));
+const unavailableMessage = computed(() => {
+  if (kind.value === 'terminal') return '';
+  if (!launchSettingsReady.value) return t(!loaded.value && !ioError.value ? 'agents.newSession.kindChecking' : 'agents.newSession.launchSettingsUnavailable');
+  if (providersLoading.value) return t('agents.newSession.kindChecking');
+  const result = selectedLaunch.value;
+  if (result.mode === 'unavailable') return describeLaunchUnavailability(result);
+  const state = kindStates.stateOf(result.provider);
+  if (state === 'ready') return '';
+  if (state === 'missing') return describeLaunchUnavailability({ mode: 'unavailable', name: result.provider.name, reason: 'missingExecutable' });
+  return t(state === 'signedOut' ? 'agents.newSession.kindSignedOut' : state === 'checking' ? 'agents.newSession.kindChecking' : 'agents.newSession.kindUnverified');
 });
-const previouslyPickedUnavailable = computed(() => picked.value != null && !KINDS.value.some(option => option.value === kind.value && !option.disabled));
 const name = shallowRef(generatedName(kind.value));
 const prompt = shallowRef(props.prompt ?? '');
 const dictating = shallowRef(false);
@@ -164,7 +188,14 @@ const paidBy = usePaidBy(accessWorktree);
 const paidByShown = computed(() => paidBy.shown.value && !kinds.value.some((entry) => isNamedProfile(acpProviderOf(entry) ?? entry)) && kind.value !== 'terminal' && !continuing.value && !chosenDefinition.value);
 
 const showPayer = computed(() => paidByShown.value && (expanded.value || !!paidBy.requested.value || paidBy.chosen.value !== PERSONAL_ACCESS));
-const profileOptions = computed(() => KINDS.value.filter((option) => option.value !== 'terminal' || expanded.value || kind.value === 'terminal'));
+const profileOptions = computed<KindOption[]>(() => {
+  const options = KINDS.value.filter((option) => option.value !== 'terminal' || expanded.value || kind.value === 'terminal');
+  if (options.some((option) => option.value === kind.value)) return options;
+  const result = selectedLaunch.value;
+  const provider = providers.value.find(({ id, acp }) => id === acpProviderOf(kind.value) && acp) ?? null;
+  const label = result.mode === 'unavailable' ? result.name : result.provider.name;
+  return [{ label, value: kind.value, state: providersLoading.value ? 'checking' : 'unavailable', disabled: true, provider }, ...options];
+});
 
 const defaultName = computed(() => (chosenDefinition.value?.definition ? numberedName(chosenDefinition.value.definition.name) : generatedName(kind.value)));
 
@@ -203,7 +234,7 @@ const optional = (text: string | null) => text?.trim() || null;
 
 function launchDefaults(target: Kind) {
   const kind = acpProviderOf(target) ?? target;
-  const { knownEffortsFor } = useLaunchChoices(kind);
+  const { knownEffortsFor } = useLaunchChoices(kind, profileFamily(kind));
   const { model, effort } = resolveLaunchDefaults({ mode: 'session', kind, settings: values.value }, { effortsForModel: knownEffortsFor });
   return { model, effort };
 }
@@ -284,27 +315,16 @@ async function submit(background = false, autoStartWorktree?: string) {
       const worktree = worktrees[index];
       if (!sessionName || !worktree) continue;
       const acpProvider = acpProviderOf(chosenKind);
+      if (chosenKind !== 'terminal' && !acpProvider) continue;
       const startingPrompt = withPromptFrame({ before: before.value, after: after.value }, stripSpeechFillers(prompt.value));
       const uploads = acpProvider ? (props.uploads ?? []) : [];
-      const id =
-        chosenKind === 'terminal'
-          ? await createTerminal(worktree, sessionName)
-          : acpProvider
-            ? await createAcpAgent(worktree, sessionName, acpProvider, sessionName === defaults[index], {
-              ...launchDefaults(chosenKind),
-              startingPrompt: uploads.length ? null : startingPrompt,
-              access: isNamedProfile(acpProvider) ? PERSONAL_ACCESS : paidByShown.value ? paidBy.requested.value : null,
-            })
-            : await createAgent({
-              worktree,
-              name: sessionName,
-              kind: chosenKind as AgentKind,
-              ...launchDefaults(chosenKind),
-              autoTitle: sessionName === defaults[index],
-              startingPrompt,
-              access: paidByShown.value ? paidBy.requested.value : null,
-              backend: 'chat',
-            });
+      const id = acpProvider
+        ? await createAcpAgent(worktree, sessionName, acpProvider, sessionName === defaults[index], {
+          ...launchDefaults(chosenKind),
+          startingPrompt: uploads.length ? null : startingPrompt,
+          access: isNamedProfile(acpProvider) ? PERSONAL_ACCESS : paidByShown.value ? paidBy.requested.value : null,
+        })
+        : await createTerminal(worktree, sessionName);
       const created = entitySessionRef(id);
       if (uploads.length && created && 'Agent' in created) await acpPrompt(created.Agent, startingPrompt ?? '', uploads);
       first ??= created;
@@ -317,7 +337,7 @@ async function submit(background = false, autoStartWorktree?: string) {
 
 function startable(): boolean {
   if (dictating.value || blockedExtras.value.length) return false;
-  if (!continuing.value && !chosenDefinition.value && !KINDS.value.some((option) => option.value === kind.value && !option.disabled)) return false;
+  if (!continuing.value && !chosenDefinition.value && (unavailableMessage.value || !KINDS.value.some((option) => option.value === kind.value && !option.disabled))) return false;
   return location.plan.value.kind !== 'incomplete' && !action.busy.value && (!continuing.value || !!chosenConversation.value) && !placeBlocked.value;
 }
 
@@ -338,12 +358,12 @@ if (props.autoStartProvider) {
   const initialPath = projectPath.value;
   const sameProject = computed(() => creatingIn.value === request && location.project.value === initialProject && projectPath.value === initialPath);
   const expected = computed(() => {
-    const provider = autoStartProvider(values.value['sessions.default_kind']);
+    const provider = launchSettingsReady.value ? autoStartProvider(preferredProfileId(values.value)) : undefined;
     return provider?.id === request?.autoStartProvider ? provider : undefined;
   });
   const pending = computed(() => {
     const provider = expected.value;
-    return sameProject.value && (providersLoading.value || (!!provider && kindStates.stateOf(provider) === 'checking'));
+    return sameProject.value && ((!loaded.value && !ioError.value) || providersLoading.value || (!!provider && kindStates.stateOf(provider) === 'checking'));
   });
 
   function finish() {
@@ -371,23 +391,15 @@ function onVisible(visible: boolean) {
 </script>
 
 <template>
-  <VDialog
-    :visible="!starting"
-    modal
-    position="top"
-    :closable="false"
-    :aria-label="t('agents.newSession.title')"
-    :style="{ width: '720px', maxWidth: '95vw' }"
-    :pt="dialogPt"
-    :draggable="false"
+  <component
+    :is="phone ? PhoneSheet : VDialog"
+    v-bind="shellProps"
     @update:visible="onVisible"
+    @update:model-value="onVisible"
   >
-    <template #header>
+    <template v-if="!phone" #header>
       <span class="p-dialog-title">{{ t('agents.newSession.title') }}</span>
-      <VButton v-if="phone" class="close" text severity="secondary" :aria-label="t('common.close')" data-testid="new-session-close" @click="emit('close')">
-        <template #icon><X :size="16" /></template>
-      </VButton>
-      <VButton v-else class="esc" size="small" outlined severity="secondary" label="Esc" :aria-label="t('common.close')" data-testid="new-session-close" @click="emit('close')" />
+      <VButton class="esc" size="small" outlined severity="secondary" label="Esc" :aria-label="t('common.close')" data-testid="new-session-close" @click="emit('close')" />
     </template>
     <VEmptyState v-if="noProjects" :icon="FolderPlus" :title="t('agents.newSession.noProjectsTitle')" :description="t('agents.newSession.noProjectsText')" data-testid="new-session-no-projects">
       <template v-if="addWorkspaceId" #action>
@@ -434,15 +446,19 @@ function onVisible(visible: boolean) {
                   data-testid="new-session-kind"
                   @update:model-value="(value) => pickKind(value)"
                 >
+                  <template #value>
+                    <span class="vr-truncate selected-profile-label">{{ profileOptions.find((option) => option.value === kind)?.label }}</span>
+                  </template>
                   <template #option="{ option }">
                     <span class="kind-option" :data-state="option.state" :data-testid="`new-session-kind-${option.value}`">
                       <span class="kind-label">
                         <SquareTerminal v-if="option.value === 'terminal'" class="kind-icon" :size="14" aria-hidden="true" />
-                        <HarnessIcon v-else :harness="profileFamily(option.provider?.id ?? '') ?? option.value" :size="14" aria-hidden="true" />
+                        <HarnessIcon v-else :harness="profileFamily(option.provider?.id ?? '') ?? option.provider?.id ?? acpProviderOf(option.value) ?? option.value" :size="14" aria-hidden="true" />
                         <span class="kind-name">{{ option.label }}</span>
                         <span v-if="option.value === 'terminal'" class="kind-sub vr-truncate">{{ t('agents.newSession.terminalHint') }}</span>
                       </span>
-                      <span v-if="option.state === 'missing'" class="kind-badge">{{ t('agents.newSession.kindMissing') }}</span>
+                      <span v-if="option.state === 'unavailable' && selectedLaunch.mode === 'unavailable'" class="kind-badge">{{ t(`agents.newSession.profileUnavailableReasons.${selectedLaunch.reason}`) }}</span>
+                      <span v-else-if="option.state === 'missing'" class="kind-badge">{{ t('agents.newSession.kindMissing') }}</span>
                       <template v-else-if="option.state === 'signedOut'">
                         <span class="kind-badge">{{ t('agents.newSession.kindSignedOut') }}</span>
                         <VButton v-if="option.provider" link size="small" :label="t('agents.newSession.kindSignIn')" data-testid="new-session-kind-sign-in" @mousedown.stop @click.stop="kindStates.signIn(option.provider)" />
@@ -455,7 +471,7 @@ function onVisible(visible: boolean) {
             </ChipField>
           </template>
         </NewSessionTarget>
-        <VMessage v-if="!continuing && !chosenDefinition && previouslyPickedUnavailable" severity="warn" data-testid="new-session-selected-profile-unavailable">{{ t('agents.newSession.pickedProfileUnavailable') }}</VMessage>
+        <VMessage v-if="!continuing && !chosenDefinition && unavailableMessage" severity="warn" data-testid="new-session-selected-profile-unavailable">{{ unavailableMessage }}</VMessage>
         <div class="basic-actions">
           <VButton class="chips-action" size="small" severity="secondary" type="button" icon-pos="right" :label="continuing ? t('agents.newSession.newTask') : t('agents.newSession.continueMode')" :aria-pressed="continuing" data-testid="new-session-continue" @click="continuing = !continuing">
             <template #icon><component :is="continuing ? ChevronLeft : ChevronRight" :size="14" aria-hidden="true" /></template>
@@ -639,10 +655,12 @@ function onVisible(visible: boolean) {
         />
       </div>
     </form>
-  </VDialog>
+  </component>
 </template>
 
 <style scoped>
+.selected-profile-label { display: block; min-width: 0; max-width: 100%; }
+
 .where {
   display: flex;
   flex-wrap: wrap;
@@ -754,8 +772,20 @@ function onVisible(visible: boolean) {
   opacity: 0.75;
 }
 
-.kind-option[data-state='missing'] {
+.kind-option[data-state='missing'],
+.kind-option[data-state='unavailable'] {
   opacity: 0.55;
+}
+
+.kind-option[data-state='unavailable'] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--vr-space-1);
+}
+
+.kind-option[data-state='unavailable'] .kind-badge {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .kind-label {
@@ -1005,6 +1035,10 @@ function onVisible(visible: boolean) {
   margin-left: auto;
 }
 
+:global(.phone-sheet.new-session-sheet .p-dialog-content) {
+  overflow: hidden;
+}
+
 :root[data-vr-viewport='phone'] .form {
   --vr-size-row-touch: calc(var(--vr-size-touch) + var(--vr-space-1));
   --vr-size-control: var(--vr-size-row-touch);
@@ -1016,8 +1050,7 @@ function onVisible(visible: boolean) {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  margin-right: -12px;
-  scrollbar-gutter: stable;
+  margin-right: 0;
   padding-bottom: var(--vr-space-4);
   scroll-padding-block: var(--vr-space-8);
 }

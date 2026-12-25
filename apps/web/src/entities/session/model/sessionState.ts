@@ -48,7 +48,7 @@ export type SessionState = {
 const MOVES: Readonly<Record<Exclude<SessionStateEvent['type'], 'status'>, readonly PhaseName[]>> = {
   seen: ['finished_unseen'],
   process: ['finished', 'limit'],
-  provider_error: ['fresh', 'running', 'finished', 'limit'],
+  provider_error: ['fresh', 'running', 'finished', 'finished_unseen', 'limit'],
   usage_window: ['finished', 'limit'],
   connection: [],
   conversation: ['shell', 'closed', 'running', 'finished', 'limit', 'needs_feedback'],
@@ -78,8 +78,8 @@ function settle(context: Context): Phase {
     case 'running':
       return error ? { name: 'limit', until: error.resets_at_ms ?? null, providerError: error } : { name: reported };
     case 'finished': {
-      if (context.unseen && !context.conversation) return { name: 'finished_unseen' };
       if (error) return { name: 'limit', until: error.resets_at_ms ?? null, providerError: error };
+      if (context.unseen && !context.conversation) return { name: 'finished_unseen' };
       return context.running && kind && context.window ? { name: 'limit', until: context.window, providerError: null } : { name: 'finished' };
     }
     default:

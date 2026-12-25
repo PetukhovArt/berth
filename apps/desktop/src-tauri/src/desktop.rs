@@ -55,6 +55,24 @@ macro_rules! tauri_wrappers {
 
 plain_commands!(tauri_wrappers);
 
+fn preview_response(path: &str) -> tauri::http::Response<Vec<u8>> {
+    let mut builder = tauri::http::Response::builder();
+    for (name, value) in crate::html_preview::HEADERS {
+        builder = builder.header(name, value);
+    }
+    match crate::html_preview::serve(path) {
+        Some(served) => builder
+            .status(200)
+            .header("Content-Type", served.mime)
+            .body(served.bytes),
+        None => builder
+            .status(404)
+            .header("Content-Type", "text/plain; charset=utf-8")
+            .body(Vec::new()),
+    }
+    .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()))
+}
+
 #[tauri::command]
 async fn pick_project_folder(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
     let folder = rfd::AsyncFileDialog::new()
@@ -345,7 +363,13 @@ pub fn run() {
             tray::show_main(app)
         }))
         .plugin(tauri_plugin_opener::init())
-        .plugin(autostart::plugin());
+        .plugin(autostart::plugin())
+        .register_asynchronous_uri_scheme_protocol("berth-preview", |_ctx, request, responder| {
+            let path = request.uri().path().trim_start_matches('/').to_owned();
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(preview_response(&path))
+            });
+        });
     #[cfg(feature = "updater")]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     builder
@@ -459,6 +483,7 @@ pub fn run() {
             worktree_base_source,
             worktree_base_prefetch,
             fs_read_text,
+            html_preview_open,
             review_queue,
             review_adapter,
             fs_read_doc,

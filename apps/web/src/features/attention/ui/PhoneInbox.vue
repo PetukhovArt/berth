@@ -30,9 +30,10 @@ const runningLine = computed(() => (running.value.length ? t('mobile.runningLine
 .phone-inbox {
   flex: 1;
   min-height: 0;
-  padding: var(--vr-space-3) var(--vr-page-gutter) var(--vr-space-4);
+  padding: 0;
   overflow-y: auto;
   overscroll-behavior-y: contain;
+  scrollbar-width: none;
 }
 
 .running {

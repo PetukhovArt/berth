@@ -4,14 +4,15 @@ import { AGENT_KIND_LABEL } from '../../../entities/session';
 import { activeSessionView, activeSessionViewId, removeSessionView, saveSessionView, sessionLayout, sessionFilters, sessionFilterCount as filterCount, sessionQuickFilters, sessionViews, treeQuery, workspaceSessionLayout, VIEW_AGENTS, VIEW_GROUPS, VIEW_ORDERS, VIEW_STATUSES, type SessionView } from '../../../features/work-tree';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { Pencil, SlidersHorizontal } from '../../../shared/ui/icons';
-import { VButton, VCheckbox, VInputText, VPopover, VSelect, VSelectButton, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { VButton, VCheckbox, VInputText, VSelect, VSelectButton, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import SheetPopover from '../../../shared/ui/SheetPopover.vue';
 
 
 import MultiFilterSelect from '../../../shared/ui/MultiFilterSelect.vue';
 
 const props = defineProps<{ caption?: boolean; workspace?: boolean; projects: { id: string; name: string }[] }>();
 const draft = ref<SessionView | null>(null);
-const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
+const popover = useTemplateRef<InstanceType<typeof SheetPopover>>('popover');
 const shown = ref(false);
 const viewLabel = (view: SessionView) => view.name || t(view.id === 'projects' ? 'workbench.sessionView.byProject' : view.id === 'active' ? 'workbench.sessionView.active' : 'workbench.sessionView.recent');
 const option = <Value extends string>(value: Value, label: string) => ({ value, label });
@@ -29,7 +30,10 @@ const layoutModel = computed({
 
 const toolbar = useTemplateRef<{ $el?: HTMLElement }>('toolbar');
 const queryInput = useTemplateRef<{ $el: HTMLElement }>('queryInput');
+const viewNameInput = useTemplateRef<{ $el: HTMLElement }>('viewNameInput');
+const saveAsButton = useTemplateRef<{ $el?: HTMLElement }>('saveAsButton');
 const phone = useIsPhone();
+const focusTrigger = () => toolbar.value?.$el?.focus({ preventScroll: true });
 function focusSearch() {
   if (!shown.value) toolbar.value?.$el?.click();
   else queryInput.value?.$el.focus();
@@ -50,14 +54,30 @@ function selectView(id: string) {
   draft.value = null;
 }
 
+function focusDraftInput() {
+  void nextTick(() => {
+    const el = viewNameInput.value?.$el;
+    if (el instanceof HTMLInputElement) el.focus({ preventScroll: true });
+    else el?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
+  });
+}
+
 function edit() {
   const view = activeSessionView.value;
-  if (view.name) draft.value = { ...view };
+  if (!view.name) return;
+  draft.value = { ...view };
+  focusDraftInput();
 }
 
 function saveAs() {
   const { statuses, projects, agents, includeOpenTabs, laterOnly } = sessionFilters.value;
   draft.value = { ...activeSessionView.value, id: '', name: '', statuses: [...statuses], includeOpenTabs, laterOnly, projects: [...projects], agents: [...agents] };
+  focusDraftInput();
+}
+
+function cancelDraft() {
+  draft.value = null;
+  void nextTick(() => saveAsButton.value?.$el?.focus({ preventScroll: true }));
 }
 
 function save() {
@@ -76,7 +96,7 @@ function remove() {
 </script>
 
 <template>
-  <VButton ref="toolbar" size="small" severity="secondary" outlined :class="['filters-trigger', caption ? 'captioned' : 'vr-compact-icon']" v-tooltip="t('workbench.sessionView.filters')" :aria-label="filterCount ? t('workbench.sessionView.filtersWithCount', { count: filterCount }) : t('workbench.sessionView.filters')" :aria-expanded="shown" aria-haspopup="dialog" data-testid="session-filter-options" @click="popover?.toggle($event)">
+  <VButton ref="toolbar" size="small" severity="secondary" :outlined="!phone" :text="phone" :class="['filters-trigger', caption ? 'captioned' : 'vr-compact-icon']" v-tooltip="t('workbench.sessionView.filters')" :aria-label="filterCount ? t('workbench.sessionView.filtersWithCount', { count: filterCount }) : t('workbench.sessionView.filters')" :aria-expanded="shown" aria-haspopup="dialog" data-testid="session-filter-options" @click="popover?.toggle($event)">
     <template #icon>
       <span class="filter-content">
         <SlidersHorizontal :size="14" aria-hidden="true" />
@@ -85,9 +105,14 @@ function remove() {
       <span v-if="filterCount" class="filter-dot" aria-hidden="true" data-testid="session-filters-active" />
     </template>
   </VButton>
-  <VPopover ref="popover" @show="opened" @hide="shown = false; draft = null">
+  <SheetPopover ref="popover" :label="t('workbench.sessionView.filters')" :title="t('workbench.sessionView.filters')" close-testid="session-filters-close" sheet-testid="session-filters-sheet" @show="opened" @hide="shown = false; draft = null" @after-hide="focusTrigger">
+    <template #header-actions>
+      <VIconButton v-if="activeSessionView.name" :label="t('workbench.sessionView.settings')" :aria-expanded="!!draft" data-testid="session-view-settings" @click="edit">
+        <template #icon><Pencil :size="16" aria-hidden="true" /></template>
+      </VIconButton>
+    </template>
   <div class="session-controls" data-testid="session-view-controls">
-    <div class="controls-heading">
+    <div v-if="!phone" class="controls-heading">
       <strong>{{ t('workbench.sessionView.filters') }}</strong>
       <VIconButton v-if="activeSessionView.name" :label="t('workbench.sessionView.settings')" :aria-expanded="!!draft" data-testid="session-view-settings" @click="edit">
         <template #icon><Pencil :size="14" /></template>
@@ -96,20 +121,20 @@ function remove() {
     <VInputText v-if="workspace && !phone" ref="queryInput" v-model="treeQuery" class="filter-field" :placeholder="t('common.search')" :aria-label="t('workbench.viewSearch', { view: t('workbench.focus.all') })" data-testid="tree-filter" />
     <VSelect :model-value="activeSessionView.id" :options="views" class="filter-field vr-wrap-select" option-label="label" option-value="value" :aria-label="t('workbench.sessionView.savedViews')" data-testid="session-saved-view" @update:model-value="selectView" />
     <div class="filter-options">
-      <MultiFilterSelect class="filter-field" :model-value="sessionFilters.statuses" @update:model-value="setFilter('statuses', $event)" :options="statusOptions" :placeholder="t('workbench.sessionView.allStatuses')" :aria-label="t('workbench.sessionView.status')" data-testid="session-quick-status" />
+      <MultiFilterSelect class="filter-field" append-to="body" :model-value="sessionFilters.statuses" @update:model-value="setFilter('statuses', $event)" :options="statusOptions" :placeholder="t('workbench.sessionView.allStatuses')" :aria-label="t('workbench.sessionView.status')" data-testid="session-quick-status" />
       <VCheckbox :model-value="sessionFilters.includeOpenTabs" @update:model-value="sessionQuickFilters = { ...sessionQuickFilters, includeOpenTabs: $event === true }" :label="t('workbench.sessionView.includeOpenTabs')" v-tooltip="t('workbench.sessionView.openTabsHint')" :aria-description="t('workbench.sessionView.openTabsHint')" data-testid="session-include-open-tabs" />
       <VCheckbox :model-value="sessionFilters.laterOnly" @update:model-value="sessionQuickFilters = { ...sessionQuickFilters, laterOnly: $event === true }" :label="t('workbench.sessionView.laterOnly')" data-testid="session-later-only" />
-      <MultiFilterSelect class="filter-field" :model-value="sessionFilters.projects" @update:model-value="setFilter('projects', $event)" :options="projects" :placeholder="t('workbench.sessionView.allProjects')" :aria-label="t('workbench.sessionView.project')" :filter="!phone" data-testid="session-quick-projects" />
-      <MultiFilterSelect class="filter-field" :model-value="sessionFilters.agents" @update:model-value="setFilter('agents', $event)" :options="agents" :placeholder="t('workbench.sessionView.allAgents')" :aria-label="t('workbench.sessionView.agent')" :filter="!phone" data-testid="session-quick-agents" />
+      <MultiFilterSelect class="filter-field" :append-to="phone ? 'body' : 'self'" :model-value="sessionFilters.projects" @update:model-value="setFilter('projects', $event)" :options="projects" :placeholder="t('workbench.sessionView.allProjects')" :aria-label="t('workbench.sessionView.project')" :filter="!phone" data-testid="session-quick-projects" />
+      <MultiFilterSelect class="filter-field" :append-to="phone ? 'body' : 'self'" :model-value="sessionFilters.agents" @update:model-value="setFilter('agents', $event)" :options="agents" :placeholder="t('workbench.sessionView.allAgents')" :aria-label="t('workbench.sessionView.agent')" :filter="!phone" data-testid="session-quick-agents" />
     </div>
-    <VButton v-if="!draft" text severity="secondary" size="small" class="save-view" :label="t('workbench.sessionView.saveAsView')" data-testid="session-save-as-view" @click="saveAs" />
-    <form v-if="draft" class="view-editor" data-testid="session-view-editor" @submit.prevent="save" @keydown.esc.stop="draft = null">
+    <VButton v-if="!draft" ref="saveAsButton" text severity="secondary" size="small" class="save-view" :label="t('workbench.sessionView.saveAsView')" data-testid="session-save-as-view" @click="saveAs" />
+    <form v-if="draft" class="view-editor" data-testid="session-view-editor" @submit.prevent="save" @keydown.esc.stop.prevent="cancelDraft">
       <div class="fields">
         <label>{{ t('workbench.sessionView.groupBy') }}<VSelect v-model="draft.group" :options="groups" option-label="label" option-value="value" :aria-label="t('workbench.sessionView.groupBy')" /></label>
         <label>{{ t('workbench.sessionView.sortBy') }}<VSelect v-model="draft.sort" :options="orders" option-label="label" option-value="value" :aria-label="t('workbench.sessionView.sortBy')" /></label>
       </div>
       <div class="controls save">
-        <VInputText v-model="draft.name" data-testid="session-view-name" maxlength="28" required :placeholder="t('workbench.sessionView.viewName')" :aria-label="t('workbench.sessionView.viewName')" />
+        <VInputText ref="viewNameInput" v-model="draft.name" data-testid="session-view-name" maxlength="28" required :placeholder="t('workbench.sessionView.viewName')" :aria-label="t('workbench.sessionView.viewName')" />
         <VButton type="submit" size="small" :disabled="!draft.name.trim()" :label="t('workbench.sessionView.save')" />
       </div>
       <p v-if="!draft.id" class="hint">{{ t('workbench.sessionView.saveAsHint') }}</p>
@@ -117,7 +142,7 @@ function remove() {
     </form>
     <VSelectButton v-if="!workspace && activeSessionView.group === 'layout'" class="layout" v-model="layoutModel" :options="layouts" :label="t('workbench.sessionView.layoutLabel')" />
   </div>
-  </VPopover>
+  </SheetPopover>
 </template>
 
 <style scoped>
@@ -198,4 +223,6 @@ function remove() {
   margin: 0;
   color: var(--vr-color-text-muted);
 }
+:root[data-vr-viewport='phone'] .session-controls { width: 100%; gap: var(--vr-space-2); padding-top: var(--vr-space-2); }
+:root[data-vr-viewport='phone'] .filter-options { gap: var(--vr-space-2); }
 </style>

@@ -183,10 +183,13 @@ impl Daemon {
             match next(&facts) {
                 Next::Forget => self.forget_limit_stop(&agent.id),
                 Next::Continue => {
-                    tracing::info!(agent = %agent.id, "continue after the usage limit reset");
                     let daemon = self.clone();
                     let id = agent.id.clone();
                     tokio::spawn(async move {
+                        if daemon.pending_ends.lock().unwrap().contains_key(&id) {
+                            return;
+                        }
+                        tracing::info!(agent = %id, "continue after the usage limit reset");
                         if let Err(e) = daemon.continue_after_limit(&id).await {
                             tracing::warn!(agent = %id, "continue after limit failed: {e:#}");
                         }

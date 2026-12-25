@@ -1,14 +1,26 @@
 <script setup lang="ts">
+import { computed, shallowRef } from 'vue';
 import { LoaderCircle, TriangleAlert, X } from '../../../shared/ui/icons';
-import { VButton, VMessage, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { VButton, VMessage, VSelect, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { RepoRef } from '../../../entities/repo';
 import { useOpenInSession, type MrRun } from '../model/openInSession';
 
-defineProps<{ run: MrRun }>();
+const props = defineProps<{ run: MrRun }>();
 defineSlots<{ project(props: { repo: RepoRef }): unknown }>();
 
 const { open, dismiss } = useOpenInSession();
+const selected = shallowRef<string | null>(null);
+const chosen = computed(() => props.run.profileChoices?.find(({ value }) => value === selected.value));
+function pick(value: unknown) {
+  selected.value = props.run.profileChoices?.find((option) => option.value === value)?.value ?? null;
+}
+function startWithProfile() {
+  const id = chosen.value?.value;
+  if (!id) return;
+  selected.value = null;
+  void open(props.run.item, props.run.refs, 'new', id);
+}
 </script>
 
 <template>
@@ -29,8 +41,10 @@ const { open, dismiss } = useOpenInSession();
       <VButton :label="t('forge.openSession.newSession')" size="small" text severity="secondary" data-testid="mr-session-new" @click="open(run.item, run.refs, 'new')" />
     </div>
     <div v-else-if="!run.busy && (run.error || run.needsProject)" class="actions">
+      <VSelect v-if="run.profileChoices?.length" :model-value="chosen?.value ?? null" :options="run.profileChoices" option-label="label" option-value="value" :placeholder="t('forge.openSession.chooseProfile')" :aria-label="t('forge.openSession.chooseProfile')" class="profile-choice" data-testid="mr-session-profile" @update:model-value="pick" />
+      <VButton v-if="run.profileChoices?.length" :label="t('forge.openSession.startWithProfile')" :disabled="!chosen" size="small" severity="secondary" data-testid="mr-session-start-profile" @click="startWithProfile" />
       <slot v-if="run.needsProject" name="project" :repo="run.needsProject" />
-      <VButton :label="t('forge.openSession.retry')" size="small" text severity="secondary" data-testid="mr-session-retry" @click="open(run.item, run.refs)" />
+      <VButton :label="t('forge.openSession.retry')" size="small" text severity="secondary" data-testid="mr-session-retry" @click="open(run.item, run.refs, run.choice, run.profileId)" />
     </div>
   </div>
 </template>
@@ -73,11 +87,20 @@ const { open, dismiss } = useOpenInSession();
   color: var(--vr-color-conflict);
 }
 
+.profile-choice {
+  width: 100%;
+  min-width: 0;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--vr-space-1);
   margin-top: var(--vr-space-1);
+}
+@media (pointer: coarse) {
+  .notice .close { width: var(--vr-size-touch); min-width: var(--vr-size-touch); min-height: var(--vr-size-touch); }
+  .notice .actions > button { min-width: var(--vr-size-touch); min-height: var(--vr-size-touch); }
 }
 </style>

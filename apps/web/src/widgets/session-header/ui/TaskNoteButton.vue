@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue';
 import { FileText } from '../../../shared/ui/icons';
-import { VButton, VMessage, VPopover, VTextarea } from '../../../shared/ui/kit';
+import { VButton, VMessage, VTextarea, useIsPhone } from '../../../shared/ui/kit';
+import SheetPopover from '../../../shared/ui/SheetPopover.vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { toggleAt, type MenuAction } from '../../../shared/lib/menuAction';
 import { describeError, saveTaskNote, useTaskNote } from '../../../entities/session';
@@ -9,8 +10,9 @@ import DialogActions from '../../../shared/ui/DialogActions.vue';
 
 const props = defineProps<{ worktreeId: string; branch: string }>();
 
+const phone = useIsPhone();
 const note = useTaskNote(() => props.worktreeId);
-const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
+const popover = useTemplateRef<InstanceType<typeof SheetPopover>>('popover');
 const draft = ref('');
 const busy = ref(false);
 const error = ref<string | null>(null);
@@ -44,9 +46,9 @@ watch(
 </script>
 
 <template>
-  <VPopover ref="popover" @show="opened">
+  <SheetPopover ref="popover" :label="t('taskNote.title', { branch })" :title="t('taskNote.title', { branch })" @show="opened">
     <form class="form" data-testid="task-note-form" @submit.prevent="save(draft)">
-      <span class="heading">{{ t('taskNote.title', { branch }) }}</span>
+      <span v-if="!phone" class="heading">{{ t('taskNote.title', { branch }) }}</span>
       <VTextarea v-model="draft" rows="5" auto-resize :placeholder="t('taskNote.placeholder')" data-testid="task-note-text" autofocus />
       <span class="hint">{{ t('taskNote.hint') }}</span>
       <VMessage v-if="error" severity="error" data-testid="task-note-error">{{ error }}</VMessage>
@@ -54,7 +56,7 @@ watch(
         <template #start="{ size }"><VButton :label="t('taskNote.clear')" text severity="secondary" :size="size" :disabled="busy || !note" data-testid="task-note-clear" @click="save('')" /></template>
       </DialogActions>
     </form>
-  </VPopover>
+  </SheetPopover>
 </template>
 
 <style scoped>

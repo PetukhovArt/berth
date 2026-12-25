@@ -125,6 +125,7 @@ onUnmounted(() => stopResize?.());
 
 <style scoped>
 .titlebar {
+  color: var(--vr-color-surface-text, var(--vr-color-text));
   display: grid;
   flex: none;
   grid-template-columns: minmax(min-content, 1fr) minmax(0, 420px) minmax(min-content, 1fr);
@@ -145,6 +146,11 @@ onUnmounted(() => stopResize?.());
 
 .titlebar[data-native-controls='true'] {
   padding-left: 78px;
+}
+
+:root[data-custom-palette] .titlebar {
+  --p-button-text-secondary-color: var(--vr-color-surface-fg-muted);
+  --vr-color-focus: var(--vr-color-surface-focus);
 }
 
 .start {
@@ -175,7 +181,7 @@ onUnmounted(() => stopResize?.());
   height: 26px;
   padding: 0 6px 0 10px;
   font-size: var(--vr-font-size-label);
-  color: var(--vr-color-text-subtle);
+  color: var(--vr-color-surface-fg-subtle, var(--vr-color-text-subtle));
   box-sizing: border-box;
 }
 
@@ -191,7 +197,7 @@ onUnmounted(() => stopResize?.());
   padding: 0 5px;
   font-family: var(--vr-font-mono);
   font-size: var(--vr-font-size-2xs);
-  color: var(--vr-color-text-muted);
+  color: var(--vr-color-surface-fg-muted, var(--vr-color-text-muted));
   border: 1px solid var(--vr-color-border-strong);
   border-radius: 4px;
 }

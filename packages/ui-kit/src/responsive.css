@@ -166,6 +166,12 @@ body {
 }
 
 :root[data-vr-viewport='phone'] .p-dialog-mask {
+  top: 0;
+  right: 0;
+  bottom: auto;
+  left: 0;
+  height: var(--vr-app-height, 100dvh);
+  max-height: var(--vr-app-height, 100dvh);
   padding: 0;
 }
 
@@ -185,19 +191,21 @@ body {
   flex: 1 1 auto;
 }
 
-:root[data-vr-viewport='phone'] :is(.p-popover, .p-contextmenu) {
+:root[data-vr-viewport='phone'] :is(.p-popover, .p-contextmenu, .p-menu.p-menu-overlay) {
   position: fixed !important;
   top: auto !important;
-  right: 0 !important;
-  bottom: 0 !important;
-  left: 0 !important;
+  right: max(var(--vr-space-3), var(--vr-safe-right)) !important;
+  bottom: calc(var(--vr-space-3) + var(--vr-safe-bottom)) !important;
+  left: max(var(--vr-space-3), var(--vr-safe-left)) !important;
   width: auto !important;
+  max-width: min(26rem, calc(100vw - 2 * var(--vr-space-3))) !important;
   min-width: 0 !important;
-  max-height: 70dvh;
-  margin: 0 !important;
-  padding-bottom: var(--vr-safe-bottom);
+  max-height: min(72dvh, calc(var(--vr-app-height, 100dvh) - var(--vr-safe-top) - var(--vr-safe-bottom) - var(--vr-space-6))) !important;
+  margin-inline: auto !important;
+  margin-block: 0 !important;
+  padding: var(--vr-space-2) var(--vr-space-2) var(--vr-space-3);
   overflow-y: auto;
-  border-radius: var(--vr-radius-2xl) var(--vr-radius-2xl) 0 0;
+  border-radius: 28px !important;
   transform: none !important;
 }
 
@@ -217,8 +225,9 @@ body {
   box-shadow: none;
 }
 
-:root[data-vr-viewport='phone'] :is(.p-contextmenu-item-link, .p-popover [role='menuitem']) {
+:root[data-vr-viewport='phone'] :is(.p-contextmenu-item-link, .p-menu.p-menu-overlay .p-menu-item-link, .p-popover [role='menuitem']) {
   min-height: var(--vr-size-touch);
+  border-radius: var(--vr-radius-xl);
 }
 
 :root[data-vr-viewport='phone'] :is(.p-select-overlay, .p-multiselect-overlay) {
@@ -261,6 +270,11 @@ body {
     -webkit-touch-callout: none;
   }
 
+  :where(button, [role='button'], [role='tab'], [role='menuitem'], [role='option'], [role='treeitem']:not(.custom)) {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
   :where(button:has(> svg:only-child), button:has(> span:only-child > svg:only-child)) {
     min-width: var(--vr-size-icon-touch);
     min-height: var(--vr-size-icon-touch);
@@ -271,6 +285,15 @@ body {
     min-height: var(--vr-size-touch);
   }
 
+  :root[data-vr-viewport='phone'] .vr-toggle-hit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--vr-size-touch);
+    min-height: var(--vr-size-touch);
+    cursor: pointer;
+  }
+
   :root[data-vr-viewport='phone'] .p-select.vr-wrap-select .p-select-label {
     display: flex;
     align-items: center;
@@ -278,25 +301,10 @@ body {
     white-space: normal;
   }
 
-  :root[data-vr-viewport='phone'] .p-select.vr-title-select:not(.p-disabled, :disabled) {
-    --vr-button-outline-surface: transparent;
-    --vr-color-surface: transparent;
-    --vr-radius-md: var(--vr-radius-full);
-    background: transparent;
-    border: 0;
-    border-radius: var(--vr-radius-full);
-  }
-
-  :root[data-vr-viewport='phone'] .p-select.vr-title-select .p-select-label {
-    min-height: var(--vr-size-touch);
-    min-width: var(--vr-size-touch);
-    padding-block: 0;
-    font-size: var(--vr-font-size-lg);
-    line-height: var(--vr-size-touch);
-    font-weight: 600;
-  }
-
-  :root[data-vr-viewport='phone'] .p-button-icon-only {
+  :root[data-vr-viewport='phone'] .p-button-icon-only,
+  :root[data-vr-viewport='phone'] :is(a, button).vr-touch-target,
+  :root .p-button.vr-touch-target:not(.p-button-link),
+  :root[data-vr-viewport='phone'] .p-button.vr-chip-button:not(.p-button-link) {
     box-sizing: border-box;
     min-width: var(--vr-size-touch);
     min-height: var(--vr-size-touch);
@@ -319,5 +327,23 @@ body {
 
   :root :is(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select, [contenteditable='true']) {
     font-size: max(16px, 1em) !important;
+  }
+}
+
+@media (max-width: 360px) {
+  :root[data-vr-viewport='phone'] .vr-settings-row:not(.vr-form-field):has(> .control > .p-select) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root[data-vr-viewport='phone'] .vr-settings-row:not(.vr-form-field):has(> .control > .p-select) > .control {
+    grid-column: 1;
+    justify-self: stretch;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+  }
+
+  :root[data-vr-viewport='phone'] .vr-settings-row:not(.vr-form-field):has(> .control > .p-select) > .control > .p-select {
+    flex: 1 1 auto;
+    max-inline-size: none;
   }
 }

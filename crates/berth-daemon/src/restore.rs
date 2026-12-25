@@ -31,13 +31,14 @@ fn restore_as_session(store: &Store, session: &SessionRef) -> bool {
 impl Daemon {
     /// Write the live sessions down. Called before the PTYs are killed.
     pub fn record_live_sessions(&self) {
+        let mut seen = std::collections::HashSet::new();
         let live: Vec<SessionRef> = self
             .session_pids()
             .into_iter()
             .filter(|(_, _, prewarm)| prewarm.is_none())
             .map(|(sref, _, _)| sref)
             .chain(self.live_acp_agents().into_iter().map(SessionRef::Agent))
-            .filter(|sref| restore_as_session(&self.store, sref))
+            .filter(|sref| seen.insert(sref.clone()) && restore_as_session(&self.store, sref))
             .collect();
         let running = self.terminals_running_claude();
         let entries = crate::terminal_resume::recorded(live, &running);

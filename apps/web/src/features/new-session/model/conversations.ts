@@ -1,6 +1,7 @@
 import { computed, shallowRef, watch, type ComputedRef, type Ref, type ShallowRef } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { describeError, externalKey, isChat, isHarness, listProjectConversations, placeExternal, useBerth, useExternalSessions, type Entities, type Harness, type OrphanedSession } from '../../../entities/session';
+import { describeError, externalKey, isHarness, listProjectConversations, placeExternal, useBerth, useExternalSessions, type Entities, type Harness, type OrphanedSession } from '../../../entities/session';
+import { profileFamily } from '../../../shared/api/providers';
 
 export type ConversationChoice = {
   key: string;
@@ -8,6 +9,7 @@ export type ConversationChoice = {
   id: string;
   title: string;
   checkout: string;
+  branch: string;
   at: number;
   busy: string | null;
 };
@@ -40,8 +42,13 @@ export function useProjectConversations(project: Ref<string | null>, active: Ref
   watch(
     [project, active],
     async ([id, on]) => {
-      if (!id || !on) return;
+      if (!id || !on) {
+        loading.value = false;
+        if (!id) listed.value = [];
+        return;
+      }
       const current = ++seq;
+      listed.value = [];
       loading.value = true;
       error.value = null;
       try {
@@ -63,27 +70,52 @@ export function useProjectConversations(project: Ref<string | null>, active: Ref
     const entities = berth?.entities.value;
     const id = project.value;
     if (!entities || !id) return [];
+    const ownerBySession = new Map<string, { projectId: string; archived: boolean; alive: boolean }>();
+    for (const agent of entities.agents.values()) {
+      if (!agent.session_id) continue;
+      const worktree = entities.worktrees.get(agent.worktree_id);
+      if (!worktree) continue;
+      const existing = ownerBySession.get(agent.session_id);
+      if (
+        !existing
+        || (existing.archived && !agent.archived)
+        || (existing.archived === agent.archived && !existing.alive && agent.alive)
+      ) {
+        ownerBySession.set(agent.session_id, { projectId: worktree.project_id, archived: agent.archived, alive: agent.alive });
+      }
+    }
+    const ownedElsewhere = (sessionId: string) => {
+      const owner = ownerBySession.get(sessionId);
+      return !!owner && owner.projectId !== id;
+    };
     const byId = new Map<string, ConversationChoice>();
-    const put = (harness: Harness, sessionId: string, title: string, checkout: string, at: number) => {
+    const put = (harness: Harness, sessionId: string, title: string, checkout: string, at: number, branch = '') => {
       const known = byId.get(sessionId);
-      byId.set(sessionId, { key: externalKey({ harness, id: sessionId }), harness, id: sessionId, title: title || known?.title || sessionId.slice(0, 8), checkout: checkout || known?.checkout || '', at: Math.max(at, known?.at ?? 0), busy: null });
+      byId.set(sessionId, { key: externalKey({ harness, id: sessionId }), harness, id: sessionId, title: title || known?.title || sessionId.slice(0, 8), checkout: checkout || known?.checkout || '', branch: branch || known?.branch || '', at: Math.max(at, known?.at ?? 0), busy: known?.busy ?? null });
     };
     for (const record of listed.value) {
-      if (record.project_id !== id || !isHarness(record.kind)) continue;
-      put(record.kind, record.session_id, record.name, checkoutOf(entities, id, record.worktree_path, record.branch, record.live), record.orphaned_at || record.created_at);
+      if (record.project_id !== id || !isHarness(record.kind) || ownedElsewhere(record.session_id)) continue;
+      put(record.kind, record.session_id, record.name, checkoutOf(entities, id, record.worktree_path, record.branch, record.live), record.orphaned_at || record.created_at, record.branch);
     }
     for (const session of external?.anyByKey.value.values() ?? []) {
+      if (ownedElsewhere(session.id)) continue;
       const place = placeExternal(session.cwd, entities);
       if (place.kind === 'loose' || place.projectId !== id) continue;
       const worktree = place.kind === 'worktree' ? entities.worktrees.get(place.worktreeId) : undefined;
-      put(session.harness, session.id, session.title, worktree ? checkoutOf(entities, id, worktree.path, worktree.branch, true) : (session.branch ?? ''), session.updated_at);
+      const sessionBranch = session.branch?.trim() || '';
+      const checkout = worktree && sessionBranch && sessionBranch !== worktree.branch
+        ? (worktree.is_main ? `${sessionBranch} · ${t('agents.newSession.continueMain')}` : sessionBranch)
+        : (worktree ? checkoutOf(entities, id, worktree.path, worktree.branch, true) : sessionBranch);
+      put(session.harness, session.id, session.title, checkout, session.updated_at, sessionBranch);
     }
     const terminalNames = new Map([...entities.terminals.values()].map((terminal) => [`terminal:${terminal.id}`, terminal.name]));
     for (const agent of entities.agents.values()) {
-      if (!agent.session_id || isChat(agent) || !isHarness(agent.kind)) continue;
+      const provider = agent.acp_provider ?? agent.kind;
+      const resolvedKind = profileFamily(provider) ?? agent.kind;
+      if (!agent.session_id || !isHarness(resolvedKind)) continue;
       const worktree = entities.worktrees.get(agent.worktree_id);
       if (worktree?.project_id !== id) continue;
-      put(agent.kind, agent.session_id, agent.name, checkoutOf(entities, id, worktree.path, worktree.branch, true), 0);
+      put(resolvedKind, agent.session_id, agent.name, checkoutOf(entities, id, worktree.path, worktree.branch, true), Math.max(agent.status_changed_at, agent.ended_at));
       const choice = byId.get(agent.session_id);
       if (choice && agent.alive) choice.busy = t('agents.newSession.continueRunningIn', { name: agent.name });
     }

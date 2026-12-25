@@ -12,6 +12,173 @@ use std::time::Duration;
 const EVENT_WAIT: Duration = Duration::from_secs(30);
 const TOOLS: usize = 300;
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn explicit_self_end_yields_to_a_new_chat_turn_and_preserves_its_final_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let (daemon, worktree, _) = daemon_in(dir.path()).await.unwrap();
+    let mut events = daemon.events.subscribe();
+    let mut script = Vec::new();
+    for answer in ["first goodbye", "final goodbye"] {
+        script.extend([
+            json!({"expect": "session/prompt"}),
+            json!({"send": update("tool_call", json!({"toolCallId": answer, "title": "End this session", "kind": "execute", "status": "completed"}))}),
+            json!({"expect": "fixture/finish"}),
+            json!({"send": update("agent_message_chunk", json!({"content": {"type": "text", "text": answer}}))}),
+            json!({"reply_to": "session/prompt", "result": {"stopReason": "end_turn"}}),
+        ]);
+    }
+    let id = self_end_fixture(&daemon, worktree, dir.path(), script);
+    let live = daemon.acp.get(&id).unwrap();
+
+    for prompt in ["finish", "one more thing"] {
+        daemon.acp_prompt(&id, prompt).await.unwrap();
+        tokio::time::timeout(EVENT_WAIT, async {
+            loop {
+                match events.recv().await.unwrap() {
+                    ServerEvent::AcpHistoryItem { row, .. }
+                        if matches!(row.item, AcpItem::Tool(_)) =>
+                    {
+                        break
+                    }
+                    ServerEvent::AcpItem { item, .. } if matches!(*item, AcpItem::Tool(_)) => break,
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .unwrap();
+        if prompt == "one more thing" {
+            tokio::time::sleep(crate::self_end::TRANSCRIPT_GRACE + Duration::from_millis(500))
+                .await;
+            let row = daemon.store.get_agent(&id).unwrap().unwrap();
+            let alive = daemon.acp.is_live(&id);
+            assert!(
+                alive && !row.is_ended(),
+                "new turn: ended={}, alive={alive}",
+                row.is_ended()
+            );
+        }
+        daemon.end_self(&id).unwrap();
+        live.conn.notify("fixture/finish", json!({})).await.unwrap();
+        tokio::time::timeout(EVENT_WAIT, async {
+            while !matches!(
+                events.recv().await.unwrap(),
+                ServerEvent::StatusChanged {
+                    status: AgentStatus::Finished,
+                    ..
+                }
+            ) {}
+        })
+        .await
+        .unwrap();
+    }
+    tokio::time::timeout(EVENT_WAIT, async {
+        while !matches!(events.recv().await.unwrap(), ServerEvent::EntityUpserted { entity: berth_core::Entity::Agent(row) } if row.is_ended() && !row.alive) {}
+    }).await.unwrap();
+    let answers = daemon
+        .acp_transcript(&id, 0)
+        .unwrap()
+        .into_iter()
+        .filter_map(|at| match at.item {
+            AcpItem::Assistant { text } => Some(text),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(answers, ["first goodbye", "final goodbye"]);
+}
+
+fn self_end_fixture(
+    daemon: &Arc<Daemon>,
+    worktree: berth_core::WorktreeId,
+    dir: &std::path::Path,
+    turn_script: Vec<serde_json::Value>,
+) -> AgentId {
+    let id = AgentId::generate();
+    let path = dir.join(format!("self-end-{id}.json"));
+    let mut script = vec![
+        json!({"expect": "initialize", "result": {"protocolVersion": 1, "agentCapabilities": {}, "authMethods": []}}),
+        json!({"expect": "session/new", "result": {"sessionId": "mock-1"}}),
+    ];
+    script.extend(turn_script);
+    std::fs::write(&path, json!(script).to_string()).unwrap();
+    daemon
+        .create_acp_agent_with(
+            id.clone(),
+            worktree,
+            "synthetic self-end".into(),
+            AcpProvider {
+                id: "mock".into(),
+                name: "Synthetic self-end".into(),
+                command: std::env::current_exe().unwrap().display().to_string(),
+                args: mock_agent_args(&path),
+                driver: berth_core::acp::ACP_DRIVER.into(),
+                enabled: true,
+            },
+            false,
+            None,
+            None,
+            Arc::new(DaemonHost { agent: id.clone() }),
+        )
+        .unwrap();
+    id
+}
+
+#[tokio::test]
+async fn explicit_self_end_after_a_limit_leaves_the_other_chat_to_continue() {
+    use crate::router::limit_continue;
+    let dir = tempfile::tempdir().unwrap();
+    let (daemon, worktree, _) = daemon_in(dir.path()).await.unwrap();
+    let mut events = daemon.events.subscribe();
+    let script = vec![
+        json!({"expect": "session/prompt", "error": {"code": 429, "message": "Weekly usage limit reached. Try again in 2 hours."}}),
+        json!({"expect": "session/prompt", "text": limit_continue::PROMPT, "result": {"stopReason": "end_turn"}}),
+    ];
+    let a = self_end_fixture(&daemon, worktree.clone(), dir.path(), script.clone());
+    let b = self_end_fixture(&daemon, worktree, dir.path(), script);
+    for id in [&a, &b] {
+        daemon.acp_prompt(id, "work").await.unwrap();
+        tokio::time::timeout(EVENT_WAIT, async {
+            while !matches!(events.recv().await.unwrap(), ServerEvent::EntityUpserted { entity: berth_core::Entity::Agent(row) } if &row.id == id && row.provider_error.is_some()) {}
+        }).await.unwrap();
+    }
+    daemon.continue_after_limits();
+    for id in [&a, &b] {
+        assert!(limit_continue::get(&daemon.store, id).is_some());
+        assert!(daemon.acp.is_live(id));
+    }
+    let history = daemon.acp_transcript(&a, 0).unwrap();
+    assert_eq!(
+        daemon
+            .store
+            .conn()
+            .execute("UPDATE limit_stops SET resets_at_ms = 1", [])
+            .unwrap(),
+        2
+    );
+    daemon.continue_after_limits();
+    daemon.end_self(&a).unwrap();
+    tokio::time::timeout(EVENT_WAIT, async {
+        while !matches!(events.recv().await.unwrap(), ServerEvent::StatusChanged { agent, status: AgentStatus::Finished, .. } if agent == b) {}
+        while !daemon.store.get_agent(&a).unwrap().unwrap().is_ended() {
+            events.recv().await.unwrap();
+        }
+    }).await.expect("the queued quota reset must not override A's explicit end");
+    assert!(daemon.acp.is_live(&b));
+    daemon.continue_after_limits();
+    assert_eq!(history, daemon.acp_transcript(&a, 0).unwrap());
+    assert!(!daemon.acp.is_live(&a));
+    let continued = daemon
+        .acp_transcript(&b, 0)
+        .unwrap()
+        .into_iter()
+        .filter(
+            |at| matches!(&at.item, AcpItem::User { text, .. } if text == limit_continue::PROMPT),
+        )
+        .count();
+    assert_eq!(continued, 1);
+    daemon.acp.kill(&b);
+}
+
 fn update(kind: &str, extra: serde_json::Value) -> serde_json::Value {
     let mut update = json!({"sessionUpdate": kind});
     update
@@ -637,6 +804,386 @@ async fn last_acp_context_is_restored_only_for_its_session_profile_and_model() {
         .set_agent_session_id(&agent, Some("mock-1"))
         .unwrap();
     assert_eq!(daemon.acp_session(&agent).context, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn antigravity_reconnect_keeps_context_when_resume_defaults_to_another_model() {
+    use crate::store::Store;
+    use berth_core::ContextFill;
+
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("reconnect-context.sqlite");
+    let (daemon, worktree, path) =
+        super::replay::daemon_in_with_store(temp.path(), Store::open(&db).unwrap())
+            .await
+            .unwrap();
+    let agent = AgentId::generate();
+    let host = Arc::new(DaemonHost {
+        agent: agent.clone(),
+    });
+    let opts_for = |current: &str| {
+        json!([{
+            "id": "model", "category": "model", "type": "select", "currentValue": current,
+            "options": [
+                {"value": "gemini-4-neon", "name": "Gemini Neon"},
+                {"value": "gemini-helium", "name": "Gemini Helium"},
+                {"value": "gemini-pro-orchestrator-neon", "name": "Orchestrator (Neon)"},
+                {"value": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5"}
+            ]
+        }, {
+            "id": "orchestrator_planner", "category": "other", "type": "select",
+            "currentValue": "Gemini Neon (High)",
+            "options": [{"value": "Gemini Neon (High)", "name": "Gemini Neon (High)"}]
+        }, {
+            "id": "orchestrator_executor", "category": "other", "type": "select",
+            "currentValue": "Gemini Helium (High)",
+            "options": [{"value": "Gemini Helium (High)", "name": "Gemini Helium (High)"}]
+        }])
+    };
+    let launch = |name: &str, script: serde_json::Value| {
+        let script_path = temp.path().join(name);
+        std::fs::write(&script_path, script.to_string()).unwrap();
+        AcpProvider {
+            id: "antigravity".into(),
+            name: "Antigravity".into(),
+            command: std::env::current_exe().unwrap().display().to_string(),
+            args: mock_agent_args(&script_path),
+            driver: berth_core::acp::ACP_DRIVER.into(),
+            enabled: true,
+        }
+    };
+    let init = json!({"expect": "initialize", "result": {"protocolVersion": 1,
+        "agentCapabilities": {"loadSession": true, "sessionCapabilities": {"resume": {}}},
+        "authMethods": []}});
+
+    let first = launch(
+        "first.json",
+        json!([
+            init,
+            {"expect": "session/new", "result": {"sessionId": "mock-1", "configOptions": opts_for("gemini-4-neon")}},
+            {"expect": "session/set_config_option", "result": {"configOptions": opts_for("gemini-helium")}},
+            {"expect": "session/prompt"},
+            {"send": update("usage_update", json!({"used": 0, "size": 1_048_576}))},
+            {"send": update("usage_update", json!({"used": 182_000, "size": 1_048_576}))},
+            {"reply_to": "session/prompt", "result": {"stopReason": "end_turn"}}
+        ]),
+    );
+    daemon
+        .create_acp_agent_with(
+            agent.clone(),
+            worktree,
+            "antigravity".into(),
+            first,
+            false,
+            None,
+            None,
+            host.clone(),
+        )
+        .unwrap();
+    settled(&daemon, &agent).await;
+    daemon
+        .acp_set_option(&agent, "model", "gemini-helium")
+        .await
+        .unwrap();
+    let mut events = daemon.events.subscribe();
+    daemon.acp_prompt(&agent, "hi").await.unwrap();
+    tokio::time::timeout(EVENT_WAIT, async {
+        while !matches!(events.recv().await.unwrap(), ServerEvent::StatusChanged {
+            agent: ref id, status: AgentStatus::Finished, .. } if id == &agent)
+        {}
+    })
+    .await
+    .unwrap();
+    let expected = ContextFill {
+        used: 182_000,
+        size: 1_048_576,
+        ..ContextFill::default()
+    };
+    assert_eq!(daemon.acp_session(&agent).context, Some(expected));
+    assert_eq!(
+        daemon
+            .store
+            .acp_context(&agent, "antigravity", "mock-1", Some("gemini-helium"))
+            .unwrap(),
+        Some(expected)
+    );
+
+    daemon.acp.kill(&agent);
+    assert_eq!(daemon.acp_session(&agent).context, Some(expected));
+
+    {
+        use super::wire::{Process, Wire};
+        use super::{AcpLive, Conn, Transcript};
+        use std::path::PathBuf;
+        use std::sync::atomic::{AtomicBool, AtomicU64};
+        use std::sync::Mutex;
+        use std::time::Instant;
+        use tokio::sync::watch;
+
+        struct DummyProcess;
+        impl Process for DummyProcess {
+            fn kill(&self) {}
+            fn stderr_tail(&self) -> Vec<String> {
+                Vec::new()
+            }
+        }
+        let (_tx_in, rx_in) = tokio::sync::mpsc::unbounded_channel();
+        let (tx_out, _rx_out) = tokio::sync::mpsc::unbounded_channel();
+        let (conn, _inbound) = Conn::over(Wire {
+            inbound: rx_in,
+            outbound: tx_out,
+            process: Arc::new(DummyProcess),
+        });
+        let connecting = Arc::new(AcpLive {
+            conn,
+            provider_id: "antigravity".into(),
+            provider_name: "Antigravity".into(),
+            cwd: PathBuf::from(&path),
+            ready: watch::channel(None).0,
+            new_codex_rollout: Default::default(),
+            turn_open: AtomicBool::new(false),
+            retry_notice_shown: AtomicBool::new(false),
+            compacting: AtomicBool::new(false),
+            can_cancel_compaction: false,
+            requires_exact_resume: false,
+            feedback_queue: Mutex::new(std::collections::VecDeque::new()),
+            next_feedback_id: AtomicU64::new(1),
+            transcript: Mutex::new(Transcript::after(0)),
+            capabilities: Default::default(),
+            notifications_handled: AtomicU64::new(0),
+            replay_until: AtomicU64::new(0),
+            last_active: Mutex::new(Instant::now()),
+            state: Default::default(),
+            context_observation: Default::default(),
+            changing_model: AtomicU64::new(0),
+            runtime_commands: Default::default(),
+            skills: Default::default(),
+            native_skills: Default::default(),
+            next_queue_id: AtomicU64::new(1),
+            prompt_item: Mutex::new(None),
+            shared_hooks: Mutex::new(None),
+        });
+        daemon
+            .acp
+            .live
+            .lock()
+            .unwrap()
+            .insert(agent.clone(), connecting.clone());
+        assert_eq!(daemon.acp_session(&agent).context, Some(expected));
+        connecting.ready.send_replace(Some(Ok("mock-1".into())));
+        assert_eq!(daemon.acp_session(&agent).context, None);
+        daemon.acp.kill(&agent);
+    }
+
+    let resumed = launch(
+        "resumed.json",
+        json!([
+            init,
+            {"expect": "session/resume", "result": {"sessionId": "mock-1", "configOptions": opts_for("gemini-4-neon")}},
+            {"expect": "session/set_config_option"},
+            {"send": update("config_option_update", json!({"configOptions": opts_for("gemini-helium")}))},
+            {"reply_to": "session/set_config_option", "result": {"configOptions": opts_for("gemini-helium")}},
+            {"expect": "session/set_config_option", "result": {"configOptions": opts_for("claude-sonnet-5-5")}}
+        ]),
+    );
+    daemon
+        .acp_start(
+            &agent,
+            std::path::Path::new(&path),
+            &resumed,
+            Some("mock-1".into()),
+            host.clone(),
+        )
+        .unwrap();
+    settled(&daemon, &agent).await;
+    assert_eq!(daemon.acp_session(&agent).context, Some(expected));
+    assert_eq!(
+        daemon
+            .store
+            .acp_context(&agent, "antigravity", "mock-1", Some("gemini-helium"))
+            .unwrap(),
+        Some(expected)
+    );
+
+    daemon
+        .acp_set_option(&agent, "model", "claude-sonnet-5-5")
+        .await
+        .unwrap();
+    assert_eq!(daemon.acp_session(&agent).context, None);
+    assert_eq!(
+        daemon
+            .store
+            .acp_context(&agent, "antigravity", "mock-1", Some("gemini-helium"))
+            .unwrap(),
+        None
+    );
+
+    daemon.acp.kill(&agent);
+    daemon
+        .store
+        .remember_acp_context(&agent, "antigravity", "mock-1", "gemini-4-neon", expected)
+        .unwrap();
+    let resumed_mismatch = launch(
+        "resumed-mismatch.json",
+        json!([
+            init,
+            {"expect": "session/resume", "result": {"sessionId": "mock-1", "configOptions": opts_for("gemini-4-neon")}},
+            {"expect": "session/set_config_option", "result": {"configOptions": opts_for("claude-sonnet-5-5")}}
+        ]),
+    );
+    daemon
+        .acp_start(
+            &agent,
+            std::path::Path::new(&path),
+            &resumed_mismatch,
+            Some("mock-1".into()),
+            host,
+        )
+        .unwrap();
+    settled(&daemon, &agent).await;
+    assert_eq!(daemon.acp_session(&agent).context, None);
+    daemon.acp.kill(&agent);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn antigravity_ambiguous_model_options_and_unconfirmed_usage_never_persist() {
+    use crate::store::Store;
+    use berth_core::ContextFill;
+
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("unconfirmed.sqlite");
+    let (daemon, worktree, path) =
+        super::replay::daemon_in_with_store(temp.path(), Store::open(&db).unwrap())
+            .await
+            .unwrap();
+    let agent = AgentId::generate();
+    let host = Arc::new(DaemonHost {
+        agent: agent.clone(),
+    });
+    let two_models = json!([
+        {"id": "model", "category": "model", "type": "select", "currentValue": "gemini-4-neon",
+         "options": [{"value": "gemini-4-neon", "name": "Gemini Neon"}]},
+        {"id": "planner", "category": "model", "type": "select", "currentValue": "gemini-4-carbon",
+         "options": [{"value": "gemini-4-carbon", "name": "Gemini Carbon"}]}
+    ]);
+    let script_path = temp.path().join("two-models.json");
+    std::fs::write(
+        &script_path,
+        json!([
+            {"expect": "initialize", "result": {"protocolVersion": 1,
+                "agentCapabilities": {"loadSession": true}, "authMethods": []}},
+            {"expect": "session/new", "result": {"sessionId": "mock-1", "configOptions": two_models}},
+            {"expect": "session/prompt"},
+            {"send": update("usage_update", json!({"used": 42_000, "size": 1_048_576}))},
+            {"reply_to": "session/prompt", "result": {"stopReason": "end_turn"}}
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    let provider = AcpProvider {
+        id: "antigravity".into(),
+        name: "Antigravity".into(),
+        command: std::env::current_exe().unwrap().display().to_string(),
+        args: mock_agent_args(&script_path),
+        driver: berth_core::acp::ACP_DRIVER.into(),
+        enabled: true,
+    };
+    daemon
+        .create_acp_agent_with(
+            agent.clone(),
+            worktree,
+            "antigravity".into(),
+            provider,
+            false,
+            None,
+            None,
+            host.clone(),
+        )
+        .unwrap();
+    settled(&daemon, &agent).await;
+    let mut events = daemon.events.subscribe();
+    daemon.acp_prompt(&agent, "hello").await.unwrap();
+    tokio::time::timeout(EVENT_WAIT, async {
+        while !matches!(events.recv().await.unwrap(), ServerEvent::StatusChanged {
+            agent: ref id, status: AgentStatus::Finished, .. } if id == &agent)
+        {}
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        daemon.acp_session(&agent).context,
+        Some(ContextFill {
+            used: 42_000,
+            size: 1_048_576,
+            ..ContextFill::default()
+        })
+    );
+    assert_eq!(
+        daemon
+            .store
+            .acp_context(&agent, "antigravity", "mock-1", None)
+            .unwrap(),
+        None
+    );
+    daemon.acp.kill(&agent);
+
+    let unconfirmed_script = temp.path().join("no-options.json");
+    std::fs::write(
+        &unconfirmed_script,
+        json!([
+            {"expect": "initialize", "result": {"protocolVersion": 1,
+                "agentCapabilities": {"loadSession": true}, "authMethods": []}},
+            {"expect": "session/load", "result": {"sessionId": "mock-1"}},
+            {"expect": "session/prompt"},
+            {"send": update("usage_update", json!({"used": 55_000, "size": 1_048_576}))},
+            {"reply_to": "session/prompt", "result": {"stopReason": "end_turn"}}
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    let provider2 = AcpProvider {
+        id: "antigravity".into(),
+        name: "Antigravity".into(),
+        command: std::env::current_exe().unwrap().display().to_string(),
+        args: mock_agent_args(&unconfirmed_script),
+        driver: berth_core::acp::ACP_DRIVER.into(),
+        enabled: true,
+    };
+    daemon
+        .acp_start(
+            &agent,
+            std::path::Path::new(&path),
+            &provider2,
+            Some("mock-1".into()),
+            host,
+        )
+        .unwrap();
+    settled(&daemon, &agent).await;
+    let mut events = daemon.events.subscribe();
+    daemon.acp_prompt(&agent, "second").await.unwrap();
+    tokio::time::timeout(EVENT_WAIT, async {
+        while !matches!(events.recv().await.unwrap(), ServerEvent::StatusChanged {
+            agent: ref id, status: AgentStatus::Finished, .. } if id == &agent)
+        {}
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        daemon.acp_session(&agent).context,
+        Some(ContextFill {
+            used: 55_000,
+            size: 1_048_576,
+            ..ContextFill::default()
+        })
+    );
+    assert_eq!(
+        daemon
+            .store
+            .acp_context(&agent, "antigravity", "mock-1", None)
+            .unwrap(),
+        None
+    );
+    daemon.acp.kill(&agent);
 }
 
 fn current(daemon: &Daemon, agent: &AgentId, id: &str) -> String {
@@ -1824,4 +2371,223 @@ async fn a_followup_feedback_request_remains_visible_after_the_previous_reply() 
         AgentStatus::Running
     );
     daemon.acp.kill(&agent);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn acp_sessions_report_pids_to_metrics_without_duplicating_restore() {
+    use super::driver::{run_translator, Frame, Outputs, Translator};
+    use super::wire::{Host, LaunchSpec, Process, Wire, WireIn};
+    use super::{AcpLive, Conn, Transcript};
+    use crate::registry::tests::{seed_agent, seed_projects, seed_worktree, test_daemon};
+    use berth_core::SessionRef;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, AtomicU64};
+    use std::sync::Mutex;
+    use std::time::Instant;
+    use tokio::sync::{mpsc, watch};
+
+    struct FixedPidProcess(Option<u32>);
+    impl Process for FixedPidProcess {
+        fn kill(&self) {}
+        fn stderr_tail(&self) -> Vec<String> {
+            Vec::new()
+        }
+        fn pid(&self) -> Option<u32> {
+            self.0
+        }
+    }
+
+    struct FakeHost {
+        pid: u32,
+        native_in: Mutex<Option<mpsc::UnboundedSender<WireIn>>>,
+    }
+    impl Host for FakeHost {
+        fn spawn(&self, _spec: LaunchSpec) -> anyhow::Result<Wire> {
+            let (tx_in, rx_in) = mpsc::unbounded_channel();
+            let (tx_out, _rx_out) = mpsc::unbounded_channel();
+            *self.native_in.lock().unwrap() = Some(tx_in);
+            Ok(Wire {
+                inbound: rx_in,
+                outbound: tx_out,
+                process: Arc::new(FixedPidProcess(Some(self.pid))),
+            })
+        }
+    }
+
+    struct FakeTranslator;
+    impl Translator for FakeTranslator {
+        fn on_berth(&mut self, frame: Frame, out: &mut Outputs) -> anyhow::Result<()> {
+            if let Frame::Request { id, .. } = frame {
+                out.start_native(LaunchSpec {
+                    program: "fake".into(),
+                    args: Vec::new(),
+                    cwd: PathBuf::from("."),
+                    env: Vec::new(),
+                    profile: None,
+                    shell_env_args: None,
+                })?;
+                out.reply(id, json!({}));
+            }
+            Ok(())
+        }
+        fn on_native(&mut self, _line: &str, _out: &mut Outputs) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn native_exited(&mut self, _code: Option<i32>, _out: &mut Outputs) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
+
+    let make_live = |conn: Arc<Conn>, cwd: PathBuf| {
+        Arc::new(AcpLive {
+            conn,
+            provider_id: "antigravity".into(),
+            provider_name: "Antigravity".into(),
+            cwd,
+            ready: watch::channel(None).0,
+            new_codex_rollout: Default::default(),
+            turn_open: AtomicBool::new(false),
+            retry_notice_shown: AtomicBool::new(false),
+            compacting: AtomicBool::new(false),
+            can_cancel_compaction: false,
+            requires_exact_resume: false,
+            feedback_queue: Mutex::new(std::collections::VecDeque::new()),
+            next_feedback_id: AtomicU64::new(1),
+            transcript: Mutex::new(Transcript::after(0)),
+            capabilities: Default::default(),
+            notifications_handled: AtomicU64::new(0),
+            replay_until: AtomicU64::new(0),
+            last_active: Mutex::new(Instant::now()),
+            state: Default::default(),
+            context_observation: Default::default(),
+            changing_model: AtomicU64::new(0),
+            runtime_commands: Default::default(),
+            skills: Default::default(),
+            native_skills: Default::default(),
+            next_queue_id: AtomicU64::new(1),
+            prompt_item: Mutex::new(None),
+            shared_hooks: Mutex::new(None),
+        })
+    };
+
+    let daemon = test_daemon();
+    seed_projects(&daemon, &["proj"]);
+    seed_worktree(&daemon, "proj", "wt", "/berth-test/proj", true);
+    let direct_id = AgentId("acp-direct".into());
+    let translated_id = AgentId("acp-translated".into());
+    seed_agent(&daemon, &direct_id.0, "wt", None);
+    seed_agent(&daemon, &translated_id.0, "wt", None);
+
+    let (_tx_in, rx_in) = mpsc::unbounded_channel();
+    let (tx_out, _rx_out) = mpsc::unbounded_channel();
+    let (direct_conn, _direct_inbound) = Conn::over(Wire {
+        inbound: rx_in,
+        outbound: tx_out,
+        process: Arc::new(FixedPidProcess(Some(4242))),
+    });
+    let host = Arc::new(FakeHost {
+        pid: 5151,
+        native_in: Mutex::new(None),
+    });
+    let (translated_conn, mut translated_inbound) =
+        Conn::over(run_translator(FakeTranslator, host.clone()));
+    tokio::spawn(async move {
+        while let Some(msg) = translated_inbound.recv().await {
+            if let super::conn::Inbound::Response(response) = msg {
+                response.deliver();
+            }
+        }
+    });
+
+    daemon.acp.live.lock().unwrap().insert(
+        direct_id.clone(),
+        make_live(direct_conn, PathBuf::from("/berth-test/proj")),
+    );
+    daemon.acp.live.lock().unwrap().insert(
+        translated_id.clone(),
+        make_live(translated_conn.clone(), PathBuf::from("/berth-test/proj")),
+    );
+
+    assert_eq!(translated_conn.pid(), None);
+    tokio::time::timeout(EVENT_WAIT, translated_conn.request("initialize", json!({})))
+        .await
+        .expect("initialize timed out")
+        .unwrap();
+    assert_eq!(translated_conn.pid(), Some(5151));
+
+    let pids = daemon.session_pids();
+    assert!(pids.contains(&(SessionRef::Agent(direct_id.clone()), 4242, None)));
+    assert!(pids.contains(&(SessionRef::Agent(translated_id.clone()), 5151, None)));
+    assert_eq!(
+        pids.iter()
+            .filter(|(sref, _, _)| *sref == SessionRef::Agent(direct_id.clone()))
+            .count(),
+        1
+    );
+    assert_eq!(
+        pids.iter()
+            .filter(|(sref, _, _)| *sref == SessionRef::Agent(translated_id.clone()))
+            .count(),
+        1
+    );
+
+    let table = "100 1 50000 0\n4242 100 12000 100\n4243 4242 8000 50\n5151 100 30000 200\n";
+    let (snapshot, _) = crate::metrics::collect(table, pids, None);
+    let direct_metrics = snapshot
+        .sessions
+        .iter()
+        .find(|s| s.session == SessionRef::Agent(direct_id.clone()))
+        .unwrap();
+    assert_eq!(direct_metrics.rss_bytes, 20_000 * 1024);
+    assert_eq!(direct_metrics.procs, 2);
+    let translated_metrics = snapshot
+        .sessions
+        .iter()
+        .find(|s| s.session == SessionRef::Agent(translated_id.clone()))
+        .unwrap();
+    assert_eq!(translated_metrics.rss_bytes, 30_000 * 1024);
+    assert_eq!(translated_metrics.procs, 1);
+
+    let mut seen = std::collections::HashSet::new();
+    let restore_list: Vec<SessionRef> = daemon
+        .session_pids()
+        .into_iter()
+        .filter(|(_, _, prewarm)| prewarm.is_none())
+        .map(|(sref, _, _)| sref)
+        .chain(daemon.live_acp_agents().into_iter().map(SessionRef::Agent))
+        .filter(|sref| seen.insert(sref.clone()))
+        .collect();
+    assert_eq!(
+        restore_list
+            .iter()
+            .filter(|sref| **sref == SessionRef::Agent(direct_id.clone()))
+            .count(),
+        1
+    );
+    assert_eq!(
+        restore_list
+            .iter()
+            .filter(|sref| **sref == SessionRef::Agent(translated_id.clone()))
+            .count(),
+        1
+    );
+
+    let native_in = host.native_in.lock().unwrap().take().unwrap();
+    native_in.send(WireIn::Exited(Some(0))).unwrap();
+    tokio::time::timeout(EVENT_WAIT, async {
+        while translated_conn.pid().is_some() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("translator did not clear exited native pid");
+    assert_eq!(translated_conn.pid(), None);
+    let after_exit = daemon.session_pids();
+    assert!(!after_exit
+        .iter()
+        .any(|(sref, _, _)| *sref == SessionRef::Agent(translated_id.clone())));
+    assert!(after_exit.contains(&(SessionRef::Agent(direct_id.clone()), 4242, None)));
+
+    daemon.acp.kill(&direct_id);
+    daemon.acp.kill(&translated_id);
 }

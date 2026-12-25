@@ -41,7 +41,7 @@ pub fn list(
         Some(root) => scan_claude_transcripts(&root, project, live_worktrees),
         None => Vec::new(),
     };
-    for (profile, home) in cli_profiles::named_homes(AgentKind::Claude) {
+    for (profile, home) in AgentKind::named_profile_homes_for("claude") {
         let found = scan_claude_transcripts(&home.join("projects"), project, live_worktrees);
         scanned.extend(found.into_iter().map(|session| OrphanedSession {
             acp_provider: Some(profile.clone()),
@@ -166,26 +166,13 @@ pub(crate) fn origin(
 
 fn named_profile_holding(kind: AgentKind, session_id: &str) -> Option<String> {
     if !names_one_file(session_id)
-        || (kind == AgentKind::Claude && find_transcript(session_id).is_some())
+        || (kind.has_claude_project_history() && find_transcript(session_id).is_some())
     {
         return None;
     }
-    let holds = |home: &Path| match kind {
-        AgentKind::Claude => find_transcript_under(&home.join("projects"), session_id).is_some(),
-        AgentKind::Grok => std::fs::read_dir(home.join("sessions")).is_ok_and(|folders| {
-            folders
-                .flatten()
-                .any(|folder| folder.path().join(session_id).is_dir())
-        }),
-        AgentKind::Antigravity => {
-            let data = cli_profiles::antigravity_data_dir(home);
-            crate::agent::antigravity::session::find_in(&data, session_id).is_some()
-        }
-        _ => false,
-    };
     cli_profiles::named_homes(kind)
         .into_iter()
-        .find(|(_, home)| holds(home))
+        .find(|(_, home)| crate::agent::profile_holds_session(kind, home, session_id))
         .map(|(profile, _)| profile)
 }
 

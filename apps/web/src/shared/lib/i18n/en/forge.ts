@@ -122,6 +122,8 @@ export const forge = {
     retry: 'Try again',
     dismiss: 'Dismiss',
     endedAsk: 'This worktree has an ended session, {name}. Continue it or start a new session?',
+    chooseProfile: 'Choose a profile',
+    startWithProfile: 'Start with profile',
     continueEnded: 'Continue ended session',
     newSession: 'New session',
     noProject: 'No Berth project uses {repo}. Add its local clone to Berth, then try again.',

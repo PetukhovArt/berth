@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
-import { VButton, VMessage, VTag, VTextarea, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VMessage, VTag, vTooltip } from '../../../shared/ui/kit';
 import { Bot, Layers, UserRound } from '../../../shared/ui/icons';
 import { openUrl } from '../../../bridge';
 import JumpToLatest from '../../../shared/ui/jump-to-latest/JumpToLatest.vue';
@@ -17,7 +17,6 @@ const props = defineProps<{ channel: string; local?: boolean; panel?: DockviewPa
 
 const { formatDate } = useI18n();
 const messages = shallowRef<ChannelMessage[]>([]);
-const draft = shallowRef('');
 const error = shallowRef<string | null>(null);
 const present = shallowRef<ChannelPresent[]>([]);
 const busy = shallowRef(false);
@@ -118,32 +117,31 @@ const activeNote = computed(() => {
   return last?.content ? last : null;
 });
 
-async function run(action: () => Promise<ChannelMessage[]>, clearDraft: boolean) {
-  if (busy.value) return;
+async function run(action: () => Promise<ChannelMessage[]>) {
+  if (busy.value || props.local) return false;
   busy.value = true;
   try {
     await append(await action());
-    if (clearDraft) draft.value = '';
     error.value = null;
+    return true;
   } catch (failure) {
     error.value = describeError(failure);
+    return false;
   } finally {
     busy.value = false;
   }
 }
 
-function send() {
-  const content = draft.value.trim();
-  if (content && posting.value.ok && !props.local) void run(() => postToChannel(props.channel, content), true);
+async function send(content: string) {
+  return posting.value.ok && !!content.trim() && run(() => postToChannel(props.channel, content));
 }
 
-function sendNote() {
-  const content = draft.value.trim();
-  if (content && noting.value.ok && !props.local) void run(() => postNote(props.channel, content), true);
+async function sendNote(content: string) {
+  return noting.value.ok && !!content.trim() && run(() => postNote(props.channel, content));
 }
 
 function clearNote() {
-  void run(() => postNote(props.channel, ''), false);
+  if (noting.value.ok) void run(() => postNote(props.channel, ''));
 }
 
 async function promote(message: ChannelMessage) {
@@ -181,12 +179,6 @@ async function revoke(grant: ChannelGrant) {
   } catch (failure) {
     error.value = describeError(failure);
   }
-}
-
-function onKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
-  event.preventDefault();
-  send();
 }
 
 function catchUp() {
@@ -295,11 +287,7 @@ onBeforeUnmount(() => {
     <template v-if="!local">
       <p v-if="!posting.ok" class="denied" role="status" data-testid="channel-post-denied">{{ posting.reason }}</p>
       <p v-if="!noting.ok" class="denied" role="status" data-testid="channel-note-denied">{{ noting.reason }}</p>
-      <form class="post" @submit.prevent="send">
-        <VTextarea v-model="draft" class="input" rows="2" :placeholder="t('attention.channel.placeholder')" :aria-label="t('attention.channel.placeholder')" :disabled="!posting.ok && !noting.ok" data-testid="channel-input" @keydown="onKeydown" />
-        <VButton v-tooltip="noting.ok ? t('attention.channel.noteHint') : noting.reason" severity="secondary" size="small" :disabled="busy || !noting.ok || !draft.trim()" :label="t('attention.channel.note')" data-testid="channel-note-send" @click="sendNote" />
-        <VButton type="submit" size="small" :disabled="busy || !posting.ok || !draft.trim()" :label="t('attention.channel.send')" data-testid="channel-send" />
-      </form>
+      <slot v-if="posting.ok || noting.ok" name="composer" :posting="posting" :noting="noting" :sending="busy" :send="send" :note="sendNote" />
     </template>
   </section>
 </template>
@@ -469,20 +457,7 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
-.post {
-  display: flex;
-  gap: var(--vr-space-2);
-  align-items: flex-end;
-  padding: var(--vr-space-3);
-  border-top: 1px solid var(--vr-color-border);
-}
-
 .error {
   margin: 0 var(--vr-space-4);
-}
-
-.input {
-  flex: 1;
-  resize: none;
 }
 </style>

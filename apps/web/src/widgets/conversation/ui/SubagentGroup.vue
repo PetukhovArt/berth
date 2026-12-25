@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { Bot, ChevronDown, ChevronRight, SquareTerminal } from '../../../shared/ui/icons';
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue';
+import { Bot, ChevronDown, ChevronRight, ChevronUp, SquareTerminal } from '../../../shared/ui/icons';
 import { VRowButton, vTooltip } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { subagentCounts, subagentsSeconds, type Subagent, type SubagentState } from '../../../entities/session';
@@ -13,6 +13,31 @@ const emit = defineEmits<{ open: [callId: string] }>();
 
 const { t } = useI18n();
 const open = defineModel<boolean>('open', { default: false });
+const groupEl = useTemplateRef<HTMLElement>('group');
+const rowsEl = useTemplateRef<HTMLElement>('rows');
+const tall = shallowRef(false);
+
+watch(rowsEl, (element, _, onCleanup) => {
+  if (!element || props.sheet) {
+    tall.value = false;
+    return;
+  }
+  const measure = () => {
+    tall.value = element.scrollHeight >= 280;
+  };
+  measure();
+  const observer = new ResizeObserver(measure);
+  observer.observe(element);
+  onCleanup(() => observer.disconnect());
+}, { flush: 'post' });
+
+async function toggleOpen(next: boolean) {
+  open.value = next;
+  if (!next) {
+    await nextTick();
+    groupEl.value?.scrollIntoView({ block: 'nearest' });
+  }
+}
 const activityRows = computed(() => props.activities ?? []);
 const kindLabel = (activity: SessionActivity) => t(`chat.childActivities.kind.${activity.kind}`);
 const stateLabel = (activity: SessionActivity) => t(`chat.childActivities.state.${activity.state}`);
@@ -32,8 +57,8 @@ const seconds = computed(() => subagentsSeconds(props.agents, props.now));
 </script>
 
 <template>
-  <div class="group" :data-open="open" data-testid="subagent-group">
-    <VRowButton v-if="!sheet" v-tooltip="t(activityRows.length ? 'chat.childActivities.toggle' : 'chat.subagents.expand')" class="head" :aria-expanded="open" data-testid="subagent-group-toggle" @click="open = !open">
+  <div ref="group" class="group" :data-open="open" data-testid="subagent-group">
+    <VRowButton v-if="!sheet" v-tooltip="t(activityRows.length ? 'chat.childActivities.toggle' : 'chat.subagents.expand')" class="head" :aria-expanded="open" data-testid="subagent-group-toggle" @click="toggleOpen(!open)">
       <template #leading>
         <ChevronDown v-if="open" :size="12" />
         <ChevronRight v-else :size="12" />
@@ -53,7 +78,7 @@ const seconds = computed(() => subagentsSeconds(props.agents, props.now));
         <span class="time" data-testid="subagent-group-time">{{ durationLabel(seconds) }}</span>
       </template>
     </VRowButton>
-    <div v-if="sheet || open" class="rows" data-testid="subagent-group-rows">
+    <div v-if="sheet || open" ref="rows" class="rows" data-testid="subagent-group-rows">
       <p v-if="agents.length && activityRows.length" class="part" data-testid="child-activities-agents">{{ t('chat.childActivities.subagents') }}</p>
       <ul v-if="agents.length" class="list">
         <li v-for="agent in agents" :key="agent.callId" class="item">
@@ -74,28 +99,49 @@ const seconds = computed(() => subagentsSeconds(props.agents, props.now));
         </li>
       </ul>
     </div>
+    <VRowButton v-if="!sheet && open && tall" class="collapse-foot" data-testid="subagent-group-collapse" @click="toggleOpen(false)">
+      <template #leading>
+        <ChevronUp :size="12" />
+      </template>
+      <span>{{ t('chat.tools.collapse') }}</span>
+    </VRowButton>
   </div>
 </template>
 
 <style scoped>
 .group {
   --inner-radius: calc(var(--vr-radius-lg) - 1px);
-  overflow: hidden;
+  overflow: clip;
   background: var(--vr-color-surface);
   border: 1px solid var(--vr-color-border);
   border-radius: var(--vr-radius-lg);
 }
 
-.group :is(.head, .agent-row) {
+.group :is(.head, .agent-row, .collapse-foot) {
   outline-offset: -2px;
 }
 
-.head {
+.head,
+.collapse-foot {
   gap: var(--vr-space-2);
   min-height: max(36px, var(--vr-row-min));
   padding-inline: var(--vr-space-3);
   color: var(--vr-color-text-muted);
   border-radius: var(--inner-radius) var(--inner-radius) 0 0;
+}
+
+.group[data-open='true'] > .head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--vr-color-surface);
+  border-bottom: 1px solid var(--vr-color-border);
+}
+
+.collapse-foot {
+  border-radius: 0 0 var(--inner-radius) var(--inner-radius);
+  border-top: 1px solid var(--vr-color-border);
+  font-size: var(--vr-font-size-xs);
 }
 
 .group[data-open='false'] .head,
@@ -214,7 +260,7 @@ const seconds = computed(() => subagentsSeconds(props.agents, props.now));
   color: var(--vr-status-running);
 }
 
-.item {
+.item:not(:first-child) {
   border-top: 1px solid var(--vr-color-border);
 }
 </style>

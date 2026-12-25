@@ -203,12 +203,12 @@ onMounted(() => void refresh());
         </template>
       </VChipGroup>
 
-      <label class="vr-form-field field">
+      <label class="vr-form-field vr-settings-row field">
         <span>{{ t('connectors.panel.url') }}</span>
         <VInputText v-model="form.url" placeholder="https://host" autocomplete="off" data-testid="connector-url" />
       </label>
 
-      <div v-if="canCli" class="vr-form-field field">
+      <div v-if="canCli" class="vr-form-field vr-settings-row field">
         <span>{{ t('connectors.panel.signIn') }}</span>
         <VSelect
           v-model="form.auth"
@@ -222,7 +222,7 @@ onMounted(() => void refresh());
         />
       </div>
 
-      <label v-if="form.auth === 'token'" class="vr-form-field field">
+      <label v-if="form.auth === 'token'" class="vr-form-field vr-settings-row field">
         <span>{{ t('connectors.panel.token') }}</span>
         <VInputText v-model="form.token" type="password" autocomplete="new-password" :placeholder="t('connectors.panel.tokenPlaceholder')" data-testid="connector-token" />
         <a v-if="formTokenPage" class="link" :href="formTokenPage" data-testid="connector-token-help" @click.prevent="openUrl(formTokenPage)">
@@ -230,12 +230,12 @@ onMounted(() => void refresh());
         </a>
       </label>
 
-      <label v-if="formCloud" class="vr-form-field field">
+      <label v-if="formCloud" class="vr-form-field vr-settings-row field">
         <span>{{ t('connectors.panel.atlassianEmail') }}</span>
         <VInputText v-model="form.email" type="email" autocomplete="off" placeholder="you@company.com" data-testid="connector-email" />
       </label>
 
-      <label class="vr-form-field field">
+      <label class="vr-form-field vr-settings-row field">
         <span>{{ t('connectors.panel.name') }}</span>
         <VInputText v-model="form.label" :placeholder="hostOf(form.url) || t('connectors.panel.name')" autocomplete="off" data-testid="connector-label" />
       </label>
@@ -272,18 +272,18 @@ onMounted(() => void refresh());
         <VMessage v-if="c.error && c.status !== 'ok'" class="card-error" severity="error" data-testid="connector-error">{{ c.error }}</VMessage>
 
         <form v-if="editingId === c.id" class="edit" @submit.prevent="saveEdit(c)">
-          <label class="vr-form-field field">
+          <label class="vr-form-field vr-settings-row field">
             <span>{{ t('connectors.panel.name') }}</span>
             <VInputText v-model="editForm.label" autocomplete="off" />
           </label>
-          <label v-if="c.auth === 'token'" class="vr-form-field field">
+          <label v-if="c.auth === 'token'" class="vr-form-field vr-settings-row field">
             <span>{{ t('connectors.panel.newToken') }}</span>
             <VInputText v-model="editForm.token" type="password" autocomplete="new-password" :placeholder="t('connectors.panel.keepEmpty')" />
             <a class="link" :href="tokenPage(c.kind, c.base_url)" @click.prevent="openUrl(tokenPage(c.kind, c.base_url))">
               {{ t('connectors.panel.howToGetToken') }} <ExternalLink :size="12" />
             </a>
           </label>
-          <label v-if="isCloud(c.kind, c.base_url)" class="vr-form-field field">
+          <label v-if="isCloud(c.kind, c.base_url)" class="vr-form-field vr-settings-row field">
             <span>{{ t('connectors.panel.atlassianEmail') }}</span>
             <VInputText v-model="editForm.email" type="email" autocomplete="off" :placeholder="t('connectors.panel.keepEmpty')" />
           </label>
@@ -316,10 +316,6 @@ onMounted(() => void refresh());
   display: flex;
   flex-direction: column;
   gap: var(--vr-space-3);
-  width: 100%;
-  height: 100%;
-  padding: var(--vr-space-4);
-  overflow: auto;
   color: var(--vr-color-text);
   font-size: var(--vr-font-size-sm);
 }
@@ -327,7 +323,7 @@ onMounted(() => void refresh());
 .head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--vr-space-2);
 }
 
@@ -377,6 +373,7 @@ h3 {
 }
 
 .kinds {
+  flex-wrap: wrap;
   margin-bottom: var(--vr-space-2);
 }
 
@@ -385,6 +382,8 @@ h3 {
 }
 
 .link {
+  grid-column: -2 / -1;
+  justify-self: start;
   display: inline-flex;
   align-items: center;
   gap: var(--vr-space-1);
@@ -423,17 +422,20 @@ h3 {
 
 .card-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  overflow-wrap: anywhere;
   gap: var(--vr-space-3);
 }
 
 .card-main {
-  flex: 1;
+  flex: 1 1 12rem;
   min-width: 0;
 }
 
 .card-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--vr-space-2);
 }

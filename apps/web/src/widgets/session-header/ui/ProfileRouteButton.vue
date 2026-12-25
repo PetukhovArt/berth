@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 import { invoke, isDesktop } from '../../../bridge';
-import { VButton, VMessage, VPopover, VSelect } from '../../../shared/ui/kit';
+import { VButton, VMessage, VSelect, useIsPhone } from '../../../shared/ui/kit';
+import SheetPopover from '../../../shared/ui/SheetPopover.vue';
 import { ArrowLeftRight } from '../../../shared/ui/icons';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import { t } from '../../../shared/lib/i18n/i18n';
@@ -27,7 +28,8 @@ const lastChecked = ref<string | null>(null);
 const loading = ref(false);
 const busy = ref(false);
 const failure = ref<string | null>(null);
-const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
+const phone = useIsPhone();
+const popover = useTemplateRef<InstanceType<typeof SheetPopover>>('popover');
 const { family, model, effort } = useLaunchOptions(profileId);
 const byFamily = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity' } as const;
 
@@ -229,9 +231,9 @@ watch(() => [props.agentId, props.currentProfile, props.repoPath], () => {
 </script>
 
 <template>
-  <VPopover ref="popover" @show="opened" @hide="closed">
+  <SheetPopover ref="popover" :label="t('agents.route.openShort')" :title="t('agents.route.openShort')" @show="opened" @hide="closed">
     <form class="form" data-testid="route-form" :aria-label="t('agents.route.openShort')" @submit.prevent="submit">
-      <header class="heading">{{ t('agents.route.openShort') }}</header>
+      <header v-if="!phone" class="heading">{{ t('agents.route.openShort') }}</header>
       <VMessage v-if="errorText" severity="warn" data-testid="route-provider-error">{{ errorText }}</VMessage>
       <p class="hint">{{ t('agents.route.profileHandoffHint') }}</p>
       <VMessage v-if="!canSwitch" severity="info">{{ t('agents.route.profileBusy') }}</VMessage>
@@ -263,7 +265,7 @@ watch(() => [props.agentId, props.currentProfile, props.repoPath], () => {
         <VButton v-if="loading || checkingAccounts || hasAvailable" type="submit" :label="t('agents.route.continueChat')" size="small" :loading="busy" :disabled="!canChoose || !selected || !canSwitch" data-testid="route-continue" />
       </footer>
     </form>
-  </VPopover>
+  </SheetPopover>
 </template>
 
 <style scoped>

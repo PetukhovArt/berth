@@ -1,5 +1,5 @@
 use crate::acp::providers::{native_enabled, resolve_enabled, ProvidersConfig};
-use berth_core::acp::{ConfigOption, OptionCategory};
+use berth_core::acp::{Applies, Choice, ConfigOption, OptionCategory};
 use berth_core::AgentKind;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -101,6 +101,97 @@ impl ModelLists {
             })
             .collect();
         json!({ "providers": rows })
+    }
+
+    pub fn cached_options(
+        &self,
+        provider: &str,
+        current_model: Option<&str>,
+        current_effort: Option<&str>,
+    ) -> Vec<ConfigOption> {
+        let recorded = self
+            .by_provider
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(provider)
+            .map(|list| list.models.clone())
+            .filter(|models| !models.is_empty());
+        let mut models =
+            recorded.unwrap_or_else(|| builtin_models(AgentKind::of_provider(provider)));
+        let remembered_model = current_model.map(str::trim).filter(|m| !m.is_empty());
+        let chosen_model = match remembered_model {
+            Some(model) => model.to_string(),
+            None => match models.first() {
+                Some(first) => first.model.clone(),
+                None => return Vec::new(),
+            },
+        };
+        if !models.iter().any(|entry| entry.model == chosen_model) {
+            models.insert(
+                0,
+                Model {
+                    model: chosen_model.clone(),
+                    name: chosen_model.clone(),
+                    efforts: Vec::new(),
+                },
+            );
+        }
+        let choices = models
+            .iter()
+            .map(|entry| Choice {
+                value: entry.model.clone(),
+                name: entry.name.clone(),
+                description: None,
+                efforts: entry.efforts.clone(),
+            })
+            .collect();
+        let mut options = vec![ConfigOption {
+            id: "model".into(),
+            name: "Model".into(),
+            category: OptionCategory::Model,
+            current: chosen_model.clone(),
+            choices,
+            applies: Applies::default(),
+        }];
+        let efforts = models
+            .iter()
+            .find(|entry| entry.model == chosen_model)
+            .map(|entry| entry.efforts.as_slice())
+            .unwrap_or_default();
+        if !efforts.is_empty() {
+            let effort_current = current_effort
+                .map(str::trim)
+                .filter(|wanted| !wanted.is_empty())
+                .and_then(|wanted| {
+                    efforts
+                        .iter()
+                        .find(|candidate| candidate.eq_ignore_ascii_case(wanted))
+                })
+                .or_else(|| {
+                    efforts
+                        .iter()
+                        .find(|candidate| candidate.as_str() == "medium")
+                })
+                .unwrap_or(&efforts[0])
+                .clone();
+            options.push(ConfigOption {
+                id: "effort".into(),
+                name: "Effort".into(),
+                category: OptionCategory::ThoughtLevel,
+                current: effort_current,
+                choices: efforts
+                    .iter()
+                    .map(|effort| Choice {
+                        value: effort.clone(),
+                        name: effort.clone(),
+                        description: None,
+                        efforts: Vec::new(),
+                    })
+                    .collect(),
+                applies: Applies::default(),
+            });
+        }
+        options
     }
 }
 
@@ -206,5 +297,44 @@ mod tests {
         assert_eq!(grok["models"][1]["efforts"], json!(["low"]));
         assert_eq!(row(&document, "claude")["source"], "builtin");
         assert_eq!(row(&document, "codex")["source"], "none");
+    }
+
+    #[test]
+    fn cached_options_hydrate_cold_sessions_from_recorded_or_remembered_model() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("models.json");
+        let lists = ModelLists::at(&path);
+        lists.record(
+            "antigravity",
+            &[
+                option(
+                    OptionCategory::Model,
+                    "gemini-3-pro",
+                    &["gemini-3-pro", "gemini-4-neon"],
+                ),
+                option(
+                    OptionCategory::ThoughtLevel,
+                    "high",
+                    &["low", "medium", "high"],
+                ),
+            ],
+        );
+        let hydrated =
+            ModelLists::at(&path).cached_options("antigravity", Some("gemini-3-pro"), Some("HIGH"));
+        assert_eq!(hydrated.len(), 2);
+        assert_eq!(hydrated[0].category, OptionCategory::Model);
+        assert_eq!(hydrated[0].current, "gemini-3-pro");
+        assert_eq!(hydrated[0].choices.len(), 2);
+        assert_eq!(hydrated[1].category, OptionCategory::ThoughtLevel);
+        assert_eq!(hydrated[1].current, "high");
+
+        let cold = ModelLists::at(&path).cached_options(
+            "antigravity",
+            Some("custom-remembered-model"),
+            None,
+        );
+        assert_eq!(cold.len(), 1);
+        assert_eq!(cold[0].current, "custom-remembered-model");
+        assert_eq!(cold[0].choices.len(), 3);
     }
 }

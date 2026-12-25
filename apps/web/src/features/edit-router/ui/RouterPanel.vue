@@ -3,7 +3,7 @@ import { computed, onMounted, ref, shallowRef, type Ref } from 'vue';
 import { ArrowDown, ArrowUp, Bot, Check, ChevronRight, GitBranch, ListTree, Plus, Scan, SquareTerminal, Trash2 } from '../../../shared/ui/icons';
 import { VButton, VInputText, VMessage, VSelect, VSelectButton, VToggleSwitch, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { describeError, LaunchChoiceSelect } from '../../../entities/session';
+import { describeError, LaunchChoiceSelect, LaunchModelEffortPicker } from '../../../entities/session';
 import ConditionRows from './ConditionRows.vue';
 import { ROUTE_KINDS, isObject, type Json } from '../model/conditionRows';
 import { draftJson, loadRouter, newRule, saveRouter, type RouterDraft } from '../model/routerFile';
@@ -179,8 +179,7 @@ onMounted(() => void reload());
                 <li v-for="(entry, index) in draft.preReview" :key="index" class="chain-row" :data-testid="`router-pre-review-${index}`">
                   <span class="row-index muted">{{ index + 1 }}</span>
                   <VSelect :model-value="entry.kind" class="row-kind" :options="kindOptions" option-label="label" option-value="value" :aria-label="t('router.preReview')" data-testid="router-pre-review-kind" @update:model-value="draft.preReview[index] = newTarget($event)" />
-                  <LaunchChoiceSelect :model-value="entry.model" class="row-model" :harness="entry.kind" field="model" data-testid="router-pre-review-model" @update:model-value="entry.model = $event ?? ''" />
-                  <LaunchChoiceSelect :model-value="entry.effort" class="row-effort" :harness="entry.kind" field="effort" data-testid="router-pre-review-effort" @update:model-value="entry.effort = $event ?? ''" />
+                  <LaunchModelEffortPicker class="row-model" :harness="entry.kind" :model="entry.model" :effort="entry.effort" trigger-testid="router-pre-review-pair" @change="Object.assign(entry, $event)" />
                   <div class="row-actions">
                     <VIconButton :label="t('router.moveUp')" :disabled="index === 0" @click="move(draft.preReview, index, -1)">
                       <template #icon><ArrowUp :size="14" /></template>
@@ -238,8 +237,7 @@ onMounted(() => void reload());
           <li v-for="(entry, index) in draft.fallback" :key="index" class="chain-row" :data-testid="`router-chain-${index}`">
             <span class="row-index muted">{{ index + 1 }}</span>
             <VSelect :model-value="entry.kind" class="row-kind" :options="kindOptions" option-label="label" option-value="value" :aria-label="t('router.chain')" data-testid="router-chain-kind" @update:model-value="draft.fallback[index] = newTarget($event)" />
-            <LaunchChoiceSelect :model-value="entry.model" class="row-model" :harness="entry.kind" field="model" data-testid="router-chain-model" @update:model-value="entry.model = $event ?? ''" />
-            <LaunchChoiceSelect :model-value="entry.effort" class="row-effort" :harness="entry.kind" field="effort" data-testid="router-chain-effort" @update:model-value="entry.effort = $event ?? ''" />
+            <LaunchModelEffortPicker class="row-model" :harness="entry.kind" :model="entry.model" :effort="entry.effort" trigger-testid="router-chain-pair" @change="Object.assign(entry, $event)" />
             <div class="row-actions">
               <VIconButton :label="t('router.moveUp')" :disabled="index === 0" @click="move(draft.fallback, index, -1)">
                 <template #icon><ArrowUp :size="14" /></template>
@@ -528,14 +526,14 @@ h4 { font-size: var(--vr-font-size-sm); color: var(--vr-color-text-muted); }
 .chain { display: flex; flex-direction: column; gap: var(--vr-space-1); margin: 0; padding: 0; list-style: none; }
 .chain-row {
   display: grid;
-  grid-template-columns: 1.5rem minmax(7rem, 9rem) minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.5fr) auto;
   align-items: center;
   gap: var(--vr-space-2);
   min-width: 0;
   padding-block: var(--vr-space-2);
 }
 .chain-row + .chain-row { border-top: 1px solid var(--vr-color-border); }
-.row-kind, .row-model, .row-effort { width: 100%; min-width: 0; }
+.row-kind, .row-model { width: 100%; min-width: 0; }
 .row-index { text-align: center; font-variant-numeric: tabular-nums; }
 .row-actions { display: inline-flex; align-items: center; gap: var(--vr-space-1); }
 
@@ -563,14 +561,12 @@ h4 { font-size: var(--vr-font-size-sm); color: var(--vr-color-text-muted); }
     grid-template-columns: 1.5rem minmax(0, 1fr) auto;
     grid-template-areas:
       'index kind actions'
-      'model model model'
-      'effort effort effort';
+      'model model model';
   }
   .row-index { grid-area: index; }
   .row-kind { grid-area: kind; }
   .row-actions { grid-area: actions; }
   .row-model { grid-area: model; }
-  .row-effort { grid-area: effort; }
 }
 
 @container (max-width: 26rem) {

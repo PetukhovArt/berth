@@ -2,7 +2,7 @@
 import '@vue-flow/core/dist/style.css';
 import { computed, nextTick, onMounted, onScopeDispose, ref, shallowRef, useId, watch } from 'vue';
 import { Handle, MarkerType, Position, useVueFlow, VueFlow } from '@vue-flow/core';
-import { describeError, LaunchChoiceSelect, openChannelFor, onRuleRun } from '../../../entities/session';
+import { describeError, LaunchModelEffortPicker, openChannelFor, onRuleRun } from '../../../entities/session';
 import { loadRouter, newTarget, ROUTE_KINDS, saveRouter, setStageChain, type ChainEntry, type PreReviewExecutor, type RouterDraft } from '../../../features/edit-router';
 import { openSettings } from '../../../shared/model/nav';
 import { t } from '../../../shared/lib/i18n/i18n';
@@ -341,8 +341,7 @@ function openRouterSettings() {
                       <template #icon><Trash2 :size="14" /></template>
                     </VIconButton>
                   </div>
-                  <LaunchChoiceSelect :model-value="target.model" :harness="target.kind" field="model" @update:model-value="target.model = $event ?? ''" />
-                  <LaunchChoiceSelect :model-value="target.effort" :harness="target.kind" :model="target.model" field="effort" @update:model-value="target.effort = $event ?? ''" />
+                  <LaunchModelEffortPicker :harness="target.kind" :model="target.model" :effort="target.effort" trigger-testid="factory-stage-pair" @change="Object.assign(target, $event)" />
                 </div>
               </template>
 

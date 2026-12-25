@@ -102,7 +102,7 @@
 @keyframes status-breathe {
   0%,
   100% {
-    opacity: 0.6;
+    opacity: var(--vr-status-breathe-min-opacity, 0.6);
     transform: scale(0.65);
   }
 

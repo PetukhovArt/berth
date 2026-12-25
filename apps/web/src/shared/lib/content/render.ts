@@ -5,7 +5,7 @@ import { emojiFor, emojiLoaded } from './emoji';
 import { escapeHtml, highlightCode, languageOf } from './highlight';
 import { t } from '../i18n/i18n';
 import { ALERTS, copyButton, type AlertKind } from './icons';
-import { isAbsoluteLocalLink, LOCAL_LINK_FRAGMENT } from './assets';
+import { isAbsoluteLocalLink, LOCAL_LINK_FRAGMENT, localTarget } from './assets';
 
 export type Rendered = { html: string; diagrams: string[] };
 export type RenderInput = { markdown?: string; html?: string; breaks?: boolean; localLinks?: boolean };
@@ -166,7 +166,11 @@ function engine(breaks: boolean, localLinks: boolean): Marked {
       link(token) {
         if (!localLinks || !isAbsoluteLocalLink(token.href)) return false;
         const href = LOCAL_LINK_FRAGMENT + encodeURIComponent(token.href);
-        return Renderer.prototype.link.call(this, { ...token, href });
+        const html = Renderer.prototype.link.call(this, { ...token, href });
+        const target = localTarget('/', token.href);
+        if (!target) return html;
+        const position = target.line ? `:${target.line}${target.column ? `:${target.column}` : ''}` : '';
+        return html.replace(/^<a /, `<a data-link-path="${escapeHtml(target.path + position)}" `);
       },
     },
     hooks: {

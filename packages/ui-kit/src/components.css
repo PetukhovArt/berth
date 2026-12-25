@@ -18,11 +18,111 @@
   font-weight: 500;
 }
 
+.vr-settings-row {
+  --vr-settings-column: 320px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), var(--vr-settings-column)));
+  align-items: center;
+  justify-content: start;
+  gap: var(--vr-space-2) var(--vr-space-6);
+  max-inline-size: calc(2 * var(--vr-settings-column) + var(--vr-space-6));
+}
+
+.vr-settings-row > * {
+  min-inline-size: 0;
+}
+
+.vr-settings-row > .control > :is(.p-select, .p-inputtext) {
+  flex: 1 1 min(100%, 280px);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+:root[data-vr-viewport='phone'] .vr-settings-row:not(.vr-form-field) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--vr-space-1) var(--vr-space-2);
+  max-inline-size: none;
+  width: 100%;
+}
+
+:root[data-vr-viewport='phone'] .vr-settings-row:not(.vr-form-field) > .meta {
+  grid-column: 1;
+  min-inline-size: 0;
+}
+
+:root[data-vr-viewport='phone'] .vr-settings-row:not(.vr-form-field) > .control {
+  grid-column: 2;
+  justify-self: end;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  gap: var(--vr-space-1);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+:root[data-vr-viewport='phone'] .vr-settings-row:not(.vr-form-field) > .control > input[type='number'].p-inputtext {
+  flex: 0 0 4.75rem;
+  inline-size: 4.75rem;
+  text-align: center;
+}
+
+:root[data-vr-viewport='phone'] .vr-settings-row:not(.vr-form-field) > .control > .p-select {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: min(10.5rem, 46vw);
+}
+
+:root[data-vr-viewport='phone'] .vr-settings-row:not(.vr-form-field) > .control > .p-select .p-select-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-vr-viewport='phone'] .vr-settings-row:not(.vr-form-field):has(> .control > input:not([type='number'], [type='checkbox'], [type='radio']).p-inputtext),
+:root[data-vr-viewport='phone'] .vr-settings-row:not(.vr-form-field):has(> .control > :is(.p-select, .p-button) + :not(.reset)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+:root[data-vr-viewport='phone'] .vr-settings-row:not(.vr-form-field):has(> .control > input:not([type='number'], [type='checkbox'], [type='radio']).p-inputtext) > .control,
+:root[data-vr-viewport='phone'] .vr-settings-row:not(.vr-form-field):has(> .control > :is(.p-select, .p-button) + :not(.reset)) > .control {
+  grid-column: 1;
+  justify-self: stretch;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+:root[data-vr-viewport='phone'] .vr-settings-row:not(.vr-form-field):has(> .control > input:not([type='number'], [type='checkbox'], [type='radio']).p-inputtext) > .control > .p-inputtext {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+:root[data-vr-viewport='phone'] .vr-settings-row:not(.vr-form-field):has(> .control > .p-select + :not(.reset)) > .control > .p-select {
+  flex: 1 1 8rem;
+  max-inline-size: none;
+}
+
 .vr-card {
   padding: var(--vr-space-3);
   background: var(--vr-color-surface-muted);
   border: 1px solid var(--vr-color-border);
   border-radius: var(--vr-radius-lg);
+}
+
+:root[data-custom-palette] .vr-control-surface .vr-card {
+  --vr-color-text: var(--vr-color-surface-muted-text);
+  --vr-color-text-muted: var(--vr-color-surface-muted-detail);
+  --vr-color-focus: var(--vr-color-surface-muted-focus);
+  --vr-color-chip-bg: var(--vr-color-surface-muted-chip);
+  --vr-color-danger: var(--vr-color-surface-muted-danger);
+  --p-message-error-background: var(--vr-color-surface-error);
+  --p-message-error-color: var(--vr-color-surface-error-text);
+  --p-button-text-danger-color: var(--vr-color-danger);
+  --p-button-text-danger-hover-background: var(--vr-color-surface-error);
+  --p-button-text-danger-active-background: var(--vr-color-surface-error);
+  --p-button-text-secondary-color: var(--vr-color-text-muted);
+  color: var(--vr-color-text);
 }
 
 .vr-truncate {
@@ -70,9 +170,13 @@
   }
 }
 
-:root .vr-menu-danger .p-menu-item-label,
-:root .vr-menu-danger .p-menu-item-icon {
+:root .vr-menu-danger :is(.p-menu-item-label, .p-menu-item-icon, .p-contextmenu-item-label, .p-contextmenu-item-icon, .p-contextmenu-item-link) {
   color: var(--vr-color-danger);
+}
+
+:root .p-contextmenu-item.vr-menu-danger:not(.p-disabled) > .p-contextmenu-item-content:is(:hover, :focus-within),
+:root .p-contextmenu-item.vr-menu-danger.p-focus > .p-contextmenu-item-content {
+  background: color-mix(in srgb, var(--vr-color-danger) 12%, transparent);
 }
 
 :root .vr-menu .p-menu-item-link {
@@ -273,6 +377,14 @@
   background: transparent;
 }
 
+:root[data-custom-palette] .vr-listbox-flat {
+  --p-listbox-option-color: var(--vr-listbox-ink, var(--vr-color-text));
+  --p-listbox-option-selected-background: var(--vr-color-nav-active);
+  --p-listbox-option-selected-focus-background: var(--vr-color-nav-active);
+  --p-listbox-option-selected-color: var(--vr-color-nav-active-text, var(--vr-color-text));
+  --p-listbox-option-selected-focus-color: var(--vr-color-nav-active-text, var(--vr-color-text));
+}
+
 :root .vr-listbox-flat .p-listbox-header {
   padding: 0 0 var(--vr-space-2);
 }
@@ -353,6 +465,10 @@
   letter-spacing: inherit;
 }
 
+:root.vr-dark[data-custom-palette] .vr-control-surface {
+  --p-tag-info-background: var(--p-blue-950);
+}
+
 :root .p-tag.vr-tag-control {
   min-height: var(--vr-size-control);
   padding-inline: var(--vr-space-3);
@@ -396,13 +512,14 @@
 }
 
 :root:not(.vr-dark) :is(.p-select, .p-multiselect, .p-button[aria-haspopup='dialog'].vr-picker-trigger.p-button-secondary):not(.p-disabled, :disabled) {
-  color: var(--vr-color-text);
+  color: var(--vr-color-surface-text, var(--vr-color-text));
   background: var(--vr-color-surface);
   border-color: var(--vr-color-border-control);
   border-radius: var(--vr-radius-md);
 }
 
 :root:not(.vr-dark) :is(.p-select, .p-multiselect, .p-button[aria-haspopup='dialog'].vr-picker-trigger.p-button-secondary):not(.p-disabled, :disabled):hover {
+  color: var(--vr-color-surface-muted-text, var(--vr-color-text));
   background: var(--vr-color-surface-muted);
 }
 
@@ -422,6 +539,10 @@
 
 .vr-dark :is(.p-select, .p-multiselect):not(.p-disabled) :is(.p-select-label:not(.p-placeholder), .p-multiselect-label:not(.p-placeholder)) {
   color: inherit;
+}
+
+:root :is(.p-select-overlay, .p-multiselect-overlay) {
+  overflow: hidden;
 }
 
 :root :is(.p-select-overlay, .p-multiselect-overlay, .vr-compact-select-overlay) {

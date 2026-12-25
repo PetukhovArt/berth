@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, useTemplateRef, watch } from 'vue';
 import { NavNotices, useChannelUnread } from '../../../entities/session';
-import { InboxReturn, InboxSection, useInboxSummary, useInboxSidebarContext } from '../../../features/attention';
+import { InboxReturn, InboxSection, inboxSelecting, setInboxSelecting, toggleInboxSelecting, useInbox, useInboxSidebarContext, useInboxSummary } from '../../../features/attention';
 import { ChannelsSection } from '../../../features/channels';
 import { startNewSession } from '../../../features/new-session';
 import { activeSessionView, activeSessionViewId, sessionFiltersActive, sessionQuickFilters, treeQuery, treeTab, useWorkTree, workspaceSessionLayout, type TreeTab } from '../../../features/work-tree';
@@ -9,7 +9,7 @@ import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { navigate, view } from '../../../shared/model/nav';
 import { sidebarCollapsed, sidebarLocalPage as local, sidebarSearchRequests, type SidebarLocalPage } from '../../../shared/model/sidebar';
-import { CircleQuestionMark, Hash, Hourglass, Inbox, List, MessageSquare, Plus, Search, Settings, ShieldAlert, TriangleAlert } from '../../../shared/ui/icons';
+import { CircleQuestionMark, Hash, Hourglass, Inbox, List, ListTodo, MessageSquare, Plus, Search, Settings, ShieldAlert, TriangleAlert } from '../../../shared/ui/icons';
 import { VNavIconButton, VSelectButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { tabBadgeSeverity } from '../model/tabBadge';
 import { tabIcons } from '../model/tabIcons';
@@ -21,6 +21,7 @@ const emit = defineEmits<{ settings: [] }>();
 const { berth, tabs, activeTab, workspaceCounts, pinnedRows } = useWorkTree();
 const { t, formatNumber } = useI18n();
 const inbox = useInboxSummary();
+const { items: inboxItems } = useInbox();
 const { unread } = useChannelUnread();
 const channelCount = computed(() => unread.value.reduce((count, channel) => count + channel.unread, 0));
 const inboxAppearance = {
@@ -34,6 +35,12 @@ const inboxPriority = computed(() => {
   const reason = inbox.value.reasons[0];
   return reason ? { ...inboxAppearance[reason.kind], kind: reason.kind, label: t(`attention.inbox.summary.${reason.kind}`) } : null;
 });
+const inboxChips = computed(() => inbox.value.reasons.map(({ kind, count }) => ({
+  ...inboxAppearance[kind],
+  kind,
+  count,
+  label: t(`attention.inbox.summary.${kind}`),
+})));
 const inboxHint = computed(() => [
   t('attention.inbox.title'),
   ...(inbox.value.total ? [formatNumber(inbox.value.total), ...inbox.value.reasons.map(({ kind, count }) => `${t(`attention.inbox.summary.${kind}`)}: ${formatNumber(count)}`)] : [t('attention.inbox.nothing')]),
@@ -43,6 +50,13 @@ type SidebarPage = SidebarLocalPage | Exclude<TreeTab, 'sessions' | 'all'>;
 const page = computed<SidebarPage>(() => activeTab.value === 'sessions' || activeTab.value === 'all' ? local.value : activeTab.value);
 const detail = useTemplateRef<InstanceType<typeof ProjectTree>>('detail');
 const filters = useTemplateRef<InstanceType<typeof SessionViewControls>>('filters');
+const inboxSection = useTemplateRef<InstanceType<typeof InboxSection>>('inboxSection');
+const inboxTotalLabel = computed(() => inbox.value.reasons.map(({ kind, count }) => `${t(`attention.inbox.summary.${kind}`)}: ${formatNumber(count)}`).join(' · '));
+function onFocusKeydown(event: KeyboardEvent) {
+  if (page.value !== 'inbox') return;
+  if (!(event.target instanceof Element) || !event.target.closest('[data-testid="inbox-select-toggle"]')) return;
+  inboxSection.value?.handleKeydown(event);
+}
 const nav = computed(() => {
   const forge = (key: 'mrs' | 'reviews') => {
     const tab = forgeTabs.value.find(item => item.id === key);
@@ -63,9 +77,14 @@ const nav = computed(() => {
 });
 const shownNav = computed(() => sidebarCollapsed.value ? nav.value.filter(({ key }) => key === 'inbox' || key === 'channels') : nav.value);
 const heading = computed(() => nav.value.find(item => item.key === page.value)?.label ?? forgeTabs.value.find(tab => tab.id === page.value)?.label ?? '');
-const compactSessions = computed(() => !activeSessionView.value.name && activeSessionView.value.group === 'layout' && workspaceSessionLayout.value === 'recent' && !treeQuery.value.trim() && !sessionFiltersActive.value);
-const layoutOptions = computed(() => [{ value: 'recent', label: t('workbench.sessionView.recent') }, { value: 'tree', label: t('workbench.sessionView.tree') }]);
-function setLayout(value: string | string[] | null) { if (value === 'recent' || value === 'tree') workspaceSessionLayout.value = value; }
+const compactSessions = computed(() => !activeSessionView.value.name && (activeSessionView.value.id === 'recent' || (activeSessionView.value.group === 'layout' && workspaceSessionLayout.value === 'recent')) && !treeQuery.value.trim() && !sessionFiltersActive.value);
+const layoutChoice = computed<'recent' | 'tree'>(() => activeSessionView.value.group === 'worktree' ? 'tree' : activeSessionView.value.group === 'layout' ? workspaceSessionLayout.value : 'recent');
+const layoutOptions = computed(() => [{ value: 'recent', label: t('workbench.sessionView.recent') }, { value: 'tree', label: t('workbench.sessionView.byProject') }]);
+function setLayout(value: string | string[] | null) {
+  if (value !== 'recent' && value !== 'tree') return;
+  if (activeSessionView.value.group === 'layout') workspaceSessionLayout.value = value;
+  else activeSessionViewId.value = value === 'tree' ? 'projects' : 'recent';
+}
 const root = useTemplateRef<HTMLElement>('root');
 type Position = { top: number; anchor?: { id: string; offset: number } };
 const scrolls = new Map<SidebarPage, Position>();
@@ -101,6 +120,7 @@ function select(target: SidebarPage | 'settings') {
 }
 function focusTab() { root.value?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ preventScroll: true }); }
 watch(page, (next, old) => {
+  if (old === 'inbox' && next !== 'inbox') setInboxSelecting(false);
   const position = capturePosition();
   if (position) scrolls.set(old, position);
   void nextTick(() => { if (next === page.value) restorePosition(scrolls.get(next)); });
@@ -127,7 +147,7 @@ watch(sidebarSearchRequests, async () => {
 </script>
 
 <template>
-  <div ref="root" class="focus" :class="{ collapsed: sidebarCollapsed }" data-testid="focus-sidebar">
+  <div ref="root" class="focus" :class="{ collapsed: sidebarCollapsed }" data-testid="focus-sidebar" @keydown="onFocusKeydown">
     <div class="rail" role="group" :aria-label="t('shell.nav.label')" data-testid="focus-icon-strip">
       <VNavIconButton
         v-for="item in shownNav"
@@ -151,12 +171,44 @@ watch(sidebarSearchRequests, async () => {
     <InboxReturn />
     <div v-if="page !== 'channels' && page !== 'all'" class="heading" data-testid="focus-heading">
       <h2>{{ heading }}</h2>
-      <span v-if="page === 'inbox' && inboxPriority" class="priority" data-testid="focus-inbox-reason"><component :is="inboxPriority.icon" :size="14" :data-tone="inboxPriority.severity" />{{ inboxPriority.label }}</span>
-      <VIconButton v-if="page !== 'inbox'" class="new-session" :label="t('workbench.viewSearch', { view: heading })" data-testid="focus-collection-filter" @click="detail?.focusFilter()"><template #icon><Search :size="14" /></template></VIconButton>
+      <div v-if="page === 'inbox' && inboxChips.length" class="inbox-chips" data-testid="focus-inbox-reason">
+        <span
+          v-for="chip in inboxChips"
+          :key="chip.kind"
+          v-tooltip="`${chip.label}: ${formatNumber(chip.count)}`"
+          class="inbox-chip inbox-chip-detail"
+          :data-tone="chip.severity"
+          :data-reason="chip.kind"
+          :aria-label="`${chip.label}: ${formatNumber(chip.count)}`"
+        >
+          <component :is="chip.icon" :size="12" aria-hidden="true" />
+          <span class="chip-count">{{ formatNumber(chip.count) }}</span>
+        </span>
+        <span
+          v-tooltip="inboxTotalLabel"
+          class="inbox-chip inbox-chip-total"
+          :data-tone="inboxPriority?.severity"
+          :aria-label="inboxTotalLabel"
+        >
+          <span class="chip-count">{{ formatNumber(inbox.total) }}</span>
+        </span>
+      </div>
+      <VIconButton
+        v-if="page === 'inbox' && inboxItems.length"
+        class="heading-action"
+        :class="{ active: inboxSelecting }"
+        :label="inboxSelecting ? t('attention.inbox.exitSelect') : t('attention.inbox.select')"
+        :aria-pressed="inboxSelecting"
+        data-testid="inbox-select-toggle"
+        @click="toggleInboxSelecting()"
+      >
+        <template #icon><ListTodo :size="14" /></template>
+      </VIconButton>
+      <VIconButton v-else-if="page !== 'inbox'" class="heading-action" :label="t('workbench.viewSearch', { view: heading })" data-testid="focus-collection-filter" @click="detail?.focusFilter()"><template #icon><Search :size="14" /></template></VIconButton>
     </div>
     <template v-if="page === 'all'">
       <div class="all-toolbar" role="group" :aria-label="t('workbench.focus.all')" data-testid="focus-session-tools">
-        <VSelectButton v-if="activeSessionView.group === 'layout'" class="layout" :model-value="workspaceSessionLayout" :options="layoutOptions" :label="t('workbench.sessionView.layoutLabel')" data-testid="focus-layout" @update:model-value="setLayout" />
+        <VSelectButton v-if="!activeSessionView.name && (activeSessionView.id === 'recent' || activeSessionView.id === 'projects' || activeSessionView.group === 'layout')" class="layout" :model-value="layoutChoice" :options="layoutOptions" :label="t('workbench.sessionView.layoutLabel')" data-testid="focus-layout" @update:model-value="setLayout" />
         <div class="session-actions" data-testid="focus-session-actions">
           <SessionViewControls ref="filters" :projects="projectOptions" workspace />
           <VIconButton :label="t('agents.newSession.action')" data-testid="focus-new" @click="startNewSession"><template #icon><Plus :size="16" /></template></VIconButton>
@@ -165,7 +217,7 @@ watch(sidebarSearchRequests, async () => {
       <div class="scroll" data-focus-scroll><WorkspaceSessions :focus="compactSessions" /></div>
     </template>
     <div v-else-if="page === 'inbox'" class="scroll" data-focus-scroll>
-      <InboxSection pinned standalone @focus-search="focusTab()" />
+      <InboxSection ref="inboxSection" pinned standalone @focus-search="focusTab()" />
       <WorkspaceSessions v-if="pinnedRows.length" focus pinned />
     </div>
     <div v-else-if="page === 'channels'" class="scroll" data-focus-scroll><ChannelsSection standalone /></div>
@@ -188,12 +240,18 @@ watch(sidebarSearchRequests, async () => {
 .layout { flex: 1; min-width: 0; }
 .layout :deep(button) { padding-inline: var(--vr-space-1); overflow: hidden; text-overflow: ellipsis; }
 .scroll { min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; }
-.heading { display: flex; flex: none; align-items: center; gap: var(--vr-space-1); min-height: var(--vr-row-min); padding-inline: var(--vr-space-2) 0; }
-.heading h2 { margin: 0; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--vr-font-size-label); font-weight: 600; }
-.new-session { margin-inline-start: auto; }
-.priority { display: inline-flex; gap: var(--vr-space-1); align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--vr-color-text-muted); font-size: var(--vr-font-size-xs); }
-.priority svg { flex: none; }
-.priority [data-tone='warn'] { color: var(--vr-status-feedback); }
-.priority [data-tone='danger'] { color: var(--vr-color-danger); }
-@container focus-sidebar (max-width: 205px) { .priority { display: none; } }
+.heading { display: flex; flex: none; align-items: center; gap: var(--vr-space-2); min-height: var(--vr-row-min); padding-inline: var(--vr-space-2) var(--vr-space-1); }
+.heading h2 { margin: 0; flex: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--vr-font-size-label); font-weight: 600; line-height: 1.2; }
+.heading-action { margin-inline-start: auto; flex: none; }
+.heading-action.active { color: var(--vr-color-accent); background: var(--vr-color-nav-active); }
+.inbox-chips { display: inline-flex; flex: 0 1 auto; align-items: center; gap: var(--vr-space-1); min-width: 0; }
+.inbox-chip { display: inline-flex; flex: none; align-items: center; gap: 3px; height: 20px; padding-inline: 6px; border: 1px solid var(--vr-color-border); border-radius: var(--vr-radius-full); background: var(--vr-color-surface-muted); color: var(--vr-color-text-muted); font-size: var(--vr-font-size-2xs); font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
+.inbox-chip-total { display: none; }
+.inbox-chip svg { flex: none; }
+.inbox-chip[data-tone='warn'] { color: var(--vr-status-feedback); border-color: color-mix(in srgb, var(--vr-status-feedback) 35%, transparent); background: color-mix(in srgb, var(--vr-status-feedback) 10%, transparent); }
+.inbox-chip[data-tone='danger'] { color: var(--vr-color-danger); border-color: color-mix(in srgb, var(--vr-color-danger) 35%, transparent); background: color-mix(in srgb, var(--vr-color-danger) 10%, transparent); }
+@container focus-sidebar (max-width: 295px) {
+  .inbox-chip-detail { display: none; }
+  .inbox-chip-total { display: inline-flex; }
+}
 </style>

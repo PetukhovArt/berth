@@ -279,6 +279,79 @@ pub fn container_user() -> Option<String> {
 /// a command sees the profile and rc files a terminal tab would.
 pub const LOGIN_SHELL_ARGS: [&str; 3] = ["-l", "-i", "-c"];
 
+const TEXT_EXTENSIONS: &[&str] = &[
+    "md",
+    "markdown",
+    "mdx",
+    "mmd",
+    "mermaid",
+    "txt",
+    "log",
+    "json",
+    "jsonc",
+    "yaml",
+    "yml",
+    "toml",
+    "ini",
+    "cfg",
+    "conf",
+    "env",
+    "csv",
+    "tsv",
+    "xml",
+    "ts",
+    "tsx",
+    "js",
+    "jsx",
+    "mjs",
+    "cjs",
+    "vue",
+    "svelte",
+    "css",
+    "scss",
+    "less",
+    "rs",
+    "go",
+    "py",
+    "rb",
+    "java",
+    "kt",
+    "c",
+    "h",
+    "cpp",
+    "hpp",
+    "cs",
+    "sql",
+    "graphql",
+    "proto",
+    "gradle",
+    "lock",
+    "gitignore",
+];
+
+const TEXT_NAMES: &[&str] = &["dockerfile", "makefile"];
+
+pub fn wants_text_editor(path: &Path, line: Option<u32>) -> bool {
+    if line.is_some() {
+        return true;
+    }
+    let extension = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if !extension.is_empty() {
+        return TEXT_EXTENSIONS.contains(&extension.as_str());
+    }
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let name = name.trim_start_matches('.');
+    TEXT_NAMES.contains(&name) || TEXT_EXTENSIONS.contains(&name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -381,5 +454,36 @@ mod tests {
         unlink_dir(&link).unwrap();
         assert!(!link.exists());
         assert!(target.join("a.txt").exists());
+    }
+
+    #[test]
+    fn wants_text_editor_sends_only_text_files() {
+        for text in [
+            "a/README.md",
+            "a/main.rs",
+            "a/Dockerfile",
+            "a/Makefile",
+            "a/.gitignore",
+            "a/.env",
+            "a/Cargo.lock",
+            "a/App.VUE",
+        ] {
+            assert!(wants_text_editor(Path::new(text), None), "{text}");
+        }
+        for other in [
+            "a/index.html",
+            "a/page.htm",
+            "a/doc.pdf",
+            "a/shot.png",
+            "a/archive.zip",
+            "a/README",
+        ] {
+            assert!(!wants_text_editor(Path::new(other), None), "{other}");
+        }
+    }
+
+    #[test]
+    fn wants_text_editor_follows_a_requested_line() {
+        assert!(wants_text_editor(Path::new("a/index.html"), Some(3)));
     }
 }

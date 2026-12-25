@@ -185,7 +185,7 @@ impl Daemon {
             .unwrap_or_else(|e| e.into_inner());
         self.refuse_if_an_agent_runs(session_id)?;
         let mut history = self.orphaned_history(session_id)?;
-        if AgentKind::of_provider(provider) == AgentKind::Claude {
+        if AgentKind::of_provider(provider).has_claude_project_history() {
             let missing = || {
                 host_text!(
                     "daemon.sessionHistoryMissing",
@@ -213,7 +213,7 @@ impl Daemon {
     }
 
     async fn refuse_unresumable(&self, kind: AgentKind, session_id: &str) -> Result<()> {
-        if kind != AgentKind::Acp && !self.cli_available_for_create(kind).await {
+        if kind.requires_cli_binary() && !self.cli_available_for_create(kind).await {
             bail!(cli_missing_message(kind));
         }
         self.refuse_if_an_agent_runs(session_id)?;

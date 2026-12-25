@@ -10,6 +10,7 @@ export const workbench = {
   thoughts: {
     label: 'Thinking',
     expand: 'Show or hide thinking',
+    collapse: 'Collapse thinking',
     hidden: { one: '{count} thinking block hidden', other: '{count} thinking blocks hidden' },
     show: 'Show',
   },
@@ -40,6 +41,7 @@ export const workbench = {
     allStatuses: 'All statuses',
     running: 'Running',
     replies: 'Needs input',
+    idle: 'Idle',
     finished: 'Finished',
     closed: 'Closed',
     archived: 'Archive',

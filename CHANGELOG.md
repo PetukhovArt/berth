@@ -2,8 +2,19 @@
 
 ## Unreleased
 
+- Added six built-in color themes (Obsidian, Grove, Ocean, Ember, Iris and Rose) to Settings > Appearance.
+- Added a `ui.mobile_gradient` setting (`soft`, `vivid`, `off`) in Appearance to customize the ambient background gradient behind mobile chats and the frosted navigation drawer.
+- Added multi-select with bulk Settle and Snooze to the Inbox sidebar
+- Added an in-app HTML viewer that loads a file's local CSS, scripts and images
+
+- Added an Open links setting to open Markdown and HTML inside Berth or in system apps
+- Added an Idle filter for connected sessions between turns. Active and waiting includes them even without an open tab.
+- Added a `ui.time_format` setting (`system` by default using OS 12h/24h preference, plus `24h`, `12h`, and `iso_utc`).
+- Added sticky headers and a bottom Collapse control to expanded tool groups, subagent lists, and thinking blocks in chat so long details collapse without scrolling back manually.
+- Added chat input and voice drafts to Team Channels, with explicit Send and Task note actions.
+- Added store- and Hub-pinned Channel reads and posts for an external Dot to claim scoped tasks and return results to their originating session.
 - Added `berth models` and `berth limits`, which print the models, reasoning efforts and subscription limit windows as JSON.
-- Added per-Agent Kind model and reasoning effort defaults in Settings > Agents with a unified launch defaults resolver.
+- Added per-profile default model and reasoning effort settings and a stable default Chat profile. Unavailable or restricted defaults require an explicit choice instead of switching accounts.
 - Added a native desktop folder picker in Add Project and direct Add Project actions in empty New Session and Dock launch screens.
 - Added desktop Inbox inline actions with request context and error reporting, Channel question navigation with Alt+J, unread Channels badges, and the Daemon disconnect banner in FocusSidebar.
 - Added Channels and the Workspace switcher to the phone drawer, remote auth/network reconnect with Retry, and pairing safeguards.
@@ -32,6 +43,12 @@
 - Added skill descriptions to chat prompts for skills missing from the provider catalog, respecting manual-only settings
 - Windows: Added a default editor setting for opening local files in Notepad++
 
+- Changed model and effort selection to use the same picker in chats, Agents, LLM Router and Factory, hydrating offline/warming chat pickers from the cached provider model catalog.
+- Changed Sessions status filter to merge Idle and completed sessions into Idle instead of listing a separate Finished status.
+- Changed Claude profile project permissions to a searchable repository tree with explicit namespace and future-project rules.
+- Changed Add ACP agent and Edit to a shared dialog that protects existing IDs, retains input on errors, and preserves the existing agent command format.
+- Changed mobile navigation to an edge-less frosted drawer with ambient gradients, floating pill controls and unified floating liquid-glass bottom sheets across menus, popovers and dialogs, keeping a solid fallback when backdrop-filter is unavailable.
+- Changed Settings, Voice and Connectors to use compact, left-aligned form columns that stack on narrow screens.
 - Changed desktop sidebar session rows to show canonical status icons, live connection dots, concise attention labels and clean hover menu swaps matching tabs and phone.
 - Changed desktop startup to connect to the Daemon earlier, restore cold-start window focus, and show explicit recovery actions.
 - Changed the Welcome page into a single-screen flow with explicit project selection, copyable agent install commands, manual recheck, partial import retry, high-contrast tiles, and desktop reopen.
@@ -68,8 +85,39 @@
 - Changed the session switcher to match the command palette and search in size, position, backdrop and animation.
 - Changed form labels, cards, popover buttons, icon buttons, empty states and truncated text to follow one shared style across Settings and session popovers.
 - Fixed sessions of named Claude, Codex, Grok and Antigravity profiles losing their profile, chat view and history when resumed or copied after their Worktree was deleted, and added conversations of named profiles to Search.
+- Fixed the Memory panel showing 0 MB and "No live sessions" for live chat (ACP) sessions.
+- Fixed the quick session switcher (Ctrl+Tab) listing sessions outside the active workspace.
+- Fixed the Inbox sidebar header crowding the title and reason summary by replacing the inline label with compact count chips and a right-aligned Select toggle
+- Fixed Antigravity chat sessions showing no context window usage while reconnecting before session resume finishes
+- Fixed copied chat links including an internal tauri.localhost address, and HTML files opening in Notepad++ instead of the browser
+- Fixed personal color palettes not reaching Settings, window chrome and shared controls. A custom panel or sidebar now keeps its card text, badges, secondary and destructive actions, navigation icons and keyboard focus readable even when the rest of the theme is unchanged.
+- Fixed remote chat history failing to resync missed messages after a WebSocket reconnect, Recent sessions rendering as a project tree instead of a flat list, numbered image attachment badges missing in the composer and chat bubbles, mobile session menu showing extra status/restart/terminal actions and a full-screen Move dialog, inconsistent mobile drawer header buttons, and bottom-sheet corners rounding at the bottom edge.
+- Fixed Continue conversation and Resume pickers showing conversations whose owning session moved to another project, leaving stale selection across project switches, and hiding external conversations whose branch differs from the current checkout.
+- Fixed the phone navigation menu attention badge being clipped by the circular button edge and stabilized the mobile start card chips to stay single-line without layout jumps.
+- Windows: Fixed ConPTY session creation (`openpty` `HRESULT -2147024894`) when a third-party `conpty.dll` on `PATH` is missing `OpenConsole.exe` by restricting daemon DLL search directories to the application folder and System32.
+- Fixed contextual onboarding hints appearing over the phone session header on narrow screens and including keyboard shortcuts in hint text on touch-only devices.
+- Fixed mobile drawer header layout by unifying the view switcher, workspace switcher, and session filters onto the same floating frosted sheet with blurred scrim and shared header, showing session subtitles on phone only when titles collide, and aligning mobile Settings rows to a single horizontal line.
+- Fixed Factory restoring High effort after clearing a project override.
+- Fixed small phone touch targets and low contrast on interactive controls.
+- Fixed chat selection and copying shifting the reading position while an answer streams.
+- Fixed the chat input staying locked after dictation stops.
+- Fixed phone chat usage visibility with one context and quota summary and a session-specific details sheet.
+- Fixed orphaned dictation status notices above the composer by anchoring them as dismissible auto-clearing chips over the composer controls without shifting layout, and hid empty context and quota summary strips on mobile while keeping `/usage` details accessible.
+- Fixed mobile chat code copy buttons being obscured by Jump to latest, and made both touch targets full size.
+- Fixed Jump to latest overlapping chat feed controls on phone viewports and kept the latest message clear above the composer when scrolling or resizing.
+- Fixed returning to a chat at the latest reply after background updates or resizing, and preserved the reading paragraph when browsing history.
+- Fixed multi-file paste and selection in chat, including adding photos in separate batches: images share the existing attachment budget, and failed files stay visible until retried or removed.
+- Fixed typing after foreground session creation so the new chat or terminal receives input without an extra click.
+- Fixed stale chat slash menus, including Claude MCP prompts. Opening the menu retries a failed command load, and long command names wrap so their endings stay visible.
+- Fixed Claude usage-limit errors being shown as finished turns instead of a usage limit, while preserving the open session and its history.
+- Fixed session renaming on touch screens and made pinned sessions visible in the phone drawer.
+- Fixed pinned sessions appearing duplicated under both Pinned and Idle with mismatched date labels in the phone drawer, and showed project/branch context (plus a short id on collisions) to distinguish same-named sessions.
+- Fixed `berth end-session` leaving an idle terminal running after a missing Stop hook, closing a new chat turn, or losing an explicit end request when a usage limit resets.
 - Fixed long agent answers being cut off in chat behind `Show full content`, which showed them as raw markdown.
 - Fixed Claude Default model labels to show the resolved model name, unified xHigh casing across pickers, and fixed mobile effort picker accessibility.
+- Fixed mobile session rename sheets being covered by the keyboard without visible Save/Cancel buttons, long-press text selection on list group labels, and the mobile session action sheet lacking grouping, destructive styling, readable header contrast, and a close control.
+- Fixed sidebar navigation buttons flashing a border outline on hover or press.
+- Fixed mobile drawer and bottom sheet backdrop translucency (removed paint-containment backdrop root and tuned frosted glass elevation), converted mobile sheets to floating inset frosted cards over a softly blurred scrim, and fixed dictation chip overlap with Jump to latest, action sheet close touch target width, and 320px session ID truncation.
 - Fixed session header actions across desktop and narrow layouts, collapsible thinking blocks, desktop Ctrl+Space chord hints, inline TurnFiles, history header/inspector, duplicate WorktreeChanges controls, and DockTab focus.
 - Fixed contrast (#138), reduced-motion guards, keyboard and focus traps, touch targets, phone font stack, and avatar fallback.
 - Fixed Codex shells losing `BERTH_AGENT_ID` under a restrictive `shell_environment_policy`, which broke `berth spawn` and `berth end-session`.
@@ -80,6 +128,7 @@
 - Fixed taps on model, effort and chat controls getting lost when the phone keyboard closes.
 - Fixed New Session omitting named Claude profiles for full-access remote browsers. The list respects the project's Git origin and archived profiles.
 - Fixed both chat action menus disappearing when the phone keyboard closes.
+- Fixed the mobile drawer view switcher dropdown rendering its first option outside an oval-clipped menu and cutting off Reviews, adding bounded scrolling, wrapping option layout, and a visible option focus ring.
 - Fixed My MRs and Reviews staying empty in the remote app on phones.
 - Fixed local HTML links in remote chat opening the desktop-only file launcher. Self-contained reports now open inside Berth.
 - Fixed Enter sending the message on a phone keyboard. It now inserts a line break.

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProfileDefaults from './ProfileDefaults.vue';
 import { computed, onMounted, onUnmounted, shallowRef, watch } from 'vue';
 import { getSubscriptionProfileStatus, profileFamily, refreshSubscriptionProfile, saveSubscriptionProfile, setSubscriptionProfileArchived, subscriptionProfileLoginCommand, useProviders, type SubscriptionFamily } from '../../../shared/api/providers';
 import { copyText } from '../../../shared/lib/atlassian';
@@ -93,15 +94,16 @@ function state(id: string) {
   <div class="profiles" :data-testid="`${family}-profiles`">
     <VMessage v-if="error && !edit && !login" severity="error">{{ t('settings.subscriptionAccounts.error') }}</VMessage>
     <div v-for="profile in profiles" :key="profile.id" class="profile" :data-testid="`${family}-profile-row`">
-      <b class="name">{{ profile.name }}</b>
+      <b v-if="profile.archived" class="name">{{ profile.name }}</b>
+      <ProfileDefaults v-else :id="profile.id" :label="profile.name" class="profile-picker" />
       <span class="status" :data-active="!profile.archived && state(profile.id).active">{{ profile.archived ? t('settings.subscriptionAccounts.archived') : state(profile.id).label }}</span>
-      <span v-if="!profile.archived && state(profile.id).details" class="identity">{{ state(profile.id).details }}</span>
+      <span v-if="!profile.archived && state(profile.id).details" class="identity" v-tooltip="state(profile.id).details">{{ state(profile.id).details }}</span>
       <div class="actions">
         <VButton v-if="profile.archived" size="small" severity="secondary" outlined :label="t('settings.subscriptionAccounts.restore')" :disabled="busy" :data-testid="`${family}-profile-restore`" @click="archiveProfile(profile.id, false)">
           <template #icon><ArchiveRestore :size="14" aria-hidden="true" /></template>
         </VButton>
         <VButton v-if="!profile.archived && !state(profile.id).active" size="small" severity="secondary" outlined :disabled="busy || profile.found === false" :label="t('settings.claudeAccounts.signIn')" :data-testid="`${family}-profile-signin`" @click="signIn(profile.id)" />
-        <VButton v-if="!profile.archived" v-tooltip="t('settings.claudeAccounts.edit')" class="vr-compact-icon" size="small" severity="secondary" outlined :disabled="busy" :aria-label="t('settings.claudeAccounts.edit')" :data-testid="`${family}-profile-edit`" @click="editProfile(profile.id, profile.name)">
+        <VButton v-if="!profile.archived" v-tooltip="t('settings.claudeAccounts.edit')" class="vr-compact-icon profile-edit" size="small" severity="secondary" outlined :disabled="busy" :aria-label="t('settings.claudeAccounts.edit')" :data-testid="`${family}-profile-edit`" @click="editProfile(profile.id, profile.name)">
           <template #icon><Pencil :size="14" aria-hidden="true" /></template>
         </VButton>
       </div>
@@ -131,13 +133,23 @@ function state(id: string) {
 </template>
 
 <style scoped>
-.profiles { flex: 1 0 100%; display: grid; justify-items: start; gap: var(--vr-space-1); }
-.profile { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vr-space-1) var(--provider-column-gap, var(--vr-space-2)); width: 100%; }
+.profiles { flex: 1 0 100%; display: grid; justify-items: start; gap: var(--vr-space-1); container-type: inline-size; min-width: 0; }
+.profiles:empty { display: none; }
+.profile { display: flex; align-items: center; gap: var(--vr-space-1) var(--provider-column-gap, var(--vr-space-2)); width: 100%; min-width: 0; }
+.profile-picker { flex: 0 1 auto; min-width: 0; max-width: 58%; }
 .name { flex: 0 0 var(--provider-label-width, 8.5rem); font-size: var(--vr-font-size-sm); font-weight: 600; overflow-wrap: anywhere; }
 .status { padding: 1px var(--vr-space-2); white-space: nowrap; border-radius: var(--vr-radius-full); background: var(--vr-color-chip-bg); color: var(--vr-color-text-muted); font-size: var(--vr-font-size-2xs); }
 .status[data-active='true'] { color: var(--vr-color-success); }
-.identity { min-width: 0; overflow-wrap: anywhere; font-size: var(--vr-font-size-xs); }
-.actions { display: flex; gap: var(--vr-space-1); margin-inline-start: auto; }
+.identity { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--vr-font-size-xs); }
+.actions { display: flex; flex: none; gap: var(--vr-space-1); margin-inline-start: auto; }
 .archive-action { display: flex; align-items: center; flex-wrap: wrap; gap: var(--vr-space-2); margin-top: var(--vr-space-3); font-size: var(--vr-font-size-xs); color: var(--vr-color-text-muted); }
 .editor { display: flex; flex-wrap: wrap; gap: var(--vr-space-2); }
+@container (max-width: 35rem) {
+  .profile { flex-wrap: wrap; }
+  .profile-picker { flex-basis: 100%; max-width: 100%; }
+  .identity { flex: 0 1 auto; white-space: normal; overflow-wrap: anywhere; }
+}
+@media (pointer: coarse) {
+  .actions .profile-edit { width: var(--vr-size-touch); min-width: var(--vr-size-touch); min-height: var(--vr-size-touch); }
+}
 </style>

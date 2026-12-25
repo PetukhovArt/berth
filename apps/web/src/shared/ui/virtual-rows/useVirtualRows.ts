@@ -1,6 +1,9 @@
 import { computed, nextTick, onBeforeUnmount, shallowRef, triggerRef, watch, type Ref } from 'vue';
 import { rowLayout } from './rowLayout';
 
+type ReadingOffset = number | ((row: HTMLElement) => number);
+const offsetOf = (offset: ReadingOffset, row: HTMLElement) => typeof offset === 'number' ? offset : offset(row);
+
 interface Options<T> {
   root: Readonly<Ref<HTMLElement | null>>;
   viewport?: (root: HTMLElement) => HTMLElement | null;
@@ -28,17 +31,17 @@ export function useVirtualRows<T>(opts: Options<T>) {
   const height = shallowRef(640);
   const focused = shallowRef<string>();
   const dragged = shallowRef<string>();
-  const selecting = shallowRef(false);
+  const selection = shallowRef<readonly [string | undefined, string | undefined]>();
   const target = shallowRef<string>();
   let box: HTMLElement | undefined;
   let width = 0;
   let revealId = 0;
-  let reading: { key: string; scroll: number; offset?: number } | undefined;
+  let reading: { key: string; scroll: number; offset?: ReadingOffset } | undefined;
   let cleanup: (() => void) | undefined;
 
   const layout = computed(() => rowLayout(opts.items.value, opts.key, (key, row) => sizes.value.get(key) ?? opts.estimate(row), opts.gap ?? 0));
-  const active = computed(() => opts.items.value.length > 40 && !selecting.value && !opts.all?.());
-  const stickToEnd = () => !selecting.value && opts.stickToEnd?.();
+  const active = computed(() => opts.items.value.length > 40 && !opts.all?.());
+  const stickToEnd = () => !selection.value && opts.stickToEnd?.();
   const startsAtEnd = stickToEnd();
 
   function sync() {
@@ -60,6 +63,14 @@ export function useVirtualRows<T>(opts: Options<T>) {
     const end = active.value ? Math.min(items.length, at(offset + height.value + overscan) + 1) : items.length;
     for (let i = start; i < end; i++) indices.add(i);
     if (active.value) {
+      if (selection.value) {
+        const [from, to] = selection.value;
+        const first = from === undefined ? 0 : byKey.get(from);
+        const last = to === undefined ? items.length - 1 : byKey.get(to);
+        if (first !== undefined && last !== undefined) {
+          for (let i = first; i <= last; i++) indices.add(i);
+        }
+      }
       for (const key of [focused.value, dragged.value, target.value, ...(opts.pinned?.() ?? [])]) {
         const i = key == null ? undefined : byKey.get(key);
         if (i !== undefined) indices.add(i);
@@ -91,7 +102,7 @@ export function useVirtualRows<T>(opts: Options<T>) {
     void nextTick(() => {
       if (!box || target.value !== undefined || Math.abs(box.scrollTop - origin) > 1) return;
       const node = anchor?.offset !== undefined && key !== undefined ? elements.get(key) : undefined;
-      const correction = node && anchor?.offset !== undefined ? node.getBoundingClientRect().top - box.getBoundingClientRect().top - anchor.offset : delta;
+      const correction = node && anchor?.offset !== undefined ? node.getBoundingClientRect().top - box.getBoundingClientRect().top - offsetOf(anchor.offset, node) : delta;
       box.scrollTop = stick && stickToEnd() ? box.scrollHeight : origin + correction;
       reading = !stick && key !== undefined ? { key, scroll: box.scrollTop, offset: anchor?.offset } : undefined;
       sync();
@@ -145,8 +156,15 @@ export function useVirtualRows<T>(opts: Options<T>) {
     root.addEventListener('dragstart', e => { dragged.value = keyAt(e.target); }, options);
     document.addEventListener('dragend', () => { dragged.value = undefined; }, options);
     document.addEventListener('selectionchange', () => {
-      const range = document.getSelection();
-      selecting.value = !!(range?.rangeCount && !range.isCollapsed && range.getRangeAt(0).intersectsNode(root));
+      const current = document.getSelection();
+      const range = current?.rangeCount && !current.isCollapsed ? current.getRangeAt(0) : undefined;
+      if (!range?.intersectsNode(root)) {
+        selection.value = undefined;
+        return;
+      }
+      const from = keyAt(range.startContainer);
+      const to = keyAt(range.endContainer);
+      if (!selection.value || from !== selection.value[0] || to !== selection.value[1]) selection.value = [from, to];
     }, options);
     const viewport = new ResizeObserver(() => {
       const w = root.clientWidth;
@@ -159,13 +177,14 @@ export function useVirtualRows<T>(opts: Options<T>) {
         triggerRef(sizes);
       }
       if (w) width = w;
-      if (top.value === undefined && active.value && startsAtEnd && box?.clientHeight) box.scrollTop = box.scrollHeight;
+      if (box?.clientHeight && target.value === undefined && (stickToEnd() || top.value === undefined && startsAtEnd && active.value)) box.scrollTop = box.scrollHeight;
       sync();
     });
     viewport.observe(root);
     if (root !== box) viewport.observe(box);
     cleanup = () => {
       events.abort();
+      selection.value = undefined;
       viewport.disconnect();
       box = undefined;
     };
@@ -205,7 +224,7 @@ export function useVirtualRows<T>(opts: Options<T>) {
     return !!node;
   }
 
-  async function hold(key: string, offset: number, stillCurrent: () => boolean) {
+  async function hold(key: string, offset: ReadingOffset, stillCurrent: () => boolean) {
     const request = ++revealId;
     target.value = key;
     let restored = false;
@@ -217,7 +236,7 @@ export function useVirtualRows<T>(opts: Options<T>) {
       const node = elements.get(key);
       if (!node || !box || !box.clientHeight || !stillCurrent()) break;
       const start = node.getBoundingClientRect().top - box.getBoundingClientRect().top;
-      const delta = start - offset;
+      const delta = start - offsetOf(offset, node);
       if (Math.abs(delta) > 0.5) {
         box.scrollTop += delta;
         stable = 0;
@@ -238,5 +257,5 @@ export function useVirtualRows<T>(opts: Options<T>) {
     revealId++;
   });
 
-  return { entries: computed(() => windowRows.value.entries), tail: computed(() => windowRows.value.tail), active, measure, reveal, hold };
+  return { entries: computed(() => windowRows.value.entries), tail: computed(() => windowRows.value.tail), active, hasSelection: computed(() => selection.value !== undefined), measure, reveal, hold };
 }

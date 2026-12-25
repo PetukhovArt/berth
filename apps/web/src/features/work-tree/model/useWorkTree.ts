@@ -269,7 +269,7 @@ function createWorkTree(scope: Scope) {
   const focusFilters: SessionFilters = { agents: [], projects: [], statuses: [], includeOpenTabs: false, laterOnly: false };
   const focusView: SessionView = { id: 'focus', group: 'flat', sort: 'recent', name: '', ...focusFilters, showRecent: false };
   const focusRows = computed(() => workspaceSessionRows(workspaceTree.value, sources.value, '', focusView, 'recent', focusFilters, today.value, { focus: true }));
-  const pinnedRows = computed(() => pinnedWorkspaceRows(workspaceTree.value, sources.value, pinnedSessionKeys.value));
+  const pinnedRows = computed(() => pinnedWorkspaceRows(workspaceTree.value, sources.value, pinnedSessionKeys.value, today.value));
   const workspaceRows = computed(() => workspaceSessionRows(workspaceTree.value, sources.value, workspaceSessionQuery.value, activeSessionView.value, workspaceSessionLayout.value, sessionFilters.value, today.value, projection.value));
   const workspaceTotal = computed(() => {
     const group = activeSessionView.value.group;

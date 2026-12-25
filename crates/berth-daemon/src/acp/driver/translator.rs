@@ -2,6 +2,7 @@ use crate::acp::wire::{Host, LaunchSpec, Process, SpawnFailed, Wire, WireIn};
 use anyhow::{anyhow, Result};
 use berth_core::host_text;
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::sync::mpsc;
@@ -91,6 +92,7 @@ pub struct Outputs {
     merged: mpsc::UnboundedSender<(u64, WireIn)>,
     native: Option<mpsc::UnboundedSender<String>>,
     spawned: Spawned,
+    active_pid: Arc<AtomicU32>,
     generation: u64,
     read_at: Instant,
     next_ask: u64,
@@ -186,12 +188,15 @@ impl Outputs {
                 }
             }
         });
+        self.active_pid
+            .store(wire.process.pid().unwrap_or(0), Ordering::Release);
         *self.spawned.lock().unwrap() = Some(wire.process);
         self.native = Some(wire.outbound);
         Ok(())
     }
 
     pub fn stop_native(&mut self) {
+        self.active_pid.store(0, Ordering::Release);
         if let Some(process) = self.spawned.lock().unwrap().take() {
             process.kill();
         }
@@ -218,6 +223,7 @@ impl Outputs {
 
 struct Control {
     spawned: Spawned,
+    active_pid: Arc<AtomicU32>,
     stop: mpsc::UnboundedSender<()>,
 }
 
@@ -237,6 +243,11 @@ impl Process for Control {
             .map(|process| process.stderr_tail())
             .unwrap_or_default()
     }
+
+    fn pid(&self) -> Option<u32> {
+        let pid = self.active_pid.load(Ordering::Acquire);
+        (pid != 0).then_some(pid)
+    }
 }
 
 pub fn run<T: Translator>(mut translator: T, host: Arc<dyn Host>) -> Wire {
@@ -245,12 +256,14 @@ pub fn run<T: Translator>(mut translator: T, host: Arc<dyn Host>) -> Wire {
     let (merged, mut from_native) = mpsc::unbounded_channel::<(u64, WireIn)>();
     let (stop, mut stopped) = mpsc::unbounded_channel::<()>();
     let spawned: Spawned = Default::default();
+    let active_pid = Arc::new(AtomicU32::new(0));
     let mut out = Outputs {
         to_berth,
         host,
         merged,
         native: None,
         spawned: spawned.clone(),
+        active_pid: active_pid.clone(),
         generation: 0,
         read_at: Instant::now(),
         next_ask: 0,
@@ -275,6 +288,7 @@ pub fn run<T: Translator>(mut translator: T, host: Arc<dyn Host>) -> Wire {
                         WireIn::Exited(code) => {
                             out.read_at = Instant::now();
                             out.native = None;
+                            out.active_pid.store(0, Ordering::Release);
                             translator.native_exited(code, &mut out)
                         }
                     };
@@ -291,7 +305,11 @@ pub fn run<T: Translator>(mut translator: T, host: Arc<dyn Host>) -> Wire {
     Wire {
         inbound,
         outbound,
-        process: Arc::new(Control { spawned, stop }),
+        process: Arc::new(Control {
+            spawned,
+            active_pid,
+            stop,
+        }),
     }
 }
 

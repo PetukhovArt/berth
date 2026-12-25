@@ -9,6 +9,8 @@ import { useDarkTheme } from '../../../shared/lib/content/theme';
 import { t, useI18n } from '../../../shared/lib/i18n/i18n';
 import { onlyPrimaryPressed } from '../../../shared/lib/platform';
 import { canOpenExternal, fsOpenExternal } from '../../../shared/api/fs';
+import { filePanelId } from '../../../shared/lib/markdownFiles';
+import { openLink } from '../../../features/open-link';
 import CompareView from './CompareView.vue';
 import { createExtensions, darkSlot, languageSlot, phrases, scrollTopOfLine, topLineOf } from '../lib/editor';
 import { useEditableDoc } from '../model/useEditableDoc';
@@ -61,6 +63,7 @@ const { previewText, failure: loadFailure, saveError, dirty, saving, loaded, con
 
 const failure = computed(() => loadFailure.value ?? externalFailure.value);
 const fileName = computed(() => props.path.split(/[\\/]/).pop() ?? props.path);
+const openLocal = (target: { path: string; hash: string; line?: number; column?: number }) => openLink({ kind: 'local', ...target }, { from: filePanelId(props.path) });
 const directory = computed(() => props.path.replace(/[\\/][^\\/]*$/, '') || props.path);
 const isDiagram = computed(() => /\.(mmd|mermaid)$/i.test(props.path));
 const renderedText = computed(() => (previewText.value !== null && isDiagram.value ? `\`\`\`mermaid\n${previewText.value}\n\`\`\`` : previewText.value));
@@ -367,7 +370,7 @@ onBeforeUnmount(() => {
     <div v-show="loaded && !comparing" class="panes vr-split" :data-mode="mode">
       <div v-show="showSource" ref="source" class="pane source" data-testid="markdown-source" />
       <div v-show="showPreview" ref="preview" class="pane preview" tabindex="0" data-testid="markdown-preview" @scroll.passive="onPreviewScroll">
-        <RichContent v-if="renderedText !== null" :markdown="renderedText" :base-path="directory" variant="document" :breaks="false" @open-file="(p, h) => emit('open-file', p, h)" @rendered="onRendered" />
+        <RichContent v-if="renderedText !== null" :markdown="renderedText" :base-path="directory" variant="document" :breaks="false" :local-opener="openLocal" @open-file="(p, h) => emit('open-file', p, h)" @rendered="onRendered" />
       </div>
     </div>
   </section>

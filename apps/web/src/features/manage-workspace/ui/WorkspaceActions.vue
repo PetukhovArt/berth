@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
 import { VButton, VInputText, VMessage, vTooltip, VIconButton } from '../../../shared/ui/kit';
-import { Pencil, Trash2 } from '../../../shared/ui/icons';
+import { Pencil, Plus, Trash2 } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useBerth, useAction, addWorkspace, removeWorkspace, renameWorkspace } from '../../../entities/session';
 import ActionMenu from '../../../shared/ui/ActionMenu.vue';
@@ -31,16 +31,27 @@ async function open(next: Mode, value: string) {
   input.value?.$el.focus();
 }
 
+function restoreOpener() {
+  void nextTick(() => {
+    const opener = root.value?.querySelector<HTMLElement>('[data-testid="workspace-new"], [data-testid="workspace-menu"], [data-testid="workspace-rename"]');
+    opener?.focus({ preventScroll: true });
+  });
+}
+
 function cancel() {
   clear();
   mode.value = 'idle';
+  restoreOpener();
 }
 
 async function submit() {
   const id = props.workspaceId;
   if (!name.value || busy.value) return;
   const ok = await run(() => (mode.value === 'renaming' && id ? renameWorkspace(id, name.value) : addWorkspace(name.value)));
-  if (ok) mode.value = 'idle';
+  if (ok) {
+    mode.value = 'idle';
+    restoreOpener();
+  }
 }
 
 async function confirmRemove() {
@@ -73,9 +84,11 @@ function askRemove() {
       @rename="open('renaming', current?.name ?? '')"
       @remove="askRemove"
     />
-    <VButton v-else :label="t('agents.workspace.new')" size="small" text severity="secondary" data-testid="workspace-new" @click="open('creating', '')" />
-    <form v-if="editing" class="inline" @submit.prevent="submit">
-      <VInputText ref="input" v-model="draft" :placeholder="t('agents.workspace.name')" :aria-label="t('agents.workspace.nameAria')" data-testid="workspace-name-input" @keydown.esc="cancel" />
+    <VButton v-else class="create-trigger" :label="t('agents.workspace.new')" size="small" text severity="secondary" data-testid="workspace-new" @click="open('creating', '')">
+      <template #icon><Plus :size="14" aria-hidden="true" /></template>
+    </VButton>
+    <form v-if="editing" class="inline" @submit.prevent="submit" @keydown.esc.stop.prevent="cancel">
+      <VInputText ref="input" v-model="draft" :placeholder="t('agents.workspace.name')" :aria-label="t('agents.workspace.nameAria')" data-testid="workspace-name-input" @keydown.esc.stop.prevent="cancel" />
       <VButton type="submit" :label="t('common.save')" size="small" :disabled="!name" :loading="busy" data-testid="workspace-submit" />
       <VButton :label="t('common.cancel')" size="small" text severity="secondary" @click="cancel" />
     </form>

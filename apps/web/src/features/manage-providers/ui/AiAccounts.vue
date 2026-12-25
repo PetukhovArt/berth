@@ -104,6 +104,7 @@ async function confirmRemove(a: AiView) {
 }
 
 const props = defineProps<{ kinds: readonly AiKind[]; inline?: boolean; inlineLabel?: string; showLabels?: boolean; id?: string }>();
+defineSlots<{ profile(props: { account: AiView }): unknown }>();
 const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find((account) => account.kind === kind) ?? []));
 </script>
 
@@ -114,9 +115,11 @@ const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find
       <li v-for="a in visible" :key="a.kind" class="card vr-card" :data-testid="`ai-${a.kind}`" :data-status="a.status">
         <div class="card-row">
           <HarnessIcon v-if="!inline && a.method === 'cli'" :harness="a.kind" :size="20" class="kind-icon" />
-          <div class="card-main">
+          <div class="card-main" :class="{ 'has-profile': $slots.profile }">
             <div class="card-title">
-              <b v-if="!inline || inlineLabel || showLabels" :class="{ 'inline-label': inlineLabel || showLabels }" data-testid="ai-profile-label">{{ inlineLabel ?? a.label }}</b>
+              <slot name="profile" :account="a">
+                <b v-if="!inline || inlineLabel || showLabels" :class="{ 'inline-label': inlineLabel || showLabels }" data-testid="ai-profile-label">{{ inlineLabel ?? a.label }}</b>
+              </slot>
               <span class="chip" :data-state="chipState(a.status)" data-testid="ai-status">{{ statusText(a) }}</span>
             </div>
             <div v-if="!inline" class="muted host vr-truncate">
@@ -162,7 +165,7 @@ const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find
 
         <div v-else class="card-actions">
           <VButton v-if="canLogin(a)" size="small" :severity="inline ? 'secondary' : undefined" :outlined="inline" :label="t('connectors.ai.signIn')" data-testid="ai-login" @click="login(a.kind)" />
-          <VButton v-if="canLogout(a)" size="small" severity="secondary" :outlined="inline" :label="t('connectors.ai.signOut')" data-testid="ai-logout" @click="confirmingLogout = a.kind" />
+          <VButton v-if="canLogout(a)" class="account-logout" size="small" severity="secondary" :outlined="inline" :label="t('connectors.ai.signOut')" data-testid="ai-logout" @click="confirmingLogout = a.kind" />
           <VButton v-if="a.method === 'key' && !hasKey(a)" size="small" :label="t('connectors.ai.addKey')" data-testid="ai-key-open" @click="openKeyForm(a)">
             <template #icon><KeyRound :size="14" /></template>
           </VButton>
@@ -207,6 +210,15 @@ const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find
 
 .inline .card-main {
   flex: none;
+}
+
+.inline .card-main.has-profile {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.inline .card-row:has(.has-profile) {
+  min-width: 0;
 }
 
 .inline .account {
@@ -323,5 +335,11 @@ const visible = computed(() => props.kinds.flatMap((kind) => accounts.value.find
 .edit,
 .confirm {
   margin-top: var(--vr-space-2);
+}
+@media (pointer: coarse) {
+  .card-actions .account-logout {
+    min-width: var(--vr-size-touch);
+    min-height: var(--vr-size-touch);
+  }
 }
 </style>

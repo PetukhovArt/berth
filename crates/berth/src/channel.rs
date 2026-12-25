@@ -1,7 +1,7 @@
 use crate::client::{handshake, runtime, try_connect, ONE_SHOT_REQ_ID};
 use anyhow::{bail, Result};
 use berth_core::codec::{read_frame, write_frame};
-use berth_core::{AgentId, ClientRequest, EntryKind, ServerEvent};
+use berth_core::{AgentId, ChannelOperation, ChannelScope, ClientRequest, EntryKind, ServerEvent};
 use berth_hub::client::HubClient;
 use berth_hub::{AdminChange, MemberStatus};
 use serde_json::{json, Value};
@@ -83,16 +83,26 @@ pub fn run_open(key: Option<String>, shared: bool) -> Result<()> {
     })
 }
 
-pub fn run_read(channel: String, after: i64) -> Result<()> {
+pub fn run_read(channel: String, after: i64, scope: Option<ChannelScope>) -> Result<()> {
     runtime()?.block_on(async {
-        let ServerEvent::ChannelEvents { events, .. } = call(ClientRequest::ReadChannel {
-            req_id: ONE_SHOT_REQ_ID,
-            channel,
-            after,
-            agent: own_agent(),
-        })
-        .await?
-        else {
+        let req_id = ONE_SHOT_REQ_ID;
+        let agent = own_agent();
+        let request = match scope {
+            Some(scope) => ClientRequest::ScopedChannel {
+                req_id,
+                scope,
+                channel,
+                agent,
+                operation: ChannelOperation::Read { after },
+            },
+            None => ClientRequest::ReadChannel {
+                req_id,
+                channel,
+                after,
+                agent,
+            },
+        };
+        let ServerEvent::ChannelEvents { events, .. } = call(request).await? else {
             bail!("unexpected reply");
         };
         println!(
@@ -151,12 +161,23 @@ fn print_posted(request: ClientRequest) -> Result<()> {
     })
 }
 
-pub fn run_post(channel: String, content: String) -> Result<()> {
-    print_posted(ClientRequest::PostToChannel {
-        req_id: ONE_SHOT_REQ_ID,
-        channel,
-        content,
-        agent: own_agent(),
+pub fn run_post(channel: String, content: String, scope: Option<ChannelScope>) -> Result<()> {
+    let req_id = ONE_SHOT_REQ_ID;
+    let agent = own_agent();
+    print_posted(match scope {
+        Some(scope) => ClientRequest::ScopedChannel {
+            req_id,
+            scope,
+            channel,
+            agent,
+            operation: ChannelOperation::Post { content },
+        },
+        None => ClientRequest::PostToChannel {
+            req_id,
+            channel,
+            content,
+            agent,
+        },
     })
 }
 

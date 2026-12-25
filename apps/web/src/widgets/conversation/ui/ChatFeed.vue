@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, shallowRef, useTemplateRef } from 'vue';
-import { Check, ChevronDown, ChevronRight, LoaderCircle } from '../../../shared/ui/icons';
+import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
+import { Check, ChevronDown, ChevronRight, ChevronUp, LoaderCircle } from '../../../shared/ui/icons';
 import { VMessage, VRowButton, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { inspectorShown } from '../../../shared/model/inspector';
 import { useVirtualRows } from '../../../shared/ui/virtual-rows/useVirtualRows';
 import { worktreeOf } from '../../../features/session-view-switch';
+import { openLink } from '../../../features/open-link';
 import RichContent from '../../../shared/ui/rich-content/RichContent.vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { HarnessIcon, modelLabel, type AcpDetailContent, type AcpQueuedPrompt, type Checkpoint, type Subagent } from '../../../entities/session';
@@ -20,6 +21,7 @@ import StoredAttachments from './StoredAttachments.vue';
 import QueuedBubble from './QueuedBubble.vue';
 import RewindAction from './RewindAction.vue';
 import HistoryDetail from './HistoryDetail.vue';
+import LinkifiedText from './LinkifiedText.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -55,6 +57,7 @@ const emit = defineEmits<{ restored: []; detailReady: [];openSubagent: [callId: 
 
 const { t, formatDate } = useI18n();
 const phone = useIsPhone();
+const openLocal = (target: { path: string; hash: string; line?: number; column?: number }) => openLink({ kind: 'local', ...target }, { from: props.panelId });
 const inlineFiles = computed(() => phone.value || !inspectorShown.value || !props.panelId || !worktreeOf(props.panelId));
 const visibleBlocks = computed(() => inlineFiles.value ? props.blocks : props.blocks.filter((block) => block.type !== 'files'));
 const working = computed(() => (props.workingSince === null ? '' : durationLabel(Math.max(0, Math.round((props.now - props.workingSince) / 1000)))));
@@ -124,7 +127,7 @@ const requestedDetail = computed(() => props.detailFocus ? rows.value.find((row)
   (row.type === 'tools' && row.calls.some((call) => call.message.key === props.detailFocus)))?.key : undefined);
 
 const GAP = 14;
-const { entries, tail, measure, reveal, hold, active } = useVirtualRows({
+const { entries, tail, measure, reveal, hold, active, hasSelection } = useVirtualRows({
   root: feed,
   viewport: root => root.parentElement,
   items: rows,
@@ -143,7 +146,17 @@ async function revealLatest() {
   return true;
 }
 
-defineExpose({ reveal, hold, revealLatest, virtualized: active, openTool: (key: string) => { expanded.value = toggleKey(expanded.value, key, true); } });
+defineExpose({ reveal, hold, revealLatest, virtualized: active, hasSelection, openTool: (key: string) => { expanded.value = toggleKey(expanded.value, key, true); } });
+
+const isLongThought = (text: string) => text.length >= 500 || (text.match(/\n/g)?.length ?? 0) >= 8;
+
+async function toggleThought(key: string, next: boolean) {
+  expanded.value = toggleKey(expanded.value, key, next);
+  if (!next) {
+    await nextTick();
+    feed.value?.querySelector<HTMLElement>(`[data-feed-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+}
 </script>
 
 <template>
@@ -165,7 +178,7 @@ defineExpose({ reveal, hold, revealLatest, virtualized: active, openTool: (key: 
         <div v-if="block.type === 'prompt'" v-tooltip="block.message.at ? formatDate(block.message.at) : undefined" class="message vr-reveal-host" data-role="user" data-testid="conversation-message">
           <StoredAttachments v-if="block.message.attachments" :attachments="block.message.attachments" />
           <RichContent v-if="block.message.shell && block.message.markdown" class="shell" :data-shell="block.message.shell" :markdown="block.message.markdown" />
-          <p v-else-if="block.message.text" class="user">{{ block.message.text }}</p>
+          <LinkifiedText v-else-if="block.message.text" class="user" :text="block.message.text" :panel-id="panelId" />
           <HistoryDetail v-if="detailText && block.message.acpDetail" :seq="block.message.acpDetail.seq" :id="block.message.acpDetail.id" :load="detailText" :requested="detailFocus === block.key" @ready="emit('detailReady')" />
           <span v-if="spoken.has(block.message.text.trim())" class="spoken" data-testid="conversation-spoken">{{ t('chat.sentByVoice') }}</span>
           <RewindAction v-if="rewind && rewindOf.get(block.message.key)" :seq="rewindOf.get(block.message.key)!.seq" :files="rewindOf.get(block.message.key)!.files" :agent-label="agentLabel" :apply="(seq) => rewind!(seq, block.message.text)" />
@@ -188,7 +201,7 @@ defineExpose({ reveal, hold, revealLatest, virtualized: active, openTool: (key: 
           <LoaderCircle :size="14" class="vr-spin" />
           <span>{{ t('chat.working', { time: working }) }}</span>
         </template>
-        <QueuedBubble v-else-if="block.type === 'queued'" :item="block.prompt" :editing="editingQueued.has(key)" @update:editing="editingQueued = toggleKey(editingQueued, key, $event)" :agent-label="agentLabel" :can-send-now="canSendNow" @edit="(id, text) => emit('editQueued', id, text)" @remove="emit('removeQueued', $event)" @send-now="emit('sendQueuedNow', $event)" />
+        <QueuedBubble v-else-if="block.type === 'queued'" :item="block.prompt" :panel-id="panelId" :editing="editingQueued.has(key)" @update:editing="editingQueued = toggleKey(editingQueued, key, $event)" :agent-label="agentLabel" :can-send-now="canSendNow" @edit="(id, text) => emit('editQueued', id, text)" @remove="emit('removeQueued', $event)" @send-now="emit('sendQueuedNow', $event)" />
         <template v-else-if="block.message.diagnostic">
           <VMessage :severity="block.message.diagnostic.kind === 'provider_retry' ? 'warn' : 'error'" :role="block.message.diagnostic.kind === 'provider_retry' ? 'status' : 'alert'" :aria-live="block.message.diagnostic.kind === 'provider_retry' ? 'polite' : 'assertive'" :data-diagnostic="block.message.diagnostic.kind" data-testid="conversation-provider-diagnostic">
             <strong>{{ t(block.message.diagnostic.kind === 'provider_retry' ? 'chat.providerDiagnostic.retry' : 'chat.providerDiagnostic.failed') }}</strong>
@@ -197,7 +210,7 @@ defineExpose({ reveal, hold, revealLatest, virtualized: active, openTool: (key: 
           <HistoryDetail v-if="detailText && block.message.acpDetail" :seq="block.message.acpDetail.seq" :id="block.message.acpDetail.id" :load="detailText" :requested="detailFocus === block.key" @ready="emit('detailReady')" />
         </template>
         <div v-else-if="block.message.thought" v-tooltip="block.message.at ? formatDate(block.message.at) : undefined" class="message thought" data-role="assistant" data-thought="true" :data-open="isThoughtOpen(key) || undefined" data-testid="conversation-message">
-          <VRowButton v-tooltip="t('workbench.thoughts.expand')" class="thought-head" :aria-expanded="isThoughtOpen(key)" data-testid="chat-thought-toggle" @click="expanded = toggleKey(expanded, key, !expanded.has(key))">
+          <VRowButton v-tooltip="t('workbench.thoughts.expand')" class="thought-head vr-touch-target" :aria-expanded="isThoughtOpen(key)" data-testid="chat-thought-toggle" @click="toggleThought(key, !isThoughtOpen(key))">
             <template #leading>
               <ChevronDown v-if="isThoughtOpen(key)" :size="12" />
               <ChevronRight v-else :size="12" />
@@ -205,14 +218,20 @@ defineExpose({ reveal, hold, revealLatest, virtualized: active, openTool: (key: 
             <span>{{ t('workbench.thoughts.label') }}</span>
           </VRowButton>
           <div v-if="isThoughtOpen(key)" class="thought-body" data-testid="chat-thought-body">
-            <RichContent class="assistant" :markdown="block.message.text" :base-path="root ?? undefined" local-links streaming />
+            <RichContent class="assistant" :markdown="block.message.text" :base-path="root ?? undefined" :local-opener="openLocal" local-links streaming />
             <HistoryDetail v-if="detailText && block.message.acpDetail" :seq="block.message.acpDetail.seq" :id="block.message.acpDetail.id" :load="detailText" :requested="detailFocus === block.key" @ready="emit('detailReady')" />
           </div>
+          <VRowButton v-if="isThoughtOpen(key) && isLongThought(block.message.text)" class="thought-foot" data-testid="chat-thought-collapse" @click="toggleThought(key, false)">
+            <template #leading>
+              <ChevronUp :size="12" />
+            </template>
+            <span>{{ t('workbench.thoughts.collapse') }}</span>
+          </VRowButton>
         </div>
         <div v-else v-tooltip="block.message.at ? formatDate(block.message.at) : undefined" class="message" :data-role="block.message.role" data-testid="conversation-message">
           <RichContent v-if="block.message.shell && block.message.markdown" class="shell" :data-shell="block.message.shell" :markdown="block.message.markdown" />
-          <p v-else-if="block.message.role === 'user'" class="user">{{ block.message.text }}</p>
-          <RichContent v-else class="assistant" :markdown="block.message.text" :base-path="root ?? undefined" local-links streaming />
+          <LinkifiedText v-else-if="block.message.role === 'user'" class="user" :text="block.message.text" :panel-id="panelId" />
+          <RichContent v-else class="assistant" :markdown="block.message.text" :base-path="root ?? undefined" :local-opener="openLocal" local-links streaming />
           <HistoryDetail v-if="detailText && block.message.acpDetail" :seq="block.message.acpDetail.seq" :id="block.message.acpDetail.id" :load="detailText" :requested="detailFocus === block.key" @ready="emit('detailReady')" />
         </div>
       </li>
@@ -340,6 +359,14 @@ defineExpose({ reveal, hold, revealLatest, virtualized: active, openTool: (key: 
   border-radius: var(--vr-radius-bubble) var(--vr-radius-bubble) var(--vr-radius-chip) var(--vr-radius-bubble);
 }
 
+:root[data-vr-viewport='phone']:not([data-custom-palette]) .user {
+  background: linear-gradient(135deg, var(--vr-mobile-bubble-user-start) 0%, var(--vr-mobile-bubble-user-mid) 65%, var(--vr-mobile-bubble-user-end) 100%);
+  color: var(--vr-mobile-bubble-user-ink);
+  box-shadow: var(--vr-mobile-shadow-bubble-user);
+  --rc-chat-link: var(--vr-mobile-bubble-user-ink);
+  --rc-chat-link-decoration: underline;
+}
+
 .shell {
   font-size: var(--vr-font-size-xs);
 }
@@ -356,14 +383,15 @@ defineExpose({ reveal, hold, revealLatest, virtualized: active, openTool: (key: 
 }
 
 .message[data-thought] {
-  overflow: hidden;
+  overflow: clip;
   background: var(--vr-color-surface);
   border: 1px solid var(--vr-color-border);
   border-radius: var(--vr-radius-lg);
   color: var(--vr-color-text-muted);
 }
 
-.thought-head {
+.thought-head,
+.thought-foot {
   gap: var(--vr-space-2);
   min-height: max(32px, var(--vr-row-min));
   padding-block: 0;
@@ -373,9 +401,20 @@ defineExpose({ reveal, hold, revealLatest, virtualized: active, openTool: (key: 
   border-radius: 0;
 }
 
+.message[data-thought][data-open] > .thought-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--vr-color-surface);
+  border-bottom: 1px solid var(--vr-color-border);
+}
+
+.thought-foot {
+  border-top: 1px solid var(--vr-color-border);
+}
+
 .thought-body {
   padding: var(--vr-space-2) var(--vr-space-3);
-  border-top: 1px solid var(--vr-color-border);
   --rc-chat-text: var(--vr-color-text-muted);
 }
 

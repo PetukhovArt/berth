@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use berth_core::cli_profiles::{antigravity_data_dir, named_homes};
+use berth_core::cli_profiles::antigravity_data_dir;
 use berth_core::AgentKind;
 use berth_transcripts::transcript::{
     head_of, id_of, owned, read_subagent_transcript_file, read_tail_facts, read_transcript_file,
@@ -205,7 +205,7 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 }
 
 fn claude_roots() -> Vec<PathBuf> {
-    let homes = named_homes(AgentKind::Claude)
+    let homes = AgentKind::named_profile_homes_for("claude")
         .into_iter()
         .map(|(_, home)| home);
     claude_dir()
@@ -230,7 +230,7 @@ fn codex_root() -> Option<PathBuf> {
 }
 
 fn grok_roots() -> Vec<PathBuf> {
-    let homes = named_homes(AgentKind::Grok)
+    let homes = AgentKind::named_profile_homes_for("grok")
         .into_iter()
         .map(|(_, home)| home);
     grok_home()
@@ -241,7 +241,7 @@ fn grok_roots() -> Vec<PathBuf> {
 }
 
 fn antigravity_roots() -> Vec<PathBuf> {
-    let homes = named_homes(AgentKind::Antigravity)
+    let homes = AgentKind::named_profile_homes_for("antigravity")
         .into_iter()
         .map(|(_, home)| home);
     berth_core::env::home_dir()

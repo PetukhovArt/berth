@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { nextTick, useTemplateRef } from 'vue';
-import { VButton, VPopover } from './kit';
+import { VButton } from './kit';
+import SheetPopover from './SheetPopover.vue';
 import { t } from '../lib/i18n/i18n';
 
 defineProps<{ question: string; confirmLabel?: string; busy?: boolean; testid?: string }>();
 const emit = defineEmits<{ confirm: []; cancel: [] }>();
 
-const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
+const popover = useTemplateRef<InstanceType<typeof SheetPopover>>('popover');
 const cancelButton = useTemplateRef<{ $el: HTMLElement }>('cancelButton');
 
 function show(target: HTMLElement | null) {
@@ -26,7 +27,7 @@ defineExpose({ show, hide });
 </script>
 
 <template>
-  <VPopover ref="popover" @show="focusCancel" @hide="emit('cancel')">
+  <SheetPopover ref="popover" :label="question" :title="confirmLabel ?? t('common.delete')" @show="focusCancel" @hide="emit('cancel')">
     <div class="confirm" role="alertdialog" :aria-label="question" :data-testid="testid">
       <span class="question">{{ question }}</span>
       <div class="buttons">
@@ -34,7 +35,7 @@ defineExpose({ show, hide });
         <VButton :label="confirmLabel ?? t('common.delete')" size="small" severity="danger" :loading="busy" data-testid="confirm-remove" @click="emit('confirm')" />
       </div>
     </div>
-  </VPopover>
+  </SheetPopover>
 </template>
 
 <style scoped>

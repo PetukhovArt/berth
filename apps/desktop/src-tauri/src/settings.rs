@@ -6,6 +6,7 @@ use std::sync::{Mutex, Once, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use berth_core::daemon_defaults::daemon_defaults;
+use berth_core::provider_config::read_text;
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinHandle;
 
@@ -103,13 +104,6 @@ fn config_path(file: ConfigFile) -> Result<PathBuf, String> {
     Ok(berth_dir()?.join(file.file_name()))
 }
 
-fn read_text(path: &Path) -> io::Result<String> {
-    match fs::read_to_string(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
-        other => other,
-    }
-}
-
 pub fn settings_text() -> String {
     config_path(ConfigFile::Settings)
         .ok()
@@ -154,24 +148,7 @@ pub async fn settings_write(text: String, file: Option<ConfigFile>) -> Result<()
 const IDLE_KEY: &str = "session_idle_timeout";
 const IDLE_CHOICES: [&str; 6] = ["off", "1m", "5m", "15m", "30m", "1h"];
 
-pub(crate) fn berth_config_object(
-    path: &Path,
-) -> Result<serde_json::Map<String, serde_json::Value>, String> {
-    let text = read_text(path)
-        .map_err(|e| crate::host_text!("readFailed", path = path.display(), error = e))?;
-    if text.trim().is_empty() {
-        return Ok(serde_json::Map::new());
-    }
-    match serde_json::from_str::<serde_json::Value>(&text) {
-        Ok(serde_json::Value::Object(map)) => Ok(map),
-        Ok(_) => Err(crate::host_text!("notJsonObject", path = path.display())),
-        Err(e) => Err(crate::host_text!(
-            "corrupted",
-            path = path.display(),
-            error = e
-        )),
-    }
-}
+pub(crate) use berth_core::provider_config::read_object as berth_config_object;
 
 pub async fn berth_idle_timeout_read() -> Result<String, String> {
     let map = berth_config_object(&berth_core::paths::config_path())?;
@@ -291,36 +268,7 @@ pub(crate) fn berth_config_write(key: &str, value: serde_json::Value) -> Result<
 pub(crate) fn berth_config_update(
     changes: &[(&str, Option<serde_json::Value>)],
 ) -> Result<(), String> {
-    let path = berth_core::paths::config_path();
-    let mut map = berth_config_object(&path)?;
-    let mut changed = false;
-    for (key, value) in changes {
-        match value {
-            Some(value) if map.get(*key) != Some(value) => {
-                map.insert((*key).to_owned(), value.clone());
-                changed = true;
-            }
-            None if map.remove(*key).is_some() => changed = true,
-            _ => {}
-        }
-    }
-    if !changed {
-        return Ok(());
-    }
-    let mut text = serde_json::to_string_pretty(&map).map_err(|e| e.to_string())?;
-    text.push('\n');
-    let temp = path.with_extension("json.berth-tmp");
-    let write = || -> io::Result<()> {
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        fs::write(&temp, text.as_bytes())?;
-        fs::rename(&temp, &path)
-    };
-    write().map_err(|e| {
-        let _ = fs::remove_file(&temp);
-        crate::host_text!("writeFailed", path = path.display(), error = e)
-    })
+    berth_core::provider_config::update(&berth_core::paths::config_path(), changes)
 }
 
 pub fn settings_watch(

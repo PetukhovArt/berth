@@ -269,6 +269,7 @@ async fn place_write(
         branch,
         chosen.base.as_deref(),
         Some(at),
+        None,
     )
     .await?;
     Ok((Some(worktree.id), chosen.warning.into_iter().collect()))

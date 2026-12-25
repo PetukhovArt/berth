@@ -26,12 +26,16 @@ export const DARK_CLASS = 'vr-dark';
 
 const v = (name: string) => `var(--vr-${name})`;
 
-const overlay = { background: v('color-surface-raised'), borderColor: v('color-border'), color: v('color-text'), shadow: v('shadow-popover') };
+const surfaceInk = 'var(--vr-color-surface-text, var(--vr-color-text))';
+const surfaceDetail = 'var(--vr-color-surface-fg-muted, var(--vr-color-text-muted))';
+const mutedSurfaceInk = 'var(--vr-color-surface-muted-text, var(--vr-color-text))';
+const raisedSurfaceInk = 'var(--vr-color-surface-raised-text, var(--vr-color-text))';
+const overlay = { background: v('color-surface-raised'), borderColor: v('color-border'), color: raisedSurfaceInk, shadow: v('shadow-popover') };
 
 const scheme = {
   surface: inkScale,
   primary: { color: v('color-accent'), contrastColor: v('color-accent-contrast'), hoverColor: v('color-accent'), activeColor: v('color-accent') },
-  highlight: { background: v('color-surface-muted'), focusBackground: v('color-surface-muted'), color: v('color-text'), focusColor: v('color-text') },
+  highlight: { background: v('color-surface-muted'), focusBackground: v('color-surface-muted'), color: mutedSurfaceInk, focusColor: mutedSurfaceInk },
   formField: {
     background: v('color-surface'),
     disabledBackground: v('color-surface-muted'),
@@ -40,16 +44,16 @@ const scheme = {
     borderColor: v('color-border-control'),
     hoverBorderColor: v('color-text-muted'),
     focusBorderColor: v('color-accent'),
-    color: v('color-text'),
-    placeholderColor: v('color-text-muted'),
-    floatLabelColor: v('color-text-muted'),
-    iconColor: v('color-text-muted'),
+    color: surfaceInk,
+    placeholderColor: surfaceDetail,
+    floatLabelColor: surfaceDetail,
+    iconColor: surfaceDetail,
   },
   text: { color: v('color-text'), hoverColor: v('color-text'), mutedColor: v('color-text-muted'), hoverMutedColor: v('color-text') },
-  content: { background: v('color-surface'), hoverBackground: v('color-surface-muted'), borderColor: v('color-border'), color: v('color-text'), hoverColor: v('color-text') },
+  content: { background: v('color-surface'), hoverBackground: v('color-surface-muted'), borderColor: v('color-border'), color: surfaceInk, hoverColor: mutedSurfaceInk },
   overlay: { select: overlay, popover: overlay, modal: overlay },
-  list: { option: { focusBackground: v('color-surface-muted'), selectedBackground: v('color-surface-muted'), selectedFocusBackground: v('color-surface-muted'), color: v('color-text'), focusColor: v('color-text'), selectedColor: v('color-text'), selectedFocusColor: v('color-text') } },
-  navigation: { item: { focusBackground: v('color-surface-muted'), activeBackground: v('color-surface-muted'), color: v('color-text'), focusColor: v('color-text'), activeColor: v('color-text') } },
+  list: { option: { focusBackground: v('color-surface-muted'), selectedBackground: v('color-surface-muted'), selectedFocusBackground: v('color-surface-muted'), color: raisedSurfaceInk, focusColor: mutedSurfaceInk, selectedColor: mutedSurfaceInk, selectedFocusColor: mutedSurfaceInk } },
+  navigation: { item: { focusBackground: v('color-surface-muted'), activeBackground: v('color-surface-muted'), color: v('color-text'), focusColor: mutedSurfaceInk, activeColor: mutedSurfaceInk } },
 };
 
 const dangerButton = {
@@ -65,20 +69,22 @@ const dangerButton = {
   focusRing: { color: v('btn-danger'), shadow: 'none' },
 };
 
-const darkSecondaryButton = {
-  background: v('button-outline-surface'),
-  hoverBackground: v('button-outline-hover-surface'),
-  activeBackground: v('button-outline-active-surface'),
-  borderColor: v('button-outline-border'),
-  hoverBorderColor: v('button-outline-hover-border'),
-  activeBorderColor: v('button-outline-hover-border'),
-  color: v('button-outline-text'),
-  hoverColor: v('button-outline-text'),
-  activeColor: v('button-outline-text'),
+const outlineToken = (token: string, stockShade: number) => `var(--vr-button-outline-${token}, var(--p-surface-${stockShade}))`;
+const secondaryButton = {
+  background: outlineToken('surface', 100),
+  hoverBackground: outlineToken('hover-surface', 200),
+  activeBackground: outlineToken('active-surface', 300),
+  borderColor: outlineToken('border', 300),
+  hoverBorderColor: outlineToken('hover-border', 300),
+  activeBorderColor: outlineToken('hover-border', 400),
+  color: outlineToken('text', 600),
+  hoverColor: `var(--vr-button-outline-hover-text, ${outlineToken('text', 700)})`,
+  activeColor: `var(--vr-button-outline-active-text, ${outlineToken('text', 800)})`,
 };
 
 const darkPrimaryButton = {
-  ...darkSecondaryButton,
+  ...secondaryButton,
+  color: 'var(--vr-color-surface-muted-text, var(--vr-button-outline-text))',
   background: v('button-outline-primary-surface'),
   borderColor: v('button-outline-primary-border'),
 };
@@ -177,8 +183,8 @@ const BerthPreset = definePreset(Aura, {
     button: {
       root: { borderRadius: v('radius-md'), gap: '6px', paddingX: '10px', paddingY: '4px', iconOnlyWidth: '32px', sm: { fontSize: 'calc(var(--vr-font-size-root) * 0.8)', paddingX: '10px', paddingY: '3px', iconOnlyWidth: '28px' } },
       colorScheme: {
-        light: { root: { danger: dangerButton, secondary: { borderColor: '{surface.300}', hoverBorderColor: '{surface.300}', activeBorderColor: '{surface.400}' } }, outlined: { ...outlinedBorder, danger: { color: '{red.600}' } }, text: { danger: { color: '{red.600}' } }, link: linkButton },
-        dark: { root: { primary: darkPrimaryButton, secondary: darkSecondaryButton, danger: darkDangerButton }, outlined: { primary: darkSecondaryButton, secondary: darkSecondaryButton }, link: linkButton },
+        light: { root: { danger: dangerButton, secondary: secondaryButton }, outlined: { ...outlinedBorder, danger: { color: '{red.600}' } }, text: { danger: { color: '{red.600}' } }, link: linkButton },
+        dark: { root: { primary: darkPrimaryButton, secondary: secondaryButton, danger: darkDangerButton }, outlined: { primary: secondaryButton, secondary: secondaryButton }, link: linkButton },
       },
     },
   },

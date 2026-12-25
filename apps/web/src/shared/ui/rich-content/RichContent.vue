@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue';
 import { describeError, openUrl } from '../../api/connectors/api';
-import { canOpenExternal, fsOpenExternal, fsReadBinary, fsReadText } from '../../api/fs';
-import { VDialog, VMessage } from '../kit';
+import { fsOpenExternal, fsReadBinary } from '../../api/fs';
+import { VMessage } from '../kit';
 import { isAbsoluteLocalLink, isRelative, loadLocalImages, loadRemoteImages, LOCAL_LINK_FRAGMENT, localTarget, resolveAgainst } from '../../lib/content/assets';
 import { emojiLoaded, hasShortcode, loadEmoji } from '../../lib/content/emoji';
 import { renderMath } from '../../lib/content/math';
@@ -13,9 +13,9 @@ import { renderRich } from '../../lib/content/render';
 import { createStreamRenderer } from '../../lib/content/streamRender';
 
 type Diagram = { key: string; el: HTMLElement; source: string };
+type LocalTarget = { path: string; hash: string; line?: number; column?: number };
 
 const MARKDOWN_LINK = /\.(?:md|markdown|mdx)$/i;
-const PREVIEW_POLICY = "default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:";
 const IMAGE_LINK = /\.(?:png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i;
 const COPY_FEEDBACK_MS = 1500;
 
@@ -27,6 +27,7 @@ const props = withDefaults(
     baseUrl?: string;
     basePath?: string;
     localLinks?: boolean;
+    localOpener?: (target: LocalTarget) => Promise<void>;
     variant?: 'compact' | 'document';
     breaks?: boolean;
     streaming?: boolean;
@@ -39,13 +40,52 @@ const body = useTemplateRef<HTMLElement>('body');
 const diagrams = shallowRef<Diagram[]>([]);
 const emojiTick = shallowRef(0);
 const viewing = shallowRef<{ src: string; alt: string; origin: string | null } | null>(null);
-const preview = shallowRef<{ title: string; doc: string } | null>(null);
 const linkFailure = shallowRef('');
 const streamRender = props.streaming ? createStreamRenderer(props.localLinks) : null;
 const rendered = computed(() => {
   void emojiTick.value;
   if (streamRender && props.markdown !== undefined) return streamRender(props.markdown, props.breaks, emojiTick.value);
   return renderRich({ markdown: props.markdown, html: props.html, breaks: props.breaks, localLinks: props.localLinks });
+});
+
+function rememberTextPoint(el: HTMLElement, node: Node, offset: number): () => [Node, number] | undefined {
+  if (!el.contains(node)) return () => node.isConnected ? [node, offset] : undefined;
+  const prefix = document.createRange();
+  prefix.selectNodeContents(el);
+  prefix.setEnd(node, offset);
+  const position = prefix.toString().length;
+  return () => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let remaining = position;
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      const length = text.textContent?.length ?? 0;
+      if (remaining <= length) return [text, remaining];
+      remaining -= length;
+    }
+  };
+}
+
+if (props.streaming) watch(() => rendered.value.html, async () => {
+  const el = body.value;
+  const selection = document.getSelection();
+  if (!el || !selection?.rangeCount || selection.isCollapsed || !selection.anchorNode || !selection.focusNode) return;
+  const range = selection.getRangeAt(0);
+  if (!range.intersectsNode(el)) return;
+  const start = rememberTextPoint(el, range.startContainer, range.startOffset);
+  const end = rememberTextPoint(el, range.endContainer, range.endOffset);
+  const selected = range.toString();
+  const forward = range.startContainer === selection.anchorNode && range.startOffset === selection.anchorOffset;
+  await nextTick();
+  if (body.value !== el) return;
+  const first = start();
+  const last = end();
+  if (!first || !last) return;
+  const restored = document.createRange();
+  restored.setStart(...first);
+  restored.setEnd(...last);
+  if (restored.toString() !== selected) return;
+  if (forward) selection.setBaseAndExtent(...first, ...last);
+  else selection.setBaseAndExtent(...last, ...first);
 });
 
 let generation = 0;
@@ -99,14 +139,6 @@ async function openLocal(raw: string): Promise<boolean> {
     return true;
   }
   try {
-    if (!canOpenExternal && /\.html?$/i.test(target.path)) {
-      const html = await fsReadText(target.path);
-      preview.value = {
-        title: target.path.split('/').pop() || target.path,
-        doc: `<!doctype html><base href="about:srcdoc"><meta http-equiv="Content-Security-Policy" content="${PREVIEW_POLICY}">${html}`,
-      };
-      return true;
-    }
     if (IMAGE_LINK.test(target.path)) {
       const file = await fsReadBinary(target.path).catch(() => null);
       if (file?.mime.startsWith('image/')) {
@@ -114,7 +146,8 @@ async function openLocal(raw: string): Promise<boolean> {
         return true;
       }
     }
-    await fsOpenExternal(target.path, target.line, target.column);
+    if (props.localOpener) await props.localOpener(target);
+    else await fsOpenExternal(target.path, target.line, target.column);
   } catch (error) {
     linkFailure.value = describeError(error);
   }
@@ -222,21 +255,10 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
       <MermaidView :source="diagram.source" />
     </Teleport>
     <ImageViewer v-if="viewing" :src="viewing.src" :alt="viewing.alt" :origin="viewing.origin" @close="viewing = null" @open-origin="openUrl" />
-    <VDialog v-if="preview" visible modal dismissable-mask :draggable="false" :header="preview.title" :style="{ width: '94vw', height: '92dvh' }" :content-style="{ flex: '1', padding: '0' }" data-testid="html-viewer" @update:visible="preview = null">
-      <iframe class="html-preview" sandbox="allow-scripts" referrerpolicy="no-referrer" :srcdoc="preview.doc" :title="preview.title" data-testid="html-preview" />
-    </VDialog>
   </div>
 </template>
 
 <style scoped>
-.html-preview {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  background: var(--vr-color-surface);
-}
-
 .rich-content {
   --rc-link: var(--rc-chat-link, color-mix(in srgb, var(--vr-palette-blue-500) 75%, var(--vr-color-text)));
   --rc-zebra: color-mix(in srgb, var(--vr-color-text) 4%, transparent);
@@ -579,6 +601,28 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
 
 @media (hover: none) {
   .body :deep(.rc-copy) {
+    opacity: 1;
+  }
+}
+
+@media (pointer: coarse) {
+  .body :deep(.rc-code) {
+    padding-top: calc(var(--vr-size-touch) + var(--vr-space-2));
+  }
+
+  .body :deep(.rc-lang) {
+    right: calc(var(--vr-size-touch) + var(--vr-space-2));
+    max-width: calc(100% - var(--vr-size-touch) - var(--vr-space-3));
+    overflow: hidden;
+    line-height: var(--vr-size-touch);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .body :deep(.rc-copy) {
+    box-sizing: border-box;
+    width: var(--vr-size-touch);
+    height: var(--vr-size-touch);
     opacity: 1;
   }
 }

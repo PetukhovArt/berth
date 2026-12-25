@@ -139,6 +139,7 @@ const READ_ONLY_COMMANDS: &[&str] = &[
     "review_queue",
     "review_adapter",
     "fs_read_text",
+    "html_preview_open",
     "fs_read_doc",
     "fs_read_binary",
     "fs_list_markdown",

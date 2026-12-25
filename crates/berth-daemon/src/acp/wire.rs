@@ -37,6 +37,9 @@ pub struct Wire {
 pub trait Process: Send + Sync {
     fn kill(&self);
     fn stderr_tail(&self) -> Vec<String>;
+    fn pid(&self) -> Option<u32> {
+        None
+    }
     fn role_process_group(&self) -> Option<crate::pty::kill::ProcessGroup> {
         None
     }
@@ -141,6 +144,10 @@ impl Process for StdioProcess {
 
     fn stderr_tail(&self) -> Vec<String> {
         self.stderr.lock().unwrap().iter().cloned().collect()
+    }
+
+    fn pid(&self) -> Option<u32> {
+        self.pid
     }
 
     fn role_process_group(&self) -> Option<crate::pty::kill::ProcessGroup> {

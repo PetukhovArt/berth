@@ -40,7 +40,7 @@ defineExpose({ show, hide, toggle });
 </script>
 
 <template>
-  <PhoneSheet v-if="phone" v-model="visible" :label="label" @show="emit('show')" @hide="emit('hide')">
+  <PhoneSheet v-if="phone" v-model="visible" :label="label" :title="label" close-testid="chat-tools-sheet-close" @show="emit('show')" @hide="emit('hide')">
     <slot />
   </PhoneSheet>
   <VPickerPopover v-else-if="picker" ref="options" @show="emit('show')" @hide="emit('hide')">

@@ -135,6 +135,8 @@ fn env_interval(var: &str, default_ms: u64) -> tokio::time::Interval {
 /// Entry point for the daemon process (already detached by the launcher,
 /// or running with --foreground).
 pub fn run_daemon() -> Result<()> {
+    #[cfg(windows)]
+    pty::harden_dll_search();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -256,7 +258,6 @@ async fn serve() -> Result<()> {
                 daemon.complete_pending_move(&agent_id, &event);
                 daemon.route_hook_event(&agent_id, &event, provider_error);
                 daemon.forget_resume_failure(&agent_id, &event);
-                daemon.complete_pending_end(&agent_id, &event);
                 daemon.keep_session_choice(&agent_id, &event);
             }
         });

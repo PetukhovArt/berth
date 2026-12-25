@@ -1,5 +1,6 @@
 import { computed, shallowRef, watch } from 'vue';
 import { chordText } from '../commands/keys';
+import { hostPlatform } from '../platform';
 import { en } from './en';
 import { ru } from './ru';
 import type { KeyPaths, Params, PluralEn, PluralKeyPaths, PluralRu } from './types';
@@ -19,9 +20,18 @@ const source = shallowRef<LocaleSource>({ read: () => fallback.value, write: (ne
 
 const locale = computed<Locale>(() => source.value.read());
 
+export type TimeFormat = 'system' | '24h' | '12h' | 'iso_utc';
+
+const timeFormatSource = shallowRef<(() => TimeFormat) | null>(null);
+const timeFormat = computed<TimeFormat>(() => timeFormatSource.value?.() ?? 'system');
+
 export function bindLocale(next: LocaleSource): void {
   source.value = next;
   applyLang(locale.value);
+}
+
+export function bindTimeFormat(read: () => TimeFormat): void {
+  timeFormatSource.value = read;
 }
 
 function applyLang(value: Locale): void {
@@ -88,10 +98,43 @@ function formatRelative(value: Date | string | number, style: Intl.RelativeTimeF
   return format.format(Math.round(seconds / 60), 'minute');
 }
 
+function systemHourCycle(): 'h23' | 'h12' | undefined {
+  const host24 = hostPlatform.value.time24h;
+  if (typeof host24 === 'boolean') return host24 ? 'h23' : 'h12';
+  try {
+    const cycle = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hourCycle;
+    if (cycle === 'h23' || cycle === 'h24') return 'h23';
+    if (cycle === 'h12' || cycle === 'h11') return 'h12';
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function formatIsoUtc(ms: number, options: Intl.DateTimeFormatOptions): string {
+  const date = new Date(ms);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const day = `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
+  const hasDate = Boolean(options.dateStyle || options.year || options.month || options.day || options.weekday);
+  const hasTime = Boolean(options.timeStyle || options.hour || options.minute || options.second);
+  const wantsSeconds = Boolean(options.second || (options.timeStyle && options.timeStyle !== 'short'));
+  const clock = wantsSeconds
+    ? `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}Z`
+    : `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}Z`;
+  if (hasDate && hasTime) return `${day}T${clock}`;
+  if (hasTime) return clock;
+  return day;
+}
+
 function formatDate(value: Date | string | number, options: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' }): string {
   const time = toTime(value);
   if (Number.isNaN(time)) return typeof value === 'string' ? value : '';
-  return new Intl.DateTimeFormat(INTL_TAG[locale.value], options).format(time);
+  const mode = timeFormat.value;
+  if (mode === 'iso_utc') return formatIsoUtc(time, options);
+  const hasTime = Boolean(options.timeStyle || options.hour || options.minute || options.second);
+  const cycle = hasTime ? (mode === '24h' ? 'h23' : mode === '12h' ? 'h12' : systemHourCycle()) : undefined;
+  const resolvedOptions = cycle ? { ...options, hourCycle: cycle } : options;
+  return new Intl.DateTimeFormat(INTL_TAG[locale.value], resolvedOptions).format(time);
 }
 
 function formatTime(value: Date | string | number): string {

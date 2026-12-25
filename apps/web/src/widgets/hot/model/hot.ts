@@ -1,5 +1,5 @@
 import { computed, shallowRef, watch, type ComputedRef } from 'vue';
-import { attentionOf, externalTarget, feedbackText, urgencyOf, readTranscript, isChat, isHarness, useExternalSessions, useBerth, useSessionStates, type AgentKind, type Harness, type SessionState, type SessionStatus, useSessionDock } from '../../../entities/session';
+import { attentionOf, externalTarget, feedbackText, urgencyOf, readTranscript, isChat, isHarness, useExternalSessions, useBerth, useOpenTeamWorkspace, useOpenWorkspace, useSessionStates, type AgentKind, type Harness, type SessionState, type SessionStatus, useSessionDock } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useDock } from '../../../shared/model/dock';
 
@@ -44,6 +44,15 @@ function create() {
   const states = useSessionStates();
   const dock = useDock();
   const sessions = useSessionDock();
+  const openWorkspace = useOpenWorkspace();
+  const openTeamWorkspace = useOpenTeamWorkspace();
+  const openProjects = computed(() => {
+    const team = openTeamWorkspace.value;
+    if (team) return team.projects;
+    const id = openWorkspace.value;
+    const workspace = id ? berth?.tree.value.find((node) => node.id === id) : undefined;
+    return workspace ? new Set(workspace.projects.map((project) => project.id)) : null;
+  });
   const order = shallowRef<ReadonlyMap<string, number>>(new Map());
   const previews = shallowRef<ReadonlyMap<string, string>>(new Map());
   const focused = shallowRef<string[]>([]);
@@ -52,11 +61,13 @@ function create() {
   const entries = computed<Entry[]>(() => {
     const out: Entry[] = [];
     const entities = berth?.entities.value;
+    const scope = openProjects.value;
     for (const state of states.value.values()) {
       if (!state.alive) continue;
       const node = berth?.sessions.value.get(state.key);
       if (node) {
         const path = sessions.paths.value.get(state.key);
+        if (scope && (!path || !scope.has(path.project.id))) continue;
         const agent = 'Agent' in node.ref ? entities?.agents.get(node.id) : undefined;
         const link = agent ? undefined : external?.linked.value.get(state.key);
         const source = agent?.session_id && !isChat(agent) && isHarness(agent.kind) ? { harness: agent.kind, id: agent.session_id } : link?.running ? { harness: link.harness, id: link.id } : null;
@@ -69,6 +80,7 @@ function create() {
       const session = external?.anyByKey.value.get(state.key);
       if (!session?.in_berth) continue;
       const target = externalTarget(session, entities);
+      if (scope && (!target?.projectId || !scope.has(target.projectId))) continue;
       out.push({ state, project: target?.projectName ?? null, branch: target?.branch ?? session.branch, source: { harness: session.harness, id: session.id }, notice: null });
     }
     return out;

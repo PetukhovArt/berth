@@ -18,6 +18,28 @@ pub const WINDOW_CHROME: WindowChrome = WindowChrome {
     native_menu: false,
 };
 
+pub fn time_24h() -> Option<bool> {
+    use windows_sys::Win32::Globalization::{GetLocaleInfoEx, LOCALE_ITIME};
+
+    let mut buf = [0u16; 8];
+    let len = unsafe {
+        GetLocaleInfoEx(
+            std::ptr::null(),
+            LOCALE_ITIME,
+            buf.as_mut_ptr(),
+            buf.len() as i32,
+        )
+    };
+    if len <= 1 {
+        return None;
+    }
+    match String::from_utf16_lossy(&buf[..(len - 1) as usize]).trim() {
+        "1" => Some(true),
+        "0" => Some(false),
+        _ => None,
+    }
+}
+
 pub const SELF_UPDATE: bool = true;
 pub const SECRETS_DEFAULT_TO_FILE: bool = false;
 pub const POWERSHELL: &str = "powershell";

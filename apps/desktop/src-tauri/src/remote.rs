@@ -43,6 +43,8 @@ const ROUTES_PATH: &str = "/__berth/routes";
 const PUSH_PATH: &str = "/__berth/push/{op}";
 const SHARE_PATH: &str = "/__berth/share";
 const SHARE_DIFF_PATH: &str = "/__berth/share/diff";
+const PREVIEW_ROUTE: &str = "/__berth/preview/{token}/{*rel}";
+const PREVIEW_PREFIX: &str = "/__berth/preview/";
 const PUSH_BODY_LIMIT: usize = 4096;
 const POLL: Duration = Duration::from_secs(1);
 const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
@@ -665,6 +667,7 @@ impl Remote {
                     .route(PUSH_PATH, any(push_api))
                     .route(SHARE_PATH, get(share::feed_api))
                     .route(SHARE_DIFF_PATH, get(share::diff_api))
+                    .route(PREVIEW_ROUTE, get(preview))
                     .fallback(page);
                 #[cfg(debug_assertions)]
                 let app = app.route(hmr::PATH, get(hmr::updates));
@@ -826,6 +829,33 @@ async fn routes_api(
         Auth::Denied => denied(),
         Auth::Blocked => plain(StatusCode::TOO_MANY_REQUESTS),
     })
+}
+
+async fn preview(State(ctx): State<Ctx>, uri: Uri) -> Response {
+    if !ctx.current() {
+        return plain(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let request = uri
+        .path()
+        .strip_prefix(PREVIEW_PREFIX)
+        .unwrap_or_default()
+        .to_owned();
+    let served = tokio::task::spawn_blocking(move || crate::html_preview::serve(&request))
+        .await
+        .ok()
+        .flatten();
+    let Some(served) = served else {
+        return plain(StatusCode::NOT_FOUND);
+    };
+    let mut response = ([(header::CONTENT_TYPE, served.mime)], served.bytes).into_response();
+    for (name, value) in crate::html_preview::HEADERS {
+        if let Ok(name) = header::HeaderName::from_bytes(name.as_bytes()) {
+            response
+                .headers_mut()
+                .insert(name, header::HeaderValue::from_static(value));
+        }
+    }
+    response
 }
 
 async fn manifest() -> Response {

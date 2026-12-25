@@ -36,7 +36,7 @@ nix = { version = "0.31", features = ["process", "fs", "signal", "term"] }
 # JOBOBJECT_EXTENDED_LIMIT_INFORMATION is not worth hand-declaring, and this
 # crate is already in the tree under tokio.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Threading"] }
 
 [dev-dependencies]
 berth-hub = { workspace = true, features = ["mock-issuer"] }

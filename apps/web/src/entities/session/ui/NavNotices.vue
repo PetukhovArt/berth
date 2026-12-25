@@ -53,14 +53,14 @@ const detail = computed(() => {
   padding: var(--vr-space-2);
   font-size: var(--vr-font-size-xs);
   border-radius: var(--vr-radius-md);
-  color: var(--vr-color-text);
+  color: var(--vr-color-surface-muted-text, var(--vr-color-text));
   background: var(--vr-color-surface-muted);
 }
 
 .detail {
   display: block;
   margin-top: var(--vr-space-1);
-  color: var(--vr-color-text-muted);
+  color: var(--vr-color-surface-muted-detail, var(--vr-color-text-muted));
   overflow-wrap: anywhere;
 }
 

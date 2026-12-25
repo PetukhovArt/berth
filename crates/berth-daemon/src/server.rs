@@ -10,7 +10,8 @@ use crate::registry::{CreateAgentSpec, Daemon};
 use anyhow::Result;
 use berth_core::codec::{encode_frame, encode_named_frame, read_frame};
 use berth_core::protocol::{
-    HISTORY_PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION, PROFILE_HANDOFF_PROTOCOL_VERSION,
+    AGENT_CHANNEL_KEYS_PROTOCOL_VERSION, HISTORY_PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION,
+    PROFILE_HANDOFF_PROTOCOL_VERSION,
 };
 use berth_core::transport::{Authorizer, Listener, Stream};
 use berth_core::{ClientRequest, ServerEvent, SessionRef, WorkspaceId, PROTOCOL_VERSION};
@@ -117,7 +118,9 @@ async fn handle_client(
                 ClientRequest::Hello { protocol_version } => {
                     profile_handoff = matches!(
                         protocol_version,
-                        PROTOCOL_VERSION | PROFILE_HANDOFF_PROTOCOL_VERSION
+                        PROTOCOL_VERSION
+                            | AGENT_CHANNEL_KEYS_PROTOCOL_VERSION
+                            | PROFILE_HANDOFF_PROTOCOL_VERSION
                     );
                     paged_history = profile_handoff || protocol_version == HISTORY_PROTOCOL_VERSION;
                     handshaken = protocol_version == LEGACY_PROTOCOL_VERSION || paged_history;
@@ -1434,6 +1437,31 @@ async fn handle_client(
                                 req_id,
                                 events: vec![event],
                             },
+                            Err(e) => ServerEvent::Error {
+                                req_id: Some(req_id),
+                                message: format!("{e:#}"),
+                            },
+                        };
+                        let _ = out_tx.send(ev).await;
+                    });
+                }
+                ClientRequest::ScopedChannel {
+                    req_id,
+                    scope,
+                    channel,
+                    agent,
+                    operation,
+                } => {
+                    let store = daemon.store.clone();
+                    let out_tx = out_tx.clone();
+                    tokio::spawn(async move {
+                        let hubs = crate::rule_hubs::RuleHubs::now();
+                        let ev = match crate::channels::scoped_channel(
+                            &store, &hubs, &scope, &channel, &agent, operation,
+                        )
+                        .await
+                        {
+                            Ok(events) => ServerEvent::ChannelEvents { req_id, events },
                             Err(e) => ServerEvent::Error {
                                 req_id: Some(req_id),
                                 message: format!("{e:#}"),

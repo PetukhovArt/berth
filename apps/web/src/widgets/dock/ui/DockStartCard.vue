@@ -3,10 +3,10 @@ import { computed, shallowRef } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { shortcutLabel } from '../../../shared/lib/commands/keymap';
 import { useSettings } from '../../../shared/config/settings/store';
-import { useLaunchProviders } from '../../../shared/api/providers';
+import { profileFamily, useLaunchProviders } from '../../../shared/api/providers';
 import { ArrowUp, ChevronDown, FolderPlus } from '../../../shared/ui/icons';
 import { VButton, VEmptyState, VTextarea, vTooltip } from '../../../shared/ui/kit';
-import { AttachmentChip, resolveLaunchDefaults, uploadName, uploadSrc, useAttachments, useBerth, useLaunchChoices, useOpenWorkspace } from '../../../entities/session';
+import { AttachmentChip, describeLaunchUnavailability, preferredProfileId, resolveLaunchChoice, resolveLaunchDefaults, uploadSrc, useAttachments, useBerth, useLaunchChoices, useOpenWorkspace } from '../../../entities/session';
 import { creatingIn, defaultMainTarget, startCreate, useKindStates } from '../../../features/new-session';
 import { ProjectActions } from '../../../features/manage-workspace';
 
@@ -15,42 +15,48 @@ const noProjects = computed(() => berth?.connection.value.state === 'connected' 
 const openWorkspace = useOpenWorkspace();
 const addWorkspaceId = computed(() => openWorkspace.value ?? berth?.tree.value[0]?.id);
 const target = computed(() => defaultMainTarget());
-const projectPath = computed(() => target.value?.project.repo_path ?? null);
-const { loading, autoStartProvider } = useLaunchProviders(projectPath);
+const projectPath = computed(() => target.value?.worktree.path ?? null);
+const { loading, providers, selectableProviders, autoStartProvider } = useLaunchProviders(projectPath);
 const kindStates = useKindStates();
-const { loaded, ioError, values } = useSettings();
+const { loaded, ioError, launchSettingsReady, values } = useSettings();
 const prompt = shallowRef('');
 const notice = shallowRef('');
 const attachments = useAttachments(
   () => true,
   (text) => (notice.value = text),
 );
-const provider = computed(() => loaded.value ? autoStartProvider(values.value['sessions.default_kind']) : undefined);
+const preferred = computed(() => preferredProfileId(values.value));
+const resolved = computed(() => resolveLaunchChoice(preferred.value, providers.value, selectableProviders.value));
+const provider = computed(() => launchSettingsReady.value ? autoStartProvider(preferred.value) : undefined);
 const takesFiles = computed(() => !!provider.value);
 const providerId = computed(() => provider.value?.id ?? null);
-const { knownEffortsFor } = useLaunchChoices(providerId);
+const { knownEffortsFor, defaultModel, defaultEffortFor } = useLaunchChoices(providerId, () => providerId.value ? profileFamily(providerId.value) : null);
 const defaults = computed(() => resolveLaunchDefaults({ mode: 'session', kind: providerId.value, settings: values.value }, { effortsForModel: knownEffortsFor }));
 const cliState = computed(() => {
   if ((!loaded.value && !ioError.value) || loading.value) return 'checking';
+  if (!launchSettingsReady.value) return 'settingsUnavailable';
   return provider.value ? kindStates.stateOf(provider.value) : 'missing';
 });
 const starting = computed(() => !!creatingIn.value?.autoStartProvider);
-const canStart = computed(() => !!target.value && cliState.value === 'ready' && !starting.value);
+const attachmentsBlocked = computed(() => attachments.preparing.value || attachments.failed.value);
+const canStart = computed(() => !!target.value && cliState.value === 'ready' && !starting.value && !attachmentsBlocked.value);
 const cliMessage = computed(() => {
   switch (cliState.value) {
     case 'ready': return '';
     case 'checking': return t('agents.newSession.kindChecking');
     case 'signedOut': return t('agents.newSession.kindSignedOut');
     case 'unverified': return t('agents.newSession.kindUnverified');
-    case 'missing': return t('workbench.startCard.cliUnavailable');
+    case 'settingsUnavailable': return t('agents.newSession.launchSettingsUnavailable');
+    case 'missing': return resolved.value.mode === 'unavailable' ? describeLaunchUnavailability(resolved.value) : t('workbench.startCard.cliUnavailable');
   }
 });
 
 const agent = computed(() => {
-  if (!provider.value) return '';
+  if (!provider.value) return resolved.value.mode === 'unavailable' ? resolved.value.name : resolved.value.provider.name;
   const { model, effort } = defaults.value;
-  const effortLabel = effort?.toLowerCase() === 'xhigh' ? 'xHigh' : effort;
-  return [provider.value.name, model ?? t('agents.newSession.defaultModel'), effortLabel ?? t('agents.newSession.defaultEffort')].join(' · ');
+  const effectiveEffort = effort ?? defaultEffortFor(model);
+  const effortLabel = effectiveEffort?.toLowerCase() === 'xhigh' ? 'xHigh' : effectiveEffort;
+  return [provider.value.name, model ?? defaultModel.value ?? t('agents.newSession.defaultModel'), effortLabel ?? t('agents.newSession.defaultEffort')].join(' · ');
 });
 
 const worktreeLabel = computed(() => {
@@ -72,7 +78,7 @@ function start() {
 }
 
 function openOptions() {
-  if (!starting.value) startCreate(target.value?.worktree.id ?? null, false, launch());
+  if (!starting.value && !attachmentsBlocked.value) startCreate(target.value?.worktree.id ?? null, false, launch());
 }
 
 function onDrop(event: DragEvent) {
@@ -100,19 +106,29 @@ function onKey(event: KeyboardEvent) {
     <div v-else-if="target" class="card-wrap" data-testid="dock-start-card">
       <h2 class="title">{{ t('workbench.startCard.title') }}</h2>
       <div class="card" data-testid="dock-start-box" @dragover.prevent @drop.prevent="onDrop">
-        <div v-if="attachments.pending.value.length" class="files" data-testid="dock-start-attachments">
-          <AttachmentChip v-for="entry in attachments.pending.value" :key="entry.id" :label="uploadName(entry.upload)" :src="uploadSrc(entry.upload)" removable @remove="attachments.remove(entry.id)" />
+        <div v-if="attachments.entries.value.length" class="files" data-testid="dock-start-attachments">
+          <AttachmentChip v-for="entry in attachments.entries.value" :key="entry.id"
+            :label="attachments.label(entry)"
+            :src="entry.state === 'ready' ? uploadSrc(entry.upload) : undefined"
+            :optimized="entry.state === 'ready' && entry.optimized"
+            :issue="entry.state === 'ready' ? undefined : entry.state === 'preparing' ? { state: 'preparing' } : { state: 'failed', message: attachments.error(entry), retryable: entry.reason === 'overBudget' || entry.reason === 'unreadableImage' }"
+            removable @remove="attachments.remove(entry.id)" @retry="attachments.retry(entry.id)" />
+          <span v-if="attachments.preparing.value || attachments.failed.value || attachments.entries.value.length > 1" role="status">
+            {{ t('chat.attach.readyCount', { ready: attachments.pending.value.length, total: attachments.entries.value.length }) }}
+            <template v-if="attachments.preparing.value"> · {{ t('chat.attach.preparing') }}</template>
+          </span>
+          <span v-if="attachments.failed.value" role="status">{{ t('chat.attach.resolveFailed') }}</span>
         </div>
         <VTextarea v-model="prompt" rows="3" auto-resize class="prompt" :aria-label="t('workbench.startCard.placeholder')" :placeholder="t('workbench.startCard.placeholder')" data-testid="dock-start-prompt" @keydown="onKey" />
         <div class="bar">
           <div class="choices">
-            <VButton v-for="chip in chips" :key="chip" v-tooltip="chip + ' · ' + t('workbench.startCard.options')" :label="chip" icon-pos="right" severity="secondary" size="small" :disabled="starting" data-testid="dock-start-chip" @click="openOptions">
+            <VButton v-for="chip in chips" :key="chip" v-tooltip="chip + ' · ' + t('workbench.startCard.options')" class="vr-chip-button" :label="chip" icon-pos="right" severity="secondary" size="small" :disabled="starting || attachmentsBlocked" data-testid="dock-start-chip" @click="openOptions">
               <template #icon><ChevronDown :size="12" :stroke-width="1.8" /></template>
             </VButton>
           </div>
           <div class="launch">
             <span v-if="canStart" class="enter">{{ t('workbench.startCard.enter') }}</span>
-            <VButton v-tooltip="t('workbench.startCard.start')" size="small" :aria-label="t('workbench.startCard.start')" :loading="starting" :disabled="!canStart" data-testid="dock-start-go" @click="start">
+            <VButton v-tooltip="t('workbench.startCard.start')" class="vr-touch-target" size="small" :aria-label="t('workbench.startCard.start')" :loading="starting" :disabled="!canStart" data-testid="dock-start-go" @click="start">
               <template #icon><ArrowUp :size="14" :stroke-width="1.9" /></template>
             </VButton>
           </div>
@@ -176,6 +192,8 @@ function onKey(event: KeyboardEvent) {
 
 .prompt {
   width: 100%;
+  max-height: min(35dvh, 14rem);
+  overflow-y: auto;
   padding: var(--vr-space-3) var(--vr-space-4) var(--vr-space-2);
   font-size: var(--vr-font-size-sm);
   resize: none;
@@ -203,16 +221,43 @@ function onKey(event: KeyboardEvent) {
 
 .choices {
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 .choices > * {
+  flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
+}
+
+.launch {
+  flex: none;
 }
 
 .enter {
   color: var(--vr-color-text-subtle);
   white-space: nowrap;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .enter {
+    display: none;
+  }
+}
+
+:root[data-vr-viewport='phone'] .start {
+  justify-content: flex-start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: clamp(var(--vr-space-4), 10dvh, 5rem) var(--vr-page-gutter) var(--vr-space-4);
+}
+
+:root[data-vr-viewport='phone'] .title {
+  font-size: var(--vr-font-size-lg);
+}
+
+:root[data-vr-viewport='phone'] .enter {
+  display: none;
 }
 
 .foot {

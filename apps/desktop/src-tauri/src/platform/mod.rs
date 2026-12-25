@@ -52,6 +52,8 @@ pub struct PlatformInfo {
     self_update: bool,
     release_update: bool,
     window_chrome: WindowChrome,
+    #[serde(rename = "time24h", skip_serializing_if = "Option::is_none")]
+    time_24h: Option<bool>,
 }
 
 pub async fn platform_info() -> Result<PlatformInfo, String> {
@@ -61,6 +63,7 @@ pub async fn platform_info() -> Result<PlatformInfo, String> {
         self_update: SELF_UPDATE,
         release_update: RELEASE_UPDATE,
         window_chrome: WINDOW_CHROME,
+        time_24h: imp::time_24h(),
     })
 }
 

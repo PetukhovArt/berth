@@ -111,6 +111,7 @@ function valueTextOf(key: SettingKey): string {
 function settingVisible(key: SettingKey): boolean {
   const def = SETTINGS[key];
   if (!desktopClient.value && (DESKTOP_ONLY_KEYS.has(key) || DESKTOP_ONLY_CATEGORIES.has(def.category))) return false;
+  if (key === 'app.openLinks' && !desktopClient.value) return false;
   if (key === 'app.externalEditor' && (!desktopClient.value || hostPlatform.value.os !== 'windows')) return false;
   return true;
 }
@@ -348,7 +349,7 @@ function onShellVisibility(visible: boolean) {
     v-bind="dialogPreview ? { visible: true, modal: true, showHeader: false, dismissableMask: true, class: 'settings-preview-dialog', 'aria-label': t('settings.title') } : { class: 'inline-settings' }"
     @update:visible="onShellVisibility"
   >
-  <section class="page" data-testid="settings-view" :data-detail="headerHidden" :data-preview="preview" :aria-label="t('settings.title')">
+  <section class="page vr-control-surface" data-testid="settings-view" :data-detail="headerHidden" :data-preview="preview" :aria-label="t('settings.title')">
     <header class="header vr-toolbar vr-master-only">
       <VButton
         v-if="!dialogPreview"
@@ -602,19 +603,11 @@ function onShellVisibility(visible: boolean) {
   gap: var(--vr-space-1);
 }
 
-.page[data-preview] .list > * {
-  width: min(100%, 42rem);
-  margin-inline: auto;
-}
-
-.page[data-preview] .list :deep(.vr-field > :last-child) {
-  flex-basis: 13rem;
-}
-
 .page {
   display: flex;
   flex: 1;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
   color: var(--vr-color-text);
 }
@@ -758,6 +751,8 @@ h1 {
   gap: var(--vr-space-1);
   padding: var(--vr-space-4) var(--vr-space-3);
   border-right: 1px solid var(--vr-color-border);
+  --vr-listbox-ink: var(--vr-color-nav-text, var(--vr-color-text));
+  background: var(--vr-theme-sidebar, transparent);
   overflow-y: auto;
 }
 
@@ -773,6 +768,10 @@ h1 {
   min-height: 0;
   padding: var(--vr-space-2) var(--vr-page-gutter) var(--vr-space-6);
   overflow-y: auto;
+}
+
+.list > * {
+  max-inline-size: 960px;
 }
 
 .list :deep(.vr-field) {

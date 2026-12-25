@@ -151,6 +151,10 @@ enum SettingValue {
 const SETTINGS_WITHOUT_FREE_TEXT: &[(&str, SettingValue)] = &[
     ("theme", SettingValue::Enum(&["dark", "light", "system"])),
     ("ui.language", SettingValue::Enum(&["en", "ru"])),
+    (
+        "ui.time_format",
+        SettingValue::Enum(&["system", "24h", "12h", "iso_utc"]),
+    ),
     ("ui.font_size", SettingValue::Number),
     ("ui.animations", SettingValue::Bool),
     (

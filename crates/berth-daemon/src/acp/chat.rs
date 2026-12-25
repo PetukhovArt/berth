@@ -163,6 +163,7 @@ impl Daemon {
             && live.turn_open.load(Ordering::SeqCst)
             && live.state.lock().unwrap().caps.steer;
         let prepared = prepare_prompt(&live, &input, blocks, mentions, steer).await?;
+        self.pending_ends.lock().unwrap().remove(agent_id);
         if steer {
             match self
                 .acp_steer(agent_id, &live, &sid, &input, &prepared)
@@ -283,6 +284,7 @@ impl Daemon {
         let agent_id = agent_id.clone();
         let live = live.clone();
         Box::pin(async move {
+            daemon.pending_ends.lock().unwrap().remove(&agent_id);
             let prompt = input.text.clone();
             let notice = mode == PromptMode::Notice;
             let item = if notice {
@@ -404,7 +406,6 @@ impl Daemon {
         self.apply_hook_event(agent_id, HookEvent::Stop, Some(sid.clone()));
         live.fire_shared_hooks(Fired::stop(&sid));
         self.complete_pending_move(agent_id, &HookEvent::Stop);
-        self.complete_pending_end(agent_id, &HookEvent::Stop);
         let provider_failure = match &outcome {
             Err(RpcError::Remote { code, message }) => {
                 self.note_chat_role_failure(agent_id, *code, message)
@@ -429,6 +430,8 @@ impl Daemon {
                 let mut state = live.state.lock().unwrap();
                 if state.queue.is_empty() {
                     live.turn_open.store(false, Ordering::SeqCst);
+                    drop(state);
+                    self.update_pending_end(agent_id);
                     return;
                 }
                 state.queue.remove(0)
@@ -568,19 +571,30 @@ impl Daemon {
     ) -> Result<()> {
         let live = self.acp_ensure(agent_id)?;
         let sid = live.session_id().await?;
-        let category = live
-            .state
-            .lock()
-            .unwrap()
-            .options
-            .iter()
-            .find(|option| option.id == id)
-            .map(|option| option.category)
-            .context("the agent has no such option")?;
+        let (resolved_id, category) = {
+            let guard = live.state.lock().unwrap();
+            guard
+                .options
+                .iter()
+                .find(|option| option.id == id)
+                .or_else(|| match id {
+                    "model" => guard
+                        .options
+                        .iter()
+                        .find(|option| option.category == OptionCategory::Model),
+                    "effort" | "thought_level" => guard
+                        .options
+                        .iter()
+                        .find(|option| option.category == OptionCategory::ThoughtLevel),
+                    _ => None,
+                })
+                .map(|option| (option.id.clone(), option.category))
+                .context("the agent has no such option")?
+        };
         if category == OptionCategory::Model {
             crate::model_access::check_model(&self.store, agent_id, Some(value))?;
         }
-        self.acp_request_option(agent_id, &live, &sid, id, value)
+        self.acp_request_option(agent_id, &live, &sid, &resolved_id, value)
             .await
             .map_err(|error| anyhow!("{error}"))?;
         self.acp_remember_option(agent_id, category, value)
@@ -691,9 +705,38 @@ impl Daemon {
         });
     }
 
+    fn cached_acp_options(&self, agent: &berth_core::Agent) -> Vec<berth_core::acp::ConfigOption> {
+        let provider = self
+            .store
+            .agent_acp_provider(&agent.id)
+            .ok()
+            .flatten()
+            .or_else(|| agent.acp_provider.clone())
+            .unwrap_or_else(|| agent.kind.as_str().to_string());
+        self.store.model_lists.cached_options(
+            &provider,
+            agent.model.as_deref(),
+            agent.effort.as_deref(),
+        )
+    }
+
     pub fn acp_session(&self, agent_id: &AgentId) -> AcpSessionState {
         if let Some(live) = self.acp.get(agent_id) {
-            return live.state.lock().unwrap().clone();
+            let mut state = live.state.lock().unwrap().clone();
+            let connecting = state.context.is_none() && live.current_session_id().is_none();
+            if state.options.is_empty() || connecting {
+                if let Ok(Some(agent)) = self.store.get_agent(agent_id) {
+                    if agent.backend == berth_core::Backend::Chat {
+                        if state.options.is_empty() {
+                            state.options = self.cached_acp_options(&agent);
+                        }
+                        if connecting {
+                            state.context = self.acp_context_offline(&agent);
+                        }
+                    }
+                }
+            }
+            return state;
         }
         let mut state = AcpSessionState::default();
         let Ok(Some(agent)) = self.store.get_agent(agent_id) else {
@@ -703,6 +746,7 @@ impl Daemon {
             return state;
         }
         state.context = self.acp_context_offline(&agent);
+        state.options = self.cached_acp_options(&agent);
         let Ok(Some(worktree)) = self.store.get_worktree(&agent.worktree_id) else {
             return state;
         };

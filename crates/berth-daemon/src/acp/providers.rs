@@ -65,18 +65,39 @@ pub struct AcpProvider {
     pub enabled: bool,
 }
 
+pub(crate) fn requires_git_scope(config: &ProvidersConfig, id: &str) -> bool {
+    berth_core::claude_profiles::is_profile(id) || config.claude_profile_git_hosts.contains_key(id)
+}
+
+pub(crate) fn ensure_agent_git_scope(
+    agent: &berth_core::Agent,
+    repo: &std::path::Path,
+) -> Result<()> {
+    if let Some(id) = agent
+        .acp_provider
+        .as_deref()
+        .filter(|id| berth_core::claude_profiles::is_profile(id))
+    {
+        ensure_git_scope(&crate::config::Config::load().providers, id, repo)?;
+    }
+    Ok(())
+}
+
 pub fn ensure_git_scope(config: &ProvidersConfig, id: &str, repo: &std::path::Path) -> Result<()> {
-    let Some(hosts) = config
-        .claude_profile_git_hosts
-        .get(id)
-        .filter(|hosts| !hosts.is_empty())
-    else {
-        return Ok(());
-    };
-    let allowed = berth_core::git_remote::git_origin_scope(repo)
-        .is_some_and(|origin| hosts.iter().any(|scope| origin.matches(scope)));
+    if berth_core::claude_profiles::is_profile(id) {
+        anyhow::ensure!(
+            config.claude_profiles.contains_key(id),
+            host_text!(
+                "daemon.unknownProvider",
+                "unknown ACP provider `{id}`",
+                id = id
+            )
+        );
+    }
+    let scopes = config.claude_profile_git_hosts.get(id).map(Vec::as_slice);
+    let origin = scopes.and_then(|_| berth_core::git_remote::git_origin_scope(repo));
     anyhow::ensure!(
-        allowed,
+        berth_core::git_remote::git_scopes_allow(scopes, origin.as_ref()),
         host_text!(
             "daemon.claudeProfileGitScope",
             "this Claude profile is not available for the project's Git origin"
@@ -213,6 +234,7 @@ mod tests {
         git(&["init", "-q"]);
         let work = berth_core::claude_profiles::new_id();
         let mut cfg = ProvidersConfig::default();
+        cfg.claude_profiles.insert(work.clone(), "Work".into());
         cfg.claude_profile_git_hosts
             .insert(work.clone(), vec!["git.vipaks.local".into()]);
         assert!(ensure_git_scope(&cfg, &work, dir.path()).is_err());
@@ -238,6 +260,44 @@ mod tests {
             "https://git.vipaks.local:8443/group/repo.git",
         ]);
         assert!(ensure_git_scope(&cfg, &work, dir.path()).is_ok());
+    }
+
+    #[test]
+    fn malformed_or_empty_profile_rules_never_become_unrestricted() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            assert!(std::process::Command::new("git")
+                .current_dir(dir.path())
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success());
+        };
+        git(&["init", "-q"]);
+        git(&[
+            "remote",
+            "add",
+            "origin",
+            "https://gitlab.example.com/Group/Repo.git",
+        ]);
+        let work = berth_core::claude_profiles::new_id();
+        let mut cfg = ProvidersConfig::default();
+        cfg.claude_profiles.insert(work.clone(), "Work".into());
+        assert!(ensure_git_scope(&cfg, &work, dir.path()).is_ok());
+        for scopes in [
+            vec![],
+            vec!["gitlab.example.com".into(), "bad scope".into()],
+        ] {
+            cfg.claude_profile_git_hosts.insert(work.clone(), scopes);
+            assert!(ensure_git_scope(&cfg, &work, dir.path()).is_err());
+        }
+        cfg.claude_profile_git_hosts
+            .insert(work.clone(), vec!["gitlab.example.com/Group/*".into()]);
+        assert!(ensure_git_scope(&cfg, &work, dir.path()).is_ok());
+        cfg.claude_profiles.remove(&work);
+        cfg.claude_profile_git_hosts.remove(&work);
+        assert!(ensure_git_scope(&cfg, &work, dir.path()).is_err());
     }
 
     #[test]

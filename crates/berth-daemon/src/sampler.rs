@@ -255,15 +255,16 @@ fn transcript_inputs(
     // Point lookups per live agent, not `load_tree`: this runs on a timer
     // forever, and a handful of running sessions should not cost a scan of
     // every project, worktree and terminal the install ever had.
+    let chat = chat_inputs(daemon);
     let mut inputs: Vec<AgentTranscript> = pids
         .iter()
         .filter_map(|(sref, _, _)| match sref {
-            SessionRef::Agent(id) => Some(id),
-            SessionRef::Terminal(_) => None,
+            SessionRef::Agent(id) if !daemon.acp.is_live(id) => Some(id),
+            SessionRef::Agent(_) | SessionRef::Terminal(_) => None,
         })
         .filter_map(|id| transcript_of(daemon, id))
         .collect();
-    inputs.extend(chat_inputs(daemon));
+    inputs.extend(chat);
     inputs
 }
 

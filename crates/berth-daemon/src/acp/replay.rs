@@ -575,6 +575,71 @@ async fn every_fixture_replays() {
 }
 
 #[tokio::test]
+async fn claude_replaces_runtime_commands_and_dispatches_the_advertised_mcp_name() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut run = Run::new(tmp.path()).await?;
+    run.provider = Some(AcpProvider {
+        id: "claude".into(),
+        name: "Synthetic Claude".into(),
+        command: "unused".into(),
+        args: vec![],
+        driver: "claude".into(),
+        enabled: true,
+    });
+    run.berth(Call::Create {
+        name: "Catalog".into(),
+        model: None,
+        effort: None,
+    })
+    .await?;
+    run.settle().await;
+    run.take_peer();
+    run.expect_outbound(&json!({"request_id":"b1","request":{"subtype":"initialize"}}))
+        .await?;
+    run.expect_outbound(&json!({"request_id":"b2","request":{"subtype":"mcp_status"}}))
+        .await?;
+    run.emit_inbound(json!({"type":"control_response","response":{"subtype":"success","request_id":"b1","response":{"commands":[{"name":"starting-command","description":"At startup"}]}}}))?;
+    run.emit_inbound(json!({"type":"control_response","response":{"subtype":"success","request_id":"b2","response":{"mcpServers":[]}}}))?;
+    run.settle().await;
+    let agent = run.agent()?.clone();
+    let commands = || run.daemon.acp_session(&agent).commands;
+    assert!(commands().iter().any(|c| c.name == "starting-command"));
+    let name = "synthetic:berth-synthetic-prompt (MCP)";
+    run.emit_inbound(json!({"type":"system","subtype":"commands_changed","commands":[{"name":name,"description":"Connected"},{"name":"model","description":"Native model"}]}))?;
+    run.settle().await;
+    let updated = commands();
+    assert_eq!(
+        updated
+            .iter()
+            .find(|c| c.name == name)
+            .map(|c| c.description.as_str()),
+        Some("Connected")
+    );
+    assert!(!updated.iter().any(|c| c.name == "starting-command"));
+    assert_eq!(updated.iter().filter(|c| c.name == "model").count(), 1);
+    let text = format!("/{name} hello world");
+    run.berth(Call::Prompt {
+        text: text.clone(),
+        attachments: vec![],
+    })
+    .await?;
+    run.expect_outbound(
+        &json!({"type":"user","message":{"content":[{"type":"text","text":text}]}}),
+    )
+    .await?;
+    run.emit_inbound(json!({"type":"system","subtype":"commands_changed","commands":[]}))?;
+    run.settle().await;
+    assert!(!run
+        .daemon
+        .acp_session(&agent)
+        .commands
+        .iter()
+        .any(|c| c.name == name));
+    run.daemon.acp.kill_all();
+    Ok(())
+}
+
+#[tokio::test]
 async fn antigravity_resume_refusal_keeps_the_original_session_and_history() -> Result<()> {
     use berth_core::acp::AcpItem;
 
@@ -653,5 +718,139 @@ async fn antigravity_resume_refusal_keeps_the_original_session_and_history() -> 
         bail!("expected the history page");
     };
     assert_eq!(items.first().map(|row| &row.item), Some(&saved));
+    Ok(())
+}
+
+#[tokio::test]
+async fn claude_quota_error_preserves_chat_and_is_cleared_on_next_turn() -> Result<()> {
+    use berth_core::acp::{AcpItem, ProviderDiagnosticCode, ProviderDiagnosticKind};
+    use berth_core::{AgentStatus, ProviderErrorKind, SessionRef};
+
+    for (flag, mid_turn) in [("isApiErrorMessage", false), ("is_api_error_message", true)] {
+        let tmp = tempfile::tempdir()?;
+        let mut run = Run::new(tmp.path()).await?;
+        run.daemon
+            .provider_errors
+            .set_test_rules("schema_version = 1\nmode = 'suggest'\n");
+        run.provider = Some(AcpProvider {
+            id: "claude".into(),
+            name: "Synthetic Claude".into(),
+            command: "unused".into(),
+            args: vec![],
+            driver: "claude".into(),
+            enabled: true,
+        });
+        run.berth(Call::Create {
+            name: "Quota".into(),
+            model: None,
+            effort: None,
+        })
+        .await?;
+        run.settle().await;
+        run.berth(Call::Prompt {
+            text: "Start".into(),
+            attachments: vec![],
+        })
+        .await?;
+        run.settle().await;
+        run.take_peer();
+        run.expect_outbound(
+            &json!({"type":"control_request","request_id":"b1","request":{"subtype":"initialize"}}),
+        )
+        .await?;
+        run.expect_outbound(
+            &json!({"type":"control_request","request_id":"b2","request":{"subtype":"mcp_status"}}),
+        )
+        .await?;
+        run.expect_outbound(&json!({"type":"user"})).await?;
+        run.emit_inbound(json!({"type":"control_response","response":{"subtype":"success","request_id":"b1","response":{}}}))?;
+        if mid_turn {
+            run.emit_inbound(json!({"type":"assistant","uuid":"previous", "message":{"id":"msg1","content":[{"type":"text","text":"Work so far"},{"type":"tool_use","id":"tool1","name":"Read","input":{"file_path":"a.txt"}}]}}))?;
+            run.emit_inbound(json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tool1","content":"one"}]}}))?;
+        }
+        let mut error = json!({"type":"assistant","uuid":"error", "message":{"id":"msg-error","content":[{"type":"text","text":"You've hit your 5-hour limit. Try again in 2 hours."}]}});
+        error[flag] = json!(true);
+        run.emit_inbound(error)?;
+        run.settle().await;
+        if mid_turn {
+            run.berth(Call::Stop).await?;
+            run.expect_outbound(&json!({"type":"control_request","request_id":"b3","request":{"subtype":"interrupt"}})).await?;
+        }
+        run.emit_inbound(json!({"type":"result", "subtype":"success", "is_error":false,"terminal_reason":"completed","stop_reason":"end_turn","result":""}))?;
+        run.settle().await;
+        let agent = run.agent()?.clone();
+        let row = run
+            .daemon
+            .store
+            .get_agent(&agent)?
+            .context("missing session")?;
+        let error = run.daemon.provider_errors.get(&agent);
+        eprintln!(
+            "{flag}: status={:?}, error={error:?}, ended={}, alive={}",
+            row.status,
+            row.is_ended(),
+            run.daemon.is_alive(&SessionRef::Agent(agent.clone()))
+        );
+        assert_eq!(
+            error.as_ref().map(|error| error.kind),
+            Some(ProviderErrorKind::UsageLimit),
+            "{flag}: marked quota message must end the turn with a provider notice"
+        );
+        assert_eq!(row.status, AgentStatus::Finished);
+        assert!(!row.is_ended() && !row.archived);
+        assert!(run.daemon.is_alive(&SessionRef::Agent(agent.clone())));
+        let items: Vec<_> = run
+            .daemon
+            .acp_transcript(&agent, 0)?
+            .into_iter()
+            .map(|row| row.item)
+            .collect();
+        assert!(items.iter().any(|item| matches!(item, AcpItem::Notice { diagnostic: Some(diagnostic), .. } if diagnostic.code == ProviderDiagnosticCode::UsageLimit && diagnostic.kind == ProviderDiagnosticKind::ProviderError)));
+        assert!(!items.iter().any(
+            |item| matches!(item, AcpItem::Assistant { text } if text.contains("hit your 5-hour"))
+        ));
+        if mid_turn {
+            assert!(items
+                .iter()
+                .any(|item| matches!(item, AcpItem::Assistant { text } if text == "Work so far")));
+        }
+        run.berth(Call::Stop).await?;
+        assert_eq!(
+            run.daemon
+                .provider_errors
+                .get(&agent)
+                .map(|error| error.kind),
+            Some(ProviderErrorKind::UsageLimit)
+        );
+        run.berth(Call::Prompt {
+            text: "Retry".into(),
+            attachments: vec![],
+        })
+        .await?;
+        run.expect_outbound(
+            &json!({"type":"user","message":{"content":[{"type":"text","text":"Retry"}]}}),
+        )
+        .await?;
+        run.emit_inbound(json!({"type":"assistant","uuid":"normal", "message":{"id":"msg-ok","content":[{"type":"text","text":"The phrase '5-hour quota' refers to a usage window."}]}}))?;
+        run.emit_inbound(json!({"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","stop_reason":"end_turn","result":""}))?;
+        run.settle().await;
+        assert!(run.daemon.provider_errors.get(&agent).is_none());
+        let row = run
+            .daemon
+            .store
+            .get_agent(&agent)?
+            .context("missing session")?;
+        assert_eq!(row.status, AgentStatus::Finished);
+        assert!(!row.is_ended() && !row.archived);
+        assert!(run.daemon.is_alive(&SessionRef::Agent(agent.clone())));
+        let items: Vec<_> = run
+            .daemon
+            .acp_transcript(&agent, 0)?
+            .into_iter()
+            .map(|row| row.item)
+            .collect();
+        assert!(items.iter().any(|item| matches!(item, AcpItem::Assistant { text } if text.contains("The phrase '5-hour quota'"))));
+        run.daemon.acp.kill(&agent);
+    }
     Ok(())
 }

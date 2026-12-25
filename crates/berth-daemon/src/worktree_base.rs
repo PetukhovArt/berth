@@ -3,10 +3,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use berth_core::daemon_defaults::daemon_defaults;
 use berth_core::entities::Project;
-use berth_core::{EntityId, ProjectId, Worktree};
+use berth_core::{Agent, ProjectId, Worktree};
 
 use crate::git;
 use crate::registry::Daemon;
@@ -104,7 +104,18 @@ impl Daemon {
         branch: &str,
         base: Option<&str>,
     ) -> Result<(Worktree, Option<String>)> {
-        self.create_worktree_chosen(project_id, branch, base, None)
+        self.create_worktree_chosen(project_id, branch, base, None, None)
+            .await
+    }
+
+    pub(crate) async fn create_worktree_for_agent(
+        self: &Arc<Self>,
+        agent: &Agent,
+        project_id: &ProjectId,
+        branch: &str,
+        base: Option<&str>,
+    ) -> Result<(Worktree, Option<String>)> {
+        self.create_worktree_chosen(project_id, branch, base, None, Some(agent))
             .await
     }
 
@@ -114,7 +125,7 @@ impl Daemon {
         branch: &str,
         delivery_target: &str,
     ) -> Result<(Worktree, Option<String>)> {
-        self.create_worktree_chosen(project_id, branch, None, Some(delivery_target))
+        self.create_worktree_chosen(project_id, branch, None, Some(delivery_target), None)
             .await
     }
 
@@ -124,26 +135,29 @@ impl Daemon {
         branch: &str,
         base: Option<&str>,
         delivery_target: Option<&str>,
+        agent: Option<&Agent>,
     ) -> Result<(Worktree, Option<String>)> {
         let project = self
             .store
             .get_project(project_id)?
             .with_context(not_found::project)?;
+        if let Some(agent) = agent {
+            crate::acp::providers::ensure_agent_git_scope(agent, &project.repo_path)?;
+        }
         let mut configured = crate::config::Config::load().worktree_base;
         if let Some(target) = delivery_target {
             configured.insert(project.name.clone(), target.to_owned());
         }
         let chosen = choose(base, &project, branch, &configured).await;
-        let created = self
-            .create_worktree(project_id, branch, chosen.base.as_deref())
-            .await?;
-        let EntityId::Worktree(id) = created else {
-            bail!("worktree creation returned a non-worktree entity");
-        };
-        let worktree = self
-            .store
-            .get_worktree(&id)?
-            .with_context(not_found::worktree)?;
+        let worktree = crate::workspace_worktree::place::create_at(
+            self,
+            project_id,
+            branch,
+            chosen.base.as_deref(),
+            None,
+            agent,
+        )
+        .await?;
         Ok((worktree, chosen.warning))
     }
 }

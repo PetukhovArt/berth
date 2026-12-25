@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch, type ShallowRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch, watchPostEffect, type ShallowRef } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { Bot, Check, Copy, FolderOpen, GitBranch, Play, SquareTerminal, TriangleAlert } from '../../../shared/ui/icons';
 import { VButton, VMessage, VTag, useIsPhone, vTooltip } from '../../../shared/ui/kit';
 import { copyText } from '../../../shared/lib/atlassian';
-import { acpRewind, AGENT_KIND_LABEL, clearHandoff, clearMessageFocus, messageFocusOf, continueInBerth, handoffOf, externalKey, externalOrigin, isChat, externalTarget, checkpointsByPrompt, listCheckpoints, modelLabel, readTranscript, resumeCommand, useExternalSessions, type AcpMcpAction, type Checkpoint, type Harness, type TranscriptMessage, describeError, useBerth, useAction, useSessionDock, derivePhases, derivePlan, PlanStrip, deriveSubagents, stripVisible, sendInput, useFeedbackRequest, sessionKey, cancelAcpTurn, useChat, useContextFill, clearRestored, holdRestored, restoredPrompts, useSessionStates, consumePromptQuotes, promptQuotesOf, removePromptQuote, editQueuedPrompt, queuePrompt, queuedPromptsOf, removeQueuedPrompt, sendQueuedPromptNow, type AcpAttachmentUpload, type SessionRef, type SlashSource } from '../../../entities/session';
+import { acpRewind, acpSlashCommands, AGENT_KIND_LABEL, clearHandoff, clearMessageFocus, messageFocusOf, continueInBerth, handoffOf, externalKey, externalOrigin, isChat, externalTarget, checkpointsByPrompt, listCheckpoints, modelLabel, readTranscript, resumeCommand, useExternalSessions, type AcpMcpAction, type Checkpoint, type Harness, type TranscriptMessage, describeError, useBerth, useAction, useSessionDock, derivePhases, derivePlan, PlanStrip, deriveSubagents, stripVisible, sendInput, useFeedbackRequest, sessionKey, cancelAcpTurn, useChat, useContextFill, clearRestored, holdRestored, restoredPrompts, useSessionStates, consumePromptQuotes, promptQuotesOf, removePromptQuote, editQueuedPrompt, queuePrompt, queuedPromptsOf, removeQueuedPrompt, sendQueuedPromptNow, type AcpAttachmentUpload, type SessionRef, type SlashSource } from '../../../entities/session';
 import { inboxChatReturn, useInboxChatContext } from '../../../features/attention';
 import { isAvailable, showViewInActivePanel, worktreeOf } from '../../../features/session-view-switch';
+import { cleanLinkText, openLink, parseLinkHref } from '../../../features/open-link';
+import { LinkMenu, type LinkOps } from '../../../features/link-menu';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { agentLogFor } from '../../../shared/model/agentLog';
@@ -51,7 +53,12 @@ const action = useAction();
 const scroller = useTemplateRef<HTMLElement>('scroller');
 const feed = useTemplateRef<InstanceType<typeof ChatFeed>>('feed');
 const column = useChatColumn(scroller);
-const latest = useJumpToLatest(scroller, PIN_PX);
+function canFollowEnd() {
+  return !tabReading.value?.anchor && !found.value && !seeking.value && !returning.value && !opened.value && !historyPaging.value && !acp?.hasNewer.value;
+}
+const latest = useJumpToLatest(scroller, PIN_PX, {
+  stickOnShrink: () => shown && !feed.value?.hasSelection && canFollowEnd(),
+});
 const jumpingToLatest = shallowRef(false);
 
 function edgeX(edge: ColumnEdge): number {
@@ -67,7 +74,7 @@ function handleX(edge: ColumnEdge): number {
 function onWheel(event: WheelEvent) {
   if (!event.ctrlKey) {
     if (event.deltaY < 0) rememberScrollIntent();
-    else if (event.deltaY > 0) scrollInputVersion++;
+    else if (event.deltaY > 0) cancelTabReading();
     return;
   }
   if (event.deltaY === 0) return;
@@ -214,6 +221,9 @@ let subagentTrigger: HTMLElement | null = null;
 let savedSubagentReading: ReturnType<typeof chatReading> | undefined;
 const checkpointOf = computed(() => new Map([...checkpointsByPrompt(messages.value, checkpoints.value)].filter(([, checkpoint]) => checkpoint.changed)));
 const composer = useTemplateRef<InstanceType<typeof ChatComposer>>('composer');
+watchPostEffect(() => {
+  if (composer.value) dock.createdInputFocus(props.panelId)?.(composer.value.focus);
+});
 watch([composer, quotes], ([input, next], [previousInput, previous]) => {
   if (input && next.length && (input !== previousInput || next.some((quote) => !previous.includes(quote)))) input.focus();
 }, { flush: 'post' });
@@ -234,7 +244,7 @@ const slashSource = computed<SlashSource | null>(() => {
   if (acp) {
     const provider = agent.value?.acp_provider ?? agent.value?.kind ?? null;
     const activeHarness: Harness | null = provider === 'claude' || provider === 'codex' || provider === 'grok' || provider === 'antigravity' ? provider : harness.value;
-    return { acpAgent: props.sessionId, harness: activeHarness, cwd: root.value };
+    return { acpAgent: props.sessionId, commands: acpSlashCommands(acp.session.value?.commands ?? []), harness: activeHarness, cwd: root.value };
   }
   return harness.value && root.value ? { harness: harness.value, cwd: root.value } : null;
 });
@@ -435,6 +445,11 @@ watch(
 );
 
 const section = useTemplateRef<HTMLElement>('section');
+const linkOps: LinkOps = {
+  parse: (raw) => parseLinkHref(raw, root.value ?? undefined),
+  text: cleanLinkText,
+  open: (target, prefer) => openLink(target, { from: props.panelId, prefer }),
+};
 let loaded = false;
 let inView = true;
 let shown = props.panel?.isVisible ?? true;
@@ -473,19 +488,31 @@ watch(
   { immediate: true },
 );
 
-function chatReading(): { key?: string; offset: number; top: number } {
+function chatReading(includeParagraph = false): { key?: string; offset: number; top: number; paragraph?: { index: number; offset: number } } {
   const box = scroller.value;
-  const top = box?.getBoundingClientRect().top ?? 0;
+  const viewport = box?.getBoundingClientRect();
+  const top = viewport?.top ?? 0;
   const visible = box && [...box.querySelectorAll<HTMLElement>('[data-key]')].filter((item) => item.getBoundingClientRect().bottom > top);
   const row = visible?.find((item) => item.dataset.block !== 'turn') ?? visible?.[0];
-  return { key: row?.dataset.key, offset: row ? row.getBoundingClientRect().top - top : 0, top: box?.scrollTop ?? 0 };
+  const paragraphs = includeParagraph && row ? [...row.querySelectorAll('p')] : [];
+  const index = paragraphs.findIndex((p) => p.getBoundingClientRect().bottom > top && p.getBoundingClientRect().top < (viewport?.bottom ?? top));
+  const paragraph = paragraphs[index];
+  return {
+    key: row?.dataset.key, offset: row ? row.getBoundingClientRect().top - top : 0, top: box?.scrollTop ?? 0,
+    paragraph: paragraph ? { index, offset: paragraph.getBoundingClientRect().top - top } : undefined,
+  };
 }
 
 async function restoreChatReading(saved: ReturnType<typeof chatReading>, stillCurrent: () => boolean) {
   const box = scroller.value;
   if (!box?.clientHeight) return false;
   const key = saved.key ? resolveBlockKey(saved.key.replace(/:tools$/, '')) : undefined;
-  if (key && await feed.value?.hold(key, saved.offset, stillCurrent)) return true;
+  const paragraph = saved.paragraph;
+  const offset = paragraph ? (row: HTMLElement) => {
+    const node = row.querySelectorAll('p')[paragraph.index];
+    return node ? paragraph.offset - (node.getBoundingClientRect().top - row.getBoundingClientRect().top) : saved.offset;
+  } : saved.offset;
+  if (key && await feed.value?.hold(key, offset, stillCurrent)) return true;
   if (!stillCurrent()) return false;
   box.scrollTop = saved.top;
   return true;
@@ -498,15 +525,33 @@ const visibilityRevision = shallowRef(0);
 let lastTop = 0;
 let scrollIntent = 0;
 let scrollInputVersion = 0;
+let scrollGeometry: { width: number; height: number; content: number } | undefined;
+
+function cancelTabReading() {
+  scrollInputVersion++;
+  tabReading.value = undefined;
+}
 
 function rememberScrollIntent() {
   scrollIntent = Date.now();
-  scrollInputVersion++;
+  cancelTabReading();
+}
+
+function onScrollPointerDown(event: PointerEvent) {
+  const box = scroller.value;
+  if (box && event.clientX >= box.getBoundingClientRect().left + box.clientWidth) rememberScrollIntent();
 }
 
 function onScroll() {
-  const top = scroller.value?.scrollTop ?? 0;
+  const box = scroller.value;
+  const top = box?.scrollTop ?? 0;
   const upwards = top + 1 < lastTop;
+  if (box?.clientHeight && shown) {
+    const geometry = { width: box.clientWidth, height: box.clientHeight, content: box.scrollHeight };
+    if (tabReading.value && !tabReading.value.anchor && upwards && box.scrollHeight - box.clientHeight - top >= PIN_PX &&
+        scrollGeometry?.width === geometry.width && scrollGeometry.height === geometry.height && scrollGeometry.content === geometry.content) cancelTabReading();
+    scrollGeometry = geometry;
+  }
   lastTop = top;
   if (upwards && top <= OLDER_EDGE_PX && Date.now() - scrollIntent < 700 &&
       !find.open.value && !found.value && !seeking.value && !acp?.pageError.value) {
@@ -519,6 +564,7 @@ async function loadAdjacent(direction: 'older' | 'newer', event?: MouseEvent) {
   if (!acp || !shown || historyPaging.value || !(direction === 'older' ? acp.hasOlder.value : acp.hasNewer.value)) return;
   const box = scroller.value;
   let saved: ReturnType<typeof chatReading> | undefined;
+  cancelTabReading();
   let inputVersion = scrollInputVersion;
   const wantedView = revealRequest;
   const focusAtStart = event?.detail === 0 ? document.activeElement : null;
@@ -566,15 +612,19 @@ async function restoreInboxReading() {
   }
 }
 watch([returning, loading, scroller, composer], restoreInboxReading, { flush: 'post' });
+watch([returning, found, seeking, find.open, opened, () => acp?.hasNewer.value], (states) => {
+  if (tabReading.value && !tabReading.value.anchor && states.some(Boolean)) cancelTabReading();
+});
 
 async function toBottom() {
   await nextTick();
   const el = scroller.value;
-  if (!tabReading.value?.anchor && !returning.value && shown && el?.clientHeight && !found.value && !seeking.value && !find.open.value && !acp?.hasNewer.value) el.scrollTop = el.scrollHeight;
+  if (!feed.value?.hasSelection && !tabReading.value?.anchor && !returning.value && shown && el?.clientHeight && !found.value && !seeking.value && !find.open.value && !acp?.hasNewer.value) el.scrollTop = el.scrollHeight;
 }
 
 async function jumpToLatest() {
   if (jumpingToLatest.value) return;
+  cancelTabReading();
   const request = ++revealRequest;
   seekVersion++;
   detailFocus.value = null;
@@ -614,14 +664,14 @@ watch([visibilityRevision, feed], async ([revision], _, onCleanup) => {
     if (saved.anchor) await restoreChatReading(saved.anchor, current);
     else if (!acp?.hasNewer.value) box.scrollTop = box.scrollHeight;
   }
-  if (active && revision === visibilityRevision.value && tabReading.value === saved) tabReading.value = undefined;
+  if (saved.anchor && active && revision === visibilityRevision.value && tabReading.value === saved) tabReading.value = undefined;
 }, { flush: 'post' });
 
 function captureTabReading() {
   const box = scroller.value;
   if (!box?.clientHeight || tabReading.value?.input === scrollInputVersion) return;
   const readingHistory = acp?.hasNewer.value || box.scrollHeight - box.clientHeight - box.scrollTop >= PIN_PX;
-  tabReading.value = { anchor: readingHistory ? chatReading() : undefined, input: scrollInputVersion };
+  tabReading.value = { anchor: readingHistory ? chatReading(true) : undefined, input: scrollInputVersion };
 }
 
 function syncVisibility() {
@@ -748,7 +798,7 @@ function retry() {
 
 async function onKeydown(event: KeyboardEvent) {
   if (opened.value) return;
-  if (['ArrowUp', 'PageUp', 'Home'].includes(event.key) && event.target instanceof Node && scroller.value?.contains(event.target)) rememberScrollIntent();
+  if (['ArrowUp', 'PageUp', 'Home', 'ArrowDown', 'PageDown', 'End', ' '].includes(event.key) && event.target instanceof Node && scroller.value?.contains(event.target)) rememberScrollIntent();
   if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') {
     event.preventDefault();
     await find.show();
@@ -788,8 +838,12 @@ async function closeSubagent() {
   else section.value?.focus({ preventScroll: true });
 }
 
-watch(messages, () => {
-  if (acp && panelVisible.value && !latest.away.value && !historyPaging.value && !acp.hasNewer.value && !feed.value?.virtualized) void toBottom();
+watch([messages, () => feed.value?.hasSelection], ([, selected], [, wasSelected]) => {
+  if (selected || wasSelected) {
+    if (selected) cancelTabReading();
+    latest.measure();
+  }
+  else if (acp && panelVisible.value && (tabReading.value && !tabReading.value.anchor || !latest.away.value) && !historyPaging.value && !acp.hasNewer.value && !feed.value?.virtualized) void toBottom();
 }, { flush: 'post' });
 
 watch(
@@ -860,7 +914,7 @@ onBeforeUnmount(() => {
     <SubagentView v-if="opened && harness" :key="sessionId + '/' + opened.callId" :harness="harness" :session-id="sessionId" :agent="opened" :agent-label="agentLabel" :root="root" :panel-id="panelId" :now="now" :draft-state="childDraft(opened.callId)" @close="closeSubagent" />
     <div v-show="!opened" class="body" :style="column.style.value" data-testid="chat-body">
       <div class="scroll-box">
-        <div ref="scroller" class="scroll" data-testid="conversation-scroll" @scroll.passive="onScroll" @touchmove.passive="rememberScrollIntent">
+        <div ref="scroller" class="scroll" data-testid="conversation-scroll" @scroll.passive="onScroll" @pointerdown.passive="onScrollPointerDown" @touchmove.passive="rememberScrollIntent">
           <ChatStates v-if="loading" class="column" state="loading" />
           <ChatStates v-else-if="shownError && !messages.length" class="column" state="error" :message="shownError" :can-show-terminal="!!panelId && !column.phone.value && isAvailable(panelId, 'terminal')" :can-show-agent-log="!!acp" @retry="retry" @show-terminal="showViewInActivePanel('terminal')" @show-agent-log="agentLogFor = sessionId" />
           <ChatStates v-else-if="!messages.length" class="column" state="empty" />
@@ -876,14 +930,14 @@ onBeforeUnmount(() => {
               <span v-if="historyPaging" class="history-sr" role="status">{{ t('chat.history.loading') }}</span>
               <VMessage v-if="acp.pageError.value && !acp.hasNewer.value" severity="error" role="alert">{{ acp.pageError.value }}</VMessage>
             </div>
-            <ChatFeed ref="feed" class="column" :blocks="blocks" :render-all="find.open.value && !acp" :stick-to-end="!tabReading?.anchor && (jumpingToLatest || !latest.away.value) && !found && !seeking && !returning && !opened && !historyPaging && !acp?.hasNewer.value" :detail-text="acp?.detailText" :detail-focus="detailFocus" @detail-ready="detailReady" :harness="feedHarness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :activities="activities" :now="now" :subagents-openable="!!harness" :found="found" :find-thought="findThought" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
+            <ChatFeed ref="feed" class="column" :blocks="blocks" :render-all="find.open.value && !acp" :stick-to-end="canFollowEnd() && (jumpingToLatest || !!tabReading || !latest.away.value)" :detail-text="acp?.detailText" :detail-focus="detailFocus" @detail-ready="detailReady" :harness="feedHarness" :agent-label="agentLabel" :root="root" :place="place" :panel-id="panelId" :agent-id="agentId" :checkpoint-of="checkpointOf" :rewind-of="rewindOf" :spoken="spoken" :subagent-of="subagentOf" :activities="activities" :now="now" :subagents-openable="!!harness" :found="found" :find-thought="findThought" :notes="notes" :working-since="workingSince" :queued="queued" :can-send-now="canSendNow" @restored="loadCheckpoints" :rewind="rewindTo" @open-subagent="openSubagent" @edit-queued="editQueued" @remove-queued="removeQueued" @send-queued-now="sendQueuedNow" />
             <div v-if="acp?.hasNewer.value" class="column history-control">
               <VButton size="small" severity="secondary" text :label="t('chat.history.newer')" :aria-disabled="historyPaging" data-testid="chat-newer" @click="loadAdjacent('newer', $event)" />
               <VMessage v-if="acp.pageError.value" severity="error" role="alert">{{ acp.pageError.value }}</VMessage>
             </div>
           </template>
         </div>
-        <JumpToLatest v-if="latest.away.value || acp?.hasNewer.value" :unseen="latest.unseen.value" @jump="jumpToLatest" />
+        <JumpToLatest v-if="latest.away.value || acp?.hasNewer.value" dock-on-touch :unseen="latest.unseen.value" @jump="jumpToLatest" />
       </div>
       <FeedbackCard v-if="terminal && request" class="column" :session="terminal" :request="request" :agent-label="agentLabel" :place="place" :questions="acp?.session.value?.caps.questions" :panel-id="panelId" @resolved="noteResolved" />
       <ChatFindBar v-if="find.open.value" ref="findBar" v-model="find.query.value" :index="find.index.value" :total="find.total.value" :searching="find.searching.value" :error="find.error.value" :matching-messages="!!acp" @step="find.step" @close="find.hide" />
@@ -891,13 +945,14 @@ onBeforeUnmount(() => {
         <VButton class="activity-count" text severity="secondary" :aria-label="t('chat.childActivities.group', { count: activityCount })" aria-haspopup="dialog" :aria-expanded="activityOpen" data-testid="session-activity-count" @pointerdown.prevent @click="activityOpen = true">
           <Bot :size="17" />{{ activityCount }}
         </VButton>
-        <PhoneSheet v-model="activityOpen" :label="t('chat.childActivities.toggle')">
+        <PhoneSheet v-model="activityOpen" :label="t('chat.childActivities.toggle')" :title="t('chat.childActivities.toggle')" close-testid="session-activity-close">
           <SubagentGroup :agents="runningAgents" :activities="activities" :now="now" :openable="!!harness" sheet @open="openSubagent" />
         </PhoneSheet>
       </Teleport>
+      <LinkMenu :root="section" :ops="linkOps" />
       <VMessage v-if="retiredGemini" class="column" severity="info" data-testid="retired-gemini-chat">{{ t('chat.retiredGemini') }}</VMessage>
       <template v-else-if="terminal">
-        <ChatComposer ref="composer" :panel-id="opened ? undefined : panelId" :composer-draft="composerDraft" :messages="liveMessages" :suggestion="suggestion" :model-chip="modelChip" :sending="sending" :slash-source="slashSource" :stop="turnRunning ? stop : null" :send="submit" :quotes="quotes" :caps="acp?.session.value?.caps ?? null" :options="acp?.session.value?.options ?? []" :mcp="acp?.session.value?.mcp ?? []" :refresh-mcp="refreshMcp" :control-mcp="controlMcp" :worktree-id="agent?.worktree_id ?? null" :context="context" @unquote="(label) => terminal && removePromptQuote(terminal, label)" @option="(id, value) => acp?.setOption(id, value).catch(fail)" />
+        <ChatComposer ref="composer" :panel-id="opened ? undefined : panelId" :composer-draft="composerDraft" :messages="liveMessages" :suggestion="suggestion" :model-chip="modelChip" :sending="sending" :slash-source="slashSource" @request-commands="acp?.ensureSession()" :stop="turnRunning ? stop : null" :send="submit" :quotes="quotes" :caps="acp?.session.value?.caps ?? null" :options="acp?.session.value?.options ?? []" :mcp="acp?.session.value?.mcp ?? []" :refresh-mcp="refreshMcp" :control-mcp="controlMcp" :worktree-id="agent?.worktree_id ?? null" :context="context" @unquote="(label) => terminal && removePromptQuote(terminal, label)" @option="(id, value) => acp?.setOption(id, value).catch(fail)" />
       </template>
       <template v-if="column.box.value && !column.phone.value">
         <div
@@ -940,6 +995,10 @@ onBeforeUnmount(() => {
   --rc-chat-link: var(--vr-theme-link);
   --rc-chat-code-bg: var(--vr-theme-code-bg);
   --rc-chat-code-text: var(--vr-theme-code-text);
+}
+
+:root[data-vr-viewport='phone']:not([data-custom-palette]) .conversation {
+  background: transparent;
 }
 
 .head {

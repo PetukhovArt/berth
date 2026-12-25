@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue';
-import { VButton, VMessage, VPopover, VSelect } from '../../../shared/ui/kit';
+import { VButton, VMessage, VSelect } from '../../../shared/ui/kit';
+import SheetPopover from '../../../shared/ui/SheetPopover.vue';
 import { Waypoints } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { toggleAt, type MenuAction } from '../../../shared/lib/menuAction';
@@ -22,7 +23,7 @@ const target = ref<AgentKind>('codex');
 const targetModel = ref('');
 const busy = ref(false);
 const failure = ref<string | null>(null);
-const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
+const popover = useTemplateRef<InstanceType<typeof SheetPopover>>('popover');
 
 const errorText = computed(() => (props.error ? `${t(`agents.route.errorKind.${props.error.kind}`)}: ${props.error.message}` : null));
 const targetLabel = computed(() => KINDS.find((entry) => entry.value === target.value)?.label ?? target.value);
@@ -74,7 +75,7 @@ watch(
 </script>
 
 <template>
-  <VPopover ref="popover" @show="opened">
+  <SheetPopover ref="popover" :label="t('agents.route.open')" :title="t('agents.route.open')" @show="opened">
     <div class="form" data-testid="route-form">
       <VMessage v-if="errorText" severity="warn" data-testid="route-provider-error">{{ errorText }}</VMessage>
       <form class="block" @submit.prevent="switchModel">
@@ -96,7 +97,7 @@ watch(
       </form>
       <VMessage v-if="failure" severity="error" data-testid="route-failure">{{ failure }}</VMessage>
     </div>
-  </VPopover>
+  </SheetPopover>
 </template>
 
 <style scoped>

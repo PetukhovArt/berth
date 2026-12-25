@@ -13,6 +13,7 @@ export const workbench: Translation<typeof en> = {
   thoughts: {
     label: 'Рассуждения',
     expand: 'Показать или скрыть рассуждения',
+    collapse: 'Свернуть рассуждения',
     hidden: { one: 'Скрыт {count} блок рассуждений', few: 'Скрыто {count} блока рассуждений', many: 'Скрыто {count} блоков рассуждений', other: 'Скрыто {count} блока рассуждений' },
     show: 'Показать',
   },
@@ -43,6 +44,7 @@ export const workbench: Translation<typeof en> = {
     allStatuses: 'Все статусы',
     running: 'В работе',
     replies: 'Ждёт ответа',
+    idle: 'В ожидании',
     finished: 'Готово',
     closed: 'Закрыто',
     archived: 'Архив',

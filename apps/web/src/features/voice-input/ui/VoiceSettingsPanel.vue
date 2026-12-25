@@ -234,7 +234,7 @@ onMounted(() => {
     <section v-if="desktopClient" class="section" data-testid="voice-section-audio">
       <h2>{{ t('voice.settings.sectionAudio') }}</h2>
 
-      <div v-if="supported" class="row vr-field">
+      <div v-if="supported" class="row vr-field vr-settings-row">
         <div class="meta">
           <SettingLabel :label="t('voice.settings.microphone.label')" :details="t('voice.settings.microphone.description')" />
         </div>
@@ -244,7 +244,7 @@ onMounted(() => {
       </div>
 
 
-      <div class="row vr-field">
+      <div class="row vr-field vr-settings-row">
         <div class="meta">
           <SettingLabel :label="t('voice.setting.label')" :details="t('voice.setting.description')" />
         </div>
@@ -253,7 +253,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-if="supported" class="row vr-field">
+      <div v-if="supported" class="row vr-field vr-settings-row">
         <div class="meta">
           <SettingLabel :label="t('voice.settings.language.label')" :details="t('voice.settings.language.description')" />
           <p v-if="activeModel && activeModel.languages.length === 1" class="hint">
@@ -268,7 +268,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-if="supported" class="row vr-field">
+      <div v-if="supported" class="row vr-field vr-settings-row">
         <div class="meta">
           <SettingLabel :label="t('voice.settings.filterSilence.label')" :details="t('voice.settings.filterSilence.description')" />
         </div>
@@ -277,7 +277,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-if="supported" class="row vr-field">
+      <div v-if="supported" class="row vr-field vr-settings-row">
         <div class="meta">
           <SettingLabel :label="t('voice.settings.removeFillers.label')" :details="t('voice.settings.removeFillers.description')" />
         </div>
@@ -301,7 +301,7 @@ onMounted(() => {
       </VButton>
 
       <div v-if="advancedOpen" class="advanced-body" data-testid="voice-advanced-body">
-        <div class="row vr-field">
+        <div class="row vr-field vr-settings-row">
           <div class="meta">
             <SettingLabel :label="t('voice.settings.streaming.label')" :details="t('voice.settings.streaming.description')" />
             <p v-if="filterSilence" class="hint">{{ t('voice.settings.streaming.silenceConflict') }}</p>
@@ -314,7 +314,7 @@ onMounted(() => {
           </div>
         </div>
 
-        <div class="row vr-field">
+        <div class="row vr-field vr-settings-row">
           <div class="meta">
             <SettingLabel :label="t('voice.settings.acceleration.label')" :details="t('voice.settings.acceleration.description')" />
             <p v-if="state?.gpuUnavailableReason" class="hint" data-testid="voice-gpu-reason">
@@ -326,7 +326,7 @@ onMounted(() => {
           </div>
         </div>
 
-        <div class="row vr-field">
+        <div class="row vr-field vr-settings-row">
           <div class="meta">
             <SettingLabel :label="t('voice.settings.unloadAfter.label')" :details="t('voice.settings.unloadAfter.description')" />
             <p class="hint" data-testid="voice-loaded-state">
@@ -421,7 +421,6 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--vr-space-2);
-  padding-left: var(--vr-space-2);
 }
 
 .setup-card {

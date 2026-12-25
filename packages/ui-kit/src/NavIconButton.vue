@@ -41,6 +41,7 @@ defineProps<{
   min-block-size: 28px;
   padding: 0;
   border: 0;
+  border-color: transparent;
   overflow: visible;
   background: transparent;
   color: var(--vr-color-text-muted);
@@ -48,6 +49,8 @@ defineProps<{
 
 .nav-button.p-button:hover:not(:disabled),
 .nav-button.p-button:active:not(:disabled) {
+  border: 0;
+  border-color: transparent;
   background: transparent;
 }
 
@@ -62,7 +65,7 @@ defineProps<{
 .nav-button:hover:not(:disabled) .icon-face { background: var(--vr-color-nav-hover); }
 .nav-button[aria-current='page'] .icon-face {
   background: var(--vr-color-nav-active);
-  color: var(--vr-color-accent);
+  color: var(--vr-color-nav-active-text, var(--vr-color-accent));
 }
 
 .marker {

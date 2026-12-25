@@ -9,7 +9,7 @@ const attention = usePhoneAttentionCount();
 </script>
 
 <template>
-  <VButton class="phone-menu" text severity="secondary" :aria-label="attention ? t('mobile.navAttention', { count: attention }) : t('mobile.navLabel')" aria-haspopup="dialog"
+  <VButton class="phone-menu vr-badge-host" text severity="secondary" :aria-label="attention ? t('mobile.navAttention', { count: attention }) : t('mobile.navLabel')" aria-haspopup="dialog"
     aria-controls="phone-navigation" :aria-expanded="drawerOpen" data-testid="mobile-menu" @click="drawerOpen = true">
     <template #icon>
       <span class="lines" aria-hidden="true" />
@@ -19,8 +19,14 @@ const attention = usePhoneAttentionCount();
 </template>
 
 <style scoped>
-.phone-menu { position: relative; }
-.attention { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
+.attention {
+  position: absolute;
+  inset-block-start: -2px;
+  inset-inline-end: -2px;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--vr-color-canvas);
+}
 .lines { display: grid; gap: 6px; width: 18px; }
 .lines::before, .lines::after { content: ''; height: 2px; border-radius: 2px; background: currentColor; }
 .lines::after { width: 65%; }

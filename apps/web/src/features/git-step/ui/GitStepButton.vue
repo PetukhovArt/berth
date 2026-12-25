@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { VButton, VInputText, VMessage, VTextarea, vTooltip } from '../../../shared/ui/kit';
+import { VButton, VMessage, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import PhoneSheet from '../../../shared/ui/PhoneSheet.vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import type { MenuAction } from '../../../shared/lib/menuAction';
 import { forgeCreateChangeRequest, worktreeGitState, worktreeGitStep, type GitState } from '../../../shared/api/git';
@@ -9,10 +10,11 @@ import { GitBranch } from '../../../shared/ui/icons';
 import { useSheet } from '../../../shared/lib/useSheet';
 import { createRequested } from '../model/createRequest';
 import { idleHintKey, nextStep, stepLabelKey, stepShortLabelKey } from '../model/nextStep';
-import DialogActions from '../../../shared/ui/DialogActions.vue';
+import GitStepForm from './GitStepForm.vue';
 
 const props = withDefaults(defineProps<{ path: string; branch: string; hasRequest: boolean; refreshKey?: string; testid?: string; quiet?: boolean; block?: boolean }>(), { testid: 'git-step', refreshKey: undefined });
 
+const phone = useIsPhone();
 const state = ref<GitState | null>(null);
 const busy = ref(false);
 const error = ref<string | null>(null);
@@ -124,23 +126,12 @@ onBeforeUnmount(() => window.removeEventListener('focus', refresh));
       <span class="full">{{ busy ? t('gitStep.working') : label }}</span>
       <span class="short">{{ busy ? t('gitStep.working') : shortLabel }}</span>
     </VButton>
-    <form v-if="open && step.kind === 'run'" ref="sheet" class="form vr-sheet" :data-testid="`${testid}-form`" @submit.prevent="valid && perform()">
-      <label v-if="step.commit" class="vr-form-field">
-        <span>{{ t('gitStep.commitMessage') }}</span>
-        <VInputText v-model="message" :data-testid="`${testid}-message`" autofocus />
-      </label>
-      <template v-if="step.create">
-        <label class="vr-form-field">
-          <span>{{ t('gitStep.requestTitle') }}</span>
-          <VInputText v-model="title" :data-testid="`${testid}-title`" />
-        </label>
-        <label class="vr-form-field">
-          <span>{{ t('gitStep.requestDescription') }}</span>
-          <VTextarea v-model="description" rows="3" :data-testid="`${testid}-description`" />
-        </label>
-      </template>
-      <DialogActions :cancel-label="t('gitStep.cancel')" :confirm-label="label" submit focus="none" :disabled="!valid" :busy="busy" :confirm-testid="`${testid}-submit`" @cancel="open = false" />
-    </form>
+    <PhoneSheet v-if="phone && step.kind === 'run'" :model-value="open" :label="label" :title="label" close-testid="git-step-close" @update:model-value="open = $event">
+      <GitStepForm v-model:message="message" v-model:title="title" v-model:description="description" class="sheet-form" :commit="step.commit" :create="step.create" :label="label" :testid="testid" :valid="valid" :busy="busy" @submit="perform" @cancel="open = false" />
+    </PhoneSheet>
+    <div v-else-if="open && step.kind === 'run'" ref="sheet" class="form vr-sheet">
+      <GitStepForm v-model:message="message" v-model:title="title" v-model:description="description" :commit="step.commit" :create="step.create" :label="label" :testid="testid" :valid="valid" :busy="busy" @submit="perform" @cancel="open = false" />
+    </div>
     <VMessage v-if="error" class="error" severity="error" :data-testid="`${testid}-error`">{{ error }}</VMessage>
   </div>
 </template>
@@ -210,6 +201,11 @@ onBeforeUnmount(() => window.removeEventListener('focus', refresh));
   background: var(--vr-color-surface-raised);
   border-radius: 9px;
   box-shadow: var(--vr-shadow-popover);
+}
+
+.sheet-form {
+  gap: var(--vr-space-3);
+  padding-top: var(--vr-space-2);
 }
 
 :root[data-vr-viewport='phone'] .form.vr-sheet {

@@ -65,7 +65,7 @@ async function retry() {
       </VRowButton>
     </div>
     <h3 v-if="team" class="heading" data-testid="workspace-group-personal">{{ t('titleBar.workspace.personal') }}</h3>
-    <div v-for="row in rows" :key="row.id" class="row">
+    <div v-for="row in rows" :key="row.id" class="row" :data-active="current === row.id || undefined">
       <VRowButton class="pick" :active="current === row.id" :data-testid="`workspace-switch-${row.id}`" @click="choose(row.id)">
         <template #leading><Layers :size="14" /></template>
         <span class="name vr-truncate">{{ row.name }}</span>
@@ -83,7 +83,7 @@ async function retry() {
         <VButton link size="small" :label="t('titleBar.workspace.tryAgain')" :loading="retrying" data-testid="workspace-team-retry" @click="retry" />
       </div>
       <template v-else>
-        <div v-for="workspace in team.workspaces" :key="workspace.id" class="row team-row">
+        <div v-for="workspace in team.workspaces" :key="workspace.id" class="row team-row" :data-active="openTeam?.id === workspace.id || undefined">
           <VRowButton class="pick" :active="openTeam?.id === workspace.id" :data-testid="`workspace-switch-team-${workspace.id}`" @click="chooseTeam(workspace.id)">
             <template #leading><Users :size="14" /></template>
             <span class="name vr-truncate">{{ workspace.name }}</span>
@@ -128,6 +128,35 @@ async function retry() {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  border-radius: var(--vr-radius-md);
+}
+
+.row[data-active='true']:not(:has(.inline)) {
+  background: var(--vr-color-nav-active);
+}
+
+@media (hover: hover) {
+  .row:hover:not(:has(.inline)) {
+    background: var(--vr-color-nav-hover);
+  }
+}
+
+.row:has(.pick:focus-visible) {
+  outline: 2px solid var(--vr-color-focus);
+  outline-offset: -2px;
+}
+
+.row :deep(.pick.row-button:hover:not(:disabled)),
+.row :deep(.pick.row-button[data-active]) {
+  background: transparent;
+}
+
+.row :deep(.pick.row-button:focus-visible) {
+  outline: none;
+}
+
+.row .row-actions :deep(button:hover:not(:disabled)) {
+  background: color-mix(in srgb, var(--vr-color-text) 10%, transparent);
 }
 
 .pick {
@@ -188,20 +217,60 @@ async function retry() {
 }
 
 .create :deep(.actions) {
+  width: 100%;
   justify-content: flex-start;
+}
+
+.create :deep(.create-trigger.p-button) {
+  width: 100%;
+  min-height: var(--vr-row-min);
+  justify-content: flex-start;
+  gap: 7px;
+  padding: var(--vr-space-1) var(--vr-space-2);
+  border-radius: var(--vr-radius-md);
+  color: inherit;
+  font-size: var(--vr-font-size-label);
+  font-weight: 400;
+}
+
+.create :deep(.create-trigger.p-button:hover:not(:disabled)) {
+  background: var(--vr-color-nav-hover);
 }
 
 :root[data-vr-viewport='phone'] .menu {
   min-width: 0;
   max-width: none;
+  gap: 2px;
 }
 
-:root[data-vr-viewport='phone'] .row {
-  border-top: 1px solid var(--vr-color-border);
+:root[data-vr-viewport='phone'] .utility-rows {
+  margin-block-end: var(--vr-space-2);
+  padding-block-end: 0;
+  border-block-end: 0;
+}
+
+:root[data-vr-viewport='phone'] .row,
+:root[data-vr-viewport='phone'] .heading.team,
+:root[data-vr-viewport='phone'] .create {
+  border-top: 0;
+}
+
+:root[data-vr-viewport='phone'] .create {
+  margin-top: var(--vr-space-2);
+  padding-top: 0;
+}
+
+:root[data-vr-viewport='phone'] .create :deep(.create-trigger.p-button) {
+  min-height: var(--vr-size-control);
 }
 
 :root[data-vr-viewport='phone'] .row-actions {
   visibility: visible;
+}
+
+:root[data-vr-viewport='phone'] .row-actions :deep(button) {
+  min-width: var(--vr-size-touch);
+  min-height: var(--vr-size-touch);
 }
 
 :root[data-vr-viewport='phone'] .heading {

@@ -587,6 +587,34 @@ impl From<PostKind> for berth_core::EntryKind {
     }
 }
 
+#[derive(clap::Args)]
+struct ChannelScopeArgs {
+    #[arg(
+        long,
+        requires = "expect_hub",
+        help = "Expected absolute daemon data directory"
+    )]
+    expect_store: Option<std::path::PathBuf>,
+    #[arg(
+        long,
+        requires = "expect_store",
+        help = "Expected embedded Hub or exact configured team Hub URL"
+    )]
+    expect_hub: Option<String>,
+}
+
+impl ChannelScopeArgs {
+    fn scope(self) -> Result<Option<berth_core::ChannelScope>> {
+        match (self.expect_store, self.expect_hub) {
+            (None, None) => Ok(None),
+            (Some(store), Some(hub)) if store.is_absolute() && !hub.is_empty() => {
+                Ok(Some(berth_core::ChannelScope { store, hub }))
+            }
+            _ => anyhow::bail!("expected an absolute store directory and a Hub"),
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum ChannelCommand {
     #[command(about = "List the channels you are in, with their unread counts")]
@@ -613,6 +641,8 @@ enum ChannelCommand {
     #[command(about = "Print the events of a channel after a sequence number")]
     Read {
         channel: String,
+        #[command(flatten)]
+        scope: ChannelScopeArgs,
         #[arg(long, default_value_t = 0)]
         after: i64,
     },
@@ -621,6 +651,8 @@ enum ChannelCommand {
     )]
     Post {
         channel: String,
+        #[command(flatten)]
+        scope: ChannelScopeArgs,
         #[arg(required = true, num_args = 1.., help = "The message; multiple words need no quotes")]
         message: Vec<String>,
     },
@@ -1461,10 +1493,16 @@ fn main() -> Result<()> {
             ChannelCommand::Open { key, shared } => channel::run_open(key, shared),
             ChannelCommand::Leave { channel } => channel::run_leave(channel),
             ChannelCommand::Delete { channel } => channel::run_delete(channel),
-            ChannelCommand::Read { channel, after } => channel::run_read(channel, after),
-            ChannelCommand::Post { channel, message } => {
-                channel::run_post(channel, message.join(" "))
-            }
+            ChannelCommand::Read {
+                channel,
+                after,
+                scope,
+            } => channel::run_read(channel, after, scope.scope()?),
+            ChannelCommand::Post {
+                channel,
+                message,
+                scope,
+            } => channel::run_post(channel, message.join(" "), scope.scope()?),
             ChannelCommand::Note { channel, text } => channel::run_note(channel, text.join(" ")),
             ChannelCommand::Answer {
                 channel,

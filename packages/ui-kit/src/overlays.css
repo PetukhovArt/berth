@@ -38,6 +38,20 @@
   }
 }
 
+@keyframes vr-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+@keyframes vr-sheet-out {
+  to {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
 :root :is(.p-anchored-overlay-enter-active, .p-dialog-enter-active, .p-contextmenu-enter-active, .p-popover-enter-active, .p-select-enter-active, .p-multiselect-enter-active) {
   transition: none;
   animation: vr-overlay-in var(--vr-motion-overlay-in) var(--vr-motion-ease-emphasized) both;
@@ -55,7 +69,7 @@
 }
 
 :root .p-overlay-mask-enter-active {
-  animation: vr-fade-in var(--vr-motion-overlay-in) var(--vr-motion-ease-standard) both;
+  animation: vr-fade-in var(--vr-motion-overlay-in) var(--vr-motion-ease-standard) backwards;
 }
 
 :root .p-overlay-mask-leave-active {
@@ -147,4 +161,139 @@
   padding-inline: var(--vr-space-2);
   border-radius: 999px;
   background: color-mix(in srgb, currentColor 20%, transparent);
+}
+
+
+:root[data-vr-viewport='phone'] {
+  --vr-mobile-scrim: var(--vr-overlay);
+  --vr-mobile-sheet-scrim-active: var(--vr-overlay);
+  --vr-mobile-sheet-scrim-backdrop: none;
+  --vr-mobile-surface-background: var(--vr-color-surface-raised);
+  --vr-mobile-surface-backdrop: none;
+  --vr-mobile-surface-border: 1px solid var(--vr-color-border-strong);
+  --vr-mobile-surface-shadow: var(--vr-mobile-shadow-sheet);
+  --vr-mobile-surface-ink: var(--vr-color-surface-raised-text, var(--vr-color-text));
+  --vr-mobile-surface-muted-ink: var(--vr-color-surface-fg-muted, var(--vr-color-text-muted));
+  --vr-mobile-pill-surface: var(--vr-color-surface-raised);
+  --vr-mobile-pill-stroke: var(--vr-color-border-strong);
+  --vr-mobile-pill-backdrop: none;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (background: color-mix(in srgb, transparent, transparent)) {
+  :root[data-vr-viewport='phone'] {
+    --vr-mobile-scrim: var(--vr-mobile-drawer-scrim);
+    --vr-mobile-sheet-scrim-active: var(--vr-mobile-sheet-scrim);
+    --vr-mobile-sheet-scrim-backdrop: blur(6px);
+    --vr-mobile-surface-background: var(--vr-mobile-sheet-bg);
+    --vr-mobile-surface-backdrop: blur(30px) saturate(195%);
+    --vr-mobile-surface-border: 1px solid var(--vr-mobile-sheet-stroke);
+    --vr-mobile-surface-shadow:
+      inset 0 1px 0 var(--vr-mobile-sheet-highlight),
+      inset 0 -1px 0 var(--vr-mobile-sheet-rim-low),
+      var(--vr-mobile-shadow-sheet);
+    --vr-mobile-pill-surface: var(--vr-mobile-pill-bg);
+    --vr-mobile-pill-stroke: var(--vr-mobile-pill-border);
+    --vr-mobile-pill-backdrop: blur(20px) saturate(175%);
+  }
+
+  :root[data-custom-palette][data-vr-viewport='phone'] {
+    --vr-mobile-surface-background: color-mix(in srgb, var(--vr-color-surface-raised) 62%, transparent);
+    --vr-mobile-surface-border: 1px solid color-mix(in srgb, var(--vr-color-text) 16%, transparent);
+  }
+}
+
+:root[data-vr-viewport='phone'] .vr-mobile-surface,
+:root[data-vr-viewport='phone'] .p-dialog-mask .p-dialog.p-component.phone-sheet,
+:root[data-vr-viewport='phone'] .p-popover,
+:root[data-vr-viewport='phone'] .p-contextmenu,
+:root[data-vr-viewport='phone'] .p-menu.p-menu-overlay {
+  --vr-color-text: var(--vr-mobile-surface-ink);
+  --vr-color-text-muted: var(--vr-mobile-surface-muted-ink);
+  --vr-color-text-subtle: var(--vr-mobile-surface-muted-ink);
+  --p-button-text-secondary-color: var(--vr-mobile-surface-muted-ink);
+  --vr-status-breathe-min-opacity: 1;
+  background: var(--vr-mobile-surface-background);
+  color: var(--vr-mobile-surface-ink);
+  border: var(--vr-mobile-surface-border);
+  box-shadow: var(--vr-mobile-surface-shadow);
+  -webkit-backdrop-filter: var(--vr-mobile-surface-backdrop);
+  backdrop-filter: var(--vr-mobile-surface-backdrop);
+}
+
+:root[data-vr-viewport='phone'] .vr-mobile-pill,
+:root[data-vr-viewport='phone'] .p-button.vr-mobile-pill {
+  border-radius: var(--vr-radius-full);
+  background: var(--vr-mobile-pill-surface);
+  border: 1px solid var(--vr-mobile-pill-stroke);
+  box-shadow: inset 0 1px 0 var(--vr-mobile-pill-highlight), var(--vr-mobile-shadow-pill);
+  -webkit-backdrop-filter: var(--vr-mobile-pill-backdrop);
+  backdrop-filter: var(--vr-mobile-pill-backdrop);
+  color: var(--vr-mobile-drawer-text);
+}
+
+:root[data-vr-viewport='phone'] .p-button.vr-mobile-pill:not(:disabled):hover,
+:root[data-vr-viewport='phone'] .p-button.vr-mobile-pill:not(:disabled):active {
+  background: color-mix(in srgb, var(--vr-mobile-drawer-text) 14%, var(--vr-mobile-pill-surface));
+  border-color: var(--vr-mobile-pill-stroke);
+  color: var(--vr-mobile-drawer-text);
+}
+
+:root[data-vr-viewport='phone'] .vr-mobile-cta-pill,
+:root[data-vr-viewport='phone'] .p-button.vr-mobile-cta-pill {
+  border: 0;
+  border-radius: var(--vr-radius-full);
+  background: var(--vr-mobile-cta-bg);
+  color: var(--vr-mobile-cta-ink);
+  box-shadow: var(--vr-mobile-shadow-cta);
+}
+
+:root[data-vr-viewport='phone'] .vr-mobile-cta-pill:not(:disabled):hover,
+:root[data-vr-viewport='phone'] .p-button.vr-mobile-cta-pill:not(:disabled):hover {
+  background: var(--vr-mobile-cta-hover);
+  color: var(--vr-mobile-cta-ink);
+}
+
+:root[data-vr-viewport='phone'] :is(.p-dialog.phone-sheet.p-dialog-enter-active, .p-popover.p-popover-enter-active, .p-contextmenu.p-contextmenu-enter-active, .p-menu.p-menu-overlay.p-anchored-overlay-enter-active) {
+  animation: vr-sheet-in var(--vr-motion-overlay-in) var(--vr-motion-ease-emphasized) both;
+}
+
+:root[data-vr-viewport='phone'] :is(.p-dialog.phone-sheet.p-dialog-leave-active, .p-popover.p-popover-leave-active, .p-contextmenu.p-contextmenu-leave-active, .p-menu.p-menu-overlay.p-anchored-overlay-leave-active) {
+  animation: vr-sheet-out var(--vr-motion-overlay-out) var(--vr-motion-ease-accelerate) both;
+}
+
+:root[data-vr-viewport='phone'] .p-dialog-mask:has(.phone-sheet) {
+  box-sizing: border-box;
+  padding-inline: max(var(--vr-space-3), var(--vr-safe-left)) max(var(--vr-space-3), var(--vr-safe-right));
+  padding-block: calc(var(--vr-safe-top) + var(--vr-space-3)) calc(var(--vr-safe-bottom) + var(--vr-space-3));
+  background: transparent;
+}
+
+:root[data-vr-viewport='phone'] .p-dialog-mask:has(.phone-sheet)::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: var(--vr-mobile-sheet-scrim-active);
+  -webkit-backdrop-filter: var(--vr-mobile-sheet-scrim-backdrop);
+  backdrop-filter: var(--vr-mobile-sheet-scrim-backdrop);
+}
+
+:root[data-vr-viewport='phone'] .p-dialog-mask.p-overlay-mask-enter-active:has(.phone-sheet),
+:root[data-vr-viewport='phone'] .p-dialog-mask.p-overlay-mask-leave-active:has(.phone-sheet) {
+  animation: none;
+  opacity: 1;
+}
+
+:root[data-vr-viewport='phone'] .p-dialog-mask.p-overlay-mask-enter-active:has(.phone-sheet)::before {
+  animation: vr-fade-in var(--vr-motion-fast) var(--vr-motion-ease-standard) backwards;
+}
+
+:root[data-vr-viewport='phone'] .p-dialog-mask.p-overlay-mask-leave-active:has(.phone-sheet)::before {
+  animation: vr-fade-out var(--vr-motion-overlay-out) var(--vr-motion-ease-accelerate) both;
+}
+
+:root[data-vr-viewport='phone'] .p-dialog-mask .p-dialog.p-component.phone-sheet {
+  position: relative;
+  z-index: 1;
 }

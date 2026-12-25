@@ -5,8 +5,9 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import { stripSpeechFillers } from '../../../shared/lib/speechFillers';
 import type { AcpQueuedPrompt } from '../../../entities/session';
 import StoredAttachments from './StoredAttachments.vue';
+import LinkifiedText from './LinkifiedText.vue';
 
-const props = defineProps<{ item: AcpQueuedPrompt; agentLabel: string; canSendNow?: boolean }>();
+const props = defineProps<{ item: AcpQueuedPrompt; agentLabel: string; canSendNow?: boolean; panelId?: string }>();
 const emit = defineEmits<{ edit: [id: number, text: string]; remove: [id: number]; sendNow: [id: number] }>();
 
 const editing = defineModel<boolean>('editing', { default: false });
@@ -43,7 +44,7 @@ function onKey(event: KeyboardEvent) {
     <StoredAttachments v-if="item.prompt.attachments.length" :attachments="item.prompt.attachments" />
     <div class="bubble">
       <VTextarea v-if="editing" ref="input" v-model="draft" class="edit" rows="2" :aria-label="t('chat.queued.editLabel')" data-testid="queue-item-input" @keydown="onKey" />
-      <p v-else class="text" data-testid="queue-item-text">{{ item.prompt.text }}</p>
+      <LinkifiedText v-else class="text" :text="item.prompt.text" :panel-id="panelId" data-testid="queue-item-text" />
     </div>
     <p class="hint">{{ t('chat.queued.text', { agent: agentLabel }) }}</p>
     <div class="actions">

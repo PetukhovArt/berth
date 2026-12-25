@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
-import { Ellipsis, MessageSquare, SquareTerminal as TerminalSquare, UserRound } from '../../../shared/ui/icons';
+import { computed, nextTick, shallowRef, useTemplateRef, type Component } from 'vue';
+import { Archive, ArrowLeftRight, Ellipsis, History, MessageSquare, Pencil, Pin, SquareTerminal as TerminalSquare, Trash2, UserRound, X } from '../../../shared/ui/icons';
 import { VButton, VContextMenu, VInputText, VMessage, VMiddleTruncate, VRowButton, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { primaryPressed } from '../../../shared/lib/platform';
+import PhoneSheet from '../../../shared/ui/PhoneSheet.vue';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
-import { canContinueAsAgent, continueTerminalInDock, sessionStateOf, type ExternalSession, archiveAgent, closeTerminal, deleteAgent, renameSession, restartAgent, setAgentBackend, otherBackend, useBerth, applyRouteSuggestion, entitySessionRef, useSessionDock, type SessionNode, isStopped, useAction, useHollow, StatusDot } from '../../../entities/session';
+import { canContinueAsAgent, continueTerminalInDock, sessionStateOf, type ExternalSession, archiveAgent, closeTerminal, deleteAgent, renameSession, setAgentBackend, otherBackend, useBerth, applyRouteSuggestion, entitySessionRef, useSessionDock, type SessionNode, isStopped, useAction, useHollow, StatusDot } from '../../../entities/session';
 import { useProviders } from '../../../shared/api/providers';
 import { MoveAgentDialog } from '../../../features/move-agent';
 import { routeRuleLabel } from '../../../features/edit-router';
@@ -14,7 +15,7 @@ import { sessionMarkActions, toggleWorkItemPin, workItemPins } from '../../../fe
 import type { InboxItem } from '../../../shared/api/connectors/api';
 import SessionLocation from './SessionLocation.vue';
 import SessionDeleteConfirm from './SessionDeleteConfirm.vue';
-const props = defineProps<{ session: SessionNode; active: boolean; workspace?: boolean; focus?: boolean; cursor?: boolean; mark?: string; linked?: ExternalSession; shown?: string; where?: string; when?: string; background?: boolean; mr?: InboxItem; workItem?: string; coordinator?: boolean }>();
+const props = defineProps<{ session: SessionNode; active: boolean; workspace?: boolean; focus?: boolean; cursor?: boolean; mark?: string; linked?: ExternalSession; shown?: string; where?: string; ambiguous?: boolean; when?: string; background?: boolean; mr?: InboxItem; workItem?: string; coordinator?: boolean }>();
 const emit = defineEmits<{ 'return-focus': []; open: [split: boolean]; 'open-conversation': [] }>();
 const phone = useIsPhone();
 
@@ -56,11 +57,14 @@ const workspaceLabel = computed(() => {
 });
 
 type Mode = 'idle' | 'renaming' | 'confirming-delete';
-type MenuAction = { key: string; label: string; command?: () => void; disabled?: boolean; testid?: string };
+type MenuAction = { key: string; label: string; command?: () => void; disabled?: boolean; testid?: string; danger?: boolean; glyph?: Component; separator?: boolean; class?: string };
 
 const menu = useTemplateRef<InstanceType<typeof VContextMenu>>('menu');
 const row = useTemplateRef<HTMLElement>('row');
+const nameField = useTemplateRef<HTMLLabelElement>('nameField');
 const mode = shallowRef<Mode>('idle');
+const actionsOpen = shallowRef(false);
+let sheetActionPicked = false;
 const draft = shallowRef('');
 const action = useAction();
 const moving = shallowRef(false);
@@ -93,37 +97,60 @@ const pinItems = computed<MenuAction[]>(() => {
   return key ? [{ key: 'pin-group', label: t(workItemPins.value.includes(key) ? 'factory.group.unpin' : 'factory.group.pin'), command: () => toggleWorkItemPin(key) }] : [];
 });
 
-const menuItems = computed<MenuAction[]>(() => {
+const menuGroups = computed<MenuAction[][]>(() => {
   const session = props.session.ref;
-  const summary = phone.value ? [
-    { key: 'status', label: statusSummary.value, disabled: true },
-    ...(props.where ? [{ key: 'location', label: props.where, disabled: true }] : []),
-  ] : [];
-  const conversation = props.linked ? [{ key: 'conversation', label: t('workbench.external.open'), command: () => emit('open-conversation') }] : [];
-  if ('Terminal' in session)
-    return [
-      ...summary,
-      ...sessionMarkActions(props.session, props.linked),
-      ...pinItems.value,
-      ...conversation,
-      ...(canContinueAsAgent(props.linked) ? [{ key: 'continue-as-agent', label: t('workbench.external.continueAsAgent'), command: continueAsAgent, testid: 'session-continue-as-agent' }] : []),
-      { key: 'rename', label: t('common.rename'), command: startRename },
-      { key: 'close', label: t('common.close'), command: () => void action.run(() => closeTerminal(session.Terminal)) },
-    ];
-  return [
-    ...summary,
-    ...sessionMarkActions(props.session, props.linked),
-    ...pinItems.value,
-    ...(phone.value ? conversation : []),
-    { key: 'archive', label: t('agents.session.archive'), command: () => void action.run(() => archiveAgent(session.Agent)) },
-    { key: 'rename', label: t('common.rename'), command: startRename },
-    { key: 'restart', label: t('agents.session.restart'), command: () => void action.run(() => restartAgent(session.Agent)) },
-    ...(otherSide.value
-      ? [{ key: 'backend', label: t(otherSide.value === 'terminal' ? 'agents.session.openInTerminal' : 'agents.session.backToChat'), command: () => void action.run(() => setAgentBackend(session.Agent, otherSide.value!)), testid: 'session-switch-backend' }]
-      : []),
-    { key: 'move', label: t('agents.session.move'), command: () => (moving.value = true) },
-    { key: 'delete', label: t('agents.session.deleteForever'), command: () => (mode.value = 'confirming-delete') },
+  const markIcons: Record<string, Component> = {
+    'pin-session': Pin,
+    'later-session': History,
+  };
+  const marks: MenuAction[] = [
+    ...sessionMarkActions(props.session, props.linked).map(item => ({ ...item, glyph: markIcons[item.key] })),
+    ...pinItems.value.map(item => ({ ...item, glyph: Pin })),
   ];
+  const conversation: MenuAction[] = props.linked
+    ? [{ key: 'conversation', label: t('workbench.external.open'), glyph: MessageSquare, command: () => emit('open-conversation') }]
+    : [];
+  if ('Terminal' in session) {
+    const primary: MenuAction[] = [
+      ...marks,
+      ...conversation,
+      ...(canContinueAsAgent(props.linked) ? [{ key: 'continue-as-agent', label: t('workbench.external.continueAsAgent'), glyph: MessageSquare, command: continueAsAgent, testid: 'session-continue-as-agent' }] : []),
+    ];
+    const manage: MenuAction[] = [{ key: 'rename', label: t('common.rename'), glyph: Pencil, command: startRename }];
+    const exit: MenuAction[] = [{ key: 'close', label: t('common.close'), glyph: X, command: () => void action.run(() => closeTerminal(session.Terminal)) }];
+    return [primary, manage, exit].filter(group => group.length > 0);
+  }
+  const primary: MenuAction[] = [
+    ...marks,
+    ...(phone.value ? conversation : []),
+  ];
+  const manage: MenuAction[] = [
+    { key: 'rename', label: t('common.rename'), glyph: Pencil, command: startRename },
+    ...(otherSide.value && !(phone.value && otherSide.value === 'terminal')
+      ? [{
+          key: 'backend',
+          label: t(otherSide.value === 'terminal' ? 'agents.session.openInTerminal' : 'agents.session.backToChat'),
+          glyph: otherSide.value === 'terminal' ? TerminalSquare : MessageSquare,
+          command: () => void action.run(() => setAgentBackend(session.Agent, otherSide.value!)),
+          testid: 'session-switch-backend',
+        }]
+      : []),
+    { key: 'move', label: t('agents.session.move'), glyph: ArrowLeftRight, command: () => (moving.value = true) },
+    { key: 'archive', label: t('agents.session.archive'), glyph: Archive, command: () => void action.run(() => archiveAgent(session.Agent)) },
+  ];
+  const destructive: MenuAction[] = [
+    { key: 'delete', label: t('agents.session.deleteForever'), glyph: Trash2, danger: true, class: 'vr-menu-danger', command: () => (mode.value = 'confirming-delete') },
+  ];
+  return [primary, manage, destructive].filter(group => group.length > 0);
+});
+
+const menuItems = computed<MenuAction[]>(() => {
+  const result: MenuAction[] = [];
+  menuGroups.value.forEach((group, index) => {
+    if (index > 0) result.push({ key: `sep-${index}`, label: '', separator: true });
+    result.push(...group);
+  });
+  return result;
 });
 
 function continueAsAgent() {
@@ -134,17 +161,35 @@ function continueAsAgent() {
 }
 
 function showMenu(event: MouseEvent) {
-  if (phone.value && event.type === 'click' && event.currentTarget instanceof HTMLElement) {
-    const box = event.currentTarget.getBoundingClientRect();
-    menu.value?.show(new MouseEvent('click', { clientX: box.left, clientY: box.bottom }));
+  if (phone.value) {
+    sheetActionPicked = false;
+    actionsOpen.value = true;
     return;
   }
   menu.value?.show(event);
 }
 
+function runSheetAction(item: MenuAction) {
+  if (item.disabled || !item.command) return;
+  sheetActionPicked = true;
+  actionsOpen.value = false;
+  item.command();
+}
+
+function onActionSheetHide() {
+  const picked = sheetActionPicked;
+  sheetActionPicked = false;
+  if (!picked) returnMenuFocus();
+}
+
 function returnMenuFocus() {
-  if (props.workspace) emit('return-focus');
-  else if (phone.value) void nextTick(() => row.value?.querySelector<HTMLElement>('.more:not(.conversation)')?.focus());
+  if (phone.value) {
+    void nextTick(() => {
+      const target = row.value?.querySelector<HTMLElement>('.more:not(.conversation)');
+      if (target) target.focus({ preventScroll: true });
+      else if (props.workspace) emit('return-focus');
+    });
+  } else if (props.workspace) emit('return-focus');
 }
 
 function showStatusOnFocus(event: FocusEvent) {
@@ -160,18 +205,35 @@ async function startRename() {
   draft.value = props.session.name;
   action.clear();
   mode.value = 'renaming';
+  if (phone.value) return;
   await nextTick();
   const element = row.value?.querySelector('input.rename');
   if (element instanceof HTMLInputElement) element.select();
 }
 
-async function saveRename() {
-  const name = draft.value.trim();
-  if (!name || name === props.session.name) {
-    mode.value = 'idle';
-    return;
+function focusName() {
+  const input = nameField.value?.control;
+  if (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) {
+    input.focus({ preventScroll: true });
+    input.select();
   }
-  if (await action.run(() => renameSession(props.session.ref, name))) mode.value = 'idle';
+}
+
+function finishRename() {
+  cancel();
+  void nextTick(() => props.workspace ? emit('return-focus') : row.value?.querySelector<HTMLElement>('.more:not(.conversation)')?.focus());
+}
+
+function submitName(event: KeyboardEvent) {
+  if (event.isComposing) return;
+  event.preventDefault();
+  void saveRename();
+}
+
+async function saveRename() {
+  const name = draft.value.replace(/[\r\n]+/g, ' ').trim();
+  if (!name || action.busy.value) return;
+  if (name === props.session.name || await action.run(() => renameSession(props.session.ref, name))) finishRename();
 }
 
 function cancel() {
@@ -188,15 +250,28 @@ async function confirmDelete() {
 
 <template>
   <div ref="row" class="session vr-reveal-host" :data-busy="action.busy.value" :data-phone="phone || undefined">
+    <PhoneSheet v-if="phone && mode === 'renaming'" :model-value="true" :label="t('common.rename')" :title="t('common.rename')" close-testid="session-rename-close" :dismissable-mask="!action.busy.value" :close-on-escape="!action.busy.value" data-testid="session-rename-dialog" @show="focusName" @update:model-value="finishRename">
+      <div class="rename-form">
+        <label ref="nameField" class="rename-field">
+          <span class="rename-label">{{ t('agents.session.newName') }}</span>
+          <VInputText v-model="draft" :readonly="action.busy.value" enterkeyhint="done" data-testid="session-rename-input" @keydown.enter="submitName" />
+        </label>
+        <VMessage v-if="action.error.value" severity="error" data-testid="session-error">{{ action.error.value }}</VMessage>
+        <div class="rename-actions">
+          <VButton :label="t('common.cancel')" severity="secondary" :disabled="action.busy.value" data-testid="session-rename-cancel" @click="finishRename" />
+          <VButton :label="t('common.save')" :loading="action.busy.value" :disabled="!draft.trim()" data-testid="session-rename-save" @click="saveRename" />
+        </div>
+      </div>
+    </PhoneSheet>
     <VInputText
-      v-if="mode === 'renaming'"
+      v-if="!phone && mode === 'renaming'"
       v-model="draft"
       class="rename"
       :aria-label="t('agents.session.newName')"
       data-testid="session-rename-input"
       :readonly="action.busy.value"
-      @keydown.enter.prevent="saveRename"
-      @keydown.esc.prevent="cancel"
+      @keydown.enter="submitName"
+      @keydown.esc.stop.prevent="finishRename"
     />
     <template v-else>
       <div class="row-line">
@@ -222,8 +297,8 @@ async function confirmDelete() {
           <template #leading>
             <span class="session-marks"><StatusDot v-if="!phone && !workspace" :status="status" :unseen="unseen" :alive="alive" /><HarnessIcon v-if="providerMark" :harness="providerMark" :size="phone || workspace ? 16 : 12" /><TerminalSquare v-else-if="phone || workspace" :size="16" /></span>
           </template>
-          <SessionLocation v-if="where && !phone" class="name" :name="shown ?? session.name" :where="where" :workspace="workspace" />
-          <template v-else-if="phone">{{ shown ?? session.name }}</template>
+          <SessionLocation v-if="where && (!phone || ambiguous)" class="name" :name="shown ?? session.name" :where="where" :workspace="workspace" />
+          <span v-else-if="phone" class="name vr-truncate">{{ shown ?? session.name }}</span>
           <VMiddleTruncate v-else class="name" :text="shown ?? session.name" />
           <template v-if="phone" #trailing>
             <UserRound v-if="coordinator" :size="12" class="role" data-testid="session-row-coordinator" />
@@ -262,15 +337,35 @@ async function confirmDelete() {
         @click="applySuggestion"
       />
     </template>
-    <VContextMenu ref="menu" :model="menuItems" @keydown.esc="returnMenuFocus">
+    <PhoneSheet v-if="phone" v-model="actionsOpen" :label="menuLabel" :title="shown ?? session.name" :subtitle="where" close-testid="session-action-close" data-testid="session-action-sheet" @after-hide="onActionSheetHide">
+      <div class="action-sheet-groups">
+        <div v-for="(group, index) in menuGroups" :key="index" class="action-sheet-group">
+          <VRowButton
+            v-for="item in group"
+            :key="item.key"
+            class="action-sheet-item"
+            :data-danger="item.danger || undefined"
+            :disabled="item.disabled"
+            :data-testid="item.testid ?? `session-menu-${item.key}`"
+            @click="runSheetAction(item)"
+          >
+            <template v-if="item.glyph" #leading>
+              <component :is="item.glyph" class="action-sheet-icon" :size="18" aria-hidden="true" />
+            </template>
+            <span class="action-sheet-label">{{ item.label }}</span>
+          </VRowButton>
+        </div>
+      </div>
+      <VButton class="action-sheet-cancel" :label="t('common.cancel')" severity="secondary" data-testid="session-action-cancel" @click="actionsOpen = false" />
+    </PhoneSheet>
+    <VContextMenu v-else ref="menu" :model="menuItems" @keydown.esc="returnMenuFocus">
       <template #item="{ item, props: itemProps }">
-        <span v-if="item.key === 'status'" class="session-menu-status" data-testid="session-menu-status">{{ item.label }}</span>
-        <a v-else v-bind="itemProps.action" :data-testid="item.testid ?? `session-menu-${item.key}`">{{ item.label }}</a>
+        <a v-bind="itemProps.action" :data-testid="item.testid ?? `session-menu-${item.key}`">{{ item.label }}</a>
       </template>
     </VContextMenu>
     <SessionDeleteConfirm v-if="mode === 'confirming-delete'" :name="session.name" :alive="alive !== false" :busy="action.busy.value" @confirm="confirmDelete" @cancel="cancel" />
     <MoveAgentDialog v-if="moving && movableAgent" :agent="movableAgent" @moved="moving = false" @close="moving = false" />
-    <VMessage v-if="action.error.value" class="row-error" severity="error" data-testid="session-error">{{ action.error.value }}</VMessage>
+    <VMessage v-if="action.error.value && !(phone && mode === 'renaming')" class="row-error" severity="error" data-testid="session-error">{{ action.error.value }}</VMessage>
   </div>
 </template>
 
@@ -423,6 +518,41 @@ async function confirmDelete() {
   width: calc(100% - var(--vr-space-4));
 }
 
+.rename-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vr-space-3);
+}
+
+.rename-field {
+  display: grid;
+  gap: var(--vr-space-2);
+}
+
+.rename-label {
+  color: var(--vr-color-text);
+  font-size: var(--vr-font-size-label);
+  font-weight: 600;
+}
+
+.rename-field input {
+  min-inline-size: 0;
+  inline-size: 100%;
+  min-height: var(--vr-size-control);
+  font-size: max(16px, 1rem);
+}
+
+.rename-actions {
+  display: flex;
+  flex: none;
+  gap: var(--vr-space-2);
+}
+
+.rename-actions > :deep(*) {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
 .suggestion {
   display: flex;
   margin: 0 0 var(--vr-space-1) calc(var(--vr-space-5) + 19px);
@@ -435,6 +565,10 @@ async function confirmDelete() {
   min-height: 44px;
   padding-block: 0;
   padding-inline: var(--vr-space-2) 48px;
+}
+
+.session[data-phone] .row:has(.session-location) {
+  padding-block: var(--vr-space-1);
 }
 
 .session[data-phone] .when {
@@ -455,13 +589,70 @@ async function confirmDelete() {
 .session[data-phone] .more:focus-visible { outline: none; }
 .session[data-phone] .more:focus-visible :deep(.status-dot) { outline: 2px solid var(--vr-color-focus); outline-offset: 3px; }
 
-.session-menu-status {
-  display: block;
+.action-sheet-groups {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--vr-space-2);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.action-sheet-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-block: var(--vr-space-1);
+}
+
+.action-sheet-item {
+  gap: var(--vr-space-3);
+  inline-size: 100%;
+  min-block-size: var(--vr-size-control);
   padding: var(--vr-space-2) var(--vr-space-3);
-  color: var(--vr-color-text-muted);
-  font-size: var(--vr-font-size-xs);
+  border-radius: var(--vr-radius-lg);
+  color: var(--vr-color-text);
+  font-weight: 500;
+}
+
+.action-sheet-item :deep(.main) {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.action-sheet-item:is(:hover, :active, :focus-visible):not(:disabled) {
+  background: color-mix(in srgb, var(--vr-color-text) 8%, transparent);
+}
+
+.action-sheet-item[data-danger='true'] {
+  color: var(--vr-color-danger);
+  background: color-mix(in srgb, var(--vr-color-danger) 10%, transparent);
+}
+
+.action-sheet-item[data-danger='true']:is(:hover, :active, :focus-visible):not(:disabled) {
+  background: color-mix(in srgb, var(--vr-color-danger) 18%, transparent);
+}
+
+.action-sheet-icon {
+  flex: none;
+  color: var(--vr-color-text-muted);
+}
+
+.action-sheet-item[data-danger='true'] .action-sheet-icon {
+  color: var(--vr-color-danger);
+}
+
+.action-sheet-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.action-sheet-cancel {
+  flex: none;
+  inline-size: 100%;
+  margin-block-start: var(--vr-space-1);
+  border-radius: var(--vr-radius-xl);
 }
 
 .row-error {

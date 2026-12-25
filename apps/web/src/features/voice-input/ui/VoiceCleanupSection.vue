@@ -82,11 +82,11 @@ function confirmEnable() {
       </SettingField>
 
       <SettingField v-if="provider === 'custom'" :label="t('voice.cleanup.customUrl.label')" :details="t('voice.cleanup.customUrl.description')">
-        <VInputText v-model="customUrl" class="wide" :placeholder="t('voice.cleanup.customUrl.placeholder')" data-testid="voice-cleanup-url" />
+        <VInputText v-model="customUrl" :placeholder="t('voice.cleanup.customUrl.placeholder')" data-testid="voice-cleanup-url" />
       </SettingField>
 
       <SettingField :label="t('voice.cleanup.model.label')" :details="t('voice.cleanup.model.description')">
-        <VInputText v-model="model" class="wide" :placeholder="t('voice.cleanup.model.placeholder')" data-testid="voice-cleanup-model" />
+        <VInputText v-model="model" :placeholder="t('voice.cleanup.model.placeholder')" data-testid="voice-cleanup-model" />
       </SettingField>
 
       <SettingField :label="t('voice.cleanup.sendDraftContext.label')" :details="t('voice.cleanup.sendDraftContext.description')">
@@ -119,10 +119,6 @@ function confirmEnable() {
   margin: 0;
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
-}
-
-.wide {
-  min-width: 260px;
 }
 
 .disclosure-body {

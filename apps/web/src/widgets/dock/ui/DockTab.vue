@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
-import { Factory, FileText, GitPullRequest, Layers, Network, Search, Ticket, Waypoints, Workflow, X } from '../../../shared/ui/icons';
+import { Factory, FileCode, FileText, GitPullRequest, Layers, Network, Search, Ticket, Waypoints, Workflow, X } from '../../../shared/ui/icons';
 import { isDirtyPath, settleDirty } from '../../../entities/document';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { METRICS_PANEL, archiveAgent, archiveExternal, deleteAgent, endAgent, useAction, useBerth, isExternalPanel, useExternalSessions, useSessionDock, useSessionStates, StatusDot } from '../../../entities/session';
 import { VButton, VContextMenu, VDialog, VMessage, VMiddleTruncate, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import { useSettings } from '../../../shared/config/settings/store';
-import { FILE_PANEL_PREFIX, isFilePanel } from '../../../shared/lib/markdownFiles';
+import { filePanelPath, isFilePanel, isHtmlPanel, isMarkdownPanel } from '../../../shared/lib/markdownFiles';
 import { panelTitle } from '../../../shared/model/dock';
 import { canMovePanel, canSplitPanel, movePanel, splitPanel, type DockSide } from '../../../shared/model/dockMoves';
 import { isAppPanel } from '../../../entities/app';
@@ -46,7 +46,7 @@ const tabName = () => {
 };
 
 async function close() {
-  if (isFilePanel(props.panel.id) && !(await settleDirty([props.panel.id.slice(FILE_PANEL_PREFIX.length)]))) return;
+  if (isMarkdownPanel(props.panel.id) && !(await settleDirty([filePanelPath(props.panel.id)]))) return;
   props.panel.close();
 }
 
@@ -163,6 +163,7 @@ function onClose() {
     <Waypoints v-else-if="kindOf(panel) === 'work'" :size="12" />
     <Factory v-else-if="kindOf(panel) === 'factory'" :size="12" />
     <Layers v-else-if="kindOf(panel) === 'app'" :size="12" />
+    <FileCode v-else-if="kindOf(panel) === 'file' && isHtmlPanel(panel.id)" :size="12" />
     <FileText v-else-if="kindOf(panel) === 'file'" :size="12" />
     <GitPullRequest v-else-if="kindOf(panel) === 'review'" :size="12" />
     <Network v-else-if="kindOf(panel) === 'architecture'" :size="12" />
@@ -174,7 +175,7 @@ function onClose() {
       <StatusDot :status="states.get(panel.id)?.status ?? session(panel.id)?.status" :unseen="states.get(panel.id)?.unseen ?? session(panel.id)?.unseen" :alive="states.get(panel.id)?.alive ?? session(panel.id)?.alive" data-testid="session-tab-status" />
     </template>
     <VMiddleTruncate v-tooltip="tabName()" class="name vr-truncate" :text="tabName()" />
-    <span v-if="isFilePanel(panel.id) && isDirtyPath(panel.id.slice(FILE_PANEL_PREFIX.length))" v-tooltip="t('files.editor.dirty')" class="dirty" data-testid="file-tab-dirty" />
+    <span v-if="isMarkdownPanel(panel.id) && isDirtyPath(filePanelPath(panel.id))" v-tooltip="t('files.editor.dirty')" class="dirty" data-testid="file-tab-dirty" />
     <VIconButton class="close" :label="t('common.close')" data-testid="session-tab-close" @pointerdown.stop @click.stop="onClose">
       <template #icon><X :size="12" /></template>
     </VIconButton>

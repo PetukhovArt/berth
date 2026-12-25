@@ -32,7 +32,6 @@ const loading = shallowRef(true);
 const error = shallowRef<string | null>(null);
 const missing = shallowRef(false);
 const sending = shallowRef(false);
-const modelChip = computed(() => [props.agentLabel, props.agent.model ? modelLabel(props.agent.model) : null].filter(Boolean).join(' · '));
 
 async function send(text: string) {
   if (!props.sendMessage || sending.value) return false;
@@ -47,8 +46,6 @@ async function send(text: string) {
     sending.value = false;
   }
 }
-
-async function noMcp() {}
 
 const ownArrowControls = 'form, input, textarea, select, [contenteditable], [role="combobox"], [role="listbox"], [role="menu"], [role="menubar"], [role="tablist"], [role="slider"], [role="separator"]';
 function onKeydown(event: KeyboardEvent) {
@@ -150,7 +147,7 @@ onBeforeUnmount(() => {
           <ChatFeed v-else class="column" :blocks="blocks" :stick-to-end="stickToEnd" :harness="harness" :agent-label="agentLabel" :root="root" :panel-id="panelId" :subagent-of="nested" :now="now" :subagents-openable="false" />
         </div>
       </div>
-      <ChatComposer v-if="sendMessage" :messages="messages" :suggestion="null" :model-chip="modelChip" :sending="sending" :slash-source="null" :stop="null" :send="send" :quotes="[]" :caps="null" :options="[]" :mcp="[]" :refresh-mcp="noMcp" :control-mcp="noMcp" :worktree-id="null" :context="null" :draft-state="draftState" :input-label="t('chat.subagents.message', { name: agent.description })" text-only />
+      <ChatComposer v-if="sendMessage" mode="text" :messages="messages" :sending="sending" :send="send" :draft-state="draftState" :input-label="t('chat.subagents.message', { name: agent.description })" />
     </div>
   </section>
 </template>

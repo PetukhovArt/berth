@@ -124,9 +124,9 @@ watch(
 
 <template>
   <div class="shell">
-    <a class="skip-link" href="#main-content">{{ t('shell.skipToMain') }}</a>
+    <a class="skip-link vr-touch-target" href="#main-content">{{ t('shell.skipToMain') }}</a>
     <TitleBar v-if="isDesktop" @console="showWorkspaceConsole" />
-    <div class="body" :data-mobile="mobile" :data-first-run="firstRun || launching">
+    <div class="body" :data-mobile="mobile" :data-drawer-open="(mobile && drawerOpen) || undefined" :data-first-run="firstRun || launching">
       <Sidebar v-if="!mobile && !firstRun && !launching">
         <template v-if="!isDesktop && berth" #console>
           <WorkspaceSwitcher console compact @console="showWorkspaceConsole" />
@@ -220,10 +220,62 @@ watch(
 
 .body[data-mobile='true'] > .pane {
   padding-bottom: clamp(0px, calc(var(--vr-app-height, 100dvh) + var(--vr-safe-bottom) - 100dvh), var(--vr-safe-bottom));
+  transition: filter var(--vr-motion-slow) var(--vr-motion-ease-emphasized), transform var(--vr-motion-slow) var(--vr-motion-ease-emphasized);
+}
+
+:root:not([data-custom-palette]):not([data-vr-mobile-gradient='off']) .body[data-mobile='true'] > .pane {
+  background:
+    radial-gradient(340px 320px at 82% 18%, var(--vr-mobile-glow-cyan), transparent 72%),
+    radial-gradient(360px 340px at 16% 44%, var(--vr-mobile-glow-emerald), transparent 72%),
+    radial-gradient(340px 320px at 78% 72%, var(--vr-mobile-glow-indigo), transparent 72%),
+    radial-gradient(300px 280px at 24% 86%, var(--vr-mobile-glow-amber), transparent 72%),
+    var(--vr-mobile-canvas);
+}
+
+:root:not([data-custom-palette])[data-vr-mobile-gradient='vivid'] .body[data-mobile='true'] > .pane {
+  background:
+    radial-gradient(340px 320px at 82% 18%, var(--vr-mobile-glow-cyan-vivid), transparent 72%),
+    radial-gradient(360px 340px at 16% 44%, var(--vr-mobile-glow-emerald-vivid), transparent 72%),
+    radial-gradient(340px 320px at 78% 72%, var(--vr-mobile-glow-indigo-vivid), transparent 72%),
+    radial-gradient(300px 280px at 24% 86%, var(--vr-mobile-glow-amber-vivid), transparent 72%),
+    var(--vr-mobile-canvas);
+}
+
+:root.vr-dark .body[data-mobile='true'][data-drawer-open] > .pane {
+  filter: blur(10px) saturate(125%) brightness(0.92);
+  transform: translateX(10px) scale(0.99);
+}
+
+:root.vr-dark[data-vr-mobile-gradient='vivid'] .body[data-mobile='true'][data-drawer-open] > .pane {
+  filter: blur(10px) saturate(155%) brightness(0.92);
+}
+
+:root:not(.vr-dark) .body[data-mobile='true'][data-drawer-open] > .pane {
+  filter: blur(10px) saturate(120%) brightness(0.98);
+  transform: translateX(10px) scale(0.99);
+}
+
+:root:not(.vr-dark)[data-vr-mobile-gradient='vivid'] .body[data-mobile='true'][data-drawer-open] > .pane {
+  filter: blur(10px) saturate(145%) brightness(0.98);
+}
+
+:global(.vr-reduce-motion .body[data-mobile='true'] > .pane) {
+  transition: none;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .body[data-mobile='true'] > .pane {
+    transition: none;
+    transform: none;
+  }
 }
 
 .body {
-  --sidebar-text: var(--vr-theme-sidebar-text, var(--vr-color-text));
+  --sidebar-text: var(--vr-color-sidebar-text, var(--vr-color-text));
+  --sidebar-muted: var(--vr-color-sidebar-muted, var(--vr-color-text-muted));
+  --sidebar-subtle: var(--vr-color-sidebar-subtle, var(--vr-color-text-subtle));
+  --sidebar-focus: var(--vr-color-sidebar-focus, var(--vr-color-focus));
   --sidebar-selected: var(--vr-theme-selected, var(--vr-color-nav-active));
   --sidebar-panel: var(--vr-theme-panel, var(--vr-color-surface-muted));
   --sidebar-success: var(--vr-theme-success, var(--vr-status-live));
@@ -233,6 +285,10 @@ watch(
 
 .body > .sidebar {
   --vr-color-text: var(--sidebar-text);
+  --vr-color-text-muted: var(--sidebar-muted);
+  --vr-color-text-subtle: var(--sidebar-subtle);
+  --vr-color-focus: var(--sidebar-focus);
+  color: var(--vr-color-text);
   --vr-color-nav-active: var(--sidebar-selected);
   --vr-color-surface-muted: var(--sidebar-panel);
   --vr-status-live: var(--sidebar-success);
@@ -240,6 +296,10 @@ watch(
   --vr-status-crashed: var(--sidebar-error);
   background: var(--vr-theme-sidebar, var(--vr-color-surface));
   border-right: 1px solid var(--vr-theme-border, var(--vr-color-border));
+}
+
+:root[data-custom-palette] .body > .sidebar {
+  --p-button-text-secondary-color: var(--vr-color-sidebar-muted);
 }
 
 .pane {

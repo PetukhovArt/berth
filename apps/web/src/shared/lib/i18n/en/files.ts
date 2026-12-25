@@ -8,6 +8,13 @@ export const files = {
     openExternalTitle: 'Open in the default application',
     openExternal: 'Open in editor',
   },
+  html: {
+    reload: 'Reload',
+    reloadTitle: 'Reload page',
+    openExternal: 'Open in browser',
+    openExternalTitle: 'Open in the default browser',
+    loadError: 'Could not load preview',
+  },
   editor: {
     dirty: 'Unsaved changes',
     saveTitle: 'Save ({key:mod-s})',

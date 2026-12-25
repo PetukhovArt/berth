@@ -112,6 +112,20 @@ impl AgentKind {
             | AgentKind::Acp => &[],
         }
     }
+
+    pub fn has_claude_project_history(self) -> bool {
+        self == Self::Claude
+    }
+
+    pub fn requires_cli_binary(self) -> bool {
+        self != Self::Acp
+    }
+
+    pub fn named_profile_homes_for(provider: &str) -> Vec<(String, std::path::PathBuf)> {
+        Self::parse(provider)
+            .map(crate::cli_profiles::named_homes)
+            .unwrap_or_default()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]

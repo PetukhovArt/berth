@@ -79,8 +79,17 @@ impl Daemon {
                 None
             }
             Backend::Chat => {
-                let id = agent.acp_provider.as_deref().unwrap_or(agent.kind.as_str());
-                Some(providers::resolve_enabled(&crate::config::Config::load().providers, id)?.id)
+                let provider_id = agent.acp_provider.as_deref().unwrap_or(agent.kind.as_str());
+                let config = crate::config::Config::load();
+                let provider = providers::resolve_enabled(&config.providers, provider_id)?;
+                if providers::requires_git_scope(&config.providers, provider_id) {
+                    let worktree = self
+                        .store
+                        .get_worktree(&agent.worktree_id)?
+                        .with_context(not_found::worktree)?;
+                    providers::ensure_git_scope(&config.providers, provider_id, &worktree.path)?;
+                }
+                Some(provider.id)
             }
         };
         let unsaved_session = agent.session_id.as_deref().filter(|session| {

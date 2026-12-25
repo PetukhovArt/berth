@@ -8,7 +8,7 @@ import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import { sessionMarkActions } from '../../../features/work-tree';
 import SessionLocation from './SessionLocation.vue';
 import SessionDeleteConfirm from './SessionDeleteConfirm.vue';
-const props = defineProps<{ session: SessionNode; where?: string | undefined; workspace?: boolean; cursor?: boolean; mark?: string; shown?: string; when?: string }>();
+const props = defineProps<{ session: SessionNode; where?: string | undefined; ambiguous?: boolean; workspace?: boolean; cursor?: boolean; mark?: string; shown?: string; when?: string }>();
 const phone = useIsPhone();
 const providerMark = computed(() => props.mark ?? props.session.limitKind ?? props.session.kind);
 
@@ -32,12 +32,12 @@ async function confirmDelete() {
 </script>
 
 <template>
-  <div class="ended vr-reveal-host" :class="{ timed: when || workspace, located: where, workspace }" data-testid="ended-row" :data-session-id="session.id" :data-busy="action.busy.value">
+  <div class="ended vr-reveal-host" :class="{ timed: when || workspace, located: where && (!phone || ambiguous), workspace }" data-testid="ended-row" :data-session-id="session.id" :data-busy="action.busy.value">
     <div class="line">
       <VRowButton :tabindex="workspace ? -1 : undefined" v-tooltip="{ value: where ? `${session.name} · ${where}` : session.name, showDelay: 1000 }" class="open" :disabled="action.busy.value" data-testid="ended-open" @click="open" @contextmenu.prevent="marks?.show($event)">
         <template #leading><HarnessIcon v-if="(phone || workspace) && providerMark" :harness="providerMark" :size="16" /><StatusIcon v-else tone="ended" /></template>
-        <SessionLocation v-if="where && !phone" :name="shown ?? session.name" :where="where" :workspace="workspace" />
-        <template v-else-if="phone">{{ shown ?? session.name }}</template>
+        <SessionLocation v-if="where && (!phone || ambiguous)" :name="shown ?? session.name" :where="where" :workspace="workspace" />
+        <span v-else-if="phone" class="vr-truncate">{{ shown ?? session.name }}</span>
         <VMiddleTruncate v-else :text="shown ?? session.name" />
         <template v-if="when" #trailing><span class="when" data-testid="ended-when">{{ when }}</span></template>
       </VRowButton>

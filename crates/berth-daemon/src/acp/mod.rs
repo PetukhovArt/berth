@@ -81,8 +81,26 @@ pub struct AcpSessions {
 }
 
 impl AcpSessions {
+    pub(crate) fn turn_open(&self, agent: &AgentId) -> Option<bool> {
+        self.get(agent)
+            .map(|live| live.turn_open.load(Ordering::SeqCst))
+    }
+
     pub fn is_live(&self, agent: &AgentId) -> bool {
         self.live.lock().unwrap().contains_key(agent)
+    }
+
+    pub fn pids(&self) -> Vec<(AgentId, u32)> {
+        let live: Vec<(AgentId, Arc<AcpLive>)> = self
+            .live
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(id, live)| (id.clone(), live.clone()))
+            .collect();
+        live.into_iter()
+            .filter_map(|(id, live)| Some((id, live.conn.pid()?)))
+            .collect()
     }
 
     pub(crate) fn live_sessions(&self) -> Vec<(AgentId, String)> {
@@ -272,6 +290,13 @@ impl Daemon {
                 "Named accounts are only available for personal chat sessions"
             );
         }
+        if providers::requires_git_scope(&config.providers, provider_id) {
+            let target = self
+                .store
+                .get_worktree(&worktree)?
+                .with_context(not_found::worktree)?;
+            providers::ensure_git_scope(&config.providers, provider_id, &target.path)?;
+        }
         let access = crate::model_access::gate(
             &self.store,
             &worktree,
@@ -401,8 +426,8 @@ impl Daemon {
             .store
             .agent_acp_provider(agent_id)?
             .with_context(|| host_text!("daemon.agentNoProvider", "the agent has no provider"))?;
-        let provider = providers::resolve(&crate::config::Config::load().providers, &provider_id)
-            .with_context(|| {
+        let config = crate::config::Config::load();
+        let provider = providers::resolve(&config.providers, &provider_id).with_context(|| {
             host_text!(
                 "daemon.unknownProvider",
                 "unknown ACP provider `{id}`",
@@ -413,9 +438,13 @@ impl Daemon {
             .store
             .get_worktree(&agent.worktree_id)?
             .with_context(not_found::worktree)?;
+        if providers::requires_git_scope(&config.providers, &provider_id) {
+            providers::ensure_git_scope(&config.providers, &provider_id, &worktree.path)?;
+        }
         self.ensure_leased(agent_id)?;
         let host = crate::container::host_for(&self.store, agent_id)?;
         let dir = crate::workspace_worktree::launch_dir(&self.store, &worktree);
+        self.pending_ends.lock().unwrap().remove(agent_id);
         let live = self.acp_start(agent_id, &dir, &provider, agent.session_id, host)?;
         if ended {
             self.leave_ended(agent_id);
@@ -434,11 +463,7 @@ impl Daemon {
         host: Arc<dyn Host>,
     ) -> Result<Arc<AcpLive>> {
         let config = crate::config::Config::load();
-        if config
-            .providers
-            .claude_profile_git_hosts
-            .contains_key(&provider.id)
-        {
+        if providers::requires_git_scope(&config.providers, &provider.id) {
             let agent = self
                 .store
                 .get_agent(agent_id)?

@@ -1,5 +1,5 @@
 import { readonly, shallowRef } from 'vue';
-import { Channel as TauriChannel, invoke as tauriInvoke } from '@tauri-apps/api/core';
+import { Channel as TauriChannel, convertFileSrc as tauriConvertFileSrc, invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { listen as tauriListen } from '@tauri-apps/api/event';
 import { getCurrentWindow, UserAttentionType } from '@tauri-apps/api/window';
 
@@ -251,6 +251,8 @@ function subscriptionKey(cmd: string, args: Record<string, unknown>) {
 function attachmentKey(args: Record<string, unknown>) {
   return `terminal:${JSON.stringify(args.session)}`;
 }
+
+export const convertFileSrc = (path: string, protocol: string): string => tauriConvertFileSrc(path, protocol);
 
 export function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const call = isDesktop ? tauriInvoke<T>(cmd, args) : remoteInvoke(cmd, args);

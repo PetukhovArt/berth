@@ -128,6 +128,10 @@ onBeforeUnmount(() => {
   align-items: center;
 }
 
+:root[data-vr-viewport='phone'] .dock :deep(.dockview-theme-light) {
+  --dv-group-view-background-color: transparent;
+}
+
 .dock :deep(.dockview-theme-light) {
   color-scheme: inherit;
   --dv-group-view-background-color: var(--vr-color-surface);

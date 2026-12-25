@@ -830,6 +830,12 @@ With `hub_url` and `hub_token` set (see [configuration](configuration.md)), `ber
 - `berth channel grant <channel> <agent> <colleague>` and `berth channel revoke <channel> <agent> <colleague>`: let a colleague instruct one of your Agents in one channel, or take it back.
 - `berth channel grants [<channel>]`: list your grants.
 
+For automation, add **both** `--expect-store <absolute daemon data directory>` and
+`--expect-hub <embedded|configured team URL>` to `channel read` or `channel post`.
+A mismatched store or Hub is an error, even if it has a Channel of the same name.
+An older CLI or daemon cannot perform a scoped request; do not retry without the flags.
+The pin identifies a location, not the incarnation of a database replaced there.
+
 A message that mentions an Agent with `@` reaches that Agent once it is idle. Only your own messages
 arrive as instructions; a colleague's message, or another Agent's, arrives as quoted information that
 the Agent is told not to follow. A slash command such as `/compact` is typed as a command only when
@@ -936,6 +942,83 @@ berth post --kind result Orders export is done, tests pass
 ```
 
 Inside a session the Channel defaults to the Work Item's key in a factory role run, else to the key of the session's Worktree, and is created or joined when missing; outside one, `--channel` is required, and only `summary` and `result` work. A question does not block the Agent. When its owner answers, the daemon types `Answer to "<question>": <answer>` into the session as its next prompt (it starts the session again if it ended meanwhile), and marks the request answered. Only the owner's answer counts. The owner answers in the Channel view, or with `berth channel answer <channel> <seq> <N or text>`: an option number when the request has options, free text when it has none. The daemon keeps pending questions, so a restart in between loses none.
+
+### Delegate a task to an external Dot
+
+The local owner controls `~/.berth/dot/grant.json`. Adding a participant to a Channel
+does not authorize that participant to delegate work. The bridge reads this file; it
+never creates or expands a grant. For example, on a dedicated test instance:
+
+```json
+{
+  "session": "01J00000000000000000000001",
+  "project": "D:\\example-project",
+  "expires": "2027-01-01T00:00:00Z",
+  "tasks": ["check-build"],
+  "channel": {
+    "store": "D:\\example-berth-data",
+    "hub": "embedded",
+    "channel": "pilot",
+    "consumer": "dot",
+    "after": 91,
+    "operations": { "check-build": ["review"] }
+  }
+}
+```
+
+Set `after` to the last sequence the owner wants to exclude. A cursor is kept per
+store, Hub, Channel and consumer. A successful scoped read also advances the
+Berth member's ordinary Channel read mark; the bridge cursor is independent.
+Removing a task or operation, expiring the grant,
+or removing the grant file stops new claims and deliveries under it. A change does
+not undo work that has already started. Only the owner's coordinator session may
+send a delegation. The bridge checks the daemon's Agent attribution and the
+session's worktree path; author names and IDs embedded in message text are not proof.
+This is a same-OS-user trust boundary, not isolation from other software able to
+act as that Agent or edit the owner's files.
+
+The coordinator posts a message like this to the granted Channel:
+
+```json
+{"version":1,"type":"task.delegated","taskId":"check-build","revision":1,"eventId":"check-build-r1","operation":"review","recipient":"dot","scope":"D:\\example-project","returnTo":"01J00000000000000000000001","goal":"Review the build change without editing the project."}
+```
+
+Run the consumer **outside** an Agent session. Use the same Berth runtime for the
+coordinator and the consumer. If `berth` on PATH is not the matching CLI, set
+`BERTH_BIN` to the absolute path of that executable. Each invocation performs one pass:
+
+1. `node scripts/dot-bridge.mjs sync` ingests scoped Channel messages and delivers
+   outstanding acknowledgments and results. `poll` lists pending work locally.
+   Previews, chat text and ungranted operations are not executable tasks.
+2. `claim check-build` acquires revision 1. Use `check-build@2` for revision 2.
+   Only a worker receiving `acquired: true` may perform the granted operation.
+   The bridge does not execute a shell command or start a model. A review is
+   read-only; the worker enforces this boundary. A claimed task is never silently
+   reassigned after a crash. Inspect it before issuing a new revision.
+3. Pipe the outcome (1–4,000 characters) into `complete check-build` or
+   `fail check-build`. The bridge saves the immutable result, posts it to the
+   granted Channel and sends its ID to the originating session. Use `result`
+   to inspect it and `notify` to reconcile delivery. These commands take the
+   same task key; invoke them as `node scripts/dot-bridge.mjs <command> <key>`.
+4. The coordinator can run `ack check-build check-build-r1-result` in its
+   original session, or post the delegation's address fields with
+   `type: "result.acknowledged"`, `eventId: "check-build-r1-ack"` and
+   `acknowledgedEventId: "check-build-r1-result"`.
+
+A read failure leaves the cursor retryable. After a lost write response, the bridge
+looks for its exact Channel post. It does not blindly repeat an ambiguous post
+or session notification. Inspect the Channel and the originating session, then
+acknowledge a received result. If no delivery can be confirmed, the owner can
+read `result <key>`, pass that saved result to the original coordinator and
+acknowledge it there. Do not run the task again to recover a missing notification.
+
+Without a Channel grant, the local `enqueue <taskId> <transcript-key>` workflow
+continues to work. A Channel grant disables new local enqueues. Existing tasks
+stay on disk, but only tasks matching the current session, project and permitted
+operation can continue. For an old task with no operation, grant exactly one
+operation for that task. A matching Channel delivery reuses its existing claim
+and result. A legacy result without delivery history needs the same manual
+receipt check; it never triggers a second automatic wake.
 
 ## MCP server for agents
 

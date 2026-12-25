@@ -43,7 +43,7 @@ async function restore() {
       <span class="time">{{ formatTime(checkpoint.created_at * 1000) }}</span>
     </span>
     <span class="dot" aria-hidden="true">·</span>
-    <VButton :label="t('chat.restore')" link size="small" data-testid="chat-checkpoint-restore" @click="open" />
+    <VButton class="vr-touch-target" :label="t('chat.restore')" link size="small" data-testid="chat-checkpoint-restore" @click="open" />
     <VDialog v-model:visible="confirming" modal :header="t('chat.restoreTitle', { place: place || t('chat.checkpointWorktree') })" :style="{ width: '480px', maxWidth: '95vw' }" :draggable="false">
       <div class="confirm" data-testid="chat-checkpoint-confirm">
         <p class="text">{{ t('chat.restoreBody', { agent: agentLabel }) }}</p>

@@ -20,6 +20,7 @@ mod factory_setup;
 pub mod files;
 mod git_step;
 mod history_projects;
+pub mod html_preview;
 pub mod hub_sign_in;
 pub use berth_core::host_text;
 mod claude_profiles;

@@ -27,10 +27,24 @@ const folderOf = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).at
 const branchOf = (branch: string | null, path: string) => !branch || branch === 'HEAD' ? folderOf(path) : branch;
 
 export function projectResumeRows(projectId: string, entities: Entities, orphans: readonly OrphanedSession[], external: Iterable<ExternalSession>): ResumeRow[] {
+  const ownerProjectBySession = new Map<string, { projectId: string; archived: boolean }>();
+  for (const agent of entities.agents.values()) {
+    if (!agent.session_id) continue;
+    const worktree = entities.worktrees.get(agent.worktree_id);
+    if (!worktree) continue;
+    const existing = ownerProjectBySession.get(agent.session_id);
+    if (!existing || (existing.archived && !agent.archived)) {
+      ownerProjectBySession.set(agent.session_id, { projectId: worktree.project_id, archived: agent.archived });
+    }
+  }
+  const ownedElsewhere = (sessionId: string) => {
+    const owner = ownerProjectBySession.get(sessionId);
+    return !!owner && owner.projectId !== projectId;
+  };
   const rows = new Map<string, ResumeRow>();
   const externalByKey = new Map<string, ExternalSession>();
   for (const session of external) {
-    if (!session.id) continue;
+    if (!session.id || ownedElsewhere(session.id)) continue;
     const placement = placeExternal(session.cwd, entities);
     if (placement.kind === 'loose' || placement.projectId !== projectId) continue;
     const key = keyOf(session.harness, session.id);
@@ -44,7 +58,7 @@ export function projectResumeRows(projectId: string, entities: Entities, orphans
     }
   }
   for (const item of orphans) {
-    if (item.project_id !== projectId || !isHarness(item.kind)) continue;
+    if (item.project_id !== projectId || !isHarness(item.kind) || ownedElsewhere(item.session_id)) continue;
     const key = keyOf(item.kind, item.session_id);
     const session = externalByKey.get(key);
     if (session?.running) continue;

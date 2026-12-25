@@ -1,8 +1,10 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, MutexGuard};
 use std::time::Duration;
+use tokio::sync::watch;
 
 use anyhow::{bail, Context, Result};
-use berth_core::{AgentId, SessionRef};
+use berth_core::{AgentId, AgentStatus, SessionRef};
 
 use crate::registry::Daemon;
 use crate::status::HookEvent;
@@ -27,39 +29,82 @@ pub(crate) fn is_turn_end(event: &HookEvent) -> bool {
     }
 }
 
+pub(crate) type PendingEnds = HashMap<AgentId, watch::Sender<bool>>;
+
 impl Daemon {
     pub fn end_self(self: &Arc<Self>, id: &AgentId) -> Result<()> {
+        let mut ends = self.pending_ends.lock().unwrap();
         let agent = self.store.get_agent(id)?.context("agent not found")?;
         if agent.archived {
             bail!("agent is archived");
         }
         if !self.is_alive(&SessionRef::Agent(id.clone())) {
-            return self.end_agent(id);
+            return self.finish_end(id, ends);
         }
-        self.pending_ends.lock().unwrap().insert(id.clone());
-        Ok(())
-    }
-
-    pub fn end_agent(self: &Arc<Self>, id: &AgentId) -> Result<()> {
-        self.pending_ends.lock().unwrap().remove(id);
-        self.kill_session(&SessionRef::Agent(id.clone()));
-        self.store.set_agent_ended(id, true)?;
-        self.broadcast_agent(id)?;
-        Ok(())
-    }
-
-    pub fn complete_pending_end(self: &Arc<Self>, id: &AgentId, event: &HookEvent) {
-        if !is_turn_end(event) || !self.pending_ends.lock().unwrap().remove(id) {
-            return;
+        if ends.contains_key(id) {
+            return Ok(());
         }
-        let daemon = self.clone();
+        let (sender, mut turn) = watch::channel(self.turn_done(id, agent.status));
+        ends.insert(id.clone(), sender);
+        let daemon = Arc::downgrade(self);
         let id = id.clone();
         tokio::spawn(async move {
-            tokio::time::sleep(TRANSCRIPT_GRACE).await;
-            if let Err(e) = daemon.end_agent(&id) {
-                tracing::warn!(agent = %id, error = %e, "end at turn end failed");
+            while turn.wait_for(|done| *done).await.is_ok() {
+                tokio::select! {
+                    changed = turn.changed() => if changed.is_err() { return; },
+                    _ = tokio::time::sleep(TRANSCRIPT_GRACE) => {
+                        let Some(daemon) = daemon.upgrade() else { return };
+                        let ends = daemon.pending_ends.lock().unwrap();
+                        match turn.has_changed() {
+                            Err(_) => return,
+                            Ok(true) => continue,
+                            Ok(false) => {
+                                if let Err(e) = daemon.finish_end(&id, ends) {
+                                    tracing::warn!(agent = %id, error = %e, "end at turn end failed");
+                                }
+                                return;
+                            }
+                        }
+                    }
+                }
             }
         });
+        Ok(())
+    }
+
+    fn turn_done(&self, id: &AgentId, terminal_status: AgentStatus) -> bool {
+        self.acp.turn_open(id).map_or_else(
+            || {
+                matches!(
+                    terminal_status,
+                    AgentStatus::Finished | AgentStatus::Terminated
+                )
+            },
+            |open| !open,
+        )
+    }
+
+    pub(crate) fn update_pending_end(&self, id: &AgentId) {
+        if let Some(turn) = self.pending_ends.lock().unwrap().get(id) {
+            if let Ok(Some(agent)) = self.store.get_agent(id) {
+                let done = self.turn_done(id, agent.status);
+                turn.send_if_modified(|previous| std::mem::replace(previous, done) != done);
+            }
+        }
+    }
+
+    pub fn end_agent(&self, id: &AgentId) -> Result<()> {
+        self.finish_end(id, self.pending_ends.lock().unwrap())
+    }
+
+    fn finish_end(&self, id: &AgentId, mut ends: MutexGuard<'_, PendingEnds>) -> Result<()> {
+        self.store.set_agent_ended(id, true)?;
+        ends.remove(id);
+        self.stop_session_process(&SessionRef::Agent(id.clone()));
+        drop(ends);
+        self.note_session_killed(id);
+        self.broadcast_agent(id)?;
+        Ok(())
     }
 }
 
@@ -73,13 +118,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_stopped_session_ends_at_once_and_a_pending_one_after_its_turn_end() {
+    async fn a_stopped_session_ends_at_once_unless_archived() {
         let daemon = test_daemon();
         seed_projects(&daemon, &["p"]);
         seed_worktree(&daemon, "p", "root", "/berth-test/p", true);
-        seed_agent(&daemon, "a1", "root", None);
         seed_agent(&daemon, "a2", "root", None);
-        let (a1, a2) = (AgentId("a1".into()), AgentId("a2".into()));
+        let a2 = AgentId("a2".into());
 
         daemon.end_self(&a2).unwrap();
         assert!(ended(&daemon, &a2), "a stopped session ends at once");
@@ -89,24 +133,5 @@ mod tests {
         );
         daemon.archive_agent(&a2).unwrap();
         assert!(daemon.end_self(&a2).is_err(), "an archived row is refused");
-
-        daemon.pending_ends.lock().unwrap().insert(a1.clone());
-        daemon.complete_pending_end(
-            &a1,
-            &HookEvent::PostToolUse {
-                tool_name: Some("Bash".into()),
-                subagent_id: None,
-                detail: None,
-            },
-        );
-        assert!(!ended(&daemon, &a1), "a tool hook is not a turn end");
-        daemon.complete_pending_end(&a1, &HookEvent::Stop);
-        assert!(
-            !ended(&daemon, &a1),
-            "the CLI gets time to write its last answer"
-        );
-        tokio::time::sleep(TRANSCRIPT_GRACE + Duration::from_millis(500)).await;
-        assert!(ended(&daemon, &a1));
-        assert!(daemon.pending_ends.lock().unwrap().is_empty());
     }
 }

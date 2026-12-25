@@ -283,5 +283,44 @@
   "overlay": {
     "$type": "color",
     "$value": "rgba(20, 20, 20, 0.28)"
+  },
+  "mobile": {
+    "$type": "color",
+    "canvas": { "$value": "#f4f7fc" },
+    "glow-cyan": { "$value": "rgba(14, 165, 233, 0.13)" },
+    "glow-emerald": { "$value": "rgba(16, 185, 129, 0.11)" },
+    "glow-indigo": { "$value": "rgba(99, 102, 241, 0.12)" },
+    "glow-amber": { "$value": "rgba(245, 158, 11, 0.09)" },
+    "glow-cyan-vivid": { "$value": "rgba(14, 165, 233, 0.24)" },
+    "glow-emerald-vivid": { "$value": "rgba(16, 185, 129, 0.20)" },
+    "glow-indigo-vivid": { "$value": "rgba(99, 102, 241, 0.22)" },
+    "glow-amber-vivid": { "$value": "rgba(245, 158, 11, 0.16)" },
+    "drawer-scrim": { "$value": "rgba(15, 23, 42, 0.04)" },
+    "drawer-veil-start": { "$value": "rgba(246, 248, 252, 0.46)" },
+    "drawer-veil-mid": { "$value": "rgba(246, 248, 252, 0.30)" },
+    "drawer-veil-edge": { "$value": "rgba(246, 248, 252, 0.08)" },
+    "drawer-text": { "$value": "#0f172a" },
+    "sheet-scrim": { "$value": "rgba(15, 23, 42, 0.14)" },
+    "sheet-bg": { "$value": "rgba(255, 255, 255, 0.46)" },
+    "sheet-stroke": { "$value": "rgba(255, 255, 255, 0.72)" },
+    "sheet-highlight": { "$value": "rgba(255, 255, 255, 0.88)" },
+    "sheet-rim-low": { "$value": "rgba(15, 23, 42, 0.06)" },
+    "pill-bg": { "$value": "rgba(255, 255, 255, 0.56)" },
+    "pill-border": { "$value": "rgba(255, 255, 255, 0.78)" },
+    "pill-highlight": { "$value": "rgba(255, 255, 255, 0.92)" },
+    "cta-bg": { "$value": "#2563eb" },
+    "cta-hover": { "$value": "#3b82f6" },
+    "cta-ink": { "$value": "#ffffff" },
+    "bubble-user-start": { "$value": "#2563eb" },
+    "bubble-user-mid": { "$value": "#3b82f6" },
+    "bubble-user-end": { "$value": "#0ea5e9" },
+    "bubble-user-ink": { "$value": "#ffffff" }
+  },
+  "mobile-shadow": {
+    "drawer-text": { "$value": "0 1px 10px rgba(255, 255, 255, 0.72)" },
+    "sheet": { "$value": "0 18px 46px rgba(15, 23, 42, 0.18)" },
+    "pill": { "$value": "0 8px 24px rgba(15, 23, 42, 0.12)" },
+    "cta": { "$value": "0 8px 24px rgba(37, 99, 235, 0.32)" },
+    "bubble-user": { "$value": "0 6px 18px rgba(37, 99, 235, 0.22)" }
   }
 }

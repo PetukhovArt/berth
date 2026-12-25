@@ -341,7 +341,10 @@ pub(crate) fn open_in_editor(
 ) -> io::Result<()> {
     let settings = serde_json::from_str::<serde_json::Value>(&crate::settings::settings_text())
         .unwrap_or_default();
-    if !path.is_file() || settings["app.externalEditor"].as_str() != Some("notepad++") {
+    if !path.is_file()
+        || settings["app.externalEditor"].as_str() != Some("notepad++")
+        || !berth_core::platform::wants_text_editor(path, line)
+    {
         return berth_core::platform::open_path(path);
     }
     let editor = berth_core::platform::resolve_program("notepad++.exe")

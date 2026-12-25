@@ -9,6 +9,8 @@ mod shape;
 mod translator;
 
 pub(super) use antigravity::retains_context_on_reconnect;
+#[cfg(test)]
+pub(super) use translator::{run as run_translator, Frame, Outputs, Translator};
 pub(crate) fn builtin_models(kind: berth_core::AgentKind) -> Vec<options::Model> {
     match kind {
         berth_core::AgentKind::Claude => claude::static_models(),

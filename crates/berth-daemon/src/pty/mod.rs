@@ -64,6 +64,24 @@ pub fn kill_console_hosts_before_exit() {
     host_job::kill_every_host();
 }
 
+#[cfg(windows)]
+pub fn harden_dll_search() {
+    use std::sync::Once;
+    use windows_sys::Win32::System::LibraryLoader::{
+        SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_APPLICATION_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
+    };
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let flags = LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32;
+        if unsafe { SetDefaultDllDirectories(flags) } == 0 {
+            tracing::warn!(
+                error = %std::io::Error::last_os_error(),
+                "SetDefaultDllDirectories failed — bare LoadLibrary calls may search PATH"
+            );
+        }
+    });
+}
+
 /// Broadcast to attached clients (and, later, the status machine).
 #[derive(Clone, Debug)]
 pub enum PtyEvent {
@@ -143,6 +161,8 @@ pub struct SpawnSpec {
 impl PtySession {
     /// Spawn the child in a fresh PTY and start its reader thread + pump task.
     pub fn spawn(sref: SessionRef, spec: SpawnSpec) -> Result<Arc<Self>> {
+        #[cfg(windows)]
+        harden_dll_search();
         let pty_system = native_pty_system();
         #[cfg(windows)]
         let hosts_before = host_job::hosts_before_openpty();
@@ -567,6 +587,61 @@ mod tests {
             text.contains("PTY_RING_MARKER"),
             "child output never reached the ring: {text:?}"
         );
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn openpty_does_not_sideload_conpty_dll_from_path() {
+        use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+
+        let (program, args) = print_child("CONPTY_DLL_GUARD");
+        let session = PtySession::spawn(
+            SessionRef::Agent(AgentId::generate()),
+            SpawnSpec {
+                program,
+                args,
+                cwd: std::env::temp_dir(),
+                env: vec![],
+                scrub_env: Vec::new(),
+                cols: DEFAULT_COLS,
+                rows: DEFAULT_ROWS,
+            },
+        )
+        .unwrap();
+        let mut rx = session.events.subscribe();
+        let exited = tokio::time::timeout(std::time::Duration::from_secs(60), async {
+            loop {
+                match rx.recv().await {
+                    Ok(PtyEvent::Exited { .. }) => break,
+                    Ok(_) => continue,
+                    Err(e) => panic!("event stream ended without Exited: {e}"),
+                }
+            }
+        })
+        .await;
+        let (_, replay) = session.snapshot(None);
+        let text = String::from_utf8_lossy(&replay);
+        assert!(
+            exited.is_ok(),
+            "no Exited within 60s; ring so far: {text:?}"
+        );
+        assert!(
+            text.contains("CONPTY_DLL_GUARD"),
+            "child output never reached the ring: {text:?}"
+        );
+
+        let beside_exe = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.join("conpty.dll").is_file()))
+            .unwrap_or(false);
+        if !beside_exe {
+            let name: Vec<u16> = "conpty.dll\0".encode_utf16().collect();
+            let loaded = unsafe { GetModuleHandleW(name.as_ptr()) };
+            assert!(
+                loaded.is_null(),
+                "conpty.dll was sideloaded from outside the application directory"
+            );
+        }
     }
 
     /// Closing a session must take every process its agent left behind.

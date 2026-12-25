@@ -27,6 +27,7 @@ defineSlots<{
   label?(props: { node: TreeNode<T>; expanded: boolean }): unknown;
   leaf?(props: { node: TreeNode<T>; data: T | undefined; selected: boolean }): unknown;
   rollup?(props: { node: TreeNode<T> }): unknown;
+  heading?(props: { node: TreeNode<T> }): unknown;
   row?(props: { node: TreeNode<T>; row: TreeRow<T> }): unknown;
   badges?(props: { node: TreeNode<T> }): unknown;
   actions?(props: { node: TreeNode<T>; row: TreeRow<T> }): unknown;
@@ -330,6 +331,12 @@ function onKey(event: KeyboardEvent) {
       >
         <i v-for="level in row.depth" :key="level" class="guide" :style="{ '--level': level - 1 }" />
         <slot v-if="row.node.custom" name="row" :node="row.node" :row="row" />
+        <div v-else-if="row.group && row.node.inert" class="group-heading" role="presentation" :data-testid="`tree-${row.node.kind}`">
+          <slot name="heading" :node="row.node">
+            <span class="label vr-truncate">{{ row.node.label }}</span>
+            <span v-if="row.node.count !== undefined" class="count" data-testid="tree-count">{{ row.node.count }}</span>
+          </slot>
+        </div>
         <button v-else class="toggle" :class="{ 'vr-section-toggle': row.group && row.node.kind === 'session-view' }" tabindex="-1" v-tooltip="row.node.title ?? (row.node.kind === 'session-view' ? undefined : row.node.label)" :data-testid="`tree-${row.node.kind}`" @click="onRowClick(row, $event)">
           <span v-if="directory" class="directory-disclosure" aria-hidden="true"><ChevronRight v-if="row.group" :size="14" class="chevron vr-chevron" :data-open="row.expanded" /></span>
           <ChevronRight v-else-if="row.group" :size="14" class="chevron vr-chevron" :data-open="row.expanded" />
@@ -355,7 +362,7 @@ function onKey(event: KeyboardEvent) {
             <span class="label vr-truncate" :data-kind="row.node.kind">{{ row.node.label }}</span>
           </slot>
         </button>
-        <template v-if="!row.node.custom">
+        <template v-if="!row.node.custom && !row.node.inert">
           <span v-if="$slots.badges" class="node-badges"><slot name="badges" :node="row.node" /></span>
           <span v-if="$slots.actions" class="node-actions vr-reveal"><slot name="actions" :node="row.node" :row="row" /></span>
         </template>
@@ -412,6 +419,8 @@ function onKey(event: KeyboardEvent) {
   flex: none;
   align-items: center;
   gap: var(--vr-space-1);
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .node[data-selected='true'] {
@@ -450,10 +459,27 @@ function onKey(event: KeyboardEvent) {
   border: 0;
   border-radius: var(--vr-radius-md);
   cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .toggle.vr-section-toggle {
   --vr-section-start: calc(var(--depth) * var(--indent) + var(--vr-space-2));
+}
+
+.group-heading {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: var(--vr-space-1) var(--vr-space-2) 0;
+  font-size: var(--vr-font-size-xs);
+  font-weight: 600;
+  color: var(--vr-color-text-muted);
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .leaf .toggle {
@@ -575,6 +601,8 @@ function onKey(event: KeyboardEvent) {
   font-size: var(--vr-font-size-xs);
   font-variant-numeric: tabular-nums;
   color: var(--vr-color-text-muted);
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .node-actions {

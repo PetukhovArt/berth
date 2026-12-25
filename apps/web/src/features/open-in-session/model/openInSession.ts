@@ -1,11 +1,11 @@
 import { shallowRef } from 'vue';
-import { acknowledged, createAcpAgent, createAgent, describeError, entitySessionRef, isActive, resolveLaunchChoice, resolveLaunchDefaults, unarchiveAgent, useBerth, useLaunchChoices, worktreesOfProject, type AgentKind, type SessionRef, useSessionDock } from '../../../entities/session';
-import { invoke } from '../../../bridge';
+import { acknowledged, createAcpAgent, describeError, describeLaunchUnavailability, entitySessionRef, isActive, preferredProfileId, resolveLaunchChoice, resolveLaunchDefaults, unarchiveAgent, useBerth, useLaunchChoices, worktreesOfProject, type SessionRef, useSessionDock } from '../../../entities/session';
+import { invoke, isDesktop } from '../../../bridge';
 import type { AiView } from '../../../shared/api/connectors/ai';
 import { forgeChangeRequest, forgeSource, mrFetchSource, useConnectors, type ChangeRequestRef, type ChangeRequestSummary, type FetchedSource } from '../../../shared/api/connectors/api';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
-import { loadedProviders } from '../../../shared/api/providers';
+import { defaultSubscriptionAccountOf, getClaudeProfileStatus, getSubscriptionProfileStatus, isClaudeProfile, isNamedProfile, loadLaunchProviders, profileFamily, refreshClaudeProfile, refreshSubscriptionProfile, type Provider } from '../../../shared/api/providers';
 import { type RepoRef, connectorBase, inspectClone, remotes, type Remote, projectOfRepo, repoRefOf } from '../../../entities/repo';
 import { issueKeyOf } from '../../../entities/jira-issue';
 import { openReview, numberLabel, itemId } from '../../../entities/merge-request';
@@ -23,13 +23,15 @@ export type MrRun = {
   warning: string | null;
   needsProject: RepoRef | null;
   endedChoice: boolean;
+  choice?: EndedChoice;
+  profileId?: string;
+  profileChoices: { label: string; value: string }[] | null;
 };
 
 export type EndedChoice = 'continue' | 'new';
 
 const DESCRIPTION_LIMIT = 1500;
 const NAME_LIMIT = 60;
-const KIND_LABEL: Record<AgentKind, string> = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', opencode: 'OpenCode', grok: 'Grok', antigravity: 'Antigravity', acp: 'ACP' };
 
 class Problem extends Error {}
 
@@ -83,11 +85,25 @@ function fetchProblem(fetched: FetchedSource, branch: string): string {
   }
 }
 
-async function ensureCli(kind: AgentKind) {
-  if (kind === 'grok') return;
+async function ensureCli(provider: Provider) {
+  const { id, name } = provider;
+  if (isNamedProfile(id)) {
+    if (!isDesktop) return;
+    if (isClaudeProfile(id)) {
+      await refreshClaudeProfile(id);
+      const status = getClaudeProfileStatus(id);
+      if (status?.signed_in || status?.gateway_configured) return;
+    } else {
+      await refreshSubscriptionProfile(id);
+      if (getSubscriptionProfileStatus(id)?.signed_in) return;
+    }
+    throw new Problem(t('forge.openSession.errors.cliSignedOut', { kind: name }));
+  }
+  const kind = defaultSubscriptionAccountOf(id);
+  if (!kind || kind === 'grok_build') return;
   const view = await invoke<AiView>('ai_refresh', { kind }).catch(() => null);
-  if (view?.status === 'not_installed') throw new Problem(t('forge.openSession.errors.cliMissing', { kind: KIND_LABEL[kind] }));
-  if (view?.status === 'signed_out') throw new Problem(t('forge.openSession.errors.cliSignedOut', { kind: KIND_LABEL[kind] }));
+  if (view?.status === 'not_installed') throw new Problem(t('forge.openSession.errors.cliMissing', { kind: name }));
+  if (view?.status === 'signed_out') throw new Problem(t('forge.openSession.errors.cliSignedOut', { kind: name }));
 }
 
 async function knownRemotes(repos: readonly string[]): Promise<ReadonlyMap<string, Remote | null>> {
@@ -106,12 +122,12 @@ function openMrSession(session: SessionRef, mr: ChangeRequestRef, title: string)
 export function useOpenInSession() {
   const berth = useBerth();
   const { connectors } = useConnectors();
-  const { values } = useSettings();
+  const { values, launchSettingsReady } = useSettings();
 
-  async function open(item: MrItem, refs: readonly string[] = [], choice?: EndedChoice) {
+  async function open(item: MrItem, refs: readonly string[] = [], choice?: EndedChoice, profileId?: string) {
     const id = itemId(item);
     if (mrRuns.value.get(id)?.busy) return;
-    let run: MrRun = { id, label: `${numberLabel(item)} ${item.title}`, item, refs, busy: true, message: t('forge.openSession.step.project'), error: null, warning: null, needsProject: null, endedChoice: false };
+    let run: MrRun = { id, label: `${numberLabel(item)} ${item.title}`, item, refs, busy: true, message: t('forge.openSession.step.project'), error: null, warning: null, needsProject: null, endedChoice: false, choice, profileId, profileChoices: null };
     const update = (patch: Partial<MrRun>) => {
       run = { ...run, ...patch };
       put(run);
@@ -162,22 +178,36 @@ export function useOpenInSession() {
         return;
       }
       let session: SessionRef;
-      if (live) session = { Agent: live.id };
-      else if (ended && mode === 'continue') {
+      if (live && !profileId) session = { Agent: live.id };
+      else if (ended && mode === 'continue' && !profileId) {
         update({ message: t('forge.openSession.step.resume', { name: ended.name }) });
         await unarchiveAgent(ended.id);
         session = { Agent: ended.id };
       } else {
-        const rows = await loadedProviders();
-        const resolved = resolveLaunchChoice(values.value['sessions.default_kind'], rows);
-        const chat = resolved.mode === 'chat' ? resolved.provider : null;
-        const legacy = resolved.mode === 'chat' && resolved.legacy;
-        const kind: AgentKind = resolved.nativeKind;
-        const target = legacy ? null : chat?.id ?? kind;
-        const { knownEffortsFor } = useLaunchChoices(target);
-        const { model, effort } = resolveLaunchDefaults({ mode: 'session', kind: target, settings: values.value }, { effortsForModel: knownEffortsFor });
-        update({ message: t('forge.openSession.step.agent', { kind: chat?.name ?? KIND_LABEL[kind] }) });
-        if (!legacy) await ensureCli(kind);
+        if (!launchSettingsReady.value) throw new Problem(t('agents.newSession.launchSettingsUnavailable'));
+        const settings = values.value;
+        const preferred = profileId ?? preferredProfileId(settings);
+        const { providers, selectableProviders } = await loadLaunchProviders(berth.entities.value.worktrees.get(here)?.path ?? project.repo_path);
+        const resolved = resolveLaunchChoice(preferred, providers, selectableProviders);
+        const profileChoices = selectableProviders.filter(({ found }) => found !== false).map(({ id, name }) => ({ label: name, value: id }));
+        if (resolved.mode === 'unavailable') {
+          update({ busy: false, message: '', error: describeLaunchUnavailability(resolved), profileChoices, choice: 'new' });
+          return;
+        }
+        const provider = resolved.provider;
+        update({ message: t('forge.openSession.step.agent', { kind: provider.name }), profileChoices, choice: 'new' });
+        try {
+          await ensureCli(provider);
+        } catch (e) {
+          update({ busy: false, message: '', error: describeError(e), profileChoices, choice: 'new' });
+          return;
+        }
+        if (!launchSettingsReady.value || (!profileId && preferred !== preferredProfileId(values.value))) {
+          update({ busy: false, message: '', error: t('agents.newSession.launchSettingsUnavailable'), profileChoices, choice: 'new' });
+          return;
+        }
+        const { knownEffortsFor } = useLaunchChoices(provider.id, profileFamily(provider.id));
+        const { model, effort } = resolveLaunchDefaults({ mode: 'session', kind: provider.id, settings: values.value }, { effortsForModel: knownEffortsFor });
         const template = values.value['sessions.mrPrompt'].trim() || t('forge.openSession.prompt');
         const prompt = composeMrPrompt(template, {
           url: request.url,
@@ -189,20 +219,7 @@ export function useOpenInSession() {
           author: authorOf(request),
         });
         const name = run.label.length > NAME_LIMIT ? `${run.label.slice(0, NAME_LIMIT - 1).trimEnd()}…` : run.label;
-        const created = entitySessionRef(
-          chat
-            ? await createAcpAgent(here, name, chat.id, false, { model, effort, startingPrompt: prompt })
-            : await createAgent({
-                worktree: here,
-                name,
-                kind,
-                model,
-                effort,
-                autoTitle: false,
-                startingPrompt: prompt,
-                backend: 'chat',
-              }),
-        );
+        const created = entitySessionRef(await createAcpAgent(here, name, provider.id, false, { model, effort, startingPrompt: prompt }));
         if (!created) throw new Problem(t('forge.openSession.errors.failed', { detail: 'CreateAgent' }));
         session = created;
       }

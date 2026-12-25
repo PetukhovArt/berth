@@ -2,7 +2,6 @@
 import { onBeforeUnmount, useTemplateRef, watch } from 'vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { useDock } from '../../../shared/model/dock';
-import { WorkspaceSwitcher } from '../../../features/manage-workspace';
 
 const { t } = useI18n();
 defineProps<{ ready: boolean }>();
@@ -28,16 +27,21 @@ function endSwipe(event: TouchEvent) {
   if (dx > 60 && dx > 2 * Math.abs(end.clientY - start.clientY)) drawerOpen.value = false;
 }
 
+function onEscape(event: KeyboardEvent) {
+  if (document.querySelector('.p-dialog-mask')) return;
+  event.stopPropagation();
+  event.preventDefault();
+  drawerOpen.value = false;
+}
+
 </script>
 
 <template>
-  <div class="mobile-nav-shade" :inert="!drawerOpen" @keydown.esc.stop.prevent="drawerOpen = false" @click.self="drawerOpen = false">
+  <div class="mobile-nav-shade" :inert="!drawerOpen" @keydown.esc="onEscape" @click.self="drawerOpen = false">
+    <div class="mobile-nav-veil" aria-hidden="true" />
     <section id="phone-navigation" ref="drawer" class="phone-drawer" role="dialog" aria-modal="true" :aria-label="t('mobile.navLabel')" tabindex="-1" data-testid="mobile-drawer"
       @touchstart.passive="swipe = $event.touches.length === 1 ? $event.touches[0] : undefined" @touchend.passive="endSwipe">
-      <template v-if="ready">
-        <WorkspaceSwitcher in-drawer />
-        <slot />
-      </template>
+      <slot v-if="ready" />
     </section>
   </div>
 </template>
@@ -47,47 +51,80 @@ function endSwipe(event: TouchEvent) {
   position: absolute;
   inset: 0;
   z-index: 100;
-  contain: strict;
-  background: var(--vr-overlay);
+  overflow: hidden;
+  background: var(--vr-mobile-scrim);
   transition: opacity var(--vr-motion-overlay-in) var(--vr-motion-ease-standard);
 }
-.mobile-nav-shade[inert] { opacity: 0; pointer-events: none; transition-duration: var(--vr-motion-overlay-out); }
-.mobile-nav-shade[inert] .phone-drawer { transform: translateX(-100%); transition-duration: var(--vr-motion-overlay-out); }
+.mobile-nav-shade[inert] {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: var(--vr-motion-overlay-out);
+}
+.mobile-nav-veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--vr-mobile-drawer-veil-start) 0%, var(--vr-mobile-drawer-veil-mid) 72%, var(--vr-mobile-drawer-veil-edge) 88%, transparent 100%);
+  -webkit-backdrop-filter: blur(26px) saturate(140%);
+  backdrop-filter: blur(26px) saturate(140%);
+  -webkit-mask-image: linear-gradient(90deg, var(--vr-color-text) 0%, var(--vr-color-text) 74%, color-mix(in srgb, var(--vr-color-text) 55%, transparent) 87%, transparent 99%);
+  mask-image: linear-gradient(90deg, var(--vr-color-text) 0%, var(--vr-color-text) 74%, color-mix(in srgb, var(--vr-color-text) 55%, transparent) 87%, transparent 99%);
+}
 .phone-drawer {
   --vr-size-row-touch: var(--vr-size-touch);
   --vr-size-icon-touch: var(--vr-size-touch);
   --vr-row-min: var(--vr-size-touch);
   --vr-size-control: var(--vr-size-touch);
   --vr-size-row: var(--vr-size-touch);
+  --vr-color-text: var(--vr-mobile-drawer-text);
+  position: relative;
+  z-index: 1;
   box-sizing: border-box;
-  width: min(89vw, 400px);
+  width: clamp(284px, 84vw, 344px);
   height: 100%;
-  border-radius: 0 30px 30px 0;
-  border-inline-end: 1px solid var(--vr-color-border-strong);
-  box-shadow: 8px 0 36px var(--vr-overlay);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
   outline: none;
-  background: var(--vr-color-surface);
-  transition: transform var(--vr-motion-overlay-in) var(--vr-motion-ease-emphasized);
+  background: transparent;
+  color: var(--vr-mobile-drawer-text);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  opacity: 1;
+  transform: translateX(0);
+  transition: opacity var(--vr-motion-overlay-in) var(--vr-motion-ease-standard), transform var(--vr-motion-slow) var(--vr-motion-ease-emphasized);
   overflow: hidden;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  gap: var(--vr-space-2);
-  padding: 12px 12px calc(var(--vr-safe-bottom) + 12px);
+  gap: var(--vr-space-1);
+  padding: max(var(--vr-space-2), var(--vr-safe-top)) var(--vr-space-3) 0;
   font-family: var(--vr-font-family);
 }
-@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+.mobile-nav-shade[inert] .phone-drawer {
+  opacity: 0;
+  transform: translateX(-20px);
+  transition-duration: var(--vr-motion-overlay-out);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .mobile-nav-veil {
+    display: none;
+  }
   .phone-drawer {
-    background:
-      linear-gradient(145deg, var(--vr-phone-control), transparent 32%, transparent 76%, var(--vr-phone-control)),
-      color-mix(in srgb, var(--vr-color-surface) 48%, transparent);
-    -webkit-backdrop-filter: blur(15px) saturate(175%);
-    backdrop-filter: blur(15px) saturate(175%);
+    --vr-color-text: inherit;
+    background: var(--vr-color-surface);
+    color: inherit;
+    border-inline-end: 1px solid var(--vr-color-border-strong);
   }
 }
 :global(.vr-reduce-motion .mobile-nav-shade),
-:global(.vr-reduce-motion .mobile-nav-shade .phone-drawer) { transition-property: none; }
+:global(.vr-reduce-motion .mobile-nav-shade .phone-drawer) {
+  transition-property: none;
+}
 @media (prefers-reduced-motion: reduce) {
-  .mobile-nav-shade, .phone-drawer { transition-property: none; }
+  .mobile-nav-shade,
+  .phone-drawer {
+    transition-property: none;
+  }
 }
 </style>

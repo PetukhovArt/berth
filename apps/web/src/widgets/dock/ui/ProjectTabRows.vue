@@ -6,7 +6,7 @@ import { t, compareText } from '../../../shared/lib/i18n/i18n';
 import { useSessionDock, useBerth, worktreesOfProject, placeExternal, useExternalSessions } from '../../../entities/session';
 import { startCreate } from '../../../features/new-session';
 import DockTab from './DockTab.vue';
-import { FILE_PANEL_PREFIX, isFilePanel } from '../../../shared/lib/markdownFiles';
+import { filePanelPath, isFilePanel } from '../../../shared/lib/markdownFiles';
 import { vTooltip, VIconButton } from '../../../shared/ui/kit';
 
 const props = defineProps<{ api: DockviewApi | null }>();
@@ -48,7 +48,7 @@ function projectIdOf(panel: IDockviewPanel): string | undefined {
     const placement = placeExternal(conversation.cwd, entities);
     return placement.kind === 'loose' ? undefined : placement.projectId;
   }
-  if (isFilePanel(panel.id)) return entities.worktrees.get(dock.worktreeOfFile(panel.id.slice(FILE_PANEL_PREFIX.length))?.id ?? '')?.project_id;
+  if (isFilePanel(panel.id)) return entities.worktrees.get(dock.worktreeOfFile(filePanelPath(panel.id))?.id ?? '')?.project_id;
   return undefined;
 }
 

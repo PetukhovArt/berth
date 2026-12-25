@@ -5,7 +5,7 @@ import type { DockviewPanelApi } from 'dockview-vue';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import { attachSession, detachSession, resizeSession, PlanStrip, sendInput, sessionId, useLinkedPlan, type SessionEvent, type SessionRef } from '../../../entities/session';
+import { attachSession, detachSession, resizeSession, PlanStrip, sendInput, sessionId, useLinkedPlan, useSessionDock, type SessionEvent, type SessionRef } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { openUrl } from '../../../bridge';
 import { hostPlatform } from '../../../shared/lib/platform';
@@ -23,6 +23,7 @@ const host = useTemplateRef<HTMLDivElement>('host');
 const plan = useLinkedPlan(() => props.session);
 const { values } = useSettings();
 const released = shallowRef(true);
+let createdInputFocus = useSessionDock().createdInputFocus(props.panel?.id);
 
 const ESC = '\x1b';
 const SHIFT_ENTER = `${ESC}\r`;
@@ -231,7 +232,10 @@ function build(element: HTMLElement, session: SessionRef, overflow: () => void):
     }
   };
   const attached = detached.then(() => attachSession(session, term.cols, term.rows, onEvent));
-  term.focus();
+  if (createdInputFocus) {
+    createdInputFocus(() => term.focus());
+    createdInputFocus = undefined;
+  } else if (props.panel?.isActive !== false) term.focus();
 
   return {
     show: () => {

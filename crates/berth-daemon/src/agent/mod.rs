@@ -187,6 +187,24 @@ pub fn transcripts(kind: AgentKind) -> bool {
     history(kind).is_some_and(|h| h.transcripts)
 }
 
+pub fn profile_holds_session(kind: AgentKind, home: &Path, session_id: &str) -> bool {
+    match kind {
+        AgentKind::Claude => {
+            crate::orphans::find_transcript_under(&home.join("projects"), session_id).is_some()
+        }
+        AgentKind::Grok => std::fs::read_dir(home.join("sessions")).is_ok_and(|folders| {
+            folders
+                .flatten()
+                .any(|folder| folder.path().join(session_id).is_dir())
+        }),
+        AgentKind::Antigravity => {
+            let data = berth_core::cli_profiles::antigravity_data_dir(home);
+            antigravity::session::find_in(&data, session_id).is_some()
+        }
+        _ => false,
+    }
+}
+
 fn no_role(_: &str) -> Vec<String> {
     Vec::new()
 }

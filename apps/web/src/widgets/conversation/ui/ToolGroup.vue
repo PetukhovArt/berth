@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { ChevronDown, ChevronRight } from '../../../shared/ui/icons';
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue';
+import { ChevronDown, ChevronRight, ChevronUp } from '../../../shared/ui/icons';
 import { VRowButton, vTooltip } from '../../../shared/ui/kit';
 import RichContent from '../../../shared/ui/rich-content/RichContent.vue';
 import type { AcpDetailContent } from '../../../entities/session';
@@ -14,6 +14,31 @@ const props = defineProps<{ calls: ToolCall[]; seconds: number | null; root: str
 const emit = defineEmits<{ detailReady: [] }>();
 
 const open = defineModel<boolean>('open', { default: false });
+const groupEl = useTemplateRef<HTMLElement>('group');
+const callsEl = useTemplateRef<HTMLElement>('calls');
+const tall = shallowRef(false);
+
+watch(callsEl, (element, _, onCleanup) => {
+  if (!element) {
+    tall.value = false;
+    return;
+  }
+  const measure = () => {
+    tall.value = element.scrollHeight >= 280;
+  };
+  measure();
+  const observer = new ResizeObserver(measure);
+  observer.observe(element);
+  onCleanup(() => observer.disconnect());
+}, { flush: 'post' });
+
+async function toggleOpen(next: boolean) {
+  open.value = next;
+  if (!next) {
+    await nextTick();
+    groupEl.value?.scrollIntoView({ block: 'nearest' });
+  }
+}
 
 const summary = computed(() => {
   const text = toolCounts(props.calls)
@@ -24,8 +49,8 @@ const summary = computed(() => {
 </script>
 
 <template>
-  <div class="group" :data-open="open" data-testid="chat-tool-group">
-    <VRowButton v-tooltip="t('chat.tools.expand')" class="head" :aria-expanded="open" data-testid="chat-tool-group-toggle" @click="open = !open">
+  <div ref="group" class="group" :data-open="open" data-testid="chat-tool-group">
+    <VRowButton v-tooltip="t('chat.tools.expand')" class="head" :aria-expanded="open" data-testid="chat-tool-group-toggle" @click="toggleOpen(!open)">
       <template #leading>
         <ChevronDown v-if="open" :size="12" />
         <ChevronRight v-else :size="12" />
@@ -35,7 +60,7 @@ const summary = computed(() => {
         <span class="time">{{ durationLabel(seconds) }}</span>
       </template>
     </VRowButton>
-    <ol v-if="open" class="calls" data-testid="chat-tool-calls">
+    <ol v-if="open" ref="calls" class="calls" data-testid="chat-tool-calls">
       <li v-for="call in calls" :key="call.message.key" class="call" :data-category="call.category" :data-message-key="call.message.key" data-testid="chat-tool-call">
         <div class="row">
           <span class="name">{{ call.message.tool }}</span>
@@ -52,24 +77,44 @@ const summary = computed(() => {
         </template>
       </li>
     </ol>
+    <VRowButton v-if="open && tall" class="collapse-foot" data-testid="chat-tool-group-collapse" @click="toggleOpen(false)">
+      <template #leading>
+        <ChevronUp :size="12" />
+      </template>
+      <span>{{ t('chat.tools.collapse') }}</span>
+    </VRowButton>
   </div>
 </template>
 
 <style scoped>
 .group {
-  overflow: hidden;
+  overflow: clip;
   background: var(--vr-color-surface);
   border: 1px solid var(--vr-color-border);
   border-radius: var(--vr-radius-lg);
 }
 
-.head {
+.head,
+.collapse-foot {
   gap: var(--vr-space-2);
   min-height: max(36px, var(--vr-row-min));
   padding-block: 0;
   padding-inline: var(--vr-space-3);
   color: var(--vr-color-text-muted);
   border-radius: 0;
+}
+
+.group[data-open='true'] > .head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--vr-color-surface);
+  border-bottom: 1px solid var(--vr-color-border);
+}
+
+.collapse-foot {
+  border-top: 1px solid var(--vr-color-border);
+  font-size: var(--vr-font-size-xs);
 }
 
 .time {
@@ -83,7 +128,7 @@ const summary = computed(() => {
   list-style: none;
 }
 
-.call {
+.call + .call {
   border-top: 1px solid var(--vr-color-border);
 }
 

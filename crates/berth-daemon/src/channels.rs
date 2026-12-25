@@ -2,10 +2,12 @@ use crate::config::Config;
 use crate::embedded_hub;
 use crate::hub_session::TeamHub;
 use crate::registry::Daemon;
+use crate::rule_hubs::RuleHubs;
 use crate::store::Store;
 use anyhow::{bail, Result};
 use berth_core::{
-    host_text, AgentId, ChannelEvent, ChannelPresent, ChannelSummary, ChannelTouching,
+    host_text, AgentId, ChannelEvent, ChannelOperation, ChannelPresent, ChannelScope,
+    ChannelSummary, ChannelTouching,
 };
 use berth_hub::client::HubClient;
 use berth_hub::{Event, MENTION_TAG};
@@ -74,15 +76,22 @@ impl Own {
 }
 
 pub(crate) fn live_agents(store: &Store) -> Vec<AgentId> {
+    live_agents_in(store, false).unwrap_or_default()
+}
+
+fn live_agents_in(store: &Store, required: bool) -> Result<Vec<AgentId>> {
     let conn = store.conn();
-    let Ok(mut st) = conn.prepare("SELECT id FROM agents WHERE archived = 0") else {
-        return Vec::new();
-    };
-    let ids = st
-        .query_map([], |r| r.get::<_, String>(0))
-        .map(|rows| rows.filter_map(Result::ok).map(AgentId).collect())
-        .unwrap_or_default();
-    ids
+    let mut st = conn.prepare("SELECT id FROM agents WHERE archived = 0")?;
+    let rows = st.query_map([], |r| r.get::<_, String>(0).map(AgentId))?;
+    let mut agents = Vec::new();
+    for row in rows {
+        match row {
+            Ok(id) => agents.push(id),
+            Err(error) if required => return Err(error.into()),
+            Err(_) => {}
+        }
+    }
+    Ok(agents)
 }
 
 pub(crate) async fn own(store: &Store, hub: &HubClient) -> Own {
@@ -91,6 +100,16 @@ pub(crate) async fn own(store: &Store, hub: &HubClient) -> Own {
         Some(team) => format!("{}\n{}", team.url, team.holder),
         None => embedded_hub::KEY.to_string(),
     };
+    own_for(store, hub, key, None).await.unwrap_or_default()
+}
+
+async fn own_for(
+    store: &Store,
+    hub: &HubClient,
+    key: String,
+    verified_member: Option<String>,
+) -> Result<Own> {
+    let strict = verified_member.is_some();
     let cached = HUB_IDS
         .lock()
         .unwrap()
@@ -99,13 +118,21 @@ pub(crate) async fn own(store: &Store, hub: &HubClient) -> Own {
         .map(|ids| (ids.me.clone(), ids.agents.clone()));
     let (me, mut members) = match cached {
         Some(cached) => cached,
-        None => match hub.me().await {
-            Ok(me) => (me.id, HashMap::new()),
-            Err(_) => return Own::default(),
-        },
+        None => (
+            match verified_member {
+                Some(id) => id,
+                None => hub.me().await?.id,
+            },
+            HashMap::new(),
+        ),
+    };
+    let local = if strict {
+        live_agents_in(store, true)?
+    } else {
+        live_agents(store)
     };
     let mut agents = HashMap::new();
-    for agent in live_agents(store) {
+    for agent in local {
         let member = match members.get(&agent) {
             Some(member) => member.clone(),
             None => match hub.agent(agent.as_str()).await {
@@ -113,6 +140,8 @@ pub(crate) async fn own(store: &Store, hub: &HubClient) -> Own {
                     members.insert(agent.clone(), member.clone());
                     member
                 }
+                Err(error) if strict => return Err(error),
+                Ok(_) if strict => bail!("Hub returned no identity for a local Agent"),
                 _ => continue,
             },
         };
@@ -123,7 +152,7 @@ pub(crate) async fn own(store: &Store, hub: &HubClient) -> Own {
         me: me.clone(),
         agents: members,
     });
-    Own { me, agents }
+    Ok(Own { me, agents })
 }
 
 pub(crate) fn mark(event: Event, own: &Own) -> Result<ChannelEvent> {
@@ -180,10 +209,19 @@ pub async fn read_channel(
     agent: &Option<AgentId>,
 ) -> Result<Vec<ChannelEvent>> {
     let hub = hub()?;
-    let member = agent_member(&hub, agent).await?;
-    let events = hub.read(channel, after, member.as_deref()).await?;
+    let events = read_from(&hub, channel, after, agent).await?;
     let own = own(store, &hub).await;
     events.into_iter().map(|e| mark(e, &own)).collect()
+}
+
+async fn read_from(
+    hub: &HubClient,
+    channel: &str,
+    after: i64,
+    agent: &Option<AgentId>,
+) -> Result<Vec<Event>> {
+    let member = agent_member(hub, agent).await?;
+    hub.read(channel, after, member.as_deref()).await
 }
 
 pub async fn post_to_channel(
@@ -193,12 +231,53 @@ pub async fn post_to_channel(
     agent: &Option<AgentId>,
 ) -> Result<ChannelEvent> {
     let hub = hub()?;
-    let member = agent_member(&hub, agent).await?;
+    let event = post_to(&hub, channel, content, agent).await?;
+    mark(event, &own(store, &hub).await)
+}
+
+async fn post_to(
+    hub: &HubClient,
+    channel: &str,
+    content: &str,
+    agent: &Option<AgentId>,
+) -> Result<Event> {
+    let member = agent_member(hub, agent).await?;
     let event = hub.post(channel, content, member.as_deref()).await?;
     if let Some(agent) = agent {
         crate::turn_summary::note_post(agent);
     }
-    mark(event, &own(store, &hub).await)
+    Ok(event)
+}
+
+pub(crate) async fn scoped_channel(
+    store: &Store,
+    hubs: &RuleHubs,
+    scope: &ChannelScope,
+    channel: &str,
+    agent: &Option<AgentId>,
+    operation: ChannelOperation,
+) -> Result<Vec<ChannelEvent>> {
+    if !scope.store.is_absolute()
+        || store.conn().path().and_then(|db| Path::new(db).parent()) != Some(scope.store.as_path())
+        || hubs.team_key().unwrap_or(embedded_hub::KEY) != scope.hub
+    {
+        bail!("Channel scope does not match the active store and Hub");
+    }
+    let hub = match hubs.team() {
+        Some(team) => team?.1,
+        None => hubs.embedded()?,
+    };
+    let verified_member = hub.me().await?.id;
+    if verified_member.is_empty() {
+        bail!("Hub returned no member identity");
+    }
+    let key = format!("scoped\n{}\n{}", hub.url_with_port(), verified_member);
+    let own = own_for(store, hub, key, Some(verified_member)).await?;
+    let events = match operation {
+        ChannelOperation::Read { after } => read_from(hub, channel, after, agent).await?,
+        ChannelOperation::Post { content } => vec![post_to(hub, channel, &content, agent).await?],
+    };
+    events.into_iter().map(|event| mark(event, &own)).collect()
 }
 
 pub async fn post_channel_note(
@@ -269,6 +348,185 @@ mod tests {
     use berth_core::AgentId;
     use berth_hub::Event;
     use std::collections::HashMap;
+
+    #[tokio::test]
+    async fn scoped_posts_and_reads_stay_on_the_granted_store_and_active_hub() {
+        use super::{scoped_channel, RuleHubs, Store};
+        use crate::hub_rules::tests::test_hub;
+        use berth_core::{ChannelOperation, ChannelScope};
+
+        let dir = tempfile::tempdir().unwrap();
+        let other_store = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("berth.db")).unwrap();
+        let (_local, local) = test_hub(dir.path(), "local").await;
+        let (_team, team) = test_hub(dir.path(), "team").await;
+        let key = "SAME-1";
+        for client in [&local, &team] {
+            client.create_channel(key).await.unwrap();
+        }
+        let source = ChannelScope {
+            store: dir.path().to_owned(),
+            hub: "embedded".into(),
+        };
+        let team_source = ChannelScope {
+            hub: team.url_with_port(),
+            ..source.clone()
+        };
+        let switched = RuleHubs {
+            embedded: Ok(local.clone()),
+            team: Some((team_source.hub.clone(), Ok(team.clone()))),
+        };
+        let before = RuleHubs {
+            embedded: Ok(local.clone()),
+            team: None,
+        };
+        let write = |content: &str| ChannelOperation::Post {
+            content: content.into(),
+        };
+        let read = || ChannelOperation::Read { after: 0 };
+        let wrong_store = ChannelScope {
+            store: other_store.path().into(),
+            ..team_source.clone()
+        };
+        for scope in [&source, &wrong_store] {
+            for op in [read(), write("wrong destination")] {
+                let err = scoped_channel(&store, &switched, scope, key, &None, op)
+                    .await
+                    .unwrap_err();
+                assert!(err.to_string().contains("does not match"), "{err}");
+            }
+        }
+        scoped_channel(&store, &before, &source, key, &None, write("local only"))
+            .await
+            .unwrap();
+        scoped_channel(
+            &store,
+            &switched,
+            &team_source,
+            key,
+            &None,
+            write("team only"),
+        )
+        .await
+        .unwrap();
+        for (hubs, scope, client, expected) in [
+            (&before, source, &local, "local only"),
+            (&switched, team_source, &team, "team only"),
+        ] {
+            let events = scoped_channel(&store, hubs, &scope, key, &None, read())
+                .await
+                .unwrap();
+            let own_posts: Vec<_> = events
+                .iter()
+                .filter(|e| e.kind == 1 && e.from_me)
+                .map(|e| e.content.as_str())
+                .collect();
+            assert_eq!(own_posts, [expected]);
+            let messages: Vec<_> = client
+                .read(key, 0, None)
+                .await
+                .unwrap()
+                .into_iter()
+                .filter(|e| e.kind == 1)
+                .map(|e| e.content)
+                .collect();
+            assert_eq!(messages, [expected]);
+        }
+    }
+
+    #[tokio::test]
+    async fn scoped_attribution_failure_retries_without_losing_a_page_or_posting() {
+        use super::{scoped_channel, RuleHubs, Store};
+        use crate::hub_rules::tests::test_hub;
+        use crate::registry::tests::{seed_agent, seed_projects, seed_worktree};
+        use crate::{hooks::HookEnv, registry::Daemon};
+        use berth_core::{ChannelOperation, ChannelScope};
+        use berth_hub::{client::HubClient, AdminChange};
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::open(&dir.path().join("berth.db")).unwrap());
+        let daemon = Daemon::new(
+            store.clone(),
+            HookEnv {
+                port: 0,
+                token: String::new(),
+            },
+        );
+        seed_projects(&daemon, &["p"]);
+        seed_worktree(&daemon, "p", "w", "fixture", true);
+        seed_agent(&daemon, "source-local", "w", None);
+        let (_served, admin) = test_hub(dir.path(), "scope").await;
+        let url = admin.url_with_port();
+        let (member, token) = HubClient::pair(&url, "reader").await.unwrap();
+        let role = |name: &str| AdminChange::SetRole {
+            member: member.clone(),
+            role: name.into(),
+        };
+        admin.admin_change(&role("member")).await.unwrap();
+        let client = HubClient::new(&url, &token).unwrap();
+        let channel = "ATTEST-1";
+        client.create_channel(channel).await.unwrap();
+        for name in ["source-local", "not-a-local-session"] {
+            let author = client.agent(name).await.unwrap();
+            client.post(channel, name, Some(&author)).await.unwrap();
+        }
+        let hubs = RuleHubs {
+            embedded: Ok(client.clone()),
+            team: None,
+        };
+        let scope = ChannelScope {
+            store: dir.path().into(),
+            hub: "embedded".into(),
+        };
+        store
+            .conn()
+            .execute("ALTER TABLE agents RENAME TO agents_for_retry", [])
+            .unwrap();
+        for op in [
+            ChannelOperation::Read { after: 0 },
+            ChannelOperation::Post {
+                content: "must not appear".into(),
+            },
+        ] {
+            let error = scoped_channel(&store, &hubs, &scope, channel, &None, op)
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains("no such table"), "{error}");
+        }
+        store
+            .conn()
+            .execute("ALTER TABLE agents_for_retry RENAME TO agents", [])
+            .unwrap();
+        admin.admin_change(&role("guest")).await.unwrap();
+        assert!(client.read(channel, 0, None).await.is_ok());
+        let read = || ChannelOperation::Read { after: 0 };
+        let error = scoped_channel(&store, &hubs, &scope, channel, &None, read())
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("agents.join"), "{error}");
+        admin.admin_change(&role("member")).await.unwrap();
+        let events = scoped_channel(&store, &hubs, &scope, channel, &None, read())
+            .await
+            .unwrap();
+        let posts: Vec<_> = events
+            .iter()
+            .filter(|e| e.kind == 1)
+            .map(|e| {
+                (
+                    e.content.as_str(),
+                    e.author_agent.as_ref().map(AgentId::as_str),
+                )
+            })
+            .collect();
+        assert_eq!(
+            posts,
+            [
+                ("source-local", Some("source-local")),
+                ("not-a-local-session", None)
+            ]
+        );
+    }
 
     #[test]
     fn marks_this_devices_author_and_agents_by_hub_id_not_by_name() {

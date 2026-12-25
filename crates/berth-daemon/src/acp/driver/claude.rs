@@ -82,6 +82,11 @@ struct CompactRun {
     boundary_seen: bool,
 }
 
+struct ApiError {
+    status: Option<i64>,
+    message: String,
+}
+
 struct ClaudeTranslator {
     command: String,
     extra_args: Vec<String>,
@@ -97,6 +102,7 @@ struct ClaudeTranslator {
     models: Vec<Model>,
     resolved: Option<String>,
     turn: Option<Value>,
+    turn_error: Option<ApiError>,
     compacting: Option<CompactRun>,
     interrupted: bool,
     asked: HashMap<u64, Asked>,
@@ -150,6 +156,7 @@ impl ClaudeTranslator {
             models: options::static_models(),
             resolved: None,
             turn: None,
+            turn_error: None,
             compacting: None,
             interrupted: false,
             asked: HashMap::new(),
@@ -402,6 +409,7 @@ impl ClaudeTranslator {
                 self.ensure_native(out)?;
                 out.send_native(&blocks::user_message(blocks, None))?;
                 self.turn = Some(id);
+                self.turn_error = None;
                 self.interrupted = false;
             }
             STEER => {
@@ -722,6 +730,19 @@ impl ClaudeTranslator {
         }
     }
 
+    fn publish_commands(&self, frame: &Value, out: &mut Outputs) {
+        let commands: Vec<Value> = frame["commands"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|c| json!({"name": c["name"], "description": c["description"]}))
+            .collect();
+        out.update(
+            &self.session,
+            json!({"sessionUpdate": "available_commands_update", "availableCommands": commands}),
+        );
+    }
+
     fn control_response(&mut self, frame: &Value, out: &mut Outputs) {
         let response = &frame["response"];
         let Some(control) = self.controls.remove(text_at(response, "request_id")) else {
@@ -742,16 +763,7 @@ impl ClaudeTranslator {
                         json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
                     );
                 }
-                let commands: Vec<Value> = body["commands"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|c| json!({"name": c["name"], "description": c["description"]}))
-                    .collect();
-                out.update(
-                    &self.session,
-                    json!({"sessionUpdate": "available_commands_update", "availableCommands": commands}),
-                );
+                self.publish_commands(body, out);
             }
             Control::Initialize => {
                 let error = text_at(response, "error");
@@ -820,7 +832,13 @@ impl ClaudeTranslator {
         let Some(id) = self.turn.take() else {
             return;
         };
-        if self.interrupted || text_at(frame, "terminal_reason") == "aborted_streaming" {
+        if let Some(error) = self.turn_error.take() {
+            if let Some(status) = error.status.or_else(|| frame["api_error_status"].as_i64()) {
+                out.fail_with(id, status, &error.message);
+            } else {
+                out.fail(id, &error.message);
+            }
+        } else if self.interrupted || text_at(frame, "terminal_reason") == "aborted_streaming" {
             out.reply(id, json!({"stopReason": "cancelled"}));
         } else if succeeded {
             let stop = match text_at(frame, "stop_reason") {
@@ -895,6 +913,9 @@ impl Translator for ClaudeTranslator {
             "system" => {
                 match text_at(&frame, "subtype") {
                     "init" => self.note_model(text_at(&frame, "model"), out),
+                    "commands_changed" if frame["commands"].is_array() => {
+                        self.publish_commands(&frame, out);
+                    }
                     "status" if text_at(&frame, "status") == "compacting" => {
                         out.update(
                             &self.session,
@@ -923,8 +944,31 @@ impl Translator for ClaudeTranslator {
                 }
                 self.note_mode(text_at(&frame, "permissionMode"), out);
             }
-            "assistant" if frame["is_api_error_message"].as_bool() != Some(true) => {
-                self.assistant(&frame, out);
+            "assistant" => {
+                if ["isApiErrorMessage", "is_api_error_message"]
+                    .iter()
+                    .any(|key| frame[*key].as_bool() == Some(true))
+                {
+                    if self.turn.is_some() && frame["parent_tool_use_id"].is_null() {
+                        let message = frame["message"]["content"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|block| block["text"].as_str())
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        if crate::router::detect::explicit_usage_limit(&message) {
+                            self.turn_error = Some(ApiError {
+                                status: ["apiErrorStatus", "api_error_status"]
+                                    .iter()
+                                    .find_map(|key| frame[*key].as_i64()),
+                                message,
+                            });
+                        }
+                    }
+                } else {
+                    self.assistant(&frame, out);
+                }
             }
             "user" => self.user(&frame, out),
             "control_response" => self.control_response(&frame, out),

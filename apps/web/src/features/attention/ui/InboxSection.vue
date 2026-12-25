@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, shallowRef, useTemplateRef, watch } from 'vue';
-import { ArrowDown, ChevronRight, Ellipsis, MessageSquare } from '../../../shared/ui/icons';
-import { useIsPhone, VBadge, VButton, VContextMenu, VMessage, VRowButton, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { computed, nextTick, onScopeDispose, reactive, shallowRef, useTemplateRef, watch } from 'vue';
+import { ArrowDown, Check, ChevronRight, Ellipsis, Hourglass, MessageSquare, RotateCcw, X } from '../../../shared/ui/icons';
+import { useIsPhone, VBadge, VButton, VCheckbox, VContextMenu, VIconButton, VMenu, VMessage, VRowButton, vTooltip } from '../../../shared/ui/kit';
 import { agentName, allowRequest, answerFeedbackForm, continueAfterLimit, alwaysAllowRequest, ChannelRequestCard, chooseOption, daemonMachineName, denyRequest, describeError, feedbackText, HarnessIcon, isYesNoPermission, offersAlways, openChannel, openQuestionChannel, QuestionForm, restartAgent, StatusIcon, useAction, useHollow, useBerth, useChannelUnread, useOpenQuestions, type OpenQuestion } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { shortAge } from '../../../shared/lib/shortAge';
 import { matchesWords } from '../../../shared/lib/fuzzy';
 import { openFromInbox } from '../model/detour';
-import { inboxCollapsed, openInboxEntry, useVisibleInboxNext, settleInbox, snoozeInbox, useInbox, type InboxEntry } from '../model/inbox';
+import { inboxCollapsed, openInboxEntry, useVisibleInboxNext, settleInbox, settleMany, snoozeInbox, snoozeMany, useInbox, type InboxEntry } from '../model/inbox';
+import { inboxSelected, inboxSelecting, setInboxSelecting } from '../model/inboxSelection';
 
 const { t, formatTime } = useI18n();
 const phone = useIsPhone();
@@ -88,6 +89,216 @@ const groups = computed(() => [
 ].filter(({ entries, questions, channels }) => entries.length || questions.length || channels.length));
 const total = computed(() => shown.value.length + shownQuestions.value.length + shownChannels.value.length);
 const noMatches = computed(() => filtering.value && total.value === 0 && (items.value.length > 0 || questions.value.length > 0));
+const canSelect = computed(() => !phone.value);
+const selectableEntries = computed(() => groups.value.flatMap((group) => group.entries));
+const selectableKeys = computed(() => selectableEntries.value.map((entry) => entry.key));
+const selectedEntries = computed(() => selectableEntries.value.filter((entry) => inboxSelected.value.has(entry.key)));
+const allSelected = computed(() => selectableEntries.value.length > 0 && selectedEntries.value.length === selectableEntries.value.length);
+const anchorKey = shallowRef<string | null>(null);
+const lastShift = shallowRef(false);
+const menuOpen = shallowRef(false);
+const snoozeMenuOpen = shallowRef(false);
+const snoozeMenu = useTemplateRef<InstanceType<typeof VMenu>>('snoozeMenu');
+const UNDO_MS = 8000;
+const undoState = shallowRef<{ message: string; restore: () => void } | null>(null);
+const announcement = shallowRef('');
+let undoTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearUndoTimer() {
+  if (undoTimer !== null) {
+    clearTimeout(undoTimer);
+    undoTimer = null;
+  }
+}
+
+onScopeDispose(clearUndoTimer);
+
+function announce(text: string) {
+  announcement.value = '';
+  void nextTick(() => { announcement.value = text; });
+}
+
+watch(selectableKeys, (next) => {
+  if (inboxSelected.value.size > 0) {
+    const allowed = new Set(next);
+    const pruned = new Set([...inboxSelected.value].filter((key) => allowed.has(key)));
+    if (pruned.size !== inboxSelected.value.size) inboxSelected.value = pruned;
+  }
+  if (next.length === 0 && inboxSelecting.value) setInboxSelecting(false);
+  if (anchorKey.value && !next.includes(anchorKey.value)) anchorKey.value = null;
+});
+
+watch(inboxSelecting, (on) => {
+  if (!on) anchorKey.value = null;
+});
+
+watch(phone, (isPhone) => {
+  if (isPhone && inboxSelecting.value) setInboxSelecting(false);
+});
+
+function toggleSelection(key: string) {
+  if (!canSelect.value) return;
+  if (!inboxSelecting.value) inboxSelecting.value = true;
+  const next = new Set(inboxSelected.value);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  inboxSelected.value = next;
+  anchorKey.value = key;
+}
+
+function selectRange(toKey: string) {
+  if (!canSelect.value) return;
+  const list = selectableKeys.value;
+  const from = anchorKey.value ? list.indexOf(anchorKey.value) : -1;
+  const to = list.indexOf(toKey);
+  if (from === -1 || to === -1) {
+    toggleSelection(toKey);
+    return;
+  }
+  if (!inboxSelecting.value) inboxSelecting.value = true;
+  const next = new Set(inboxSelected.value);
+  const start = Math.min(from, to);
+  const end = Math.max(from, to);
+  for (let i = start; i <= end; i += 1) {
+    const item = list[i];
+    if (item !== undefined) next.add(item);
+  }
+  inboxSelected.value = next;
+}
+
+function selectAllVisible() {
+  if (!canSelect.value || !selectableKeys.value.length) return;
+  inboxSelecting.value = true;
+  inboxSelected.value = new Set(selectableKeys.value);
+}
+
+function clearSelection() {
+  inboxSelected.value = new Set();
+  anchorKey.value = null;
+}
+
+function onRowClick(event: MouseEvent, entry: InboxEntry) {
+  if (canSelect.value && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    toggleSelection(entry.key);
+    return;
+  }
+  if (canSelect.value && event.shiftKey) {
+    event.preventDefault();
+    selectRange(entry.key);
+    return;
+  }
+  if (canSelect.value && inboxSelecting.value) {
+    toggleSelection(entry.key);
+    return;
+  }
+  visit(entry.key);
+}
+
+function onCheckChange(key: string) {
+  if (lastShift.value) {
+    lastShift.value = false;
+    selectRange(key);
+    return;
+  }
+  toggleSelection(key);
+}
+
+function onHitClick(event: MouseEvent, key: string) {
+  if (event.target !== event.currentTarget) return;
+  if (event.shiftKey) selectRange(key);
+  else toggleSelection(key);
+}
+
+function isTextEditable(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest('textarea, select, [contenteditable="true"], [contenteditable=""]')) return true;
+  const input = target.closest('input');
+  return input !== null && input.type !== 'checkbox' && input.type !== 'radio';
+}
+
+function onSectionKeydown(event: KeyboardEvent) {
+  if (!canSelect.value || isTextEditable(event.target)) return;
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && selectableKeys.value.length > 0 && open.value && !props.bodyCollapsed) {
+    event.preventDefault();
+    selectAllVisible();
+    return;
+  }
+  if (event.key === 'Escape' && inboxSelecting.value && !menuOpen.value && !snoozeMenuOpen.value) {
+    event.preventDefault();
+    const activeKey = document.activeElement?.closest<HTMLElement>('[data-inbox-key]')?.dataset.inboxKey;
+    setInboxSelecting(false);
+    if (activeKey && keys.value.includes(activeKey)) void nextTick(() => focusKey(activeKey));
+  }
+}
+
+function nextFocusAfter(removed: ReadonlySet<string>): string | undefined {
+  const list = keys.value;
+  let firstIndex = list.length;
+  for (let i = 0; i < list.length; i += 1) {
+    if (removed.has(list[i]!)) {
+      firstIndex = i;
+      break;
+    }
+  }
+  const remaining = list.filter((key) => !removed.has(key));
+  if (!remaining.length) return undefined;
+  return remaining[Math.min(firstIndex, remaining.length - 1)];
+}
+
+function applyBulk(entries: readonly InboxEntry[], kind: 'settle' | 'snoozeHour' | 'snoozeDay', fromSelection: boolean) {
+  if (!entries.length) return;
+  const removed = new Set(entries.map((entry) => entry.key));
+  const focusTarget = nextFocusAfter(removed);
+  const restore = kind === 'settle' ? settleMany(entries) : snoozeMany(entries, kind === 'snoozeHour' ? HOUR : untilTomorrow());
+  const message = kind === 'settle'
+    ? t('attention.inbox.settledCount', { count: entries.length })
+    : t('attention.inbox.snoozedCount', { count: entries.length });
+  clearUndoTimer();
+  undoState.value = { message, restore };
+  undoTimer = setTimeout(() => {
+    undoState.value = null;
+    undoTimer = null;
+  }, UNDO_MS);
+  announce(message);
+  if (fromSelection) setInboxSelecting(false);
+  else if (inboxSelected.value.size > 0) {
+    const remaining = new Set([...inboxSelected.value].filter((key) => !removed.has(key)));
+    inboxSelected.value = remaining;
+  }
+  void nextTick(() => focusKey(focusTarget));
+}
+
+function undoBulk() {
+  const current = undoState.value;
+  if (!current) return;
+  const previousKeys = new Set(keys.value);
+  clearUndoTimer();
+  undoState.value = null;
+  current.restore();
+  announce(t('attention.inbox.undone'));
+  void nextTick(() => {
+    const restoredKey = keys.value.find((key) => !previousKeys.has(key)) ?? keys.value[0];
+    if (restoredKey) focusKey(restoredKey);
+    else document.querySelector<HTMLElement>('[data-testid="inbox-select-toggle"]')?.focus({ preventScroll: true });
+  });
+}
+
+defineExpose({ handleKeydown: onSectionKeydown });
+
+function dismissUndo() {
+  clearUndoTimer();
+  undoState.value = null;
+}
+
+const snoozeMenuItems = computed(() => [
+  { key: 'snooze-hour', label: t('attention.inbox.snoozeHour'), testid: 'inbox-bulk-snooze-hour', command: () => applyBulk(selectedEntries.value, 'snoozeHour', true) },
+  { key: 'snooze-day', label: t('attention.inbox.snoozeDay'), testid: 'inbox-bulk-snooze-day', command: () => applyBulk(selectedEntries.value, 'snoozeDay', true) },
+]);
+
+function toggleSnoozeMenu(event: Event) {
+  snoozeMenu.value?.toggle(event);
+}
 const root = useTemplateRef<HTMLElement>('root');
 const cursor = shallowRef('');
 const opened = shallowRef('');
@@ -231,6 +442,7 @@ function rowMenu(event: KeyboardEvent, entry: InboxEntry) {
 }
 
 function menuClosed() {
+  menuOpen.value = false;
   const key = target.value?.key;
   if (key && keys.value.includes(key)) void nextTick(() => focusKey(key));
 }
@@ -258,12 +470,14 @@ function resetTime(until: number | undefined): string {
 
 function showMenu(event: MouseEvent, entry: InboxEntry) {
   target.value = entry;
+  menuOpen.value = true;
   menu.value?.show(event);
 }
 </script>
 
 <template>
-  <section v-if="standalone || total > 0 || noMatches" ref="root" class="inbox" :class="{ 'pinned-inbox': pinned }" data-testid="inbox">
+  <section v-if="standalone || total > 0 || noMatches || undoState" ref="root" class="inbox" :class="{ 'pinned-inbox': pinned }" data-testid="inbox" @keydown="onSectionKeydown">
+    <span class="sr-only" role="status" aria-live="polite" data-testid="inbox-live">{{ announcement }}</span>
     <div v-if="!standalone || asOf" class="head vr-wide-only">
       <div v-if="pinned" v-show="!standalone" class="toggle pinned">
         <span class="title">{{ t('attention.inbox.title') }}</span>
@@ -277,15 +491,79 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
       <VIconButton v-if="!standalone && pinned && total && !bodyCollapsed" :label="t('attention.inbox.next')" data-testid="inbox-next" @click="nextItem"><template #icon><ArrowDown :size="14" /></template></VIconButton>
       <span v-if="asOf" class="as-of" data-testid="inbox-as-of">{{ asOf }}</span>
     </div>
+    <Transition name="inbox-bar" mode="out-in">
+      <div v-if="canSelect && selectedEntries.length > 0 && open && !bodyCollapsed" key="bulk" class="bulk-bar" role="toolbar" :aria-label="t('attention.inbox.actions')" data-testid="inbox-bulk-bar">
+        <div class="bulk-meta">
+          <span class="bulk-count" data-testid="inbox-selected-count">{{ t('attention.inbox.selectedCount', { count: selectedEntries.length }) }}</span>
+          <div class="bulk-links">
+            <VButton v-if="!allSelected" text size="small" severity="secondary" class="bulk-link" :label="t('attention.inbox.selectAll')" data-testid="inbox-select-all" @click="selectAllVisible" />
+            <VButton text size="small" severity="secondary" class="bulk-link" :label="t('attention.inbox.clearSelection')" data-testid="inbox-clear-selection" @click="clearSelection" />
+          </div>
+        </div>
+        <div class="bulk-actions">
+          <VButton size="small" :label="t('attention.inbox.settle')" data-testid="inbox-bulk-settle" @click="applyBulk(selectedEntries, 'settle', true)">
+            <template #icon><Check :size="14" /></template>
+          </VButton>
+          <VButton size="small" severity="secondary" :label="t('attention.inbox.snooze')" aria-haspopup="menu" :aria-expanded="snoozeMenuOpen" data-testid="inbox-bulk-snooze" @click="toggleSnoozeMenu">
+            <template #icon><Hourglass :size="14" /></template>
+          </VButton>
+        </div>
+      </div>
+      <div v-else-if="undoState" key="undo" class="undo-bar" data-testid="inbox-undo-bar">
+        <span class="undo-text">{{ undoState.message }}</span>
+        <VButton text size="small" class="undo-action" :label="t('attention.inbox.undo')" data-testid="inbox-undo" @click="undoBulk">
+          <template #icon><RotateCcw :size="13" /></template>
+        </VButton>
+        <VIconButton class="undo-close" :label="t('attention.dismiss')" @click="dismissUndo">
+          <template #icon><X :size="13" /></template>
+        </VIconButton>
+      </div>
+    </Transition>
     <p v-if="standalone && !total && !noMatches" class="calm" role="status" data-testid="inbox-empty">{{ t('attention.inbox.nothing') }}</p>
     <p v-else-if="open && !bodyCollapsed && noMatches" class="calm" data-testid="inbox-empty">{{ t('attention.inbox.noMatches') }}</p>
     <div v-if="open && !bodyCollapsed && total" class="items" data-testid="inbox-items" @keydown="move">
       <div v-for="group in groups" :key="group.kind" class="group" :data-testid="`inbox-${group.kind}`">
-      <h3 class="group-heading">{{ t(`attention.inbox.${group.kind}`) }}</h3>
-      <div v-for="entry in group.entries" :key="entry.key" :data-inbox-key="entry.key" class="item vr-reveal-host" data-testid="inbox-item" :data-kind="entry.kind" :data-hollow="!!hollow" :data-session-id="entry.node?.id">
-        <VRowButton v-tooltip="{ value: [entry.state.name, entry.place].filter(Boolean).join(' · '), showDelay: 1000 }" class="row" align="start" :tabindex="tabKey === entry.key ? 0 : -1" @focus="cursor = entry.key" @click="visit(entry.key)" @contextmenu.prevent="showMenu($event, entry)" @keydown="rowMenu($event, entry)">
+      <div class="group-head">
+        <h3 class="group-heading">{{ t(`attention.inbox.${group.kind}`) }}</h3>
+        <VButton
+          v-if="canSelect && group.kind === 'unread' && group.entries.length > 0"
+          text
+          size="small"
+          severity="secondary"
+          class="settle-all"
+          :label="t('attention.inbox.settleAll')"
+          data-testid="inbox-settle-all"
+          @click="applyBulk(group.entries, 'settle', false)"
+        />
+      </div>
+      <div
+        v-for="entry in group.entries"
+        :key="entry.key"
+        :data-inbox-key="entry.key"
+        class="item vr-reveal-host"
+        :class="{ selecting: canSelect && inboxSelecting }"
+        :data-selected="canSelect && inboxSelected.has(entry.key) ? 'true' : undefined"
+        data-testid="inbox-item"
+        :data-kind="entry.kind"
+        :data-hollow="!!hollow"
+        :data-session-id="entry.node?.id"
+      >
+        <span
+          v-if="canSelect && inboxSelecting"
+          class="select-hit"
+          @mousedown.capture="lastShift = $event.shiftKey"
+          @click.stop="onHitClick($event, entry.key)"
+        >
+          <VCheckbox
+            :model-value="inboxSelected.has(entry.key)"
+            :aria-label="entry.state.name"
+            data-testid="inbox-item-checkbox"
+            @update:model-value="onCheckChange(entry.key)"
+          />
+        </span>
+        <VRowButton v-tooltip="{ value: [entry.state.name, entry.place].filter(Boolean).join(' · '), showDelay: 1000 }" class="row" align="start" :tabindex="tabKey === entry.key ? 0 : -1" :aria-selected="canSelect && inboxSelecting ? inboxSelected.has(entry.key) : undefined" @focus="cursor = entry.key" @click="onRowClick($event, entry)" @contextmenu.prevent="showMenu($event, entry)" @keydown="rowMenu($event, entry)">
           <template #leading>
-            <HarnessIcon v-if="provider(entry)" class="status-lead" :harness="provider(entry)!" :size="14" />
+            <HarnessIcon v-if="provider(entry)" class="status-lead" :harness="provider(entry)!" :size="phone ? 16 : 14" />
             <StatusIcon v-else class="status-lead" :status="entry.state.status" :unseen="entry.state.unseen" />
           </template>
           <span class="body">
@@ -293,17 +571,25 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
               <span class="name"><span v-if="hasContext(entry)" class="context-label">{{ t('attention.inbox.agent') }} </span><span data-testid="inbox-item-title">{{ entry.state.name }}</span></span>
               <span class="age">{{ age(entry.since) }}</span>
             </span>
-            <span class="reason vr-truncate"><span class="kind">{{ reason(entry) }}</span></span>
-            <span v-if="entry.place && !hasContext(entry)" class="place">{{ entry.place }}</span>
+            <span v-if="phone && !hasContext(entry)" class="meta-line vr-truncate">
+              <span v-if="entry.kind !== 'unseen'" class="kind">{{ reason(entry) }}</span>
+              <template v-if="entry.kind !== 'unseen' && entry.place"> · </template>
+              <span v-if="entry.place" class="place-inline">{{ entry.place }}</span>
+              <span v-else-if="entry.kind === 'unseen'" class="kind">{{ reason(entry) }}</span>
+            </span>
+            <template v-else>
+              <span class="reason vr-truncate"><span class="kind">{{ reason(entry) }}</span></span>
+              <span v-if="entry.place && !hasContext(entry)" class="place">{{ entry.place }}</span>
+            </template>
           </span>
         </VRowButton>
-        <div v-if="hasContext(entry)" class="card context">
+        <div v-if="hasContext(entry)" class="card context" @click.stop>
           <dl>
             <dt>{{ t('attention.inbox.project') }}</dt><dd>{{ entry.place || t('attention.inbox.unknown') }}</dd>
             <dt>{{ t('attention.inbox.machine') }}</dt><dd>{{ machine || t('attention.inbox.unknown') }}</dd>
           </dl>
         </div>
-        <div v-if="requestOf(entry)" class="card" data-testid="inbox-request">
+        <div v-if="requestOf(entry)" class="card" data-testid="inbox-request" @click.stop>
           <p class="request-text">{{ feedbackText(requestOf(entry)!) }}</p>
           <code v-if="requestOf(entry)?.detail" class="detail">{{ requestOf(entry)?.detail }}</code>
           <QuestionForm
@@ -330,7 +616,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
           </template>
           <VMessage v-if="answerError(entry)" severity="error" role="alert" data-testid="inbox-answer-error">{{ t('attention.inbox.answerFailed') }} {{ answerError(entry) }}</VMessage>
         </div>
-        <div v-else-if="entry.kind === 'crashed' && agentRef(entry)" class="card" data-testid="inbox-crashed">
+        <div v-else-if="entry.kind === 'crashed' && agentRef(entry)" class="card" data-testid="inbox-crashed" @click.stop>
           <code class="detail" data-testid="inbox-crashed-detail">{{ t('attention.inbox.crashedDetail') }}</code>
           <div class="actions">
             <VButton v-tooltip="t('attention.inbox.resumeTitle')" class="action" :size="phone ? undefined : 'small'" :label="t('attention.inbox.resume')" :disabled="!!hollow || resuming.busy.value" data-testid="inbox-resume" @click="resume(entry)" />
@@ -338,7 +624,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
           </div>
           <VMessage v-if="resumeFailed === entry.key && resuming.error.value" severity="error" data-testid="inbox-resume-error">{{ resuming.error.value }}</VMessage>
         </div>
-        <div v-else-if="limitReset(entry) && agentRef(entry)" class="card" data-testid="inbox-limit-reset">
+        <div v-else-if="limitReset(entry) && agentRef(entry)" class="card" data-testid="inbox-limit-reset" @click.stop>
           <div class="actions">
             <VButton v-tooltip="t('attention.inbox.continueNowTitle')" :class="{ action: phone }" :size="phone ? undefined : 'small'" :severity="phone ? undefined : 'secondary'" :text="!phone" :label="t('attention.inbox.continueNow')" :disabled="continuing.busy.value" data-testid="inbox-continue-now" @click="continueNow(entry)" />
           </div>
@@ -350,7 +636,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
       </div>
       <div v-for="question in group.questions" :key="questionKey(question)" :data-inbox-key="questionKey(question)" class="item" data-testid="inbox-question" data-kind="question">
         <VRowButton v-tooltip="question.channel" class="row" align="start" :tabindex="tabKey === questionKey(question) ? 0 : -1" @focus="cursor = questionKey(question)" @click="visit(questionKey(question))">
-          <template #leading><HarnessIcon v-if="questionProvider(question)" :harness="questionProvider(question)!" :size="14" /><MessageSquare v-else :size="14" class="channel-icon" /></template>
+          <template #leading><HarnessIcon v-if="questionProvider(question)" :harness="questionProvider(question)!" :size="phone ? 16 : 14" /><MessageSquare v-else :size="phone ? 16 : 14" class="channel-icon" /></template>
           <span class="body">
             <span class="line">
               <span class="name">{{ asker(question) }}</span>
@@ -363,7 +649,7 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
       </div>
       <div v-for="channel in group.channels" :key="channel.key" :data-inbox-key="channelKey(channel.key)" class="item" data-testid="inbox-channel" data-kind="channel">
         <VRowButton v-tooltip="channel.key" class="row" align="start" :tabindex="tabKey === channelKey(channel.key) ? 0 : -1" @focus="cursor = channelKey(channel.key)" @click="visit(channelKey(channel.key))">
-          <template #leading><MessageSquare :size="14" class="channel-icon" /></template>
+          <template #leading><MessageSquare :size="phone ? 16 : 14" class="channel-icon" /></template>
           <span class="body">
             <span class="line">
               <span class="name"># {{ channel.key }}</span>
@@ -374,11 +660,12 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
       </div>
       </div>
     </div>
-    <VContextMenu ref="menu" :model="menuItems" @hide="menuClosed">
+    <VContextMenu ref="menu" :model="menuItems" @show="menuOpen = true" @hide="menuClosed">
       <template #item="{ item, props: itemProps }">
         <a v-bind="itemProps.action" :data-testid="`inbox-menu-${item.key}`">{{ item.label }}</a>
       </template>
     </VContextMenu>
+    <VMenu ref="snoozeMenu" :model="snoozeMenuItems" :label="t('attention.inbox.snooze')" @show="snoozeMenuOpen = true" @hide="snoozeMenuOpen = false" />
   </section>
 </template>
 
@@ -448,16 +735,195 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
   border-block-start: 1px solid var(--vr-color-border);
 }
 
+.group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--vr-space-2);
+  padding-inline-end: var(--vr-space-1);
+}
+
 .group-heading {
   margin: 0;
+  min-width: 0;
   padding: var(--vr-space-2);
   font-size: var(--vr-font-size-xs);
   font-weight: 600;
   color: var(--vr-color-text-muted);
 }
 
+.settle-all {
+  flex: none;
+  font-size: var(--vr-font-size-xs);
+  padding: 2px var(--vr-space-2);
+  margin-inline-start: auto;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.bulk-bar,
+.undo-bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  flex: none;
+  gap: var(--vr-space-2);
+  margin: 0 0 var(--vr-space-1);
+  padding: var(--vr-space-2);
+  background: var(--vr-color-surface-raised);
+  border: 1px solid var(--vr-color-border);
+  border-top: 0;
+  border-radius: 0 0 var(--vr-radius-md) var(--vr-radius-md);
+  box-shadow: 0 -6px 0 var(--vr-color-surface), var(--vr-shadow-card);
+}
+
+.bulk-bar {
+  flex-direction: column;
+}
+
+.bulk-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vr-space-1) var(--vr-space-2);
+  min-width: 0;
+}
+
+.bulk-count {
+  font-size: var(--vr-font-size-xs);
+  font-weight: 600;
+  color: var(--vr-color-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bulk-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vr-space-1);
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.bulk-link {
+  padding: 2px var(--vr-space-1);
+  font-size: var(--vr-font-size-xs);
+}
+
+.bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vr-space-2);
+}
+
+.undo-bar {
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--vr-space-1) var(--vr-space-1) var(--vr-space-1) var(--vr-space-2);
+}
+
+.undo-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--vr-font-size-xs);
+  font-weight: 500;
+  color: var(--vr-color-text);
+}
+
+.undo-action {
+  flex: none;
+  padding: 2px var(--vr-space-2);
+  font-size: var(--vr-font-size-xs);
+}
+
+.undo-close {
+  flex: none;
+}
+
+.inbox-bar-enter-active {
+  transition: opacity var(--vr-motion-base) var(--vr-motion-ease-standard), transform var(--vr-motion-base) var(--vr-motion-ease-standard);
+}
+
+.inbox-bar-leave-active {
+  transition: opacity var(--vr-motion-fast) var(--vr-motion-ease-accelerate), transform var(--vr-motion-fast) var(--vr-motion-ease-accelerate);
+}
+
+.inbox-bar-enter-from,
+.inbox-bar-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
 .item {
   position: relative;
+}
+
+.item.selecting {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-items: start;
+  border-radius: var(--vr-radius-md);
+}
+
+.item.selecting[data-selected='true'] {
+  background: var(--vr-color-nav-active);
+}
+
+.item.selecting > .select-hit {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  margin-top: 2px;
+  cursor: pointer;
+}
+
+.item.selecting > .row {
+  grid-column: 2;
+  grid-row: 1;
+  padding-inline-start: var(--vr-space-1);
+}
+
+.item.selecting > .card,
+.item.selecting > .inline-request {
+  grid-column: 2;
+  padding-inline-start: var(--vr-space-1);
+}
+
+.item.selecting > .more {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .item.selecting {
+    grid-template-columns: var(--vr-size-touch) minmax(0, 1fr);
+  }
+
+  .item.selecting > .select-hit {
+    min-width: var(--vr-size-touch);
+    min-height: var(--vr-size-touch);
+    margin-top: 0;
+  }
 }
 
 .channel-icon {
@@ -486,6 +952,10 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.context-label {
+  margin-inline-end: 0.35em;
 }
 
 .pinned-inbox .name,
@@ -636,59 +1106,118 @@ function showMenu(event: MouseEvent, entry: InboxEntry) {
   min-height: var(--vr-size-touch);
 }
 
-:root[data-vr-viewport='phone'] .item {
-  margin-bottom: var(--vr-space-2);
-  background: var(--vr-color-surface);
-  border: 1px solid var(--vr-color-border);
-  border-radius: var(--vr-radius-lg);
+:root[data-vr-viewport='phone'] .group + .group {
+  margin-block-start: var(--vr-space-2);
+  border-block-start: 0;
 }
 
-:root[data-vr-viewport='phone'] .item .name {
-  font-size: var(--vr-font-size-title);
-  font-weight: 600;
-}
-
-:root[data-vr-viewport='phone'] .item .reason {
-  font-size: var(--vr-font-size-label);
-}
-
-:root[data-vr-viewport='phone'] .item[data-kind='needs_feedback'],
-:root[data-vr-viewport='phone'] .item[data-kind='question'] {
-  border-color: var(--vr-status-feedback);
+:root[data-vr-viewport='phone'] .group-heading {
+  padding: var(--vr-space-2) var(--vr-space-2) var(--vr-space-1);
+  font-size: var(--vr-font-size-xs);
+  font-weight: 500;
+  color: var(--vr-color-text-muted);
 }
 
 :root[data-vr-viewport='phone'] .item {
+  display: block;
+  margin-bottom: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--vr-radius-2xl);
+}
+
+:root[data-vr-viewport='phone'] .item:has(.card) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
+  margin-block: var(--vr-space-1) var(--vr-space-2);
+  background: color-mix(in srgb, var(--vr-color-text) 5%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vr-color-text) 10%, transparent);
+  border-radius: var(--vr-radius-2xl);
+}
+
+:root[data-vr-viewport='phone'] .item:has(.card)[data-kind='needs_feedback'],
+:root[data-vr-viewport='phone'] .item:has(.card)[data-kind='question'] {
+  border-color: color-mix(in srgb, var(--vr-status-feedback) 55%, transparent);
 }
 
 :root[data-vr-viewport='phone'] .item > .row {
+  gap: var(--vr-space-2);
+  min-height: var(--vr-size-touch);
+  padding-block: var(--vr-space-2);
+  padding-inline: var(--vr-space-2);
+  border-radius: var(--vr-radius-2xl);
+}
+
+:root[data-vr-viewport='phone'] .item:not(:has(.card)):has(> .more) > .row {
+  align-items: center;
+  padding-inline-end: 44px;
+}
+
+:root[data-vr-viewport='phone'] .item:not(:has(.card)) .status-lead,
+:root[data-vr-viewport='phone'] .item:not(:has(.card)) .channel-icon {
+  margin-top: 0;
+}
+
+:root[data-vr-viewport='phone'] .item .body {
+  gap: 2px;
+}
+
+:root[data-vr-viewport='phone'] .item .line {
+  align-items: baseline;
+}
+
+:root[data-vr-viewport='phone'] .item .name {
+  font-size: var(--vr-font-size-label);
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+:root[data-vr-viewport='phone'] .item .age {
+  font-size: var(--vr-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--vr-color-text-muted);
+}
+
+:root[data-vr-viewport='phone'] .item .meta-line,
+:root[data-vr-viewport='phone'] .item .reason {
+  font-size: var(--vr-font-size-xs);
+  line-height: 1.3;
+  color: var(--vr-color-text-muted);
+}
+
+:root[data-vr-viewport='phone'] .item:has(.card) > .row {
   grid-column: 1 / -1;
   grid-row: 1;
 }
 
-:root[data-vr-viewport='phone'] .item > .card {
+:root[data-vr-viewport='phone'] .item:has(.card) > .card {
   grid-column: 1;
   grid-row: 2;
-}
-
-:root[data-vr-viewport='phone'] .more {
-  position: static;
-  grid-column: 2;
-  grid-row: 2;
-  margin: 0 var(--vr-space-2) var(--vr-space-2) 0;
-  opacity: 1;
-}
-
-:root[data-vr-viewport='phone'] .item:not(:has(.card)) > .row {
-  grid-column: 1;
 }
 
 :root[data-vr-viewport='phone'] .item:not(:has(.card)) > .more {
-  grid-row: 1;
-  align-self: center;
-  margin-bottom: 0;
+  position: absolute;
+  top: 50%;
+  inset-inline-end: 0;
+  transform: translateY(-50%);
+  width: var(--vr-size-touch);
+  height: var(--vr-size-touch);
+  margin: 0;
+  color: var(--vr-color-text-muted);
+  opacity: 1;
+}
+
+:root[data-vr-viewport='phone'] .item:has(.card) > .more {
+  position: static;
+  grid-column: 2;
+  grid-row: 2;
+  width: var(--vr-size-touch);
+  height: var(--vr-size-touch);
+  margin: 0 var(--vr-space-1) var(--vr-space-1) 0;
+  color: var(--vr-color-text-muted);
+  opacity: 1;
 }
 
 :root[data-vr-viewport='phone'] .item:hover .age,

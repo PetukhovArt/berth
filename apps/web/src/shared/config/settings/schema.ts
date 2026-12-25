@@ -18,6 +18,7 @@ const DEFAULT_AGENT_KIND_OPTIONS = [
 export type DefaultAgentKind = (typeof DEFAULT_AGENT_KIND_OPTIONS)[number]['value'];
 export type AgentKindDefault = Readonly<{ model?: string; effort?: string }>;
 type AgentKindDefaults = Readonly<Partial<Record<DefaultAgentKind, AgentKindDefault>>>;
+type ProfileDefaults = Readonly<Partial<Record<string, AgentKindDefault>>>;
 
 type Base = {
   readonly label: MessageKey;
@@ -35,7 +36,8 @@ type StringDef = Base & { readonly type: 'string'; readonly default: string; rea
 type EnumDef = Base & { readonly type: 'enum'; readonly default: string; readonly options: readonly Option[] };
 type MapDef = Base & { readonly type: 'map'; readonly default: Readonly<Record<string, string>>; readonly placeholder?: MessageKey };
 type AgentKindDefaultsDef = Base & { readonly type: 'agent-kind-defaults'; readonly default: AgentKindDefaults };
-export type SettingDef = BooleanDef | NumberDef | StringDef | EnumDef | MapDef | AgentKindDefaultsDef;
+type ProfileDefaultsDef = Base & { readonly type: 'profile-defaults'; readonly default: ProfileDefaults };
+export type SettingDef = BooleanDef | NumberDef | StringDef | EnumDef | MapDef | AgentKindDefaultsDef | ProfileDefaultsDef;
 
 export const CATEGORY_GROUPS = [
   { id: 'workspace', label: 'settings.group.workspace' },
@@ -91,6 +93,21 @@ export const SETTINGS = {
     options: [
       { value: 'en', label: 'common.language.en' },
       { value: 'ru', label: 'common.language.ru' },
+    ],
+  },
+  'ui.time_format': {
+    type: 'enum',
+    default: 'system',
+    label: 'settings.def.timeFormat.label',
+    description: 'settings.def.timeFormat.description',
+    category: 'app',
+    scope: 'client',
+    synonyms: 'time clock 24h 12h am pm iso utc формат время часы',
+    options: [
+      { value: 'system', label: 'settings.def.timeFormat.system' },
+      { value: '24h', label: 'settings.def.timeFormat.h24' },
+      { value: '12h', label: 'settings.def.timeFormat.h12' },
+      { value: 'iso_utc', label: 'settings.def.timeFormat.isoUtc' },
     ],
   },
   'ui.font_size': {
@@ -150,6 +167,20 @@ export const SETTINGS = {
     scope: 'client',
     synonyms: 'motion transitions reduce анимация движение',
   },
+  'ui.mobile_gradient': {
+    type: 'enum',
+    default: 'soft',
+    label: 'settings.def.mobileGradient.label',
+    description: 'settings.def.mobileGradient.description',
+    category: 'appearance',
+    scope: 'client',
+    synonyms: 'gradient glow background mobile blur градиент фон свечение мобильный',
+    options: [
+      { value: 'soft', label: 'settings.def.mobileGradient.soft' },
+      { value: 'vivid', label: 'settings.def.mobileGradient.vivid' },
+      { value: 'off', label: 'settings.def.mobileGradient.off' },
+    ],
+  },
   'ui.statusAnimation': {
     type: 'enum',
     default: 'ripple',
@@ -207,6 +238,19 @@ export const SETTINGS = {
     options: [
       { value: 'system', label: 'settings.def.externalEditor.system' },
       { value: 'notepad++', label: 'settings.def.externalEditor.notepadPlusPlus' },
+    ],
+  },
+  'app.openLinks': {
+    type: 'enum',
+    default: 'berth',
+    label: 'settings.def.openLinks.label',
+    description: 'settings.def.openLinks.description',
+    category: 'app',
+    scope: 'client',
+    synonyms: 'open links markdown html browser viewer system ссылки открывать браузер',
+    options: [
+      { value: 'berth', label: 'settings.def.openLinks.berth' },
+      { value: 'system', label: 'settings.def.openLinks.system' },
     ],
   },
   'notifications.needsFeedback': {
@@ -411,6 +455,22 @@ export const SETTINGS = {
     category: 'terminal',
     scope: 'client',
     synonyms: 'alt macos meta keyboard клавиша',
+  },
+  'sessions.default_profile': {
+    type: 'string',
+    default: '',
+    label: 'settings.providers.defaultProfile',
+    description: 'settings.providers.defaultProfileDescription',
+    category: 'internal',
+    scope: 'agentKind',
+  },
+  'sessions.profile_defaults': {
+    type: 'profile-defaults',
+    default: {},
+    label: 'settings.providers.profileDefaults',
+    description: 'settings.providers.profileDefaultsDescription',
+    category: 'internal',
+    scope: 'agentKind',
   },
   'sessions.default_kind': {
     type: 'enum',
@@ -1001,7 +1061,9 @@ type ValueOf<D> = D extends { type: 'boolean' }
         ? Readonly<Record<string, string>>
         : D extends AgentKindDefaultsDef
           ? AgentKindDefaults
-          : string;
+          : D extends ProfileDefaultsDef
+            ? ProfileDefaults
+            : string;
 export type SettingValues = { [K in SettingKey]: ValueOf<(typeof SETTINGS)[K]> };
 
 export const SETTING_KEYS = Object.keys(SETTINGS) as SettingKey[];
@@ -1028,14 +1090,18 @@ export function checkValue(def: SettingDef, raw: unknown): string | null {
     case 'map':
       return typeof raw === 'object' && raw !== null && !Array.isArray(raw) && Object.values(raw).every((value) => typeof value === 'string') ? null : tr('settings.problem.expectedMap');
     case 'agent-kind-defaults':
-      return isRecord(raw) && Object.entries(raw).every(([kind, defaults]) =>
-        isDefaultAgentKind(kind) && isRecord(defaults) && Object.entries(defaults).every(([key, value]) => (key === 'model' || key === 'effort') && typeof value === 'string'),
-      ) ? null : tr('settings.providers.kindDefaultsDescription');
+      return isRecord(raw) && Object.entries(raw).every(([kind, defaults]) => isDefaultAgentKind(kind) && isLaunchDefaults(defaults)) ? null : tr('settings.providers.kindDefaultsDescription');
+    case 'profile-defaults':
+      return isRecord(raw) && Object.entries(raw).every(([id, defaults]) => !!id.trim() && isLaunchDefaults(defaults)) ? null : tr('settings.providers.profileDefaultsDescription');
   }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isLaunchDefaults(value: unknown): boolean {
+  return isRecord(value) && Object.entries(value).every(([key, entry]) => (key === 'model' || key === 'effort') && typeof entry === 'string');
 }
 
 export function coerceValue(def: SettingDef, raw: unknown): SettingValues[SettingKey] | undefined {

@@ -1100,6 +1100,7 @@ fn rpc_req_id(request: &mut ClientRequest) -> Option<&mut u64> {
         | ClientRequest::RestoreCheckpoint { req_id, .. }
         | ClientRequest::ListChannels { req_id }
         | ClientRequest::ListOpenQuestions { req_id }
+        | ClientRequest::ScopedChannel { req_id, .. }
         | ClientRequest::ReadChannel { req_id, .. }
         | ClientRequest::PostToChannel { req_id, .. }
         | ClientRequest::PostEntry { req_id, .. }
@@ -1204,7 +1205,8 @@ async fn handshake() -> Result<(Stream, u32), Failure> {
         Err(Failure::Incompatible(protocol))
             if matches!(
                 protocol,
-                PROFILE_HANDOFF_PROTOCOL_VERSION
+                AGENT_CHANNEL_KEYS_PROTOCOL_VERSION
+                    | PROFILE_HANDOFF_PROTOCOL_VERSION
                     | HISTORY_PROTOCOL_VERSION
                     | LEGACY_PROTOCOL_VERSION
             ) =>

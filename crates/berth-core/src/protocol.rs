@@ -16,7 +16,8 @@ use std::path::PathBuf;
 
 /// Latest version of the daemon socket protocol. The daemon refuses unknown
 /// versions; additive changes can explicitly negotiate a previous version.
-pub const PROTOCOL_VERSION: u32 = AGENT_CHANNEL_KEYS_PROTOCOL_VERSION;
+pub const PROTOCOL_VERSION: u32 = SCOPED_CHANNEL_PROTOCOL_VERSION;
+pub const SCOPED_CHANNEL_PROTOCOL_VERSION: u32 = 117;
 pub const AGENT_CHANNEL_KEYS_PROTOCOL_VERSION: u32 = 116;
 pub const PROFILE_HANDOFF_PROTOCOL_VERSION: u32 = 115;
 pub const HISTORY_PROTOCOL_VERSION: u32 = 113;
@@ -1001,6 +1002,25 @@ pub enum ClientRequest {
         req_id: u64,
         change_json: String,
     },
+    ScopedChannel {
+        req_id: u64,
+        scope: ChannelScope,
+        channel: String,
+        agent: Option<AgentId>,
+        operation: ChannelOperation,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChannelScope {
+    pub store: PathBuf,
+    pub hub: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum ChannelOperation {
+    Read { after: i64 },
+    Post { content: String },
 }
 
 /// The archive mark on an EXTERNAL SESSION, keyed by its agent CLI and that

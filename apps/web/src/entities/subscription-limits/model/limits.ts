@@ -197,3 +197,12 @@ export function useSubscriptionLimits(provider: Readonly<Ref<string | null | und
     return snapshot?.windows.filter(row => expiresAt(row, snapshot) > now) ?? [];
   });
 }
+
+export function useExpiredSubscriptionLimits(provider: Readonly<Ref<string | null | undefined>>) {
+  return computed<readonly LimitWindow[]>(() => {
+    const id = provider.value?.replace(/^acp:/, '') ?? '';
+    const now = clock.value;
+    const snapshot = snapshots.value.get(id);
+    return snapshot?.windows.filter(row => expiresAt(row, snapshot) <= now) ?? [];
+  });
+}

@@ -3,7 +3,7 @@ use crate::{not_found, orphans, registry::Daemon};
 use anyhow::{ensure, Context, Result};
 use berth_core::acp::{AcpItem, AcpItemAt};
 use berth_core::{
-    claude_profiles, claude_store, host_text, paths, AgentId, AgentKind, EntityId, WorktreeId,
+    claude_profiles, claude_store, host_text, paths, AgentId, EntityId, WorktreeId,
 };
 use berth_transcripts::transcript::{read_transcript_file, Harness, Role};
 use serde_json::Value;
@@ -33,12 +33,6 @@ impl Daemon {
             provider.driver == PERSONAL,
             host_text!("daemon.claudeCopyProfilesOnly", "choose a Claude profile")
         );
-        if let Some(dir) = claude_profiles::config_dir(target) {
-            claude_profiles::gateway_settings(&dir).context(host_text!(
-                "daemon.claudeCopyConfigure",
-                "configure the target Claude profile first"
-            ))?;
-        }
         let worktree = self
             .store
             .get_worktree(worktree_id)?
@@ -46,7 +40,7 @@ impl Daemon {
         let mut source = None;
         for id in self.store.agent_ids_by_session_id(session)? {
             if let Some(agent) = self.store.get_agent(&id)? {
-                if agent.kind == AgentKind::Claude {
+                if agent.kind.has_claude_project_history() {
                     source = Some(agent);
                     break;
                 }
@@ -81,7 +75,7 @@ impl Daemon {
             let (project, worktrees) = self.project_with_worktrees(&worktree.project_id)?;
             let found = orphans::list(&self.store, &project, &worktrees, true)?
                 .into_iter()
-                .find(|row| row.session_id == session && row.kind == AgentKind::Claude)
+                .find(|row| row.session_id == session && row.kind.has_claude_project_history())
                 .context(host_text!(
                     "daemon.claudeCopyHistoryMissing",
                     "no Claude history found to copy"
@@ -103,6 +97,12 @@ impl Daemon {
             )
         );
         providers::ensure_git_scope(&config.providers, target, &destination.path)?;
+        if let Some(dir) = claude_profiles::config_dir(target) {
+            claude_profiles::gateway_settings(&dir).context(host_text!(
+                "daemon.claudeCopyConfigure",
+                "configure the target Claude profile first"
+            ))?;
+        }
         let history_missing = || {
             host_text!(
                 "daemon.claudeCopyHistoryMissing",

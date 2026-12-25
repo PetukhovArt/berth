@@ -1,4 +1,4 @@
-import { shallowRef } from 'vue';
+import { computed, shallowRef } from 'vue';
 import { isLegacyChatKind } from '../../api/providers';
 import { createBackend } from '../../lib/config-file/backend';
 import { createFileText } from '../../lib/config-file/fileText';
@@ -18,6 +18,8 @@ const loaded = shallowRef(false);
 const backend = createBackend('settings');
 const file = createFileText(backend, parseText);
 const { text, ioError } = file;
+const launchKeys = new Set(['sessions.default_profile', 'sessions.profile_defaults', 'sessions.default_kind', 'sessions.agent_kind_defaults', 'sessions.default_model', 'sessions.default_effort']);
+const launchSettingsReady = computed(() => loaded.value && !parseError.value && !ioError.value && !issues.value.some((issue) => launchKeys.has(issue.split(':', 1)[0] ?? '')));
 
 function resolve(object: Record<string, unknown>): { values: SettingValues; issues: string[] } {
   const next = defaultValues() as Record<SettingKey, unknown>;
@@ -127,7 +129,7 @@ function saveText(candidate: string): string | null {
   return null;
 }
 
-const api = { loaded, values, text, parseError, issues, ioError, set, setMany, saved: file.saved, reset, isModified, checkText, saveText, openExternal: file.openExternal, canOpenExternal: file.canOpenExternal };
+const api = { loaded, launchSettingsReady, values, text, parseError, issues, ioError, set, setMany, saved: file.saved, reset, isModified, checkText, saveText, openExternal: file.openExternal, canOpenExternal: file.canOpenExternal };
 
 export function useSettings(): typeof api {
   start();

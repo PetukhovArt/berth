@@ -272,15 +272,22 @@ Continue under another Claude profile creates a new session in the same project 
 the original unchanged. Sending a prompt in the copy sends the conversation history to the
 selected profile.
 
-Allowed Git origins in Add profile or Edit profile separates GitHub from GitLab.
-Pick exact GitLab hosts from Connectors, or enter a GitHub owner or organization name
-to allow repositories under `github.com/owner/*`. The current GitHub sign-in is not used
-to match an origin. An empty selection allows every project. Berth reads the checkout
-`origin` remote (including SSH remotes); a missing origin does not match a restricted profile.
-Existing rules for the entire `github.com` host remain valid until narrowed or removed.
-The rule is saved in `providers.claude_profile_git_hosts` by profile ID. It does not
-restrict the default subscription. Named profiles are for local desktop Chat sessions,
-not terminal, team model leases, containers, or remote placement.
+Allowed Git origins in Add profile or Edit profile uses the registered projects' checkout
+`origin` remotes (including SSH) and connector hosts. Search and expand the tree to select
+individual repositories. A group checkbox selects known repositories; Include future
+projects grants the entire namespace. Saved rules for offline projects are retained.
+All projects is explicit and requires confirmation; an empty restricted selection cannot
+be saved as unrestricted. A missing or invalid origin does not match a restricted profile.
+
+Rules are stored in `providers.claude_profile_git_hosts` by profile ID. A bare host such as
+`gitlab.example.com` or `github.com` permits that host; `github.com/owner/*` or
+`gitlab.example.com/group/subgroup/*` permits a namespace; `gitlab.example.com/group/repo`
+permits exactly one repository. Existing host and GitHub owner rules remain valid.
+GitHub paths are case-insensitive; other hosts preserve path case. The default subscription
+is not restricted by named-profile rules. These rules select the account for the Agent's
+primary Project; they are not a filesystem sandbox or a policy for sibling Projects in a
+multi-project Workspace Worktree. Named profile routing is for Chat, not terminal, team
+model leases, containers or remote placement.
 
 ### Separate Codex accounts
 
@@ -588,12 +595,15 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 |---|---|---|---|
 | `theme` | `dark` | Appearance | color scheme: `dark`, `light`, or `system` to follow the OS |
 | `ui.language` | `en` | App | interface language: `en` or `ru` (moved from Appearance) |
+| `ui.time_format` | `system` | App | time display format: `system`, `24h`, `12h`, or `iso_utc` |
 | `ui.font_size` | `14` | Appearance | base size of interface text in pixels, 12 to 20; the terminal has its own |
 | `ui.phone_font_size` | `16` | Appearance | phone interface text size in pixels, 12 to 20 |
 | `chat.phone_zoom` | `100` | Appearance | chat text size as a percentage of the phone interface font, 50 to 200 |
 | `chat.zoom` | `100` | Appearance | chat text size in percent of the interface font, 50 to 200; in the chat, `Ctrl` with the wheel, `mod-=`, `mod--` and `mod-0` change it too |
 | `app.externalEditor` | `system` | App | Windows editor for local links and files opened outside Berth. Choose `notepad++` to open a file at the line and column in its link. |
+| `app.openLinks` | `berth` | App | where local Markdown and HTML links from chats open: `berth` shows them in a Berth panel (HTML loads its sibling styles, scripts and images), `system` sends every local file to the system app or `app.externalEditor`. The phone and remote web clients always use Berth for these files. |
 | `ui.animations` | `true` | Appearance | smooth transitions between views and animated lists |
+| `ui.mobile_gradient` | `soft` | Appearance | ambient background gradient behind mobile chats and frosted drawer: `soft`, `vivid` or `off` (disabled when a custom palette is active) |
 | `ui.statusAnimation` | `ripple` | Appearance | how a session shows its status in the tree and on its tab: `ripple`, `blink` or `row`; needs `ui.animations` |
 | `workbench.tabs` | `scroll` | Appearance | `scroll` keeps one line of tabs per panel that scrolls sideways, `wrap` uses several lines, `projects` one compact line per project |
 | `window.closeToTray` | `false` | App | closing the window hides Berth to the tray instead of quitting |
@@ -605,10 +615,12 @@ daemon's `config.json` too, so it applies to every client of that daemon.
 | `terminal.evictHiddenAfter` | `10` | Terminal | minutes a hidden session tab keeps its terminal; after that it frees it and reconnects with history when shown again. `0` keeps terminals |
 | `terminal.cursor_blink` | `true` | Terminal | blinking cursor |
 | `terminal.option_as_meta` | `true` on macOS, `false` elsewhere | Terminal | on macOS, Option+key sends Esc+key, so Option+B, Option+F and Option+Backspace work by word; off, Option types accented characters |
-| `sessions.default_kind` | `claude` | Agents | default Agent Kind for Chat: `claude`, `codex`, `grok` or `antigravity`. Old `:terminal` suffixes are ignored. A former shell default selects Claude. Changing the Agent Kind in Settings saves any inherited legacy defaults under the previous Agent Kind. |
-| `sessions.agent_kind_defaults` | `{}` | Agents | defaults by Agent Kind, e.g. `{"claude":{"model":"sonnet","effort":"high"}}`. Each field is optional. Empty or omitted fields use the Agent CLI default. Reset clears both fields for that Agent Kind. |
-| `sessions.default_model` | empty | Legacy | model for `sessions.default_kind` when that Agent Kind has no entry in `sessions.agent_kind_defaults` |
-| `sessions.default_effort` | empty | Legacy | effort for `sessions.default_kind` when that Agent Kind has no entry in `sessions.agent_kind_defaults` |
+| `sessions.default_profile` | empty | Agents | stable provider ID of the default Chat profile, including named accounts. Empty uses the legacy `sessions.default_kind` built-in ID. If the selected profile is unavailable or restricted, choose an eligible profile; Berth does not silently select a different account. |
+| `sessions.profile_defaults` | `{}` | Agents | model and effort overrides by exact provider ID, e.g. `{"claude":{"model":"sonnet","effort":"high"}}`. Fields may be omitted to inherit the profile's own defaults. An explicit empty object resets an ID and shadows legacy defaults. |
+| `sessions.default_kind` | `claude` | Legacy | built-in default when `sessions.default_profile` is unset. Old terminal suffixes and shell defaults are normalized. |
+| `sessions.agent_kind_defaults` | `{}` | Legacy | read only for the corresponding built-in ID when no explicit profile defaults exist; named accounts do not inherit another account's settings. |
+| `sessions.default_model` | empty | Legacy | model for the legacy built-in ID when it has neither profile defaults nor an Agent Kind entry. |
+| `sessions.default_effort` | empty | Legacy | effort for the legacy built-in ID when it has neither profile defaults nor an Agent Kind entry. |
 | `sessions.focusMode` | `true` | Sessions | hide model thinking in chat and show responses, questions and compact tool summaries; toggle anytime with `/focus` or `chat.toggleFocus` |
 | `sessions.first_view` | `chat` | Sessions | open the current agent backend or its `channel` when available. Legacy `agent` and `terminal` values select the current backend. |
 | `sessions.mrPrompt` | empty | Sessions | first prompt of a session opened from a merge request, with `{url}`, `{title}`, `{description}`, `{branch}`, `{target}`, `{issue}` and `{author}`; empty uses the built-in prompt in the interface language |

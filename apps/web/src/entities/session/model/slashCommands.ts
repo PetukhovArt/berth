@@ -1,11 +1,12 @@
 import { invoke } from '../../../bridge';
 import { t } from '../../../shared/lib/i18n/i18n';
-import { acpSessionState } from './berth';
+import type { AcpSessionState } from './berth';
 import type { Harness } from './external';
 
 export type SlashAction = 'reload' | 'diff' | 'mcp' | 'settings' | 'config' | 'skills' | 'plugins' | 'resume' | 'model' | 'effort' | 'mode' | 'usage' | 'focus';
 export type SlashCommand = { name: string; description: string; action?: SlashAction; source?: string };
-export type SlashSource = { harness: Harness; cwd: string } | { acpAgent: string; harness?: Harness | null; cwd?: string | null };
+type HarnessSource = { harness: Harness; cwd: string };
+export type SlashSource = HarnessSource | { acpAgent: string; commands: SlashCommand[]; harness?: Harness | null; cwd?: string | null };
 
 const BUILT_INS = {
   claude: ['add-dir', 'agents', 'clear', 'compact', 'config', 'context', 'cost', 'doctor', 'export', 'help', 'hooks', 'init', 'mcp', 'memory', 'model', 'permissions', 'plugin', 'reload-plugins', 'reload-skills', 'resume', 'review', 'rewind', 'security-review', 'status', 'usage'],
@@ -68,9 +69,8 @@ function dedupeCommands(commands: readonly SlashCommand[]): SlashCommand[] {
   });
 }
 
-async function acpCommands(source: { acpAgent: string }): Promise<SlashCommand[]> {
-  const state = await acpSessionState(source.acpAgent);
-  const mapped: SlashCommand[] = state.commands.map((command) => ({
+export function acpSlashCommands(commands: AcpSessionState['commands']): SlashCommand[] {
+  const mapped: SlashCommand[] = commands.map((command) => ({
     name: command.name,
     description: command.description,
     action: command.action && VALID_ACTIONS.has(command.action) ? (command.action as SlashAction) : undefined,
@@ -79,8 +79,7 @@ async function acpCommands(source: { acpAgent: string }): Promise<SlashCommand[]
   return dedupeCommands([...clientCommands(), ...mapped]);
 }
 
-export async function listSlashCommands(source: SlashSource): Promise<SlashCommand[]> {
-  if ('acpAgent' in source) return acpCommands(source);
+export async function listSlashCommands(source: HarnessSource): Promise<SlashCommand[]> {
   const found = await invoke<SlashCommand[]>('slash_commands', { harness: source.harness, cwd: source.cwd }).catch(() => []);
   return dedupeCommands([...clientCommands(), ...builtIns(source.harness), ...found]);
 }

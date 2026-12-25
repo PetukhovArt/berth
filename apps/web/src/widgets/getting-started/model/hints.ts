@@ -24,6 +24,8 @@ type StoredHints = {
 };
 
 const STORAGE_KEY = 'berth.contextualHints.v1';
+const TOUCH_ONLY_QUERY = '(hover: none) and (pointer: coarse)';
+const touchOnly = shallowRef(false);
 
 const isHintId = (value: unknown): value is HintId => typeof value === 'string' && HINT_IDS.some((id) => id === value);
 
@@ -110,9 +112,10 @@ export function dismissHint(id: HintId): void {
 }
 
 function describeHint(id: HintId): ActiveHint {
+  const key = (actionId: string) => (touchOnly.value ? '' : shortcutLabel(actionId));
   switch (id) {
     case 'worktree': {
-      const shortcut = shortcutLabel('agents.newSession');
+      const shortcut = key('agents.newSession');
       return {
         id,
         title: t('workbench.hints.worktree.title'),
@@ -121,7 +124,7 @@ function describeHint(id: HintId): ActiveHint {
       };
     }
     case 'permission': {
-      const shortcut = shortcutLabel('inbox.nextWaiting');
+      const shortcut = key('inbox.nextWaiting');
       return {
         id,
         title: t('workbench.hints.permission.title'),
@@ -130,7 +133,7 @@ function describeHint(id: HintId): ActiveHint {
       };
     }
     case 'changes': {
-      const shortcut = shortcutLabel('session.view.diff');
+      const shortcut = key('session.view.diff');
       return {
         id,
         title: t('workbench.hints.changes.title'),
@@ -175,6 +178,15 @@ function startHintWatchers(): void {
     };
     window.addEventListener('storage', onStorage);
     onScopeDispose(() => window.removeEventListener('storage', onStorage));
+
+    if (typeof window.matchMedia === 'function') {
+      const touchMedia = window.matchMedia(TOUCH_ONLY_QUERY);
+      const applyTouch = (matches: boolean) => { touchOnly.value = matches; };
+      applyTouch(touchMedia.matches);
+      const onTouchChange = (event: MediaQueryListEvent) => applyTouch(event.matches);
+      touchMedia.addEventListener('change', onTouchChange);
+      onScopeDispose(() => touchMedia.removeEventListener('change', onTouchChange));
+    }
 
     onAcpItem((agent, entry) => {
       if (!('Tool' in entry.item) || entry.item.Tool.diff === null) return;
@@ -273,8 +285,9 @@ function startHintWatchers(): void {
 
 export function useContextualHint() {
   startHintWatchers();
+  const phone = useIsPhone();
   return computed<ActiveHint | null>(() => {
-    if (firstRunActive.value || attentionToasts.value.length > 0) return null;
+    if (firstRunActive.value || phone.value || attentionToasts.value.length > 0) return null;
     const current = activeEligibility?.value;
     if (!current) return null;
     const next = unlocked.value.find((id) => !dismissed.value.has(id) && current[id]);

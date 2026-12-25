@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { Info, X } from '../../../shared/ui/icons';
-import { useIsPhone, VButton, VIconButton } from '../../../shared/ui/kit';
+import { VButton, VIconButton } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { openGettingStarted } from '../model/guide';
 import { dismissHint, useContextualHint } from '../model/hints';
 
 const { t } = useI18n();
-const phone = useIsPhone();
 const hint = useContextualHint();
 
 function preventFocusSteal(event: MouseEvent) {
@@ -20,7 +19,6 @@ function preventFocusSteal(event: MouseEvent) {
       v-if="hint"
       :key="hint.id"
       class="hint"
-      :class="{ phone }"
       role="status"
       aria-live="polite"
       :data-hint="hint.id"
@@ -77,21 +75,6 @@ function preventFocusSteal(event: MouseEvent) {
   box-shadow: var(--vr-shadow-popover);
 }
 
-.hint.phone {
-  inset-block-start: calc(var(--vr-size-row) + var(--vr-space-2));
-  inset-inline-end: var(--vr-space-3);
-  width: calc(100% - 2 * var(--vr-space-3));
-}
-
-.hint.phone .dismiss {
-  min-width: var(--vr-size-touch);
-  min-height: var(--vr-size-touch);
-}
-
-.hint.phone .guide {
-  min-height: var(--vr-size-touch);
-}
-
 .top {
   display: flex;
   align-items: center;
@@ -140,6 +123,10 @@ function preventFocusSteal(event: MouseEvent) {
 
 .guide {
   font-size: var(--vr-font-size-xs);
+}
+
+.guide:is(:hover, :focus-visible) {
+  --p-button-text-secondary-color: var(--vr-color-text);
 }
 
 .hint-enter-active {

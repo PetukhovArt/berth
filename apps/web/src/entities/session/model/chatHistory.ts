@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, shallowRef, triggerRef, watch } from 'vue';
+import { remoteConnection } from '../../../bridge';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { acpHistoryDetail, acpHistoryPage, acpHistorySearch, acpSessionState, describeError, onAcpHistoryGap, onAcpItem, onAcpSession, onAcpTruncated, useBerth, type AcpHistoryPage, type AcpItem, type AcpItemAt, type AcpSessionState } from './berth';
 
@@ -60,6 +61,7 @@ export function useChatHistory(agent: string, visible: () => boolean) {
   let active = true;
   let generation = 0;
   let sessionVersion = 0;
+  let sessionRead: { generation: number; work: Promise<void> } | null = null;
   let syncedEpoch: number | null | undefined;
   let readingEpoch: number | null | undefined;
   let resync = false;
@@ -152,18 +154,35 @@ export function useChatHistory(agent: string, visible: () => boolean) {
     return { ...window, items: merge(window.items, [...patch.values()].filter((row) => (window.readEpoch === undefined || row.epoch == null || window.readEpoch === row.epoch) && row.seq >= min && row.seq <= max)) };
   }
 
+  function readSession(): Promise<void> {
+    const current = generation;
+    if (sessionRead) {
+      if (sessionRead.generation === current) return sessionRead.work;
+      return sessionRead.work.then(() => active && generation === current ? readSession() : undefined);
+    }
+    const version = sessionVersion;
+    const work = acpSessionState(agent).then((value) => {
+      if (active && generation === current && sessionVersion === version) session.value = value;
+    }).catch(() => undefined).finally(() => { sessionRead = null; });
+    sessionRead = { generation: current, work };
+    return work;
+  }
+
+  async function ensureSession() {
+    if (session.value) return;
+    await sessionRead?.work;
+    if (active && !session.value) await readSession();
+  }
+
   async function synchronize() {
     needsSync = false;
     const generationAtStart = generation;
     readingEpoch = berth?.readyEpoch.value;
     const viewAtStart = viewVersion;
-    const sessionAtStart = sessionVersion;
     const wasBrowse = browse.value;
     const patch = new Map<number, Row>();
     patches.add(patch);
-    const state = acpSessionState(agent).then((value) => {
-      if (active && generation === generationAtStart && sessionVersion === sessionAtStart) session.value = value;
-    }).catch(() => undefined);
+    const state = readSession();
     try {
       const next = loading.value || !tail.value.items.length
         ? asWindow(await acpHistoryPage(agent))
@@ -208,12 +227,16 @@ export function useChatHistory(agent: string, visible: () => boolean) {
     else void reload();
   }
 
-  watch([() => berth?.readyEpoch.value, visible], ([epoch, shown], [before, wasShown]) => {
+  watch([() => berth?.readyEpoch.value, () => berth?.connection.value.state, remoteConnection, visible], ([epoch, linkState, remoteState, shown], [before, , , wasShown]) => {
+    if (linkState !== 'connected' || (remoteState && remoteState !== 'connected') || epoch == null) {
+      syncedEpoch = undefined;
+      return;
+    }
     if (shown && !wasShown && needsSync && !syncWork) {
       void reload();
       return;
     }
-    if (epoch == null || epoch === before || epoch === syncedEpoch) return;
+    if (epoch === before || epoch === syncedEpoch) return;
     if (syncWork && readingEpoch == null) {
       readingEpoch = epoch;
       return;
@@ -339,5 +362,5 @@ export function useChatHistory(agent: string, visible: () => boolean) {
     return matches;
   }
 
-  return { items, liveItems, loading, reading, error, pageError, hasOlder, hasNewer, session, change, reload, adjacent, reach, goLatest, detail, search };
+  return { items, liveItems, loading, reading, error, pageError, hasOlder, hasNewer, session, ensureSession, change, reload, adjacent, reach, goLatest, detail, search };
 }

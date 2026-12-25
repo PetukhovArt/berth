@@ -1,7 +1,6 @@
-import { profileFamily } from '../../../shared/api/providers';
 import { isDefaultAgentKind, type AgentKindDefault, type DefaultAgentKind, type SettingValues } from '../../../shared/config/settings/schema';
 
-type Settings = Pick<SettingValues, 'sessions.default_kind' | 'sessions.default_model' | 'sessions.default_effort' | 'sessions.agent_kind_defaults'>;
+type Settings = Pick<SettingValues, 'sessions.default_profile' | 'sessions.profile_defaults' | 'sessions.default_kind' | 'sessions.default_model' | 'sessions.default_effort' | 'sessions.agent_kind_defaults'>;
 type Choices = { model?: string | null; effort?: string | null };
 type LaunchValues = { model: string | null; effort: string | null };
 type FixedMode = 'definition' | 'factory' | 'rule' | 'resume' | 'router';
@@ -19,10 +18,27 @@ type LaunchDefaultsConstraints = {
 
 const optional = (value: string | null | undefined) => value?.trim() || null;
 
-export function agentKindDefaults(settings: Settings, kind: DefaultAgentKind): AgentKindDefault {
+function compatibleEffort(value: string | null | undefined, choices: readonly string[] | null | undefined): string | null {
+  const effort = optional(value);
+  if (!effort || !choices?.length || choices.includes(effort)) return effort;
+  const matches = [...new Set(choices.filter((choice) => choice.toLowerCase() === effort.toLowerCase()))];
+  return matches.length === 1 ? matches[0] ?? null : null;
+}
+
+function agentKindDefaults(settings: Settings, kind: DefaultAgentKind): AgentKindDefault {
   return settings['sessions.agent_kind_defaults'][kind] ?? (kind === settings['sessions.default_kind']
     ? { model: settings['sessions.default_model'], effort: settings['sessions.default_effort'] }
     : {});
+}
+
+export function preferredProfileId(settings: Settings): string {
+  return settings['sessions.default_profile'] || settings['sessions.default_kind'];
+}
+
+export function profileDefaults(settings: Settings, id: string): AgentKindDefault {
+  const profiles = settings['sessions.profile_defaults'];
+  if (Object.hasOwn(profiles, id)) return profiles[id] ?? {};
+  return isDefaultAgentKind(id) ? agentKindDefaults(settings, id) : {};
 }
 
 export function resolveLaunchDefaults(request: LaunchDefaultsRequest, constraints?: LaunchDefaultsConstraints & { allows?: undefined }): ResolvedDefaults;
@@ -36,9 +52,8 @@ export function resolveLaunchDefaults(request: LaunchDefaultsRequest, constraint
 
 function fixedDefaults(request: Extract<LaunchDefaultsRequest, { mode: FixedMode }>, constraints: LaunchDefaultsConstraints): ResolvedDefaults {
   const model = optional(request.values.model);
-  let effort = optional(request.values.effort);
   const efforts = model ? constraints.effortsForModel?.(model) : null;
-  if (effort && efforts?.length && !efforts.includes(effort)) effort = null;
+  const effort = compatibleEffort(request.values.effort, efforts);
   return {
     model,
     effort,
@@ -48,12 +63,13 @@ function fixedDefaults(request: Extract<LaunchDefaultsRequest, { mode: FixedMode
 }
 
 function sessionDefaults(request: Extract<LaunchDefaultsRequest, { mode: 'session' }>, constraints: LaunchDefaultsConstraints): ResolvedDefaults {
-  const kind = request.kind && (profileFamily(request.kind) ?? request.kind);
-  const configured = kind && isDefaultAgentKind(kind) ? agentKindDefaults(request.settings, kind) : {};
+  const id = request.kind;
+  const configured = id ? profileDefaults(request.settings, id) : {};
+  const source = id && Object.hasOwn(request.settings['sessions.profile_defaults'], id) ? 'profile' : 'agent-kind';
   const layers: { source: Source; choices?: Choices }[] = [
     { source: 'one-off', choices: request.oneOff },
     { source: 'profile', choices: request.profile },
-    { source: 'agent-kind', choices: { model: optional(configured.model) ?? undefined, effort: optional(configured.effort) ?? undefined } },
+    { source, choices: { model: optional(configured.model) ?? undefined, effort: optional(configured.effort) ?? undefined } },
   ];
   const modelLayer = layers.find(({ choices }) => choices?.model !== undefined);
   const model = optional(modelLayer?.choices?.model);
@@ -61,10 +77,9 @@ function sessionDefaults(request: Extract<LaunchDefaultsRequest, { mode: 'sessio
   const effortLayer = layers.find(({ choices }) => {
     if (choices?.effort === undefined) return false;
     if (choices.model !== undefined && optional(choices.model) !== model) return false;
-    const effort = optional(choices.effort);
-    return !effort || !efforts?.length || efforts.includes(effort);
+    return !optional(choices.effort) || compatibleEffort(choices.effort, efforts) !== null;
   });
-  const effort = optional(effortLayer?.choices?.effort);
+  const effort = compatibleEffort(effortLayer?.choices?.effort, efforts);
   return {
     model,
     effort,

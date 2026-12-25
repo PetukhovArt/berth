@@ -11,6 +11,13 @@ export const files: Translation<typeof en> = {
     openExternalTitle: 'Открыть в приложении по умолчанию',
     openExternal: 'Открыть в редакторе',
   },
+  html: {
+    reload: 'Обновить',
+    reloadTitle: 'Обновить страницу',
+    openExternal: 'Открыть в браузере',
+    openExternalTitle: 'Открыть в браузере по умолчанию',
+    loadError: 'Не удалось загрузить предпросмотр',
+  },
   editor: {
     dirty: 'Есть несохранённые изменения',
     saveTitle: 'Сохранить ({key:mod-s})',

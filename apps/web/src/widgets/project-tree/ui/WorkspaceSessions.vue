@@ -32,7 +32,7 @@ function trackFocus(event: FocusEvent) {
 function leaveList(event: FocusEvent) {
   if (event.currentTarget instanceof HTMLElement && !event.currentTarget.contains(event.relatedTarget instanceof Node ? event.relatedTarget : null)) actionRow.value = null;
 }
-const props = defineProps<{ focus?: boolean; pinned?: boolean }>();
+const props = defineProps<{ focus?: boolean; pinned?: boolean; rows?: WorkNode[] }>();
 const phone = useIsPhone();
 const berth = useBerth();
 const noProjects = computed(() => !!berth && berth.entities.value.workspaces.size > 0 && berth.entities.value.projects.size === 0);
@@ -86,11 +86,14 @@ async function activate(node: WorkNode, split: boolean) {
 </script>
 
 <template>
-  <ExplorerTree ref="list" class="workspace-sessions" :class="{ compact: props.focus }" row-navigation :directory="!props.focus && !phone" :nodes="props.pinned ? pinnedRows : props.focus ? focusRows : workspaceRows" :selected="selected" :label="t(props.pinned ? 'workbench.focus.pinned' : 'workbench.tabSessions')" :reveal-all="!props.focus && (!!workspaceSessionQuery.trim() || sessionFiltersActive)" :storage-key="props.pinned ? 'berth.sidebar.pinned.groups' : props.focus ? 'berth.sidebar.focus.groups' : 'berth.workspace.sessions.groups'" :test-id="props.pinned ? 'pinned-sessions' : 'workspace-sessions'" @open="activate" @keydown="rowMenu" @focusin="trackFocus" @focusout="leaveList">
+  <ExplorerTree ref="list" class="workspace-sessions" :class="{ compact: props.focus }" row-navigation :directory="!props.focus && !phone" :nodes="props.rows ?? (props.pinned ? pinnedRows : props.focus ? focusRows : workspaceRows)" :selected="selected" :label="t(props.pinned ? 'workbench.focus.pinned' : 'workbench.tabSessions')" :reveal-all="!props.focus && (!!workspaceSessionQuery.trim() || sessionFiltersActive)" :storage-key="props.pinned ? 'berth.sidebar.pinned.groups' : props.focus ? 'berth.sidebar.focus.groups' : 'berth.workspace.sessions.groups'" :test-id="props.pinned ? 'pinned-sessions' : 'workspace-sessions'" @open="activate" @keydown="rowMenu" @focusin="trackFocus" @focusout="leaveList">
+    <template v-if="$slots.heading" #heading="{ node }">
+      <slot name="heading" :node="node" />
+    </template>
     <template #row="{ node }">
-      <SessionRow v-if="node.kind === 'session' && node.data?.session" workspace :cursor="actionRow === node.id" :session="node.data.session" :linked="node.data.linked" :shown="node.data.shown" :mark="node.data.providerMark" :mr="node.data.mr" :focus="props.focus" :work-item="node.data.workItem" :coordinator="node.data.coordinator" :where="node.data.context" :when="node.data.when?.()" :background="!opened.has(node.data.session.key)" :active="node.data.session.key === selected" @return-focus="list?.focus()" @open="split => openLeaf(node, split)" @open-conversation="node.data.linked && sessions.openLinkedConversation(node.data.session, node.data.linked)" />
-      <ExternalSessionRow v-else-if="node.kind === 'external' && node.data?.external" workspace :session="node.data.external" :where="node.data.context" :when="node.data.when?.()" :active="node.id.replace(/^recent:/, '') === dock.activeKey.value" @return-focus="list?.focus()" @open="split => openLeaf(node, split)" />
-      <EndedRow v-else-if="node.kind === 'ended-session' && node.data?.session" workspace :cursor="actionRow === node.id" :session="node.data.session" :shown="node.data.shown" :mark="node.data.providerMark" :where="node.data.context" :when="phone ? node.data.when?.() : undefined" />
+      <SessionRow v-if="node.kind === 'session' && node.data?.session" workspace :cursor="actionRow === node.id" :session="node.data.session" :linked="node.data.linked" :shown="node.data.shown" :mark="node.data.providerMark" :mr="node.data.mr" :focus="props.focus" :work-item="node.data.workItem" :coordinator="node.data.coordinator" :where="node.data.context" :ambiguous="node.data.ambiguous" :when="node.data.when?.()" :background="!opened.has(node.data.session.key)" :active="node.data.session.key === selected" @return-focus="list?.focus()" @open="split => openLeaf(node, split)" @open-conversation="node.data.linked && sessions.openLinkedConversation(node.data.session, node.data.linked)" />
+      <ExternalSessionRow v-else-if="node.kind === 'external' && node.data?.external" workspace :session="node.data.external" :where="node.data.context" :ambiguous="node.data.ambiguous" :when="node.data.when?.()" :active="node.id.replace(/^recent:/, '') === dock.activeKey.value" @return-focus="list?.focus()" @open="split => openLeaf(node, split)" />
+      <EndedRow v-else-if="node.kind === 'ended-session' && node.data?.session" workspace :cursor="actionRow === node.id" :session="node.data.session" :shown="node.data.shown" :mark="node.data.providerMark" :where="node.data.context" :ambiguous="node.data.ambiguous" :when="phone ? node.data.when?.() : undefined" />
       <ArchivedRow v-else-if="node.kind === 'archived' && node.data?.session" workspace :cursor="actionRow === node.id" :session="node.data.session" :mark="node.data.providerMark" :where="node.data.context" />
       <ArchivedExternalRow v-else-if="node.kind === 'archived-external' && node.data?.external" workspace :cursor="actionRow === node.id" :session="node.data.external" :where="node.data.context" @open="split => openLeaf(node, split)" />
     </template>
@@ -134,6 +137,7 @@ async function activate(node: WorkNode, split: boolean) {
 
 <style scoped>
 .workspace-sessions { container: workspace-sessions / inline-size; min-width: 0; }
+.workspace-sessions :deep(.guide) { display: none; }
 .workspace-sessions :deep(.row-button) { padding-block: var(--vr-space-2); }
 .workspace-sessions.compact :deep(.row-button) { padding-block: var(--vr-space-1); }
 .workspace-sessions.compact :deep(.session-location .title),

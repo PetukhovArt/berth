@@ -33,8 +33,12 @@ export function initAppearance(): () => void {
     if (fontScale.value === 1) root.style.removeProperty('--vr-font-scale');
     else root.style.setProperty('--vr-font-scale', String(fontScale.value));
   });
+  const stopGradient = watchEffect(() => {
+    root.dataset.vrMobileGradient = values.value['ui.mobile_gradient'];
+  });
   return () => {
     stopTheme();
     stopScale();
+    stopGradient();
   };
 }

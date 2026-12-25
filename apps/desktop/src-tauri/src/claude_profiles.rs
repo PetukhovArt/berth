@@ -2,47 +2,29 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::Mutex;
 use std::time::Duration;
 
 use crate::subscription_quota::QuotaWindow;
-use berth_core::claude_profiles::{self, AUTH_ENV};
+use berth_core::claude_profiles::{self, git_scopes, names, AUTH_ENV};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 const KEY: &str = "claude_profiles";
 const LIMITS: &str = "claude_profile_limits";
-const GIT_HOSTS: &str = "claude_profile_git_hosts";
-pub(crate) static PROFILE_WRITE: Mutex<()> = Mutex::new(());
-
-fn names(providers: &Map<String, Value>) -> BTreeMap<String, String> {
-    providers
-        .get(KEY)
-        .and_then(Value::as_object)
-        .into_iter()
-        .flatten()
-        .filter(|(id, _)| claude_profiles::is_profile(id))
-        .filter_map(|(id, name)| Some((id.clone(), name.as_str()?.to_owned())))
-        .collect()
-}
+pub(crate) use berth_core::provider_config::PROFILE_WRITE;
 
 pub(crate) fn providers_object() -> Result<Map<String, Value>, String> {
-    let config = crate::settings::berth_config_object(&berth_core::paths::config_path())?;
-    Ok(config
-        .get("providers")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default())
+    berth_core::provider_config::providers_object(&berth_core::paths::config_path())
 }
 
 pub async fn claude_profile_list() -> Result<Vec<Value>, String> {
     let found = berth_core::platform::resolve_program("claude").is_some();
     let providers = providers_object()?;
-    let scopes = git_scopes(&providers);
+    let scopes = git_scopes(&providers)?;
     let limits = quota_configs(&providers);
     let archived = archived_profiles(&providers);
     Ok(names(&providers).into_iter().map(|(id, name)| serde_json::json!({
-        "git_hosts": scopes.get(&id).cloned().unwrap_or_default(), "limits": limits.get(&id),
+        "git_hosts": scopes.get(&id), "limits": limits.get(&id),
         "archived": archived.contains(&id),
         "id": id, "name": name, "acp": true, "enabled": true, "command": null,
         "program": null, "args": null, "built_in": true, "on_by_default": false, "found": found
@@ -56,7 +38,7 @@ pub(crate) async fn launch_profiles(repo: String) -> Result<Vec<Value>, String> 
         return Ok(Vec::new());
     }
     let archived = archived_profiles(&providers);
-    let scopes = git_scopes(&providers);
+    let scopes = git_scopes(&providers)?;
     let origin = if scopes.is_empty() {
         None
     } else {
@@ -67,12 +49,10 @@ pub(crate) async fn launch_profiles(repo: String) -> Result<Vec<Value>, String> 
         .into_iter()
         .filter(|(id, _)| !archived.contains(id))
         .filter(|(id, _)| {
-            scopes.get(id).is_none_or(|hosts| {
-                hosts.is_empty()
-                    || origin
-                        .as_ref()
-                        .is_some_and(|origin| hosts.iter().any(|scope| origin.matches(scope)))
-            })
+            berth_core::git_remote::git_scopes_allow(
+                scopes.get(id).map(Vec::as_slice),
+                origin.as_ref(),
+            )
         })
         .map(|(id, name)| serde_json::json!({ "id": id, "name": name, "found": found }))
         .collect())
@@ -83,14 +63,6 @@ fn directory(id: &str) -> Result<PathBuf, String> {
         return Err(crate::host_text!("unknownProvider", id = id));
     }
     claude_profiles::config_dir(id).ok_or_else(|| crate::host_text!("unknownProvider", id = id))
-}
-
-fn git_scopes(providers: &Map<String, Value>) -> BTreeMap<String, Vec<String>> {
-    providers
-        .get(GIT_HOSTS)
-        .cloned()
-        .and_then(|value| serde_json::from_value(value).ok())
-        .unwrap_or_default()
 }
 
 pub async fn claude_profile_git_origin(
@@ -108,64 +80,40 @@ pub async fn claude_profile_save(
     name: String,
     git_hosts: Option<Vec<String>>,
     limits: Option<QuotaConfig>,
+    allow_unrestricted: Option<bool>,
 ) -> Result<String, String> {
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > 60 || name.chars().any(char::is_control) {
-        return Err(crate::host_text!("claudeProfileInvalidName"));
-    }
-    let _guard = PROFILE_WRITE.lock().map_err(|error| error.to_string())?;
-    let mut providers = providers_object()?;
-    let mut profiles = names(&providers);
-    let id = match id {
-        Some(id) if profiles.contains_key(&id) => id,
-        Some(id) => return Err(crate::host_text!("unknownProvider", id = id)),
-        None => claude_profiles::new_id(),
-    };
-    profiles.insert(id.clone(), name.into());
-    providers.insert(KEY.into(), serde_json::json!(profiles));
-    if let Some(hosts) = git_hosts {
-        let mut scopes = git_scopes(&providers);
-        let mut normalized = hosts
-            .iter()
-            .map(|host| {
-                berth_core::git_remote::normalize_git_scope(host)
-                    .ok_or_else(|| crate::host_text!("claudeProfileInvalidGitHost"))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        normalized.sort();
-        normalized.dedup();
-        if normalized.is_empty() {
-            scopes.remove(&id);
-        } else {
-            scopes.insert(id.clone(), normalized);
-        }
-        providers.insert(GIT_HOSTS.into(), serde_json::json!(scopes));
-    }
-
-    if let Some(mut config) = limits {
-        let mut configs = quota_configs(&providers);
-        match config.source.as_str() {
-            "none" => {
-                configs.remove(&id);
-            }
-            "omnistat" => {
-                let profile = claude_profiles::config_dir(&id).ok_or("Unknown profile")?;
-                let (_, endpoint) = quota_credentials(&profile, &config.url)?;
-                if config
-                    .daily_limit_usd
-                    .is_some_and(|budget| !budget.is_finite() || budget <= 0.0)
-                {
-                    return Err(crate::host_text!("quotaInvalidBudget"));
+    claude_profiles::save_profile(
+        &berth_core::paths::config_path(),
+        id,
+        name,
+        git_hosts,
+        allow_unrestricted,
+        |id, providers| {
+            if let Some(mut config) = limits {
+                let mut configs = quota_configs(providers);
+                match config.source.as_str() {
+                    "none" => {
+                        configs.remove(id);
+                    }
+                    "omnistat" => {
+                        let profile = claude_profiles::config_dir(id).ok_or("Unknown profile")?;
+                        let (_, endpoint) = quota_credentials(&profile, &config.url)?;
+                        if config
+                            .daily_limit_usd
+                            .is_some_and(|budget| !budget.is_finite() || budget <= 0.0)
+                        {
+                            return Err(crate::host_text!("quotaInvalidBudget"));
+                        }
+                        config.url = endpoint.origin().ascii_serialization();
+                        configs.insert(id.to_owned(), config);
+                    }
+                    _ => return Err(crate::host_text!("quotaInvalidSource")),
                 }
-                config.url = endpoint.origin().ascii_serialization();
-                configs.insert(id.clone(), config);
+                providers.insert(LIMITS.into(), serde_json::json!(configs));
             }
-            _ => return Err(crate::host_text!("quotaInvalidSource")),
-        }
-        providers.insert(LIMITS.into(), serde_json::json!(configs));
-    }
-    crate::settings::berth_config_write("providers", Value::Object(providers))?;
-    Ok(id)
+            Ok(())
+        },
+    )
 }
 
 #[derive(Serialize)]

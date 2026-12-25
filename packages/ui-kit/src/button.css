@@ -36,6 +36,29 @@
   text-overflow: ellipsis;
 }
 
+:root .p-button.vr-badge-host {
+  position: relative;
+  overflow: visible;
+}
+
+:root .p-button.vr-chip-button {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--vr-font-size-xs);
+}
+
+:root .p-button.vr-chip-button .p-button-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: start;
+}
+
+:root[data-vr-viewport='phone'] .p-button.vr-chip-button {
+  padding-inline: var(--vr-space-2);
+}
+
 .p-button-icon-only.p-button-sm {
   padding-inline: 0;
 }
@@ -94,4 +117,30 @@
   background: var(--vr-color-surface-muted);
   border-color: var(--vr-color-border);
   opacity: 1;
+}
+:root[data-custom-palette] .p-button.p-button-text.p-button-secondary {
+  --p-button-text-secondary-hover-background: color-mix(in srgb, currentColor 8%, transparent);
+  --p-button-text-secondary-active-background: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+:root[data-custom-palette] .vr-control-surface {
+  --p-button-text-secondary-color: var(--vr-color-text-muted);
+}
+
+:root[data-custom-palette] .p-dialog .vr-control-surface {
+  --p-button-text-secondary-color: var(--vr-color-surface-raised-text, var(--vr-color-text-muted));
+}
+
+:root[data-custom-palette] .vr-control-surface .p-button.p-button-text.p-button-secondary:not(:disabled):hover {
+  --p-button-text-secondary-color: var(--vr-button-outline-hover-text, var(--vr-color-surface-muted-text));
+  --p-button-text-secondary-hover-background: var(--vr-button-outline-hover-surface, var(--vr-color-surface-muted));
+}
+
+:root[data-custom-palette] .vr-control-surface .p-button.p-button-text.p-button-secondary:not(:disabled):active {
+  --p-button-text-secondary-color: var(--vr-button-outline-active-text, var(--vr-color-surface-muted-text));
+  --p-button-text-secondary-active-background: var(--vr-button-outline-active-surface, var(--vr-color-surface-muted));
+}
+
+:root[data-custom-palette] .vr-control-surface .vr-card .p-button-text.p-button-danger:not(:disabled):is(:hover, :active) {
+  --p-button-text-danger-color: var(--vr-color-surface-error-text);
 }

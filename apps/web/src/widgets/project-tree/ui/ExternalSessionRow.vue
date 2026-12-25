@@ -8,7 +8,7 @@ import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
 import { archiveExternal, externalOrigin, resumeCommand, type ExternalSession, StatusDot, useAction } from '../../../entities/session';
 import { sessionMarkActions } from '../../../features/work-tree';
 import SessionLocation from './SessionLocation.vue';
-const props = defineProps<{ session: ExternalSession; active: boolean; workspace?: boolean; when?: string; where?: string }>();
+const props = defineProps<{ session: ExternalSession; active: boolean; workspace?: boolean; when?: string; where?: string; ambiguous?: boolean }>();
 const emit = defineEmits<{ 'return-focus': []; open: [split: boolean] }>();
 const phone = useIsPhone();
 
@@ -47,8 +47,8 @@ const menuItems = computed(() => [
       <template #leading>
         <span class="session-marks"><StatusDot v-if="!phone && !workspace" :status="session.status" :unseen="false" :alive="session.running" /><HarnessIcon :harness="session.harness" :size="phone || workspace ? 16 : 12" /></span>
       </template>
-      <SessionLocation v-if="where && !phone" class="name" :name="session.title" :where="where" :workspace="workspace" />
-      <template v-else-if="phone">{{ session.title }}</template>
+      <SessionLocation v-if="where && (!phone || ambiguous)" class="name" :name="session.title" :where="where" :workspace="workspace" />
+      <span v-else-if="phone" class="name vr-truncate">{{ session.title }}</span>
       <VMiddleTruncate v-else class="name" :text="session.title" />
       <template v-if="phone || !workspace" #trailing><span class="label">{{ !phone && session.running ? t(`agents.status.${session.status}`) : (when ?? formatRelative(session.updated_at)) }}</span><StatusDot v-if="phone" :status="session.status" :unseen="false" :alive="session.running" /></template>
       <template v-else #trailing>
@@ -130,6 +130,10 @@ const menuItems = computed(() => [
   min-height: 44px;
   padding-block: 0;
   padding-inline: var(--vr-space-2) 13px;
+}
+
+:root[data-vr-viewport='phone'] .row:has(.session-location) {
+  padding-block: var(--vr-space-1);
 }
 
 :root[data-vr-viewport='phone'] .row :deep(.trailing) {

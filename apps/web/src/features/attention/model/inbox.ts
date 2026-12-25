@@ -50,6 +50,37 @@ export function settleInbox(entry: InboxEntry): void {
   writeMarks({ ...marks.value, [markKey(entry)]: { sig: signature(entry), until: null } });
 }
 
+function markMany(entries: readonly InboxEntry[], until: number | null): () => void {
+  const before = marks.value;
+  const next = { ...before };
+  const written = new Map<string, { previous: Mark | undefined; mark: Mark }>();
+  for (const entry of entries) {
+    const key = markKey(entry);
+    const mark = { sig: signature(entry), until };
+    written.set(key, { previous: before[key], mark });
+    next[key] = mark;
+  }
+  writeMarks(next);
+  return () => {
+    const current = { ...marks.value };
+    for (const [key, { previous, mark }] of written) {
+      if (current[key]?.sig !== mark.sig || current[key]?.until !== mark.until) continue;
+      if (previous) current[key] = previous;
+      else delete current[key];
+    }
+    writeMarks(current);
+  };
+}
+
+export function settleMany(entries: readonly InboxEntry[]): () => void {
+  return markMany(entries, null);
+}
+
+export function snoozeMany(entries: readonly InboxEntry[], ms: number): () => void {
+  now.value = Date.now();
+  return markMany(entries, now.value + ms);
+}
+
 function hidden(entry: InboxEntry, at: number): boolean {
   const mark = marks.value[markKey(entry)];
   if (!mark || mark.sig !== signature(entry)) return false;

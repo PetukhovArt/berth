@@ -6,7 +6,7 @@ defineProps<{ label: string; details?: string; fieldId?: string; settingKey?: st
 </script>
 
 <template>
-  <div class="field vr-field">
+  <div class="field vr-field vr-settings-row">
     <div class="meta">
       <SettingLabel :label="label" :details="details" :field-id="fieldId" :setting-key="settingKey" :scope="scope" :restart="restart" />
       <slot name="meta" />

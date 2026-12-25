@@ -22,6 +22,8 @@ export const worktreeCommits = (path: string) => invoke<WorktreeCommits>('worktr
 export const projectRepoUrl = (path: string) => invoke<string | null>('project_repo_url', { path });
 export const canOpenExternal = isDesktop;
 export const fsOpenExternal = (path: string, line?: number, column?: number) => invoke<void>('fs_open_external', { path, line, column });
+export type HtmlPreview = { base: string; entry: string };
+export const htmlPreviewOpen = (path: string) => invoke<HtmlPreview>('html_preview_open', { path });
 
 export async function fsWatch(path: string, onChange: (doc: FileDoc) => void): Promise<() => void> {
   const channel = createHostChannel<FileDoc>(onChange);

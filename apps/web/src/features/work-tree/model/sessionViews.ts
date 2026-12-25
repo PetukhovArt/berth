@@ -1,19 +1,29 @@
 import { computed, shallowRef, watch } from 'vue';
 import { AGENT_KIND_LABEL, type SessionState } from '../../../entities/session';
-import { compareText, t, useI18n } from '../../../shared/lib/i18n/i18n';
+import { compareText, t } from '../../../shared/lib/i18n/i18n';
 import { laterSessionKeys, workNodeMarkKeys } from './sessionMarks';
-import { bucketOf } from './dateGroups';
-import { sessionActivity, type WorkNode } from './tree';
+import { sessionActivity, whenLabel, type WorkNode } from './tree';
 
 export const VIEW_GROUPS = ['layout', 'worktree', 'project', 'status', 'flat'] as const;
 export const VIEW_ORDERS = ['recent', 'oldest', 'name'] as const;
-export const VIEW_STATUSES = ['running', 'replies', 'finished', 'closed', 'archived'] as const;
+export const VIEW_STATUSES = ['running', 'replies', 'idle', 'closed', 'archived'] as const;
+const STATUS_GROUP_ORDER = ['replies', 'running', 'idle', 'closed', 'archived'] as const;
 export const VIEW_AGENTS = Object.keys(AGENT_KIND_LABEL) as (keyof typeof AGENT_KIND_LABEL)[];
 type ViewStatus = (typeof VIEW_STATUSES)[number];
+const normalizeStatuses = (values: unknown): ViewStatus[] | null => {
+  if (!Array.isArray(values)) return null;
+  const out: ViewStatus[] = [];
+  for (const raw of values) {
+    const mapped = raw === 'finished' ? 'idle' : raw;
+    if (!VIEW_STATUSES.includes(mapped as ViewStatus)) return null;
+    if (!out.includes(mapped as ViewStatus)) out.push(mapped as ViewStatus);
+  }
+  return out;
+};
 export type SessionView = { id: string; name: string; group: (typeof VIEW_GROUPS)[number]; sort: (typeof VIEW_ORDERS)[number]; statuses: ViewStatus[]; includeOpenTabs: boolean; laterOnly: boolean; projects: string[]; agents: string[]; showRecent: boolean };
 
-const BASE: SessionView = { id: 'recent', name: '', group: 'layout', sort: 'recent', statuses: [], includeOpenTabs: false, laterOnly: false, projects: [], agents: [], showRecent: false };
-const ACTIVE: SessionView = { ...BASE, id: 'active', group: 'status', statuses: ['running', 'replies'], includeOpenTabs: true };
+const BASE: SessionView = { id: 'recent', name: '', group: 'flat', sort: 'recent', statuses: [], includeOpenTabs: false, laterOnly: false, projects: [], agents: [], showRecent: false };
+const ACTIVE: SessionView = { ...BASE, id: 'active', group: 'status', statuses: ['running', 'replies', 'idle'] };
 const BUILTINS: SessionView[] = [BASE, { ...BASE, id: 'projects', group: 'worktree' }, ACTIVE];
 const VIEWS_KEY = 'berth.tree.sessionViews';
 const VIEW_KEY = 'berth.tree.sessionView';
@@ -26,10 +36,12 @@ function readViews(): SessionView[] {
     const raw: unknown = JSON.parse(localStorage.getItem(VIEWS_KEY) ?? '[]');
     if (!Array.isArray(raw)) return [];
     return raw.flatMap((v) => {
-      if (!v || !text(v.id) || !text(v.name) || !VIEW_GROUPS.includes(v.group) || !VIEW_ORDERS.includes(v.sort) || !Array.isArray(v.statuses) || !v.statuses.every((value: ViewStatus) => VIEW_STATUSES.includes(value)) || typeof v.showRecent !== 'boolean') return [];
+      if (!v || !text(v.id) || !text(v.name) || !VIEW_GROUPS.includes(v.group) || !VIEW_ORDERS.includes(v.sort) || typeof v.showRecent !== 'boolean') return [];
+      const statuses = normalizeStatuses(v.statuses);
+      if (!statuses) return [];
       const list = (values: unknown, legacy: unknown) => Array.isArray(values) ? values.filter((x): x is string => typeof x === 'string' && !!x) : typeof legacy === 'string' && legacy ? [legacy] : [];
       const { project, agent } = v;
-      return [{ id: v.id, name: v.name, sort: v.sort, group: v.group, showRecent: v.showRecent, statuses: v.statuses, includeOpenTabs: v.includeOpenTabs === true, laterOnly: v.laterOnly === true, projects: list(v.projects, project), agents: list(v.agents, agent) }];
+      return [{ id: v.id, name: v.name, sort: v.sort, group: v.group, showRecent: v.showRecent, statuses, includeOpenTabs: v.includeOpenTabs === true, laterOnly: v.laterOnly === true, projects: list(v.projects, project), agents: list(v.agents, agent) }];
     });
   } catch {
     return [];
@@ -39,7 +51,7 @@ function readViews(): SessionView[] {
 const saved = shallowRef(readViews());
 export const activeSessionViewId = shallowRef(localStorage.getItem(VIEW_KEY) ?? ACTIVE.id);
 export const sessionLayout = shallowRef<'recent' | 'tree'>(localStorage.getItem(LAYOUT_KEY) === 'tree' ? 'tree' : 'recent');
-export const workspaceSessionLayout = shallowRef<'recent' | 'tree'>(localStorage.getItem(WORKSPACE_LAYOUT_KEY) === 'recent' ? 'recent' : 'tree');
+export const workspaceSessionLayout = shallowRef<'recent' | 'tree'>(localStorage.getItem(WORKSPACE_LAYOUT_KEY) === 'tree' ? 'tree' : 'recent');
 export type SessionFilters = Pick<SessionView, 'statuses' | 'includeOpenTabs' | 'laterOnly' | 'projects' | 'agents'>;
 export const sessionViews = computed(() => [...BUILTINS, ...saved.value]);
 export const activeSessionView = computed(() => sessionViews.value.find((view) => view.id === activeSessionViewId.value) ?? ACTIVE);
@@ -48,7 +60,8 @@ function readQuickFilters(): Partial<SessionFilters> {
     const raw: unknown = JSON.parse(localStorage.getItem(FILTERS_KEY) ?? 'null');
     if (!raw || typeof raw !== 'object' || !('view' in raw) || raw.view !== activeSessionView.value.id) return {};
     const filters: Partial<SessionFilters> = {};
-    if ('statuses' in raw && Array.isArray(raw.statuses) && raw.statuses.every(value => VIEW_STATUSES.includes(value))) filters.statuses = raw.statuses;
+    const statuses = 'statuses' in raw ? normalizeStatuses(raw.statuses) : null;
+    if (statuses) filters.statuses = statuses;
     if ('projects' in raw && Array.isArray(raw.projects) && raw.projects.every(text)) filters.projects = raw.projects;
     if ('agents' in raw && Array.isArray(raw.agents) && raw.agents.every(text)) filters.agents = raw.agents;
     if ('includeOpenTabs' in raw && typeof raw.includeOpenTabs === 'boolean') filters.includeOpenTabs = raw.includeOpenTabs;
@@ -102,12 +115,13 @@ export function removeSessionView(id: string) {
 
 type Row = { node: WorkNode; project: string; path: string; at: number; status: ViewStatus; agent: string };
 const ARCHIVE = new Set(['archived', 'archived-external']);
-const viewStatus = (node: WorkNode, status?: SessionState['status']): ViewStatus => {
+const viewStatus = (node: WorkNode, state?: SessionState): ViewStatus => {
+  const status = state?.status ?? node.data?.session?.status ?? node.data?.external?.status;
   if (ARCHIVE.has(node.kind)) return 'archived';
   if (node.kind === 'ended-session' || status === 'closed') return 'closed';
   if (status === 'running') return 'running';
   if (status === 'needs_feedback' || status === 'limit') return 'replies';
-  return 'finished';
+  return 'idle';
 };
 
 export type ProjectionOptions = { focus?: boolean; openSessionKeys?: ReadonlySet<string> };
@@ -132,7 +146,7 @@ export function projectSessionView(nodes: readonly WorkNode[], states: ReadonlyM
       if (!session && !external) return [node];
       const state = states.get(session?.key ?? node.id);
       const at = sessionActivity(node, state);
-      const status = viewStatus(node, state?.status ?? session?.status ?? external?.status);
+      const status = viewStatus(node, state);
       const row = { node, project, path: joined(itemPath, node.data?.where && !itemPath.endsWith(node.data.where) ? node.data.where : ''), at, status, agent: node.data?.providerMark ?? linked?.harness ?? session?.kind ?? external?.harness ?? '' };
       if (!matches(row)) return [];
       rows.push(row);
@@ -147,8 +161,7 @@ export function projectSessionView(nodes: readonly WorkNode[], states: ReadonlyM
     });
   };
   const tree = traverse(nodes);
-  const { formatDate, formatTime } = useI18n();
-  const date = (at: number) => !at ? '' : bucketOf(at, now) === 'today' ? formatTime(at) : formatDate(at, { month: 'short', day: 'numeric' });
+  const date = (at: number) => at > 0 ? whenLabel(at, now) : '';
   const leaf = (row: Row, prefix = '', path = row.path): WorkNode => ({
     ...row.node,
     id: prefix + row.node.id,
@@ -156,13 +169,13 @@ export function projectSessionView(nodes: readonly WorkNode[], states: ReadonlyM
   });
   const visible = rows.filter((row) => row.status !== 'archived' || filters.statuses.includes('archived')).sort(order);
   if (focus) {
-    const active = (row: Row) => row.status === 'running' || row.status === 'replies';
+    const active = (row: Row) => ACTIVE.statuses.includes(row.status);
     const running = visible.filter(active).map(row => leaf(row));
     const recent = visible.filter(row => !active(row)).slice(0, 5).map(row => leaf(row));
     const group: WorkNode = { id: 'focus:active', kind: 'session-view', label: t('workbench.focus.active'), children: running, defaultExpanded: true };
     return running.length ? [group, ...recent] : recent;
   }
-  const groups = (keyer: (row: Row) => string, label: (key: string) => string): WorkNode[] => {
+  const groups = (keyer: (row: Row) => string, label: (key: string) => string, showCount = false, keysOrder?: readonly string[]): WorkNode[] => {
     const byKey = new Map<string, WorkNode[]>();
     for (const row of visible) {
       const key = keyer(row);
@@ -170,11 +183,25 @@ export function projectSessionView(nodes: readonly WorkNode[], states: ReadonlyM
       if (next) next.push(leaf(row));
       else byKey.set(key, [leaf(row)]);
     }
-    return [...byKey].map(([key, children]) => ({ id: `session-view:${view.group}:${key}`, kind: 'session-view', label: label(key), children, defaultExpanded: true }));
+    const entries = keysOrder
+      ? [...byKey].sort(([a], [b]) => {
+        const ai = keysOrder.indexOf(a);
+        const bi = keysOrder.indexOf(b);
+        return (ai < 0 ? keysOrder.length : ai) - (bi < 0 ? keysOrder.length : bi);
+      })
+      : [...byKey];
+    return entries.map(([key, children]) => ({
+      id: `session-view:${view.group}:${key}`,
+      kind: 'session-view',
+      label: label(key),
+      children,
+      ...(showCount ? { count: children.length, countAlways: true } : {}),
+      defaultExpanded: true,
+    }));
   };
   let main: WorkNode[];
   if (view.group === 'worktree' || (view.group === 'layout' && layout === 'tree')) main = tree;
-  else if (view.group === 'status') main = groups((row) => row.status, (id) => t(`workbench.sessionView.${id as ViewStatus}`));
+  else if (view.group === 'status') main = groups((row) => row.status, (id) => t(`workbench.sessionView.${id as ViewStatus}`), true, STATUS_GROUP_ORDER);
   else if (view.group === 'project') {
     const labels = new Map<string, string>();
     const gather = (list: readonly WorkNode[]) => list.forEach((node) => {

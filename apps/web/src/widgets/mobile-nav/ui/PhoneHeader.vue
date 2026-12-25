@@ -63,7 +63,7 @@ const canCreate = computed(() => props.ready && view.value.kind === 'agents' && 
   gap: var(--vr-space-2);
   min-height: 3.5rem;
   padding: var(--vr-space-2) var(--vr-page-gutter);
-  background: var(--vr-color-canvas);
+  background: transparent;
   padding-inline: var(--vr-space-4);
 }
 
@@ -100,8 +100,11 @@ const canCreate = computed(() => props.ready && view.value.kind === 'agents' && 
 .phone-bar .icon {
   border-radius: 50%;
   color: var(--vr-color-text);
-  background: var(--vr-phone-control);
-  box-shadow: var(--vr-phone-shadow);
+  background: var(--vr-mobile-pill-surface);
+  border: 1px solid var(--vr-mobile-pill-stroke);
+  box-shadow: inset 0 1px 0 var(--vr-mobile-pill-highlight), var(--vr-mobile-shadow-pill);
+  -webkit-backdrop-filter: var(--vr-mobile-pill-backdrop);
+  backdrop-filter: var(--vr-mobile-pill-backdrop);
   display: inline-flex;
   flex: none;
   align-items: center;

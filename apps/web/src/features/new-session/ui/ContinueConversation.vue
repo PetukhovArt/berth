@@ -15,7 +15,7 @@ const shown = computed(() => {
   const words = filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return choices.value;
   return choices.value.filter((choice) => {
-    const text = `${choice.title} ${choice.checkout} ${choice.harness}`.toLowerCase();
+    const text = `${choice.title} ${choice.checkout} ${choice.branch} ${choice.harness}`.toLowerCase();
     return words.every((word) => text.includes(word));
   });
 });

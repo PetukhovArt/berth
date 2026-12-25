@@ -14,6 +14,10 @@ pub const WINDOW_CHROME: WindowChrome = WindowChrome {
     native_menu: true,
 };
 
+pub fn time_24h() -> Option<bool> {
+    None
+}
+
 pub const SECRETS_DEFAULT_TO_FILE: bool = false;
 pub const SELF_UPDATE: bool = true;
 pub fn install_root_missing() -> String {

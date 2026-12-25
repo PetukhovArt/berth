@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from 'vue';
+import { LaunchModelEffortPicker } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { VCheckbox, VDialog, VInputText, VMessage, VSelect } from '../../../shared/ui/kit';
 import { formatTrackerRef, formatTrackerSpec, type DiscoveredBlueprint, type FactoryProjectConfig, type FactoryRow } from '../model/intake';
@@ -55,12 +56,6 @@ const harnessOptions = [
   { label: 'Grok', value: 'grok' },
 ];
 
-const effortOptions = [
-  { label: 'High', value: 'high' },
-  { label: 'Medium', value: 'medium' },
-  { label: 'Low', value: 'low' },
-];
-
 const blueprintOptions = computed(() => [
   { label: t('factory.control.blueprintAuto'), value: '' },
   ...props.blueprints.map(bp => ({
@@ -83,7 +78,7 @@ function fillForm(row: FactoryRow) {
   form.blueprintPath = '';
   form.harness = row.entry?.coordinator.harness ?? 'codex';
   form.model = row.entry?.coordinator.model ?? '';
-  form.effort = row.entry?.coordinator.effort ?? 'high';
+  form.effort = row.entry ? row.entry.coordinator.effort ?? '' : 'high';
   form.teamReview = Boolean(row.entry?.coordinator.base);
   form.base = row.entry?.coordinator.base ?? 'develop';
 }
@@ -143,19 +138,15 @@ function submit() {
         <span>{{ t('factory.preview.blueprint') }}</span>
         <VSelect v-model="form.blueprintPath" :options="blueprintOptions" option-label="label" option-value="value" data-testid="factory-config-blueprint" />
       </label>
-      <div class="grid-three">
+      <div class="grid-two">
         <label class="vr-form-field">
           <span>{{ t('factory.control.harness') }}</span>
           <VSelect v-model="form.harness" :options="harnessOptions" option-label="label" option-value="value" data-testid="factory-config-harness" />
         </label>
-        <label class="vr-form-field">
-          <span>{{ t('factory.control.effort') }}</span>
-          <VSelect v-model="form.effort" :options="effortOptions" option-label="label" option-value="value" data-testid="factory-config-effort" />
-        </label>
-        <label class="vr-form-field">
-          <span>{{ t('factory.control.model') }}</span>
-          <VInputText v-model="form.model" class="vr-outline-field" :placeholder="t('factory.control.modelPlaceholder')" data-testid="factory-config-model" />
-        </label>
+        <div class="vr-form-field">
+          <span>{{ t('chat.quick.inferenceSettings') }}</span>
+          <LaunchModelEffortPicker :harness="form.harness" :model="form.model" :effort="form.effort" trigger-testid="factory-config-pair" @change="Object.assign(form, $event)" />
+        </div>
       </div>
       <div class="checks">
         <label class="check">
@@ -185,7 +176,6 @@ function submit() {
 .config-form { display: flex; flex-direction: column; gap: var(--vr-space-3); font-size: var(--vr-font-size-sm); }
 .hint { margin: 0; color: var(--vr-color-text-muted); font-size: var(--vr-font-size-xs); line-height: 1.5; }
 .grid-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--vr-space-3); }
-.grid-three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--vr-space-3); }
 .checks { display: flex; flex-direction: column; gap: var(--vr-space-2); }
 .check { display: flex; align-items: center; gap: var(--vr-space-2); cursor: pointer; }
 .actions { padding-top: var(--vr-space-2); }

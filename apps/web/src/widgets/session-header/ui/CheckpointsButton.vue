@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue';
 import { History } from '../../../shared/ui/icons';
-import { VButton, VMessage, VPopover } from '../../../shared/ui/kit';
+import { VButton, VMessage, useIsPhone } from '../../../shared/ui/kit';
+import SheetPopover from '../../../shared/ui/SheetPopover.vue';
 import { t, useI18n } from '../../../shared/lib/i18n/i18n';
 import { toggleAt, type MenuAction } from '../../../shared/lib/menuAction';
 import { useCheckpoints, type AgentKind, type Checkpoint } from '../../../entities/session';
@@ -15,7 +16,8 @@ const { items, busy, error, available: visible, load, restore: restoreAt } = use
   () => props.kind,
   () => props.refreshKey,
 );
-const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
+const phone = useIsPhone();
+const popover = useTemplateRef<InstanceType<typeof SheetPopover>>('popover');
 const pending = ref<number | null>(null);
 
 function opened() {
@@ -50,9 +52,9 @@ watch(
 </script>
 
 <template>
-  <VPopover ref="popover" @show="opened">
+  <SheetPopover ref="popover" :label="t('checkpoints.title', { name })" :title="t('checkpoints.title', { name })" @show="opened">
     <div class="panel" data-testid="checkpoints-panel">
-      <span class="heading">{{ t('checkpoints.title', { name }) }}</span>
+      <span v-if="!phone" class="heading">{{ t('checkpoints.title', { name }) }}</span>
       <span class="hint">{{ t('checkpoints.hint') }}</span>
       <span v-if="!items.length" class="hint" data-testid="checkpoints-empty">{{ t('checkpoints.empty') }}</span>
       <ul v-else class="list">
@@ -70,7 +72,7 @@ watch(
       </ul>
       <VMessage v-if="error" severity="error" data-testid="checkpoints-error">{{ error }}</VMessage>
     </div>
-  </VPopover>
+  </SheetPopover>
 </template>
 
 <style scoped>
@@ -81,6 +83,13 @@ watch(
   width: min(340px, 80vw);
   max-height: 360px;
   overflow-y: auto;
+}
+
+:root[data-vr-viewport='phone'] .panel {
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  overflow-y: visible;
 }
 
 .heading {

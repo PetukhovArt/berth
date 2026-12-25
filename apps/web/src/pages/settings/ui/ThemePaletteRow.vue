@@ -268,7 +268,7 @@ function download() {
 
 <style scoped>
 .selectors, .footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vr-space-2); }
-.row :deep(.control) > :first-child, .name { flex: 1 1 8rem; min-width: 0; }
+.name { flex: 1 1 8rem; min-width: 0; }
 .editor { display: grid; gap: var(--vr-space-3); }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--vr-space-3); }
 .fields { display: flex; flex-direction: column; min-width: 0; max-height: 47vh; gap: var(--vr-space-1); overflow-y: auto; padding: var(--vr-space-1); }

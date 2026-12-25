@@ -20,7 +20,7 @@ use berth_core::{
     SessionRef, TerminalId, TerminalTab, Workspace, WorkspaceId, Worktree, WorktreeId,
     MAX_STARTING_PROMPT_BYTES,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -100,7 +100,7 @@ pub struct Daemon {
     /// by any other spawn of the agent, and consulted by the cwd reparent so
     /// the old checkout's cwd can't drag the row back in the meantime.
     pending_moves: Mutex<HashMap<AgentId, Worktree>>,
-    pub(crate) pending_ends: Mutex<HashSet<AgentId>>,
+    pub(crate) pending_ends: Mutex<crate::self_end::PendingEnds>,
     /// Serializes the check-and-spawn inside [`Daemon::ensure_session`].
     spawn_gate: Mutex<()>,
     /// The last reading [`crate::sampler`] published. `GetMetrics` answers
@@ -132,7 +132,7 @@ impl Daemon {
             session_interest: Mutex::new(HashMap::new()),
             last_cwd: Mutex::new(HashMap::new()),
             pending_moves: Mutex::new(HashMap::new()),
-            pending_ends: Mutex::new(HashSet::new()),
+            pending_ends: Mutex::default(),
             spawn_gate: Mutex::new(()),
             last_sample: Mutex::new(None),
             acp: Default::default(),
@@ -149,6 +149,9 @@ impl Daemon {
         event: HookEvent,
         session_id: Option<String>,
     ) {
+        if matches!(event, HookEvent::UserPromptSubmit) && !self.acp.is_live(agent_id) {
+            self.pending_ends.lock().unwrap().remove(agent_id);
+        }
         enum Outcome {
             Effects(Vec<Effect>),
             UnknownAgent(HookEvent, Option<String>),
@@ -277,6 +280,7 @@ impl Daemon {
                             (epoch_ms(), None)
                         }
                     };
+                    self.update_pending_end(agent_id);
                     self.broadcast(ServerEvent::StatusChanged {
                         agent: agent_id.clone(),
                         status,
@@ -317,7 +321,8 @@ impl Daemon {
         // the pool lock while it asks the sessions map, so the two are
         // never held together here in the other order.
         let spare = self.prewarm.info();
-        self.sessions
+        let mut out: Vec<(SessionRef, u32, Option<PrewarmInfo>)> = self
+            .sessions
             .lock()
             .unwrap()
             .iter()
@@ -331,7 +336,16 @@ impl Daemon {
                 };
                 Some((sref.clone(), pid, prewarm))
             })
-            .collect()
+            .collect();
+        let mut seen: std::collections::HashSet<SessionRef> =
+            out.iter().map(|(sref, _, _)| sref.clone()).collect();
+        for (id, pid) in self.acp.pids() {
+            let sref = SessionRef::Agent(id);
+            if seen.insert(sref.clone()) {
+                out.push((sref, pid, None));
+            }
+        }
+        out
     }
 
     pub fn remove_session(&self, sref: &SessionRef) -> Option<Arc<PtySession>> {
@@ -339,13 +353,12 @@ impl Daemon {
         self.sessions.lock().unwrap().remove(sref)
     }
 
-    pub fn kill_session(&self, sref: &SessionRef) {
+    pub(crate) fn stop_session_process(&self, sref: &SessionRef) {
         if let Some(s) = self.remove_session(sref) {
             s.kill();
         }
         if let SessionRef::Agent(id) = sref {
             self.acp.kill(id);
-            self.note_session_killed(id);
         }
     }
 
@@ -824,7 +837,7 @@ impl Daemon {
         base: Option<&str>,
     ) -> Result<EntityId> {
         let worktree =
-            crate::workspace_worktree::place::create_at(self, project_id, branch, base, None)
+            crate::workspace_worktree::place::create_at(self, project_id, branch, base, None, None)
                 .await?;
         Ok(EntityId::Worktree(worktree.id))
     }
@@ -1292,6 +1305,7 @@ impl Daemon {
         }
         crate::container::refuse_move(&self.store, id)?;
         let target = self.sibling_worktree(&agent, worktree_id)?;
+        crate::acp::providers::ensure_agent_git_scope(&agent, &target.path)?;
         self.pending_moves.lock().unwrap().remove(id);
         let sref = SessionRef::Agent(id.clone());
         let was_alive = self.is_alive(&sref);
@@ -1366,7 +1380,7 @@ impl Daemon {
         let (target, warning) = match existing {
             Some(w) => (w, None),
             None => {
-                self.create_worktree_from_base(&current.project_id, branch, base)
+                self.create_worktree_for_agent(&agent, &current.project_id, branch, base)
                     .await?
             }
         };
@@ -1386,6 +1400,8 @@ impl Daemon {
         target: &Worktree,
     ) -> Result<EnterOutcome> {
         crate::container::refuse_move(&self.store, id)?;
+        let agent = self.store.get_agent(id)?.with_context(not_found::agent)?;
+        crate::acp::providers::ensure_agent_git_scope(&agent, &target.path)?;
         let alive = self.is_alive(&SessionRef::Agent(id.clone()));
         // Same invalidation as `move_agent`: every cwd this process reports
         // until it respawns is the old checkout's.
@@ -1419,7 +1435,7 @@ impl Daemon {
         let Some(target) = self.pending_moves.lock().unwrap().remove(id) else {
             return;
         };
-        if self.pending_ends.lock().unwrap().contains(id) {
+        if self.pending_ends.lock().unwrap().contains_key(id) {
             return;
         }
         let agent = match self.store.get_agent(id) {
@@ -2205,6 +2221,75 @@ pub(crate) fn cli_missing_message(kind: AgentKind) -> String {
 pub(crate) mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn explicit_self_end_uses_terminal_idle_if_stop_is_missing() {
+        let daemon = test_daemon();
+        let dir = tempfile::tempdir().unwrap();
+        let id = AgentId::generate();
+        let sref = SessionRef::Agent(id.clone());
+        seed_projects(&daemon, &["p"]);
+        seed_worktree(&daemon, "p", "root", dir.path().to_str().unwrap(), true);
+        seed_agent(&daemon, &id.0, "root", Some("synthetic-session"));
+        #[cfg(windows)]
+        let (program, script, args) = ("cmd.exe", "agent.cmd", vec!["/d", "/c"]);
+        #[cfg(not(windows))]
+        let (program, script, args) = ("sh", "agent.sh", Vec::<&str>::new());
+        #[cfg(windows)]
+        let body = "@echo off\r\n:wait\r\nif not exist finish goto wait\r\necho final answer\r\necho \x1b]9;4;0;\x07\r\nset /p value=\r\n";
+        #[cfg(not(windows))]
+        let body = r"while [ ! -f finish ]; do sleep 0.05; done; printf 'final answer\n\033]9;4;0;\007'; sleep 30";
+        let script = dir.path().join(script);
+        std::fs::write(&script, body).unwrap();
+        let session = PtySession::spawn(
+            sref.clone(),
+            SpawnSpec {
+                program: program.into(),
+                args: args
+                    .into_iter()
+                    .map(String::from)
+                    .chain([script.display().to_string()])
+                    .collect(),
+                cwd: dir.path().into(),
+                env: vec![],
+                scrub_env: env::AGENT_SESSION_VARS.to_vec(),
+                cols: DEFAULT_COLS,
+                rows: DEFAULT_ROWS,
+            },
+        )
+        .unwrap();
+        let mut events = session.events.subscribe();
+        daemon.install_session(session.clone());
+        daemon.end_self(&id).unwrap();
+        let outcome = tokio::time::timeout(Duration::from_secs(10), async {
+            std::fs::write(dir.path().join("finish"), "").unwrap();
+            loop {
+                if let PtyEvent::Exited { exit_code } = events.recv().await.unwrap() {
+                    break exit_code;
+                }
+            }
+        })
+        .await;
+        let row = daemon.agent_entity(&id).unwrap();
+        if outcome.is_err() {
+            session.kill();
+        }
+        let output = session.snapshot(None).1;
+        assert!(
+            String::from_utf8_lossy(&output).contains("final answer"),
+            "pid={:?}, exit={outcome:?}, ring: {:?}",
+            session.child_pid,
+            String::from_utf8_lossy(&output)
+        );
+        assert!(
+            outcome.is_ok() && row.is_ended() && !row.alive,
+            "pid={:?}, status={:?}, ended={}, alive={}",
+            session.child_pid,
+            row.status,
+            row.is_ended(),
+            row.alive
+        );
+    }
+
     pub(crate) fn test_daemon() -> Arc<Daemon> {
         let store = Arc::new(Store::open_in_memory().unwrap());
         Daemon::new(
@@ -2496,6 +2581,195 @@ pub(crate) mod tests {
         ));
     }
 
+    #[tokio::test]
+    async fn scoped_worktree_denial_precedes_checkout_setup_and_registration() {
+        const PROFILE: &str = "claude-profile-00000000000000000000000001";
+        const FIXTURE: &str = "BERTH_TEST_SCOPED_WORKTREE_FIXTURE";
+        let root = match std::env::var_os(FIXTURE) {
+            Some(path) => PathBuf::from(path),
+            None => {
+                let temp = tempfile::tempdir().unwrap();
+                let root = temp.path();
+                let data = root.join("data");
+                std::fs::create_dir_all(&data).unwrap();
+                std::fs::write(
+                    data.join("config.json"),
+                    serde_json::json!({"providers":{
+                        "claude_profiles": {(PROFILE): "Work"},
+                        "claude_profile_git_hosts": {(PROFILE): ["gitlab.example.test/Allowed/*"]}
+                    }})
+                    .to_string(),
+                )
+                .unwrap();
+                let output = std::process::Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", "registry::tests::scoped_worktree_denial_precedes_checkout_setup_and_registration", "--nocapture"])
+                    .env(FIXTURE, root)
+                    .env("BERTH_DATA_DIR", &data)
+                    .env("BERTH_RUNTIME_DIR", root.join("runtime"))
+                    .env("CLAUDE_CONFIG_DIR", root.join("claude"))
+                    .env("HOME", root.join("home"))
+                    .env("USERPROFILE", root.join("home"))
+                    .env("SHELL", "git")
+                    .env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })
+                    .env("GIT_CONFIG_NOSYSTEM", "1")
+                    .output().unwrap();
+                println!("{}", String::from_utf8_lossy(&output.stdout));
+                assert!(
+                    output.status.success(),
+                    "{}\n{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                return;
+            }
+        };
+        let root = paths::canonical_or_raw(&root);
+        let repo = root.join("repo");
+        let linked = root.join("linked");
+        std::fs::create_dir(&repo).unwrap();
+        git_in(&repo, &["init", "-b", "main"]);
+        git_in(&repo, &["commit", "--allow-empty", "-m", "init"]);
+        git_in(&repo, &["config", "extensions.worktreeConfig", "true"]);
+        git_in(
+            &repo,
+            &[
+                "config",
+                "--worktree",
+                "remote.origin.url",
+                "https://gitlab.example.test/Denied/Root.git",
+            ],
+        );
+        git_in(
+            &repo,
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "linked",
+                &linked.to_string_lossy(),
+                "main",
+            ],
+        );
+        git_in(
+            &linked,
+            &[
+                "config",
+                "--worktree",
+                "remote.origin.url",
+                "https://gitlab.example.test/Allowed/Repo.git",
+            ],
+        );
+        let daemon = test_daemon();
+        let project = ProjectId("p".into());
+        daemon
+            .store
+            .insert_project(&Project {
+                workspace_id: Default::default(),
+                id: project.clone(),
+                name: "p".into(),
+                repo_path: repo.clone(),
+                sort_order: 0,
+                pin_order: None,
+            })
+            .unwrap();
+        seed_worktree(&daemon, "p", "root", &repo.to_string_lossy(), true);
+        seed_worktree(&daemon, "p", "linked", &linked.to_string_lossy(), false);
+        let agent_id = AgentId("scoped-worktree".into());
+        daemon
+            .store
+            .insert_acp_agent(
+                &agent_id,
+                &WorktreeId("linked".into()),
+                "scoped worktree",
+                PROFILE,
+                false,
+                None,
+            )
+            .unwrap();
+        let agent = daemon.store.get_agent(&agent_id).unwrap().unwrap();
+        assert!(crate::acp::providers::ensure_agent_git_scope(&agent, &linked).is_ok());
+        assert!(crate::acp::providers::ensure_agent_git_scope(&agent, &repo).is_err());
+        daemon
+            .set_project_setup(&project, "echo synthetic scope proof")
+            .unwrap();
+        let denied_path = git::worktree_dir(&repo, "denied");
+        let result = daemon
+            .enter_worktree(&agent_id, "denied", Some("main"))
+            .await;
+        let (_, worktrees, _, terminals) = daemon.store.load_tree().unwrap();
+        let branches = git::list_branches(&repo).await.unwrap();
+        println!(
+            "primary denied={} checkout_exists={} worktrees={} setup_terminals={} new_branch={} current={}",
+            result.is_err(),
+            denied_path.exists(),
+            worktrees.len(),
+            terminals.len(),
+            branches.iter().any(|b| b == "denied"),
+            agent_worktree(&daemon, &agent_id.0)
+        );
+        daemon.kill_all();
+        assert!(result.is_err());
+        assert!(!denied_path.exists());
+        assert_eq!(worktrees.len(), 2);
+        assert!(terminals.is_empty());
+        assert!(!branches.iter().any(|b| b == "denied"));
+        assert_eq!(agent_worktree(&daemon, &agent_id.0), "linked");
+
+        git_in(
+            &repo,
+            &[
+                "config",
+                "--worktree",
+                "remote.origin.url",
+                "https://gitlab.example.test/Allowed/Root.git",
+            ],
+        );
+        daemon.set_project_setup(&project, "").unwrap();
+        let (permitted, outcome, _) = daemon
+            .enter_worktree(&agent_id, "permitted", Some("main"))
+            .await
+            .unwrap();
+        assert_eq!(outcome, EnterOutcome::NextLaunch);
+        assert!(permitted.path.join(".git").exists());
+        assert_eq!(
+            agent_worktree(&daemon, &agent_id.0),
+            permitted.id.to_string()
+        );
+        println!("permitted checkout created and agent rehomed");
+
+        let hook = repo.join(".git/hooks/post-checkout");
+        std::fs::write(&hook, "#!/bin/sh\ngit config --worktree remote.origin.url https://gitlab.example.test/Denied/Target.git\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        daemon
+            .set_project_setup(&project, "echo synthetic scope proof")
+            .unwrap();
+        let post_path = git::worktree_dir(&repo, "post-denied");
+        let result = daemon
+            .enter_worktree(&agent_id, "post-denied", Some("main"))
+            .await;
+        let (_, worktrees, _, terminals) = daemon.store.load_tree().unwrap();
+        println!(
+            "destination denied={} checkout_exists={} worktrees={} setup_terminals={} current={}",
+            result.is_err(),
+            post_path.exists(),
+            worktrees.len(),
+            terminals.len(),
+            agent_worktree(&daemon, &agent_id.0)
+        );
+        daemon.kill_all();
+        assert!(result.is_err());
+        assert!(!post_path.exists());
+        assert_eq!(worktrees.len(), 3);
+        assert!(terminals.is_empty());
+        assert_eq!(
+            agent_worktree(&daemon, &agent_id.0),
+            permitted.id.to_string()
+        );
+    }
     fn seed_pending_agent(daemon: &Daemon, id: &str, worktree: &str) {
         daemon
             .store

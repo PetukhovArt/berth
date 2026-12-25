@@ -5,6 +5,13 @@ use std::sync::Arc;
 use crate::registry::Daemon;
 
 impl Daemon {
+    pub fn kill_session(&self, sref: &SessionRef) {
+        self.stop_session_process(sref);
+        if let SessionRef::Agent(id) = sref {
+            self.note_session_killed(id);
+        }
+    }
+
     pub fn stop_agent(&self, id: &AgentId) -> Result<()> {
         self.kill_session(&SessionRef::Agent(id.clone()));
         self.broadcast_agent(id)

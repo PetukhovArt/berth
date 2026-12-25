@@ -3,8 +3,12 @@ import { acpAttachment, type AcpAttachment, type AcpAttachmentUpload } from './b
 export const ATTACH_BUDGET = 3 * 1024 * 1024;
 export const MAX_IMAGE_SOURCE_BYTES = 30 * 1024 * 1024;
 export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
-const IMAGE_MAX_SIDE = 2048;
-const IMAGE_QUALITY = 0.85;
+const IMAGE_STEPS = [
+  [2048, 0.85], [2048, 0.68], [1536, 0.78], [1536, 0.62], [1152, 0.72], [960, 0.6],
+] as const;
+const ATTACHMENT_OVERHEAD = 64;
+const textEncoder = new TextEncoder();
+let imageQueue: Promise<unknown> = Promise.resolve();
 
 const sources = new Map<string, Promise<string>>();
 
@@ -33,7 +37,7 @@ export async function attachmentUpload(attachment: AcpAttachment): Promise<AcpAt
   if ('File' in attachment) {
     const { blob, mime, name } = attachment.File;
     const data = await acpAttachment(blob);
-    const text = new TextDecoder().decode(Uint8Array.from(atob(data), (byte) => byte.charCodeAt(0)));
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Uint8Array.from(atob(data), (byte) => byte.charCodeAt(0)));
     return { File: { mime, name, text } };
   }
   return attachment;
@@ -49,38 +53,100 @@ function base64Of(file: Blob): Promise<string> {
 }
 
 export type UploadFailure = 'notText' | 'overBudget' | 'unreadableImage';
+export type PreparedUpload = { upload: AcpAttachmentUpload; optimized: boolean };
 
-export const uploadWeight = (upload: AcpAttachmentUpload): number => ('Image' in upload ? upload.Image.data.length : 'File' in upload ? new TextEncoder().encode(upload.File.text).length : upload.WorktreeFile.path.length);
+const bytes = (text: string) => textEncoder.encode(text).length;
+export const uploadWeight = (upload: AcpAttachmentUpload): number => {
+  if ('Image' in upload) return ATTACHMENT_OVERHEAD + bytes(upload.Image.name) + bytes(upload.Image.mime) + upload.Image.data.length;
+  if ('File' in upload) return ATTACHMENT_OVERHEAD + bytes(upload.File.name) + bytes(upload.File.mime) + bytes(upload.File.text);
+  return ATTACHMENT_OVERHEAD + bytes(upload.WorktreeFile.path);
+};
 
-async function shrunk(file: File, room: number): Promise<AcpAttachmentUpload | UploadFailure> {
-  const bitmap = await createImageBitmap(file).catch(() => null);
-  if (!bitmap) return 'unreadableImage';
-  const scale = Math.min(1, IMAGE_MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const context = canvas.getContext('2d');
-  if (!context) {
-    bitmap.close();
-    return 'unreadableImage';
-  }
-  context.fillStyle = '#fff';
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', IMAGE_QUALITY));
-  if (!blob) return 'unreadableImage';
-  const data = await base64Of(blob);
-  return data.length <= room ? { Image: { mime: 'image/jpeg', name: file.name.replace(/\.[^.]*$/, '') + '.jpg', data } } : 'overBudget';
+export function isImageFile(file: File): boolean {
+  return file.type.startsWith('image/') || ((!file.type || file.type === 'application/octet-stream') && /\.(?:jpe?g|png|gif|webp|heic|heif|avif|bmp)$/i.test(file.name));
 }
 
-export async function fileUpload(file: File, room: number): Promise<AcpAttachmentUpload | UploadFailure> {
-  if (file.type.startsWith('image/')) {
-    if (!/^image\/hei[cf]$/i.test(file.type) && 4 * Math.ceil(file.size / 3) <= room) return { Image: { mime: file.type, name: file.name, data: await base64Of(file) } };
-    return shrunk(file, room);
+export function clipboardFiles(data: DataTransfer): File[] {
+  const items = Array.from(data.items ?? []).flatMap(item => {
+    const file = item.kind === 'file' ? item.getAsFile() : null;
+    return file ? [file] : [];
+  });
+  return data.files.length >= items.length ? Array.from(data.files) : items;
+}
+
+type DecodedImage = { source: CanvasImageSource; width: number; height: number; release: () => void };
+async function decodeImage(file: File): Promise<DecodedImage | null> {
+  const bitmap = typeof createImageBitmap === 'function' ? await createImageBitmap(file).catch(() => null) : null;
+  if (bitmap) return { source: bitmap, width: bitmap.width, height: bitmap.height, release: () => bitmap.close() };
+  const url = URL.createObjectURL(file);
+  const image = new Image();
+  try {
+    image.src = url;
+    await image.decode();
+    return { source: image, width: image.naturalWidth, height: image.naturalHeight, release: () => { image.src = ''; URL.revokeObjectURL(url); } };
+  } catch {
+    URL.revokeObjectURL(url);
+    return null;
   }
-  const text = await file.text();
+}
+
+async function shrunk(file: File, room: number): Promise<PreparedUpload | UploadFailure> {
+  const decoded = await decodeImage(file);
+  if (!decoded) return 'unreadableImage';
+  if (!decoded.width || !decoded.height) { decoded.release(); return 'unreadableImage'; }
+  const canvas = document.createElement('canvas');
+  const name = file.name.replace(/\.[^.]*$/, '') + '.jpg';
+  const mime = 'image/jpeg';
+  const metadata = ATTACHMENT_OVERHEAD + bytes(name) + bytes(mime);
+  try {
+    const context = canvas.getContext('2d');
+    if (!context) return 'unreadableImage';
+    let rendered = false;
+    for (const [side, quality] of IMAGE_STEPS) {
+      const scale = Math.min(1, side / Math.max(decoded.width, decoded.height));
+      const width = Math.max(1, Math.round(decoded.width * scale));
+      const height = Math.max(1, Math.round(decoded.height * scale));
+      if (!rendered || width !== canvas.width || height !== canvas.height) {
+        canvas.width = width;
+        canvas.height = height;
+        context.fillStyle = '#fff';
+        context.fillRect(0, 0, width, height);
+        context.drawImage(decoded.source, 0, 0, width, height);
+        rendered = true;
+      }
+      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, mime, quality));
+      if (!blob) return 'unreadableImage';
+      if (metadata + 4 * Math.ceil(blob.size / 3) <= room) {
+        const data = await base64Of(blob);
+        const upload = { Image: { mime, name, data } };
+        return uploadWeight(upload) <= room ? { upload, optimized: true } : 'overBudget';
+      }
+    }
+    return 'overBudget';
+  } finally {
+    decoded.release();
+    canvas.width = canvas.height = 1;
+  }
+}
+
+export const originalImageWeight = (file: File): number => file.type.startsWith('image/') && !/^image\/hei[cf](?:-sequence)?$/i.test(file.type)
+  ? ATTACHMENT_OVERHEAD + bytes(file.name) + bytes(file.type) + 4 * Math.ceil(file.size / 3)
+  : Infinity;
+
+export async function fileUpload(file: File, room: number): Promise<PreparedUpload | UploadFailure> {
+  if (isImageFile(file)) {
+    if (originalImageWeight(file) <= room) return { upload: { Image: { mime: file.type, name: file.name, data: await base64Of(file) } }, optimized: false };
+    const work = imageQueue.then(() => shrunk(file, room));
+    imageQueue = work.catch(() => undefined);
+    return work;
+  }
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer());
+  } catch {
+    return 'notText';
+  }
   if (text.includes('\u0000')) return 'notText';
   const upload = { File: { mime: file.type || 'text/plain', name: file.name, text } };
-  return uploadWeight(upload) <= room ? upload : 'overBudget';
+  return uploadWeight(upload) <= room ? { upload, optimized: false } : 'overBudget';
 }

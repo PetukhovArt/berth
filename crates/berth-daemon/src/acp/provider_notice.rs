@@ -1,4 +1,6 @@
-use crate::router::detect::{classify, classify_status, retry_after_secs, transient_chat_rate};
+use crate::router::detect::{
+    classify, classify_status, explicit_usage_limit, retry_after_secs, transient_chat_rate,
+};
 use berth_core::{
     acp::{
         AcpItem, ProviderDiagnostic, ProviderDiagnosticCode as Code, ProviderDiagnosticKind as Kind,
@@ -31,6 +33,7 @@ fn classify_failure(status: Option<u64>, message: &str) -> ProviderErrorKind {
                 classify(message)
             }
         })
+        .or_else(|| explicit_usage_limit(message).then_some(ProviderErrorKind::UsageLimit))
         .unwrap_or(ProviderErrorKind::Other)
 }
 

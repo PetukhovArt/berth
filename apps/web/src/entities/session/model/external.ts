@@ -82,11 +82,18 @@ export function placeExternal(cwd: string, entities: Entities | undefined): Plac
     if (within(dir, root) && (!best || root.length > best.length)) best = { projectId: worktree.project_id, worktreeId: worktree.id, length: root.length };
   }
   if (best) return { kind: 'worktree', projectId: best.projectId, worktreeId: best.worktreeId };
+  let bestHome: { projectId: string; length: number } | null = null;
   for (const project of entities.projects.values()) {
     const repo = normalizeDir(project.repo_path);
     const name = baseOf(repo);
-    const homes = [repo, `${parentOf(repo)}/${name}-worktrees`];
-    if (homes.some((home) => within(dir, home))) return { kind: 'project', projectId: project.id };
+    for (const home of [repo, `${parentOf(repo)}/${name}-worktrees`]) {
+      if (within(dir, home) && (!bestHome || home.length > bestHome.length)) bestHome = { projectId: project.id, length: home.length };
+    }
+  }
+  if (bestHome) return { kind: 'project', projectId: bestHome.projectId };
+  for (const project of entities.projects.values()) {
+    const repo = normalizeDir(project.repo_path);
+    const name = baseOf(repo);
     for (const worktree of worktreesOfProject(entities, project.id)) {
       if (worktree.is_main) continue;
       const parent = parentOf(normalizeDir(worktree.path));

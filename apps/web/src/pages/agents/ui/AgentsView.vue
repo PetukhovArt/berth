@@ -27,10 +27,11 @@ const RulesView = defineAsyncComponent(() => import('../../../widgets/rule-canva
 const WorkView = defineAsyncComponent(() => import('../../../widgets/work-canvas').then((m) => m.WorkView));
 const FactoryView = defineAsyncComponent(() => import('../../../widgets/factory-panel').then((m) => m.FactoryView));
 const MetricsPanel = defineAsyncComponent(() => import('../../../widgets/metrics').then((m) => m.MetricsPanel));
-const ChannelView = defineAsyncComponent(() => import('../../../widgets/channel').then((m) => m.ChannelView));
+const ChannelPanel = defineAsyncComponent(() => import('./ChannelPanel.vue'));
 const AppPanel = defineAsyncComponent(() => import('../../../widgets/app-panel').then((m) => m.AppPanel));
 const AppList = defineAsyncComponent(() => import('../../../widgets/app-panel').then((m) => m.AppList));
 const MarkdownFile =defineAsyncComponent(() => import('../../../widgets/markdown-file').then((m) => m.MarkdownFile));
+const HtmlFile = defineAsyncComponent(() => import('../../../widgets/html-file').then((m) => m.HtmlFile));
 
 localStorage.removeItem('berth.agents.layout');
 localStorage.removeItem('berth.agents.explorer.expanded');
@@ -57,7 +58,7 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
           <SessionHeader :panel="api" :active="activeKey === api.id" />
           <ResumeNotice :panel="api" />
           <SessionViews class="body" :panel-id="api.id">
-            <template #channel="{ channel }"><ChannelView :key="channel" class="pane vr-fade-in" :channel="channel" :panel="api" data-testid="session-channel-view" /></template>
+            <template #channel="{ channel }"><ChannelPanel :key="channel" class="pane vr-fade-in" :channel="channel" :panel="api" data-testid="session-channel-view" /></template>
             <template #terminal><SessionPanel v-if="isSessionRef(params.session)" class="vr-fade-in" :session="params.session" :panel="api" /></template>
             <template #chat="{ harness, sessionId, terminal }"><ConversationView :key="`${harness}:${sessionId}`" class="pane" :harness="harness" :session-id="sessionId" :terminal="terminal" :panel-id="api.id" :panel="api" data-testid="session-chat-view" /></template>
             <template #mr="{ mr }"><ChangeRequestView class="pane vr-fade-in" :connector="mr.connector" :project="mr.project" :number="mr.number" :panel="api" data-testid="session-mr-view" /></template>
@@ -115,10 +116,13 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
         <AppPanel v-if="typeof params.name === 'string'" class="vr-fade-in" :name="params.name" />
       </template>
       <template #panel-channel="{ params, api }">
-        <ChannelView v-if="typeof params.key === 'string'" class="vr-fade-in" :channel="params.key" :local="params.local === true" :panel="api" />
+        <ChannelPanel v-if="typeof params.key === 'string'" class="vr-fade-in" :channel="params.key" :local="params.local === true" :panel="api" />
       </template>
       <template #panel-markdown="{ params, api }">
         <MarkdownFile v-if="typeof params.path === 'string'" class="vr-fade-in" :path="params.path" :hash="typeof params.hash === 'string' ? params.hash : ''" @open-file="(path, hash) => sessions.openFile(path, { hash, from: api.id })" />
+      </template>
+      <template #panel-html="{ params }">
+        <HtmlFile v-if="typeof params.path === 'string'" class="vr-fade-in" :path="params.path" />
       </template>
     </DockArea>
     <SessionInspector v-if="!mobile" />

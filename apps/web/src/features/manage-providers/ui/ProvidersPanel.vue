@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, shallowRef, useTemplateRef } from 'vue';
-import { VButton, VInputText, VMessage, VSelect, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue';
+import { VButton, VDialog, VInputText, VMessage, VSelect, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { Pencil, Plus } from '../../../shared/ui/icons';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
-import { agentKindDefaults } from '../../../entities/session';
-import { isDefaultAgentKind, SETTINGS } from '../../../shared/config/settings/schema';
+import { describeLaunchUnavailability, preferredProfileId, resolveLaunchChoice, useAction } from '../../../entities/session';
 import { useSettings } from '../../../shared/config/settings/store';
-import AgentKindDefaults from './AgentKindDefaults.vue';
+import ProfileDefaults from './ProfileDefaults.vue';
 import AiAccounts from './AiAccounts.vue';
 import ClaudeAccounts from './ClaudeAccounts.vue';
 import SubscriptionAccounts from './SubscriptionAccounts.vue';
@@ -16,26 +15,34 @@ import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { SUBSCRIPTION_FAMILIES, isNamedProfile, isOfferedProvider, profileFamily, reloadProviders, removeAcpProvider, saveAcpProvider, useProviders, type Provider, type SubscriptionFamily } from '../../../shared/api/providers';
 
 const { t } = useI18n();
-const { values, setMany } = useSettings();
-const kindOptions = computed(() => SETTINGS['sessions.default_kind'].options.map((option) => ({ value: option.value, label: t(option.label) })));
-
-function pickDefaultKind(next: unknown) {
-  const settings = values.value;
-  const previous = settings['sessions.default_kind'];
-  if (typeof next !== 'string' || !isDefaultAgentKind(next) || next === previous) return;
-  const defaults = { ...settings['sessions.agent_kind_defaults'] };
-  if (isDefaultAgentKind(previous) && !defaults[previous] && (settings['sessions.default_model'].trim() || settings['sessions.default_effort'].trim())) {
-    defaults[previous] = agentKindDefaults(settings, previous);
-  }
-  setMany({
-    'sessions.default_kind': next,
-    'sessions.agent_kind_defaults': defaults,
-    'sessions.default_model': '',
-    'sessions.default_effort': '',
+const { values, loaded, ioError, launchSettingsReady, set } = useSettings();
+const providers = useProviders();
+const providerLoading = ref(true);
+const preferred = computed(() => preferredProfileId(values.value));
+const defaultOptions = computed(() => {
+  const options = providers.value.filter((provider) => provider.acp && isOfferedProvider(provider)).map((provider) => {
+    const family = profileFamily(provider.id);
+    const familyName = family ? providers.value.find(({ id }) => id === family)?.name ?? family : null;
+    return {
+      value: provider.id,
+      label: familyName ? `${familyName} · ${provider.name}` : provider.name,
+      disabled: !provider.enabled || !!provider.archived || provider.found === false,
+    };
   });
+  if (!options.some(({ value }) => value === preferred.value)) options.push({ value: preferred.value, label: preferred.value, disabled: true });
+  return options;
+});
+const unavailableDefault = computed(() => {
+  if (providerLoading.value || !launchSettingsReady.value) return '';
+  const result = resolveLaunchChoice(preferred.value, providers.value, providers.value);
+  return result.mode === 'unavailable' ? describeLaunchUnavailability(result) : '';
+});
+function pickDefaultProfile(next: unknown) {
+  if (!launchSettingsReady.value || providerLoading.value) return;
+  const option = defaultOptions.value.find(({ value, disabled }) => value === next && !disabled);
+  if (option) set('sessions.default_profile', option.value);
 }
 
-const providers = useProviders();
 const claudeAccounts = useTemplateRef<InstanceType<typeof ClaudeAccounts>[]>('claudeAccounts');
 const subscriptionAccounts = useTemplateRef<InstanceType<typeof SubscriptionAccounts>[]>('subscriptionAccounts');
 function subscriptionFamily(groupId: string): SubscriptionFamily | null {
@@ -50,99 +57,160 @@ const hasProfiles = (id: string) => {
   const family = familyOf(id);
   return isDesktop && !!family && providers.value.some(({ id }) => profileFamily(id) === family);
 };
-const error = shallowRef<string | null>(null);
 const ai = useAiAccounts();
 const { accounts } = ai;
 const CLI_NAMES: Readonly<Record<string, AiKind | undefined>> = { claude: 'claude', codex: 'codex', antigravity: 'antigravity', grok: 'grok_build' };
 const groups = computed(() => {
-  const groups = new Map<string, { id: string; name: string; kinds: AiKind[]; custom: Provider | null }>();
+  const groups = new Map<string, { id: string; name: string; kinds: AiKind[]; provider: Provider | null }>();
   for (const provider of providers.value.filter((provider) => isOfferedProvider(provider) && !isNamedProfile(provider.id))) {
     const kind = CLI_NAMES[provider.id];
     const id = kind ?? provider.id;
-    const group = groups.get(id) ?? { id, name: provider.name, kinds: kind ? [kind] : [], custom: null };
-    if (provider.acp && !provider.built_in) group.custom = provider;
+    const group = groups.get(id) ?? { id, name: provider.name, kinds: kind ? [kind] : [], provider: null };
+    group.provider = provider;
     groups.set(id, group);
   }
   for (const account of accounts.value) {
-    if (account.method === 'cli' && Object.values(CLI_NAMES).includes(account.kind) && !groups.has(account.kind)) groups.set(account.kind, { id: account.kind, name: account.label, kinds: [account.kind], custom: null });
+    if (account.method === 'cli' && Object.values(CLI_NAMES).includes(account.kind) && !groups.has(account.kind)) groups.set(account.kind, { id: account.kind, name: account.label, kinds: [account.kind], provider: null });
   }
   return [...groups.values()].map((group) => {
-    const id = group.id === 'grok_build' ? 'grok' : group.id;
+    const account = accounts.value.find((entry) => group.kinds.includes(entry.kind));
     return {
       ...group,
-      name: accounts.value.find((account) => group.kinds.includes(account.kind))?.label ?? group.name,
-      agentKind: isDefaultAgentKind(id) ? id : null,
+      name: account?.label ?? group.name,
+      profileId: group.provider?.id ?? (group.id === 'grok_build' ? 'grok' : group.id),
+      hasAccount: !!account,
+      custom: group.provider?.acp && !group.provider.built_in ? group.provider : null,
     };
   });
 });
 onMounted(() => {
-  void reloadProviders();
+  void reloadProviders().finally(() => { providerLoading.value = false; });
   void ai.refresh();
 });
 
-const NEW = '';
-const editing = shallowRef<string | null>(null);
-const draftId = shallowRef('');
-const draftName = shallowRef('');
-const draftCommand = shallowRef('');
-const draftArgs = shallowRef('');
+type AcpEditor = {
+  open: boolean;
+  id: string;
+  name: string;
+  command: string;
+  args: string;
+} & ({ mode: 'create' } | { mode: 'edit'; confirmRemove: boolean });
 
-async function run(task: () => Promise<void>): Promise<boolean> {
-  try {
-    await task();
-    error.value = null;
-    return true;
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
-    return false;
-  }
+const editor = ref<AcpEditor | null>(null);
+const { error, busy, run, clear } = useAction();
+const addButton = useTemplateRef<{ $el: HTMLElement }>('addButton');
+const editorForm = useTemplateRef<HTMLFormElement>('editorForm');
+const removeButton = useTemplateRef<{ $el: HTMLElement }>('removeButton');
+const removeCancel = useTemplateRef<{ $el: HTMLElement }>('removeCancel');
+let opener: HTMLElement | null = null;
+
+const idError = computed(() => {
+  const draft = editor.value;
+  if (!draft || draft.mode === 'edit' || !draft.id.trim()) return null;
+  const id = draft.id.trim();
+  if (!/^[a-z0-9_-]{1,40}$/.test(id)) return t('settings.providers.invalidId');
+  if (isNamedProfile(id) || providers.value.some((provider) => provider.id === id)) return t('settings.providers.duplicateId');
+  return null;
+});
+const canSave = computed(() => !!editor.value?.id.trim() && !!editor.value.command.trim() && !idError.value && !busy.value);
+
+function startEdit(provider: Provider | null, event: MouseEvent) {
+  if (editor.value || busy.value) return;
+  opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+  clear();
+  editor.value = provider
+    ? { open: true, mode: 'edit', id: provider.id, name: provider.name, command: provider.program ?? '', args: (provider.args ?? []).join(' '), confirmRemove: false }
+    : { open: true, mode: 'create', id: '', name: '', command: '', args: '' };
 }
 
-function startEdit(provider: Provider | null) {
-  editing.value = provider?.id ?? NEW;
-  draftId.value = provider?.id ?? '';
-  draftName.value = provider && !provider.built_in ? provider.name : '';
-  draftCommand.value = provider?.program ?? '';
-  draftArgs.value = (provider?.args ?? []).join(' ');
+function closeEditor() {
+  if (editor.value && !busy.value) editor.value.open = false;
+}
+
+function finishClose() {
+  if (!editor.value || editor.value.open) return;
+  editor.value = null;
+  clear();
+  const target = opener?.isConnected ? opener : addButton.value?.$el;
+  opener = null;
+  target?.focus();
+}
+
+async function runEditorAction(operation: () => Promise<void>) {
+  const result = run(operation);
+  await nextTick();
+  if (busy.value) editorForm.value?.focus();
+  if (await result) closeEditor();
 }
 
 async function saveEdit() {
-  const saved = await run(() =>
-    saveAcpProvider({ id: draftId.value.trim(), name: draftName.value.trim(), command: draftCommand.value.trim(), args: draftArgs.value.split(/\s+/).filter(Boolean) }),
-  );
-  if (saved) editing.value = null;
+  const draft = editor.value;
+  if (!draft?.open || !canSave.value || (draft.mode === 'edit' && draft.confirmRemove)) return;
+  const payload = { id: draft.id.trim(), name: draft.name.trim(), command: draft.command.trim(), args: draft.args.split(/\s+/).filter(Boolean) };
+  const creating = draft.mode === 'create';
+  await runEditorAction(async () => {
+    if (creating) {
+      await reloadProviders();
+      if (!providers.value.length) throw new Error(t('settings.providers.loadFailed'));
+      if (providers.value.some((provider) => provider.id === payload.id)) throw new Error(t('settings.providers.duplicateId'));
+    }
+    await saveAcpProvider(payload, creating);
+  });
 }
 
-async function remove(provider: Provider) {
-  const removed = await run(() => removeAcpProvider(provider.id));
-  if (removed) editing.value = null;
+async function confirmRemove() {
+  if (editor.value?.mode === 'edit' && !busy.value) {
+    clear();
+    editor.value.confirmRemove = true;
+    await nextTick();
+    removeCancel.value?.$el.focus();
+  }
+}
+
+async function cancelRemove() {
+  if (editor.value?.mode === 'edit' && !busy.value) {
+    clear();
+    editor.value.confirmRemove = false;
+    await nextTick();
+    removeButton.value?.$el.focus();
+  }
+}
+
+async function remove() {
+  const draft = editor.value;
+  if (draft?.mode !== 'edit' || !draft.confirmRemove || busy.value) return;
+  await runEditorAction(() => removeAcpProvider(draft.id));
 }
 </script>
 
 <template>
   <div class="providers" data-testid="providers-panel">
-    <VMessage v-if="error" severity="error" data-testid="providers-error">{{ error }}</VMessage>
     <p class="hint">{{ t('settings.providers.description') }}</p>
     <div class="vr-form-field default-kind">
-      <label for="settings-default-agent-kind">{{ t('settings.def.sessionsDefaultKind.label') }}</label>
+      <label for="settings-default-agent-kind">{{ t('settings.providers.defaultProfile') }}</label>
       <VSelect
-        :model-value="values['sessions.default_kind']"
-        :options="kindOptions"
+        :model-value="preferred"
+        :options="defaultOptions"
         option-label="label"
         option-value="value"
+        option-disabled="disabled"
+        :disabled="!launchSettingsReady || providerLoading"
         input-id="settings-default-agent-kind"
         data-testid="settings-default-agent-kind"
-        @update:model-value="pickDefaultKind"
-      />
+        @update:model-value="pickDefaultProfile"
+      >
+        <template #value><span class="vr-truncate selected-profile-label">{{ defaultOptions.find((option) => option.value === preferred)?.label }}</span></template>
+      </VSelect>
+      <VMessage v-if="unavailableDefault" severity="warn" data-testid="settings-default-profile-unavailable">{{ unavailableDefault }}</VMessage>
+      <VMessage v-else-if="!launchSettingsReady && (loaded || ioError)" severity="warn">{{ t('agents.newSession.launchSettingsUnavailable') }}</VMessage>
     </div>
     <section v-for="group in groups" :key="group.id" class="agent-card" :class="{ 'multi-accounts': hasProfiles(group.id) }" :data-testid="`agent-settings-${group.id}`">
-      <div class="agent-head">
-        <h2 class="title">
+      <div v-if="isDesktop && familyOf(group.id)" class="agent-head" :class="{ 'single-account-head': !hasProfiles(group.id) }">
+        <h2 v-if="hasProfiles(group.id)" class="title">
           <HarnessIcon v-if="group.kinds.length" :harness="group.kinds[0] ?? group.id" :size="16" aria-hidden="true" />
           <span>{{ group.name }}</span>
         </h2>
         <VIconButton
-          v-if="isDesktop && familyOf(group.id)"
           class="profile-add"
           :label="t('settings.claudeAccounts.add')"
           :disabled="profileControl(group.id)?.busy"
@@ -152,49 +220,83 @@ async function remove(provider: Provider) {
           <template #icon><Plus :size="12" aria-hidden="true" /></template>
         </VIconButton>
       </div>
-      <AiAccounts v-if="group.kinds.length" class="agent-account" :kinds="group.kinds" :inline-label="hasProfiles(group.id) ? t('settings.claudeAccounts.personal') : undefined" inline />
+      <AiAccounts v-if="group.hasAccount" class="agent-account" :kinds="group.kinds" inline>
+        <template #profile>
+          <ProfileDefaults :id="group.profileId" :label="hasProfiles(group.id) ? t('settings.claudeAccounts.personal') : group.name" />
+        </template>
+      </AiAccounts>
+      <ProfileDefaults v-else :id="group.profileId" :label="hasProfiles(group.id) ? t('settings.claudeAccounts.personal') : group.name" class="agent-account" />
       <ClaudeAccounts v-if="group.id === 'claude' && isDesktop" ref="claudeAccounts" />
       <template v-if="isDesktop">
         <SubscriptionAccounts v-for="family in SUBSCRIPTION_FAMILIES.filter((family) => family === subscriptionFamily(group.id))" :key="family" :family="family" ref="subscriptionAccounts" />
       </template>
-      <AgentKindDefaults v-if="group.agentKind" :kind="group.agentKind" class="kind-defaults" />
-      <VButton v-if="group.custom && editing !== group.custom.id" v-tooltip="t('settings.providers.edit')" :aria-label="t('settings.providers.edit')" class="custom-edit vr-compact-icon" size="small" severity="secondary" outlined :data-testid="`provider-edit-${group.custom.id}`" @click="startEdit(group.custom)">
+      <VButton v-if="group.custom" v-tooltip="t('settings.providers.edit')" :aria-label="t('settings.providers.edit')" class="custom-edit vr-compact-icon" size="small" severity="secondary" outlined :data-testid="`provider-edit-${group.custom.id}`" @click="startEdit(group.custom, $event)">
         <template #icon><Pencil :size="14" aria-hidden="true" /></template>
       </VButton>
-      <form v-if="group.custom && editing === group.custom.id" class="editor" :data-testid="`provider-editor-${group.custom.id}`" @submit.prevent="saveEdit">
-        <label class="vr-form-field"><span>{{ t('settings.providers.name') }}</span><VInputText v-model="draftName" data-testid="provider-draft-name" /></label>
-        <label class="vr-form-field"><span>{{ t('settings.providers.command') }}</span><VInputText v-model="draftCommand" data-testid="provider-draft-command" /></label>
-        <label class="vr-form-field"><span>{{ t('settings.providers.args') }}</span><VInputText v-model="draftArgs" data-testid="provider-draft-args" /></label>
-        <p class="hint">{{ t('settings.providers.argsHint') }}</p>
+    </section>
+    <div class="provider-footer">
+      <VButton ref="addButton" :label="t('settings.providers.add')" size="small" severity="secondary" outlined data-testid="provider-add" @click="startEdit(null, $event)">
+        <template #icon><Plus :size="14" aria-hidden="true" /></template>
+      </VButton>
+    </div>
+    <VDialog
+      :visible="editor?.open ?? false"
+      modal
+      :header="t(editor?.mode === 'edit' ? 'settings.providers.editTitle' : 'settings.providers.add')"
+      :style="{ width: 'min(32rem, calc(100vw - 2rem))' }"
+      :draggable="false"
+      :closable="!busy"
+      :close-on-escape="!busy"
+      class="acp-provider-dialog"
+      data-testid="provider-dialog"
+      @update:visible="visible => { if (!visible) closeEditor(); }"
+      @after-hide="finishClose"
+    >
+      <form v-if="editor" ref="editorForm" class="editor vr-control-surface" tabindex="-1" :aria-busy="busy" :data-testid="editor.mode === 'create' ? 'provider-editor-new' : `provider-editor-${editor.id}`" @submit.prevent="saveEdit">
+        <div class="identity-fields">
+          <label class="vr-form-field">
+            <span>{{ t('settings.providers.id') }}</span>
+            <VInputText v-model="editor.id" :autofocus="editor.mode === 'create'" :readonly="editor.mode === 'edit'" :disabled="busy" maxlength="40" :aria-required="editor.mode === 'create'" :aria-invalid="!!idError || undefined" aria-describedby="provider-id-hint" data-testid="provider-draft-id" />
+            <span id="provider-id-hint" class="hint" :class="{ 'field-error': idError }" :role="idError ? 'alert' : undefined">{{ idError ?? t(editor.mode === 'edit' ? 'settings.providers.idImmutable' : 'settings.providers.idHint') }}</span>
+          </label>
+          <label class="vr-form-field">
+            <span>{{ t('settings.providers.name') }}</span>
+            <VInputText v-model="editor.name" :autofocus="editor.mode === 'edit'" :disabled="busy" aria-describedby="provider-name-hint" data-testid="provider-draft-name" />
+            <span id="provider-name-hint" class="hint">{{ t('settings.providers.nameHint') }}</span>
+          </label>
+        </div>
+        <label class="vr-form-field">
+          <span>{{ t('settings.providers.command') }}</span>
+          <VInputText v-model="editor.command" :disabled="busy" aria-required="true" aria-describedby="provider-command-hint provider-secrets-hint" data-testid="provider-draft-command" />
+          <span id="provider-command-hint" class="hint">{{ t('settings.providers.commandHint') }}</span>
+        </label>
+        <label class="vr-form-field">
+          <span>{{ t('settings.providers.args') }}</span>
+          <VInputText v-model="editor.args" :disabled="busy" aria-describedby="provider-args-hint provider-secrets-hint" data-testid="provider-draft-args" />
+          <span id="provider-args-hint" class="hint">{{ t('settings.providers.argsHint') }}</span>
+        </label>
+        <p id="provider-secrets-hint" class="hint">{{ t('settings.providers.secretsHint') }}</p>
+        <VMessage v-if="error" severity="error" data-testid="providers-error">{{ error }}</VMessage>
+        <VMessage v-if="editor.mode === 'edit' && editor.confirmRemove" severity="warn" data-testid="provider-remove-warning">{{ t('settings.providers.removeConfirm', { id: editor.id }) }}</VMessage>
         <div class="row-actions">
-          <VButton type="submit" :label="t('settings.providers.save')" size="small" :disabled="!draftCommand.trim()" data-testid="provider-draft-save" />
-          <VButton :label="t('settings.providers.remove')" size="small" severity="secondary" outlined :data-testid="`provider-remove-${group.custom.id}`" @click="remove(group.custom)" />
-          <VButton :label="t('settings.providers.cancel')" size="small" text data-testid="provider-draft-cancel" @click="editing = null" />
+          <template v-if="editor.mode === 'edit' && editor.confirmRemove">
+            <VButton ref="removeCancel" type="button" :label="t('settings.providers.cancel')" severity="secondary" text :disabled="busy" data-testid="provider-remove-cancel" @click="cancelRemove" />
+            <VButton type="button" :label="t('settings.providers.remove')" severity="danger" :disabled="busy" :loading="busy" data-testid="provider-remove-confirm" @click="remove" />
+          </template>
+          <template v-else>
+            <VButton v-if="editor.mode === 'edit'" ref="removeButton" type="button" class="remove-action" :label="t('settings.providers.remove')" severity="secondary" text :disabled="busy" :data-testid="`provider-remove-${editor.id}`" @click="confirmRemove" />
+            <VButton type="button" :label="t('settings.providers.cancel')" severity="secondary" text :disabled="busy" data-testid="provider-draft-cancel" @click="closeEditor" />
+            <VButton type="submit" :label="t(editor.mode === 'create' ? 'settings.providers.addSubmit' : 'settings.providers.save')" :disabled="!canSave" :loading="busy" data-testid="provider-draft-save" />
+          </template>
         </div>
       </form>
-    </section>
-    <section>
-        <form v-if="editing === NEW" class="editor" data-testid="provider-editor-new" @submit.prevent="saveEdit">
-          <label class="vr-form-field"><span>{{ t('settings.providers.id') }}</span><VInputText v-model="draftId" data-testid="provider-draft-id" /></label>
-          <label class="vr-form-field"><span>{{ t('settings.providers.name') }}</span><VInputText v-model="draftName" data-testid="provider-draft-name" /></label>
-          <label class="vr-form-field"><span>{{ t('settings.providers.command') }}</span><VInputText v-model="draftCommand" data-testid="provider-draft-command" /></label>
-          <label class="vr-form-field"><span>{{ t('settings.providers.args') }}</span><VInputText v-model="draftArgs" data-testid="provider-draft-args" /></label>
-          <p class="hint">{{ t('settings.providers.argsHint') }} {{ t('settings.providers.secretsHint') }}</p>
-          <div class="row-actions">
-            <VButton type="submit" :label="t('settings.providers.save')" size="small" :disabled="!draftId.trim() || !draftCommand.trim()" data-testid="provider-draft-save" />
-            <VButton :label="t('settings.providers.cancel')" size="small" text data-testid="provider-draft-cancel" @click="editing = null" />
-          </div>
-        </form>
-        <div v-else class="row-actions provider-footer">
-          <VButton v-tooltip="t('settings.providers.add')" class="vr-compact-icon" size="small" severity="secondary" outlined :aria-label="t('settings.providers.add')" data-testid="provider-add" @click="startEdit(null)">
-            <template #icon><Plus :size="14" aria-hidden="true" /></template>
-          </VButton>
-        </div>
-    </section>
+    </VDialog>
   </div>
 </template>
 
 <style scoped>
+.selected-profile-label { display: block; min-width: 0; max-width: 100%; }
+
 .providers {
   --provider-label-width: 8.5rem;
   --provider-column-gap: var(--vr-space-3);
@@ -217,12 +319,7 @@ async function remove(provider: Provider) {
 .default-kind {
   align-self: flex-start;
   min-width: min(100%, 12rem);
-}
-
-.kind-defaults {
-  flex-basis: 100%;
-  min-width: 0;
-  padding-block: var(--vr-space-1);
+  max-width: 100%;
 }
 
 .agent-head {
@@ -232,6 +329,8 @@ async function remove(provider: Provider) {
   gap: var(--vr-space-1);
 }
 
+.single-account-head { flex: 0 0 auto; order: 1; margin-inline-start: auto; }
+
 .profile-add {
   flex: none;
   width: 24px;
@@ -240,7 +339,7 @@ async function remove(provider: Provider) {
 }
 
 .agent-account {
-  flex: 1 1 16rem;
+  flex: 1 1 0;
   min-width: 0;
 }
 
@@ -250,10 +349,6 @@ async function remove(provider: Provider) {
 .multi-accounts > .agent-head {
   padding-block: var(--vr-space-1);
   border-bottom: 1px solid var(--vr-color-border);
-}
-
-.agent-card > .editor {
-  flex-basis: 100%;
 }
 
 .custom-edit {
@@ -277,16 +372,63 @@ async function remove(provider: Provider) {
 
 .row-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--vr-space-2);
-  padding-top: var(--vr-space-1);
+  padding-top: var(--vr-space-2);
 }
 
 .editor {
-  display: flex;
-  flex-direction: column;
-  gap: var(--vr-space-2);
-  padding: var(--vr-space-2) 0;
+  display: grid;
+  gap: var(--vr-space-3);
+  min-width: 0;
 }
 
+.identity-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--vr-space-3);
+}
+
+.editor :deep(input) {
+  width: 100%;
+  min-width: 0;
+}
+
+.editor .hint { margin: 0; }
+.field-error { color: var(--vr-color-danger); }
+.remove-action { margin-inline-end: auto; }
 .provider-footer { padding-inline: var(--vr-space-3); }
+
+:root[data-vr-viewport='phone'] .default-kind {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--vr-space-2) var(--vr-space-3);
+  width: 100%;
+}
+
+:root[data-vr-viewport='phone'] .default-kind > label {
+  color: var(--vr-color-text);
+  font-size: var(--vr-font-size-label);
+  font-weight: 500;
+}
+
+:root[data-vr-viewport='phone'] .default-kind > .p-select {
+  max-inline-size: min(12rem, 52vw);
+}
+
+:root[data-vr-viewport='phone'] .default-kind > .p-message {
+  grid-column: 1 / -1;
+}
+
+@media (pointer: coarse) {
+  .agent-head .profile-add { width: var(--vr-size-touch); min-width: var(--vr-size-touch); min-height: var(--vr-size-touch); }
+  .provider-footer,
+  .custom-edit,
+  :global(.acp-provider-dialog) {
+    --vr-size-control: var(--vr-size-touch);
+    --vr-row-min: var(--vr-size-touch);
+  }
+}
 </style>

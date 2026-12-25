@@ -13,6 +13,7 @@ type HostPlatform = {
   readonly selfUpdate: boolean;
   readonly releaseUpdate: boolean;
   readonly windowChrome: { readonly nativeDecorations: boolean; readonly nativeMenu: boolean };
+  readonly time24h?: boolean;
 };
 
 function guessOs(): Os {

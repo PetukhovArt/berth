@@ -113,6 +113,10 @@ impl Conn {
         self.process.kill();
     }
 
+    pub fn pid(&self) -> Option<u32> {
+        self.process.pid()
+    }
+
     pub(crate) fn role_process_group(&self) -> Option<crate::pty::kill::ProcessGroup> {
         self.process.role_process_group()
     }

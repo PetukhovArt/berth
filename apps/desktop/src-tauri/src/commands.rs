@@ -85,14 +85,14 @@ macro_rules! plain_commands {
             local_free codex_profile_save(id: Option<String>, name: String) = $crate::codex_profiles::codex_profile_save;
             local_free codex_profile_status(id: String) = $crate::codex_profiles::codex_profile_status;
             local_free codex_profile_login_command(id: String) = $crate::codex_profiles::codex_profile_login_command;
-            local_free claude_profile_save(id: Option<String>, name: String, git_hosts: Option<Vec<String>>, limits: Option<$crate::claude_profiles::QuotaConfig>) = $crate::claude_profiles::claude_profile_save;
+            local_free claude_profile_save(id: Option<String>, name: String, git_hosts: Option<Vec<String>>, limits: Option<$crate::claude_profiles::QuotaConfig>, allow_unrestricted: Option<bool>) = $crate::claude_profiles::claude_profile_save;
             local_free subscription_quota_read(id: String) = $crate::subscription_quota::subscription_quota_read;
             local_free claude_profile_git_origin(repo: String) = $crate::claude_profiles::claude_profile_git_origin;
             local_free claude_profile_status(id: String) = $crate::claude_profiles::claude_profile_status;
             local_free claude_profile_gateway_path(id: String) = $crate::claude_profiles::claude_profile_gateway_path;
             local_free claude_profile_login_command(id: String) = $crate::claude_profiles::claude_profile_login_command;
             free providers_write(id: String, acp: bool, enabled: bool) = $crate::providers::providers_write;
-            free providers_save_acp(id: String, name: String, command: String, args: Vec<String>) = $crate::providers::providers_save_acp;
+            free providers_save_acp(id: String, name: String, command: String, args: Vec<String>, create_only: Option<bool>) = $crate::providers::providers_save_acp;
             free providers_remove_acp(id: String) = $crate::providers::providers_remove_acp;
             free acp_agent_log(agent: String) = $crate::providers::acp_agent_log;
             free agent_sessions_list(since_days: Option<u32>) = $crate::agent_sessions::agent_sessions_list;
@@ -103,6 +103,7 @@ macro_rules! plain_commands {
             free review_queue(repo: String) = $crate::review::review_queue;
             free review_adapter(repo: String) = $crate::review::review_adapter;
             free fs_read_text(path: String) = $crate::files::fs_read_text;
+            free html_preview_open(path: String) = $crate::html_preview::html_preview_open;
             free fs_read_doc(path: String) = $crate::files::fs_read_doc;
             free fs_write_text(path: String, text: String, expected: String) = $crate::files::fs_write_text;
             free fs_read_binary(path: String) = $crate::files::fs_read_binary;

@@ -1,10 +1,11 @@
 import { computed, shallowRef, watch, type Ref, type ShallowRef } from 'vue';
 import { hasBackend, invoke, isDesktop } from '../../bridge';
 import type { AiKind } from './connectors/types';
+import { gitScopesAllowOrigin, type GitOriginScope } from './claudeProjectScopes';
 
 export type ProfileQuotaConfig = { source: 'none' | 'omnistat'; url: string; dailyLimitUsd?: number | null };
 
-export type Provider = { id: string; name: string; acp: boolean; enabled: boolean; command: string | null; program: string | null; args: string[] | null; built_in: boolean; on_by_default: boolean; found: boolean | null; git_hosts?: string[]; archived?: boolean; limits?: ProfileQuotaConfig | null };
+export type Provider = { id: string; name: string; acp: boolean; enabled: boolean; command: string | null; program: string | null; args: string[] | null; built_in: boolean; on_by_default: boolean; found: boolean | null; git_hosts?: string[] | null; archived?: boolean; limits?: ProfileQuotaConfig | null };
 
 export const isClaudeProfile = (id: string) => /^claude-profile-[0-9a-hjkmnp-tv-z]{26}$/.test(id);
 export const isCodexProfile = (id: string) => /^codex-profile-[0-9a-hjkmnp-tv-z]{26}$/.test(id);
@@ -60,13 +61,15 @@ export async function refreshClaudeProfile(id: string): Promise<void> {
   claudeStatuses.value = new Map(claudeStatuses.value).set(id, result);
 }
 
-export async function saveClaudeProfile(id: string | null, name: string, gitHosts: string[], limits?: ProfileQuotaConfig): Promise<string> {
-  const saved = await invoke<string>('claude_profile_save', { id, name, gitHosts, limits });
+export type ClaudeScopeChange = { gitHosts: string[] | null; allowUnrestricted?: true };
+
+export async function saveClaudeProfile(id: string | null, name: string, scope: ClaudeScopeChange, limits?: ProfileQuotaConfig): Promise<string> {
+  const saved = await invoke<string>('claude_profile_save', { id, name, ...scope, limits });
   await reloadProviders();
   return saved;
 }
 
-type GitOriginScope = { host: string; github_owner: string | null };
+export const readClaudeProjectOrigin = (repo: string) => invoke<GitOriginScope | null>('claude_profile_git_origin', { repo });
 
 export function useClaudeProjectOrigin(path: Readonly<Ref<string | null>>) {
   const origin = shallowRef<GitOriginScope | null | undefined>(null);
@@ -78,7 +81,7 @@ export function useClaudeProjectOrigin(path: Readonly<Ref<string | null>>) {
     origin.value = undefined;
     let active = true;
     onCleanup(() => { active = false; });
-    void invoke<GitOriginScope | null>('claude_profile_git_origin', { repo }).catch(() => null).then((result) => {
+    void readClaudeProjectOrigin(repo).catch(() => null).then((result) => {
       if (active) origin.value = result;
     });
   }, { immediate: true });
@@ -86,13 +89,30 @@ export function useClaudeProjectOrigin(path: Readonly<Ref<string | null>>) {
 }
 
 export const profileMatchesOrigin = (profile: Provider, origin: GitOriginScope | null | undefined) =>
-  !profile.git_hosts?.length || (!!origin && profile.git_hosts.some((scope) =>
-    scope === origin.host || (!!origin.github_owner && scope === `${origin.host}/${origin.github_owner}/*`)));
+  gitScopesAllowOrigin(profile.git_hosts, origin);
 
 export function selectableChatProviders(rows: readonly Provider[], origin: GitOriginScope | null | undefined): Provider[] {
   return rows.filter((provider) => provider.acp && provider.enabled && !provider.archived && isOfferedProvider(provider) && profileMatchesOrigin(provider, origin));
 }
 
+async function remoteLaunchProfiles(repo: string): Promise<Provider[]> {
+  if (isDesktop || !hasBackend || !repo) return [];
+  const rows = await invoke<Pick<Provider, 'id' | 'name' | 'found'>[]>('claude_launch_profiles', { repo }).catch(() => []);
+  return rows.map(row => ({
+    ...row, acp: true, enabled: true, built_in: true, on_by_default: false,
+    command: null, program: null, args: null,
+  }));
+}
+
+export async function loadLaunchProviders(repo: string): Promise<{ providers: readonly Provider[]; selectableProviders: readonly Provider[] }> {
+  const [all, origin, remote] = await Promise.all([
+    loadedProviders(),
+    isDesktop && repo ? readClaudeProjectOrigin(repo).catch(() => null) : Promise.resolve(null),
+    remoteLaunchProfiles(repo),
+  ]);
+  const providers = [...all, ...remote];
+  return { providers, selectableProviders: selectableChatProviders(providers, origin) };
+}
 export function useLaunchProviders(path: Readonly<Ref<string | null>>) {
   const all = useProviders();
   const origin = useClaudeProjectOrigin(path);
@@ -105,12 +125,8 @@ export function useLaunchProviders(path: Readonly<Ref<string | null>>) {
     profiles.value = null;
     let current = true;
     onCleanup(() => { current = false; });
-    void invoke<Pick<Provider, 'id' | 'name' | 'found'>[]>('claude_launch_profiles', { repo }).catch(() => []).then(rows => {
-      if (!current) return;
-      profiles.value = rows.map(row => ({
-        ...row, acp: true, enabled: true, built_in: true, on_by_default: false,
-        command: null, program: null, args: null,
-      }));
+    void remoteLaunchProfiles(repo).then(rows => {
+      if (current) profiles.value = rows;
     });
   }, { immediate: true });
   const providers = computed(() => profiles.value?.length ? [...all.value, ...profiles.value] : all.value);
@@ -155,8 +171,8 @@ export async function loadedProviders(): Promise<readonly Provider[]> {
   return providers.value;
 }
 
-export async function saveAcpProvider(draft: AcpProviderDraft): Promise<void> {
-  await invoke<void>('providers_save_acp', { ...draft });
+export async function saveAcpProvider(draft: AcpProviderDraft, createOnly: boolean): Promise<void> {
+  await invoke<void>('providers_save_acp', { ...draft, createOnly });
   await reloadProviders();
 }
 

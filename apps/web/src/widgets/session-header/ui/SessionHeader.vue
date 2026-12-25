@@ -2,7 +2,7 @@
 import { computed, shallowRef, useTemplateRef, watch, type ComponentPublicInstance } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { ContextMeter, createTerminal, HarnessIcon, entitySessionRef, isChat, latestModel, modelLabel, sessionKey, sessionStateOf, StatusDot, StatusIcon, useAgentMessages, useBerth, useContextFill, useExternalSessions, useSessionDock, type AgentKind, type SessionStatus } from '../../../entities/session';
+import { ContextMeter, HarnessIcon, isChat, latestModel, modelLabel, sessionKey, sessionStateOf, StatusDot, StatusIcon, useAgentMessages, useBerth, useContextFill, useExternalSessions, useSessionDock, type AgentKind, type SessionStatus } from '../../../entities/session';
 import { knownMr, lookupMr, numberLabel } from '../../../entities/merge-request';
 import { discoverableViews, SessionViewSwitch, sessionViewIcon, showConfirmedBackend, showView, viewOf } from '../../../features/session-view-switch';
 import { GitStepButton } from '../../../features/git-step';
@@ -17,7 +17,7 @@ import { OverlapChip } from '../../../features/overlaps';
 import { ShareButton } from '../../../features/share-session';
 import { VButton, VMenu, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import PhoneSheet from '../../../shared/ui/PhoneSheet.vue';
-import { ArrowLeftRight, Ellipsis, History, Moon, SquareTerminal, Sun } from '../../../shared/ui/icons';
+import { ArrowLeftRight, Ellipsis, History, Moon, Sun } from '../../../shared/ui/icons';
 import { isDark, toggleTheme } from '../../../shared/ui/appearance';
 import PhoneMenuButton from '../../../shared/ui/PhoneMenuButton.vue';
 import RemoteConnectionStatus from '../../../shared/ui/RemoteConnectionStatus.vue';
@@ -126,26 +126,6 @@ const savedHistory = computed<MenuAction | undefined>(() => {
     },
   };
 });
-
-const openingTerminal = shallowRef(false);
-
-async function openWorktreeTerminal() {
-  const wt = worktree.value;
-  if (!wt || openingTerminal.value) return;
-  openingTerminal.value = true;
-  try {
-    const existing = [...(entities.value?.terminals.values() ?? [])].filter((item) => item.worktree_id === wt.id);
-    const taken = new Set(existing.map((item) => item.name));
-    let n = 1;
-    while (taken.has(`terminal-${n}`)) n++;
-    const id = await createTerminal(wt.id, `terminal-${n}`);
-    const ref = entitySessionRef(id);
-    if (ref) sessionDock.openWhenListed(ref);
-  } catch {
-  } finally {
-    openingTerminal.value = false;
-  }
-}
 const menu = useTemplateRef<InstanceType<typeof VMenu>>('menu');
 const sheetOpen = shallowRef(false);
 const more = useTemplateRef<ComponentPublicInstance>('more');
@@ -199,16 +179,13 @@ const menuGroups = computed<MenuAction[][]>(() => {
     ].filter((group) => group.length);
   }
   return [
-    present([theme, last.value && definition.item.value]),
-    present([last.value && continueAs.value?.item, backend.value?.item, route.value?.item]),
-    present([savedHistory.value, checkpoints.value?.item, agentLog.value?.item]),
-    present([share.value?.item, taskNote.value?.item]),
-    present([gitStep.value?.item, phone.value && worktree.value && { label: t('agents.session.newWorktreeTerminal'), icon: SquareTerminal, testid: 'session-header-new-terminal', disabled: openingTerminal.value, run: () => void openWorktreeTerminal() }]),
+    present([last.value && definition.item.value, last.value && continueAs.value?.item, route.value?.item]),
+    present([savedHistory.value, checkpoints.value?.item, agentLog.value?.item, share.value?.item]),
   ].filter((group) => group.length);
 });
 const menuModel = computed(() =>
   menuGroups.value.flatMap((group, index) => [
-    ...(index ? [{ separator: true }] : []),
+    ...(index && !phone.value ? [{ separator: true }] : []),
     ...group.map((entry) => ({ label: entry.label, glyph: entry.icon, hint: entry.hint, testid: entry.testid, disabled: entry.disabled, command: () => defer(entry, menuAnchor) })),
   ]),
 );
@@ -278,7 +255,7 @@ watch(
     <AgentLogButton v-if="agent && isChat(agent)" ref="agentLog" :agent-id="agent.id" :anchor="moreAnchor" />
     <ShareButton v-if="agent && isDesktop" ref="share" :agent-id="agent.id" :name="node.name" />
     <TaskNoteButton v-if="worktree && !inspectorShown" ref="taskNote" :worktree-id="worktree.id" :branch="worktree.branch" />
-    <PhoneSheet v-if="phone" v-model="sheetOpen" :label="t('agents.session.actions')">
+    <PhoneSheet v-if="phone" v-model="sheetOpen" :label="t('agents.session.actions')" :title="node.name" close-testid="session-header-sheet-close">
       <SessionViewSwitch :panel="panel" :active="active" @select="sheetOpen = false" />
       <VMenu v-if="menuModel.length" :popup="false" :model="menuModel" :label="t('agents.session.actions')" />
     </PhoneSheet>

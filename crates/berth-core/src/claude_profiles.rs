@@ -1,5 +1,11 @@
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value};
+
+const KEY: &str = "claude_profiles";
+const GIT_HOSTS: &str = "claude_profile_git_hosts";
 
 const PREFIX: &str = "claude-profile-";
 
@@ -30,6 +36,107 @@ pub fn is_profile(id: &str) -> bool {
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
             && suffix.parse::<ulid::Ulid>().is_ok()
     })
+}
+
+pub fn names(providers: &Map<String, Value>) -> BTreeMap<String, String> {
+    providers
+        .get(KEY)
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(id, _)| is_profile(id))
+        .filter_map(|(id, name)| Some((id.clone(), name.as_str()?.to_owned())))
+        .collect()
+}
+
+pub fn git_scopes(providers: &Map<String, Value>) -> Result<BTreeMap<String, Vec<String>>, String> {
+    match providers.get(GIT_HOSTS) {
+        None => Ok(BTreeMap::new()),
+        Some(value) => serde_json::from_value(value.clone())
+            .map_err(|_| crate::host_text!("claudeProfileInvalidGitHost")),
+    }
+}
+
+fn update_git_scopes(
+    providers: &mut Map<String, Value>,
+    id: &str,
+    new_profile: bool,
+    git_hosts: Option<Vec<String>>,
+    allow_unrestricted: Option<bool>,
+) -> Result<(), String> {
+    let mut scopes = git_scopes(providers)?;
+    let confirmation_required = || {
+        crate::host_text!(
+            "claudeProfileUnrestrictedConfirmation",
+            "Explicitly confirm unrestricted project access"
+        )
+    };
+    let Some(hosts) = git_hosts else {
+        if new_profile || allow_unrestricted == Some(true) {
+            return Err(confirmation_required());
+        }
+        return Ok(());
+    };
+    let mut normalized = hosts
+        .iter()
+        .map(|host| {
+            crate::git_remote::normalize_git_scope(host)
+                .ok_or_else(|| crate::host_text!("claudeProfileInvalidGitHost"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    normalized.sort();
+    normalized.dedup();
+    if normalized.is_empty() {
+        if allow_unrestricted != Some(true) {
+            return Err(confirmation_required());
+        }
+        scopes.remove(id);
+    } else {
+        if allow_unrestricted == Some(true) {
+            return Err(confirmation_required());
+        }
+        scopes.insert(id.to_owned(), normalized);
+    }
+    providers.insert(GIT_HOSTS.into(), serde_json::json!(scopes));
+    Ok(())
+}
+
+pub fn save_profile(
+    path: &Path,
+    id: Option<String>,
+    name: String,
+    git_hosts: Option<Vec<String>>,
+    allow_unrestricted: Option<bool>,
+    configure: impl FnOnce(&str, &mut Map<String, Value>) -> Result<(), String>,
+) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 60 || name.chars().any(char::is_control) {
+        return Err(crate::host_text!("claudeProfileInvalidName"));
+    }
+    let _guard = crate::provider_config::PROFILE_WRITE
+        .lock()
+        .map_err(|error| error.to_string())?;
+    let mut providers = crate::provider_config::providers_object(path)?;
+    let mut profiles = names(&providers);
+    let new_profile = id.is_none();
+    let id = match id {
+        Some(id) if profiles.contains_key(&id) => id,
+        Some(id) => return Err(crate::host_text!("unknownProvider", id = id)),
+        None => new_id(),
+    };
+    update_git_scopes(
+        &mut providers,
+        &id,
+        new_profile,
+        git_hosts,
+        allow_unrestricted,
+    )?;
+    profiles.insert(id.clone(), name.into());
+    providers.insert(KEY.into(), serde_json::json!(profiles));
+
+    configure(&id, &mut providers)?;
+    crate::provider_config::write(path, "providers", Value::Object(providers))?;
+    Ok(id)
 }
 
 pub fn config_dir(id: &str) -> Option<PathBuf> {
@@ -489,5 +596,93 @@ mod tests {
         ] {
             assert!(config_dir(id).is_none());
         }
+    }
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::*;
+
+    #[test]
+    fn scope_update_requires_explicit_unrestricted_and_preserves_other_entries() {
+        let mut providers = serde_json::json!({(GIT_HOSTS): {
+            "current": ["github.com/owner/*"],
+            "other": ["gitlab.example.com/Group/*"]
+        }})
+        .as_object()
+        .unwrap()
+        .clone();
+        let original = providers.clone();
+        for (new_profile, hosts, confirmed) in [
+            (true, None, None),
+            (true, Some(vec![]), None),
+            (false, Some(vec![]), Some(false)),
+            (
+                false,
+                Some(vec![
+                    "gitlab.example.com/Group/Repo".into(),
+                    "bad scope".into(),
+                ]),
+                None,
+            ),
+        ] {
+            assert!(
+                update_git_scopes(&mut providers, "current", new_profile, hosts, confirmed)
+                    .is_err()
+            );
+            assert_eq!(providers, original);
+        }
+        update_git_scopes(&mut providers, "current", false, None, None).unwrap();
+        assert_eq!(providers, original);
+        update_git_scopes(
+            &mut providers,
+            "current",
+            false,
+            Some(vec![
+                "GitHub.COM/Owner/Repo".into(),
+                "github.com/owner/repo".into(),
+            ]),
+            None,
+        )
+        .unwrap();
+        let scopes = git_scopes(&providers).unwrap();
+        assert_eq!(scopes["current"], ["github.com/owner/repo"]);
+        assert_eq!(scopes["other"], ["gitlab.example.com/Group/*"]);
+        update_git_scopes(&mut providers, "current", false, Some(vec![]), Some(true)).unwrap();
+        let scopes = git_scopes(&providers).unwrap();
+        assert!(!scopes.contains_key("current"));
+        assert_eq!(scopes["other"], ["gitlab.example.com/Group/*"]);
+        update_git_scopes(&mut providers, "new", true, Some(vec![]), Some(true)).unwrap();
+        assert!(!git_scopes(&providers).unwrap().contains_key("new"));
+    }
+
+    #[test]
+    fn malformed_scope_data_is_not_treated_as_an_absent_restriction() {
+        for raw in [
+            serde_json::json!(null),
+            serde_json::json!({"current": 42}),
+            serde_json::json!({"current": ["host.test", null]}),
+        ] {
+            let mut providers = Map::new();
+            providers.insert(GIT_HOSTS.into(), raw);
+            let original = providers.clone();
+            assert!(git_scopes(&providers).is_err());
+            assert!(
+                update_git_scopes(&mut providers, "current", false, Some(vec![]), Some(true))
+                    .is_err()
+            );
+            assert_eq!(providers, original);
+        }
+        let mut providers = Map::new();
+        providers.insert(GIT_HOSTS.into(), serde_json::json!({"current": []}));
+        let scopes = git_scopes(&providers).unwrap();
+        assert_eq!(
+            serde_json::to_value(scopes.get("current")).unwrap(),
+            serde_json::json!([])
+        );
+        assert_eq!(
+            serde_json::to_value(scopes.get("unrestricted")).unwrap(),
+            Value::Null
+        );
     }
 }

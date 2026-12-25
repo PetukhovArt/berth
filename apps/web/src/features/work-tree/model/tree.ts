@@ -32,6 +32,7 @@ type NodeData = {
   reviewState?: ReviewState;
   where?: string;
   context?: string;
+  ambiguous?: boolean;
   providerMark?: string;
   activityAt?: number;
   when?: () => string;
@@ -198,7 +199,7 @@ function place(sources: Sources): Placed {
 
 const externalText = (session: ExternalSession) => `${session.title} ${session.branch ?? ''} ${session.cwd} ${session.harness}`;
 const externalLeaf = (session: ExternalSession): WorkNode => ({ id: externalKey(session), kind: 'external', label: session.title, title: session.cwd, custom: true, data: { external: session } });
-function whenLabel(time: number, now: Date): string {
+export function whenLabel(time: number, now: Date): string {
   const { formatDate, formatTime } = useI18n();
   const bucket = bucketOf(time, now);
   if (bucket === 'today') return formatTime(time);

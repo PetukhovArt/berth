@@ -4,7 +4,7 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import type { AcpAttachment } from './acpAttachment';
 import { watchUsageLimits } from './limits';
 import { clearRestored, holdRestored } from './restoredPrompts';
-import { rememberLaunchChoices } from './launchChoices';
+import { rememberLaunchChoices, rememberProviderCatalog } from './launchChoices';
 
 export type AgentKind = 'claude' | 'codex' | 'cursor' | 'opencode' | 'grok' | 'antigravity' | 'acp';
 export type Backend = 'chat' | 'terminal';
@@ -585,24 +585,6 @@ export async function acknowledged(request: BerthRequest): Promise<EntityId | nu
   return reply.Ack.created;
 }
 
-export type NewAgent = { worktree: string; name: string; kind: AgentKind; model: string | null; effort: string | null; autoTitle: boolean; startingPrompt: string | null; access?: string | null; backend?: Backend | null };
-
-export function createAgent(agent: NewAgent): Promise<EntityId | null> {
-  return acknowledged({
-    CreateAgent: {
-      worktree: agent.worktree,
-      name: agent.name,
-      kind: agent.kind,
-      model: agent.model,
-      effort: agent.effort,
-      auto_title: agent.autoTitle,
-      starting_prompt: agent.startingPrompt,
-      access: agent.access ?? null,
-      backend: agent.backend ?? null,
-    },
-  });
-}
-
 export type ChatLaunch = { model?: string | null; effort?: string | null; startingPrompt?: string | null; access?: string | null };
 
 export function createAcpAgent(worktree: string, name: string, provider: string, autoTitle: boolean, launch: ChatLaunch = {}): Promise<EntityId | null> {
@@ -642,6 +624,36 @@ export async function answerFeedback(agent: string, option: number, requestId?: 
 
 export async function answerFeedbackForm(agent: string, answers: AcpAnswers, requestId?: string): Promise<void> {
   await acknowledged({ AnswerFeedback: { agent, answer: { Form: answers }, request_id: requestId ?? null } });
+}
+
+async function getModels(): Promise<{ provider: string; models: { model: string; name: string; efforts?: string[] }[] }[]> {
+  const reply = await call({ GetModels: {} });
+  if (!('Hub' in reply)) throw new BerthCallError(t('agents.errors.unexpectedReply', { reply: Object.keys(reply).join('') }));
+  try {
+    const parsed = JSON.parse(reply.Hub.json) as { providers?: { provider: string; models: { model: string; name: string; efforts?: string[] }[] }[] };
+    return Array.isArray(parsed.providers) ? parsed.providers : [];
+  } catch {
+    return [];
+  }
+}
+
+let modelCatalogAt = 0;
+let modelCatalogPending: Promise<void> | null = null;
+
+export function ensureModelCatalog(): Promise<void> {
+  const now = Date.now();
+  if (modelCatalogPending) return modelCatalogPending;
+  if (now - modelCatalogAt < 30_000) return Promise.resolve();
+  modelCatalogPending = getModels()
+    .then((providers) => {
+      rememberProviderCatalog(providers);
+      modelCatalogAt = Date.now();
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      modelCatalogPending = null;
+    });
+  return modelCatalogPending;
 }
 
 export async function acpSessionState(agent: string): Promise<AcpSessionState> {

@@ -1,7 +1,7 @@
 import { computed, effectScope, shallowRef, watch } from 'vue';
 import type { DockviewApi } from 'dockview-vue';
 import { splitPosition, titleKey, useDock, type PanelPosition, type PanelSpec } from '../../../shared/model/dock';
-import { FILE_PANEL_PREFIX, fileNameOf, filePanelId, isFilePanel, normalizePath } from '../../../shared/lib/markdownFiles';
+import { FILE_PANEL_PREFIX, HTML_PANEL_PREFIX, berthViewable, fileNameOf, filePanelId, filePanelPath, htmlPanelId, isFilePanel, isHtmlPanel, isMarkdownPanel, normalizePath } from '../../../shared/lib/markdownFiles';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
 import { useIsPhone } from '../../../shared/ui/kit';
@@ -22,15 +22,24 @@ function filePanel(path: string, hash = ''): PanelSpec {
   return { id: filePanelId(path), component: 'markdown', title: fileNameOf(path), params: { path: normalizePath(path), hash }, renderer: 'always' };
 }
 
+function htmlPanel(path: string): PanelSpec {
+  return { id: htmlPanelId(path), component: 'html', title: fileNameOf(path), params: { path: normalizePath(path) }, renderer: 'always' };
+}
+
 const isLooking = () => document.visibilityState === 'visible' && document.hasFocus();
 
-const reviveFile =(id: string) => (isFilePanel(id) ? filePanel(id.slice(FILE_PANEL_PREFIX.length)) : undefined);
+function reviveFile(id: string): PanelSpec | undefined {
+  if (isHtmlPanel(id)) return htmlPanel(id.slice(HTML_PANEL_PREFIX.length));
+  if (isMarkdownPanel(id)) return filePanel(id.slice(FILE_PANEL_PREFIX.length));
+  return undefined;
+}
 
 function createSessionDock() {
   const berth = useBerth();
   const dock = useDock();
   const { activeKey, visible, withDock, openPanel } = dock;
   const openingKey = shallowRef<string | null>(null);
+  const createdInput = shallowRef<string | null>(null);
   const savedHistoryTabs = shallowRef<ReadonlySet<string>>(new Set());
   let openingBeside: string | undefined;
   let openingReplace = false;
@@ -97,7 +106,7 @@ function createSessionDock() {
   const activeWorktree = computed(() => {
     const byPath = findWorktree(activePath.value?.worktree.id);
     const key = activeKey.value;
-    return byPath || !key || !isFilePanel(key) ? byPath : worktreeOfFile(key.slice(FILE_PANEL_PREFIX.length));
+    return byPath || !key || !isFilePanel(key) ? byPath : worktreeOfFile(filePanelPath(key));
   });
 
   const activeWorktreeId = computed(() => {
@@ -195,11 +204,12 @@ function createSessionDock() {
 
   function openFile(path: string, options: { hash?: string; worktreeId?: string; from?: string } = {}) {
     withDock((api) => {
-      const id = filePanelId(path);
+      const isHtml = berthViewable(path) === 'html';
+      const id = isHtml ? htmlPanelId(path) : filePanelId(path);
       const hash = options.hash ?? '';
       const existing = api.getPanel(id);
       if (existing) {
-        existing.api.updateParameters({ path: normalizePath(path), hash });
+        existing.api.updateParameters(isHtml ? { path: normalizePath(path) } : { path: normalizePath(path), hash });
         existing.api.setActive();
         return;
       }
@@ -210,7 +220,8 @@ function createSessionDock() {
             ? api.panels.find((panel) => paths.value.get(panel.id)?.worktree.id === options.worktreeId)?.id
             : undefined;
       const position: PanelPosition | undefined = anchor ? { referencePanel: anchor, direction: 'within' } : undefined;
-      api.addPanel({ ...filePanel(path, hash), ...(position ? { position } : {}) });
+      const spec = isHtml ? htmlPanel(path) : filePanel(path, hash);
+      api.addPanel({ ...spec, ...(position ? { position } : {}) });
     });
   }
 
@@ -249,6 +260,40 @@ function createSessionDock() {
       openingReplace = replace;
       openingKey.value = key;
     }
+  }
+
+  function cancelCreatedInput() {
+    if (openingKey.value === createdInput.value) openingKey.value = null;
+    createdInput.value = null;
+  }
+
+  watch(createdInput, (key, _, onCleanup) => {
+    if (!key) return;
+    const controller = new AbortController();
+    const options = { capture: true, signal: controller.signal };
+    window.addEventListener('pointerdown', cancelCreatedInput, options);
+    window.addEventListener('keydown', (event) => {
+      if (event.key === 'Tab' || event.key === 'Escape' || event.ctrlKey || event.metaKey || event.altKey) cancelCreatedInput();
+    }, options);
+    const stop = watch([activeKey, visible], ([panel, shown]) => {
+      if (!shown || panel !== key) cancelCreatedInput();
+    }, { flush: 'sync' });
+    onCleanup(() => { controller.abort(); stop(); });
+  }, { flush: 'sync' });
+
+  function openCreated(session: SessionRef) {
+    cancelCreatedInput();
+    createdInput.value = sessionKey(session);
+    openWhenListed(session);
+  }
+
+  function createdInputFocus(panel: string | undefined) {
+    if (!panel || panel !== createdInput.value) return;
+    return (focus: () => void) => requestAnimationFrame(() => {
+      if (panel !== createdInput.value || panel !== activeKey.value || !visible.value) return;
+      cancelCreatedInput();
+      focus();
+    });
   }
 
   function reviveSession(id: string): PanelSpec | undefined {
@@ -357,6 +402,8 @@ function createSessionDock() {
     openSession,
     openKey,
     openWhenListed,
+    openCreated,
+    createdInputFocus,
     openLinkedConversation,
     openExternal,
     openFile,

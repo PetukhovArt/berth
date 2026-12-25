@@ -162,7 +162,7 @@ async function create() {
         <VBadge v-if="shown.length" :value="shown.length" severity="secondary" size="small" />
       </SectionToggle>
       <VIconButton v-if="onHub" :label="t('attention.channels.add')" data-testid="channels-add" @click="startForm">
-        <template #icon><Plus :size="14" /></template>
+        <template #icon><Plus :size="phone ? 16 : 14" /></template>
       </VIconButton>
     </div>
     <template v-if="open">
@@ -186,14 +186,14 @@ async function create() {
       <div v-for="channel in shown" :key="channel.key" class="item vr-reveal-host">
         <VRowButton v-tooltip="channel.shared ? `${channel.key} · ${t('attention.channels.sharedHint')}` : channel.key" :data-testid="`channel-row-${channel.key}`" @click="openChannel(channel.key)">
           <template #leading>
-            <Users v-if="channel.shared" :size="14" class="row-icon" />
-            <MessageSquare v-else :size="14" class="row-icon" />
+            <Users v-if="channel.shared" :size="phone ? 16 : 14" class="row-icon" />
+            <MessageSquare v-else :size="phone ? 16 : 14" class="row-icon" />
           </template>
           <span :class="{ unread: channel.unread > 0 }"># {{ channel.key }}</span>
           <template v-if="channel.unread > 0" #trailing><VBadge class="badge" :value="channel.unread" severity="secondary" size="small" /></template>
         </VRowButton>
         <VIconButton v-if="hasActions(channel)" class="more vr-reveal" :label="t('attention.channels.actions')" aria-haspopup="menu" :data-testid="`channel-menu-${channel.key}`" @click="showMenu($event, channel)">
-          <template #icon><Ellipsis :size="14" /></template>
+          <template #icon><Ellipsis :size="phone ? 16 : 14" /></template>
         </VIconButton>
       </div>
       <VRowButton v-if="hidden > 0" class="rest" density="compact" :aria-expanded="all" data-testid="channels-rest" @click="all = !all">
@@ -325,5 +325,35 @@ async function create() {
 
 .rest {
   color: var(--vr-color-text-subtle);
+}
+
+:root[data-vr-viewport='phone'] .head {
+  min-height: var(--vr-size-touch);
+  height: auto;
+}
+
+:root[data-vr-viewport='phone'] .head > button {
+  min-width: var(--vr-size-touch);
+  min-height: var(--vr-size-touch);
+}
+
+:root[data-vr-viewport='phone'] .item > .row-button,
+:root[data-vr-viewport='phone'] .local-row,
+:root[data-vr-viewport='phone'] .local-toggle,
+:root[data-vr-viewport='phone'] .rest {
+  min-height: var(--vr-size-touch);
+  border-radius: 16px;
+}
+
+:root[data-vr-viewport='phone'] .item:has(.more) > .row-button {
+  padding-inline-end: calc(var(--vr-size-touch) + var(--vr-space-1));
+}
+
+:root[data-vr-viewport='phone'] .more {
+  top: 50%;
+  transform: translateY(-50%);
+  width: var(--vr-size-touch);
+  height: var(--vr-size-touch);
+  opacity: 1;
 }
 </style>

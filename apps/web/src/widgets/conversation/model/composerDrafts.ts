@@ -9,11 +9,10 @@ export function createComposerDraft(text: Ref<string> = shallowRef('')) {
     text,
     attachments,
     restoredAttachments: shallowRef<readonly AcpAttachment[]>([]),
-    preparingFiles: shallowRef(0),
     sending: shallowRef(false),
     pending: shallowRef<{
       text: string;
-      attachments: typeof attachments.pending.value;
+      attachments: Readonly<typeof attachments.pending.value>;
       restoredAttachments: readonly AcpAttachment[];
     } | null>(null),
   };
@@ -66,6 +65,6 @@ export function composerDraftFor(panelId?: string): ComposerDraft {
   scope.run(() => watch([draft.text, draft.pending], ([text, pending]) => {
     writeText(panelId, text || pending?.text || '');
   }, { flush: 'sync' }));
-  drafts.set(panelId, { draft, dispose: () => scope.stop() });
+  drafts.set(panelId, { draft, dispose: () => { draft.attachments.clear(); scope.stop(); } });
   return draft;
 }

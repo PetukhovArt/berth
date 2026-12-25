@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue';
 import { Bot } from '../../../shared/ui/icons';
-import { VPopover } from '../../../shared/ui/kit';
+import { useIsPhone } from '../../../shared/ui/kit';
+import SheetPopover from '../../../shared/ui/SheetPopover.vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { toggleAt, type MenuAction } from '../../../shared/lib/menuAction';
 import { readAcpAgentLog } from '../../../shared/api/providers';
@@ -10,8 +11,9 @@ import { describeError } from '../../../entities/session';
 
 const props = defineProps<{ agentId: string; anchor: HTMLElement | null }>();
 
+const phone = useIsPhone();
 const open = ref(false);
-const popover = useTemplateRef<InstanceType<typeof VPopover>>('popover');
+const popover = useTemplateRef<InstanceType<typeof SheetPopover>>('popover');
 const text = ref<string | null>(null);
 
 async function opened() {
@@ -40,12 +42,12 @@ watch(agentLogFor, (value) => {
 </script>
 
 <template>
-  <VPopover ref="popover" @show="opened" @hide="closed">
+  <SheetPopover ref="popover" :label="t('agents.sessionView.chatAgentLog')" :title="t('agents.sessionView.chatAgentLog')" @show="opened" @hide="closed">
     <div class="panel" data-testid="chat-agent-log">
-      <span class="heading">{{ t('agents.sessionView.chatAgentLog') }}</span>
+      <span v-if="!phone" class="heading">{{ t('agents.sessionView.chatAgentLog') }}</span>
       <pre class="text mono" data-testid="chat-agent-log-text">{{ text === null ? '' : text || t('agents.sessionView.chatAgentLogEmpty') }}</pre>
     </div>
-  </VPopover>
+  </SheetPopover>
 </template>
 
 <style scoped>
@@ -68,5 +70,15 @@ watch(agentLogFor, (value) => {
   font-size: var(--vr-font-size-2xs);
   white-space: pre-wrap;
   color: var(--vr-color-text-muted);
+}
+
+:root[data-vr-viewport='phone'] .panel {
+  width: 100%;
+  max-width: none;
+}
+
+:root[data-vr-viewport='phone'] .text {
+  max-height: none;
+  overflow: visible;
 }
 </style>

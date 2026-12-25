@@ -18,12 +18,13 @@ use crate::files::{self, FileWatches};
 use crate::settings::{self, ConfigFile, SettingsWatch};
 use crate::sink::{BoxSink, Sink};
 
-const GUARDED: [(&str, &str); 21] = [
+const GUARDED: [(&str, &str); 22] = [
     ("claude_launch_profiles", "repo"),
     ("slash_commands", "cwd"),
     ("review_queue", "repo"),
     ("review_adapter", "repo"),
     ("fs_read_text", "path"),
+    ("html_preview_open", "path"),
     ("fs_read_doc", "path"),
     ("fs_write_text", "path"),
     ("fs_read_binary", "path"),

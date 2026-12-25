@@ -54,7 +54,9 @@ function commit() {
 
 <template>
   <SettingField class="row" :label="t(def.label)" :details="t(def.description)" :field-id="testId" :setting-key="settingKey" :scope="def.scope" :restart="restart" :data-modified="modified" :data-testid="`setting-row-${settingKey}`">
-    <VToggleSwitch v-if="def.type === 'boolean'" class="toggle" :input-id="testId" :model-value="value === true" :data-testid="testId" @update:model-value="set(settingKey, $event)" />
+    <label v-if="def.type === 'boolean'" class="toggle vr-toggle-hit" :for="testId">
+      <VToggleSwitch :input-id="testId" :model-value="value === true" :data-testid="testId" @update:model-value="set(settingKey, $event)" />
+    </label>
     <LanguageSwitch v-else-if="settingKey === 'ui.language'" :input-id="testId" />
     <VSelect
       v-else-if="def.type === 'enum'"
@@ -83,7 +85,7 @@ function commit() {
     <VIconButton
       v-if="modified"
       :tip="t('settings.resetTitle')"
-      class="reset"
+      class="reset vr-touch-target"
       :label="t('settings.resetLabel')"
       :data-testid="`setting-reset-${settingKey}`"
       @click="reset(settingKey)"
@@ -94,11 +96,6 @@ function commit() {
 </template>
 
 <style scoped>
-.row :deep(.control) > :first-child {
-  flex: 1;
-  min-width: 0;
-}
-
 .row :deep(.control) > .toggle,
 .reset {
   flex: none;

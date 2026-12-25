@@ -4,6 +4,13 @@ import { AttachmentChip, attachmentName, attachmentSrc, type AcpAttachment } fro
 
 const props = defineProps<{ attachments: readonly AcpAttachment[] }>();
 
+const imageIndex = (at: number) => {
+  if (!('Image' in props.attachments[at]!)) return undefined;
+  let count = 0;
+  for (let i = 0; i <= at; i++) if ('Image' in props.attachments[i]!) count++;
+  return count;
+};
+
 const sources = shallowRef<ReadonlyMap<string, string>>(new Map());
 
 watchEffect(() => {
@@ -20,7 +27,7 @@ watchEffect(() => {
 
 <template>
   <div class="attachments" data-testid="chat-attachments">
-    <AttachmentChip v-for="(attachment, index) in attachments" :key="index" :label="attachmentName(attachment)" :src="'Image' in attachment ? (sources.get(attachment.Image.blob) ?? null) : null" />
+    <AttachmentChip v-for="(attachment, index) in attachments" :key="index" :index="imageIndex(index)" :label="attachmentName(attachment)" :src="'Image' in attachment ? (sources.get(attachment.Image.blob) ?? null) : null" />
   </div>
 </template>
 

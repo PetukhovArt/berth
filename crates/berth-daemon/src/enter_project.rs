@@ -47,6 +47,7 @@ impl Daemon {
             .await
             .with_context(|| format!("{} is not a git repository", path.display()))?;
         let checkout = paths::canonical_or_raw(&checkout);
+        crate::acp::providers::ensure_agent_git_scope(&agent, &checkout)?;
         let target = match self.checkout_row(&checkout, &workspace)? {
             Some(row) => row,
             None => {
@@ -134,6 +135,169 @@ mod tests {
                 .unwrap();
             assert!(out.status.success(), "git {args:?} failed");
         }
+    }
+
+    #[tokio::test]
+    async fn scoped_profile_enter_denial_leaves_project_row_and_transcript_untouched() {
+        const PROFILE: &str = "claude-profile-00000000000000000000000001";
+        const SESSION: &str = "00000000-0000-4000-8000-000000000001";
+        const FIXTURE: &str = "BERTH_TEST_SCOPED_ENTER_FIXTURE";
+        let root = match std::env::var_os(FIXTURE) {
+            Some(path) => PathBuf::from(path),
+            None => {
+                let temp = tempfile::tempdir().unwrap();
+                let root = temp.path();
+                let data = root.join("data");
+                std::fs::create_dir_all(&data).unwrap();
+                std::fs::write(
+                    data.join("config.json"),
+                    serde_json::json!({"providers":{
+                        "claude_profiles": {(PROFILE): "Work"},
+                        "claude_profile_git_hosts": {(PROFILE): ["gitlab.example.com/Group/*"]}
+                    }})
+                    .to_string(),
+                )
+                .unwrap();
+                let output = std::process::Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", "enter_project::tests::scoped_profile_enter_denial_leaves_project_row_and_transcript_untouched", "--nocapture"])
+                    .env(FIXTURE, root)
+                    .env("BERTH_DATA_DIR", &data)
+                    .env("BERTH_RUNTIME_DIR", root.join("runtime"))
+                    .env("CLAUDE_CONFIG_DIR", root.join("claude"))
+                    .env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })
+                    .env("GIT_CONFIG_NOSYSTEM", "1")
+                    .output().unwrap();
+                println!("{}", String::from_utf8_lossy(&output.stdout));
+                assert!(
+                    output.status.success(),
+                    "{}\n{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                return;
+            }
+        };
+        assert_eq!(paths::data_dir(), root.join("data"));
+        assert_eq!(
+            crate::orphans::claude_projects_dir(),
+            Some(root.join("claude/projects"))
+        );
+        let (here, there) = (
+            paths::canonical_or_raw(&root).join("here"),
+            paths::canonical_or_raw(&root).join("there"),
+        );
+        for (dir, url) in [
+            (&here, "https://gitlab.example.com/Group/Repo.git"),
+            (&there, "https://gitlab.example.com/Group-Other/Repo.git"),
+        ] {
+            git_init(dir);
+            let output = std::process::Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(["remote", "add", "origin", url])
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+        }
+        let daemon = Daemon::new(
+            Arc::new(Store::open_in_memory().unwrap()),
+            HookEnv {
+                port: 0,
+                token: String::new(),
+            },
+        );
+        let EntityId::Project(home) = daemon.add_project(&here, None, false, None).await.unwrap()
+        else {
+            panic!("expected a project id")
+        };
+        let (_, worktrees, _, _) = daemon.store.load_tree().unwrap();
+        let start = worktrees.iter().find(|w| w.project_id == home).unwrap();
+        let id = AgentId("scoped-enter".into());
+        daemon
+            .store
+            .insert_acp_agent(&id, &start.id, "scoped enter", PROFILE, false, None)
+            .unwrap();
+        daemon
+            .store
+            .set_agent_session_id(&id, Some(SESSION))
+            .unwrap();
+        assert_eq!(
+            daemon.store.agent_acp_provider(&id).unwrap().as_deref(),
+            Some(PROFILE)
+        );
+        let config = crate::config::Config::load();
+        assert_eq!(
+            config
+                .providers
+                .claude_profiles
+                .get(PROFILE)
+                .map(String::as_str),
+            Some("Work")
+        );
+        assert_eq!(
+            config.providers.claude_profile_git_hosts[PROFILE],
+            ["gitlab.example.com/Group/*"]
+        );
+        let transcript_root = crate::orphans::claude_projects_dir().unwrap();
+        let old_dir = transcript_root.join(crate::orphans::slug(&here));
+        std::fs::create_dir_all(&old_dir).unwrap();
+        let old_file = old_dir.join(format!("{SESSION}.jsonl"));
+        let new_file = transcript_root
+            .join(crate::orphans::slug(&there))
+            .join(format!("{SESSION}.jsonl"));
+        std::fs::write(&old_file, b"synthetic conversation\n").unwrap();
+        let before = serde_json::to_value(daemon.store.get_agent(&id).unwrap()).unwrap();
+        let result = daemon.enter_project(&id, &there).await;
+        let after = serde_json::to_value(daemon.store.get_agent(&id).unwrap()).unwrap();
+        let (projects, _, _, _) = daemon.store.load_tree().unwrap();
+        println!(
+            "denied={} row_unchanged={} projects={} source_exists={} target_exists={}",
+            result.is_err(),
+            before == after,
+            projects.len(),
+            old_file.exists(),
+            new_file.exists()
+        );
+        assert!(result.is_err());
+        assert_eq!(before, after);
+        assert_eq!(projects.len(), 1);
+        assert_eq!(
+            std::fs::read(&old_file).unwrap(),
+            b"synthetic conversation\n"
+        );
+        assert!(!new_file.exists());
+
+        let permitted = paths::canonical_or_raw(&root).join("permitted");
+        git_init(&permitted);
+        assert!(std::process::Command::new("git")
+            .arg("-C")
+            .arg(&permitted)
+            .args([
+                "remote",
+                "add",
+                "origin",
+                "https://gitlab.example.com/Group/Future.git"
+            ])
+            .output()
+            .unwrap()
+            .status
+            .success());
+        let (target, outcome) = daemon.enter_project(&id, &permitted).await.unwrap();
+        assert_eq!(outcome, EnterOutcome::NextLaunch);
+        assert_eq!(
+            daemon.store.get_agent(&id).unwrap().unwrap().worktree_id,
+            target.id
+        );
+        let permitted_file = transcript_root
+            .join(crate::orphans::slug(&permitted))
+            .join(format!("{SESSION}.jsonl"));
+        assert_eq!(
+            std::fs::read(&permitted_file).unwrap(),
+            b"synthetic conversation\n"
+        );
+        assert!(!old_file.exists());
+        assert!(!new_file.exists());
+        println!("permitted future repository entered; original transcript preserved at permitted destination");
     }
 
     #[tokio::test]
