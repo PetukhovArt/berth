@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.30.0 (2026-12-25)
+
 - Added six built-in color themes (Obsidian, Grove, Ocean, Ember, Iris and Rose) to Settings > Appearance.
 - Added a `ui.mobile_gradient` setting (`soft`, `vivid`, `off`) in Appearance to customize the ambient background gradient behind mobile chats and the frosted navigation drawer.
 - Added multi-select with bulk Settle and Snooze to the Inbox sidebar
