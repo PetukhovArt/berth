@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue';
-import { VButton, VDialog, VEmptyState, VInputText, VMessage, VSelect, VSelectButton, VTag, VTextarea, useIsPhone } from '../../../shared/ui/kit';
+import { VButton, VDialog, VEmptyState, VInputText, VMessage, VSelect, VSelectButton, VTag, useIsPhone } from '../../../shared/ui/kit';
 import PhoneSheet from '../../../shared/ui/PhoneSheet.vue';
 import DialogActions from '../../../shared/ui/DialogActions.vue';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
+import PromptInputBox from '../../../shared/ui/PromptInputBox.vue';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FolderPlus, SquareTerminal, X } from '../../../shared/ui/icons';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useSettings } from '../../../shared/config/settings/store';
@@ -84,7 +85,7 @@ function numberedName(base: string): string {
 
 const phone = useIsPhone();
 const dialogPt = computed(() => ({
-  mask: { style: { background: 'var(--vr-overlay)', alignItems: 'flex-start', paddingTop: '12vh' } },
+  mask: { style: { background: 'var(--vr-overlay)' } },
   root: { style: { borderRadius: '14px', boxShadow: 'var(--vr-shadow-dialog)' } },
 }));
 const shellProps = computed(() =>
@@ -99,7 +100,6 @@ const shellProps = computed(() =>
     : {
         visible: !starting.value,
         modal: true,
-        position: 'top' as const,
         closable: false,
         'aria-label': t('agents.newSession.title'),
         style: { width: '720px', maxWidth: '95vw' },
@@ -415,21 +415,23 @@ function onVisible(visible: boolean) {
           </span>
         </VMessage>
         <ContinueConversation v-if="continuing" v-model="pickedConversation" :conversations="conversations" />
-        <div v-else-if="kind !== 'terminal' || chosenDefinition" class="prompt-area">
-          <VTextarea
-            ref="promptField"
-            v-model="prompt"
-            rows="2"
-            auto-resize
-            class="prompt"
-            :autofocus="!phone"
-            :aria-label="t('agents.newSession.prompt')"
-            :placeholder="t('agents.newSession.promptPlaceholderPhone')"
-            data-testid="new-session-prompt"
-          />
-          <slot name="dictation" :prompt="prompt" :active="dictating" :disabled="action.busy.value"
-            :update-prompt="(value: string) => { prompt = value; }" :update-active="(value: boolean) => { dictating = value; }" :edit="focusPrompt" />
-        </div>
+        <PromptInputBox
+          v-else-if="kind !== 'terminal' || chosenDefinition"
+          ref="promptField"
+          v-model="prompt"
+          variant="modal"
+          :rows="2"
+          auto-resize
+          :autofocus="!phone"
+          :aria-label="t('agents.newSession.prompt')"
+          :placeholder="t('agents.newSession.promptPlaceholderPhone')"
+          input-testid="new-session-prompt"
+        >
+          <template #after>
+            <slot name="dictation" :prompt="prompt" :active="dictating" :disabled="action.busy.value"
+              :update-prompt="(value: string) => { prompt = value; }" :update-active="(value: boolean) => { dictating = value; }" :edit="focusPrompt" />
+          </template>
+        </PromptInputBox>
         <NewSessionTarget :state="location" :project-locked="projectLocked" :resume="continuing" :advanced="expanded" @enter="onBranchEnter">
           <template #type>
             <ChipField v-if="!continuing && !chosenDefinition" :label="t('agents.newSession.agent')" data-testid="new-session-kind-field">
@@ -817,26 +819,6 @@ function onVisible(visible: boolean) {
   font-size: var(--vr-font-size-xs);
   color: var(--vr-color-text-muted);
   white-space: nowrap;
-}
-
-.prompt-area {
-  position: relative;
-  container: voice-composer / inline-size;
-  min-width: 0;
-}
-
-.prompt {
-  display: block;
-  width: 100%;
-  min-height: 64px;
-  padding: 8px 50px 8px 10px;
-  border: 1px solid var(--vr-color-border-control);
-  border-radius: var(--vr-radius-md);
-  background: var(--vr-color-surface-sunken);
-  box-shadow: none;
-  font-size: var(--vr-font-size-label);
-  line-height: 1.5;
-  resize: none;
 }
 
 .chip {

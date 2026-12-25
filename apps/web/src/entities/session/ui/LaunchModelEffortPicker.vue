@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue';
+import { computed, shallowRef, watch } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { VButton, VInputText } from '../../../shared/ui/kit';
 import { profileFamily } from '../../../shared/api/providers';
-import { useLaunchChoices } from '../model/launchChoices';
+import { acpSessionState, setConfigOption, useBerth, type AcpConfigOption } from '../model/berth';
+import { isOrchestratorModel, rememberLaunchChoices, rememberOrchestratorOption, useLaunchChoices } from '../model/launchChoices';
 import ModelEffortPicker from './ModelEffortPicker.vue';
 
 const props = defineProps<{
@@ -14,7 +15,53 @@ const props = defineProps<{
   profileLabel?: string;
 }>();
 const emit = defineEmits<{ change: [values: { model: string; effort: string }] }>();
+const berth = useBerth();
 const choices = useLaunchChoices(() => props.harness, () => props.profileLabel === undefined ? null : profileFamily(props.harness));
+
+function matchingAgents() {
+  const agents = [...(berth?.entities.value.agents.values() ?? [])];
+  const matching = agents.filter((agent) => agent.acp_provider === props.harness || agent.kind === props.harness);
+  const score = (agent: (typeof matching)[number]) =>
+    agent.status === 'running' || agent.status === 'needs_feedback' ? 0 : agent.status === 'finished' ? 1 : 2;
+  return matching.sort((a, b) => score(a) - score(b));
+}
+
+const hasOrchestratorModels = computed(() => choices.models.value.some((entry) => isOrchestratorModel(entry.value, entry.label)));
+
+async function hydrateOrchestrator() {
+  if (!hasOrchestratorModels.value) return;
+  for (const agent of matchingAgents()) {
+    try {
+      const state = await acpSessionState(agent.id);
+      if (state.options.some((opt) => opt.id === 'orchestrator_planner' || opt.id === 'orchestrator_executor')) {
+        rememberLaunchChoices(agent.acp_provider || props.harness, state.options, agent);
+        return;
+      }
+    } catch {
+      continue;
+    }
+  }
+}
+
+watch(() => [props.harness, hasOrchestratorModels.value, matchingAgents().length] as const, () => {
+  void hydrateOrchestrator();
+}, { immediate: true });
+
+const orchestratorPlannerOption = computed<AcpConfigOption | undefined>(() => choices.orchestratorPlannerOption.value as AcpConfigOption | undefined);
+const orchestratorExecutorOption = computed<AcpConfigOption | undefined>(() => choices.orchestratorExecutorOption.value as AcpConfigOption | undefined);
+
+async function pickOption(id: string, value: string) {
+  rememberOrchestratorOption(props.harness, id, value);
+  for (const agent of matchingAgents()) {
+    try {
+      await setConfigOption(agent.id, id, value);
+      return;
+    } catch {
+      continue;
+    }
+  }
+  void hydrateOrchestrator();
+}
 const selectedModel = computed(() => props.model?.trim() ?? '');
 const selectedEffort = computed(() => {
   const value = props.effort?.trim() ?? '';
@@ -34,15 +81,22 @@ const defaultEffort = computed(() => props.profileLabel === undefined
 const profileModel = computed(() => selectedModel.value
   ? choices.models.value.find(({ value }) => value === selectedModel.value)?.label ?? selectedModel.value
   : inheritedModel.value);
+const selectedModelHasEfforts = computed(() => !selectedModel.value || !isOrchestratorModel(selectedModel.value, choices.models.value.find(({ value }) => value === selectedModel.value)?.label));
 const profileEffort = computed(() => {
+  if (!selectedModelHasEfforts.value) return '';
   const value = selectedEffort.value || choices.defaultEffortFor(selectedModel.value || null);
   return value ? value.toLowerCase() === 'xhigh' ? 'xHigh' : value.charAt(0).toUpperCase() + value.slice(1) : t('agents.launchChoice.default');
 });
-const profilePair = computed(() => `${profileModel.value} · ${profileEffort.value}`);
+const profilePair = computed(() => profileEffort.value ? `${profileModel.value} · ${profileEffort.value}` : profileModel.value);
 const profileTitle = computed(() => props.profileLabel === undefined ? undefined : `${props.profileLabel} · ${profilePair.value}`);
 const effortLabel = (value: string) => value.toLowerCase() === 'xhigh' ? 'xHigh' : value;
 
 function effortsFor(model: string) {
+  const chosenLabel = model ? choices.models.value.find(({ value }) => value === model)?.label : undefined;
+  if (model && isOrchestratorModel(model, chosenLabel)) {
+    const known = choices.knownEffortsFor(model);
+    if (!known?.length) return [];
+  }
   const values = choices.effortsFor(model || null);
   const current = selectedEffort.value;
   return ['', ...values, ...(model === selectedModel.value && current && !values.includes(current) ? [current] : [])];
@@ -64,10 +118,15 @@ const modelOption = computed(() => {
   };
 });
 const effortOption = computed(() => ({
-  current: selectedEffort.value,
+  current: selectedModelHasEfforts.value ? selectedEffort.value : '',
   choices: effortsFor(selectedModel.value).map(value => ({ value, name: value ? effortLabel(value) : defaultEffort.value, description: null })),
 }));
 function pick(model: string, effort?: string) {
+  const chosenLabel = model ? choices.models.value.find(({ value }) => value === model)?.label : undefined;
+  if (model && isOrchestratorModel(model, chosenLabel) && !choices.knownEffortsFor(model)?.length) {
+    emit('change', { model, effort: '' });
+    return;
+  }
   const known = choices.knownEffortsFor(model || null);
   const previous = selectedEffort.value;
   emit('change', { model, effort: effort ?? (!known || known.includes(previous) ? previous : '') });
@@ -89,13 +148,15 @@ function saveCustom(close: () => void) {
 
 <template>
   <div class="launch-picker" :class="{ profile: profileLabel !== undefined }">
-    <ModelEffortPicker launch :trigger-testid="triggerTestid" :model-option="modelOption" :effort-option="effortOption" :provider="harness"
-      :provider-label="profileLabel" :trigger-title="profileTitle" @pick-model-effort="pick" @pick-effort="pick(selectedModel, $event)">
+    <ModelEffortPicker launch :trigger-testid="triggerTestid" :model-option="modelOption" :effort-option="effortOption"
+      :orchestrator-planner-option="orchestratorPlannerOption" :orchestrator-executor-option="orchestratorExecutorOption"
+      :provider="harness" :provider-label="profileLabel" :trigger-title="profileTitle"
+      @pick-model-effort="pick" @pick-effort="pick(selectedModel, $event)" @pick-option="pickOption">
       <template v-if="profileLabel !== undefined" #trigger-label>
         <span class="profile-trigger-name">{{ profileLabel }}</span>
         <span class="profile-trigger-pair">
           <span class="profile-trigger-model">{{ profileModel }}</span>
-          <span class="profile-trigger-effort">· {{ profileEffort }}</span>
+          <span v-if="profileEffort" class="profile-trigger-effort">· {{ profileEffort }}</span>
         </span>
       </template>
       <template v-if="profileLabel === undefined" #custom="{ close }">

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { AudioLines, Mic, Radio } from '../../../shared/ui/icons';
-import { VButton, useIsPhone, vTooltip } from '../../../shared/ui/kit';
+import { AudioLines, Mic, Radio } from './icons';
+import { VButton, useIsPhone, vTooltip } from './kit';
 
 defineProps<{ label: string; caption?: string; dictation?: boolean; disabled?: boolean; reason?: string }>();
 const phone = useIsPhone();

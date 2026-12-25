@@ -630,7 +630,7 @@ async function getModels(): Promise<{ provider: string; models: { model: string;
   const reply = await call({ GetModels: {} });
   if (!('Hub' in reply)) throw new BerthCallError(t('agents.errors.unexpectedReply', { reply: Object.keys(reply).join('') }));
   try {
-    const parsed = JSON.parse(reply.Hub.json) as { providers?: { provider: string; models: { model: string; name: string; efforts?: string[] }[] }[] };
+    const parsed = JSON.parse(reply.Hub.json) as { providers?: { provider: string; models: { model: string; name: string; description?: string | null; efforts?: string[] }[]; extra_options?: AcpConfigOption[] }[] };
     return Array.isArray(parsed.providers) ? parsed.providers : [];
   } catch {
     return [];

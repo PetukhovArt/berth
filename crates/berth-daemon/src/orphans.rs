@@ -386,10 +386,7 @@ mod tests {
     /// actually uses, verified against real directory names.
     #[test]
     fn slug_matches_claude_codes_directory_names() {
-        assert_eq!(
-            slug(Path::new(r"D:\projects\berth")),
-            "D--projects-berth"
-        );
+        assert_eq!(slug(Path::new(r"D:\projects\berth")), "D--projects-berth");
         assert_eq!(
             slug(Path::new(r"D:\projects\berth-worktrees\features")),
             "D--projects-berth-worktrees-features"

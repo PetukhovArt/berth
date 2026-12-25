@@ -77,6 +77,7 @@ const nav = computed(() => {
 });
 const shownNav = computed(() => sidebarCollapsed.value ? nav.value.filter(({ key }) => key === 'inbox' || key === 'channels') : nav.value);
 const heading = computed(() => nav.value.find(item => item.key === page.value)?.label ?? forgeTabs.value.find(tab => tab.id === page.value)?.label ?? '');
+const viewHeading = computed(() => activeSessionView.value.name || t(activeSessionView.value.id === 'projects' ? 'workbench.sessionView.byProject' : activeSessionView.value.id === 'active' ? 'workbench.sessionView.active' : 'workbench.sessionView.recent'));
 const compactSessions = computed(() => !activeSessionView.value.name && (activeSessionView.value.id === 'recent' || (activeSessionView.value.group === 'layout' && workspaceSessionLayout.value === 'recent')) && !treeQuery.value.trim() && !sessionFiltersActive.value);
 const layoutChoice = computed<'recent' | 'tree'>(() => activeSessionView.value.group === 'worktree' ? 'tree' : activeSessionView.value.group === 'layout' ? workspaceSessionLayout.value : 'recent');
 const layoutOptions = computed(() => [{ value: 'recent', label: t('workbench.sessionView.recent') }, { value: 'tree', label: t('workbench.sessionView.byProject') }]);
@@ -209,6 +210,7 @@ watch(sidebarSearchRequests, async () => {
     <template v-if="page === 'all'">
       <div class="all-toolbar" role="group" :aria-label="t('workbench.focus.all')" data-testid="focus-session-tools">
         <VSelectButton v-if="!activeSessionView.name && (activeSessionView.id === 'recent' || activeSessionView.id === 'projects' || activeSessionView.group === 'layout')" class="layout" :model-value="layoutChoice" :options="layoutOptions" :label="t('workbench.sessionView.layoutLabel')" data-testid="focus-layout" @update:model-value="setLayout" />
+        <h2 v-else class="view-heading" data-testid="focus-view-heading">{{ viewHeading }}</h2>
         <div class="session-actions" data-testid="focus-session-actions">
           <SessionViewControls ref="filters" :projects="projectOptions" workspace />
           <VIconButton :label="t('agents.newSession.action')" data-testid="focus-new" @click="startNewSession"><template #icon><Plus :size="16" /></template></VIconButton>
@@ -236,6 +238,7 @@ watch(sidebarSearchRequests, async () => {
   .nav-icon[data-destination='settings']::before { content: ''; position: absolute; inset: var(--vr-space-1) auto var(--vr-space-1) calc(-1 * var(--vr-space-1) / 2); border-inline-start: 1px solid var(--vr-color-border); }
 }
 .all-toolbar { display: flex; flex: none; align-items: center; gap: var(--vr-space-1); padding-block: var(--vr-space-1); }
+.view-heading { margin: 0; flex: 1; min-width: 0; padding-inline-start: var(--vr-space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--vr-font-size-label); font-weight: 600; line-height: 1.2; }
 .session-actions { display: flex; flex: none; align-items: center; gap: var(--vr-space-1); margin-inline-start: auto; }
 .layout { flex: 1; min-width: 0; }
 .layout :deep(button) { padding-inline: var(--vr-space-1); overflow: hidden; text-overflow: ellipsis; }

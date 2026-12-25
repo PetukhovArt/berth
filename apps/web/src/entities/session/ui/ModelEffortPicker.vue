@@ -263,7 +263,7 @@ const allChoices = computed<EnrichedChoice[]>(() => {
       ? `${choice.name} · ${defaultModelName.value}`
       : choice.name;
     const isCurrent = choice.value === props.modelOption.current;
-    const orchestrator = !props.launch && isOrchestrator(choice.value, choice.name);
+    const orchestrator = isOrchestrator(choice.value, choice.name);
     const fromChoice = choice.efforts?.length ? choice.efforts : null;
     const fromFallbackOption = !orchestrator && (isCurrent || !hasExplicitPerModelEfforts) && props.effortOption?.choices.length
       ? props.effortOption.choices.map((e) => e.value)

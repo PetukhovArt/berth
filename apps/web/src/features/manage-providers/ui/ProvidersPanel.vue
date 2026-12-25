@@ -185,7 +185,12 @@ async function remove() {
 
 <template>
   <div class="providers" data-testid="providers-panel">
-    <p class="hint">{{ t('settings.providers.description') }}</p>
+    <div class="providers-head">
+      <p class="hint">{{ t('settings.providers.description') }}</p>
+      <VButton ref="addButton" class="provider-add" :label="t('settings.providers.add')" size="small" severity="secondary" outlined data-testid="provider-add" @click="startEdit(null, $event)">
+        <template #icon><Plus :size="14" aria-hidden="true" /></template>
+      </VButton>
+    </div>
     <div class="vr-form-field default-kind">
       <label for="settings-default-agent-kind">{{ t('settings.providers.defaultProfile') }}</label>
       <VSelect
@@ -234,11 +239,6 @@ async function remove() {
         <template #icon><Pencil :size="14" aria-hidden="true" /></template>
       </VButton>
     </section>
-    <div class="provider-footer">
-      <VButton ref="addButton" :label="t('settings.providers.add')" size="small" severity="secondary" outlined data-testid="provider-add" @click="startEdit(null, $event)">
-        <template #icon><Plus :size="14" aria-hidden="true" /></template>
-      </VButton>
-    </div>
     <VDialog
       :visible="editor?.open ?? false"
       modal
@@ -398,7 +398,15 @@ async function remove() {
 .editor .hint { margin: 0; }
 .field-error { color: var(--vr-color-danger); }
 .remove-action { margin-inline-end: auto; }
-.provider-footer { padding-inline: var(--vr-space-3); }
+.providers-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vr-space-2);
+}
+
+.provider-add { flex: none; margin-inline-start: auto; }
 
 :root[data-vr-viewport='phone'] .default-kind {
   display: grid;
@@ -424,7 +432,7 @@ async function remove() {
 
 @media (pointer: coarse) {
   .agent-head .profile-add { width: var(--vr-size-touch); min-width: var(--vr-size-touch); min-height: var(--vr-size-touch); }
-  .provider-footer,
+  .providers-head,
   .custom-edit,
   :global(.acp-provider-dialog) {
     --vr-size-control: var(--vr-size-touch);

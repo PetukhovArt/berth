@@ -2,8 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue';
 import { isDesktop } from '../../../bridge';
 import { claimVoiceMic } from '../model/voiceInput';
-import SpeechActionButton from './SpeechActionButton.vue';
-import VoiceModeStrip from './VoiceModeStrip.vue';
+import SpeechActionButton from '../../../shared/ui/SpeechActionButton.vue';
+import VoiceModeStrip from '../../../shared/ui/VoiceModeStrip.vue';
 import { useSettings } from '../../../shared/config/settings/store';
 import { useHoldToTalk } from '../../../shared/lib/dictation';
 import { t } from '../../../shared/lib/i18n/i18n';
@@ -107,7 +107,7 @@ onBeforeUnmount(end);
 }
 
 .prompt-voice-note {
-  margin: var(--vr-space-1) var(--vr-space-2) 0;
+  margin: 0 var(--vr-space-3) var(--vr-space-2);
   color: var(--vr-color-text-muted);
   font-size: var(--vr-font-size-xs);
 }

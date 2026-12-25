@@ -1,12 +1,15 @@
 import { computed, shallowRef, type MaybeRefOrGetter, toValue } from 'vue';
 
 type OfferedChoice = { value: string; name: string; description?: string | null; efforts?: string[] };
-type OfferedOption = { category: string; current: string; choices: OfferedChoice[] };
+type OfferedOption = { id?: string; name?: string; category: string; current: string; choices: OfferedChoice[]; applies?: 'now' | 'next_start' };
+type StoredConfigOption = { id: string; name: string; category: string; current: string; choices: { value: string; name: string; description: string | null; efforts?: string[] }[]; applies: 'now' | 'next_start' };
 type Launched = { model: string | null; effort: string | null };
 
 export type LaunchModel = { value: string; label: string; efforts: string[] };
 
 const DEFAULT_MODEL = 'default';
+const ORCHESTRATOR_PLANNER_ID = 'orchestrator_planner';
+const ORCHESTRATOR_EXECUTOR_ID = 'orchestrator_executor';
 const GENERIC_EFFORTS = ['low', 'medium', 'high'];
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const STORE_KEY = 'berth.launchChoices';
@@ -18,7 +21,14 @@ const STATIC_EFFORTS: Readonly<Record<string, string[]>> = { claude: CLAUDE_EFFO
 const STATIC_DEFAULT_EFFORT: Readonly<Record<string, string>> = { claude: 'medium' };
 const EFFORT_SAME_FOR_EVERY_MODEL = new Set(['claude']);
 
-type Live = { models: LaunchModel[]; defaultEfforts: string[] | null; defaultModel?: string | null; defaultEffort?: string | null };
+type Live = {
+  models: LaunchModel[];
+  defaultEfforts: string[] | null;
+  defaultModel?: string | null;
+  defaultEffort?: string | null;
+  orchestratorPlanner?: StoredConfigOption | null;
+  orchestratorExecutor?: StoredConfigOption | null;
+};
 
 function readStored(): ReadonlyMap<string, Live> {
   try {
@@ -57,6 +67,43 @@ export function resolvedDefaultModel(choices: OfferedChoice[]): string | undefin
   return name;
 }
 
+export function isOrchestratorModel(value: string, label?: string): boolean {
+  const words = `${value} ${label ?? ''}`.toLowerCase().split(/[^a-z0-9]+/);
+  return words.includes('orchestrator');
+}
+
+function pickStoredOption(options: readonly OfferedOption[], id: string): StoredConfigOption | null {
+  const option = options.find((entry) => entry.id === id);
+  if (!option?.choices.length) return null;
+  return {
+    id,
+    name: option.name ?? id,
+    category: option.category,
+    current: option.current,
+    choices: option.choices.map((choice) => ({
+      value: choice.value,
+      name: choice.name,
+      description: choice.description ?? null,
+      efforts: choice.efforts?.length ? [...choice.efforts] : undefined,
+    })),
+    applies: option.applies ?? 'now',
+  };
+}
+
+export function rememberOrchestratorOption(provider: string, id: string, value: string): void {
+  const before = live.value.get(provider);
+  if (!before) return;
+  const key = id === ORCHESTRATOR_PLANNER_ID ? 'orchestratorPlanner' : id === ORCHESTRATOR_EXECUTOR_ID ? 'orchestratorExecutor' : null;
+  if (!key || !before[key]) return;
+  const updated: StoredConfigOption = { ...before[key]!, current: value };
+  live.value = new Map(live.value).set(provider, { ...before, [key]: updated });
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(Object.fromEntries(live.value)));
+  } catch {
+    return;
+  }
+}
+
 export function rememberLaunchChoices(provider: string, options: OfferedOption[], launched: Launched): void {
   const model = options.find((option) => option.category === 'Model');
   if (!model?.choices.length) return;
@@ -67,7 +114,7 @@ export function rememberLaunchChoices(provider: string, options: OfferedOption[]
   const listedDefault = model.choices.find((choice) => choice.value === DEFAULT_MODEL);
   const previous = before?.defaultModel;
   const defaultModel = listedDefault
-    ? resolvedDefaultModel(model.choices) ?? null
+    ? resolvedDefaultModel(model.choices) ?? previous ?? null
     : (!launched.model && model.choices.find(choice => choice.value === model.current)?.name)
       || (previous && model.choices.some(choice => choice.name === previous || choice.value === previous) ? previous : null);
   const next: Live = {
@@ -75,6 +122,8 @@ export function rememberLaunchChoices(provider: string, options: OfferedOption[]
     defaultEfforts: entries.find((entry) => entry.value === DEFAULT_MODEL)?.efforts.filter(Boolean) ?? null,
     defaultModel,
     defaultEffort: (launched.effort ? null : effort?.current) || (before?.defaultEffort ?? null),
+    orchestratorPlanner: pickStoredOption(options, ORCHESTRATOR_PLANNER_ID) ?? before?.orchestratorPlanner ?? null,
+    orchestratorExecutor: pickStoredOption(options, ORCHESTRATOR_EXECUTOR_ID) ?? before?.orchestratorExecutor ?? null,
   };
   live.value = new Map(live.value).set(provider, next);
   try {
@@ -85,20 +134,42 @@ export function rememberLaunchChoices(provider: string, options: OfferedOption[]
 }
 
 export function rememberProviderCatalog(
-  providers: readonly { provider: string; models: readonly { model: string; name: string; efforts?: string[] }[] }[],
+  providers: readonly { provider: string; models: readonly { model: string; name: string; description?: string | null; efforts?: string[] }[]; extra_options?: readonly OfferedOption[] }[],
 ): void {
   const next = new Map(live.value);
   let changed = false;
   for (const entry of providers) {
     if (!entry.models.length) continue;
     const before = next.get(entry.provider);
-    const models: LaunchModel[] = entry.models.map((item) => ({
+    const catalogChoices: OfferedChoice[] = entry.models.map((item) => ({
       value: item.model,
-      label: item.name,
+      name: item.name,
+      description: item.description ?? null,
       efforts: item.efforts?.length ? [...item.efforts] : [],
     }));
+    const listedDefault = catalogChoices.find((item) => item.value === DEFAULT_MODEL);
+    const models: LaunchModel[] = catalogChoices
+      .filter((item) => item.value !== DEFAULT_MODEL)
+      .map((item) => ({
+        value: item.value,
+        label: item.name,
+        efforts: item.efforts ?? [],
+      }));
+    const defaultModel = listedDefault
+      ? resolvedDefaultModel(catalogChoices) ?? before?.defaultModel ?? null
+      : before?.defaultModel ?? null;
+    const defaultEfforts = listedDefault?.efforts?.length
+      ? [...listedDefault.efforts]
+      : before?.defaultEfforts ?? null;
+    const extraOptions = entry.extra_options ?? [];
+    const orchestratorPlanner = pickStoredOption(extraOptions, ORCHESTRATOR_PLANNER_ID) ?? before?.orchestratorPlanner ?? null;
+    const orchestratorExecutor = pickStoredOption(extraOptions, ORCHESTRATOR_EXECUTOR_ID) ?? before?.orchestratorExecutor ?? null;
     if (
       before
+      && before.defaultModel === defaultModel
+      && (before.defaultEfforts ?? []).join(',') === (defaultEfforts ?? []).join(',')
+      && JSON.stringify(before.orchestratorPlanner ?? null) === JSON.stringify(orchestratorPlanner)
+      && JSON.stringify(before.orchestratorExecutor ?? null) === JSON.stringify(orchestratorExecutor)
       && before.models.length === models.length
       && before.models.every(
         (m, i) =>
@@ -109,9 +180,11 @@ export function rememberProviderCatalog(
     ) continue;
     next.set(entry.provider, {
       models,
-      defaultEfforts: before?.defaultEfforts ?? null,
-      defaultModel: before?.defaultModel ?? null,
+      defaultEfforts,
+      defaultModel,
       defaultEffort: before?.defaultEffort ?? null,
+      orchestratorPlanner,
+      orchestratorExecutor,
     });
     changed = true;
   }
@@ -192,7 +265,8 @@ export function useLaunchChoices(provider: MaybeRefOrGetter<string | null>, fall
   });
   const models = computed<LaunchModel[]>(() => {
     const id = toValue(fallback) ?? toValue(provider);
-    return known.value?.models ?? (id ? (STATIC_MODELS[id] ?? []) : []);
+    const raw = known.value?.models ?? (id ? (STATIC_MODELS[id] ?? []) : []);
+    return raw.filter((entry) => entry.value !== DEFAULT_MODEL);
   });
   const fallbackEfforts = computed(() => {
     const id = toValue(fallback) ?? toValue(provider);
@@ -213,8 +287,10 @@ export function useLaunchChoices(provider: MaybeRefOrGetter<string | null>, fall
   }
   function defaultEffortFor(model: string | null): string | null {
     const id = toValue(fallback) ?? toValue(provider);
-    if (!id || (model && !EFFORT_SAME_FOR_EVERY_MODEL.has(id))) return null;
+    if (!id || (model && (isOrchestratorModel(model) || !EFFORT_SAME_FOR_EVERY_MODEL.has(id)))) return null;
     return known.value?.defaultEffort ?? (toValue(provider) === id ? STATIC_DEFAULT_EFFORT[id] : undefined) ?? null;
   }
-  return { models, effortsFor, knownEffortsFor, defaultModel, defaultEffortFor };
+  const orchestratorPlannerOption = computed(() => known.value?.orchestratorPlanner ?? null);
+  const orchestratorExecutorOption = computed(() => known.value?.orchestratorExecutor ?? null);
+  return { models, effortsFor, knownEffortsFor, defaultModel, defaultEffortFor, orchestratorPlannerOption, orchestratorExecutorOption };
 }

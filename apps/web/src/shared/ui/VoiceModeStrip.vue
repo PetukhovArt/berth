@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from 'vue';
-import { shortcutLabel } from '../../../shared/lib/commands/keymap';
-import { t } from '../../../shared/lib/i18n/i18n';
-import { ArrowUp, Mic, MicOff, Square, X } from '../../../shared/ui/icons';
-import { VButton, VProgressBar, vTooltip, VIconButton } from '../../../shared/ui/kit';
+import { shortcutLabel } from '../lib/commands/keymap';
+import { t } from '../lib/i18n/i18n';
+import { ArrowUp, Mic, MicOff, Square, X } from './icons';
+import { VButton, VProgressBar, vTooltip, VIconButton } from './kit';
 
 const props = defineProps<{
   mode: 'record' | 'live' | 'prepare';

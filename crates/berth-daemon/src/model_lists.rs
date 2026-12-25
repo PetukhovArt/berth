@@ -11,12 +11,18 @@ use std::sync::Mutex;
 struct Model {
     model: String,
     name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
     efforts: Vec<String>,
 }
+
+const ORCHESTRATOR_OPTION_IDS: &[&str] = &["orchestrator_planner", "orchestrator_executor"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct List {
     models: Vec<Model>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    extra_options: Vec<ConfigOption>,
     updated_at_ms: i64,
 }
 
@@ -43,10 +49,14 @@ impl ModelLists {
         if models.is_empty() {
             return;
         }
+        let mut extra_options = extra(options);
         let mut lists = self.by_provider.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(before) = lists.get(provider) {
             keep_efforts_of_other_models(&mut models, &before.models);
-            if before.models == models {
+            if extra_options.is_empty() && !before.extra_options.is_empty() {
+                extra_options = before.extra_options.clone();
+            }
+            if before.models == models && before.extra_options == extra_options {
                 return;
             }
         }
@@ -58,6 +68,7 @@ impl ModelLists {
             provider.to_owned(),
             List {
                 models,
+                extra_options,
                 updated_at_ms,
             },
         );
@@ -83,12 +94,17 @@ impl ModelLists {
             .into_iter()
             .map(|provider| {
                 let kind = AgentKind::of_provider(&provider);
-                let (source, models, updated_at_ms) = match lists.get(&provider) {
-                    Some(list) => ("session", list.models.clone(), Some(list.updated_at_ms)),
+                let (source, models, extra_options, updated_at_ms) = match lists.get(&provider) {
+                    Some(list) => (
+                        "session",
+                        list.models.clone(),
+                        list.extra_options.clone(),
+                        Some(list.updated_at_ms),
+                    ),
                     None => {
                         let models = builtin_models(kind);
                         let source = if models.is_empty() { "none" } else { "builtin" };
-                        (source, models, None)
+                        (source, models, Vec::new(), None)
                     }
                 };
                 json!({
@@ -97,6 +113,7 @@ impl ModelLists {
                     "source": source,
                     "updated_at_ms": updated_at_ms,
                     "models": models,
+                    "extra_options": extra_options,
                 })
             })
             .collect();
@@ -132,6 +149,7 @@ impl ModelLists {
                 Model {
                     model: chosen_model.clone(),
                     name: chosen_model.clone(),
+                    description: None,
                     efforts: Vec::new(),
                 },
             );
@@ -141,7 +159,7 @@ impl ModelLists {
             .map(|entry| Choice {
                 value: entry.model.clone(),
                 name: entry.name.clone(),
-                description: None,
+                description: entry.description.clone(),
                 efforts: entry.efforts.clone(),
             })
             .collect();
@@ -202,9 +220,14 @@ fn save(path: &Path, lists: &BTreeMap<String, List>) -> std::io::Result<()> {
 }
 
 fn keep_efforts_of_other_models(models: &mut [Model], before: &[Model]) {
-    for model in models.iter_mut().filter(|m| m.efforts.is_empty()) {
+    for model in models.iter_mut() {
         if let Some(known) = before.iter().find(|m| m.model == model.model) {
-            model.efforts = known.efforts.clone();
+            if model.efforts.is_empty() {
+                model.efforts = known.efforts.clone();
+            }
+            if model.description.is_none() {
+                model.description = known.description.clone();
+            }
         }
     }
 }
@@ -215,8 +238,17 @@ fn builtin_models(kind: AgentKind) -> Vec<Model> {
         .map(|m| Model {
             model: m.value,
             name: m.name,
+            description: m.description,
             efforts: m.efforts,
         })
+        .collect()
+}
+
+fn extra(options: &[ConfigOption]) -> Vec<ConfigOption> {
+    options
+        .iter()
+        .filter(|option| ORCHESTRATOR_OPTION_IDS.contains(&option.id.as_str()))
+        .cloned()
         .collect()
 }
 
@@ -234,6 +266,7 @@ fn offered(options: &[ConfigOption]) -> Vec<Model> {
         .map(|choice| Model {
             model: choice.value.clone(),
             name: choice.name.clone(),
+            description: choice.description.clone(),
             efforts: if choice.efforts.is_empty() && choice.value == models.current {
                 current_efforts.clone()
             } else {
