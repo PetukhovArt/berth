@@ -126,7 +126,7 @@ mod tests {
         remember(
             &daemon.store,
             &plan,
-            &launch(Some("TIK/scada2_group/frontend#813")),
+            &launch(Some("ACME/platform/frontend#813")),
         )
         .unwrap();
         let hand = AgentId("agent-hand".into());
@@ -134,7 +134,7 @@ mod tests {
 
         assert_eq!(
             daemon.agent_channel_key(&plan).unwrap(),
-            "TIK/scada2_group/frontend#813"
+            "ACME/platform/frontend#813"
         );
         assert_eq!(
             daemon.agent_channel_key(&hand).unwrap(),

@@ -191,7 +191,7 @@ mod tests {
         Project {
             workspace_id: Default::default(),
             id: ProjectId("p".into()),
-            name: "web-client".into(),
+            name: "my-app".into(),
             repo_path: repo.to_path_buf(),
             sort_order: 0,
             pin_order: None,
@@ -245,7 +245,7 @@ mod tests {
         let p = project(&repo);
         let by_folder = choose(None, &p, "feat", &map(&[("repo", "release")])).await;
         assert_eq!(by_folder.base.as_deref(), Some("release"));
-        let both = map(&[("repo", "main"), ("web-client", " release ")]);
+        let both = map(&[("repo", "main"), ("my-app", " release ")]);
         assert_eq!(
             choose(None, &p, "feat", &both).await.base.as_deref(),
             Some("release")
@@ -257,7 +257,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let repo = repo_on_topic(tmp.path());
         let p = project(&repo);
-        let set = map(&[("web-client", "release")]);
+        let set = map(&[("my-app", "release")]);
         assert_eq!(
             choose(Some("topic"), &p, "feat", &set)
                 .await

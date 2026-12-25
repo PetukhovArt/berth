@@ -203,7 +203,7 @@ mod tests {
         let config: Config =
             serde_json::from_str(r#"{"factory_profile":{"berth":"lite"}}"#).unwrap();
         assert_eq!(config.factory_profile_for("Berth"), "lite");
-        assert_eq!(config.factory_profile_for("TIK"), "full");
+        assert_eq!(config.factory_profile_for("acme"), "full");
         assert_eq!(config.factory_profile_for("berth-tools"), "full");
     }
 

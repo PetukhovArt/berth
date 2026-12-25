@@ -114,13 +114,13 @@ mod tests {
             .to_str()
             .and_then(|path| path.strip_prefix(r"\\?\"))
             .map_or(long_base.clone(), PathBuf::from);
-        let checkout = long_base.join("web-projects").join("web-client");
+        let checkout = long_base.join("projects").join("my-app");
         let worktree = checkout.join(".claude").join("worktrees").join("x-1");
         fs::create_dir_all(&worktree).unwrap();
 
         let store = tempfile::tempdir().unwrap();
         let transcript = store.path().join(slug(&checkout)).join("s.jsonl");
-        let elsewhere = "/home/someone-else/WebstormProjects/web-client";
+        let elsewhere = "/home/someone-else/projects/my-app";
         assert_eq!(local_cwd(elsewhere, &transcript), Some(checkout.clone()));
         assert_eq!(path_of_slug(&slug(&worktree)), Some(worktree));
         assert_eq!(local_cwd(&checkout.to_string_lossy(), &transcript), None);

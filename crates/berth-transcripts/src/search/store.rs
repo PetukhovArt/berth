@@ -226,8 +226,8 @@ mod tests {
         assert!(!path_under("/repo", ""));
         if berth_core::platform::CAPABILITIES.paths_case_insensitive {
             assert!(path_under(
-                r"d:\Web-Projects\Berth\crates",
-                r"D:\web-projects\berth"
+                r"d:\Projects\Berth\crates",
+                r"D:\projects\berth"
             ));
         }
     }

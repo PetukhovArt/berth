@@ -237,7 +237,7 @@ function download() {
             <div class="example">
               <h3>{{ t('settings.palette.preview') }}</h3>
               <div ref="preview" class="preview" :class="variant === 'dark' ? DARK_CLASS : 'vr-light'" :style="previewStyle" data-testid="theme-colors-preview">
-                <div class="mock-sidebar"><b>{{ t('settings.category.sessions') }}</b><span>berth</span><strong>web-client</strong><span class="mock-status">● <i>●</i> <em>●</em></span></div>
+                <div class="mock-sidebar"><b>{{ t('settings.category.sessions') }}</b><span>berth</span><strong>my-app</strong><span class="mock-status">● <i>●</i> <em>●</em></span></div>
                 <div class="mock-chat">
                   <p class="mock-user">{{ t('settings.palette.previewUser') }}</p>
                   <RichContent class="mock-assistant" :markdown="t('settings.palette.previewAgent') + '\n\n[' + t('settings.palette.previewLink') + '](#preview)\n\n```ts\nconst theme = getActiveTheme();\n```'" />

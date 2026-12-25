@@ -299,7 +299,7 @@ mod tests {
         fs::write(source.join("google_accounts.json"), r#"{"active":"me"}"#).unwrap();
         fs::write(
             source.join("config/hooks.json"),
-            r#"{"claude-sync":{"Stop":[]}}"#,
+            r#"{"my-hooks":{"Stop":[]}}"#,
         )
         .unwrap();
         fs::write(
@@ -341,7 +341,7 @@ mod tests {
 
         assert_eq!(
             fs::read_to_string(profile.join("config/hooks.json")).unwrap(),
-            r#"{"claude-sync":{"Stop":[]}}"#
+            r#"{"my-hooks":{"Stop":[]}}"#
         );
         assert_eq!(
             fs::read_to_string(profile.join("config/mcp_config.json")).unwrap(),

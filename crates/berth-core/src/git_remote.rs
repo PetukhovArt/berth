@@ -287,24 +287,24 @@ mod tests {
     #[test]
     fn github_owner_is_exact_and_independent_of_login() {
         for raw in [
-            "https://github.com/Vipaks/repo.git",
-            "git@github.com:VIPAKS/repo.git",
-            "ssh://git@ssh.github.com:443/vipaks/repo.git",
+            "https://github.com/Acme/repo.git",
+            "git@github.com:ACME/repo.git",
+            "ssh://git@ssh.github.com:443/acme/repo.git",
         ] {
             let origin = GitOriginScope::from_remote(GitRemote::parse(raw).unwrap()).unwrap();
-            assert!(origin.matches("github.com/Vipaks/*"));
+            assert!(origin.matches("github.com/Acme/*"));
             assert!(origin.matches("github.com"));
-            assert!(!origin.matches("github.com/vipaks-copy/*"));
+            assert!(!origin.matches("github.com/acme-copy/*"));
             assert!(!origin.matches("github.com/*"));
-            assert!(!origin.matches("gitlab.com/vipaks/*"));
+            assert!(!origin.matches("gitlab.com/acme/*"));
         }
         for raw in [
-            "https://github.com/Vipaks-other/repo.git",
-            "https://github.com/Vipaks/../repo.git",
-            "https://gitlab.com/Vipaks/repo.git",
+            "https://github.com/Acme-other/repo.git",
+            "https://github.com/Acme/../repo.git",
+            "https://gitlab.com/Acme/repo.git",
         ] {
             let origin = GitOriginScope::from_remote(GitRemote::parse(raw).unwrap());
-            assert!(origin.is_none_or(|origin| !origin.matches("github.com/vipaks/*")));
+            assert!(origin.is_none_or(|origin| !origin.matches("github.com/acme/*")));
         }
     }
 
@@ -511,16 +511,16 @@ mod tests {
     #[test]
     fn exact_git_host_does_not_accept_urls_or_wildcards() {
         assert_eq!(
-            normalize_git_host(" Git.Vipaks.Local. ").as_deref(),
-            Some("git.vipaks.local")
+            normalize_git_host(" Git.Acme.Local. ").as_deref(),
+            Some("git.acme.local")
         );
         for invalid in [
             "",
-            "*.vipaks.local",
-            "https://git.vipaks.local",
-            "git.vipaks.local:443",
+            "*.acme.local",
+            "https://git.acme.local",
+            "git.acme.local:443",
             "bad..local",
-            "foo@vipaks.local",
+            "foo@acme.local",
         ] {
             assert!(normalize_git_host(invalid).is_none());
         }

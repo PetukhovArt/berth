@@ -236,20 +236,20 @@ mod tests {
         let mut cfg = ProvidersConfig::default();
         cfg.claude_profiles.insert(work.clone(), "Work".into());
         cfg.claude_profile_git_hosts
-            .insert(work.clone(), vec!["git.vipaks.local".into()]);
+            .insert(work.clone(), vec!["git.acme.local".into()]);
         assert!(ensure_git_scope(&cfg, &work, dir.path()).is_err());
         git(&[
             "remote",
             "add",
             "origin",
-            "git@git.vipaks.local:group/repo.git",
+            "git@git.acme.local:group/repo.git",
         ]);
         assert!(ensure_git_scope(&cfg, &work, dir.path()).is_ok());
         git(&[
             "remote",
             "set-url",
             "origin",
-            "https://git.vipaks.local.evil.invalid/repo.git",
+            "https://git.acme.local.evil.invalid/repo.git",
         ]);
         assert!(ensure_git_scope(&cfg, &work, dir.path()).is_err());
         assert!(ensure_git_scope(&cfg, "claude", dir.path()).is_ok());
@@ -257,7 +257,7 @@ mod tests {
             "remote",
             "set-url",
             "origin",
-            "https://git.vipaks.local:8443/group/repo.git",
+            "https://git.acme.local:8443/group/repo.git",
         ]);
         assert!(ensure_git_scope(&cfg, &work, dir.path()).is_ok());
     }

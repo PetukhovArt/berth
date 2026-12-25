@@ -355,7 +355,7 @@ mod tests {
         };
         record(
             30,
-            r#"{"pid":30,"name":"libraries-2","nameSource":"user","nameSince":200,"formerNames":[{"name":"scada"}]}"#,
+            r#"{"pid":30,"name":"libraries-2","nameSource":"user","nameSince":200,"formerNames":[{"name":"platform"}]}"#,
         );
         record(
             31,

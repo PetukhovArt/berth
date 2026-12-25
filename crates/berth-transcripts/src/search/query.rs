@@ -716,7 +716,7 @@ mod tests {
                 "sess-alpha",
                 1_000_000i64,
                 Some("Alpha work"),
-                Some(r"D:\web-projects\berth\crates"),
+                Some(r"D:\projects\berth\crates"),
                 Some("main"),
             ),
             (
@@ -725,7 +725,7 @@ mod tests {
                 "sess-beta",
                 2_000_000i64,
                 Some("Beta work"),
-                Some(r"D:\web-projects\other"),
+                Some(r"D:\projects\other"),
                 Some("feat/x"),
             ),
             (
@@ -734,7 +734,7 @@ mod tests {
                 "agent-1",
                 42i64,
                 Some("ACP chat"),
-                Some(r"D:\web-projects\berth"),
+                Some(r"D:\projects\berth"),
                 Some("main"),
             ),
         ];
@@ -805,7 +805,7 @@ mod tests {
         let under_berth = search_filtered(
             &conn,
             &SearchFilter {
-                cwd: Some(r"D:/web-projects/berth/"),
+                cwd: Some(r"D:/projects/berth/"),
                 since_ms: Some(1_500_000),
                 limit: 10,
                 ..Default::default()

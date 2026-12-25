@@ -220,12 +220,12 @@ mod tests {
     #[test]
     fn containment_ignores_case_on_windows() {
         assert!(contains(
-            Path::new(r"D:\web-projects\berth"),
-            Path::new(r"d:\WEB-projects\Berth\crates")
+            Path::new(r"D:\projects\berth"),
+            Path::new(r"d:\PROJECTS\Berth\crates")
         ));
         assert!(!contains(
-            Path::new(r"D:\web-projects\berth"),
-            Path::new(r"D:\web-projects\berth-other")
+            Path::new(r"D:\projects\berth"),
+            Path::new(r"D:\projects\berth-other")
         ));
     }
 

@@ -387,18 +387,18 @@ mod tests {
     #[test]
     fn slug_matches_claude_codes_directory_names() {
         assert_eq!(
-            slug(Path::new(r"D:\web-projects\berth")),
-            "D--web-projects-berth"
+            slug(Path::new(r"D:\projects\berth")),
+            "D--projects-berth"
         );
         assert_eq!(
-            slug(Path::new(r"D:\web-projects\berth-worktrees\features")),
-            "D--web-projects-berth-worktrees-features"
+            slug(Path::new(r"D:\projects\berth-worktrees\features")),
+            "D--projects-berth-worktrees-features"
         );
         assert_eq!(slug(Path::new("/home/me/repo")), "-home-me-repo");
         // A leading dot is a character like any other, not a hidden-file rule.
         assert_eq!(
-            slug(Path::new(r"D:\web-projects\.hooktest")),
-            "D--web-projects--hooktest"
+            slug(Path::new(r"D:\projects\.hooktest")),
+            "D--projects--hooktest"
         );
     }
 
@@ -406,8 +406,8 @@ mod tests {
     /// reason the prefix filter can narrow the scan without missing rows.
     #[test]
     fn a_worktrees_slug_starts_with_its_projects() {
-        let project = slug(Path::new(r"D:\web-projects\berth"));
-        let worktree = slug(Path::new(r"D:\web-projects\berth-worktrees\features"));
+        let project = slug(Path::new(r"D:\projects\berth"));
+        let worktree = slug(Path::new(r"D:\projects\berth-worktrees\features"));
         assert!(worktree.starts_with(&project));
     }
 
@@ -422,13 +422,13 @@ mod tests {
                 "\n",
                 r#"{"type":"mode","mode":"normal"}"#,
                 "\n",
-                r#"{"type":"user","cwd":"D:\\web-projects\\wt","gitBranch":"features"}"#,
+                r#"{"type":"user","cwd":"D:\\projects\\wt","gitBranch":"features"}"#,
                 "\n",
             ),
         )
         .unwrap();
         let head = head_of(Harness::Claude, &path);
-        assert_eq!(head.cwd.as_deref(), Some(r"D:\web-projects\wt"));
+        assert_eq!(head.cwd.as_deref(), Some(r"D:\projects\wt"));
         assert_eq!(head.branch.as_deref(), Some("features"));
         assert_eq!(head.custom.as_deref(), Some("feat-gitlab"));
     }

@@ -793,7 +793,7 @@ mod tests {
             resume: None,
         };
         assert_eq!(
-            stage_name(&run(Some("TIK/scada2_group/frontend#813"), Some("plan"))).as_deref(),
+            stage_name(&run(Some("ACME/platform/frontend#813"), Some("plan"))).as_deref(),
             Some("frontend#813 · plan")
         );
         assert_eq!(

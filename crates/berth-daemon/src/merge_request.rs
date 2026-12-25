@@ -421,12 +421,12 @@ mod tests {
         assert_eq!(normalize_title(None, "factory/1"), "factory/1");
         assert_eq!(normalize_title(Some("  \n\t "), "factory/1"), "factory/1");
         assert_eq!(
-            normalize_title(Some("TIK#813:\n  first line\n  second"), "b"),
-            "TIK#813: first line second"
+            normalize_title(Some("ACME#813:\n  first line\n  second"), "b"),
+            "ACME#813: first line second"
         );
         let exact = "я".repeat(MAX_TITLE_CHARS);
         assert_eq!(normalize_title(Some(&exact), "b"), exact);
-        let long = format!("TIK/scada2_group/frontend#813: {}", "слово ".repeat(60));
+        let long = format!("ACME/platform/frontend#813: {}", "слово ".repeat(60));
         let capped = normalize_title(Some(&long), "b");
         assert!(
             capped.chars().count() <= MAX_TITLE_CHARS,
