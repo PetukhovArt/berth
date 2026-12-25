@@ -238,7 +238,7 @@ mod tests {
             config.providers.claude_profile_git_hosts[PROFILE],
             ["gitlab.example.com/Group/*"]
         );
-        let transcript_root = crate::orphans::claude_projects_dir().unwrap();
+        let transcript_root = crate::orphans::projects_dir(Some(PROFILE)).unwrap();
         let old_dir = transcript_root.join(crate::orphans::slug(&here));
         std::fs::create_dir_all(&old_dir).unwrap();
         let old_file = old_dir.join(format!("{SESSION}.jsonl"));

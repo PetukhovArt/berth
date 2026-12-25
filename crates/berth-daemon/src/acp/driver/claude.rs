@@ -200,24 +200,16 @@ impl ClaudeTranslator {
         true
     }
 
-    fn note_mode(&mut self, mode: &str, out: &mut Outputs) {
-        if self.took_mode(mode) {
-            out.update(
-                &self.session,
-                json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
-            );
-        }
-    }
-
-    fn note_model(&mut self, model: &str, out: &mut Outputs) {
+    fn note_model(&mut self, model: &str, out: &mut Outputs) -> bool {
         if !options::is_real_model(model) || self.resolved.as_deref() == Some(model) {
-            return;
+            return false;
         }
         self.resolved = Some(model.to_string());
         out.update(
             &self.session,
             json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
         );
+        true
     }
 
     fn forget_context(&mut self) {
@@ -911,8 +903,10 @@ impl Translator for ClaudeTranslator {
         match text_at(&frame, "type") {
             "stream_event" => self.stream_event(&frame, out),
             "system" => {
+                let mode_changed = self.took_mode(text_at(&frame, "permissionMode"));
+                let mut emitted = false;
                 match text_at(&frame, "subtype") {
-                    "init" => self.note_model(text_at(&frame, "model"), out),
+                    "init" => emitted = self.note_model(text_at(&frame, "model"), out),
                     "commands_changed" if frame["commands"].is_array() => {
                         self.publish_commands(&frame, out);
                     }
@@ -942,7 +936,12 @@ impl Translator for ClaudeTranslator {
                     }
                     _ => {}
                 }
-                self.note_mode(text_at(&frame, "permissionMode"), out);
+                if mode_changed && !emitted {
+                    out.update(
+                        &self.session,
+                        json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
+                    );
+                }
             }
             "assistant" => {
                 if ["isApiErrorMessage", "is_api_error_message"]

@@ -2,9 +2,7 @@ use super::providers;
 use crate::{not_found, orphans, registry::Daemon};
 use anyhow::{ensure, Context, Result};
 use berth_core::acp::{AcpItem, AcpItemAt};
-use berth_core::{
-    claude_profiles, claude_store, host_text, paths, AgentId, EntityId, WorktreeId,
-};
+use berth_core::{claude_profiles, claude_store, host_text, paths, AgentId, EntityId, WorktreeId};
 use berth_transcripts::transcript::{read_transcript_file, Harness, Role};
 use serde_json::Value;
 use std::fs::{self, File};
