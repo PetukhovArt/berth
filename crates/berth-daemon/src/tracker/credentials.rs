@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
+use berth_core::platform::NoWindow;
 use serde::Deserialize;
 
 const CONNECTORS_FILE: &str = "connectors.json";
@@ -62,7 +63,8 @@ async fn cli_token(program: &str, args: &[&str]) -> Result<String> {
     command
         .args(args)
         .stdin(std::process::Stdio::null())
-        .kill_on_drop(true);
+        .kill_on_drop(true)
+        .no_window();
     let output = tokio::time::timeout(CLI_TIMEOUT, command.output())
         .await
         .map_err(|_| {

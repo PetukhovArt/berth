@@ -7,6 +7,9 @@
 - Fixed low contrast of chat composer footer controls (More, Voice setup, disabled Send, divider and Context ring) across dark and light themes.
 - Fixed Antigravity Orchestrator launches warning about an unsupported default `effort` by ignoring empty-effort compatibility and skipping `thought_level` when the session uses planner/executor selectors instead.
 - Fixed Orchestrator planner and executor selectors in launch pickers by persisting `extra_options` and model descriptions in cached model lists.
+- Fixed search results showing through the highlighted All results row in Quick Open.
+- Fixed agents and terminals connecting to a second daemon after their shell changed its runtime or temporary directory.
+- Windows: Fixed terminal windows flashing when Berth checks GitHub and GitLab credentials in the background.
 
 ## 0.30.0 (2026-12-25)
 

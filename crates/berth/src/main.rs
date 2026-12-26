@@ -1239,6 +1239,8 @@ fn main() -> Result<()> {
     }
     match cli.command {
         Some(Command::Daemon { foreground }) => {
+            let runtime = std::path::absolute(berth_core::paths::runtime_dir())?;
+            std::env::set_var(berth_core::env::RUNTIME_DIR, runtime);
             init_daemon_logging(foreground)?;
             log_fatal(
                 berth_daemon::run_daemon(),

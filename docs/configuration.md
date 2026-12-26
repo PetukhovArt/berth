@@ -32,7 +32,7 @@ working, and you remove it yourself when you no longer need it.
 The copy is a snapshot of the moment berth first starts. Anything you do in pacer after that stays in
 pacer, so stop pacer's daemon with `pacer kill` before berth's first start to carry everything over.
 
-berth runs its own daemon (`%TEMP%\berth` on Windows, `/tmp/berth-<uid>` or `$XDG_RUNTIME_DIR/berth`
+berth runs its own daemon (`%LOCALAPPDATA%\Berth\runtime` on Windows, `/tmp/berth-<uid>` or `$XDG_RUNTIME_DIR/berth`
 elsewhere), so a running pacer daemon and its sessions are left alone. When berth starts a session in
 a checkout, it replaces the hooks pacer installed there with its own.
 
@@ -790,9 +790,13 @@ what the app does on the local disk (opening files, git, worktree cleanup) still
 paths. A server whose berth is older than the app shows as incompatible: run `berth upgrade` there.
 Empty the setting and restart, or unset the variable, to go back to the local Daemon.
 
+The daemon passes its absolute `BERTH_RUNTIME_DIR` to local agents and terminals. This keeps
+`berth` commands connected to the same daemon even if a shell changes its temporary directory.
+Set a separate `BERTH_RUNTIME_DIR` and `BERTH_DATA_DIR` when running an isolated instance.
+
 Agent PTYs additionally carry `BERTH_AGENT_ID`, `BERTH_API_URL` and `BERTH_API_TOKEN` so hooks and
 `berth rename` / `worktree` / `enter` / `spawn` can find their own session. They are scrubbed from plain
 terminals. The process of a Claude chat carries `BERTH_AGENT_ID` alone, which is all those commands need.
 Codex can filter the environment of the shells it runs (`shell_environment_policy`), so berth passes
-`BERTH_AGENT_ID`, and `BERTH_RUNTIME_DIR` and `BERTH_DATA_DIR` when set, through its `set` table. An
+`BERTH_AGENT_ID`, `BERTH_RUNTIME_DIR` and, when set, `BERTH_DATA_DIR` through its `set` table. An
 `include_only` list that omits them still removes them.

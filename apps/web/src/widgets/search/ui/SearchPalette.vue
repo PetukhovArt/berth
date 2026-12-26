@@ -281,7 +281,7 @@ onBeforeUnmount(() => {
 }
 
 .all[data-current='true'] {
-  background: var(--vr-color-nav-active);
+  background-image: linear-gradient(var(--vr-color-nav-active), var(--vr-color-nav-active));
 }
 
 .all-icon {

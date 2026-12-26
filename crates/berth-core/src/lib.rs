@@ -27,6 +27,7 @@ pub mod merge_watch;
 pub mod model_access;
 pub mod notice;
 pub mod paths;
+pub mod pidfile;
 pub mod platform;
 pub mod protocol;
 pub mod provider_config;

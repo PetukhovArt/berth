@@ -27,13 +27,24 @@ fn default_runtime_dir() -> PathBuf {
     Path::new(FALLBACK_RUNTIME_ROOT).join(format!("berth-{uid}"))
 }
 
-/// Windows has no shared `/tmp` and no uid to key one off: `%TEMP%` is
-/// already per-user (`…\AppData\Local\Temp`), closed to other
-/// unprivileged users by the profile's inherited ACL, so the subdir needs no
-/// uid suffix and carries no explicit mode.
 #[cfg(windows)]
 fn default_runtime_dir() -> PathBuf {
-    std::env::temp_dir().join("berth")
+    directories::BaseDirs::new()
+        .map(|dirs| windows_runtime_dir(dirs.data_local_dir()))
+        .unwrap_or_else(|| data_dir().join("runtime"))
+}
+
+#[cfg(any(windows, test))]
+fn windows_runtime_dir(local: &Path) -> PathBuf {
+    let runtime = local.join("Berth").join("runtime");
+    let legacy = local.join("Temp").join("berth");
+    if !runtime.join("daemon.endpoint").exists()
+        && legacy.join("daemon.endpoint").is_file()
+        && crate::pidfile::is_locked(&legacy.join("daemon.pid"))
+    {
+        return legacy;
+    }
+    runtime
 }
 
 // Avoid a libc dependency in this dep-light crate for one call.
@@ -267,6 +278,21 @@ mod tests {
             crate::platform::strip_verbatim_prefix(PathBuf::from(r"C:\repo")),
             PathBuf::from(r"C:\repo")
         );
+    }
+
+    #[test]
+    fn windows_reuses_a_running_legacy_daemon_until_it_stops() {
+        let local = tempfile::tempdir().unwrap();
+        let runtime = local.path().join("Berth/runtime");
+        let legacy = local.path().join("Temp/berth");
+        assert_eq!(windows_runtime_dir(local.path()), runtime);
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("daemon.endpoint"), "old").unwrap();
+        let pid = std::fs::File::create(legacy.join("daemon.pid")).unwrap();
+        assert!(crate::pidfile::try_lock_exclusive(&pid));
+        assert_eq!(windows_runtime_dir(local.path()), legacy);
+        drop(pid);
+        assert_eq!(windows_runtime_dir(local.path()), runtime);
     }
 
     /// Restores an env var to what it was when the guard was made, so a

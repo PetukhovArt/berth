@@ -3,13 +3,10 @@
 
 use anyhow::{Context, Result};
 use berth_core::paths;
+use berth_core::pidfile::try_lock_exclusive;
 use std::fs::{self, OpenOptions};
 #[cfg(unix)]
-use std::os::fd::AsRawFd;
-#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-#[cfg(windows)]
-use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 
 /// Guard holding the exclusive pidfile flock for the daemon's lifetime.
@@ -55,82 +52,6 @@ impl Drop for PidfileLock {
         // The lock is released automatically when the handle closes on both
         // platforms; naming the file here keeps that dependency explicit.
         let _ = &self.file;
-    }
-}
-
-/// Take the daemon lock on an open pidfile without blocking. True when this
-/// process now holds it.
-///
-/// Both platforms lock the *open handle*, not the path, so the lock dies with
-/// the process however it dies — that is what makes lock possession, rather
-/// than file existence, the liveness test.
-#[cfg(unix)]
-pub(crate) fn try_lock_exclusive(file: &std::fs::File) -> bool {
-    // Tiny extern shim, same dep-light idiom as berth_core::paths.
-    extern "C" {
-        fn flock(fd: i32, operation: i32) -> i32;
-    }
-    const LOCK_EX: i32 = 2;
-    const LOCK_NB: i32 = 4;
-    unsafe { flock(file.as_raw_fd(), LOCK_EX | LOCK_NB) == 0 }
-}
-
-/// The byte the PIDFILE LOCK is taken on: 1 GiB in, so it is past any pidfile
-/// content and the file stays readable while the lock is held. Both the
-/// daemon and the client lock the *same* byte, or they would not contend.
-#[cfg(windows)]
-pub const LOCK_OFFSET: u32 = 0x4000_0000;
-
-/// `LockFileEx` is the Windows equivalent of `flock(LOCK_EX|LOCK_NB)`:
-/// `LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY` returns 0 rather
-/// than waiting when another process holds the range.
-///
-/// The range is one byte at [`LOCK_OFFSET`], far past any pidfile content,
-/// and that offset is the whole point. Windows file locks are **mandatory**,
-/// not advisory like `flock`: a locked byte 0 would make the pidfile
-/// unreadable to every other process, so `read_to_string` on it fails with
-/// ERROR_LOCK_VIOLATION — breaking exactly the two readers that exist,
-/// `berth kill`'s pid lookup and the VERSION SKEW message's daemon path.
-/// Locking past the end of the file is legal and leaves the content readable
-/// while still refusing a second holder.
-#[cfg(windows)]
-pub(crate) fn try_lock_exclusive(file: &std::fs::File) -> bool {
-    #[repr(C)]
-    struct Overlapped {
-        internal: usize,
-        internal_high: usize,
-        offset: u32,
-        offset_high: u32,
-        event: *mut core::ffi::c_void,
-    }
-    extern "system" {
-        fn LockFileEx(
-            handle: *mut core::ffi::c_void,
-            flags: u32,
-            reserved: u32,
-            bytes_low: u32,
-            bytes_high: u32,
-            overlapped: *mut Overlapped,
-        ) -> i32;
-    }
-    const LOCKFILE_FAIL_IMMEDIATELY: u32 = 0x1;
-    const LOCKFILE_EXCLUSIVE_LOCK: u32 = 0x2;
-    let mut overlapped = Overlapped {
-        internal: 0,
-        internal_high: 0,
-        offset: LOCK_OFFSET,
-        offset_high: 0,
-        event: std::ptr::null_mut(),
-    };
-    unsafe {
-        LockFileEx(
-            file.as_raw_handle(),
-            LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
-            0,
-            1,
-            0,
-            &mut overlapped,
-        ) != 0
     }
 }
 
@@ -202,12 +123,6 @@ pub fn ensure_runtime_dir() -> Result<()> {
     Ok(())
 }
 
-/// Create the runtime dir. No explicit ACL: the Windows default RUNTIME DIR
-/// sits under `%TEMP%` inside the user's profile, which already inherits an
-/// ACL granting only that user and the administrators. Writing a bespoke
-/// DACL here would be strictly weaker than what it inherits and would need
-/// `windows-sys` for no gain — the 0700 the Unix branch sets is the same
-/// boundary, expressed the way that platform expresses it.
 #[cfg(windows)]
 pub fn ensure_runtime_dir() -> Result<()> {
     let dir = paths::runtime_dir();

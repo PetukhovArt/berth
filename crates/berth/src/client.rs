@@ -771,7 +771,7 @@ async fn shutdown_if_idle() -> Result<IdleShutdown> {
 /// so a stale pid is never signalled. Ok(false) when no daemon is alive.
 async fn kill_by_pidfile() -> Result<bool> {
     let path = paths::pidfile_path();
-    if !daemon_holds_pidfile_lock(&path) {
+    if !berth_core::pidfile::is_locked(&path) {
         return Ok(false);
     }
     let pid: i32 = std::fs::read_to_string(&path)
@@ -786,89 +786,13 @@ async fn kill_by_pidfile() -> Result<bool> {
     Ok(true)
 }
 
-/// Liveness = lock possession (mirrors the daemon's PidfileLock): if we can
-/// take the lock ourselves, nobody holds it. Released on drop.
-fn daemon_holds_pidfile_lock(path: &std::path::Path) -> bool {
-    let Ok(file) = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(path)
-    else {
-        return false;
-    };
-    !try_lock_exclusive(&file)
-}
-
 /// Poll until the daemon releases its pidfile lock, so a relaunch right after
 /// `berth kill` can't race the old daemon's teardown.
 async fn wait_for_daemon_exit() {
     let path = paths::pidfile_path();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while daemon_holds_pidfile_lock(&path) && tokio::time::Instant::now() < deadline {
+    while berth_core::pidfile::is_locked(&path) && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(POLL_STEP).await;
-    }
-}
-
-// Tiny extern shims, same dep-light idiom as berth_core::paths. They must
-// stay equivalent to the daemon's own `lifecycle` versions: this side asks
-// the same question of the same file from another process.
-#[cfg(unix)]
-fn try_lock_exclusive(file: &std::fs::File) -> bool {
-    use std::os::fd::AsRawFd;
-    extern "C" {
-        fn flock(fd: i32, operation: i32) -> i32;
-    }
-    const LOCK_EX: i32 = 2;
-    const LOCK_NB: i32 = 4;
-    unsafe { flock(file.as_raw_fd(), LOCK_EX | LOCK_NB) == 0 }
-}
-
-#[cfg(windows)]
-const PIDFILE_LOCK_OFFSET: u32 = berth_daemon::lifecycle::LOCK_OFFSET;
-
-/// See `berth_daemon::lifecycle`: one byte at the same far offset it uses,
-/// non-blocking. The offset has to match or the two never contend — and it
-/// has to be past the content, because a Windows lock is mandatory and would
-/// otherwise make the pidfile unreadable to `kill_by_pidfile` below.
-#[cfg(windows)]
-fn try_lock_exclusive(file: &std::fs::File) -> bool {
-    use std::os::windows::io::AsRawHandle;
-    #[repr(C)]
-    struct Overlapped {
-        internal: usize,
-        internal_high: usize,
-        offset: u32,
-        offset_high: u32,
-        event: *mut core::ffi::c_void,
-    }
-    extern "system" {
-        fn LockFileEx(
-            handle: *mut core::ffi::c_void,
-            flags: u32,
-            reserved: u32,
-            bytes_low: u32,
-            bytes_high: u32,
-            overlapped: *mut Overlapped,
-        ) -> i32;
-    }
-    const LOCKFILE_FAIL_IMMEDIATELY: u32 = 0x1;
-    const LOCKFILE_EXCLUSIVE_LOCK: u32 = 0x2;
-    let mut overlapped = Overlapped {
-        internal: 0,
-        internal_high: 0,
-        offset: PIDFILE_LOCK_OFFSET,
-        offset_high: 0,
-        event: std::ptr::null_mut(),
-    };
-    unsafe {
-        LockFileEx(
-            file.as_raw_handle(),
-            LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
-            0,
-            1,
-            0,
-            &mut overlapped,
-        ) != 0
     }
 }
 

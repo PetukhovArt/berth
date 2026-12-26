@@ -37,8 +37,9 @@ You also need:
 - Transport: unix keeps an `AF_UNIX` socket in a `0700` runtime dir, where a successful connect is
   already proof of identity. Windows has no such socket, so the daemon binds a loopback TCP listener and
   a client presents a bearer token, the same model the hook receiver already uses on every platform.
-  Port and token live in an endpoint file beside the pidfile, inside the per-user `%TEMP%\berth`, which
-  the profile's ACL already closes to other unprivileged users.
+  Port and token live in an endpoint file beside the pidfile in `%LOCALAPPDATA%\Berth\runtime`.
+  Clients can still reach a running daemon in `%LOCALAPPDATA%\Temp\berth` during an upgrade.
+  After it stops, the next daemon uses the new directory.
 - Daemon lifetime: the daemon runs windowless in the background and survives its clients closing. A
   second daemon won't start over a live one, and `berth kill` stops it cleanly.
 - Process trees: closing a session kills the agent's whole process tree, so nothing is left running in
