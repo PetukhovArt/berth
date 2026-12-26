@@ -9,6 +9,7 @@
 - Fixed Orchestrator planner and executor selectors in launch pickers by persisting `extra_options` and model descriptions in cached model lists.
 - Fixed search results showing through the highlighted All results row in Quick Open.
 - Fixed agents and terminals connecting to a second daemon after their shell changed its runtime or temporary directory.
+- Fixed chat joining assistant updates across tool calls without paragraph breaks, which could pull later messages into a list.
 - Windows: Fixed terminal windows flashing when Berth checks GitHub and GitLab credentials in the background.
 
 ## 0.30.0 (2026-12-25)

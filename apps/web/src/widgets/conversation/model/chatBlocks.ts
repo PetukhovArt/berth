@@ -92,7 +92,7 @@ function turnBlocks(prompt: TranscriptMessage | null, messages: TranscriptMessag
   function flushAnswer() {
     const first = answer[0];
     if (!first) return;
-    const text = answer.map((part) => part.text).join('');
+    const text = answer.map((part) => part.text).join('\n\n');
     if (text.trim()) body.push({ type: 'message', key: first.key, message: { ...first, text }, sourceKeys: answer.map((part) => part.key) });
     answer = [];
   }
