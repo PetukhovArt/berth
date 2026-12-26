@@ -11,11 +11,23 @@ use serde_json::json;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-struct CompactGuard(Arc<AcpLive>);
+struct CompactGuard {
+    daemon: Arc<Daemon>,
+    agent: AgentId,
+    live: Arc<AcpLive>,
+}
 
 impl Drop for CompactGuard {
     fn drop(&mut self) {
-        self.0.compacting.store(false, Ordering::SeqCst);
+        self.live.compacting.store(false, Ordering::SeqCst);
+        if self
+            .daemon
+            .acp
+            .get(&self.agent)
+            .is_some_and(|active| Arc::ptr_eq(&active, &self.live))
+        {
+            self.daemon.acp_push_state(&self.agent, &self.live);
+        }
     }
 }
 
@@ -266,7 +278,12 @@ impl Daemon {
                 return;
             }
         }
-        let guard = CompactGuard(live.clone());
+        let guard = CompactGuard {
+            daemon: self.clone(),
+            agent: agent_id.clone(),
+            live: live.clone(),
+        };
+        self.acp_push_state(agent_id, live);
         self.acp.persist.flush(&self.store, agent_id);
         match self.store.has_acp_conversation(agent_id) {
             Ok(true) => {}
@@ -292,7 +309,7 @@ impl Daemon {
         let agent_id = agent_id.clone();
         let params = json!({"sessionId": sid, "args": args});
         tokio::spawn(async move {
-            let live = &guard.0;
+            let live = &guard.live;
             let outcome = match live.conn.request(COMPACT, params.clone()).await {
                 Err(super::conn::RpcError::Remote { code: -32601, .. }) => {
                     live.conn.request("session/compact", params).await

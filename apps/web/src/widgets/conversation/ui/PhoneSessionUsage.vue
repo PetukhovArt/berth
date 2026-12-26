@@ -106,10 +106,11 @@ defineExpose({ open });
 
 <style scoped>
 .phone-usage { min-width: 0; }
-.usage-trigger {
+.phone-usage .usage-trigger {
   inline-size: 100%;
-  block-size: max(44px, var(--vr-size-touch));
-  min-block-size: 44px;
+  block-size: var(--vr-space-8);
+  min-block-size: var(--vr-space-8);
+  padding-block: 0;
   gap: var(--vr-space-2);
   justify-content: center;
   font-size: var(--vr-font-size-xs);

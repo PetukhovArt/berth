@@ -112,6 +112,7 @@ fn state(full: bool) -> AcpSessionState {
         return AcpSessionState::default();
     }
     AcpSessionState {
+        compacting: true,
         caps: ChatCaps {
             images: true,
             embedded_files: true,

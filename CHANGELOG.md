@@ -4,6 +4,10 @@
 
 - Changed the Appearance `ui.mobile_gradient` setting (`soft`, `vivid`, `off`) to Background gradient and enabled it behind desktop chats and workspace panes over the active theme (keeping the sidebar and title bar solid).
 - Changed the New Session dialog to center vertically, the Providers Add button to sit in the panel header, and FocusSidebar to show the active session view heading in the toolbar.
+- Fixed the missing End session action in the session list menu.
+- Fixed chat text fading and shifting when the jump button appears on phones and reduced the space above the composer.
+- Fixed missing inline previews on phones for images linked from agent scratch directories.
+- Fixed chat allowing prompts during /compact. The composer now shows progress and keeps the draft editable.
 - Fixed low contrast of chat composer footer controls (More, Voice setup, disabled Send, divider and Context ring) across dark and light themes.
 - Fixed Antigravity Orchestrator launches warning about an unsupported default `effort` by ignoring empty-effort compatibility and skipping `thought_level` when the session uses planner/executor selectors instead.
 - Fixed Orchestrator planner and executor selectors in launch pickers by persisting `extra_options` and model descriptions in cached model lists.

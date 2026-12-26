@@ -3,12 +3,12 @@ import { ArrowDown } from '../icons';
 import { VButton, vTooltip } from '../kit';
 import { t } from '../../lib/i18n/i18n';
 
-defineProps<{ unseen: boolean; dockOnTouch?: boolean }>();
+defineProps<{ unseen: boolean }>();
 const emit = defineEmits<{ jump: [] }>();
 </script>
 
 <template>
-  <div class="jump" :data-dock-on-touch="dockOnTouch || undefined">
+  <div class="jump">
     <VButton v-tooltip.top="t('common.jumpToLatest')" class="jump-button" severity="secondary" rounded :aria-label="t('common.jumpToLatest')" data-testid="jump-to-latest" @click="emit('jump')">
       <template #icon><ArrowDown :size="16" /></template>
     </VButton>
@@ -51,26 +51,8 @@ const emit = defineEmits<{ jump: [] }>();
   height: var(--vr-size-touch);
 }
 
-:root[data-vr-viewport='phone'] .jump[data-dock-on-touch] {
-  position: relative;
-  right: auto;
-  bottom: auto;
-  align-self: flex-end;
-  flex: none;
-  margin: var(--vr-space-2) var(--vr-page-gutter) var(--vr-space-2);
-}
-
 @media (pointer: coarse) {
-  .jump[data-dock-on-touch] {
-    position: relative;
-    right: auto;
-    bottom: auto;
-    align-self: flex-end;
-    flex: none;
-    margin: var(--vr-space-2) var(--vr-space-4) var(--vr-space-2);
-  }
-
-  .jump[data-dock-on-touch] .jump-button {
+  .jump-button {
     --p-button-icon-only-width: var(--vr-size-touch);
     width: var(--vr-size-touch);
     height: var(--vr-size-touch);

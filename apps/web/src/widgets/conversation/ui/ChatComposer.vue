@@ -3,7 +3,7 @@ import type { InboxDraft } from '../../../features/attention';
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, shallowRef, useId, useTemplateRef, watch, type Ref } from 'vue';
 import { isDesktop } from '../../../bridge';
 import { hasReportedLimit, SubscriptionLimitChip, useExpiredSubscriptionLimits, useSubscriptionLimits } from '../../../entities/subscription-limits';
-import { ArrowUp, ChevronDown, Ellipsis, Mic, Paperclip, Plus, Rows2, Layers, Square, X } from '../../../shared/ui/icons';
+import { ArrowUp, ChevronDown, Ellipsis, Hourglass, Mic, Paperclip, Plus, Rows2, Layers, Square, X } from '../../../shared/ui/icons';
 import { VButton, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import FilePicker from '../../../shared/ui/FilePicker.vue';
 import PromptInputBox from '../../../shared/ui/PromptInputBox.vue';
@@ -54,7 +54,7 @@ type SessionControls = {
 };
 type ComposerMode = ({ mode?: 'session' } & SessionControls) | ({ mode: 'text' | 'channel' } & Partial<SessionControls>);
 const props = withDefaults(defineProps<ComposerMode & {
-  panelId?: string; sending: boolean; send: Submit; sendDisabled?: boolean;
+  panelId?: string; sending: boolean; send: Submit; sendDisabled?: boolean; compacting?: boolean;
   draftState?: Ref<string>; composerDraft?: ComposerDraft; inputLabel?: string;
 }>(), { mode: 'session', messages: () => [], quotes: () => [], options: () => [], mcp: () => [], worktreeId: null, context: null });
 const emit = defineEmits<{ requestCommands: []; unquote: [label: string]; option: [id: string, value: string] }>();
@@ -564,8 +564,10 @@ async function reload() {
   }
 }
 
+const sendDisabled = computed(() => props.sendDisabled || props.compacting);
+
 async function sendDraft() {
-  if (props.sendDisabled || capturing.value || draftPending.value || preparingFiles.value || failedFiles.value) return;
+  if (sendDisabled.value || capturing.value || draftPending.value || preparingFiles.value || failedFiles.value) return;
   const text = promptText.value;
   const focusCommand = props.mode === 'channel' ? null : parseFocusCommand(text);
   if (focusCommand) {
@@ -877,7 +879,7 @@ function onKey(event: KeyboardEvent) {
   if (dictating.value && event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
     event.stopPropagation();
-    if (!event.repeat && recording.value && !props.sendDisabled) {
+    if (!event.repeat && recording.value && !sendDisabled.value) {
       sendAfterDictation = true;
       talk.letGo();
     }
@@ -1028,7 +1030,10 @@ onDeactivated(() => {
 
 <template>
   <form class="composer" data-testid="chat-composer" :data-phone="phone || undefined" @submit.prevent="sendDraft">
-    <PhoneSessionUsage v-if="phone && mode === 'session'" ref="phoneUsage"
+    <div v-if="compacting" class="compacting" role="status" data-testid="chat-compacting">
+      <Hourglass :size="16" aria-hidden="true" />{{ t('chat.quick.compacting') }}
+    </div>
+    <PhoneSessionUsage v-else-if="phone && mode === 'session'" ref="phoneUsage"
       :key="acpAgentId ?? quotaProvider ?? ''" :context="context" :model="effectiveQuotaModel ?? ''" :model-id="modelOption?.current"
       :provider="quotaProvider" :limits="quotaWindows" :expired-limits="expiredQuotaWindows" :remote="!isDesktop" />
     <PromptInputBox
@@ -1312,9 +1317,18 @@ onDeactivated(() => {
   padding: 0 0 var(--vr-space-4);
 }
 
+.compacting {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--vr-space-2);
+  min-height: var(--vr-space-8);
+  font-size: var(--vr-font-size-sm);
+}
+
 .voice-actions { display: contents; }
 
-.composer[data-phone]:has(.phone-usage) { gap: var(--vr-space-1); }
+.composer[data-phone]:has(.phone-usage, .compacting) { gap: 0; padding-top: 0; }
 
 .composer[data-phone] {
   width: auto;

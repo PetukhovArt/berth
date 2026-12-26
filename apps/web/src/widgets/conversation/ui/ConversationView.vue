@@ -129,6 +129,7 @@ const retiredGemini = computed(() => Boolean(acp && agent.value?.acp_provider ==
 const states = useSessionStates();
 const sessionState = computed(() => (props.terminal ? states.value.get(sessionKey(props.terminal)) : undefined));
 const terminalContext = useContextFill(() => (!acp && props.terminal && 'Agent' in props.terminal ? sessionKey(props.terminal) : null));
+const compacting = computed(() => acp?.session.value?.compacting === true);
 const context = computed(() => acp?.session.value?.context ?? terminalContext.value);
 const quotes = computed(() => (props.terminal ? promptQuotesOf(props.terminal) : []));
 const turnRunning = computed(() => sessionState.value?.status === 'running');
@@ -727,7 +728,7 @@ async function continueHere() {
 }
 
 async function submit(text: string, viaVoice: boolean, uploads: AcpAttachmentUpload[] = []): Promise<boolean> {
-  if (retiredGemini.value) return false;
+  if (retiredGemini.value || compacting.value) return false;
   const terminal = props.terminal;
   if (!terminal || (!text && !uploads.length) || sending.value || (viaVoice && composerDraft.pending.value)) return false;
   if (uploads.length && !acp) return false;
@@ -937,7 +938,7 @@ onBeforeUnmount(() => {
             </div>
           </template>
         </div>
-        <JumpToLatest v-if="latest.away.value || acp?.hasNewer.value" dock-on-touch :unseen="latest.unseen.value" @jump="jumpToLatest" />
+        <JumpToLatest v-if="latest.away.value || acp?.hasNewer.value" :unseen="latest.unseen.value" @jump="jumpToLatest" />
       </div>
       <FeedbackCard v-if="terminal && request" class="column" :session="terminal" :request="request" :agent-label="agentLabel" :place="place" :questions="acp?.session.value?.caps.questions" :panel-id="panelId" @resolved="noteResolved" />
       <ChatFindBar v-if="find.open.value" ref="findBar" v-model="find.query.value" :index="find.index.value" :total="find.total.value" :searching="find.searching.value" :error="find.error.value" :matching-messages="!!acp" @step="find.step" @close="find.hide" />
@@ -952,7 +953,7 @@ onBeforeUnmount(() => {
       <LinkMenu :root="section" :ops="linkOps" />
       <VMessage v-if="retiredGemini" class="column" severity="info" data-testid="retired-gemini-chat">{{ t('chat.retiredGemini') }}</VMessage>
       <template v-else-if="terminal">
-        <ChatComposer ref="composer" :panel-id="opened ? undefined : panelId" :composer-draft="composerDraft" :messages="liveMessages" :suggestion="suggestion" :model-chip="modelChip" :sending="sending" :slash-source="slashSource" @request-commands="acp?.ensureSession()" :stop="turnRunning ? stop : null" :send="submit" :quotes="quotes" :caps="acp?.session.value?.caps ?? null" :options="acp?.session.value?.options ?? []" :mcp="acp?.session.value?.mcp ?? []" :refresh-mcp="refreshMcp" :control-mcp="controlMcp" :worktree-id="agent?.worktree_id ?? null" :context="context" @unquote="(label) => terminal && removePromptQuote(terminal, label)" @option="(id, value) => acp?.setOption(id, value).catch(fail)" />
+        <ChatComposer ref="composer" :panel-id="opened ? undefined : panelId" :composer-draft="composerDraft" :messages="liveMessages" :suggestion="suggestion" :model-chip="modelChip" :sending="sending" :compacting="compacting" :slash-source="slashSource" @request-commands="acp?.ensureSession()" :stop="turnRunning ? stop : null" :send="submit" :quotes="quotes" :caps="acp?.session.value?.caps ?? null" :options="acp?.session.value?.options ?? []" :mcp="acp?.session.value?.mcp ?? []" :refresh-mcp="refreshMcp" :control-mcp="controlMcp" :worktree-id="agent?.worktree_id ?? null" :context="context" @unquote="(label) => terminal && removePromptQuote(terminal, label)" @option="(id, value) => acp?.setOption(id, value).catch(fail)" />
       </template>
       <template v-if="column.box.value && !column.phone.value">
         <div

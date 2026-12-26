@@ -161,6 +161,8 @@ pub enum AttachmentUpload {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AcpSessionState {
+    #[serde(default)]
+    pub compacting: bool,
     pub caps: ChatCaps,
     pub options: Vec<ConfigOption>,
     pub commands: Vec<AcpCommand>,

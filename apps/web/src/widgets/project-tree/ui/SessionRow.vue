@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef, type Component } from 'vue';
-import { Archive, ArrowLeftRight, Ellipsis, History, MessageSquare, Pencil, Pin, SquareTerminal as TerminalSquare, Trash2, UserRound, X } from '../../../shared/ui/icons';
+import { Archive, ArrowLeftRight, Ellipsis, History, MessageSquare, Pencil, Pin, Square, SquareTerminal as TerminalSquare, Trash2, UserRound, X } from '../../../shared/ui/icons';
 import { VButton, VContextMenu, VInputText, VMessage, VMiddleTruncate, VRowButton, useIsPhone, vTooltip, VIconButton } from '../../../shared/ui/kit';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { primaryPressed } from '../../../shared/lib/platform';
 import PhoneSheet from '../../../shared/ui/PhoneSheet.vue';
 import HarnessIcon from '../../../shared/ui/HarnessIcon.vue';
-import { canContinueAsAgent, continueTerminalInDock, sessionStateOf, type ExternalSession, archiveAgent, closeTerminal, deleteAgent, renameSession, setAgentBackend, otherBackend, useBerth, applyRouteSuggestion, entitySessionRef, useSessionDock, type SessionNode, isStopped, useAction, useHollow, StatusDot } from '../../../entities/session';
+import { canContinueAsAgent, continueTerminalInDock, sessionStateOf, type ExternalSession, archiveAgent, closeTerminal, deleteAgent, endAgent, renameSession, setAgentBackend, otherBackend, useBerth, applyRouteSuggestion, entitySessionRef, useSessionDock, type SessionNode, isStopped, useAction, useHollow, StatusDot } from '../../../entities/session';
 import { useProviders } from '../../../shared/api/providers';
 import { MoveAgentDialog } from '../../../features/move-agent';
 import { routeRuleLabel } from '../../../features/edit-router';
@@ -136,6 +136,7 @@ const menuGroups = computed<MenuAction[][]>(() => {
         }]
       : []),
     { key: 'move', label: t('agents.session.move'), glyph: ArrowLeftRight, command: () => (moving.value = true) },
+    { key: 'end', label: t('agents.session.end'), glyph: Square, command: () => void action.run(() => endAgent(session.Agent)) },
     { key: 'archive', label: t('agents.session.archive'), glyph: Archive, command: () => void action.run(() => archiveAgent(session.Agent)) },
   ];
   const destructive: MenuAction[] = [

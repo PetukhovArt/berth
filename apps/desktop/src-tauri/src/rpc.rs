@@ -145,9 +145,67 @@ impl<T: Serialize + Send + 'static> Sink<T> for WsSink {
 
 type Roots = Arc<Mutex<Vec<PathBuf>>>;
 
+#[derive(Clone, Default)]
+struct ChatImages(Arc<Mutex<std::collections::HashSet<PathBuf>>>);
+
+impl ChatImages {
+    fn remember(&self, text: &str) {
+        for link in text.split("](").skip(1) {
+            let Some((raw, _)) = link.split_once(')') else {
+                continue;
+            };
+            if !raw.contains("/scratch/") {
+                continue;
+            }
+            let Ok(url) = url::Url::parse(&format!("file:///{}", raw.trim_start_matches('/')))
+            else {
+                continue;
+            };
+            let Ok(path) = url.to_file_path() else {
+                continue;
+            };
+            if matches!(
+                path.extension()
+                    .and_then(|s| s.to_str())
+                    .map(str::to_ascii_lowercase)
+                    .as_deref(),
+                Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "avif")
+            ) {
+                self.0
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(path);
+            }
+        }
+    }
+
+    fn allows(&self, raw: &str) -> bool {
+        let path = Path::new(raw);
+        if !self
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(path)
+        {
+            return false;
+        }
+        let Some(home) = berth_core::env::home_dir() else {
+            return false;
+        };
+        let Ok(relative) = path.strip_prefix(&home) else {
+            return false;
+        };
+        if !relative.iter().any(|part| part == "scratch") {
+            return false;
+        }
+        matches!((home.canonicalize(), path.canonicalize()), (Ok(root), Ok(target)) if root.join(relative) == target && target.is_file())
+    }
+}
+
 struct RootsSink {
     inner: WsSink,
     roots: Roots,
+    images: ChatImages,
 }
 
 impl RootsSink {
@@ -166,6 +224,11 @@ impl RootsSink {
 impl Sink<WatchEvent> for RootsSink {
     fn send(&self, event: WatchEvent) -> bool {
         match &event {
+            WatchEvent::AcpItem { item, .. } => {
+                if let berth_core::acp::AcpItem::Assistant { text } = item.as_ref() {
+                    self.images.remember(text);
+                }
+            }
             WatchEvent::Snapshot {
                 projects,
                 worktrees,
@@ -195,6 +258,7 @@ pub struct Client {
     files: FileWatches,
     sessions: AgentSessionWatch,
     roots: Roots,
+    images: ChatImages,
     out: Outbox,
 }
 
@@ -224,6 +288,7 @@ impl Client {
             files: FileWatches::default(),
             sessions: AgentSessionWatch::default(),
             roots: Roots::default(),
+            images: ChatImages::default(),
             out,
         }
     }
@@ -244,7 +309,7 @@ impl Client {
         let allowed = if cmd == "fs_list_dirs" {
             parent_of_root(&roots, raw)
         } else {
-            inside(&roots, raw)
+            inside(&roots, raw) || (cmd == "fs_read_binary" && self.images.allows(raw))
         };
         if allowed {
             Ok(())
@@ -275,6 +340,7 @@ impl Client {
                 let sink: BoxSink<WatchEvent> = Box::new(RootsSink {
                     inner: self.sink(on_event.channel),
                     roots: self.roots.clone(),
+                    images: self.images.clone(),
                 });
                 berth::berth_watch(&self.berth, sink);
                 Ok(Value::Null)
@@ -364,7 +430,20 @@ impl Client {
                     request: Value,
                 }
                 let Args { request } = parse(args)?;
-                berth::berth_call(&self.berth, request).await
+                let reply = berth::berth_call(&self.berth, request).await?;
+                if let Some(rows) = reply
+                    .pointer("/AcpHistoryPage/items")
+                    .and_then(Value::as_array)
+                {
+                    for row in rows {
+                        if let Some(text) =
+                            row.pointer("/item/Assistant/text").and_then(Value::as_str)
+                        {
+                            self.images.remember(text);
+                        }
+                    }
+                }
+                Ok(reply)
             }
             "settings_watch" => {
                 #[derive(Deserialize)]
@@ -423,6 +502,21 @@ impl Client {
                 let Args { id } = parse(args)?;
                 files::fs_unwatch(&self.files, id);
                 Ok(Value::Null)
+            }
+            "agent_session_transcript" | "agent_subagent_transcript" => {
+                let reply = plain(&self.connectors, cmd, args)
+                    .await
+                    .ok_or_else(|| refused(cmd))??;
+                if let Some(rows) = reply.as_array() {
+                    for row in rows {
+                        if row["role"] == "assistant" && row["tool"].is_null() {
+                            if let Some(text) = row["text"].as_str() {
+                                self.images.remember(text);
+                            }
+                        }
+                    }
+                }
+                Ok(reply)
             }
             other => plain(&self.connectors, other, args)
                 .await

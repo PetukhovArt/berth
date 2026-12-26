@@ -163,6 +163,10 @@ function engine(breaks: boolean, localLinks: boolean): Marked {
     extensions: [mathBlock, mathInline],
     renderer: {
       ...stampedRenderer(),
+      image(token) {
+        if (!localLinks || !isAbsoluteLocalLink(token.href)) return false;
+        return '<img data-local-image="' + escapeHtml(token.href) + '" alt="' + escapeHtml(token.text) + '">';
+      },
       link(token) {
         if (!localLinks || !isAbsoluteLocalLink(token.href)) return false;
         const href = LOCAL_LINK_FRAGMENT + encodeURIComponent(token.href);

@@ -695,7 +695,8 @@ impl Daemon {
     }
 
     pub(super) fn acp_push_state(&self, agent_id: &AgentId, live: &AcpLive) {
-        let state = live.state.lock().unwrap().clone();
+        let mut state = live.state.lock().unwrap().clone();
+        state.compacting = live.compacting.load(Ordering::SeqCst);
         self.store
             .model_lists
             .record(&live.provider_id, &state.options);
@@ -723,6 +724,7 @@ impl Daemon {
     pub fn acp_session(&self, agent_id: &AgentId) -> AcpSessionState {
         if let Some(live) = self.acp.get(agent_id) {
             let mut state = live.state.lock().unwrap().clone();
+            state.compacting = live.compacting.load(Ordering::SeqCst);
             let connecting = state.context.is_none() && live.current_session_id().is_none();
             if state.options.is_empty() || connecting {
                 if let Ok(Some(agent)) = self.store.get_agent(agent_id) {

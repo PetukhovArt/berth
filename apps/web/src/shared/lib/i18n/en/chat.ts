@@ -230,6 +230,7 @@ export const chat = {
     bothMissing: 'Neither context usage nor subscription limits have been reported for this session and profile.',
     noHourly: 'No hourly window was reported for this profile.',
     noWeekly: 'No weekly window was reported for this profile.',
+    compacting: 'Compacting context…',
     sessionMeters: 'Session usage',
     contextMissing: 'This session has not reported its context window yet.',
     quotaLeft: 'Quota left',

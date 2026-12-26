@@ -102,7 +102,7 @@ function sync() {
     el: target,
     source: sources[Number(target.dataset.rcMermaid)] ?? '',
   }));
-  if (props.basePath) void loadLocalImages(el, props.basePath, isCurrent);
+  if (props.basePath || props.localLinks) void loadLocalImages(el, props.basePath ?? '', isCurrent);
   else if (props.connector || props.baseUrl) void loadRemoteImages(el, props.connector, props.baseUrl, isCurrent).then(() => isCurrent() && settleImages(el));
   void renderMath(el, isCurrent);
   emit('rendered');

@@ -151,8 +151,8 @@ async function swapRemote(img: HTMLImageElement, connector: string | undefined, 
 }
 
 async function swapLocal(img: HTMLImageElement, basePath: string, isCurrent: () => boolean): Promise<void> {
-  const raw = img.getAttribute('src');
-  if (!raw || !isRelative(raw)) return;
+  const raw = img.dataset.localImage ?? img.getAttribute('src');
+  if (!raw || !(isAbsoluteLocalLink(raw) || (basePath && isRelative(raw)))) return;
   const target = localTarget(basePath, raw);
   if (!target) return;
   const data = await fetchLocal(target.path);
