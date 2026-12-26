@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 /// Latest version of the daemon socket protocol. The daemon refuses unknown
 /// versions; additive changes can explicitly negotiate a previous version.
-pub const PROTOCOL_VERSION: u32 = SCOPED_CHANNEL_PROTOCOL_VERSION;
+pub const PROTOCOL_VERSION: u32 = 117;
 pub const SCOPED_CHANNEL_PROTOCOL_VERSION: u32 = 117;
 pub const AGENT_CHANNEL_KEYS_PROTOCOL_VERSION: u32 = 116;
 pub const PROFILE_HANDOFF_PROTOCOL_VERSION: u32 = 115;

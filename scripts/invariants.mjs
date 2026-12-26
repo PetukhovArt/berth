@@ -162,21 +162,22 @@ function variants(body) {
 }
 
 const incompatible = (body) => body?.match(/\bIncompatible\b\s*(\{[^{}]*\}|\([^()]*\))?/)?.[0].replace(/\s+/g, ' ') ?? null;
-const protocolVersion = (text) => Number(text.match(/PROTOCOL_VERSION\s*:\s*u32\s*=\s*(\d+)/)?.[1] ?? NaN);
+const protocolVersion = (text) => Number(text.match(/^pub const PROTOCOL_VERSION: u32 = (\d+);/m)?.[1] ?? NaN);
 
 function checkProtocol(commit) {
   if (!diff(`${commit}^`, commit, [PROTOCOL]).length) return;
   const before = blob(`${commit}^`, PROTOCOL);
   const after = blob(commit, PROTOCOL);
   if (before === null || after === null) return;
-  const versionLine = toLines(after).findIndex((line) => /PROTOCOL_VERSION\s*:/.test(line)) + 1;
+  const versionLine = toLines(after).findIndex((line) => /\bPROTOCOL_VERSION\s*:/.test(line)) + 1;
   const where = `${PROTOCOL}:${versionLine}`;
   const changed = ['ClientRequest', 'ServerEvent'].filter((name) => {
     const [a, b] = [enumBody(before, name), enumBody(after, name)];
     return a !== null && b !== null && variants(a) !== variants(b);
   });
   const [was, now] = [protocolVersion(before), protocolVersion(after)];
-  if (changed.length && now !== was + 1) report(where, 'protocol-version', `${short(commit)} changes the variants of ${changed.join(' and ')}: PROTOCOL_VERSION must be ${was + 1}, is ${now}`);
+  if (Number.isNaN(now)) report(where, 'protocol-version', `${short(commit)} installed updaters require a literal "pub const PROTOCOL_VERSION: u32 = <number>;"`);
+  else if (changed.length && now !== was + 1) report(where, 'protocol-version', `${short(commit)} changes the variants of ${changed.join(' and ')}: PROTOCOL_VERSION must be ${was + 1}, is ${now}`);
   const [oldIncompatible, newIncompatible] = [incompatible(enumBody(before, 'ServerEvent')), incompatible(enumBody(after, 'ServerEvent'))];
   if (oldIncompatible && oldIncompatible !== newIncompatible) report(where, 'protocol-version', `${short(commit)} changes ServerEvent::Incompatible, the one event every older client must still read`);
 }
