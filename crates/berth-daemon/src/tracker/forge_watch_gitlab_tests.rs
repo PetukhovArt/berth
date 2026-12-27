@@ -92,9 +92,10 @@ async fn the_owners_gitlab_merge_requests_become_events_with_their_work_item() {
     let caught = Arc::new(Caught::default());
     let emit = Emitter::new(Source::new("forge", ""), caught.clone());
     let store = Store::open_in_memory().unwrap();
+    let project = berth_core::tracker::TrackerProject::parse("gitlab:example.com/org/app").unwrap();
     let waiting = json!([{ "iid": 7, "returned": false, "rounds": 0 }]);
 
-    poll(&store, "org/app", &gitlab, Some(&waiting), &emit)
+    poll(&store, &project, &gitlab, Some(&waiting), &emit)
         .await
         .unwrap();
     let first = caught.take();
@@ -111,29 +112,29 @@ async fn the_owners_gitlab_merge_requests_become_events_with_their_work_item() {
         "{thread}"
     );
 
-    poll(&store, "org/app", &gitlab, Some(&waiting), &emit)
+    poll(&store, &project, &gitlab, Some(&waiting), &emit)
         .await
         .unwrap();
     assert!(caught.take().is_empty(), "nothing new, no Event");
 
     let returned = json!([{ "iid": 7, "returned": true, "rounds": 1, "refs": "APP-4" }]);
-    poll(&store, "org/app", &gitlab, Some(&returned), &emit)
+    poll(&store, &project, &gitlab, Some(&returned), &emit)
         .await
         .unwrap();
     let back = caught.take();
     assert_eq!(names(&back), ["forge.returned"]);
     let payload = serde_json::to_string(&back[0].1).unwrap();
     assert!(payload.contains("\"work_item\":\"org/app#4\""), "{payload}");
-    poll(&store, "org/app", &gitlab, Some(&returned), &emit)
+    poll(&store, &project, &gitlab, Some(&returned), &emit)
         .await
         .unwrap();
     assert!(caught.take().is_empty(), "one Event per round");
 
-    poll(&store, "org/app", &gitlab, None, &emit).await.unwrap();
+    poll(&store, &project, &gitlab, None, &emit).await.unwrap();
     assert!(caught.take().is_empty(), "no review process, no return");
 
     lab.lock().unwrap().open = false;
-    poll(&store, "org/app", &gitlab, None, &emit).await.unwrap();
+    poll(&store, &project, &gitlab, None, &emit).await.unwrap();
     let merged = caught.take();
     assert_eq!(names(&merged), ["forge.merge_request_merged"]);
     let payload = serde_json::to_string(&merged[0].1).unwrap();

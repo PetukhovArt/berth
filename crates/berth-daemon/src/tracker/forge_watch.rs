@@ -6,7 +6,7 @@ use anyhow::Result;
 use berth_core::merge_watch::{
     self, MergeRequestRef, MergeRequestState, Observation, PipelineRun, Seen, Thread, ThreadNote,
 };
-use berth_core::tracker::TrackerKind;
+use berth_core::tracker::{TrackerKind, TrackerProject};
 use berth_core::watcher::{
     BoxFuture, Emitter, EventKind, MergeRequestMerged, Returned, ReviewRequested, Source, Watcher,
 };
@@ -241,6 +241,7 @@ pub(crate) async fn poll(
             .read(&format!("/repos/{project}/pulls/{number}"))
             .await?;
         if pull["merged"].as_bool() == Some(true) {
+            github_delivery(store, &project, number, &login, &pull, true);
             let kind = EventKind::ForgeMergeRequestMerged(MergeRequestMerged {
                 merge_request: MergeRequestRef {
                     connector: CONNECTOR.to_owned(),
@@ -300,7 +301,88 @@ pub(super) fn text(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_owned()
 }
 
+fn github_delivery(
+    store: &Store,
+    project: &str,
+    number: u64,
+    login: &str,
+    pull: &Value,
+    merged: bool,
+) {
+    if pull["number"] != number
+        || pull["user"]["login"] != login
+        || pull["head"]["repo"]["full_name"] != project
+        || pull["base"]["repo"]["full_name"] != project
+        || (!merged && pull["state"] != "open")
+    {
+        return;
+    }
+    let project = TrackerProject {
+        kind: TrackerKind::Github,
+        project: project.to_owned(),
+        host: None,
+    };
+    record_delivery(
+        store,
+        &project,
+        number,
+        &pull["head"]["ref"],
+        &pull["base"]["ref"],
+        pull,
+        merged,
+    );
+}
+
+pub(super) fn record_delivery(
+    store: &Store,
+    project: &TrackerProject,
+    number: u64,
+    source: &Value,
+    target: &Value,
+    mr: &Value,
+    merged: bool,
+) {
+    let (Some(key), Some(target), Some(created_at)) = (
+        source.as_str().and_then(work_item_of),
+        target.as_str(),
+        mr["created_at"].as_str(),
+    ) else {
+        return;
+    };
+    let merged_at = mr["merged_at"].as_str();
+    if merged != merged_at.is_some() {
+        return;
+    }
+    let record = || -> Result<()> {
+        let bindings = super::watcher::bindings(store)?;
+        let mut matches = bindings.iter().filter(|(_, binding)| {
+            binding.covers(project)
+                && berth_core::tracker::split_issue_key(&key)
+                    .is_some_and(|(tracker, n)| binding.tracker.project == tracker && n > 0)
+        });
+        if let (Some((workspace, _)), None) = (matches.next(), matches.next()) {
+            crate::embedded_hub::observe_factory_mr(
+                store,
+                berth_hub::FactoryWatch {
+                    workspace,
+                    project,
+                    number,
+                    key: &key,
+                    target,
+                    created_at,
+                    merged_at,
+                },
+            )?;
+        }
+        Ok(())
+    };
+    if let Err(e) = record() {
+        tracing::debug!(error = %e, "recording a Factory merge request failed");
+    }
+}
+
 async fn observe(
+    store: &Store,
     hub: &Github,
     login: &str,
     open: &Open,
@@ -311,6 +393,7 @@ async fn observe(
     let pull = hub
         .read(&format!("/repos/{project}/pulls/{number}"))
         .await?;
+    github_delivery(store, project, *number, login, &pull, false);
     let head = text(&pull["head"]["sha"]);
     let checks = hub
         .read(&format!(
@@ -413,7 +496,7 @@ async fn watch_one(
     open: &Open,
     emit: &Emitter,
 ) -> Result<()> {
-    let (observation, returned, canvas) = observe(hub, login, open).await?;
+    let (observation, returned, canvas) = observe(store, hub, login, open).await?;
     let key = open.target.key();
     let before = remembered(store, &key)?.unwrap_or_default();
     let mut events = merge_watch::observed_events(&open.target, &observation, &before.seen);

@@ -67,7 +67,7 @@ pub(super) async fn poll_bound(store: &Store, emit: &Emitter) -> Result<()> {
             },
             None => None,
         };
-        poll(store, &project.project, &lab, returned.as_ref(), emit).await?;
+        poll(store, &project, &lab, returned.as_ref(), emit).await?;
     }
     Ok(())
 }
@@ -81,11 +81,12 @@ fn mr_path(project: &str, iid: u64) -> String {
 
 pub(crate) async fn poll(
     store: &Store,
-    project: &str,
+    forge: &TrackerProject,
     lab: &Gitlab,
     statuses: Option<&Value>,
     emit: &Emitter,
 ) -> Result<()> {
+    let project = forge.project.as_str();
     let login = lab.login().await?;
     let mine = lab
         .read(&format!(
@@ -107,7 +108,7 @@ pub(crate) async fn poll(
         let status = statuses
             .and_then(Value::as_array)
             .and_then(|all| all.iter().find(|s| s["iid"].as_u64() == Some(iid)));
-        if let Err(e) = watch_one(store, lab, &login, &target, status, emit).await {
+        if let Err(e) = watch_one(store, lab, &login, forge, &target, status, emit).await {
             tracing::debug!(merge_request = %target.key(), error = %e, "reading a GitLab merge request failed");
         }
     }
@@ -117,6 +118,7 @@ pub(crate) async fn poll(
         }
         let mr = lab.read(&mr_path(project, iid)).await?;
         if mr["state"] == "merged" {
+            gitlab_delivery(store, forge, iid, &login, &mr, true);
             let branch = text(&mr["source_branch"]);
             let kind = EventKind::ForgeMergeRequestMerged(MergeRequestMerged {
                 merge_request: MergeRequestRef {
@@ -141,9 +143,43 @@ pub(crate) async fn poll(
     Ok(())
 }
 
-async fn observe(lab: &Gitlab, login: &str, target: &MergeRequestRef) -> Result<Observation> {
+fn gitlab_delivery(
+    store: &Store,
+    forge: &TrackerProject,
+    number: u64,
+    login: &str,
+    mr: &Value,
+    merged: bool,
+) {
+    if mr["iid"] != number
+        || mr["author"]["username"] != login
+        || mr["target_project_id"].as_u64().is_none()
+        || mr["source_project_id"] != mr["target_project_id"]
+        || (!merged && mr["state"] != "opened")
+    {
+        return;
+    }
+    super::forge_watch::record_delivery(
+        store,
+        forge,
+        number,
+        &mr["source_branch"],
+        &mr["target_branch"],
+        mr,
+        merged,
+    );
+}
+
+async fn observe(
+    store: &Store,
+    lab: &Gitlab,
+    login: &str,
+    forge: &TrackerProject,
+    target: &MergeRequestRef,
+) -> Result<Observation> {
     let path = mr_path(&target.project, target.number);
     let mr = lab.read(&path).await?;
+    gitlab_delivery(store, forge, target.number, login, &mr, false);
     let pipeline = &mr["head_pipeline"];
     let failed = pipeline["status"] == "failed";
     let failed_jobs = match (failed, pipeline["id"].as_u64()) {
@@ -221,11 +257,12 @@ async fn watch_one(
     store: &Store,
     lab: &Gitlab,
     login: &str,
+    forge: &TrackerProject,
     target: &MergeRequestRef,
     status: Option<&Value>,
     emit: &Emitter,
 ) -> Result<()> {
-    let observation = observe(lab, login, target).await?;
+    let observation = observe(store, lab, login, forge, target).await?;
     let key = target.key();
     let before = remembered(store, &key)?.unwrap_or_default();
     let mut events = merge_watch::observed_events(target, &observation, &before.seen);

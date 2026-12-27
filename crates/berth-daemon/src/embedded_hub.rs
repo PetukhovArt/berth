@@ -15,18 +15,28 @@ const RECHECK: Duration = Duration::from_secs(5);
 
 struct Running {
     client: HubClient,
-    task: tokio::task::JoinHandle<()>,
+    hub: Hub,
 }
 
 impl Running {
     fn up(&self) -> bool {
-        !self.task.is_finished()
+        !self.hub.task.is_finished()
     }
 }
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 
 pub(crate) use crate::hub_session::team;
+
+pub(crate) fn observe_factory_mr(store: &Store, watch: berth_hub::FactoryWatch<'_>) -> Result<()> {
+    let Some(token) = store.embedded_hub_owner()? else {
+        return Ok(());
+    };
+    if let Some(running) = RUNNING.lock().unwrap().as_ref().filter(|r| r.up()) {
+        running.hub.observe_factory_mr(&token, watch)?;
+    }
+    Ok(())
+}
 
 pub(crate) fn client() -> Result<HubClient> {
     RUNNING
@@ -83,10 +93,7 @@ async fn launch(store: &Store) -> Result<Running> {
     )
     .await?;
     match owner(store, &hub).await {
-        Ok(client) => Ok(Running {
-            client,
-            task: hub.task,
-        }),
+        Ok(client) => Ok(Running { client, hub }),
         Err(e) => {
             hub.task.abort();
             Err(e)
@@ -120,7 +127,7 @@ pub async fn start(daemon: Arc<Daemon>) {
             failed = report(keep(&daemon).await, failed);
         }
         if let Some(running) = RUNNING.lock().unwrap().take() {
-            running.task.abort();
+            running.hub.task.abort();
         }
     });
 }

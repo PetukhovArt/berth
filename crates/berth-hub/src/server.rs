@@ -69,6 +69,7 @@ pub struct Hub {
     pub addr: SocketAddr,
     pub admin_token: String,
     pub task: tokio::task::JoinHandle<()>,
+    pub(crate) store: std::sync::Weak<Mutex<Store>>,
 }
 
 #[derive(Clone)]
@@ -186,6 +187,7 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
             tokio::join!(rules, sandboxes, factory);
         }
     };
+    let store = Arc::downgrade(&state.store);
     let app = Router::new()
         .route("/pair", post(pair))
         .route("/auth/providers", get(flow::providers))
@@ -300,6 +302,7 @@ pub async fn serve_with(db: &Path, bind: SocketAddr, options: Options) -> Result
         addr,
         admin_token,
         task,
+        store,
     })
 }
 

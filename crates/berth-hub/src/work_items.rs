@@ -607,12 +607,14 @@ pub(crate) fn view_rows(
         .collect()
 }
 
-fn log_of(db: &Connection, key: &str) -> Result<Vec<WorkItemEntry>> {
+fn log_of(db: &Connection, key: &str, viewer: &str) -> Result<Vec<WorkItemEntry>> {
     let mut st = db.prepare(
         "SELECT n, at, kind, from_state, to_state, run, detail FROM work_item_log
-         WHERE key = ?1 ORDER BY n",
+         WHERE key = ?1 AND (kind NOT IN ('forge_opened','forge_merged','forge_ambiguous')
+            OR EXISTS (SELECT 1 FROM rule_runs r WHERE r.id = work_item_log.run AND r.owner = ?2))
+         ORDER BY n",
     )?;
-    let rows = st.query_map([key], |r| {
+    let rows = st.query_map([key, viewer], |r| {
         let detail: Option<String> = r.get(6)?;
         Ok(WorkItemEntry {
             n: r.get(0)?,
@@ -652,7 +654,7 @@ pub(crate) async fn one(
     Query(KeyQuery { key }): Query<KeyQuery>,
 ) -> Reply {
     let store = s.store.lock().unwrap();
-    authorize(&store, &headers, Permission::RulesWrite)?;
+    let viewer = authorize(&store, &headers, Permission::RulesWrite)?;
     let found = view_rows(
         &store.db,
         &format!("{SELECT_VIEW} WHERE w.key = ?1"),
@@ -662,7 +664,7 @@ pub(crate) async fn one(
     let Some(item) = found.into_iter().next() else {
         return Err(Refusal::NotFound(format!("no Work Item `{key}`")).into());
     };
-    let log = log_of(&store.db, &key).map_err(Refusal::Internal)?;
+    let log = log_of(&store.db, &key, viewer.actor().0).map_err(Refusal::Internal)?;
     Ok(Json(json!(WorkItemDetail { item, log })))
 }
 
