@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added a Projects list on phones with workspace groups, path search and controls to add, rename and remove projects.
 - Added Hub execution for Factory steps with agent, account, machine, fallback and iteration limit controls.
 - Added parallel Factory reviews with a Collector that combines findings from two or three reviewers.
 - Added Factory simulation, validation and a preview of changes before applying a Blueprint.

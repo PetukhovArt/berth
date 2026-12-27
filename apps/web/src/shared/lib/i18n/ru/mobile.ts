@@ -3,6 +3,9 @@ import type { mobile as en } from '../en/mobile';
 
 export const mobile: Translation<typeof en> = {
   back: 'Назад',
+  addProjectTo: 'Добавить проект в «{name}»',
+  noProjects: 'Пока нет проектов',
+  removeProject: 'Убрать «{name}» из Berth? Активные сессии проекта остановятся. Файлы останутся на диске.',
   navLabel: 'Разделы',
   navAttention: 'Разделы, элементов во входящих: {count}',
   listCount: '{label} ({count})',

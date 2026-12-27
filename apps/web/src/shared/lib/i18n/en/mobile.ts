@@ -1,5 +1,8 @@
 export const mobile = {
   back: 'Back',
+  addProjectTo: 'Add a project to {name}',
+  noProjects: 'No projects yet',
+  removeProject: 'Remove “{name}” from Berth? Its running sessions will stop. The files will stay on disk.',
   navLabel: 'Sections',
   navAttention: 'Sections, Inbox items: {count}',
   listCount: '{label} ({count})',

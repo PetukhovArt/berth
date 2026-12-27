@@ -2,12 +2,13 @@
 import { computed, nextTick, shallowRef, useTemplateRef, watch, type Component } from 'vue';
 import { PhoneInbox } from '../../../features/attention';
 import { ChannelsSection } from '../../../features/channels';
-import { WorkspaceSwitcher } from '../../../features/manage-workspace';
+import { PhoneProjects, WorkspaceSwitcher } from '../../../features/manage-workspace';
+import { useOpenTeamWorkspace } from '../../../entities/session';
 import { startNewSession } from '../../../features/new-session';
 import { useDock } from '../../../shared/model/dock';
 import { usePhoneAttentionCount } from '../../../shared/model/phone-navigation-scope';
 import { openSettings } from '../../../shared/model/nav';
-import { Check, ChevronDown, FolderGit2, Hash, Inbox, Pin, Search, SessionsIcon, Settings, SquarePen, X } from '../../../shared/ui/icons';
+import { Check, ChevronDown, FolderGit2, FolderPlus, Hash, Inbox, Pin, Search, SessionsIcon, Settings, SquarePen, X } from '../../../shared/ui/icons';
 import { VButton, VIconButton, VRowButton } from '../../../shared/ui/kit';
 import PhoneSheet from '../../../shared/ui/PhoneSheet.vue';
 import { countWorkspaceRows, treeQuery, treeTab, useWorkTree, withoutSessionIds, workspaceSessionQuery, type WorkNode } from '../../../features/work-tree';
@@ -46,7 +47,11 @@ const drawerSections = computed(() => {
   return out;
 });
 const inbox = usePhoneAttentionCount();
-const section = shallowRef<'sessions' | 'inbox' | 'channels' | 'tree'>('sessions');
+const switcher = useTemplateRef<InstanceType<typeof WorkspaceSwitcher>>('switcher');
+const projectList = useTemplateRef<InstanceType<typeof PhoneProjects>>('projectList');
+const team = useOpenTeamWorkspace();
+const projectQuery = shallowRef('');
+const section = shallowRef<'sessions' | 'inbox' | 'channels' | 'projects' | 'tree'>('sessions');
 const listSheetOpen = shallowRef(false);
 const listTrigger = useTemplateRef<{ $el?: HTMLElement }>('listTrigger');
 const focusListTrigger = () => listTrigger.value?.$el?.focus({ preventScroll: true });
@@ -58,18 +63,17 @@ const lists = computed<{ value: string; label: string; count?: number | string; 
   { value: 'sessions', label: t('mobile.section.sessions'), count: sessionCount.value, icon: SessionsIcon },
   { value: 'inbox', label: t('mobile.section.inbox'), count: inbox?.value ?? 0, icon: Inbox },
   { value: 'channels', label: t('attention.channels.title'), icon: Hash },
-  ...tabs.value.map(tab => tab.id === 'sessions'
-    ? { value: 'projects', label: t('workbench.firstRun.projects'), count: tab.count, icon: FolderGit2 }
-    : { value: tab.id, label: tab.label, count: tab.count, icon: tabIcons[tab.id] }),
+  { value: 'projects', label: t('workbench.firstRun.projects'), icon: FolderGit2 },
+  ...tabs.value.filter(tab => tab.id !== 'sessions').map(tab => ({ value: tab.id, label: tab.label, count: tab.count, icon: tabIcons[tab.id] })),
 ]);
 const selected = computed(() => section.value !== 'tree' ? section.value : activeTab.value === 'sessions' ? 'projects' : activeTab.value);
 
 function selectList(value: unknown) {
-  if (value === 'sessions' || value === 'inbox' || value === 'channels') {
+  if (value === 'sessions' || value === 'inbox' || value === 'channels' || value === 'projects') {
     section.value = value;
     return;
   }
-  const tab = tabs.value.find(item => item.id === (value === 'projects' ? 'sessions' : value));
+  const tab = tabs.value.find(item => item.id === value);
   if (!tab) return;
   treeTab.value = tab.id;
   section.value = 'tree';
@@ -83,17 +87,18 @@ const listAriaLabel = computed(() => {
   return count !== undefined ? `${t('workbench.workspaceView')}: ${t('mobile.listCount', { label: selectedLabel.value, count })}` : t('workbench.workspaceView');
 });
 const searchLabel = computed(() => t('workbench.viewSearch', { view: selectedLabel.value }));
+function activeQuery() {
+  if (selected.value === 'projects') return projectQuery;
+  return section.value === 'tree' ? treeQuery : workspaceSessionQuery;
+}
 const searchQuery = computed({
-  get: () => section.value === 'tree' ? treeQuery.value : workspaceSessionQuery.value,
-  set: (value: string) => {
-    if (section.value === 'tree') treeQuery.value = value;
-    else workspaceSessionQuery.value = value;
-  },
+  get: () => activeQuery().value,
+  set: (value: string) => { activeQuery().value = value; },
 });
 const searchOpen = shallowRef(false);
 const searchInput = useTemplateRef<{ $el?: HTMLElement }>('searchInput');
 const searchToggle = useTemplateRef<{ $el?: HTMLElement }>('searchToggle');
-const canSearch = computed(() => section.value === 'sessions' || section.value === 'tree');
+const canSearch = computed(() => section.value === 'sessions' || section.value === 'projects' || section.value === 'tree');
 function closeSearch() {
   searchOpen.value = false;
   searchQuery.value = '';
@@ -130,6 +135,7 @@ watch(canSearch, (allowed) => {
   <div v-else-if="section === 'channels'" class="sessions drawer-scroll" data-focus-scroll>
     <ChannelsSection standalone />
   </div>
+  <PhoneProjects v-else-if="selected === 'projects'" ref="projectList" class="sessions drawer-scroll" :query="projectQuery" @add="switcher?.showAddProject($event)" @renamed="projectQuery = ''" />
   <ProjectTree v-else-if="section === 'tree'" class="drawer-tree drawer-scroll" embedded />
   <div v-else class="sessions drawer-scroll" data-focus-scroll>
     <WorkspaceSessions v-for="group in drawerSections" :key="group.key" :focus="group.focus" :pinned="group.pinned" :rows="group.rows">
@@ -172,12 +178,16 @@ watch(canSearch, (allowed) => {
           </span>
           <ChevronDown class="view-trigger-chevron" :size="14" :stroke-width="2" aria-hidden="true" />
         </VButton>
-        <WorkspaceSwitcher in-drawer compact />
+        <WorkspaceSwitcher ref="switcher" in-drawer compact @added="projectQuery = ''; projectList?.expand($event)" />
         <SessionViewControls v-if="section === 'sessions'" workspace :projects="projects" />
       </div>
     </div>
     <div class="tools">
-      <VButton class="create vr-mobile-cta-pill" data-testid="mobile-new-session" @click="drawerOpen = false; startNewSession()">
+      <VButton v-if="selected === 'projects' && !team" class="create vr-mobile-cta-pill" data-testid="project-add" @click="switcher?.showAddProject()">
+        <FolderPlus :size="16" aria-hidden="true" />
+        <span class="create-label">{{ t('agents.project.add') }}</span>
+      </VButton>
+      <VButton v-else class="create vr-mobile-cta-pill" data-testid="mobile-new-session" @click="drawerOpen = false; startNewSession()">
         <SquarePen :size="16" aria-hidden="true" />
         <span class="create-label">{{ t('agents.newSession.action') }}</span>
       </VButton>

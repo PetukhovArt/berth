@@ -9,7 +9,7 @@ import WorkspaceMenu from './WorkspaceMenu.vue';
 import AddProjectDialog from './AddProjectDialog.vue';
 
 const props = defineProps<{ console?: boolean; compact?: boolean; inDrawer?: boolean }>();
-const emit = defineEmits<{ console: [trigger: HTMLElement | undefined] }>();
+const emit = defineEmits<{ console: [trigger: HTMLElement | undefined]; added: [workspace: string] }>();
 const berth = useBerth();
 const phone = useIsPhone();
 const open = useOpenWorkspace();
@@ -30,6 +30,12 @@ const name = computed(() => {
   return workspaces.value.length === 1 ? (workspaces.value[0]?.name ?? '') : t('titleBar.workspace.all');
 });
 const filtered = computed(() => !!openTeam.value || (workspaces.value.length > 1 && !!open.value));
+const destination = computed(() => {
+  const title = t('titleBar.workspace.projectDestination');
+  return phone.value
+    ? { modelValue: choosingProjectWorkspace.value, title: t('titleBar.workspace.page'), label: title }
+    : { visible: choosingProjectWorkspace.value, header: title, modal: true, draggable: false, style: { width: 'min(24rem, 94vw)' } };
+});
 const label = computed(() => (openTeam.value ? t('titleBar.workspace.teamLabel', { name: name.value }) : t('titleBar.workspace.label', { name: name.value })));
 
 function toggle(event: Event) {
@@ -50,13 +56,15 @@ function showConsole() {
   emit('console', trigger.value?.$el);
 }
 
-function showAddProject() {
-  const local = !openTeam.value ? open.value ?? (workspaces.value.length === 1 ? workspaces.value[0]?.id : undefined) : undefined;
+function showAddProject(workspace?: string) {
+  const local = workspace ?? (!openTeam.value ? open.value ?? (workspaces.value.length === 1 ? workspaces.value[0]?.id : undefined) : undefined);
   openingOverlay = !!local || workspaces.value.length > 0;
   close();
   if (local) projectWorkspace.value = local;
   else if (workspaces.value.length) choosingProjectWorkspace.value = true;
 }
+
+defineExpose({ showAddProject });
 
 function finishSheetHide() {
   const skip = openingOverlay || !!projectWorkspace.value || choosingProjectWorkspace.value;
@@ -78,7 +86,8 @@ function finishChoosing() {
   else focusTrigger();
 }
 
-function finishAdding() {
+function finishAdding(added: boolean) {
+  if (added && projectWorkspace.value) emit('added', projectWorkspace.value);
   projectWorkspace.value = null;
   focusTrigger();
 }
@@ -116,12 +125,13 @@ function finishAdding() {
     <VPopover v-else ref="popover">
       <WorkspaceMenu :console="props.console" @chosen="close" @console="showConsole" @add-project="showAddProject" />
     </VPopover>
-    <VDialog v-model:visible="choosingProjectWorkspace" modal :header="t('titleBar.workspace.projectDestination')" :draggable="false" :style="{ width: 'min(24rem, 94vw)' }" data-testid="workspace-add-project-target" @after-hide="finishChoosing">
+    <component :is="phone ? PhoneSheet : VDialog" v-bind="destination" data-testid="workspace-add-project-target"
+      @update:visible="choosingProjectWorkspace = $event" @update:model-value="choosingProjectWorkspace = $event" @after-hide="finishChoosing">
       <VRowButton v-for="workspace in workspaces" :key="workspace.id" data-testid="workspace-add-project-target-option" @click="chooseProjectWorkspace(workspace.id)">
         <template #leading><Layers :size="14" /></template>{{ workspace.name }}
       </VRowButton>
-    </VDialog>
-    <AddProjectDialog v-if="projectWorkspace" :workspace-id="projectWorkspace" @added="finishAdding" @close="finishAdding" />
+    </component>
+    <AddProjectDialog v-if="projectWorkspace" :workspace-id="projectWorkspace" :hint="props.inDrawer ? berth.entities.value.workspaces.get(projectWorkspace)?.name : undefined" @added="finishAdding(true)" @close="finishAdding(false)" />
   </template>
 </template>
 
