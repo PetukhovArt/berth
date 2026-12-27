@@ -198,7 +198,7 @@ async fn sample(daemon: Arc<Daemon>) {
         }
         if let Some(swept) = swept {
             persist(&daemon, &swept);
-            last_tokens = swept.tokens;
+            last_tokens = live_tokens(swept);
         }
         if let Some(context) = context {
             last_context = context;
@@ -211,6 +211,13 @@ async fn sample(daemon: Arc<Daemon>) {
         }
         daemon.publish_sample(snapshot);
     }
+}
+
+fn live_tokens(mut swept: Sweep) -> HashMap<AgentId, TokenUsage> {
+    swept
+        .tokens
+        .retain(|agent, _| !swept.incomplete.contains(agent));
+    swept.tokens
 }
 
 fn persist(daemon: &Daemon, swept: &Sweep) {
@@ -259,8 +266,6 @@ fn chat_inputs(daemon: &Daemon) -> Vec<AgentTranscript> {
         .collect()
 }
 
-/// What the tailer needs to find each live Claude conversation: where the
-/// session runs, its CLI session id, and the path the hooks reported.
 fn transcript_inputs(
     daemon: &Daemon,
     pids: &[(SessionRef, u32, Option<berth_core::PrewarmInfo>)],
@@ -279,4 +284,34 @@ fn transcript_inputs(
         .collect();
     inputs.extend(chat);
     inputs
+}
+
+#[test]
+fn live_tokens_exclude_incomplete_measurements_without_losing_stored_counts() {
+    use crate::registry::tests::{seed_agent, seed_projects, seed_worktree, test_daemon};
+    use berth_core::AgentKind;
+    let daemon = test_daemon();
+    seed_projects(&daemon, &["p"]);
+    seed_worktree(&daemon, "p", "w", "/tmp/p", true);
+    seed_agent(&daemon, "a1", "w", Some("session"));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("projects/p/session.jsonl");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let row =
+        r#"{"type":"assistant","message":{"id":"a","model":"m","usage":{"input_tokens":17}}}"#;
+    std::fs::write(&path, format!("{row}\n")).unwrap();
+    let input = AgentTranscript {
+        agent: AgentId("a1".into()),
+        kind: AgentKind::Claude,
+        home: dir.path().to_owned(),
+        profile: None,
+        cwd: dir.path().to_owned(),
+        session_id: Some("session".into()),
+        hinted: Some(path),
+    };
+    let swept = UsageTailer::default().sweep(&[input]);
+    persist(&daemon, &swept);
+    let saved = crate::usage_store::read(&daemon.store, None).unwrap();
+    assert_eq!(saved[0].tokens.by_model[0].input, 17);
+    assert!(live_tokens(swept).is_empty());
 }
