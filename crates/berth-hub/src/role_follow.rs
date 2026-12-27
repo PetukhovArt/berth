@@ -132,7 +132,7 @@ fn attempt(
     if !last.ended || (pending && status.is_some()) {
         return Ok(Attempt::Linked(last));
     }
-    if subagent.is_none()
+    if (pending || subagent.is_none())
         && !last.superseded
         && (status.is_none() || last.status.as_deref() == status)
     {
