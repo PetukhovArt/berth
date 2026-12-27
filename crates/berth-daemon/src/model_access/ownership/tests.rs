@@ -116,6 +116,15 @@ async fn embedded_launch_survives_remapping_and_tracks_only_actual_spawns() {
 
 #[tokio::test]
 async fn lease_requires_registered_owner_and_renewal_cannot_reassign_the_agent() {
+    check_lease(TEAM).await;
+}
+
+#[tokio::test]
+async fn embedded_lease_requires_registered_machine_without_changing_personal_access() {
+    check_lease(KEY).await;
+}
+
+async fn check_lease(hub_key: &str) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("daemon.db");
     let store = Store::open(&path).unwrap();
@@ -125,6 +134,7 @@ async fn lease_requires_registered_owner_and_renewal_cannot_reassign_the_agent()
         "127.0.0.1:0".parse().unwrap(),
         berth_hub::Options {
             secret_key: berth_hub::SecretKey::BesideDatabase,
+            personal_hub: hub_key == KEY,
             ..Default::default()
         },
     )
@@ -134,6 +144,16 @@ async fn lease_requires_registered_owner_and_renewal_cannot_reassign_the_agent()
         .await
         .unwrap();
     let first = workspace(&client, "first").await;
+    if hub_key == KEY {
+        embedded(&store, &client.me().await.unwrap().id);
+        store
+            .conn()
+            .execute(
+                "INSERT INTO hub_workspaces VALUES('default','embedded',?1)",
+                [&first],
+            )
+            .unwrap();
+    }
     let second = workspace(&client, "second").await;
     let project = client
         .resolve_projects(&["git@example.com:org/app.git".into()])
@@ -151,7 +171,7 @@ async fn lease_requires_registered_owner_and_renewal_cannot_reassign_the_agent()
         .conn()
         .execute(
             "INSERT INTO hub_projects(project_id,hub_key,hub_project) VALUES('p',?1,?2)",
-            params![TEAM, project],
+            params![hub_key, project],
         )
         .unwrap();
     client
@@ -202,17 +222,23 @@ async fn lease_requires_registered_owner_and_renewal_cannot_reassign_the_agent()
         })
         .await
         .unwrap();
-    registered(&store, TEAM, &machine.id, "m-111111111111");
+    registered(&store, hub_key, &machine.id, "m-111111111111");
     let another_member = agent(&store, "claude");
     access.record_for(&store, &another_member).unwrap();
     assert!(latest(&store, &another_member).unwrap().is_none());
-    registered(&store, TEAM, &machine.id, &machine.owner);
+    registered(&store, hub_key, &machine.id, &machine.owner);
+    if hub_key == KEY {
+        let personal = agent(&store, "claude");
+        Access::Personal.record_for(&store, &personal).unwrap();
+        let own = latest(&store, &personal).unwrap().unwrap();
+        assert!(own.machine.is_none() && own.lease.is_none());
+    }
     let mut old = serde_json::to_value(&leased.lease).unwrap();
     for key in ["member", "workspace", "at"] {
         old.as_object_mut().unwrap().remove(key);
     }
     let old_access = Access::leased(Leased {
-        hub_key: TEAM.into(),
+        hub_key: hub_key.into(),
         lease: serde_json::from_value(old).unwrap(),
     });
     let legacy = agent(&store, "claude");
@@ -337,6 +363,71 @@ fn personal_launch(store: &Store) -> AgentId {
         "m-000000000001"
     );
     id
+}
+
+#[test]
+fn inactive_intervals_replay_until_the_boundary_and_resume_without_filling_the_gap() {
+    let store = Store::open_in_memory().unwrap();
+    let id = personal_launch(&store);
+    for archived in [false, true] {
+        let change = |value| {
+            if archived {
+                store.set_agent_archived(&id, value).unwrap()
+            } else {
+                store.set_agent_ended(&id, value).unwrap()
+            }
+        };
+        let start = latest(&store, &id).unwrap().unwrap().from_ms;
+        after_ms(start);
+        change(true);
+        let end = latest(&store, &id).unwrap().unwrap().until_ms.unwrap();
+        after_ms(end);
+        change(false);
+        assert!(at(&store, &id, start).unwrap().is_some());
+        assert!(at(&store, &id, end).unwrap().is_none());
+        assert!(at(&store, &id, epoch_ms()).unwrap().is_some());
+    }
+    store.set_agent_ended(&id, true).unwrap();
+    store.set_agent_archived(&id, true).unwrap();
+    embedded(&store, "m-000000000002");
+    store.set_agent_archived(&id, false).unwrap();
+    store.set_agent_ended(&id, false).unwrap();
+    assert!(at(&store, &id, epoch_ms()).unwrap().is_none());
+}
+
+#[test]
+fn full_history_reclaims_old_archives_and_keeps_recent_and_live_owners() {
+    let store = Store::open_in_memory().unwrap();
+    let live = personal_launch(&store);
+    let old = epoch_ms() - 31 * 86_400_000;
+    store
+        .conn()
+        .execute(
+            "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<9999)
+         INSERT INTO agents(id,worktree_id,name,created_at,archived,archived_at,acp_provider)
+           SELECT 'a'||n,'w','agent',?1-1,1,IIF(n=1,?1,?2),'codex' FROM seq",
+            params![old, epoch_ms()],
+        )
+        .unwrap();
+    store.conn().execute(
+        "INSERT INTO usage_owners(agent_id,from_ms,hub,member,workspace,project,agent_kind,provider)
+         SELECT a.id,a.created_at,o.hub,o.member,o.workspace,o.project,o.agent_kind,o.provider
+         FROM agents a JOIN usage_owners o ON o.agent_id=?1 WHERE a.archived", [live.as_str()]
+    ).unwrap();
+    let next = agent(&store, "claude");
+    Access::Personal.record_for(&store, &next).unwrap();
+    assert!(latest(&store, &next).unwrap().is_some());
+    assert!(latest(&store, &AgentId("a1".into())).unwrap().is_none());
+    assert!(latest(&store, &AgentId("a2".into()))
+        .unwrap()
+        .unwrap()
+        .until_ms
+        .is_some());
+    let overflow = agent(&store, "claude");
+    Access::Personal.record_for(&store, &overflow).unwrap();
+    assert!(latest(&store, &overflow).unwrap().is_none());
+    assert!(latest(&store, &live).unwrap().unwrap().until_ms.is_none());
+    assert!(latest(&store, &next).unwrap().unwrap().until_ms.is_none());
 }
 
 #[test]

@@ -173,6 +173,38 @@ fn personal(owner: &HubClient) -> RuleHubs {
 }
 
 #[test]
+fn embedded_outbox_keeps_both_lease_fields_and_team_requires_both() {
+    let store = Store::open_in_memory().unwrap();
+    let mut page = batch();
+    let team = resume(
+        &store,
+        &"a".repeat(64),
+        "https://team.invalid",
+        &page.member,
+        &page.workspace,
+    )
+    .unwrap();
+    assert!(team
+        .enqueue(&store, &cursor(1), Some(&page), false)
+        .is_err());
+    page.machine = Some("mc-1".into());
+    page.lease = Some("ml-0000000000000001".into());
+    assert_eq!(
+        progress(&store, &page)
+            .enqueue(&store, &cursor(1), Some(&page), false)
+            .unwrap(),
+        Enqueued::Saved
+    );
+    let payload: String = store
+        .conn()
+        .query_row("SELECT payload FROM usage_outbox", [], |r| r.get(0))
+        .unwrap();
+    let saved: UsageBatch = serde_json::from_str(&payload).unwrap();
+    assert_eq!(saved.machine, page.machine);
+    assert_eq!(saved.lease, page.lease);
+}
+
+#[test]
 fn saturated_message_history_keeps_a_page_for_other_sources_and_retries_the_rest() {
     let store = Store::open_in_memory().unwrap();
     let mut page = batch();

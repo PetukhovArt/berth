@@ -661,6 +661,7 @@ mod usage_events {
             Options {
                 admin_token: Some(ADMIN.into()),
                 personal_hub: true,
+                secret_key: berth_hub::SecretKey::BesideDatabase,
                 ..Options::default()
             },
         )
@@ -881,6 +882,73 @@ mod usage_events {
             .await
             .unwrap();
         id.to_owned()
+    }
+
+    #[tokio::test]
+    async fn embedded_gateway_usage_follows_the_lease_and_current_workspace_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        let hub = personal_hub(dir.path()).await;
+        let url = format!("http://{}", hub.addr);
+        let (_, owner) = person(&url, "owner", "admin").await;
+        let (_, other) = person(&url, "other", "member").await;
+        let shop = workspace(&owner, "shop").await;
+        let project = project_in(&owner, &shop).await;
+        owner
+            .models_change(&gateway("corp", Some("http://127.0.0.1:9")))
+            .await
+            .unwrap();
+        owner
+            .models_change(&set_secret("corp", &fixture_secret("0019")))
+            .await
+            .unwrap();
+        let lease = owner
+            .models_lease(&ask("corp", Some(&project)))
+            .await
+            .unwrap();
+        let personal = batch(owner.me().await.unwrap().id, shop.clone());
+        let q = query(&personal);
+        owner.usage_ingest(&personal).await.unwrap();
+        let mut leased = personal.clone();
+        leased.events[0].origin = "a".repeat(64);
+        leased.machine = Some(register(&owner, "mc-owner").await);
+        leased.lease = Some(lease.lease);
+        owner.usage_ingest(&leased).await.unwrap();
+        owner.usage_ingest(&leased).await.unwrap();
+        assert_eq!(owner.usage_view(&q).await.unwrap().rows.len(), 2);
+        assert!(other.usage_view(&q).await.is_err());
+        let mut wrong = leased.clone();
+        wrong.machine = Some(register(&other, "mc-other").await);
+        assert!(owner.usage_ingest(&wrong).await.is_err());
+        wrong = leased.clone();
+        wrong.lease = Some("ml-0000000000000000".into());
+        assert!(owner.usage_ingest(&wrong).await.is_err());
+        wrong = leased.clone();
+        wrong.events[0].at_ms = lease.at.unwrap() - 1;
+        assert!(owner.usage_ingest(&wrong).await.is_err());
+        owner
+            .models_change(&policy(
+                PolicyScope::Workspace(shop.clone()),
+                &[AccessKind::Gateway],
+            ))
+            .await
+            .unwrap();
+        assert!(owner.usage_ingest(&personal).await.is_err());
+        owner.usage_ingest(&leased).await.unwrap();
+        let only = owner.usage_view(&q).await.unwrap();
+        assert_eq!(only.rows.len(), 1);
+        assert_eq!(only.rows[0].account.as_deref(), Some("corp"));
+        owner
+            .models_change(&policy(
+                PolicyScope::Workspace(shop),
+                &[AccessKind::Personal],
+            ))
+            .await
+            .unwrap();
+        assert!(owner.usage_ingest(&leased).await.is_err());
+        let only = owner.usage_view(&q).await.unwrap();
+        assert_eq!(only.rows.len(), 1);
+        assert!(only.rows[0].account.is_none());
+        hub.task.abort();
     }
 
     #[tokio::test]
