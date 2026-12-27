@@ -468,6 +468,60 @@ fn failed_identity_change_never_gives_a_new_launch_to_the_previous_member() {
 }
 
 #[test]
+fn switch_after_rejected_resume_only_recovers_when_original_scope_returns() {
+    let store = Store::open_in_memory().unwrap();
+    let id = personal_launch(&store);
+    let start = latest(&store, &id).unwrap().unwrap().from_ms;
+    after_ms(start);
+    store.set_agent_archived(&id, true).unwrap();
+    let end = latest(&store, &id).unwrap().unwrap().until_ms.unwrap();
+    let remap = |workspace: &str| {
+        store
+            .conn()
+            .execute("UPDATE hub_workspaces SET hub_workspace=?1", [workspace])
+            .unwrap();
+    };
+    remap("w-000000000002");
+    store.set_agent_archived(&id, false).unwrap();
+    assert!(at(&store, &id, epoch_ms()).unwrap().is_none());
+    let target = "codex-profile-00000000000000000000000001";
+    store.update_acp_provider(&id, target).unwrap();
+    switched(&store, &id, target);
+    let gap = epoch_ms();
+    assert!(at(&store, &id, gap).unwrap().is_none());
+    assert_eq!(latest(&store, &id).unwrap().unwrap().until_ms, Some(end));
+    after_ms(gap);
+    remap("w-000000000001");
+    store.update_acp_provider(&id, "codex").unwrap();
+    switched(&store, &id, "codex");
+    assert!(at(&store, &id, gap).unwrap().is_none());
+    assert!(at(&store, &id, epoch_ms()).unwrap().is_some());
+}
+
+#[test]
+fn switch_requires_current_member_and_exact_stored_provider() {
+    let target = "codex-profile-00000000000000000000000001";
+    for sql in [
+        "UPDATE usage_identities SET member='m-000000000002'",
+        "DELETE FROM usage_identities",
+        "UPDATE agents SET acp_provider='codex'",
+        "UPDATE agents SET archived=1",
+        "INSERT INTO agent_model_access SELECT id, 'embedded', 'gateway' FROM agents",
+    ] {
+        let store = Store::open_in_memory().unwrap();
+        let id = personal_launch(&store);
+        let start = latest(&store, &id).unwrap().unwrap().from_ms;
+        after_ms(start);
+        store.update_acp_provider(&id, target).unwrap();
+        store.conn().execute_batch(sql).unwrap();
+        switched(&store, &id, target);
+        let prior = latest(&store, &id).unwrap().unwrap();
+        assert_eq!(prior.from_ms, start, "{sql}");
+        assert!(prior.until_ms.is_some(), "{sql}");
+    }
+}
+
+#[test]
 fn a_failed_profile_insert_leaves_a_gap_after_restart_and_the_next_switch() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("daemon.db");
@@ -506,15 +560,8 @@ fn a_failed_profile_insert_leaves_a_gap_after_restart_and_the_next_switch() {
     );
 }
 
-#[test]
-fn failed_lease_closure_cannot_keep_claiming_usage_after_a_member_change() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daemon.db");
-    let store = Store::open(&path).unwrap();
-    seed(&store);
-    let machine = crate::machines::machine_id(&store).unwrap();
-    let id = agent(&store, "claude");
-    let lease = |member: &str, lease: &str| Leased {
+fn lease(member: &str, lease: &str) -> Leased {
+    Leased {
         hub_key: TEAM.into(),
         lease: berth_hub::Lease {
             member: Some(member.into()),
@@ -529,7 +576,69 @@ fn failed_lease_closure_cannot_keep_claiming_usage_after_a_member_change() {
             at: Some(epoch_ms()),
             expires_at: epoch_ms() + 60_000,
         },
-    };
+    }
+}
+
+#[test]
+fn expired_renewal_cannot_replace_the_owner_or_fill_the_gap_before_recovery() {
+    let store = Store::open_in_memory().unwrap();
+    seed(&store);
+    let machine = crate::machines::machine_id(&store).unwrap();
+    let id = agent(&store, "claude");
+    let member = "m-000000000001";
+    registered(&store, TEAM, &machine, member);
+    Access::leased(lease(member, "ml-0000000000000001"))
+        .record_for(&store, &id)
+        .unwrap();
+    let start = latest(&store, &id).unwrap().unwrap().from_ms;
+    after_ms(start);
+    let mut expired = lease(member, "ml-0000000000000002");
+    expired.lease.at = Some(start);
+    expired.lease.expires_at = epoch_ms();
+    renewed(&store, &id, &expired);
+    let gap = epoch_ms();
+    assert_eq!(latest(&store, &id).unwrap().unwrap().from_ms, start);
+    assert!(at(&store, &id, gap).unwrap().is_none());
+    after_ms(gap);
+    let valid = lease(member, "ml-0000000000000003");
+    renewed(&store, &id, &valid);
+    assert_eq!(
+        latest(&store, &id).unwrap().unwrap().lease,
+        Some(valid.lease.lease)
+    );
+    assert!(at(&store, &id, gap).unwrap().is_none());
+}
+
+#[test]
+fn renewal_requires_the_recorded_model_account() {
+    let store = Store::open_in_memory().unwrap();
+    seed(&store);
+    let machine = crate::machines::machine_id(&store).unwrap();
+    let id = agent(&store, "claude");
+    let member = "m-000000000001";
+    registered(&store, TEAM, &machine, member);
+    Access::leased(lease(member, "ml-0000000000000001"))
+        .record_for(&store, &id)
+        .unwrap();
+    let start = latest(&store, &id).unwrap().unwrap().from_ms;
+    after_ms(start);
+    store
+        .conn()
+        .execute("UPDATE agent_model_access SET account='other'", [])
+        .unwrap();
+    renewed(&store, &id, &lease(member, "ml-0000000000000002"));
+    assert!(at(&store, &id, epoch_ms()).unwrap().is_none());
+    assert_eq!(latest(&store, &id).unwrap().unwrap().from_ms, start);
+}
+
+#[test]
+fn failed_lease_closure_cannot_keep_claiming_usage_after_a_member_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("daemon.db");
+    let store = Store::open(&path).unwrap();
+    seed(&store);
+    let machine = crate::machines::machine_id(&store).unwrap();
+    let id = agent(&store, "claude");
     registered(&store, TEAM, &machine, "m-000000000001");
     Access::leased(lease("m-000000000001", "ml-0000000000000001"))
         .record_for(&store, &id)
