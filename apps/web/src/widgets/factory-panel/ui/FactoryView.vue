@@ -1,21 +1,24 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import FactoryMonitor from './FactoryMonitor.vue';
+import FactoryResults from './FactoryResults.vue';
 import { openSettings } from '../../../shared/model/nav';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { openChannelFor } from '../../../entities/session';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
+import Skeleton from '../../../shared/ui/Skeleton.vue';
 import { CircleQuestionMark, RefreshCw } from '../../../shared/ui/icons';
 import { VButton, VMessage, VRowButton, VTag, vTooltip } from '../../../shared/ui/kit';
-import { useFactory, type FactoryItem, type Outlier } from '../model/factory';
+import { hubLabel, useFactory, type FactoryItem, type Outlier } from '../model/factory';
 
 const props = defineProps<{ panel?: DockviewPanelApi }>();
-const { t, formatTime, formatNumber, formatRelative } = useI18n();
+const { t, formatDate, formatTime, formatNumber, formatRelative } = useI18n();
 const { data, failure, loading, updatedAt, refresh } = useFactory(props.panel);
 const monitor = ref(true);
 const items = computed(() => data.value ? [...data.value.waiting, ...data.value.byState.flatMap(group => group.items)] : []);
 
-const empty = computed(() => data.value !== null && !data.value.waiting.length && !data.value.byState.length);
+const empty = computed(() => data.value !== null && !data.value.errors.length && !data.value.waiting.length && !data.value.byState.length && !data.value.hubs.some((hub) => hub.deliveries?.length));
+const manyHubs = computed(() => (data.value?.hubs.length ?? 0) > 1);
 const slowest = computed(() => Math.max(1, ...(data.value?.roles ?? []).map((role) => role.median_ms ?? 0)));
 
 function minutes(ms: number | null): string {
@@ -55,19 +58,22 @@ function why(item: FactoryItem): string {
         <template #icon><RefreshCw :size="14" /></template>
       </VButton>
     </div>
-    <VMessage v-if="failure" severity="error" data-testid="factory-failed">{{ t('factory.failed', { message: failure }) }}</VMessage>
-    <VMessage v-for="error in data?.errors ?? []" :key="error" severity="warn" data-testid="factory-hub-error">{{ error }}</VMessage>
+    <VMessage v-if="failure" severity="error" data-testid="factory-failed">{{ data && updatedAt ? t('factory.stale', { message: failure, time: formatDate(updatedAt) }) : t('factory.failed', { message: failure }) }}</VMessage>
+    <VMessage v-for="error in data?.errors ?? []" :key="error.hub" severity="warn" data-testid="factory-hub-error">{{ t(error.refused ? 'factory.hubRefused' : 'factory.hubFailed', { hub: hubLabel(error.hub), message: error.message }) }}</VMessage>
     <FactoryMonitor v-if="monitor" :items="items" :live-error="!!failure || !!data?.errors.length" @refresh="refresh" />
     <div v-else class="body">
+      <Skeleton v-if="!data && !failure" data-testid="factory-loading" />
       <p v-if="empty" class="muted pad" data-testid="factory-empty">{{ t('factory.empty') }}</p>
       <template v-if="data">
+        <FactoryResults v-if="!empty && data.hubs.length" :hubs="data.hubs" :now="updatedAt ?? 0" />
         <section v-if="data.waiting.length" class="group" data-testid="factory-waiting">
           <h3 class="heading">{{ t('factory.waiting') }} <span class="count">{{ data.waiting.length }}</span></h3>
           <ul class="rows">
-            <li v-for="item in data.waiting" :key="item.key">
+            <li v-for="item in data.waiting" :key="`${item.hub}/${item.key}`">
               <VRowButton :data-key="item.key" data-testid="factory-item" @click="openChannelFor(item.key)">
                 <template #leading><CircleQuestionMark :size="14" class="ask" /></template>
                 <span class="key">{{ item.key }}</span>
+                <span v-if="manyHubs" class="muted hub">{{ hubLabel(item.hub) }}</span>
                 <span class="why vr-truncate">{{ why(item) }}</span>
                 <template #trailing><span class="meta">
                   <VTag :value="item.state" severity="secondary" rounded />
@@ -80,9 +86,10 @@ function why(item: FactoryItem): string {
         <section v-for="group in data.byState" :key="group.state" class="group" :data-state="group.state" data-testid="factory-state">
           <h3 class="heading">{{ group.state }} <span class="count">{{ group.items.length }}</span></h3>
           <ul class="rows">
-            <li v-for="item in group.items" :key="item.key">
+            <li v-for="item in group.items" :key="`${item.hub}/${item.key}`">
               <VRowButton :data-key="item.key" data-testid="factory-item" @click="openChannelFor(item.key)">
                 <span class="key">{{ item.key }}</span>
+                <span v-if="manyHubs" class="muted hub">{{ hubLabel(item.hub) }}</span>
                 <span v-if="item.live_run" class="live">{{ t('factory.live') }}</span>
                 <template #trailing><span class="meta">
                   <span v-if="item.owner_answers" v-tooltip="t('factory.answersTitle')" class="muted">{{ t('factory.answers', { count: item.owner_answers }) }}</span>
@@ -94,8 +101,8 @@ function why(item: FactoryItem): string {
         </section>
         <section v-if="data.roles.length" class="group" data-testid="factory-roles">
           <h3 class="heading">{{ t('factory.roles') }}</h3>
-          <div v-for="role in data.roles" :key="role.role" class="role" :data-role="role.role">
-            <span class="name vr-truncate">{{ role.role }}</span>
+          <div v-for="role in data.roles" :key="`${role.hub}/${role.role}`" class="role" :data-role="role.role">
+            <span class="name vr-truncate">{{ role.role }} <span v-if="manyHubs" class="muted">{{ hubLabel(role.hub) }}</span></span>
             <span class="bar" aria-hidden="true"><span class="fill" :style="{ width: logShare(role.median_ms) }" /></span>
             <span class="muted">{{ minutes(role.median_ms) }}</span>
             <span class="muted">{{ tokenLabel(role.median_tokens) }}</span>
@@ -106,9 +113,10 @@ function why(item: FactoryItem): string {
         <section v-if="data.outliers.length" class="group" data-testid="factory-outliers">
           <h3 class="heading">{{ t('factory.outliers') }} <span class="count">{{ data.outliers.length }}</span></h3>
           <ul class="rows">
-            <li v-for="outlier in data.outliers" :key="`${outlier.run}-${outlier.at}`">
+            <li v-for="outlier in data.outliers" :key="`${outlier.hub}/${outlier.run}-${outlier.at}`">
               <VRowButton v-tooltip="t('factory.openRun', { run: outlier.run })" :data-run="outlier.run" data-testid="factory-outlier" @click="openChannelFor(outlier.key)">
                 <span class="key">{{ outlier.key }}</span>
+                <span v-if="manyHubs" class="muted hub">{{ hubLabel(outlier.hub) }}</span>
                 <span class="why vr-truncate">{{ outlier.stage ?? outlier.role }}</span>
                 <template #trailing><span class="meta">
                   <span class="factor">{{ factor(outlier) }}</span>
@@ -217,6 +225,10 @@ function why(item: FactoryItem): string {
   font-variant-numeric: tabular-nums;
 }
 
+.hub {
+  margin-left: var(--vr-space-2);
+}
+
 .muted {
   margin: 0;
   color: var(--vr-color-text-subtle);
@@ -258,5 +270,14 @@ function why(item: FactoryItem): string {
 
 .note {
   margin-top: var(--vr-space-1);
+}
+
+:root[data-vr-viewport='phone'] .role {
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+
+:root[data-vr-viewport='phone'] .role .bar {
+  grid-column: 1 / -1;
+  order: 1;
 }
 </style>

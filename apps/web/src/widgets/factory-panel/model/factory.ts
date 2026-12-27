@@ -2,10 +2,14 @@ import { onScopeDispose, shallowRef } from 'vue';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { BerthCallError, call, describeError } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
+import type { Delivery, HubDeliveries } from './analytics';
 
 const REFETCH_MS = 60_000;
+const EMBEDDED_HUB = 'embedded';
+const ACCESS_REFUSED = /\((401|403)\)$/;
 
 export type FactoryItem = {
+  hub: string;
   key: string;
   state: string;
   updated_at: number;
@@ -28,9 +32,10 @@ export type FactoryItem = {
   };
 };
 
-type RoleBaseline = { role: string; runs: number; median_ms: number | null; median_tokens: number | null };
+type RoleBaseline = { hub: string; role: string; runs: number; median_ms: number | null; median_tokens: number | null };
 
 export type Outlier = {
+  hub: string;
   key: string;
   run: string;
   role: string;
@@ -42,26 +47,39 @@ export type Outlier = {
   tokens_over_median: number | null;
 };
 
-type FactoryHub = { hub: string; error?: string; view?: { items: FactoryItem[]; roles: RoleBaseline[]; outliers: Outlier[] } };
+type FactoryHub = {
+  hub: string;
+  error?: string;
+  view?: { items: Omit<FactoryItem, 'hub'>[]; roles: Omit<RoleBaseline, 'hub'>[]; outliers: Omit<Outlier, 'hub'>[]; deliveries?: Delivery[]; deliveries_truncated?: boolean };
+};
 
 export type FactoryData = {
   waiting: FactoryItem[];
   byState: { state: string; items: FactoryItem[] }[];
   roles: RoleBaseline[];
   outliers: Outlier[];
-  errors: string[];
+  hubs: HubDeliveries[];
+  errors: { hub: string; message: string; refused: boolean }[];
 };
 
+export const hubLabel = (hub: string): string => (hub === EMBEDDED_HUB ? t('factory.results.personalHub') : hub);
+
+function deliveriesOf({ hub, view }: FactoryHub): HubDeliveries[] {
+  if (!view) return [];
+  return [{ hub, deliveries: view.deliveries ?? null, truncated: view.deliveries_truncated ?? false }];
+}
+
 function gather(hubs: FactoryHub[]): FactoryData {
-  const items = hubs.flatMap((hub) => hub.view?.items ?? []);
+  const items = hubs.flatMap(({ hub, view }) => (view?.items ?? []).map((item) => ({ ...item, hub })));
   const states = new Map<string, FactoryItem[]>();
   for (const item of items.filter((i) => !i.waiting)) states.set(item.state, [...(states.get(item.state) ?? []), item]);
   return {
     waiting: items.filter((i) => i.waiting),
     byState: [...states].map(([state, list]) => ({ state, items: list })).sort((a, b) => b.items.length - a.items.length),
-    roles: hubs.flatMap((hub) => hub.view?.roles ?? []),
-    outliers: hubs.flatMap((hub) => hub.view?.outliers ?? []).sort((a, b) => b.at - a.at),
-    errors: hubs.flatMap((hub) => (hub.error ? [`${hub.hub}: ${hub.error}`] : [])),
+    roles: hubs.flatMap(({ hub, view }) => (view?.roles ?? []).map((role) => ({ ...role, hub }))),
+    outliers: hubs.flatMap(({ hub, view }) => (view?.outliers ?? []).map((outlier) => ({ ...outlier, hub }))).sort((a, b) => b.at - a.at),
+    hubs: hubs.flatMap(deliveriesOf),
+    errors: hubs.flatMap(({ hub, error }) => (error ? [{ hub, message: error, refused: ACCESS_REFUSED.test(error) }] : [])),
   };
 }
 
