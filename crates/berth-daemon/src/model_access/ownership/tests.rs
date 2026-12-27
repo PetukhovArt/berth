@@ -226,6 +226,14 @@ async fn check_lease(hub_key: &str) {
     let another_member = agent(&store, "claude");
     access.record_for(&store, &another_member).unwrap();
     assert!(latest(&store, &another_member).unwrap().is_none());
+    if hub_key == KEY {
+        let personal = agent(&store, "claude");
+        Access::Personal.record_for(&store, &personal).unwrap();
+        assert_eq!(
+            latest(&store, &personal).unwrap().unwrap().member,
+            machine.owner
+        );
+    }
     registered(&store, hub_key, &machine.id, &machine.owner);
     if hub_key == KEY {
         let personal = agent(&store, "claude");
@@ -412,7 +420,8 @@ fn full_history_reclaims_old_archives_and_keeps_recent_and_live_owners() {
     store.conn().execute(
         "INSERT INTO usage_owners(agent_id,from_ms,hub,member,workspace,project,agent_kind,provider)
          SELECT a.id,a.created_at,o.hub,o.member,o.workspace,o.project,o.agent_kind,o.provider
-         FROM agents a JOIN usage_owners o ON o.agent_id=?1 WHERE a.archived", [live.as_str()]
+         FROM agents a JOIN usage_owners o ON o.agent_id=?1 WHERE a.archived",
+        [live.as_str()],
     ).unwrap();
     let next = agent(&store, "claude");
     Access::Personal.record_for(&store, &next).unwrap();

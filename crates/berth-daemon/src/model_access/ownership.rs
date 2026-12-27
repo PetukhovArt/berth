@@ -14,6 +14,7 @@ tokio::task_local! {
 }
 
 const RETENTION_MS: i64 = 30 * 86_400_000;
+const OWNER_CAPACITY: i64 = 10_000;
 
 #[derive(Clone)]
 pub(crate) struct Owner {
@@ -89,9 +90,26 @@ fn read(db: &Connection, agent: &AgentId, at_ms: i64) -> Result<Option<Owner>> {
 
 pub(crate) fn embedded(store: &Store, member: &str) {
     identity(store, KEY, member, None);
+    if retire_inactive(&store.conn()).is_err() {
+        tracing::debug!("usage owner cleanup deferred");
+    }
 }
 
 pub(crate) fn registered(store: &Store, hub: &str, machine: &str, member: &str) {
+    if hub == KEY {
+        let db = store.conn();
+        if db
+            .execute(
+                "UPDATE usage_identities SET machine=CASE WHEN member=?1 THEN ?2 END
+                 WHERE personal AND hub=?3 AND (member!=?1 OR machine IS NOT ?2)",
+                params![member, machine, destination(KEY)],
+            )
+            .is_err()
+        {
+            tracing::debug!("usage machine unavailable");
+        }
+        return;
+    }
     identity(store, hub, member, Some(machine));
 }
 
@@ -131,6 +149,38 @@ pub(super) fn renewed(store: &Store, agent: &AgentId, leased: &Leased) {
 
 pub(crate) fn switched(store: &Store, agent: &AgentId, provider: &str) {
     record(store, agent, Change::Switch(provider));
+}
+
+pub(crate) fn activity(db: &Connection, agent: &AgentId, inactive_at: i64) {
+    if update_personal(db, agent, inactive_at).is_err() {
+        tracing::debug!("usage owner unavailable");
+    }
+}
+
+fn update_personal(db: &Connection, agent: &AgentId, inactive_at: i64) -> Result<()> {
+    let Some(prior) = read(db, agent, i64::MAX)?.filter(|o| o.lease.is_none()) else {
+        return Ok(());
+    };
+    if inactive_at > 0 {
+        return close(db, agent, inactive_at);
+    }
+    let now = epoch_ms();
+    if prior.until_ms.is_none_or(|end| end > now) {
+        return Ok(());
+    }
+    let Some(mut next) = verified(db, agent, None)? else {
+        return Ok(());
+    };
+    if prior.same_scope(&next)
+        && prior.project == next.project
+        && prior.agent_kind == next.agent_kind
+        && prior.provider == next.provider
+    {
+        next.from_ms = now;
+        next.parent = prior.parent;
+        insert(db, &next)?;
+    }
+    Ok(())
 }
 
 fn record(store: &Store, agent: &AgentId, change: Change<'_>) {
@@ -230,14 +280,16 @@ fn verified(db: &Connection, agent: &AgentId, leased: Option<&Leased>) -> Result
          FROM agents a JOIN worktrees t ON t.id=a.worktree_id JOIN projects p ON p.id=t.project_id
          LEFT JOIN hub_workspaces w ON w.workspace_id=p.workspace_id AND w.hub_key=?2
          JOIN usage_identities i ON i.personal=?3 AND i.hub=?4
-         WHERE a.id=?1 AND (i.personal OR i.machine=COALESCE(?5,
-             (SELECT machine FROM machine_identity WHERE id=1)))",
+         WHERE a.id=?1 AND CASE WHEN ?5
+           THEN i.machine=COALESCE(?6, (SELECT machine FROM machine_identity WHERE id=1))
+           ELSE NOT a.archived AND a.ended_at=0 END",
     )?;
     let mut rows = statement.query(params![
         agent.as_str(),
         KEY,
-        leased.is_none(),
+        hub == KEY,
         destination(hub),
+        leased.is_some(),
         crate::sandbox_run::mode().map(|mode| &mode.machine)
     ])?;
     let Some(row) = rows.next()? else {
@@ -248,23 +300,20 @@ fn verified(db: &Connection, agent: &AgentId, leased: Option<&Leased>) -> Result
     let kind = kind.of_chat_row(provider.as_deref());
     let mut from_ms: i64 = row.get(2)?;
     let member: String = row.get(5)?;
-    let machine: Option<String> = row.get(6)?;
-    let (workspace, lease, until_ms) = match leased {
-        None => (row.get(4)?, None, None),
+    let (workspace, lease, until_ms, machine) = match leased {
+        None => (row.get(4)?, None, None, None),
         Some(l) => {
             let lease = &l.lease;
             let Some(at) = lease.at else { return Ok(None) };
             from_ms = from_ms.max(at);
-            if lease.member.as_deref() != Some(&member)
-                || from_ms >= lease.expires_at
-                || machine.is_none()
-            {
+            if lease.member.as_deref() != Some(&member) || from_ms >= lease.expires_at {
                 return Ok(None);
             }
             (
                 lease.workspace.clone(),
                 Some(lease.lease.clone()),
                 Some(lease.expires_at),
+                Some(row.get(6)?),
             )
         }
     };
@@ -298,16 +347,36 @@ fn verified(db: &Connection, agent: &AgentId, leased: Option<&Leased>) -> Result
     }))
 }
 
+fn retire_inactive(db: &Connection) -> Result<()> {
+    db.execute(
+        "UPDATE usage_owners AS o SET until_ms = CASE
+             WHEN a.ended_at > 0 THEN a.ended_at
+             WHEN a.archived_at > 0 THEN a.archived_at ELSE ?1 END
+         FROM agents a WHERE a.id=o.agent_id AND o.until_ms IS NULL
+           AND (a.archived OR a.ended_at > 0)",
+        [epoch_ms()],
+    )?;
+    db.execute(
+        "DELETE FROM usage_owners WHERE until_ms < ?1",
+        [epoch_ms() - RETENTION_MS],
+    )?;
+    Ok(())
+}
+
 fn insert(db: &Connection, o: &Owner) -> Result<()> {
+    let count: i64 = db.query_row("SELECT COUNT(*) FROM usage_owners", [], |r| r.get(0))?;
+    if count >= OWNER_CAPACITY {
+        retire_inactive(db)?;
+    }
     db.execute(
         "DELETE FROM usage_owners WHERE until_ms < ?1 OR (agent_id=?2 AND until_ms<=from_ms)",
         params![epoch_ms() - RETENTION_MS, o.agent.as_str()],
     )?;
-    db.execute(
+    let inserted = db.execute(
         "INSERT INTO usage_owners(agent_id,from_ms,until_ms,hub,member,workspace,project,
                                   parent,agent_kind,provider,machine,lease)
          SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12
-         WHERE (SELECT COUNT(*) FROM usage_owners)<10000",
+         WHERE (SELECT COUNT(*) FROM usage_owners) < ?13",
         params![
             o.agent.as_str(),
             o.from_ms,
@@ -320,8 +389,12 @@ fn insert(db: &Connection, o: &Owner) -> Result<()> {
             o.agent_kind.as_str(),
             o.provider,
             o.machine,
-            o.lease
+            o.lease,
+            OWNER_CAPACITY
         ],
     )?;
+    if inserted == 0 {
+        tracing::warn!("usage owner history full, usage for this interval unavailable");
+    }
     Ok(())
 }

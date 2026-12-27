@@ -135,7 +135,7 @@ impl Progress {
                 batch.valid()
                     && batch.member == self.member
                     && batch.workspace == self.workspace
-                    && batch.lease.is_none() == (self.hub == embedded),
+                    && (self.hub == embedded || batch.lease.is_some()),
                 "invalid usage batch or scope"
             );
             let mut batch = batch.clone();

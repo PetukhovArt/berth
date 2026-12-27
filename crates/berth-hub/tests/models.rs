@@ -897,7 +897,7 @@ mod usage_events {
             .models_change(&gateway("corp", Some("http://127.0.0.1:9")))
             .await
             .unwrap();
-        owner
+        let configured = owner
             .models_change(&set_secret("corp", &fixture_secret("0019")))
             .await
             .unwrap();
@@ -936,7 +936,10 @@ mod usage_events {
         owner.usage_ingest(&leased).await.unwrap();
         let only = owner.usage_view(&q).await.unwrap();
         assert_eq!(only.rows.len(), 1);
-        assert_eq!(only.rows[0].account.as_deref(), Some("corp"));
+        assert_eq!(
+            only.rows[0].account.as_ref(),
+            Some(&configured.accounts[0].id)
+        );
         owner
             .models_change(&policy(
                 PolicyScope::Workspace(shop),

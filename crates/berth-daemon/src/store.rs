@@ -1635,26 +1635,30 @@ impl Store {
     }
 
     pub fn set_agent_archived(&self, id: &AgentId, archived: bool) -> Result<()> {
+        let db = self.conn();
         let archived_at = if archived { now_ms() } else { 0 };
         // An archived row is out of sight by definition: nothing left to
         // go and read, so its unseen-finish flag goes with it.
-        self.conn.lock().unwrap().execute(
+        db.execute(
             "UPDATE agents SET archived = ?2, archived_at = ?3,
                     unseen = CASE WHEN ?2 THEN 0 ELSE unseen END
              WHERE id = ?1",
             params![id.as_str(), archived as i64, archived_at],
         )?;
+        crate::model_access::ownership::activity(&db, id, archived_at);
         Ok(())
     }
 
     pub fn set_agent_ended(&self, id: &AgentId, ended: bool) -> Result<()> {
+        let db = self.conn();
         let ended_at = if ended { now_ms() } else { 0 };
-        self.conn.lock().unwrap().execute(
+        db.execute(
             "UPDATE agents SET ended_at = ?2,
                     unseen = CASE WHEN ?2 > 0 THEN 0 ELSE unseen END
              WHERE id = ?1",
             params![id.as_str(), ended_at],
         )?;
+        crate::model_access::ownership::activity(&db, id, ended_at);
         Ok(())
     }
 

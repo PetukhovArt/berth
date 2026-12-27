@@ -57,19 +57,24 @@ fn denied() -> Refusal {
     Refusal::Denied("no access to this usage scope".into())
 }
 
+struct UsageAccounts {
+    personal: bool,
+    leased: Vec<String>,
+}
+
 impl Store {
     fn usage_accounts(
         &self,
         actor: &Member,
         owner: &str,
         workspace: &str,
-    ) -> Result<Vec<String>, Refusal> {
+    ) -> Result<UsageAccounts, Refusal> {
         let allowed = if actor.id == owner {
             actor.holds(Permission::ModelsUse)
         } else {
             !self.personal_hub && actor.holds(Permission::ModelsManage)
         };
-        if !allowed {
+        if !allowed || (self.personal_hub && !actor.holds(Permission::AdminManage)) {
             return Err(denied());
         }
         let (role, name): (String, String) = self
@@ -90,12 +95,7 @@ impl Store {
                 name,
             }),
         );
-        if self.personal_hub {
-            if !actor.holds(Permission::AdminManage) || !policy.allows(AccessKind::Personal) {
-                return Err(denied());
-            }
-            return Ok(vec![]);
-        }
+        let personal = self.personal_hub && policy.allows(AccessKind::Personal);
         let held = role_permissions(&self.db, &role)?;
         if !held.contains(&Permission::ModelsUse) {
             return Err(denied());
@@ -117,10 +117,13 @@ impl Store {
             })
             .map(|v| v.id)
             .collect();
-        if accounts.is_empty() {
+        if !personal && accounts.is_empty() {
             return Err(denied());
         }
-        Ok(accounts)
+        Ok(UsageAccounts {
+            personal,
+            leased: accounts,
+        })
     }
 
     fn usage_payer(&self, writer: &Member, batch: &UsageBatch) -> Result<Option<String>, Refusal> {
@@ -128,12 +131,8 @@ impl Store {
             return Err(denied());
         }
         let accounts = self.usage_accounts(writer, &batch.member, &batch.workspace)?;
-        if self.personal_hub {
-            return if batch.lease.is_none() {
-                Ok(None)
-            } else {
-                Err(denied())
-            };
+        if batch.lease.is_none() {
+            return accounts.personal.then_some(None).ok_or_else(denied);
         }
         let (account, start, end): (String, i64, i64) = self
             .db
@@ -153,7 +152,7 @@ impl Store {
             )
             .optional()?
             .ok_or_else(denied)?;
-        if !accounts.contains(&account)
+        if !accounts.leased.contains(&account)
             || batch
                 .events
                 .iter()
@@ -243,7 +242,11 @@ impl Store {
         Ok(())
     }
 
-    fn event_usage(&self, query: &UsageQuery, accounts: &[String]) -> Result<UsageView, Refusal> {
+    fn event_usage(
+        &self,
+        query: &UsageQuery,
+        accounts: &UsageAccounts,
+    ) -> Result<UsageView, Refusal> {
         let cutoff = now_ms() - RETENTION_MS;
         let from = query.from_ms.unwrap_or(cutoff);
         let mut view = UsageView {
@@ -277,8 +280,8 @@ impl Store {
             from.max(cutoff),
             query.to_ms.unwrap_or(i64::MAX),
             query.agent,
-            self.personal_hub,
-            json!(accounts).to_string(),
+            accounts.personal,
+            json!(accounts.leased).to_string(),
             GROUPS_MAX + 1,
         ])?;
         while let Some(r) = rows.next()? {
