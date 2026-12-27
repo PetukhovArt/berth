@@ -127,7 +127,15 @@ export async function changeModelAccess(hub: string, change: ModelChange): Promi
 
 type UsageTokens = { model: string; input: number; output: number; cache: number };
 
-export type AgentUsage = { agent: string; paidBy: string; byModel: UsageTokens[]; cost: number | null };
+export type AgentUsage = {
+  agent: string;
+  paidBy: string | null;
+  byModel: UsageTokens[];
+  partial: boolean | null;
+  totalKnown: boolean | null;
+  cost: number | null;
+  missingRates: boolean;
+};
 
 function parseTokens(value: unknown): UsageTokens[] {
   return list(value).flatMap((item): UsageTokens[] => {
@@ -138,11 +146,31 @@ function parseTokens(value: unknown): UsageTokens[] {
   });
 }
 
+function validCounts(item: unknown): boolean {
+  const tokens = record(item);
+  if (!tokens || !text(tokens.model).trim()) return false;
+  const counts = [tokens.input, tokens.output, tokens.cache_read, tokens.cache_write_5m, tokens.cache_write_1h];
+  return counts.every((n) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0);
+}
+
 export async function agentUsage(): Promise<AgentUsage[]> {
   const raw = record(hubJson(await call({ GetUsage: { agent: null } })));
-  return list(raw?.agents).flatMap((item): AgentUsage[] => {
+  if (!Array.isArray(raw?.agents)) throw new BerthCallError(t('access.usage.unavailable'));
+  return raw.agents.flatMap((item): AgentUsage[] => {
     const row = record(item);
-    return row && typeof row.agent === 'string' ? [{ agent: row.agent, paidBy: text(row.paid_by) || PERSONAL_ACCESS, byModel: parseTokens(row.by_model), cost: numberOr(row.cost) }] : [];
+    if (!row || typeof row.agent !== 'string') return [];
+    const models = list(row.by_model);
+    const byModel = models.every(validCounts) ? parseTokens(models) : [];
+    const paidBy = text(row.paid_by) || null;
+    const legacy = !('partial' in row) && !('total_known' in row);
+    const totalKnown = legacy ? null : row.total_known === true;
+    const unknownModel = byModel.some(({ model }) => model === 'unknown');
+    const partial = typeof row.partial === 'boolean' ? row.partial || unknownModel : null;
+    const complete = totalKnown === true && partial === false && byModel.length > 0;
+    const cost = numberOr(row.cost);
+    const estimate = (complete || legacy) && cost !== null && cost >= 0 ? cost : null;
+    const missingRates = complete && paidBy === PERSONAL_ACCESS && row.cost === null;
+    return [{ agent: row.agent, paidBy, byModel, partial, totalKnown, cost: estimate, missingRates }];
   });
 }
 
