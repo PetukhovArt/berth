@@ -482,11 +482,18 @@ the evidence is incomplete, never 0. The matching `_gap` field holds the reason 
   `session_unobservable` when keys were typed into a session's terminal, and `actor_unknown` when
   Berth cannot tell who acted.
 
-Berth knows the author of a message that arrives through a hub Channel or the Telegram bridge, and of
-`berth rules tell` run inside an Agent. It does not know who sent a message through the app's chat or
-`berth send`, or who ran `berth rules retry` or `berth rules decide`. These actions make
-`interventions` unknown. The machine queues each action until the hub takes it and never stores the
-message text.
+Berth knows who acts from the connection that carries the action. The app counts as the owner, a
+`berth` command inside an Agent as that Agent, and the app's merge watcher as automatic. A message
+through a hub Channel or the Telegram bridge has a signed-in author. A `berth` command in your own
+shell does not say who runs it, and neither does an app or daemon older than protocol 118. Such an
+action makes `interventions` unknown. The machine queues each action until the hub takes it and never
+stores the message text. A queued message counts when it is sent to the queue, even if it is then
+removed.
+
+Factory > Activity divides by every verified merge in the period. When one of them lacks full
+evidence, the interventions figure reads "at least" (recorded interventions over all merges) and
+first-time acceptance shows the range that the missing results allow. A line gives the number of
+merges with full evidence.
 
 For a dashboard of your own (Grafana, Metabase, a notebook), the hub writes a copy of the factory's
 data every minute, when something changed, to `<db>.factory.db` beside its database: `hub.db`

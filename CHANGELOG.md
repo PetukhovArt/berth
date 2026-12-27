@@ -12,6 +12,7 @@
 - Added background delivery of verified Claude message usage to the Hub, including linked subagents and offline retries.
 - Added forge-confirmed merge details to the embedded Factory API and dashboard copy.
 - Added first-pass, rework, owner intervention and Blueprint profile facts for each ticket intake to the Factory API. Missing evidence is reported as unknown.
+- Added results to Factory Activity: unprompted interventions per merged MR and first-time acceptance for 7, 30 or 90 days against the previous period, with the Work Items behind them and the reason when evidence is missing.
 - Changed Factory to share one graph across Live, Edit and Simulate, with collapsible details on phones.
 - Changed the Appearance `ui.mobile_gradient` setting (`soft`, `vivid`, `off`) to Background gradient and enabled it behind desktop chats and workspace panes over the active theme (keeping the sidebar and title bar solid).
 - Changed the New Session dialog to center vertically, the Providers Add button to sit in the panel header, and FocusSidebar to show the active session view heading in the toolbar.

@@ -3,9 +3,9 @@ import { computed, shallowRef } from 'vue';
 import FactoryDeliveries from './FactoryDeliveries.vue';
 import { VSelectButton } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
-import { analyze, mergeObservable, type Gap, type HubDeliveries, type Period } from '../model/analytics';
+import { analyze, mergeObservable, type Gap, type HubDeliveries, type Period, type Ratio } from '../model/analytics';
 import { hubLabel } from '../model/factory';
-import { formatDuration, gapText } from '../model/delivery-text';
+import { formatDuration, gapText, perMergeText, ratioText, shareText } from '../model/delivery-text';
 
 const props = defineProps<{ hubs: HubDeliveries[]; now: number }>();
 
@@ -27,8 +27,6 @@ const truncated = computed(() => props.hubs.filter((hub) => hub.truncated));
 const result = computed(() => analyze(props.hubs, period.value, props.now));
 const current = computed(() => result.value.current);
 
-const perMerge = ({ sum, known }: { sum: number; known: number }) => formatNumber(sum / known, { maximumSignificantDigits: 2 });
-const share = ({ accepted, known }: { accepted: number; known: number }) => formatNumber(accepted / known, { style: 'percent', maximumFractionDigits: 1 });
 const leftOut = (known: number) => (current.value.merged > known ? t('factory.results.leftOut', { count: current.value.merged - known }) : null);
 
 const span = computed(() => (period.value === 'all' ? null : t('factory.results.days', { count: period.value })));
@@ -46,31 +44,41 @@ const noMerged = computed(() => t(observed.value ? 'factory.results.noMerged' : 
 
 const namedGaps = (gaps: Gap[]) => gaps.map(({ code, count }) => ({ code, text: gapText(code), count: formatNumber(count) }));
 
-const interventions = computed(() => {
-  const now = current.value.interventions;
-  const then = result.value.previous?.interventions;
-  const counts = (value: { sum: number; known: number }) => t('factory.results.across', { count: t('factory.results.interventionCount', { count: value.sum }), total: t('factory.results.inMerged', { count: value.known }) });
-  return {
-    value: now.known ? perMerge(now) : null,
-    basis: now.known ? counts(now) : t('factory.results.recordedOnly', { count: now.recorded }),
-    leftOut: leftOut(now.known),
-    gaps: namedGaps(now.gaps),
-    before: now.known ? before(then?.known ? `${perMerge(then)} (${counts(then)})` : null) : null,
-  };
-});
+type Shown = { ratio: Ratio | null; gaps: Gap[] };
 
-const firstPass = computed(() => {
-  const now = current.value.firstPass;
-  const then = result.value.previous?.firstPass;
-  const counts = (value: { accepted: number; known: number }) => t('factory.results.of', { count: formatNumber(value.accepted), total: t('factory.results.ofMerged', { count: value.known }) });
+const evidence = (ratio: Ratio | null, merged: number) => (ratio?.exact ? null : t('factory.results.fullEvidence', { count: formatNumber(ratio?.known ?? 0), total: formatNumber(merged) }));
+
+function figure<T extends Shown>(pick: (summary: typeof current.value) => T, format: typeof shareText, counts: (value: T, merged: number) => string) {
+  const now = pick(current.value);
+  const previous = result.value.previous;
+  const then = previous ? pick(previous) : null;
+  const thenRatio = then?.ratio ?? null;
+  const past = previous && then && thenRatio ? [counts(then, previous.merged), evidence(thenRatio, previous.merged)].filter((part) => part !== null).join(', ') : null;
   return {
-    value: now.known ? share(now) : null,
-    basis: now.known ? counts(now) : null,
-    leftOut: leftOut(now.known),
+    value: now.ratio && ratioText(now.ratio, thenRatio, format),
+    exact: !!now.ratio?.exact,
+    basis: now.ratio && counts(now, current.value.merged),
+    evidence: evidence(now.ratio, current.value.merged),
     gaps: namedGaps(now.gaps),
-    before: now.known ? before(then?.known ? `${share(then)} (${counts(then)})` : null) : null,
+    before: now.ratio ? before(thenRatio && `${ratioText(thenRatio, now.ratio, format)} (${past})`) : null,
   };
-});
+}
+
+const interventions = computed(() =>
+  figure(
+    (summary) => summary.interventions,
+    perMergeText,
+    ({ recorded }, merged) => t('factory.results.across', { count: t('factory.results.interventionCount', { count: recorded }), total: t('factory.results.inMerged', { count: merged }) }),
+  ),
+);
+
+const firstPass = computed(() =>
+  figure(
+    (summary) => summary.firstPass,
+    shareText,
+    ({ accepted }, merged) => t('factory.results.of', { count: formatNumber(accepted), total: t('factory.results.ofMerged', { count: merged }) }),
+  ),
+);
 
 const secondary = computed(() => {
   const now = current.value;
@@ -117,9 +125,9 @@ const secondary = computed(() => {
           <h3 class="label">{{ t('factory.results.interventions') }}</h3>
           <p v-if="!current.merged" class="value word">{{ noMerged }}</p>
           <template v-else>
-            <p class="value" :class="{ word: interventions.value === null }">{{ interventions.value ?? t('factory.results.unknown') }}</p>
+            <p class="value" :class="{ word: interventions.value === null, bound: !interventions.exact }">{{ interventions.value ?? t('factory.results.unknown') }}</p>
             <p class="basis">{{ interventions.basis }}</p>
-            <p v-if="interventions.leftOut" class="note">{{ interventions.leftOut }}</p>
+            <p v-if="interventions.evidence" class="note evidence" data-testid="factory-evidence">{{ interventions.evidence }}</p>
             <ul v-if="interventions.gaps.length" class="gaps" data-testid="factory-gaps">
               <li v-for="gap in interventions.gaps" :key="gap.code ?? ''" class="note">{{ gap.text }}: {{ gap.count }}</li>
             </ul>
@@ -130,9 +138,9 @@ const secondary = computed(() => {
           <h3 class="label">{{ t('factory.results.firstPass') }}</h3>
           <p v-if="!current.merged" class="value word">{{ noMerged }}</p>
           <template v-else>
-            <p class="value" :class="{ word: firstPass.value === null }">{{ firstPass.value ?? t('factory.results.unknown') }}</p>
+            <p class="value" :class="{ word: firstPass.value === null, bound: !firstPass.exact }">{{ firstPass.value ?? t('factory.results.unknown') }}</p>
             <p v-if="firstPass.basis" class="basis">{{ firstPass.basis }}</p>
-            <p v-if="firstPass.leftOut" class="note">{{ firstPass.leftOut }}</p>
+            <p v-if="firstPass.evidence" class="note evidence" data-testid="factory-evidence">{{ firstPass.evidence }}</p>
             <ul v-if="firstPass.gaps.length" class="gaps" data-testid="factory-gaps">
               <li v-for="gap in firstPass.gaps" :key="gap.code ?? ''" class="note">{{ gap.text }}: {{ gap.count }}</li>
             </ul>
@@ -189,6 +197,16 @@ const secondary = computed(() => {
   font-weight: 600;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
+}
+
+.value::first-letter,
+.evidence::first-letter {
+  text-transform: uppercase;
+}
+
+.bound {
+  font-size: var(--vr-font-size-display);
+  line-height: 1.75;
 }
 
 .word {

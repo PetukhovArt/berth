@@ -31,11 +31,13 @@ type Span = { after: number; until: number };
 
 export type Gap = { code: string | null; count: number };
 
+export type Ratio = { low: number; high: number | null; known: number; exact: boolean };
+
 type Summary = {
   deliveries: HubDelivery[];
   merged: number;
-  interventions: { sum: number; known: number; recorded: number; gaps: Gap[] };
-  firstPass: { accepted: number; known: number; gaps: Gap[] };
+  interventions: { recorded: number; ratio: Ratio | null; gaps: Gap[] };
+  firstPass: { accepted: number; ratio: Ratio | null; gaps: Gap[] };
   lead: number | null;
   rework: { returned: number; known: number };
   unmerged: number;
@@ -83,20 +85,23 @@ function countGaps(codes: (string | null)[]): Gap[] {
 function summarize(all: HubDelivery[], span: Span): Summary {
   const deliveries = all.filter((delivery) => anchor(delivery) > span.after && anchor(delivery) <= span.until).sort(byEffort);
   const merged = deliveries.filter((delivery) => delivery.merged_at !== null);
-  const interventions = merged.flatMap((delivery) => delivery.interventions ?? []);
+  const total = merged.length;
+  const recorded = merged.reduce((sum, delivery) => sum + delivery.recorded_interventions, 0);
+  const observed = merged.filter((delivery) => delivery.interventions !== null).length;
+  const accepted = merged.filter((delivery) => delivery.first_pass === true).length;
+  const judged = merged.filter((delivery) => delivery.first_pass !== null).length;
   const reworks = merged.flatMap((delivery) => delivery.rework ?? []);
   return {
     deliveries,
-    merged: merged.length,
+    merged: total,
     interventions: {
-      sum: interventions.reduce((sum, count) => sum + count, 0),
-      known: interventions.length,
-      recorded: merged.reduce((sum, delivery) => sum + delivery.recorded_interventions, 0),
+      recorded,
+      ratio: total ? { low: recorded / total, high: null, known: observed, exact: observed === total } : null,
       gaps: countGaps(merged.flatMap((delivery) => (delivery.interventions === null ? [delivery.interventions_gap ?? null] : []))),
     },
     firstPass: {
-      accepted: merged.filter((delivery) => delivery.first_pass === true).length,
-      known: merged.filter((delivery) => delivery.first_pass !== null).length,
+      accepted,
+      ratio: judged ? { low: accepted / total, high: (accepted + total - judged) / total, known: judged, exact: judged === total } : null,
       gaps: countGaps(merged.flatMap((delivery) => (delivery.first_pass === null ? [delivery.first_pass_gap] : []))),
     },
     lead: median(merged.flatMap((delivery) => (delivery.merged_at === null ? [] : delivery.merged_at - delivery.started_at))),
