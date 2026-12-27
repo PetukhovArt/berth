@@ -268,6 +268,41 @@ fn open_request<'a>(project: &'a TrackerProject, created: &'a str) -> FactoryWat
 }
 
 #[tokio::test]
+async fn only_requests_created_between_placement_and_closure_belong_to_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("hub.db");
+    let (hub, client, token) = setup(&db, "github.com", true).await;
+    install(&client, false, None).await;
+    let run = place(&client, 1).await;
+    let conn = Connection::open(&db).unwrap();
+    conn.execute_batch(
+        "UPDATE machine_work SET created_at=unixepoch('2026-01-01')*1000;
+         UPDATE audit SET at=unixepoch('2026-01-02')*1000+500 WHERE action='agent.placed';
+         INSERT INTO work_item_log (key,n,at,kind,from_state,to_state,detail)
+         SELECT key,max(n)+1,unixepoch('2026-01-03')*1000,'moved','running','closed','{}'
+         FROM work_item_log GROUP BY key;",
+    )
+    .unwrap();
+    let project = TrackerProject::parse("github:org/app").unwrap();
+    let observe = |watch| hub.observe_factory_mr(&token, watch).unwrap();
+    for created in [
+        "2026-01-01T12:00:00Z",
+        "2026-01-02T00:00:00.499Z",
+        "2026-01-03T00:00:00.001Z",
+    ] {
+        assert!(!observe(open_request(&project, created)), "{created}");
+    }
+    let open = open_request(&project, "2026-01-02T00:00:00Z");
+    assert!(observe(open));
+    assert!(observe(FactoryWatch {
+        merged_at: Some("2026-01-03T12:00:00Z"),
+        ..open
+    }));
+    assert_eq!(item(&client).await["merged"]["run"], run);
+    hub.task.abort();
+}
+
+#[tokio::test]
 async fn target_must_match_the_project_default_or_the_explicit_base() {
     for base in [None, Some("release")] {
         let dir = tempfile::tempdir().unwrap();
