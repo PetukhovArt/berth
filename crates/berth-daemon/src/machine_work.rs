@@ -197,8 +197,8 @@ pub(crate) fn remember_placement(
 ) -> Result<()> {
     store.conn().execute(
         "INSERT OR REPLACE INTO agent_placements
-           (agent_id, hub_key, work, requester, requester_name, isolation)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+           (agent_id, hub_key, work, requester, requester_name, isolation, prompts_observed)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1)",
         params![
             agent.as_str(),
             hub_key,
@@ -403,7 +403,12 @@ impl Daemon {
         };
         if done.error.is_none() {
             match crate::role_run::reported_with_agent(&self.store, hub_key, &item.id) {
-                Ok(None) => {}
+                Ok(None) => {
+                    let agent = done.agent.clone().map(berth_core::AgentId);
+                    done.prompts_observed = agent.and_then(|agent| {
+                        crate::factory_actions::prompts_observed(&self.store, &agent)
+                    });
+                }
                 Ok(Some((agent, crate::role_run::Reported::Waiting))) => {
                     if let MachineWork::StartAgent {
                         isolation: Isolation::Host,
@@ -434,6 +439,9 @@ impl Daemon {
                     return;
                 }
             }
+        }
+        if done.prompts_observed.is_some() {
+            crate::rule_outbox::flush(&self.store, hub_key, hub).await;
         }
         match hub.machine_work_done(&done).await {
             Ok(()) => {
@@ -500,7 +508,10 @@ impl Daemon {
                     let key = launch.run.task.as_deref().filter(|k| !k.trim().is_empty());
                     let worktree = self.store.get_agent(&earlier)?.map(|a| a.worktree_id);
                     if let (Some(key), Some(worktree)) = (key, worktree) {
-                        if let Err(e) = self.start_coordinator(hub_key, hub, key, worktree).await {
+                        if let Err(e) = self
+                            .start_coordinator(hub_key, hub, key, work_id, worktree)
+                            .await
+                        {
                             tracing::warn!(work_item = %key, error = %e, "starting the coordinator failed");
                         }
                     }
@@ -649,7 +660,7 @@ impl Daemon {
         crate::factory_priority::lower_live(self, &agent);
         if let Some(key) = work_item.filter(|k| !k.trim().is_empty()) {
             if let Err(e) = self
-                .start_coordinator(hub_key, hub, &key, worktree.clone())
+                .start_coordinator(hub_key, hub, &key, work_id, worktree.clone())
                 .await
             {
                 tracing::warn!(work_item = %key, error = %e, "starting the coordinator failed");

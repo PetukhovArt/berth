@@ -863,6 +863,7 @@ impl Daemon {
         agent_id: &AgentId,
         answer: FeedbackAnswer,
         request_id: Option<String>,
+        by: berth_hub::FactoryActor,
     ) -> Result<()> {
         let live = self.acp.get(agent_id).with_context(|| {
             host_text!(
@@ -913,6 +914,9 @@ impl Daemon {
         let delivered = live.conn.respond(rpc_id, result).await;
         self.acp_refresh_feedback_after_answer(agent_id, &live);
         delivered?;
+        if matches!(entry.pending, Pending::Question { .. }) {
+            self.note_answer(agent_id, by);
+        }
         Ok(())
     }
 

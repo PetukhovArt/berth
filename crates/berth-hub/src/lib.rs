@@ -37,8 +37,8 @@ pub use auth::sessions::SessionView;
 pub use ceiling::Ceiling;
 pub use context::{Touching, NOTE_MAX_BYTES};
 pub use factory::{
-    Delivery, FactoryAction, FactoryActionKind, FactoryActor, FactoryItem, FactoryView,
-    FactoryWatch, FailedStage, Outlier, RoleBaseline, FACTORY_ACTION_EVENT,
+    ChannelMessage, Delivery, FactoryAction, FactoryActionKind, FactoryActor, FactoryItem,
+    FactoryView, FactoryWatch, FailedStage, Outlier, RoleBaseline, FACTORY_ACTION_EVENT,
 };
 pub use hub_store::{
     StoreChange, StoreCommitted, StoreEntry, StoreFile, StoreMirror, STORE_FILE_MAX,

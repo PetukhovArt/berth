@@ -289,6 +289,11 @@ async fn serve() -> Result<()> {
     let rule_push = std::sync::Arc::new(rule_stream::RulePush::default());
     tokio::spawn(daemon.clone().run_rule_streams(rule_push.clone()));
     tokio::spawn(daemon.clone().run_rule_dispatch(rule_push));
+    tokio::spawn(
+        daemon
+            .clone()
+            .send_factory_actions(std::sync::Arc::new(rule_hubs::RuleHubs::now)),
+    );
     tokio::spawn(daemon.clone().run_machine_registration());
     tokio::spawn(daemon.clone().run_machine_work());
     tokio::spawn(daemon.clone().clear_leftover_containers());

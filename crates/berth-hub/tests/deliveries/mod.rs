@@ -1,6 +1,6 @@
 use super::*;
 use berth_core::blueprint::SessionMode;
-use berth_hub::{FactoryActor, QueuedWork, RolePhase, RoleSignal, KIND_ANSWER};
+use berth_hub::{FactoryActor, QueuedWork, RolePhase, RoleSignal, KIND_ANSWER, KIND_MESSAGE};
 use std::path::PathBuf;
 
 struct Stand {
@@ -274,10 +274,16 @@ async fn any_return_to_the_factory_ends_the_first_pass() {
     s.receipt(&again, &format!("plan-{KEY}-1"), Some(planned()), 50)
         .await;
     s.settles(KEY, "plan").await;
+    assert_eq!(s.delivery(KEY).await["rework"], 1);
+    s.answer(KEY, "reject").await;
+    let again = s.work().await;
+    s.receipt(&again, &format!("plan-{KEY}-1"), Some(planned()), 60)
+        .await;
+    s.settles(KEY, "plan").await;
     assert!(s.observe(KEY, 42, true));
     assert_facts(
         &s.delivery(KEY).await,
-        json!({"first_pass":false,"first_pass_gap":null,"rework":2,"tokens":null,"owner_answers":1}),
+        json!({"first_pass":false,"first_pass_gap":null,"rework":2,"tokens":null,"owner_answers":2}),
     );
 
     let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
@@ -289,7 +295,7 @@ async fn any_return_to_the_factory_ends_the_first_pass() {
     assert!(s.observe(KEY, 42, true));
     assert_facts(
         &s.delivery(KEY).await,
-        json!({"first_pass":false,"rework":2,
+        json!({"first_pass":false,"rework":1,
             "failed_stages":[{"stage":"spec","role":"jig:planner","count":1}]}),
     );
 }
@@ -469,19 +475,25 @@ async fn answers_late_answers_and_retries_are_separate_facts() {
 #[tokio::test]
 async fn a_manual_retry_is_not_an_automatic_one() {
     let mut s = Stand::new(SessionMode::PerStage, GITHUB, true).await;
+    s.prompts_observed = Some(true);
     let mut work = s.take(KEY, "1").await;
     for _ in 0..2 {
         s.receipt(&work, "a", None, 1).await;
         work = s.work().await;
     }
     s.receipt(&work, "a", None, 1).await;
-    assert_eq!(s.delivery(KEY).await["automatic_retries"], 2);
+    let counts = |interventions: i64| json!({"automatic_retries":2,"interventions":interventions});
+    assert_facts(&s.delivery(KEY).await, counts(0));
     s.client
-        .retry_work_item(KEY, FactoryActor::Unknown)
+        .retry_work_item(KEY, FactoryActor::Owner)
         .await
         .unwrap();
-    s.work().await;
-    assert_eq!(s.delivery(KEY).await["automatic_retries"], 2);
+    let work = s.work().await;
+    s.receipt(&work, "b", Some(ready()), 1).await;
+    let plan = s.work().await;
+    s.receipt(&plan, "c", Some(planned()), 1).await;
+    s.settles(KEY, "plan").await;
+    assert_facts(&s.delivery(KEY).await, counts(1));
 }
 
 #[tokio::test]
@@ -506,7 +518,9 @@ async fn interventions_count_only_owner_actions_of_a_fully_observed_delivery() {
         }
         s.action("a2", json!({"work_item":KEY}), "message", "owner")
             .await;
+        let answers = s.delivery(KEY).await["owner_answers"].as_i64().unwrap();
         s.action("a3", of_work.clone(), "answer", "owner").await;
+        assert_eq!(s.delivery(KEY).await["owner_answers"], answers + 1);
         s.action("a4", of_work.clone(), "message", "agent").await;
         s.action("a5", of_work.clone(), "message", "other").await;
         s.action("a6", json!({"work":"mw-unknown"}), "message", "owner")
@@ -620,6 +634,101 @@ async fn another_member_cannot_add_actions_to_a_delivery() {
 }
 
 #[tokio::test]
+async fn an_owner_message_on_a_teammates_machine_counts_only_when_the_hub_finds_it() {
+    let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
+    s.prompts_observed = Some(true);
+    let work = s.walk_single(KEY, "1").await;
+    let url = format!("http://{}", s.hub.addr);
+    let (member, token) = HubClient::pair(&url, "bob").await.unwrap();
+    let admin = HubClient::new(&url, &s.hub.admin_token).unwrap();
+    let role = AdminChange::SetRole {
+        member: member.clone(),
+        role: "admin".into(),
+    };
+    admin.admin_change(&role).await.unwrap();
+    let bob = HubClient::new(&url, &token).unwrap();
+    let agent = bob.register_agent("agent-1", None).await.unwrap();
+    s.sql(&format!(
+        "UPDATE machines SET member='{member}' WHERE id='{MACHINE}'"
+    ));
+    s.client.create_channel("notes").await.unwrap();
+    let mut seqs = Vec::new();
+    for tags in [vec![vec!["p".to_owned(), agent]], Vec::new()] {
+        let posted = s
+            .client
+            .publish("notes", KIND_MESSAGE, "use blue", &tags, None)
+            .await
+            .unwrap();
+        seqs.push(posted.seq);
+    }
+    let about = |seq: i64| json!({"work":work.id,"message":{"channel":"notes","seq":seq}});
+    let ann = std::mem::replace(&mut s.client, bob);
+    s.action("b1", about(seqs[0]), "message", "other").await;
+    s.action("b2", about(seqs[0]), "message", "owner").await;
+    s.action("b3", json!({"work":work.id}), "message", "owner")
+        .await;
+    let bob = std::mem::replace(&mut s.client, ann);
+    assert_facts(
+        &s.delivery(KEY).await,
+        json!({"interventions":1,"recorded_interventions":1}),
+    );
+    let ann = std::mem::replace(&mut s.client, bob);
+    s.action("b4", about(seqs[1]), "message", "owner").await;
+    s.client = ann;
+    assert_facts(
+        &s.delivery(KEY).await,
+        json!({"interventions":null,"interventions_gap":"actor_unknown",
+            "recorded_interventions":1}),
+    );
+}
+
+#[tokio::test]
+async fn an_action_that_fits_two_intakes_leaves_both_unknown() {
+    let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
+    s.prompts_observed = Some(true);
+    let first = s.walk_single(KEY, "1").await;
+    assert!(s.observe(KEY, 42, true));
+    s.event("tracker.issue_closed", KEY, "1", json!({})).await;
+    s.settles(KEY, "closed").await;
+    let work = s.take(KEY, "2").await;
+    s.receipt(&work, "lead-2", None, 1).await;
+    s.action("late", json!({"work":first.id}), "message", "owner")
+        .await;
+    let counts = |all: Vec<Value>| -> Vec<(bool, Value)> {
+        all.iter()
+            .map(|d| (d["merged_at"].is_null(), d["interventions"].clone()))
+            .collect()
+    };
+    let mut both = counts(s.deliveries(KEY).await);
+    both.sort_by_key(|(open, _)| *open);
+    assert_eq!(both, [(false, json!(1)), (true, json!(0))]);
+    s.action("by-agent", json!({"work_item":KEY}), "message", "agent")
+        .await;
+    assert_eq!(counts(s.deliveries(KEY).await).len(), 2);
+    s.action("lost", json!({"work_item":KEY}), "message", "owner")
+        .await;
+    for delivery in s.deliveries(KEY).await {
+        assert_facts(
+            &delivery,
+            json!({"interventions":null,"interventions_gap":"session_unobservable"}),
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_intake_older_than_the_recording_is_never_exact() {
+    let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
+    s.prompts_observed = Some(true);
+    s.walk_single(KEY, "1").await;
+    assert_eq!(s.delivery(KEY).await["interventions"], 0);
+    s.sql("UPDATE work_item_log SET at=at-100000 WHERE kind='run_started'");
+    assert_facts(
+        &s.delivery(KEY).await,
+        json!({"interventions":null,"interventions_gap":"not_recorded"}),
+    );
+}
+
+#[tokio::test]
 async fn a_team_hub_says_that_it_cannot_observe_merges() {
     let mut s = Stand::new(SessionMode::Single, GITHUB, false).await;
     s.walk_single(KEY, "1").await;
@@ -669,7 +778,8 @@ async fn a_period_of_mixed_deliveries_reads_the_same_twice() {
     s.sql(&format!(
         "UPDATE work_item_log SET at=at-{month}, detail=CASE kind WHEN 'forge_merged'
            THEN json_set(detail,'$.merged_at',json_extract(detail,'$.merged_at')-{month})
-           ELSE detail END WHERE key='org/app#5'"
+           ELSE detail END WHERE key='org/app#5';
+         UPDATE meta SET v=v-{month} WHERE k='factory_actions_since'"
     ));
     let view = s.view().await;
     println!("SAMPLE {view}");

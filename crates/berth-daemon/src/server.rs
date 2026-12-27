@@ -1433,12 +1433,9 @@ pub(crate) async fn handle_client(daemon: Arc<Daemon>, stream: Stream) -> Result
                     answer,
                     request_id,
                 } => {
-                    reply_done(
-                        &out_tx,
-                        req_id,
-                        daemon.answer_feedback(&agent, answer, request_id).await,
-                    )
-                    .await;
+                    let by = daemon.actor_of(origin.as_ref());
+                    let answered = daemon.answer_feedback(&agent, answer, request_id, by);
+                    reply_done(&out_tx, req_id, answered.await).await;
                 }
                 ClientRequest::AnswerInChannel {
                     req_id,

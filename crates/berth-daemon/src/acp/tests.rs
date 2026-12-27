@@ -2362,6 +2362,7 @@ async fn a_followup_feedback_request_remains_visible_after_the_previous_reply() 
             &agent,
             berth_core::acp::FeedbackAnswer::Option(0),
             Some(next),
+            berth_hub::FactoryActor::Owner,
         )
         .await
         .unwrap();

@@ -12,9 +12,9 @@ use crate::org::{OrgChange, OrgProposal, OrgView, ResolvedRemote};
 use crate::presence::Present;
 use crate::protocol::{
     HubVersion, Peer, BERTH_VERSION, CAPABILITY_APPS, CAPABILITY_BLUEPRINT_PROFILE,
-    CAPABILITY_MACHINES, CAPABILITY_MODEL_ACCESS, CAPABILITY_RULES, CAPABILITY_RULE_CANVAS,
-    CAPABILITY_RULE_EDIT, CAPABILITY_RULE_STREAM, CAPABILITY_STORE, CAPABILITY_USAGE_V2,
-    CAPABILITY_WORK_ITEMS, HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
+    CAPABILITY_FACTORY_ACTIONS, CAPABILITY_MACHINES, CAPABILITY_MODEL_ACCESS, CAPABILITY_RULES,
+    CAPABILITY_RULE_CANVAS, CAPABILITY_RULE_EDIT, CAPABILITY_RULE_STREAM, CAPABILITY_STORE,
+    CAPABILITY_USAGE_V2, CAPABILITY_WORK_ITEMS, HUB_PROTOCOL, PROTOCOL_HEADER, VERSION_HEADER,
 };
 use crate::rights::Me;
 use crate::rules::canvas::{RuleCanvas, CANVAS_RUNS};
@@ -829,6 +829,14 @@ impl HubClient {
         self.rules_call("POST", "/rules/delete", Some(json!({ "id": id })))
             .await?;
         Ok(())
+    }
+
+    pub async fn takes_factory_actions(&self) -> Result<bool> {
+        let hub = self.probe().await?;
+        Ok(hub
+            .capabilities
+            .iter()
+            .any(|c| c == CAPABILITY_FACTORY_ACTIONS))
     }
 
     pub async fn rule_inbound(&self, event: &RuleEvent) -> Result<u64> {

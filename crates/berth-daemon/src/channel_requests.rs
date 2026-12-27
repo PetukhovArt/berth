@@ -7,7 +7,7 @@ use anyhow::{bail, Context, Result};
 use berth_core::acp::FeedbackAnswer;
 use berth_core::{AgentId, ChannelEvent, FeedbackKind, FeedbackRequest, ServerEvent, SessionRef};
 use berth_hub::client::HubClient;
-use berth_hub::{Event, EVENT_TAG, KIND_ANSWER, KIND_REQUEST, KIND_SETTLED};
+use berth_hub::{Event, FactoryActor, EVENT_TAG, KIND_ANSWER, KIND_REQUEST, KIND_SETTLED};
 
 use rusqlite::params;
 use tokio::sync::broadcast;
@@ -304,6 +304,7 @@ impl Daemon {
         agent: &AgentId,
         answer: Answer,
         request_id: Option<String>,
+        by: FactoryActor,
     ) -> Result<()> {
         if self.is_acp_agent(agent) {
             let Answer::Option(i) = answer else {
@@ -311,9 +312,10 @@ impl Daemon {
             };
             let request_id = request_id.filter(|id| !id.is_empty());
             return self
-                .answer_feedback(agent, FeedbackAnswer::Option(i), request_id)
+                .answer_feedback(agent, FeedbackAnswer::Option(i), request_id, by)
                 .await;
         }
+        let asked = self.asks_a_question(agent);
         let keys = match answer {
             Answer::Allow => crate::feedback::ALLOW_KEY.to_vec(),
             Answer::Deny => crate::feedback::DENY_KEY.to_vec(),
@@ -327,6 +329,9 @@ impl Daemon {
                 )
             })?
             .write_input(&keys)?;
+        if asked {
+            self.note_answer(agent, by);
+        }
         self.note_typed_into_agent(agent, &keys);
         Ok(())
     }
@@ -379,8 +384,12 @@ impl Daemon {
             let Some((answer, by)) = owner_answer(&events, p.seq, &answerers, &p.request) else {
                 continue;
             };
+            let actor = match owner_answer(&events, p.seq, &[owner], &p.request) {
+                Some(own) if own == (answer, by.clone()) => FactoryActor::Owner,
+                _ => FactoryActor::Other,
+            };
             match self
-                .apply_answer(agent, answer, Some(p.request.request_id.clone()))
+                .apply_answer(agent, answer, Some(p.request.request_id.clone()), actor)
                 .await
             {
                 Ok(()) => {

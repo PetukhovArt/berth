@@ -127,7 +127,12 @@ impl Daemon {
         type_prompt(&session, text).await
     }
 
-    async fn deliver_pending(self: &Arc<Self>, hub: &HubClient, hub_url: &str, limit: u32) {
+    pub(crate) async fn deliver_pending(
+        self: &Arc<Self>,
+        hub: &HubClient,
+        hub_url: &str,
+        limit: u32,
+    ) {
         let pending = match team_pending::load(&self.store, hub_url) {
             Ok(pending) => pending,
             Err(e) => {
@@ -155,7 +160,11 @@ impl Daemon {
                     let Some(instructs) = instructs else {
                         continue;
                     };
-                    written_by = author_of(&m);
+                    written_by = match author_of(&m) {
+                        FactoryActor::Owner => FactoryActor::Owner,
+                        _ if promoted => FactoryActor::Unknown,
+                        author => author,
+                    };
                     m.from_owner = instructs;
                     let idle = matches!(agent.status, AgentStatus::Finished | AgentStatus::Fresh)
                         && !served.contains(&m.agent);
@@ -179,7 +188,7 @@ impl Daemon {
             if let Err(e) = typed {
                 tracing::warn!(agent = %id.0, error = %e, "channel delivery failed");
             } else {
-                self.note_prompt(&id, kind, written_by);
+                self.note_channel_prompt(&id, kind, written_by, hub_url, &m.event);
             }
         }
     }

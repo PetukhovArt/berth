@@ -7,7 +7,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::actions::{FactoryAction, FactoryActionKind, FactoryActor, ACTION};
+use super::actions::{recorded_since, FactoryAction, FactoryActionKind, FactoryActor, ACTION};
 use super::{outcomes, RoleSample};
 use crate::role_follow::{ROLE_ENDED, ROLE_STARTED};
 use crate::work_items::{self, ANSWERED, MOVED, REPORTED, ROLE_FAILED, RUN_STARTED};
@@ -110,6 +110,11 @@ fn intakes(db: &Connection, viewer: &str) -> Result<Vec<Intake>> {
     Ok(found)
 }
 
+pub(super) fn intake_runs(db: &Connection, owner: &str, key: &str) -> Result<Vec<String>> {
+    let of_key = intakes(db, owner)?.into_iter().filter(|i| i.key == key);
+    Ok(of_key.map(|i| i.run).collect())
+}
+
 fn entries(db: &Connection, intake: &Intake) -> Result<Vec<Entry>> {
     let mut st = db.prepare_cached(
         "SELECT n, kind, from_state, to_state, run, detail FROM work_item_log
@@ -181,7 +186,11 @@ fn actions(db: &Connection, key: &str) -> Result<Vec<(String, FactoryAction)>> {
         .collect())
 }
 
-fn interventions_gap(placed: &[&Placed], actions: &[FactoryAction]) -> Option<&'static str> {
+fn interventions_gap(
+    placed: &[&Placed],
+    actions: &[FactoryAction],
+    recorded_from_start: bool,
+) -> Option<&'static str> {
     let sessions = || placed.iter().flat_map(|p| &p.sessions);
     if sessions().any(|observed| *observed == Some(false))
         || actions
@@ -189,7 +198,8 @@ fn interventions_gap(placed: &[&Placed], actions: &[FactoryAction]) -> Option<&'
             .any(|a| a.kind == FactoryActionKind::Unobserved)
     {
         Some("session_unobservable")
-    } else if sessions().next().is_none()
+    } else if !recorded_from_start
+        || sessions().next().is_none()
         || sessions().any(Option::is_none)
         || placed.iter().any(|p| p.unsettled)
     {
@@ -274,15 +284,32 @@ fn seen_mode(log: &[Entry]) -> Option<&'static str> {
     }
 }
 
-fn rework(log: &[Entry]) -> Option<i64> {
+fn first_visit<'a>(visited: &mut Vec<&'a str>, state: &'a str) -> usize {
+    let seen = visited.iter().position(|known| *known == state);
+    seen.unwrap_or_else(|| {
+        visited.push(state);
+        visited.len() - 1
+    })
+}
+
+fn entered_a_state_again(log: &[Entry]) -> bool {
     let mut visited = BTreeSet::new();
-    let mut back = None;
-    for moved in log.iter().filter(|e| e.kind == MOVED) {
+    log.iter().filter(|e| e.kind == MOVED).any(|moved| {
         visited.extend(moved.from.as_deref());
-        let again = moved.to.as_deref().is_some_and(|to| !visited.insert(to));
-        *back.get_or_insert(0) += i64::from(again);
+        moved.to.as_deref().is_some_and(|to| !visited.insert(to))
+    })
+}
+
+fn rework(log: &[Entry]) -> Option<i64> {
+    let mut visited = Vec::new();
+    let mut returns = None;
+    for moved in log.iter().filter(|e| e.kind == MOVED) {
+        let left = moved.from.as_deref().map(|s| first_visit(&mut visited, s));
+        let entered = moved.to.as_deref().map(|s| first_visit(&mut visited, s));
+        let returned = matches!((left, entered), (Some(left), Some(entered)) if entered < left);
+        *returns.get_or_insert(0) += i64::from(returned);
     }
-    back
+    returns
 }
 
 fn failed_stages(results: &[&RoleSample]) -> Vec<FailedStage> {
@@ -349,6 +376,7 @@ fn delivery(
     intake: Intake,
     of_key: &[&RoleSample],
     placed: &HashMap<String, Placed>,
+    recorded_since: i64,
     merges_observed: bool,
 ) -> Result<Delivery> {
     let log = entries(db, &intake)?;
@@ -374,7 +402,7 @@ fn delivery(
     }
     let rework = rework(&log);
     let failed_stages = failed_stages(&results);
-    let sent_back = rework.is_some_and(|n| n > 0)
+    let sent_back = entered_a_state_again(&log)
         || !failed_stages.is_empty()
         || answers().any(|e| e.detail["approved"] == false)
         || runs.values().any(|r| r.returned);
@@ -403,11 +431,18 @@ fn delivery(
         .filter(|(run, _)| runs.contains_key(run.as_str()))
         .map(|(_, action)| action)
         .collect();
+    let by_owner = |a: &&FactoryAction| a.actor == FactoryActor::Owner;
+    owner_answers += actions
+        .iter()
+        .filter(by_owner)
+        .filter(|a| !a.unprompted())
+        .count() as i64;
     let recorded_interventions = actions
         .iter()
-        .filter(|a| a.unprompted() && a.actor == FactoryActor::Owner)
+        .filter(by_owner)
+        .filter(|a| a.unprompted())
         .count() as i64;
-    let interventions_gap = interventions_gap(&placed, &actions);
+    let interventions_gap = interventions_gap(&placed, &actions, intake.at >= recorded_since);
     Ok(Delivery {
         state: state.unwrap_or_else(|| WORK_ITEM_NEW.to_owned()),
         profile: started["profile"].as_str().map(str::to_owned),
@@ -456,13 +491,14 @@ pub(super) fn deliveries(
         by_key.entry(&sample.key).or_default().push(sample);
     }
     let placed = placed_by_run(db)?;
+    let since = recorded_since(db)?;
     let rows = found
         .into_iter()
         .map(|intake| {
             let of_key = by_key
                 .get(intake.key.as_str())
                 .map_or(&[][..], Vec::as_slice);
-            delivery(db, intake, of_key, &placed, merges_observed)
+            delivery(db, intake, of_key, &placed, since, merges_observed)
         })
         .collect::<Result<_>>()?;
     Ok((rows, truncated))

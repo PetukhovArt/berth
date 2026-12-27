@@ -5,7 +5,9 @@ use std::time::Duration;
 use anyhow::{bail, Result};
 use berth_core::{host_text, AgentId, ChannelEvent, EntryKind};
 use berth_hub::client::HubClient;
-use berth_hub::{Event, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST, KIND_SETTLED};
+use berth_hub::{
+    Event, FactoryActor, EVENT_TAG, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST, KIND_SETTLED,
+};
 use rusqlite::params;
 
 use crate::channel_requests::wake_event;
@@ -485,6 +487,7 @@ impl Daemon {
             tracing::warn!(agent = %p.agent.0, error = %e, "typing the answer from the channel failed");
             return;
         }
+        self.note_answer(&p.agent, FactoryActor::Owner);
         forget_pending(&self.store, key, &p.channel, p.seq);
         let content = format!("{} answered from the Channel", reply.by);
         publish_settled(hub, &p, &reply, &content).await;

@@ -8,6 +8,7 @@ use berth_core::watcher::{
     BoxFuture, Emitter, EventKind, MessageBody, MessengerMessage, Source, Watcher,
 };
 use berth_core::{AgentId, SessionRef};
+use berth_hub::FactoryActor;
 use serde_json::Value;
 
 use super::route::{self, Body, Candidate, Inbound, Route};
@@ -270,14 +271,23 @@ impl Daemon {
     async fn answer_option(self: &Arc<Self>, agent: &AgentId, option: u8) -> Result<()> {
         if self.is_acp_agent(agent) {
             return self
-                .answer_feedback(agent, FeedbackAnswer::Option(option), None)
+                .answer_feedback(
+                    agent,
+                    FeedbackAnswer::Option(option),
+                    None,
+                    FactoryActor::Owner,
+                )
                 .await;
         }
         let session = self
             .session(&SessionRef::Agent(agent.clone()))
             .context("the session is not running")?;
         let keys = (u16::from(option) + 1).to_string();
+        let asked = self.asks_a_question(agent);
         session.write_input(keys.as_bytes())?;
+        if asked {
+            self.note_answer(agent, FactoryActor::Owner);
+        }
         self.note_typed_into_agent(agent, keys.as_bytes());
         Ok(())
     }

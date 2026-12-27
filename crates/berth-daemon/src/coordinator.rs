@@ -235,9 +235,17 @@ impl Daemon {
         hub_key: &str,
         hub: &HubClient,
         key: &str,
+        work: &str,
         worktree: WorktreeId,
     ) -> Result<()> {
-        if !live(&self.store, Some(key), None)?.is_empty() {
+        let running = live(&self.store, Some(key), None)?;
+        for (agent, _, _) in &running {
+            self.store.conn().execute(
+                "UPDATE coordinators SET work = ?2 WHERE agent_id = ?1 AND hub_key = ?3",
+                params![agent.0, work, hub_key],
+            )?;
+        }
+        if !running.is_empty() {
             return Ok(());
         }
         let detail = hub.work_item(key).await?;
@@ -264,9 +272,10 @@ impl Daemon {
             bail!("the coordinator did not start as an Agent");
         };
         self.store.conn().execute(
-            "INSERT INTO coordinators (agent_id, hub_key, work_item, prompt, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![agent.0, hub_key, key, prompt, detail.item.updated_at],
+            "INSERT INTO coordinators
+               (agent_id, hub_key, work_item, prompt, updated_at, work, prompts_observed)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1)",
+            params![agent.0, hub_key, key, prompt, detail.item.updated_at, work],
         )?;
         self.broadcast_agent(&agent)
     }
@@ -305,6 +314,7 @@ impl Daemon {
     }
 
     pub(crate) async fn check_coordinators(self: &Arc<Self>, hub_key: &str, hub: &HubClient) {
+        self.note_unwatched_coordinators(hub_key);
         let coordinators = match live(&self.store, None, Some(hub_key)) {
             Ok(found) if !found.is_empty() => found,
             Ok(_) => return,

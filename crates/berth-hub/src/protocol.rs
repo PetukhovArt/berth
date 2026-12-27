@@ -17,7 +17,8 @@ pub const CAPABILITY_MACHINES: &str = "machines";
 pub const CAPABILITY_APPS: &str = "apps";
 pub const CAPABILITY_WORK_ITEMS: &str = "work_items";
 pub const CAPABILITY_BLUEPRINT_PROFILE: &str = "blueprint_profile";
-pub(crate) const CAPABILITIES: [&str; 12] = [
+pub const CAPABILITY_FACTORY_ACTIONS: &str = "factory_actions";
+pub(crate) const CAPABILITIES: [&str; 13] = [
     CAPABILITY_ORG,
     CAPABILITY_RULES,
     CAPABILITY_RULE_CANVAS,
@@ -30,6 +31,7 @@ pub(crate) const CAPABILITIES: [&str; 12] = [
     CAPABILITY_APPS,
     CAPABILITY_WORK_ITEMS,
     CAPABILITY_BLUEPRINT_PROFILE,
+    CAPABILITY_FACTORY_ACTIONS,
 ];
 pub(crate) const UNVERSIONED_BERTH: &str = "0.27 or older";
 const UNVERSIONED_HUB_PROTOCOL: u32 = 1;

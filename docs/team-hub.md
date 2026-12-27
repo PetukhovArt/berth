@@ -476,24 +476,37 @@ the evidence is incomplete, never 0. The matching `_gap` field holds the reason 
 - `first_pass` is known only for a verified merge. It is `true` when the Work Item never returned to
   a state it had already visited in that intake, no role reported `issues` or `blocked` and no card
   was rejected. A repeated placement is not a failed pass.
-- `interventions` counts actions that the owner started: messages, stops and rewinds. Answers to
-  questions and automatic retries are separate facts. `recorded_interventions` is the lower bound.
-- `interventions_gap` is `not_recorded` when a session began before this recording existed,
-  `session_unobservable` when keys were typed into a session's terminal, and `actor_unknown` when
-  Berth cannot tell who acted.
+- `rework` counts returns. A return is a move to a state that this intake first visited earlier than
+  the state it leaves. Moving forward again through known states does not count.
+- `interventions` counts actions that the owner started: messages, stops, rewinds, manual retries and
+  decisions on a Work Item. Answers to questions and automatic retries are separate facts. `recorded_interventions` is the lower bound.
+- `owner_answers` counts your answers to an Agent's questions and to approval cards.
+- `interventions_gap` is `not_recorded` when the intake or one of its sessions began before this
+  recording existed, `session_unobservable` when keys were typed into a session's terminal or
+  recorded actions were lost, and `actor_unknown` when Berth cannot tell who acted.
 
 Berth knows who acts from the connection that carries the action. The app counts as the owner, a
 `berth` command inside an Agent as that Agent, and the app's merge watcher as automatic. A message
-through a hub Channel or the Telegram bridge has a signed-in author. A `berth` command in your own
-shell does not say who runs it, and neither does an app or daemon older than protocol 118. Such an
-action makes `interventions` unknown. The machine queues each action until the hub takes it and never
-stores the message text. A queued message counts when it is sent to the queue, even if it is then
-removed.
+through a hub Channel or the Telegram bridge has a signed-in author. When you write in a Channel to
+an Agent on a teammate's Machine, the hub checks the author against its own copy of the message. A
+`berth` command in your own shell does not say who runs it, and neither does an app or daemon older
+than protocol 118. Such an action makes `interventions` unknown.
+
+The machine never stores the message text. It sends each action at once and keeps it until a hub that
+can record it takes it, so an older hub gets the waiting actions after its update. While your machine
+cannot reach the hub, its Factory panel shows the last data it read, with the time. Another device
+that still reaches a team hub sees the figures without the waiting actions until the machine is back.
+Above 100 waiting actions for one session, the machine replaces them with one that makes
+`interventions` unknown. An action that fits more than one intake makes each of them unknown.
+
+A message queued in a chat session counts when it enters the queue, even if it is then removed. A
+message queued for a terminal session stays in the app until its turn. It has no effect if you
+remove it first, and once sent it makes `interventions` unknown, like any keys typed there.
 
 Factory > Activity divides by every verified merge in the period. When one of them lacks full
 evidence, the interventions figure reads "at least" (recorded interventions over all merges) and
-first-time acceptance shows the range that the missing results allow. A line gives the number of
-merges with full evidence.
+first-time acceptance shows the range that the missing results allow. With no full evidence and
+nothing recorded, the figure is unknown. A line gives the number of merges with full evidence.
 
 For a dashboard of your own (Grafana, Metabase, a notebook), the hub writes a copy of the factory's
 data every minute, when something changed, to `<db>.factory.db` beside its database: `hub.db`

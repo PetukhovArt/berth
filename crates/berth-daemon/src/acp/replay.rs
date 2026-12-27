@@ -335,7 +335,7 @@ impl Run {
                     (None, None) => bail!("an answer needs an option or a form"),
                 };
                 self.daemon
-                    .answer_feedback(self.agent()?, answer, None)
+                    .answer_feedback(self.agent()?, answer, None, berth_hub::FactoryActor::Owner)
                     .await?
             }
             Call::SetOption { id, value } => {

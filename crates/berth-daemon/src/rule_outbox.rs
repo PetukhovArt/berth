@@ -12,6 +12,7 @@ use crate::rule_hubs::RuleHubs;
 use crate::store::Store;
 use crate::triggers::now_ms;
 
+const PAGE: i64 = 200;
 const KEPT_FOR_MS: i64 = 24 * 60 * 60 * 1000;
 
 type Turn = Arc<tokio::sync::Mutex<()>>;
@@ -175,34 +176,57 @@ pub(crate) fn forward(store: &Arc<Store>, event: &Event) {
 
 struct Queued {
     id: String,
+    queued_at: i64,
     event: RuleEvent,
     project: Option<String>,
 }
 
-fn queued(store: &Store, hub_key: &str) -> Result<Vec<Queued>> {
-    let conn = store.conn();
-    let expired = conn.execute(
+fn drop_expired(store: &Store) -> Result<()> {
+    let expired = store.conn().execute(
         "DELETE FROM rule_outbox WHERE queued_at < ?1 AND json_extract(event, '$.kind') <> ?2",
         params![now_ms() - KEPT_FOR_MS, berth_hub::FACTORY_ACTION_EVENT],
     )?;
     if expired > 0 {
         tracing::warn!(expired, "dropped Events the hub did not take for a day");
     }
+    Ok(())
+}
+
+fn next_page(
+    store: &Store,
+    hub_key: &str,
+    actions: bool,
+    after: &(i64, String),
+) -> Result<Vec<Queued>> {
+    let conn = store.conn();
     let mut st = conn.prepare(
-        "SELECT id, event, project FROM rule_outbox WHERE hub_key = ?1 ORDER BY queued_at, id",
+        "SELECT id, event, project, queued_at FROM rule_outbox
+         WHERE hub_key = ?1 AND (json_extract(event, '$.kind') = ?2) = ?3
+           AND (queued_at, id) > (?4, ?5)
+         ORDER BY queued_at, id LIMIT ?6",
     )?;
-    let rows = st.query_map([hub_key], |r| {
+    let from = params![
+        hub_key,
+        berth_hub::FACTORY_ACTION_EVENT,
+        actions,
+        after.0,
+        after.1,
+        PAGE
+    ];
+    let rows = st.query_map(from, |r| {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, String>(1)?,
             r.get::<_, Option<String>>(2)?,
+            r.get::<_, i64>(3)?,
         ))
     })?;
     let mut events = Vec::new();
     for row in rows {
-        let (id, event, project) = row?;
+        let (id, event, project, queued_at) = row?;
         events.push(Queued {
             id,
+            queued_at,
             event: serde_json::from_str(&event)?,
             project,
         });
@@ -210,27 +234,50 @@ fn queued(store: &Store, hub_key: &str) -> Result<Vec<Queued>> {
     Ok(events)
 }
 
+async fn send(store: &Store, hub_key: &str, hub: &HubClient, actions: bool) -> Result<()> {
+    let mut after = (i64::MIN, String::new());
+    loop {
+        let events = next_page(store, hub_key, actions, &after)?;
+        let Some(last) = events.last() else {
+            return Ok(());
+        };
+        after = (last.queued_at, last.id.clone());
+        for Queued {
+            id, event, project, ..
+        } in events
+        {
+            hub.rule_inbound_of(&event, project.as_deref()).await?;
+            store.conn().execute(
+                "DELETE FROM rule_outbox WHERE hub_key = ?1 AND id = ?2",
+                params![hub_key, id],
+            )?;
+        }
+    }
+}
+
+fn has_actions(store: &Store, hub_key: &str) -> Result<bool> {
+    Ok(store.conn().query_row(
+        "SELECT EXISTS(SELECT 1 FROM rule_outbox
+           WHERE hub_key = ?1 AND json_extract(event, '$.kind') = ?2)",
+        params![hub_key, berth_hub::FACTORY_ACTION_EVENT],
+        |r| r.get(0),
+    )?)
+}
+
+async fn send_all(store: &Store, hub_key: &str, hub: &HubClient) -> Result<()> {
+    drop_expired(store)?;
+    send(store, hub_key, hub, false).await?;
+    if has_actions(store, hub_key)? && hub.takes_factory_actions().await? {
+        send(store, hub_key, hub, true).await?;
+    }
+    Ok(())
+}
+
 pub(crate) async fn flush(store: &Store, hub_key: &str, hub: &HubClient) {
     let turn = turn_of(hub_key);
     let _one = turn.lock().await;
-    let events = match queued(store, hub_key) {
-        Ok(events) => events,
-        Err(e) => {
-            tracing::warn!(error = %e, "reading the Events queued for rules failed");
-            return;
-        }
-    };
-    for Queued { id, event, project } in events {
-        if let Err(e) = hub.rule_inbound_of(&event, project.as_deref()).await {
-            tracing::debug!(id = %id, hub = hub_key, error = %e, "the hub did not take an Event yet");
-            return;
-        }
-        if let Err(e) = store.conn().execute(
-            "DELETE FROM rule_outbox WHERE hub_key = ?1 AND id = ?2",
-            params![hub_key, id],
-        ) {
-            tracing::warn!(id = %id, error = %e, "forgetting a delivered Event failed");
-        }
+    if let Err(e) = send_all(store, hub_key, hub).await {
+        tracing::debug!(hub = hub_key, error = %e, "the hub did not take the queued Events yet");
     }
 }
 

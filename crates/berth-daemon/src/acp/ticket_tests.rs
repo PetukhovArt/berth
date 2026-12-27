@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use berth_core::acp::QueueId;
+use berth_core::acp::{FeedbackAnswer, QueueId};
 use berth_core::blueprint;
 use berth_core::codec::{read_frame, write_frame};
 use berth_core::rules::filter::RuleEvent;
@@ -12,8 +12,9 @@ use berth_core::{
     SCOPED_CHANNEL_PROTOCOL_VERSION,
 };
 use berth_hub::client::HubClient;
-use berth_hub::{MachineRegistration, WorkDone};
+use berth_hub::{MachineRegistration, Requester, WorkDone};
 use serde_json::{json, Value};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::mock::mock_agent_args;
 use super::providers::AcpProvider;
@@ -137,17 +138,22 @@ async fn place(hub: &HubClient) -> String {
 
 impl Ticket {
     async fn new() -> Self {
+        Self::with_agent_that(&[]).await
+    }
+
+    async fn with_agent_that(acts: &[Value]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let (_served, hub) = crate::hub_rules::tests::test_hub(dir.path(), "embedded").await;
         let work = place(&hub).await;
         let (daemon, worktree, _) = daemon_in(dir.path()).await.unwrap();
         let script = dir.path().join("agent.json");
-        let steps = json!([
-            {"expect": "initialize", "result": {"protocolVersion": 1, "agentCapabilities": {}}},
-            {"expect": "session/new", "result": {"sessionId": "mock-1"}},
-            {"expect": "never"}
-        ]);
-        std::fs::write(&script, steps.to_string()).unwrap();
+        let mut steps = vec![
+            json!({"expect": "initialize", "result": {"protocolVersion": 1, "agentCapabilities": {}}}),
+            json!({"expect": "session/new", "result": {"sessionId": "mock-1"}}),
+        ];
+        steps.extend_from_slice(acts);
+        steps.push(json!({"expect": "never"}));
+        std::fs::write(&script, json!(steps).to_string()).unwrap();
         let provider = AcpProvider {
             id: "mock".into(),
             name: "Mock".into(),
@@ -187,6 +193,31 @@ impl Ticket {
             agent,
             work,
         }
+    }
+
+    fn in_a_single_session(&self) {
+        let conn = self.daemon.store.conn();
+        conn.execute("DELETE FROM agent_roles", []).unwrap();
+        drop(conn);
+        let requester = Requester {
+            member: "ann".into(),
+            name: "ann".into(),
+        };
+        crate::machine_work::remember_placement(
+            &self.daemon.store,
+            &self.agent,
+            HUB,
+            &self.work,
+            &requester,
+            berth_core::machines::Isolation::Host,
+        )
+        .unwrap();
+    }
+
+    fn unsent(&self) -> i64 {
+        let conn = self.daemon.store.conn();
+        conn.query_row("SELECT COUNT(*) FROM rule_outbox", [], |r| r.get(0))
+            .unwrap()
     }
 
     async fn delivery(&self) -> Value {
@@ -312,4 +343,201 @@ impl Ticket {
         let state = self.daemon.acp_session(&self.agent);
         state.queue.iter().map(|queued| queued.id.0).collect()
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_prompt_to_a_single_session_and_to_the_one_that_takes_over_is_counted() {
+    let ticket = Ticket::new().await;
+    ticket.in_a_single_session();
+    let mut app = Client::connect(&ticket.daemon, PROTOCOL_VERSION, Some(Origin::Owner)).await;
+    app.prompt(&ticket.agent, "use the blue one").await;
+    let next = AgentId("next".into());
+    let lead = ticket.daemon.store.get_agent(&ticket.agent).unwrap();
+    let worktree = lead.unwrap().worktree_id.0;
+    crate::registry::tests::seed_agent(&ticket.daemon, "next", &worktree, None);
+    ticket
+        .daemon
+        .store
+        .set_routed_from(&next, &ticket.agent)
+        .unwrap();
+    let by = berth_hub::FactoryActor::Owner;
+    let kind = ticket.daemon.prompt_kind(&next);
+    ticket.daemon.note_prompt(&next, kind, by);
+    assert_eq!(ticket.noted().await, pairs(&[("message", "owner"); 2]));
+    let delivery = ticket.delivery().await;
+    assert_eq!(delivery["interventions"], 2, "{delivery}");
+
+    ticket.daemon.note_raw_keys(&next, b"h", by);
+    let delivery = ticket.delivery().await;
+    assert_eq!(delivery["interventions_gap"], "session_unobservable");
+}
+
+async fn hub_without_actions() -> HubClient {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let version = json!({"protocol": berth_hub::HUB_PROTOCOL, "version": "0.1.0",
+        "accepts": [berth_hub::HUB_PROTOCOL], "capabilities": ["rules"]});
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut request = vec![0; 64 * 1024];
+            let read = stream.read(&mut request).await.unwrap_or(0);
+            let body = if request[..read].starts_with(b"GET /version") {
+                version.to_string()
+            } else {
+                json!({"taken": 0}).to_string()
+            };
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all((head + &body).as_bytes()).await;
+        }
+    });
+    HubClient::new(&url, "token").unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_action_waits_until_the_hub_can_record_it() {
+    let ticket = Ticket::new().await;
+    let mut app = Client::connect(&ticket.daemon, PROTOCOL_VERSION, Some(Origin::Owner)).await;
+    app.prompt(&ticket.agent, "use the blue one").await;
+    let other = RuleEvent {
+        id: "other".into(),
+        source: Source::new("tracker", ""),
+        at_ms: 1,
+        kind: "tracker.issue_edited".into(),
+        payload: json!({}),
+    };
+    crate::rule_outbox::queue(&ticket.daemon.store, &other).unwrap();
+    let older = hub_without_actions().await;
+    crate::rule_outbox::flush(&ticket.daemon.store, HUB, &older).await;
+    assert_eq!(ticket.unsent(), 1);
+    assert_eq!(ticket.delivery().await["interventions"], 1);
+    assert_eq!(ticket.unsent(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actions_dropped_from_a_full_outbox_make_the_figure_unknown() {
+    let ticket = Ticket::new().await;
+    let kind = ticket.daemon.prompt_kind(&ticket.agent);
+    for _ in 0..150 {
+        let by = berth_hub::FactoryActor::Owner;
+        ticket.daemon.note_prompt(&ticket.agent, kind, by);
+    }
+    assert!(ticket.unsent() <= 101, "{}", ticket.unsent());
+    let delivery = ticket.delivery().await;
+    assert_eq!(delivery["interventions"], Value::Null);
+    assert_eq!(delivery["interventions_gap"], "session_unobservable");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_channel_message_is_recorded_with_its_place_and_a_promoted_one_has_no_known_author() {
+    for promoted in [false, true] {
+        let ticket = Ticket::new().await;
+        let store = &ticket.daemon.store;
+        let agent = ticket.hub.register_agent(ticket.agent.as_str(), None);
+        let agent = agent.await.unwrap();
+        ticket.hub.create_channel("notes").await.unwrap();
+        let tags = [vec!["p".to_owned(), agent]];
+        let kind = berth_hub::KIND_MESSAGE;
+        let posted = ticket.hub.publish("notes", kind, "use blue", &tags, None);
+        let seq = posted.await.unwrap().seq;
+        let mut mentions = ticket.hub.mentions(0).await.unwrap();
+        if promoted {
+            mentions[0].from_owner = false;
+            mentions[0].event.author = "somebody".into();
+            mentions[0].event.seq += 1000;
+        }
+        crate::team_pending::promote(store, HUB, &mentions).unwrap();
+        ticket.daemon.deliver_pending(&ticket.hub, HUB, 5).await;
+        let want = if promoted { "unknown" } else { "owner" };
+        assert_eq!(ticket.noted().await, pairs(&[("message", want)]));
+        let log = ticket.hub.work_item(TICKET).await.unwrap().log;
+        let noted = log.iter().find(|e| e.kind == "action").unwrap();
+        let place = if promoted { seq + 1000 } else { seq };
+        assert_eq!(
+            noted.detail["message"],
+            json!({"channel":"notes","seq":place})
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_action_reaches_the_hub_without_waiting_for_the_next_poll() {
+    let ticket = Ticket::new().await;
+    let hub = ticket.hub.clone();
+    let hubs_of = Arc::new(move || crate::rule_hubs::RuleHubs {
+        embedded: Ok(hub.clone()),
+        team: None,
+    });
+    let sending = tokio::spawn(ticket.daemon.clone().send_factory_actions(hubs_of));
+    let mut app = Client::connect(&ticket.daemon, PROTOCOL_VERSION, Some(Origin::Owner)).await;
+    app.prompt(&ticket.agent, "use the blue one").await;
+    let sent = tokio::time::timeout(Duration::from_secs(4), async {
+        while ticket.unsent() > 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    sent.await.expect("the action was sent at once");
+    let log = ticket.hub.work_item(TICKET).await.unwrap().log;
+    assert_eq!(log.iter().filter(|e| e.kind == "action").count(), 1);
+    ticket.daemon.shutdown.cancel();
+    sending.await.unwrap();
+}
+
+async fn asked(ticket: &Ticket) -> FeedbackRequest {
+    for _ in 0..200 {
+        if let Some((_, request)) = ticket.daemon.feedback.all().into_iter().next() {
+            return request;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the agent asked nothing");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_in_the_question_form_is_recorded_once_and_a_permission_is_not_an_answer() {
+    let ask = |id: u32, method: &str, params: Value| json!({"send": {"jsonrpc": "2.0", "id": id, "method": method, "params": params}});
+    let ticket = Ticket::with_agent_that(&[
+        json!({"expect": "session/prompt"}),
+        ask(
+            100,
+            "elicitation/create",
+            json!({"mode": "form", "message": "Which colour?", "requestedSchema": {
+                "type": "object", "properties": {
+                    "colour": {"type": "string", "title": "Colour", "enum": ["red", "blue"]}}}}),
+        ),
+        json!({"await_response": true}),
+        ask(
+            101,
+            "session/request_permission",
+            json!({"toolCall": {"toolCallId": "t1", "title": "Edit"},
+                "options": [{"optionId": "yes", "name": "Allow", "kind": "allow_once"}]}),
+        ),
+        json!({"await_response": true}),
+    ])
+    .await;
+    let mut app = Client::connect(&ticket.daemon, PROTOCOL_VERSION, Some(Origin::Owner)).await;
+    app.prompt(&ticket.agent, "go on").await;
+    let answer = |answer, request: &FeedbackRequest| ClientRequest::AnswerFeedback {
+        req_id: 1,
+        agent: ticket.agent.clone(),
+        answer,
+        request_id: Some(request.request_id.clone()),
+    };
+    let question = asked(&ticket).await;
+    assert_eq!(question.kind, FeedbackKind::Question);
+    let form = [("colour".to_owned(), vec!["blue".to_owned()])].into();
+    app.ask(answer(FeedbackAnswer::Form(form), &question)).await;
+    let mut permission = asked(&ticket).await;
+    while permission.kind == FeedbackKind::Question {
+        permission = asked(&ticket).await;
+    }
+    app.ask(answer(FeedbackAnswer::Option(0), &permission))
+        .await;
+    let want = [("answer", "owner"), ("message", "owner")];
+    assert_eq!(ticket.noted().await, pairs(&want));
+    let delivery = ticket.delivery().await;
+    assert_eq!(delivery["owner_answers"], 1, "{delivery}");
+    assert_eq!(delivery["interventions"], 1, "{delivery}");
 }

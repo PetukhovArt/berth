@@ -792,6 +792,10 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE agent_roles ADD COLUMN prompts_observed INTEGER;
     ALTER TABLE coordinators ADD COLUMN prompts_observed INTEGER;
     ",
+    "
+    ALTER TABLE coordinators ADD COLUMN work TEXT;
+    ALTER TABLE agent_placements ADD COLUMN prompts_observed INTEGER;
+    ",
 ];
 
 pub struct Store {

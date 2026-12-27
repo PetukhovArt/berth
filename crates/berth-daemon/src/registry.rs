@@ -109,6 +109,7 @@ pub struct Daemon {
     /// task is the only writer; every request handler only reads.
     last_sample: Mutex<Option<MetricsSnapshot>>,
     pub(crate) acp: crate::acp::AcpSessions,
+    pub(crate) factory_action_queued: tokio::sync::Notify,
 }
 
 impl Daemon {
@@ -136,6 +137,7 @@ impl Daemon {
             spawn_gate: Mutex::new(()),
             last_sample: Mutex::new(None),
             acp: Default::default(),
+            factory_action_queued: Default::default(),
         })
     }
 
