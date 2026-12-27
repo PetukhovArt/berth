@@ -328,18 +328,19 @@ impl Source<'_> {
                 return Ok(None);
             }
         };
-        let Some(model) = measured.model else {
-            return Ok(None);
-        };
-        let id = measured.id;
-        let buckets = measured.usage.buckets();
+        let buckets = measured.buckets;
         if !buckets.positive() {
+            *partial |= measured.incomplete;
             return Ok(None);
         }
-        let Some(id) = id.filter(|id| valid_id(id) && linked && !model.trim().is_empty()) else {
+        let Some(id) = measured.id.filter(|id| valid_id(id) && linked) else {
             *partial = true;
             return Ok(None);
         };
+        let model = measured
+            .model
+            .as_deref()
+            .filter(|name| super::known_model(name));
         let at_ms = self.utc(timestamp.as_deref())?;
         let Some(at_ms) = at_ms else {
             *partial = true;
@@ -355,10 +356,10 @@ impl Source<'_> {
             Reading {
                 at_ms,
                 origin: digest("claude.message", &id),
-                model: Some(digest("model", &model)),
+                model: model.map(|name| digest("model", name)),
                 effort: None,
                 buckets,
-                partial: false,
+                partial: measured.incomplete || model.is_none(),
             },
         )))
     }

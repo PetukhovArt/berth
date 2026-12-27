@@ -207,6 +207,17 @@ pub(in crate::usage) fn codex(
             *partial = true;
             return Ok(None);
         };
+        if !buckets.positive() && diff.cache_write_input_tokens == 0 {
+            let bounds = previous
+                .and_then(|p| p.reasoning_output_tokens)
+                .map_or((0, saved.output_tokens), |r| (r, r));
+            if !endpoint.confirms(bounds, info.last_token_usage) {
+                *partial = true;
+            } else if previous.is_none() {
+                state.previous = Some(saved);
+            }
+            return Ok(None);
+        }
         let origin = digest(
             "codex.endpoint",
             &format!(
@@ -216,6 +227,7 @@ pub(in crate::usage) fn codex(
         );
         state.previous = Some(saved);
         if !buckets.positive() {
+            *partial = true;
             return Ok(None);
         }
         let exact = info.last_token_usage.is_some_and(|last| {

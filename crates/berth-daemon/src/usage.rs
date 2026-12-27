@@ -103,6 +103,15 @@ enum Evidence {
     Unidentified,
 }
 
+fn known_model(s: &str) -> bool {
+    !s.is_empty()
+        && s != "unknown"
+        && s.len() <= 128
+        && !s.starts_with("sk-")
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"-_.:/+@[]()".contains(&c))
+}
+
 impl Cursor {
     fn record(
         &mut self,
@@ -124,16 +133,8 @@ impl Cursor {
             self.missing = true;
             return;
         }
-        let model = model.filter(|s| {
-            !s.is_empty()
-                && s.len() <= 128
-                && !s.starts_with("sk-")
-                && s.bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"-_.:/+@[]()".contains(&c))
-        });
-        self.partial |= model.is_none()
-            || model.as_deref() == Some("unknown")
-            || reasoning.is_some_and(|tokens| tokens > amount.output);
+        let model = model.filter(|s| known_model(s));
+        self.partial |= model.is_none() || reasoning.is_some_and(|tokens| tokens > amount.output);
         let mut model = model.as_deref().unwrap_or("unknown");
         if self.total.by_model.len() >= 64 && !self.total.by_model.iter().any(|m| m.model == model)
         {

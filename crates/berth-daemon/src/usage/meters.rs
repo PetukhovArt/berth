@@ -448,11 +448,7 @@ pub(super) fn claude(cursor: &mut Cursor, line: &[u8]) {
         return;
     }
     match entry.measured() {
-        Ok(Some(Assistant { id, model, usage })) => usage.record(
-            cursor,
-            id.map_or(Evidence::Unidentified, Evidence::Message),
-            model,
-        ),
+        Ok(Some(assistant)) => assistant.record(cursor),
         Err(()) => cursor.missing = true,
         Ok(None) => {}
     }
@@ -488,7 +484,7 @@ fn present_count<'de, D: serde::Deserializer<'de>>(field: D) -> Result<Option<u6
 }
 
 #[derive(Deserialize)]
-pub(super) struct Usage {
+struct Usage {
     output_tokens_details: Option<OutputDetails>,
     #[serde(default, deserialize_with = "present_count")]
     input_tokens: Option<u64>,
@@ -512,7 +508,9 @@ struct CacheCreation {
 pub(super) struct Assistant {
     pub(super) id: Option<Box<str>>,
     pub(super) model: Option<String>,
-    pub(super) usage: Usage,
+    pub(super) buckets: UsageBuckets,
+    pub(super) incomplete: bool,
+    inconsistent: bool,
 }
 
 impl Entry {
@@ -527,11 +525,7 @@ impl Entry {
             return Ok(None);
         }
         match message.usage {
-            Some(Measurement::Data(usage)) => Ok(Some(Assistant {
-                id: message.id.filter(|id| !id.trim().is_empty()),
-                model: message.model,
-                usage,
-            })),
+            Some(Measurement::Data(usage)) => Ok(Some(usage.assistant(message.id, message.model))),
             Some(_) => Err(()),
             None => Ok(None),
         }
@@ -539,12 +533,12 @@ impl Entry {
 }
 
 impl Usage {
-    pub(super) fn buckets(&self) -> UsageBuckets {
+    fn assistant(self, id: Option<Box<str>>, model: Option<String>) -> Assistant {
         let (cache_write_5m, cache_write_1h) = match &self.cache_creation {
             Some(c) => (c.ephemeral_5m_input_tokens, c.ephemeral_1h_input_tokens),
             None => (self.cache_creation_input_tokens, None),
         };
-        UsageBuckets {
+        let buckets = UsageBuckets {
             input: self.input_tokens,
             output: self.output_tokens,
             cache_read: self.cache_read_input_tokens,
@@ -554,45 +548,51 @@ impl Usage {
                 .output_tokens_details
                 .as_ref()
                 .and_then(|d| d.thinking_tokens),
+        };
+        let inconsistent = self.cache_creation.is_some()
+            && self.cache_creation_input_tokens.is_some_and(|total| {
+                cache_write_5m.and_then(|m| m.checked_add(cache_write_1h?)) != Some(total)
+            });
+        let incomplete = inconsistent
+            || buckets.input.is_none()
+            || buckets.output.is_none()
+            || buckets.cache_read.is_none()
+            || buckets.cache_write_5m.is_none()
+            || (self.cache_creation.is_some() && buckets.cache_write_1h.is_none());
+        Assistant {
+            id: id.filter(|id| !id.trim().is_empty()),
+            model,
+            buckets,
+            incomplete,
+            inconsistent,
         }
     }
+}
 
-    fn record(self, cursor: &mut Cursor, evidence: Evidence, model: Option<String>) {
-        let buckets = self.buckets();
-        let write_5m = buckets.cache_write_5m;
-        let write_1h = if self.cache_creation.is_none() {
-            Some(0)
-        } else {
-            buckets.cache_write_1h
-        };
-        let counts = [
-            self.input_tokens,
-            self.output_tokens,
-            self.cache_read_input_tokens,
-            write_5m,
-            write_1h,
-        ];
-        let inconsistent = self
-            .cache_creation_input_tokens
-            .is_some_and(|total| write_5m.and_then(|m| m.checked_add(write_1h?)) != Some(total));
-        let [input, output, cache_read, cache_write_5m, cache_write_1h] =
-            counts.map(Option::unwrap_or_default);
+impl Assistant {
+    fn record(self, cursor: &mut Cursor) {
+        let buckets = self.buckets;
         let amount = ModelTokens {
             model: String::new(),
-            input,
-            output,
-            cache_read,
-            cache_write_5m,
-            cache_write_1h,
+            input: buckets.input.unwrap_or_default(),
+            output: buckets.output.unwrap_or_default(),
+            cache_read: buckets.cache_read.unwrap_or_default(),
+            cache_write_5m: buckets.cache_write_5m.unwrap_or_default(),
+            cache_write_1h: buckets.cache_write_1h.unwrap_or_default(),
         };
-        if inconsistent || counts.contains(&None) {
+        if self.incomplete {
             if amount == ModelTokens::default() {
                 cursor.missing = true;
                 return;
             }
-            cursor.missing |= inconsistent;
-            cursor.omitted |= !inconsistent;
+            cursor.missing |= self.inconsistent;
+            cursor.omitted |= !self.inconsistent;
         }
-        cursor.record(evidence, model, amount, buckets.reasoning);
+        cursor.record(
+            self.id.map_or(Evidence::Unidentified, Evidence::Message),
+            self.model,
+            amount,
+            buckets.reasoning,
+        );
     }
 }
