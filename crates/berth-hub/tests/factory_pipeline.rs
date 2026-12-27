@@ -1066,6 +1066,62 @@ async fn factory_mixed_child_ids_keep_retries_separate() {
 }
 
 #[tokio::test]
+async fn factory_anonymous_replay_of_a_retry_preserves_the_previous_outcome() {
+    use berth_hub::RolePhase::*;
+    let a = "a".repeat(32);
+    let b = "b".repeat(32);
+    for (first, retry, outcome, status, state) in [
+        (None, None, "missing", "done", "spec"),
+        (
+            Some(a.as_str()),
+            Some(b.as_str()),
+            "invalid",
+            "issues",
+            "triage",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut f, work) = single_session(dir.path(), "closed").await;
+        let start = triage(&work, Started, None);
+        let invalid = first.map(|_| json!({"status":"invalid"}));
+        let incomplete = triage(&work, Ended, invalid);
+        let exit = (status == "done").then_some("spec");
+        let report = triage(&work, Ended, Some(json!({"status":status,"exit":exit})));
+        for (signal, child) in [
+            (&start, first),
+            (&incomplete, first),
+            (&start, retry),
+            (&report, retry),
+        ] {
+            f.ann.subagent_signal(signal, child).await.unwrap();
+        }
+        let before = f.ann.work_item(KEY).await.unwrap();
+        assert_eq!(before.item.state, state);
+        f.ann.role_signal(&report).await.unwrap();
+        f.restart().await;
+        let copy = rusqlite::Connection::open_with_flags(
+            dir.path().join("hub.factory.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let count: i64 = copy
+            .query_row(
+                "SELECT COUNT(*) FROM role_runs WHERE work=?1 AND stage_state='triage' AND
+                 ((attempt=1 AND subagent IS ?2 AND outcome=?3 AND status IS NULL)
+                  OR (attempt=2 AND subagent IS ?4 AND status=?5))",
+                rusqlite::params![work, first, outcome, retry, status],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 2, "{outcome} then {status}");
+        assert_eq!(
+            f.ann.work_item(KEY).await.unwrap().log.len(),
+            before.log.len()
+        );
+    }
+}
+
+#[tokio::test]
 async fn factory_mixed_child_ids_correct_one_attempt_across_restart() {
     use berth_hub::RolePhase::*;
     let child = "c".repeat(32);
