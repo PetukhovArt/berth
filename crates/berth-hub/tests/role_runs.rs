@@ -112,6 +112,115 @@ async fn done(ann: &HubClient, work: &QueuedWork, report: Option<serde_json::Val
     .unwrap();
 }
 
+async fn start_panel(ann: &HubClient, project: &str) -> Vec<QueuedWork> {
+    ann.publish_rule(&json!({
+        "v": 1, "name": "triage",
+        "trigger": {"on":"app.called","work_item":"{{payload.key}}"},
+        "reaction": {"steps":[
+            {"transition":{"from":"new","to":"reviewing"}},
+            {"run_agent":{
+                "id":"panel","project":project,"prompt":"Review only",
+                "role":"jig:review-runner","stage":"panel",
+                "collector":{"field":"verdict","pass":"clean","revise":"act-on","findings":"actOn","optional":"consider"},
+                "reviewers":[
+                    {"role":"jig:review-runner","harness":"codex"},
+                    {"role":"jig:lite-reviewer","harness":"claude"},
+                    {"role":"jig:review-runner","harness":"grok"}
+                ],
+                "fallback":{"harness":"codex","model":"spare"}
+            }},
+            {"if":{"cond":{"eq":["steps.panel.report.verdict","act-on"]},"then":[
+                {"transition":{"from":"reviewing","to":"fix"}}
+            ]}}
+        ]}
+    })).await.unwrap();
+    ann.publish_rule(&json!({
+        "v": 1, "name": "fix",
+        "trigger": {
+            "on": "work_item.entered", "work_item": "{{payload.work_item}}",
+            "filter": {"eq":["payload.to","fix"]}
+        },
+        "reaction": {"steps":[
+            {"run_agent":{"project":project,"role":"jig:fixer","prompt":"Fix {{payload.reports.panel.text}}"}}
+        ]}
+    })).await.unwrap();
+    ann.rule_inbound(&about("panel", "R-1")).await.unwrap();
+    reviewers(ann).await
+}
+
+async fn reviewers(ann: &HubClient) -> Vec<QueuedWork> {
+    let mut ids = Vec::new();
+    let mut jobs = Vec::new();
+    for _ in 0..3 {
+        let job = next_work(ann, &ids).await;
+        ids.push(job.id.clone());
+        jobs.push(job);
+    }
+    jobs.sort_by_key(|job| role_of(job).0.stage);
+    assert_ne!(role_of(&jobs[0]).0.stage, role_of(&jobs[1]).0.stage);
+    jobs
+}
+
+#[tokio::test]
+async fn a_failed_collection_retries_the_panel_after_a_transition() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ann, project) = setup(dir.path()).await;
+    let jobs = start_panel(&ann, &project).await;
+    for job in &jobs {
+        done(
+            &ann,
+            job,
+            Some(json!({"status":"done","verdict":"unknown"})),
+        )
+        .await;
+    }
+    ann.retry_work_item("R-1").await.unwrap();
+    let retried = reviewers(&ann).await;
+    for (old, new) in jobs.iter().zip(&retried) {
+        assert_ne!(old.id, new.id, "the daemon caches reports by work id");
+    }
+    let clean = json!({"status":"done","verdict":"clean"});
+    for job in &retried[1..] {
+        done(&ann, job, Some(clean.clone())).await;
+    }
+    let mut ids = retried.iter().map(|job| job.id.clone()).collect::<Vec<_>>();
+    done(&ann, &retried[0], None).await;
+    let second = next_work(&ann, &ids).await;
+    ids.push(second.id.clone());
+    done(&ann, &second, None).await;
+    let third = next_work(&ann, &ids).await;
+    done(&ann, &third, Some(clean)).await;
+    assert!(ann.work_item("R-1").await.unwrap().item.live_run.is_none());
+}
+
+#[tokio::test]
+async fn parallel_reviews_wait_for_all_reports_and_feed_one_deduplicated_findings_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ann, project) = setup(dir.path()).await;
+    let jobs = start_panel(&ann, &project).await;
+    let mut ids = jobs.iter().map(|job| job.id.clone()).collect::<Vec<_>>();
+    let findings = json!({"status":"done","verdict":"act-on","actOn":["wrong state"]});
+    done(&ann, &jobs[2], Some(findings.clone())).await;
+    done(&ann, &jobs[0], Some(findings)).await;
+    assert_eq!(ann.machine_work(MACHINE).await.unwrap().len(), 1);
+    done(&ann, &jobs[1], None).await;
+    let retry = next_work(&ann, &ids).await;
+    ids.push(retry.id.clone());
+    assert!(
+        matches!(&retry.work, MachineWork::StartAgent {model:Some(model), ..} if model == "spare")
+    );
+    done(
+        &ann,
+        &retry,
+        Some(json!({"status":"done","verdict":"clean","actOn":[]})),
+    )
+    .await;
+    let fixer = next_work(&ann, &ids).await;
+    assert_eq!(role_of(&fixer).0.role, "jig:fixer");
+    let prompt = role_of(&fixer).1;
+    assert_eq!(prompt.matches("wrong state").count(), 1, "{prompt}");
+}
+
 #[tokio::test]
 async fn a_role_run_waits_for_its_report_retries_twice_and_resumes_its_stage() {
     let dir = tempfile::tempdir().unwrap();

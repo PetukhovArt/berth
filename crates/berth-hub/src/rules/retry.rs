@@ -102,21 +102,26 @@ impl Store {
             [run],
             |r| r.get(0),
         )?;
-        let Some(InputKind::StepFailed { step, .. }) = serde_json::from_str::<Input>(&last)
+        let receipt = serde_json::from_str::<Input>(&last)
             .ok()
-            .map(|input| input.kind)
-        else {
-            bail!("run {run} did not end on a failed step; send its Event again");
+            .map(|input| input.kind);
+        let invalid = || anyhow!("run {run} did not end on a failed step; send its Event again");
+        let (step, failed) = match receipt {
+            Some(InputKind::StepDone { step, .. }) => (step, false),
+            Some(InputKind::StepFailed { step, .. }) => (step, true),
+            _ => return Err(invalid()),
         };
-        self.db.execute(
-            "DELETE FROM machine_work WHERE run = ?1 AND step = ?2",
-            params![run, step],
-        )?;
+        let step = match step.split_once(".reviewer.") {
+            Some((parent, _)) => parent.to_owned(),
+            None if failed => step,
+            None => return Err(invalid()),
+        };
         state.finished = None;
         state.pending = Some(Pending {
             step,
             awaiting: Awaiting::Result,
             due_at_ms: None,
+            reviews: Default::default(),
         });
         self.db.execute(
             "UPDATE rule_runs SET status = ?2, reason = NULL, state = ?3, updated_at = ?4

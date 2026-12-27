@@ -3,14 +3,20 @@ import { hasBackend, invoke } from '../../../bridge';
 import { parseCanvases, type CanvasRule } from '../../../entities/rule';
 import { call, describeError, onRulesChanged, useBerth } from '../../../entities/session';
 import { t } from '../../../shared/lib/i18n/i18n';
-import type { Blueprint } from './blueprint';
+import type { Blueprint, Exit } from './blueprint';
 
-type Role = { state: string; role: string; exits?: { to?: string; rounds?: number; when?: { in?: string[] } }[] };
-type Coordinator = { project: string; harness?: string; model?: string; effort?: string; base?: string; follow_roles?: { roles: Role[] } };
+export const selectedProject = ref('');
+
+type Role = { state: string; role: string; exits?: Exit[]; from_gates?: string[] };
+type Coordinator = { project: string; harness?: string; model?: string; effort?: string; base?: string; follow_roles?: { states: string[]; roles: Role[] } };
 type Source = { workspace: string; tracker: string; forge?: string; revision: string };
+type IntakeStep = {
+  run_agent?: Coordinator & { semaphores?: string[] };
+  if?: { then?: IntakeStep[]; else?: IntakeStep[] };
+};
 type IntakeAst = {
   trigger?: { on?: string; source?: { blueprint?: Source } };
-  reaction?: { steps?: { run_agent?: Coordinator }[] };
+  reaction?: { steps?: IntakeStep[] };
 };
 type Intake = { rule: CanvasRule; source: Source; coordinator: Coordinator };
 type Mirror = { labels?: boolean; comments?: boolean };
@@ -57,6 +63,7 @@ export type FactoryProjectConfig = {
 };
 
 export type FactoryRow = {
+  repo: string;
   projectVersion: string;
   id: string;
   name: string;
@@ -81,18 +88,38 @@ type CompiledFactoryProject = {
   blueprintPath: string;
 };
 
-function readIntake(rule: CanvasRule): Intake | undefined {
+function readIntake(rule: CanvasRule, stages: Map<string, Coordinator>): Intake | undefined {
   const ast = rule.ast as IntakeAst | null;
   if (ast?.trigger?.on !== 'tracker.issue_taken') return;
   const source = ast.trigger.source?.blueprint;
-  const coordinator = ast.reaction?.steps?.find(step => step.run_agent)?.run_agent;
-  if (!source?.workspace || !source.revision || !source.tracker || !coordinator?.project) return;
+  if (!source?.workspace || !source.revision || !source.tracker) return;
+  const coordinator = ast.reaction?.steps?.find(step => step.run_agent)?.run_agent ?? stages.get(source.revision);
+  if (!coordinator?.project) return;
   return { rule, source, coordinator };
 }
 
 function ruleBlueprint(rule: CanvasRule): Source | undefined {
   const ast = rule.ast as IntakeAst | null;
   return ast?.trigger?.source?.blueprint;
+}
+
+function installedSemaphores(rules: CanvasRule[], revision: string, project: string) {
+  const names = new Set<string>();
+  function collect(steps?: IntakeStep[]) {
+    for (const step of steps ?? []) {
+      if (step.run_agent?.project === project) {
+        for (const name of step.run_agent.semaphores ?? []) names.add(name);
+      }
+      if (step.if) {
+        collect(step.if.then);
+        collect(step.if.else);
+      }
+    }
+  }
+  for (const rule of rules) {
+    if (ruleBlueprint(rule)?.revision === revision) collect((rule.ast as IntakeAst).reaction?.steps);
+  }
+  return [...names];
 }
 
 export function formatTrackerRef(ref: TrackerRef | null | undefined): string {
@@ -115,7 +142,15 @@ async function hub(request: Parameters<typeof call>[0]) {
 async function loadIntakes(projectWorkspaces: string[], repos: Record<string, string>) {
   const canvas = parseCanvases(await hub({ ListRuleCanvas: { workspace: null } }))?.personal;
   if (!canvas) throw new Error(t('factory.control.unavailable'));
-  const entries = canvas.rules.flatMap(rule => readIntake(rule) ?? []);
+  const stages = new Map<string, Coordinator>();
+  for (const rule of canvas.rules) {
+    const ast = rule.ast as IntakeAst | null;
+    const source = ast?.trigger?.source?.blueprint;
+    if (!source || ast?.trigger?.on !== 'work_item.entered') continue;
+    const agent = ast.reaction?.steps?.find(step => step.run_agent)?.run_agent;
+    if (agent?.project) stages.set(source.revision, { project: agent.project, base: agent.base });
+  }
+  const entries = canvas.rules.flatMap(rule => readIntake(rule, stages) ?? []);
   const pendingRules = canvas.rules.filter(rule => rule.waiting !== null || rule.status === 'pending');
   const legacy = canvas.rules.some(rule => {
     const ast = rule.ast as IntakeAst | null;
@@ -135,6 +170,11 @@ async function loadIntakes(projectWorkspaces: string[], repos: Record<string, st
   if (hasBackend) {
     try {
       setup = await invoke<FactorySetupInfo>('factory_setup_read', { repos });
+      setup.blueprints = setup.blueprints.filter(({ blueprint }) => blueprint.stages.every(stage => {
+        const panel = stage['x-berth']?.reviewers;
+        return panel === undefined || (Array.isArray(panel) && panel.length >= 2 && panel.length <= 3 &&
+          panel.every(reviewer => typeof reviewer?.role === 'string' && typeof reviewer?.harness === 'string'));
+      }));
     } catch {
       setup = { profiles: {}, blueprints: [], detectedTrackers: {} };
     }
@@ -175,9 +215,11 @@ export function useIntakes() {
         else if (binding?.tracker.project !== entry.source.tracker) problem = t('factory.control.binding');
         else if (!['live', 'disabled'].includes(entry.rule.status)) problem = t('factory.control.pending');
       }
-      const profile = (snapshot?.setup.profiles[project.name] ?? (entry?.coordinator.follow_roles?.roles.some(role => role.state === 'lite_plan') ? 'lite' : 'full')) === 'lite' ? 'lite' as const : 'full' as const;
+      const installed = entry && snapshot?.setup.blueprints.find(bp => bp.snapshot && bp.revision === entry.source.revision);
+      const profile = (snapshot?.setup.profiles[project.name] ?? installed?.profile ?? (entry?.coordinator.follow_roles?.roles.some(role => role.state === 'lite_plan') ? 'lite' : 'full')) === 'lite' ? 'lite' as const : 'full' as const;
       return {
         id: project.id,
+        repo: project.repo_path,
         projectVersion: JSON.stringify([project.workspace_id, project.name, profile, ownBinding ?? binding]),
         name: project.name,
         workspaceId: project.workspace_id,
@@ -282,6 +324,9 @@ export function useIntakes() {
           profile: config.profile,
           blueprintPath: config.blueprintPath.trim() || null,
           blueprint: config.blueprint,
+          revision: config.revision,
+          installedSemaphores: config.revision ? installedSemaphores(existingSnapshot.rules, config.revision, target.name) : undefined,
+          allowSkip: config.blueprint?.['x-berth']?.allow_skip === true,
           harness: config.harness,
           model: config.model.trim() || null,
           effort: config.effort.trim() || null,

@@ -81,6 +81,7 @@ enum Started {
 struct Compiler<'a> {
     blueprint: &'a Blueprint,
     runner: &'a Runner,
+    worktree_machine: Option<&'a str>,
     problems: Vec<Problem>,
 }
 
@@ -114,10 +115,11 @@ fn trigger_of(on: EventOn) -> (&'static str, &'static str) {
     }
 }
 
-fn mr_body(worktree: &str) -> String {
+fn mr_body(worktree: &str, verification: &str) -> String {
     let report = format!("payload.reports.{}.report", berth_name(worktree));
+    let verify = format!("payload.reports.{}.report", berth_name(verification));
     format!(
-        "{{{{{report}.summary}}}}\n\nRisk: {{{{{report}.risk.level}}}}. {{{{{report}.risk.why}}}}\nVerification: {{{{payload.reports.verify.report.verdict}}}}\nNot checked: {{{{payload.reports.verify.report.notChecked}}}}\n\nCloses {KEY}"
+        "{{{{{report}.summary}}}}\n\nRisk: {{{{{report}.risk.level}}}}. {{{{{report}.risk.why}}}}\nVerification: {{{{{verify}.verdict}}}}\nNot checked: {{{{{verify}.notChecked}}}}\n\nCloses {KEY}"
     )
 }
 
@@ -131,11 +133,27 @@ impl Compiler<'_> {
             .collect()
     }
 
-    fn worktree_shown(&self, gate: &super::Gate) -> Option<String> {
-        gate.shows
+    fn delivery_source(&self, gate: &super::Gate) -> Option<String> {
+        let rejected = self
+            .blueprint
+            .stages
             .iter()
-            .filter_map(|s| self.stage(s))
-            .find(|s| Self::worktree(s))
+            .find(|stage| stage.state.as_ref() == Some(&gate.reject));
+        let authors = gate.shows.iter().filter_map(|id| {
+            let collector = self.stage(id)?.extensions.get("x-collector")?;
+            self.stage(collector.get("independent_of")?.as_str()?)
+        });
+        rejected
+            .into_iter()
+            .chain(authors)
+            .find(|s| {
+                Self::worktree(s)
+                    && !s.extensions.contains_key("x-collector")
+                    && !s
+                        .extensions
+                        .get("x-berth")
+                        .is_some_and(|hints| hints.get("reviewers").is_some())
+            })
             .map(|s| s.id.clone())
     }
 
@@ -144,19 +162,16 @@ impl Compiler<'_> {
             return None;
         }
         let states = self.mr_states();
-        let first = self
-            .blueprint
-            .gates
-            .iter()
-            .find(|g| states.contains(g.state.as_str()) && self.worktree_shown(g).is_some())?;
         if !states.contains(gate.state.as_str()) {
             return None;
         }
-        if first.state != gate.state {
+        if self.blueprint.gates.iter().any(|previous| {
+            previous.approve == gate.state && states.contains(previous.state.as_str())
+        }) {
             return Some(TeamGate::TeamMerges);
         }
         Some(TeamGate::HandBack {
-            worktree: self.worktree_shown(gate)?,
+            worktree: self.delivery_source(gate)?,
         })
     }
 
@@ -186,11 +201,24 @@ impl Compiler<'_> {
     }
 
     fn brief(&self, stage: &Stage, started: Started) -> String {
+        let panel = stage
+            .extensions
+            .get("x-berth")
+            .is_some_and(|hints| hints.get("reviewers").is_some());
         let mut lines = vec![format!(
             "You are the {} stage of the {} for {KEY}.",
             stage.id, self.blueprint.name
         )];
         lines.extend(stage.description.clone());
+        if panel {
+            let report = json!(stage.report)
+                .to_string()
+                .replace("{{", r"\u007b\u007b");
+            let collector = json!(stage.extensions.get("x-collector"))
+                .to_string()
+                .replace("{{", r"\u007b\u007b");
+            lines.push(format!("Independently review this worktree read-only. Do not edit, commit or push. Return STATUS and one JSON role report following the stage report {report} and collector contract {collector}."));
+        }
         let answer = match started {
             Started::Answered => "payload",
             _ => "payload.answer",
@@ -206,6 +234,7 @@ impl Compiler<'_> {
                 "decisions" => format!(
                     "Decisions the owner changed, if any: {{{{{answer}.overrides}}}}"
                 ),
+                "worktree" if panel => continue,
                 "worktree" => {
                     "Work in this worktree on its branch: commit there and do not push.".to_owned()
                 }
@@ -246,6 +275,31 @@ impl Compiler<'_> {
         if self.runner.team_review {
             step["base"] = json!(self.delivery_target());
         }
+        if let Some(hints) = hints {
+            if let Some(agent) = hints.get("agent") {
+                for key in ["harness", "model", "effort", "profile"] {
+                    if let Some(value) = agent.get(key) {
+                        step[key] = value.clone();
+                    }
+                }
+            }
+            for key in ["fallback", "reviewers"] {
+                if let Some(value) = hints.get(key) {
+                    step[key] = value.clone();
+                }
+            }
+            if hints.contains_key("reviewers") {
+                if let Some(mut collector) = stage
+                    .extensions
+                    .get("x-collector")
+                    .and_then(Value::as_object)
+                    .cloned()
+                {
+                    collector.remove("independent_of");
+                    step["collector"] = Value::Object(collector);
+                }
+            }
+        }
         let mut semaphores: Vec<String> = if Self::worktree(stage) {
             self.runner.semaphores.clone()
         } else {
@@ -264,7 +318,14 @@ impl Compiler<'_> {
         if !semaphores.is_empty() {
             step["semaphores"] = json!(semaphores);
         }
-        if Self::worktree(stage) {
+        let machine = if Self::worktree(stage) {
+            self.worktree_machine
+        } else {
+            hints.and_then(|m| m.get("machine")).and_then(Value::as_str)
+        };
+        if let Some(machine) = machine {
+            step["on"] = json!({ "machine": machine });
+        } else if Self::worktree(stage) {
             let pinned = stage
                 .inputs
                 .iter()
@@ -400,10 +461,17 @@ impl Compiler<'_> {
             return out;
         };
         if from == to {
+            self.problems.push(Problem {
+                path: at.to_vec(),
+                message: format!("a transition cannot enter its own state `{from}`: choose another state or stay"),
+            });
             return out;
         }
         match exit.rounds {
             Some(rounds) => {
+                let exhausted = exit
+                    .on_exhausted()
+                    .map_or(ask, |other| transition(from, other));
                 let moved = format!("payload.moves.{}.{}", berth_name(from), berth_name(to));
                 let cond = json!({ "any": [
                     { "not": { "exists": moved } },
@@ -412,7 +480,7 @@ impl Compiler<'_> {
                 out.push(json!({ "if": {
                     "cond": cond,
                     "then": [transition(from, to)],
-                    "else": [ask],
+                    "else": [exhausted],
                 } }));
             }
             None => out.push(transition(from, to)),
@@ -447,7 +515,7 @@ impl Compiler<'_> {
                 "to": self.delivery_target(),
                 "via": "open",
                 "title": format!("{KEY}: {{{{payload.reports.{}.report.commits.0.subject}}}}", berth_name(worktree)),
-                "body": mr_body(worktree),
+                "body": mr_body(worktree, last),
             } });
             vec![
                 open,
@@ -467,6 +535,9 @@ impl Compiler<'_> {
         } else {
             vec![json!({ "card": card })]
         };
+        if team.is_some() {
+            return entered;
+        }
         if let Some(when) = &gate.when {
             let stage = when.stage.as_deref().unwrap_or(last);
             let field = format!("{}.{}", report_of(stage), when.field);
@@ -475,9 +546,6 @@ impl Compiler<'_> {
                 "then": entered,
                 "else": [transition(&gate.state, &gate.approve)],
             } })];
-        }
-        if team.is_some() {
-            return entered;
         }
         match gate.skip.as_ref().filter(|_| self.runner.skip_gates) {
             Some(skip) => {
@@ -579,7 +647,17 @@ impl Compiler<'_> {
     }
 
     fn gate_rules(&mut self, out: &mut Vec<Value>) {
-        for gate in &self.blueprint.gates {
+        for (index, gate) in self.blueprint.gates.iter().enumerate() {
+            if self.runner.team_review
+                && self.mr_states().contains(gate.state.as_str())
+                && self.team_gate(gate).is_none()
+            {
+                self.problems.push(Problem {
+                    path: vec![Seg::Key("gates".into()), Seg::Index(index)],
+                    message: "team review needs a worktree author for delivery".into(),
+                });
+                continue;
+            }
             let state = berth_name(&gate.state);
             out.push(self.rule(
                 format!("gate {}", gate.state),
@@ -642,10 +720,7 @@ impl Compiler<'_> {
 
     fn answer_rules(&mut self, out: &mut Vec<Value>) {
         for stage in self.blueprint.stages.clone() {
-            let asks = stage
-                .exits
-                .iter()
-                .any(|e| e.ask == Some(true) || e.rounds.is_some());
+            let asks = stage.exits.iter().any(Exit::asks_owner);
             if !asks {
                 continue;
             }
@@ -704,8 +779,14 @@ impl Compiler<'_> {
             format!("The configured Berth project name is {project}. Use this exact name for project-scoped factory settings."),
             format!("The ticket: read it with its comments, berth tracker get {KEY}."),
         ];
-        if start == Some("triage") && self.stage("lite-plan").is_some() {
-            lines.push("When pinned to Lite, start at lite-plan instead of triage. Stay in the pinned profile.".to_owned());
+        if start == Some("triage") {
+            if let Some((profile, entry)) = self.blueprint.execution() {
+                lines.push(format!(
+                    "When pinned to {profile}, start at {entry}. Stay in the pinned profile."
+                ));
+            } else if self.stage("lite-plan").is_some() {
+                lines.push("When pinned to Lite, start at lite-plan instead of triage. Stay in the pinned profile.".to_owned());
+            }
         }
         if self.blueprint.stages.iter().any(|s| s.id == "examine") {
             lines.push(
@@ -914,11 +995,10 @@ pub(super) fn compile(blueprint: &Blueprint, runner: &Runner) -> Result<Vec<Rule
     let mut compiler = Compiler {
         blueprint,
         runner,
+        worktree_machine: None,
         problems: Vec::new(),
     };
-    if (blueprint.extensions.contains_key("x-coordinator") || runner.coordinator.is_some())
-        && compiler.session_mode() != SessionMode::Single
-    {
+    if runner.coordinator.is_some() && compiler.session_mode() != SessionMode::Single {
         return Err(vec![Problem {
             path: vec![Seg::Key("x-coordinator".to_owned())],
             message: "a coordinator requires a single-session blueprint".to_owned(),
@@ -928,6 +1008,42 @@ pub(super) fn compile(blueprint: &Blueprint, runner: &Runner) -> Result<Vec<Rule
     match compiler.session_mode() {
         SessionMode::Single => compiler.single_session_rules(&mut values),
         SessionMode::PerStage => {
+            for stage in &blueprint.stages {
+                let hints = stage.extensions.get("x-berth");
+                let machine = hints.and_then(|h| h.get("machine")).and_then(Value::as_str);
+                let sandbox = hints
+                    .and_then(|h| h.get("isolation"))
+                    .and_then(Value::as_str)
+                    .unwrap_or(&runner.isolation)
+                    == "sandbox";
+                if sandbox && (machine.is_some() || Compiler::worktree(stage)) {
+                    return Err(vec![Problem {
+                        path: compiler.stage_at(&stage.id),
+                        message: "a sandbox cannot use a named Machine or a shared worktree".into(),
+                    }]);
+                }
+                if Compiler::worktree(stage) {
+                    if let Some(name) = machine {
+                        if compiler
+                            .worktree_machine
+                            .replace(name)
+                            .is_some_and(|other| other != name)
+                        {
+                            return Err(vec![Problem {
+                                path: compiler.stage_at(&stage.id),
+                                message: "all stages sharing a worktree must use the same Machine"
+                                    .into(),
+                            }]);
+                        }
+                    }
+                }
+            }
+            if blueprint.gates.iter().any(|gate| gate.shows.is_empty()) {
+                return Err(vec![Problem {
+                    path: vec![Seg::Key("gates".to_owned())],
+                    message: "a per-stage gate requires a report".to_owned(),
+                }]);
+            }
             compiler.event_rules(&mut values);
             compiler.stage_rules(&mut values);
             compiler.gate_rules(&mut values);

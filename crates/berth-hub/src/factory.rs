@@ -6,7 +6,7 @@ use anyhow::Result;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::Json;
-use berth_core::TokenUsage;
+use berth_core::{ModelTokens, TokenUsage};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -27,6 +27,36 @@ pub struct FactoryItem {
     #[serde(flatten)]
     pub item: WorkItemView,
     pub owner_answers: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    #[serde(default)]
+    pub moves: BTreeMap<String, BTreeMap<String, i64>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assigned: Vec<Assignment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest: Option<LatestReport>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Assignment {
+    role: String,
+    harness: Option<String>,
+    model: Option<String>,
+    machine: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LatestReport {
+    role: String,
+    stage: Option<String>,
+    agent: Option<String>,
+    machine: Option<String>,
+    status: Option<String>,
+    tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_model: Option<Vec<ModelTokens>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -197,6 +227,10 @@ fn items(db: &Connection) -> Result<Vec<FactoryItem>> {
         .into_iter()
         .map(|item| FactoryItem {
             owner_answers: answers.get(&item.key).copied().unwrap_or(0),
+            revision: None,
+            moves: BTreeMap::new(),
+            assigned: Vec::new(),
+            latest: None,
             item,
         })
         .collect();
@@ -209,10 +243,74 @@ fn items(db: &Connection) -> Result<Vec<FactoryItem>> {
     Ok(items)
 }
 
+fn progress(db: &Connection, items: &mut [FactoryItem]) -> Result<()> {
+    let mut by_key: BTreeMap<_, _> = items.iter_mut().map(|f| (f.item.key.clone(), f)).collect();
+    let mut counts = db.prepare(
+        "SELECT key, from_state, to_state, COUNT(*) FROM work_item_log
+         WHERE kind = ?1 GROUP BY key, from_state, to_state",
+    )?;
+    let mut rows = counts.query([crate::work_items::MOVED])?;
+    while let Some(row) = rows.next()? {
+        if let Some(item) = by_key.get_mut(&row.get::<_, String>(0)?) {
+            item.moves
+                .entry(row.get(1)?)
+                .or_default()
+                .insert(row.get(2)?, row.get(3)?);
+        }
+    }
+
+    let mut current = db.prepare(
+        "SELECT w.key,
+           (SELECT json_extract(v.ast, '$.trigger.source.blueprint.revision')
+            FROM work_item_log l JOIN rule_runs r ON r.id = l.run
+            JOIN rule_versions v ON v.rule = r.rule AND v.version = r.version
+            WHERE l.key = w.key AND l.kind = 'run_started'
+              AND json_extract(v.ast, '$.trigger.on') IN ('tracker.issue_taken','forge.review_requested')
+              AND json_extract(v.ast, '$.trigger.source.blueprint.revision') IS NOT NULL
+            ORDER BY l.n DESC LIMIT 1),
+           (SELECT CASE WHEN l.kind != 'moved' THEN l.detail END FROM work_item_log l
+            WHERE l.key = w.key AND (l.kind IN ('reported', 'role_ended')
+              OR (l.kind = 'moved' AND l.from_state = 'closed'))
+            ORDER BY l.n DESC LIMIT 1)
+         FROM work_items w",
+    )?;
+    let mut rows = current.query([])?;
+    while let Some(row) = rows.next()? {
+        if let Some(item) = by_key.get_mut(&row.get::<_, String>(0)?) {
+            item.revision = row.get(1)?;
+            item.latest = row
+                .get::<_, Option<String>>(2)?
+                .and_then(|d| serde_json::from_str(&d).ok());
+        }
+    }
+
+    let mut placements = db.prepare(
+        "SELECT r.work_item, json_extract(m.payload, '$.role.role'),
+                json_extract(m.payload, '$.harness'), json_extract(m.payload, '$.model'), m.machine
+         FROM machine_work m JOIN rule_runs r ON r.id = m.run
+         WHERE r.status = 'live' AND r.work_item IS NOT NULL AND m.status = 'pending'
+           AND json_extract(m.payload, '$.role.role') IS NOT NULL ORDER BY m.created_at, m.id",
+    )?;
+    let mut rows = placements.query([])?;
+    while let Some(row) = rows.next()? {
+        if let Some(item) = by_key.get_mut(&row.get::<_, String>(0)?) {
+            item.assigned.push(Assignment {
+                role: row.get(1)?,
+                harness: row.get(2)?,
+                model: row.get(3)?,
+                machine: row.get(4)?,
+            });
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn factory_view(db: &Connection) -> Result<FactoryView> {
     let (roles, outliers) = baselines(&samples(db)?);
+    let mut items = items(db)?;
+    progress(db, &mut items)?;
     Ok(FactoryView {
-        items: items(db)?,
+        items,
         roles,
         outliers,
     })

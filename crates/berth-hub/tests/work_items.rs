@@ -277,6 +277,7 @@ reaction:
     assert_eq!(view.items.len(), 1);
     assert!(view.items[0].item.waiting, "{view:?}");
     assert_eq!(view.items[0].item.state, "blocked");
+    assert_eq!(view.items[0].moves["new"]["blocked"], 1);
 
     let copy = dir.path().join("hub.factory.db");
     for _ in 0..50 {

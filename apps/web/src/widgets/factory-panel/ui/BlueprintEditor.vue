@@ -6,10 +6,28 @@ import { t } from '../../../shared/lib/i18n/i18n';
 import { Scan } from '../../../shared/ui/icons';
 import { VButton, VInputText, VMessage, VSelect, vTooltip } from '../../../shared/ui/kit';
 import { runnerInputs, type Blueprint, type Exit, type State } from '../model/blueprint';
-import { addState, referencedBy } from '../model/blueprintGraph';
+import { addState, entryState, referencedBy } from '../model/blueprintGraph';
 import BlueprintInspector from './BlueprintInspector.vue';
 
-const props = defineProps<{ blueprint?: Blueprint; profile: 'lite' | 'full' }>();
+import type { FactoryItem } from '../model/factory';
+import BlueprintSimulation from './BlueprintSimulation.vue';
+import BlueprintLive from './BlueprintLive.vue';
+
+const props = defineProps<{
+  blueprint?: Blueprint;
+  profile: 'lite' | 'full';
+  mode: 'edit' | 'simulate' | 'live';
+  items?: FactoryItem[];
+  liveError?: boolean;
+  teamReview?: boolean;
+  revision?: string;
+}>();
+const emit = defineEmits<{ select: [id: string | null] }>();
+const collapsed = ref(false);
+const editing = computed(() => props.mode === 'edit');
+const simulation = ref('');
+const active = computed(() => props.mode === 'simulate' ? simulation.value : selected.value);
+
 const flowId = useId();
 const { fitView, dimensions, zoomIn, zoomOut } = useVueFlow(flowId);
 const panel = ref<'project' | 'step' | 'events' | 'add'>('project');
@@ -37,7 +55,10 @@ const validId = computed(() => !reserved.value && /^[a-z][a-z0-9_-]*$/.test(newI
 const reference = computed(() => props.blueprint && selected.value && referencedBy(props.blueprint, selected.value));
 
 function show(page: typeof panel.value, id: string | null = null, exit?: number) {
+  collapsed.value = false;
+  if (props.mode === 'simulate') return;
   panel.value = page;
+  emit('select', id);
   selected.value = id;
   selectedExit.value = exit == null ? undefined : selectedStage.value?.exits[exit];
   confirming.value = false;
@@ -49,6 +70,11 @@ function fit(id?: string) {
   void nextTick(() => requestAnimationFrame(() => {
     void fitView({ nodes: id ? [id] : undefined, padding: 0.1, maxZoom: 1.15 });
   }));
+}
+
+function visit(id: string) {
+  simulation.value = id;
+  fit(id);
 }
 
 function focus(id: string) {
@@ -88,25 +114,25 @@ function remove() {
 
 function connect({ source, target }: Connection) {
   const stage = props.blueprint?.stages.find(item => item.state === source);
-  if (!stage) return;
+  if (!stage || !editing.value || source === target) return;
   const index = stage.exits.findIndex(exit => !exit.when);
   const at = index < 0 ? stage.exits.length : index;
   stage.exits.splice(at, 0, index < 0 ? { to: target } : { to: target, when: { field: 'status', in: [''] } });
   show('step', source, at);
 }
 
-watch(dimensions, () => fit());
+watch(dimensions, () => fit(active.value ?? undefined));
 watch(() => props.blueprint, () => {
   positions.clear();
   show('project');
   fit();
 });
 
-const start = computed(() => {
-  const graph = props.blueprint;
-  const first = graph?.events.find(event => event.on === 'ticket.taken')?.to;
-  return props.profile === 'lite' && first === 'triage' && graph?.states.some(item => item.id === 'lite-plan') ? 'lite-plan' : first;
+watch(() => props.mode, () => {
+  collapsed.value = false;
+  if (props.mode !== 'simulate') fit(selected.value ?? undefined);
 });
+const start = computed(() => props.blueprint && entryState(props.blueprint, props.profile));
 const edges = computed(() => {
   const graph = props.blueprint;
   if (!graph) return [];
@@ -118,6 +144,8 @@ const edges = computed(() => {
       if (!exit.to) return;
       const label = exit.rounds ? '×' + exit.rounds : exit.when?.in.join(' / ') ?? '';
       links.push({ source, target: exit.to, label, index, back: !!exit.rounds });
+      const fallback = exit['x-berth']?.on_exhausted;
+      if (fallback && graph.session === 'per-stage') links.push({ source, target: fallback, label: t('factory.flow.exhausted'), index, back: false });
     });
   }
   for (const gate of graph.gates) {
@@ -125,13 +153,13 @@ const edges = computed(() => {
     links.push({ source: gate.state, target: gate.reject, label: t('factory.editor.reject'), back: true });
   }
   return links.filter(link => graph.states.some(item => item.id === link.target)).map(({ source, target, label, index, back }, i) => {
-    const active = selected.value === source && (exitIndex.value == null || exitIndex.value === index);
-    const color = active ? 'var(--vr-status-running)' : back ? 'var(--vr-status-feedback)' : 'var(--vr-color-text-muted)';
+    const highlighted = active.value === source && (!editing.value || exitIndex.value == null || exitIndex.value === index);
+    const color = highlighted ? 'var(--vr-status-running)' : back ? 'var(--vr-status-feedback)' : 'var(--vr-color-text-muted)';
     return {
       id: String(i), source, target, type: 'smoothstep', data: { index }, markerEnd: MarkerType.ArrowClosed,
       sourceHandle: back ? 'return' : 'out', targetHandle: back ? 'back' : 'in',
-      label: active || back && index != null ? label : '', labelStyle: { fill: color }, labelBgStyle: { fill: 'var(--vr-color-canvas)' },
-      style: { stroke: color, strokeWidth: active ? 3 : 1.5, strokeDasharray: back ? '5 4' : '' }, zIndex: active ? 1 : 0,
+      label: highlighted || back && index != null ? label : '', labelStyle: { fill: color }, labelBgStyle: { fill: 'var(--vr-color-canvas)' },
+      style: { stroke: color, strokeWidth: highlighted ? 3 : 1.5, strokeDasharray: back ? '5 4' : '' }, zIndex: highlighted ? 1 : 0,
     };
   });
 });
@@ -153,12 +181,14 @@ const nodes = computed(() => {
     const reverse = !!(row % 2);
     const state = graph.states.find(item => item.id === id);
     const stage = graph.stages.find(item => item.state === id);
-    const caption = stage?.role || kinds.value.find(option => option.value === state?.kind)?.label;
+    const current = props.mode === 'live' ? props.items?.filter(item => (!item.revision || !props.revision || item.revision === props.revision) && item.state === id.toLowerCase().replace(/[^a-z0-9]/g, '_')) : undefined;
+    const reviewers = stage?.['x-berth']?.reviewers;
+    const caption = (reviewers && graph.session === 'per-stage' ? reviewers.map(r => r.harness).join(' + ') + ' → Collector' : stage?.role) || kinds.value.find(option => option.value === state?.kind)?.label;
     return {
       id, type: 'stage', position: positions.get(id) ?? { x: (reverse ? 3 - i % 4 : i % 4) * 280, y: row * 140 },
       sourcePosition: reverse ? Position.Left : Position.Right,
       targetPosition: reverse ? Position.Right : Position.Left,
-      data: { caption, kind: state?.kind, stage: !!stage, first: start.value === id },
+      data: { caption, current, kind: state?.kind, stage: !!stage, first: start.value === id },
     };
   });
 });
@@ -167,11 +197,14 @@ const nodes = computed(() => {
 <template>
   <div class="editor" data-testid="factory-blueprint-editor">
     <header v-if="blueprint">
+      <template v-if="editing">
       <VButton size="small" :severity="panel === 'project' ? 'primary' : 'secondary'" :label="t('factory.preview.projects')" data-testid="factory-blueprint-project" @click="show('project')" />
       <VButton size="small" :severity="panel === 'events' ? 'primary' : 'secondary'" :label="t('factory.editor.events')" data-testid="factory-blueprint-events" @click="show('events')" />
       <VButton size="small" severity="secondary" :label="t('factory.preview.addStep')" data-testid="factory-blueprint-add" @click="show('add')" />
+      </template>
       <div class="navigation">
-        <VSelect class="picker" filter :model-value="selected" :options="blueprint.states" option-value="id" option-label="id" :aria-label="t('factory.preview.steps')" :placeholder="t('factory.preview.steps')" data-testid="factory-blueprint-select" @update:model-value="focus" />
+        <strong v-if="mode === 'simulate'" class="current" data-testid="factory-sim-current">{{ simulation }}</strong>
+        <VSelect v-else class="picker" filter :model-value="selected" :options="blueprint.states" option-value="id" option-label="id" :aria-label="t('factory.preview.steps')" :placeholder="t('factory.preview.steps')" data-testid="factory-blueprint-select" @update:model-value="focus" />
         <div class="zoom">
           <VButton size="small" severity="secondary" label="−" :aria-label="t('rules.zoomOut')" @click="zoomOut()" />
           <VButton size="small" severity="secondary" label="+" :aria-label="t('rules.zoomIn')" @click="zoomIn()" />
@@ -181,26 +214,34 @@ const nodes = computed(() => {
         </div>
       </div>
     </header>
-    <div class="workspace">
+    <div class="workspace" :class="{ collapsed: collapsed && blueprint }">
       <div v-if="blueprint" class="board" @keydown.enter.prevent="inspect" @keydown.space.prevent="inspect">
-        <VueFlow :id="flowId" :nodes="nodes" :edges="edges" fit-view-on-init :min-zoom=".1" :auto-connect="false" :delete-key-code="null"
-          @nodes-initialized="fit()" @node-click="show('step', $event.node.id)" @connect="connect"
+        <VueFlow :id="flowId" :nodes="nodes" :edges="edges" fit-view-on-init :min-zoom=".1" :auto-connect="false" :nodes-connectable="editing" :nodes-draggable="editing" :delete-key-code="null"
+          @nodes-initialized="fit(active ?? undefined)" @pane-click="collapsed = true" @node-click="show('step', $event.node.id)" @connect="connect"
           @node-drag-stop="positions.set($event.node.id, { ...$event.node.position })"
           @edge-click="show('step', $event.edge.source, $event.edge.data?.index)">
           <template #node-stage="{ id, data, sourcePosition, targetPosition }">
-            <div class="node" :class="[data.kind, { selected: id === selected }]" :data-testid="'factory-blueprint-' + id">
+            <div class="node" :class="[data.kind, { selected: id === active, running: data.current?.length }]" :data-testid="'factory-blueprint-' + id">
               <Handle type="target" id="in" :position="targetPosition" />
               <Handle type="target" id="back" :connectable="false" :position="Position.Bottom" />
               <strong>{{ data.first ? '▶ ' : '' }}{{ id }}</strong>
+              <small v-if="data.current?.length">{{ data.current[0].key }} {{ data.current.length > 1 ? '+' + (data.current.length - 1) : '' }}</small>
               <small v-tooltip="data.caption">{{ data.caption }}</small>
-              <Handle v-if="data.kind !== 'end'" type="source" id="out" :connectable="data.stage" :position="sourcePosition" />
+              <Handle v-if="data.kind !== 'end'" type="source" id="out" :connectable="editing && data.stage" :position="sourcePosition" />
               <Handle v-if="data.kind !== 'end'" type="source" id="return" :connectable="false" :position="Position.Bottom" />
             </div>
           </template>
         </VueFlow>
       </div>
-      <aside :key="selected ?? panel">
-        <slot v-if="panel === 'project' || !blueprint" />
+      <VButton v-if="collapsed && blueprint" class="reopen" severity="secondary" :label="active || t('factory.flow.details')" @click="collapsed = false" />
+      <aside :key="mode === 'simulate' ? mode : selected ?? panel">
+        <VButton v-if="blueprint" class="fold" text severity="secondary" :label="t('factory.flow.canvas')" data-testid="factory-sheet-collapse" @click="collapsed = true" />
+        <template v-if="mode === 'live' && blueprint">
+          <BlueprintLive :unavailable="liveError" :blueprint="blueprint" :items="items ?? []" :revision="revision" :state-id="selected" @select="focus" />
+          <slot name="routes" />
+        </template>
+        <BlueprintSimulation v-else-if="mode === 'simulate' && blueprint && start" :blueprint="blueprint" :start="start" :team-review="teamReview" @visit="visit" />
+        <slot v-else-if="panel === 'project' || !blueprint" />
         <template v-else-if="panel === 'add'">
           <label class="vr-form-field">
             <span>{{ t('factory.editor.kind') }}</span>
@@ -236,6 +277,7 @@ const nodes = computed(() => {
 header, .navigation, .zoom { display: flex; gap: var(--vr-space-2); align-items: center; }
 header { flex-wrap: wrap; }
 .navigation { flex: 1 1 19rem; min-width: 0; }
+.current { min-width: 0; overflow-wrap: anywhere; }
 .picker { flex: 1; min-width: 0; max-width: 22rem; }
 .zoom { margin-left: auto; }
 .workspace { display: flex; min-height: 0; flex: 1; border-block: 1px solid var(--vr-color-border); }
@@ -252,8 +294,15 @@ small { color: var(--vr-color-text-muted); }
 aside { display: flex; flex-direction: column; flex: 0 0 clamp(320px, 32%, 420px); padding: var(--vr-space-3); gap: var(--vr-space-3); min-height: 0; box-sizing: border-box; overflow: auto; border-left: 1px solid var(--vr-color-border); }
 aside:only-child { flex: 1; }
 aside > * { flex-shrink: 0; }
+.node.running { border-color: var(--vr-status-live); }
+.fold, .reopen { display: none; }
 @container (max-width: 740px) {
-  .workspace { flex-direction: column; }
-  aside { flex: 0 0 58%; border-left: none; border-top: 1px solid var(--vr-color-border); padding-inline: 0; }
+  .workspace { position: relative; flex-direction: column; }
+  aside { flex: 0 0 66%; border-left: none; border-top: 1px solid var(--vr-color-border); padding: 0 var(--vr-space-2) var(--vr-space-3); background: var(--vr-color-surface); border-radius: var(--vr-radius-md) var(--vr-radius-md) 0 0; }
+  .fold, .reopen { display: flex; }
+  .collapsed aside { display: none; }
+  .reopen { position: absolute; bottom: var(--vr-space-2); align-self: center; z-index: 1; }
+  .fold { width: 100%; --p-button-text-secondary-color: var(--vr-color-text); }
+
 }
 </style>

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import FactoryMonitor from './FactoryMonitor.vue';
-import { previewActive } from '../model/preview';
 import { openSettings } from '../../../shared/model/nav';
 import type { DockviewPanelApi } from 'dockview-vue';
 import { openChannelFor } from '../../../entities/session';
@@ -51,16 +50,15 @@ function why(item: FactoryItem): string {
       <VButton size="small" severity="secondary" :outlined="monitor" :label="t('factory.control.dashboard')" data-testid="factory-show-dashboard" @click="monitor = false" />
       <span class="spacer" />
       <VButton severity="secondary" size="small" :label="t('factory.preview.settings')" data-testid="factory-settings" @click="openSettings('factory')" />
-      <VButton text severity="secondary" size="small" :label="t('factory.preview.demo')" data-testid="factory-open-preview" @click="previewActive = true" />
       <span v-if="updatedAt" class="muted vr-wide-only" data-testid="factory-updated">{{ t('factory.updated', { time: formatTime(updatedAt) }) }}</span>
       <VButton v-if="!monitor" severity="secondary" size="small" :label="t('factory.refresh')" :loading="loading" data-testid="factory-refresh" @click="refresh()">
         <template #icon><RefreshCw :size="14" /></template>
       </VButton>
     </div>
     <VMessage v-if="failure" severity="error" data-testid="factory-failed">{{ t('factory.failed', { message: failure }) }}</VMessage>
-    <FactoryMonitor v-if="monitor" :items="items" @refresh="refresh" />
+    <VMessage v-for="error in data?.errors ?? []" :key="error" severity="warn" data-testid="factory-hub-error">{{ error }}</VMessage>
+    <FactoryMonitor v-if="monitor" :items="items" :live-error="!!failure || !!data?.errors.length" @refresh="refresh" />
     <div v-else class="body">
-      <VMessage v-for="error in data?.errors ?? []" :key="error" severity="warn" data-testid="factory-hub-error">{{ error }}</VMessage>
       <p v-if="empty" class="muted pad" data-testid="factory-empty">{{ t('factory.empty') }}</p>
       <template v-if="data">
         <section v-if="data.waiting.length" class="group" data-testid="factory-waiting">

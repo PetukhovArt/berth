@@ -114,6 +114,14 @@ pub struct Blueprint {
 }
 
 impl Blueprint {
+    pub fn execution(&self) -> Option<(&str, &str)> {
+        let value = self.extensions.get("x-execution")?;
+        Some((
+            value.get("profile")?.as_str()?,
+            value.get("start")?.as_str()?,
+        ))
+    }
+
     fn coordinator_assets(&self) -> Result<(&str, &str), &'static str> {
         let Some(value) = self.extensions.get("x-coordinator") else {
             return Ok(("flows/factory.md", "blueprints/factory.json"));
@@ -189,6 +197,19 @@ pub struct Exit {
     pub rounds: Option<u32>,
     #[serde(flatten, default)]
     pub extensions: BTreeMap<String, Value>,
+}
+
+impl Exit {
+    fn on_exhausted(&self) -> Option<&str> {
+        self.extensions
+            .get("x-berth")?
+            .get("on_exhausted")?
+            .as_str()
+    }
+
+    fn asks_owner(&self) -> bool {
+        self.ask == Some(true) || (self.rounds.is_some() && self.on_exhausted().is_none())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

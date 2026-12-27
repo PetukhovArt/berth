@@ -6,8 +6,7 @@ import { ProjectActions } from '../../../features/manage-workspace';
 import { leaveSettings } from '../../../shared/model/nav';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { VButton, VMessage, VToggleSwitch } from '../../../shared/ui/kit';
-import { useIntakes, type FactoryProjectConfig } from '../model/intake';
-import { factoryMode, previewActive, selectedProject } from '../model/preview';
+import { selectedProject, useIntakes, type FactoryProjectConfig } from '../model/intake';
 import FactoryProjectDialog from './FactoryProjectDialog.vue';
 
 const berth = useBerth();
@@ -57,8 +56,6 @@ async function confirmRemove(id: string) {
 
 async function show(id: string) {
   selectedProject.value = id;
-  previewActive.value = false;
-  factoryMode.value = 'graph';
   await leaveSettings();
   openFactory();
 }
@@ -87,7 +84,7 @@ async function show(id: string) {
         <strong>{{ row.name }}</strong> · {{ row.workspace }}
         <template v-if="row.entry">
           <small>{{ [row.entry.source.tracker, row.label, row.entry.source.revision.slice(0, 8)].filter(Boolean).join(' · ') }}</small>
-          <small>{{ [row.profile, row.entry.coordinator.harness, row.entry.coordinator.model, row.entry.coordinator.effort, row.entry.coordinator.base].filter(Boolean).join(' · ') }}</small>
+          <small>{{ [row.profile, row.entry.coordinator.harness ?? t('factory.flow.perStage'), row.entry.coordinator.model, row.entry.coordinator.effort, row.entry.coordinator.base].filter(Boolean).join(' · ') }}</small>
         </template>
         <small v-if="row.problem && row.problem !== t('factory.control.overlap')">{{ row.problem }}</small>
       </div>
@@ -101,7 +98,7 @@ async function show(id: string) {
       </div>
     </div>
 
-    <FactoryProjectDialog
+    <FactoryProjectDialog v-if="dialogVisible"
       v-model:visible="dialogVisible"
       v-model:project-id="editingId"
       :adding="adding"

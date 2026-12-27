@@ -92,6 +92,15 @@ pub fn run_test(file: &Path, event: &str, answer: Option<String>) -> Result<()> 
 
 fn stub_reply(rule: &Rule, state: &RunState, now: i64, answer: Option<&str>) -> Option<Input> {
     let pending = state.pending.as_ref()?;
+    if let Some((step, _)) = pending.reviews.iter().find(|(_, result)| result.is_none()) {
+        return Some(Input {
+            at_ms: now,
+            kind: InputKind::StepDone {
+                step: step.clone(),
+                output: json!({"report":{"status":"blocked","summary":"Dry run: no review report"}}),
+            },
+        });
+    }
     let step = pending.step.clone();
     let due = pending.due_at_ms.unwrap_or(now);
     let kind = match pending.awaiting {

@@ -3,6 +3,7 @@ pub mod decide;
 pub mod filter;
 pub mod follow;
 pub mod parse;
+mod reviews;
 pub mod template;
 pub mod validate;
 

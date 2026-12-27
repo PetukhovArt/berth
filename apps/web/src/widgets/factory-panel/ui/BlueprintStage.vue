@@ -1,11 +1,19 @@
+<script lang="ts">
+import type { Assignment, Exit, Reviewer, Stage } from '../model/blueprint';
+
+const agentDrafts = new WeakMap<Stage, { agent?: Assignment; fallback?: Assignment }>();
+const panelDrafts = new WeakMap<Stage, Reviewer[]>();
+const limitTargets = new WeakMap<Exit, string>();
+</script>
+
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
-import { LaunchModelEffortPicker } from '../../../entities/session';
-import { ROUTE_KINDS } from '../../../features/edit-router';
+import { useProjectScope } from '../model/project-scope';
+import BlueprintAssignment from './BlueprintAssignment.vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { ArrowDown, ArrowUp, Trash2 } from '../../../shared/ui/icons';
 import { VButton, VIconButton, VInputText, VMultiSelect, VSelect, VTextarea } from '../../../shared/ui/kit';
-import { runnerInputs, type Exit, type Stage } from '../model/blueprint';
+import { runnerInputs } from '../model/blueprint';
 import BlueprintCondition from './BlueprintCondition.vue';
 
 const props = defineProps<{ stage: Stage; stages: string[]; states: string[]; exitIndex?: number | null; single: boolean }>();
@@ -18,10 +26,13 @@ function exitKey(exit: Exit) {
 }
 
 const deleted = shallowRef<{ index: number; exit: Exit }>();
-const agent = computed(() => props.stage['x-berth']?.agent);
-const harnesses = computed(() => [
-  { label: t('factory.inspector.inherit'), value: '' },
-  ...ROUTE_KINDS.map(value => ({ label: value, value })),
+const hints = computed(() => props.stage['x-berth']);
+const reviewers = computed(() => hints.value?.reviewers);
+const sandbox = computed(() => hints.value?.isolation === 'sandbox');
+const machine = useProjectScope()?.personalMachine;
+const machines = computed(() => [
+  { label: t('factory.flow.auto'), value: '' },
+  ...(machine?.value ? [{ label: machine.value, value: machine.value }] : []),
 ]);
 const actions = computed(() => [
   ...(props.stage.state ? [{ label: t('factory.inspector.move'), value: 'to' }] : []),
@@ -29,11 +40,43 @@ const actions = computed(() => [
   { label: t('factory.inspector.stay'), value: 'stay' },
 ]);
 
-function setAgent(harness: string) {
-  const hints = props.stage['x-berth'] ?? {};
-  if (harness) hints.agent = { harness };
-  else delete hints.agent;
-  props.stage['x-berth'] = Object.keys(hints).length ? hints : undefined;
+function setHints(values: Partial<NonNullable<Stage['x-berth']>>) {
+  const next = { ...hints.value, ...values };
+  props.stage['x-berth'] = Object.values(next).some(v => v !== undefined) ? next : undefined;
+}
+
+function parallel(enabled: boolean) {
+  const stage = props.stage;
+  if (enabled === !!reviewers.value) return;
+  if (reviewers.value) {
+    panelDrafts.set(stage, reviewers.value);
+    const first = reviewers.value[0];
+    const draft = agentDrafts.get(stage) ?? {
+      agent: first && { harness: first.harness, model: first.model, effort: first.effort, profile: first.profile },
+    };
+    return setHints({ ...draft, reviewers: undefined });
+  }
+  agentDrafts.set(stage, { agent: hints.value?.agent, fallback: hints.value?.fallback });
+  const first = hints.value?.agent ?? { harness: 'codex' };
+  const role = stage.role;
+  setHints({ agent: undefined, fallback: undefined, reviewers: panelDrafts.get(stage) ?? [{ ...first, role }, { harness: first.harness === 'claude' ? 'codex' : 'claude', role }] });
+}
+
+function updateReviewer(index: number, target?: Assignment) {
+  const reviewer = reviewers.value?.[index];
+  if (target && reviewer && reviewers.value) reviewers.value[index] = { ...target, role: reviewer.role };
+}
+
+function limit(exit: Exit, value?: string) {
+  exit.rounds = value ? Number(value) : undefined;
+  const hints = exit['x-berth'];
+  if (!exit.rounds && hints?.on_exhausted) {
+    limitTargets.set(exit, hints.on_exhausted);
+    delete hints.on_exhausted;
+  } else if (exit.rounds && hints && limitTargets.has(exit)) {
+    hints.on_exhausted = limitTargets.get(exit);
+    limitTargets.delete(exit);
+  }
 }
 
 function setAction(exit: Exit, action: 'to' | 'ask' | 'stay') {
@@ -42,7 +85,7 @@ function setAction(exit: Exit, action: 'to' | 'ask' | 'stay') {
   delete exit.stay;
   if (action === 'to') exit.to = props.states.find(id => id !== props.stage.state) ?? '';
   else {
-    delete exit.rounds;
+    limit(exit);
     exit[action] = true;
   }
 }
@@ -81,17 +124,43 @@ function move(index: number, delta: number) {
     <span>{{ t('factory.inspector.role') }} · {{ stage.id }}</span>
     <VInputText v-model="stage.role" required placeholder="jig:implementer" data-testid="factory-stage-role" />
   </label>
-  <template v-if="single">
-    <label class="vr-form-field">
-      <span>{{ t('factory.inspector.agent') }}</span>
-      <VSelect :model-value="agent?.harness ?? ''" :options="harnesses" option-label="label" option-value="value"
-        :aria-label="t('factory.inspector.agent')" :placeholder="t('factory.inspector.inherit')" data-testid="factory-stage-harness" @update:model-value="setAgent" />
+  <template v-if="!single">
+    <label v-if="stage['x-collector']" class="vr-form-field">
+      <span>{{ t('factory.flow.run') }}</span>
+      <VSelect :model-value="!!reviewers" option-label="label" option-value="value" data-testid="factory-stage-mode"
+        :options="[{ value: false, label: t('factory.editor.work') }, { value: true, label: t('factory.flow.parallel') }]" @update:model-value="parallel" />
     </label>
-    <template v-if="agent">
-      <LaunchModelEffortPicker :harness="agent.harness" :model="agent.model" :effort="agent.effort"
-        trigger-testid="factory-stage-agent-pair" @change="Object.assign(agent, $event)" />
-      <small>{{ t('factory.inspector.agentHint') }}</small>
-    </template>
+    <label class="vr-form-field">
+      <span>{{ t('factory.preview.machine') }}</span>
+      <VSelect :model-value="hints?.machine ?? ''" :options="machines" option-label="label" option-value="value"
+        :placeholder="hints?.machine || t('factory.flow.auto')" data-testid="factory-stage-machine"
+        @update:model-value="setHints({ machine: $event || undefined })" />
+    </label>
+    <small v-if="stage.inputs.includes('worktree')">{{ t('factory.flow.sameMachine') }}</small>
+    <label class="vr-form-field">
+      <span>{{ t('factory.flow.isolation') }}</span>
+      <VSelect :model-value="hints?.isolation ?? 'host'" :options="['host']" :placeholder="hints?.isolation"
+        :disabled="!hints?.isolation || hints.isolation === 'host'" data-testid="factory-stage-isolation" @update:model-value="setHints({ isolation: $event })" />
+    </label>
+    <small>{{ t('factory.flow.personalHost') }}</small>
+  </template>
+  <template v-if="reviewers && !single">
+    <small>{{ t('factory.flow.collectorHint') }}</small>
+    <div v-for="(reviewer, i) in reviewers" :key="i" class="fields reviewer">
+      <label class="vr-form-field">
+        <span>{{ t('factory.inspector.role') }} {{ i + 1 }}</span>
+        <VInputText v-model="reviewer.role" :data-testid="'factory-reviewer-role-' + i" />
+      </label>
+      <BlueprintAssignment :target="reviewer" required :accounts="!sandbox" :prefix="'factory-reviewer-' + i" :label="t('factory.preview.agent')" @change="updateReviewer(i, $event)" />
+      <VButton v-if="reviewers.length > 2" text size="small" :label="t('router.remove')" @click="reviewers.splice(i, 1)" />
+    </div>
+    <VButton v-if="reviewers.length < 3" severity="secondary" :label="t('factory.flow.addReviewer')" data-testid="factory-add-reviewer"
+      @click="reviewers.push({ role: stage.role, harness: 'grok' })" />
+  </template>
+  <template v-else>
+    <BlueprintAssignment :target="hints?.agent" :label="t('factory.inspector.agent')" prefix="factory-stage" :accounts="!single && !sandbox" @change="setHints({ agent: $event })" />
+    <small v-if="single && hints?.agent">{{ t('factory.inspector.agentHint') }}</small>
+    <BlueprintAssignment v-if="!single" :target="hints?.fallback" :label="t('factory.flow.backup')" prefix="factory-fallback" :accounts="!sandbox" @change="setHints({ fallback: $event })" />
   </template>
   <details>
     <summary>{{ t('factory.inspector.contract') }}</summary>
@@ -141,13 +210,18 @@ function move(index: number, delta: number) {
         <template v-if="exit.to !== undefined">
           <label class="vr-form-field">
             <span>{{ t('factory.inspector.target') }}</span>
-            <VSelect v-model="exit.to" :options="states" :aria-label="t('factory.inspector.target')" :data-testid="'factory-exit-to-' + i" />
+            <VSelect v-model="exit.to" :options="states.filter(id => single || id !== stage.state)" :aria-label="t('factory.inspector.target')" :data-testid="'factory-exit-to-' + i" />
           </label>
           <label class="vr-form-field">
             <span>{{ t('factory.inspector.rounds') }}</span>
             <VInputText :model-value="exit.rounds?.toString()" type="number" min="1" max="4294967295" step="1"
               :placeholder="t('factory.inspector.unlimited')" :data-testid="'factory-exit-rounds-' + i"
-              @update:model-value="exit.rounds = $event ? Number($event) : undefined" />
+              @update:model-value="limit(exit, $event)" />
+          </label>
+          <label v-if="exit.rounds && !single" class="vr-form-field">
+            <span>{{ t('factory.flow.exhausted') }}</span>
+            <VSelect :model-value="exit['x-berth']?.on_exhausted" :options="states.filter(id => id !== stage.state && id !== exit.to)" :placeholder="t('factory.inspector.ask')" show-clear
+              :data-testid="'factory-exhausted-' + i" @update:model-value="exit['x-berth'] = { ...exit['x-berth'], on_exhausted: $event || undefined }" />
           </label>
         </template>
         <VButton text severity="secondary" size="small" :label="t(exit.when ? 'factory.inspector.clearCondition' : 'factory.inspector.addCondition')"
@@ -166,6 +240,7 @@ function move(index: number, delta: number) {
 </template>
 
 <style scoped>
+.reviewer { border: 1px solid var(--vr-color-border); padding: var(--vr-space-2); border-radius: var(--vr-radius-md); }
 .row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--vr-space-1); }
 .row > :first-child { flex: 1; min-width: 7em; }
 details { border-block-start: 1px solid var(--vr-color-border); }

@@ -13,7 +13,7 @@ use berth_core::rules::filter::{
     filter_holds, source_matches, trigger_matches, work_item_key, RuleEvent,
 };
 use berth_core::rules::{
-    Concurrency, Rule, ScheduleSource, Scope, SourceSpec, DEFAULT_MIN_INTERVAL_SECS,
+    Concurrency, Rule, RunOn, ScheduleSource, Scope, SourceSpec, DEFAULT_MIN_INTERVAL_SECS,
 };
 use berth_core::watcher::Source;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -339,7 +339,7 @@ impl Store {
                     restart(&run.rule, &run.state, *at),
                 ),
             };
-            if commands.is_empty() {
+            if commands.is_empty() && state == run.state {
                 continue;
             }
             taken |= is_first;
@@ -661,6 +661,8 @@ impl Store {
                 harness,
                 model,
                 effort,
+                profile,
+                fallback,
                 on,
                 isolation,
                 role,
@@ -669,7 +671,7 @@ impl Store {
                 reaches,
             } => {
                 let step = step_of(key).to_owned();
-                let planned = match role {
+                let mut planned = match role {
                     Some(role) => Some(super::role::plan(
                         &self.db,
                         run.state.work_item.as_deref(),
@@ -679,6 +681,12 @@ impl Store {
                     )?),
                     None => None,
                 };
+                if let Some(plan) = &mut planned {
+                    if matches!(on, RunOn::Machine(_)) && plan.on.as_ref() != Some(on) {
+                        plan.role.resume = None;
+                        plan.on = None;
+                    }
+                }
                 let prompt = planned
                     .as_ref()
                     .map_or(prompt.as_str(), |p| p.prompt.as_str());
@@ -709,6 +717,8 @@ impl Store {
                     harness: harness.as_deref(),
                     model: model.as_deref(),
                     effort: effort.as_deref(),
+                    profile: profile.as_deref(),
+                    fallback: fallback.as_deref(),
                     on,
                     isolation,
                     own_only: !team_rule && isolation == Isolation::Host,
@@ -902,6 +912,9 @@ impl Store {
         let mut event = event;
         if let Some(key) = work_item {
             work_items::run_started(&self.db, key, &id, rule_id, &event.id)?;
+            if event.payload.is_object() && event.payload["moves"].is_null() {
+                event.payload["moves"] = super::entered::moves(&self.db, key)?;
+            }
             let lacks_reports = event.payload.is_object() && event.payload["reports"].is_null();
             if lacks_reports {
                 if let Some(reports) = super::card::last_reports(&self.db, key)? {

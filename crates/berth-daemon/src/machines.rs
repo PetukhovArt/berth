@@ -77,6 +77,7 @@ async fn labels(daemon: &Daemon, config: &Config) -> Vec<String> {
         format!("os:{}", std::env::consts::OS),
         format!("arch:{}", std::env::consts::ARCH),
         Isolation::Host.label(),
+        berth_hub::MachineWork::ROLE_PROFILE_LABEL.to_owned(),
     ];
     if crate::container::offer(config).is_ok() {
         labels.push(Isolation::Container.label());
@@ -273,6 +274,7 @@ mod tests {
         for label in [
             format!("os:{}", std::env::consts::OS),
             "isolation:host".to_owned(),
+            "role:profile".to_owned(),
             "gpu".to_owned(),
         ] {
             assert!(labels.iter().any(|l| l == &label), "{label} in {listed}");

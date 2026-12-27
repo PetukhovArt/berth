@@ -163,6 +163,7 @@ fn start(isolation: Isolation) -> MachineWork {
         base: None,
         definition: None,
         harness: Some("claude".into()),
+        profile: None,
         model: None,
         effort: None,
         prompt: "fix the login page".into(),

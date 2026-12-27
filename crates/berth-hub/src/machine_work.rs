@@ -62,6 +62,8 @@ pub enum MachineWork {
         definition: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         harness: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<String>,
         #[serde(default)]
         model: Option<String>,
         #[serde(default)]
@@ -96,6 +98,10 @@ pub enum MachineWork {
     },
     #[serde(other)]
     Unknown,
+}
+
+impl MachineWork {
+    pub const ROLE_PROFILE_LABEL: &'static str = "role:profile";
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -402,10 +408,19 @@ impl Store {
                 requester,
                 prompt,
                 harness,
+                profile,
+                role,
                 semaphores,
                 reaches,
                 ..
             } => {
+                if profile.is_some()
+                    && (!own_only || *isolation != Isolation::Host || role.is_none())
+                {
+                    return Err(Refusal::Invalid(
+                        "named profiles require a personal role on the owner's host".into(),
+                    ));
+                }
                 if project.id.trim().is_empty()
                     || harness.as_deref().is_some_and(|h| h.trim().is_empty())
                 {
@@ -445,6 +460,15 @@ impl Store {
             }
         };
         let mut needs = checked_labels(&needs)?;
+        if matches!(
+            &work,
+            MachineWork::StartAgent {
+                profile: Some(_),
+                ..
+            }
+        ) {
+            needs.push(MachineWork::ROLE_PROFILE_LABEL.to_owned());
+        }
         if let PlaceTarget::Label(labels) = &on {
             needs.extend(checked_labels(labels)?);
         }

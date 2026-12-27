@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::ast::{Filter, OnError, OnRestart, Rule, RunOn, Step, Target, Via};
+use super::ast::{AgentTarget, Filter, OnError, OnRestart, Rule, RunOn, Step, Target, Via};
 use super::filter::{context, holds, resolve, RuleEvent};
 use super::template::render;
 use crate::machines::Isolation;
@@ -78,6 +78,10 @@ pub enum Command {
         harness: Option<String>,
         model: Option<String>,
         effort: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fallback: Option<Box<AgentTarget>>,
         on: RunOn,
         isolation: Option<Isolation>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -159,6 +163,8 @@ pub struct Pending {
     pub step: String,
     pub awaiting: Awaiting,
     pub due_at_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reviews: BTreeMap<String, Option<Result<Value, String>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -368,7 +374,9 @@ pub fn restart(rule: &Rule, run: &RunState, at_ms: i64) -> (RunState, Vec<Comman
                     *due_at_ms = due;
                 }
             }
-            r.state.pending = Some(pending);
+            if pending.due_at_ms.is_some() {
+                r.state.pending = Some(pending);
+            }
         }
     }
     (r.state, r.commands)
@@ -413,7 +421,7 @@ impl Run<'_> {
             self.go(input.at_ms);
             return true;
         }
-        let Some(pending) = self.state.pending.clone() else {
+        let Some(pending) = self.state.pending.as_mut() else {
             return false;
         };
         let step = match &input.kind {
@@ -424,13 +432,48 @@ impl Run<'_> {
             | InputKind::Matched { step, .. } => step,
             InputKind::Started { .. } => return false,
         };
-        if *step != pending.step {
+        let collected;
+        let reply = if pending.reviews.is_empty() {
+            &input.kind
+        } else {
+            let Some(slot @ None) = pending.reviews.get_mut(step) else {
+                return false;
+            };
+            *slot = Some(match &input.kind {
+                InputKind::StepDone { output, .. } => Ok(output.clone()),
+                InputKind::StepFailed { error, .. } => Err(error.clone()),
+                _ => return false,
+            });
+            if pending.reviews.values().any(Option::is_none) {
+                return true;
+            }
+            let Some(Op::Run {
+                step: Step::RunAgent(run),
+                ..
+            }) = self.ops.get(self.state.at)
+            else {
+                return false;
+            };
+            let reviews = pending.reviews.values().flatten();
+            collected = match super::reviews::collect(run, reviews) {
+                Ok(output) => InputKind::StepDone {
+                    step: pending.step.clone(),
+                    output,
+                },
+                Err(error) => InputKind::StepFailed {
+                    step: pending.step.clone(),
+                    error,
+                },
+            };
+            &collected
+        };
+        let pending = self.state.pending.take().expect("pending step");
+        if pending.reviews.is_empty() && *step != pending.step {
             return false;
         }
-        let output = match (&input.kind, pending.awaiting) {
+        let output = match (reply, pending.awaiting) {
             (InputKind::StepDone { output, .. }, Awaiting::Result) => with_outcome(output, "done"),
             (InputKind::StepFailed { error, .. }, Awaiting::Result) => {
-                self.state.pending = None;
                 self.fail(&pending.step, error);
                 return true;
             }
@@ -468,7 +511,6 @@ impl Run<'_> {
             _ => return false,
         };
         self.state.outputs.insert(pending.step, output);
-        self.state.pending = None;
         self.state.at += 1;
         self.go(input.at_ms);
         true
@@ -547,6 +589,7 @@ impl Run<'_> {
         let key = self.key(&path);
         let here = self.context();
         let mut due = None;
+        let mut reviews = BTreeMap::new();
         let awaiting = match step {
             Step::Post(post) => {
                 self.commands.push(Command::Post {
@@ -598,7 +641,7 @@ impl Run<'_> {
                 Awaiting::Result
             }
             Step::RunAgent(run) => {
-                self.commands.push(Command::Place {
+                let place = |key, role, stage, harness, model, effort, profile| Command::Place {
                     key,
                     project: render(&run.project.0, &here, false),
                     branch: run
@@ -607,9 +650,11 @@ impl Run<'_> {
                         .map(|branch| render(&branch.0, &here, false)),
                     base: run.base.as_ref().map(|base| render(&base.0, &here, false)),
                     prompt: render(&run.prompt.0, &here, true),
-                    harness: run.harness.clone(),
-                    model: run.model.clone(),
-                    effort: run.effort.clone(),
+                    harness,
+                    model,
+                    effort,
+                    profile,
+                    fallback: run.fallback.clone(),
                     on: match &run.on {
                         Some(RunOn::Machine(name)) => match render(name, &here, false) {
                             pinned if pinned.trim().is_empty() => RunOn::Label(Vec::new()),
@@ -619,11 +664,45 @@ impl Run<'_> {
                         None => RunOn::Label(Vec::new()),
                     },
                     isolation: run.isolation,
-                    role: run.role.clone(),
-                    stage: run.stage.clone(),
+                    role,
+                    stage,
                     semaphores: run.semaphores.clone(),
                     reaches: run.reaches.clone(),
-                });
+                };
+                if run.reviewers.is_empty() {
+                    self.commands.push(place(
+                        key,
+                        run.role.clone(),
+                        run.stage.clone(),
+                        run.harness.clone(),
+                        run.model.clone(),
+                        run.effort.clone(),
+                        run.profile.clone(),
+                    ));
+                } else {
+                    if let Some(pending) = self.state.pending.take() {
+                        reviews = pending.reviews;
+                    }
+                    for (i, reviewer) in run.reviewers.iter().enumerate() {
+                        let number = i + 1;
+                        let child = format!("{path}.reviewer.{number}");
+                        if reviews.entry(child.clone()).or_default().is_some() {
+                            continue;
+                        }
+                        let target = &reviewer.target;
+                        self.commands.push(place(
+                            self.key(&child),
+                            Some(reviewer.role.clone()),
+                            run.stage
+                                .as_ref()
+                                .map(|stage| format!("{stage}#reviewer-{number}")),
+                            Some(target.harness.clone()),
+                            target.model.clone(),
+                            target.effort.clone(),
+                            target.profile.clone(),
+                        ));
+                    }
+                }
                 Awaiting::Result
             }
             Step::Transition(transition) => {
@@ -741,6 +820,7 @@ impl Run<'_> {
             step: path,
             awaiting,
             due_at_ms: due,
+            reviews,
         });
     }
 

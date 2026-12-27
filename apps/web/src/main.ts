@@ -17,9 +17,7 @@ function mount(root: Component) {
   app.mount('#app');
 }
 
-if (import.meta.env.DEV && new URLSearchParams(location.search).has('factory-preview')) {
-  void import('./app/factoryPreview').then(({ previewRoot }) => mount(previewRoot()));
-} else if (document.querySelector('meta[name="berth-share"]')) {
+if (document.querySelector('meta[name="berth-share"]')) {
   initBrowserLocale();
   void import('./app/ui/SharedSessionView.vue').then((view) => mount(view.default));
 } else {

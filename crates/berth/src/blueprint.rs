@@ -189,7 +189,10 @@ pub fn install(file: &Path, bindings: &Path, dry_run: bool) -> Result<()> {
         ));
         snapshots.push((
             scope.revision.clone(),
-            json!({"blueprint":base,"override":overlay,"rules":compiled}),
+            json!({
+                "blueprint":base,"override":overlay,"rules":compiled,
+                "semaphores":project.semaphores,"allow_skip":project.allow_skip
+            }),
         ));
         rules.extend(compiled);
     }

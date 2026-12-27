@@ -2,7 +2,7 @@ use anyhow::{anyhow, Result};
 use axum::http::StatusCode;
 use berth_core::machines::Isolation;
 use berth_core::rules::decide::InputKind;
-use berth_core::rules::RunOn;
+use berth_core::rules::{AgentTarget, RunOn};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -30,6 +30,8 @@ pub(crate) struct Ask<'a> {
     pub(crate) harness: Option<&'a str>,
     pub(crate) model: Option<&'a str>,
     pub(crate) effort: Option<&'a str>,
+    pub(crate) profile: Option<&'a str>,
+    pub(crate) fallback: Option<&'a AgentTarget>,
     pub(crate) on: &'a RunOn,
     pub(crate) isolation: Isolation,
     pub(crate) own_only: bool,
@@ -42,6 +44,8 @@ pub(crate) struct Ask<'a> {
 struct Queued {
     placement: Placement,
     own_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fallback: Option<AgentTarget>,
 }
 
 fn hub_project(db: &Connection, named: &str) -> Result<Option<WorkProject>> {
@@ -106,6 +110,21 @@ fn refusal_text(refusal: Refusal) -> String {
     text
 }
 
+pub(super) fn placement_id(db: &Connection, run: &str, step: &str) -> Result<String> {
+    let last_failure: Option<i64> = db.query_row(
+        "SELECT MAX(n) FROM rule_steps WHERE run = ?1
+           AND json_extract(commands, '$[#-1].command') = 'finish'
+           AND json_extract(commands, '$[#-1].outcome') = 'failed'",
+        [run],
+        |r| r.get(0),
+    )?;
+    let id = format!("{ID_PREFIX}{run}-{step}");
+    Ok(match last_failure {
+        Some(n) => format!("{id}-retry{n}"),
+        None => id,
+    })
+}
+
 impl Store {
     pub(super) fn queue_placement(
         &self,
@@ -137,6 +156,7 @@ impl Store {
                     harness: ask.harness.map(str::to_owned),
                     model: ask.model.map(str::to_owned),
                     effort: ask.effort.map(str::to_owned),
+                    profile: ask.profile.map(str::to_owned),
                     prompt: ask.prompt.to_owned(),
                     isolation: ask.isolation,
                     unattended: false,
@@ -155,8 +175,9 @@ impl Store {
                 },
             },
             own_only: ask.own_only,
+            fallback: ask.fallback.cloned(),
         };
-        let id = format!("{ID_PREFIX}{run}-{step}");
+        let id = placement_id(&self.db, run, step)?;
         self.insert_queued(&id, owner, run, step, &queued, at)
     }
 
@@ -193,13 +214,24 @@ impl Store {
         };
         let mut queued: Queued = serde_json::from_str(&ask)?;
         if let MachineWork::StartAgent {
-            role: Some(role), ..
+            role: Some(role),
+            harness,
+            model,
+            effort,
+            profile,
+            ..
         } = &mut queued.placement.work
         {
             role.resume = None;
+            if let Some(target) = queued.fallback.take() {
+                *harness = Some(target.harness);
+                *model = target.model;
+                *effort = target.effort;
+                *profile = target.profile;
+            }
         }
         let attempt = super::role::attempts(&self.db, &fed.run, &fed.step)? + 1;
-        let id = format!("{ID_PREFIX}{}-{}-{attempt}", fed.run, fed.step);
+        let id = format!("{}-{attempt}", placement_id(&self.db, &fed.run, &fed.step)?);
         self.insert_queued(&id, &owner, &fed.run, &fed.step, &queued, now_ms())?;
         Ok(true)
     }

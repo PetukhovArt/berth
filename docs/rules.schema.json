@@ -39,6 +39,36 @@
     "reaction"
   ],
   "$defs": {
+    "AgentTarget": {
+      "type": "object",
+      "properties": {
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "harness": {
+          "type": "string"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "profile": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "harness"
+      ]
+    },
     "Ask": {
       "description": "Asks the rule's owner in the Inbox; the outcome is the chosen option, or `timeout`.",
       "type": "object",
@@ -727,6 +757,72 @@
         "report"
       ]
     },
+    "ReviewCollector": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "findings": {
+          "type": "string"
+        },
+        "optional": {
+          "type": "string"
+        },
+        "pass": {
+          "type": "string"
+        },
+        "revise": {
+          "type": "string"
+        },
+        "same_revision": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "field",
+        "pass",
+        "revise",
+        "findings",
+        "optional"
+      ]
+    },
+    "Reviewer": {
+      "type": "object",
+      "properties": {
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "harness": {
+          "type": "string"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "profile": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "harness"
+      ]
+    },
     "RunAgent": {
       "description": "Starts an Agent on a Machine the hub picks; the outcome is `done` once it started, with `agent`, `machine` and `channel`; with `role` it is `done` once the Agent ends that role with its report, which the output holds as `report`. A workspace rule runs it in a container unless `isolation` says `host`; `project` names the hub Project by id or name.",
       "type": "object",
@@ -752,10 +848,30 @@
             }
           ]
         },
+        "collector": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewCollector"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "effort": {
           "type": [
             "string",
             "null"
+          ]
+        },
+        "fallback": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentTarget"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "follow_roles": {
@@ -813,6 +929,12 @@
             }
           ]
         },
+        "profile": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "project": {
           "$ref": "#/$defs/Template"
         },
@@ -824,6 +946,12 @@
           "type": "array",
           "items": {
             "type": "string"
+          }
+        },
+        "reviewers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Reviewer"
           }
         },
         "role": {

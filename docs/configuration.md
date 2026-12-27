@@ -418,14 +418,41 @@ select a replacement Blueprint in **Project** before applying changes.
 Select a step to edit its role, inputs, report and transitions. Use **+ Step**
 to add an agent, an approval gate or an end state. Connect a new step by changing
 the preceding transition's target, then add its own transition. The first matching
-transition wins. Select a return arrow to set the maximum number of iterations
-before the coordinator asks you. A loop between agents needs a limit or a human gate.
+transition wins. Select a return arrow to set the maximum number of times the ticket
+can take it. A loop between agents needs a limit or a human gate.
+
+Choose **Hub · one session per step** under **Project** to let the Hub run the graph.
+The installed Jig Blueprint supplies the starting state and the review contract.
+Berth stores your changes with the project. Editing a project leaves the Jig templates
+and other projects unchanged.
+
+In this mode, choose an agent, account, model, effort and fallback agent on the
+step. The fallback runs on a retry after failure. Named accounts require a daemon
+that supports role profiles. Configure installs personal rules on the embedded
+Hub, which runs steps on the daemon host. Steps with a Worktree input share the
+same Machine. On a standalone Hub with a sandbox provider, a Blueprint can use
+sandbox isolation for steps without a shared Worktree or a named Machine.
+
+At an iteration limit, ask the owner or select a different target, including an
+end state. Approval skips require a matching condition and explicit permission
+in **Project**. Selecting a different snapshot clears this permission. Team review
+always keeps the merge request and team merge gates.
+
+On a review step with a Collector contract, select **Parallel review + Collector**.
+Choose two or three reviewers. The Hub waits for all reports and combines duplicate
+findings. Lite requires evidence and matching base and head commit IDs in the
+reports. A required fix follows the review step's revision path.
 
 In a single session, the coordinator receives the graph and any requested agent,
 model and effort for each step. If it cannot delegate to that target, its instructions
 require it to ask you. This choice applies to the project and leaves global routing alone.
 
-Choose **Save and apply** to install a revision for new tickets. Existing Work Items keep
+Use **Simulate** to try report values, transitions and decisions without running
+agents or installing rules. **Live** shows Work Items, assignments and the last
+report. A cost estimate appears when all reported models have rates. On a phone,
+collapse the details panel to see the graph, then tap a step to edit it.
+
+Review the changes and choose **Save and apply** to install a revision for new tickets. Existing Work Items keep
 their revision. **Cancel** discards your edits. To reuse an earlier revision,
 choose its snapshot in **Project** and apply it.
 

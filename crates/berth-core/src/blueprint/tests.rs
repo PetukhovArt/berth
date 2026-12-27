@@ -265,6 +265,28 @@ fn a_failed_verification_goes_back_to_implementation_until_its_rounds_are_spent(
     );
     assert_eq!(rounds["if"]["then"][0]["transition"]["to"], "implement");
     assert!(rounds["if"]["else"][0]["card"].is_object());
+
+    let mut source = read(SHIPPED, None).unwrap();
+    let verify = source
+        .blueprint
+        .stages
+        .iter_mut()
+        .find(|s| s.id == "verify")
+        .unwrap();
+    verify.exits[1].extensions.insert(
+        "x-berth".into(),
+        serde_json::json!({"on_exhausted":"closed"}),
+    );
+    let rules = source.compile(&runner()).unwrap();
+    let verify = rules
+        .iter()
+        .find(|r| r.name == "jig factory: verify")
+        .unwrap();
+    let steps = serde_json::to_value(&verify.reaction.steps).unwrap();
+    assert_eq!(
+        steps[1]["if"]["else"][0]["if"]["then"][0]["if"]["else"][0]["transition"]["to"],
+        "closed"
+    );
 }
 
 #[test]
@@ -576,6 +598,25 @@ fn gate_when_validates_and_compiles_regardless_of_skip_gates() {
         step["if"]["else"][0]["transition"],
         serde_json::json!({ "from": "merge", "to": "done" })
     );
+    valid["gates"][2]["shows"] = serde_json::json!(["plan"]);
+    valid["gates"][2]["when"] = valid["gates"][3]["when"].clone();
+    let team = Runner {
+        team_review: true,
+        ..runner()
+    };
+    let rules = read(&valid.to_string(), None)
+        .unwrap()
+        .compile(&team)
+        .unwrap();
+    let first = |name| {
+        let rule = rules.iter().find(|r| r.name == name).unwrap();
+        serde_json::to_value(&rule.reaction.steps[0]).unwrap()
+    };
+    assert_eq!(
+        first("jig factory: gate review")["deliver"]["from"],
+        "payload.reports.implement"
+    );
+    assert!(first("jig factory: gate merge")["if"].is_null());
 }
 
 #[test]
@@ -589,6 +630,7 @@ fn stage_x_berth_hints_override_isolation_and_extend_semaphores() {
         .unwrap();
     implement["x-berth"] = serde_json::json!({
         "isolation": "container",
+        "machine": "worker-a",
         "semaphores": ["gpu", "cargo"]
     });
     let plan = bp["stages"]
@@ -599,6 +641,8 @@ fn stage_x_berth_hints_override_isolation_and_extend_semaphores() {
         .unwrap();
     plan["x-berth"] = serde_json::json!({
         "isolation": "sandbox",
+        "agent": {"harness": "codex", "model": "requested", "effort": "high"},
+        "fallback": {"harness": "claude"},
         "semaphores": ["planner-slot"]
     });
 
@@ -627,6 +671,27 @@ fn stage_x_berth_hints_override_isolation_and_extend_semaphores() {
         .unwrap();
     let plan_step = serde_json::to_value(&plan_rule.reaction.steps[0]).unwrap();
     assert_eq!(plan_step["run_agent"]["isolation"], "sandbox");
+    let verify = rules
+        .iter()
+        .find(|r| r.name == "jig factory: verify")
+        .unwrap();
+    let verify_step = serde_json::to_value(&verify.reaction.steps[0]).unwrap();
+    assert_eq!(verify_step["run_agent"]["on"]["machine"], "worker-a");
+    let review = bp["stages"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|s| s["id"] == "verify")
+        .unwrap();
+    review["x-berth"] = serde_json::json!({"machine":"worker-b"});
+    assert!(read(&bp.to_string(), None)
+        .unwrap()
+        .compile(&run_cfg)
+        .is_err());
+    assert_eq!(plan_step["run_agent"]["harness"], "codex");
+    assert_eq!(plan_step["run_agent"]["model"], "requested");
+    assert_eq!(plan_step["run_agent"]["effort"], "high");
+    assert_eq!(plan_step["run_agent"]["fallback"]["harness"], "claude");
     assert_eq!(
         plan_step["run_agent"]["semaphores"],
         serde_json::json!(["planner-slot"])

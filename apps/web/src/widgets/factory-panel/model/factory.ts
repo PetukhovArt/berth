@@ -14,6 +14,18 @@ export type FactoryItem = {
   waiting_for?: string;
   card?: { seq: number; text: string };
   owner_answers: number;
+  revision?: string;
+  moves?: Record<string, Record<string, number>>;
+  assigned?: { role: string; harness?: string; model?: string; machine: string }[];
+  latest?: {
+    role: string;
+    stage?: string;
+    agent?: string;
+    machine?: string;
+    status?: string;
+    tokens?: number;
+    cost_usd?: number;
+  };
 };
 
 type RoleBaseline = { role: string; runs: number; median_ms: number | null; median_tokens: number | null };

@@ -453,6 +453,7 @@ impl Daemon {
             branch,
             base,
             harness,
+            profile,
             model,
             effort,
             prompt,
@@ -472,7 +473,24 @@ impl Daemon {
             run,
             brief: Some(prompt.clone()),
         });
-        if let Some(launch) = &role {
+        let config = Config::load();
+        if let Some(id) = profile {
+            anyhow::ensure!(
+                role.is_some()
+                    && *isolation == Isolation::Host
+                    && hub.me().await?.id == requester.member,
+                "a named role account requires personal work on the owner's host"
+            );
+            anyhow::ensure!(
+                AgentKind::is_named_profile(id)
+                    && harness.as_deref() == Some(AgentKind::of_provider(id).as_str())
+                    && !config.providers.archived_subscription_profiles.contains(id),
+                "choose an active profile for the specified harness"
+            );
+        }
+        let assigned =
+            harness.is_some() || model.is_some() || effort.is_some() || profile.is_some();
+        if let Some(launch) = role.as_ref().filter(|_| !assigned) {
             if let Some(earlier) = launch.run.resume.clone().map(AgentId) {
                 if self.resume_role(&earlier, launch, prompt).await? {
                     let key = launch.run.task.as_deref().filter(|k| !k.trim().is_empty());
@@ -489,7 +507,6 @@ impl Daemon {
                 }
             }
         }
-        let config = Config::load();
         match isolation {
             Isolation::Host => {}
             Isolation::Container => {
@@ -584,18 +601,34 @@ impl Daemon {
         let auto_title = staged.is_none();
         let work_item = role.as_ref().and_then(|launch| launch.run.task.clone());
         let name = staged.unwrap_or_else(|| crate::sibling::sibling_name(&taken));
-        let start = self.create_agent_by_default(CreateAgentSpec {
-            worktree: worktree.clone(),
-            name: name.clone(),
-            kind,
-            model: effective_model,
-            effort: effective_effort,
-            auto_title,
-            starting_prompt: Some(prompt.clone()),
-            definition: None,
-            access: None,
-            role,
-        });
+        let start = async {
+            if let Some(profile) = profile {
+                let launch = ChatLaunch {
+                    model: effective_model,
+                    effort: effective_effort,
+                    prompt: Some(prompt.clone()),
+                    definition: None,
+                    access: Some("personal".into()),
+                    role,
+                };
+                return self
+                    .create_acp_agent(worktree.clone(), name.clone(), profile, auto_title, launch)
+                    .await;
+            }
+            self.create_agent_by_default(CreateAgentSpec {
+                worktree: worktree.clone(),
+                name: name.clone(),
+                kind,
+                model: effective_model,
+                effort: effective_effort,
+                auto_title,
+                starting_prompt: Some(prompt.clone()),
+                definition: None,
+                access: None,
+                role,
+            })
+            .await
+        };
         let created = if in_sandbox {
             crate::model_access::leased_by_work(hub_key, hub, work_id, start).await?
         } else {
@@ -955,6 +988,7 @@ mod tests {
                     base: None,
                     definition: None,
                     harness: Some("claude".into()),
+                    profile: None,
                     model: None,
                     effort: None,
                     prompt: "fix the login page".into(),

@@ -334,7 +334,7 @@ pub enum Step {
     Wait(Wait),
     If(If),
     SendPrompt(SendPrompt),
-    RunAgent(RunAgent),
+    RunAgent(Box<RunAgent>),
     Transition(Transition),
     Card(Card),
     Deliver(Deliver),
@@ -486,6 +486,14 @@ pub struct RunAgent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<Box<AgentTarget>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reviewers: Vec<Reviewer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collector: Option<Box<ReviewCollector>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<RunOn>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isolation: Option<Isolation>,
@@ -511,6 +519,38 @@ pub struct RunAgent {
     pub reaches: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow_roles: Option<Box<super::follow::FollowRoles>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentTarget {
+    pub harness: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Reviewer {
+    pub role: String,
+    #[serde(flatten)]
+    pub target: AgentTarget,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewCollector {
+    pub field: String,
+    pub pass: String,
+    pub revise: String,
+    pub findings: String,
+    pub optional: String,
+    #[serde(default)]
+    pub same_revision: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

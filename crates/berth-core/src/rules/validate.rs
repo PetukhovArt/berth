@@ -135,6 +135,7 @@ pub fn validate(rule: &Rule) -> Vec<Problem> {
         problems: Vec::new(),
         ids: BTreeSet::new(),
         work_item: rule.trigger.work_item.is_some(),
+        personal: rule.scope == Scope::Personal,
     };
     v.rule(rule);
     v.problems
@@ -145,6 +146,7 @@ struct Validator {
     problems: Vec<Problem>,
     ids: BTreeSet<String>,
     work_item: bool,
+    personal: bool,
 }
 
 impl Validator {
@@ -280,6 +282,36 @@ impl Validator {
         }
     }
 
+    fn profile(&mut self, run: &RunAgent, harness: Option<&str>, profile: Option<&str>) {
+        let Some(profile) = profile else { return };
+        if !self.personal
+            || run.role.is_none()
+            || run
+                .isolation
+                .is_some_and(|isolation| isolation != crate::machines::Isolation::Host)
+        {
+            self.report_at(
+                "profile",
+                "named profiles require a personal role on the owner's host",
+            );
+        }
+        if !crate::AgentKind::is_named_profile(profile)
+            || Some(crate::AgentKind::of_provider(profile).as_str()) != harness
+        {
+            self.report_at("profile", "the named profile must belong to this harness");
+        }
+    }
+
+    fn agent_target(&mut self, run: &RunAgent, target: &AgentTarget) {
+        if !crate::AgentKind::NATIVE
+            .iter()
+            .any(|kind| kind.as_str() == target.harness)
+        {
+            self.report_at("harness", "the target needs a native harness");
+        }
+        self.profile(run, Some(&target.harness), target.profile.as_deref());
+    }
+
     fn state_name(&mut self, key: &str, state: &str) {
         let well_formed = !state.is_empty()
             && state
@@ -408,6 +440,44 @@ impl Validator {
                     self.template("base", base);
                 }
                 self.template("prompt", &run.prompt);
+                self.profile(run, run.harness.as_deref(), run.profile.as_deref());
+                if let Some(target) = &run.fallback {
+                    if run.role.is_none() {
+                        self.report_at("fallback", "a retry target requires a role");
+                    }
+                    self.key("fallback", |v| v.agent_target(run, target));
+                }
+                if let Some(collector) = &run.collector {
+                    if run.reviewers.is_empty() {
+                        self.report_at("collector", "a collector requires reviewers");
+                    }
+                    if let Err(message) = collector.check() {
+                        self.report_at("collector", message);
+                    }
+                } else if !run.reviewers.is_empty() {
+                    self.report_at("collector", "parallel review requires a collector");
+                }
+                if !run.reviewers.is_empty() {
+                    if !(2..=3).contains(&run.reviewers.len())
+                        || run.stage.is_none()
+                        || run.follow_roles.is_some()
+                    {
+                        self.report_at(
+                            "reviewers",
+                            "parallel review needs a stage, two or three reviewers and no coordinator",
+                        );
+                    }
+                    self.key("reviewers", |v| {
+                        for (index, reviewer) in run.reviewers.iter().enumerate() {
+                            v.index(index, |v| {
+                                if reviewer.role.trim().is_empty() {
+                                    v.report_at("role", "the role is empty");
+                                }
+                                v.agent_target(run, &reviewer.target);
+                            });
+                        }
+                    });
+                }
                 if let Some(harness) = run.harness.as_ref().filter(|harness| {
                     serde_json::from_value::<crate::AgentKind>(serde_json::Value::String(
                         (*harness).clone(),

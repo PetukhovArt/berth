@@ -104,7 +104,7 @@ function removeEvent(item: BlueprintEvent) {
           <span>{{ t('factory.inspector.event') }}</span>
           <VSelect :model-value="event.on" :options="eventNames" :aria-label="t('factory.inspector.event')" @update:model-value="changeEvent(event, $event)" />
         </label>
-        <label v-if="event.in || scopedEvents.includes(event.on)" class="vr-form-field">
+        <label v-if="event.in || scopedEvents.includes(event.on) || (blueprint.session === 'per-stage' && event.on !== 'ticket.taken')" class="vr-form-field">
           <span>{{ t('factory.inspector.from') }}</span>
           <VMultiSelect :model-value="event.in" :options="states" :aria-label="t('factory.inspector.from')" filter
             data-testid="factory-event-from" :placeholder="t('factory.inspector.all')" @update:model-value="event.in = $event?.length ? $event : undefined" />

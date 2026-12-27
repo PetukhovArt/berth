@@ -59,7 +59,7 @@ fn answer(state: &RunState) -> Value {
     }
 }
 
-fn moves(db: &Connection, key: &str) -> Result<Value> {
+pub(super) fn moves(db: &Connection, key: &str) -> Result<Value> {
     let mut statement = db.prepare(
         "SELECT from_state, to_state, COUNT(*) FROM work_item_log
          WHERE key = ?1 AND kind = ?2 GROUP BY from_state, to_state",

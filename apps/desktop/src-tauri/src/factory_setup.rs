@@ -37,6 +37,10 @@ pub struct FactorySetupInfo {
 pub struct FactoryProjectInput {
     pub workspace: String,
     pub project: String,
+    pub revision: Option<String>,
+    pub installed_semaphores: Option<Vec<String>>,
+    #[serde(default)]
+    pub allow_skip: bool,
     pub tracker: String,
     pub forge: Option<String>,
     pub label: Option<String>,
@@ -68,7 +72,7 @@ fn non_empty(value: Option<String>) -> Option<String> {
         .filter(|text| !text.is_empty())
 }
 
-fn read_blueprint(path: &Path) -> Result<(blueprint::Source, Option<String>), String> {
+fn read_blueprint(path: &Path) -> Result<(blueprint::Source, Option<String>, Value), String> {
     let raw = std::fs::read_to_string(path).map_err(|error| {
         crate::host_text!(
             "factoryBlueprintRead",
@@ -87,7 +91,81 @@ fn read_blueprint(path: &Path) -> Result<(blueprint::Source, Option<String>), St
             && scope["revision"] == revision)
             .then(|| revision.to_owned())
     });
-    Ok((source, revision))
+    Ok((source, revision, parsed))
+}
+
+fn installed_step<'a>(snapshot: &'a Value, name: &str, revision: &str) -> Option<&'a Value> {
+    let suffix = format!(": {name} {revision}");
+    let rule = snapshot["rules"].as_array()?.iter().find(|rule| {
+        rule["trigger"]["on"] == "work_item.entered"
+            && rule["name"].as_str().is_some_and(|s| s.ends_with(&suffix))
+    })?;
+    rule.pointer("/reaction/steps/0")
+}
+
+fn project_semaphores(
+    revision: Option<&str>,
+    workspace: &str,
+    project: &str,
+    fallback: Option<Vec<String>>,
+) -> Result<Vec<String>, String> {
+    let Some(revision) = revision else {
+        return Ok(Vec::new());
+    };
+    let invalid = || {
+        crate::host_text!(
+            "factoryBlueprintInvalid",
+            reason = "invalid installed revision"
+        )
+    };
+    if revision.len() != 64 || !revision.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err(invalid());
+    }
+    let path = berth_core::paths::data_dir()
+        .join("blueprints")
+        .join(format!("{revision}.json"));
+    if !path.try_exists().map_err(|_| invalid())? {
+        return fallback.ok_or_else(invalid);
+    }
+    let (source, found, snapshot) = read_blueprint(&path)?;
+    if found.as_deref() != Some(revision)
+        || snapshot["rules"][0]["trigger"]["source"]["blueprint"]["workspace"] != workspace
+        || !snapshot["rules"].as_array().is_some_and(|rules| {
+            rules
+                .iter()
+                .any(|rule| rule["reaction"]["steps"][0]["run_agent"]["project"] == project)
+        })
+    {
+        return Err(invalid());
+    }
+    if let Some(names) = snapshot.get("semaphores") {
+        return serde_json::from_value(names.clone()).map_err(|_| invalid());
+    }
+    let mut names = BTreeSet::new();
+    for stage in source
+        .blueprint
+        .stages
+        .iter()
+        .filter(|s| s.inputs.iter().any(|i| i == "worktree"))
+    {
+        let Some(step) = installed_step(&snapshot, &stage.id, revision) else {
+            continue;
+        };
+        let extra = stage
+            .extensions
+            .get("x-berth")
+            .and_then(|v| v["semaphores"].as_array());
+        for name in step["run_agent"]["semaphores"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            if !extra.is_some_and(|values| values.contains(name)) {
+                names.insert(name.as_str().ok_or_else(invalid)?.to_owned());
+            }
+        }
+    }
+    Ok(names.into_iter().collect())
 }
 
 fn decode_blueprint(text: &str, overlay: Option<&str>) -> Result<blueprint::Source, String> {
@@ -101,8 +179,33 @@ fn decode_blueprint(text: &str, overlay: Option<&str>) -> Result<blueprint::Sour
 }
 
 fn blueprint_meta(path: &Path) -> Option<DiscoveredBlueprint> {
-    let (source, revision) = read_blueprint(path).ok()?;
-    let profile = if source.blueprint.states.iter().any(|s| s.id == "lite-plan") {
+    let (mut source, revision, snapshot) = read_blueprint(path).ok()?;
+    if let Some(rev) = revision.as_deref() {
+        let granted = snapshot["allow_skip"].as_bool().unwrap_or_else(|| {
+            source.blueprint.gates.iter().any(|gate| {
+                gate.skip.is_some()
+                    && installed_step(&snapshot, &format!("gate {}", gate.state), rev)
+                        .is_some_and(|step| step["if"]["then"][0]["transition"].is_object())
+            })
+        });
+        if granted || source.blueprint.extensions.contains_key("x-berth") {
+            let hints = source
+                .blueprint
+                .extensions
+                .entry("x-berth".into())
+                .or_insert_with(|| json!({}));
+            if let Some(map) = hints.as_object_mut() {
+                if granted {
+                    map.insert("allow_skip".into(), json!(true));
+                } else {
+                    map.remove("allow_skip");
+                }
+            }
+        }
+    }
+    let profile = if let Some((profile, _)) = source.blueprint.execution() {
+        profile
+    } else if source.blueprint.states.iter().any(|s| s.id == "lite-plan") {
         "lite"
     } else {
         "full"
@@ -322,8 +425,23 @@ fn compile_project(input: FactoryProjectInput) -> Result<CompiledFactoryProject,
     } else {
         None
     };
+    let per_stage = source.blueprint.session != Some(blueprint::SessionMode::Single);
+    if per_stage
+        && source.blueprint.stages.iter().any(|stage| {
+            stage
+                .extensions
+                .get("x-berth")
+                .and_then(|v| v.get("isolation"))
+                .is_some_and(|v| v == "container" || v == "sandbox")
+        })
+    {
+        return Err(crate::host_text!(
+            "factoryBlueprintInvalid",
+            reason = "Factory steps on a personal Hub require host isolation"
+        ));
+    }
     let project_binding = ProjectBinding {
-        coordinator: Some(Coordinator {
+        coordinator: (!per_stage).then_some(Coordinator {
             harness,
             model: non_empty(input.model),
             effort: non_empty(input.effort),
@@ -335,8 +453,13 @@ fn compile_project(input: FactoryProjectInput) -> Result<CompiledFactoryProject,
         overlay: None,
         team_review: input.team_review,
         to: base,
-        semaphores: Vec::new(),
-        allow_skip: false,
+        semaphores: project_semaphores(
+            input.revision.as_deref(),
+            input.workspace.trim(),
+            input.project.trim(),
+            input.installed_semaphores,
+        )?,
+        allow_skip: per_stage && input.allow_skip,
     };
     let runner = project_binding
         .runner(None)
@@ -384,6 +507,8 @@ fn compile_project(input: FactoryProjectInput) -> Result<CompiledFactoryProject,
             "blueprint": blueprint_text,
             "override": Value::Null,
             "rules": rules,
+            "semaphores": project_binding.semaphores,
+            "allow_skip": project_binding.allow_skip,
         });
         let tmp = snapshot_path.with_extension(format!("{}.tmp", std::process::id()));
         let bytes = serde_json::to_vec_pretty(&snapshot).map_err(|error| error.to_string())?;

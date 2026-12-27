@@ -79,6 +79,121 @@ fn fresh(rule: &Rule) -> RunState {
 }
 
 #[test]
+fn a_partial_review_survives_restart_and_a_failed_reviewer_cannot_clear_it() {
+    let rule = parse_rule(r#"v: 1
+name: panel
+trigger:
+  on: app.called
+  work_item: "{{payload.key}}"
+reaction:
+  steps:
+    - run_agent:
+        project: app
+        prompt: Review
+        role: "jig:review-runner"
+        stage: panel
+        collector: {field: result, pass: ready, revise: fix, findings: defects, optional: notes, same_revision: true}
+        reviewers:
+          - { role: "jig:review-runner", harness: codex }
+          - { role: "jig:lite-reviewer", harness: claude }
+"#).unwrap();
+    let (state, jobs) = advance(&rule, &fresh(&rule), &journal()[0]);
+    let [Command::Place { key: first, .. }, Command::Place { key: second, .. }] = jobs.as_slice()
+    else {
+        panic!("{jobs:?}")
+    };
+    let step = |key: &str| key.split_once('/').unwrap().1.to_owned();
+    let clean = json!({
+        "status":"done", "result":"ready", "head":"a".repeat(40), "base":"b".repeat(40),
+        "defects":[], "evidence":["checked"], "notChecked":[]
+    });
+    for (field, value) in [("head", "HEAD"), ("base", "main")] {
+        let mut malformed = clean.clone();
+        malformed[field] = json!(value);
+        let reply = |key| {
+            input(
+                2000,
+                InputKind::StepDone {
+                    step: step(key),
+                    output: json!({"report":malformed}),
+                },
+            )
+        };
+        let partial = advance(&rule, &state, &reply(second)).0;
+        let result = advance(&rule, &partial, &reply(first)).0;
+        assert_eq!(result.finished, Some(RunOutcome::Failed));
+    }
+    let receipt = input(
+        2000,
+        InputKind::StepDone {
+            step: step(second),
+            output: json!({"report": clean}),
+        },
+    );
+    let (partial, commands) = advance(&rule, &state, &receipt);
+    assert!(commands.is_empty());
+    let saved = serde_json::from_slice(&serde_json::to_vec(&partial).unwrap()).unwrap();
+    let (resumed, commands) = restart(&rule, &saved, 3000);
+    assert_eq!(commands, jobs[..1]);
+    assert_eq!(
+        advance(&rule, &resumed, &receipt),
+        (partial.clone(), Vec::new())
+    );
+    let (failed, _) = advance(
+        &rule,
+        &resumed,
+        &input(
+            4000,
+            InputKind::StepFailed {
+                step: step(first),
+                error: "offline".into(),
+            },
+        ),
+    );
+    assert_eq!(failed.finished, Some(RunOutcome::Failed));
+    let (blocked, _) = advance(
+        &rule,
+        &resumed,
+        &input(
+            4000,
+            InputKind::StepDone {
+                step: step(first),
+                output: json!({"report":{"status":"question","questions":[{"text":"why?"}]}}),
+            },
+        ),
+    );
+    assert_eq!(blocked.outputs["0"]["report"]["status"], "question");
+    assert_eq!(blocked.outputs["0"]["report"]["result"], "fix");
+    let finish = |report: serde_json::Value| {
+        let reply = input(
+            4000,
+            InputKind::StepDone {
+                step: step(first),
+                output: json!({"report":report}),
+            },
+        );
+        advance(&rule, &resumed, &reply).0
+    };
+    let mut missing = clean.clone();
+    missing.as_object_mut().unwrap().remove("defects");
+    assert_eq!(finish(missing).finished, Some(RunOutcome::Failed));
+    for (field, value) in [
+        ("head", json!("c".repeat(40))),
+        ("notChecked", json!(["manual"])),
+        ("evidence", json!([])),
+    ] {
+        let mut invalid = clean.clone();
+        invalid[field] = value;
+        assert_eq!(finish(invalid).finished, Some(RunOutcome::Failed));
+    }
+    let done = finish(clean);
+    let report = &done.outputs["0"]["report"];
+    assert_eq!(report["result"], "ready");
+    assert_eq!(report["head"], "a".repeat(40));
+    assert_eq!(report["evidence"], json!(["checked"]));
+}
+
+#[test]
 fn replaying_a_journal_gives_the_same_states_and_commands() {
     let rule = rule();
     let first = replay(&rule, fresh(&rule), &journal());

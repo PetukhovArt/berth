@@ -4,8 +4,8 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::{Blueprint, StateKind, When, SUPPORTED_VERSION};
-use crate::machines::Isolation;
 use crate::rules::validate::{Problem, Seg};
+use crate::{machines::Isolation, AgentKind};
 
 pub(super) const RUNNER_INPUTS: [&str; 6] =
     ["ticket", "decisions", "answers", "worktree", "rules", "mr"];
@@ -76,6 +76,48 @@ impl Checker<'_> {
             self.report(berth_at, "`x-berth` must be an object".into());
             return;
         };
+        if let Some(machine) = map.get("machine") {
+            if !machine
+                .as_str()
+                .is_some_and(|s| !s.trim().is_empty() && !s.contains("{{"))
+            {
+                self.report(berth_at.clone(), "`machine` must name a Machine".into());
+            }
+        }
+        let reviewers = map.get("reviewers").and_then(Value::as_array);
+        if map.contains_key("reviewers")
+            && !reviewers.is_some_and(|roles| (2..=3).contains(&roles.len()))
+        {
+            self.report(
+                berth_at.clone(),
+                "a review panel needs two or three reviewers".into(),
+            );
+        }
+        for target in map
+            .get("agent")
+            .into_iter()
+            .chain(map.get("fallback"))
+            .chain(reviewers.into_iter().flatten())
+        {
+            let kind = target["harness"].as_str().and_then(AgentKind::parse);
+            if !kind.is_some_and(|k| AgentKind::NATIVE.contains(&k)) {
+                self.report(
+                    berth_at.clone(),
+                    "choose a supported harness for each agent".into(),
+                );
+            }
+            if let Some(profile) = target.get("profile").filter(|p| !p.is_null()) {
+                if !profile.as_str().is_some_and(|id| {
+                    AgentKind::is_named_profile(id) && Some(AgentKind::of_provider(id)) == kind
+                }) || map.get("isolation").is_some_and(|i| i != "host")
+                {
+                    self.report(
+                        berth_at.clone(),
+                        "an account must match its harness and run on the host".into(),
+                    );
+                }
+            }
+        }
         if let Some(semaphores) = map.get("semaphores") {
             let mut sem_at = berth_at.clone();
             sem_at.push(Seg::Key("semaphores".into()));
@@ -149,6 +191,17 @@ pub(super) fn check(blueprint: &Blueprint, repository: Option<&Path>) -> Vec<Pro
         );
     }
     c.extensions(&[], &blueprint.extensions);
+    if blueprint.extensions.contains_key("x-execution")
+        && !blueprint.execution().is_some_and(|(profile, start)| {
+            matches!(profile, "lite" | "full")
+                && blueprint.states.iter().any(|state| state.id == start)
+        })
+    {
+        c.report(
+            path(&[("x-execution", None)]),
+            "expected a lite or full profile and an existing start state".into(),
+        );
+    }
     if let Err(message) = blueprint.coordinator_assets() {
         c.report(path(&[("x-coordinator", None)]), message.into());
     }
@@ -161,6 +214,17 @@ pub(super) fn check(blueprint: &Blueprint, repository: Option<&Path>) -> Vec<Pro
         c.extensions(&stage_at, &stage.extensions);
         if let Some(hints) = stage.extensions.get("x-berth") {
             c.stage_berth_hints(&stage_at, hints);
+            if hints.get("reviewers").is_some()
+                && !stage
+                    .extensions
+                    .get("x-collector")
+                    .is_some_and(Value::is_object)
+            {
+                c.report(
+                    stage_at.clone(),
+                    "a review panel requires x-collector".into(),
+                );
+            }
         }
         let at = |field: &str, index: Option<usize>| path(&[("stages", Some(si)), (field, index)]);
         if let Some(state) = &stage.state {
@@ -267,7 +331,30 @@ pub(super) fn check(blueprint: &Blueprint, repository: Option<&Path>) -> Vec<Pro
                 rounds_at.push(Seg::Key("rounds".into()));
                 c.report(rounds_at, "`rounds` is at least 1".into());
             }
-            asks |= exit.ask == Some(true) || exit.rounds.is_some();
+            if exit
+                .extensions
+                .get("x-berth")
+                .is_some_and(|v| v.get("on_exhausted").is_some())
+            {
+                let mut exhausted_at = exit_at.clone();
+                exhausted_at.extend([Seg::Key("x-berth".into()), Seg::Key("on_exhausted".into())]);
+                match exit.on_exhausted() {
+                    Some(target)
+                        if exit.rounds.is_some()
+                            && exit.to.is_some()
+                            && Some(target) != stage.state.as_deref()
+                            && Some(target) != exit.to.as_deref() =>
+                    {
+                        c.state(exhausted_at, target)
+                    }
+                    _ => c.report(
+                        exhausted_at,
+                        "choose a different state after a transition reaches its iteration limit"
+                            .into(),
+                    ),
+                }
+            }
+            asks |= exit.asks_owner();
         }
     }
     for (gi, gate) in blueprint.gates.iter().enumerate() {
@@ -287,6 +374,12 @@ pub(super) fn check(blueprint: &Blueprint, repository: Option<&Path>) -> Vec<Pro
                     gate.state
                 ),
             ),
+        }
+        if gate.shows.is_empty() && blueprint.session != Some(super::SessionMode::Single) {
+            c.report(
+                at("shows", None),
+                "a per-stage gate requires a report".into(),
+            );
         }
         for (i, shown) in gate.shows.iter().enumerate() {
             c.stage(at("shows", Some(i)), shown);

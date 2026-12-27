@@ -75,9 +75,11 @@ pub(crate) fn role_of(db: &Connection, work: &str) -> Result<Option<RoleRun>> {
 }
 
 pub(crate) fn attempts(db: &Connection, run: &str, step: &str) -> Result<i64> {
+    let id = super::place::placement_id(db, run, step)?;
     Ok(db.query_row(
-        "SELECT COUNT(*) FROM machine_work WHERE run = ?1 AND step = ?2",
-        params![run, step],
+        "SELECT COUNT(*) FROM machine_work WHERE run = ?1 AND step = ?2
+           AND (id = ?3 OR id GLOB ?3 || '-[0-9]*')",
+        params![run, step, id],
         |r| r.get(0),
     )?)
 }

@@ -2,7 +2,11 @@
 
 ## Unreleased
 
+- Added Hub execution for Factory steps with agent, account, machine, fallback and iteration limit controls.
+- Added parallel Factory reviews with a Collector that combines findings from two or three reviewers.
+- Added Factory simulation, validation and a preview of changes before applying a Blueprint.
 - Added a visual Blueprint editor to Factory > Configure for project settings, steps, agent assignments, approval gates, events and iteration limits.
+- Changed Factory to share one graph across Live, Edit and Simulate, with collapsible details on phones.
 - Changed the Appearance `ui.mobile_gradient` setting (`soft`, `vivid`, `off`) to Background gradient and enabled it behind desktop chats and workspace panes over the active theme (keeping the sidebar and title bar solid).
 - Changed the New Session dialog to center vertically, the Providers Add button to sit in the panel header, and FocusSidebar to show the active session view heading in the toolbar.
 - Fixed Reviews repeating a lost connection error under every project on phones. Reviews now refreshes on reconnect.
