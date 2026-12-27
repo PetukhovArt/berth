@@ -39,20 +39,36 @@ struct Step {
     created_at: Option<String>,
     step_index: u64,
     model: Option<String>,
-    r#type: String,
-    status: Option<String>,
     input_tokens: Option<u64>,
     cache_read_tokens: Option<u64>,
     output_tokens: Option<u64>,
 }
 
-fn antigravity(cursor: &mut Cursor, line: &[u8]) {
-    let Ok(step) = serde_json::from_slice::<Step>(line) else {
-        return;
-    };
-    if step.r#type != "PLANNER_RESPONSE" || step.status.is_some_and(|s| s != "DONE") {
-        return;
+impl Step {
+    fn completed(line: &[u8]) -> serde_json::Result<Option<Self>> {
+        #[derive(Deserialize)]
+        struct Header {
+            #[serde(default)]
+            r#type: String,
+            status: Option<String>,
+        }
+        let header: Header = serde_json::from_slice(line)?;
+        if header.r#type != "PLANNER_RESPONSE" || header.status.is_some_and(|s| s != "DONE") {
+            return Ok(None);
+        }
+        serde_json::from_slice(line).map(Some)
     }
+}
+
+fn antigravity(cursor: &mut Cursor, line: &[u8]) {
+    let step = match Step::completed(line) {
+        Ok(Some(step)) => step,
+        Ok(None) => return,
+        Err(_) => {
+            cursor.missing |= !line.trim_ascii().is_empty();
+            return;
+        }
+    };
     let (Some(input), Some(output)) = (step.input_tokens, step.output_tokens) else {
         cursor.missing = true;
         return;

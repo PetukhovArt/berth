@@ -31,13 +31,14 @@ pub(in crate::usage) fn antigravity(
         return Ok(());
     };
     source.page(File::open(path)?, None, false, |line, _, partial| {
-        let Ok(step) = serde_json::from_slice::<Step>(line) else {
-            *partial = true;
-            return Ok(None);
+        let step = match Step::completed(line) {
+            Ok(Some(step)) => step,
+            Ok(None) => return Ok(None),
+            Err(_) => {
+                *partial = true;
+                return Ok(None);
+            }
         };
-        if step.r#type != "PLANNER_RESPONSE" || step.status.is_some_and(|s| s != "DONE") {
-            return Ok(None);
-        }
         let (Some(input), Some(output), Some(cache_read)) = (
             step.input_tokens,
             step.output_tokens,
