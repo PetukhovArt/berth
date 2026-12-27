@@ -8,6 +8,7 @@ on:
       - crates/berth/src/sessions.rs
       - crates/berth-core/src/model_access/**
       - crates/berth-daemon/src/acp/driver/codex_profile.rs
+      - crates/berth-daemon/src/acp/ticket_tests.rs
       - crates/berth-daemon/src/agent/antigravity.rs
       - crates/berth-daemon/src/agent/chat.rs
       - crates/berth-daemon/src/agent/claude.rs
@@ -90,6 +91,7 @@ jobs:
           check_tests -p berth-daemon --lib model_access::ownership::
           check_tests -p berth-daemon --lib model_access::report::
           check_tests -p berth-daemon --lib factory_actions::
+          check_tests -p berth-daemon --lib acp::ticket_tests::
           check_tests -p berth-daemon --lib factory_roles::
           check_tests -p berth-daemon --lib tracker::forge_watch
           check_tests -p berth-hub --lib factory::
