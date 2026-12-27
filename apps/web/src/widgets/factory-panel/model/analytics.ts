@@ -96,7 +96,7 @@ function summarize(all: HubDelivery[], span: Span): Summary {
     merged: total,
     interventions: {
       recorded,
-      ratio: total ? { low: recorded / total, high: null, known: observed, exact: observed === total } : null,
+      ratio: recorded || observed ? { low: recorded / total, high: null, known: observed, exact: observed === total } : null,
       gaps: countGaps(merged.flatMap((delivery) => (delivery.interventions === null ? [delivery.interventions_gap ?? null] : []))),
     },
     firstPass: {

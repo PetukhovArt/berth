@@ -42,7 +42,7 @@ export { checkpointsByPrompt, isPrompt, latestModel, modelLabel, promptOfCheckpo
 export { useAgentMessages } from './model/agentMessages';
 export { agentName, channelPanelId, createChannel, deleteChannel, leaveChannel, channelRequestOf, getAgentChannelKeys, grantChannelAccess, joinAgentChannel, postKindOf, isAgentMessage, isChannelReply, isNoteMessage, isOwnAgentRequest, onChannelAppended, openChannel, openChannelFor, openQuestionsLoaded, ownAgentsFor, postNote, postToChannel, promoteChannelMessage, readChannel, readChannelGrants, readPresence, refreshChannels, revokeChannelGrant, settlementOf, useChannels, useChannelUnread, useLoadedChannelMessages, useOpenQuestions } from './model/channels';
 export type { ChannelGrant, ChannelMessage, ChannelSummary, ChannelPresent, LoadedChannelMessage, OpenQuestion } from './model/channels';
-export { dismissLocalChannelsNotice, openLocalChannel, openQuestionChannel, questionChannelPanelId, readLocalChannel, useLocalChannels } from './model/localChannels';
+export { dismissLocalChannelsNotice, openChannelOn, openLocalChannel, openQuestionChannel, questionChannelPanelId, readLocalChannel, useLocalChannels } from './model/localChannels';
 export { default as ChannelRequestCard } from './ui/ChannelRequestCard.vue';
 export { default as QuestionForm } from './ui/QuestionForm.vue';
 export { useDigitKeys } from './model/digitKey';

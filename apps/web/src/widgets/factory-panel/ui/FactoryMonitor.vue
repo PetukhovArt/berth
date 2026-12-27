@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import BlueprintEditor from './BlueprintEditor.vue';
 import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue';
-import { describeError, LaunchModelEffortPicker, openChannelFor, onRuleRun } from '../../../entities/session';
+import { describeError, LaunchModelEffortPicker, onRuleRun } from '../../../entities/session';
 import { loadRouter, newTarget, ROUTE_KINDS, saveRouter, setStageChain, type ChainEntry, type PreReviewExecutor, type RouterDraft } from '../../../features/edit-router';
 import { openSettings } from '../../../shared/model/nav';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from '../../../shared/ui/icons';
 import { VButton, VMessage, VSelect, VTag, VToggleSwitch, VIconButton } from '../../../shared/ui/kit';
+import { openItemChannel } from '../model/item-channel';
 import { selectedProject, useIntakes, type FactoryProjectConfig } from '../model/intake';
 import type { Blueprint, Stage } from '../model/blueprint';
 import type { FactoryItem } from '../model/factory';
@@ -285,7 +286,7 @@ function openRouterSettings() {
         <footer>
           <span>{{ t('factory.control.items') }} · {{ items.length }}</span>
           <span class="hint-foot">{{ t('factory.control.clickStageHint') }}</span>
-          <VButton v-for="item in items" :key="`${item.hub}/${item.key}`" text size="small" :label="item.key + ' · ' + item.state" @click="openChannelFor(item.key)" />
+          <VButton v-for="item in items" :key="`${item.hub}/${item.key}`" text size="small" :label="item.key + ' · ' + item.state" @click="openItemChannel(item)" />
         </footer>
       </template>
 

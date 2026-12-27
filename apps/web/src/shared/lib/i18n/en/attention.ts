@@ -111,6 +111,7 @@ export const attention = {
     more: '{count} more',
     fewer: 'Show fewer',
     local: {
+      hubGone: '{key} belongs to {hub}, and this machine is not connected to it now, so its Channel was not opened.',
       title: 'On this machine',
       hint: 'Channels made before you joined the team hub. Read only.',
       tag: 'on this machine',

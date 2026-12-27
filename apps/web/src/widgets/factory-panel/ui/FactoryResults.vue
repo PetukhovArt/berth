@@ -126,7 +126,7 @@ const secondary = computed(() => {
           <p v-if="!current.merged" class="value word">{{ noMerged }}</p>
           <template v-else>
             <p class="value" :class="{ word: interventions.value === null, bound: !interventions.exact }">{{ interventions.value ?? t('factory.results.unknown') }}</p>
-            <p class="basis">{{ interventions.basis }}</p>
+            <p v-if="interventions.basis" class="basis">{{ interventions.basis }}</p>
             <p v-if="interventions.evidence" class="note evidence" data-testid="factory-evidence">{{ interventions.evidence }}</p>
             <ul v-if="interventions.gaps.length" class="gaps" data-testid="factory-gaps">
               <li v-for="gap in interventions.gaps" :key="gap.code ?? ''" class="note">{{ gap.text }}: {{ gap.count }}</li>

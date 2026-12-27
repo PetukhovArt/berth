@@ -2,8 +2,9 @@ import { computed, shallowRef } from 'vue';
 import { t } from '../../../shared/lib/i18n/i18n';
 import { useDock, type PanelSpec } from '../../../shared/model/dock';
 import { BerthCallError, call, onHubChanged } from './berth';
-import { channelMessages, channelPanelId, openChannel, type ChannelMessage, type ChannelSummary, type OpenQuestion } from './channels';
+import { channelMessages, channelPanelId, openChannel, openChannelFor, type ChannelMessage, type ChannelSummary, type OpenQuestion } from './channels';
 
+const EMBEDDED_HUB = 'embedded';
 const LOCAL_PREFIX = 'channel-local:';
 const DISMISSED_KEY = 'berth.channels.localNoticeDismissed';
 
@@ -17,6 +18,14 @@ export const reviveLocalChannel = (id: string): PanelSpec | undefined => (id.sta
 
 export function openLocalChannel(key: string): void {
   useDock().openPanel(localChannelPanel(key));
+}
+
+export async function openChannelOn(hub: string, key: string): Promise<void> {
+  const team = await readTeamHub();
+  const current = team ?? EMBEDDED_HUB;
+  if (hub === current) return openChannelFor(key);
+  if (hub !== EMBEDDED_HUB) throw new BerthCallError(t('attention.channels.local.hubGone', { hub, key }));
+  openLocalChannel(key);
 }
 
 export function openQuestionChannel(question: OpenQuestion): void {
@@ -50,11 +59,14 @@ async function listLocalChannels(): Promise<ChannelSummary[]> {
 
 async function readTeamHub(): Promise<string | null> {
   const reply = await call({ GetOrg: {} });
-  if (!('Hub' in reply)) return null;
+  const unexpected = () => new BerthCallError(t('agents.errors.unexpectedReply', { reply: Object.keys(reply).join('') }));
+  if (!('Hub' in reply)) throw unexpected();
   const value: unknown = JSON.parse(reply.Hub.json);
-  if (typeof value !== 'object' || value === null || !('team' in value)) return null;
+  if (typeof value !== 'object' || value === null || !('team' in value)) throw unexpected();
   const team: unknown = value.team;
-  return typeof team === 'object' && team !== null && 'url' in team && typeof team.url === 'string' ? team.url : null;
+  if (team === null) return null;
+  if (typeof team !== 'object' || !('url' in team) || typeof team.url !== 'string') throw unexpected();
+  return team.url;
 }
 
 let inflight = false;

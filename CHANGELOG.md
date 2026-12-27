@@ -19,6 +19,7 @@
 - Fixed the session inspector showing missing token counts as zero, prompting for rates on partial usage and claiming unconfirmed Hub delivery. API cost estimates now appear separately from usage limits.
 - Fixed missing file and line counts on the Changes button in the phone session menu.
 - Fixed Reviews repeating a lost connection error under every project on phones. Reviews now refreshes on reconnect.
+- Fixed Factory opening a team Channel with the same name for a Work Item of your Personal Hub.
 - Fixed missing single-session role runs and failed stage attempts in Factory. Late reports keep their original stage, and invalid reports cannot advance a Work Item.
 - Fixed Factory counting merge requests created while an Agent was queued or after the Work Item closed.
 - Fixed missed merges when CI details are unavailable or GitLab hosts share a project path and merge request number.

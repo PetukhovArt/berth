@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { openChannelFor } from '../../../entities/session';
+import { openItemChannel } from '../model/item-channel';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { VButton } from '../../../shared/ui/kit';
 import type { Blueprint } from '../model/blueprint';
@@ -61,7 +61,7 @@ const elsewhere = computed(() => rows.value.filter(row => props.stateId && row.i
             cost: formatNumber(item.latest.cost_usd, { style: 'currency', currency: 'USD', maximumFractionDigits: 6 }),
           }) }}</small>
         </template>
-        <VButton size="small" severity="secondary" :label="t('factory.livePanel.channel')" data-testid="factory-live-channel" @click="openChannelFor(item.key)" />
+        <VButton size="small" severity="secondary" :label="t('factory.livePanel.channel')" data-testid="factory-live-channel" @click="openItemChannel(item)" />
       </article>
     </template>
   </section>

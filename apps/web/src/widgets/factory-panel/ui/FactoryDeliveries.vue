@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue';
-import { openChannelFor } from '../../../entities/session';
 import { ChevronRight, MessageSquare } from '../../../shared/ui/icons';
 import { VButton, VRowButton } from '../../../shared/ui/kit';
 import { useI18n } from '../../../shared/lib/i18n/i18n';
 import { mergeObservable, type HubDelivery } from '../model/analytics';
 import { formatDuration, gapText, reasonsOf } from '../model/delivery-text';
 import { hubLabel } from '../model/factory';
+import { openItemChannel } from '../model/item-channel';
 
 const props = defineProps<{ deliveries: HubDelivery[]; manyHubs: boolean }>();
 
@@ -84,7 +84,7 @@ function facts(delivery: HubDelivery): { id: string; label: string; value: strin
               <dd>{{ fact.value }}</dd>
             </div>
           </dl>
-          <VButton size="small" severity="secondary" :label="t('factory.group.openChannel')" data-testid="factory-delivery-channel" @click="openChannelFor(delivery.key)">
+          <VButton size="small" severity="secondary" :label="t('factory.group.openChannel')" data-testid="factory-delivery-channel" @click="openItemChannel(delivery)">
             <template #icon><MessageSquare :size="14" /></template>
           </VButton>
         </div>
