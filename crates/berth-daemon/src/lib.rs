@@ -23,6 +23,7 @@ mod deliver;
 pub mod embedded_hub;
 pub mod enter_project;
 pub mod external_archive;
+mod factory_actions;
 mod factory_priority;
 mod factory_roles;
 mod factory_view;

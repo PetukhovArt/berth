@@ -3,7 +3,7 @@ use std::sync::Arc;
 use anyhow::{anyhow, bail, Context, Result};
 use berth_core::{AgentId, AgentKind, EntityId, WorktreeId};
 use berth_hub::client::HubClient;
-use berth_hub::{WorkItemDetail, WorkItemEntry, WorkItemView};
+use berth_hub::{FactoryActor, WorkItemDetail, WorkItemEntry, WorkItemView};
 use rusqlite::{params, OptionalExtension};
 
 use crate::registry::{CreateAgentSpec, Daemon};
@@ -212,7 +212,18 @@ impl Daemon {
             Some(id) => format!("Agent `{}`", id.as_str()),
         };
         let quoted = format!("{writer} writes: {text}");
+        let kind = self.prompt_kind(&agent);
         self.deliver_prompt(&agent, &quoted).await?;
+        let known = match sender {
+            Some(id) => self.store.get_agent(id)?.is_some(),
+            None => false,
+        };
+        let by = if known {
+            FactoryActor::Agent
+        } else {
+            FactoryActor::Unknown
+        };
+        self.note_prompt(&agent, kind, by);
         let note = quoted.as_str();
         crate::hub_rules::personal_then_team_hub(|hub| async move {
             hub.work_item(key).await?;

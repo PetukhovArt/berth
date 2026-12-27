@@ -8,7 +8,7 @@ use berth_core::watcher::{
 };
 use berth_core::{AgentId, AgentStatus, SessionRef};
 use berth_hub::client::HubClient;
-use berth_hub::{mention_key, mentions_in, Mention};
+use berth_hub::{mention_key, mentions_in, FactoryActor, Mention};
 
 use crate::channels::{self, hub};
 use crate::config::Config;
@@ -94,6 +94,16 @@ pub fn decide(m: &Mention, agent_names: &[&str], chain_limit: u32, idle: bool) -
     ))
 }
 
+fn author_of(m: &Mention) -> FactoryActor {
+    if m.from_owner {
+        FactoryActor::Owner
+    } else if m.event.author_kind == "agent" {
+        FactoryActor::Agent
+    } else {
+        FactoryActor::Other
+    }
+}
+
 impl Daemon {
     async fn type_into(self: &Arc<Self>, id: &AgentId, text: &str, as_keys: bool) -> Result<()> {
         if has_control(text) {
@@ -134,6 +144,7 @@ impl Daemon {
         {
             let id = AgentId(m.agent_name.clone());
             let agent = self.store.get_agent(&id).ok().flatten();
+            let mut written_by = FactoryActor::Unknown;
             let decision = match &agent {
                 None => Decision::Drop,
                 Some(agent) => {
@@ -144,6 +155,7 @@ impl Daemon {
                     let Some(instructs) = instructs else {
                         continue;
                     };
+                    written_by = author_of(&m);
                     m.from_owner = instructs;
                     let idle = matches!(agent.status, AgentStatus::Finished | AgentStatus::Fresh)
                         && !served.contains(&m.agent);
@@ -157,6 +169,7 @@ impl Daemon {
                 tracing::warn!(error = %e, "removing a pending mention failed");
                 continue;
             }
+            let kind = self.prompt_kind(&id);
             let typed = match decision {
                 Decision::Deliver(text) => self.type_into(&id, &text, false).await,
                 Decision::Command(command) => self.type_into(&id, &command, true).await,
@@ -165,6 +178,8 @@ impl Daemon {
             served.push(m.agent.clone());
             if let Err(e) = typed {
                 tracing::warn!(agent = %id.0, error = %e, "channel delivery failed");
+            } else {
+                self.note_prompt(&id, kind, written_by);
             }
         }
     }

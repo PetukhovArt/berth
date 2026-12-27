@@ -53,8 +53,8 @@ pub(crate) enum Reported {
 pub(crate) fn remember(store: &Store, agent: &AgentId, launch: &RoleLaunch) -> Result<()> {
     store.conn().execute(
         "INSERT OR REPLACE INTO agent_roles
-           (agent_id, hub_key, work, role, stage, task, brief, report, error)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, NULL)",
+           (agent_id, hub_key, work, role, stage, task, brief, report, error, prompts_observed)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, NULL, 1)",
         params![
             agent.as_str(),
             launch.hub_key,
@@ -128,9 +128,16 @@ pub(crate) fn finish_handoff(
     }
     role_dispatch::clear(&tx, previous)?;
     let changed = tx.execute(
-        "UPDATE agent_roles SET work = ?4
+        "UPDATE agent_roles SET work = ?4, prompts_observed = MIN(prompts_observed,
+           (SELECT prompts_observed FROM agent_roles WHERE agent_id = ?5))
          WHERE agent_id = ?1 AND hub_key = ?2 AND work = ?3 AND report IS NULL AND error IS NULL",
-        params![new.as_str(), launch.hub_key, provisional, launch.work],
+        params![
+            new.as_str(),
+            launch.hub_key,
+            provisional,
+            launch.work,
+            previous.as_str()
+        ],
     )?;
     if changed != 1 {
         return Ok(false);

@@ -788,6 +788,10 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE agent_usage ADD COLUMN total_known INTEGER NOT NULL DEFAULT 1;
     UPDATE agent_usage SET partial = 1, total_known = 0;
     ",
+    "
+    ALTER TABLE agent_roles ADD COLUMN prompts_observed INTEGER;
+    ALTER TABLE coordinators ADD COLUMN prompts_observed INTEGER;
+    ",
 ];
 
 pub struct Store {

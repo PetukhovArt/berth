@@ -419,10 +419,14 @@ impl Daemon {
                 Ok(Some((agent, crate::role_run::Reported::Report(report)))) => {
                     done.report = Some(report);
                     done.spent = crate::role_spent::spent(self, &agent).await;
+                    done.prompts_observed =
+                        crate::factory_actions::prompts_observed(&self.store, &agent);
                     done.agent = Some(agent.0);
                 }
                 Ok(Some((agent, crate::role_run::Reported::Failed(error)))) => {
                     done.error = Some(error);
+                    done.prompts_observed =
+                        crate::factory_actions::prompts_observed(&self.store, &agent);
                     done.agent = Some(agent.0);
                 }
                 Err(e) => {

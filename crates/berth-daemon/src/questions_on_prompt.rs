@@ -73,6 +73,10 @@ impl Daemon {
         if typed_by_berth(agent, prompt) {
             return Vec::new();
         }
+        self.open_questions(agent)
+    }
+
+    pub(crate) fn open_questions(&self, agent: &AgentId) -> Vec<Pending> {
         let mut asked = Vec::new();
         for key in asking_keys_team_first(&RuleHubs::now()) {
             match load_pending(&self.store, key) {

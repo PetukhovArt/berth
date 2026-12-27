@@ -315,7 +315,7 @@ impl Daemon {
             }
             Route::Deliver { agent, .. } => {
                 let label = self.agent_label(&agent);
-                let note = match self.deliver_prompt(&agent, &text).await {
+                let note = match self.deliver_owner_prompt(&agent, &text).await {
                     Ok(()) => {
                         bridge.expect_answer(&agent);
                         format!("Sent to {label}.")
@@ -393,7 +393,7 @@ impl Daemon {
         let Some(next) = bridge.next_queued(agent) else {
             return;
         };
-        match self.deliver_prompt(agent, &next).await {
+        match self.deliver_owner_prompt(agent, &next).await {
             Ok(()) => bridge.expect_answer(agent),
             Err(e) => {
                 tracing::warn!(agent = %agent, error = %e, "chat bridge could not deliver a queued prompt");

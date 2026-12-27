@@ -28,7 +28,12 @@ fn turn_of(hub_key: &str) -> Turn {
         .clone()
 }
 
-fn queue_on(store: &Store, hub_key: &str, event: &RuleEvent, project: Option<&str>) -> Result<()> {
+pub(crate) fn queue_on(
+    store: &Store,
+    hub_key: &str,
+    event: &RuleEvent,
+    project: Option<&str>,
+) -> Result<()> {
     store.conn().execute(
         "INSERT OR IGNORE INTO rule_outbox (hub_key, id, event, project, queued_at)
          VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -177,8 +182,8 @@ struct Queued {
 fn queued(store: &Store, hub_key: &str) -> Result<Vec<Queued>> {
     let conn = store.conn();
     let expired = conn.execute(
-        "DELETE FROM rule_outbox WHERE queued_at < ?1",
-        [now_ms() - KEPT_FOR_MS],
+        "DELETE FROM rule_outbox WHERE queued_at < ?1 AND json_extract(event, '$.kind') <> ?2",
+        params![now_ms() - KEPT_FOR_MS, berth_hub::FACTORY_ACTION_EVENT],
     )?;
     if expired > 0 {
         tracing::warn!(expired, "dropped Events the hub did not take for a day");

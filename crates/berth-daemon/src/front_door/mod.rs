@@ -104,7 +104,7 @@ impl FrontDoor {
                         (None, Some(agent)) if is_plain(&event) => {
                             let text =
                                 format!("The owner wrote in {}: {}", summary.key, event.content);
-                            self.daemon.deliver_prompt(agent, &text).await
+                            self.daemon.deliver_owner_prompt(agent, &text).await
                         }
                         _ => Ok(()),
                     };
@@ -229,7 +229,7 @@ impl Door<'_> {
         let coordinator = crate::coordinator::live_agent(self.store(), key)?;
         match coordinator.map_or_else(|| run_agent(self.store(), key), |a| Ok(Some(a)))? {
             Some(agent) => {
-                self.daemon.deliver_prompt(&agent, &quoted).await?;
+                self.daemon.deliver_owner_prompt(&agent, &quoted).await?;
                 self.note(&format!("Sent to the run of {key}.")).await
             }
             None => {

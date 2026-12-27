@@ -15,6 +15,7 @@ use berth_core::protocol::{
 };
 use berth_core::transport::{Authorizer, Listener, Stream};
 use berth_core::{ClientRequest, ServerEvent, SessionRef, WorkspaceId, PROTOCOL_VERSION};
+use berth_hub::{FactoryActionKind, FactoryActor};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::io::{AsyncWriteExt, BufWriter};
@@ -278,6 +279,7 @@ async fn handle_client(
                             tracing::warn!(error = %e, "pty write failed");
                         } else if let SessionRef::Agent(agent) = &session {
                             daemon.note_typed_into_agent(agent, &data);
+                            daemon.note_raw_keys(agent, &data);
                         }
                     }
                 }
@@ -1176,6 +1178,7 @@ async fn handle_client(
                     let daemon = daemon.clone();
                     let out_tx = out_tx.clone();
                     tokio::spawn(async move {
+                        let kind = daemon.prompt_kind(&agent);
                         let asked = daemon.questions_before_prompt(&agent, Some(&text));
                         let sent = daemon
                             .acp_prompt_interactive(&agent, &text, attachments)
@@ -1183,6 +1186,7 @@ async fn handle_client(
                         let closes = sent.is_ok();
                         reply_done(&out_tx, req_id, sent).await;
                         if closes {
+                            daemon.note_prompt(&agent, kind, FactoryActor::Unknown);
                             daemon.close_questions(asked).await;
                         }
                     });
@@ -1211,6 +1215,10 @@ async fn handle_client(
                     let out_tx = out_tx.clone();
                     tokio::spawn(async move {
                         let rewound = daemon.acp_rewind(&agent, seq).await;
+                        if rewound.is_ok() {
+                            let kind = FactoryActionKind::Rewind;
+                            daemon.note_prompt(&agent, kind, FactoryActor::Unknown);
+                        }
                         reply_done(&out_tx, req_id, rewound).await;
                     });
                 }
@@ -1919,15 +1927,18 @@ async fn handle_client(
                     reply_done(&out_tx, req_id, daemon.end_self(&id)).await;
                 }
                 ClientRequest::EndAgent { req_id, id } => {
+                    daemon.note_stop(&id);
                     reply_done(&out_tx, req_id, daemon.end_agent(&id)).await;
                 }
                 ClientRequest::ArchiveAgent { req_id, id } => {
+                    daemon.note_stop(&id);
                     reply_done(&out_tx, req_id, daemon.archive_agent(&id)).await;
                 }
                 ClientRequest::UnarchiveAgent { req_id, id } => {
                     reply_done(&out_tx, req_id, daemon.unarchive_agent(&id)).await;
                 }
                 ClientRequest::StopAgent { req_id, id } => {
+                    daemon.note_stop(&id);
                     reply_done(
                         &out_tx,
                         req_id,
@@ -1936,6 +1947,7 @@ async fn handle_client(
                     .await;
                 }
                 ClientRequest::CancelAcpTurn { req_id, id } => {
+                    daemon.note_stop(&id);
                     reply_done(&out_tx, req_id, daemon.acp_stop(&id).await).await;
                 }
                 ClientRequest::ArchiveExternalSession {
