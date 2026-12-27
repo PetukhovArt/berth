@@ -469,6 +469,25 @@ Missing or conflicting evidence, older history without target verification and t
 trusted watcher leave the result unknown (`null`). An issue closure, a report or a rule event
 alone cannot confirm a merge.
 
+`GET /factory` also returns `deliveries`: one record for each ticket intake whose run belongs to the
+signed-in user, newest 500 first (`deliveries_truncated` says that more exist). A field is `null` when
+the evidence is incomplete, never 0. The matching `_gap` field holds the reason code.
+
+- `first_pass` is known only for a verified merge. It is `true` when the Work Item never returned to
+  a state it had already visited in that intake, no role reported `issues` or `blocked` and no card
+  was rejected. A repeated placement is not a failed pass.
+- `interventions` counts actions that the owner started: messages, stops and rewinds. Answers to
+  questions and automatic retries are separate facts. `recorded_interventions` is the lower bound.
+- `interventions_gap` is `not_recorded` when a session began before this recording existed,
+  `session_unobservable` when keys were typed into a session's terminal, and `actor_unknown` when
+  Berth cannot tell who acted.
+
+Berth knows the author of a message that arrives through a hub Channel or the Telegram bridge, and of
+`berth rules tell` run inside an Agent. It does not know who sent a message through the app's chat or
+`berth send`, or who ran `berth rules retry` or `berth rules decide`. These actions make
+`interventions` unknown. The machine queues each action until the hub takes it and never stores the
+message text.
+
 For a dashboard of your own (Grafana, Metabase, a notebook), the hub writes a copy of the factory's
 data every minute, when something changed, to `<db>.factory.db` beside its database: `hub.db`
 gives `hub.factory.db`. The file is a SQLite database marked read-only, made beside it and renamed

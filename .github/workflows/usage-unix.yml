@@ -24,6 +24,7 @@ on:
       - crates/berth-daemon/src/usage_store.rs
       - crates/berth-daemon/src/sampler.rs
       - crates/berth-daemon/src/model_access/**
+      - crates/berth-daemon/src/factory_actions.rs
       - crates/berth-daemon/src/factory_roles.rs
       - crates/berth-daemon/src/role_spent.rs
       - crates/berth-hub/src/client.rs
@@ -38,6 +39,7 @@ on:
       - crates/berth-hub/src/rules/role.rs
       - crates/berth-hub/src/work_items.rs
       - crates/berth-hub/tests/models.rs
+      - crates/berth-hub/tests/deliveries/**
       - crates/berth-hub/tests/factory_outcomes.rs
       - crates/berth-hub/tests/factory_pipeline.rs
       - crates/berth-hub/tests/role_runs.rs
@@ -87,6 +89,7 @@ jobs:
           check_tests -p berth-daemon --lib model_access::delivery::
           check_tests -p berth-daemon --lib model_access::ownership::
           check_tests -p berth-daemon --lib model_access::report::
+          check_tests -p berth-daemon --lib factory_actions::
           check_tests -p berth-daemon --lib factory_roles::
           check_tests -p berth-daemon --lib tracker::forge_watch
           check_tests -p berth-hub --lib factory::
