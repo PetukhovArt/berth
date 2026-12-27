@@ -450,11 +450,16 @@ cannot read reports time only.
 
 On the embedded hub, `GET /factory` includes `merged` for a Work Item when the signed-in owner's
 GitHub or GitLab watcher saw the same merge request open and then merged. It must come from the
-bound Project's `factory/<key>` branch after the Blueprint placed an Agent there. The result names
-the intake run, hub Project ID, forge, request number and forge merge time. A new intake starts
-with no result. A missing watch, conflicting requests, older history and team hubs without a
-trusted watcher leave the result unknown (`null`). An issue closure, a report or a rule event alone
-cannot confirm a merge.
+bound Project's `factory/<key>` branch after the Blueprint placed an Agent there. Both observations
+must target the Blueprint's explicit base branch or, when omitted, the repository's default branch
+reported by the forge. GitLab confirmation requires HTTPS and matching Project metadata.
+Stopped or abandoned runs and disabled rules cannot receive new evidence. Disabling a rule after
+confirmation keeps the result. A new ticket intake clears it, even if the Work Item never closed.
+
+The result names the intake run, hub Project ID, forge, request number and forge merge time.
+Missing or conflicting evidence, older history without target verification and team hubs without a
+trusted watcher leave the result unknown (`null`). An issue closure, a report or a rule event
+alone cannot confirm a merge.
 
 For a dashboard of your own (Grafana, Metabase, a notebook), the hub writes a copy of the factory's
 data every minute, when something changed, to `<db>.factory.db` beside its database: `hub.db`

@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
+use std::time::Duration;
 
 use anyhow::Result;
 use berth_core::merge_watch::{
@@ -95,6 +96,12 @@ pub(crate) async fn poll(
         ))
         .await?;
     let mut open_now = HashSet::new();
+    let mut watch = ProjectWatch {
+        forge,
+        login: &login,
+        lab,
+        metadata: None,
+    };
     for item in mine.as_array().into_iter().flatten() {
         let Some(iid) = item["iid"].as_u64() else {
             continue;
@@ -108,7 +115,7 @@ pub(crate) async fn poll(
         let status = statuses
             .and_then(Value::as_array)
             .and_then(|all| all.iter().find(|s| s["iid"].as_u64() == Some(iid)));
-        if let Err(e) = watch_one(store, lab, &login, forge, &target, status, emit).await {
+        if let Err(e) = watch_one(store, &mut watch, &target, status, emit).await {
             tracing::debug!(merge_request = %target.key(), error = %e, "reading a GitLab merge request failed");
         }
     }
@@ -118,7 +125,7 @@ pub(crate) async fn poll(
         }
         let mr = lab.read(&mr_path(project, iid)).await?;
         if mr["state"] == "merged" {
-            gitlab_delivery(store, forge, iid, &login, &mr, true);
+            watch.delivery(store, iid, &mr, true).await;
             let branch = text(&mr["source_branch"]);
             let kind = EventKind::ForgeMergeRequestMerged(MergeRequestMerged {
                 merge_request: MergeRequestRef {
@@ -143,43 +150,67 @@ pub(crate) async fn poll(
     Ok(())
 }
 
-fn gitlab_delivery(
-    store: &Store,
-    forge: &TrackerProject,
-    number: u64,
-    login: &str,
-    mr: &Value,
-    merged: bool,
-) {
-    if mr["iid"] != number
-        || mr["author"]["username"] != login
-        || mr["target_project_id"].as_u64().is_none()
-        || mr["source_project_id"] != mr["target_project_id"]
-        || (!merged && mr["state"] != "opened")
-    {
-        return;
+struct ProjectWatch<'a> {
+    forge: &'a TrackerProject,
+    login: &'a str,
+    lab: &'a Gitlab,
+    metadata: Option<Value>,
+}
+
+impl ProjectWatch<'_> {
+    async fn delivery(&mut self, store: &Store, number: u64, mr: &Value, merged: bool) {
+        if self.login.is_empty()
+            || mr["iid"] != number
+            || mr["author"]["username"] != self.login
+            || mr["target_project_id"].as_u64().is_none()
+            || mr["source_project_id"] != mr["target_project_id"]
+            || (!merged && mr["state"] != "opened")
+            || mr["source_branch"]
+                .as_str()
+                .and_then(work_item_of)
+                .is_none()
+            || !self
+                .forge
+                .api_base()
+                .is_some_and(|url| url.starts_with("https://"))
+        {
+            return;
+        }
+        if self.metadata.is_none() {
+            let path = format!("/projects/{}", super::gitlab::encode(&self.forge.project));
+            let response = tokio::time::timeout(Duration::from_secs(2), self.lab.read(&path)).await;
+            self.metadata = Some(response.ok().and_then(Result::ok).unwrap_or_default());
+        }
+        let Some(repo) = self.metadata.as_ref().filter(|repo| {
+            repo["id"] == mr["target_project_id"]
+                && repo["path_with_namespace"] == self.forge.project
+        }) else {
+            return;
+        };
+        super::forge_watch::record_delivery(
+            store,
+            self.forge,
+            number,
+            super::forge_watch::Branches {
+                source: &mr["source_branch"],
+                target: &mr["target_branch"],
+                default: &repo["default_branch"],
+            },
+            mr,
+            merged,
+        );
     }
-    super::forge_watch::record_delivery(
-        store,
-        forge,
-        number,
-        &mr["source_branch"],
-        &mr["target_branch"],
-        mr,
-        merged,
-    );
 }
 
 async fn observe(
     store: &Store,
-    lab: &Gitlab,
-    login: &str,
-    forge: &TrackerProject,
+    watch: &mut ProjectWatch<'_>,
     target: &MergeRequestRef,
 ) -> Result<Observation> {
+    let lab = watch.lab;
     let path = mr_path(&target.project, target.number);
     let mr = lab.read(&path).await?;
-    gitlab_delivery(store, forge, target.number, login, &mr, false);
+    watch.delivery(store, target.number, &mr, false).await;
     let pipeline = &mr["head_pipeline"];
     let failed = pipeline["status"] == "failed";
     let failed_jobs = match (failed, pipeline["id"].as_u64()) {
@@ -203,7 +234,7 @@ async fn observe(
         .flatten()
         .filter_map(|d| {
             let first = d["notes"].as_array()?.first()?;
-            if first["resolvable"] != true || first["author"]["username"] == login {
+            if first["resolvable"] != true || first["author"]["username"] == watch.login {
                 return None;
             }
             Some(Thread {
@@ -255,14 +286,12 @@ pub(crate) fn returned_of(
 
 async fn watch_one(
     store: &Store,
-    lab: &Gitlab,
-    login: &str,
-    forge: &TrackerProject,
+    watch: &mut ProjectWatch<'_>,
     target: &MergeRequestRef,
     status: Option<&Value>,
     emit: &Emitter,
 ) -> Result<()> {
-    let observation = observe(store, lab, login, forge, target).await?;
+    let observation = observe(store, watch, target).await?;
     let key = target.key();
     let before = remembered(store, &key)?.unwrap_or_default();
     let mut events = merge_watch::observed_events(target, &observation, &before.seen);

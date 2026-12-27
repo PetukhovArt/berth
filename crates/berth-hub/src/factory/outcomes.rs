@@ -18,6 +18,7 @@ pub struct FactoryWatch<'a> {
     pub key: &'a str,
     pub number: u64,
     pub target: &'a str,
+    pub default_branch: Option<&'a str>,
     pub created_at: &'a str,
     pub merged_at: Option<&'a str>,
 }
@@ -61,13 +62,14 @@ impl FactoryWatch<'_> {
     fn record(self, db: &Connection, member: &str) -> Result<bool> {
         let host = match self.project.kind {
             TrackerKind::Github => "github.com",
-            TrackerKind::Gitlab => self.project.bare_host().unwrap_or_default(),
+            TrackerKind::Gitlab => self.project.host.as_deref().unwrap_or_default(),
             TrackerKind::Jira => return Ok(false),
         };
         if host.is_empty()
+            || host.contains("://")
             || self.number == 0
             || self.number > i64::MAX as u64
-            || self.target.is_empty()
+            || self.target.trim().is_empty()
         {
             return Ok(false);
         }
@@ -93,10 +95,14 @@ impl FactoryWatch<'_> {
         let previous: Option<(String, Option<String>)> = db.query_row(
             "SELECT kind, json_extract(detail,'$.fingerprint') FROM work_item_log
              WHERE key = ?1 AND run = ?2 AND kind IN ('forge_opened','forge_merged','forge_ambiguous')
+               AND (kind != 'forge_opened' OR json_extract(detail,'$.verified') = 1)
              ORDER BY n DESC LIMIT 1", params![self.key, run], |r| Ok((r.get(0)?, r.get(1)?)),
         ).optional()?;
         let (kind, detail) = match (self.merged_at, previous) {
-            (None, None) => ("forge_opened", json!({"fingerprint":fingerprint})),
+            (None, None) => (
+                "forge_opened",
+                json!({"fingerprint":fingerprint, "verified":true}),
+            ),
             (None, Some((_, Some(other)))) if other != fingerprint => {
                 ("forge_ambiguous", json!({}))
             }
@@ -126,27 +132,31 @@ impl FactoryWatch<'_> {
     ) -> Result<Option<(String, String)>> {
         Ok(db.query_row(
             "WITH intake AS (
-                SELECT l.run, l.n, r.owner, json_extract(v.ast, '$.trigger.source.blueprint') AS binding
+                SELECT l.run, l.n, r.rule, r.status, r.owner,
+                       json_extract(v.ast, '$.trigger.source.blueprint') AS binding
                 FROM work_item_log l
                 JOIN rule_runs r ON r.id = l.run
-                JOIN rule_versions v ON v.rule = r.rule AND v.version = r.version
+                LEFT JOIN rule_versions v ON v.rule = r.rule AND v.version = r.version
                 WHERE l.key = ?1 AND l.kind = 'run_started'
-                  AND json_extract(v.ast, '$.trigger.on') = 'tracker.issue_taken'
+                  AND (v.ast IS NULL OR json_extract(v.ast, '$.trigger.on') = 'tracker.issue_taken')
                 ORDER BY l.n DESC LIMIT 1
             )
             SELECT i.run, p.id FROM intake i
+            JOIN rules entry ON entry.id = i.rule AND entry.status = 'live'
             JOIN work_item_log l ON l.key = ?1 AND l.n >= i.n AND l.kind = 'run_started'
             JOIN rule_runs r ON r.id = l.run AND r.owner = i.owner
+            JOIN rules placement ON placement.id = r.rule AND placement.status = 'live'
             JOIN rule_versions v ON v.rule = r.rule AND v.version = r.version
             JOIN machine_work m ON m.run = r.id AND m.requester = r.owner
             JOIN projects p ON p.id = json_extract(m.payload,'$.project.id')
             WHERE i.owner = ?2 AND json_extract(i.binding,'$.workspace') = ?3
+              AND i.status IN ('live','done') AND r.status IN ('live','done')
               AND json_extract(i.binding,'$.forge') = ?4
               AND json_extract(i.binding,'$.revision') = json_extract(v.ast,'$.trigger.source.blueprint.revision')
               AND p.remote = ?5 AND m.created_at <= ?6
               AND m.status = 'done' AND length(json_extract(m.result,'$.agent')) > 0
               AND json_extract(m.payload,'$.branch') = 'factory/' || ?1
-              AND coalesce(json_extract(m.payload,'$.base'), ?7) = ?7
+              AND coalesce(json_extract(m.payload,'$.base'), ?10) = ?7
               AND NOT EXISTS (
                 SELECT 1 FROM work_item_log d JOIN machine_work delivery ON delivery.run = d.run
                 WHERE d.key = ?1 AND d.n >= i.n AND d.kind = 'run_started'
@@ -156,9 +166,10 @@ impl FactoryWatch<'_> {
                     OR json_extract(delivery.result,'$.report.merge_request.project') IS NOT ?4
                     OR json_extract(delivery.result,'$.report.merge_request.forge') IS NOT ?9))
               AND NOT EXISTS (SELECT 1 FROM work_item_log later WHERE later.key = ?1
-                AND later.n > i.n AND later.kind = 'moved' AND later.from_state = 'closed')
+                AND later.n > i.n AND (later.kind = 'run_stopped'
+                  OR (later.kind = 'moved' AND later.from_state = 'closed')))
             LIMIT 1",
-            params![self.key, member, self.workspace, self.project.project, remote, created, self.target, self.number as i64, json!(self.project.kind).as_str()],
+            params![self.key, member, self.workspace, self.project.project, remote, created, self.target, self.number as i64, json!(self.project.kind).as_str(), self.default_branch],
             |r| Ok((r.get(0)?, r.get(1)?)),
         ).optional()?)
     }
@@ -167,13 +178,22 @@ impl FactoryWatch<'_> {
 pub(super) fn merges(db: &Connection, viewer: Option<&str>) -> Result<BTreeMap<String, Merged>> {
     let mut st = db.prepare(
         "SELECT m.key, json_set(m.detail, '$.run', m.run) FROM work_item_log m
+         JOIN work_item_log i ON i.key = m.key AND i.run = m.run AND i.kind = 'run_started'
          WHERE m.kind = 'forge_merged'
+           AND i.n = (SELECT l.n FROM work_item_log l
+             JOIN rule_runs r ON r.id = l.run
+             LEFT JOIN rule_versions v ON v.rule = r.rule AND v.version = r.version
+             WHERE l.key = m.key AND l.kind = 'run_started'
+               AND (v.ast IS NULL OR json_extract(v.ast, '$.trigger.on') = 'tracker.issue_taken')
+             ORDER BY l.n DESC LIMIT 1)
            AND (?1 IS NULL OR EXISTS (SELECT 1 FROM rule_runs r WHERE r.id = m.run AND r.owner = ?1))
            AND EXISTS (SELECT 1 FROM work_item_log o WHERE o.key = m.key AND o.run = m.run
-             AND o.n < m.n AND o.kind = 'forge_opened'
+             AND o.n > i.n AND o.n < m.n AND o.kind = 'forge_opened'
+             AND json_extract(o.detail,'$.verified') = 1
              AND json_extract(o.detail,'$.fingerprint') = json_extract(m.detail,'$.fingerprint'))
            AND NOT EXISTS (SELECT 1 FROM work_item_log l WHERE l.key = m.key AND l.n > m.n
-             AND (l.kind = 'forge_ambiguous' OR (l.kind = 'moved' AND l.from_state = 'closed')))",
+             AND (l.kind IN ('forge_ambiguous','forge_merged')
+               OR (l.kind = 'moved' AND l.from_state = 'closed')))",
     )?;
     let mut rows = st.query([viewer])?;
     let mut merges = BTreeMap::new();

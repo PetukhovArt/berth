@@ -13,6 +13,7 @@ use crate::store::Store;
 #[derive(Default)]
 struct Lab {
     open: bool,
+    project_reads: usize,
 }
 
 type Shared = Arc<Mutex<Lab>>;
@@ -24,10 +25,23 @@ async fn answer(State(lab): State<Shared>, uri: Uri) -> Json<Value> {
     let path = uri.path();
     Json(match path {
         "/user" => json!({ "username": "ann" }),
+        "/projects/org%2Fapp" => {
+            lab.lock().unwrap().project_reads += 1;
+            if open {
+                json!({"id": 8, "path_with_namespace": "org/app", "default_branch": "trunk"})
+            } else {
+                Value::Null
+            }
+        }
         "/projects/org%2Fapp/merge_requests" if open => json!([{ "iid": 7 }]),
         "/projects/org%2Fapp/merge_requests" => json!([]),
         MR => json!({
             "iid": 7,
+            "author": { "username": "ann" },
+            "source_project_id": 8,
+            "target_project_id": 8,
+            "created_at": "2026-01-03T00:00:00Z",
+            "merged_at": if open { None } else { Some("2026-01-04T00:00:00Z") },
             "state": if open { "opened" } else { "merged" },
             "source_branch": "factory/org/app#4",
             "target_branch": "main",
@@ -99,6 +113,7 @@ async fn the_owners_gitlab_merge_requests_become_events_with_their_work_item() {
         .await
         .unwrap();
     let first = caught.take();
+    assert_eq!(lab.lock().unwrap().project_reads, 1);
     assert_eq!(
         names(&first),
         ["forge.pipeline_failed", "forge.thread_opened"],
@@ -134,7 +149,9 @@ async fn the_owners_gitlab_merge_requests_become_events_with_their_work_item() {
     assert!(caught.take().is_empty(), "no review process, no return");
 
     lab.lock().unwrap().open = false;
+    let before = lab.lock().unwrap().project_reads;
     poll(&store, &project, &gitlab, None, &emit).await.unwrap();
+    assert_eq!(lab.lock().unwrap().project_reads, before + 1);
     let merged = caught.take();
     assert_eq!(names(&merged), ["forge.merge_request_merged"]);
     let payload = serde_json::to_string(&merged[0].1).unwrap();

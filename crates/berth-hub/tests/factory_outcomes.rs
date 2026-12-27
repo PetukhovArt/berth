@@ -167,6 +167,11 @@ async fn delivery(forge: &str, host: &str, project: &str, personal_hub: bool) {
         project: &other,
         ..open
     }));
+    let insecure = TrackerProject::parse("gitlab:http://lab.example.org/org/app").unwrap();
+    assert!(!observe(FactoryWatch {
+        project: &insecure,
+        ..open
+    }));
     assert!(!observe(FactoryWatch {
         created_at: "2001-01-01T00:00:00Z",
         ..open
@@ -256,6 +261,7 @@ fn open_request<'a>(project: &'a TrackerProject, created: &'a str) -> FactoryWat
         number: 42,
         key: KEY,
         target: "main",
+        default_branch: Some("main"),
         created_at: created,
         merged_at: None,
     }
@@ -279,12 +285,25 @@ async fn target_must_match_the_project_default_or_the_explicit_base() {
         }));
         if base.is_some() {
             assert!(!observe(open));
+        } else {
+            assert!(!observe(FactoryWatch {
+                default_branch: None,
+                ..open
+            }));
         }
         let allowed = FactoryWatch {
-            target: base.unwrap_or("main"),
+            target: base.unwrap_or("trunk"),
+            default_branch: Some("trunk"),
             ..open
         };
         assert!(observe(allowed));
+        if base.is_none() {
+            assert!(!observe(FactoryWatch {
+                default_branch: Some("changed"),
+                merged_at: Some(&created),
+                ..allowed
+            }));
+        }
         assert!(observe(FactoryWatch {
             merged_at: Some(&created),
             ..allowed
@@ -352,6 +371,12 @@ async fn disabling_a_rule_blocks_new_evidence_but_preserves_confirmed_history() 
     assert!(hub.observe_factory_mr(&token, merged).unwrap());
     client.set_rule_status(&rule, false).await.unwrap();
     assert_eq!(item(&client).await["merged"]["run"], run);
+    let conn = Connection::open(&db).unwrap();
+    assert_eq!(conn.execute(
+        "UPDATE work_item_log SET detail=json_remove(detail,'$.verified') WHERE kind='forge_opened' AND run=?1",
+        [&run],
+    ).unwrap(), 1);
+    assert!(item(&client).await["merged"].is_null());
     hub.task.abort();
 }
 

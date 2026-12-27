@@ -309,7 +309,8 @@ fn github_delivery(
     pull: &Value,
     merged: bool,
 ) {
-    if pull["number"] != number
+    if login.is_empty()
+        || pull["number"] != number
         || pull["user"]["login"] != login
         || pull["head"]["repo"]["full_name"] != project
         || pull["base"]["repo"]["full_name"] != project
@@ -326,25 +327,33 @@ fn github_delivery(
         store,
         &project,
         number,
-        &pull["head"]["ref"],
-        &pull["base"]["ref"],
+        Branches {
+            source: &pull["head"]["ref"],
+            target: &pull["base"]["ref"],
+            default: &pull["base"]["repo"]["default_branch"],
+        },
         pull,
         merged,
     );
+}
+
+pub(super) struct Branches<'a> {
+    pub(super) source: &'a Value,
+    pub(super) target: &'a Value,
+    pub(super) default: &'a Value,
 }
 
 pub(super) fn record_delivery(
     store: &Store,
     project: &TrackerProject,
     number: u64,
-    source: &Value,
-    target: &Value,
+    branches: Branches<'_>,
     mr: &Value,
     merged: bool,
 ) {
     let (Some(key), Some(target), Some(created_at)) = (
-        source.as_str().and_then(work_item_of),
-        target.as_str(),
+        branches.source.as_str().and_then(work_item_of),
+        branches.target.as_str(),
         mr["created_at"].as_str(),
     ) else {
         return;
@@ -369,6 +378,7 @@ pub(super) fn record_delivery(
                     number,
                     key: &key,
                     target,
+                    default_branch: branches.default.as_str(),
                     created_at,
                     merged_at,
                 },
