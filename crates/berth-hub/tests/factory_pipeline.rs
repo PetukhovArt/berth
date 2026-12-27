@@ -1086,7 +1086,7 @@ async fn factory_requires_a_recognized_status_even_on_unconditional_exits() {
 #[tokio::test]
 async fn factory_keeps_the_stage_of_a_corrected_attempt_without_reopening_it() {
     use berth_hub::{RolePhase, RoleSignal};
-    for next in ["plan", "closed"] {
+    for (next, reenter) in [("plan", false), ("closed", false), ("plan", true)] {
         let dir = tempfile::tempdir().unwrap();
         let (f, work) = single_session(dir.path(), next).await;
         let child = "c".repeat(32);
@@ -1115,6 +1115,13 @@ async fn factory_keeps_the_stage_of_a_corrected_attempt_without_reopening_it() {
             .rule_inbound(&event("tracker.issue_closed", 2, payload))
             .await
             .unwrap();
+        if reenter {
+            let retry = signal(RolePhase::Started, None);
+            f.ann
+                .subagent_signal(&retry, Some(&"d".repeat(32)))
+                .await
+                .unwrap();
+        }
         let done = signal(
             RolePhase::Ended,
             Some(json!({"status":"done","exit":"spec"})),
@@ -1124,7 +1131,7 @@ async fn factory_keeps_the_stage_of_a_corrected_attempt_without_reopening_it() {
             true
         );
         let item = f.ann.work_item(KEY).await.unwrap();
-        assert_eq!(item.item.state, next);
+        assert_eq!(item.item.state, if reenter { "triage" } else { next });
         let correction = &item
             .log
             .iter()
