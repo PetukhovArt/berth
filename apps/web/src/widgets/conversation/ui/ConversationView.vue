@@ -917,7 +917,7 @@ onBeforeUnmount(() => {
       <div class="scroll-box">
         <div ref="scroller" class="scroll" data-testid="conversation-scroll" @scroll.passive="onScroll" @pointerdown.passive="onScrollPointerDown" @touchmove.passive="rememberScrollIntent">
           <ChatStates v-if="loading" class="column" state="loading" />
-          <ChatStates v-else-if="shownError && !messages.length" class="column" state="error" :message="shownError" :can-show-terminal="!!panelId && !column.phone.value && isAvailable(panelId, 'terminal')" :can-show-agent-log="!!acp" @retry="retry" @show-terminal="showViewInActivePanel('terminal')" @show-agent-log="agentLogFor = sessionId" />
+          <ChatStates v-else-if="shownError && !messages.length" class="column" state="error" :message="shownError" :can-show-terminal="!!panelId && !column.phone.value && isAvailable(panelId, 'terminal')" :can-show-agent-log="!!acp && !phone" @retry="retry" @show-terminal="showViewInActivePanel('terminal')" @show-agent-log="agentLogFor = sessionId" />
           <ChatStates v-else-if="!messages.length" class="column" state="empty" />
           <template v-else>
             <VMessage v-if="shownError" class="column history-status" severity="error" role="alert">

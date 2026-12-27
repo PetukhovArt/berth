@@ -180,7 +180,7 @@ const menuGroups = computed<MenuAction[][]>(() => {
   }
   return [
     present([last.value && definition.item.value, last.value && continueAs.value?.item, route.value?.item]),
-    present([savedHistory.value, checkpoints.value?.item, agentLog.value?.item, share.value?.item]),
+    present([savedHistory.value, checkpoints.value?.item, share.value?.item]),
   ].filter((group) => group.length);
 });
 const menuModel = computed(() =>
@@ -252,7 +252,7 @@ watch(
     <ProfileRouteButton v-if="agent && isChat(agent) && !agent.work_item && !agent.ended_at && !agent.archived" ref="route" :agent-id="agent.id" :current-profile="agent.acp_provider ?? agent.kind" :error="agent.provider_error ?? null" :repo-path="worktree ? entities?.projects.get(worktree.project_id)?.repo_path ?? null : null" :can-switch="agent.status !== 'running' && agent.status !== 'needs_feedback'" />
     <RouteButton v-else-if="agent && (!isChat(agent) || agent.work_item)" ref="route" :agent-id="agent.id" :kind="agent.kind" :model="agent.model" :resumable="!!agent.session_id" :error="agent.provider_error ?? null" />
     <CheckpointsButton v-if="agent && !inspectorShown" ref="checkpoints" :agent-id="agent.id" :name="agent.name" :kind="agent.kind" :refresh-key="status" />
-    <AgentLogButton v-if="agent && isChat(agent)" ref="agentLog" :agent-id="agent.id" :anchor="moreAnchor" />
+    <AgentLogButton v-if="!phone && agent && isChat(agent)" ref="agentLog" :agent-id="agent.id" :anchor="moreAnchor" />
     <ShareButton v-if="agent && isDesktop" ref="share" :agent-id="agent.id" :name="node.name" />
     <TaskNoteButton v-if="worktree && !inspectorShown" ref="taskNote" :worktree-id="worktree.id" :branch="worktree.branch" />
     <PhoneSheet v-if="phone" v-model="sheetOpen" :label="t('agents.session.actions')" :title="node.name" close-testid="session-header-sheet-close">

@@ -109,9 +109,15 @@ function select(view: SessionView) {
   <div v-else-if="modes.length" class="modes" role="group" :aria-label="t('agents.sessionView.switcher')" data-testid="tab-mr"
     @pointerdown.stop @dblclick.stop>
     <VButton v-for="mode in modes" :key="mode.view" v-tooltip="title(mode)" text severity="secondary" class="mode"
-      :label="t(mode.label)" :aria-pressed="mode.view === current" :data-testid="`tab-view-${mode.view}`"
+      :aria-pressed="mode.view === current" :data-testid="`tab-view-${mode.view}`"
       :data-pending="active && Boolean(pendingKey(mode.action)) || undefined" @click.stop="select(mode.view)">
-      <template #icon><component :is="sessionViewIcon[mode.view]" :size="16" aria-hidden="true" /></template>
+      <component :is="sessionViewIcon[mode.view]" :size="16" aria-hidden="true" />
+      {{ t(mode.label) }}
+      <span v-if="mode.view === 'diff' && summary" class="change-counts" data-testid="session-change-counts">
+        <span>{{ t('forge.diff.fileCount', { count: summary.files }) }}</span>
+        <span class="add">+{{ summary.additions }}</span>
+        <span class="del">−{{ summary.deletions }}</span>
+      </span>
     </VButton>
   </div>
 </template>
@@ -137,6 +143,16 @@ function select(view: SessionView) {
   color: var(--vr-color-text);
   background: var(--vr-color-nav-active);
 }
+.mode.p-button:has(.change-counts) { flex-basis: 100%; flex-wrap: wrap; }
+.change-counts {
+  display: inline-flex;
+  gap: var(--vr-space-2);
+  font-size: var(--vr-font-size-label);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.add { color: var(--vr-color-success); }
+.del { color: var(--vr-color-danger); }
 
 .diff-button[data-pending='true'],
 .mode[data-pending='true'] { box-shadow: inset 0 0 0 1px var(--vr-color-accent); }

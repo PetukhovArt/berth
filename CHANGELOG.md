@@ -10,6 +10,7 @@
 - Changed Factory to share one graph across Live, Edit and Simulate, with collapsible details on phones.
 - Changed the Appearance `ui.mobile_gradient` setting (`soft`, `vivid`, `off`) to Background gradient and enabled it behind desktop chats and workspace panes over the active theme (keeping the sidebar and title bar solid).
 - Changed the New Session dialog to center vertically, the Providers Add button to sit in the panel header, and FocusSidebar to show the active session view heading in the toolbar.
+- Fixed missing file and line counts on the Changes button in the phone session menu.
 - Fixed Reviews repeating a lost connection error under every project on phones. Reviews now refreshes on reconnect.
 - Fixed inflated Claude token totals when several transcript entries repeat usage for the same message.
 - Fixed the missing End session action in the session list menu.
@@ -24,6 +25,7 @@
 - Fixed chat joining assistant updates across tool calls without paragraph breaks, which could pull later messages into a list.
 - Fixed desktop updates from source failing at installation after both builds succeeded.
 - Windows: Fixed terminal windows flashing when Berth checks GitHub and GitLab credentials in the background.
+- Removed Agent log from the phone session menu and chat error screen.
 
 ## 0.30.0 (2026-12-25)
 
