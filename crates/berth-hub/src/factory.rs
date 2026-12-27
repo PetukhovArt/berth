@@ -184,7 +184,7 @@ fn samples(db: &Connection) -> Result<Vec<RoleSample>> {
                     outcome: outcome.to_owned(),
                     stage_state: text(&d, "stage_state"),
                     work: text(&d, "work"),
-                    subagent: text(&d, "subagent"),
+                    subagent: text(&d, "subagent").or_else(|| text(&d, "linked_subagent")),
                     parent_agent,
                     machine_id,
                     attempt,

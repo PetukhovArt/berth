@@ -19,7 +19,8 @@ const TABLES: &str = "
       from_state TEXT, to_state TEXT, run TEXT, detail TEXT, PRIMARY KEY (key, n));
     CREATE INDEX IF NOT EXISTS work_item_role_attempt ON work_item_log (
       key, run, json_extract(detail,'$.work'), json_extract(detail,'$.role'),
-      json_extract(detail,'$.subagent'), n) WHERE kind IN ('role_started','role_ended');
+      COALESCE(json_extract(detail,'$.subagent'),json_extract(detail,'$.linked_subagent')), n)
+      WHERE kind IN ('role_started','role_ended');
     CREATE INDEX IF NOT EXISTS work_item_state ON work_item_log (key, n)
       WHERE kind IN ('created','moved');";
 

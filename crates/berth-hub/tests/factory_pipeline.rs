@@ -1307,7 +1307,12 @@ async fn factory_requires_a_recognized_status_even_on_unconditional_exits() {
 #[tokio::test]
 async fn factory_keeps_the_stage_of_a_corrected_attempt_without_reopening_it() {
     use berth_hub::{RolePhase, RoleSignal};
-    for (next, reenter) in [("plan", false), ("closed", false), ("plan", true)] {
+    for (next, reenter, omit_id) in [
+        ("plan", false, false),
+        ("closed", false, false),
+        ("plan", true, false),
+        ("plan", true, true),
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let (f, work) = single_session(dir.path(), next).await;
         let child = "c".repeat(32);
@@ -1326,8 +1331,9 @@ async fn factory_keeps_the_stage_of_a_corrected_attempt_without_reopening_it() {
             report,
         };
         for phase in [RolePhase::Started, RolePhase::Ended] {
+            let id = (phase == RolePhase::Started || !omit_id).then_some(child.as_str());
             f.ann
-                .subagent_signal(&signal(phase, None), Some(&child))
+                .subagent_signal(&signal(phase, None), id)
                 .await
                 .unwrap();
         }

@@ -46,6 +46,8 @@ struct Followed {
 
 struct Previous {
     n: i64,
+    started: Option<i64>,
+    subagent: Option<String>,
     ended: bool,
     status: Option<String>,
     stage_state: Option<String>,
@@ -53,46 +55,116 @@ struct Previous {
     left_stage: bool,
 }
 
-fn previous(
+enum Attempt {
+    New,
+    Linked(Previous),
+    Ambiguous,
+    Duplicate,
+}
+
+fn attempt(
     db: &Connection,
     followed: &Followed,
     signal: &RoleSignal,
     subagent: Option<&str>,
-) -> Result<Option<Previous>> {
-    Ok(db
-        .query_row(
-            "SELECT n, kind, json_extract(detail,'$.status'),
-                json_extract(detail,'$.stage_state'),
-                CASE WHEN ?4 IS NULL THEN EXISTS(
-                    SELECT 1 FROM work_item_log next WHERE next.key = l.key AND next.n > l.n
-                      AND next.kind IN ('role_started','role_ended'))
-                ELSE 0 END,
+    status: Option<&str>,
+) -> Result<Attempt> {
+    let scope = params![
+        followed.work_item,
+        followed.run,
+        signal.work,
+        signal.role,
+        subagent
+    ];
+    if subagent.is_some() {
+        let exact = db.query_row(
+            "SELECT n FROM work_item_log WHERE key = ?1 AND run = ?2
+               AND kind IN ('role_started','role_ended')
+               AND json_extract(detail,'$.work') = ?3 AND json_extract(detail,'$.role') = ?4
+               AND COALESCE(json_extract(detail,'$.subagent'),json_extract(detail,'$.linked_subagent')) = ?5
+             ORDER BY n DESC LIMIT 1",
+            scope, |row| row.get(0),
+        ).optional()?;
+        if let Some(n) = exact {
+            let last = previous(db, &followed.work_item, n)?;
+            return Ok(
+                if signal.phase == RolePhase::Started
+                    || (last.ended && (last.status.is_some() || status.is_none()))
+                {
+                    Attempt::Duplicate
+                } else {
+                    Attempt::Linked(last)
+                },
+            );
+        }
+    }
+    if signal.phase == RolePhase::Started {
+        return Ok(Attempt::New);
+    }
+
+    let mut candidates = db.prepare(
+        "WITH latest AS (
+           SELECT MAX(n) AS n,
+                  COALESCE(json_extract(detail,'$.subagent'),json_extract(detail,'$.linked_subagent')) AS child
+           FROM work_item_log WHERE key = ?1 AND run = ?2 AND kind IN ('role_started','role_ended')
+             AND json_extract(detail,'$.work') = ?3 AND json_extract(detail,'$.role') = ?4
+             AND json_extract(detail,'$.ambiguous') IS NOT 1
+           GROUP BY child
+         )
+         SELECT a.n, json_extract(l.detail,'$.status') IS NULL AS pending
+         FROM latest a JOIN work_item_log l ON l.key = ?1 AND l.n = a.n
+         WHERE (?5 IS NULL OR a.child IS NULL)
+           AND (a.child IS NOT NULL OR NOT EXISTS (
+             SELECT 1 FROM work_item_log e WHERE e.key = ?1 AND e.n > a.n AND e.kind = 'role_ended'
+               AND COALESCE(json_extract(e.detail,'$.replaces'),json_extract(e.detail,'$.started')) = a.n))
+         ORDER BY pending DESC, a.n DESC LIMIT 2",
+    )?;
+    let mut rows = candidates.query(scope)?;
+    let Some(first) = rows.next()? else {
+        return Ok(Attempt::New);
+    };
+    let n = first.get(0)?;
+    let pending = first.get::<_, bool>(1)?;
+    if pending && rows.next()?.map(|r| r.get(1)).transpose()?.unwrap_or(false) {
+        return Ok(Attempt::Ambiguous);
+    }
+    let last = previous(db, &followed.work_item, n)?;
+    if !last.ended || (pending && status.is_some()) {
+        return Ok(Attempt::Linked(last));
+    }
+    if subagent.is_none()
+        && !last.superseded
+        && (status.is_none() || last.status.as_deref() == status)
+    {
+        return Ok(Attempt::Duplicate);
+    }
+    Ok(Attempt::New)
+}
+
+fn previous(db: &Connection, key: &str, n: i64) -> Result<Previous> {
+    Ok(db.query_row(
+        "SELECT kind, json_extract(detail,'$.status'), json_extract(detail,'$.stage_state'),
+                COALESCE(json_extract(detail,'$.subagent'),json_extract(detail,'$.linked_subagent')),
+                json_extract(detail,'$.started'),
+                EXISTS(SELECT 1 FROM work_item_log next WHERE next.key = l.key AND next.n > l.n
+                      AND next.kind IN ('role_started','role_ended')),
                 COALESCE(json_extract(detail,'$.left_stage'), 0) OR EXISTS(
                     SELECT 1 FROM work_item_log m WHERE m.key = l.key AND m.n > l.n
                       AND m.kind IN ('created','moved') AND (l.kind = 'role_ended'
                           OR m.to_state IS NOT json_extract(l.detail,'$.stage_state')))
-         FROM work_item_log l WHERE key = ?1 AND run = ?2 AND kind IN ('role_started','role_ended')
-           AND json_extract(detail,'$.work') = ?3 AND json_extract(detail,'$.subagent') IS ?4
-           AND json_extract(detail,'$.role') = ?5 ORDER BY n DESC LIMIT 1",
-            params![
-                followed.work_item,
-                followed.run,
-                signal.work,
-                subagent,
-                signal.role
-            ],
-            |r| {
-                Ok(Previous {
-                    n: r.get(0)?,
-                    ended: r.get::<_, String>(1)? == ROLE_ENDED,
-                    status: r.get(2)?,
-                    stage_state: r.get(3)?,
-                    superseded: r.get(4)?,
-                    left_stage: r.get(5)?,
-                })
-            },
-        )
-        .optional()?)
+         FROM work_item_log l WHERE key = ?1 AND n = ?2",
+        params![key, n],
+        |r| Ok(Previous {
+            n,
+            ended: r.get::<_, String>(0)? == ROLE_ENDED,
+            status: r.get(1)?,
+            stage_state: r.get(2)?,
+            subagent: r.get(3)?,
+            started: r.get(4)?,
+            superseded: r.get(5)?,
+            left_stage: r.get(6)?,
+        }),
+    )?)
 }
 
 fn followed(db: &Connection, member: &str, work: &str) -> Result<Option<Followed>> {
@@ -155,50 +227,48 @@ fn apply(db: &Connection, followed: &Followed, event: &Observation) -> Result<Op
         .report
         .as_ref()
         .and_then(crate::factory::report_status);
-    let previous = previous(db, followed, signal, subagent)?;
-    let replaces = match (&previous, signal.phase) {
-        (Some(_), RolePhase::Started) if subagent.is_some() => return Ok(None),
-        (Some(last), RolePhase::Ended) if last.ended => {
-            if last.status.is_none() && status.is_some() {
-                Some(last.n)
-            } else if subagent.is_some()
-                || (!last.superseded && (status.is_none() || last.status.as_deref() == status))
-            {
-                return Ok(None);
-            } else {
-                None
-            }
-        }
-        _ => None,
+    let attempt = attempt(db, followed, signal, subagent, status)?;
+    let (stage_state, left_stage) = match &attempt {
+        Attempt::Duplicate => return Ok(None),
+        Attempt::Ambiguous => (None, true),
+        Attempt::New => (
+            follow
+                .states
+                .contains(&current)
+                .then(|| follow.started(&signal.role, &current).unwrap_or(&current)),
+            false,
+        ),
+        Attempt::Linked(last) => (
+            last.stage_state.as_deref(),
+            last.left_stage || (!last.ended && last.stage_state.as_deref() != Some(&current)),
+        ),
     };
-    let origin = previous
-        .as_ref()
-        .filter(|last| signal.phase == RolePhase::Ended && (!last.ended || replaces.is_some()));
-    let stage_state = match origin {
-        Some(last) => last.stage_state.as_deref(),
-        None => follow
-            .states
-            .contains(&current)
-            .then(|| follow.started(&signal.role, &current).unwrap_or(&current)),
-    };
-    let left_stage = origin.is_some_and(|last| {
-        last.left_stage || (!last.ended && stage_state != Some(current.as_str()))
-    });
     let outcome = match (&signal.phase, &signal.report, status) {
         (RolePhase::Started, ..) => "started",
         (_, None, _) => "missing",
         (_, _, None) => "invalid",
         _ => "reported",
     };
-    work_items::note(
-        db,
-        work_item,
-        kind,
-        Some(run),
-        json!({ "role": signal.role, "status": status, "work": signal.work, "machine": machine,
-            "subagent": subagent, "stage_state": stage_state, "outcome": outcome,
-            "replaces": replaces, "left_stage": left_stage }),
-    )?;
+    let mut detail = json!({ "role": signal.role, "status": status, "work": signal.work, "machine": machine,
+        "subagent": subagent, "stage_state": stage_state, "outcome": outcome, "left_stage": left_stage });
+    match &attempt {
+        Attempt::Linked(last) => {
+            detail["started"] = json!(if last.ended {
+                last.started
+            } else {
+                Some(last.n)
+            });
+            if last.ended {
+                detail["replaces"] = json!(last.n);
+            }
+            if subagent.is_none() {
+                detail["linked_subagent"] = json!(last.subagent);
+            }
+        }
+        Attempt::Ambiguous => detail["ambiguous"] = json!(true),
+        _ => {}
+    }
+    work_items::note(db, work_item, kind, Some(run), detail)?;
     if left_stage || (signal.phase == RolePhase::Ended && status.is_none()) {
         return Ok(None);
     }
