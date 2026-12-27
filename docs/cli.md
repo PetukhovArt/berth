@@ -761,6 +761,17 @@ total. A known total can include tokens attributed to `unknown`. All three field
 without a measurement. `cost` estimates the API price from team rates or `model_rates`. It is
 `null` for partial, unavailable or unrated usage. A price estimate is separate from billing.
 
+The session field `usage_status` is `measured` for complete local counts, `partial` for incomplete
+details, `unavailable` when no measurement is available and `unsupported` when the agent has no
+usage meter. External ACP agents without a meter have no Hub usage events.
+
+The Hub accepts a narrower set of events than the local session summary. Each event needs a
+verified source and an owner at the recorded time. Antigravity reports whole seconds, so a change
+of owner during a second excludes that second. Grok needs a completed turn with a matching session
+ID and an end time. Codex uses the first rollout ID and increases in cumulative counts. A gap
+between counts can leave the model unknown. Inherited history cannot establish a new charge.
+The Hub receives opaque identifiers and counts. Session text and local paths stay on the machine.
+
 Older Claude entries with some positive counts can omit other token fields. In that case
 Berth keeps the reported counts, sets `tokens_partial` to `true` and `token_total_known` to
 `false`, and leaves `cost` at `null`. Treat zeroes in these partial rows as placeholders.

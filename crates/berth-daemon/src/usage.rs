@@ -15,6 +15,7 @@ pub(crate) struct Meter {
     profile_home: fn(&str) -> Option<PathBuf>,
     locate: fn(&AgentTranscript, &str) -> Option<PathBuf>,
     reader: Reader,
+    capture: capture::Capture,
     root: HistoryRoot,
 }
 

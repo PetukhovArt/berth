@@ -184,6 +184,10 @@ pub fn history(kind: AgentKind) -> Option<&'static History> {
     of(kind).history.as_ref()
 }
 
+pub fn meters_usage(kind: AgentKind) -> bool {
+    of(kind).meter.is_some()
+}
+
 pub fn transcripts(kind: AgentKind) -> bool {
     history(kind).is_some_and(|h| h.transcripts)
 }

@@ -192,7 +192,14 @@ async fn usage_by_agent() -> HashMap<String, Value> {
         .collect()
 }
 
-fn with_usage(mut document: Value, usage: &HashMap<String, Value>) -> Value {
+fn with_usage(mut document: Value, usage: &HashMap<String, Value>, agents: &[Agent]) -> Value {
+    let unsupported: std::collections::HashSet<_> = agents
+        .iter()
+        .filter(|a| {
+            !berth_daemon::agent::meters_usage(a.kind.of_chat_row(a.acp_provider.as_deref()))
+        })
+        .map(|a| a.id.as_str())
+        .collect();
     if let Some(rows) = document["sessions"].as_array_mut() {
         for row in rows {
             let found = row["id"].as_str().and_then(|id| usage.get(id)).cloned();
@@ -203,6 +210,17 @@ fn with_usage(mut document: Value, usage: &HashMap<String, Value>) -> Value {
             row["token_total_known"] = found
                 .as_ref()
                 .map_or(Value::Null, |u| u["total_known"].clone());
+            row["usage_status"] = Value::from(match found.as_ref() {
+                Some(u) if u["partial"] == false && u["total_known"] == true => "measured",
+                Some(_) => "partial",
+                None if row["id"]
+                    .as_str()
+                    .is_some_and(|id| unsupported.contains(id)) =>
+                {
+                    "unsupported"
+                }
+                None => "unavailable",
+            });
             row["cost"] = found.map_or(Value::Null, |u| u["cost"].clone());
         }
     }
@@ -220,7 +238,7 @@ pub(crate) async fn list(all: bool, only_attention: bool) -> Result<Value> {
         all,
         only_attention,
     );
-    Ok(with_usage(document, &usage_by_agent().await))
+    Ok(with_usage(document, &usage_by_agent().await, &s.agents))
 }
 
 fn session_or_caller(session: Option<&str>) -> Result<String> {
@@ -483,6 +501,40 @@ mod tests {
                 sort_order: 0,
             }],
         )
+    }
+
+    #[test]
+    fn chat_usage_status_distinguishes_unsupported_clients_and_zero_measurements() {
+        let agents = ["external", "codex", "grok", "antigravity"].map(|provider| Agent {
+            kind: AgentKind::Acp,
+            acp_provider: Some(provider.into()),
+            backend: Backend::Chat,
+            ..agent(provider, provider, AgentStatus::Running, false, false)
+        });
+        let usage = HashMap::from([
+            (
+                "grok".into(),
+                json!({"by_model":[{"input":0}],"partial":false,"total_known":true}),
+            ),
+            (
+                "antigravity".into(),
+                json!({"by_model":[{"input":3}],"partial":true,"total_known":false}),
+            ),
+        ]);
+        let doc = with_usage(
+            sessions_document(&[], &[], &[], &agents, false, false),
+            &usage,
+            &agents,
+        );
+        let rows = doc["sessions"].as_array().unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|r| r["usage_status"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["unsupported", "unavailable", "measured", "partial"]
+        );
+        assert!(rows[0]["tokens"].is_null() && rows[1]["tokens"].is_null());
+        assert_eq!(rows[2]["tokens"][0]["input"], 0);
     }
 
     #[test]

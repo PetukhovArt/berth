@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added a Projects list on phones with workspace groups, path search and controls to add, rename and remove projects.
+- Added Hub delivery of verified Codex, Grok and Antigravity usage events and usage status to the sessions CLI.
 - Added session token usage for Codex, Grok and Antigravity and support for named CLI profiles.
 - Added Hub execution for Factory steps with agent, account, machine, fallback and iteration limit controls.
 - Added parallel Factory reviews with a Collector that combines findings from two or three reviewers.

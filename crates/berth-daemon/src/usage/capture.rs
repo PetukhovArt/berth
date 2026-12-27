@@ -1,9 +1,9 @@
-use super::{meters::Entry, sources::approved_path, valid_id};
+use super::{meters::Entry, sources, valid_id, AgentTranscript, Meter};
 use crate::model_access::{
     delivery::{self, Cursor, Enqueued},
     ownership::{self, Owner},
 };
-use crate::{agent::claude, registry::Daemon, store::Store};
+use crate::{agent, registry::Daemon, store::Store};
 use anyhow::Result;
 use berth_core::{
     model_access::usage::{UsageBatch, UsageEvent, USAGE_BATCH_MAX, USAGE_VERSION},
@@ -11,14 +11,22 @@ use berth_core::{
 };
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
 
 const PAGE_BYTES: u64 = 1024 * 1024;
 const ANCHOR: u64 = 4096;
 const MAX_CHILDREN: usize = 128;
 const MAX_DIRECTORY_ENTRIES: usize = 2 * MAX_CHILDREN;
 
-fn digest(domain: &str, value: &str) -> String {
+pub(super) struct Reading {
+    pub(super) origin: String,
+    pub(super) at_ms: i64,
+    pub(super) model: Option<String>,
+    pub(super) effort: Option<berth_core::model_access::usage::UsageEffort>,
+    pub(super) buckets: berth_core::model_access::usage::UsageBuckets,
+    pub(super) partial: bool,
+}
+
+pub(super) fn digest(domain: &str, value: &str) -> String {
     berth_core::webhooks::hmac_sha256(
         format!("berth.usage.v2.{domain}").as_bytes(),
         value.as_bytes(),
@@ -32,16 +40,15 @@ pub(crate) fn capture(daemon: &Daemon, after: &str) -> Result<String> {
     let agents = {
         let db = daemon.store.conn();
         let mut statement = db.prepare_cached(
-            "SELECT DISTINCT agent_id FROM usage_owners WHERE agent_id>?1 AND agent_kind=?2
+            "SELECT DISTINCT agent_id FROM usage_owners WHERE agent_id>?1
             ORDER BY agent_id LIMIT 8",
         )?;
-        let rows =
-            statement.query_map([after, claude::KIND.as_str()], |r| Ok(AgentId(r.get(0)?)))?;
+        let rows = statement.query_map([after], |r| Ok(AgentId(r.get(0)?)))?;
         rows.collect::<rusqlite::Result<Vec<_>>>()?
     };
     for id in &agents {
         if conversation(daemon, id).is_err() {
-            tracing::debug!("Claude usage capture deferred");
+            tracing::debug!("usage capture deferred");
         }
     }
     Ok(agents
@@ -57,9 +64,11 @@ struct Launch {
     end: Option<i64>,
 }
 
-struct Source<'a> {
-    store: &'a Store,
-    session: &'a str,
+pub(super) type Capture = fn(&Source<'_>, &AgentTranscript, &Meter) -> Result<()>;
+
+pub(super) struct Source<'a> {
+    pub(super) store: &'a Store,
+    pub(super) session: &'a str,
     latest: Owner,
     launches: Vec<Launch>,
 }
@@ -75,12 +84,10 @@ fn conversation(daemon: &Daemon, id: &AgentId) -> Result<()> {
     let Some(session) = input.session_id.as_deref() else {
         return Ok(());
     };
-    if input.kind != claude::KIND
-        || latest.agent_kind != input.kind
-        || input.profile != latest.profile
-        || Some(input.home.join("projects"))
-            != crate::orphans::projects_dir(latest.profile.as_deref())
-    {
+    let Some(meter) = agent::of(input.kind).meter else {
+        return Ok(());
+    };
+    if !valid_id(session) || latest.agent_kind != input.kind || input.profile != latest.profile {
         return Ok(());
     }
     let launches = {
@@ -100,15 +107,24 @@ fn conversation(daemon: &Daemon, id: &AgentId) -> Result<()> {
     };
     if launches.first().is_none_or(|l| l.agent != *id) {
         return Ok(());
-    }
-    let Some(path) = approved_path(&input, session) else {
-        return Ok(());
     };
     let source = Source {
         store,
         latest,
         session,
         launches,
+    };
+    (meter.capture)(&source, &input, meter)
+}
+
+pub(super) fn claude(source: &Source, input: &AgentTranscript, _: &Meter) -> Result<()> {
+    if Some(input.home.join("projects"))
+        != crate::orphans::projects_dir(source.latest.profile.as_deref())
+    {
+        return Ok(());
+    }
+    let Some(path) = sources::approved_path(input, source.session) else {
+        return Ok(());
     };
     let dir = path.with_extension("").join("subagents");
     let mut children = Vec::new();
@@ -139,13 +155,20 @@ fn conversation(daemon: &Daemon, id: &AgentId) -> Result<()> {
             }
         }
     }
-    source.page(&path, None, partial)?;
+    source.page(File::open(&path)?, None, partial, |line, _, partial| {
+        source.event(line, None, partial)
+    })?;
     let mut budget = 4;
     for (child, path) in children {
         if path.canonicalize().ok().as_ref() != Some(&path) {
             continue;
         }
-        match source.page(&path, Some(&child), false) {
+        let Ok(file) = File::open(&path) else {
+            continue;
+        };
+        match source.page(file, Some(&child), false, |line, _, partial| {
+            source.event(line, Some(&child), partial)
+        }) {
             Ok(true) => {
                 budget -= 1;
                 if budget == 0 {
@@ -160,7 +183,20 @@ fn conversation(daemon: &Daemon, id: &AgentId) -> Result<()> {
 }
 
 impl Source<'_> {
-    fn owner(&self, at_ms: i64) -> Result<Option<Owner>> {
+    pub(super) fn utc(&self, timestamp: Option<&str>) -> Result<Option<i64>> {
+        let value: Option<i64> = self
+            .store
+            .conn()
+            .prepare_cached(
+                "SELECT CASE WHEN strftime('%Y-%m-%dT%H:%M:%fZ',?1,'+0 seconds')=?1
+             OR strftime('%Y-%m-%dT%H:%M:%SZ',?1,'+0 seconds')=?1
+             THEN CAST(round(unixepoch(?1,'subsec')*1000) AS INTEGER) END",
+            )?
+            .query_row([timestamp], |r| r.get(0))?;
+        Ok(value)
+    }
+
+    pub(super) fn owner(&self, at_ms: i64) -> Result<Option<Owner>> {
         let mut launches = self.launches.iter().filter(|l| l.start <= at_ms);
         let Some(launch) = launches.next() else {
             return Ok(None);
@@ -180,10 +216,10 @@ impl Source<'_> {
         )
     }
 
-    fn page(&self, path: &Path, child: Option<&str>, mut partial: bool) -> Result<bool> {
+    pub(super) fn resume(&self, child: Option<&str>) -> Result<delivery::Progress> {
         let owner = &self.latest;
         let key = digest(
-            "claude.source",
+            &format!("{}.source", owner.agent_kind.as_str()),
             &format!(
                 "{}:{}:{}",
                 owner.profile.as_deref().unwrap_or_default(),
@@ -191,20 +227,33 @@ impl Source<'_> {
                 child.unwrap_or_default()
             ),
         );
-        let progress = delivery::resume(
+        delivery::resume(
             self.store,
             &key,
             &owner.hub_key,
             &owner.member,
             &owner.workspace,
-        )?;
-        let mut file = File::open(path)?;
+        )
+    }
+
+    pub(super) fn page(
+        &self,
+        mut file: File,
+        child: Option<&str>,
+        mut partial: bool,
+        mut parse: impl FnMut(&[u8], &mut Cursor, &mut bool) -> Result<Option<(Owner, UsageEvent)>>,
+    ) -> Result<bool> {
+        let progress = self.resume(child)?;
         let mut cursor = progress.cursor.clone().unwrap_or_default();
         let mut skip = false;
         if cursor.offset > 0 {
-            if file.metadata()?.len() < cursor.offset || anchor(&mut file, cursor.offset)? != cursor
+            if file.metadata()?.len() < cursor.offset
+                || anchor(&mut file, cursor.offset, &cursor)? != cursor
             {
-                cursor = Cursor::default();
+                cursor = Cursor {
+                    previous: cursor.previous.take(),
+                    ..Default::default()
+                };
                 partial = true;
             } else {
                 file.seek(SeekFrom::Start(cursor.offset - 1))?;
@@ -227,29 +276,13 @@ impl Source<'_> {
                 break;
             }
             if !skip && !line.iter().all(u8::is_ascii_whitespace) {
-                if let Some((actor, event)) = self.event(line, child, &mut partial)? {
-                    let mut candidate = UsageBatch {
-                        version: USAGE_VERSION,
-                        id: key.clone(),
-                        member: actor.member,
-                        workspace: actor.workspace,
-                        machine: actor.machine,
-                        lease: actor.lease,
-                        agent_kind: actor.agent_kind,
-                        events: vec![event],
-                    };
-                    if !candidate.valid() {
-                        partial = true;
-                    } else if let Some(batch) = batch.as_mut() {
-                        if batch.lease != candidate.lease || batch.machine != candidate.machine {
-                            break;
-                        }
-                        batch.events.append(&mut candidate.events);
-                    } else {
-                        candidate.id = digest("batch", &ulid::Ulid::generate().to_string());
-                        batch = Some(candidate);
+                let mut next = cursor.clone();
+                if let Some((actor, event)) = parse(line, &mut next, &mut partial)? {
+                    if !append(&mut batch, actor, event, &mut partial) {
+                        break;
                     }
                 }
+                cursor = next;
             }
             skip = false;
             consumed += line.len();
@@ -266,9 +299,9 @@ impl Source<'_> {
             }
             return Ok(false);
         }
-        let next = anchor(&mut file, cursor.offset + consumed as u64)?;
+        let next = anchor(&mut file, cursor.offset + consumed as u64, &cursor)?;
         if progress.enqueue(self.store, &next, batch.as_ref(), partial)? != Enqueued::Saved {
-            tracing::debug!("Claude usage page deferred");
+            tracing::debug!("usage page deferred");
         }
         Ok(true)
     }
@@ -307,15 +340,7 @@ impl Source<'_> {
             *partial = true;
             return Ok(None);
         };
-        let at_ms: Option<i64> = self
-            .store
-            .conn()
-            .prepare_cached(
-                "SELECT CASE WHEN strftime('%Y-%m-%dT%H:%M:%fZ',?1,'+0 seconds')=?1
-             OR strftime('%Y-%m-%dT%H:%M:%SZ',?1,'+0 seconds')=?1
-             THEN CAST(round(unixepoch(?1,'subsec')*1000) AS INTEGER) END",
-            )?
-            .query_row([timestamp], |r| r.get(0))?;
+        let at_ms = self.utc(timestamp.as_deref())?;
         let Some(at_ms) = at_ms else {
             *partial = true;
             return Ok(None);
@@ -324,6 +349,26 @@ impl Source<'_> {
             *partial = true;
             return Ok(None);
         };
+        Ok(Some(self.attribute(
+            owner,
+            child,
+            Reading {
+                at_ms,
+                origin: digest("claude.message", &id),
+                model: Some(digest("model", &model)),
+                effort: None,
+                buckets,
+                partial: false,
+            },
+        )))
+    }
+
+    pub(super) fn attribute(
+        &self,
+        owner: Owner,
+        child: Option<&str>,
+        reading: Reading,
+    ) -> (Owner, UsageEvent) {
         let agent = digest("agent", owner.agent.as_str());
         let (agent, parent) = match child {
             Some(child) => (
@@ -336,23 +381,53 @@ impl Source<'_> {
             ),
         };
         let event = UsageEvent {
-            origin: digest("claude.message", &id),
-            at_ms,
+            origin: reading.origin,
+            at_ms: reading.at_ms,
             agent,
             parent,
             project: Some(digest("project", &owner.project)),
             provider: owner.provider.as_ref().map(|p| digest("provider", p)),
-            model: Some(digest("model", &model)),
+            model: reading.model,
             profile: owner.profile.as_ref().map(|p| digest("profile", p)),
-            effort: None,
-            buckets,
-            partial: false,
+            effort: reading.effort,
+            buckets: reading.buckets,
+            partial: reading.partial,
         };
-        Ok(Some((owner, event)))
+        (owner, event)
     }
 }
 
-fn anchor(file: &mut File, offset: u64) -> Result<Cursor> {
+pub(super) fn append(
+    batch: &mut Option<UsageBatch>,
+    actor: Owner,
+    event: UsageEvent,
+    partial: &mut bool,
+) -> bool {
+    let mut candidate = UsageBatch {
+        version: USAGE_VERSION,
+        id: digest("batch", &ulid::Ulid::generate().to_string()),
+        member: actor.member,
+        workspace: actor.workspace,
+        machine: actor.machine,
+        lease: actor.lease,
+        agent_kind: actor.agent_kind,
+        events: vec![event],
+    };
+    if !candidate.valid() {
+        *partial = true;
+    } else if let Some(batch) = batch.as_mut() {
+        if batch.lease != candidate.lease || batch.machine != candidate.machine {
+            return false;
+        }
+        batch.events.append(&mut candidate.events);
+    } else {
+        *batch = Some(candidate);
+    }
+
+    true
+}
+
+fn anchor(file: &mut File, offset: u64, state: &Cursor) -> Result<Cursor> {
     let size = offset.min(ANCHOR);
     let mut bytes = vec![0; size as usize];
     let (head, tail) = bytes.split_at_mut(size as usize / 2);
@@ -366,6 +441,9 @@ fn anchor(file: &mut File, offset: u64) -> Result<Cursor> {
         first_positive: true,
         anchor_size: size as u16,
         anchor_hash: u64::from_le_bytes(hash[..8].try_into()?),
-        ..Default::default()
+        ..state.clone()
     })
 }
+
+#[cfg(test)]
+mod tests;

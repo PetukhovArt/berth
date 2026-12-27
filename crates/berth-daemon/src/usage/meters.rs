@@ -1,3 +1,5 @@
+mod events;
+use super::capture;
 use super::{sources, Cursor, Evidence, HistoryRoot, Meter, ModelTokens, Reader};
 use berth_core::model_access::usage::UsageBuckets;
 use berth_core::{claude_profiles, cli_profiles, codex_profiles};
@@ -6,30 +8,35 @@ use serde::Deserialize;
 pub(crate) static CLAUDE: Meter = Meter {
     profile_home: claude_profiles::config_dir,
     locate: sources::claude,
+    capture: capture::claude,
     root: HistoryRoot::Synced("projects"),
     reader: Reader::Lines(claude),
 };
 pub(crate) static ANTIGRAVITY: Meter = Meter {
     profile_home: |id| cli_profiles::home(id).map(|p| cli_profiles::antigravity_data_dir(&p)),
     locate: sources::antigravity,
+    capture: events::antigravity,
     root: HistoryRoot::Synced("brain"),
     reader: Reader::Lines(antigravity),
 };
 pub(crate) static CODEX: Meter = Meter {
     profile_home: codex_profiles::home,
     locate: sources::codex,
+    capture: events::codex,
     root: HistoryRoot::SharedSessions,
     reader: Reader::Lines(codex),
 };
 pub(crate) static GROK: Meter = Meter {
     profile_home: cli_profiles::home,
     locate: sources::grok,
+    capture: events::grok,
     root: HistoryRoot::Project,
     reader: Reader::Snapshot(grok),
 };
 
 #[derive(Deserialize)]
 struct Step {
+    created_at: Option<String>,
     step_index: u64,
     model: Option<String>,
     r#type: String,
@@ -161,6 +168,7 @@ impl Counts {
 
 #[derive(Deserialize)]
 struct CodexLine {
+    timestamp: Option<String>,
     r#type: String,
     payload: Payload,
 }
@@ -301,44 +309,49 @@ struct Grok {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Turn {
+    ended_at: Option<String>,
     turn_number: Option<u64>,
     primary_model_id: Option<String>,
     #[serde(flatten)]
     counts: Counts,
 }
 
-fn grok(cursor: &mut Cursor, data: &[u8]) -> bool {
-    let Ok(summary) = serde_json::from_slice::<Grok>(data) else {
-        return false;
-    };
-    if summary
-        .session_id
-        .as_deref()
-        .is_some_and(|id| id != cursor.session_id)
-    {
-        return false;
+fn grok_summary(data: &[u8], id: &str) -> Option<(Grok, bool)> {
+    let mut summary = serde_json::from_slice::<Grok>(data).ok()?;
+    if summary.session_id.as_deref().is_some_and(|s| s != id) {
+        return None;
     }
-    cursor.partial |= summary.session.is_none() || summary.session_id.is_none();
-    let mut turns = summary.turns;
+    let mut partial = summary.session.is_none() || summary.session_id.is_none();
     let mut seen = std::collections::HashSet::new();
-    turns.retain(|turn| {
+    summary.turns.retain(|turn| {
         let unique = turn.counts.amount() == Some(ModelTokens::default())
             || turn.turn_number.is_none_or(|id| seen.insert(id));
-        cursor.partial |= !unique;
+        partial |= !unique;
         unique
     });
+    if let Some(session) = summary.session {
+        if !session.valid()
+            || session.total().is_none()
+            || !summary.turns.is_empty() && !reconciles(session, &summary.turns)
+        {
+            return None;
+        }
+        partial |=
+            session.cached_input_tokens.is_none() || session.reasoning_output_tokens.is_none();
+    }
+    Some((summary, partial))
+}
+
+fn grok(cursor: &mut Cursor, data: &[u8]) -> bool {
+    let Some((summary, partial)) = grok_summary(data, &cursor.session_id) else {
+        return false;
+    };
+    cursor.partial |= partial;
+    let turns = summary.turns;
     let incomplete = turns
         .iter()
         .any(|t| t.turn_number.is_none() || t.counts.amount().is_none());
     if let Some(session) = summary.session {
-        if !session.valid()
-            || session.total().is_none()
-            || !turns.is_empty() && !reconciles(session, &turns)
-        {
-            return false;
-        }
-        cursor.partial |=
-            session.cached_input_tokens.is_none() || session.reasoning_output_tokens.is_none();
         if turns.is_empty() || incomplete {
             cursor.partial = true;
             if let Some(amount) = session.amount() {
