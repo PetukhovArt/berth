@@ -2133,7 +2133,11 @@ async fn acp_slash_handles_ui_action_shared_commands_without_forwarding() {
         "/diff",
     ] {
         assert!(
-            daemon.acp_slash(&agent, &live, cmd).await.unwrap(),
+            daemon
+                .acp_slash(&agent, &live, cmd)
+                .await
+                .unwrap()
+                .is_some(),
             "{cmd} must be handled locally rather than forwarded to the LLM"
         );
     }

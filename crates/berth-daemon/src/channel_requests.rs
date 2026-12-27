@@ -14,6 +14,7 @@ use tokio::sync::broadcast;
 
 use crate::channels::{hub, mark, own};
 use crate::config::Config;
+use crate::factory_actions::Author;
 use crate::hub_stream::HubPush;
 use crate::registry::Daemon;
 use crate::store::Store;
@@ -116,7 +117,7 @@ pub fn owner_answer(
     seq: i64,
     answerers: &[&str],
     request: &FeedbackRequest,
-) -> Option<(Answer, String)> {
+) -> Option<(Answer, Event)> {
     events
         .iter()
         .filter(|e| {
@@ -125,7 +126,7 @@ pub fn owner_answer(
         .find_map(|e| {
             Answer::parse(&e.content)
                 .filter(|a| a.fits(request))
-                .map(|a| (a, e.author_name.clone()))
+                .map(|a| (a, e.clone()))
         })
 }
 
@@ -304,7 +305,7 @@ impl Daemon {
         agent: &AgentId,
         answer: Answer,
         request_id: Option<String>,
-        by: FactoryActor,
+        by: Author,
     ) -> Result<()> {
         if self.is_acp_agent(agent) {
             let Answer::Option(i) = answer else {
@@ -371,6 +372,7 @@ impl Daemon {
         tracked: &mut Tracked,
     ) {
         let mut answered = Vec::new();
+        let hub_key = tracked.hub_url.clone().unwrap_or_default();
         for (agent, p) in tracked.posted.iter_mut() {
             let Ok(events) = hub.read(&p.channel, p.read_after, Some(&p.member)).await else {
                 continue;
@@ -381,15 +383,18 @@ impl Daemon {
             let requester = crate::machine_work::requester_of(&self.store, agent);
             let mut answerers = vec![owner];
             answerers.extend(requester.as_deref());
-            let Some((answer, by)) = owner_answer(&events, p.seq, &answerers, &p.request) else {
+            let Some((answer, event)) = owner_answer(&events, p.seq, &answerers, &p.request) else {
                 continue;
             };
-            let actor = match owner_answer(&events, p.seq, &[owner], &p.request) {
-                Some(own) if own == (answer, by.clone()) => FactoryActor::Owner,
-                _ => FactoryActor::Other,
+            let actor = if event.author == owner {
+                FactoryActor::Owner
+            } else {
+                FactoryActor::Other
             };
+            let author = Author::in_channel(actor, &hub_key, &event);
+            let by = event.author_name;
             match self
-                .apply_answer(agent, answer, Some(p.request.request_id.clone()), actor)
+                .apply_answer(agent, answer, Some(p.request.request_id.clone()), author)
                 .await
             {
                 Ok(()) => {
@@ -546,8 +551,32 @@ fn same_request(a: &FeedbackRequest, b: &FeedbackRequest) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    pub(crate) async fn take_answers_to(
+        daemon: &Arc<Daemon>,
+        hub: &HubClient,
+        hub_key: &str,
+        request: FeedbackRequest,
+        asked: &crate::channel_posts::Pending,
+    ) {
+        let posted = Posted {
+            channel: asked.channel.clone(),
+            seq: asked.seq,
+            member: asked.member.clone(),
+            request,
+            read_after: asked.seq,
+        };
+        let mut tracked = Tracked {
+            hub_url: Some(hub_key.into()),
+            posted: HashMap::from([(asked.agent.clone(), posted)]),
+            quiet: Requests::default(),
+        };
+        let owner = hub.me().await.unwrap().id;
+        daemon.take_owner_answers(hub, &owner, &mut tracked).await;
+        assert!(tracked.posted.is_empty());
+    }
 
     fn permission() -> FeedbackRequest {
         FeedbackRequest {
@@ -587,7 +616,7 @@ mod tests {
         ];
         assert_eq!(
             owner_answer(&events, 10, &["m-ann"], &request),
-            Some((Answer::Deny, "m-ann-name".into()))
+            Some((Answer::Deny, events[3].clone()))
         );
         assert_eq!(owner_answer(&events[..3], 10, &["m-ann"], &request), None);
     }
@@ -624,7 +653,7 @@ mod tests {
         let of_placed: Vec<&str> = of_placed.iter().map(String::as_str).collect();
         assert_eq!(
             owner_answer(&events, 10, &of_placed, &request),
-            Some((Answer::Allow, "m-bob-name".into()))
+            Some((Answer::Allow, events[1].clone()))
         );
         let of_own = answerers_of(&AgentId("agent-2".into()));
         let of_own: Vec<&str> = of_own.iter().map(String::as_str).collect();

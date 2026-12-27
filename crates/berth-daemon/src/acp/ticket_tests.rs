@@ -1,27 +1,32 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use berth_core::acp::{FeedbackAnswer, QueueId};
+use berth_core::acp::{AcpItem, FeedbackAnswer, QueueId};
 use berth_core::blueprint;
 use berth_core::codec::{read_frame, write_frame};
 use berth_core::rules::filter::RuleEvent;
 use berth_core::transport::Stream;
 use berth_core::watcher::Source;
 use berth_core::{
-    AgentId, ClientRequest, FeedbackKind, FeedbackRequest, Origin, ServerEvent, PROTOCOL_VERSION,
-    SCOPED_CHANNEL_PROTOCOL_VERSION,
+    AgentId, ClientRequest, FeedbackKind, FeedbackRequest, Origin, ServerEvent, SessionRef,
+    PROTOCOL_VERSION, SCOPED_CHANNEL_PROTOCOL_VERSION,
 };
 use berth_hub::client::HubClient;
 use berth_hub::{MachineRegistration, Requester, WorkDone};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+use super::driver::{REWIND, STEER, STEER_REJECTED};
 use super::mock::mock_agent_args;
 use super::providers::AcpProvider;
 use super::replay::daemon_in;
 use super::wire::DaemonHost;
+use crate::channel_posts::{save_pending, Pending};
 use crate::embedded_hub::KEY as HUB;
+use crate::factory_actions::Delivered;
+use crate::pty::{PtySession, SpawnSpec, DEFAULT_COLS, DEFAULT_ROWS};
 use crate::registry::Daemon;
+use crate::status::HookEvent;
 
 const TICKET: &str = "org/app#1";
 const MACHINE: &str = "mc-annbox00001";
@@ -297,27 +302,64 @@ async fn a_prompt_from_the_app_reaches_the_factory_view_as_an_owner_intervention
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_reply_to_a_question_of_the_agent_is_an_answer() {
+async fn a_prompt_is_an_answer_only_when_it_closes_a_posted_question() {
     let ticket = Ticket::new().await;
     let mut app = Client::connect(&ticket.daemon, PROTOCOL_VERSION, Some(Origin::Owner)).await;
-    let asks = |kind| FeedbackRequest {
-        kind,
+    let (daemon, agent) = (&ticket.daemon, &ticket.agent);
+    let question = Pending {
+        channel: "notes".into(),
+        seq: 1,
+        agent: agent.clone(),
+        member: "lead".into(),
         title: "Which colour?".into(),
-        detail: None,
         options: Vec::new(),
-        always_allow: false,
-        form: None,
-        request_id: String::new(),
-        pending_count: 0,
     };
-    let daemon = &ticket.daemon;
-    daemon.set_feedback_request(&ticket.agent, asks(FeedbackKind::Question));
-    app.prompt(&ticket.agent, "blue").await;
-    daemon.set_feedback_request(&ticket.agent, asks(FeedbackKind::Permission));
-    app.prompt(&ticket.agent, "stop editing that file").await;
-    let want = [("answer", "owner"), ("message", "owner")];
+    save_pending(&daemon.store, HUB, &question).unwrap();
+    let from_telegram = daemon.deliver_owner_prompt(agent, "by the way");
+    from_telegram.await.unwrap();
+    app.prompt(agent, "/status").await;
+    assert_eq!(daemon.open_questions(agent), [question]);
+    app.prompt(agent, "blue").await;
+    while !daemon.open_questions(agent).is_empty() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    app.prompt(agent, "stop editing that file").await;
+    let want = [
+        ("answer", "owner"),
+        ("message", "owner"),
+        ("message", "owner"),
+    ];
     assert_eq!(ticket.noted().await, pairs(&want));
-    assert_eq!(ticket.delivery().await["interventions"], 1);
+    assert_eq!(ticket.delivery().await["interventions"], 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_command_that_berth_handles_counts_only_for_what_it_does_to_the_agent() {
+    let ticket = Ticket::with_agent_that(&[
+        json!({"expect": "session/new", "result": {"sessionId": "mock-2"}}),
+        json!({"expect": "session/prompt"}),
+    ])
+    .await;
+    let mut app = Client::connect(&ticket.daemon, PROTOCOL_VERSION, Some(Origin::Owner)).await;
+    let agent = &ticket.agent;
+    for command in [
+        "/status",
+        "/context",
+        "/usage",
+        "/model",
+        "/rename lead",
+        "/stop",
+    ] {
+        app.prompt(agent, command).await;
+    }
+    assert_eq!(ticket.noted().await, pairs(&[]));
+    app.prompt(agent, "/clear").await;
+    app.prompt(agent, "go on").await;
+    app.prompt(agent, "/clear").await;
+    app.prompt(agent, "/stop").await;
+    let want = [("message", "owner"), ("rewind", "owner"), ("stop", "owner")];
+    assert_eq!(ticket.noted().await, pairs(&want));
+    assert_eq!(ticket.delivery().await["interventions"], 3);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -361,8 +403,8 @@ async fn a_prompt_to_a_single_session_and_to_the_one_that_takes_over_is_counted(
         .set_routed_from(&next, &ticket.agent)
         .unwrap();
     let by = berth_hub::FactoryActor::Owner;
-    let kind = ticket.daemon.prompt_kind(&next);
-    ticket.daemon.note_prompt(&next, kind, by);
+    let daemon = &ticket.daemon;
+    daemon.note_delivered(&next, Delivered::Prompt, false, by);
     assert_eq!(ticket.noted().await, pairs(&[("message", "owner"); 2]));
     let delivery = ticket.delivery().await;
     assert_eq!(delivery["interventions"], 2, "{delivery}");
@@ -419,10 +461,10 @@ async fn an_action_waits_until_the_hub_can_record_it() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn actions_dropped_from_a_full_outbox_make_the_figure_unknown() {
     let ticket = Ticket::new().await;
-    let kind = ticket.daemon.prompt_kind(&ticket.agent);
     for _ in 0..150 {
         let by = berth_hub::FactoryActor::Owner;
-        ticket.daemon.note_prompt(&ticket.agent, kind, by);
+        let daemon = &ticket.daemon;
+        daemon.note_delivered(&ticket.agent, Delivered::Prompt, false, by);
     }
     assert!(ticket.unsent() <= 101, "{}", ticket.unsent());
     let delivery = ticket.delivery().await;
@@ -527,6 +569,7 @@ async fn an_answer_in_the_question_form_is_recorded_once_and_a_permission_is_not
     };
     let question = asked(&ticket).await;
     assert_eq!(question.kind, FeedbackKind::Question);
+    app.prompt(&ticket.agent, "add tests").await;
     let form = [("colour".to_owned(), vec!["blue".to_owned()])].into();
     app.ask(answer(FeedbackAnswer::Form(form), &question)).await;
     let mut permission = asked(&ticket).await;
@@ -535,9 +578,183 @@ async fn an_answer_in_the_question_form_is_recorded_once_and_a_permission_is_not
     }
     app.ask(answer(FeedbackAnswer::Option(0), &permission))
         .await;
-    let want = [("answer", "owner"), ("message", "owner")];
+    let want = [
+        ("answer", "owner"),
+        ("message", "owner"),
+        ("message", "owner"),
+    ];
     assert_eq!(ticket.noted().await, pairs(&want));
     let delivery = ticket.delivery().await;
     assert_eq!(delivery["owner_answers"], 1, "{delivery}");
-    assert_eq!(delivery["interventions"], 1, "{delivery}");
+    assert_eq!(delivery["interventions"], 2, "{delivery}");
+}
+
+async fn ticket_with_an_open_form() -> Ticket {
+    let ticket = Ticket::with_agent_that(&[
+        json!({"expect": "session/prompt"}),
+        json!({"send": {"jsonrpc": "2.0", "id": 100, "method": "elicitation/create",
+            "params": {"mode": "form", "message": "Which colour?", "requestedSchema": {
+                "type": "object", "properties": {
+                    "colour": {"type": "string", "title": "Colour", "enum": ["red", "blue"]}}}}}}),
+    ])
+    .await;
+    let agent = &ticket.agent;
+    ticket.daemon.deliver_prompt(agent, "go on").await.unwrap();
+    asked(&ticket).await;
+    ticket
+}
+
+async fn posted_question(ticket: &Ticket, agent: &AgentId, answer: &str) -> (Pending, i64) {
+    let hub = &ticket.hub;
+    let member = hub.register_agent(agent.as_str(), None).await.unwrap();
+    hub.create_channel("notes").await.unwrap();
+    let kind = berth_hub::KIND_REQUEST;
+    let posted = hub.publish("notes", kind, "Which colour?", &[], Some(&member));
+    let seq = posted.await.unwrap().seq;
+    let to_it = [vec!["e".to_owned(), seq.to_string()]];
+    let answered = hub.publish("notes", berth_hub::KIND_ANSWER, answer, &to_it, None);
+    let question = Pending {
+        channel: "notes".into(),
+        seq,
+        agent: agent.clone(),
+        member,
+        title: "Which colour?".into(),
+        options: Vec::new(),
+    };
+    save_pending(&ticket.daemon.store, HUB, &question).unwrap();
+    (question, answered.await.unwrap().seq)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_telegram_choice_and_an_answer_to_a_posted_question_are_one_answer_each() {
+    let ticket = ticket_with_an_open_form().await;
+    let (daemon, hub, agent) = (&ticket.daemon, &ticket.hub, &ticket.agent);
+    daemon.answer_option(agent, 1).await.unwrap();
+    let (question, _) = posted_question(&ticket, agent, "blue").await;
+    let owner = hub.me().await.unwrap().id;
+    daemon.settle_posted(hub, &owner, HUB, question).await;
+    assert!(daemon.open_questions(agent).is_empty());
+    assert_eq!(ticket.noted().await, pairs(&[("answer", "owner"); 2]));
+    let delivery = ticket.delivery().await;
+    assert_eq!(delivery["owner_answers"], 2, "{delivery}");
+    assert_eq!(delivery["interventions"], 0, "{delivery}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_during_a_turn_counts_once_whether_the_agent_takes_it_or_it_is_queued() {
+    let ticket = Ticket::with_agent_that(&[
+        json!({"expect": "session/prompt"}),
+        json!({"expect": STEER, "result": {}}),
+        json!({"expect": STEER, "error": {"code": STEER_REJECTED, "message": "not now"}}),
+    ])
+    .await;
+    let agent = &ticket.agent;
+    let mut app = Client::connect(&ticket.daemon, PROTOCOL_VERSION, Some(Origin::Owner)).await;
+    app.prompt(agent, "go on").await;
+    let live = ticket.daemon.acp.get(agent).unwrap();
+    live.state.lock().unwrap().caps.steer = true;
+    app.prompt(agent, "use the blue one").await;
+    assert!(ticket.queued().is_empty());
+    assert_eq!(ticket.noted().await, pairs(&[("message", "owner"); 2]));
+    app.prompt(agent, "add tests").await;
+    assert_eq!(ticket.queued().len(), 1);
+    assert_eq!(ticket.noted().await, pairs(&[("message", "owner"); 3]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rewind_in_the_app_counts_once() {
+    let ticket = Ticket::with_agent_that(&[
+        json!({"expect": "session/prompt", "result": {"stopReason": "end_turn"}}),
+        json!({"expect": REWIND, "result": {"sessionId": "mock-2"}}),
+    ])
+    .await;
+    ticket.in_a_single_session();
+    let (daemon, agent) = (&ticket.daemon, &ticket.agent);
+    let mut app = Client::connect(daemon, PROTOCOL_VERSION, Some(Origin::Owner)).await;
+    app.prompt(agent, "go on").await;
+    let live = daemon.acp.get(agent).unwrap();
+    live.state.lock().unwrap().caps.rewind = true;
+    while live.turn_open.load(std::sync::atomic::Ordering::SeqCst) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let history = daemon.acp_transcript(agent, 0).unwrap();
+    let is_prompt = |item: &AcpItem| matches!(item, AcpItem::User { .. });
+    let seq = history.iter().find(|at| is_prompt(&at.item)).unwrap().seq;
+    let agent = agent.clone();
+    let rewind = ClientRequest::AcpRewind {
+        req_id: 1,
+        agent,
+        seq,
+    };
+    app.ask(rewind).await;
+    let want = [("message", "owner"), ("rewind", "owner")];
+    assert_eq!(ticket.noted().await, pairs(&want));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mention_typed_into_a_terminal_counts_once_and_a_command_makes_it_unknown() {
+    let ticket = Ticket::new().await;
+    let (daemon, hub) = (&ticket.daemon, &ticket.hub);
+    let worktree = daemon.store.get_agent(&ticket.agent).unwrap().unwrap();
+    let next = AgentId("next".into());
+    crate::registry::tests::seed_agent(daemon, "next", &worktree.worktree_id.0, None);
+    daemon.store.set_routed_from(&next, &ticket.agent).unwrap();
+    #[cfg(windows)]
+    let (program, args) = ("findstr.exe", vec!["x".to_owned()]);
+    #[cfg(not(windows))]
+    let (program, args) = ("cat", Vec::new());
+    let session = PtySession::spawn(
+        SessionRef::Agent(next.clone()),
+        SpawnSpec {
+            program: program.into(),
+            args,
+            cwd: std::env::temp_dir(),
+            env: vec![],
+            scrub_env: Vec::new(),
+            cols: DEFAULT_COLS,
+            rows: DEFAULT_ROWS,
+        },
+    )
+    .unwrap();
+    daemon.install_session(session.clone());
+    daemon.apply_hook_event(&next, HookEvent::Stop, None);
+    let (question, _) = posted_question(&ticket, &next, "later").await;
+    let to_it = [vec!["p".to_owned(), question.member.clone()]];
+    let mut seen = 0;
+    for (text, want) in [
+        ("use blue", vec![("answer", "owner")]),
+        ("add tests", vec![("answer", "owner"), ("message", "owner")]),
+        (
+            "/compact",
+            vec![
+                ("answer", "owner"),
+                ("message", "owner"),
+                ("unobserved", "unknown"),
+            ],
+        ),
+    ] {
+        let kind = berth_hub::KIND_MESSAGE;
+        let sent = hub.publish("notes", kind, text, &to_it, None).await;
+        let mentions = hub.mentions(seen).await.unwrap();
+        seen = sent.unwrap().seq;
+        crate::team_pending::queue(&daemon.store, HUB, &mentions).unwrap();
+        daemon.deliver_pending(hub, HUB, 5).await;
+        assert!(daemon.open_questions(&next).is_empty());
+        assert_eq!(ticket.noted().await, pairs(&want), "{text}");
+    }
+    session.kill();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_from_a_channel_carries_its_place_so_the_hub_can_check_who_wrote_it() {
+    let ticket = ticket_with_an_open_form().await;
+    let (daemon, hub, agent) = (&ticket.daemon, &ticket.hub, &ticket.agent);
+    let form = asked(&ticket).await;
+    let (posted, answer) = posted_question(&ticket, agent, "2").await;
+    crate::channel_requests::tests::take_answers_to(daemon, hub, HUB, form, &posted).await;
+    assert_eq!(ticket.noted().await, pairs(&[("answer", "owner")]));
+    let log = hub.work_item(TICKET).await.unwrap().log;
+    let noted = log.iter().find(|e| e.kind == "action").unwrap();
+    let place = json!({"channel": "notes", "seq": answer});
+    assert_eq!(noted.detail["message"], place);
 }

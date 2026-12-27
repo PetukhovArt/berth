@@ -37,8 +37,12 @@ impl Daemon {
             bail!("only the coordinator of `{key}` proposes an answer to its plan card");
         }
         let hubs = RuleHubs::now();
+        let own_hub = crate::coordinator::hub_of(&self.store, &agent)?;
         let mut found = None;
         for (hub_key, hub) in asking_hubs_team_first(&hubs) {
+            if own_hub.as_deref() != Some(hub_key) {
+                continue;
+            }
             let card = hub
                 .work_items()
                 .await

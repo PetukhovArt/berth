@@ -464,7 +464,13 @@ impl Daemon {
         mark(event, &own(&self.store, &hub).await)
     }
 
-    async fn settle_posted(self: &Arc<Self>, hub: &HubClient, owner: &str, key: &str, p: Pending) {
+    pub(crate) async fn settle_posted(
+        self: &Arc<Self>,
+        hub: &HubClient,
+        owner: &str,
+        key: &str,
+        p: Pending,
+    ) {
         if !asker_alive(&self.store, &p.agent) {
             forget_pending(&self.store, key, &p.channel, p.seq);
             return;

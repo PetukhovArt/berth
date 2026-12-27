@@ -5,6 +5,7 @@
 
 use crate::acp::history;
 use crate::acp::ChatLaunch;
+use crate::factory_actions::Delivered;
 use crate::pty::{PtyEvent, PtySession};
 use crate::registry::{CreateAgentSpec, Daemon};
 use anyhow::Result;
@@ -1189,16 +1190,15 @@ pub(crate) async fn handle_client(daemon: Arc<Daemon>, stream: Stream) -> Result
                     let out_tx = out_tx.clone();
                     let by = daemon.actor_of(origin.as_ref());
                     tokio::spawn(async move {
-                        let kind = daemon.prompt_kind(&agent);
                         let asked = daemon.questions_before_prompt(&agent, Some(&text));
                         let sent = daemon
                             .acp_prompt_interactive(&agent, &text, attachments)
                             .await;
-                        let closes = sent.is_ok();
-                        if closes {
-                            daemon.note_prompt(&agent, kind, by);
+                        let closes = matches!(sent, Ok(Delivered::Prompt | Delivered::Clear));
+                        if let Ok(delivered) = sent {
+                            daemon.note_delivered(&agent, delivered, !asked.is_empty(), by);
                         }
-                        reply_done(&out_tx, req_id, sent).await;
+                        reply_done(&out_tx, req_id, sent.map(|_| ())).await;
                         if closes {
                             daemon.close_questions(asked).await;
                         }
@@ -1231,7 +1231,7 @@ pub(crate) async fn handle_client(daemon: Arc<Daemon>, stream: Stream) -> Result
                         let rewound = daemon.acp_rewind(&agent, seq).await;
                         if rewound.is_ok() {
                             let kind = FactoryActionKind::Rewind;
-                            daemon.note_prompt(&agent, kind, by);
+                            daemon.note_action(&agent, kind, by);
                         }
                         reply_done(&out_tx, req_id, rewound).await;
                     });

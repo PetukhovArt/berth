@@ -12,13 +12,14 @@ use berth_hub::{mention_key, mentions_in, FactoryActor, Mention};
 
 use crate::channels::{self, hub};
 use crate::config::Config;
+use crate::factory_actions::{Author, Delivered};
 use crate::hub_stream::HubPush;
 use crate::pty::{DEFAULT_COLS, DEFAULT_ROWS};
 use crate::registry::Daemon;
 use crate::team_access;
 use crate::team_members::{MentionCursor, RegisteredAgents};
 use crate::team_pending::{self, Pending};
-use crate::triggers::{type_prompt, BOOT_GRACE, PASTE_GAP};
+use crate::triggers::{BOOT_GRACE, PASTE_GAP};
 
 const POLL: Duration = Duration::from_secs(5);
 
@@ -105,13 +106,21 @@ fn author_of(m: &Mention) -> FactoryActor {
 }
 
 impl Daemon {
-    async fn type_into(self: &Arc<Self>, id: &AgentId, text: &str, as_keys: bool) -> Result<()> {
+    async fn type_into(
+        self: &Arc<Self>,
+        id: &AgentId,
+        text: &str,
+        as_keys: bool,
+    ) -> Result<Delivered> {
         if has_control(text) {
             bail!("refusing control characters");
         }
         self.ensure_not_ended(id)?;
         if self.is_acp_agent(id) {
-            return self.acp_prompt(id, text).await;
+            return self.acp_prompt_with(id, text, Vec::new()).await;
+        }
+        if !as_keys {
+            return self.deliver_prompt(id, text).await;
         }
         let sref = SessionRef::Agent(id.clone());
         let was_alive = self.is_alive(&sref);
@@ -119,12 +128,10 @@ impl Daemon {
         if !was_alive {
             tokio::time::sleep(BOOT_GRACE).await;
         }
-        if as_keys {
-            session.write_input(text.as_bytes())?;
-            tokio::time::sleep(PASTE_GAP).await;
-            return session.write_input(b"\r");
-        }
-        type_prompt(&session, text).await
+        session.write_input(text.as_bytes())?;
+        tokio::time::sleep(PASTE_GAP).await;
+        session.write_input(b"\r")?;
+        Ok(Delivered::Unclear)
     }
 
     pub(crate) async fn deliver_pending(
@@ -178,17 +185,23 @@ impl Daemon {
                 tracing::warn!(error = %e, "removing a pending mention failed");
                 continue;
             }
-            let kind = self.prompt_kind(&id);
+            let closes = match &decision {
+                Decision::Deliver(_) if !self.is_acp_agent(&id) => self.open_questions(&id),
+                _ => Vec::new(),
+            };
             let typed = match decision {
                 Decision::Deliver(text) => self.type_into(&id, &text, false).await,
                 Decision::Command(command) => self.type_into(&id, &command, true).await,
                 Decision::Drop | Decision::Wait => continue,
             };
             served.push(m.agent.clone());
-            if let Err(e) = typed {
-                tracing::warn!(agent = %id.0, error = %e, "channel delivery failed");
-            } else {
-                self.note_channel_prompt(&id, kind, written_by, hub_url, &m.event);
+            match typed {
+                Err(e) => tracing::warn!(agent = %id.0, error = %e, "channel delivery failed"),
+                Ok(delivered) => {
+                    let author = Author::in_channel(written_by, hub_url, &m.event);
+                    self.note_delivered(&id, delivered, !closes.is_empty(), author);
+                    self.close_questions(closes).await;
+                }
             }
         }
     }

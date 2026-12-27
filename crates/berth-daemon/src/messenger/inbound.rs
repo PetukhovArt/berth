@@ -15,6 +15,7 @@ use super::route::{self, Body, Candidate, Inbound, Route};
 use super::state::Bridge;
 use super::telegram::Link;
 use crate::config::Config;
+use crate::factory_actions::Delivered;
 use crate::registry::Daemon;
 use crate::triggers::PROMPT_MAX_BYTES;
 
@@ -260,15 +261,16 @@ impl Daemon {
         self: &Arc<Self>,
         agent: &AgentId,
         text: &str,
-    ) -> Result<()> {
+    ) -> Result<Delivered> {
         if self.is_acp_agent(agent) {
-            self.acp_prompt(agent, text).await
-        } else {
-            self.type_into_agent(agent, text).await
+            return self.acp_prompt_with(agent, text, Vec::new()).await;
         }
+        let delivered = self.typed_in_a_terminal(agent, text);
+        self.type_into_agent(agent, text).await?;
+        Ok(delivered)
     }
 
-    async fn answer_option(self: &Arc<Self>, agent: &AgentId, option: u8) -> Result<()> {
+    pub(crate) async fn answer_option(self: &Arc<Self>, agent: &AgentId, option: u8) -> Result<()> {
         if self.is_acp_agent(agent) {
             return self
                 .answer_feedback(

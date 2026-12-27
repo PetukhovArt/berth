@@ -5,7 +5,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::store::MENTION_TAG;
+use crate::store::{EVENT_TAG, MENTION_TAG};
 use crate::work_items;
 
 pub const FACTORY_ACTION_EVENT: &str = "factory.action";
@@ -72,10 +72,6 @@ impl FactoryAction {
     pub(crate) fn unprompted(&self) -> bool {
         self.kind != FactoryActionKind::Answer
     }
-
-    fn may_be_an_intervention(&self) -> bool {
-        self.unprompted() && !matches!(self.actor, FactoryActor::Agent | FactoryActor::Automatic)
-    }
 }
 
 struct Target {
@@ -131,10 +127,22 @@ fn writer_to(
             "SELECT e.author, w.kind = 'agent' FROM events e
              JOIN members w ON w.id = e.author
              WHERE e.seq = ?1 AND e.channel = ?2 AND EXISTS (
-               SELECT 1 FROM json_each(e.tags) t JOIN members a ON a.id = json_extract(t.value, '$[1]')
-               WHERE json_extract(t.value, '$[0]') = ?3 AND a.kind = 'agent'
-                 AND a.name = ?4 AND a.owner = ?5)",
-            params![message.seq, message.channel, MENTION_TAG, session, from],
+               SELECT 1 FROM json_each(e.tags) t
+               LEFT JOIN events asked ON json_extract(t.value, '$[0]') = ?6
+                 AND asked.seq = CAST(json_extract(t.value, '$[1]') AS INTEGER)
+                 AND asked.channel = e.channel
+               JOIN members a ON a.id = CASE json_extract(t.value, '$[0]')
+                 WHEN ?3 THEN json_extract(t.value, '$[1]')
+                 WHEN ?6 THEN asked.author END
+               WHERE a.kind = 'agent' AND a.name = ?4 AND a.owner = ?5)",
+            params![
+                message.seq,
+                message.channel,
+                MENTION_TAG,
+                session,
+                from,
+                EVENT_TAG
+            ],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?)
@@ -191,10 +199,12 @@ pub(crate) fn take_action(db: &Connection, from: &str, event: &RuleEvent) -> Res
         return Ok(());
     }
     if targets.len() > 1 {
-        if !action.may_be_an_intervention() {
+        if matches!(action.actor, FactoryActor::Agent | FactoryActor::Automatic) {
             return Ok(());
         }
-        action.kind = FactoryActionKind::Unobserved;
+        if action.unprompted() {
+            action.kind = FactoryActionKind::Unobserved;
+        }
         action.actor = FactoryActor::Unknown;
     } else {
         action.actor = verified_actor(db, from, &first.owner, &action)?;

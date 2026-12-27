@@ -45,7 +45,7 @@ function facts(delivery: HubDelivery): { id: string; label: string; value: strin
   return [
     ...(props.manyHubs ? [{ id: 'hub', label: t('factory.results.hub'), value: hubLabel(delivery.hub) }] : []),
     { id: 'interventions', label: t('factory.results.interventionsLabel'), value: interventionsText(delivery) },
-    { id: 'answers', label: t('factory.results.answers'), value: formatNumber(delivery.owner_answers) },
+    { id: 'answers', label: t('factory.results.answers'), value: delivery.owner_answers === null ? unknown : formatNumber(delivery.owner_answers) },
     { id: 'retries', label: t('factory.results.retries'), value: formatNumber(delivery.automatic_retries) },
     ...(delivery.merged_at === null ? [] : [{ id: 'first-pass', label: t('factory.results.firstPass'), value: firstPassText(delivery) }]),
     { id: 'rework', label: t('factory.results.reworkMoves'), value: delivery.rework === null ? unknown : formatNumber(delivery.rework) },

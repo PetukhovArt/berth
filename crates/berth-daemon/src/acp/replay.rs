@@ -326,7 +326,7 @@ impl Run {
             Call::Prompt { text, attachments } => {
                 self.daemon
                     .acp_prompt_with(self.agent()?, &text, attachments)
-                    .await?
+                    .await?;
             }
             Call::Answer { option, form } => {
                 let answer = match (option, form) {

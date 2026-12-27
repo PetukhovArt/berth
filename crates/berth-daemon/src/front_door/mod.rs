@@ -70,7 +70,7 @@ impl FrontDoor {
             let project = projects.iter().find(|p| p.name == summary.key);
             let coordinator = match project {
                 Some(_) => None,
-                None => crate::coordinator::live_agent(store, &summary.key)?,
+                None => crate::coordinator::live_agent(store, &hub_key, &summary.key)?,
             };
             let after = cursor(store, &hub_key, &summary.key)?;
             if project.is_none() && coordinator.is_none() {
@@ -211,8 +211,13 @@ impl Door<'_> {
             .unwrap_or_default();
         let named = route::named_keys(text, &tracker);
         let live = live_work_items().await;
-        if let Some(key) = named.iter().find(|k| live.contains(k)) {
-            return self.to_run(key, text).await;
+        let running = named.iter().find_map(|key| {
+            live.iter()
+                .filter(|item| &item.key == key)
+                .max_by_key(|item| item.hub_key == self.hub_key)
+        });
+        if let Some(item) = running {
+            return self.to_run(item, text).await;
         }
         let guess = named.first().map(|key| {
             format!("{key} has no run, so the foreman takes this message; send /take {key} to hand it to the factory.")
@@ -223,11 +228,12 @@ impl Door<'_> {
         self.to_foreman(text).await
     }
 
-    async fn to_run(&self, key: &str, text: &str) -> Result<()> {
+    async fn to_run(&self, item: &LiveItem, text: &str) -> Result<()> {
+        let LiveItem { hub_key, hub, key } = item;
         let quoted = format!("The owner wrote in the Channel {}: {text}", self.channel);
-        self.hub.post_note(key, &quoted, None).await?;
-        let coordinator = crate::coordinator::live_agent(self.store(), key)?;
-        match coordinator.map_or_else(|| run_agent(self.store(), key), |a| Ok(Some(a)))? {
+        hub.post_note(key, &quoted, None).await?;
+        let coordinator = crate::coordinator::live_agent(self.store(), hub_key, key)?;
+        match coordinator.map_or_else(|| run_agent(self.store(), hub_key, key), |a| Ok(Some(a)))? {
             Some(agent) => {
                 self.daemon.deliver_owner_prompt(&agent, &quoted).await?;
                 self.note(&format!("Sent to the run of {key}.")).await
@@ -527,26 +533,36 @@ fn main_worktree(store: &Store, project: &Project) -> Result<berth_core::Worktre
         .ok_or_else(|| anyhow!("the project {} has no Worktree", project.name))
 }
 
-pub(crate) fn run_agent(store: &Store, key: &str) -> Result<Option<AgentId>> {
+pub(crate) fn run_agent(store: &Store, hub_key: &str, key: &str) -> Result<Option<AgentId>> {
     Ok(store
         .conn()
         .query_row(
             "SELECT r.agent_id FROM agent_roles r JOIN agents a ON a.id = r.agent_id
-             WHERE r.task = ?1 AND a.archived = 0 AND a.ended_at = 0
+             WHERE r.task = ?1 AND r.hub_key = ?2 AND a.archived = 0 AND a.ended_at = 0
              ORDER BY a.rowid DESC LIMIT 1",
-            [key],
+            [key, hub_key],
             |r| r.get(0),
         )
         .optional()?
         .map(AgentId))
 }
 
-async fn live_work_items() -> Vec<String> {
-    let mut keys = Vec::new();
-    for (_, hub) in crate::rule_hubs::RuleHubs::now().reachable() {
+struct LiveItem {
+    hub_key: String,
+    hub: HubClient,
+    key: String,
+}
+
+async fn live_work_items() -> Vec<LiveItem> {
+    let mut live = Vec::new();
+    for (hub_key, hub) in crate::rule_hubs::RuleHubs::now().reachable() {
         if let Ok(items) = hub.work_items().await {
-            keys.extend(items.into_iter().map(|i| i.key));
+            live.extend(items.into_iter().map(|item| LiveItem {
+                hub_key: hub_key.to_owned(),
+                hub: hub.clone(),
+                key: item.key,
+            }));
         }
     }
-    keys
+    live
 }

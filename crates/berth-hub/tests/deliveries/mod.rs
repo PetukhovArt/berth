@@ -1,6 +1,8 @@
 use super::*;
 use berth_core::blueprint::SessionMode;
-use berth_hub::{FactoryActor, QueuedWork, RolePhase, RoleSignal, KIND_ANSWER, KIND_MESSAGE};
+use berth_hub::{
+    FactoryActor, QueuedWork, RolePhase, RoleSignal, KIND_ANSWER, KIND_MESSAGE, KIND_REQUEST,
+};
 use std::path::PathBuf;
 
 struct Stand {
@@ -638,6 +640,7 @@ async fn an_owner_message_on_a_teammates_machine_counts_only_when_the_hub_finds_
     let mut s = Stand::new(SessionMode::Single, GITHUB, true).await;
     s.prompts_observed = Some(true);
     let work = s.walk_single(KEY, "1").await;
+    let cards = s.delivery(KEY).await["owner_answers"].as_i64().unwrap();
     let url = format!("http://{}", s.hub.addr);
     let (member, token) = HubClient::pair(&url, "bob").await.unwrap();
     let admin = HubClient::new(&url, &s.hub.admin_token).unwrap();
@@ -652,8 +655,9 @@ async fn an_owner_message_on_a_teammates_machine_counts_only_when_the_hub_finds_
         "UPDATE machines SET member='{member}' WHERE id='{MACHINE}'"
     ));
     s.client.create_channel("notes").await.unwrap();
+    s.client.add_member("notes", &member).await.unwrap();
     let mut seqs = Vec::new();
-    for tags in [vec![vec!["p".to_owned(), agent]], Vec::new()] {
+    for tags in [vec![vec!["p".to_owned(), agent.clone()]], Vec::new()] {
         let posted = s
             .client
             .publish("notes", KIND_MESSAGE, "use blue", &tags, None)
@@ -662,7 +666,18 @@ async fn an_owner_message_on_a_teammates_machine_counts_only_when_the_hub_finds_
         seqs.push(posted.seq);
     }
     let about = |seq: i64| json!({"work":work.id,"message":{"channel":"notes","seq":seq}});
+    let asked = bob
+        .publish("notes", KIND_REQUEST, "Which colour?", &[], Some(&agent))
+        .await
+        .unwrap();
+    let to_it = [vec!["e".to_owned(), asked.seq.to_string()]];
+    let answer = s
+        .client
+        .publish("notes", KIND_ANSWER, "1", &to_it, None)
+        .await
+        .unwrap();
     let ann = std::mem::replace(&mut s.client, bob);
+    s.action("q1", about(answer.seq), "answer", "other").await;
     s.action("b1", about(seqs[0]), "message", "other").await;
     s.action("b2", about(seqs[0]), "message", "owner").await;
     s.action("b3", json!({"work":work.id}), "message", "owner")
@@ -670,15 +685,17 @@ async fn an_owner_message_on_a_teammates_machine_counts_only_when_the_hub_finds_
     let bob = std::mem::replace(&mut s.client, ann);
     assert_facts(
         &s.delivery(KEY).await,
-        json!({"interventions":1,"recorded_interventions":1}),
+        json!({"interventions":1,"recorded_interventions":1,"owner_answers":cards + 1}),
     );
     let ann = std::mem::replace(&mut s.client, bob);
     s.action("b4", about(seqs[1]), "message", "owner").await;
+    s.action("q2", json!({"work":work.id}), "answer", "other")
+        .await;
     s.client = ann;
     assert_facts(
         &s.delivery(KEY).await,
         json!({"interventions":null,"interventions_gap":"actor_unknown",
-            "recorded_interventions":1}),
+            "recorded_interventions":1,"owner_answers":null}),
     );
 }
 
@@ -705,6 +722,12 @@ async fn an_action_that_fits_two_intakes_leaves_both_unknown() {
     s.action("by-agent", json!({"work_item":KEY}), "message", "agent")
         .await;
     assert_eq!(counts(s.deliveries(KEY).await).len(), 2);
+    s.action("whose", json!({"work_item":KEY}), "answer", "owner")
+        .await;
+    for delivery in s.deliveries(KEY).await {
+        let unknown = json!({"owner_answers":null,"interventions_gap":null});
+        assert_facts(&delivery, unknown);
+    }
     s.action("lost", json!({"work_item":KEY}), "message", "owner")
         .await;
     for delivery in s.deliveries(KEY).await {

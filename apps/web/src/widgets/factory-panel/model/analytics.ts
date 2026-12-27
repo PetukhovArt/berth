@@ -9,7 +9,7 @@ export type Delivery = {
   state: string;
   profile: string | null;
   mode: string | null;
-  owner_answers: number;
+  owner_answers: number | null;
   interventions: number | null;
   interventions_gap?: string | null;
   recorded_interventions: number;

@@ -13,6 +13,52 @@ use crate::triggers::now_ms;
 const UNSENT_MAX: i64 = 100;
 const ROUTES_MAX: usize = 32;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivered {
+    Prompt,
+    Stop,
+    Clear,
+    Handled,
+    Unclear,
+}
+
+impl Delivered {
+    fn kind(self, answers_a_question: bool) -> Option<FactoryActionKind> {
+        match self {
+            Delivered::Prompt if answers_a_question => Some(FactoryActionKind::Answer),
+            Delivered::Prompt => Some(FactoryActionKind::Message),
+            Delivered::Stop => Some(FactoryActionKind::Stop),
+            Delivered::Clear => Some(FactoryActionKind::Rewind),
+            Delivered::Unclear => Some(FactoryActionKind::Unobserved),
+            Delivered::Handled => None,
+        }
+    }
+}
+
+pub struct Author {
+    actor: FactoryActor,
+    wrote: Option<(String, ChannelMessage)>,
+}
+
+impl Author {
+    pub(crate) fn in_channel(actor: FactoryActor, hub_key: &str, event: &Event) -> Self {
+        let message = ChannelMessage {
+            channel: event.channel.clone(),
+            seq: event.seq,
+        };
+        Author {
+            actor,
+            wrote: Some((hub_key.to_owned(), message)),
+        }
+    }
+}
+
+impl From<FactoryActor> for Author {
+    fn from(actor: FactoryActor) -> Self {
+        Author { actor, wrote: None }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 struct Bound {
     holder: AgentId,
@@ -244,53 +290,53 @@ impl Daemon {
             .any(|(id, asked)| id == agent && asked.kind == FeedbackKind::Question)
     }
 
-    pub(crate) fn prompt_kind(&self, agent: &AgentId) -> FactoryActionKind {
-        if self.asks_a_question(agent) || !self.open_questions(agent).is_empty() {
-            FactoryActionKind::Answer
+    pub(crate) fn typed_in_a_terminal(&self, agent: &AgentId, text: &str) -> Delivered {
+        if self.asks_a_question(agent) || crate::acp::parse_command(text).is_some() {
+            Delivered::Unclear
         } else {
-            FactoryActionKind::Message
+            Delivered::Prompt
         }
     }
 
-    pub(crate) fn note_prompt(&self, agent: &AgentId, kind: FactoryActionKind, by: FactoryActor) {
-        self.note_factory(
-            agent,
-            Noted {
-                kind,
-                actor: by,
-                message: None,
-            },
-        );
+    pub(crate) fn note_delivered(
+        &self,
+        agent: &AgentId,
+        delivered: Delivered,
+        answers_a_question: bool,
+        by: impl Into<Author>,
+    ) {
+        let by = by.into();
+        match delivered.kind(answers_a_question) {
+            None => {}
+            Some(FactoryActionKind::Unobserved) if sent_by_a_program(by.actor) => {}
+            Some(FactoryActionKind::Unobserved) => self.lose_sight_of(agent),
+            Some(kind) => self.note_action(agent, kind, by),
+        }
     }
 
-    pub(crate) fn note_answer(&self, agent: &AgentId, by: FactoryActor) {
-        self.note_prompt(agent, FactoryActionKind::Answer, by);
-    }
-
-    pub(crate) fn note_channel_prompt(
+    pub(crate) fn note_action(
         &self,
         agent: &AgentId,
         kind: FactoryActionKind,
-        by: FactoryActor,
-        hub_key: &str,
-        event: &Event,
+        by: impl Into<Author>,
     ) {
-        let same_hub = bound(&self.store, agent)
-            .ok()
-            .flatten()
-            .is_some_and(|to| to.hub_key == hub_key);
-        let message = same_hub.then(|| ChannelMessage {
-            channel: event.channel.clone(),
-            seq: event.seq,
+        let Author { actor, wrote } = by.into();
+        let message = wrote.and_then(|(hub_key, message)| {
+            let to = bound(&self.store, agent).ok().flatten()?;
+            (to.hub_key == hub_key).then_some(message)
         });
         self.note_factory(
             agent,
             Noted {
                 kind,
-                actor: by,
+                actor,
                 message,
             },
         );
+    }
+
+    pub(crate) fn note_answer(&self, agent: &AgentId, by: impl Into<Author>) {
+        self.note_action(agent, FactoryActionKind::Answer, by);
     }
 
     pub(crate) fn note_unwatched_coordinators(&self, hub_key: &str) {
@@ -333,9 +379,9 @@ impl Daemon {
         }
     }
 
-    pub(crate) fn note_stop(&self, agent: &AgentId, by: FactoryActor) {
+    pub(crate) fn stop_interrupts_work(&self, agent: &AgentId) -> bool {
         let Some(to) = bound(&self.store, agent).ok().flatten() else {
-            return;
+            return false;
         };
         let in_a_turn = || {
             let agent = self.store.get_agent(agent).ok().flatten();
@@ -343,8 +389,12 @@ impl Daemon {
                 matches!(a.status, AgentStatus::Running | AgentStatus::NeedsFeedback)
             })
         };
-        if to.waits_for_report.unwrap_or_else(in_a_turn) {
-            self.note_prompt(agent, FactoryActionKind::Stop, by);
+        to.waits_for_report.unwrap_or_else(in_a_turn)
+    }
+
+    pub(crate) fn note_stop(&self, agent: &AgentId, by: FactoryActor) {
+        if self.stop_interrupts_work(agent) {
+            self.note_action(agent, FactoryActionKind::Stop, by);
         }
     }
 
@@ -359,9 +409,8 @@ impl Daemon {
         agent: &AgentId,
         text: &str,
     ) -> Result<()> {
-        let kind = self.prompt_kind(agent);
-        self.deliver_prompt(agent, text).await?;
-        self.note_prompt(agent, kind, FactoryActor::Owner);
+        let delivered = self.deliver_prompt(agent, text).await?;
+        self.note_delivered(agent, delivered, false, FactoryActor::Owner);
         Ok(())
     }
 }
@@ -422,8 +471,8 @@ mod tests {
     #[tokio::test]
     async fn a_prompt_to_a_ticket_session_is_queued_for_its_hub() {
         let (daemon, id) = stand();
-        let kind = daemon.prompt_kind(&id);
-        daemon.note_prompt(&id, kind, FactoryActor::Owner);
+        let prompt = daemon.typed_in_a_terminal(&id, "use the blue one");
+        daemon.note_delivered(&id, prompt, false, FactoryActor::Owner);
         let (hub, event) = queued(&daemon).remove(0);
         assert_eq!(hub, "team");
         assert_eq!(event.kind, berth_hub::FACTORY_ACTION_EVENT);
@@ -433,13 +482,17 @@ mod tests {
         );
 
         seed_agent(&daemon, "plain", "root", None);
-        daemon.note_prompt(&AgentId("plain".into()), kind, FactoryActor::Owner);
+        daemon.note_delivered(&AgentId("plain".into()), prompt, false, FactoryActor::Owner);
         assert_eq!(queued(&daemon).len(), 1);
     }
 
     #[tokio::test]
-    async fn a_prompt_while_the_agent_asks_is_an_answer() {
+    async fn text_that_a_terminal_may_take_as_a_command_or_a_choice_is_never_counted_exactly() {
         let (daemon, id) = stand();
+        let of_a_program = daemon.typed_in_a_terminal(&id, "/compact");
+        assert_eq!(of_a_program, Delivered::Unclear);
+        daemon.note_delivered(&id, of_a_program, false, FactoryActor::Agent);
+        assert_eq!(prompts_observed(&daemon.store, &id), Some(true));
         let question = FeedbackRequest {
             kind: FeedbackKind::Question,
             title: "Which colour?".into(),
@@ -451,7 +504,13 @@ mod tests {
             pending_count: 0,
         };
         daemon.set_feedback_request(&id, question);
-        assert_eq!(daemon.prompt_kind(&id), FactoryActionKind::Answer);
+        let typed = daemon.typed_in_a_terminal(&id, "blue");
+        daemon.note_delivered(&id, typed, false, FactoryActor::Owner);
+        assert_eq!(prompts_observed(&daemon.store, &id), Some(false));
+        assert_eq!(
+            payloads(&daemon),
+            [json!({"kind":"unobserved","actor":"unknown","session":"a1","work":"mw-1"})]
+        );
     }
 
     #[tokio::test]
@@ -542,9 +601,9 @@ mod tests {
     async fn a_prompt_during_a_handoff_makes_the_new_session_unobservable() {
         let (daemon, _) = stand();
         let new = stage(&daemon, "a2", "handoff/x");
-        daemon.note_prompt(&new, FactoryActionKind::Message, FactoryActor::Automatic);
+        daemon.note_action(&new, FactoryActionKind::Message, FactoryActor::Automatic);
         assert_eq!(prompts_observed(&daemon.store, &new), Some(true));
-        daemon.note_prompt(&new, FactoryActionKind::Message, FactoryActor::Owner);
+        daemon.note_action(&new, FactoryActionKind::Message, FactoryActor::Owner);
         assert_eq!(prompts_observed(&daemon.store, &new), Some(false));
         assert!(queued(&daemon).is_empty());
     }
@@ -581,14 +640,14 @@ mod tests {
             .conn()
             .execute_batch("DROP TABLE rule_outbox")
             .unwrap();
-        daemon.note_prompt(&id, FactoryActionKind::Message, FactoryActor::Owner);
+        daemon.note_action(&id, FactoryActionKind::Message, FactoryActor::Owner);
         assert_eq!(prompts_observed(&daemon.store, &id), Some(false));
     }
 
     #[tokio::test]
     async fn an_action_waits_for_an_offline_hub_longer_than_other_events() {
         let (daemon, id) = stand();
-        daemon.note_prompt(&id, FactoryActionKind::Message, FactoryActor::Owner);
+        daemon.note_action(&id, FactoryActionKind::Message, FactoryActor::Owner);
         daemon
             .store
             .conn()
@@ -614,7 +673,7 @@ mod tests {
                 [],
             )
             .unwrap();
-        daemon.note_prompt(&lead, FactoryActionKind::Message, FactoryActor::Agent);
+        daemon.note_action(&lead, FactoryActionKind::Message, FactoryActor::Agent);
         daemon.note_raw_keys(&lead, b"x", FactoryActor::Unknown);
         daemon.note_raw_keys(&lead, b"y", FactoryActor::Unknown);
         assert_eq!(

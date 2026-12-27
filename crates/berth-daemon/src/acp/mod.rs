@@ -29,6 +29,7 @@ mod rewind;
 mod shared_hooks;
 mod shim;
 mod slash;
+pub(crate) use slash::parse_command;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -863,8 +864,9 @@ impl Daemon {
         agent_id: &AgentId,
         answer: FeedbackAnswer,
         request_id: Option<String>,
-        by: berth_hub::FactoryActor,
+        by: impl Into<crate::factory_actions::Author>,
     ) -> Result<()> {
+        let by = by.into();
         let live = self.acp.get(agent_id).with_context(|| {
             host_text!(
                 "daemon.answerNeedsRunningAgent",

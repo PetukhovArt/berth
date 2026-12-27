@@ -32,7 +32,7 @@ pub struct Delivery {
     pub state: String,
     pub profile: Option<String>,
     pub mode: Option<String>,
-    pub owner_answers: i64,
+    pub owner_answers: Option<i64>,
     pub interventions: Option<i64>,
     pub interventions_gap: Option<String>,
     pub recorded_interventions: i64,
@@ -186,6 +186,8 @@ fn actions(db: &Connection, key: &str) -> Result<Vec<(String, FactoryAction)>> {
         .collect())
 }
 
+const SESSION_UNOBSERVABLE: &str = "session_unobservable";
+
 fn interventions_gap(
     placed: &[&Placed],
     actions: &[FactoryAction],
@@ -197,7 +199,7 @@ fn interventions_gap(
             .iter()
             .any(|a| a.kind == FactoryActionKind::Unobserved)
     {
-        Some("session_unobservable")
+        Some(SESSION_UNOBSERVABLE)
     } else if !recorded_from_start
         || sessions().next().is_none()
         || sessions().any(Option::is_none)
@@ -443,11 +445,15 @@ fn delivery(
         .filter(|a| a.unprompted())
         .count() as i64;
     let interventions_gap = interventions_gap(&placed, &actions, intake.at >= recorded_since);
+    let answers_are_known = interventions_gap != Some(SESSION_UNOBSERVABLE)
+        && !actions
+            .iter()
+            .any(|a| !a.unprompted() && a.actor == FactoryActor::Unknown);
     Ok(Delivery {
         state: state.unwrap_or_else(|| WORK_ITEM_NEW.to_owned()),
         profile: started["profile"].as_str().map(str::to_owned),
         mode: mode.map(str::to_owned),
-        owner_answers,
+        owner_answers: answers_are_known.then_some(owner_answers),
         interventions: interventions_gap
             .is_none()
             .then_some(recorded_interventions),

@@ -1,6 +1,7 @@
 use super::driver::COMPACT;
 use super::lifecycle::Opened;
 use super::AcpLive;
+use crate::factory_actions::Delivered;
 use crate::registry::Daemon;
 use crate::status::HookEvent;
 use anyhow::{anyhow, bail, Result};
@@ -31,7 +32,7 @@ impl Drop for CompactGuard {
     }
 }
 
-pub(super) fn parse_command(text: &str) -> Option<(&str, &str)> {
+pub(crate) fn parse_command(text: &str) -> Option<(&str, &str)> {
     let rest = text.trim().strip_prefix('/')?;
     let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
     let word = &rest[..end];
@@ -120,9 +121,9 @@ impl Daemon {
         agent_id: &AgentId,
         live: &Arc<AcpLive>,
         text: &str,
-    ) -> Result<bool> {
+    ) -> Result<Option<Delivered>> {
         let Some((name, args)) = parse_command(text) else {
-            return Ok(false);
+            return Ok(None);
         };
         let lower = name.to_ascii_lowercase();
         let (listed, can_rewind, can_compact) = {
@@ -138,7 +139,7 @@ impl Daemon {
         match lower.as_str() {
             "rename" => {
                 self.acp_slash_rename(agent_id, args);
-                return Ok(true);
+                return Ok(Some(Delivered::Handled));
             }
             "clear" | "new" => {
                 if live.turn_open.load(Ordering::SeqCst) || live.compacting.load(Ordering::SeqCst) {
@@ -146,12 +147,14 @@ impl Daemon {
                         agent_id,
                         format!("Wait for the turn to end before /{lower}."),
                     );
-                } else if can_rewind {
+                    return Ok(Some(Delivered::Handled));
+                }
+                if can_rewind {
                     self.acp_clear_rewind(agent_id, live).await?;
                 } else {
                     self.acp_clear_new_session(agent_id, live).await?;
                 }
-                return Ok(true);
+                return Ok(Some(Delivered::Clear));
             }
             "compact" => {
                 let profile = crate::agent::of(AgentKind::of_provider(&live.provider_id));
@@ -164,11 +167,11 @@ impl Daemon {
                         .iter()
                         .any(super::catalog::is_native_compact)
                 {
-                    return Ok(false);
+                    return Ok(None);
                 }
                 self.acp_slash_compact(agent_id, live, args, can_compact)
                     .await;
-                return Ok(true);
+                return Ok(Some(Delivered::Handled));
             }
             "reload" | "reload-plugins" | "reload-skills" => {
                 match self.acp_reload(agent_id).await {
@@ -178,7 +181,7 @@ impl Daemon {
                     ),
                     Err(err) => self.acp_notice(agent_id, format!("Reload failed: {err}")),
                 }
-                return Ok(true);
+                return Ok(Some(Delivered::Handled));
             }
             "config" | "settings" | "skills" | "plugins" | "mcp" | "resume" | "diff" => {
                 if !listed {
@@ -195,7 +198,7 @@ impl Daemon {
                 } else {
                     self.acp_notice(agent_id, format!("/{lower} opens in the Berth UI."));
                 }
-                return Ok(true);
+                return Ok(Some(Delivered::Handled));
             }
             "model" | "mode" | "permissions" | "effort" => {
                 let category = match lower.as_str() {
@@ -205,14 +208,14 @@ impl Daemon {
                 };
                 self.acp_slash_option(agent_id, live, &lower, category, args)
                     .await;
-                return Ok(true);
+                return Ok(Some(Delivered::Handled));
             }
             "usage" if args.is_empty() => {
                 self.acp_notice(
                     agent_id,
                     "Open /usage in the Berth chat to view limits for this account.".into(),
                 );
-                return Ok(true);
+                return Ok(Some(Delivered::Handled));
             }
             "context" => {
                 let fill = live.state.lock().unwrap().context;
@@ -221,26 +224,32 @@ impl Daemon {
                     None => "No context usage reported yet.".into(),
                 };
                 self.acp_notice(agent_id, notice);
-                return Ok(true);
+                return Ok(Some(Delivered::Handled));
             }
             "status" => {
                 self.acp_slash_status(agent_id, live);
-                return Ok(true);
+                return Ok(Some(Delivered::Handled));
             }
             "stop" => {
                 if live.turn_open.load(Ordering::SeqCst) || live.compacting.load(Ordering::SeqCst) {
+                    let interrupts = self.stop_interrupts_work(agent_id);
                     match self.acp_stop(agent_id).await {
-                        Ok(()) => self.acp_notice(agent_id, "Cancellation requested.".into()),
+                        Ok(()) => {
+                            self.acp_notice(agent_id, "Cancellation requested.".into());
+                            if interrupts {
+                                return Ok(Some(Delivered::Stop));
+                            }
+                        }
                         Err(error) => self.acp_notice(agent_id, error.to_string()),
                     }
                 } else {
                     self.acp_notice(agent_id, "No turn is running.".into());
                 }
-                return Ok(true);
+                return Ok(Some(Delivered::Handled));
             }
             _ => {}
         }
-        Ok(false)
+        Ok(None)
     }
 
     async fn acp_slash_compact(

@@ -2,6 +2,7 @@ use super::conn::RpcError;
 use super::driver::{INCOMPATIBLE, STEER, STEER_REJECTED};
 use super::shared_hooks::Fired;
 use super::{context, files, map, prompt, AcpLive, AUTO_TITLE_CHARS};
+use crate::factory_actions::Delivered;
 use crate::not_found;
 use crate::registry::{sanitize_title, Daemon};
 use crate::status::HookEvent;
@@ -73,7 +74,8 @@ async fn prepare_prompt(
 
 impl Daemon {
     pub async fn acp_prompt(self: &Arc<Self>, agent_id: &AgentId, text: &str) -> Result<()> {
-        self.acp_prompt_with(agent_id, text, Vec::new()).await
+        self.acp_prompt_with(agent_id, text, Vec::new()).await?;
+        Ok(())
     }
 
     pub async fn acp_prompt_with(
@@ -81,7 +83,7 @@ impl Daemon {
         agent_id: &AgentId,
         text: &str,
         uploads: Vec<AttachmentUpload>,
-    ) -> Result<()> {
+    ) -> Result<Delivered> {
         self.acp_submit(agent_id, text, uploads, PromptMode::User)
             .await
     }
@@ -91,7 +93,7 @@ impl Daemon {
         agent_id: &AgentId,
         text: &str,
         uploads: Vec<AttachmentUpload>,
-    ) -> Result<()> {
+    ) -> Result<Delivered> {
         self.acp_submit(agent_id, text, uploads, PromptMode::Interactive)
             .await
     }
@@ -102,7 +104,8 @@ impl Daemon {
         text: &str,
     ) -> Result<()> {
         self.acp_submit(agent_id, text, Vec::new(), PromptMode::Notice)
-            .await
+            .await?;
+        Ok(())
     }
 
     pub(crate) async fn acp_dispatch_role(
@@ -111,7 +114,8 @@ impl Daemon {
         text: &str,
     ) -> Result<()> {
         self.acp_submit(agent_id, text, Vec::new(), PromptMode::RoleDispatch)
-            .await
+            .await?;
+        Ok(())
     }
 
     async fn acp_submit(
@@ -120,7 +124,7 @@ impl Daemon {
         text: &str,
         uploads: Vec<AttachmentUpload>,
         mode: PromptMode,
-    ) -> Result<()> {
+    ) -> Result<Delivered> {
         ensure!(
             !super::codex_profile::switching(agent_id),
             host_text!(
@@ -140,8 +144,16 @@ impl Daemon {
         let starts_with_skill = mentions
             .first()
             .is_some_and(|skill| skill.range.start == text.len() - text.trim_start().len());
-        if user_prompt && !starts_with_skill && self.acp_slash(agent_id, &live, text).await? {
-            return Ok(());
+        let mut delivered = Delivered::Prompt;
+        if user_prompt && !starts_with_skill {
+            if let Some(done) = self.acp_slash(agent_id, &live, text).await? {
+                return Ok(done);
+            }
+            if super::parse_command(text)
+                .is_some_and(|(name, _)| name.eq_ignore_ascii_case("compact"))
+            {
+                delivered = Delivered::Handled;
+            }
         }
         ensure!(
             !live.compacting.load(Ordering::SeqCst),
@@ -169,7 +181,7 @@ impl Daemon {
                 .acp_steer(agent_id, &live, &sid, &input, &prepared)
                 .await
             {
-                Ok(()) => return Ok(()),
+                Ok(()) => return Ok(delivered),
                 Err(RpcError::Remote {
                     code: STEER_REJECTED | -32601,
                     ..
@@ -211,11 +223,11 @@ impl Daemon {
         };
         if queued {
             self.acp_push_state(agent_id, &live);
-            return Ok(());
+            return Ok(delivered);
         }
         self.acp_run_turn(agent_id, &live, sid, input, prepared, mode)
             .await;
-        Ok(())
+        Ok(delivered)
     }
 
     async fn acp_steer(

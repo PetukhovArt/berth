@@ -6,7 +6,9 @@ use berth_hub::client::HubClient;
 use berth_hub::{FactoryActor, WorkItemDetail, WorkItemEntry, WorkItemView};
 use rusqlite::{params, OptionalExtension};
 
+use crate::embedded_hub;
 use crate::registry::{CreateAgentSpec, Daemon};
+use crate::rule_hubs::RuleHubs;
 use crate::store::Store;
 
 const END_STATES: [&str; 4] = ["done", "closed", "answered", "split_done"];
@@ -90,8 +92,19 @@ fn live(
     Ok(rows)
 }
 
-pub(crate) fn live_agent(store: &Store, key: &str) -> Result<Option<AgentId>> {
-    Ok(live(store, Some(key), None)?
+pub(crate) fn hub_of(store: &Store, agent: &AgentId) -> Result<Option<String>> {
+    Ok(store
+        .conn()
+        .query_row(
+            "SELECT hub_key FROM coordinators WHERE agent_id = ?1",
+            [agent.as_str()],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+pub(crate) fn live_agent(store: &Store, hub_key: &str, key: &str) -> Result<Option<AgentId>> {
+    Ok(live(store, Some(key), Some(hub_key))?
         .into_iter()
         .next()
         .map(|(agent, _, _)| agent))
@@ -196,7 +209,26 @@ impl Daemon {
         sender: Option<&AgentId>,
         by: FactoryActor,
     ) -> Result<String> {
-        let Some(agent) = crate::front_door::run_agent(&self.store, key)? else {
+        let hubs = RuleHubs::now();
+        let of_sender = match sender {
+            Some(id) => hub_of(&self.store, id)?,
+            None => None,
+        };
+        let candidates: Vec<&str> = match &of_sender {
+            Some(hub_key) => vec![hub_key],
+            None => [Some(embedded_hub::KEY), hubs.team_key()]
+                .into_iter()
+                .flatten()
+                .collect(),
+        };
+        let mut running = None;
+        for hub_key in candidates {
+            if let Some(agent) = crate::front_door::run_agent(&self.store, hub_key, key)? {
+                running = Some((hub_key, agent));
+                break;
+            }
+        }
+        let Some((hub_key, agent)) = running else {
             bail!("no stage of `{key}` is running now");
         };
         let stage: Option<String> = self.store.conn().query_row(
@@ -213,20 +245,18 @@ impl Daemon {
             Some(id) => format!("Agent `{}`", id.as_str()),
         };
         let quoted = format!("{writer} writes: {text}");
-        let kind = self.prompt_kind(&agent);
-        self.deliver_prompt(&agent, &quoted).await?;
+        let delivered = self.deliver_prompt(&agent, &quoted).await?;
         let by = match sender {
             Some(id) => self.actor_of(Some(&Origin::Agent(id.clone()))),
             None => by,
         };
-        self.note_prompt(&agent, kind, by);
-        let note = quoted.as_str();
-        crate::hub_rules::personal_then_team_hub(|hub| async move {
-            hub.work_item(key).await?;
-            hub.post_note(key, note, None).await?;
-            Ok(serde_json::Value::Null)
-        })
-        .await?;
+        self.note_delivered(&agent, delivered, false, by);
+        let reachable = hubs.reachable();
+        let (_, hub) = reachable
+            .iter()
+            .find(|(at, _)| *at == hub_key)
+            .with_context(|| format!("the hub of `{key}` is not reachable"))?;
+        hub.post_note(key, &quoted, None).await?;
         Ok(serde_json::json!({ "agent": agent.as_str() }).to_string())
     }
 
@@ -238,14 +268,11 @@ impl Daemon {
         work: &str,
         worktree: WorktreeId,
     ) -> Result<()> {
-        let running = live(&self.store, Some(key), None)?;
-        for (agent, _, _) in &running {
+        if let Some(agent) = live_agent(&self.store, hub_key, key)? {
             self.store.conn().execute(
-                "UPDATE coordinators SET work = ?2 WHERE agent_id = ?1 AND hub_key = ?3",
-                params![agent.0, work, hub_key],
+                "UPDATE coordinators SET work = ?2 WHERE agent_id = ?1",
+                params![agent.0, work],
             )?;
-        }
-        if !running.is_empty() {
             return Ok(());
         }
         let detail = hub.work_item(key).await?;
@@ -365,5 +392,51 @@ impl Daemon {
         if let Err(e) = self.end_agent(agent) {
             tracing::warn!(agent = %agent.0, error = %e, "ending a coordinator failed");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::registry::tests::{seed_agent, seed_projects, seed_worktree, test_daemon};
+    use crate::role_run::{remember, RoleLaunch};
+
+    const KEY: &str = "org/app#42";
+
+    #[tokio::test]
+    async fn a_ticket_with_the_same_key_on_another_hub_has_its_own_sessions() {
+        let daemon = test_daemon();
+        seed_projects(&daemon, &["p"]);
+        seed_worktree(&daemon, "p", "root", "/berth-test/p", true);
+        let store = &daemon.store;
+        let on = |hub_key: &str| {
+            let run = |store| crate::front_door::run_agent(store, hub_key, KEY).unwrap();
+            let lead = live_agent(store, hub_key, KEY).unwrap();
+            (lead.map(|a| a.0), run(store).map(|a| a.0))
+        };
+        for hub_key in ["embedded", "team"] {
+            assert_eq!(on(hub_key), (None, None));
+            let (lead, planner) = (format!("lead-{hub_key}"), format!("planner-{hub_key}"));
+            seed_agent(&daemon, &lead, "root", None);
+            seed_agent(&daemon, &planner, "root", None);
+            store
+                .conn()
+                .execute(
+                    "INSERT INTO coordinators (agent_id, hub_key, work_item, prompt, updated_at)
+                     VALUES (?1, ?2, ?3, '', 0)",
+                    params![lead, hub_key, KEY],
+                )
+                .unwrap();
+            let launch = RoleLaunch {
+                hub_key: hub_key.into(),
+                work: format!("mw-{hub_key}"),
+                run: serde_json::from_value(serde_json::json!({"role":"planner","task":KEY}))
+                    .unwrap(),
+                brief: None,
+            };
+            remember(store, &AgentId(planner.clone()), &launch).unwrap();
+            assert_eq!(on(hub_key), (Some(lead), Some(planner)));
+        }
+        assert_eq!(on("embedded").0.as_deref(), Some("lead-embedded"));
     }
 }
